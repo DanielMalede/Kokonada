@@ -1,1 +1,425 @@
-{ "batch": "B1", "pages": ["P1","P12","P11","P10"], "gates": {} }
+{
+  "batch": "B1",
+  "pages": [
+    "P1",
+    "P12",
+    "P11",
+    "P10"
+  ],
+  "gates": {
+    "G0": [
+      {
+        "seq": 1,
+        "agent": "architect",
+        "subject": "P1",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9511860e546f940a2569cc9f9c396395a43cca31",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/charter.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0001-G0-architect-r1-9511860e546f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 2,
+        "agent": "architect",
+        "subject": "P12",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9511860e546f940a2569cc9f9c396395a43cca31",
+        "inputs": [
+          "docs/design-v2/pages/B1/P12/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P12/charter.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0001-G0-architect-r1-9511860e546f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 3,
+        "agent": "architect",
+        "subject": "P11",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9511860e546f940a2569cc9f9c396395a43cca31",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/charter.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0001-G0-architect-r1-9511860e546f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 4,
+        "agent": "architect",
+        "subject": "P10",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9511860e546f940a2569cc9f9c396395a43cca31",
+        "inputs": [
+          "docs/design-v2/pages/B1/P10/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P10/charter.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0001-G0-architect-r1-9511860e546f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 5,
+        "agent": "designer",
+        "subject": "P1",
+        "verdict": "ONE JOB: Keep every person in the right place inside one quiet, uncoloured frame, and when the connection or the session fails, say so plainly and without blame.",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "6eaaff6c627fe8528aeb5491f60c3fd1fba4455a",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0002-G0-designer-r1-6eaaff6c627f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 6,
+        "agent": "designer",
+        "subject": "P12",
+        "verdict": "ONE JOB: Open as Kokonada: one still, colourless mark on the face's own ground, gone into the first real screen within a second, never a second splash.",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "6eaaff6c627fe8528aeb5491f60c3fd1fba4455a",
+        "inputs": [
+          "docs/design-v2/pages/B1/P12/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P12/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0002-G0-designer-r1-6eaaff6c627f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 7,
+        "agent": "designer",
+        "subject": "P11",
+        "verdict": "ONE JOB: Let a person start honestly: one neutral question, then the terms and one official Google button, having read before each tap what is kept, who keeps it and on what terms.",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "6eaaff6c627fe8528aeb5491f60c3fd1fba4455a",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0002-G0-designer-r1-6eaaff6c627f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 8,
+        "agent": "designer",
+        "subject": "P10",
+        "verdict": "ONE JOB: In three calm steps on the real plate, let a person feel that a placed point becomes their music, chosen by an AI that says so, while asking for nothing.",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "6eaaff6c627fe8528aeb5491f60c3fd1fba4455a",
+        "inputs": [
+          "docs/design-v2/pages/B1/P10/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P10/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0002-G0-designer-r1-6eaaff6c627f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      }
+    ],
+    "G1": [
+      {
+        "seq": 9,
+        "agent": "compliance-auditor",
+        "subject": "P1",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md",
+          "docs/design-v2/pages/B1/P1/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0003-G1-compliance-auditor-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 10,
+        "agent": "compliance-auditor",
+        "subject": "P12",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P12/row.md",
+          "docs/design-v2/pages/B1/P12/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P12/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0003-G1-compliance-auditor-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 11,
+        "agent": "compliance-auditor",
+        "subject": "P11",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md",
+          "docs/design-v2/pages/B1/P11/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0003-G1-compliance-auditor-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 12,
+        "agent": "compliance-auditor",
+        "subject": "P10",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P10/row.md",
+          "docs/design-v2/pages/B1/P10/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P10/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0003-G1-compliance-auditor-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 13,
+        "agent": "regulatory-researcher",
+        "subject": "P1",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md",
+          "docs/design-v2/pages/B1/P1/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0004-G1-regulatory-researcher-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 14,
+        "agent": "regulatory-researcher",
+        "subject": "P12",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P12/row.md",
+          "docs/design-v2/pages/B1/P12/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P12/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0004-G1-regulatory-researcher-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 15,
+        "agent": "regulatory-researcher",
+        "subject": "P11",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md",
+          "docs/design-v2/pages/B1/P11/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0004-G1-regulatory-researcher-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 16,
+        "agent": "regulatory-researcher",
+        "subject": "P10",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P10/row.md",
+          "docs/design-v2/pages/B1/P10/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P10/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0004-G1-regulatory-researcher-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 17,
+        "agent": "resilience-auditor",
+        "subject": "P1",
+        "verdict": "BLOCK",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md",
+          "docs/design-v2/pages/B1/P1/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0005-G1-resilience-auditor-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 18,
+        "agent": "resilience-auditor",
+        "subject": "P12",
+        "verdict": "BLOCK",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P12/row.md",
+          "docs/design-v2/pages/B1/P12/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P12/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0005-G1-resilience-auditor-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 19,
+        "agent": "resilience-auditor",
+        "subject": "P11",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md",
+          "docs/design-v2/pages/B1/P11/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0005-G1-resilience-auditor-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 20,
+        "agent": "resilience-auditor",
+        "subject": "P10",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-26",
+        "inputSha": "9e78bb979e618f005c87c5ebe24c60680347bc1e",
+        "inputs": [
+          "docs/design-v2/pages/B1/P10/row.md",
+          "docs/design-v2/pages/B1/P10/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P10/brief.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0005-G1-resilience-auditor-r1-9e78bb979e61.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      }
+    ],
+    "G4": [
+      {
+        "seq": 21,
+        "agent": "designer",
+        "subject": "P1",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "6eaaff6c627fe8528aeb5491f60c3fd1fba4455a",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md",
+          "docs/design-v2/pages/B1/P1/charter.md",
+          "docs/design-v2/pages/B1/P1/brief.md",
+          "docs/design-v2/pages/B1/P1/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0006-G4-designer-r1-6eaaff6c627f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 22,
+        "agent": "designer",
+        "subject": "P12",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "6eaaff6c627fe8528aeb5491f60c3fd1fba4455a",
+        "inputs": [
+          "docs/design-v2/pages/B1/P12/row.md",
+          "docs/design-v2/pages/B1/P12/charter.md",
+          "docs/design-v2/pages/B1/P12/brief.md",
+          "docs/design-v2/pages/B1/P12/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P12/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0006-G4-designer-r1-6eaaff6c627f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 23,
+        "agent": "designer",
+        "subject": "P11",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "6eaaff6c627fe8528aeb5491f60c3fd1fba4455a",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md",
+          "docs/design-v2/pages/B1/P11/charter.md",
+          "docs/design-v2/pages/B1/P11/brief.md",
+          "docs/design-v2/pages/B1/P11/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0006-G4-designer-r1-6eaaff6c627f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      },
+      {
+        "seq": 24,
+        "agent": "designer",
+        "subject": "P10",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-26",
+        "inputSha": "6eaaff6c627fe8528aeb5491f60c3fd1fba4455a",
+        "inputs": [
+          "docs/design-v2/pages/B1/P10/row.md",
+          "docs/design-v2/pages/B1/P10/charter.md",
+          "docs/design-v2/pages/B1/P10/brief.md",
+          "docs/design-v2/pages/B1/P10/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P10/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0006-G4-designer-r1-6eaaff6c627f.md",
+        "round": 1,
+        "note": "path-only re-issue of the round-1 reply at Y; the first reply could not be committed (personalDataGuard: absolute home paths, quoted at the orchestrator's request)"
+      }
+    ]
+  }
+}
