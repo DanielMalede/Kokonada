@@ -1527,6 +1527,80 @@
         "verdictFile": "docs/design-v2/pages/B1/verdicts/0029-G4-designer-r3-36a3368b20ba.md",
         "round": 3,
         "note": "dispatch SHA 2ff1630469c46164d2d3ba22dbbce5e03f7fbb13"
+      },
+      {
+        "seq": 109,
+        "agent": "architect",
+        "subject": "P1",
+        "verdict": "SIGN",
+        "pass": true,
+        "date": "2026-11-27",
+        "inputSha": "f5d7dc30742d3819cb5cbc73bdbfa7321f48e460",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md",
+          "docs/design-v2/pages/B1/P1/charter.md",
+          "docs/design-v2/pages/B1/P1/brief.md",
+          "docs/design-v2/pages/B1/P1/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0032-G4-architect-r3-f5d7dc30742d.md",
+        "round": 3
+      },
+      {
+        "seq": 110,
+        "agent": "architect",
+        "subject": "P11",
+        "verdict": "SIGN",
+        "pass": true,
+        "date": "2026-11-27",
+        "inputSha": "f5d7dc30742d3819cb5cbc73bdbfa7321f48e460",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md",
+          "docs/design-v2/pages/B1/P11/charter.md",
+          "docs/design-v2/pages/B1/P11/brief.md",
+          "docs/design-v2/pages/B1/P11/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0032-G4-architect-r3-f5d7dc30742d.md",
+        "round": 3
+      },
+      {
+        "seq": 111,
+        "agent": "resilience-auditor",
+        "subject": "P1",
+        "verdict": "SIGN",
+        "pass": true,
+        "date": "2026-11-27",
+        "inputSha": "f5d7dc30742d3819cb5cbc73bdbfa7321f48e460",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md",
+          "docs/design-v2/pages/B1/P1/charter.md",
+          "docs/design-v2/pages/B1/P1/brief.md",
+          "docs/design-v2/pages/B1/P1/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0033-G4-resilience-auditor-r3-f5d7dc30742d.md",
+        "round": 3,
+        "note": "rows RA-173, RA-176, RA-177, RA-178"
+      },
+      {
+        "seq": 112,
+        "agent": "resilience-auditor",
+        "subject": "P11",
+        "verdict": "SIGN",
+        "pass": true,
+        "date": "2026-11-27",
+        "inputSha": "f5d7dc30742d3819cb5cbc73bdbfa7321f48e460",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md",
+          "docs/design-v2/pages/B1/P11/charter.md",
+          "docs/design-v2/pages/B1/P11/brief.md",
+          "docs/design-v2/pages/B1/P11/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0033-G4-resilience-auditor-r3-f5d7dc30742d.md",
+        "round": 3,
+        "note": "rows RA-173, RA-176, RA-177, RA-178"
       }
     ],
     "G5": [
@@ -1820,6 +1894,80 @@
         "artefact": "docs/design-v2/pages/B1/P10/spec.md",
         "verdictFile": "docs/design-v2/pages/B1/verdicts/0022-G5-regulatory-researcher-r2-1f483b367914.md",
         "round": 2,
+        "note": "blocking: none"
+      },
+      {
+        "seq": 105,
+        "agent": "compliance-auditor",
+        "subject": "P1",
+        "verdict": "COMPLIANT",
+        "pass": true,
+        "date": "2026-11-27",
+        "inputSha": "f5d7dc30742d3819cb5cbc73bdbfa7321f48e460",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md",
+          "docs/design-v2/pages/B1/P1/charter.md",
+          "docs/design-v2/pages/B1/P1/brief.md",
+          "docs/design-v2/pages/B1/P1/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0030-G5-compliance-auditor-r3-f5d7dc30742d.md",
+        "round": 3
+      },
+      {
+        "seq": 106,
+        "agent": "compliance-auditor",
+        "subject": "P11",
+        "verdict": "COMPLIANT",
+        "pass": true,
+        "date": "2026-11-27",
+        "inputSha": "f5d7dc30742d3819cb5cbc73bdbfa7321f48e460",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md",
+          "docs/design-v2/pages/B1/P11/charter.md",
+          "docs/design-v2/pages/B1/P11/brief.md",
+          "docs/design-v2/pages/B1/P11/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0030-G5-compliance-auditor-r3-f5d7dc30742d.md",
+        "round": 3
+      },
+      {
+        "seq": 107,
+        "agent": "regulatory-researcher",
+        "subject": "P1",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-27",
+        "inputSha": "f5d7dc30742d3819cb5cbc73bdbfa7321f48e460",
+        "inputs": [
+          "docs/design-v2/pages/B1/P1/row.md",
+          "docs/design-v2/pages/B1/P1/charter.md",
+          "docs/design-v2/pages/B1/P1/brief.md",
+          "docs/design-v2/pages/B1/P1/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P1/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0031-G5-regulatory-researcher-r3-f5d7dc30742d.md",
+        "round": 3,
+        "note": "blocking: none"
+      },
+      {
+        "seq": 108,
+        "agent": "regulatory-researcher",
+        "subject": "P11",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-27",
+        "inputSha": "f5d7dc30742d3819cb5cbc73bdbfa7321f48e460",
+        "inputs": [
+          "docs/design-v2/pages/B1/P11/row.md",
+          "docs/design-v2/pages/B1/P11/charter.md",
+          "docs/design-v2/pages/B1/P11/brief.md",
+          "docs/design-v2/pages/B1/P11/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B1/P11/spec.md",
+        "verdictFile": "docs/design-v2/pages/B1/verdicts/0031-G5-regulatory-researcher-r3-f5d7dc30742d.md",
+        "round": 3,
         "note": "blocking: none"
       }
     ]
