@@ -168,6 +168,86 @@
         "verdictFile": "docs/design-v2/pages/B3/verdicts/0002-G0-designer-r1-cc8fed725824.md",
         "round": 1,
         "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 31,
+        "agent": "architect",
+        "subject": "P5",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "6cc752b8f63ac5dccc63f0ab4128bbceb33c70d9",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0007-G0-architect-r2-6cc752b8f63a.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 32,
+        "agent": "architect",
+        "subject": "P6",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "6cc752b8f63ac5dccc63f0ab4128bbceb33c70d9",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0007-G0-architect-r2-6cc752b8f63a.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 33,
+        "agent": "architect",
+        "subject": "P8",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "6cc752b8f63ac5dccc63f0ab4128bbceb33c70d9",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0007-G0-architect-r2-6cc752b8f63a.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 34,
+        "agent": "architect",
+        "subject": "P9",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "6cc752b8f63ac5dccc63f0ab4128bbceb33c70d9",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0007-G0-architect-r2-6cc752b8f63a.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 35,
+        "agent": "architect",
+        "subject": "P14",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "6cc752b8f63ac5dccc63f0ab4128bbceb33c70d9",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0007-G0-architect-r2-6cc752b8f63a.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
       }
     ],
     "G1": [
@@ -531,6 +611,101 @@
         "artefact": "docs/design-v2/pages/B3/P14/spec.md",
         "verdictFile": "docs/design-v2/pages/B3/verdicts/0006-G4-designer-r1-cc8fed725824.md",
         "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 36,
+        "agent": "designer",
+        "subject": "P5",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "8d8650855918b697c00e4183e7b0c54230e5f46d",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md",
+          "docs/design-v2/pages/B3/P5/charter.md",
+          "docs/design-v2/pages/B3/P5/brief.md",
+          "docs/design-v2/pages/B3/P5/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0008-G4-designer-r2-8d8650855918.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 37,
+        "agent": "designer",
+        "subject": "P6",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "8d8650855918b697c00e4183e7b0c54230e5f46d",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md",
+          "docs/design-v2/pages/B3/P6/charter.md",
+          "docs/design-v2/pages/B3/P6/brief.md",
+          "docs/design-v2/pages/B3/P6/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0008-G4-designer-r2-8d8650855918.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 38,
+        "agent": "designer",
+        "subject": "P8",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "8d8650855918b697c00e4183e7b0c54230e5f46d",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md",
+          "docs/design-v2/pages/B3/P8/charter.md",
+          "docs/design-v2/pages/B3/P8/brief.md",
+          "docs/design-v2/pages/B3/P8/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0008-G4-designer-r2-8d8650855918.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 39,
+        "agent": "designer",
+        "subject": "P9",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "8d8650855918b697c00e4183e7b0c54230e5f46d",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md",
+          "docs/design-v2/pages/B3/P9/charter.md",
+          "docs/design-v2/pages/B3/P9/brief.md",
+          "docs/design-v2/pages/B3/P9/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0008-G4-designer-r2-8d8650855918.md",
+        "round": 2,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 40,
+        "agent": "designer",
+        "subject": "P14",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "8d8650855918b697c00e4183e7b0c54230e5f46d",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md",
+          "docs/design-v2/pages/B3/P14/charter.md",
+          "docs/design-v2/pages/B3/P14/brief.md",
+          "docs/design-v2/pages/B3/P14/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0008-G4-designer-r2-8d8650855918.md",
+        "round": 2,
         "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
       }
     ]
