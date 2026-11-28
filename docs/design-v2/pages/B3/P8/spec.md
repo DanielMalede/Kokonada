@@ -1,8 +1,8 @@
-# P8 · Archive (spec.md v2, B3, at 4bc06ef61f4541815983d8ce86d555785bf6bfb3)
+# P8 · Archive (spec.md v2, round 2, B3, at 4bc06ef61f4541815983d8ce86d555785bf6bfb3)
 
 ONE JOB: Show a person their past moments as they began them (when, and whether from their own points or from heart rate), and let them begin again from one, without ever naming a guess as a fact.
 
-Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)" marks a change since the 2026-11-24 draft.
+Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)" marks a change since the 2026-11-24 draft. "(R2)" marks a round-2 change.
 
 ## 1. Forks
 - **P8-A:** B. Begin again seeds only real points (B3D-01), and goes through P2, where the AI line and the estimate gate apply.
@@ -10,6 +10,7 @@ Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)
 - **P8-C:** not shown.
 - **P8-D:** B, recommended, with no objection from regulatory. A row shows the person's own points (MomentMark), the time and the source, with no state word. P8 then carries no T11 string.
 - **(v2) Erased heart rows keep "From heart rate"** (DEC-194 item 56): a fact about how the moment began, with no value. P8-O1 is closed.
+- **(R2, items 108, 110, 111 and 117)** No ruling changes P8's surface. The note, skip data and links never reach the page.
 
 ## 2. Layout at 360 dp (P1's main frame: root TopBar with the avatar, the notice slot, the strip and the NavBar)
 - **List:** 24 · `archive.heading` (`ui.display`, start, header) · 8 · `archive.hint` (`ui.body`, `text.secondary`; only while some row can begin again) · (v2, RA-113) the refresh line when present · 24 · day label (`ui.label`, `text.secondary`, header) · 8 · SessionRows · 24 · the next day label … · footer · 32.
@@ -50,7 +51,9 @@ Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)
 | Elsewhere | unreachable = first-load error with no rows, or the refresh line with rows (no device cache; QA-097, CMP-022); a withdrawal shows on refocus; an account switch discards the list (QA-019, RA-94) |
 | Rendering | virtualised; one row change re-renders 2 rows or fewer (QA-151) |
 
-**Never shown:** a note, an activity, track metadata (CMP: stripped at the port), a state word, a tint drawn from a state, or a source shown by colour alone.
+**Never shown:** a note, an activity, track metadata (CMP: stripped at the port), a state word, a tint drawn from a state, or a source shown by colour alone. (R2, items 110 and 117) Also never shown: skip data.
+
+(R2, RA-144) **The row is an allowlist.** The adapter builds each row from `{id, createdAt, source, taps, erased}` and nothing else, so a field the DTO gains later never reaches the page. Pin: `shadow.archiveAllowlist`, which amends QA-097.
 
 Every state is designed in both faces, at 2.0, in RTL, under reduced motion and battery saver, at 320 and on large screens.
 
@@ -126,10 +129,11 @@ Every state is designed in both faces, at 2.0, in RTL, under reduced motion and 
   - P8-11 MomentMark RTL coordinates ★
   - P8-12 bead colour samples against the law
   - P8-13 bounds dumps at 1.3 and 1.5
-  - P8-14 TalkBack labels, Hebrew `two` included, on the release Hermes build
+  - P8-14 TalkBack labels, Hebrew `two` included, on the release Hermes build (R2: RN 0.88.1)
   - P8-15 the policy notice in P8's slot, from P1's fake (v2)
+- **(R2) Pin named by the charter:** `shadow.archiveAllowlist`, which plants a note, a heart value, a track list and an unknown field; none reaches the page.
 - **X-3:** the handoff to P2; a withdrawal through the API, then a refocus (the heart rows keep "From heart rate").
 - **G11P:** Perfetto on the 200-row fling with MomentMarks.
 
 ## 9. HALTs
-From `docs/design-v2/pages/B3/gates.json`: CMP-008, CMP-022, CMP-086, H-B3-1.
+From `docs/design-v2/pages/B3/gates.json`: CMP-022, CMP-086. (R2, CA-B3W1-08) CMP-008 leaves the list because P8 draws no Spotify content; it returns if track metadata ever returns to P8. H-B3-1 is closed by X1-B and leaves the list.
