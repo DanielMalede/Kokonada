@@ -139,10 +139,10 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-28
 
 ### M09
-- task: `own:gen-targets-log-trim` (own)
-- title: The [gen.targets] log keeps only tempoBand and counts: no emotion tap, valence, energy, bpm or confidence in the server log (C-P4-0, RA-91 S0)
-- branch: `fix/gen-targets-log-trim`
-- paths: `backend/app/sockets/biometricHandler.js`, `backend/tests/genTargetsLog.test.js`, `backend/tests/wave4.liveLogZeroKnowledge.test.js`, `TASKS.md`
+- task: `own:v2-f10-b1-controls` (own)
+- title: Design v2 F10 for B1, controls lane: Icon, Button, IconButton, Text, ScreenFrame, Announcer, Heading, Link, TextField, Checkbox, ReservedSlot, ProgressText and the DT-10 icon set (PR-F10-B1a)
+- branch: `feat/v2-f10-b1-controls`
+- paths: `mobile/KokonadaHealth/src/design/v2/components/Icon/**`, `mobile/KokonadaHealth/src/design/v2/components/Button/**`, `mobile/KokonadaHealth/src/design/v2/components/IconButton/**`, `mobile/KokonadaHealth/src/design/v2/components/Text/**`, `mobile/KokonadaHealth/src/design/v2/components/ScreenFrame/**`, `mobile/KokonadaHealth/src/design/v2/components/Announcer/**`, `mobile/KokonadaHealth/src/design/v2/components/Heading/**`, `mobile/KokonadaHealth/src/design/v2/components/Link/**`, `mobile/KokonadaHealth/src/design/v2/components/TextField/**`, `mobile/KokonadaHealth/src/design/v2/components/Checkbox/**`, `mobile/KokonadaHealth/src/design/v2/components/ReservedSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressText/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-11-28
