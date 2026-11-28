@@ -559,6 +559,328 @@
         "verdictFile": "docs/design-v2/pages/B2/verdicts/0008-G4-designer-r2-596b10016ed4.md",
         "round": 2,
         "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; no ONE JOB line changed (round-1 ONE JOB entries stand)"
+      },
+      {
+        "seq": 33,
+        "agent": "architect",
+        "subject": "P2",
+        "verdict": "REVISE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P2/row.md",
+          "docs/design-v2/pages/B2/P2/charter.md",
+          "docs/design-v2/pages/B2/P2/brief.md",
+          "docs/design-v2/pages/B2/P2/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P2/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0009-G4-architect-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; AG4-B2-01 only",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 34,
+        "agent": "architect",
+        "subject": "P3",
+        "verdict": "SIGN",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P3/row.md",
+          "docs/design-v2/pages/B2/P3/charter.md",
+          "docs/design-v2/pages/B2/P3/brief.md",
+          "docs/design-v2/pages/B2/P3/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P3/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0009-G4-architect-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; errata E-P3-3 to E-P3-5",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 35,
+        "agent": "architect",
+        "subject": "P4",
+        "verdict": "SIGN",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P4/row.md",
+          "docs/design-v2/pages/B2/P4/charter.md",
+          "docs/design-v2/pages/B2/P4/brief.md",
+          "docs/design-v2/pages/B2/P4/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P4/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0009-G4-architect-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; errata E-P4-1 to E-P4-3",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 36,
+        "agent": "architect",
+        "subject": "P7",
+        "verdict": "SIGN",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P7/row.md",
+          "docs/design-v2/pages/B2/P7/charter.md",
+          "docs/design-v2/pages/B2/P7/brief.md",
+          "docs/design-v2/pages/B2/P7/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P7/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0009-G4-architect-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; errata E-P7-1 to E-P7-2",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 37,
+        "agent": "resilience-auditor",
+        "subject": "P2",
+        "verdict": "REVISE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P2/row.md",
+          "docs/design-v2/pages/B2/P2/charter.md",
+          "docs/design-v2/pages/B2/P2/brief.md",
+          "docs/design-v2/pages/B2/P2/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P2/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0010-G4-resilience-auditor-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; RA-109, RA-111; blocking IDs: none; final VERDICT: BLOCK (co-sign withheld on P2, P4, P7)",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 38,
+        "agent": "resilience-auditor",
+        "subject": "P3",
+        "verdict": "SIGN",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P3/row.md",
+          "docs/design-v2/pages/B2/P3/charter.md",
+          "docs/design-v2/pages/B2/P3/brief.md",
+          "docs/design-v2/pages/B2/P3/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P3/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0010-G4-resilience-auditor-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; rows RA-118, RA-119; blocking IDs: none; final VERDICT: BLOCK (co-sign withheld on P2, P4, P7)",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 39,
+        "agent": "resilience-auditor",
+        "subject": "P4",
+        "verdict": "REVISE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P4/row.md",
+          "docs/design-v2/pages/B2/P4/charter.md",
+          "docs/design-v2/pages/B2/P4/brief.md",
+          "docs/design-v2/pages/B2/P4/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P4/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0010-G4-resilience-auditor-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; RA-113; blocking IDs: none; final VERDICT: BLOCK (co-sign withheld on P2, P4, P7)",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 40,
+        "agent": "resilience-auditor",
+        "subject": "P7",
+        "verdict": "REVISE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P7/row.md",
+          "docs/design-v2/pages/B2/P7/charter.md",
+          "docs/design-v2/pages/B2/P7/brief.md",
+          "docs/design-v2/pages/B2/P7/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P7/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0010-G4-resilience-auditor-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; RA-114; blocking IDs: none; final VERDICT: BLOCK (co-sign withheld on P2, P4, P7)",
+        "pendingConfirmation": true
+      }
+    ],
+    "G5": [
+      {
+        "seq": 41,
+        "agent": "compliance-auditor",
+        "subject": "P2",
+        "verdict": "NEEDS CHANGE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P2/row.md",
+          "docs/design-v2/pages/B2/P2/charter.md",
+          "docs/design-v2/pages/B2/P2/brief.md",
+          "docs/design-v2/pages/B2/P2/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P2/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0011-G5-compliance-auditor-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; CA-B2-16; final VERDICT: BLOCK (CA-B2-16 on P2; open registry HALTs CMP-008, CMP-022, CMP-086, CMP-138)",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 42,
+        "agent": "compliance-auditor",
+        "subject": "P3",
+        "verdict": "COMPLIANT",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P3/row.md",
+          "docs/design-v2/pages/B2/P3/charter.md",
+          "docs/design-v2/pages/B2/P3/brief.md",
+          "docs/design-v2/pages/B2/P3/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P3/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0011-G5-compliance-auditor-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; lab-only under DEC-192 ruling 6; final VERDICT: BLOCK (CA-B2-16 on P2; open registry HALTs CMP-008, CMP-022, CMP-086, CMP-138)",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 43,
+        "agent": "compliance-auditor",
+        "subject": "P4",
+        "verdict": "COMPLIANT",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P4/row.md",
+          "docs/design-v2/pages/B2/P4/charter.md",
+          "docs/design-v2/pages/B2/P4/brief.md",
+          "docs/design-v2/pages/B2/P4/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P4/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0011-G5-compliance-auditor-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; lab-only under DEC-192 ruling 6; final VERDICT: BLOCK (CA-B2-16 on P2; open registry HALTs CMP-008, CMP-022, CMP-086, CMP-138)",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 44,
+        "agent": "compliance-auditor",
+        "subject": "P7",
+        "verdict": "COMPLIANT",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P7/row.md",
+          "docs/design-v2/pages/B2/P7/charter.md",
+          "docs/design-v2/pages/B2/P7/brief.md",
+          "docs/design-v2/pages/B2/P7/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P7/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0011-G5-compliance-auditor-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; lab-only under DEC-192 ruling 6; final VERDICT: BLOCK (CA-B2-16 on P2; open registry HALTs CMP-008, CMP-022, CMP-086, CMP-138)",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 45,
+        "agent": "regulatory-researcher",
+        "subject": "P2",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P2/row.md",
+          "docs/design-v2/pages/B2/P2/charter.md",
+          "docs/design-v2/pages/B2/P2/brief.md",
+          "docs/design-v2/pages/B2/P2/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P2/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0012-G5-regulatory-researcher-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; blocking: none; binds M4/cutover: RB2-R2-1 via ש5, RB2-R2-2",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 46,
+        "agent": "regulatory-researcher",
+        "subject": "P3",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P3/row.md",
+          "docs/design-v2/pages/B2/P3/charter.md",
+          "docs/design-v2/pages/B2/P3/brief.md",
+          "docs/design-v2/pages/B2/P3/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P3/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0012-G5-regulatory-researcher-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; blocking: none; rows: RB2-R2-P3-1, RB2-R2-P3-2",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 47,
+        "agent": "regulatory-researcher",
+        "subject": "P4",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P4/row.md",
+          "docs/design-v2/pages/B2/P4/charter.md",
+          "docs/design-v2/pages/B2/P4/brief.md",
+          "docs/design-v2/pages/B2/P4/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P4/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0012-G5-regulatory-researcher-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; blocking: none; binds C-P4-1: RB2-R2-P4-1",
+        "pendingConfirmation": true
+      },
+      {
+        "seq": 48,
+        "agent": "regulatory-researcher",
+        "subject": "P7",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "0291a1aaaa5c07ed0ba3cd21b6a0247cb6ff6091",
+        "inputs": [
+          "docs/design-v2/pages/B2/P7/row.md",
+          "docs/design-v2/pages/B2/P7/charter.md",
+          "docs/design-v2/pages/B2/P7/brief.md",
+          "docs/design-v2/pages/B2/P7/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P7/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0012-G5-regulatory-researcher-r2-0291a1aaaa5c.md",
+        "round": 2,
+        "note": "dispatch SHA 4bc06ef61f4541815983d8ce86d555785bf6bfb3; blocking: none; pre-cutover: C-P7-1, DEC-080/072 recorded, ADR-0019",
+        "pendingConfirmation": true
       }
     ]
   },
@@ -571,11 +893,13 @@
       "CMP-008",
       "CMP-022",
       "CMP-138",
-      "H-B2-1"
+      "H-B2-1",
+      "CMP-018"
     ],
     "P4": [
       "CMP-008",
-      "CMP-086"
+      "CMP-086",
+      "CMP-018"
     ],
     "P7": [
       "CMP-086",
