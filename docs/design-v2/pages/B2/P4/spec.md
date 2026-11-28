@@ -27,7 +27,7 @@ ONE JOB: Answer "why this music?" honestly. Say what the person chose and what t
    - 16, then TrackMeta in full (the title and cover link to the item page, DEC-193);
    - 12, then the attribution row: AttributionSlot `.m` and LinkBack, min 48.
 2. 32, then **Why** (`receipt.section.why`). It shows only when all of these hold (P4-M2, fail-closed):
-   - the set was estimate-shaped;
+   - the set was estimate-shaped (R3, E-P4-1: estimate-shaped ≡ `aims.confidenceWord !== null`; no new DTO field);
    - `confidenceWord` is not null;
    - `whyKey` is in the closed map (a Map lookup, RA-80);
    - HealthStatePort reports a current grant.
@@ -44,8 +44,8 @@ ONE JOB: Answer "why this music?" honestly. Say what the person chose and what t
      - `chip`: `receipt.activity.driven` / `.cadence` (the person chose it);
      - `watch`: no "you chose" line. The activity counts as a reading (it sets `shapedByReadings`), so it shows only as `receipt.readings.activityWatch` (R) under the readings rule below;
      - `note` or null: no activity line;
-   - the readings line (R, `type.ui.meta`), **only when `shapedByReadings` (`hrDriven || profileShaped`, or a watch-detected activity; R2, RB2-P4-1) and (R2, compliance P4 MUST 5) HealthStatePort reports a current grant**, failing closed on `unknown`, with `liveSource` (never from `healthInputs`, P4-M3). It is never truncated, and Health Connect is never "live".
-   - When Health Connect data shaped the set: `receipt.manageHc`, a Link to Health Connect's App permissions screen through a port action (CMP-070).
+   - the readings line (R, `type.ui.meta`; R3, RA-113 and E-P4-2, DEC-201: this split is the one rule, confirmed by the owner), **only when `shapedByReadings` (`hrDriven || profileShaped`, or a watch-detected activity; R2, RB2-P4-1) and (R2, compliance P4 MUST 5) HealthStatePort reports a current grant**, failing closed on `unknown`, with `liveSource` (never from `healthInputs`, P4-M3). It is never truncated, and Health Connect is never "live".
+   - When Health Connect data shaped the set: `receipt.manageHc`, a Link to Health Connect's App permissions screen through the HealthStatePort action `openHcPermissions()`, which the health-state adapter wraps. No page imports `react-native-health-connect`, and CMP-070's exact target is checked at G9 and G11 (R3, build note).
 4. 32, then **The set's aims** (`receipt.section.aims`), in one of two modes (RA-56):
    - **Music-only set** (no reading shaped it):
      - tempo `receipt.aim.tempo` (R), only for 40–220;
@@ -78,11 +78,12 @@ ONE JOB: Answer "why this music?" honestly. Say what the person chose and what t
 | no grant, or not estimate-shaped | the Why block is absent; (R2) with no grant, the readings line is absent too |
 | grant withdrawn while P4 is open (R2) | Why, the confidence word and the readings line vanish without a remount (QA-020) |
 | partial without aims | `receipt.partial.aims` |
-| favorites | basis favorites; no Why; no brightness |
+| favorites (R3, DEC-194 item 125, OPS-587: shown to the owner only) | basis favorites; no Why; no brightness |
 | heart basis | no brightness |
 | activity from the watch or the note (R2, RB2-P4-1) | no "you chose" line; a watch activity shows only as a reading, under the grant |
 | stale (not in the current set) | InlineNotice `receipt.stale`, and only the Item |
 | malformed or unknown codes | each block omitted; never a crash |
+| (R3, RA-121) a buffered payload written before C-P4-1 | read as partial: each block it cannot prove is omitted; never a crash |
 | cover present / absent | as in the Layout |
 | notInstalled | LinkBack GET SPOTIFY FREE → store listing |
 
@@ -103,9 +104,9 @@ There is no loading state. Offline shows P1's banner (not drawn over the modal's
 |---|---|---|---|
 | receipt.title | Why this music | למה המוזיקה הזו | 18/18 · 1/2 |
 | receipt.section.why; .basis; .aims (G5 condition) | Why · Where it came from · What the set aimed for | למה · מאיפה זה הגיע · למה הסט כיוון | 28/28 · 1/2 |
-| receipt.kind.discovery; .familiar (CMP-018 open) | New to you · One you know | חדש בשבילך · שיר שכבר מוכר לך | 20/20 |
+| receipt.kind.discovery; .familiar (CMP-018 open; R3, DEC-194 item 125, OPS-587: `.familiar` shows to the owner only, through the adapter's owner-only fact, the charter's mechanism) | New to you · One you know | חדש בשבילך · שיר שכבר מוכר לך | 20/20 |
 | receipt.activity.driven; .cadence (R2, RB2-P4-1: N with a G5 condition; rendered only for `activitySource: chip`) | Shaped by the activity you chose. · Tempo matched to your activity. | הותאם לפעילות שבחרת. · הקצב הותאם לפעילות שלך. | 40/40 · 1/2 |
-| receipt.aim.energy, .acoustic, .instrumental, with their end words (R2: G5 condition, Kokonada's own words, never Spotify field names) | as v1 | as v1 | 16/16 |
+| receipt.aim.energy, .acoustic, .instrumental, with their end words (R2: G5 condition, Kokonada's own words, never Spotify field names; R3, CA-B2-20: written here, since no v1 source exists) | Energy (Calm · Lively) · Acoustic (Less · More) · Instrumental (Less · More) | אנרגיה (רגוע · תוסס) · אקוסטי (פחות · יותר) · אינסטרומנטלי (פחות · יותר) | 16/16 |
 | receipt.aim.brightness.fromPoints (G5 condition) | Brightness, from your points | בהירות, לפי הנקודות שלך | 30/30 · 1/2 |
 | receipt.legend.ceiling (G5 condition) | Shaded: left out of this set. | האזור המקווקו: מחוץ לסט הזה. | 36/36 · 1/2 |
 | receipt.bar.*.a11y | as v1 | as v1 | a11y |
@@ -115,7 +116,7 @@ There is no loading state. Offline shows P1's banner (not drawn over the modal's
 
 **R keys** (ReservedSlots in the batch):
 - `legal.aiDisclosure.short`, `legal.medical.disclaimer`, `legal.medical.consult` (shared). (R2) The AI key is locked to the health-consent version (items 115 and 120).
-- `receipt.basis.mood|heart|favorites` (50/50 · 2/3).
+- `receipt.basis.mood|heart|favorites` (50/50 · 2/3). (R3, DEC-194 item 125, OPS-587) `favorites` shows to the owner only. Before Spotify reaches anyone else it is removed, unless Spotify's written permission is held. T9 still fires on DEC-039.
 - `receipt.why.<whyKey>`: written new for M4, describing the music only (100/100 · 3/5).
 - `receipt.confidence.low|medium|high`, frame "How sure the reading was: {word}. It can be wrong." (60/60 · 2/3). (R2, RB2-P4-2) G5 checks that the frame does not read as a second AI disclosure that diverges from item 38's sentence.
 - `receipt.readings.sensor|healthConnect` (120/120 · 3/6).
@@ -124,7 +125,7 @@ There is no loading state. Offline shows P1's banner (not drawn over the modal's
 - `receipt.aim.tempoBand.slow|moderate|brisk`.
 - `receipt.trust` (300/300 · 7/13).
 
-**Never drawn:** a number for confidence, a state name, inferred magnitudes, Spotify-derived analysis, a match %, captions, Garmin credit, a trajectory, (R2) a "you chose" line for an activity the person did not choose.
+**Never drawn:** a number for confidence, a state name, inferred magnitudes, Spotify-derived analysis, a match %, captions, Garmin credit (R3, CA-B2-21: while ADR-0018's fence keeps Garmin Health API data out of music selection), a trajectory, (R2) a "you chose" line for an activity the person did not choose.
 
 ## 6. Components
 - **F10, planned:** AiDisclosure, MedicalDisclaimer, ReservedSlot, CoverArt, AttributionSlot, LinkBack, TrackMeta, Heading, InlineNotice, IconButton, Link, Icon.
@@ -142,6 +143,8 @@ There is no loading state. Offline shows P1's banner (not drawn over the modal's
 - **P4-15** the QA-136 dump (no line caps), plus zero `%` nodes.
 - **P4-16** the invalid-aim fuzz fixture: rows dropped, no NaN width.
 - **P4-17** (R2, RB2-P4-1) the activity source table: chip, watch with and without a grant, note, and null.
+- **P4-18** (R3, RA-121, RA-113) the heart basis: no brightness. With a current grant and a heart-shaped set that the estimate did not shape, the readings line shows and Why is absent.
+- **P4-19** (R3, RA-121) a buffered payload written before C-P4-1: read as partial.
 
 **G8:** the bars at 0, mid and max values, floor plus ceiling, bipolar; both faces, RTL, 2.0; 3:1 measured.
 

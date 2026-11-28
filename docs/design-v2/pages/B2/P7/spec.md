@@ -31,7 +31,7 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
    - **Heart rate:** Now (BLE, warm store, only while the lane runs a feed and within `LIVE_HR_MAX_AGE`; RA-62), or Latest (Health Connect, never "live"); Resting; Variability (HRV). (R2, ruling 116; RB2-P7-2) Now reads the phone's own feed only, never a server value.
    - **Sleep last night:** Deep, Light, REM, with "Night of {date} · {source}".
    - **Readiness is dropped** (BE-013; compliance).
-   - **Garmin is hidden in B2** (compliance X10, P7-E A: there is no Garmin-linked wire fact). A lab-only layout fixture proves the section: the heading with the text attribution "Garmin" beside it, above the fold at 2.0, and "Body Battery™" locked. (R2, CA-B2-12) The fixture also reserves one optional `type.ui.meta` line under the attribution for a device model, so the layout holds either way until the Garmin API Brand Guidelines PDF is read at G5. No Garmin logo (DEC-194 item 60). (R2, RA-106) In app builds, `bodyBattery` and `dailyReadiness` are dropped at parse whatever the payload holds, until `garminLinked` and ADR-0018 allow them.
+   - **Garmin is hidden in B2** (compliance X10, P7-E A: there is no Garmin-linked wire fact). A lab-only layout fixture proves the section: the heading with the text attribution "Garmin" beside it, above the fold at 2.0, and "Body Battery™" locked. (R3, CA-B2-21) The PDF is now read. The fixture renders one listing directly beside the section heading and above the fold at 2.0: "Garmin {model}" when the API supplies the model, and "Garmin" otherwise. It is never a separate meta line. That header attribution covers every row of the section, Body Battery™ included. The device model is an additive fact beside `garminLinked` (C-P7-1, T8, architect). No Garmin logo (DEC-194 item 60). (R2, RA-106) In app builds, `bodyBattery` and `dailyReadiness` are dropped at parse whatever the payload holds, until `garminLinked` and ADR-0018 allow them.
 3. 24, then `body.manageHc` (CMP-070, through a BodyPort action), only when a Health Connect source exists.
 4. 24, then the **Refresh row** (min 48): `body.updated` / `body.lastUpdated` at the start, and the text Button `body.refresh` at the end.
    - While refreshing, the button hides, and after 400 ms ProgressText `body.refreshing` replaces the age. Data stays.
@@ -50,6 +50,7 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 
 **Source line** (P7-M7, RA-76, compliance P7-C option C for the lab and the owner's cutover):
 - (R2, CA-B2-10, RA-99) "From {app} via Health Connect" only for an origin this phone read whose package is in the closed client table of known apps (C-P7-3). No PackageManager lookup, no `<queries>`, no `QUERY_ALL_PACKAGES`.
+- (R3, CA-B2-21) The closed table includes Garmin Connect, so a Garmin-origin record reads "From Garmin Connect via Health Connect", never abbreviated (BE-245 RA-4).
 - Unknown, or a package outside the table, gives "via Health Connect".
 - A package id never renders. There is never a "from" clause on BLE rows.
 
@@ -61,13 +62,14 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 | stale grant | `body.consent.stale.title` (R), same rule |
 | owed withdrawal (R2, rulings 112 and 119) | while this account's device flag for an unclear refusal is set: the no-grant state. No Health Connect read starts, no refresh read goes out, and no last-good number shows, even if the server still records a grant. |
 | renewal refused after an unclear send (R2, ruling 115) | the no-grant state; last-good data cleared, never shown |
-| insufficient access (CMP-071) | the rows read, plus `body.access.partial` (N, G5 condition). The action → P6 is a reservedPlace until P6 exists. |
+| insufficient access (CMP-071) | the rows read, plus `body.access.partial` (N, G5 condition), from the health lane's last known granted set carried to BodyPort. `bodyAdapter.ts` never calls `getGrantedPermissions` itself (R3, build note). The action → P6 is a reservedPlace until P6 exists. |
 | grant, no source (mood-only, an equal path) | EmptyState `body.empty.noSource.*`. The action → `P6.integrations` is a reservedPlace in B2. Never "Open Garmin Connect". |
 | HC only; BLE only; full; partial | rows as defined; honest-empty per null field |
 | Garmin values arriving unfenced (R2, RA-106) | no Garmin row and no Readiness |
 | stale data | ages per row |
 | refreshing | as in the Refresh row |
 | network error | InlineNotice `body.error.network` with `body.error.retry`; last data kept with its age |
+| server error or timeout (R3, RA-114, DEC-201): a 5xx (the server's consent store down included), a non-consent 403 (an HTML, proxy or WAF answer; RA-73), a 429, or a read that ended at DEC-087's `T_timeout` (RA-74) | InlineNotice `body.error.server` with `body.error.retry`; last data kept with its age. Retry honours `Retry-After`: until it passes, the retry action is not shown and focus refresh sends no read; then the action returns in one frame, with no countdown. This is never the consent state: only a `consent_*` 403 clears to the no-grant state. |
 | malformed | `body.error.malformed` with retry; last-good data or honest-empty |
 | a consent 403 / withdrawal at foreground | numbers and headline clear at once to the no-grant state (RA-73, QA-020) |
 | uid change | cleared (RA-51) |
@@ -86,6 +88,7 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 **N keys:** as v1 (`body.section.heartRate|sleep`, `body.metric.now|latest|resting|hrv|deep|light|rem`, units and their a11y, `body.live`, `body.source.*`, `body.sleep.night`, `body.headline.meta`, `body.empty.*`, `body.updated`, `body.lastUpdated`, `body.refresh`, `body.refreshing`, `body.error.*`, `body.manageHc`), with these changes:
 - **Removed:** `body.metric.readiness`; `body.empty.noSource.action` (it becomes a reservedPlace in B2).
 - **Added:** `body.access.partial`: "Some readings aren't shared with Kokonada." / "חלק מהמדידות לא משותפות עם Kokonada." (48/48 · 2/3).
+- **Added (R3, RA-114):** `body.error.server`: "Your readings didn't load." / "המדידות לא נטענו." (40/40 · 2/3). It names no consent and no cause.
 - **Lab-only and locked:** `body.section.garmin`, `body.garmin.bodyBattery`.
 
 **R keys:** `legal.aiDisclosure.short` (R2: locked to the health-consent version), `legal.medical.*`, `body.state.readAs`, `state.word.*` (no `emotional` domain), `state.fallback`, `body.confidence.*`, `body.consent.required.title`, `body.consent.stale.title`. (R2, CA-B2-11) `body.garmin.readiness` is removed: Readiness is dropped (BE-013).
@@ -100,7 +103,7 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 ## 7. Capture list
 - **P7-01** full ★⊕. **P7-02** no grant ★ (no action, an inert outline in the lab). **P7-03** stale grant.
 - **P7-04** no source ★. **P7-05** partial ★.
-- **P7-06** the Garmin layout fixture (lab only, layout proof) ★, (R2, CA-B2-12) with and without the device-model line.
+- **P7-06** the Garmin layout fixture (lab only, layout proof) ★, (R3, CA-B2-21) with the listing as "Garmin {model}" and as "Garmin", beside the heading and above the fold at 2.0.
 - **P7-07** stale ages ★. **P7-08** refreshing. **P7-09** network error ★. **P7-10** malformed.
 - **P7-11** headline fallback. **P7-12** no affect. **P7-13** legal at 2.0 ★. **P7-14** RTL numerals ★.
 - **P7-15** 320 dp. **P7-16** ≥ 600 dp.
@@ -110,6 +113,7 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 - **P7-21** zero `/\d+\s?%/` nodes. **P7-22** the legal-union pin output. **P7-23** the implausible-value fixture: honest-empty.
 - **P7-24** (R2, rulings 112, 115 and 119) owed withdrawal and a refused renewal after an unclear send: the no-grant state, zero BodyPort reads, no last-good number.
 - **P7-25** (R2, RA-106) a payload carrying `bodyBattery` and `dailyReadiness` with `garminLinked` absent: no Garmin row and no Readiness.
+- **P7-26** (R3, RA-114) server error and timeout, `-D1` and `-L1`: a 500, an HTML 403, a 429 with `Retry-After` (no retry action until it passes, then one read) and a `T_timeout` read. Each keeps the last data with its age and shows no consent state. Pin: the store table (200, consent_required, consent_stale, a 403 with HTML, a 429 with Retry-After, 500, a network error, a non-JSON body).
 
 **G8:** MetricRow (value, empty, stale, live, stacked at 2.0, RTL); StateHeadline (present at budget, absent; both faces; 2.0).
 

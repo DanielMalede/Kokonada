@@ -5,14 +5,14 @@ ONE JOB: Show what is playing (its cover, title and artist, credited to Spotify,
 **Base rules**
 - B1 §0 applies by reference. Lab scenes live under `src/design/lab/pages/P3/`.
 - Capture grammar: P1 §0.
-- HALTs (gates.json): CMP-008, CMP-022, CMP-138, and H-B2-1. (R2, rulings 110 and 117; CA-B2-01) H-B2-1 stands for Spotify for good: the Spotify adapter never emits `playback_event` or `track_skipped`, whatever DEC-039 rules. Listening-event learning applies only to a future provider whose terms allow it. `playbackEvents.ts` is pure, and a static test pins "no emit".
+- HALTs (gates.json): CMP-008, CMP-022, CMP-138, and H-B2-1. (R2, rulings 110 and 117; CA-B2-01) H-B2-1 stands for Spotify for good: the Spotify adapter never emits `playback_event` or `track_skipped`, whatever DEC-039 rules. Listening-event learning applies only to a future provider whose terms allow it. (R3, R-P3-2, CA-B2-17) No listening-event model or emitter exists in v1, and `playbackEvents.ts` is struck. The static guard (`shadow.b2Closures`) bans any `playback_event` or `track_skipped` emit.
 - Lab data is synthetic only (compliance X6, CMP-037).
 - (R2, ruling 111) No link carries a tracking parameter, a query string or a referrer. P3-23 pins exact equality.
 
 ## 1. Composition
 - **Ground only.** The one light is the cover, which is someone else's art. There is no field (two lights would clash).
 - Ink everything else. Details are start-aligned under the cover. Transport sits on the centre axis. Actions sit low.
-- P3 is pushed, with `showsNowPlaying` false: the page itself is the now-playing view.
+- P3 is pushed and sets `showsNowPlaying: true` (R3, R-P3-1: in P1's contract the strip is hidden when the flag is set), so no strip shows: the page itself is the now-playing view. The composition-root strip test pins it.
 
 ## 2. Layout at 360 dp (scrolls when it does not fit)
 1. TopBar, pushed: back and `playing.title`.
@@ -30,18 +30,19 @@ ONE JOB: Show what is playing (its cover, title and artist, credited to Spotify,
 6. 12.
 7. **Attribution row** (min 48): AttributionSlot `.m` (logo height 24, exclusion 12) at the start; LinkBack at the end. (R2, CA-B2-05) The 70 dp floor is measured on the visible mark, and the exclusion zone is half the icon's own visible height.
 8. 4.
-9. SourceTag `provider.beta` (`type.ui.meta`). (R2, RB2-P3-3) It renders only while the Spotify adapter is the active provider, so a tester on the no-provider path (item 34) never sees it.
+9. SourceTag `provider.beta` (`type.ui.meta`). (R2, RB2-P3-3) It renders only while the Spotify adapter is the active provider, so a tester on the no-provider path (item 34) never sees it. (R3, build note) The tag renders only on the Spotify adapter; the no-provider adapter's view carries `provider: 'none'`, and the page never infers it.
 10. 24.
 11. **ProgressTrack:**
     - 4 dp; fill `text.primary`, rest `line.hairline`;
     - elapsed and duration in `ui.label` tabular, LTR;
     - steps at 1 Hz from `positionClock` (QA-131): clamped to [0, duration], extrapolated only while playing (RA-79);
-    - an unknown duration gives no bar and no "of".
+    - an unknown duration gives no bar and no "of";
+    - (R3, RA-118; QA-018, QA-131) `positionClock` stops while P3 is blurred, while P4's modal covers it and while the app is in the background: 0 clock callbacks in each.
     - (R2) Compliance confirms that the stepped, read-only readout complies (CMP-016). It has no thumb, no seek, and an accessibility role that is never adjustable.
 12. 24.
 13. **Transport** (64):
     - previous 48, 24, play/pause 64 (an ink disc), 24, next 48; always LTR; glyphs never mirrored;
-    - a restricted control (compliance X4, PlayerRestrictions) keeps its slot at opacity 0, unfocusable and unpressable;
+    - a restricted control (compliance X4, PlayerRestrictions) keeps its slot at opacity 0, unfocusable and unpressable. (R3, E-P3-4) `next` maps from skip-next and `previous` from skip-prev. `toggle` is restricted only if the SDK version C-P3-5 pins exposes a pause/play flag, so the restricted play/pause case is lab-only until then;
     - (R2, RA-104) it is also out of the accessibility tree (`importantForAccessibility="no-hide-descendants"`, `accessibilityElementsHidden`, `pointerEvents="none"`). While at least one control is restricted, the line `playing.restricted.body` (`type.ui.meta`, `text.secondary`, centred) sits 8 below the transport, so the person is told why;
     - `isPlaying` comes from the command's result (RA-89).
 14. 24.
@@ -67,7 +68,7 @@ ONE JOB: Show what is playing (its cover, title and artist, credited to Spotify,
 | a pushed set the conductor may not play | never loaded (RA-54); nothing changes on P3 |
 | foreign | EmptyState `playing.foreign.*` with `playing.empty.action` → P2; no transport (QA-104) |
 | disconnected | the last item kept; InlineNotice `playing.disconnected.body` with `playing.reconnect` (non-interactive connect, RA-53) |
-| notInstalled (install probe, RA-72) | with a set: the item, no cover, LinkBack GET SPOTIFY FREE → store listing (DEC-193); without a set: EmptyState `playing.notInstalled.body` with the same action. (R2, RA-101) Without a set, the action opens exactly `market://details?id=com.spotify.music`, then the Play web page, through the item-independent export C-P3-1 lands. |
+| notInstalled (install probe, RA-72) | with a set: the item, no cover, LinkBack GET SPOTIFY FREE → store listing (DEC-193); without a set: EmptyState `playing.notInstalled.body` with the same action. (R2, RA-101) Without a set, the action opens exactly `market://details?id=com.spotify.music`, then the Play web page. The page calls `PlaybackPort.openStoreListing()`, and only the adapter imports C-P3-1's `openSpotifyStoreListingAlone()` (R3, build note). |
 | needsSignIn | EmptyState `playing.needsSignIn.body` with `playing.signIn` (the only interactive authorize) |
 | noProvider | EmptyState `playing.noProvider.body` with an action → `P6.integrations` (inert in the lab) |
 | nothing playing | EmptyState `playing.empty.title` with an action → P2; zero requests |
@@ -79,7 +80,7 @@ ONE JOB: Show what is playing (its cover, title and artist, credited to Spotify,
 
 **Up Next sheet** (`UpNextSheet.tsx`; it fades in place):
 1. Header: `playing.upNext.title` and close.
-2. A **now-playing row**: cover 48, title and artist, AttributionSlot `.s`, LinkBack. It keeps the cover, metadata and attribution visible inside the overlay (compliance X3; CMP-002).
+2. A **now-playing row**: cover 48, title and artist, AttributionSlot `.s`, LinkBack. It keeps the cover, metadata and attribution visible inside the overlay (compliance X3; CMP-002). (R3, CA-B2-19) It is pinned above the scrolling TrackRows, so Spotify metadata never sits in view without the attribution (Policy II.4.1, X2). G8 checks it.
 3. TrackRows (min 72):
    - only rows whose URI parses as a Spotify track (RA-77);
    - each with its own LinkBack;
@@ -125,11 +126,11 @@ ONE JOB: Show what is playing (its cover, title and artist, credited to Spotify,
 | playing.coverFailed.body; .retry | The cover didn't load, so playback is paused. · Try again | העטיפה לא נטענה, ולכן הניגון הושהה. · לנסות שוב | 52/52 · 2/3; 12 |
 | strip.coverFailed | Paused · cover didn't load | מושהה · העטיפה לא נטענה | 1 line (E1) |
 | track.unknownTitle; .unknownArtist | Untitled song · Unknown artist | שיר ללא שם · אמן לא ידוע | 20/20 |
-| playing.restricted.body (R2, RA-104; G5 words for compliance) | Spotify doesn't allow some controls for this song. | Spotify לא מאפשר חלק מהפקדים בשיר הזה. | 52/52 · 2/3 |
+| playing.restricted.body (R2, RA-104; G5 words for compliance; R3, CA-B2-18: restrictions can be account-level, and the line never speaks for Spotify) | Some controls aren't available right now. | חלק מהפקדים לא זמינים כרגע. | 52/52 · 2/3 |
 
 - If CA-B2-06's G11P result moves the installed branch to `spotify:track:<id>`, `playing.title.hint` and `playing.cover.hint` read "Opens this song in Spotify" / "פתיחת השיר ב-Spotify" on that branch (R2).
 - **Locked:** OPEN SPOTIFY, GET SPOTIFY FREE, "Spotify".
-- **G5 words:** `provider.beta`. (R2, RB2-P3-3 and compliance's advice) PROPOSAL "Playing through Spotify is in testing." (40/40, 1/2). It no longer says "for invited testers", which is untrue under item 34, and it does not imply that Spotify runs the beta. It is not T11.
+- **G5 words:** `provider.beta`. (R2, RB2-P3-3 and compliance's advice) PROPOSAL "Playing through Spotify is in testing." (40/40, 1/2); (R3, CA-B2-18) HE "הניגון דרך Spotify נמצא בבדיקה.", with the same subject. It no longer says "for invited testers", which is untrue under item 34, and it does not imply that Spotify runs the beta. It is not T11.
 - **No R strings.** P3-M1: no health, mood or effect words.
 - **Never drawn:** seek or scrub, Up Next covers, captions, tempo or energy, auto-continue, visuals synced to the music, our own media notification.
 
@@ -150,7 +151,7 @@ ONE JOB: Show what is playing (its cover, title and artist, credited to Spotify,
 - **P3-22** art pixels identical over 5 s.
 - **P3-23** port command log:
   - zero play commands and zero interactive authorizes unless pressed;
-  - **zero `playback_event`** (H-B2-1);
+  - **zero `playback_event` and zero `track_skipped`** (H-B2-1; R3, CA-B2-17);
   - the LinkBack, title and cover URIs byte-equal to the expected ones for installed and not installed, with no query string (R2, ruling 111);
   - a restricted control hidden.
 - **P3-24** the red synthetic cover against the never-red mask (masked, it passes; unmasked, it fails), with the mask rects in the manifest.
