@@ -2,7 +2,7 @@
 // grid. The SVG files are the source of truth (the designer's F10 inventory: one set on a 24 grid with a 1.5 stroke);
 // src/design/v2 imports nothing outside itself, so this module mirrors them, and __tests__/iconSet.test.ts parses every
 // file and fails when the two differ. A generator emit replaces this hand-kept mirror when DT-10's measured renderer is
-// chosen (UI-361).
+// chosen (UI-371).
 //
 // The subset (what the Icon can draw): a line, a polyline, a stroked circle (ring), a filled circle (dot) and one upper
 // semicircle (arc). Every stroke is the icon.stroke token with round caps and joins; a dot has no stroke.

@@ -5,7 +5,7 @@
 //     rule) and no new native dependency. A segment is a bar the stroke thick whose round ends sit on the source's end
 //     points, so a polyline's joins are round; a ring is a bordered circle; an arc is the top half of one, clipped at its
 //     diameter, with a round cap on each end. The stroke stays icon.stroke at every size; the geometry scales by size ÷
-//     grid. DT-10's measured choice of renderer (an icon font, react-native-svg) is still owed (UI-361): this file is the
+//     grid. DT-10's measured choice of renderer (an icon font, react-native-svg) is still owed (UI-371): this file is the
 //     one place that changes.
 //   · Ink: a text token by tone (text.primary by default), or a caller's own colour token (the nav's nav.* inks). Never a
 //     literal.
