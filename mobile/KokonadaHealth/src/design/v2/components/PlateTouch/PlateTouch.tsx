@@ -3,11 +3,13 @@
 //   · Touch: a tap, or a drag released on the plate, places at its end; a tap on the latest bead's 48 dp target
 //     removes it, and only the latest is removable (DSN-012). The surface is the plate grown by the margin a rim
 //     bead's target reaches past the plate (plateTouchModel.ts), so the target's rendered bounds are touchable
-//     wherever the bead sits (QA-028). A scroll view may take a touch over, so a vertical drag scrolls (LEDGER §6);
+//     wherever the bead sits (QA-028), and its view HIT_EDGE further, so Android's half-open box never cuts the reach.
+//     A scroll view may take a touch over, so a vertical drag scrolls (LEDGER §6);
 //     a second finger cancels. Built on React Native's responder system: no gesture-handler root is needed.
 //   · The point: the page's screenToCircumplex (wheelGeometry.ts), passed in as toPoint and handed the plate's
 //     wheelLayout, maps the touch's end (QA-087, DSN-025: never mirrored or reimplemented in v2).
-//   · TalkBack (ruling 9): the latest bead is a 48 dp button whose activate removes it; it is the plate's last node. The
+//   · TalkBack (ruling 9): the latest bead is a 48 dp button whose activate removes it; it is the plate's last node: the
+//     surface is the plate's latest slot (Plate/readingOrder.ts), the slot with the lowest top, never flattened. The
 //     plate's own node is PlateEntry, the list's button, first among the plate's children. When Remove leaves no tap,
 //     focus moves to it first (its handle, passed in as entry), so the screen reader never loses its place.
 //   · Haptics: place, replace (a placement on a full plate) and remove, through the page's haptics port (F8),
@@ -22,6 +24,7 @@ import React, { useRef } from 'react';
 import { StyleSheet, View, type AccessibilityActionEvent, type GestureResponderEvent } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { pointToLocal, wheelLayout, type PlateGeometry, type PlatePoint, type PlateWheelLayout } from '../Plate/geometry.ts';
+import { plateSlot } from '../Plate/readingOrder.ts';
 import type { PlateEntryHandle } from './PlateEntry.tsx';
 import { hapticAllowed, hapticFor, touchIntent, touchSurface, type Local, type PlateHapticEvent, type TouchIntent } from './plateTouchModel.ts';
 
@@ -60,7 +63,8 @@ interface Gesture {
 export function PlateTouch({ plate, taps, toPoint, onPlace, onRemoveLatest, haptics, inert, entry, latestLabel, removeLabel }: PlateTouchProps) {
   const tokens = useTokens();
   const surface = touchSurface(tokens, plate);
-  const m = surface.margin;
+  const m = surface.outset;
+  const slot = plateSlot(tokens, plate, 'latest');
   const latest = taps.length > 0 ? taps[taps.length - 1] : null;
 
   const gesture = useRef<Gesture | null>(null);
@@ -79,7 +83,7 @@ export function PlateTouch({ plate, taps, toPoint, onPlace, onRemoveLatest, hapt
     else onPlace(place(intent.at));
   };
 
-  /** The touch's spot in the plate box: the surface is the box grown by the margin on every side. */
+  /** The touch's spot in the plate box: the surface is the box grown by its outset on every side. */
   const local = (e: GestureResponderEvent): Local => ({ x: e.nativeEvent.locationX - m, y: e.nativeEvent.locationY - m });
   const onResponderGrant = (e: GestureResponderEvent) => {
     gesture.current = { start: local(e), cancelled: e.nativeEvent.touches.length > 1 };
@@ -111,10 +115,11 @@ export function PlateTouch({ plate, taps, toPoint, onPlace, onRemoveLatest, hapt
   return (
     <View
       testID="hero.plate.touch"
+      collapsable={false}
       accessible={false}
       importantForAccessibility={inert ? 'no-hide-descendants' : 'auto'}
       accessibilityElementsHidden={inert}
-      style={[styles.surface, { left: -m, top: -m, width: surface.size, height: surface.size }]}
+      style={[styles.surface, slot]}
       onStartShouldSetResponder={() => !inert}
       onResponderTerminationRequest={() => true}
       onResponderGrant={onResponderGrant}
