@@ -65,7 +65,6 @@ jest.mock('../../v2/field/effect.ts', () => ({
 
 import { screenToCircumplex } from '../../../experience/wheel/wheelGeometry';
 import { BeadLayer } from '../../v2/components/Bead/BeadLayer';
-import { beadOpacityAt } from '../../v2/components/Bead/beadTimeline';
 import { CommitCTA } from '../../v2/components/CommitCTA/CommitCTA';
 import { Plate } from '../../v2/components/Plate/Plate';
 import { PlateEntry } from '../../v2/components/PlateTouch/PlateEntry';
@@ -82,7 +81,12 @@ import type { LabParams } from '../params';
 import { ProbeRegistry } from '../probe/Probe';
 import { SCENES } from '../scenes';
 import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../scenes/FieldScene';
-import { HERO_COPY, HERO_FONTS, HERO_SCENE_PROBES, HeroScene, heroScene } from '../scenes/HeroScene';
+import {
+  HERO_CATALOGS, HERO_COPY, HERO_COPY_SPEC, HERO_FONTS, HERO_HE_CATALOG, HERO_KNOCK_TAPS, HERO_PAIR_TAPS, HERO_SCENE_PROBES, HERO_TIMED_POINT, HERO_TIMED_SCHEDULE, HeroScene, busyWait, heroInitial, heroScene, heroTimeline,
+} from '../scenes/HeroScene';
+import { plateGeometry, pointToLocal } from '../../v2/components/Plate/geometry';
+import { DIRECTIONS } from '../../v2/tokens/tokens.generated';
+import { checkCopy } from '../../v2/copy/CopyPort';
 import { ShaderReportContext, type ShaderReport } from '../shaderReport';
 import { drawnFaces } from './__fixtures__/drawnFaces';
 import { labMounts } from './__fixtures__/labMounts';
@@ -93,13 +97,13 @@ const mounts = labMounts();
 const W = 411;
 const H = 914;
 const clock = { t: { value: 0 } } as never;
-const paramsOf = (scene: string): LabParams => ({ run: 'r', scene, clock: 'fixed', t: 0, stepMs: 0, frames: 3 });
+const paramsOf = (scene: string, dials: Partial<LabParams> = {}): LabParams => ({ run: 'r', scene, clock: 'fixed', t: 0, stepMs: 0, frames: 3, ...dials });
 /** A device setting that has answered `on` and never changes. */
 const answered = (on: boolean) => ({ read: () => Promise.resolve(on), subscribe: () => () => {} });
 const MOTION_ON: MotionPorts = { reduceMotion: answered(false), powerSave: answered(false) };
 const REDUCED: MotionPorts = { reduceMotion: answered(true), powerSave: answered(false) };
 
-async function mount(scene: string, ports: MotionPorts = MOTION_ON) {
+async function mount(scene: string, ports: MotionPorts = MOTION_ON, dials: Partial<LabParams> = {}) {
   const shader: ShaderReport[] = [];
   const facts: SceneFacts[] = [];
   let r!: ReactTestRenderer.ReactTestRenderer;
@@ -109,7 +113,7 @@ async function mount(scene: string, ports: MotionPorts = MOTION_ON) {
         <ShaderReportContext.Provider value={(x) => { shader.push(x); }}>
           <SceneFactsContext.Provider value={(x) => { facts.push(x); }}>
             <LabMotionPortsContext.Provider value={ports}>
-              <HeroScene clock={clock} t={0} params={paramsOf(scene)} />
+              <HeroScene clock={clock} t={0} params={paramsOf(scene, dials)} />
             </LabMotionPortsContext.Provider>
           </SceneFactsContext.Provider>
         </ShaderReportContext.Provider>
@@ -127,6 +131,10 @@ async function mount(scene: string, ports: MotionPorts = MOTION_ON) {
 }
 
 const IDS = ['dark', 'light'].flatMap((face) => ['three', 'empty'].flatMap((taps) => ['latin', 'hebrew'].map((script) => `hero.abyss.${face}.${taps}.${script}`)));
+/** Every hero id: the faces × the taps (three, empty, G8 round 2's knock, seam, timed, knocktimed and pairtimed) × the scripts, each plain and with the outline dial. */
+const ALL_IDS = ['dark', 'light'].flatMap((face) => ['three', 'empty', 'knock', 'seam', 'timed', 'knocktimed', 'pairtimed'].flatMap((taps) => ['latin', 'hebrew'].flatMap((script) => [
+  `hero.abyss.${face}.${taps}.${script}`, `hero.abyss.${face}.${taps}.${script}.outline`,
+])));
 
 beforeEach(() => {
   mockUi.timestamp = 0;
@@ -136,17 +144,20 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('the hero scenes', () => {
-  it('are Abyss × {dark, light} × {three, empty} × {latin, hebrew}: eight HeroScenes, the stage and the plate their probes', () => {
+  it('are Abyss × {dark, light} × {three, empty, knock, seam, timed, knocktimed, pairtimed} × {latin, hebrew} × {plain, outline}: 56 HeroScenes, the stage and the plate their probes', () => {
     const hero = Object.keys(SCENES).filter((id) => id.startsWith('hero.')).sort();
-    expect(hero).toEqual([...IDS].sort());
-    for (const id of IDS) {
+    expect(hero).toHaveLength(56);
+    expect(hero).toEqual([...ALL_IDS].sort());
+    for (const id of ALL_IDS) {
       expect([id, SCENES[id].Component, SCENES[id].probes, SCENES[id].fonts]).toEqual([id, HeroScene, HERO_SCENE_PROBES, HERO_FONTS]);
       expect(SCENES[id].periodMs).toBe(BASE.field.clock.T);
       // The rim words are Skia text in the bundled faces: LabRoot mounts the typeface provider, and READY waits for it (F6).
       expect([id, SCENES[id].typefaces]).toEqual([id, true]);
     }
     expect(HERO_SCENE_PROBES).toEqual(['stage', 'plate']);
-    expect(heroScene('hero.abyss.light.empty.hebrew')).toEqual({ face: 'light', taps: 'empty', script: 'hebrew' });
+    expect(heroScene('hero.abyss.light.empty.hebrew')).toEqual({ face: 'light', taps: 'empty', script: 'hebrew', outline: false });
+    expect(heroScene('hero.abyss.dark.knock.latin.outline')).toEqual({ face: 'dark', taps: 'knock', script: 'latin', outline: true });
+    expect(() => heroScene('hero.abyss.dark.three.latin.outlines')).toThrow('is not a lab hero scene');
     expect(() => heroScene('hero.abyss.dusk.three.latin')).toThrow('"hero.abyss.dusk.three.latin" is not a lab hero scene');
   });
 
@@ -185,7 +196,10 @@ describe('a hero scene before and after its view has a size', () => {
     // One bead presence (ruling 2): the beads BeadLayer draws are the beads the rim words knock out, on the bead model's clock.
     const beads = h.props(BeadLayer).beads;
     expect(beads.map((b) => b.point)).toEqual(field.taps);
-    expect(h.props(RimLabels)).toMatchObject({ diameter: 2 * layout.radius, fontScale: layout.fontScale, beadOpacity: beadOpacityAt });
+    expect(h.props(RimLabels)).toMatchObject({ diameter: 2 * layout.radius, fontScale: layout.fontScale });
+    // One presence, one clock (UI-320): the rim words read the very looks the beads draw.
+    expect(h.props(RimLabels).looks).toBe(h.props(BeadLayer).looks);
+    expect(h.props(RimLabels).looks).toEqual({ value: {} });
     expect(h.props(RimLabels).beads).toBe(beads);
     expect(h.props(BeadLayer).plate.diameter).toBe(2 * layout.radius);
     expect(h.props(PlateTouch)).toMatchObject({ taps: field.taps, toPoint: screenToCircumplex, inert: false });
@@ -206,10 +220,31 @@ describe('a hero scene before and after its view has a size', () => {
     h.layout();
     const copy = HERO_COPY[script];
     expect(h.props(RimLabels)).toMatchObject({ words: copy.words, a11y: copy.a11y, script });
-    expect(h.props(Well)).toMatchObject({ hint: copy.hint, script });
-    expect(h.props(CommitCTA).label).toBe(copy.cta);
     expect(h.props(PlateEntry)).toMatchObject({ label: copy.plateLabel, hint: copy.plateHint });
     expect(h.props(PlateTouch)).toMatchObject({ latestLabel: copy.latestLabel, removeLabel: copy.removeLabel });
+  });
+
+  // The hint and the label are keyed copy (B1 specs, the designer's revision of 2026-11-24): onboarding.plate.hint and
+  // onboarding.continue, two N keys. In Latin they come through the copy port (useCopy under the scene's CopyProvider); the
+  // port resolves in en alone until Hebrew joins it (D4-B), so the Hebrew scene reads the same keys from the lab's he table.
+  it.each([
+    ['latin', 'Tap the plate to place a point.', 'Continue'],
+    ['hebrew', 'אפשר לגעת בלוח כדי לסמן נקודה.', 'המשך'],
+  ] as const)('draws the %s hint and label from their keys, onboarding.plate.hint and onboarding.continue', async (script, hint, label) => {
+    const h = await mount(`hero.abyss.light.empty.${script}`);
+    h.layout();
+    expect(h.props(Well)).toMatchObject({ hint, script });
+    expect(h.props(CommitCTA).label).toBe(label);
+    // UI-341: the scene names the CTA's script, as it does the Well's; the label's letters never decide it.
+    expect(h.props(CommitCTA).script).toBe(script);
+  });
+
+  it('holds its keyed copy as the port checks it: two N keys, en text for each, and he text for exactly the same keys', () => {
+    expect(HERO_COPY_SPEC).toEqual({ 'onboarding.plate.hint': { class: 'N' }, 'onboarding.continue': { class: 'N' } });
+    expect(checkCopy(HERO_COPY_SPEC, HERO_CATALOGS)).toEqual([]);
+    expect(Object.keys(HERO_HE_CATALOG).sort()).toEqual(Object.keys(HERO_CATALOGS.en).sort());
+    expect(Object.keys(HERO_COPY.latin)).not.toContain('hint');
+    expect(Object.keys(HERO_COPY.hebrew)).not.toContain('cta');
   });
 
   it.each(IDS)('%s draws its text in exactly the faces it declares, once laid out, as Android draws them', async (id) => {
@@ -328,5 +363,242 @@ describe('what it tells LabRoot', () => {
       // The beads take the tier through the scene's presence (useBeadPresence), not as a BeadLayer prop.
       expect([h.props(FieldView).tier, h.props(Well).tier, h.props(CommitCTA).tier]).toEqual([tier, tier, tier]);
     }
+  });
+});
+
+// G8 round 2 (the designer's REVISE for evidence): scenes the captures need, all synthetic, all lab-only.
+describe('the round-2 evidence scenes', () => {
+  const layout = heroLayout('abyss', W, H, 1);
+  const g = plateGeometry({ base: BASE, direction: DIRECTIONS.abyss } as never, 2 * layout.radius, 1);
+  const reach = g.beadRadius + BASE.plate.labelBand.knockoutGap;
+  /** The point on the ring's centre line where a word is anchored (arc.ts: top at -90 degrees, left at 180). */
+  const anchor = (theta: number) => ({ x: g.centre[0] + g.ringMid * Math.cos(theta), y: g.centre[1] + g.ringMid * Math.sin(theta) });
+
+  it('knock: a bead on the top word (More energy) and then one on the left word (Unpleasant), each within the knock-out reach of its anchor', () => {
+    expect(heroInitial('knock').taps).toEqual(HERO_KNOCK_TAPS);
+    const [top, left] = HERO_KNOCK_TAPS.map((p) => pointToLocal(p, g));
+    expect(Math.hypot(top.x - anchor(-Math.PI / 2).x, top.y - anchor(-Math.PI / 2).y)).toBeLessThanOrEqual(reach);
+    expect(Math.hypot(left.x - anchor(Math.PI).x, left.y - anchor(Math.PI).y)).toBeLessThanOrEqual(reach);
+    expect(HERO_KNOCK_TAPS).toHaveLength(2);
+  });
+
+  it("seam: the token scene's two beads beside 12 o'clock, the intense one (left of 12) placed last, so it is the latest", () => {
+    const seam = heroTaps('seam');
+    expect(seam).toHaveLength(2);
+    const taps = heroInitial('seam').taps;
+    expect([...taps].sort((a, b) => a.x - b.x)).toEqual([...seam].sort((a, b) => a.x - b.x));
+    expect(taps[taps.length - 1].x).toBeLessThan(0);
+    expect(taps[0].x).toBeGreaterThan(0);
+  });
+
+  // The entrance with no tap (G8 round 2, entrance/: the tap stalls the emulator's screen longer than press + respond, so
+  // the grey step and the colour after it were never seen): the scene places the bead on a timer from its stage's mount,
+  // through the very callback a touch uses, and takes it away and places it again, so one recording holds several.
+  it('timed: starts empty; on its schedule a bead enters at round 2’s entrance spot, leaves, and enters again, through the page’s own callbacks with no touch', async () => {
+    jest.useFakeTimers();
+    try {
+      const h = await mount('hero.abyss.dark.timed.latin');
+      h.layout();
+      expect(heroInitial('timed').taps).toEqual([]);
+      expect(h.props(BeadLayer).beads).toEqual([]);
+      let at = 0;
+      const until = (ms: number) => {
+        act(() => {
+          jest.advanceTimersByTime(ms - at);
+        });
+        at = ms;
+      };
+      const seen: string[] = [];
+      for (const [ms, action] of HERO_TIMED_SCHEDULE) {
+        until(ms - 1);
+        const before = h.props(BeadLayer).beads.filter((b) => !b.leaving).length;
+        until(ms);
+        const live = h.props(BeadLayer).beads.filter((b) => !b.leaving);
+        seen.push(`${ms} ${action} ${before}→${live.length}`);
+        if (action === 'place') {
+          expect(live).toHaveLength(1);
+          expect(live[0].point).toEqual(HERO_TIMED_POINT);
+          // An entrance, not a bead shown whole: it plays the grey step and then the colour.
+          expect(live[0].placedAt).not.toBeNull();
+        } else {
+          expect(live).toHaveLength(0);
+        }
+      }
+      expect(seen).toEqual(HERO_TIMED_SCHEDULE.map(([ms, action]) => `${ms} ${action} ${action === 'place' ? '0→1' : '1→0'}`));
+      expect(HERO_TIMED_SCHEDULE.filter(([, a]) => a === 'place').length).toBeGreaterThanOrEqual(3);
+      // The field, the touch layer and the beads read the same taps: the page's own state.
+      expect(h.props(PlateTouch).taps).toEqual(h.props(FieldView).taps);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('timed: its bead is round 2’s entrance tap, (306, 1066) px on that device’s plate (centre (540, 1300), R 435 px), intense', () => {
+    expect(HERO_TIMED_POINT.x).toBeCloseTo((306 - 540) / 435, 2);
+    expect(HERO_TIMED_POINT.y).toBeCloseTo(-(1066 - 1300) / 435, 2);
+  });
+
+  // UI-320 and UI-321 (the architect's device protocol, 2026-11-26): removals and entrances with no touch, on a loop, so
+  // one recording holds many; `stall` forces the lateness and `beadTimeScale` stretches the motion and the schedule with it.
+  describe('the timed knock scenes and their dials', () => {
+    const run = async (scene: string, dials: Partial<LabParams>, untilMs: number) => {
+      const h = await mount(scene, MOTION_ON, dials);
+      h.layout();
+      const seen: string[] = [];
+      let last = JSON.stringify(h.props(PlateTouch).taps);
+      for (let ms = 0; ms < untilMs; ms += 50) {
+        act(() => {
+          jest.advanceTimersByTime(50);
+        });
+        const now = JSON.stringify(h.props(PlateTouch).taps);
+        if (now !== last) seen.push(`${ms + 50} ${(h.props(PlateTouch).taps as readonly unknown[]).length}`);
+        last = now;
+      }
+      return { h, seen };
+    };
+
+    it('knocktimed: on a loop, a bead on the top word enters and leaves, then one on the left word, alone on the plate each time', async () => {
+      jest.useFakeTimers();
+      try {
+        const plan = heroTimeline('knocktimed', 1)!;
+        expect(plan.steps.map(([, action, point]) => [action, point])).toEqual([['place', HERO_KNOCK_TAPS[0]], ['remove', HERO_KNOCK_TAPS[0]], ['place', HERO_KNOCK_TAPS[1]], ['remove', HERO_KNOCK_TAPS[1]]]);
+        expect(plan.period).not.toBeNull();
+        expect(heroInitial('knocktimed').taps).toEqual([]);
+        const { seen } = await run('hero.abyss.dark.knocktimed.latin', {}, plan.start + 2 * plan.period! + 100);
+        const want = [0, 1].flatMap((cycle) => plan.steps.map(([ms, action]) => `${plan.start + cycle * plan.period! + ms} ${action === 'place' ? 1 : 0}`));
+        expect(seen.slice(0, want.length)).toEqual(want);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('each step waits out the motion before it at every time scale: an entrance and its stall before a removal, an exit and its stall before the next placement', () => {
+      for (const taps of ['timed', 'knocktimed'] as const) {
+        for (const scale of [1, 8, 16]) {
+          const plan = heroTimeline(taps, scale)!;
+          const gaps = plan.steps.slice(1).map(([ms], i) => ms - plan.steps[i][0]);
+          if (plan.period !== null) gaps.push(plan.period - plan.steps[plan.steps.length - 1][0]);
+          // motion.settle, the longest a bead's entrance runs, stretched, and room for the largest stall and a frame gap.
+          for (const gap of gaps) expect([taps, scale, gap >= BASE.motion.settle.duration * scale + 500]).toEqual([taps, scale, true]);
+        }
+      }
+      expect(heroTimeline('timed', 1)!.steps.map(([ms, action]) => [heroTimeline('timed', 1)!.start + ms, action])).toEqual(HERO_TIMED_SCHEDULE.map(([ms, action]) => [ms, action]));
+      expect(heroTimeline('three', 1)).toBeNull();
+    });
+
+    it('pairtimed: two beads within one reach of the top word’s letters between them; one leaves beside the live other, then both leave, the second while the first is still going', () => {
+      const [a, b] = HERO_PAIR_TAPS.map((p) => pointToLocal(p, g));
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeLessThan(2 * reach);
+      // Apart enough to tell them from each other on a capture: their discs do not touch.
+      expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(2 * g.beadRadius);
+      for (const c of [a, b]) expect(Math.abs(Math.hypot(c.x - g.centre[0], c.y - g.centre[1]) - g.ringMid)).toBeLessThan(1);
+      for (const scale of [1, 8]) {
+        const plan = heroTimeline('pairtimed', scale)!;
+        expect(plan.steps.map(([, action, point]) => [action, point])).toEqual([
+          ['place', HERO_PAIR_TAPS[0]], ['place', HERO_PAIR_TAPS[1]], ['remove', HERO_PAIR_TAPS[1]],
+          ['place', HERO_PAIR_TAPS[1]], ['remove', HERO_PAIR_TAPS[1]], ['remove', HERO_PAIR_TAPS[0]],
+        ]);
+        // The last two removals overlap: the second starts inside the first one's exit (press + respond, stretched).
+        const between = plan.steps[5][0] - plan.steps[4][0];
+        expect(between).toBeGreaterThan(0);
+        expect(between).toBeLessThan((BASE.motion.press.duration + BASE.motion.respond.duration) * scale * 0.5);
+      }
+    });
+
+    it('beadTimeScale stretches the schedule: the same steps, further apart', () => {
+      const one = heroTimeline('knocktimed', 1)!;
+      const eight = heroTimeline('knocktimed', 8)!;
+      expect(eight.steps.map(([, action]) => action)).toEqual(one.steps.map(([, action]) => action));
+      expect(eight.period!).toBeGreaterThan(3 * one.period!);
+    });
+
+    it('beadTimeScale reaches the beads’ driver: a removal takes press + respond at 1, and that many times longer at the dial', async () => {
+      const exit = BASE.motion.press.duration + BASE.motion.respond.duration;
+      const framesUntilGone = async (dials: Partial<LabParams>) => {
+        const h = await mount('hero.abyss.dark.three.latin', MOTION_ON, dials);
+        h.layout();
+        act(() => h.props(PlateTouch).onRemoveLatest());
+        expect(h.props(BeadLayer).beads.filter((b) => b.leaving)).toHaveLength(1);
+        let n = 0;
+        while (h.props(BeadLayer).beads.some((b) => b.leaving) && n < 2000) {
+          h.frames(1);
+          n += 1;
+        }
+        return n;
+      };
+      // Fake timers hold the JS clock still, so no commit is late and nothing is compressed: the counts are exact.
+      jest.useFakeTimers();
+      try {
+        const plain = await framesUntilGone({});
+        const slow = await framesUntilGone({ beadTimeScale: 8 });
+        // 16 ms a frame, the first one starting the clock.
+        expect(plain).toBe(Math.ceil(exit / 16) + 1);
+        expect(slow).toBe(Math.ceil((8 * exit) / 16) + 1);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('busyWait holds the JS thread until the clock has moved the ms asked, and not at all for 0 or less', () => {
+      const clockOf = () => {
+        const c = { now: 1000, reads: 0, read: () => { c.reads += 1; c.now += 7; return c.now; } };
+        return c;
+      };
+      const waited = clockOf();
+      busyWait(300, waited.read);
+      expect(waited.now).toBeGreaterThanOrEqual(1007 + 300);
+      expect(waited.now).toBeLessThan(1007 + 300 + 7);
+      for (const ms of [0, -5, Number.NaN]) {
+        const idle = clockOf();
+        busyWait(ms, idle.read);
+        expect([ms, idle.reads]).toEqual([ms, 0]);
+      }
+    });
+
+    it('stall: every change of the taps holds the JS thread that long in its commit; the mount and a re-render with the same taps do not', async () => {
+      // The timers are fake, so no motion the placement starts outlives the test; the clock the stall reads is the real one.
+      // A stall long enough that a loaded machine's ordinary commit (tens of ms) cannot be taken for one.
+      const STALL = 300;
+      jest.useFakeTimers({ doNotFake: ['performance'] });
+      try {
+        const h = await mount('hero.abyss.dark.empty.latin', MOTION_ON, { stall: STALL });
+        const t0 = performance.now();
+        h.layout();
+        expect(performance.now() - t0).toBeLessThan(STALL);
+        const t1 = performance.now();
+        act(() => h.props(PlateTouch).onPlace({ x: 0.2, y: 0.2 }));
+        expect(performance.now() - t1).toBeGreaterThanOrEqual(STALL);
+        const t2 = performance.now();
+        act(() => h.props(CommitCTA).onCommit());
+        expect(performance.now() - t2).toBeLessThan(STALL);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
+
+  const outlines = (h: Awaited<ReturnType<typeof mount>>) => h.r.root.findAll((n) => typeof n.type !== 'string' && n.props.testID === 'hero.lab.outline');
+
+  it("the outline dial draws the label band's inner and outer edges, ringInner and R, as 1 px strokes, hidden from TalkBack and from touch", async () => {
+    const h = await mount('hero.abyss.dark.three.hebrew.outline');
+    h.layout();
+    const [canvas] = outlines(h);
+    expect(canvas.props).toMatchObject({ pointerEvents: 'none', accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' });
+    // Its two circles, the inner edge then the outer (Skia's Circle takes no testID: read the canvas's own children).
+    const circles = React.Children.toArray(canvas.props.children) as React.ReactElement<Record<string, unknown>>[];
+    const plate = h.props(BeadLayer).plate;
+    expect(circles.map((c) => [c.props.cx, c.props.cy, c.props.r, c.props.style, c.props.strokeWidth])).toEqual([
+      [plate.centre[0], plate.centre[1], plate.ringInner, 'stroke', 1 / 2.625],
+      [plate.centre[0], plate.centre[1], plate.radius, 'stroke', 1 / 2.625],
+    ]);
+    // Over the words and under the beads.
+    const layers = React.Children.toArray(h.props(Plate).children) as React.ReactElement[];
+    expect(layers.map((l) => l.type)).toEqual([PlateEntry, RimLabels, expect.anything(), BeadLayer, PlateTouch]);
+  });
+
+  it('a plain id has no outline', async () => {
+    const h = await mount('hero.abyss.dark.three.hebrew');
+    h.layout();
+    expect(outlines(h)).toEqual([]);
   });
 });
