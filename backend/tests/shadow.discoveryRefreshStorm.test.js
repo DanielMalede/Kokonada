@@ -32,6 +32,18 @@ jest.mock('../app/config/redis', () => {
   return { getRedis: jest.fn(() => fake), createConnection: jest.fn(), __fake: fake };
 });
 
+// OPS-587: generation reads musicProfileView.withoutSpotifyTaste (after withoutYoutube), which since no profile is built from
+// Spotify data leaves every stored Spotify taste empty, so the refresh would never send and the
+// storm bounds below could not be exercised. They pin the refresh machinery for a profile that has
+// a taste, so that view passes the profile through by default; the tests marked OPS-587 switch the
+// real view on (`useRealView`) to pin that a stored Spotify taste sends nothing (BE-312). A plain
+// switch, not a jest.fn, so afterEach's restoreAllMocks cannot reset it.
+jest.mock('../app/services/musicProfileView', () => {
+  const real = jest.requireActual('../app/services/musicProfileView');
+  const control = { real: false };
+  return { ...real, withoutSpotifyTaste: (p) => (control.real ? real.withoutSpotifyTaste(p) : p), __control: control };
+});
+
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose     = require('mongoose');
 const axios        = require('axios');
@@ -41,6 +53,11 @@ const spotify      = require('../app/services/spotify');
 const handler      = require('../app/sockets/biometricHandler');
 const { spotifyDisconnect } = require('../app/controllers/integrationsController');
 const { __fake: redis } = require('../app/config/redis');
+const viewControl = require('../app/services/musicProfileView').__control;
+function useRealView() {
+  beforeEach(() => { viewControl.real = true; });
+  afterEach(() => { viewControl.real = false; });
+}
 
 jest.setTimeout(120000);
 
@@ -359,22 +376,26 @@ describe('the refresh sends nothing when it has nothing to ask (RA-4)', () => {
 // ── RA-1 (3): the profile read is projected to what the refresh uses ─────────────────────────────
 
 describe('the refresh reads only the profile fields it uses', () => {
-  it('projects the read, and the projected profile still drops a YouTube row before the query', async () => {
+  useRealView();
+
+  it('projects the read, and the projected profile drops the YouTube and the Spotify rows before the query (OPS-587)', async () => {
     const userId = await seedUser({
       profile: {
-        // the stored top genres lead with a YouTube-derived one; withoutYoutube re-derives them
+        // the stored top genres lead with a YouTube-derived one, then Spotify-derived ones
         topGenres: ['yt-genre', 'pop', 'indie'],
         topArtists: ['A', 'B'],
         genreSet: ['pop', 'yt-genre'],
+        knownArtistIds: ['art-fam1'],
         library: [
           { id: 'yt1', provider: 'youtube_music', name: 'Video', artist: 'YT Artist', genres: ['yt-genre'], uri: 'youtube:yt1' },
           // known as YouTube by its provider alone (no youtube: key), so the projection must keep provider
           { id: 'yt2', provider: 'youtube_music', name: 'Video 2', artist: 'YT Artist', genres: ['yt-genre'] },
           { id: 'yt3', provider: 'youtube_music', name: 'Video 3', artist: 'YT Artist', genres: ['yt-genre'] },
-          { id: 'fam1', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop', 'indie'], uri: 'spotify:track:fam1', affinity: 3 },
+          { id: 'fam1', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop', 'indie'], artistIds: ['art-fam1'], uri: 'spotify:track:fam1', affinity: 3 },
         ],
       },
     });
+    const token = jest.spyOn(spotify, 'getValidToken');
     await connect(userId).liveMode(true);
     expect(profileFind).toHaveBeenCalledTimes(1);
     const projection = profileFind.mock.calls[0][1];
@@ -387,9 +408,17 @@ describe('the refresh reads only the profile fields it uses', () => {
       expect(row).not.toHaveProperty('affinity');
       expect(row).not.toHaveProperty('id');
     }
-    // and the query sent is the YouTube-free one: no yt-genre, the Spotify row's genres
-    const sent = axios.get.mock.calls.find(([u]) => String(u).endsWith('/recommendations'))[1].params;
-    expect(String(sent.seed_genres)).not.toMatch(/yt-genre/);
-    expect(String(sent.seed_genres)).toMatch(/pop/);
+    // the provider and identity fields both views need survive the projection
+    expect(doc.library.map((r) => r.provider)).toEqual(['youtube_music', 'youtube_music', 'youtube_music', 'spotify']);
+    // nothing is left to seed a query: no YouTube genre (DEC-122), no Spotify-derived one (OPS-587)
+    expect(discoveryRequests()).toEqual([]);
+    expect(token).not.toHaveBeenCalled();
+  });
+
+  it('OPS-587: a Spotify-linked user whose stored taste came from Spotify sends nothing on session open', async () => {
+    const userId = await seedUser();
+    await connect(userId).liveMode(true);
+    expect(discoveryRequests()).toEqual([]);
+    expect(cachedIds(userId)).toEqual([]);
   });
 });

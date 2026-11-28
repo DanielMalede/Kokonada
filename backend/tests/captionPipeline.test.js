@@ -229,13 +229,17 @@ describe('real features→caption→receipt pipeline (M1: no hand-set fixtures)'
     expect(llmClient.generateJson).toHaveBeenCalledTimes(1);
   });
 
-  it('a familiar (non-discovery) track never receives a caption', async () => {
+  // OPS-587: the stored Spotify library row (fam1) is no longer served as a familiar track — no
+  // taste is read from Spotify data — so the familiar half is empty here; no non-discovery track
+  // carries a caption either way (toClientTrack's own pin, in biometricHandler.pipeline.test.js,
+  // covers a familiar track that does).
+  it('a stored Spotify familiar row is not served, and no non-discovery track receives a caption', async () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'emotion', makeState());
 
-    const byId = Object.fromEntries(readyPayload(socket).tracks.map((t) => [t.id, t]));
-    expect(byId.fam1).toBeDefined();
-    expect(byId.fam1.receipt).not.toHaveProperty('caption');
+    const tracks = readyPayload(socket).tracks;
+    expect(tracks.map((t) => t.id)).not.toContain('fam1');
+    for (const t of tracks.filter((x) => x.receipt?.label !== 'New discovery')) expect(t.receipt).not.toHaveProperty('caption');
   });
 
   it('emits an always-on captionedDiscovery=<N>/<total> telemetry line carrying NO track data', async () => {

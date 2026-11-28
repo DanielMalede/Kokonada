@@ -16,11 +16,12 @@ const BASE_API  = 'https://api.spotify.com/v1';
 const SCOPES = [
   'user-read-playback-state',
   'user-modify-playback-state',
-  'user-read-recently-played',
-  'user-top-read',
-  // Required to read Saved Tracks (/me/tracks) when building the taste profile
-  // from listening history. Adding a scope means each user must reconnect Spotify
-  // once to re-consent (buildProfile degrades gracefully on a pre-consent token).
+  // OPS-587 (DEC-194 item 137): user-top-read and user-read-recently-played are no longer asked
+  // for. Their only reader was the taste-profile build, and the server builds no profile from
+  // Spotify data (Spotify Developer Policy §III.13). A token granted before keeps them until the
+  // next reconnect; nothing calls the endpoints they open.
+  // Required for the Like path: GET /me/tracks/contains (areTracksSaved) reads whether a track
+  // is already in Liked Songs.
   'user-library-read',
   // Required to read the user's CURATED PLAYLISTS (/me/playlists + /playlists/{id}/tracks) —
   // the strongest deliberate taste signal. Without these, paginatePlaylistTracks 403s and the

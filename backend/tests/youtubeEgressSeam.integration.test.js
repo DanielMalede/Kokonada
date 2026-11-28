@@ -62,6 +62,15 @@ jest.mock('../app/config/redis', () => {
   return { getRedis: jest.fn(() => null), connectRedis: jest.fn(), createConnection: jest.fn(), __fake: fake };
 });
 jest.mock('../app/config/sentry', () => ({ captureException: jest.fn(), initSentry: jest.fn() }));
+// OPS-587: after withoutYoutube, generation applies musicProfileView.withoutSpotifyTaste, which empties
+// this file's stored Spotify rows too, so no branch would serve and the YouTube seam could not be
+// observed on a served playlist. This file proves the YouTube half, so the Spotify half passes the
+// profile through here (a plain function, not a jest.fn, so no mock reset can change it); the Spotify
+// half is proven in withoutSpotifyTaste.test.js and biometricHandler.pipeline.test.js (BE-312).
+jest.mock('../app/services/musicProfileView', () => ({
+  ...jest.requireActual('../app/services/musicProfileView'),
+  withoutSpotifyTaste: (p) => p,
+}));
 
 // (1) The lowest shared LLM layer: observed at its export, real underneath.
 jest.mock('../app/services/llmCall', () => {
@@ -421,15 +430,14 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
       redis.getRedis.mockImplementation(() => null);
     }
 
-    const sent = spotify.__calls.filter((c) => c.name === 'fetchVibeDiscovery');
-    expect(sent).toHaveLength(1); // the instrument is live: the refresh asked Spotify once
-    expect(sent[0].args[1].seed_genres.length).toBeGreaterThan(0);
+    // OPS-587: with the YouTube rows stripped (DEC-122) and the Spotify taste off, the view has no
+    // genre left to seed the refresh with, so it asks Spotify nothing at all — the strongest form
+    // of "no YouTube-derived string leaves".
+    expect(spotify.__calls.filter((c) => c.name === 'fetchVibeDiscovery')).toHaveLength(0);
     expect({ spotifyCalls: leaksIn(spotify.__calls) }).toEqual({ spotifyCalls: [] });
-    for (const seeds of discoverySeeds()) expect({ discoverySeed: seeds }).toEqual({ discoverySeed: expect.not.arrayContaining([ALLOWED_YT_GENRE]) });
     expect({ http: leaksIn(http) }).toEqual({ http: [] });
     expect(llmCall.chatJson).not.toHaveBeenCalled();
-    for (const [, opts] of personalizeWhitelist.mock.calls) expect({ taste: leaksIn(opts), allowListed: opts.genreSet.includes(ALLOWED_YT_GENRE) }).toEqual({ taste: [], allowListed: false });
-    expect(personalizeWhitelist).toHaveBeenCalledTimes(1);
+    expect(personalizeWhitelist).not.toHaveBeenCalled();
     await expectStoredProfileUntouched(user);
   });
 

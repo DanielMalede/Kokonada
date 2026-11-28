@@ -302,15 +302,17 @@ describe('fetchVibeDiscovery', () => {
 });
 
 describe('OAuth scopes', () => {
-  it('requests the scopes needed to build a profile from listening history', () => {
+  it('requests the scopes the live features use, and not the two only the taste build read (OPS-587)', () => {
     const url = spotify.getAuthUrl('state123');
-    const scope = decodeURIComponent(new URL(url).searchParams.get('scope'));
-    // Saved tracks (/me/tracks), top tracks/artists, and recently-played all need these.
+    const scope = decodeURIComponent(new URL(url).searchParams.get('scope')).split(' ');
+    // The Like path: GET /me/tracks/contains reads, PUT/DELETE /me/tracks write.
     expect(scope).toContain('user-library-read');
-    expect(scope).toContain('user-top-read');
-    expect(scope).toContain('user-read-recently-played');
-    // Curated playlists — the strongest deliberate taste signal — need playlist-read to fetch
-    // (without these, paginatePlaylistTracks 403s and the whole playlist source is silently lost).
+    expect(scope).toContain('user-library-modify');
+    // The server builds no taste profile from Spotify data (DEC-194 item 137), and the build was
+    // the only reader of the top and recently-played endpoints.
+    expect(scope).not.toContain('user-top-read');
+    expect(scope).not.toContain('user-read-recently-played');
+    // Still requested; unused since OPS-587 and tracked by BE-310.
     expect(scope).toContain('playlist-read-private');
     expect(scope).toContain('playlist-read-collaborative');
   });

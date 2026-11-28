@@ -2,7 +2,6 @@
 
 const MusicProfile = require('../models/MusicProfile');
 const User         = require('../models/User');
-const spotify      = require('./spotify');
 const youtube      = require('./youtube');
 const { inferArtistGenres } = require('./geminiEngine');
 const { cleanYouTubeArtist } = require('./crossPlatform');
@@ -12,14 +11,16 @@ const corpusIngest = require('./discovery/corpusIngest');
 const musicClassifier = require('./musicClassifier');
 const unclassifiedRepo = require('../repositories/unclassifiedRepo');
 const { isYoutubeContent } = require('../utils/youtubeContent');
+const { isSpotifyContent } = require('../utils/spotifyContent');
 const { YOUTUBE_EGRESS_ENABLED } = require('../config/youtubeSeal');
 
 const LIBRARY_CAP = 10_000; // max tracks stored per user to stay within 16 MB doc limit
 
-// Listening-history source weights. Spotify killed /audio-features for new apps
-// (Nov 2024), so taste is inferred from WHAT the user listens to, not how a track
-// "sounds". Heavier weight = stronger taste signal. A within-list position bonus
-// (0..1) breaks ties so the #1 top track outranks the #50.
+// Listening-history source weights. Heavier weight = stronger taste signal; a within-list
+// position bonus (0..1) breaks ties. OPS-587 (DEC-194 item 137): no Spotify source feeds the
+// profile any more (Spotify Developer Policy §III.13: no analysing Spotify Content to build a
+// profile of a user), so only `saved` and `playlist` are read, by the YouTube analysis; the other
+// keys stay as the scale the stored affinities were written on.
 const SOURCE_WEIGHTS = {
   topShort:  6, // current obsessions
   topMedium: 5,
@@ -29,14 +30,9 @@ const SOURCE_WEIGHTS = {
   playlist:  4, // a curated playlist is a DELIBERATE choice — weight it with the long-term core, not the floor (was 1)
 };
 
-// How much one subscribed music channel counts toward YouTube's provider weight, relative
-// to one liked/playlisted track. A subscription is a coarser ARTIST-level follow (not an
-// explicit per-song choice), so it's worth a fraction of a track — enough that many artist
-// subscriptions still push a YouTube-heavy user to dominate, without a subs-only account
-// out-weighting real listening. Only high-confidence music channels are counted (the
-// "- Topic"/VEVO/Official-Artist filter in _subscriptionArtists), which is the guard
-// against "unexpected" (non-music) subscriptions ever entering the math.
-const SUBSCRIPTION_WEIGHT = 0.5;
+// Subscribed music channels count as artist signals only (the "- Topic"/VEVO/Official-Artist filter
+// in _subscriptionArtists keeps non-music subscriptions out). The provider-size weighting that gave
+// them a fractional track credit is gone with the Spotify side of the merge (OPS-587).
 
 // ── Pure utilities ─────────────────────────────────────────────────────────────
 
@@ -83,8 +79,18 @@ function _rankByFrequency(items) {
     .map(([k]) => k);
 }
 
-// ── Spotify analysis (listening-history based) ──────────────────────────────────
+// ── Spotify: no taste analysis (OPS-587) ─────────────────────────────────────────
+//
+// The Spotify taste model is OFF (DEC-194 item 137). Spotify Developer Policy §III.13 forbids
+// analysing Spotify Content "for any purpose", including "building profiles of users", and §III.14
+// forbids putting it into a model. So the build calls no Spotify endpoint: not the top tracks or top
+// artists in any range, not saved tracks, recently played, playlists or artist genres. What was
+// stored before this is hidden from generation by musicProfileView.generationView until the
+// owner-approved purge removes it.
 
+// DEAD CODE, kept only until BE-313 deletes it with the one test that still imports it
+// (tests/wave4.bugfix.test.js, D17, outside this change's claim). Nothing in the app calls it:
+// buildProfile reads no Spotify data (OPS-587). Never call it from a build or generation path.
 /**
  * Accumulates a weighted affinity score per track across every listening source.
  * Earlier positions within a source get a small bonus so ranking is preserved.
@@ -237,74 +243,6 @@ function _analyzeSpotifyProfile({ trackSources = [], artistLists = [], artistGen
   ])];
 
   return { library, topArtists, topGenres, genreSet, knownArtistIds };
-}
-
-/**
- * Runs a Spotify fetch, degrading to a sentinel on a missing-scope/expired error
- * instead of failing the whole profile build. A 403 means the stored token
- * predates a newly-added scope (e.g. user-top-read / user-library-read) — the
- * user must reconnect once; until then we build from whatever endpoints work.
- */
-async function _safeFetch(label, fn) {
-  try {
-    return await fn();
-  } catch (err) {
-    const status = err.response?.status;
-    if (status === 401 || status === 403) {
-      console.warn(`[musicProfile] ${label} unavailable (${status}) — reconnect Spotify to re-grant scopes`);
-      return null;
-    }
-    throw err;
-  }
-}
-
-/**
- * Fetches the user's listening history from Spotify and runs the analysis.
- */
-async function _buildSpotifyProfile(token) {
-  const [
-    topShort, topMed, topLong,
-    topArtShort, topArtMed, topArtLong,
-    saved, recent, playlist,
-  ] = await Promise.all([
-    _safeFetch('top tracks (short)',  () => spotify.getTopTracks(token, 'short_term', 50)),
-    _safeFetch('top tracks (medium)', () => spotify.getTopTracks(token, 'medium_term', 50)),
-    _safeFetch('top tracks (long)',   () => spotify.getTopTracks(token, 'long_term', 50)),
-    _safeFetch('top artists (short)',  () => spotify.getTopArtists(token, 'short_term', 50)),
-    _safeFetch('top artists (medium)', () => spotify.getTopArtists(token, 'medium_term', 50)),
-    _safeFetch('top artists (long)',   () => spotify.getTopArtists(token, 'long_term', 50)),
-    _safeFetch('saved tracks',     () => spotify.paginateLikedSongs(token)),
-    _safeFetch('recently played',  () => spotify.getRecentlyPlayed(token, 50)),
-    _safeFetch('playlist tracks',  () => spotify.paginatePlaylistTracks(token)),
-  ]);
-
-  const trackSources = [
-    { tracks: topShort || [], weight: SOURCE_WEIGHTS.topShort },
-    { tracks: topMed   || [], weight: SOURCE_WEIGHTS.topMedium },
-    { tracks: topLong  || [], weight: SOURCE_WEIGHTS.topLong },
-    { tracks: saved    || [], weight: SOURCE_WEIGHTS.saved },
-    { tracks: recent   || [], weight: SOURCE_WEIGHTS.recent },
-    { tracks: playlist || [], weight: SOURCE_WEIGHTS.playlist },
-  ];
-  const artistLists = [
-    { artists: topArtShort || [], weight: 3 },
-    { artists: topArtMed   || [], weight: 2 },
-    { artists: topArtLong  || [], weight: 1 },
-  ];
-
-  // Resolve genres for track artists not already covered by the top-artist objects.
-  const topArtistIds  = new Set(artistLists.flatMap(l => l.artists.map(a => a.id)).filter(Boolean));
-  const trackArtistIds = [...new Set(
-    trackSources.flatMap(s => s.tracks)
-      .flatMap(t => (t.artists || []).map(a => a.id))
-      .filter(Boolean),
-  )];
-  const missingIds = trackArtistIds.filter(id => !topArtistIds.has(id));
-  const fetchedGenres = missingIds.length
-    ? (await _safeFetch('artist genres', () => spotify.getArtistsGenres(token, missingIds))) || {}
-    : {};
-
-  return _analyzeSpotifyProfile({ trackSources, artistLists, artistGenres: fetchedGenres });
 }
 
 // ── YouTube analysis ───────────────────────────────────────────────────────────
@@ -551,30 +489,16 @@ async function buildProfile(userId, user, onProgress = () => {}) {
   let topGenres      = [];
   let topArtists     = [];
   let genreSet       = [];
-  let knownArtistIds = [];
+  // Only Spotify artist ids ever filled this (YouTube rows carry none), so it is always empty now;
+  // it stays in the write so a rebuild clears what an older build stored.
+  const knownArtistIds = [];
   // Audio-feature baselines are gone (Spotify deprecation); kept null for back-compat.
   const averages = { tempoBaseline: null, energy: null, valence: null, acousticness: null, danceability: null };
 
-  // Each provider is failure-ISOLATED: a stale/expired token (or any unexpected
-  // error) for one provider must never abort the other's analysis or block the save.
-  // (Bug: an unguarded YouTube 401 threw past the Spotify analysis, so the whole
-  // build aborted and no MusicProfile was ever persisted → generation produced
-  // nothing.) `_buildSpotifyProfile` already degrades per-endpoint via _safeFetch;
-  // this outer guard catches anything that still escapes.
-  if (spotifyToken) {
-    try {
-      const analysis = await _buildSpotifyProfile(spotifyToken);
-      library.push(...analysis.library);
-      topGenres      = analysis.topGenres;
-      topArtists     = analysis.topArtists;
-      genreSet       = analysis.genreSet;
-      knownArtistIds = analysis.knownArtistIds;
-    } catch (err) {
-      console.warn(`[musicProfile] Spotify analysis skipped: ${err.message}`);
-    }
-  }
-  report(55, 'Analysed your Spotify library');
-
+  // The YouTube analysis is failure-ISOLATED: a stale/expired token (or any unexpected error) must
+  // never abort the save. (Bug: an unguarded YouTube 401 once aborted the whole build, so no
+  // MusicProfile was persisted and generation produced nothing.) A Spotify-linked account gets no
+  // Spotify analysis at all (OPS-587, above).
   if (youtubeToken) {
     try {
       // Deep ingestion: liked videos + EVERY user playlist's items (paginatePlaylistItems
@@ -632,25 +556,13 @@ async function buildProfile(userId, user, onProgress = () => {}) {
       const ytGenresRanked  = _rankByFrequency([...ytAnalysis.topGenres,  ...topicGenres]).slice(0, 12);
       const ytArtistsRanked = _rankByFrequency([...ytAnalysis.topArtists, ...subArtists]).slice(0, 25);
 
-      // Weighting ("the brain"): each provider's taste signals count in proportion to how
-      // much it contributed. YouTube's contribution = its library tracks + a fractional
-      // (SUBSCRIPTION_WEIGHT) credit per subscribed artist, so a user rich on YouTube (big
-      // library and/or many artist subs) strongly dominates the core taste — while a
-      // subs-only account can't out-weight real listening. Capture Spotify's size BEFORE
-      // pushing YouTube tracks so the weights stay accurate.
-      const spotifyLibSize = library.length;
-      const youtubeLibSize = ytAnalysis.library.length + subArtists.length * SUBSCRIPTION_WEIGHT;
-      const spotifyTopGenres  = topGenres;
-      const spotifyTopArtists = topArtists;
-
+      // YouTube is the only provider the build reads, so its ranked lists ARE the footprint.
       library.push(...ytAnalysis.library);
-      topGenres  = _weightedMergeRanked(spotifyTopGenres,  spotifyLibSize, ytGenresRanked,  youtubeLibSize, 10);
-      topArtists = _weightedMergeRanked(spotifyTopArtists, spotifyLibSize, ytArtistsRanked, youtubeLibSize, 20);
-      genreSet   = [...new Set([...genreSet, ...ytGenresRanked])];
+      topGenres  = ytGenresRanked.slice(0, 10);
+      topArtists = ytArtistsRanked.slice(0, 20);
+      genreSet   = [...new Set(ytGenresRanked)];
 
-      report(70, youtubeLibSize > spotifyLibSize
-        ? 'Weighted your richer YouTube library (likes, playlists, subscriptions, topics)'
-        : 'Merged your YouTube library (likes, playlists, subscriptions, topics)');
+      report(70, 'Analysed your YouTube library (likes, playlists, subscriptions, topics)');
     } catch (err) {
       console.warn(`[musicProfile] YouTube analysis skipped: ${err.message}`);
     }
@@ -685,12 +597,13 @@ async function buildProfile(userId, user, onProgress = () => {}) {
   }
 
   // HX-2 M7: this build runs in the background after connect, so the user may have disconnected
-  // Spotify while it fetched. Writing now would re-create, by upsert, the profile the disconnect
+  // Spotify while it ran (the build no longer reads Spotify, but the disconnect still deletes the
+  // profile row, and the upsert must not bring it back). Writing now would re-create, by upsert, the profile the disconnect
   // just deleted. Re-read the link right before the write and write nothing if it is gone — and
   // re-read once more after the write, because a disconnect can land between the two; then remove
   // what was written, leaving exactly the state the disconnect leaves.
-  const builtFromSpotify = !!spotifyToken;
-  if (builtFromSpotify && !(await _spotifyStillLinked(userId))) {
+  const startedLinkedToSpotify = !!spotifyToken;
+  if (startedLinkedToSpotify && !(await _spotifyStillLinked(userId))) {
     report(100, 'Spotify disconnected');
     return null;
   }
@@ -711,7 +624,7 @@ async function buildProfile(userId, user, onProgress = () => {}) {
     },
     { upsert: true, new: true }
   );
-  if (builtFromSpotify && !(await _spotifyStillLinked(userId))) {
+  if (startedLinkedToSpotify && !(await _spotifyStillLinked(userId))) {
     await MusicProfile.deleteOne({ userId });
     report(100, 'Spotify disconnected');
     return null;
@@ -766,7 +679,10 @@ function _rankByWeight(entries, keyFn) {
 }
 
 function recomputeFootprint(library) {
-  const list = (Array.isArray(library) ? library : []).filter(Boolean);
+  // OPS-587: a Spotify Content row is never ranked into a footprint (Spotify Developer Policy
+  // §III.13), so neither worker that recomputes (reclassify, youtubeRetention) nor the generation
+  // views re-derive a Spotify genre or artist from rows an older build stored.
+  const list = (Array.isArray(library) ? library : []).filter((t) => t && !isSpotifyContent(t));
 
   // Group by provider so the cross-provider merge is the build-time one. An entry with no
   // provider (legacy rows, test fixtures) forms its own group rather than being dropped.
@@ -816,10 +732,8 @@ module.exports = {
   withoutYoutube,
   SOURCE_WEIGHTS,
   // Exported for unit testing
-  _analyzeSpotifyProfile,
+  _analyzeSpotifyProfile, // dead, BE-313
   _analyzeYouTubeTracks,
-  _accumulateTracks,
-  _rankArtistsFromTops,
   _deduplicateById,
   _videoIdOf,
   _rankByFrequency,

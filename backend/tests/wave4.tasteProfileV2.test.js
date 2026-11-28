@@ -33,9 +33,7 @@ const { generateFallbackPlaylist } = require('../app/services/playlistMixer');
 const {
   recomputeFootprint,
   _weightedMergeRanked,
-  _analyzeSpotifyProfile,
   _analyzeYouTubeTracks,
-  _accumulateTracks,
 } = require('../app/services/musicProfileService');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -185,29 +183,8 @@ describe('W4-010 (a) · decay reaches the two real read seams', () => {
 });
 
 describe('W4-010 (a) · lastSeenAt is populated from REAL engagement evidence', () => {
-  it('carries Spotify played_at / added_at through the accumulator as the MOST RECENT of them', () => {
-    const track = (id) => ({ id, name: id, uri: `spotify:track:${id}`, artists: [{ id: 'ar1', name: 'A' }] });
-    const map = _accumulateTracks([
-      { tracks: [{ ...track('t1'), addedAt: daysAgo(400).toISOString() }], weight: 3 },
-      { tracks: [{ ...track('t1'), playedAt: daysAgo(2).toISOString() }], weight: 2 },
-      { tracks: [track('t2')], weight: 4 },
-    ]);
-    expect(new Date(map.get('t1').lastSeenAt).getTime()).toBe(daysAgo(2).getTime());
-    expect(map.get('t2').lastSeenAt).toBeNull();          // no evidence → no claim
-  });
-
-  it('_analyzeSpotifyProfile writes lastSeenAt onto the library entry', () => {
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [{
-        tracks: [{ id: 't1', name: 'S', uri: 'u', artists: [{ id: 'a1', name: 'A' }], playedAt: daysAgo(5).toISOString() }],
-        weight: 2,
-      }],
-      artistLists: [],
-      artistGenres: {},
-    });
-    expect(new Date(library[0].lastSeenAt).getTime()).toBe(daysAgo(5).getTime());
-  });
-
+  // The Spotify accumulator and _analyzeSpotifyProfile are gone (OPS-587: no taste profile is
+  // built from Spotify data), so the YouTube analysis is the one writer of lastSeenAt left.
   it('_analyzeYouTubeTracks uses a playlist item add-time but NEVER a liked video publish date', () => {
     // A playlistItems `snippet.publishedAt` is when the USER added the video — engagement.
     // A videos.list `snippet.publishedAt` is when the CONTENT was uploaded — a 1970s song
@@ -282,7 +259,9 @@ describe('W4-010 (b) · _weightedMergeRanked saturates provider size', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe('W4-010 (c) · recomputeFootprint ranks the way buildProfile does', () => {
-  const t = (artist, genres, aff, provider = 'spotify') => ({ artist, genres, affinity: aff, provider });
+  // OPS-587: recomputeFootprint ranks no Spotify row, so the providers here are YouTube and a
+  // provider-less legacy row group (both still ranked).
+  const t = (artist, genres, aff, provider = 'youtube_music') => ({ artist, genres, affinity: aff, provider });
 
   it('ranks by weighted affinity, not raw row count', () => {
     // "ambient" appears on ONE track the user plays constantly (affinity 24);
@@ -303,7 +282,7 @@ describe('W4-010 (c) · recomputeFootprint ranks the way buildProfile does', () 
     // every single YouTube genre and cut by the top-10 cap. Log saturation (2.77 vs 5.99)
     // puts it back inside the profile, ahead of the YouTube tail.
     const lib = [
-      ...Array.from({ length: 15 }, (_, i) => t(`SpArtist${i}`, ['jazz'], 6, 'spotify')),
+      ...Array.from({ length: 15 }, (_, i) => t(`LegacyArtist${i}`, ['jazz'], 6, null)),
       ...Array.from({ length: 400 }, (_, i) => t(`YtArtist${i}`, [`yt${i % 12}`], 3, 'youtube_music')),
     ];
     const fp = recomputeFootprint(lib);

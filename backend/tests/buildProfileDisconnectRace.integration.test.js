@@ -8,27 +8,22 @@
 // Spotify-derived data held with no link, which V.8 forbids. The build must leave exactly the state
 // the disconnect leaves: no MusicProfile.
 //
+// OPS-587 (DEC-194 item 137): the build no longer reads Spotify at all, so it builds an empty taste
+// for a Spotify-only account — but the disconnect still deletes the profile row, and the upsert
+// must still not bring it back. The window is now the build's own run up to its pre-write link
+// check, which a test holds open at that check's User read.
+//
 // Real MongoDB, the real buildProfile and the real disconnect controller. Only the outside world is
-// faked: the Spotify Web API (fixtures, one call held open) and the fire-and-forget corpus/feature
-// side channels.
+// faked: the Spotify Web API (every read throws, and none may be called) and the fire-and-forget
+// corpus/feature side channels.
 
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.NODE_ENV = 'test';
 
-const mockHeld = { gate: null };
-const mockTrack = (i) => ({
-  id: `trk${i}`, name: `Song ${i}`, uri: `spotify:track:trk${i}`, popularity: 40,
-  artists: [{ id: `art${i}`, name: `Artist ${i}` }], external_ids: { isrc: `ISRC0000000${i}` },
+jest.mock('../app/services/spotify', () => {
+  const reads = ['getTopTracks', 'getTopArtists', 'paginateLikedSongs', 'getRecentlyPlayed', 'paginatePlaylistTracks', 'getArtistsGenres'];
+  return Object.fromEntries(reads.map((name) => [name, jest.fn(async () => { throw new Error(`spotify.${name} must not be called`); })]));
 });
-jest.mock('../app/services/spotify', () => ({
-  getTopTracks: jest.fn(async () => [mockTrack(1), mockTrack(2)]),
-  getTopArtists: jest.fn(async () => [{ id: 'art1', name: 'Artist 1', genres: ['indie'] }]),
-  // Saved tracks come back only when the test lets them — the build is "in flight" until then.
-  paginateLikedSongs: jest.fn(async () => (mockHeld.gate ? mockHeld.gate.promise : [mockTrack(3)])),
-  getRecentlyPlayed: jest.fn(async () => []),
-  paginatePlaylistTracks: jest.fn(async () => []),
-  getArtistsGenres: jest.fn(async () => ({})),
-}));
 jest.mock('../app/services/features/featureService', () => ({ enqueueHydration: jest.fn(async () => ({ queued: false })) }));
 jest.mock('../app/services/discovery/corpusIngest', () => ({ ingestLibrary: jest.fn(async () => ({})) }));
 jest.mock('../app/sockets', () => ({ getIo: () => null }));
@@ -59,7 +54,6 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await Promise.all([User.deleteMany({}), MusicProfile.deleteMany({})]);
-  mockHeld.gate = null;
   for (const m of ['log', 'info', 'warn']) jest.spyOn(console, m).mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
@@ -85,33 +79,48 @@ const disconnect = async (userId) => {
   expect(next).not.toHaveBeenCalled();
 };
 
-// Resolves once `fn` has been entered — lets a test act while the build is parked inside it.
-function reached(mockFn) {
-  return new Promise((resolve) => {
-    const impl = mockFn.getMockImplementation();
-    mockFn.mockImplementationOnce((...args) => { resolve(); return impl(...args); });
+// Holds the build at its pre-write link check: the first User.findById(...).select('spotifyToken')
+// waits for `gate` before it runs, and `reached` settles when the build gets there.
+function holdLinkCheck() {
+  const gate = deferred();
+  const reached = deferred();
+  const realFindById = User.findById.bind(User);
+  jest.spyOn(User, 'findById').mockImplementation((...args) => {
+    const query = realFindById(...args);
+    const realSelect = query.select.bind(query);
+    query.select = (fields) => {
+      const selected = realSelect(fields);
+      if (fields !== 'spotifyToken' || reached.done) return selected;
+      reached.done = true;
+      reached.resolve();
+      const realLean = selected.lean.bind(selected);
+      selected.lean = () => gate.promise.then(() => realLean());
+      return selected;
+    };
+    return query;
   });
+  return { gate, reached: reached.promise };
 }
 
 describe('buildProfile vs a disconnect (M7)', () => {
-  it('control: with no disconnect the build writes a profile of the Spotify library', async () => {
+  it('control: with no disconnect the build writes a profile row, with no Spotify-derived taste and no Spotify call', async () => {
     const user = await justConnected();
 
     await buildProfile(String(user._id), user);
 
     const profile = await MusicProfile.findOne({ userId: user._id }).lean();
-    expect(profile.library.map((t) => t.id).sort()).toEqual(['trk1', 'trk2', 'trk3']);
+    expect(profile).toMatchObject({ library: [], topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [] });
+    for (const fn of Object.values(spotify)) expect(fn).not.toHaveBeenCalled();
   });
 
-  it('a disconnect while the Spotify fetch is in flight leaves NO MusicProfile when the build finishes', async () => {
+  it('a disconnect while the build runs (before its link check) leaves NO MusicProfile when the build finishes', async () => {
     const user = await justConnected();
-    mockHeld.gate = deferred();
-    const inFlight = reached(spotify.paginateLikedSongs);
+    const held = holdLinkCheck();
 
     const build = buildProfile(String(user._id), user);
-    await inFlight;
+    await held.reached;
     await disconnect(user._id);
-    mockHeld.gate.resolve([mockTrack(3)]);
+    held.gate.resolve();
     await build;
 
     expect(await MusicProfile.countDocuments({ userId: user._id })).toBe(0);
@@ -139,13 +148,12 @@ describe('buildProfile vs a disconnect (M7)', () => {
 
   it('the disconnect is not undone for the user: token still gone and nothing owed afterwards', async () => {
     const user = await justConnected();
-    mockHeld.gate = deferred();
-    const inFlight = reached(spotify.paginateLikedSongs);
+    const held = holdLinkCheck();
 
     const build = buildProfile(String(user._id), user);
-    await inFlight;
+    await held.reached;
     await disconnect(user._id);
-    mockHeld.gate.resolve([mockTrack(3)]);
+    held.gate.resolve();
     await build;
 
     const after = await User.findById(user._id);

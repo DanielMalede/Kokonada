@@ -19,6 +19,7 @@ const { resolveMusicProvider, resolvePlaybackProvider } = require('../utils/prov
 const { captureException } = require('../config/sentry');
 const { translateToSpotify } = require('../services/crossPlatform');
 const { withoutYoutube } = require('../services/musicProfileService');
+const { withoutSpotifyTaste } = require('../services/musicProfileView');
 const { canonicalKey } = require('../services/identity/trackIdentity');
 const { logBiometricAccess } = require('../utils/biometricAudit');
 const { disabled } = require('../utils/envFlag');
@@ -393,12 +394,13 @@ function heartDiscoveryPort({ userId, musicProfile, bandTargets }) {
 const discoveryRefreshInFlight = new Map(); // userId → the running refresh's promise
 
 // What the refresh reads from the taste profile: the ranked genres and the taste filter's two lists,
-// and the library fields withoutYoutube needs to drop YouTube rows and re-derive the genres — never
-// the whole document (its library is the largest thing a user has).
+// and the library fields withoutYoutube and withoutSpotifyTaste need to drop YouTube and Spotify rows and re-derive the
+// genres and artist ids (OPS-587) — never the whole document (its library is the largest thing a
+// user has).
 const REFRESH_PROFILE_FIELDS = Object.freeze({
   topGenres: 1, genreSet: 1, knownArtistIds: 1,
   'library.provider': 1, 'library.recordingKey': 1, 'library.uri': 1, 'library.canonicalKey': 1,
-  'library.genres': 1, 'library.artist': 1,
+  'library.genres': 1, 'library.artist': 1, 'library.artistIds': 1,
 });
 
 function refreshDiscoveryOnSessionOpen(socket) {
@@ -422,7 +424,7 @@ async function _refreshDiscoveryCache(userId) {
     const user = await User.findById(userId);
     if (!user) return;
     if ((resolvePlaybackProvider(user) || resolveMusicProvider(user)) !== 'spotify') return;
-    const musicProfile = withoutYoutube(await MusicProfile.findOne({ userId }, REFRESH_PROFILE_FIELDS).lean());
+    const musicProfile = withoutSpotifyTaste(withoutYoutube(await MusicProfile.findOne({ userId }, REFRESH_PROFILE_FIELDS).lean()));
     if (!musicProfile) return;
     const query = bioDiscoveryQuery(musicProfile);
     if (query.seed_genres.length === 0) return;
@@ -991,8 +993,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // DEC-122 / DEC-040 (HX-3 T6): generation reads the YouTube-free view, for EVERY provider, at
     // the load itself — so no branch below (the LLM pipelines, vector or Spotify discovery and its
     // seed_genres, the fallback ladder, a YouTube-only account) can see a YouTube row or a genre or
-    // artist ranked from one. The same object comes back when there is nothing to strip.
-    const musicProfile = withoutYoutube(await MusicProfile.findOne({ userId }).lean());
+    // artist ranked from one. OPS-587 (DEC-194 item 137): withoutSpotifyTaste then drops every Spotify row and
+    // re-derives the footprint and the artist ids without them, so no Spotify-derived taste stored
+    // before the build stopped reading Spotify reaches any branch either.
+    const musicProfile = withoutSpotifyTaste(withoutYoutube(await MusicProfile.findOne({ userId }).lean()));
     if (!musicProfile) {
       // Always-on diagnostic (prod's log() is gated): the profile row is missing —
       // the background build hasn't run/finished, or it saved nothing.
