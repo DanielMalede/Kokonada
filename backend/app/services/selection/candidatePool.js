@@ -3,6 +3,7 @@
 const { getRedis } = require('../../config/redis');
 const { attachCanonicalKeys, canonicalKey } = require('../identity/trackIdentity');
 const { applyRecencyDecay } = require('./affinity');
+const { isSpotifyContent } = require('../../utils/spotifyContent');
 
 // Identity trust boundary (shadow-audit): tracks from OUR library carry keys
 // attached at profile build — fill only the missing ones (regex canonicalization
@@ -17,11 +18,19 @@ function _fillMissingKeys(tracks) {
 
 // Mood-partitioned candidate pools. The library partition (exclude-genre filtered,
 // affinity-capped) is cached per (user, mood) in Redis and invalidated by the
-// profile's lastAnalyzed stamp; request-time discovery tracks are appended fresh.
+// profile's lastAnalyzed stamp and POOL_SCHEMA; request-time discovery tracks are appended fresh.
 // Canonical dedup happens HERE, at the pool boundary — root causes 2–4 die here.
 
 const POOL_MAX = () => parseInt(process.env.SELECTION_POOL_MAX || '10000', 10);
 const POOL_TTL_S = () => parseInt(process.env.SELECTION_POOL_TTL_S || String(12 * 3600), 10);
+
+// The cached partition's schema version. A hit needs BOTH this and builtFrom to match: builtFrom
+// alone cannot tell two different views of one profile apart, because a view keeps lastAnalyzed.
+// Bump it whenever what the partition is built FROM changes without a new lastAnalyzed. 2 = OPS-587:
+// generation reads musicProfileView.generationView, so a partition cached from the raw stored
+// profile (with its Spotify rows) must never be served again. The key keeps its `pool:<userId>:`
+// prefix, so userRedisPurge and invalidateUserPools still match every entry.
+const POOL_SCHEMA = 2;
 
 const _poolKey = (userId, moodKey) => `pool:${userId}:${moodKey ?? 'none'}`;
 
@@ -70,8 +79,12 @@ async function buildPool({ userId, musicProfile = {}, moodKey = null, excludeGen
       if (cached) {
         const parsed = JSON.parse(cached);
         // Identity is NEVER trusted from cache: recompute canonicalKeys so a
-        // tampered/poisoned entry cannot smuggle forged keys past the ledger.
-        if (parsed.builtFrom === builtFrom) partition = attachCanonicalKeys(parsed.tracks || []);
+        // tampered/poisoned entry cannot smuggle forged keys past the ledger. Nor is its content:
+        // generation never takes a Spotify library row (OPS-587), and a partition cached from a
+        // raw profile carries the same builtFrom as the view of it, so Spotify rows are dropped here.
+        if (parsed.v === POOL_SCHEMA && parsed.builtFrom === builtFrom) {
+          partition = attachCanonicalKeys((parsed.tracks || []).filter((t) => t && !isSpotifyContent(t)));
+        }
       }
     } catch { /* cache miss on any error */ }
   }
@@ -79,7 +92,7 @@ async function buildPool({ userId, musicProfile = {}, moodKey = null, excludeGen
   if (!partition) {
     partition = _partitionLibrary(musicProfile.library, excludeGenres, now);
     if (redis) {
-      redis.set(key, JSON.stringify({ builtFrom, tracks: partition }), 'EX', POOL_TTL_S()).catch(() => {});
+      redis.set(key, JSON.stringify({ v: POOL_SCHEMA, builtFrom, tracks: partition }), 'EX', POOL_TTL_S()).catch(() => {});
     }
   }
 
@@ -118,4 +131,4 @@ async function invalidateUserPools(userId) {
   return keys.length;
 }
 
-module.exports = { buildPool, invalidateUserPools };
+module.exports = { buildPool, invalidateUserPools, POOL_SCHEMA };
