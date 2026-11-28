@@ -401,6 +401,8 @@ const REFRESH_PROFILE_FIELDS = Object.freeze({
   topGenres: 1, genreSet: 1, knownArtistIds: 1,
   'library.provider': 1, 'library.recordingKey': 1, 'library.uri': 1, 'library.canonicalKey': 1,
   'library.genres': 1, 'library.artist': 1, 'library.artistIds': 1,
+  // withoutSpotifyTaste ranks the re-derived topGenres by affinity, as the full load at generation does
+  'library.affinity': 1,
 });
 
 function refreshDiscoveryOnSessionOpen(socket) {

@@ -405,9 +405,12 @@ describe('the refresh reads only the profile fields it uses', () => {
     expect(Object.keys(doc).sort()).toEqual(expect.not.arrayContaining(['topArtists', 'lastAnalyzed', 'createdAt', 'updatedAt']));
     for (const row of doc.library) {
       expect(row).not.toHaveProperty('name');
-      expect(row).not.toHaveProperty('affinity');
       expect(row).not.toHaveProperty('id');
     }
+    // RA-5: withoutSpotifyTaste re-ranks topGenres by affinity, as the full load does, so the
+    // projection keeps it
+    expect(projection['library.affinity']).toBe(1);
+    expect(doc.library.find((r) => r.provider === 'spotify').affinity).toBe(3);
     // the provider and identity fields both views need survive the projection
     expect(doc.library.map((r) => r.provider)).toEqual(['youtube_music', 'youtube_music', 'youtube_music', 'spotify']);
     // nothing is left to seed a query: no YouTube genre (DEC-122), no Spotify-derived one (OPS-587)
