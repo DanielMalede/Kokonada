@@ -76,10 +76,10 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-01
 
 ### M02
-- task: `own:b2b3-round3-records` (own)
-- title: Design v2 B2/B3 round-3 records: DEC-194 items 136 (already on main) to 141, DEC-202 (round-3 forks under DEC-142 and the reviewers' errata), DEC-201's errata row no longer adopts RA-110, and the round-3 TASKS rows
-- branch: `docs/b2b3-round3-records`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/decisions/DEC-202.md`, `docs/design-v2/decisions/DEC-203.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `own:records-items-142-151` (own)
+- title: Design v2 records: DEC-194 items 142 to 151 (the owner's rounds 37, 39 and 40), DEC-087 partly ruled (DEC-196, DEC-197, item 147), and the purge-plan pointer for OPS-587
+- branch: `docs/records-142-151`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-087.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-11-28
