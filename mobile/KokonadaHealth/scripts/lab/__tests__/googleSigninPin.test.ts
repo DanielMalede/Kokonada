@@ -13,7 +13,8 @@ import {
 // play-services-auth 22.0.0 and play-services-base 18.11.0; the sign-in library reads
 // `googlePlayServicesAuthVersion` from the root ext block. The checker reads a
 // `./gradlew :app:dependencies` report and fails on a resolved version at or over either
-// ceiling, so the rule is held in CI without running Gradle.
+// ceiling. It is a lab and evidence tool: CI holds the rule through the Gradle guard in
+// android/build.gradle, which the static pin at the end of this file keeps in place (RA-1 of #327).
 
 const APP = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(APP, 'scripts/lab/googleSigninPin.mjs');
@@ -140,5 +141,46 @@ describe('the CLI', () => {
   it('exits 2, never 0, when the report cannot prove the pin', () => {
     expect(run([path.join(FIXTURES, 'no-auth.txt')]).status).toBe(2);
     expect(run([path.join(FIXTURES, 'does-not-exist.txt')]).status).toBe(2);
+  });
+});
+
+// RA-1 (#327): the root build.gradle pin and resolved-graph guard are the CI gate, and nothing else
+// fails when they are deleted, so pin them statically. Red when the ext line, the guard or a
+// ceiling drifts; line comments are dropped first so a commented-out pin never passes.
+describe('MB-259 root build.gradle pin (static)', () => {
+  const raw = fs.readFileSync(path.join(APP, 'android/build.gradle'), 'utf8');
+  const code = raw
+    .split(/\r?\n/)
+    .map((l) => l.replace(/(^|\s)\/\/.*$/, '$1'))
+    .join('\n');
+  const AUTH = 'com.google.android.gms:play-services-auth';
+
+  it('sets googlePlayServicesAuthVersion in buildscript.ext, below the auth ceiling', () => {
+    const m = code.match(/buildscript\s*\{\s*ext\s*\{[^}]*?\bgooglePlayServicesAuthVersion\s*=\s*"([^"]+)"/);
+    expect(m).not.toBeNull();
+    expect(compareVersions(m![1], CEILINGS[AUTH])).toBeLessThan(0);
+  });
+
+  it('keeps the Groovy ceilings equal to the checker CEILINGS', () => {
+    const groovy: Record<string, string> = {};
+    for (const m of code.matchAll(/"(com\.google\.android\.gms:play-services-[a-z-]+)"\s*:\s*\[\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\]/g)) {
+      groovy[m[1]] = `${m[2]}.${m[3]}.${m[4]}`;
+    }
+    expect(groovy).toEqual({ ...CEILINGS });
+  });
+
+  it('wires the resolved-graph guard on every configuration of every project', () => {
+    expect(code).toMatch(
+      /allprojects\s*\{[\s\S]*?configurations\.configureEach\s*\{[\s\S]*?\.incoming\.afterResolve\s*\{[\s\S]*?resolutionResult\.allComponents[\s\S]*?atOrOverCeiling\([\s\S]*?throw new GradleException\(\s*"MB-259/,
+    );
+  });
+
+  it('fails closed on an unreadable version', () => {
+    expect(code).toMatch(/if\s*\(\s*!\s*\(\s*version\s*==~\s*\/[^\n]*\/\s*\)\s*\)\s*return\s+true/);
+  });
+
+  it('runs with the configuration cache off, so afterResolve fires on every resolution (RA-3)', () => {
+    const props = fs.readFileSync(path.join(APP, 'android/gradle.properties'), 'utf8');
+    expect(props).not.toMatch(/^\s*org\.gradle\.configuration-cache\s*=\s*true/m);
   });
 });

@@ -3,7 +3,8 @@
 // and play-services-base 18.11.0. The library takes its play-services-auth version from the root
 // ext block's `googlePlayServicesAuthVersion` (android/build.gradle pins it), and the root
 // build.gradle also refuses to resolve either module at or over its ceiling. This script holds
-// the same rule over a written dependency report, so CI can check it without Gradle:
+// the same rule over a written dependency report, as a lab and evidence tool (CI holds the rule
+// through the Gradle guard, which googleSigninPin.test.ts pins statically):
 //
 //   cd android && ./gradlew :app:dependencies --configuration releaseRuntimeClasspath > deps.txt
 //   node scripts/lab/googleSigninPin.mjs deps.txt        (or pipe the report on stdin)

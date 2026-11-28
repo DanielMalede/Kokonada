@@ -42,6 +42,7 @@ def atOrOverCeiling = { String version, List<Integer> ceiling ->
     return true
 }
 allprojects {
+    def projectPath = project.path // captured here, not read inside the listener (RA-3; the configuration cache stays off)
     configurations.configureEach { configuration ->
         configuration.incoming.afterResolve { resolvable ->
             resolvable.resolutionResult.allComponents.each { component ->
@@ -51,7 +52,7 @@ allprojects {
                 if (ceiling != null && atOrOverCeiling(id.version, ceiling)) {
                     throw new GradleException(
                         "MB-259: ${id.group}:${id.name} resolved to ${id.version} in ${configuration.name} " +
-                        "of ${project.path}; it must stay below ${ceiling.join('.')}, where Google removed " +
+                        "of ${projectPath}; it must stay below ${ceiling.join('.')}, where Google removed " +
                         "the legacy Sign-In APIs that @react-native-google-signin/google-signin calls."
                     )
                 }
