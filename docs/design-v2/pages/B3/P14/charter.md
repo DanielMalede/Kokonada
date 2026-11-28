@@ -96,6 +96,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - `TopBar/TopBar.tsx`
   - `Heading/Heading.tsx`
   - `Icon/Icon.tsx`
+  - (r3, AG4-B3-21, build note 21) `Sheet/Sheet.tsx` (the one-licence Sheet). G9 re-declares the SHARED BASE from madge.
 - (W1, B1 §0.1) `mobile/KokonadaHealth/src/legal/legalCopy.ts` leaves the SHARED BASE. The disclaimer and the consult reminder are `heldCopy` R slots (the P10-E A mechanism). The held branch carries a test that the catalog strings equal `MEDICAL_DISCLAIMER` and `MEDICAL_CONSULT_REMINDER` until G14 retires the v1 file. The draft's finding 16 (the importer pin) no longer applies to P14.
   - (R2, RA-139 b) This is the one rule for the disclaimer: held R slots with that equality test, and no `legalSingleSource.test.ts` importer amendment for P14. The spec aligns to it.
 - AiDisclosure leaves the SHARED BASE: no inferred state shows here (P14-N2).
@@ -123,7 +124,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 | Contact | (W1, item 22) the bound `legal.privacyContact` (privacy@kokonada.com), with the R line `about.contact.line`, which also invites misuse reports. `mailto:` carries no personal data; a rejection shows the address as selectable text |
 | Controller | R `about.controller`: "Kokonada, operated by ⟦name⟧" in Latin and Hebrew, with no postal address (item 28). (R2, RR-B3W1-19; item 29) It must equal the name on the Play developer account once that account exists (a TASKS row) |
 | Accessibility statement | R (DEC-069 as ruled). (W1, item 55) It names "Kokonada's accessibility coordinator" as a role with the privacy address, the adjustments made and a way to report gaps (reg. 35ה), true of the G11e and G12 evidence |
-| Garmin™ line | R, in Garmin's own trademark-notice form, only while a Garmin surface ships. (R2, CA-B3W1-06) The form is "Garmin® and Garmin Connect™ are trademarks of Garmin Ltd. or its subsidiaries."; in Hebrew both marks stay in Latin script, bidi-isolated, with their symbols. Whether Garmin's API Brand Guidelines require another form is a G5 item (UNVERIFIED) |
+| Garmin™ line | R, in Garmin's own trademark-notice form, only while a Garmin surface ships (r3, CA-B3W2-04: beyond the lab, only with the official tile from the asset manifest; otherwise it is absent, like P6's Garmin block). (R2, CA-B3W1-06) The form is "Garmin® and Garmin Connect™ are trademarks of Garmin Ltd. or its subsidiaries."; in Hebrew both marks stay in Latin script, bidi-isolated, with their symbols. Whether Garmin's API Brand Guidelines require another form is a G5 item (UNVERIFIED) |
 | Open-source notices | `notices.generated.ts` plus `nativeNotices.ts` plus the OFL texts (QA-163; CMP-117, CMP-119) |
 
 ## 4. States
@@ -142,7 +143,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 - **ADR-0005 and ADR-0013:** not applicable.
 
 ## 6. Components and copy
-- **F10:** MedicalDisclaimer (content variant), LegalNotice, Link, ListRow, ReservedSlot, InlineNotice, TopBar, Heading, Icon, ScreenFrame, Text and Announcer, plus P12's BrandMark. No new component.
+- **F10:** MedicalDisclaimer (content variant), LegalNotice, Link, ListRow, ReservedSlot, InlineNotice, TopBar, Heading, Icon, (r3) Sheet, ScreenFrame, Text and Announcer, plus P12's BrandMark. No new component.
 - **N:** `about.title`, `about.section.*`, `about.version` (ICU), `about.licences.title`, `about.mail.none`.
 - **R:**
   - the disclaimer and reminder slots;
@@ -152,6 +153,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - `about.webDeletion.label`.
   - (R2, regulatory P14 slots) `about.terms.label`.
 - **Bound:** `legalLinks.ts` and `legal.privacyContact`.
+- (r3, DEC-203 "Not ruled here") Open for the owner at M4 and G12F: `OPS-600` (`about.whatItIs`) and `OPS-601` (`about.accessibility.statement`).
 - (W1) `about.link.openFailed` is dropped: the documents open in the in-app reader.
   - (R2, RA-139 a) It is kept, for the web-deletion link only. The documents still open in the reader.
 

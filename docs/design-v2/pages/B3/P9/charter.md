@@ -3,7 +3,7 @@
 Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read, the line-reference rule, the "(W1)" mark and the "(R2)" mark are as in `docs/design-v2/pages/B3/P5/charter.md`.
 - G0 inputs: as P5, with `docs/design-v2/pages/B3/P9/row.md` (planned).
 - Also: `docs/design-v2/pages/B1/P1/charter.md` §7, on the age-consent withdrawal and the shared reader; DEC-194 item 84; DEC-196 (item 84's surface); and, not yet in the repo, the owner's item 106, which rules that surface himself (P5 §0.9).
-- (R2) Item 106 is now on main at `5d36d02`. Items 113, 119 and 123 are in no repo file (P5 §0.9).
+- (R2) Item 106 is now on main at `5d36d02`. Items 113, 119 and 123 are in no repo file (P5 §0.9). (r3) #317 records them, with items 124 to 135 (P5 §0.9).
 
 ## 0. B3 common rules
 `docs/design-v2/pages/B3/P5/charter.md` §0, identical for all five pages.
@@ -84,6 +84,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - (planned) `mobile/KokonadaHealth/src/app/adapters/accountAdapter.ts`
   - (planned) `mobile/KokonadaHealth/src/app/adapters/consentAdapter.ts`
   - (planned) `mobile/KokonadaHealth/src/app/adapters/preferencesAdapter.ts`
+  - (r3, AG4-B3-18, build note 21) (planned) `mobile/KokonadaHealth/src/app/ports/integrations.ts` and (planned) `mobile/KokonadaHealth/src/app/adapters/integrationsAdapter.ts`, for Manage access and the Connections summary
   - (planned) `mobile/KokonadaHealth/src/app/adapters/adapterEpoch.ts`
 - (R2, B3X-3) Below the adapters: (planned, held branch) `mobile/KokonadaHealth/src/health/consentOwedWithdrawal.ts`.
 - Bound, read-only: `mobile/KokonadaHealth/src/legal/legalLinks.ts`
@@ -100,6 +101,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - `InlineNotice/InlineNotice.tsx`
   - `ProgressText/ProgressText.tsx`
   - `StatusMark/StatusMark.tsx`
+  - (r3, AG4-B3-18) `Skeleton/Skeleton.tsx` (the pending identity)
   - `ReservedSlot/ReservedSlot.tsx`
   - `Heading/Heading.tsx`
   - `Link/Link.tsx`
@@ -111,7 +113,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 - A plain-language summary: categories, counts and date ranges.
 - (W1, item 52) Deviation flags stay in the raw file. In the summary they appear only as a category name, with no warning words.
 - BE-041: the state label decrypted.
-- Garmin attribution travels with Garmin rows. (W1, H-B3-2) BE-030 and BE-031 land first: today BLE rows and `wearableProvider` (`userDataExport.js:59`) say `garmin`.
+- Garmin attribution travels with Garmin rows. (r3, CA-B3W2-04) CMP-052's 30-day notice applies before any Garmin data appears in the export. (W1, H-B3-2) BE-030 and BE-031 land first: today BLE rows and `wearableProvider` (`userDataExport.js:59`) say `garmin`.
 - Spotify personal data as stored, with no derived metric and no cover art or audio.
 - The Redis scope is stated truthfully.
 - (W1, RA-116; QA-186 proposed) Streamed: a cursor per collection, with backpressure, decrypted and never lean. One export at a time per user; a second gets 429 with Retry-After.
@@ -168,14 +170,14 @@ Files: `mobile/KokonadaHealth/src/experience/profile/sessionTeardown.ts`, `mobil
 | Name and email | `/me` through AccountPort; a monogram only (P9-F). The last good identity for this uid is kept on an offline refocus (RA-120) |
 | Health data | ConsentPort: On only for a current grant (MB-050); also Review (stale), Off and unknown. (R2, item 112; RR-B3W1-13) While this uid's owed marker stands, the row shows `you.withdrawing`, runs `settleOwed()`, and never shows On |
 | Turn on | → P5 (`enableEstimate`, or `renew` when stale; B3X-1) |
-| Withdraw | DEC-073 as ruled: one button and one neutral confirm that is true of the code at M4 (learned taste goes; sessions stay without heart data; notes per OD-10; Health Connect permissions stay). The local feed stops at confirm (MB-049) |
+| Withdraw | DEC-073 as ruled: one button and one neutral confirm that is true of the code at M4 (learned taste goes; sessions stay without heart data; notes per OD-10; Health Connect permissions stay). The local feed stops at confirm (MB-049). (r3, DEC-203 "Not ruled here") Whether the confirm names learned taste is the owner's at M4 (`OPS-590`, DEC-194 item 133). The notes clause is `OPS-598` |
 | After a withdrawal | what stays, plus a lasting Manage access link (CMP-072) |
 | Download your data | AccountPort.export() → C-P9-2. The description says what the file holds (no "everything" unless Redis is covered) |
 | Delete account | confirm (no three-year record; logs outside the cascade) → server-first → P1 `ACCOUNT_DELETED` → P11's notice. (R2, item 123; RR-B3W1-14) The description and the confirm name what is deleted, and say "server logs and messages to the privacy address are kept as the policy says", with no duration |
 | (W1, items 84 and 106; DEC-196) Withdraw the age consent | a rights row → one Dialog that says the app cannot be used without the age check and offers account deletion. Its confirming action is the deletion (P9-H A). (R2, item 113; RR-B3W1-16) The Dialog's body is `you.ageConsent.explain` followed by the same R key as the delete confirm's body, one key in two places, so the two cannot drift. Its confirm runs the same deletion machine (one DELETE, RA-117's re-read) and carries the open guard (P5 §0.7) |
 | (W1, REG-050) Other rights | a contact row: correction, objection and complaint, through the bound `legal.privacyContact` (item 22: privacy@kokonada.com). `openURL` gets exactly the constant, and a rejection shows the address as selectable text (no `canOpenURL`) |
 | Log out | → P1 `LOGGED_OUT` (the age attestation goes with the session record, B1 C9) |
-| Connections | a summary row from C-P6-1's lanes (never `biometricProvider`) → `P6.integrations` |
+| Connections | a summary row through IntegrationsPort (never `biometricProvider`) → `P6.integrations`. Garmin comes from C-P6-1's `garmin:{linked}`; (r3, AG4-B3-13 A, build note 11) the strap comes from the local `koko.liveHr.<uid>.device` key and the last on-phone reading |
 | Living background | Toggle plus its disclosure beside it (DEC-141; item 54: the field responds to the points and, for a person who consented, to the state estimate) → PreferencesPort. (R2, CA-B3W1-09) The disclosure is true only once BE-264 and BE-266 are green (P5 §0.13) |
 | Privacy policy, terms | `openLegalDoc('privacy' | 'terms')` → P1's in-app reader (DEC-194 items 88 and 89) |
 | About | → `P14.about` |
@@ -226,6 +228,11 @@ Files: `mobile/KokonadaHealth/src/experience/profile/sessionTeardown.ts`, `mobil
   - `you.livingBackground.disclosure`.
 - **Dropped:** `you.withdraw.confirm.noRegrant` (regulatory finding 15).
 - **Bound:** `legal.privacyContact`.
+- (r3, DEC-203 "Not ruled here") Open for the owner at M4:
+  - `OPS-590`: the withdraw confirm's learned-taste clause;
+  - `OPS-593`: `you.health.status.stale`;
+  - `OPS-598`: the notes clause;
+  - `OPS-599`: `you.rights.desc` and `you.delete.desc`.
 - (R2, RR-B3W1-17) Truth freeze: `you.withdraw.done` needs C-P9-3 (BE-122); `you.health.desc.stale` needs BE-123 (item 45); the notes clause needs DAN-133 and BE-266. G12F re-checks each line at the cutover head.
 
 ## 7. Cannot be drawn
@@ -246,7 +253,7 @@ Files: `mobile/KokonadaHealth/src/experience/profile/sessionTeardown.ts`, `mobil
   - C-P9-4's order and keys; {granted, stale} reads stale;
   - the Living background table; QA-154; MB-049 (the feed stops before the POST);
   - the Dialog at font 2 with a 260-character body; the tap-through test.
-  - (R2) `shadow.dialogOpenGuard` (Delete, age consent, Withdraw); `shadow.fieldViewEnabled`; `shadow.owedWithdraw`'s RA-130 case (logout sends the owed withdrawal before `POST /api/auth/logout`); a `youModel` row (an owed marker with the server answering granted → `you.withdrawing`, never On); a catalog test that the age Dialog and the delete confirm render the same body key; the logout test that keeps the marker (C-P9-4).
+  - (R2) `shadow.dialogOpenGuard` (Delete, age consent, Withdraw); `shadow.fieldViewEnabled`; `shadow.owedWithdraw`'s RA-130 case (logout sends the owed withdrawal before `POST /api/auth/logout`); a `youModel` row (an owed marker with the server answering granted → `you.withdrawing`, never On); (r3, AG4-B3-19, item 126) a `youModel` row with an owed flag: `settleOwed()` → `superseded`, the flag cleared, a re-read → `granted`, so the row reads On; a catalog test that the age Dialog and the delete confirm render the same body key; the logout test that keeps the marker (C-P9-4).
 - **G11e lab:** every §4 state, including the age-consent Dialog, at 2.0 on 320 dp and on a landscape phone, with a TalkBack order dump.
   - (R2, RA-135) The open-guard double tap on the Delete row and the age-consent row, on `-N320` and `-LS` at 2.0 → no deleting state.
 - **X-3** (throwaway accounts, seeded grants):

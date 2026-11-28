@@ -115,6 +115,14 @@ Pages get type-only ports in `mobile/KokonadaHealth/src/app/ports/*.ts`. Adapter
   - A batch PR or gate verdict that presumes item 106 waits until it is in the repo.
   - (R2, CA-B3W1-07) Main at `5d36d02` now holds DEC-194 items 1–107, DEC-195 to DEC-198, and DEC-200 (OPEN). `design/v2-b1` merges main before any B3 PR or verdict presumes item 106.
 - (R2) **Ruled but in no repo file:** items 108–123 (Rounds 25 to 28). A batch PR or gate verdict that presumes any of them waits until lane L0 records it in `DEC-194.md`. The B3 charters presume items 108, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 122 and 123.
+  - (r3) #317 records items 108–135 in `DEC-194.md`, with DEC-201 and DEC-203. DEC-203 rules B3's round-2 forks under DEC-142; the rows the owner confirmed are his own (item 135). The B3 charters now also presume items 124, 126, 127, 129, 130 and 134. Until #317 is on main, a line that presumes one of them cites #317.
+  - (r3) DEC-203 leaves these to the owner, and they stay open here:
+    - the regulatory rows RR-B3R2-3 to -17 (`OPS-588` to `OPS-601`, ruled at M4 and G12F, item 132);
+    - CA-B3W2-06 against RR-B3R2-5 (`OPS-590`, item 133);
+    - every R string and disclosure wording (item 134);
+    - RA-145's tombstone retention;
+    - the REG-206 entries.
+  - (r3) DEC-087, DEC-074, DEC-039 and DEC-080 still fire T9 on the lines that presume them (DEC-203).
 - **Still OPEN at the dispatch SHA** (`docs/design-v2/DECISIONS.md` line numbers). Any B3 PR that presumes them fires T9, owner (c), until lane L0 records the M1 rulings:
   - DEC-089 `:122`, DEC-073 `:106`, DEC-074 `:107`, DEC-067 `:100`, DEC-064 `:97`, DEC-069 `:102`;
   - DEC-053 `:86`, DEC-045 `:78`, DEC-046 `:79`, DEC-058 `:91`, DEC-060 `:93`, DEC-059 `:92`;
@@ -176,19 +184,19 @@ Pin: a field-preference table (unanswered → off at every tier; on → true; re
 Recommend B. Its rules:
 1. The marker is `koko.consent.<uid>.owedWithdraw`, with the value `{requestId, at}` of the ambiguous grant (C-P5-6). It is written before the first compensating send. REG-206 entry (J12, (c)).
 2. `healthReadAllowed(uid)` is false while the marker key exists, whatever its value parses to. It is also false for Health Connect reads while the read switch is off (C-P6-4).
-3. Gated starts: the four C-P6-4 read starts, `healthLane.evaluate`, the `whr_` mint and P6's Garmin Connect action. Each fails closed.
-4. `settleOwed()` sends a standing marker (C-P5-6), bounded by T_timeout. It resolves `clear` only on the server's confirmation, and `blocked` otherwise. It runs before every session-start request (B2's P2; item 119), before P5 presents (B3X-1 rule 6), before logout (P9-I; RA-130), and from the gate's hook at launch and at foreground. The hook is single-flight, with backoff and jitter, under the session epoch.
-5. The marker is removed only on the server's confirmation or by the deletion teardown (C-P9-4). It is never removed at logout (item 119). A 401 on a retry keeps it.
+3. Gated starts: the four C-P6-4 read starts, `healthLane.evaluate`, the `whr_` mint and P6's Garmin Connect action. (r3, build note 7) Also the lane's push start and `lane.oneShot()` (item 124). Each fails closed, and `shadow.healthReadGateCoverage` lists both new starts.
+4. `settleOwed()` sends a standing marker (C-P5-6), bounded by T_timeout. It resolves `clear` on any of the server's four confirmations: `compensated`, `notRecorded`, `alreadyWithdrawn` and `superseded` (r3, item 126, build note 19, DEC-203). It resolves `blocked` otherwise: a network error, a timeout or a 401. It runs before every session-start request (B2's P2; item 119), before P5 presents (B3X-1 rule 6), before logout (P9-I; RA-130), and from the gate's hook at launch and at foreground. The hook is single-flight, with backoff and jitter, under the session epoch.
+5. The marker is removed only on one of those four confirmations or by the deletion teardown (C-P9-4) (r3, DEC-203 AG4-B3-04 row). It is never removed at logout (item 119), on a network error or on a 401.
 6. Residual: a reinstall, or Android's clear data, loses the marker. The server then keeps the refused grant until the person withdraws on P9. This is a TASKS row; the device cannot fix it.
 
-Pins: `shadow.owedWithdraw.test.ts` (QA-189 proposed), as the resilience brief writes it, with its RA-128 case restated by C-P5-6 and P5-G; and (planned) `mobile/KokonadaHealth/src/__tests__/shadow.healthReadGateCoverage.test.ts`, the static list.
+Pins: `shadow.owedWithdraw.test.ts` (QA-189 proposed), in the revised form of the round-2 resilience co-sign (RA-128, RA-129, RA-130 and RA-145's client half; r3); and (planned) `mobile/KokonadaHealth/src/__tests__/shadow.healthReadGateCoverage.test.ts`, the static list.
 
 ### 0.11 Socket events and routes (QA-093)
 - **Socket events:** none consumed or emitted. `profile_progress` (`integrationsController.js:167,171`) is unreachable under OD-18 and is declared not consumed.
 - **Routes consumed through adapters:**
   - consent: `GET /api/consent/status`, `POST /api/consent`, `POST /api/consent/withdraw` (`backend/app/routes/consent.js:11-13`). (W1) P5 also calls withdraw, under DEC-194 item 24;
     - (R2, C-P5-3 and C-P5-6) No route is added. The grant body gains `requestId`, `intent` and `textRevision`; the withdraw body gains `compensates`. Both are on the held branch (T4 for the new schema path, owner (c)).
-  - integrations: `GET /api/integrations/status`, `/wearable/status`, `/watch/status`; `POST /connect-token`; `GET /garmin/connect` (browser, `ct`); `DELETE /garmin/disconnect`, `/spotify/disconnect`, `/watch/token`;
+  - integrations: `GET /api/integrations/status`, `/wearable/status`; `POST /connect-token`; `GET /garmin/connect` (browser, `ct`); `DELETE /garmin/disconnect`, `/spotify/disconnect`, `/watch/token`;
   - sessions: `GET /api/sessions`;
   - account: `GET /api/auth/me`, `POST /api/auth/logout`, `DELETE /api/auth/account`, `GET /api/auth/account/export`.
 - **Declared not consumed:**
@@ -197,7 +205,8 @@ Pins: `shadow.owedWithdraw.test.ts` (QA-189 proposed), as the resilience brief w
   - `/spotify/status` and `/youtube/status`;
   - `/youtube/*` (DEC-122);
   - `POST /hydrate-library`, `POST /apple/push`, `/suunto/webhook`, `/garmin/webhook`, `/watch/hr` (the lane), and `DELETE /wearable/:provider`.
-  - (R2, item 116) `/watch/hr` stays the lane's: heart rate still goes to the server to choose music, under the health consent. No page consumes it.
+  - (r3, AG4-B3-13 A, build note 11) `GET /watch/status`: the strap's status is local (P6 §3). G9 confirms it has no other consumer.
+  - (R2, item 116) `/watch/hr` stays the lane's: heart rate still goes to the server to choose music, under the health consent. No page consumes it. (r3, item 124) It is sent only while B2's effective Live mode is on, or once on a heart press. The `whr_` token is minted lazily, at the first allowed push (P6 C-P6-2). Item 130 limits item 124 to this live channel.
 - (R2, item 111) No B3 surface carries a Spotify link.
 
 ### 0.12 HALTs (DEC-192 ruling 6)
@@ -216,6 +225,12 @@ Pins: `shadow.owedWithdraw.test.ts` (QA-189 proposed), as the resilience brief w
   No build carrying them reaches anyone but the owner before both are green.
 - **Items 117 and 122.** No B3 copy describes learning from listening events (skip, skip point, natural end) in v1, because nothing in v1 emits one. A mood-only line lists what v1 does: the points placed, the activity chosen and the time of day.
 - **Item 116.** Copy describes heart rate as sent to Kokonada's server only to choose music, under the health consent, and kept as readings for up to 90 days. The number on Body is read on the phone (B2's P7). The Data safety form says the same (a TASKS row; J11 and J18).
+- **(r3) Items 124 and 130.** A line about sending heart rate must be true of item 124's code:
+  - heart rate is sent only while Live is on, or once on a heart press;
+  - nothing is sent while Kokonada is in the background (P6-H A);
+  - what is sent is stored and feeds the state estimate, and the policy and the consent text say so (item 124);
+  - the Health Connect history sync continues under the health consent, and the consent text and the Data safety form say so (item 130).
+  - Whether "only to choose music" stays is `OPS-589`. Every such wording is the owner's at M4 (item 134).
 - **One purpose list.** A line that describes purposes names every purpose P5's document names, or points to them in one clause.
 
 ## 1. Page
@@ -291,6 +306,7 @@ Pins: `shadow.owedWithdraw.test.ts` (QA-189 proposed), as the resilience brief w
   - (planned) `mobile/KokonadaHealth/src/app/ports/consent.ts` (B3X-1)
   - (planned) `mobile/KokonadaHealth/src/app/adapters/consentAdapter.ts`
   - (planned) `mobile/KokonadaHealth/src/app/adapters/adapterEpoch.ts`
+  - (r3, AG4-B3-06, build note 21) (planned, B1) `mobile/KokonadaHealth/src/app/ports/shell.ts`, for `ShellPorts.links.openLegalDoc`
 - (R2, B3X-3) Below the adapters:
   - (planned) `mobile/KokonadaHealth/src/health/healthReadGate.ts`
   - (planned, held branch) `mobile/KokonadaHealth/src/health/consentOwedWithdrawal.ts`
@@ -299,10 +315,9 @@ Pins: `shadow.owedWithdraw.test.ts` (QA-189 proposed), as the resilience brief w
 - (planned, F10) under `mobile/KokonadaHealth/src/design/v2/components/`:
   - `ConsentChoicePair/ConsentChoicePair.tsx`
   - `ConsentDocument/ConsentDocument.tsx`
-  - `LegalLinks/LegalLinks.tsx`
   - `Link/Link.tsx`
   - `ReservedSlot/ReservedSlot.tsx`
-  - `AiDisclosure/AiDisclosure.tsx`
+  - (r3, AG4-B3-06, build note 21) `LegalLinks` and `AiDisclosure` are dropped. P5 renders the held slots directly, so the hashed text matches the archive byte for byte. G9 re-declares the SHARED BASE from madge.
   - `InlineNotice/InlineNotice.tsx`
   - `ProgressText/ProgressText.tsx`
   - `TopBar/TopBar.tsx`
@@ -331,8 +346,8 @@ All of these are J12 or J18. They go on the held consent branch (lane LG with LC
 - (planned) `backend/app/services/privacy/consentTextArchive.js` checks the hash against the approved text per (version, locale).
 - Test: (planned) `backend/tests/consentTextArchive.test.js`.
 - (R2, items 115 and 120; CA-B3W1-03, RR-B3W1-4, RA-132, RA-133) The hash input and its lock:
-  - **Scope (item 120):** an archive entry per (version, locale, intent, revision) holds everything P5 renders above the choice pair in a question state, in reading order: the title, the reason sentence for that intent, the AI line, the document sections, the category labels, the what-changed block (renew), the version line, and the controller and contact lines. Each intent's reason sentence gives its own entry.
-  - **The server hashes; the client declares.** The grant declares `{clientVersion, locale, intent, textRevision}`. The server records the SHA-256 of that archive entry's canonical form (NFC, bidi isolates U+2066–2069 stripped, `\n` line endings) as `textHash`, with `textLocale`. It never uses a hash the client sends. An unknown tuple → 409 `unknown_text`, and no row.
+  - **Scope (item 120):** an archive entry per (version, locale, intent, revision) holds everything P5 renders above the choice pair in a question state, in reading order: the title, the reason sentence for that intent, the AI line, the document sections, the category labels, the what-changed block (renew), the version line, and the controller and contact lines. (r3, AG4-B3-07, build note 20) The scope is the union of this list and the spec's, so it also holds the privacy link's label. `consentTextLockstep` asserts `PRIVACY_POLICY_LABEL` per locale, so a change to that bound constant forces an archive revision. `OPS-591` re-checks the two lists at M4. Each intent's reason sentence gives its own entry.
+  - **The server hashes; the client declares.** The grant declares `{clientVersion, locale, intent, textRevision}` (r3, DEC-203 AG4-B3-01 A: `textRevision` stays, and no notice key is hashed). The declared `intent` is the framing on screen, never the route's (AG4-B3-02). The server records the SHA-256 of that archive entry's canonical form (NFC, bidi isolates U+2066–2069 stripped, `\n` line endings) as `textHash`, with `textLocale`. It never uses a hash the client sends. An unknown tuple → 409 `unknown_text`, and no row.
   - **The AI line is locked to the version by a test.** A change to the shared key `legal.aiDisclosure.short` (used by P10 and P11 too) fails the lockstep test until the archive gains an entry. A change that widens its meaning raises the version, and re-consent follows. A wording-only change adds a revision under the same version: the older revision's grants stay current, and the new grants record the new hash.
   - **Every change is the owner's.** The archive stays a `.js` file under `backend/app/services/privacy/`, so `consent*.js` keeps it in J12 and every change to it needs the owner's (c).
   - **Tests:**
@@ -363,18 +378,30 @@ The v1 text (`ConsentSheet.tsx:22-77`) is never rendered by v2 (item 58; complia
   - the latest record is the grant with that `requestId` → it writes the withdrawal → `compensated`;
   - no record carries that `requestId` → nothing is written → `notRecorded` (the refused grant never existed);
   - the latest record is a withdrawal → nothing is written → `alreadyWithdrawn`;
-  - the latest record is a newer grant from another request → fork P5-G (the owner's).
-  Each of the first three is the server's confirmation under item 112. The client then removes the marker.
+  - (r3, item 126, build note 17) otherwise, when the latest record is a newer grant from another request → nothing is written and nothing is purged → `superseded`.
+  The branches are evaluated in this order. Each of the four is the server's confirmation under items 112 and 126, and the client then removes the marker.
+- (r3, build note 18) The check and the write are serialised per user, for two reasons:
+  - a grant that lands between the read and the write is never withdrawn (item 126);
+  - `ConsentRecord.latestFor`'s fail-closed tie never reads as withdrawn.
+  - The mechanism is fork FK-B3-1 (round 3), which the orchestrator rules under DEC-142 before C-P5-6's PR.
+  - Test: a grant interleaved between the read and the write → `superseded`, and 0 writes.
+- (r3, RA-145, DEC-203) A `compensates` call writes a per-user tombstone for that `requestId`, whatever branch it takes. A grant POST that carries a tombstoned `requestId` writes nothing and answers not granted.
+  - The tombstone is new persisted personal data (T4, owner (c)). The PR that builds it sets its retention and its place in the account-deletion cascade (RR317-9).
+  - Where it is stored is fork FK-B3-2 (round 3).
 - **Item 118.** When the compensated grant has no health data after it, the withdrawal skips the learned-taste purge (`purgeLearnedPersonalization` and the reward-ingest half of `purgeUserJobs`, `consent.js:171-188`). Every other step runs, including the wearable erasure and the removal of the state-recompute jobs.
-  - "Health data after it" means any BiometricLog row, nightly summary, medical-profile sync or session heart snapshot for the user, timed at or after the grant. A row at the grant's exact time counts as after.
+  - "Health data after it" means any BiometricLog row, nightly summary, medical-profile sync or session heart snapshot for the user, inserted at or after the grant's server time. (r3, RA-147, DEC-203) The test reads the server's insertion time (the ObjectId time or a server-set `createdAt`), never the reading's device time. A row at the grant's exact time counts as after.
   - The check runs after the withdrawal row is written. A racing write either lands first (and is counted) or re-reads consent and undoes itself (`consent.js:190-193`).
-  - Whether item 118 also applies at renewal is fork P5-H (the owner's).
+  - (r3, item 127) Item 118 also applies at renewal (P5-H A): the learned taste is kept, and the readings and the personal baseline from the earlier period are erased.
 - Item 24's "re-read, then withdraw" becomes this one atomic server call. Its meaning is unchanged, and the window between the client's GET and its POST is gone.
 - Test: (planned) `backend/tests/consentCompensatingWithdrawal.test.js`:
   - each branch above;
   - no health row → RewardEvent and PersonalWeights counts unchanged, and the wearable erasure ran;
   - a health row after the grant, and one at its exact time → the full purge;
   - a duplicate grant POST with the same `requestId` → one row.
+  - (r3) the `superseded` branch: a newer grant from another request stands, and nothing is written;
+  - (r3) the interleaving test above;
+  - (r3, build note 16) a renewal case: an earlier grant with readings, the renew grant by `requestId`, no health data after it, then compensation → readings and baseline erased, `RewardEvent` and `PersonalWeights` counts unchanged;
+  - (r3) RA-145's tombstone cases and RA-147's clock cases, as the round-2 resilience co-sign's `backend/tests/shadow.consentCompensate.test.js` writes them.
 
 **C-P5-7** (R2, B3X-3; J5, J11; to main with C-P6-4). (planned) `mobile/KokonadaHealth/src/health/healthReadGate.ts`, read at every gated start. Its counterpart `consentOwedWithdrawal.ts` is on the held branch (J12). Tests: `shadow.owedWithdraw` and `shadow.healthReadGateCoverage` (B3X-3).
 
@@ -395,13 +422,13 @@ The v1 text (`ConsentSheet.tsx:22-77`) is never rendered by v2 (item 58; complia
 | Controller and contact | R slot: ⟦controller⟧ (item 28) and the bound `legal.privacyContact` (item 22: privacy@kokonada.com), as selectable text |
 | Version line | `status.currentVersion` as data. It must be a positive safe integer, or the state is `check_error` (RA-101) |
 | Decline and Agree | ConsentChoicePair: decline first, equal geometry, type and fill, no primary (DEC-074 as ruled; QA-138). Stacked, both buttons share the taller label's height (RA-103). Shown only from M4 |
-| Privacy link | LegalLinks bound to `legalLinks.ts`, outside the document, only while `PRIVACY_POLICY_HOSTED`, at DEC-186's address (MB-142). Inert while submitting |
-| Intent framing | route params `{requestId, intent}`, where intent is `connectHealth`, `pairStrap`, `linkGarmin`, `enableEstimate` or `renew` |
-| (R2) Renew erase line | R `consent.error.submit.renew` (item 115): only in `submit_error` when the intent is `renew`, above the pair, before Decline can be tapped. It says what this Decline deletes; its content follows fork P5-H |
+| Privacy link | (r3, AG4-B3-06) `ShellPorts.links.openLegalDoc('privacy')` → P1's in-app reader (items 88 and 89), outside the document. It renders once its document is bundled at M4: compliance's round-2 G5 accepts a link or text within the app, and CMP-066 and CMP-081 keep it out of navigation until then. Its label is inside the hashed region (C-P5-3). Inert while submitting |
+| Intent framing | route params `{requestId, intent}`, where intent is `connectHealth`, `pairStrap`, `linkGarmin`, `enableEstimate` or `renew`. (r3, AG4-B3-02, DEC-203) The framing on screen follows the machine, not the route: `consent_stale` shows the renew framing whatever the route's intent, and the declared `intent` (C-P5-3) is that framing |
+| (R2) Renew erase line | R `consent.error.submit.renew` (item 115). (r3, AG4-B3-02) It shows only in a `submit_error` entered from `consent_stale`, whatever the route's intent, above the pair, before Decline can be tapped. (r3, item 127, CA-B3W2-01) It names only the readings and the personal baseline from the earlier period, and says nothing else. Its wording is the owner's at M4 (`OPS-588`) |
 
 ## 4. States (QA-137 amended)
 - **`idle`, `checking`.** ProgressText after `feedback.progressDelay`, with no shimmer. Bounded (§0.5).
-  - (R2, B3X-1 rule 6) A standing owed withdrawal is sent first. If it is not confirmed, the state is `check_error`.
+  - (R2, B3X-1 rule 6) A standing owed withdrawal is sent first. If it is not confirmed, the state is `check_error`. (r3, build note 19) A `superseded` answer clears the flag. The fresh GET then reads `ready`, so P5 settles `proceed` and the modal is never presented.
 - **`check_error`** (B3D-08): the status read failed or was malformed. Close settles `unknown`.
 - **`ready`.** It settles `proceed` and the modal is never presented (B3D-09). (RA-101) `ready` wins over `needs_update`: a current server grant proceeds whatever the client's version.
 - **`preview_only`** (W1, item 58; it replaces `capture_unavailable`). Before M4: the proposed text, marked not in force, with no pair and the reason said. (R2, RA-134, CA-B3W1-05, RR-B3W1-6) Back and Close settle `unavailable`, never `declined`: no choice was offered. This is the state's one name.
@@ -412,11 +439,13 @@ The v1 text (`ConsentSheet.tsx:22-77`) is never rendered by v2 (item 58; complia
   - Retry re-reads first.
   - A 409 re-reads the status and derives `needs_update` from the versions. A 409 on its own is `submit_error`.
   - (R2, item 120) Retry never re-sends a grant from here. After the re-read it returns to the question state, or settles `proceed` when the grant was recorded.
-  - (R2, item 115; RA-138) With the intent `renew`, the renew erase line shows above the pair.
+  - (r3, DEC-203 AG4-B3-01 A, RA-148) The pair here is Decline + Try again, with equal geometry (DEC-074 OPEN, T9). Try again re-reads, with 0 grant POSTs. A grant is sent only from a question state.
+  - (R2, item 115; RA-138; r3, AG4-B3-02) When `submit_error` was entered from `consent_stale`, the renew erase line shows above the pair.
 - **`declining`** (W1, item 24): Decline from `submit_error` re-reads the status.
   - If a grant was recorded, it posts the withdrawal, then settles `declined`.
   - If that fails, P5-F applies and the request settles `unknown`.
-  - (R2, C-P5-6) It is one compensating call carrying the ambiguous grant's `requestId`. A confirmation settles `declined`. Anything else writes the marker (B3X-3) and settles `unknown`.
+  - (R2, C-P5-6) It is one compensating call carrying the ambiguous grant's `requestId`. (r3, RA-128, B3X-3 rule 1) The marker is written before that call. Any of the four confirmations clears it and settles `declined`. Anything else keeps it and settles `unknown`.
+  - (r3, RA-145, DEC-203) Once an Agree's answer was not received in this presentation, every later Decline in it uses the compensating call with that `requestId`. That holds even after a Try again that re-read no grant and returned to the question state.
 - **`declined`.** It settles `declined` and renders nothing.
 - **`needs_update`** (`clientOld` or `serverOld`): only in states that show or record a choice. Nothing is recorded and there is no Retry.
 - **Back** (CMP-111: observed, never prevented):
@@ -441,7 +470,7 @@ The v1 text (`ConsentSheet.tsx:22-77`) is never rendered by v2 (item 58; complia
 - **ADR-0005:** no vital and no count. **ADR-0013:** no state, no tint, no field; legal surfaces are static (QA-023).
 
 ## 6. Components and copy
-- **F10:** ConsentChoicePair, ConsentDocument, AiDisclosure (held slot), LegalLinks, Link, ReservedSlot, InlineNotice, ProgressText, TopBar (modal), Heading, Button, IconButton, Icon, ScreenFrame, Text and Announcer. No page-specific component.
+- **F10:** ConsentChoicePair, ConsentDocument, Link, ReservedSlot (r3, AG4-B3-06: AiDisclosure and LegalLinks are dropped; the held AI slot renders directly), InlineNotice, ProgressText, TopBar (modal), Heading, Button, IconButton, Icon, ScreenFrame, Text and Announcer. No page-specific component.
 - **N:** `consent.checking`, `consent.check.error`, `consent.retry`, `consent.close.action`.
 - **N·G5:** `consent.submitting`. It never says "recorded" before the acknowledgement.
 - **R:**
@@ -458,6 +487,14 @@ The v1 text (`ConsentSheet.tsx:22-77`) is never rendered by v2 (item 58; complia
 - **Lab and X-3 only, never in navigation:** `consent.preview.marker`, `consent.version.proposed`, `consent.notice.previewOnly`.
 - **Bound:** the privacy-link constants, `PRIVACY_POLICY_HOSTED` and `legal.privacyContact`.
 - (R2, §0.13) The document never describes learning from listening events in v1 (items 117 and 122).
+- (r3, DEC-203 "Not ruled here") Open for the owner at M4, and not settled here:
+  - `OPS-588`: the renew line and the document's erasure clause;
+  - `OPS-589`: "only to choose music";
+  - `OPS-590`: the learned-taste clause;
+  - `OPS-591`: the two hash-scope lists;
+  - `OPS-592`: the lab key `consent.notice.previewOnly` against the spec's `consent.notice.unavailable`;
+  - `OPS-593`: `consent.title.renew`;
+  - `OPS-594`: `consent.error.decline`.
 
 ## 7. Cannot be drawn
 - An approved text before M4. The v1 text, in any build.
@@ -480,13 +517,17 @@ The v1 text (`ConsentSheet.tsx:22-77`) is never rendered by v2 (item 58; complia
   - the pair's forced-wrap test and the label catalog test;
   - QA-139;
   - `shadow.b3Closures`.
-  - (R2) `shadow.owedWithdraw` and `shadow.healthReadGateCoverage` (B3X-3); the RA-134 row (preview_only back → unavailable); the RA-138 row (renew × submit_error renders the erase line before the pair; first × submit_error does not); a row that Retry from `submit_error` sends 0 grant POSTs before the question state returns; `consentTextLockstep` (C-P5-3).
-- (R2) **Backend (held branch):** `shadow.consentHashLockstep`, the AI-line assertion in `consentVersionLockstep`, and `consentCompensatingWithdrawal`.
+  - (R2) `shadow.owedWithdraw` and `shadow.healthReadGateCoverage` (B3X-3); the RA-134 row (preview_only back → unavailable); the RA-138 row (renew × submit_error renders the erase line before the pair; first × submit_error does not); a row that Retry from `submit_error` sends 0 grant POSTs before the question state returns; `consentTextLockstep` (C-P5-3). (r3) Plus these rows:
+  - route intent `connectHealth` with a stale status → renew framing → `submit_error` shows the erase line (AG4-B3-02);
+  - an ambiguous Agree, then Try again, then the question state, then Decline → 1 POST carrying `compensates` (RA-145);
+  - `checking` with `superseded` → `ready` → `proceed`, with nothing presented (build note 19).
+  - The lab fake `mobile/KokonadaHealth/src/design/lab/pages/P5/fakeConsentPort.ts` models all four confirmations.
+- (R2) **Backend (held branch):** `shadow.consentHashLockstep`, the AI-line assertion in `consentVersionLockstep`, and `consentCompensatingWithdrawal`. (r3) Plus `shadow.consentCompensate` (RA-145, RA-147, item 126, item 127).
 - **G11e lab:** every §4 state in both faces, with TalkBack dumps and bounds at 1.0, 1.3, 1.5 and 2.0, stacked and side by side, LTR and RTL; the pair never sits under 3-button or gesture navigation on API 30, 34 and 36.
 - **X-3** (local backend, test accounts):
   - `preview_only` before M4;
   - from the M4-approved head only (item 57 read with item 58, owner question 2): a real grant, a 409 by moving the local version, a withdrawal through the API while P5 is open, airplane mode during submit, and `am kill` during the ack.
-  - (R2, item 114) Owner question 2 is ruled: the M4-approved head only, after 2026-12-18, on the emulator. (R2) Added at that head: airplane mode during submit, then Decline → marker set; relaunch with the network → 1 compensating call and the marker cleared; a second test account granted on another emulator meanwhile → P5-G's branch.
+  - (R2, item 114) Owner question 2 is ruled: the M4-approved head only, after 2026-12-18, on the emulator. (R2) Added at that head: airplane mode during submit, then Decline → marker set; relaunch with the network → 1 compensating call and the marker cleared; a second test account granted on another emulator meanwhile → `superseded`: A's flag removed, B's grant stands (r3, item 126). (r3, AG4-B3-08, build note 20) The pre-M4 owed-flag run uses a build and a local backend made from the held branch's head. It taps no Agree (item 114), and the manifest records that build's SHA.
 - **G11P:** only `ready` on the owner's existing grant (ruling 11). A consent prompt stops item 5, NOT VERIFIED (ruling 16, item 61).
 
 ## 9. HALTs (draft list for `docs/design-v2/pages/B3/gates.json`)
@@ -529,6 +570,7 @@ Recommend B. (Owner question 1.)
 | B. Item 112's words: the marker stands until the server shows no consent, so the retry withdraws the newer grant too | the ruling's letter | C-P5-6 sends a plain withdrawal | none | high | a consent given later, on another phone, is withdrawn, and what it collected is erased (item 115) |
 
 Recommend A (owner question 1).
+- (r3) **Closed** by item 126 with option A (DEC-203 AG4-B3-04 row). `superseded` is C-P5-6's fourth branch, and `grantedAt` is dropped.
 - **P5-H (R2; legal, the owner's): whether item 118 also applies at renewal.** Item 115 accepted that a compensating withdrawal at renewal erases the readings, the baseline and the learned taste, with the copy saying so. Item 118, ruled later, keeps the learned taste whenever the compensated grant has no health data after it. At renewal that condition usually holds, so the two rulings disagree about the learned taste.
 
 | Option | Impact | Blast radius | Debt | Reversible | Failure mode |
@@ -537,12 +579,14 @@ Recommend A (owner question 1).
 | B. Item 118 only for a first grant (no earlier grant on file): at renewal the full cascade runs, as item 115 described | item 115's copy unchanged | C-P5-6's condition gains "no earlier grant" | none | high | a network fault at renewal erases learned taste that a plain Decline would keep |
 
 Recommend A (owner question 2).
+- (r3) **Closed** by item 127 with option A. The residual stays a TASKS row (§11).
 
 ## 11. Findings (TASKS rows; none fixed here)
 - **The compensating withdrawal of item 24 runs the full withdrawal cascade** (`consent.js:93-238`). In a renew flow it erases data collected under the earlier grant, which a plain Decline would not erase. The copy must say so (R), or the owner rules otherwise (owner question 4).
-  - (R2) Ruled by item 115 (the copy says so before the refusal) and item 118 (the learned taste is kept when no health data followed the grant). The open part is P5-H.
+  - (R2) Ruled by item 115 (the copy says so before the refusal) and item 118 (the learned taste is kept when no health data followed the grant). The open part is P5-H. (r3) Item 127 closes P5-H: at renewal too, the learned taste is kept.
 - **The v1 consent sheet on an installed v1 build** shows "check your connection" on a 409. The remedy is B1's deferred forced-update gate (P1-G).
 - **The plan's "consent refusal rate"** (`docs/plans/DESIGN_V2_PLAN.md:278`) conflicts with DEC-030. Record the conflict.
 - **`docs/plans/DESIGN_V2_PLAN.md:143`** still describes DEC-089's transition window. The edit is class (a).
 - (R2) **A reinstall or clear data loses the marker** (B3X-3 rule 6). The server keeps the refused grant until the person withdraws on P9.
 - (R2) **First grant, with health data from another phone after it.** C-P5-6 then runs the full purge, and P5's first-grant `submit_error` says nothing about erasure. The case needs two phones and a network fault. It is recorded as a residual for the owner, with no copy change.
+- (r3, AG4-B3-03) **Renewal, with health data from another phone after the renew grant.** The full purge runs, and the renew line understates it. It is the same residual as the first-grant one, and a TASKS row.

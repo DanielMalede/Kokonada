@@ -93,6 +93,8 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - `Heading/Heading.tsx`
   - `Button/Button.tsx`
   - `Icon/Icon.tsx`
+  - (r3, AG4-B3-17, build note 21) `VoiceText/VoiceText.tsx` (the empty title)
+- (r3, AG4-B3-17, build note 21) P1's down-banner signal, through (planned) `mobile/KokonadaHealth/src/app/ports/shell.ts` or `useChromeRects` (listed above). The spec hides the refresh line while P1's down banner shows. G9 re-declares the SHARED BASE from madge.
 - (planned, DT-10) icons.
 - (W1) `stateVocabulary.ts` leaves P8's SHARED BASE under P8-D B.
 
@@ -151,7 +153,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 - **ADR-0005:** no vital. **ADR-0013:** no state word, no tint (REG-082, REG-057).
 
 ## 6. Components and copy
-- **F10:** EmptyState, ErrorState, InlineNotice, ProgressText, Skeleton (static), StatusMark, TopBar (root), Heading, Button, Icon, ScreenFrame, Text and Announcer.
+- **F10:** EmptyState, ErrorState, InlineNotice, ProgressText, Skeleton (static), StatusMark, TopBar (root), Heading, Button, Icon, (r3) VoiceText, ScreenFrame, Text and Announcer.
 - **New:** SessionRow and MomentMark (G8 at P8).
 - **N:** `archive.heading`, `archive.empty.*`, `archive.error.*`, `archive.more.*`, `archive.row.noStart`, and the time keys.
 - **N·G5:** `archive.source.points`, `archive.source.heartRate`, `archive.hint`, `archive.row.begin.hint`.
