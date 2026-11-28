@@ -76,10 +76,10 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-01
 
 ### M02
-- task: `own:b2b3-dec-records` (own)
-- title: Design v2 B2/B3 decision records: DEC-194 appended with owner items 108-131, DEC-201 and DEC-203 (forks ruled under DEC-142)
-- branch: `docs/b2b3-dec-records`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/decisions/DEC-203.md`, `docs/design-v2/decisions/DEC-039.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `own:b2b3-round3-records` (own)
+- title: Design v2 B2/B3 round-3 records: DEC-194 items 136 (already on main) to 141, DEC-202 (round-3 forks under DEC-142 and the reviewers' errata), DEC-201's errata row no longer adopts RA-110, and the round-3 TASKS rows
+- branch: `docs/b2b3-round3-records`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/decisions/DEC-202.md`, `docs/design-v2/decisions/DEC-203.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-11-28
@@ -148,25 +148,31 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-28
 
 ### M10
-- task: `BE-121` (TASKS)
-- title: test: the compensating-line checks strip the user id before the fixture-value checks (BE-121)
-- branch: `test/be121-fixture-id-flake`
-- paths: `backend/tests/consentWithdrawalHeldWrite.integration.test.js`, `backend/tests/affectHmm.test.js`, `backend/tests/feedbackLoop.test.js`, `backend/tests/geminiEngine.egress.test.js`, `backend/tests/morningState.integration.test.js`, `backend/tests/consentWithdrawalSessionHealth.integration.test.js`, `backend/tests/sessionHealthRace.integration.test.js`, `TASKS.md`
+- task: `own:v2-tokens-fix` (own)
+- title: Design v2 tokens fix (PR-TOK): a color.<face>.selection token for InlineNotice and LegalReader (UI-336, D316-1), one CTA radius (UI-337), aliased 48 dp repeats (UI-338), token-sourced proportions (UI-340), CommitCTA takes a script prop (UI-341)
+- branch: `feat/v2-tokens-fix`
+- paths: `design-tokens/base.tokens.json`, `design-tokens/direction.abyss.tokens.json`, `mobile/KokonadaHealth/src/design/v2/components/InlineNotice/**`, `mobile/KokonadaHealth/src/design/v2/components/LegalReader/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/lab/scenes/WellHintScene.tsx`, `mobile/KokonadaHealth/src/design/v2/tokens/tokens.generated.ts`, `mobile/KokonadaHealth/src/design/v2/tokens/tokens.extensions.generated.ts`, `mobile/KokonadaHealth/src/design/v2/tokens/tokens.statics.generated.ts`, `mobile/KokonadaHealth/src/design/v2/tokens/__tests__/tokens.rules.test.ts`, `mobile/KokonadaHealth/src/design/lab/scenes/HeroScene.tsx`, `mobile/KokonadaHealth/src/design/lab/__tests__/HeroScene.test.tsx`, `mobile/KokonadaHealth/src/design/v2/__tests__/__fixtures__/fixtureTokens.ts`, `TASKS.md`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-outer.tokens.json`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-inner.tokens.json`, `mobile/KokonadaHealth/scripts/field/bandEvidence.stamp.json`, `backend/tests/shadow.auth.test.js`
 - resources: none
-- state: in-review · PR #318
+- state: claimed
 - started: 2026-11-28
 
 ### M11
-- task: `own:stop-google-picture` (own)
-- title: The backend stops storing Google's profile picture URL (avatarUrl) at sign-in, per the owner's ruling of 2026-11-24 (B1 regulatory Q6)
-- branch: `fix/stop-google-picture`
-- paths: `backend/app/controllers/authController.js`, `backend/tests/auth.controller.test.js`, `backend/app/models/User.js`, `TASKS.md`
+- task: `own:v2-auth-contracts` (own)
+- title: Design v2 B1 G7 auth contracts: C1, C3, the age contract and C7 without terms.ts (PR-AUTH)
+- branch: `feat/v2-auth-contracts`
+- paths: `mobile/KokonadaHealth/src/auth/authSession.ts`, `mobile/KokonadaHealth/src/auth/session.ts`, `mobile/KokonadaHealth/src/auth/currentUser.ts`, `mobile/KokonadaHealth/src/auth/ageGate.ts`, `mobile/KokonadaHealth/src/auth/auth.ts`, `mobile/KokonadaHealth/src/auth/authErrors.ts`, `mobile/KokonadaHealth/src/net/apiClient.ts`, `mobile/KokonadaHealth/src/net/serverWait.ts`, `mobile/KokonadaHealth/src/auth/__tests__/**`, `mobile/KokonadaHealth/src/net/__tests__/apiClient.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.authRefusalCodes.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.authContracts.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.refreshCooldown.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/api.test.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.qa4.network.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c1CrossSessionRetry.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c1ErasureDeadline.test.ts`, `backend/app/middleware/auth.js`, `backend/app/middleware/errorHandler.js`, `backend/tests/shadow.authMiddlewareDbError.test.js`, `backend/tests/shadow.errorHandlerUpstream401.test.js`, `backend/tests/auth.middleware.test.js`, `backend/tests/errorHandler.test.js`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-24
+- started: 2026-11-28
 
 ### M12
-_free_
+- task: `own:v2-teardown-contract` (own)
+- title: Design v2 B1 G7 teardown contract C9 (PR-TD; C-B2-T and C-P9-4 follow on the same files)
+- branch: `feat/v2-teardown-contract`
+- paths: `mobile/KokonadaHealth/src/experience/profile/sessionTeardown.ts`, `mobile/KokonadaHealth/src/experience/profile/profileServices.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/sessionTeardown.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.authMigration.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/profileController.test.ts`, `backend/tests/ciWorkflowPermissions.test.js`, `mobile/KokonadaHealth/src/health/liveHrSwitch.ts`, `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c9Composition.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c9Teardown.test.ts`, `mobile/KokonadaHealth/src/experience/connect/connectStore.ts`, `TASKS.md`
+- resources: none
+- state: claimed
+- started: 2026-11-28
 
 ## Bedrack
 
