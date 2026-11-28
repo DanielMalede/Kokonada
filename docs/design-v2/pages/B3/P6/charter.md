@@ -1,9 +1,10 @@
-# P6 charter: Connect services (`P6.connect` at first run, `P6.integrations` pushed) (B3, G0, wave 1)
+# P6 charter: Connect services (`P6.connect` at first run, `P6.integrations` pushed) (B3, G0, wave 1; round 2 (R2))
 
-Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs read, the line-reference rule and the "(W1)" mark are as in `docs/design-v2/pages/B3/P5/charter.md`. G0 inputs: as P5, with `docs/design-v2/pages/B3/P6/row.md` (planned).
+Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs read, the line-reference rule, the "(W1)" mark and the "(R2)" mark are as in `docs/design-v2/pages/B3/P5/charter.md`. G0 inputs: as P5, with `docs/design-v2/pages/B3/P6/row.md` (planned).
 
 ## 0. B3 common rules
 `docs/design-v2/pages/B3/P5/charter.md` §0 is identical for all five B3 pages and binds here. It covers B1 §0 by reference, the seam additions, the lab, the session epoch, bounded calls, formatting, the bans, the names, T9, B3X-1, B3X-2, routes and HALTs.
+- (R2) It now also covers B3X-3 (the owed marker and the one health-read gate) and §0.13 (truth gates on regulated copy).
 
 ## 1. Page
 **ONE JOB:** the designer's ONE JOB line. Scope: let a person choose how Kokonada hears them, by mood only or through a source they pick. Each choice is equal, honest and reversible, and the OS is never asked before the person is told why.
@@ -85,6 +86,9 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
   - (planned) `mobile/KokonadaHealth/src/app/adapters/integrationsAdapter.ts`
   - (planned) `mobile/KokonadaHealth/src/app/adapters/consentAdapter.ts`
   - (planned) `mobile/KokonadaHealth/src/app/adapters/adapterEpoch.ts`
+- (R2, B3X-3) Below the adapters:
+  - (planned) `mobile/KokonadaHealth/src/health/healthReadGate.ts`
+  - (planned, held branch) `mobile/KokonadaHealth/src/health/consentOwedWithdrawal.ts`
 - Bound, read-only: `mobile/KokonadaHealth/src/legal/legalLinks.ts`
 - (planned, F10) under `mobile/KokonadaHealth/src/design/v2/components/`:
   - `ListRow/ListRow.tsx`
@@ -125,6 +129,8 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
   - (planned) `mobile/KokonadaHealth/src/__tests__/shadow.p6StrapChosenOnly.test.ts` (QA-184 proposed);
   - (planned) `mobile/KokonadaHealth/src/health/__tests__/bleHeartRateDevice.test.ts`;
   - the refused-push tests.
+- (R2, item 116; CA-B3W1-01, RA-126, RR-B3W1-9) Item 116 rules the narrow reading of item 109. The strap's push to the server stays, to choose music only, under the health consent. RA-108's refused-push states stay, and `shadow.liveHrStaysOnPhone` (QA-192) is not filed. The Body number read on the phone is B2's P7.
+- (R2, B3X-3) The lane start and the `whr_` mint pass `healthReadAllowed(uid)`.
 
 **C-P6-3** (lane LA; J6, compliance). The companion-device chooser.
 - (planned) `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/companion/CompanionChooserModule.kt` and its registration.
@@ -145,6 +151,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
 - **Tests:**
   - (planned) `mobile/KokonadaHealth/src/__tests__/shadow.hcReadSwitch.test.ts` (QA-183 proposed);
   - a `healthSync` test: A syncs, then B signs in, and B sees nothing of A's and is not held back.
+- (R2, RA-129, B3X-3) The switch and the owed marker are one gate, `healthReadGate.ts` (C-P5-7), which this PR lands, together with `healthLane.evaluate` (`healthLaneServices.ts`) as a gated start. `shadow.healthReadGateCoverage` lists every start.
 
 **Pinned and unchanged:**
 - the deep-link format (`integrationsController.js:57-85`);
@@ -162,7 +169,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
 | Mood-only choice | the model, then P1's flags port, which resolves the gate. Equal geometry, with no default selected (QA-144, REG-068) |
 | Health Connect row | `checkAvailability` (not installed and "needs update" are distinct states), `getGranted` compared with the requested set (partial = a strict subset, CMP-071), the read switch (C-P6-4), and consent from ConsentPort |
 | Strap row | `/watch/status` (`connected`, `lastSeenAt`) and the chosen device's sanitised label (RA-111: control and bidi characters stripped, at most 32 characters, isolated). Never labelled Garmin |
-| Garmin Connect row | `integrations` only, under "More readings", with its description line (B3D-10). Absent from `connect` mode. Linked state from C-P6-1. The tile is a placeholder until Garmin's written word (item 60) |
+| Garmin Connect row | `integrations` only, under "More readings", with its description line (B3D-10). Absent from `connect` mode. Linked state from C-P6-1. The tile is a placeholder until Garmin's written word (item 60). (R2, CA-B3W1-10) "Shown on Body" in `connect.garmin.desc` is true only if B2's P7 ships the person's Garmin values with Garmin attribution and the "Body Battery™" form; otherwise that clause drops. No Garmin surface passes G5 until Garmin's brand PDFs are read |
 | Spotify row | `spotifyConnected`: an existing link shows status and Disconnect; otherwise "isn't available" (OD-18, item 34) |
 | YouTube row | status only (DEC-043, DEC-122) |
 | Disclosures before an OS ask | R keys (CMP-078), naming the ask that follows on that API level (P6-M5) |
@@ -180,6 +187,8 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
   - granted all; partial (only the missing types are requested again); an empty answer (denied, dismissed or throttled are indistinguishable: Set up plus Open Health Connect, RA-107; no production read of `sheetsShown`);
   - read switch off; synced; sync failed; linked with no data;
   - revoked at the OS (found on foreground); consent stale (renew → P5).
+  - (R2, RA-131) If X-3 shows that a revocation in Settings kills the process, the revoked state is derived at boot (`getGranted` compared with the stored requested set) instead of on foreground.
+  - (R2, item 112; B3X-3) An owed withdrawal standing for this uid: the row says reading is paused until it is sent, and offers no Set up; P5 sends it first when the person tries.
 - **Strap:**
   - Bluetooth unsupported; off; Location services off where the chooser needs it;
   - disclosure → `BLUETOOTH_CONNECT` (API 31+) → chooser: cancelled, nothing found, or chosen;
@@ -193,15 +202,18 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
   - linked with consent not current (no backfill);
   - disconnect confirm (says what is erased; while BE-031 is open that includes the strap's readings stored as `'garmin'`).
   - No Garmin history promised (the Starter tier). Copy never says Garmin data shapes music.
+  - (R2, B3X-3) The connect action passes `healthReadAllowed(uid)`: its backfill is a health read.
 - **Spotify:** linked → confirm → disconnected; failed (re-read and follow the server); not linked → status only.
 - **Offline:** "status unavailable" plus Try again, never empty. Network actions are hidden, with the reason said.
 - **Single-flight:** every lane action. A double Set up makes one P5 request; a double Connect makes one `ct`.
 - **Account switch:** RA-94 timers and attempts dropped; device keys per uid.
+- (R2, RA-135) **Disconnect Dialogs** (strap, Garmin, Spotify) carry the open guard (§0.7). A double Disconnect makes one DELETE.
 - **Every state:** both faces; font 2.0 (actions move below the text from 1.3; dialogs scroll, RA-99); RTL; reduced motion; battery saver; 320 dp; 600 dp and up.
 
 ## 5. OS-permission sequence (binding order)
 1. **Health Connect:** a tap → the availability check → ConsentPort (fresh pre-check) → on `proceed`, the disclosure if P5 short-circuited → `requestHealthPermissions()` for the missing manifest types only. Never at boot (H2-8), and never before `proceed` (QA-099).
 2. **Strap:** a tap → consent (P5) → the R disclosure (CMP-078; it says whether streaming continues in the background) → `BLUETOOTH_CONNECT` on API 31+, right after the disclosure → the chooser (no SCAN, no Location) → connect by address → the live-HR token, which the server gates on consent → stream.
+   - (R2, item 116) The stream goes to Kokonada's server only to choose music, under the health consent. The disclosure says so, and that readings are kept for up to 90 days (§0.13). Its background sentence follows P6-H.
 3. **Garmin:** no OS permission. Consent first (DEC-194 item 51), then the system browser, never a WebView (CMP-102).
 4. **Notifications:** never (DEC-064 as ruled).
 
@@ -209,6 +221,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
 
 ## 6. Providers, links, ADRs
 - **Providers:** Health Connect, Garmin (OAuth 2.0 with PKCE), Spotify (status and disconnect only; dormant, item 34), YouTube (status only), and heart-rate straps of any brand. The sentinel runs once for B3.
+  - (R2, items 110, 111 and 117) The Spotify row sends no listening event and carries no link.
 - **Deep link:** yes, as the consumer of P1's `kokonada://integrations` delivery (B1 invariant 11: once, only on connect or main, only to its uid).
 - **Exported activity:** none new beyond C-P6-3's Health Connect onboarding alias (J6).
 - **Token in a URL:** yes. The single-use `ct` on the Garmin browser URL. It is never logged or stored, and the session token is never put in a URL (T2; security-auditor at G9).
@@ -221,11 +234,15 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
 - **N·G5:** `connect.hc.blocked`, `connect.strap.permissionDenied` (the permission named as the OS names it).
 - **R** (each true of the code at M4):
   - `connect.lead` and `connect.moodOnly.desc`, scoped to health data (regulatory §0.6);
+    - (R2, RR-B3W1-7; §0.13) They list what mood only does (the points placed, the activity chosen, the time of day) and what it does not (no readings, no estimate of the person's state, true only once BE-264 and BE-266 are green). They never name learning from skips in v1 (items 117 and 122).
   - `connect.hc.desc` (all five types and about 6 months of history; the origin "Health Connect on this phone");
   - `connect.hc.read.desc`;
+  - (R2, RR-B3W1-8) `connect.hc.disclosure.*`: names every purpose P5's document names, or points to them in one clause;
   - `connect.strap.desc` and `connect.strap.disclosure.*`;
+    - (R2, item 116; CA-B3W1-02) They say that heart rate is sent to Kokonada's server only to choose music, under the health consent, and kept for up to 90 days. The v1 phrase "only from the strap you choose" is dropped (P6-G B). The background sentence follows P6-H.
   - `connect.garmin.desc`, `.unconfigured`, `.consentOff`, `.error`;
   - `connect.disconnect.strap.*`, `.garmin.*`, `.spotify.*`;
+    - (R2, RR-B3W1-10) `.spotify.*` also says what stays: Kokonada's own record of each moment (`backend/app/services/privacy/spotifyErasure.js:10`). Its "deletes the Spotify data it holds" covers Kokonada-side disconnects only (CMP-139).
   - `connect.spotify.unavailable`, `connect.youtube.unavailable`;
   - `connect.health.off`, `.stale`.
 - **Bound:** the privacy-link constants.
@@ -237,11 +254,13 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
 - `profile_progress`; synced counts; Garmin history.
 - The native rationale content (the HALTs).
 - Garmin in `connect` mode (B3D-10).
+- (R2, item 116) The live heart-rate number. Body (B2's P7) shows it from the phone.
 
 ## 9. HALTs (draft list for `docs/design-v2/pages/B3/gates.json`)
 - CMP-021, CMP-023, CMP-038, CMP-046, CMP-066, CMP-067, CMP-139.
 - CMP-021 closes on OPS-501. H-B3-1 is closed by X1-B.
 - CMP-023 closes by DEC-194 item 59: the owner disconnects his own production Spotify as the last step, after all tests.
+- (R2, CA-B3W1-12) Compliance is named at G1, G5, G9 and G12 (§0.12). For any build beyond the owner, the compliance HALT holds until CMP-139 and P6-B option B land.
 
 ## 10. Evidence the charter requires
 - **Jest:**
@@ -253,13 +272,17 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
   - the `connectModel` rows (RA-111);
   - QA-144 (mood only takes no more steps than a wearable, with equal geometry);
   - backend C-P6-1 (a Bluetooth mint's `'garmin'` stamp → `garmin.linked` false).
+  - (R2) `shadow.healthReadGateCoverage`; `shadow.owedWithdraw`'s RA-129 case (a standing marker → 0 `readRecords`, 0 `whr_` mints, 0 Garmin `ct`); `shadow.dialogOpenGuard` on each Disconnect.
 - **G11e lab:** every §4 state, at 1.29 and 1.3 for the action reflow, with the dialogs at 2.0 on 320 dp and on a landscape phone.
+  - (R2, RA-135) The open-guard double tap on each Disconnect row.
 - **X-3:**
   - the Health Connect sheet on API 34 and 36: grant, two denials into the throttle, dismiss, partial;
   - `garmin_unconfigured` on a local backend with no keys;
   - the spoofed link (`am start ... kokonada://integrations?biometric=garmin` with no attempt → 0 notices);
   - offline;
   - a Spotify disconnect on a throwaway account with a seeded link.
+  - (R2, RA-131) A revocation in Settings on API 34 and 36, logging whether the PID changed.
+  - (R2, RA-137) Seeded grants only (§0.3); no Agree before the M4 head.
 - **G11P:**
   - two straps: only the chosen one streams, and no LE scan starts;
   - out of range → lost within DEC-087's limit;
@@ -267,6 +290,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
   - the Garmin round trip, if the keys exist;
   - the live heart rate is the owner's only (item 62);
   - no Disconnect on the owner's account except item 59's final Spotify disconnect, which is the very last act.
+  - (R2, P6-H) With the screen off for 10 minutes during a strap session, the local log records whether pushes continue. The background sentence is written from that evidence.
 
 ## 11. Forks
 - **P6-A (non-legal): one page with a `mode`** (recommended). Two pages would duplicate every lane machine.
@@ -279,6 +303,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The other SHAs
 | C. An in-app scanned list | no native work | `bleHeartRate.ts` | a Location prompt on 26–30, SCAN on 31+ | high | two look-alike straps |
 
 Recommend B. C only as an owner-only interim, if compliance accepts it at G1.
+- (R2) Compliance accepted C only under the "owner-only interim" label.
 
 - **P6-C (non-legal): Spotify connect is not built** (recommended, A; OD-18, item 34).
 - **P6-D (non-legal): "Garmin linked" comes from C-P6-1's credential lanes** (recommended, C).
@@ -293,3 +318,14 @@ Recommend B. C only as an owner-only interim, if compliance accepts it at G1.
 | C. One credential per lane | clean separation | backend token model (J3, T8) | medium | medium | a wider change at the cutover |
 
 Recommend B. The strap disclosure's v1 line "only from the strap you choose" is dropped.
+- (R2, item 116; RA-127) Item 116 keeps both lanes possible, so B stands. It needs a DEC-142 record. The spec's copy is redrafted for B, and the lane-rule test is written against that record.
+
+- **P6-H (R2; non-legal, the orchestrator's, with compliance on the copy; CA-B3W1-02): what the disclosure says about the screen off.** At the dispatch SHA the app declares no foreground service and `liveHr.ts` does not handle `AppState`. So whether the strap keeps streaming with the screen off depends on Android stopping the process.
+
+| Option | Impact | Blast radius | Debt | Reversible | Failure mode |
+|---|---|---|---|---|---|
+| A. Stop the stream when the app leaves the foreground; the copy says "only while Kokonada is open" | deterministic and true | `liveHr.ts` (J5) | none | high | a run with the phone in a pocket loses live heart rate: a product cut against item 116's "works as planned" |
+| B. A foreground service of type `connectedDevice` | streams reliably with the screen off | J6 manifest and a native service, a Play foreground-service declaration (compliance), a persistent notification against DEC-064's "never" | medium | medium | a store review and a ruling conflict |
+| **C. No code change. The sentence is written from G11P evidence and holds whatever Android does: it can keep streaming with the screen off while music plays, until Android stops it** | true on every device; no new permission or declaration | R copy only | low: a TASKS row to revisit B after v1 | high | a vaguer sentence; compliance judges whether it meets CMP-078 at G5 |
+
+Recommend C.

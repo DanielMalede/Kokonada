@@ -1,6 +1,6 @@
-# P14 charter: About, legal, licences and support (`P14.about` and `P14.licences`, pushed from P9) (B3, G0, wave 1)
+# P14 charter: About, legal, licences and support (`P14.about` and `P14.licences`, pushed from P9) (B3, G0, wave 1; round 2 (R2))
 
-Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read, the line-reference rule and the "(W1)" mark are as in `docs/design-v2/pages/B3/P5/charter.md`. G0 inputs: as P5, with `docs/design-v2/pages/B3/P14/row.md` (planned).
+Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read, the line-reference rule, the "(W1)" mark and the "(R2)" mark are as in `docs/design-v2/pages/B3/P5/charter.md`. G0 inputs: as P5, with `docs/design-v2/pages/B3/P14/row.md` (planned).
 
 ## 0. B3 common rules
 `docs/design-v2/pages/B3/P5/charter.md` §0, identical for all five pages.
@@ -97,6 +97,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - `Heading/Heading.tsx`
   - `Icon/Icon.tsx`
 - (W1, B1 §0.1) `mobile/KokonadaHealth/src/legal/legalCopy.ts` leaves the SHARED BASE. The disclaimer and the consult reminder are `heldCopy` R slots (the P10-E A mechanism). The held branch carries a test that the catalog strings equal `MEDICAL_DISCLAIMER` and `MEDICAL_CONSULT_REMINDER` until G14 retires the v1 file. The draft's finding 16 (the importer pin) no longer applies to P14.
+  - (R2, RA-139 b) This is the one rule for the disclaimer: held R slots with that equality test, and no `legalSingleSource.test.ts` importer amendment for P14. The spec aligns to it.
 - AiDisclosure leaves the SHARED BASE: no inferred state shows here (P14-N2).
 
 ## 2. CONTRACT paths
@@ -115,14 +116,14 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 |---|---|
 | Mark and name | BrandMark (P12) and `brand.wordmark` |
 | What it is not | held R slots for the disclaimer and the reminder (Hebrew per OD-3), never truncated |
-| What it is | R `about.whatItIs`: no health, therapy, treatment or effect claim, and no work or study framing |
+| What it is | R `about.whatItIs`: no health, therapy, treatment or effect claim, and no work or study framing. (R2, RA-140, item 108) True only once BE-264 and BE-266 are green (P5 §0.13) |
 | Version | `APP_VERSION_NAME`, `APP_VERSION_CODE` and the commit (P14-B; QA-164) |
 | Privacy policy, terms of use | `openLegalDoc('privacy' | 'terms')` → P1's reader (items 88 and 89; the terms exist by items 30 and 31). Each row shows once its document is bundled (M4) |
-| Web deletion | ReservedSlot until hosted (CMP-082) |
+| Web deletion | ReservedSlot until hosted (CMP-082). (R2, RA-139 a) Once shown, it opens through `openURL`; a rejection shows `about.link.openFailed` with the address as selectable text |
 | Contact | (W1, item 22) the bound `legal.privacyContact` (privacy@kokonada.com), with the R line `about.contact.line`, which also invites misuse reports. `mailto:` carries no personal data; a rejection shows the address as selectable text |
-| Controller | R `about.controller`: "Kokonada, operated by ⟦name⟧" in Latin and Hebrew, with no postal address (item 28) |
+| Controller | R `about.controller`: "Kokonada, operated by ⟦name⟧" in Latin and Hebrew, with no postal address (item 28). (R2, RR-B3W1-19; item 29) It must equal the name on the Play developer account once that account exists (a TASKS row) |
 | Accessibility statement | R (DEC-069 as ruled). (W1, item 55) It names "Kokonada's accessibility coordinator" as a role with the privacy address, the adjustments made and a way to report gaps (reg. 35ה), true of the G11e and G12 evidence |
-| Garmin™ line | R, in Garmin's own trademark-notice form, only while a Garmin surface ships |
+| Garmin™ line | R, in Garmin's own trademark-notice form, only while a Garmin surface ships. (R2, CA-B3W1-06) The form is "Garmin® and Garmin Connect™ are trademarks of Garmin Ltd. or its subsidiaries."; in Hebrew both marks stay in Latin script, bidi-isolated, with their symbols. Whether Garmin's API Brand Guidelines require another form is a G5 item (UNVERIFIED) |
 | Open-source notices | `notices.generated.ts` plus `nativeNotices.ts` plus the OFL texts (QA-163; CMP-117, CMP-119) |
 
 ## 4. States
@@ -131,6 +132,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 - The licence list: long and virtualised. One licence (about 11k characters at 2.0) opens with its full text, never truncated (DSN-037).
 - Both faces; font 2.0; RTL, with English licence blocks as LTR-isolated blocks; reduced motion; battery saver; 320 dp; 600 dp and up.
 - Offline matters only to the mail and store opens.
+  - (R2, RA-139 a) And to the web-deletion link.
 
 ## 5. Permissions, consent, providers, links, ADRs
 - **OS permissions and consent:** none.
@@ -148,8 +150,10 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - `about.accessibility.statement`;
   - `about.garmin.tm`;
   - `about.webDeletion.label`.
+  - (R2, regulatory P14 slots) `about.terms.label`.
 - **Bound:** `legalLinks.ts` and `legal.privacyContact`.
 - (W1) `about.link.openFailed` is dropped: the documents open in the in-app reader.
+  - (R2, RA-139 a) It is kept, for the web-deletion link only. The documents still open in the reader.
 
 ## 7. Cannot be drawn
 - The documents before M4; the web deletion URL.
@@ -165,6 +169,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - legal Text never sets `numberOfLines`, `adjustsFontSizeToFit` or `maxFontSizeMultiplier`;
   - RTL licence blocks;
   - the `P14.licences` fixture pushed and popped 50 times (QA-103).
+  - (R2, RA-139 a) the about port's web-link row: a rejection → `about.link.openFailed` and the address.
 - **G11e:** every §4 state, on one emulator with a mail client and one without.
 - **At the cutover:** the version line against `aapt dump badging` (QA-164).
 

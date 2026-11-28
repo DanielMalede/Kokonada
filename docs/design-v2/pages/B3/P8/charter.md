@@ -1,6 +1,6 @@
-# P8 charter: Archive (tab `P8.archive`) (B3, G0, wave 1)
+# P8 charter: Archive (tab `P8.archive`) (B3, G0, wave 1; round 2 (R2))
 
-Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read, the line-reference rule and the "(W1)" mark are as in `docs/design-v2/pages/B3/P5/charter.md`. G0 inputs: as P5, with `docs/design-v2/pages/B3/P8/row.md` (planned).
+Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read, the line-reference rule, the "(W1)" mark and the "(R2)" mark are as in `docs/design-v2/pages/B3/P5/charter.md`. G0 inputs: as P5, with `docs/design-v2/pages/B3/P8/row.md` (planned).
 
 ## 0. B3 common rules
 `docs/design-v2/pages/B3/P5/charter.md` §0, identical for all five pages.
@@ -104,6 +104,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 
 **Adapter strip** (W1, compliance P8). The archive adapter maps to the port only `{id, createdAt, source, taps, erased}`. It drops `tracks`, `trackCount`, `provider`, `contextPrompt`, `activity`, `activityLabel` and `skipCount`, with a static test.
 - The DTO's own minimisation (it sends the decrypted note today, `sessionsController.js:45-57`) is a TASKS row for G14.
+- (R2, RA-144) The strip is an allowlist. The adapter builds each row from exactly `{id, createdAt, source, taps, erased}` and nothing else, so a field the DTO gains later never reaches the page. Pin: `shadow.archiveAllowlist.test.ts`, which plants a note, a heart value, a track list and an unknown future field. QA-097 is amended to match.
 
 **Pinned and unchanged:**
 - no `heartRate` in the DTO;
@@ -143,6 +144,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 
 ## 5. Permissions, consent, providers, links, ADRs
 - **OS permissions and consent:** none to view. Beginning again lands on P2, which owns the AI line and the estimate gate (DEC-055). P8 emits nothing.
+  - (R2, item 119) P2's session start also passes the owed-withdrawal gate (`settleOwed()`, B3X-3). P8 needs nothing of its own for it.
 - **Providers:** none drawn.
 - **Deep link, exported activity, token in a URL, file export:** none.
 - **G9:** page.md does not name P8. C-P8-1 reaches the security-auditor through J3.
@@ -171,6 +173,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
   - begin-again (P2 receives exactly the row's taps; nothing is emitted before P2's commit);
   - backend `sessionsDtoTaps`;
   - day labels with the clock moved ±1 day and across DST.
+  - (R2, RA-144) `shadow.archiveAllowlist`.
 - **G11e lab:**
   - every §4 state;
   - 25 rows prepended while scrolled to row 40 keep the first visible id (uiautomator dumps);
@@ -179,7 +182,7 @@ Input SHA (dispatch): `4bc06ef61f4541815983d8ce86d555785bf6bfb3`. The SHAs read,
 - **G11P:** Perfetto on a 200-row fling.
 
 ## 9. HALTs (draft list for `docs/design-v2/pages/B3/gates.json`)
-- CMP-008 (moot under P8-B; it closes on OPS-501), CMP-022, CMP-086.
+- (R2, CA-B3W1-08) CMP-022, CMP-086. CMP-008 is removed: under P8-B and the allowlist, P8 draws no Spotify content, link or attribution slot. It still closes through OPS-501 for P3, and returns to P8 if any track metadata ever does.
 - H-B3-1 is closed by X1-B.
 
 ## 10. Forks (all non-legal; the orchestrator's)
