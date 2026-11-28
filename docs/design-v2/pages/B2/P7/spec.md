@@ -5,8 +5,10 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 **Base rules**
 - B1 §0 applies by reference. Lab scenes live under `src/design/lab/pages/P7/`.
 - Capture grammar: P1 §0.
-- HALTs: CMP-086.
+- HALTs: CMP-086, and CMP-008 through the strip (R2, CA-B2-13).
 - C-P7-1 (the server gate, drift removed) and RA-51 bind before any non-owner build.
+- (R2, rulings 109 and 116) Watch values are owner-only numbers. The live heart rate on Body comes from the phone and never round-trips through the server. No number on this page is read from a server field for live display.
+- (R2, ruling 114) Every grant state in the lab comes from a fake BodyPort. G11P runs on the owner's existing grant only.
 
 ## 1. Composition
 - A ledger of readings, not a dashboard:
@@ -18,7 +20,7 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 
 ## 2. Layout at 360 dp (P1 TopBar root, on the ground)
 
-**Fixed:** the pinned AI line, the held `legal.aiDisclosure.short` (items 38 and 77), beside the headline's section (P7-M4).
+**Fixed:** the pinned AI line, the held `legal.aiDisclosure.short` (items 38 and 77), beside the headline's section (P7-M4). (R2, rulings 115 and 120) Its text is locked to the health-consent version, as in P2 §2; P7 never rewords it.
 
 **Scroll:**
 1. 24, then the **StateHeadline** (new, legal class):
@@ -26,10 +28,10 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
    - 8, then `body.headline.meta` "{confidence} · {age}" (ui.body, secondary).
    - It is keyed from `affect` only. The legacy status never shows. Off-list or the `emotional` domain gives `state.fallback`. No affect gives no headline (P7-M3, P7-O2).
 2. 32, then the **sections.** Each heading is `ui.label`, secondary, and the MetricRows sit 8 apart.
-   - **Heart rate:** Now (BLE, warm store, only while the lane runs a feed and within `LIVE_HR_MAX_AGE`; RA-62), or Latest (Health Connect, never "live"); Resting; Variability (HRV).
+   - **Heart rate:** Now (BLE, warm store, only while the lane runs a feed and within `LIVE_HR_MAX_AGE`; RA-62), or Latest (Health Connect, never "live"); Resting; Variability (HRV). (R2, ruling 116; RB2-P7-2) Now reads the phone's own feed only, never a server value.
    - **Sleep last night:** Deep, Light, REM, with "Night of {date} · {source}".
    - **Readiness is dropped** (BE-013; compliance).
-   - **Garmin is hidden in B2** (compliance X10, P7-E A: there is no Garmin-linked wire fact). A lab-only layout fixture proves the section: the heading with the text attribution "Garmin" beside it, above the fold at 2.0, and "Body Battery™" locked.
+   - **Garmin is hidden in B2** (compliance X10, P7-E A: there is no Garmin-linked wire fact). A lab-only layout fixture proves the section: the heading with the text attribution "Garmin" beside it, above the fold at 2.0, and "Body Battery™" locked. (R2, CA-B2-12) The fixture also reserves one optional `type.ui.meta` line under the attribution for a device model, so the layout holds either way until the Garmin API Brand Guidelines PDF is read at G5. No Garmin logo (DEC-194 item 60). (R2, RA-106) In app builds, `bodyBattery` and `dailyReadiness` are dropped at parse whatever the payload holds, until `garminLinked` and ADR-0018 allow them.
 3. 24, then `body.manageHc` (CMP-070, through a BodyPort action), only when a Health Connect source exists.
 4. 24, then the **Refresh row** (min 48): `body.updated` / `body.lastUpdated` at the start, and the text Button `body.refresh` at the end.
    - While refreshing, the button hides, and after 400 ms ProgressText `body.refreshing` replaces the age. Data stays.
@@ -47,8 +49,8 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 - Stale past DEC-087 shows `body.lastUpdated`.
 
 **Source line** (P7-M7, RA-76, compliance P7-C option C for the lab and the owner's cutover):
-- "From {app} via Health Connect" only for an origin this phone read, labelled through PackageManager.
-- Unknown gives "via Health Connect".
+- (R2, CA-B2-10, RA-99) "From {app} via Health Connect" only for an origin this phone read whose package is in the closed client table of known apps (C-P7-3). No PackageManager lookup, no `<queries>`, no `QUERY_ALL_PACKAGES`.
+- Unknown, or a package outside the table, gives "via Health Connect".
 - A package id never renders. There is never a "from" clause on BLE rows.
 
 ## 3. States
@@ -57,9 +59,12 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 |---|---|
 | no grant (`consent_required`) | no number and no headline. `body.consent.required.title` (R), a neutral explanation. **No action in B2:** no grant can be recorded before M4, so an action would lead nowhere (P7-M8). The action is a `reservedPlace` (the lab shows an inert outline; app builds render nothing). |
 | stale grant | `body.consent.stale.title` (R), same rule |
+| owed withdrawal (R2, rulings 112 and 119) | while this account's device flag for an unclear refusal is set: the no-grant state. No Health Connect read starts, no refresh read goes out, and no last-good number shows, even if the server still records a grant. |
+| renewal refused after an unclear send (R2, ruling 115) | the no-grant state; last-good data cleared, never shown |
 | insufficient access (CMP-071) | the rows read, plus `body.access.partial` (N, G5 condition). The action → P6 is a reservedPlace until P6 exists. |
 | grant, no source (mood-only, an equal path) | EmptyState `body.empty.noSource.*`. The action → `P6.integrations` is a reservedPlace in B2. Never "Open Garmin Connect". |
 | HC only; BLE only; full; partial | rows as defined; honest-empty per null field |
+| Garmin values arriving unfenced (R2, RA-106) | no Garmin row and no Readiness |
 | stale data | ages per row |
 | refreshing | as in the Refresh row |
 | network error | InlineNotice `body.error.network` with `body.error.retry`; last data kept with its age |
@@ -83,7 +88,7 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 - **Added:** `body.access.partial`: "Some readings aren't shared with Kokonada." / "חלק מהמדידות לא משותפות עם Kokonada." (48/48 · 2/3).
 - **Lab-only and locked:** `body.section.garmin`, `body.garmin.bodyBattery`.
 
-**R keys:** `legal.aiDisclosure.short`, `legal.medical.*`, `body.state.readAs`, `state.word.*` (no `emotional` domain), `state.fallback`, `body.confidence.*`, `body.consent.required.title`, `body.consent.stale.title`, and `body.garmin.readiness` (held for later).
+**R keys:** `legal.aiDisclosure.short` (R2: locked to the health-consent version), `legal.medical.*`, `body.state.readAs`, `state.word.*` (no `emotional` domain), `state.fallback`, `body.confidence.*`, `body.consent.required.title`, `body.consent.stale.title`. (R2, CA-B2-11) `body.garmin.readiness` is removed: Readiness is dropped (BE-013).
 
 **Never drawn:** drift, confidence or coverage numbers, clinical words, value colour, the state id, SpO₂, respiration or stress, charts, pull-to-refresh, morning buckets, readiness, or any number without a current grant.
 
@@ -95,14 +100,16 @@ ONE JOB: With a current grant only, show a person their own body readings, each 
 ## 7. Capture list
 - **P7-01** full ★⊕. **P7-02** no grant ★ (no action, an inert outline in the lab). **P7-03** stale grant.
 - **P7-04** no source ★. **P7-05** partial ★.
-- **P7-06** the Garmin layout fixture (lab only, layout proof) ★.
+- **P7-06** the Garmin layout fixture (lab only, layout proof) ★, (R2, CA-B2-12) with and without the device-model line.
 - **P7-07** stale ages ★. **P7-08** refreshing. **P7-09** network error ★. **P7-10** malformed.
 - **P7-11** headline fallback. **P7-12** no affect. **P7-13** legal at 2.0 ★. **P7-14** RTL numerals ★.
 - **P7-15** 320 dp. **P7-16** ≥ 600 dp.
 - **P7-17** live HR filmstrip through expiry.
-- **P7-18** the HC origin line with long names at 2.0, and the unknown origin ★.
+- **P7-18** the HC origin line with long names at 2.0, and the unknown origin ★, (R2, RA-99) plus a package outside the closed table → "via Health Connect".
 - **P7-19** withdrawal while focused. **P7-20** insufficient access.
 - **P7-21** zero `/\d+\s?%/` nodes. **P7-22** the legal-union pin output. **P7-23** the implausible-value fixture: honest-empty.
+- **P7-24** (R2, rulings 112, 115 and 119) owed withdrawal and a refused renewal after an unclear send: the no-grant state, zero BodyPort reads, no last-good number.
+- **P7-25** (R2, RA-106) a payload carrying `bodyBattery` and `dailyReadiness` with `garminLinked` absent: no Garmin row and no Readiness.
 
 **G8:** MetricRow (value, empty, stale, live, stacked at 2.0, RTL); StateHeadline (present at budget, absent; both faces; 2.0).
 

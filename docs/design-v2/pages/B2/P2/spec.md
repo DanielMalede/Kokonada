@@ -8,7 +8,10 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 - B1 §0 applies by reference (`docs/design-v2/pages/B1/P1/charter.md` §0.1–0.8): seam, lab-only, copy and slots, Always.
 - Lab scenes live under `mobile/KokonadaHealth/src/design/lab/pages/P2/` (X1-B, DEC-195).
 - The capture grammar is P1 §0. LTR captures only after X-LTR (DEC-195).
-- HALTs live in `docs/design-v2/pages/B2/gates.json` (planned), per DEC-192 ruling 6: CMP-086.
+- HALTs live in `docs/design-v2/pages/B2/gates.json` (planned), per DEC-192 ruling 6: CMP-086, and CMP-008 through the strip (R2, CA-B2-13).
+- (R2, ruling 108; CA-B2-03, RB2-1) Pre-distribution condition, recorded in `gates.json` beside the HALTs: before any build reaches anyone but the owner, the server stops the state estimate and the use of the note without a current health grant (BE-264, BE-266).
+- (R2, ruling 114; RA-103) Every grant state in this spec's lab scenes comes from a fake port. No "Agree" is tapped before the final text (after 2026-12-18), and then only on the emulator.
+- (R2, rulings 116 and 109) The heart entry and Live stay. The heart rate goes to the server only to choose music, under the health consent, and the copy says so (`session.live.explain`). P2 never draws a heart-rate number.
 
 ## 1. Composition
 - **One light.** The field, coloured only by the person's beads (REG-057, ADR-0013). The adapter passes `stress: 0, confidence: null` (P2-M5).
@@ -37,6 +40,7 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
   - one accessibility node, read before the plate;
   - at least 4.5:1 at the worst field frame;
   - element `hero.aiLine`.
+  - (R2, rulings 115 and 120; RB2-4, RA-107, CA-B2-14) The key's EN and HE text is inside the health-consent hash, because P5 renders the same key above its buttons. A test locks the text to the consent version. No page's G5 rewords it for its own reasons. A change that widens its meaning raises the consent version; a wording-only change is kept as an additional hash; every change needs the owner's approval.
 - **The Well is pinned (change).** It sits directly above the strip slot and outside the scroll region, so the CTA is always in view, even when the block scrolls.
 
 **The block, centred in the scroll region at font-1.0 metrics, then fixed:**
@@ -66,20 +70,21 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
   | 412×915 | [340] | [≈332] |
   | 320×640 | [264], scrolls | [264], scrolls |
 
-**Well modes** (one at a time; they crossfade in place):
+**Well modes** (one at a time; they crossfade in place). (R2, CA-B2-03, ruling 108) "Grant" below means HealthStatePort reports a current grant; it fails closed on `unknown`. (R2, RA-109) One availability rule: commit needs availability ∈ {ready, disconnected}; heart, Live and the Live sentence need availability `ready` (the charter's rule).
 
 | Mode | When | Content |
 |---|---|---|
 | none | taps 0, and no heart entry | empty (no hint: DEC-032) |
-| commit | taps > 0; availability ∈ {ready, disconnected}; not Live | CommitCTA (flex, `session.commit`), then 8, then Options IconButton 48 |
-| heart | taps 0; lane open with a feed and a live reading; availability ∈ {ready, disconnected}; not Live | Button secondary (`session.heart.action`, R), then 8, then Options |
-| liveSentence | Live on; lane open; availability ∈ {ready, disconnected} | `session.live.sentence` (R) at the start; Button text `session.live.off` at the end |
+| commit | taps > 0; availability ∈ {ready, disconnected}; not (Live sentence) | CommitCTA (flex, `session.commit`), then 8, then Options IconButton 48 |
+| heart | taps 0; grant (R2); lane open with a feed and a live reading; availability `ready` (R2, RA-109); not Live | Button secondary (`session.heart.action`, R), then 8, then Options |
+| liveSentence | Live on; grant (R2); lane open; availability `ready` (R2, RA-109) | `session.live.sentence` (R) at the start; Button text `session.live.off` at the end |
 | providerNotice | taps > 0, availability ∉ {ready, disconnected} | InlineNotice (info) with its action. **RA-57:** these availabilities bar commit, heart and Live in every rule, and set the socket's `live_mode` false. |
 | consentSlot (lab dial) | DEC-066; items 74 and 75 | `well.consentSlotHeight` 108; inert outlines marked "RESERVED · not final". The plate is inert, PlateEntry hidden, Options hidden. App builds: nothing, and no space. |
 
+- (R2, RA-96) **Live on the wire is the effective mode, never the stored preference:** stored on ∧ app in the foreground ∧ availability `ready` ∧ grant ∧ lane open. Whenever any input changes, and on every (re)connect, the server is told the effective mode. The stored choice is kept. With Live stored on and availability `disconnected`, the Well falls to commit or none, and the server is told Live is off.
 - **CommitCTA** (`hero.cta`):
   - `onStart={cta.start}` (DEC-195 CTA wiring).
-  - It shows at mount when the store already holds taps: after process death, a remount, the fallback tier or fieldOff, through the JS twin of the ledger's spacing (RA-58).
+  - It shows at mount when the store already holds taps: after process death, a remount, the fallback tier or fieldOff, through the JS twin of the ledger's spacing (RA-58). (R2, RA-58b) The same holds after a mid-life switch to the fallback: new placements still show the CTA within one show ramp.
   - After a commit it is **latched** with `busy` (`CommitCTA.busy`): no visual change, and TalkBack hears busy. The latch holds until the set is served or failed, or the taps change.
 - **Options IconButton:**
   - the `options` glyph (DT-10, planned), `icon.m`, `text.primary`, label `session.options.open`;
@@ -91,8 +96,8 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 **Options sheet** (page-local `OptionsSheet.tsx`). A Sheet that fades in place, with its scrim. **The scrim and the sheet stop at the top of the strip slot and never cover the strip** (compliance X3).
 1. `session.options.title`, with a close control.
 2. `session.activity.title`: a RadioGroup of `activity.none` plus the six activities (`activity.*`, contexts only, no work or study, P2-N3). Rows 56. Writes `setActivity`.
-3. **Only while HealthStatePort reports a current grant** (P2-M2, DEC-190 OD-10): `session.note.label`, a TextField with at least 3 lines, `maxLength` 500, and `session.note.helper`. It writes on blur or Done. When the grant is lost, the field is gone, the adapter clears the stored note, and nothing replaces it.
-4. **Only while the lane is open:** a Toggle row with `session.live.toggle` (R) and `session.live.explain` (R, `type.ui.meta`). Per item 54, the explanation says that Live also responds to the state estimate, and only for those who consented.
+3. **Only while HealthStatePort reports a current grant** (P2-M2, DEC-190 OD-10): `session.note.label`, a TextField with at least 3 lines, `maxLength` 500, and `session.note.helper`. It writes on blur or Done. When the grant is lost, the field is gone, the adapter clears the stored note, and nothing replaces it. (R2, RA-93) It fails closed on `unknown`: with no current grant, no packet carries a note, on a commit, a connect or a reconnect, and a stored note is wiped at hydrate.
+4. **Only while a current grant holds, the lane is open and availability is `ready`** (R2, CA-B2-03, RA-109): a Toggle row with `session.live.toggle` (R) and `session.live.explain` (R, `type.ui.meta`). (R2, RB2-P2-1, ruling 116) The explanation says that, while Kokonada is open, the heart rate is sent to choose new music. It names the state estimate only if G5 verifies, against the code at the build head, that the Live push path builds its targets with the estimate for a grant holder (A7).
 5. `session.options.done` (ink, full width). The sheet rides above the IME.
 
 ## 3. States (each in both faces, at fonts 1.0, 1.3, 1.5 and 2.0, RTL, 320 dp and ≥ 600 dp)
@@ -115,15 +120,18 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 | | auto-settle at 30 s | timeout, or offline when offline. **The request is abandoned in the runtime, and a late READY is ignored, never played** (RA-60; CMP-034; this replaces v1's "late READY served"). |
 | | superseded | the latest reqId wins (RA-66) |
 | | a biometric READY during a manual Genesis | ignored by the manual machine (RA-67); no haptic (RA-55) |
+| | (R2, rulings 112 and 119) owed withdrawal: a commit or heart press while this account's device flag for an unclear refusal is set | The CTA latches and Genesis starts as usual. The withdrawal is sent first, and zero `emotion_update`, `request_playlist` or `request_heart_playlist` leave the phone until the server confirms no consent. If the withdrawal fails, the session does not start: `session.failure.offline` when offline, otherwise `session.failure.generic`. P2 never names consent here (REG-041, no nudge). While the flag is set, HealthStatePort reports no current grant, so heart, Live and the note are absent. |
 | Provider | noProvider | providerNotice `provider.none.*`, action → `P6.integrations` (a dead end until P6: the lab shows it inert) |
-| | notInstalled (from the install probe, RA-72) | `provider.notInstalled.body`, action GET SPOTIFY FREE → `market://details?id=com.spotify.music`, then the Play web page, no parameters (DEC-193) |
+| | notInstalled (from the install probe, RA-72) | `provider.notInstalled.body`, action GET SPOTIFY FREE → `market://details?id=com.spotify.music`, then the Play web page, no parameters (DEC-193). (R2, RA-101) It works with no item on screen, through the item-independent store-listing export C-P3-1 lands. |
 | | needsSignIn | `provider.needsSignIn.*`, action Sign in, the only interactive authorize path (RA-53, CMP-035) |
 | | cannotPlayHere (lab) | `provider.cannotPlayHere.body`, no action |
-| | disconnected mid-session | commit stays; reconnect lives on the strip and P3 |
-| Health lane | closed / unknown / open without a feed / open with a reading / Live on / withdrawn at foreground | none / Live hidden, preference kept (RA-61) / Live row in Options / heart / liveSentence / heart, Live and note vanish, Live stored off |
+| | disconnected mid-session | commit stays; heart and Live are hidden (R2, RA-109); reconnect lives on the strip and P3 |
+| Health lane | closed / unknown / open without a feed / open with a reading / Live on / withdrawn at foreground | none / Live hidden, preference kept (RA-61) / Live row in Options / heart / liveSentence / heart, Live and note vanish, Live stored off. (R2, CA-B2-03) Every non-none outcome also needs a current grant; no grant, or `unknown`, gives none. |
 | Connection | down (P1) | P1's banner in zone 5; the plate does not move |
 | Policy notice | shown (P1 §3.1) | in zone 5; the plate does not move (zone 5 is sized from P1-30's rect) |
-| Field | full, low, still, fallback, fieldOff, blurred | the field clock runs only while focused, the app is active and the tier is not still (RA-59) |
+| Field | full, low, still, fallback, fieldOff, blurred | the field clock runs only while focused, the app is active and the tier is not still (RA-59). (R2, RA-59) P2 passes FieldView `active = focused ∧ appActive` explicitly; it never relies on the prop's default. |
+| Power (R2, RA-102) | battery saver on / off | the low tier within 1 s of the OS power-save signal; the tier restores on exit (QA-011, QA-035) |
+| | thermal (forced status) | the tier from the fixed thermal table (QA-012, QA-036); proven at G11P |
 
 ## 4. Motion
 
@@ -139,8 +147,8 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 
 ## 5. Haptics (Abyss; `haptics.minEventGap` 80)
 - `place`, `replace` and `remove`, from the plate and the list.
-- `commit` on a CTA press that commits.
-- `ready` only for this person's own commit or heart request while P2 is focused.
+- `commit` on a CTA press that commits. (R2, RA-97) This is input, so QA-070 allows it, but charter §0.4 allows only PlateTouch's three. Fork F-HAPTIC (the orchestrator's): my recommendation keeps `commit` and amends §0.4.
+- (R2, RA-97) No `ready` haptic. A served set is a server event (QA-070); the release, the strip and `session.ready.a11y` carry it.
 - None for a Live push (RA-55), a latched press, Options, a toggle, provider actions or nav.
 
 ## 6. Accessibility
@@ -171,7 +179,7 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 | session.options.contextAdded.a11y | Activity or note added | נוספו פעילות או הערה | a11y |
 | session.activity.title | What you're doing | מה עושים עכשיו | 24/24 · 1/2 |
 | activity.none | Nothing in particular | שום דבר מיוחד | 24/24 · 1/2 |
-| activity.running, walking, commuting, workout, resting, windingDown (G5 condition: contexts, not states) | Running · Walking · Commuting · Workout · Resting · Winding down | ריצה · הליכה · בדרכים · אימון · מנוחה · לקראת סוף היום | 18/18 · 1/1 |
+| activity.running, walking, commuting, workout, resting, windingDown (G5 condition: contexts, not states; R2, RB2-P2-2: `windingDown` stays a context in the Hebrew too) | Running · Walking · Commuting · Workout · Resting · Winding down | ריצה · הליכה · בדרכים · אימון · מנוחה · לקראת סוף היום | 18/18 · 1/1 |
 | session.note.label; .helper (G5 condition: invites no health or mood disclosure) | A note for the music · Optional. Up to 500 characters. | הערה למוזיקה · לא חובה. עד 500 תווים. | 36/36 · 1/2 |
 | session.options.done | Done | סיום | 10/10 |
 | session.genesis.finding | Tuning to this moment… | מכוונים לרגע הזה… | 24/24 · 1/2 |
@@ -197,10 +205,10 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 
 | Key | Intent | PROPOSAL | Role | Budget |
 |---|---|---|---|---|
-| legal.aiDisclosure.short (shared with P10, P11, P4, P7) | items 38 and 77 | P10 §6's text | ui.legal | 140/150 · 4/5 · 8/9 |
+| legal.aiDisclosure.short (shared with P10, P11, P4, P7, and P5's consent screen) | items 38 and 77; (R2) locked to the health-consent version (items 115 and 120): no page rewords it | P10 §6's text | ui.legal | 140/150 · 4/5 · 8/9 |
 | session.heart.action | how music is chosen; no effect | Play from your heart rate | ui.cta | 26/26 · 1/2 |
 | session.live.toggle | names Live | Follow your heart rate | ui.body | 28/28 · 1/2 |
-| session.live.explain | item 54: follows heart-rate changes and the state estimate, while the app is open, only with consent | While Kokonada is open, new music follows your heart rate and how it reads your state. | ui.meta | 100/110 · 3/4 · 5/7 |
+| session.live.explain (R2, RB2-P2-1, ruling 116) | while the app is open, the heart rate is sent to choose new music, only with the health consent; the state-estimate clause only if G5 verifies it in the code (A7); the item-54 citation is dropped | While Kokonada is open, your heart rate is sent to choose new music as it changes. | ui.meta | 100/110 · 3/4 · 5/7 |
 | session.live.sentence; .off.a11y | Live is on | Following your heart rate. · Turn off Live | ui.body | 32/32 · 1/2 |
 | session.genesis.assembling | progress | Tuning to your heart rate… | voice.m | 28/28 · 1/2 |
 | placement.* (budgets set here for P10's shared keys) | the person's axis words (DEC-139) | the regulatory-researcher drafts | voice.m | 22/20 · **1**/2 |
@@ -214,10 +222,11 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 
 **Plate:** an opaque, full-width plate in `color.<face>.ground`. It is solid, so the logo never sits on the field (compliance X2). There is no hairline and no card.
 
-**Two rows** (F-STRIP A, recommended):
-- **Row 1** (min 56): CoverArt `cover.strip` 48 at `radius.art.phone` 4 (8 at ≥ 600 dp), 12, then title (ui.body, `text.primary`) over artist (ui.body, `text.secondary`). Each is one line with a tail ellipsis, never scaled (DSN-037 exception E1; the full strings are in the a11y label and on P3). The whole row is one button that pushes `P3.playing`, single-flight (RA-92).
+**Two rows** (F-STRIP A; R2, CA-B2-04: compliance rules A the only compliant option, so B is closed):
+- **Row 1** (min 56): CoverArt `cover.strip` 48 at `radius.art.phone` 4 (8 at ≥ 600 dp), 12, then title (ui.body, `text.primary`) over artist (ui.body, `text.secondary`). Each is one line with a tail ellipsis, never scaled (DSN-037 exception E1; the full strings are in the a11y label and on P3). The whole row is one button that pushes `P3.playing`, single-flight (RA-92). (R2, CA-B2-04) Compliance confirms row 1 opening P3 is compliant, because row 2 carries the link-back (Policy II.4.2).
 - **Row 2** (min 48): AttributionSlot `.s` at the start (full logo, height 20, width [≈73 ≥ 70], exclusion 10 on every side, white on dark and black on light). LinkBack at the end: OPEN SPOTIFY → `spotify:track:<id>`; GET SPOTIFY FREE → the store listing (DEC-193).
   - The LinkBack renders only after the install probe and re-probes on foreground, with no wrong-label flash (MB-070).
+  - (R2, CA-B2-05) The 70 dp floor is measured on the visible mark, not the PNG box, and the exclusion zone is half the icon's own visible height. AttributionSlot's `manifest.ts` records the asset's SHA-256 against Spotify's official pack (X5).
 - **Size:** padding 8. `strip.minHeight` (planned) = 112, [≈160 at 2.0]. P1's lab ReservedSlot of 72 becomes 112 (a lab-only note to P1; ChromeHost reads the laid-out height).
 
 **States:**
@@ -229,7 +238,7 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 | disconnected | title / `strip.disconnected` |
 | end of set | title / `strip.endOfSet` |
 | cover retrying | the `media.note` placeholder |
-| cover failed (after the retry cap; compliance rules the terminal state) | playback paused, title / `strip.coverFailed` |
+| cover failed (after the retry cap; compliance rules the terminal state) | title / `strip.coverFailed`. (R2, RA-98) The pause is issued once, by the adapter alone, and only when the failure is for Kokonada's own track that is now playing. The strip never issues a command. A foreign track is never paused. (R2) Compliance confirms the placeholder while paused is compliant. |
 | foreign, or nothing loaded | absent |
 
 **Art and motion (CMP-013, QA-128):**
@@ -257,13 +266,13 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 - **P2-05** list via PlateEntry ★, plus the TalkBack log (swipe order, activate opens, focus returns to the plate node).
 - **P2-06** Genesis filmstrip ★. **P2-07** building.
 - **P2-08** failed.timeout ★. **P2-09** offline, empty, noHeartRate, noPlayableProvider, generic, Base.
-- **P2-10** notInstalled ★. **P2-11** needsSignIn. **P2-12** noProvider ★. **P2-13** disconnected mid-session.
-- **P2-14** heart ★. **P2-15** live.on ★. **P2-16** served with the strip ★, with row 2's bounds and exclusion zone in dp.
-- **P2-17** full, low, still, fallback and fieldOff × both faces, with the CTA reachable in each (RA-58).
+- **P2-10** notInstalled ★. **P2-11** needsSignIn. **P2-12** noProvider ★. **P2-13** disconnected mid-session (R2: no heart entry, no Live row).
+- **P2-14** heart ★. **P2-15** live.on ★. **P2-16** served with the strip ★, with row 2's bounds and exclusion zone in dp (R2, CA-B2-05: the visible mark's width and the icon-height exclusion).
+- **P2-17** full, low, still, fallback and fieldOff × both faces, with the CTA reachable in each (RA-58), (R2) plus a mid-life switch to the fallback followed by a new placement.
 - **P2-18** plate LTR under RTL ★. **P2-19** 320 dp. **P2-20** ≥ 600 dp, both orientations.
 - **P2-21** down banner in slot 5 ★. **P2-22** Options with the IME.
 - **P2-23** heart reveal filmstrip.
-- **P2-24** Options with the Live row and the note row (grant fixture) ★, and without the grant (no note row).
+- **P2-24** Options with the Live row and the note row (grant fixture, a fake port; R2, ruling 114) ★, and without the grant (no note row and no Live row; R2, CA-B2-03).
 - **P2-25** consentSlot, `-D1`, `-L1`, `-D2`, `-L2`.
 - **P2-26** CTA tints, 4 quadrants + neutral, Base.
 - **P2-27** QA-023 pairs.
@@ -272,9 +281,15 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 - **P2-30** bounds at 1.3 and 1.5 (voice box below the plate at 1.5).
 - **P2-31** announcement log.
 - **P2-32** the plate centre pixel-equal across rest, three, served, down banner, policy notice, providerNotice and a failure line, with D against the prediction.
-- **P2-33** wire log through the fake SessionPort: a commit emits exactly `emotion_update` then `request_playlist`; zero emits for place, undo, clear, list or Options; after an auto-settle, a late READY plays nothing (RA-60).
+- **P2-33** wire log through the fake SessionPort: a commit emits exactly `emotion_update` then `request_playlist`; zero emits for place, undo, clear, list or Options; after an auto-settle, a late READY plays nothing (RA-60). (R2) Plus: with the grant `unknown` or `closed`, no packet carries a note across connect, reconnect and commit (RA-93); Live stored on, then background and a transport drop, then reconnect → `live_mode` false on the wire and the stored choice kept, then foreground → true (RA-96).
+- **P2-34** (R2, RA-102) battery saver on and off: the low-tier still and the frame count, `-D1` and `-L1`.
+- **P2-35** (R2, rulings 112 and 119) owed withdrawal: a commit with the flag set and the withdrawal failing → zero session packets, and the offline or generic failure line; with the flag set, no heart entry, no Live row and no note row.
+- **P2-36** (R2, CA-B2-03) the grant pair: the same open lane with a live reading, with and without a current grant → heart shown / none.
+- **P2-37** (R2, RA-97) the haptic recorder log: place, replace, remove and commit fire per §5; a served set, a Live push and a latched press fire nothing.
 - **P2-Q** (DEC-195 P1-P B) the field is 0 inside slots 0–5 in every frame at `reach.top` and `reach.bottom`, `-D1` and `-L1`, with the strip present and absent.
 - **P2-AI** the AI line at full budget (140/150) as pseudo-text, `-D2`, `-L2`, `-DR`: the plate does not move.
+
+(R2, ruling 114; RA-103) Every grant state above comes from a fake port. Cutover G11e rows that need a fresh grant (an account switch with a grant, a withdrawal at foreground) are owed after 2026-12-18, on the emulator only.
 
 **G8d** (direction, counted): rest, `one.joy`, `three`, the Genesis hold, served with the strip, and noProvider, at `-D1` and `-L1`; plus `three` `-D2`; plus landscape.
 
@@ -282,7 +297,8 @@ ONE JOB: Let a person mark how they feel, up to three points on the plate, and t
 - field, ring, dither and never-red under the CTA, strip plate and sheet scrim;
 - frame timing;
 - the rim-letter lead defect, accepted as open (DEC-194 item 104);
-- BLE heart rate for heart and Live;
+- BLE heart rate for heart and Live, on the owner's existing grant only (R2, ruling 114);
+- (R2, RA-102) thermal: the forced status gives the fixed table's tier;
 - the Spotify temporary path to the real strip cover;
 - the leak loop;
 - a cold start.
