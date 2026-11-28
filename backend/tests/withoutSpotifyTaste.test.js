@@ -130,3 +130,28 @@ describe('musicProfileView.generationView (OPS-587 + DEC-122)', () => {
     expect(generationView(null)).toBeNull();
   });
 });
+
+// RA-1 (PR #322): the candidate-pool cache must tell a view from the raw profile it was made from,
+// and both carry the same lastAnalyzed. The view records what it produced, without a new field.
+describe('isSpotifyTasteFree — the view knows what it produced', () => {
+  const { isSpotifyTasteFree } = require('../app/services/musicProfileView');
+  const stored = () => ({ userId: 'u', lastAnalyzed: new Date('2026-11-01'), library: [{ id: 's1', provider: 'spotify', uri: 'spotify:track:s1' }] });
+
+  it('is true for what withoutSpotifyTaste and generationView return, and false for their input', () => {
+    const raw = stored();
+    expect(isSpotifyTasteFree(withoutSpotifyTaste(raw))).toBe(true);
+    expect(isSpotifyTasteFree(generationView(raw))).toBe(true);
+    expect(isSpotifyTasteFree(raw)).toBe(false);
+  });
+
+  it('is false for a copy, a missing profile and a non-object', () => {
+    expect(isSpotifyTasteFree({ ...withoutSpotifyTaste(stored()) })).toBe(false);
+    expect(isSpotifyTasteFree(withoutSpotifyTaste(null))).toBe(false);
+    expect(isSpotifyTasteFree(undefined)).toBe(false);
+    expect(isSpotifyTasteFree('x')).toBe(false);
+  });
+
+  it('adds no field to the view', () => {
+    expect(Object.keys(withoutSpotifyTaste(stored())).sort()).toEqual(['genreSet', 'knownArtistIds', 'lastAnalyzed', 'library', 'topArtists', 'topGenres', 'userId']);
+  });
+});

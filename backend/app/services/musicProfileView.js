@@ -17,6 +17,17 @@ const { isSpotifyContent, SPOTIFY_SCHEME_DB } = require('../utils/spotifyContent
 // subtract "the Spotify part" of a stored footprint; it drops the Spotify rows and re-derives the
 // WHOLE footprint from what remains (recomputeFootprint, which ranks no Spotify row either).
 
+// Every object withoutSpotifyTaste returned. The candidate-pool cache reads it (isSpotifyTasteFree):
+// a view keeps the profile's lastAnalyzed, so the cache's builtFrom alone cannot tell a partition
+// built from the view from one built from the raw profile (RA-1, PR #322). A WeakSet adds no field
+// to the view and holds nothing alive; a copy of a view is not a view.
+const SPOTIFY_TASTE_FREE = new WeakSet();
+
+/** True only for an object withoutSpotifyTaste (or generationView) returned. */
+function isSpotifyTasteFree(profile) {
+  return profile !== null && typeof profile === 'object' && SPOTIFY_TASTE_FREE.has(profile);
+}
+
 /**
  * The Spotify-taste-free view of a profile. Unconditional: the top-artist ranges fed the footprint
  * without leaving a library row, so a profile with no Spotify row can still hold Spotify-derived
@@ -28,7 +39,9 @@ function withoutSpotifyTaste(profile) {
   const kept = library.filter((t) => t && !isSpotifyContent(t));
   const knownArtistIds = [...new Set(kept.flatMap((t) => (Array.isArray(t.artistIds) ? t.artistIds : [])))]
     .filter((id) => typeof id === 'string' && id);
-  return { ...profile, library: kept, ...recomputeFootprint(kept), knownArtistIds };
+  const view = { ...profile, library: kept, ...recomputeFootprint(kept), knownArtistIds };
+  SPOTIFY_TASTE_FREE.add(view);
+  return view;
 }
 
 /** What generation and discovery read: the YouTube-free (DEC-122) and Spotify-taste-free view. */
@@ -67,4 +80,4 @@ async function countSpotifyDerivedProfiles(model) {
   return { total, spotifyDerived, withSpotifyRows, withKnownArtistIds };
 }
 
-module.exports = { withoutSpotifyTaste, generationView, spotifyDerivedProfileSelector, countSpotifyDerivedProfiles };
+module.exports = { withoutSpotifyTaste, generationView, isSpotifyTasteFree, spotifyDerivedProfileSelector, countSpotifyDerivedProfiles };

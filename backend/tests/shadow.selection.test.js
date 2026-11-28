@@ -146,12 +146,13 @@ describe('ATTACK 2 — filter bypass chaos (the blacklist must be impenetrable)'
 
   it('a tampered Redis pool cache cannot smuggle forged keys past the ledger', async () => {
     // Poisoned cache: the partition claims a forged canonicalKey for a served song. The entry is a
-    // real hit (current POOL_SCHEMA, matching builtFrom) and its row is not Spotify Content, so it
-    // survives the cache read (OPS-587) and only the recomputed key keeps it out.
+    // real hit (current POOL_SCHEMA, matching builtFrom, the raw profile's view) and its row is not
+    // Spotify Content, so it survives the cache read (OPS-587) and only the recomputed key keeps it out.
     getRedis.mockReturnValue({
       get: jest.fn().mockResolvedValue(JSON.stringify({
         v: POOL_SCHEMA,
         builtFrom: new Date('2026-07-01').getTime(),
+        view: 'raw',
         tracks: [{ ...lib('t0'), provider: 'youtube_music', uri: 'youtube:t0', canonicalKey: 'at:forged|key' }],
       })),
       set: jest.fn().mockResolvedValue('OK'),
