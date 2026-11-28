@@ -18,7 +18,7 @@ Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)
 | Identity | 24 · Avatar (P1's 36 disc, monogram) · 16 · name (`ui.body`, `text.primary`) / email (`ui.legal`, `text.secondary`, LTR-isolated); min 56. Pending: a blank disc and two static bars after 400 ms. Failed: `you.identity.error` + a text "Try again"; on a refocus that fails, the last good identity for this uid stays (RA-120). |
 | Health data | 32 · section label · 8 · StatusMark + `you.health.status.*` (`ui.body`, `text.primary`) · 4 · `you.health.desc.*` (`ui.body`, `text.secondary`) · 16 · one Button secondary, the column's width: "Withdraw consent" (on), "Turn on" (off), "Review" (stale) or "Try again" (unknown) · when any HC permission is granted: 8 · the link row `you.manageAccess` (link-out; the per-app intent; CMP-072) · the section's notice |
 | Your data (RightsActionGroup) | 32 · label · 8 · "Download your data" (`download` glyph, R label + R description) · (v2) "Other requests about your data" (`mail` glyph, R label + R description → mailto) · (v2) "Withdraw age-check consent" (`document` glyph, R label + R description) · "Delete account" (`erase` glyph, last; R4) · the group's notice |
-| Settings | 32 · label · 8 · "Connections" (a summary from the lanes, never from `biometricProvider`, + chevron → `P6.integrations`) · the Toggle row "Living background", with its disclosure under the label (DSN-051: beside the switch) |
+| Settings | 32 · label · 8 · "Connections" (a summary from the lanes, never from `biometricProvider`, + chevron → `P6.integrations`; (R3, AG4-B3-13 A, AG4-B3-18) Garmin comes from C-P6-1's `garmin:{linked}`, and the strap from the local `koko.liveHr.<uid>.device` key and the last on-phone reading) · the Toggle row "Living background", with its disclosure under the label (DSN-051: beside the switch) |
 | About | 32 · label · 8 · "About Kokonada" (chevron → P14) · Privacy policy (reader, P5 §0.8) |
 | End | 32 · Button secondary "Log out" · 24 + the inset |
 
@@ -33,12 +33,12 @@ Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)
 | Area | States |
 |---|---|
 | Identity | pending · loaded · failed (the rights stay usable; they need the session, not `/me`) · unreachable (last good identity) |
-| Health data | on (a current grant only; MB-050) · off · stale ({granted, stale} reads stale, never On; DEC-089) · unknown (`you.health.unknown` + Try again) · (R2, P5 §0.11; RR-B3W1-13) owed withdrawal: `you.withdrawing` replaces the status line, the button is hidden and the retry runs. It never reads On, whatever the server answers. |
+| Health data | on (a current grant only; MB-050) · off · stale ({granted, stale} reads stale, never On; DEC-089) · unknown (`you.health.unknown` + Try again) · (R2, P5 §0.11; RR-B3W1-13) owed withdrawal: `you.withdrawing` replaces the status line, the button is hidden and the retry runs. It never reads On while the flag stands, whatever the server answers. (R3, AG4-B3-19, item 126) When `settleOwed()` gets `superseded`, the flag is cleared, a re-read shows `granted`, and the row reads On. |
 | Turn on | → P5 (`enableEstimate`). Before M4, P5 shows preview_only (R2: renamed) and P9 stays Off. Nothing is recorded by P9 itself. |
 | Review | → P5 (`renew`) |
 
 **Withdraw (health consent)**
-1. The confirm Dialog (P5 §0.4) says what is deleted (readings, baseline, nightly summaries, learned taste) and what stays (sessions and points without heart data, the music profile, and HC permissions). (v2, regulatory §0.1) `you.withdraw.confirm.noRegrant` is dropped: it never reaches a user (regulatory §0.15).
+1. The confirm Dialog (P5 §0.4) says what is deleted (readings, baseline, nightly summaries; (R3) the learned-taste clause is the owner's at M4, OPS-590) and what stays (sessions and points without heart data, the music profile, and HC permissions). (v2, regulatory §0.1) `you.withdraw.confirm.noRegrant` is dropped: it never reaches a user (regulatory §0.15).
 2. "Withdraw" closes the Dialog at once, behind the tap-through guard. The local feed stops at the confirm, before the POST (MB-049).
 3. While withdrawing: `you.withdrawing` replaces the status line, the button is hidden, and the other rights rows show `you.busy.reason`.
 4. Done: Off, plus the InlineNotice `you.withdraw.done` (Dismiss; held in memory for this uid, RA-120), plus Manage access. Focus goes to the notice.
@@ -127,17 +127,17 @@ No build carrying these lines reaches anyone but the owner before then. (R2, ite
 
 | Key | Intent | PROPOSAL | Role | Budget · @2.0 |
 |---|---|---|---|---|
-| you.health.status.on / .off / .stale | the consent state | On / Off / Needs your OK again | body | 28 · 2/2 |
+| you.health.status.on / .off / .stale | the consent state. (R3) `.stale`'s framing: owner, M4 (OPS-593) | On / Off / Needs your OK again | body | 28 · 2/2 |
 | you.health.desc.on / .off / .stale | what each means, scoped to health data (regulatory §0.6). (R2, RR-B3W1-12) `.on` names the purposes P5-M1 names. (R2, RR-B3W1-7) `.off` lists what is used, with no classification claim. | Kokonada uses your health readings to build your personal baseline, estimate your state, choose music and show your readings back. / Kokonada reads no health data and doesn't estimate your state. Music follows the points you place and the activity you pick. / The terms for health data changed, so Kokonada stopped using your readings until you agree again. | body | 140 · 8/9; 130 · 8/8; 140 · 8/9 |
 | you.withdraw.label | one button (DEC-073) | Withdraw consent | cta | 24 · 2/2 |
-| you.withdraw.confirm.title / .body / .action | REG-039: what goes and what stays, true of the code (regulatory §0.1) | Withdraw consent? / Kokonada stops using your health data and deletes your readings, your baseline and what it learned about your taste. Your sessions and points stay, without heart data. Health Connect permissions stay until you change them there. / Withdraw | dialog | 32 · 3/3; 280 · 19/20; 16 |
+| you.withdraw.confirm.title / .body / .action | REG-039: what goes and what stays, true of the code (regulatory §0.1). (R3) Not settled here: the learned-taste clause (CA-B3W2-06 against RR-B3R2-5; owner, M4, OPS-590) and the notes clause (owner, M4, OPS-598) | Withdraw consent? / Kokonada stops using your health data and deletes your readings, your baseline and what it learned about your taste. Your sessions and points stay, without heart data. Health Connect permissions stay until you change them there. / Withdraw | dialog | 32 · 3/3; 280 · 19/20; 16 |
 | you.withdraw.done | OD-8's sentence | Health data is off. Your readings are being deleted, and anything left is completed by a daily job. Health Connect permissions still stand. | notice | 200 · 15/16 |
 | you.withdraw.failed | true if the answer was lost | Kokonada couldn't confirm the withdrawal. Try again when Kokonada can be reached. | notice | 110 · 8/9 |
 | you.export.label / .desc | Arts 15 and 20; what the file holds, without overclaiming (regulatory §0.7) | Download your data / A file with your account, sessions, readings and what Kokonada inferred from them. Keep it somewhere private. | row | 28 · 2/2; 130 · 8/9 |
-| you.rights.label / .desc (v2) | REG-050: correction, objection, complaint; privacy@kokonada.com (item 22) | Other requests about your data / To correct your data, object to a use of it, or complain, write to ⟦privacy contact⟧. | row | 36 · 3/3; 120 · 8/8 |
+| you.rights.label / .desc (v2) | REG-050: correction, objection, complaint; privacy@kokonada.com (item 22). (R3) `.desc`'s wording: owner, M4 (OPS-599) | Other requests about your data / To correct your data, object to a use of it, or complain, write to ⟦privacy contact⟧. | row | 36 · 3/3; 120 · 8/8 |
 | you.ageConsent.label / .desc (v2, items 84, 106) | the age-check consent can be withdrawn; plain | Withdraw age-check consent / Kokonada can't be used without it. | row | 32 · 3/3; 60 · 4/4 |
 | you.ageConsent.confirm.title / .lead / .action (R2, item 113; RR-B3W1-16: `.body` becomes `.lead`) | the app can't be used without it, and withdrawing deletes the account; no threshold. **The Dialog body is `.lead`, then a paragraph gap, then `you.delete.confirm.body` rendered verbatim** (one key, so the two confirms can never differ) | Withdraw age-check consent? / Kokonada can't be used without the age check, so withdrawing it deletes your account. / Delete account | dialog | 40 · 3/4; lead 100 · 7/8, the whole body ≤ 340 · 23/25; 20 · 2/2 |
-| you.delete.label / .desc | the right, without overclaiming (regulatory §0.2). (R2, RR-B3W1-14) `.desc` names what is deleted, and that some logs stay. | Delete account / Deletes your account, sessions, readings and connections. Some logs stay, as the privacy policy says. | row | 24 · 2/2; 110 · 7/8 |
+| you.delete.label / .desc | the right, without overclaiming (regulatory §0.2). (R2, RR-B3W1-14) `.desc` names what is deleted, and that some logs stay. (R3) Its wording against the confirm: owner, M4 (OPS-599) | Delete account / Deletes your account, sessions, readings and connections. Some logs stay, as the privacy policy says. | row | 24 · 2/2; 110 · 7/8 |
 | you.delete.confirm.title / .body / .action | what is deleted; no three-year line; logs as the policy states. (R2, item 123; RR-B3W1-15) No duration is given. Also shown inside the age-consent Dialog. | Delete your account? / Your account, sessions, readings and connections are deleted, and you're signed out. Server logs and messages to the privacy address are kept as the privacy policy says. / Delete account | dialog | 32; 240 · 16/18; 20 · 2/2 |
 | you.delete.failed | true if the answer was lost | Kokonada couldn't confirm the deletion. Try again when Kokonada can be reached. | dialog | 110 · 8/9 |
 | you.livingBackground.disclosure (v2, item 54; DSN-051) | what it does on screen; that it also follows the estimate, only with consent; Off changes nothing else | The moving background takes its colours from your points. If you allowed health data, it also responds to Kokonada's estimate of your state. Turning it off changes nothing else. | row legal | 180 · 11/12 |
@@ -151,7 +151,7 @@ No build carrying these lines reaches anyone but the owner before then. (R2, ite
 - Toggle, ListRow, Button and IconButton (D).
 - Dialog/Confirm (B).
 - Avatar and TopBar (A).
-- StatusMark, InlineNotice, ProgressText and Skeleton (E).
+- StatusMark, InlineNotice, ProgressText and Skeleton (E). (R3, AG4-B3-18, build note 21) The SHARED BASE gains `mobile/KokonadaHealth/src/app/ports/integrations.ts`, `mobile/KokonadaHealth/src/app/adapters/integrationsAdapter.ts` and `Skeleton`.
 - Link, ReservedSlot, Heading, Text, Icon, ScreenFrame and Announcer. The LegalReader through `openLegalDoc`.
 - No page component. Lab scenes live in `mobile/KokonadaHealth/src/design/lab/pages/P9/`.
 
@@ -184,6 +184,7 @@ No build carrying these lines reaches anyone but the owner before then. (R2, ite
   - P9-21 the reader opened from P9, with the strip (v2)
   - (R2, P5 §0.11; RR-B3W1-13) P9-22 an owed flag on the fake while the server answers "granted": `you.withdrawing`, never On
   - (R2, RA-135) P9-23 a double tap within 100 ms on the Delete row and on the age-consent row, at 2.0 on `-N320` and `-LS`: no deleting state
+  - (R3, AG4-B3-19) P9-24 an owed flag on the fake, then `settleOwed()` → `superseded`: the flag is cleared, a re-read shows `granted`, and the row reads On
 - **X-3 (`backend: local`, throwaway accounts with seeded grants; DEC-192 ruling 10; (R2, item 114) no Agree before M4):**
   - the real SAF save on API 34 and 36, including the orphan case under "Don't keep activities";
   - a withdrawal delayed past the bound;

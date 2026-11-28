@@ -95,21 +95,22 @@ Direction: Abyss (DEC-130; ADR-0017 Proposed). Both faces are equal and follow t
 - DT-10 glyphs: link-out, download, strap, chevron, check, erase, mail, document, check-circle, circle and circle-dash. They go through G5 re-clearance together with B1's set.
 
 ### 0.11 Owed withdrawal (R2, items 112 and 119; RA-128, RA-129, RA-130; CA-B3W1-04; RR-B3W1-2, -5, -13)
-- **The flag.** A per-account device flag, `koko.consent.<uid>.owedWithdraw`, is set when a Decline after an ambiguous submit cannot be confirmed (P5 `decline_error`).
-- **Retry.** The withdrawal is retried at every launch, after the session restores and before any lane evaluates. It is also retried at each foreground. Each retry is single-flight, with backoff and jitter, and the retries go on until the server confirms there is no consent.
-- **Removal.** The flag is removed on that confirmation, or on account deletion (C-P9-4's list), and never otherwise. It survives logout.
-- **While it stands, no health read starts.** One gate, `healthReadAllowed(uid)`, means a current grant, plus the read switch on, plus no owed flag. It is checked at every read site:
+- **The flag.** A per-account device flag, `koko.consent.<uid>.owedWithdraw`. (R3, DEC-203 AG4-B3-04; RA-128, CA-B3W2-02) It is written before the first compensating send of a Decline after an ambiguous submit, so a kill during `declining` still leaves it. P5's `decline_error` is the state when that send cannot be confirmed.
+- **Retry.** (R3, AG4-B3-04, item 126) The withdrawal is one compensating call carrying `compensates: <requestId>`, the ambiguous grant's own request id; it is never a plain withdrawal. It is retried at every launch, after the session restores and before any lane evaluates, and at each foreground. Each retry is single-flight, with backoff and jitter, and the retries go on until the server answers one of its four confirmations. (R3, RA-145) Once an Agree's answer was not received in a presentation, every later Decline in it uses the compensating call with that request id, including after a re-read that showed no grant. On the server, `compensates` leaves a per-user tombstone for that request id, so a late grant POST carrying it records nothing.
+- **Removal.** (R3, AG4-B3-04, item 126) The flag is removed on any of the server's four confirmations, or on account deletion (C-P9-4's list). The confirmations are `compensated`, `notRecorded`, `alreadyWithdrawn` and `superseded` (a newer grant from another request stands, and nothing is written). The flag is never removed on a network error or a 401, and never at logout: it survives logout.
+- **While it stands, no health read starts.** One gate, `healthReadAllowed(uid)`. (R3, AG4-B3-05, the charter's B3X-3 rule 2) It is synchronous and checks presence only: no owed flag, plus the Health Connect read switch on, for Health Connect reads only. It makes no network call; the current grant is checked by the lane's fresh GET, which arms the lane. It is checked at every read site:
   - C-P6-4's four points (`healthSync.ts`, `fetchHistory.ts`, `restFallback.ts`, the lane start in `liveHr.ts`);
   - the boot `evaluate`;
   - the strap token mint;
+  - (R3, build note 7) the push start and the heart press's `oneShot()`;
   - the Garmin Connect action.
 - **While it stands, no session starts either.** The withdrawal is sent first, and a failed send blocks the session. P2's copy for that state is B2's.
 - **What each page shows while it stands:**
-  - P5 never presents the pair. Its `checking` state sends the withdrawal first; a failure is `check_error`, and a success clears the flag before the check continues.
+  - P5 never presents the pair. Its `checking` state sends the compensating call first. A failure is `check_error`, and any of the four confirmations clears the flag before the check continues (`superseded` settles `proceed`, build note 19).
   - P6: every health row shows `connect.health.withdrawing`, with no action.
   - P9: Health data shows `you.withdrawing` and never "On", whatever the server answers.
-- **On this device, no Agree can be tapped while the flag stands.** `decline_error` offers no Agree, and every presentation clears the flag first. So a retry can only withdraw the grant the person refused, which closes RA-128 for a single device. The case of another device is fork P5-G.
-- **Records owed:** a REG-206 entry (J12, (c)) and the pin `shadow.owedWithdraw`.
+- **On this device, no Agree can be tapped while the flag stands.** `decline_error` offers no Agree, and every presentation clears the flag first. So a retry can only withdraw the grant the person refused, which closes RA-128 for a single device. (R3) Another device is ruled by item 126: the compensating call cancels only the grant it came to correct, and a newer grant answers `superseded`.
+- **Records owed:** a REG-206 entry (J12, (c)), and the pins `shadow.owedWithdraw` and (R3, RA-145, RA-147) `backend/tests/shadow.consentCompensate.test.js`. RA-145's tombstone is new persisted personal data: its retention and its place in the account-deletion cascade are set in the code PR that builds it.
 
 ## 1. Forks
 - **X-1:** C. P5 never opens and closes for nothing (B3D-09). The pre-check is one fresh GET per request, never a cache (RA-95).
@@ -121,8 +122,10 @@ Direction: Abyss (DEC-130; ADR-0017 Proposed). Both faces are equal and follow t
 - **(R2, items 115 and 120; RR-B3W1-4; RA-132) P5-E, closed: yes.** The hash covers the whole screen above the pair, the AI line included (§3).
 - **(R2, items 112 and 119; RR-B3W1-2; RA-129) P5-F, ruled:** §0.11's per-account device flag. Round 1 labelled this "option A", which was wrong; this replaces that line.
 - **(R2, item 114; RR-B3W1-1; RA-137) Agree in testing:** only from the M4-approved head, after 2026-12-18, on the emulator, with a test account (§11).
-- **(R2) P5-G (legal, owner): a grant made on another device while this device holds a flag.** My recommendation: the flag records the time of the ambiguous request, and a retry withdraws only when the server's latest grant is not newer than that time. This needs `grantedAt` on `GET /api/consent/status`, a T8 change the architect owns.
+- **(R2) P5-G (legal, owner): a grant made on another device while this device holds a flag.** (R3) Ruled by DEC-194 item 126, through C-P5-6's `compensates: <requestId>` (DEC-203 AG4-B3-04). When a newer grant exists, the server writes nothing and answers `superseded`, and the flag is removed. The `grantedAt` proposal is struck, and the status DTO does not change.
 - **(R2, orchestrator) `decline_error` offers no Agree.** Recommended. The person has already declined, so offering Agree there makes neither choice harder. Without it, P5-G's problem would also arise on one device.
+- **(R3) `submit_error`: ruled A (DEC-203 AG4-B3-01, confirmed by the owner).** The pair is Decline + Try again, with equal geometry. Try again re-reads with 0 grant POSTs, and a grant is sent only from a question state (§4).
+- **(R3) P5-H: ruled by DEC-194 item 127.** Item 118 applies at renewal too. The learned taste is kept; the readings and the personal baseline from the earlier period are erased, and the copy before the refusal says only that. "After the grant" is judged on the server's insertion time, never the reading's device time (DEC-203 RA-147).
 
 ## 2. Frame
 A modal on the ground only: no field, no tint (QA-023), legal surface, ink only. It has a fixed top row, scrolling content, and a fixed bottom block that never overlays the content. Over `main`, P1's strip slot sits below the bottom block (§0.8). Over `connect`, there is no strip.
@@ -139,7 +142,7 @@ A modal on the ground only: no field, no tint (QA-023), legal surface, ink only.
 - (R2, RA-138; ruling 115) **Entering an error state.** The content scrolls to the state notice, and focus moves to it, so the notice is on screen above the pair before any further press. This is why error notices moved out of the fixed bottom block: at 2.0, a 10-line notice there would leave no document visible.
 
 ### 2.2 ConsentChoicePair
-- Order: Decline, then Agree. Both use the `secondary` look (a 1.5 keyline in `line.control`, no fill, a `ui.cta` label in `text.primary`).
+- Order: Decline, then Agree. (R3, AG4-B3-01 A) In `submit_error`, the order is Decline, then Try again (`consent.retry`), with the same geometry. Both use the `secondary` look (a 1.5 keyline in `line.control`, no fill, a `ui.cta` label in `text.primary`).
 - Geometry is identical: height, width, radius, stroke, type and target (DEC-074 as ruled; QA-138). There is no primary.
 - (v2, RA-103) **Equal height by construction.** Both buttons take one height: the taller label's, measured before first paint, never below 56. A catalog test keeps each label at 12 characters or fewer in EN and HE.
 - Orientation follows width only, never a measurement, so it never jumps:
@@ -166,14 +169,14 @@ A modal on the ground only: no field, no tint (QA-023), legal surface, ink only.
   - the title;
   - the AI line;
   - the subtitle for the intent;
-  - the state notice: none, `consent.error.submit` or `consent.error.submit.renew`;
+  - (R3, AG4-B3-01 A) no error notice: `consent.error.submit` and `.renew` sit above Decline + Try again, never above Agree, so they are never hashed;
   - the what-changed block;
   - the document, with its category list;
   - the version line;
-  - the privacy link's label.
+  - the privacy link's label. (R3, AG4-B3-07, build note 20) The archive scope is the union of this list and the charter's; the charter's controller and contact lines sit inside the document here. `consentTextLockstep` asserts `PRIVACY_POLICY_LABEL` per locale. The owner checks the lists at M4 (OPS-591).
 - **Nothing above the pair is computed at runtime** except the version digits, which are fixed per version. No time, name or device value appears there. ProgressText sits in the bottom block and is never part of the hash.
 - **How the hash is recorded:**
-  - The client declares (version, locale, intent, notice key) and never sends a hash of its own.
+  - The client declares `{clientVersion, locale, intent, textRevision}` and never sends a hash of its own. (R3, AG4-B3-01 A) There is no notice key, and a wording-only change adds a `textRevision` (item 120).
   - The server records the archive's hash for that tuple and ignores any hash a client sends.
   - The archive stores the AI line beside the document.
   - The canonical form is NFC, with bidi isolates stripped and `\n` line endings.
@@ -187,14 +190,14 @@ A modal on the ground only: no field, no tint (QA-023), legal surface, ink only.
 
 | State | What shows | Settles |
 |---|---|---|
-| checking | the ground only for 400 ms; then the top row and `consent.checking` (ProgressText). (R2, §0.11) If this uid's owed flag stands, the adapter sends the withdrawal first: a failure gives check_error, and a success clears the flag before the check continues. | (v2, RA-102a) back → `unknown`, never `declined`. At the bound → check_error. |
+| checking | the ground only for 400 ms; then the top row and `consent.checking` (ProgressText). (R2, §0.11) If this uid's owed flag stands, the adapter sends the withdrawal first: a failure gives check_error, and any of the four confirmations clears the flag before the check continues. (R3, build note 19) With `superseded`, the check reads `ready` and settles `proceed`, and the modal is never presented. | (v2, RA-102a) back → `unknown`, never `declined`. At the bound → check_error. |
 | check_error | a notice glyph (`icon.m`, `text.secondary`), `consent.check.error` (`ui.body`) and "Try again" (Button secondary); the bottom block holds "Close" | Close or back → `unknown` |
 | consent_required | title.first, the AI line, the subtitle by intent, the document (inForce), the version, the link and the pair | Decline → `declined`; Agree → submitting |
 | consent_stale | title.renew, the AI line, subtitle.renew, the what-changed block as the state notice, the document and the pair | as above |
 | submitting_grant | the pair stays unchanged and inert (latched; a11y busy); `consent.submitting` in the status slot after 400 ms; the link stays live (the reader opens over P5, and P5 keeps its state). (v2, RA-102c) No foreground re-check runs while submitting. | back or close → `unknown`. At the bound → re-read status → submit_error or granted_ack |
-| submit_error | the InlineNotice in the state-notice position (R2, §2.1), with the pair. Agree is the retry. (v2, item 24) Decline → `declining`. (R2, ruling 115; RR-B3W1-3; RA-138; CA-B3W1-03) The notice is `consent.error.submit.renew` for intent `renew` and `consent.error.submit` for every other intent. Ruling 118 makes a first-time compensating withdrawal keep the learned taste (a server change, owner (c) on its PR), so the first-time notice carries no erasure line. | — |
-| declining (v2, item 24) | the pair latched; `consent.submitting` after 400 ms. The adapter re-reads status; if a grant was recorded, it records a withdrawal at once. (R2) At first consent, the server's same-request rule keeps the learned taste (item 118). At renewal, the withdrawal erases what was collected (item 115), as the notice said beforehand. | confirmed → `declined`. Not confirmed → decline_error |
-| decline_error (v2) | the InlineNotice `consent.error.decline` in the state-notice position. (R2, §0.11) The flag is set. The bottom block holds "Try again" (Button secondary; it retries the withdrawal), 8, then "Close" (Button text). There is no Agree. | close or back → `unknown` (the flag keeps retrying) |
+| submit_error | the InlineNotice in the state-notice position (R2, §2.1), with the pair Decline + Try again (R3, AG4-B3-01 A, DEC-203; equal geometry, §2.2). Try again re-reads status with 0 grant POSTs, then settles `proceed` or returns to the question state with the notice gone. A grant is sent only from a question state. (v2, item 24) Decline → `declining`. (R2, ruling 115; RR-B3W1-3; RA-138; CA-B3W1-03) (R3, AG4-B3-02) The notice is `consent.error.submit.renew` whenever submit_error was entered from `consent_stale`, whatever the route's intent, and `consent.error.submit` otherwise. The declared `intent` is the framing on screen. Ruling 118 makes a first-time compensating withdrawal keep the learned taste (a server change, owner (c) on its PR), so the first-time notice carries no erasure line. | — |
+| declining (v2, item 24) | the pair latched; `consent.submitting` after 400 ms. (R3, AG4-B3-04, RA-128) The flag is written first (§0.11). Then the adapter sends the one compensating call, `compensates: <requestId>`, and the server decides atomically. (R2) At first consent, the server's same-request rule keeps the learned taste (item 118). (R3, item 127; CA-B3W2-01, RA-149) At renewal the learned taste is kept too; the readings and the personal baseline from the earlier period are erased, as the notice said beforehand. | confirmed → `declined`. Not confirmed → decline_error |
+| decline_error (v2) | the InlineNotice `consent.error.decline` in the state-notice position. (R2, §0.11) The flag stands (R3: it was written before the first compensating send). The bottom block holds "Try again" (Button secondary; it retries the withdrawal), 8, then "Close" (Button text). There is no Agree. | close or back → `unknown` (the flag keeps retrying) |
 | granted_ack | the pair crossfades to the ack line (check glyph, `ui.body`, `text.primary`, `consent.ack.<intent>`) at the same block height, held for the confirmation hold. (v2, RA-102d) `proceed` is delivered only while the app is active; a hold that ends in the background delivers at the next active. | `proceed` |
 | needs_update | `needsUpdate.clientOld.*` or `.serverOld.*` by direction; no document and no Retry; the bottom block holds "Close". (v2, RA-101) It applies only when no current grant exists: a current server grant is `ready` whatever the client's version. `currentVersion` must be a positive safe integer, otherwise check_error. A bare 409 is submit_error after a re-read. | `needsUpdate` |
 | preview_only (R2, the charter's name, which replaces `capture_unavailable`; CA-B3W1-05; RR-B3W1-6; RA-134) (every build before M4) | title.first, the AI line, the subtitle by intent, `consent.notice.unavailable`, then the proposed document under the marker; "Close" (secondary) replaces the pair (L9; item 58) | Close or back → `unavailable`, never `declined` (no refusal was offered, and no REG-041 suppression follows) |
@@ -225,7 +228,7 @@ None. v1's commit haptic on Agree (`mobile/KokonadaHealth/src/experience/profile
 - Provider names are bidi-isolated (CMP-130). Version digits are LTR-isolated. (R2, RA-133) These isolates are rendering only; the canonical form strips them before hashing.
 
 ## 8. Accessibility
-- **Order:** Close → title (header) → AI line (never a live region) → subtitle → state notice → preview marker → section headings (headers) and text → the category list (a list of n items) → version → privacy link (link; hint `legal.reader.hint`) → status slot → Decline → Agree. (R2) In `decline_error`, the order ends with Try again → Close.
+- **Order:** Close → title (header) → AI line (never a live region) → subtitle → state notice → preview marker → section headings (headers) and text → the category list (a list of n items) → version → privacy link (link; hint `legal.reader.hint`) → status slot → Decline → Agree. (R2) In `decline_error`, the order ends with Try again → Close. (R3, AG4-B3-01 A) In `submit_error`, it ends with Decline → Try again.
 - **Focus:** on open, the title (never Close). On submit_error and decline_error, the notice (polite). On granted_ack, one polite announcement. Never the alert role.
 - **Targets:** Close 48; each choice ≥ 56 across its width; the link row ≥ 48.
 - **QA-138** is measured on every capture that shows the pair: the order index, equal bounds within ±0.5 dp, both labels' contrast, and both keylines at 3:1 or more, in both faces.
@@ -247,19 +250,19 @@ None. v1's commit haptic on Agree (`mobile/KokonadaHealth/src/experience/profile
 | Key | Intent | PROPOSAL | Role | Budget · @2.0 |
 |---|---|---|---|---|
 | consent.title.first | the single yes/no question | Let Kokonada use your health data? | display | 40 · 4/4 |
-| consent.title.renew | renew after a version switch | Agree again to keep using health data? | display | 44 · 4/5 |
+| consent.title.renew | renew after a version switch. (R3) Its framing: owner, M4 (OPS-593) | Agree again to keep using health data? | display | 44 · 4/5 |
 | legal.aiDisclosure.short (shared held slot, P10/P11; items 38, 77) | one sentence true for everyone: the AI chooses music from the points marked, also infers the state when health data is allowed, and can be wrong. (R2, items 115 and 120; P5-M2) It is inside P5's hash and locked to the consent version by the lockstep test (§3). | (held; not redrafted here) | legal | 140 / 150 · as P10 |
 | consent.subtitle.connectHealth / .pairStrap / .linkGarmin / .enableEstimate | why now, per intent. (R2, ruling 120) Each intent has its own hash. | You chose to set up Health Connect. Kokonada needs your permission first. | body | 100 · 6/6 |
 | consent.subtitle.renew | what happened, with no blame | The terms for health data changed, so Kokonada stopped using your readings until you choose again. | body | 120 · 7/8 |
 | consent.version (ICU) | the version, as data | Version {version} | legal | 24 · 2/2 |
 | consent.decline / .agree | equal and plain | Don't agree / Agree | cta | 12 · 1/1 each |
-| consent.error.submit | true whether or not the grant was recorded. (R2) Used for every intent except `renew`. | Kokonada couldn't confirm your choice. Check your connection, then choose again. | notice | 110 · 8/9 |
-| consent.error.submit.renew (R2, ruling 115; RR-B3W1-3; RA-138; CA-B3W1-03) | true whether or not the grant was recorded; says before the refusal that Don't agree now also erases what the earlier grant collected | Kokonada couldn't confirm your choice. If you choose Don't agree now, Kokonada also deletes the readings, baseline and learned taste it kept from before. | notice | 150 · 11/12 |
-| consent.error.decline (v2, item 24; R2, items 112 and 119) | true whether or not a grant stands; no blame; says that Kokonada keeps trying and that, until then, it reads no health data and starts no session | Kokonada couldn't confirm that you didn't agree. It will keep trying. Until then, it reads no health data and starts no session. | notice | 140 · 10/11 |
+| consent.error.submit | true whether or not the grant was recorded. (R3, AG4-B3-02) Used unless submit_error was entered from `consent_stale`. (R3, AG4-B3-01 A) It sits above Decline + Try again. | Kokonada couldn't confirm your choice. Check your connection, then choose again. | notice | 110 · 8/9 |
+| consent.error.submit.renew (R2, ruling 115; RR-B3W1-3; RA-138; CA-B3W1-03; R3, item 127, AG4-B3-02, AG4-B3-03, CA-B3W2-01, RA-149) | shown whenever submit_error was entered from `consent_stale`. True whether or not the grant was recorded. Before the refusal, it says that Don't agree now also erases the readings and the personal baseline from the earlier period, and says only that: the learned taste is kept. Wording: owner, M4 (OPS-588) | Kokonada couldn't confirm your choice. If you choose Don't agree now, Kokonada also deletes the readings and baseline it kept from before. | notice | 150 · 11/12 |
+| consent.error.decline (v2, item 24; R2, items 112 and 119; R3: wording owner, M4, OPS-594) | true whether or not a grant stands; no blame; says that Kokonada keeps trying and that, until then, it reads no health data and starts no session | Kokonada couldn't confirm that you didn't agree. It will keep trying. Until then, it reads no health data and starts no session. | notice | 140 · 10/11 |
 | consent.ack.connectHealth / .pairStrap / .linkGarmin / .enableEstimate / .renew | saved, and what happens next; "Saved" only after the acknowledgement | Saved. Next, Health Connect asks what to share. | body | 80 · 5/5 |
 | consent.needsUpdate.clientOld.title / .body | the app is older than the terms | Update Kokonada to continue / This version of Kokonada can't record a choice on the current terms. Update Kokonada, then try again. | display / body | 36 · 4/4; 140 · 8/9 |
 | consent.needsUpdate.serverOld.title / .body | the server is older; no update advice | Not available right now / Kokonada can't record a choice right now. Try again later. | display / body | 36 · 4/4; 100 · 6/6 |
-| the document sections and the what-changed block (C-P5-4, held) | must cover the regulatory brief's P5-M1: the controller ("Kokonada, operated by ⟦controller⟧", item 28) and privacy@kokonada.com (item 22); each purpose (reading, baseline, the estimate from taps and readings, choosing music, showing readings back); voluntary, and that mood only stays whole; recipients and transfers; access and correction; withdrawal any time on P9, in one button and one confirm; what withdrawal erases (learned taste included) and what stays, true of the code at the cutover head. (R2) Also: heart rate goes to Kokonada's server only to choose music, under this consent, and the number shown on Body comes from the phone (item 116); without this consent, the server computes no estimate and does not use the note (item 108); only what runs in v1 is described, so there is no listening-event learning (items 117 and 122); a Decline at renewal after an unclear send erases what was collected (item 115). | — | title 500 / body | 7 sections or fewer; heading 40 · 3/3; body 320 · 18/19; what-changed 240 · 14/15; the whole text ≤ 2,000 EN characters |
+| the document sections and the what-changed block (C-P5-4, held) | must cover the regulatory brief's P5-M1: the controller ("Kokonada, operated by ⟦controller⟧", item 28) and privacy@kokonada.com (item 22); each purpose (reading, baseline, the estimate from taps and readings, choosing music, showing readings back); voluntary, and that mood only stays whole; recipients and transfers; access and correction; withdrawal any time on P9, in one button and one confirm; what withdrawal erases and what stays, true of the code at the cutover head (R3: the learned-taste clause is the owner's at M4, OPS-590). (R2) Also: the number shown on Body comes from the phone (item 116). (R3, items 124 and 130) The phone sends heart rate to Kokonada's server only while Live is on, or once on a "from your heart rate" press. What is sent is stored and feeds the estimate, and the Health Connect history sync continues under this consent. The purpose wording, "only" included, is the owner's at M4 (OPS-589); without this consent, the server computes no estimate and does not use the note (item 108); only what runs in v1 is described, so there is no listening-event learning (items 117 and 122); a Decline at renewal after an unclear send erases the readings and the personal baseline from the earlier period, and keeps the learned taste (items 115 and 127; CA-B3W2-01; wording: owner, M4, OPS-588). | — | title 500 / body | 7 sections or fewer; heading 40 · 3/3; body 320 · 18/19; what-changed 240 · 14/15; the whole text ≤ 2,000 EN characters |
 | category labels (bound to what is sent; CMP-075, QA-142) | one-to-one with the Health Connect sheet, history included; no Garmin items (item 23) | Heart rate · Resting heart rate · Heart-rate variability · Sleep · Readings from up to 6 months back | body + legal qualifier | 48 · 3/3 each |
 
 **Lab, X-3 and G11P only. They never enter navigation, and need no (c) unless they ship (regulatory §0.15):**
@@ -278,7 +281,7 @@ None. v1's commit haptic on Agree (`mobile/KokonadaHealth/src/experience/profile
 
 ## 10. Components
 - ConsentChoicePair and ConsentDocument (Section, ScrollCue, PreviewMarker; the reader's block grammar) from F.
-- Link, ReservedSlot (heldCopy) and the LegalReader through `openLegalDoc`.
+- Link, ReservedSlot (heldCopy) and the LegalReader through `openLegalDoc`, on B1's shell port `mobile/KokonadaHealth/src/app/ports/shell.ts`. (R3, AG4-B3-06, build note 21) The shell port is in the SHARED BASE; `AiDisclosure` and `LegalLinks` leave it.
 - InlineNotice and ProgressText from E.
 - TopBar (modal), IconButton and Button (secondary, (R2) and text for `decline_error`'s Close).
 - Heading, Text, Icon, ScreenFrame and Announcer.
@@ -296,7 +299,7 @@ None. v1's commit haptic on Agree (`mobile/KokonadaHealth/src/experience/profile
   - P5-03 checking Base
   - P5-03b check_error ★
   - P5-04 submitting ★
-  - P5-05 submit_error ★. (R2) Captured for the first intent and for `renew`. The renew capture shows `consent.error.submit.renew` on screen above the pair on entry, at 2.0, on `-N320` and `-LS`, with the focus log.
+  - P5-05 submit_error ★, with Decline + Try again (R3, AG4-B3-01 A) and the Try again log: 0 grant POSTs, then `proceed` or the question state. (R2) Captured for the first intent and for `renew`. (R3, AG4-B3-02) Also a route intent `connectHealth` over a stale status, which shows the renew framing and `consent.error.submit.renew`. The renew capture shows `consent.error.submit.renew` on screen above the pair on entry, at 2.0, on `-N320` and `-LS`, with the focus log.
   - P5-05b declining → declined, and decline_error ★ (v2). (R2) decline_error shows Try again and Close, with no Agree.
   - P5-06 granted_ack per intent, with the announcement log
   - P5-07 needs_update in both directions ★
@@ -307,16 +310,18 @@ None. v1's commit haptic on Agree (`mobile/KokonadaHealth/src/experience/profile
   - P5-12 `-W600` and `-LS`, with a display cutout
   - P5-13 at the cutover: the inForce document in EN and HE at 2.0, filed with the version, language and text hash (EDPB 05/2020 ¶108). (R2) One capture per intent and notice variant, each filed with its declared tuple.
   - P5-14 bounds dumps at 1.3 and 1.5
-  - (R2, §0.11) P5-15 checking with an owed flag on the fake: the withdrawal is sent first; a failure gives check_error and no pair; a success leads to consent_required
+  - (R2, §0.11) P5-15 checking with an owed flag on the fake: the withdrawal is sent first; a failure gives check_error and no pair. (R3, build note 19) The fake models all four confirmations: `compensated`, `notRecorded` and `alreadyWithdrawn` lead to consent_required, and `superseded` settles `proceed` with no modal. (R3, RA-145) Also: an ambiguous Agree, then Try again, then the question state, then Decline → 1 POST carrying `compensates`
   - Filmstrips, `-D1` and `-LM`: open; decline; agree → ack.
-- **Pins named by the charter (R2):** `shadow.owedWithdraw`, `shadow.consentHashLockstep`, and the consentModel rows for RA-134 (pre-M4 back → unavailable) and RA-138 (renew × submit_error shows the erasure notice before the pair).
+- **Pins named by the charter (R2):** `shadow.owedWithdraw`, (R3, RA-145, RA-147, RA-149) `shadow.consentCompensate`, `shadow.consentHashLockstep`, and the consentModel rows for RA-134 (pre-M4 back → unavailable) and RA-138 (renew × submit_error shows the erasure notice before the pair).
 - **X-3 (`backend: local`, test accounts; DEC-192 ruling 10, DEC-194 item 57). (R2, item 114; RR-B3W1-1; RA-137) Split at the M4 head:**
-  - **Before M4 (`consentText: proposed`):** preview_only and the back → `unavailable` log; seeded grants only, each written through the archive's hash for version N, for P6's and P9's runs; a seeded owed flag, then a relaunch, giving one withdrawal and the flag removed.
+  - **Before M4 (`consentText: proposed`):** preview_only and the back → `unavailable` log; seeded grants only, each written through the archive's hash for version N, for P6's and P9's runs; a seeded owed flag, then a relaunch, giving one compensating call and the flag removed. (R3, AG4-B3-08) This run uses a build and a local backend made from the held branch's head, records that SHA in the manifest, and taps no Agree.
   - **From the M4-approved head only, after 2026-12-18, on the emulator (`consentText: approved@<version>`):**
     - a real Agree;
     - a 409 from moving the local version;
     - a withdrawal through the API while P5 is open, then a foreground;
-    - airplane mode during submitting, then Decline (item 24's revoke): the flag is set, and a relaunch sends one withdrawal; P5 then reopened, which clears the flag before the pair;
+    - airplane mode during submitting, then Decline (item 24's revoke): the flag is set before the first compensating send, and a relaunch sends one compensating call; P5 then reopened, which clears the flag before the pair;
+    - (R3, item 126; RA-128) two emulators: a grant on B while A holds a flag → `superseded`, A's flag removed, B's grant stands;
+    - (R3, RA-145) a grant POST held on a throttled proxy, Decline, then the late delivery → not granted;
     - `am kill` during the ack hold.
 - **G11P:** only `ready` on the owner's existing grant, inside item 5. Any consent prompt stops item 5 as NOT VERIFIED, until the cutover merges (DEC-192 ruling 16; DEC-194 item 61). No grant is made in production before M4 (ruling 8).
 

@@ -19,7 +19,7 @@ Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)
 | Contact | 32 · label · 8 · `about.contact.line` (R) with the address as a mailto Link: exactly the bound `legal.privacyContact`, nothing appended |
 | Accessibility | 32 · label · 8 · `about.accessibility.statement` (R; DEC-069; reg. 35ה contents; item 55's coordinator role) |
 | Legal | 32 · label · 8 · Privacy policy (reader) · Terms of use (reader, `openLegalDoc('terms')`; v2, items 30 and 89) · Delete your account on the web (R link; `openURL` to the hosted page, shown only while hosted; CMP-082) · `about.controller` (R; `ui.legal`, `text.secondary`). (R2, regulatory P14-M5; P5 §0.8) The privacy and terms rows render once their documents are bundled (M4). Before that, and the web-deletion row until the page is hosted, each is a ReservedSlot at its row's height in the lab. |
-| Credits | 32 · label · 8 · "Open-source licences" (chevron → `P14.licences`) · 12 · `about.garmin.tm` (R; `ui.legal`, `text.secondary`; only while a Garmin surface ships) · 24 + the inset |
+| Credits | 32 · label · 8 · "Open-source licences" (chevron → `P14.licences`) · 12 · `about.garmin.tm` (R; `ui.legal`, `text.secondary`; only while a Garmin surface ships, and beyond the lab a Garmin surface needs the official tile from the asset manifest: R3, CA-B3W2-04) · 24 + the inset |
 
 **`P14.licences`** (pushed: back + `about.licences.title`):
 - A virtualised SectionList with three sections:
@@ -79,9 +79,9 @@ Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)
 
 | Key | Intent | PROPOSAL | Role | Budget · @2.0 |
 |---|---|---|---|---|
-| about.whatItIs | a capability statement; no health, therapy, effect, work or study claim; true after BE-264. (R2, item 108; RA-140; compliance P14 Must 3) It is true only once BE-264 and BE-266 are green. | Kokonada chooses music from the points you place and, if you allow it, your heart-rate readings. | body | 140 · 8/9 |
+| about.whatItIs (R3: wording owner, M4, OPS-600) | a capability statement; no health, therapy, effect, work or study claim; true after BE-264. (R2, item 108; RA-140; compliance P14 Must 3) It is true only once BE-264 and BE-266 are green. | Kokonada chooses music from the points you place and, if you allow it, your heart-rate readings. | body | 140 · 8/9 |
 | about.contact.line (v2, item 22; also misuse reports) | how to reach a person | Questions about your data or this app, or to report misuse: ⟦privacy contact⟧ | body | 120 · 7/8 |
-| about.accessibility.statement (v2, item 55; reg. 35ה) | the adjustments made, true of the G11e/G12 evidence; "Kokonada's accessibility coordinator" (a role, no name) with the address; a way to report gaps; the reference standard as the regulatory-researcher sets it | Kokonada works with TalkBack, large text up to twice the size, and reduced motion. To report a barrier, write to Kokonada's accessibility coordinator at ⟦privacy contact⟧. | body | 320 · 18/19 |
+| about.accessibility.statement (v2, item 55; reg. 35ה; R3: wording owner, M4, OPS-601) | the adjustments made, true of the G11e/G12 evidence; "Kokonada's accessibility coordinator" (a role, no name) with the address; a way to report gaps; the reference standard as the regulatory-researcher sets it | Kokonada works with TalkBack, large text up to twice the size, and reduced motion. To report a barrier, write to Kokonada's accessibility coordinator at ⟦privacy contact⟧. | body | 320 · 18/19 |
 | about.controller (v2, item 28) | Latin and Hebrew; no postal address. (R2, item 29; RR-B3W1-19) It equals the name on the Play developer account once that account exists. | Kokonada, operated by ⟦controller⟧. | legal | 80 · 4/5 |
 | about.garmin.tm | Garmin's own notice form (CMP-052, CMP-060). (R2, CA-B3W1-06) It keeps Garmin's symbols; in Hebrew both marks stay in Latin script, bidi-isolated, with their symbols. G5 re-checks it against Garmin's API Brand Guidelines (UNVERIFIED). | Garmin® and Garmin Connect™ are trademarks of Garmin Ltd. or its subsidiaries. | legal | 150 · 8/9 |
 | about.terms.label / .webDeletion.label | CMP-048, CMP-082 | Terms of use / Delete your account on the web | link | 24; 40 · 3/3 |
@@ -92,11 +92,11 @@ Common rules: B1 charter §0 and `docs/design-v2/pages/B3/P5/spec.md` §0. "(v2)
 - BrandMark (P12).
 - MedicalDisclaimer, content variant (B3D-24).
 - LegalNotice, Link and ReservedSlot.
-- ListRow, Sheet and TopBar.
+- ListRow, Sheet (R3, AG4-B3-21: `Sheet/Sheet.tsx` is in P14's SHARED BASE) and TopBar.
 - Heading, Text, Icon, ScreenFrame and Announcer.
 - The LegalReader through `openLegalDoc`.
 - No new component. Lab scenes live in `mobile/KokonadaHealth/src/design/lab/pages/P14/`.
-- (R2, RA-143) The generated notices file lives outside P14's PAGE SLICE, at the path the charter names. The view stays in the slice.
+- (R3, AG4-B3-20, RA-151) The generated notices file `notices.generated.ts` stays in P14's PAGE SLICE, as the charter says. RA-143 is withdrawn: `package-lock.json` is COMMON, so any dependency PR already makes every page stale.
 
 ## 8. Evidence
 - **G8:**

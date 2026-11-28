@@ -101,7 +101,7 @@ Every state is designed in both faces, at 2.0, in RTL, under reduced motion and 
 - SessionRow + MomentMark (new, H).
 - Skeleton (static), EmptyState, ErrorState (inline) and ProgressText (E).
 - Button (secondary, text) (D).
-- Heading, VoiceText, Text and Icon (C).
+- Heading, VoiceText, Text and Icon (C). (R3, AG4-B3-17, build note 21) The SHARED BASE gains `VoiceText` and P1's banner signal (the shell port or `useChromeRects`), which suppresses the refresh line.
 - ScreenFrame and Announcer.
 - The SHARED BASE gains Bellefair and the hero group's placement-colour and wheelGeometry modules (B3D-23).
 - Lab scenes live in `mobile/KokonadaHealth/src/design/lab/pages/P8/`.

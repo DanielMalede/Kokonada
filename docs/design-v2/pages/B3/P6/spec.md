@@ -10,10 +10,12 @@ Common rules: B1 charter §0, and B3's `docs/design-v2/pages/B3/P5/spec.md` §0 
 - **P6-F:** the YouTube row stays, status only.
 - **B3D-10:** Garmin is not offered in `connect` mode (DEC-047; compliance requires it). `integrations` shows it under "More readings".
 - **(R2, ruling 116; RA-126, RA-127; CA-B3W1-01, -02; RR-B3W1-9) P6-G, the lane rule (orchestrator).**
-  - Ruling 116 keeps both lanes. Heart rate goes to the server only to choose music, under the health consent. Only the number shown on Body stays on the phone, which is B2's P7. RA-126 closes.
-  - I now recommend B, the charter's option. While a session plays, Health Connect also feeds near-live heart rate, and its row discloses this. A strap Disconnect revokes the shared token only when no lane uses it.
+  - Ruling 116 keeps both lanes. (R3, DEC-194 items 124 and 130; DEC-203 AG4-B3-11) The phone reads while the lane is armed. It sends heart rate (`/watch/hr`, the `whr_` mint and the Health Connect fallback) only while B2's effective Live mode is on, or once on a heart press, under the health consent. What is sent is stored and feeds the estimate. The Health Connect history sync is outside item 124 and continues under the health consent. Only the number shown on Body stays on the phone, which is B2's P7. RA-126 closes.
+  - I now recommend B, the charter's option. (R3, item 124) While Live is on, Health Connect also feeds near-live heart rate, and its row discloses this. The lane-rule test gains item 124's cases (AG4-B3-14). A strap Disconnect revokes the shared token only when no lane uses it.
   - The copy below is drafted for B, which ends the disagreement between the charter and the spec (RA-127). If the orchestrator records A, `connect.hc.desc` drops its near-live sentence.
 - **(v2) Garmin consent first** (DEC-194 item 51). The Garmin tile is a lab placeholder until Garmin answers in writing (item 60).
+- **(R3) P6-H, the strap in the background: ruled A (DEC-203 AG4-B3-12, confirmed by the owner).** On `AppState` background, the strap's Bluetooth link stops and the CDM association stays. On return, it reconnects by address when the lane is armed. No foreground service, no Play declaration and no notification (DEC-064 holds). The disclosure's background sentence is the owner's at M4 (OPS-595).
+- **(R3) C-P6-1 carries `garmin:{linked}` only (DEC-203 AG4-B3-13 A).** The strap's status is local: the `koko.liveHr.<uid>.device` key and the last reading on the phone. No strap status is ever read from the server.
 
 ## 2. Connect mode (boot route `connect`, 360 dp)
 Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P6 draws no connectivity copy of its own (DEC-195 P1-N A).
@@ -41,7 +43,7 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
 |---|---|
 | Page notice | 16 · one InlineNotice at a time (P5 §0.6): a confirmed link outcome, or a load error. Dismissible. |
 | Heart rate | section label · **Health Connect block:** the row (status + action); when connected, the Toggle row `connect.hc.read.label` with `.desc` under the label (CMP-072); when any permission is granted, the link row "Manage access" (link-out glyph; `ACTION_MANAGE_HEALTH_PERMISSIONS` with EXTRA_PACKAGE_NAME) · 16 · **Strap block:** the row (status; the device name as data, sanitised: control and bidi characters stripped, capped at 32, then isolated; RA-111) + action |
-| More readings | 24 · label · **Garmin Connect block:** the tile slot (a lab placeholder until item 60's written answer; CMP-060), status + action, and `connect.garmin.desc` always visible (DEC-047) |
+| More readings | 24 · label · **Garmin Connect block:** the tile slot (a lab placeholder until item 60's written answer; CMP-060), status + action, and `connect.garmin.desc` always visible (DEC-047). (R3, CA-B3W2-04) In every build beyond the lab that has no official tile from the asset manifest, this section and the Garmin block are absent; no `unconfigured` row shows there. |
 | Music | 24 · label · **Spotify** (text only; dormant in version 1, item 34): linked → "Connected" + Disconnect; otherwise `connect.spotify.unavailable` · **YouTube:** circle-dash + "Not yet available" + `connect.youtube.unavailable`, no action (DEC-043, DEC-122; never "YouTube Music", CMP-038) |
 | End | 32 · Privacy policy (reader) · 24 + the inset; P1's strip below |
 
@@ -64,7 +66,7 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
 2. **Strap.**
    - Tap → P5 → the CMP-078 Dialog `connect.strap.disclosure.*`, never auto-dismissed; back or scrim = Not now.
    - → the companion chooser (CDM, a 0x180D filter, `setSingleDevice(false)`) → BLUETOOTH_CONNECT on API 31+ only, right after the disclosure.
-   - → connect by address, with no scan (RA-104) → receiving.
+   - → connect by address, with no scan (RA-104) → the first strap reading on the phone → Connected. (R3, AG4-B3-10, build note 3) This sends nothing: no `/watch` request and no `whr_` mint. The mint happens lazily, at the first push the send gate allows.
 3. **Garmin.**
    - Tap → P5 (item 51) → `ct` → the system browser (never a WebView).
    - The row reads `waitingGarmin` until a re-pull. The action is single-flight: one `ct`, one browser (RA-111).
@@ -88,7 +90,7 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
 | read failed | `hc.readFailed` · "Try again" (never "no data", QA-003) |
 | no data yet | `hc.noData` |
 | read switch off (v2, RA-105: no `readRecords` call, the fallback stops) | "Not reading" |
-| revoked at the OS (found on foreground; (R2, RA-131) or derived at boot by comparing `getGranted` with the stored requested set, if X-3 shows that a revocation kills the process) | `hc.revoked` · "Choose data to share" |
+| revoked at the OS (found on foreground; (R2, RA-131) or derived at boot, if X-3 shows that a revocation kills the process: (R3, AG4-B3-15) `koko.liveHr.<uid>.link` linked here ∧ `getGranted` empty → revoked; no new key and no REG-206 entry) | `hc.revoked` · "Choose data to share" |
 | consent stale | `health.stale` · "Review" (P5, renew) |
 | (R2, P5 §0.11) owed withdrawal | `connect.health.withdrawing` · no action; no read starts |
 
@@ -104,9 +106,10 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
 | nothing found | `strap.noneFound` · "Try again" |
 | permission denied | `strap.permissionDenied` · "Try again", or "Open settings" when permanently denied |
 | connecting | ProgressText |
-| receiving (v2, RA-108: the last accepted push is within DEC-087's limit) | "Connected" · device name · "Last signal {time}" · Disconnect |
-| lost, or pushes refused (v2, RA-108) | `strap.lost` · "Try again" |
-| consent not current (403 consent_*) | `health.off` · "Turn on" (P5) |
+| receiving, Live on (R3, AG4-B3-10, RA-146, DEC-203: the last strap reading on the phone is within DEC-087's limit, independent of any push) | "Connected" · device name · "Last signal {time}" · Disconnect |
+| connected, Live off (R3, AG4-B3-10: the new state; nothing is sent, item 124) | "Connected" · device name · "Last signal {time}" · Disconnect. It is the same row as receiving on purpose: neither claims sending. In `connect` mode it resolves the gate after the hold, with 0 `/watch` requests. |
+| lost, or pushes refused (v2, RA-108; R3, AG4-B3-10: lost = no strap reading on the phone within DEC-087's limit; refused (MB-048, a 401 or 403) shows only after a push was attempted, and clears on the next accepted push or a re-consent) | `strap.lost` · "Try again" |
+| consent not current (403 consent_* on a push, or (R3, AG4-B3-10) ConsentPort's status read) | `health.off` · "Turn on" (P5) |
 | (R2, P5 §0.11) owed withdrawal | `connect.health.withdrawing` · no action; no token mint |
 | disconnect | the Dialog `disconnect.strap.*` → `DELETE /watch/token` + CDM `disassociate()`. (R2, P6-G B) The shared token is revoked only when no lane uses it. |
 
@@ -114,7 +117,7 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
 
 | State | Row shows · action |
 |---|---|
-| unconfigured | circle-dash · `garmin.unconfigured` · no action |
+| unconfigured (R3, CA-B3W2-04: the lab only; beyond the lab without the tile, the block is absent) | circle-dash · `garmin.unconfigured` · no action |
 | not linked | "Not linked" · "Connect" |
 | browser open | `waitingGarmin` |
 | (v2, RA-106) returned, and the re-pull confirms linked, for an attempt this uid started in this session | "Linked" + the page notice `garmin.linkedNotice` |
@@ -133,7 +136,7 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
 | Page | first read: ProgressText per server row after 400 ms; at the bound → `connect.status.error` + Try again; unreachable: as §3 |
 | Links (P1-F) | `biometric=garmin` → a re-pull (RA-106); `error=garmin_unconfigured` → the unconfigured line; other `garmin_*` → `garmin.error`; anything else allowed through → B1's `shell.link.notConnected`; a raw code never shows (CMP-133) |
 | Account switch | P1 drops pending deliveries (QA-019); attempts, holds and per-uid keys are dropped by epoch (RA-94) |
-| (R2, RA-135) Disconnect Dialogs | strap, Garmin and Spotify each take P5 §0.4's open guard |
+| (R2, RA-135) Disconnect Dialogs; (R3, RA-150) the disclosure Dialogs | strap, Garmin and Spotify each take P5 §0.4's open guard, and so do `connect.hc.disclosure` and `connect.strap.disclosure` (CMP-078) |
 
 ## 6. Motion, haptics and RTL
 - **Motion:**
@@ -176,7 +179,7 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
 | connect.hc.notInstalled / .needsUpdate | Health Connect isn't installed. / Health Connect needs an update. | Health Connect לא מותקן. / Health Connect צריך עדכון. | 48 · 3/3 |
 | connect.hc.notGiven (v2, RA-107; N·G5) | Health Connect didn't share anything. You can try again, or choose what to share in Health Connect. | Health Connect לא שיתף מידע. אפשר לנסות שוב, או לבחור מה לשתף ב־Health Connect. | 110 · 8/8 |
 | connect.hc.readFailed / .noData / .revoked | Couldn't read just now. / No readings yet. / Access was turned off in Health Connect. | הקריאה לא הצליחה כרגע. / עדיין אין מדידות. / הגישה כובתה ב־Health Connect. | 60 · 4/4 |
-| connect.strap.btOff / .btUnsupported / .locationOff (v2) | Bluetooth is off. / This phone can't pair a strap. / Location is off. Android needs it to find the strap. | Bluetooth כבוי. / הטלפון הזה לא יכול להתאים רצועה. / המיקום כבוי. Android צריך אותו כדי למצוא את הרצועה. | 70 · 5/5 |
+| connect.strap.btOff / .btUnsupported / .locationOff (v2; R3: `.locationOff`'s wording owner, M4, OPS-597) | Bluetooth is off. / This phone can't pair a strap. / Location is off. Android needs it to find the strap. | Bluetooth כבוי. / הטלפון הזה לא יכול להתאים רצועה. / המיקום כבוי. Android צריך אותו כדי למצוא את הרצועה. | 70 · 5/5 |
 | connect.strap.noneFound | No strap was found nearby. Make sure it's on and close by, then try again. | לא נמצאה רצועה בקרבת מקום. כדאי לוודא שהיא פועלת וקרובה, ולנסות שוב. | 100 · 6/7 |
 | connect.strap.permissionDenied (N·G5: names the permission as the OS names it on that API level) | Kokonada needs the Nearby devices permission to read the strap. | Kokonada צריכה את ההרשאה 'מכשירים בקרבת מקום' כדי לקרוא את הרצועה. | 90 · 6/6 |
 | connect.strap.lost | Not receiving. The strap may be off or out of range. | אין קליטה. ייתכן שהרצועה כבויה או רחוקה מדי. | 70 · 5/5 |
@@ -194,19 +197,19 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
 | Key | Intent | PROPOSAL | Role | Budget · @2.0 |
 |---|---|---|---|---|
 | connect.lead | REG-036: mood only is a real equal; reversible; scoped to health data (regulatory §0.6). (R2, RR-B3W1-7) It lists what mood only uses, true at the cutover head, and makes no classification claim. | With mood only, music follows the points you place, the activity you pick and the time of day. Kokonada reads no health data and doesn't estimate your state. A heart-rate source is optional: add or remove one any time in your profile. | body | 230 · 13/14 |
-| connect.moodOnly.desc | what mood only does without health data; true at M4. (R2, RR-B3W1-7) It lists what is used. | Music follows your points and your activity. No readings, and no estimate of your state. | row legal | 90 · 6/6 |
-| connect.hc.desc | all five types and history; the origin named (P6-M3). (R2, P6-G B) Says that heart rate updates every few minutes while a session plays. | Heart rate, resting heart rate, heart-rate variability and sleep from Health Connect on this phone, including about 6 months back. While a session plays, heart rate updates every few minutes. | row legal | 190 · 12/13 |
-| connect.strap.desc | live use and storage. (R2, ruling 116) Says that heart rate goes to Kokonada only to choose music. | Live heart rate from the strap you choose. While you listen, it goes to Kokonada to choose music and is kept as readings. | row legal | 130 · 8/9 |
+| connect.moodOnly.desc | what mood only does without health data; true at M4. (R2, RR-B3W1-7) It lists what is used. Wording: owner, M4 (OPS-597) | Music follows your points and your activity. No readings, and no estimate of your state. | row legal | 90 · 6/6 |
+| connect.hc.desc | all five types and history; the origin named (P6-M3). (R3, items 124 and 130; AG4-B3-14, CA-B3W2-03) Says that heart rate updates every few minutes only while Live is on, and, separately, that the history is synced under the health consent. Wording: owner, M4 (OPS-595) | — (owner, M4; the R2 PROPOSAL named the wrong trigger) | row legal | 190 · 12/13 |
+| connect.strap.desc | live use and storage. (R3, item 124; AG4-B3-14, CA-B3W2-03) Says that heart rate goes to Kokonada only while Live is on, or when you start from your heart rate, to choose music, and is kept as readings for up to 90 days. Wording: owner, M4 (OPS-595) | — (owner, M4; the R2 PROPOSAL named the wrong trigger) | row legal | 130 · 8/9 |
 | connect.garmin.desc | DEC-047 truth; "shown on Body" only if P7 shows Garmin rows; no history promise. (R2, CA-B3W1-10) It is true only if B2's P7 ships Garmin rows with Garmin attribution and the "Body Battery™" form; otherwise the line changes at M4. | Readings shown on Body. They don't choose music. | row legal | 80 · 5/5 |
 | connect.hc.read.desc | CMP-072: what Off does, true in code (RA-105) | When this is off, Kokonada stops reading from Health Connect. Your permissions stay until you change them there. | row legal | 140 · 9/9 |
 | connect.hc.disclosure.title / .body (v2) | CMP-078 on P5's short-circuit: the data, the use, the sheet that follows. (R2, RR-B3W1-8) It names every purpose P5-M1 names. | Before Health Connect asks / Kokonada reads only the types you allow. It uses them to build your personal baseline, estimate your state, choose music and show your readings back. Health Connect then asks what to share. | dialog | 36 · 3/4; 230 · 16/17 |
-| connect.strap.disclosure.title / .body | CMP-078: the data, its use and storage, whether streaming continues in the background, and the OS ask that follows on that API level (P6-M5). (R2, ruling 116; CA-B3W1-02) "Only from the strap you choose" is rescoped to the connection, and the background sentence must be true of the code at M4. | Before you pair a strap / Kokonada connects only to the strap you choose. While a session plays, it reads live heart rate, sends it to Kokonada to choose music, and keeps the readings. ⟦background: true of the code at M4, for example "It keeps reading with the screen off, and stops when the session ends."⟧ Android then asks to let Kokonada connect to nearby devices. | dialog | 36 · 3/4; 330 · 22/24 |
+| connect.strap.disclosure.title / .body | CMP-078: the data, its use and storage, and the OS ask that follows on that API level (P6-M5). (R2, ruling 116; CA-B3W1-02) "Only from the strap you choose" is rescoped to the connection. (R3, items 124 and 134; AG4-B3-12, AG4-B3-14, CA-B3W2-03) Heart rate goes to Kokonada only while Live is on, or when you start from your heart rate, to choose music. Readings are kept for up to 90 days. Nothing is sent while Kokonada is in the background, which replaces the ⟦background⟧ slot (P6-H A: no foreground service). Wording: owner, M4 (OPS-595) | Before you pair a strap / — (body: owner, M4; the R2 PROPOSAL named the wrong trigger and the wrong background behaviour) | dialog | 36 · 3/4; 330 · 22/24 |
 | connect.disconnect.strap.title / .body | true of the code: unpairing erases nothing; the 90-day keep (regulatory §0.8) | Disconnect the strap? / Kokonada stops reading this strap and forgets it on this phone. Readings already saved are kept for up to 90 days, or until you withdraw consent or delete your account. | dialog | 36; 220 · 15/16 |
-| connect.disconnect.garmin.title / .body | what is erased, true while BE-031 is open | Disconnect Garmin Connect? / This erases the Garmin readings Kokonada holds. You can link again later. | dialog | 40; 200 · 14/15 (the regulatory-researcher confirms against BE-031 at M4) |
-| connect.disconnect.spotify.title / .body | reconnecting isn't available. (R2, RR-B3W1-10) Also says what stays (`backend/app/services/privacy/spotifyErasure.js:10`); compliance owns the provider-side wording, which covers Kokonada-side disconnects only (CMP-139). | Disconnect Spotify? / Kokonada stops playing music through Spotify and deletes the Spotify data it holds. Your moments in Kokonada, with their points and activity, stay. Connecting Spotify again isn't available in Kokonada right now. | dialog | 36; 280 · 19/20 |
+| connect.disconnect.garmin.title / .body | what is erased, true while BE-031 is open. (R3) Whether it names the strap's readings stored as `garmin`: owner, M4 (OPS-596) | Disconnect Garmin Connect? / This erases the Garmin readings Kokonada holds. You can link again later. | dialog | 40; 200 · 14/15 (the regulatory-researcher confirms against BE-031 at M4) |
+| connect.disconnect.spotify.title / .body | reconnecting isn't available. (R2, RR-B3W1-10) Also says what stays (`backend/app/services/privacy/spotifyErasure.js:10`); compliance owns the provider-side wording, which covers Kokonada-side disconnects only (CMP-139). (R3, DEC-194 item 129; CA-B3W2-05) The disconnect also erases the skip fields recorded on Spotify sessions, so what stays must be true of that code. The wording is the owner's at M4. | Disconnect Spotify? / Kokonada stops playing music through Spotify and deletes the Spotify data it holds. Your moments in Kokonada, with their points and activity, stay. Connecting Spotify again isn't available in Kokonada right now. | dialog | 36; 280 · 19/20 |
 | connect.spotify.unavailable / connect.youtube.unavailable | carried once from `mobile/KokonadaHealth/src/experience/connect/providers.ts:33,42` | Connecting Spotify isn't available in Kokonada right now. / Connecting YouTube isn't available in Kokonada yet. | row legal | 70 · 5/5 |
 | connect.garmin.unconfigured / .consentOff | no provider blame (CMP-133) | Linking Garmin Connect isn't available in Kokonada right now. / Linked. Readings don't arrive while health data is off. | row legal | 70 · 5/5 |
-| connect.health.off / .stale | the consent state | Health data is off. Turn it on to use this source. / Health data needs your OK again. | row legal | 70 · 5/5 |
+| connect.health.off / .stale | the consent state. (R3) `.stale`'s framing: owner, M4 (OPS-593) | Health data is off. Turn it on to use this source. / Health data needs your OK again. | row legal | 70 · 5/5 |
 
 **Removed (v2):** `connect.hc.denied` and `.blocked`, both replaced by `connect.hc.notGiven` (RA-107); `connect.offline` and `.needsConnection` (P1-N A); `connect.status.permissionNeeded` and `.notReceiving` (unused).
 
@@ -234,11 +237,11 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
   - P6-05 hc → P5 handoff ★, plus the short-circuit disclosure
   - P6-06 hc.partial (only the missing types requested)
   - P6-07 hc.notGiven, with both actions
-  - P6-09 hc.readFailed ★, plus revoked, noData and read off
-  - P6-10 strap.disclosure ★ at 2.0, on `-N320` and `-LS`, with CMP-078's logs: back → 0 chooser calls; Continue → exactly 1
+  - P6-09 hc.readFailed ★, plus revoked, noData, read off and (R3, RA-152) `health.stale` · Review
+  - P6-10 strap.disclosure ★ at 2.0, on `-N320` and `-LS`, with CMP-078's logs: back → 0 chooser calls; Continue → exactly 1. (R3, RA-150) Also a double tap within 100 ms on Set up and on Pair, with P5 short-circuiting on `ready` → 0 chooser calls and 0 Health Connect sheets
   - P6-11 strap.noneFound
   - P6-12 strap cancelled, btOff, locationOff, permissionDenied
-  - P6-13 receiving and lost, including refused pushes
+  - P6-13 receiving with Live on, and lost, including refused pushes, which show only after a push attempt (R3, AG4-B3-10)
   - P6-14 strap.consentOff
   - P6-15 garmin.unconfigured
   - P6-16 garmin.error
@@ -255,6 +258,7 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
   - P6-26 the connected hold before main
   - (R2, P5 §0.11) P6-27 integrations with an owed flag on the fake: every health row shows `connect.health.withdrawing`, with 0 reads, 0 mints and 0 `ct` in the log
   - (R2, RA-135) P6-28 a double tap within 100 ms on each Disconnect row: 0 DELETEs
+  - (R3, AG4-B3-10, RA-146) P6-29 the strap connected with Live off ★: "Connected" and "Last signal {time}", never `strap.lost`, with 0 `/watch` requests in the log. In `connect` mode, the first phone reading resolves the gate after the hold, with 0 `/watch` requests. No phone reading past DEC-087's limit → `strap.lost`
   - The P6-08 ID is retired.
 - **X-3 (`backend: local`). (R2, item 114) Seeded grants only before M4, with no Agree:**
   - the HC sheet on API 34 and 36 (grant, two denials into the throttle, dismiss, partial);
@@ -264,7 +268,9 @@ Ground only, no chrome. P1's cause-neutral down banner can show here (P1 §1). P
   - unreachable;
   - Spotify disconnect on a throwaway account with a seeded link.
 - **G11P:**
-  - two straps: only the chosen one streams and no LE scan starts;
+  - two straps: only the chosen one connects and no LE scan starts;
+  - (R3, build note 9; AG4-B3-12) Live off for 10 minutes with a strap paired → 0 `/watch/hr` requests, and Body shows the on-phone number;
+  - (R3, AG4-B3-12) the screen off with Live on → 0 pushes after the background edge; on return the strap reconnects by address and pushes resume;
   - out of range → lost within DEC-087's limit;
   - an HC read with the switch off (HC's access record shows no read after the switch);
   - the Garmin round trip if keys exist;
