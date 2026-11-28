@@ -2,7 +2,7 @@ import { EXTENSIONS } from '../../../tokens/tokens.extensions.generated.ts';
 import { BASE, DIRECTIONS } from '../../../tokens/tokens.generated.ts';
 import { plateGeometry, pointToLocal } from '../../Plate/geometry.ts';
 import type { PlatePoint } from '../../Plate/geometry.ts';
-import { RIM_POSITIONS, RIM_READING_ORDER, layRimWord, returningGroups, returningOpacity, visualOrder, type PlacedGlyph, type RimBead, type RimPosition } from '../arc.ts';
+import { RIM_POSITIONS, RIM_READING_ORDER, layRimWord, lettersOpacity, returningGroups, visualOrder, type PlacedGlyph, type RimBead, type RimPosition } from '../arc.ts';
 
 // The rim words on the arc (DEC-036; V1 directions §1.5; DSN-027, DSN-028): shaped first, then laid on the ring's centre
 // line, concave: the glyph tops point toward the rim at the top, the right and the left, and the bottom word is upright.
@@ -19,9 +19,10 @@ const lay = (position: RimPosition, over: Partial<Parameters<typeof layRimWord>[
   layRimWord({ position, advances: ADV, font: FONT, tracking: 0, geometry: G, beads: [], knockoutGap: KNOCKOUT, pad: PAD, ...over });
 
 /** A live bead at `point`, as Bead/'s presence gives it. */
-const live = (point: PlatePoint): RimBead => ({ point, leaving: false, leftAt: null, startOpacity: 1 });
-/** A bead at `point` whose fade-out began at `leftAt`, from `startOpacity`. */
-const leaving = (point: PlatePoint, leftAt: number | null, startOpacity = 1): RimBead => ({ point, leaving: true, leftAt, startOpacity });
+let nextBead = 0;
+const live = (point: PlatePoint): RimBead => ({ id: nextBead++, point, leaving: false });
+/** A bead at `point` that is leaving. */
+const leaving = (point: PlatePoint): RimBead => ({ id: nextBead++, point, leaving: true });
 
 /** A glyph's cell corners (advance × ascent..descent), where its transform puts them. */
 const corners = (g: PlacedGlyph) =>
@@ -129,7 +130,7 @@ describe('layRimWord: the word on the ring', () => {
 
   it('keeps every letter when no bead is near, and holds the word’s box: every cell, outset by the pad', () => {
     for (const position of RIM_POSITIONS) {
-      const word = lay(position, { beads: [live({ x: 0, y: 0 }), leaving({ x: 0.1, y: 0 }, 0)] });
+      const word = lay(position, { beads: [live({ x: 0, y: 0 }), leaving({ x: 0.1, y: 0 })] });
       expect(word.glyphs.every((g) => g.state === 'kept' && g.follows.length === 0)).toBe(true);
       const all = word.glyphs.flatMap(corners);
       const b = word.bounds;
@@ -209,7 +210,7 @@ describe('the three letter states (the designer’s ruling 2): kept, out near a 
   const RIGHT_OF_TOP = { x: 0.06, y: 1 };
 
   it('a leaving bead’s letters are returning, following it; the others are kept', () => {
-    const word = lay('top', { beads: [leaving(TOP, 1000)] });
+    const word = lay('top', { beads: [leaving(TOP)] });
     expect(word.glyphs.some((g) => g.state === 'returning')).toBe(true);
     expect(word.glyphs.some((g) => g.state === 'kept')).toBe(true);
     for (const g of word.glyphs) {
@@ -221,15 +222,15 @@ describe('the three letter states (the designer’s ruling 2): kept, out near a 
 
   it('the same letters are out while the bead is live, and stay out while any live bead is near, whatever is leaving', () => {
     const asLive = lay('top', { beads: [live(TOP)] });
-    const asLeaving = lay('top', { beads: [leaving(TOP, 1000)] });
+    const asLeaving = lay('top', { beads: [leaving(TOP)] });
     expect(asLive.glyphs.map((g) => g.state === 'out')).toEqual(asLeaving.glyphs.map((g) => g.state === 'returning'));
-    const both = lay('top', { beads: [leaving(TOP, 1000), live(TOP)] });
+    const both = lay('top', { beads: [leaving(TOP), live(TOP)] });
     expect(both.glyphs.map((g) => g.state)).toEqual(asLive.glyphs.map((g) => g.state));
     expect(both.glyphs.every((g) => g.follows.length === 0)).toBe(true);
   });
 
   it('a returning letter follows exactly the leaving beads within its reach, in the order given', () => {
-    const word = lay('top', { beads: [leaving(LEFT_OF_TOP, 1000), live({ x: 0, y: -1 }), leaving(RIGHT_OF_TOP, 1200)] });
+    const word = lay('top', { beads: [leaving(LEFT_OF_TOP), live({ x: 0, y: -1 }), leaving(RIGHT_OF_TOP)] });
     const follows = word.glyphs.map((g) => g.follows.join(','));
     expect(follows).toContain('0');
     expect(follows).toContain('2');
@@ -244,7 +245,7 @@ describe('the three letter states (the designer’s ruling 2): kept, out near a 
   });
 
   it('returningGroups: the returning letters, grouped by the beads they follow, each group in the order laid', () => {
-    const word = lay('top', { beads: [leaving(LEFT_OF_TOP, 1000), leaving(RIGHT_OF_TOP, 1200)] });
+    const word = lay('top', { beads: [leaving(LEFT_OF_TOP), leaving(RIGHT_OF_TOP)] });
     const groups = returningGroups(word);
     expect(groups.map((g) => g.follows.join(',')).sort()).toEqual(['0', '0,1', '1']);
     for (const group of groups) {
@@ -257,74 +258,61 @@ describe('the three letter states (the designer’s ruling 2): kept, out near a 
   });
 });
 
-describe('returningOpacity (the designer’s ruling 2): 1 − the bead’s opacity now ÷ its opacity when the fade-out began', () => {
-  const FADE = BASE.motion.respond.duration;
-  /** A stand-in for the bead model's exit (Bead/ exports the real one): linear from where it was to 0, as beadExit at 8077d2d. */
-  function linearExit(b: RimBead, nowMs: number): number {
-    'worklet';
-    if (b.leftAt === null) return b.startOpacity;
-    return b.startOpacity * (1 - Math.min(1, Math.max(0, (nowMs - b.leftAt) / FADE)));
-  }
+// The designer's rulings of 2026-11-26 and 2026-11-27 (UI-320, option (b)): the letters are read from the looks the beads'
+// driver writes each frame, by bead id, never from a clock of their own: 1 − the largest share of its start opacity any
+// followed bead had in the frame before (`before`), so they may trail a bead by one frame and never lead it.
+describe('lettersOpacity (the letters’ law): 1 − max over the followed beads of their opacity the frame before ÷ start opacity', () => {
+  const look = (before: number | null, start: number | null) => ({ before, start });
 
-  it.each([1, 0.6])('at 0, 25, 50, 75 and 100%% of the fade-out the letters are at 0, 0.25, 0.5, 0.75 and 1 (from opacity %p)', (from) => {
-    const bead = leaving({ x: 0, y: 1 }, 1000, from);
-    const at = [0, 0.25, 0.5, 0.75, 1].map((f) => returningOpacity([bead], 1000 + f * FADE, linearExit));
-    at.forEach((o, i) => expect(o).toBeCloseTo([0, 0.25, 0.5, 0.75, 1][i], 12));
+  it('reads the frame before and nothing of the current frame: a bead with no look of the frame before has its whole share', () => {
+    expect(lettersOpacity([3], { 3: { before: 0.5, start: 1, opacity: 0 } as never })).toBe(0.5);
+    expect(lettersOpacity([3], { 3: look(null, 1) })).toBe(0);
+    expect(lettersOpacity([3], { 3: look(null, 0) })).toBe(0);
   });
 
-  it('holds the letters out for as long as the bead holds its opacity, then follows it (an exit that waits, as F1’s does)', () => {
-    const HOLD = BASE.motion.press.duration;
-    function holdThenFade(b: RimBead, nowMs: number): number {
-      'worklet';
-      const t = b.leftAt === null ? 0 : nowMs - b.leftAt;
-      return b.startOpacity * (1 - Math.min(1, Math.max(0, (t - HOLD) / FADE)));
+  it.each([1, 0.6])('follows one bead exactly: at 100, 75, 50, 25 and 0%% of its start opacity (%p) the letters are at 0, 0.25, 0.5, 0.75 and 1', (start) => {
+    for (const share of [1, 0.75, 0.5, 0.25, 0]) expect(lettersOpacity([3], { 3: look(start * share, start) })).toBeCloseTo(1 - share, 12);
+  });
+
+  it('is exactly 0 while the bead is at its start opacity (the press hold), and exactly 1 once it is gone', () => {
+    for (const start of [1, 0.6, 0.123456789]) {
+      expect(lettersOpacity([3], { 3: look(start, start) })).toBe(0);
+      expect(lettersOpacity([3], { 3: look(0, start) })).toBe(1);
     }
-    const bead = leaving({ x: 0, y: 1 }, 1000);
-    expect([0, HOLD / 2, HOLD].map((t) => returningOpacity([bead], 1000 + t, holdThenFade))).toEqual([0, 0, 0]);
-    expect(returningOpacity([bead], 1000 + HOLD + FADE / 2, holdThenFade)).toBeCloseTo(0.5, 12);
-    expect(returningOpacity([bead], 1000 + HOLD + FADE, holdThenFade)).toBe(1);
   });
 
-  it('near several leaving beads, a letter follows the one that fades last: back in full only when the last has gone', () => {
-    const early = leaving({ x: 0, y: 1 }, 1000);
-    const late = leaving({ x: 0, y: 1 }, 1000 + FADE / 2, 0.8);
-    for (const now of [1000, 1000 + FADE / 4, 1000 + FADE / 2, 1000 + FADE, 1000 + (3 * FADE) / 2]) {
-      const alone = returningOpacity([late], now, linearExit);
-      expect(returningOpacity([early, late], now, linearExit)).toBeCloseTo(Math.min(returningOpacity([early], now, linearExit), alone), 12);
-      expect(returningOpacity([late, early], now, linearExit)).toBeCloseTo(returningOpacity([early, late], now, linearExit), 12);
-    }
-    expect(returningOpacity([early, late], 1000 + FADE, linearExit)).toBeCloseTo(0.5, 12);
-    expect(returningOpacity([early, late], 1000 + (3 * FADE) / 2, linearExit)).toBe(1);
+  it('near several leaving beads, follows the one with the most left, in either order: back in full only when the last has gone', () => {
+    const looks = { 1: look(0.2, 1), 2: look(0.4, 0.8), 3: look(0, 1) };
+    expect(lettersOpacity([1, 2], looks)).toBeCloseTo(0.5, 12);
+    expect(lettersOpacity([2, 1], looks)).toBeCloseTo(0.5, 12);
+    expect(lettersOpacity([1, 3], looks)).toBeCloseTo(0.8, 12);
+    expect(lettersOpacity([3], looks)).toBe(1);
+    expect(lettersOpacity([1, 2, 3], { ...looks, 1: look(0, 1), 2: look(0, 0.8) })).toBe(1);
   });
 
-  it('under reduced motion (the bead goes in one frame) the letters are back in full in the frame its opacity is 0, never before', () => {
-    function oneFrame(b: RimBead, nowMs: number): number {
-      'worklet';
-      return b.leftAt !== null && nowMs >= b.leftAt ? 0 : b.startOpacity;
-    }
-    const bead = leaving({ x: 0, y: 1 }, 1000);
-    expect(returningOpacity([bead], 1000 - 16, oneFrame)).toBe(0);
-    expect(returningOpacity([bead], 1000, oneFrame)).toBe(1);
+  it('a followed bead with no look yet, or one whose exit has no start yet (it still enters or rests), has its full share: the letters stay out', () => {
+    expect(lettersOpacity([3], {})).toBe(0);
+    expect(lettersOpacity([3], { 3: look(1, null) })).toBe(0);
+    expect(lettersOpacity([3], { 3: look(0.3, null) })).toBe(0);
+    expect(lettersOpacity([3, 4], { 3: look(0, 1) })).toBe(0);
   });
 
-  it('a fade not yet stamped keeps the letters out; a bead that began invisible leaves them back; an opacity that is no number keeps them out', () => {
-    const calls: number[] = [];
-    const spy = (b: RimBead, nowMs: number) => {
-      calls.push(nowMs);
-      return linearExit(b, nowMs);
-    };
-    expect(returningOpacity([leaving({ x: 0, y: 1 }, null)], 5000, spy)).toBe(0);
-    expect(calls).toEqual([]);
-    expect(returningOpacity([leaving({ x: 0, y: 1 }, 1000, 0)], 1000, linearExit)).toBe(1);
-    expect(returningOpacity([leaving({ x: 0, y: 1 }, 1000, Number.NaN)], 1000 + FADE, linearExit)).toBe(0);
-    expect(returningOpacity([leaving({ x: 0, y: 1 }, 1000)], 1000 + FADE, () => Number.NaN)).toBe(0);
-    // An opacity above where the fade began reads as the whole of it, never below 0.
-    expect(returningOpacity([leaving({ x: 0, y: 1 }, 1000)], 1000, () => 2)).toBe(0);
-    expect(returningOpacity([leaving({ x: 0, y: 1 }, 1000)], 1000, () => -1)).toBe(1);
+  it('a start opacity of 0 gives letters at 1, never NaN; a start or an opacity that is no number keeps them out', () => {
+    expect(lettersOpacity([3], { 3: look(0, 0) })).toBe(1);
+    expect(lettersOpacity([3], { 3: look(0, -1) })).toBe(1);
+    expect(lettersOpacity([3], { 3: look(0.5, Number.NaN) })).toBe(0);
+    expect(lettersOpacity([3], { 3: look(Number.NaN, 1) })).toBe(0);
+    // An opacity above the start reads as the whole of it; one below 0 as none.
+    expect(lettersOpacity([3], { 3: look(2, 1) })).toBe(0);
+    expect(lettersOpacity([3], { 3: look(-1, 1) })).toBe(1);
   });
 
-  it('is a worklet, as the frame callback that calls it on the UI thread must be, and captures nothing that is not one', () => {
-    const fn = returningOpacity as unknown as { __workletHash?: number; __closure?: Record<string, unknown> };
+  it('follows no bead: the letters are whole', () => {
+    expect(lettersOpacity([], { 3: look(1, 1) })).toBe(1);
+  });
+
+  it('is a worklet, and captures nothing that is not one', () => {
+    const fn = lettersOpacity as unknown as { __workletHash?: number; __closure?: Record<string, unknown> };
     expect(typeof fn.__workletHash).toBe('number');
     const captured = Object.values(fn.__closure ?? {}).filter((v) => typeof v === 'function') as Array<{ __workletHash?: number }>;
     expect(captured.filter((f) => typeof f.__workletHash !== 'number')).toEqual([]);
