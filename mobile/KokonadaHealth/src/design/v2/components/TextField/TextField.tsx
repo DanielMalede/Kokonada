@@ -12,7 +12,7 @@
 //     goes to the page as typed, and nothing here keeps, logs or sends it.
 //   · inputRef lets the page blur it (opening the reader blurs the focused field, P1 A.2).
 
-import React, { useState, type Ref } from 'react';
+import React, { useState, type ComponentRef, type Ref } from 'react';
 import { StyleSheet, TextInput, type TextInputProps } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { textStyle, type TextScript } from '../Text/Text.tsx';
@@ -30,7 +30,7 @@ export interface TextFieldProps {
   readonly onSubmitEditing?: TextInputProps['onSubmitEditing'];
   readonly onFocus?: TextInputProps['onFocus'];
   readonly onBlur?: TextInputProps['onBlur'];
-  readonly inputRef?: Ref<TextInput>;
+  readonly inputRef?: Ref<ComponentRef<typeof TextInput>>; // the instance type, which RN 0.88 names apart from the class
   readonly testID?: string;
 }
 
