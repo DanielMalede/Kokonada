@@ -366,7 +366,7 @@ describe('N directions: a fixture direction in a temp folder', () => {
   let dir = '';
   beforeAll(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokens-n-'));
-    for (const name of fs.readdirSync(DESIGN_TOKENS)) fs.copyFileSync(path.join(DESIGN_TOKENS, name), path.join(dir, name));
+    for (const name of fs.readdirSync(DESIGN_TOKENS).filter((n) => n.endsWith(".json"))) fs.copyFileSync(path.join(DESIGN_TOKENS, name), path.join(dir, name)); // sources only: design-tokens/icons/ is a folder (UI-377)
     const json = JSON.parse(fs.readFileSync(path.join(DESIGN_TOKENS, 'direction.abyss.tokens.json'), 'utf8'));
     json.plate.depth.$value = -8;
     json.elevation.recessed.dark.$value = [{
