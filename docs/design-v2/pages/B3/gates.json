@@ -1,1 +1,572 @@
-{"batch":"B3","pages":["P5","P6","P8","P9","P14"],"gates":{},"halts":{}}
+{
+  "batch": "B3",
+  "pages": [
+    "P5",
+    "P6",
+    "P8",
+    "P9",
+    "P14"
+  ],
+  "gates": {
+    "G0": [
+      {
+        "seq": 1,
+        "agent": "architect",
+        "subject": "P5",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "2082b68cb6314c30fdca257aeb61cbae9111b219",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0001-G0-architect-r1-2082b68cb631.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 2,
+        "agent": "architect",
+        "subject": "P6",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "2082b68cb6314c30fdca257aeb61cbae9111b219",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0001-G0-architect-r1-2082b68cb631.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 3,
+        "agent": "architect",
+        "subject": "P8",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "2082b68cb6314c30fdca257aeb61cbae9111b219",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0001-G0-architect-r1-2082b68cb631.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 4,
+        "agent": "architect",
+        "subject": "P9",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "2082b68cb6314c30fdca257aeb61cbae9111b219",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0001-G0-architect-r1-2082b68cb631.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 5,
+        "agent": "architect",
+        "subject": "P14",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "2082b68cb6314c30fdca257aeb61cbae9111b219",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/charter.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0001-G0-architect-r1-2082b68cb631.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 6,
+        "agent": "designer",
+        "subject": "P5",
+        "verdict": "ONE JOB: Ask plainly whether Kokonada may use health data, with \"no\" exactly as easy as \"yes\", and count nothing as a yes except an Agree the server records against the exact text on screen.",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0002-G0-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 7,
+        "agent": "designer",
+        "subject": "P6",
+        "verdict": "ONE JOB: Let a person choose how Kokonada begins, with mood only or with a heart-rate source they pick. Each choice is equal and reversible, and the phone never asks for a permission before Kokonada has said why.",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0002-G0-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 8,
+        "agent": "designer",
+        "subject": "P8",
+        "verdict": "ONE JOB: Show a person their past moments as they began them (when, and whether from their own points or from heart rate), and let them begin again from one, without ever naming a guess as a fact.",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0002-G0-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 9,
+        "agent": "designer",
+        "subject": "P9",
+        "verdict": "ONE JOB: Put a person's control over their data first: health data on or off, a copy of their data, the age-check consent and the account itself. Each is as easy to undo as it was to give, and each says plainly what goes and what stays.",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0002-G0-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 10,
+        "agent": "designer",
+        "subject": "P14",
+        "verdict": "ONE JOB: Say, in one quiet place, what Kokonada is and is not, which version this is, who runs it, whose work it is built on, and how to reach a person.",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0002-G0-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      }
+    ],
+    "G1": [
+      {
+        "seq": 11,
+        "agent": "compliance-auditor",
+        "subject": "P5",
+        "verdict": "NEEDS CHANGE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md",
+          "docs/design-v2/pages/B3/P5/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0003-G1-compliance-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; the page line is the section's own \"## Verdict\""
+      },
+      {
+        "seq": 12,
+        "agent": "compliance-auditor",
+        "subject": "P6",
+        "verdict": "NEEDS CHANGE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md",
+          "docs/design-v2/pages/B3/P6/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0003-G1-compliance-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; the page line is the section's own \"## Verdict\""
+      },
+      {
+        "seq": 13,
+        "agent": "compliance-auditor",
+        "subject": "P8",
+        "verdict": "COMPLIANT",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md",
+          "docs/design-v2/pages/B3/P8/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0003-G1-compliance-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; the page line is the section's own \"## Verdict\""
+      },
+      {
+        "seq": 14,
+        "agent": "compliance-auditor",
+        "subject": "P9",
+        "verdict": "NEEDS CHANGE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md",
+          "docs/design-v2/pages/B3/P9/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0003-G1-compliance-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; the page line is the section's own \"## Verdict\""
+      },
+      {
+        "seq": 15,
+        "agent": "compliance-auditor",
+        "subject": "P14",
+        "verdict": "NEEDS CHANGE",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md",
+          "docs/design-v2/pages/B3/P14/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0003-G1-compliance-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; the page line is the section's own \"## Verdict\""
+      },
+      {
+        "seq": 16,
+        "agent": "regulatory-researcher",
+        "subject": "P5",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md",
+          "docs/design-v2/pages/B3/P5/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0004-G1-regulatory-researcher-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 17,
+        "agent": "regulatory-researcher",
+        "subject": "P6",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md",
+          "docs/design-v2/pages/B3/P6/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0004-G1-regulatory-researcher-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 18,
+        "agent": "regulatory-researcher",
+        "subject": "P8",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md",
+          "docs/design-v2/pages/B3/P8/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0004-G1-regulatory-researcher-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 19,
+        "agent": "regulatory-researcher",
+        "subject": "P9",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md",
+          "docs/design-v2/pages/B3/P9/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0004-G1-regulatory-researcher-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 20,
+        "agent": "regulatory-researcher",
+        "subject": "P14",
+        "verdict": "BRIEFED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md",
+          "docs/design-v2/pages/B3/P14/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0004-G1-regulatory-researcher-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 21,
+        "agent": "resilience-auditor",
+        "subject": "P5",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md",
+          "docs/design-v2/pages/B3/P5/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0005-G1-resilience-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; BLOCKING IDS, G1 blockers: RA-126, RA-128, RA-132, RA-135 (RA-128, RA-132 on P5)"
+      },
+      {
+        "seq": 22,
+        "agent": "resilience-auditor",
+        "subject": "P6",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md",
+          "docs/design-v2/pages/B3/P6/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0005-G1-resilience-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; BLOCKING IDS, G1 blockers: RA-126, RA-128, RA-132, RA-135 (RA-126 on P6)"
+      },
+      {
+        "seq": 23,
+        "agent": "resilience-auditor",
+        "subject": "P8",
+        "verdict": "BLOCK",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md",
+          "docs/design-v2/pages/B3/P8/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0005-G1-resilience-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; BLOCKING IDS, G1 blockers: RA-126, RA-128, RA-132, RA-135 (none on P8)"
+      },
+      {
+        "seq": 24,
+        "agent": "resilience-auditor",
+        "subject": "P9",
+        "verdict": "BLOCK",
+        "pass": false,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md",
+          "docs/design-v2/pages/B3/P9/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0005-G1-resilience-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; BLOCKING IDS, G1 blockers: RA-126, RA-128, RA-132, RA-135 (RA-135 on P9)"
+      },
+      {
+        "seq": 25,
+        "agent": "resilience-auditor",
+        "subject": "P14",
+        "verdict": "BLOCK",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "13e4589429f1fba8b7bc7113d4039f3eb3ad1020",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md",
+          "docs/design-v2/pages/B3/P14/charter.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/brief.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0005-G1-resilience-auditor-r1-13e4589429f1.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3",
+        "note": "batch VERDICT: BLOCK @ 4bc06ef61f4541815983d8ce86d555785bf6bfb3; BLOCKING IDS, G1 blockers: RA-126, RA-128, RA-132, RA-135 (none on P14)"
+      }
+    ],
+    "G4": [
+      {
+        "seq": 26,
+        "agent": "designer",
+        "subject": "P5",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md",
+          "docs/design-v2/pages/B3/P5/charter.md",
+          "docs/design-v2/pages/B3/P5/brief.md",
+          "docs/design-v2/pages/B3/P5/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0006-G4-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 27,
+        "agent": "designer",
+        "subject": "P6",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md",
+          "docs/design-v2/pages/B3/P6/charter.md",
+          "docs/design-v2/pages/B3/P6/brief.md",
+          "docs/design-v2/pages/B3/P6/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0006-G4-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 28,
+        "agent": "designer",
+        "subject": "P8",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md",
+          "docs/design-v2/pages/B3/P8/charter.md",
+          "docs/design-v2/pages/B3/P8/brief.md",
+          "docs/design-v2/pages/B3/P8/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0006-G4-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 29,
+        "agent": "designer",
+        "subject": "P9",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md",
+          "docs/design-v2/pages/B3/P9/charter.md",
+          "docs/design-v2/pages/B3/P9/brief.md",
+          "docs/design-v2/pages/B3/P9/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0006-G4-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      },
+      {
+        "seq": 30,
+        "agent": "designer",
+        "subject": "P14",
+        "verdict": "AUTHORED",
+        "pass": true,
+        "date": "2026-11-28",
+        "inputSha": "cc8fed72582418cd55a933abe9d35d62c2a9e7a5",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md",
+          "docs/design-v2/pages/B3/P14/charter.md",
+          "docs/design-v2/pages/B3/P14/brief.md",
+          "docs/design-v2/pages/B3/P14/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0006-G4-designer-r1-cc8fed725824.md",
+        "round": 1,
+        "dispatchedAt": "4bc06ef61f4541815983d8ce86d555785bf6bfb3"
+      }
+    ]
+  },
+  "halts": {
+    "P5": [
+      "CMP-066",
+      "CMP-067",
+      "CMP-081"
+    ],
+    "P6": [
+      "CMP-021",
+      "CMP-023",
+      "CMP-038",
+      "CMP-046",
+      "CMP-066",
+      "CMP-067",
+      "CMP-139"
+    ],
+    "P8": [
+      "CMP-022",
+      "CMP-086"
+    ],
+    "P9": [
+      "CMP-023",
+      "CMP-026",
+      "CMP-038",
+      "CMP-043",
+      "CMP-081",
+      "CMP-139",
+      "H-B3-2"
+    ],
+    "P14": [
+      "CMP-026",
+      "CMP-081",
+      "CMP-120"
+    ]
+  }
+}
