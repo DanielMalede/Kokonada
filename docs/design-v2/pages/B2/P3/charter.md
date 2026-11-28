@@ -27,11 +27,15 @@ B1 P1 §0 and B2 §0 (`docs/design-v2/pages/B2/P2/charter.md` §0), by reference
 ## 2. PlaybackPort (provider-neutral, QA-134)
 As in the draft, plus:
 - `NowPlayingView.restrictions: {next, previous, toggle: boolean}` (P3-F);
+  - (r3, E-P3-4) `next` maps from the SDK's skip-next and `previous` from its skip-prev. `toggle` is false unless the SDK version C-P3-5 pins exposes a pause or play restriction; that field is not verified in the repo. Until then the spec's restricted play/pause case is lab-only.
 - `cover: {uri}|'retrying'|'none'` (RA-71);
 - `position: … | null`, clamped (RA-79);
 - `itemWebUrl` for the title and cover link (DEC-193).
 - (R2, RA-98) `coverFailed: {uri, reason} | null`, plus `retryCover()`. Retry re-runs the resolver and never resumes playback on its own.
 - (R2, RA-101) `openStoreListing()`, item-free, for the notInstalled notice and the no-set EmptyState.
+  - (r3, build note) It is the only store action a page calls, on P2 and on P3. Only the Spotify adapter imports C-P3-1's `openSpotifyStoreListingAlone()`.
+- (r3, E-P3-3) `moreLikeThis: {available: boolean; request(): void}`. The adapter owns RA-78's byte-equal intent check and the single-flight, and delegates `request()` to SessionPort's commit path, so the item-119 gate (P2's C-P2-3) covers it. The page never imports SessionPort, and no adapter emits `request_playlist` on its own.
+- (r3, build note) The no-provider adapter's view carries `provider: 'none'`. SourceTag `provider.beta` renders only on the Spotify adapter's view; the page never infers the provider.
 
 The no-provider adapter returns `noProvider` and an empty set (CMP-001). It is the tester path in policy v1 (item 34).
 
@@ -45,8 +49,9 @@ Test-first and additive; each v1 file goes to main in its own PR.
     - It opens exactly `market://details?id=com.spotify.music`, then falls back to the Play web listing, with no parameters (item 111).
     - The item-bound `openSpotifyStoreListing` (`:73-74`, 4bc06ef) and its null pin (`spotifyLinkBack.test.ts:24-30`) stay unchanged.
     - Pin: `shadow.storeListingNoItem.test.ts`.
-- **C-P3-2** (J2). Files: `mobile/KokonadaHealth/src/experience/playback/playbackOrchestrator.ts` and its test.
+- **C-P3-2** (J2). Files: `mobile/KokonadaHealth/src/experience/playback/playbackOrchestrator.ts` and its test, and (r3, RA-120) `mobile/KokonadaHealth/src/experience/playback/playbackServices.ts` (wiring: removing `fireHaptic('success')` at `:69`, 4bc06ef). It lands on day 0, beside C-P2-1 (P2 §11).
   - `autoContinue` is false in v2 (CMP-034).
+  - (r3, E-P3-3) Every `requestMore` is gated on `autoContinue` (`playbackOrchestrator.ts:403-407` at 4bc06ef calls `this.socket.requestPlaylist()` directly). So its two end-of-queue calls (`:261`, `:300`) never fire in v2. P2's C-P2-3 pin table carries the {More, end-of-queue} rows: 0 start packets while a withdrawal is owed.
   - (RA-54) A push the conductor may not play is never loaded.
   - (RA-89) `isPlaying` comes from the command's result.
   - (RA-55) No haptic on a biometric `playlist_ready` (`playbackServices.ts`, wiring). (R2, P2-I A) No haptic on any `playlist_ready`.
@@ -61,6 +66,7 @@ Test-first and additive; each v1 file goes to main in its own PR.
     - and no pause was sent for this failure.
     - It never pauses a foreign track, the next track after an auto-advance, or twice from the strip and P3. The resolver runs on every PlayerState (4bc06ef `playbackServices.ts:49-54`).
     - Pin: `shadow.coverFailure.test.ts`.
+  - (r3, RA-118) `positionClock` stops on blur, under P4's modal, and with the app in the background (QA-018, QA-131). Pin: `shadow.positionClock`, with 0 clock callbacks in each of the three.
 - **C-P3-4** (J3, J13; T8 additive client emitter). Files: `mobile/KokonadaHealth/src/net/playlistReady.ts`, its test, `src/net/socketClient.ts` (`emitPlaybackEvent`; never buffered, RA-86).
   - (R2, items 117 and 122; CA-B2-01; P3-B C) Revised: no `emitPlaybackEvent` and no T8 change. Files: `mobile/KokonadaHealth/src/net/playlistReady.ts` and its test (J3, J13).
   - The parser reads the committed backend fixture `backend/tests/fixtures/playlistReady.v2.json`. Compare only; it writes under a flag CI never sets (RA-75).
@@ -70,7 +76,7 @@ Test-first and additive; each v1 file goes to main in its own PR.
     - the Spotify player never emits one;
     - `shadow.b2Closures` pins it.
     - BE-061's disconnect purge still lands (Terms V.8).
-- **C-P3-5** (new; J6, J11, J2; compliance X4). Files: `mobile/KokonadaHealth/modules/spotify-remote/android/src/main/java/com/kokonada/spotifyremote/SpotifyRemoteModule.kt`, `spotifyRemoteAdapter.ts`, and tests. Forward `playbackRestrictions` as one additive event field.
+- **C-P3-5** (new; J6, J11, J2; compliance X4). Files: `mobile/KokonadaHealth/modules/spotify-remote/android/src/main/java/com/kokonada/spotifyremote/SpotifyRemoteModule.kt`, `spotifyRemoteAdapter.ts`, and tests. Forward `playbackRestrictions` as one additive event field. (r3, E-P3-4) Its first test asserts the SDK's real field names at the pinned SDK version.
 - **Pinned:** `spotifyContentLink.ts`; `spotifyLinkBack.ts` (`foregroundSpotify :26`, `openSpotifyWebPage :51`, `openSpotifyStoreListing :73`, 4bc06ef); `upNextGate.ts` (v1 stays hidden until the cutover); `backend/app/agents/runtime/learning/playbackEvent.js`. (R2) `spotifyLinkBack.ts` takes only C-P3-1's additive export.
 
 ## 4. Where each displayed field comes from
@@ -78,15 +84,15 @@ Test-first and additive; each v1 file goes to main in its own PR.
 |---|---|
 | Cover | `nowPlaying().cover`, paired with its URI. CoverArt, `radius.art` 4/8, never cropped, covered or animated. ♪ only while `retrying`. Tapping it opens `itemWebUrl` (DEC-193). (R2, CA-B2-06) G11P checks that it lands in the Spotify app when Spotify is installed. If it opens a browser, the installed branch uses `spotify:track:<id>` for the title and the cover |
 | Title, artist | provider metadata in full, bidi-isolated. The title links to `itemWebUrl` |
-| Attribution | AttributionSlot: the full logo ≥ 70 dp, clear space, on a solid token plate. Also in the Up Next header. (R2, CA-B2-05) The visible mark is measured at ≥ 70 dp, with the exclusion zone at half the icon's own height, at G11e. The X5 SHA-256 goes in `manifest.ts` |
-| Link-back | installed: OPEN SPOTIFY (G1 picks among DEC-053's), foregrounding the exact item. Not installed: GET SPOTIFY FREE, opening the store listing (DEC-193). Rendered only after the probe, re-probed on foreground (MB-070) |
+| Attribution | AttributionSlot: the full logo ≥ 70 dp, clear space, on a solid token plate. (r3, CA-B2-19) In Up Next it sits on the header or on the now-playing row; on the row, that row is pinned above the scrolling TrackRows. Spotify metadata is never in view without the attribution (Policy II.4.1). (R2, CA-B2-05) The visible mark is measured at ≥ 70 dp, with the exclusion zone at half the icon's own height, at G11e. The X5 SHA-256 goes in `manifest.ts` |
+| Link-back | installed: OPEN SPOTIFY (G1 picks among DEC-053's), foregrounding the exact item. Not installed: GET SPOTIFY FREE, opening the store listing (DEC-193) through `PlaybackPort.openStoreListing()` (r3, build note). Rendered only after the probe, re-probed on foreground (MB-070) |
 | Transport | `transportModel` with restrictions: a restricted control is not displayed. Glyphs are never mirrored. Hide and say why; never disabled. (R2, RA-104) Hidden means also out of the accessibility tree (`importantForAccessibility="no-hide-descendants"`, `accessibilityElementsHidden`, `pointerEvents="none"`), with one `playing.restricted.*` line (N) |
 | Progress | ProgressTrack (read-only, linear) plus "m:ss of m:ss" through ICU. Feeds nothing visual |
 | Up Next | TrackRows for Spotify-track URIs only (RA-77), each with its own LinkBack. Jump only on a playable row |
-| More like this | offered only while the cold lane holds the set's intent byte-equal, single-flight (RA-78); otherwise it routes to P2 |
+| More like this | (r3, E-P3-3) `PlaybackPort.moreLikeThis`: offered only while `available` (the adapter's byte-equal intent check, single-flight, RA-78); otherwise it routes to P2. `request()` runs SessionPort's commit path, so the item-119 gate applies |
 | Why this music | a Link to `P4.receipt {trackId}` |
-| Availability | `provider.*` shared with P2, plus SourceTag `provider.beta`. (R2, RB2-P3-3) At G5 the wording must be true of policy v1, where only the owner's existing link plays (item 34) |
-| (R2, RA-98) Cover failed | the reason line `playing.cover.failed` (N) plus Retry. A pause only per `coverFailureCommand` |
+| Availability | `provider.*` shared with P2, plus SourceTag `provider.beta`. (R2, RB2-P3-3) At G5 the wording must be true of policy v1, where only the owner's existing link plays (item 34). (r3, build note) `provider.beta` renders only from the Spotify adapter's view; the no-provider view carries `provider: 'none'` |
+| (R2, RA-98) Cover failed | (r3, E-P3-5, RA-119) the reason line `playing.coverFailed.body` (N) plus Retry, `playing.coverFailed.retry`; on the strip, `strip.coverFailed`. A pause only per `coverFailureCommand` |
 | Strip (StripBinding) | cover, title and artist (truncation allowed; the tap opens P3), attribution, its own LinkBack. Single-flight navigate (RA-92). (R2, CA-B2-04) Row 1 opening P3 is compliant, because row 2 carries the LinkBack |
 
 ## 5. States
@@ -108,7 +114,7 @@ Test-first and additive; each v1 file goes to main in its own PR.
 - **G9:** security-auditor and compliance-auditor (X9: J11 does not cover `src/app/**`, `src/playback/**` or `src/pages/P3/**`, so `gates.json` names compliance at G5, G9 and G12). (R2, CA-B2-09) This also covers `src/net/playlistReady.ts` and the F10 media components. The J11 widening is a TASKS row for the owner, class (a).
 
 ## 7. Copy
-- **N:** `playing.*` (no health, mood or effect words). Covers transport accessibility, position, Up Next, why, empty, end of set, more, foreign, disconnected, reconnect, cover retrying. (R2) Plus `playing.restricted.*` and `playing.cover.failed`.
+- **N:** `playing.*` (no health, mood or effect words). Covers transport accessibility, position, Up Next, why, empty, end of set, more, foreign, disconnected, reconnect, cover retrying. (R2) Plus `playing.restricted.*` and (r3, E-P3-5) `playing.coverFailed.body|retry` and `strip.coverFailed`. `playing.restricted.body` stays as the key.
 - **Compliance words:** `provider.beta`.
 - **Locked English:** the link-back labels and "Spotify".
 - **Back:** pops; the sheet closes first.

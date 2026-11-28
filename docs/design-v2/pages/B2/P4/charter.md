@@ -11,13 +11,14 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
 **Page entry:** `mobile/KokonadaHealth/src/pages/P4/ReceiptPage.tsx`. Route `P4.receipt {trackId}`, modal group (strip with `useChromeRects().strip` clearance).
 
 **PAGE SLICE:**
-- `mobile/KokonadaHealth/src/pages/P4/ReceiptPage.tsx`, `.../route.ts`, `.../model/receiptModel.ts`, `.../components/CeilingBar.tsx`, `.../components/AttainmentBar.tsx`, `.../components/SectionRail.tsx`, `.../copy/keys.ts`, `.../__tests__/`.
+- `mobile/KokonadaHealth/src/pages/P4/ReceiptPage.tsx`, `.../route.ts`, `.../model/receiptModel.ts`, `.../components/CeilingBar.tsx`, `.../components/AttainmentBar.tsx`, `.../copy/keys.ts` (r3, E-P4-3: `SectionRail.tsx` is removed; the spec draws no rail), `.../__tests__/`.
 - Lab: `mobile/KokonadaHealth/src/design/lab/pages/P4/scenes.tsx`, `.../fixtures.ts`, synthetic, from the committed backend fixture's shape.
 
 **SHARED BASE:** B2 §0.5, plus:
 - (planned) `src/app/ports/playback.ts`, `src/app/ports/healthState.ts`, `src/playback/model/types.ts`, under `mobile/KokonadaHealth/`.
 - F10, planned, under `mobile/KokonadaHealth/src/design/v2/components/`: `AttributionSlot/AttributionSlot.tsx`, `AttributionSlot/manifest.ts`, `LinkBack/LinkBack.tsx`, `TrackMeta/TrackMeta.tsx`, `AiDisclosure/AiDisclosure.tsx`, `MedicalDisclaimer/MedicalDisclaimer.tsx`, `ReservedSlot/ReservedSlot.tsx`, `Heading/Heading.tsx`, `NumberText/NumberText.tsx`, `Link/Link.tsx`, `InlineNotice/InlineNotice.tsx`, `IconButton/IconButton.tsx`, `Icon/Icon.tsx`.
 - The two Spotify logo assets.
+- (r3, E-P4-3) `mobile/KokonadaHealth/src/design/v2/components/CoverArt/CoverArt.tsx` (planned, F10). `NumberText/NumberText.tsx` stays only if the page imports it. G9 re-declares the SHARED BASE from madge.
 - **Never:** `legalCopy.ts`.
 
 ## 2. CONTRACT paths
@@ -34,6 +35,7 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
   - **Per set**, `aims`:
     - (RA-56) A set shaped by readings carries only coarse codes: `tempoBand`, `cadenceLocked`, `activityDriven`, `confidenceWord`, `shapedByReadings`, `liveSource`.
     - Scalar aims (`energyCeiling`, `energyFloor`, the biases, `valenceTarget`) appear only on a set no reading shaped. `valenceTarget` appears only on a set shaped by taps.
+  - (r3, E-P4-1, DEC-201) "Estimate-shaped" has no field of its own: it is `aims.confidenceWord !== null`. `playlistReady.contract.test.js` asserts that `confidenceWord` is null unless the state estimate shaped the targets, and always null without a grant (item 108, BE-264). No new DTO field, so no T4.
   - (regulatory §0.2) `shapedByReadings = hrDriven || profileShaped`, never `healthInputs`. (R2, RB2-P4-1) This becomes `hrDriven || profileShaped || activitySource==='watch'`.
   - **Excluded:** `state{…}`, coverage `confidence`, `hourOfDay`, `version`, explain text.
   - **Fallback paths** send `aims:null`.
@@ -47,20 +49,24 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
 | Field | Source |
 |---|---|
 | Item | TrackMeta, AttributionSlot and this item's LinkBack (CMP-008) |
-| Kind | `codes.kind` → `receipt.kind.*` (N) |
-| Basis | `codes.basis` → `receipt.basis.*` (R). Favorites claims nothing about mood or heart |
-| Target tempo | `codes.targetBpm` when non-null and within 40–220 → `receipt.targetBpm` (R), phrased as the music's tempo ("aimed for about {n} BPM"), never next to heart wording |
+| Kind | `codes.kind` → `receipt.kind.*` (N). (r3, item 125) `receipt.kind.familiar` shows to the owner only, like `receipt.basis.favorites` (fork FK-B2-2, round 3) |
+| Basis | `codes.basis` → `receipt.basis.*` (R). Favorites claims nothing about mood or heart. (r3, item 125) `receipt.basis.favorites` shows to the owner only, under item 125's interim. It presumes DEC-039 (OPEN, T9), so it stays lab-only until then (`OPS-587`) |
+| Target tempo | `codes.targetBpm` when non-null and within 40–220 → `receipt.aim.tempo` (R; r3, E-P4-3, was `receipt.targetBpm`), phrased as the music's tempo ("aimed for about {n} BPM"), never next to heart wording |
 | Set aims | CeilingBar (`energyCeiling`, full range, cap tick, legend) and AttainmentBar (the aim only). Values are checked against the fixture's domains (RA-81). Readings-shaped sets show only the coarse codes as words. (R2, RA-56 NOT VERIFIED) Whether `tempoBand` may show on a heart set is checked at G5 by the security-auditor and the regulatory-researcher. If they find a disclosure the rulings do not cover, it becomes owner (c) at M4 |
 | (R2, RB2-P4-1) Activity | `codes.activitySource` → `receipt.activity.*`. "You chose" renders only for `chip`. `watch` is a readings line under the display rule, with an R variant. `note` gets its own R line or no line. `null` gives no line |
 | Why line | `codes.whyKey` → `receipt.why.<key>` (R), a closed `Map` written new for M4. It describes the music only (REG-082). Unknown: no line |
 | Confidence | `aims.confidenceWord` → one R word, beside the AI line. Never a number (DEC-059 OPEN, T9) |
-| Readings | `shapedByReadings`, `liveSource` → `receipt.readings.*` (R). Health Connect is never called live. Never truncated. Plus a link to Health Connect's app-permissions screen when Health Connect shaped the set (CMP-070) |
+| Readings | `shapedByReadings`, `liveSource` → `receipt.readings.*` (R). Health Connect is never called live. Never truncated. Plus a link to Health Connect's app-permissions screen when Health Connect shaped the set (CMP-070). (r3, build note) `receipt.manageHc` is the HealthStatePort action `openHcPermissions()`, which the health-state adapter wraps. Today's wrapper is `openHealthConnectSettings` (`mobile/KokonadaHealth/src/health/healthConnect.ts:53`, 4bc06ef). It opens Health Connect's settings, not necessarily this app's permissions screen, so CMP-070's exact target is checked at G9 and G11. No page imports `react-native-health-connect` |
 | AI line | `legal.aiDisclosure.short` (held), in the same section as the why line and the confidence word. (R2) Consent-locked (B2 §0.3) |
 | Not medical | `legal.medical.disclaimer`, `legal.medical.consult` (held) |
 | Trust line | `receipt.trust`, a ReservedSlot (heldCopy) |
 | Stale | `trackId` not in the current set → `receipt.stale` (N) |
 
-**Display rule:** the why line, the confidence word and the readings line render only when HealthStatePort reports a current grant and the set was estimate-shaped. They fail closed on `unknown`. (R2, item 108) After BE-264 the server builds no estimate without a grant, so the client rule and the server agree. (R2) A grant withdrawn while P4 is open removes them without a remount.
+**Display rule** (r3, E-P4-2, RA-113, DEC-201):
+- the why line and the confidence word render only when HealthStatePort reports a current grant ∧ the set was estimate-shaped ∧ `confidenceWord` ∧ `whyKey ∈ Map`;
+- the readings line renders on a current grant ∧ `shapedByReadings`, so a heart-shaped set says where it came from;
+- all of them fail closed on `unknown`.
+Pin: the receiptModel table over {grant current, none, unknown, a mid-view flip} × {estimate-shaped, heart-shaped, music-only}. (R2, item 108) After BE-264 the server builds no estimate without a grant, so the client rule and the server agree. (R2) A grant withdrawn while P4 is open removes them without a remount.
 
 ## 4. States
 - full · partial without aims · partial without a why line · readings-shaped (coarse only) · favorites · no state · no grant (rule applied) · stale · malformed or prototype keys (fail closed).
@@ -79,11 +85,11 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
 ## 6. Copy
 - **N:** `receipt.title`, `receipt.kind.*`, `receipt.stale`, `receipt.partial.*`, `receipt.close`.
 - **N with a G5 condition:** `receipt.section.*`, `receipt.legend.ceiling`. (R2, RB2-P4-1) Plus `receipt.activity.driven|cadence` (chip only) and `receipt.aim.brightness.fromPoints`.
-- **R:** `receipt.basis.*`, `receipt.why.*`, `receipt.confidence.*`, `receipt.readings.*`, `receipt.trust`, `receipt.targetBpm`, plus the three held legal keys. (R2) Plus the watch and note variants of `receipt.activity.*`, and `receipt.aim.tempoBand.*`.
+- **R:** `receipt.basis.*`, `receipt.why.*`, `receipt.confidence.*`, `receipt.readings.*`, `receipt.trust`, `receipt.aim.tempo` (r3, E-P4-3), plus the three held legal keys. (R2) Plus the watch and note variants of `receipt.activity.*`, and `receipt.aim.tempoBand.*`.
 - **Back:** dismisses; never prevented (CMP-111).
 
 ## 7. Cannot be drawn
-A confidence number, the state name, inferred magnitudes, coverage, a TrajectoryFigure, a caption, Spotify analysis, Garmin credit, a per-input origin app, the final trust line, Up Next, and any scalar aim on a readings-shaped set. (R2) Also "you chose" for an activity the person did not choose.
+A confidence number, the state name, inferred magnitudes, coverage, a TrajectoryFigure, a caption, Spotify analysis, Garmin credit while ADR-0018's fence holds (r3, CA-B2-21: once DEC-047's permission lands, the readings line names Garmin as a contributing source), a per-input origin app, the final trust line, Up Next, and any scalar aim on a readings-shaped set. (R2) Also "you chose" for an activity the person did not choose.
 
 ## 8. Captures
 - P4-01 full ★

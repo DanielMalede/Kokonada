@@ -11,13 +11,13 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
 **Page entry:** `mobile/KokonadaHealth/src/pages/P7/BodyPage.tsx`. Route `P7.body`, a main tab (in flow, not a field tab).
 
 **PAGE SLICE:**
-- `mobile/KokonadaHealth/src/pages/P7/BodyPage.tsx`, `.../route.ts`, `.../model/bodyModel.ts`, `.../model/labelKeys.ts`, `.../components/MetricTile.tsx`, `.../components/StateHeadline.tsx`, `.../copy/keys.ts`, `.../__tests__/`.
+- `mobile/KokonadaHealth/src/pages/P7/BodyPage.tsx`, `.../route.ts`, `.../model/bodyModel.ts`, `.../model/labelKeys.ts`, `.../components/MetricRow.tsx` (r3, E-P7-1; was `MetricTile.tsx`), `.../components/StateHeadline.tsx`, `.../copy/keys.ts`, `.../__tests__/`.
 - Lab: `mobile/KokonadaHealth/src/design/lab/pages/P7/scenes.tsx`, `.../fakeBodyPort.ts`.
 - Seam files: (planned) `mobile/KokonadaHealth/src/app/ports/body.ts`, `mobile/KokonadaHealth/src/app/adapters/bodyAdapter.ts`.
 
 **SHARED BASE:** B2 §0.5, plus:
 - (planned) `src/app/ports/body.ts`, `src/app/ports/healthState.ts`, under `mobile/KokonadaHealth/`.
-- F10, planned, under `mobile/KokonadaHealth/src/design/v2/components/`: `AiDisclosure/AiDisclosure.tsx`, `MedicalDisclaimer/MedicalDisclaimer.tsx`, `ReservedSlot/ReservedSlot.tsx`, `Heading/Heading.tsx`, `NumberText/NumberText.tsx`, `InlineNotice/InlineNotice.tsx`, `EmptyState/EmptyState.tsx`, `ProgressText/ProgressText.tsx`, `Button/Button.tsx`, `Link/Link.tsx`, `SourceTag/SourceTag.tsx`, `Icon/Icon.tsx`.
+- F10, planned, under `mobile/KokonadaHealth/src/design/v2/components/`: `AiDisclosure/AiDisclosure.tsx`, `MedicalDisclaimer/MedicalDisclaimer.tsx`, `ReservedSlot/ReservedSlot.tsx`, `Heading/Heading.tsx`, `NumberText/NumberText.tsx`, `InlineNotice/InlineNotice.tsx`, `EmptyState/EmptyState.tsx`, `ProgressText/ProgressText.tsx`, `Button/Button.tsx`, `Link/Link.tsx`, `Icon/Icon.tsx`. (r3, E-P7-1) `SourceTag/SourceTag.tsx` is dropped unless the page imports it. G9 re-declares the SHARED BASE from madge.
 - **Never:** `legalCopy.ts`, `src/health/**`.
 
 ## 2. CONTRACT paths
@@ -26,6 +26,7 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
   - `requireConsent(HEALTH_CONSENT_PURPOSE)` after `auth`. A consent-store failure gives a 5xx, never a 200 with data. (R2) At 4bc06ef the route has no gate: `router.get('/state', auth, getPulseState)` (`pulse.js:7`).
   - `morning.drift` is removed (DEC-072). (R2) It is still sent at 4bc06ef (`pulseController.js:105`, `:171`).
   - (compliance X10) An additive `sources.garminLinked` fact from a Garmin credential. Until LG lands it, absent means false.
+  - (r3, CA-B2-21) An additive Garmin device-model fact beside `garminLinked`, for the "Garmin {model}" listing; null or absent gives "Garmin". Its shape and source are fork FK-B2-3 (round 3): T8, and T4 if it needs a new stored field. Garmin stays hidden in app builds until the fact lands.
   - (R2, RA-106, item 109(a); fork P7-G C) `vitals.bodyBattery` and `vitals.dailyReadiness` (`pulseController.js:203-204`, 4bc06ef) are sent only when `garminLinked` and ADR-0018 allows them. Readiness is never sent (BE-013).
   - Deploys only after C-P7-2's teardown rules (RA-51). (R2, RA-95) …and after C-B2-T.
 - **C-P7-2** (J3, J13, J2). Files: `mobile/KokonadaHealth/src/experience/pulse/pulseApi.ts`, `.../pulseStateStore.ts`, `mobile/KokonadaHealth/src/net/apiClient.ts` (RA-73: parse the 403 body), and their tests.
@@ -40,7 +41,8 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
   - The origin package set for categories this phone read, in memory only, mapped through a closed client table of known apps.
   - Unknown → no "from" clause. Never on BLE or Garmin rows (RA-76).
   - No `<queries>`, no `QUERY_ALL_PACKAGES`, nothing sent (no T4).
-  - (R2, CA-B2-10, RA-99) No PackageManager label lookup anywhere. `shadow.b2Closures`' adapter scan bans `NativeModules` and `PackageManager` in `bodyAdapter.ts`.
+  - (R2, CA-B2-10, RA-99) No PackageManager label lookup anywhere. `shadow.b2Closures`' adapter scan bans `NativeModules`, `PackageManager` and (r3, build note) `react-native-health-connect` in `bodyAdapter.ts`.
+  - (r3, CA-B2-21 advisory) The closed table of known apps includes "Garmin Connect", so a Garmin-origin record reads "From Garmin Connect via Health Connect", never abbreviated.
   - (R2, items 112 and 119) C-P7-3 records origins from reads the lane already ran. It starts no read; the lane's start is B3's gate.
 - **Pinned:** `stateDisplayVocabulary.ts` (J18), `statusLabels.ts`, the `warmStore` lanes, and the v1 Pulse contract pins until the cutover's RETIRE.
 
@@ -52,12 +54,12 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
 | Confidence | `affect.confidence` → one R word. Never `stateVector.confidence`. No `%` |
 | Age | `computedAt` and `updatedAt`, through ICU relative time; `max(0, …)` |
 | Resting HR, HRV, sleep | owner-only numbers with a current grant (M1 Q5, ADR-0019). NumberText with units. Plausibility bounds (RA-83) |
-| Live heart rate | BodyPort presence plus value within the DEC-087 limit, only with the lane open (OQ-2b). Source "Heart-rate sensor"; Health Connect is never called live. (R2, items 109 and 116; RB2-P7-2) The number comes from the phone's warm lane only. It never round-trips through the server, and the P7 display sends, logs and persists nothing. It needs a current grant and an open lane |
-| Garmin row | Body Battery™ (locked), text only, attributed "Garmin" under the heading, shown only when `garminLinked`, with an honest-empty note while ADR-0018 holds. **Readiness is dropped** (compliance; BE-013). (R2, item 109(a)) Its values are owner-only numbers under the grant |
+| Live heart rate | BodyPort presence plus value within the DEC-087 limit, only with the lane open (OQ-2b). Source "Heart-rate sensor"; Health Connect is never called live. (R2, items 109 and 116; RB2-P7-2) The number comes from the phone's warm lane only. It never round-trips through the server, and the P7 display sends, logs and persists nothing. It needs a current grant and an open lane (r3: "open" means armed, B2 C-P2-4). The DEC-087 limit is the single `LIVE_HR_MAX_AGE` constant that C-P2-4 introduces together with `liveHrAt`. Neither exists at 4bc06ef, and DEC-087 is OPEN (T9) |
+| Garmin row | Body Battery™ (locked), text only, attributed by one listing, "Garmin {model}" when the device-model fact gives a model and "Garmin" otherwise, placed directly beneath or beside the section heading and above the fold at 2.0, never as a separate meta line (r3, CA-B2-21). The header attribution covers every row, Body Battery™ included. The row is shown only when `garminLinked`, with an honest-empty note while ADR-0018 holds. **Readiness is dropped** (compliance; BE-013). (R2, item 109(a)) Its values are owner-only numbers under the grant |
 | Source line | C-P7-3: "from {app} via Health Connect" only for categories this phone read, plus the app-permissions link (CMP-070) |
 | Honest empty | per metric, rewritten (not ported) as N keys. No dash, no "Pull down", no Garmin prompt to a non-Garmin user |
 | No or stale grant | a neutral R explanation with no action until P5 can record a grant (P7-M8, item 58). Afterwards, one action to `P5.consent` |
-| Insufficient access | a named state with an action to `P6.integrations` (CMP-071) |
+| Insufficient access | a named state with an action to `P6.integrations` (CMP-071). (r3, build note) `body.access.partial` takes its value from the health lane's last known granted set, carried to BodyPort; `bodyAdapter.ts` never calls `getGrantedPermissions` itself |
 | Not medical | `legal.medical.disclaimer`, `legal.medical.consult` (held) |
 | Refresh | on focus (single-flight, once per window) plus a Refresh text Button. No RefreshControl |
 
@@ -65,6 +67,7 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
 - no grant · stale grant · no source (mood-only, equal) · insufficient access.
 - Health Connect only · BLE only · full · partial · Garmin linked without values · Garmin not linked (no row).
 - stale data · refreshing · network error (last data kept, InlineNotice "Try again") · malformed.
+  - (r3, RA-114, DEC-201) One error row covers a server error, a non-consent 403, a 5xx, a 429 and a read that ended at `T_timeout`. Each shows an InlineNotice with a non-consent key (`body.error.*`) plus retry, keeps the last data with its age, and honours Retry-After on retry. A consent 403 is never shown for these. Pin: the store table (200, `consent_required`, `consent_stale`, a 403 with HTML, a 429 with Retry-After, 500, a network error, a non-JSON body), plus a P7 capture.
 - affect absent (no headline, no word) · withdrawal at foreground (numbers gone) · uid change (cleared).
 - Both faces, 2.0, RTL (numerals isolated), 320 dp, ≥ 600 dp, still, low.
 - (R2) Further states:
@@ -77,7 +80,7 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
 ## 5. Permissions, providers, ADRs
 - **OS permissions:** none (P6).
 - **Consent:** the numbers and the headline need a current grant, enforced on the server and failing closed on the client.
-- (R2, items 112 and 119) P7 starts no Health Connect read. A refresh reads only `/api/pulse/state` and the warm lane.
+- (R2, items 112 and 119) P7 starts no Health Connect read. A refresh reads only `/api/pulse/state` and the warm lane. (r3, E-P7-2) While a withdrawal is owed, no `/api/pulse/state` refresh goes out. P7-24 pins 0 BodyPort reads.
 - **Providers:** the backend; Health Connect; Garmin as text (no logo until Garmin answers in writing, item 60; its categories are not in the consent text, item 23).
 - **No deep link, export or token.**
 - **ADR-0005:** superseded on this point only by ADR-0019. Never logged, persisted or sent to analytics. **ADR-0013:** a word, never the id; nothing infers valence.
@@ -92,8 +95,8 @@ B1 P1 §0 and B2 §0 (P2 charter §0), by reference.
 - **Analytics:** none.
 
 ## 7. Cannot be drawn
-Drift or any alert, a confidence or coverage number, condition words, a value-driven colour, the state id, the Garmin device model or logo, Garmin values while fenced, Readiness, SpO₂, respiration and stress, history charts, pull-to-refresh, the morning buckets, any number without a grant, and a dead-end consent action.
-- (R2, CA-B2-12) "The Garmin device model" holds only while Garmin rows stay in the lab. Before any Garmin row leaves the lab, G5 reads the official Garmin API Brand Guidelines PDF, which may require the model when the API supplies it, and rules on it. Garmin is hidden in app builds until then. That is a cutover condition.
+Drift or any alert, a confidence or coverage number, condition words, a value-driven colour, the state id, the Garmin logo (r3, CA-B2-21: the device model is drawn per §3), Garmin values while fenced, Readiness, SpO₂, respiration and stress, history charts, pull-to-refresh, the morning buckets, any number without a grant, and a dead-end consent action.
+- (R2, CA-B2-12; r3, CA-B2-21) Ruled. G5 read the Garmin API Brand Guidelines PDF (V 6.30.2025). It requires "Garmin [device model]" when the API supplies the model, and "Garmin" otherwise. So the device model is drawn (§3), and Garmin stays hidden in app builds until C-P7-1's device-model fact lands. That is a cutover condition.
 - (R2, CA-B2-11) No `body.garmin.readiness` key exists.
 
 ## 8. Captures
