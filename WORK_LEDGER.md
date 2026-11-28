@@ -157,10 +157,10 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-28
 
 ### M11
-- task: `own:v2-auth-contracts` (own)
-- title: Design v2 B1 G7 auth contracts: C1, C3, the age contract and C7 without terms.ts (PR-AUTH)
-- branch: `feat/v2-auth-contracts`
-- paths: `mobile/KokonadaHealth/src/auth/authSession.ts`, `mobile/KokonadaHealth/src/auth/session.ts`, `mobile/KokonadaHealth/src/auth/currentUser.ts`, `mobile/KokonadaHealth/src/auth/ageGate.ts`, `mobile/KokonadaHealth/src/auth/auth.ts`, `mobile/KokonadaHealth/src/auth/authErrors.ts`, `mobile/KokonadaHealth/src/net/apiClient.ts`, `mobile/KokonadaHealth/src/net/serverWait.ts`, `mobile/KokonadaHealth/src/auth/__tests__/**`, `mobile/KokonadaHealth/src/net/__tests__/apiClient.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.authRefusalCodes.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.authContracts.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.refreshCooldown.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/api.test.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.qa4.network.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c1CrossSessionRetry.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c1ErasureDeadline.test.ts`, `backend/app/middleware/auth.js`, `backend/app/middleware/errorHandler.js`, `backend/tests/shadow.authMiddlewareDbError.test.js`, `backend/tests/shadow.errorHandlerUpstream401.test.js`, `backend/tests/auth.middleware.test.js`, `backend/tests/errorHandler.test.js`, `TASKS.md`
+- task: `own:v2-seams` (own)
+- title: Design v2 seams (PR-SEAMS): P1's navigation contract and leaf hooks, the type-only app ports, the i18n catalogs and the lab page scene group
+- branch: `feat/v2-seams`
+- paths: `mobile/KokonadaHealth/src/pages/P1/navigation/contract.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/useScreenFocus.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/useChromeRects.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/__tests__/**`, `mobile/KokonadaHealth/src/app/ports/**`, `mobile/KokonadaHealth/src/i18n/catalog.en.ts`, `mobile/KokonadaHealth/src/i18n/catalog.he.ts`, `mobile/KokonadaHealth/src/i18n/__tests__/**`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/pages.ts`, `mobile/KokonadaHealth/src/design/lab/scenes.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/sceneGroups.test.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/pagesSceneGroup.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-11-28
