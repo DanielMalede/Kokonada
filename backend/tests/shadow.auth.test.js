@@ -284,14 +284,19 @@ describe('ATTACK: reconnect storm', () => {
 // ═════ ATTACK 2: TOKEN EXPIRATION CHAOS ══════════════════════════════════════
 describe('ATTACK: token expiration chaos', () => {
   it('packets hammered after JWT death: one auth_expired, disconnect, ZERO handler leaks', async () => {
-    const s = connect(signAccess('1s'));
+    // `expiresIn: '1s'` sets exp to the next whole second, so a token minted in the last
+    // milliseconds of a second was already dead at the handshake and 'connect' never came
+    // (BE-142's class). Mint with an explicit exp two whole seconds ahead, which leaves at
+    // least one full second of life, then sleep until that exp has passed.
+    const exp = Math.floor(Date.now() / 1000) + 2;
+    const s = connect(jwt.sign({ userId: 'user-1', exp }, process.env.JWT_SECRET, { jwtid: crypto.randomUUID() }));
     await once(s, 'connect');
 
     s.emit('emotion_update', { taps: [] }); // pre-expiry: legitimate
     await sleep(200);
     expect(mockEmotionSpy).toHaveBeenCalledTimes(1);
 
-    await sleep(1100); // the JWT dies while the socket lives
+    await sleep(Math.max(0, exp * 1000 - Date.now()) + 150); // the JWT dies while the socket lives
 
     const expired = once(s, 'auth_expired');
     const dropped = once(s, 'disconnect');
