@@ -77,9 +77,8 @@ describe('NavBar', () => {
   });
 
   it('no inset given is zero, never a guess', () => {
-    const { bottomInset: _drop, ...rest } = BAR;
-    const view = mount(rest);
-    expect(flat(view.byId(''))).toMatchObject({ minHeight: BASE.nav.height, paddingBottom: 0 });
+    const view = mount({ ...BAR, bottomInset: undefined });
+    expect(flat(view.byId(''))).toMatchObject({ minHeight: BASE.nav.height, paddingBottom: BASE.spacing['0'] });
     view.unmount();
   });
 });
