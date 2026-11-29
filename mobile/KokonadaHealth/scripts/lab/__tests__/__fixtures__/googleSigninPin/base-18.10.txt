@@ -1,0 +1,25 @@
+
+> Task :app:dependencies
+
+------------------------------------------------------------
+Project ':app'
+------------------------------------------------------------
+
+releaseRuntimeClasspath - Runtime classpath of '/release'.
++--- project :react-native-google-signin_google-signin
+|    +--- com.facebook.react:react-android:0.88.1 (*)
+|    \--- com.google.android.gms:play-services-auth:21.4.0
+|         +--- androidx.fragment:fragment:1.5.4 -> 1.6.1 (*)
+|         +--- com.google.android.gms:play-services-auth-api-phone:18.0.2
+|         |    +--- com.google.android.gms:play-services-base:18.0.1 -> 18.10.9 (*)
+|         |    \--- com.google.android.gms:play-services-tasks:18.0.2 -> 18.2.0 (*)
+|         +--- com.google.android.gms:play-services-auth-base:18.0.10
+|         +--- com.google.android.gms:play-services-base:18.10.9 (*)
+|         \--- com.google.android.gms:play-services-basement:18.4.0 (*)
++--- com.google.android.gms:play-services-base:{strictly 18.10.9} -> 18.10.9 (c)
+\--- com.google.android.gms:play-services-auth:{strictly 21.4.0} -> 21.4.0 (c)
+
+(c) - A dependency constraint, not a dependency. The dependency affected by the constraint occurs elsewhere in the tree.
+(*) - Indicates repeated occurrences of a transitive dependency subtree. Gradle expands transitive dependency subtrees only once per project; repeat occurrences only display the root of the subtree, followed by this annotation.
+
+BUILD SUCCESSFUL in 4s
