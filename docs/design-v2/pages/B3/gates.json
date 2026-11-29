@@ -1742,6 +1742,101 @@
         "verdictFile": "docs/design-v2/pages/B3/verdicts/0023-G4-resilience-auditor-r3-6614273f5df2.md",
         "round": 3,
         "note": "staleness re-affirmation of seq 105 (not a review round); page line: REAFFIRMED; batch line: G4 reaffirm resilience B3: P5 CLOSED-BY-DEC-202, P6 CLOSED-BY-DEC-202 (new row B3·RA-170), P8 REAFFIRMED, P9 REAFFIRMED, P14 REAFFIRMED @ 6614273f5df246a757102941783bcdca50aa888e"
+      },
+      {
+        "seq": 126,
+        "agent": "designer",
+        "subject": "P5",
+        "verdict": "REVISE",
+        "pass": false,
+        "date": "2026-11-29",
+        "inputSha": "96c4c0b8fb09d943762ed895f65a530b3af814cb",
+        "inputs": [
+          "docs/design-v2/pages/B3/P5/row.md",
+          "docs/design-v2/pages/B3/P5/charter.md",
+          "docs/design-v2/pages/B3/P5/brief.md",
+          "docs/design-v2/pages/B3/P5/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P5/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0026-G4-designer-r3-96c4c0b8fb09.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 66 (not a review round); page line: REVISE (P0: A7 / REG-217, statement truth; RA-169).; batch line: G4 reaffirm designer B3: REVISE @ 96c4c0b8fb09d943762ed895f65a530b3af814cb (P6, P8, P9, P14 re-affirmed; P5 REVISE pending the RA-169 errata record above)"
+      },
+      {
+        "seq": 127,
+        "agent": "designer",
+        "subject": "P6",
+        "verdict": "SHIP (re-affirmed)",
+        "pass": true,
+        "date": "2026-11-29",
+        "inputSha": "96c4c0b8fb09d943762ed895f65a530b3af814cb",
+        "inputs": [
+          "docs/design-v2/pages/B3/P6/row.md",
+          "docs/design-v2/pages/B3/P6/charter.md",
+          "docs/design-v2/pages/B3/P6/brief.md",
+          "docs/design-v2/pages/B3/P6/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P6/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0026-G4-designer-r3-96c4c0b8fb09.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 67 (not a review round); page line: SHIP (re-affirmed).; batch line: G4 reaffirm designer B3: REVISE @ 96c4c0b8fb09d943762ed895f65a530b3af814cb (P6, P8, P9, P14 re-affirmed; P5 REVISE pending the RA-169 errata record above)"
+      },
+      {
+        "seq": 128,
+        "agent": "designer",
+        "subject": "P8",
+        "verdict": "SHIP (re-affirmed)",
+        "pass": true,
+        "date": "2026-11-29",
+        "inputSha": "96c4c0b8fb09d943762ed895f65a530b3af814cb",
+        "inputs": [
+          "docs/design-v2/pages/B3/P8/row.md",
+          "docs/design-v2/pages/B3/P8/charter.md",
+          "docs/design-v2/pages/B3/P8/brief.md",
+          "docs/design-v2/pages/B3/P8/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P8/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0026-G4-designer-r3-96c4c0b8fb09.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 68 (not a review round); page line: SHIP (re-affirmed). The rewritten brief adds no finding (docs/design-v2/pages/B3/P8/brief.md:82-85). Its MUSTs (brief.md:9-13, :40-46) are the ones the spec already carries. The round-3 delta is the SHARED BASE banner signal only.; batch line: G4 reaffirm designer B3: REVISE @ 96c4c0b8fb09d943762ed895f65a530b3af814cb (P6, P8, P9, P14 re-affirmed; P5 REVISE pending the RA-169 errata record above)"
+      },
+      {
+        "seq": 129,
+        "agent": "designer",
+        "subject": "P9",
+        "verdict": "SHIP (re-affirmed)",
+        "pass": true,
+        "date": "2026-11-29",
+        "inputSha": "96c4c0b8fb09d943762ed895f65a530b3af814cb",
+        "inputs": [
+          "docs/design-v2/pages/B3/P9/row.md",
+          "docs/design-v2/pages/B3/P9/charter.md",
+          "docs/design-v2/pages/B3/P9/brief.md",
+          "docs/design-v2/pages/B3/P9/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P9/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0026-G4-designer-r3-96c4c0b8fb09.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 69 (not a review round); page line: SHIP (re-affirmed). QA-P9-04 (docs/design-v2/pages/B3/P9/brief.md:111) is already in the spec:; batch line: G4 reaffirm designer B3: REVISE @ 96c4c0b8fb09d943762ed895f65a530b3af814cb (P6, P8, P9, P14 re-affirmed; P5 REVISE pending the RA-169 errata record above)"
+      },
+      {
+        "seq": 130,
+        "agent": "designer",
+        "subject": "P14",
+        "verdict": "SHIP (re-affirmed)",
+        "pass": true,
+        "date": "2026-11-29",
+        "inputSha": "96c4c0b8fb09d943762ed895f65a530b3af814cb",
+        "inputs": [
+          "docs/design-v2/pages/B3/P14/row.md",
+          "docs/design-v2/pages/B3/P14/charter.md",
+          "docs/design-v2/pages/B3/P14/brief.md",
+          "docs/design-v2/pages/B3/P14/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B3/P14/spec.md",
+        "verdictFile": "docs/design-v2/pages/B3/verdicts/0026-G4-designer-r3-96c4c0b8fb09.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 70 (not a review round); page line: SHIP (re-affirmed). QA-P14-17 (docs/design-v2/pages/B3/P14/brief.md:84: `about.garmin.tm` beyond the lab only with the official tile) is already at spec.md:22. The locked trademark form and its isolates match spec.md:54 and :86. No new finding.; batch line: G4 reaffirm designer B3: REVISE @ 96c4c0b8fb09d943762ed895f65a530b3af814cb (P6, P8, P9, P14 re-affirmed; P5 REVISE pending the RA-169 errata record above)"
       }
     ],
     "G5": [
