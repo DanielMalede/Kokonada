@@ -1375,6 +1375,82 @@
         "verdictFile": "docs/design-v2/pages/B2/verdicts/0023-G4-resilience-auditor-r3-5668932cab77.md",
         "round": 3,
         "note": "staleness re-affirmation of seq 84 (not a review round); page line: REAFFIRMED (rows RA-159, RA-161); batch line: G4 reaffirm resilience B2: P2 CLOSED-BY-DEC-202, P3 CLOSED-BY-DEC-202, P4 REAFFIRMED, P7 REAFFIRMED @ 5668932cab77b8dd30a613b1dd13c3ca8992e6be"
+      },
+      {
+        "seq": 101,
+        "agent": "designer",
+        "subject": "P2",
+        "verdict": "SHIP (re-affirmed)",
+        "pass": true,
+        "date": "2026-11-29",
+        "inputSha": "43a10c15ad0452e9ddaec257a592daf0ea9d8e71",
+        "inputs": [
+          "docs/design-v2/pages/B2/P2/row.md",
+          "docs/design-v2/pages/B2/P2/charter.md",
+          "docs/design-v2/pages/B2/P2/brief.md",
+          "docs/design-v2/pages/B2/P2/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P2/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0026-G4-designer-r3-43a10c15ad04.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 53 (not a review round); page line: SHIP (re-affirmed).; batch line: G4 reaffirm designer B2: REVISE @ 43a10c15ad0452e9ddaec257a592daf0ea9d8e71 (P2, P3, P7 re-affirmed; P4 REVISE pending the item-143 errata record above)"
+      },
+      {
+        "seq": 102,
+        "agent": "designer",
+        "subject": "P3",
+        "verdict": "SHIP (re-affirmed)",
+        "pass": true,
+        "date": "2026-11-29",
+        "inputSha": "43a10c15ad0452e9ddaec257a592daf0ea9d8e71",
+        "inputs": [
+          "docs/design-v2/pages/B2/P3/row.md",
+          "docs/design-v2/pages/B2/P3/charter.md",
+          "docs/design-v2/pages/B2/P3/brief.md",
+          "docs/design-v2/pages/B2/P3/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P3/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0026-G4-designer-r3-43a10c15ad04.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 54 (not a review round); page line: SHIP (re-affirmed).; batch line: G4 reaffirm designer B2: REVISE @ 43a10c15ad0452e9ddaec257a592daf0ea9d8e71 (P2, P3, P7 re-affirmed; P4 REVISE pending the item-143 errata record above)"
+      },
+      {
+        "seq": 103,
+        "agent": "designer",
+        "subject": "P4",
+        "verdict": "REVISE",
+        "pass": false,
+        "date": "2026-11-29",
+        "inputSha": "43a10c15ad0452e9ddaec257a592daf0ea9d8e71",
+        "inputs": [
+          "docs/design-v2/pages/B2/P4/row.md",
+          "docs/design-v2/pages/B2/P4/charter.md",
+          "docs/design-v2/pages/B2/P4/brief.md",
+          "docs/design-v2/pages/B2/P4/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P4/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0026-G4-designer-r3-43a10c15ad04.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 55 (not a review round); page line: REVISE (P0: CMP-018, DEC-194 item 143).; batch line: G4 reaffirm designer B2: REVISE @ 43a10c15ad0452e9ddaec257a592daf0ea9d8e71 (P2, P3, P7 re-affirmed; P4 REVISE pending the item-143 errata record above)"
+      },
+      {
+        "seq": 104,
+        "agent": "designer",
+        "subject": "P7",
+        "verdict": "SHIP (re-affirmed)",
+        "pass": true,
+        "date": "2026-11-29",
+        "inputSha": "43a10c15ad0452e9ddaec257a592daf0ea9d8e71",
+        "inputs": [
+          "docs/design-v2/pages/B2/P7/row.md",
+          "docs/design-v2/pages/B2/P7/charter.md",
+          "docs/design-v2/pages/B2/P7/brief.md",
+          "docs/design-v2/pages/B2/P7/spec.md"
+        ],
+        "artefact": "docs/design-v2/pages/B2/P7/spec.md",
+        "verdictFile": "docs/design-v2/pages/B2/verdicts/0026-G4-designer-r3-43a10c15ad04.md",
+        "round": 3,
+        "note": "staleness re-affirmation of seq 56 (not a review round); page line: SHIP (re-affirmed).; batch line: G4 reaffirm designer B2: REVISE @ 43a10c15ad0452e9ddaec257a592daf0ea9d8e71 (P2, P3, P7 re-affirmed; P4 REVISE pending the item-143 errata record above)"
       }
     ],
     "G5": [
