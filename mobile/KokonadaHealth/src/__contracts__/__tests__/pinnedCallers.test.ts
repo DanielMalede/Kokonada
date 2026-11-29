@@ -20,8 +20,9 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // 137: #234 listed design v2's 126 uncalled pins under UI-294 and UI-295 and removed OPS-437's two, which the dev
 // preview now calls; 220: own:v2-foundations listed the hero components', the F10 parts', copy port's and typeface's 84 uncalled
 // pins under UI-329 and UI-330 and removed srgbToOklab, which fieldLaw.ts now calls; 225: #320 listed the five uncalled
-// v2 auth exports under MB-227; 240: own:v2-f10-b1-controls listed the F10 controls lane's 15 uncalled pins under UI-370).
-const DEAD_LIST_CEILING = 240;
+// v2 auth exports under MB-227; 229: #328 listed P1's two leaf hooks and their two contexts under UI-360; 244: own:v2-f10-b1-controls
+// listed the F10 controls lane's 15 uncalled pins under UI-370).
+const DEAD_LIST_CEILING = 244;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;
