@@ -311,3 +311,46 @@ describe('playlist_ready carries neither the favorites basis nor the familiar ki
     }
   });
 });
+
+// BE-314 (RA-7, PR #322): the candidate-pool cache labels a partition Spotify-free only when it is
+// handed the very object musicProfileView returned (isSpotifyTasteFree, a WeakSet). Every selection
+// run on every ready path, the deterministic ladder's included, must receive that object; a copy on
+// the path would be labelled raw. The YouTube view is a pass-through here so the Spotify-taste-free
+// view keeps rows (the stored YouTube ones) and the library-only paths run their selection at all.
+describe('every selection run receives the Spotify-taste-free view itself (BE-314)', () => {
+  const { isSpotifyTasteFree } = jest.requireActual('../app/services/musicProfileView');
+  const withYoutubeRows = () => {
+    const profile = storedSpotifyProfile();
+    profile.library.push(...Array.from({ length: 4 }, (_, i) => ytRow(i)));
+    return profile;
+  };
+
+  beforeEach(() => {
+    musicProfileService.withoutYoutube.mockImplementation((p) => p);
+    MusicProfile.findOne.mockReturnValue(profileQuery(withYoutubeRows()));
+  });
+
+  for (const path of PATHS) {
+    it.each(['biometric', 'emotion'])(`${path.name} (%s)`, async (trigger) => {
+      path.setup?.();
+      if (path.tier === undefined) jest.spyOn(orchestrator, 'generateV2').mockImplementation(REAL_GENERATE_V2);
+      if (path.name.startsWith('the no-playback')) MusicProfile.findOne.mockReturnValue(profileQuery(withYoutubeRows()));
+      const socket = makeSocket();
+      await path.run(socket, trigger);
+      const runs = orchestrator.generateV2.mock.calls.map(([args]) => args.musicProfile);
+      // The LLM fails before any main selection run on a fallback path, so tier N sees N runs (tier 0: one).
+      expect(runs.length).toBeGreaterThanOrEqual(Math.max(1, path.tier ?? 1));
+      for (const profile of runs) expect(isSpotifyTasteFree(profile)).toBe(true);
+      if (path.tier === 2) {
+        // Tier 2 is the pure top-affinity builder (no selection run, no pool cache). For a Spotify
+        // sink it keeps only Spotify rows, and the view keeps none, so it honestly delivers nothing.
+        expect(ready(socket)).toEqual([]);
+        expect(errors(socket).length).toBeGreaterThan(0);
+      } else {
+        expect(ready(socket).length).toBeGreaterThan(0);
+        if (path.tier !== undefined) expect(ready(socket)[0].fallbackTier).toBe(path.tier);
+      }
+      expectNoFavoritesOrFamiliar(ready(socket));
+    });
+  }
+});

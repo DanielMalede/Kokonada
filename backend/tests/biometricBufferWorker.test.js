@@ -12,6 +12,7 @@ const shadowBufferRepo = require('../app/repositories/shadowBufferRepo');
 const MusicProfile = require('../app/models/MusicProfile');
 const serveLedger = require('../app/services/ledger/serveLedger');
 const bufferWorker = require('../app/workers/biometricBuffer.worker');
+const { isSpotifyTasteFree } = require('../app/services/musicProfileView');
 
 const lean = (v) => ({ lean: () => Promise.resolve(v) });
 
@@ -80,6 +81,9 @@ describe('biometricBuffer.worker', () => {
     const { musicProfile } = orchestrator.generateV2.mock.calls[0][0];
     expect(musicProfile).toMatchObject({ library: [], topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [] });
     expect(JSON.stringify(musicProfile)).not.toMatch(/spsentinel|spart-|sp1/i);
+    // BE-314 (RA-7): the very object the view returned, so the pool cache labels its partition
+    // Spotify-free; a copy on the path would be labelled raw.
+    expect(isSpotifyTasteFree(musicProfile)).toBe(true);
   });
 
   it('a missing profile reaches generateV2 as {}', async () => {
