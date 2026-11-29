@@ -230,5 +230,9 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/health/healthConnect.ts', name: 'hasHistoryAccess', row: 'OPS-433' },
   { file: 'src/health/mapToBackend.ts', name: 'summarizeSleep', row: 'OPS-434' },
   { file: 'src/net/serverWait.ts', name: 'WaitHold', row: 'MB-227' },
+  { file: 'src/pages/P1/navigation/useChromeRects.ts', name: 'ChromeRectsContext', row: 'UI-360' },
+  { file: 'src/pages/P1/navigation/useChromeRects.ts', name: 'useChromeRects', row: 'UI-360' },
+  { file: 'src/pages/P1/navigation/useScreenFocus.ts', name: 'ScreenFocusContext', row: 'UI-360' },
+  { file: 'src/pages/P1/navigation/useScreenFocus.ts', name: 'useScreenFocus', row: 'UI-360' },
   { file: 'src/state/hot/laneCommit.ts', name: 'smoothTowards', row: 'OPS-435' },
 ];
