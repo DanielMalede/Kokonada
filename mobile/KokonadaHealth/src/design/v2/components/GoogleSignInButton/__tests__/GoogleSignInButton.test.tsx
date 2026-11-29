@@ -1,5 +1,5 @@
 import React from 'react';
-import { I18nManager, StyleSheet } from 'react-native';
+import { ActivityIndicator, I18nManager, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -91,7 +91,7 @@ describe('GoogleSignInButton', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
     expect(busy.byId('').props.accessibilityState).toEqual({ busy: true });
     expect(flat(busy.byId('.image'))).toEqual(before);
-    expect(busy.r.root.findAll((n) => n.type === 'ActivityIndicator')).toEqual([]);
+    expect(busy.r.root.findAllByType(ActivityIndicator)).toEqual([]);
     busy.unmount();
   });
 

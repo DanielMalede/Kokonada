@@ -1,5 +1,5 @@
 import React from 'react';
-import { Animated, StyleSheet } from 'react-native';
+import { Animated, Image, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -96,7 +96,7 @@ describe('Avatar', () => {
 
   it('never a photo: no Image anywhere in it, and no prop that takes an address', () => {
     const view = mount({ ...BASE_PROPS, letter: 'D' });
-    expect(view.r.root.findAll((n) => n.type === 'Image')).toEqual([]);
+    expect(view.r.root.findAllByType(Image)).toEqual([]);
     view.unmount();
   });
 

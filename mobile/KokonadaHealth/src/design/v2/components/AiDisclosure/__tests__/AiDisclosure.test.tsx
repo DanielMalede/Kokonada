@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dimensions, StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -31,7 +31,7 @@ function mount(props: AiDisclosureProps, { face = 'dark' as Face, lab = false } 
   const id = props.testID ?? 'aiDisclosure';
   const all = (sub: string) => r.root.findAll((n) => isHost(n) && n.props.testID === `${id}${sub}`);
   const byId = (sub: string) => r.root.find((n) => isHost(n) && n.props.testID === `${id}${sub}`);
-  const texts = () => r.root.findAll((n) => n.type === 'Text').map((n) => n.props.children);
+  const texts = () => r.root.findAllByType(Text).map((n) => n.props.children);
   return { r, all, byId, texts, unmount: () => act(() => r.unmount()) };
 }
 

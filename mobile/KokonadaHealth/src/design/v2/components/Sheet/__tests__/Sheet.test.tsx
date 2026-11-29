@@ -44,9 +44,9 @@ function installBackHandler() {
 function installTiming() {
   jest.spyOn(Animated, 'timing').mockImplementation((value, config) => {
     let handle: ReturnType<typeof setTimeout> | null = null;
-    let done: Animated.EndCallback | undefined;
+    let done: ((result: { finished: boolean }) => void) | undefined;
     const anim = {
-      start: (cb?: Animated.EndCallback) => {
+      start: (cb?: (result: { finished: boolean }) => void) => {
         done = cb;
         handle = setTimeout(() => {
           handle = null;
