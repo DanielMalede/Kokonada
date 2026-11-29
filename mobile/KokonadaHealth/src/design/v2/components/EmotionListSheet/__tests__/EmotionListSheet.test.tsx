@@ -55,7 +55,9 @@ afterEach(() => jest.restoreAllMocks());
 
 describe('EmotionListSheet', () => {
   it('the title is a header that takes TalkBack’s focus when it opens', () => {
-    const send = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+    // The preset's AccessibilityInfo.sendAccessibilityEvent is already a jest.fn (QA-112: never spyOn a preset mock), so
+    // read its calls, cleared of the earlier tests' first.
+    const send = AccessibilityInfo.sendAccessibilityEvent as unknown as jest.Mock;
     send.mockClear();
     const view = mount(OPEN());
     const title = view.byId('.title');

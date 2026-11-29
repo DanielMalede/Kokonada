@@ -51,8 +51,9 @@ describe('ErrorState', () => {
   });
 
   it('TalkBack’s focus moves to the title once, when it mounts (P1 §6)', () => {
-    // The preset's AccessibilityInfo is already a jest.fn, so spyOn returns it with the earlier tests' calls: clear them.
-    const send = jest.spyOn(AccessibilityInfo, 'sendAccessibilityEvent').mockImplementation(() => undefined);
+    // The preset's AccessibilityInfo.sendAccessibilityEvent is already a jest.fn (QA-112: never spyOn a preset mock), so
+    // read its calls, cleared of the earlier tests' first.
+    const send = AccessibilityInfo.sendAccessibilityEvent as unknown as jest.Mock;
     send.mockClear();
     const view = mount(TAB);
     expect(send.mock.calls.map((c) => c[1])).toEqual(['focus']);
