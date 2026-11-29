@@ -737,3 +737,200 @@ describe('KokonadaSocket — an unavailable refresh is not a logout; reconnect()
     expect(created.every(noListeners)).toBe(true);
   });
 });
+
+// C4, delta (docs/design-v2/pages/B1/P1/charter.md:280-286): connection_error feeds the ingest notice,
+// a refused handshake recovers on its own inside a storm window that counts refusals, a tokenless
+// connect() is "not ready" (RA-7), the socket records the epoch it was opened under, and the
+// connection change carries an optional cause.
+describe('KokonadaSocket — C4: connection_error, refusal recovery, not ready, epoch, cause', () => {
+  const noListeners = (s: FakeSocket) => [...s.handlers.values()].every((l) => l.length === 0);
+  const events = (s: FakeSocket) => [...s.handlers.entries()].filter(([, l]) => l.length > 0).map(([e]) => e).sort();
+  const refuse = (s: FakeSocket) => s.fire('connect_error', new Error('unauthorized'));
+
+  it('connection_error calls onReadingRejected() with no arguments: the payload never leaves the socket', () => {
+    const onReadingRejected = jest.fn();
+    const statuses: string[] = [];
+    const { client, created } = build({ onReadingRejected, onConnectionChange: (s: string) => statuses.push(s) });
+    client.connect();
+    const before = statuses.length;
+    created[0].fire('connection_error', { message: 'Biometric reading rejected: grief on a tuesday', code: 'stale' });
+    expect(onReadingRejected).toHaveBeenCalledTimes(1);
+    expect(onReadingRejected.mock.calls[0]).toEqual([]);
+    expect(statuses.length).toBe(before); // a rejected reading is not a connection change
+  });
+
+  it('listener parity: every event open() attaches, connection_error included, teardown() detaches', async () => {
+    const { client, created } = build({ onReadingRejected: jest.fn(), isSessionActive: () => true });
+    client.connect();
+    expect(events(created[0])).toEqual([
+      'auth_expired', 'connect', 'connect_error', 'connection_error', 'disconnect',
+      'live_assembling', 'playlist_building', 'playlist_error', 'playlist_ready', 'reconnect_failed',
+    ]);
+    await client.reconnect(); // replaced on a fresh token
+    expect(noListeners(created[0])).toBe(true);
+    client.disconnect();
+    expect(created.every(noListeners)).toBe(true);
+  });
+
+  it('planted: teardown() with the connection_error detach dropped (in memory) leaves the dead socket heard, and the parity check fails', async () => {
+    const path = require('path');
+    const { loadMutant } = require('../../testing/mutant');
+    const { APP_ROOT } = require('../../testing/guards/productionImports');
+    const { KokonadaSocket: Mutant } = loadMutant(
+      path.join(APP_ROOT, 'src/net/socketClient.ts'),
+      [{ find: "s.off('connection_error', this.handleConnectionError);", replace: '' }],
+      require,
+    );
+    const created: FakeSocket[] = [];
+    const onReadingRejected = jest.fn();
+    const client = new Mutant({
+      ...makeDeps({ onReadingRejected, isSessionActive: () => true }),
+      createSocket: (t: string) => { const s = new FakeSocket(t); created.push(s); return s; },
+    });
+    client.connect();
+    await client.reconnect();
+    expect(noListeners(created[0])).toBe(false); // the check fails on the mutant
+    expect(events(created[0])).toEqual(['connection_error']);
+    created[0].fire('connection_error');
+    expect(onReadingRejected).toHaveBeenCalledTimes(1); // a dead socket's late event still reaches the notice
+  }, 30000);
+
+  it('a refused handshake reconnects once per refusal on a fresh token, with no outside trigger', async () => {
+    let n = 1;
+    const refreshToken = jest.fn(async () => `access-${(n += 1)}`);
+    const { client, created } = build({ refreshToken, isSessionActive: () => true });
+    client.connect();
+    refuse(created[0]);
+    await flush();
+    expect(refreshToken).toHaveBeenCalledTimes(1);
+    expect(created.map((s) => s.token)).toEqual(['access-1', 'access-2']);
+    refuse(created[1]);
+    await flush();
+    expect(refreshToken).toHaveBeenCalledTimes(2);
+    expect(created.map((s) => s.token)).toEqual(['access-1', 'access-2', 'access-3']);
+    expect(noListeners(created[0]) && noListeners(created[1])).toBe(true);
+  });
+
+  it('the storm window counts refusals and auth_expired together; at the cap, one /me probe through onAuthStorm and the live session stays', async () => {
+    const onAuthStorm = jest.fn();
+    const { client, created, deps } = build({
+      refreshToken: jest.fn(async () => 'access-still-dead'),
+      isSessionActive: () => true,
+      maxAuthRefreshes: 4,
+      now: () => 0,
+      onAuthStorm,
+    });
+    client.connect();
+    for (let i = 0; i < 20; i++) {
+      const s = created[created.length - 1];
+      if (i % 2) s.fire('auth_expired'); else refuse(s);
+      await flush();
+    }
+    expect(deps.refreshToken).toHaveBeenCalledTimes(4);
+    expect(created).toHaveLength(5);
+    expect(onAuthStorm).toHaveBeenCalledTimes(1);
+    expect(onAuthStorm.mock.calls[0]).toEqual([]);
+    expect(deps.onLoggedOut).not.toHaveBeenCalled();
+    client.ensureOpen(); // a request after the cap: one more refresh, refused again, and no second probe
+    await flush();
+    refuse(created[created.length - 1]);
+    await flush();
+    expect(onAuthStorm).toHaveBeenCalledTimes(1);
+    expect(created.every(noListeners)).toBe(true);
+  });
+
+  it('a storm cap on an ended session logs out and sends no probe', async () => {
+    const onAuthStorm = jest.fn();
+    const { client, created, deps } = build({ refreshToken: jest.fn(async () => 'access-still-dead'), maxAuthRefreshes: 2, now: () => 0, onAuthStorm });
+    client.connect();
+    for (let i = 0; i < 6; i++) { refuse(created[created.length - 1]); await flush(); }
+    expect(deps.onLoggedOut).toHaveBeenCalledTimes(1);
+    expect(onAuthStorm).not.toHaveBeenCalled();
+  });
+
+  it('the storm window runs on the monotonic clock: a wall clock that jumps ahead never resets the count (RA-119)', async () => {
+    let wall = 1_000_000;
+    const dateNow = jest.spyOn(Date, 'now').mockImplementation(() => (wall += 120_000));
+    const perfNow = jest.spyOn(globalThis.performance, 'now').mockImplementation(() => 5_000);
+    try {
+      const { client, created, deps } = build({ refreshToken: jest.fn(async () => 'access-still-dead'), isSessionActive: () => true, maxAuthRefreshes: 3 });
+      client.connect();
+      for (let i = 0; i < 12; i++) { refuse(created[created.length - 1]); await flush(); }
+      expect(deps.refreshToken).toHaveBeenCalledTimes(3);
+    } finally {
+      dateNow.mockRestore();
+      perfNow.mockRestore();
+    }
+  });
+
+  // RA-7 (charter.md:283): with no token the socket is not ready. It ends nothing and opens nothing.
+  it('a tokenless connect() or ensureOpen() is "not ready": no onLoggedOut, no socket', () => {
+    const { client, created, deps } = build({ getAccessToken: () => null });
+    client.connect();
+    client.ensureOpen();
+    client.requestPlaylist();
+    expect(deps.onLoggedOut).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
+  });
+
+  it('records the epoch it was opened under: onLoggedOut names it, so the wiring ends only that session', async () => {
+    let epoch = 7;
+    const { client, created, deps } = build({ getEpoch: () => epoch, refreshToken: jest.fn(async () => null), isSessionActive: () => false });
+    client.connect();
+    epoch = 8; // the session ended under the socket
+    created[0].fire('auth_expired');
+    await flush();
+    expect(deps.onLoggedOut).toHaveBeenCalledTimes(1);
+    expect(deps.onLoggedOut).toHaveBeenCalledWith(7);
+  });
+
+  it('replaceFor(epoch) swaps out a socket opened under an older epoch, and keeps its own or a newer one', () => {
+    let epoch = 1;
+    let token = 'access-a';
+    const onPlaylist = jest.fn();
+    const { client, created } = build({ getEpoch: () => epoch, getAccessToken: () => token, onPlaylist });
+    client.connect();
+    const old = client.requestHeartPlaylist(64);
+    client.replaceFor(1); // its own epoch: kept
+    client.replaceFor(0); // older than its own: kept
+    expect(created).toHaveLength(1);
+    epoch = 2;
+    token = 'access-b';
+    client.replaceFor(2);
+    expect(created.map((s) => s.token)).toEqual(['access-a', 'access-b']);
+    expect(noListeners(created[0])).toBe(true);
+    expect(created[0].disconnectCalls).toBeGreaterThan(0);
+    // RA-5: the older session's request is not carried over, and its late reply is dropped
+    expect(created[1].clientEmits('request_heart_playlist')).toHaveLength(0);
+    created[1].fire('playlist_ready', { reqId: old, tracks: [] });
+    expect(onPlaylist).not.toHaveBeenCalled();
+    client.replaceFor(2); // the new socket is the new epoch's own
+    expect(created).toHaveLength(2);
+  });
+
+  it('replaceFor(epoch) with no socket opens nothing (the next ensureOpen() does)', () => {
+    const { client, created } = build({ getEpoch: () => 3 });
+    client.replaceFor(3);
+    client.replaceFor(4);
+    expect(created).toHaveLength(0);
+  });
+
+  it('onConnectionChange carries an optional cause: refused, transport or unavailable', async () => {
+    const changes: Array<[string, string | undefined]> = [];
+    const { client, created } = build({
+      refreshToken: jest.fn(async () => null),
+      isSessionActive: () => true,
+      onConnectionChange: (s: string, cause?: string) => changes.push([s, cause]),
+    });
+    client.connect(); // this fake connects at once
+    expect(changes).toEqual([['connecting', undefined], ['connected', undefined]]);
+    created[0].fire('connect_error', Object.assign(new Error('xhr poll error'), { type: 'TransportError' }));
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'transport']);
+    created[0].fire('disconnect', 'transport close');
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'transport']);
+    refuse(created[0]);
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'refused']);
+    await flush(); // the refusal's refresh is unavailable: down, and the session stands
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'unavailable']);
+  });
+});

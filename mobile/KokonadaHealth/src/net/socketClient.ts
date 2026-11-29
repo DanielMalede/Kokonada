@@ -4,6 +4,7 @@
 // auth_expired refresh-then-reconnect that stops a dead-token reconnect storm.
 
 import { finalizePrompt } from '../experience/generate/promptSanitizer';
+import { monotonicNow } from './serverWait';
 
 export interface SocketLike {
   on(event: string, cb: (payload?: any) => void): void;
@@ -19,6 +20,12 @@ export interface EmotionIntent {
   activity: string | null;
 }
 
+// C4 (B1 P1 charter:285): why the socket is down. `refused`: the server refused its token (a refused
+// handshake, auth_expired, the storm cap); `transport`: the network or the transport; `unavailable`:
+// the refresh got no verdict and the session stands. Optional: `connecting` and `connected` carry none.
+export type ConnectionCause = 'transport' | 'refused' | 'unavailable';
+export type SocketStatus = 'connected' | 'connecting' | 'disconnected';
+
 export interface KokonadaSocketDeps {
   createSocket: (token: string) => SocketLike;
   getAccessToken: () => string | null;
@@ -29,7 +36,17 @@ export interface KokonadaSocketDeps {
   isSessionActive?: () => boolean;
   getEmotionIntent: () => EmotionIntent;
   onPlaylist: (payload: any) => void;
-  onLoggedOut: () => void;
+  // Called only when the session has ended, never for a missing token (RA-7). It names the epoch the
+  // socket was opened under (C4; undefined without getEpoch), so the wiring ends that session only.
+  onLoggedOut: (epoch?: number) => void;
+  // C4 (charter:281): the backend's connection_error (a reading it rejected). Called with no
+  // arguments: the payload never leaves the socket.
+  onReadingRejected?: () => void;
+  // C4 (charter:282): the storm cap was reached on a session that still stands. Called once per storm
+  // window, for the shell's one /me probe.
+  onAuthStorm?: () => void;
+  // C4 (charter:284): the session epoch (AuthSession.sessionEpoch). The socket records it at each open.
+  getEpoch?: () => number;
   // Backend emitted a generation failure for our current request (no tracks, LLM
   // outage, no HR yet). Gated to the latest reqId so a superseded request is silent.
   onGenerationError?: (message?: string) => void;
@@ -50,12 +67,14 @@ export interface KokonadaSocketDeps {
   clearTimer?: (id: unknown) => void;
   // Surface the live socket lifecycle so the UI can show a truthful connection badge
   // (the Pulse indicator was previously hardcoded to 'disconnected' — nothing wired it).
-  onConnectionChange?: (status: 'connected' | 'connecting' | 'disconnected') => void;
-  // Cap on auth_expired→refresh cycles within the window before we give up — the guard against a
-  // fresh-but-immediately-dead token looping forever. Giving up keeps a live session down and logs
-  // out only an ended one (the architect's ruling B on #309).
+  onConnectionChange?: (status: SocketStatus, cause?: ConnectionCause) => void;
+  // Cap on refusal→refresh cycles (auth_expired and, C4, a refused handshake) within the window before
+  // we give up — the guard against a fresh-but-immediately-dead token looping forever. Giving up keeps
+  // a live session down and logs out only an ended one (the architect's ruling B on #309).
   maxAuthRefreshes?: number;
   authWindowMs?: number;
+  // The storm window's clock: monotonic unless injected (C1, RA-119), so a wall clock that jumps never
+  // resets or stretches the count.
   now?: () => number;
 }
 
@@ -88,8 +107,13 @@ export class KokonadaSocket {
   private needsRefresh = false;
   // Bumped by disconnect(), so a recovery in flight never reopens after a manual close.
   private closes = 0;
+  // The storm window (C4): refusals and auth_expired, each within authWindowMs of the previous one.
   private authFailures = 0;
-  private lastAuthExpiredAt = -Infinity;
+  private lastRefusalAt = -Infinity;
+  // Set once this storm window's one /me probe went out (onAuthStorm); a new window clears it.
+  private stormProbed = false;
+  // C4: the session epoch the current (or last) socket was opened under; undefined before any open.
+  private epoch: number | undefined = undefined;
   // The in-flight generation request. Set on send, cleared when its response (playlist or
   // error) arrives. Re-issued on every (re)connect so a request swallowed by a token-expiry
   // gate, a socket churn, or a reply to an orphaned socket is never silently lost.
@@ -102,14 +126,27 @@ export class KokonadaSocket {
   constructor(private readonly deps: KokonadaSocketDeps) {}
 
   private now(): number {
-    return this.deps.now ? this.deps.now() : Date.now();
+    return this.deps.now ? this.deps.now() : monotonicNow();
   }
 
+  // RA-7 (charter:283): no token yet means "not ready", never "the session ended". The token plane may
+  // not be read yet (a local-first boot), and ending the session here wiped the stored pair.
   connect(): void {
     const token = this.deps.getAccessToken();
-    if (!token) { this.deps.onLoggedOut(); return; }
+    if (!token) return;
     this.closedByUser = false;
     this.open(token);
+  }
+
+  // C4 (charter:284): a socket opened under an older epoch belongs to an older session. It is swapped
+  // out at the account boundary (as disconnect(): the old session's request, reqId gate and storm budget
+  // end with it), and a new one opens on the current token. A socket of this epoch or a newer one stays;
+  // with nothing open or opening, nothing opens here (the next ensureOpen() does).
+  replaceFor(epoch: number): void {
+    if (this.epoch !== undefined && this.epoch >= epoch) return;
+    if (this.socket === null && this.recovery === null) return;
+    this.disconnect();
+    this.connect();
   }
 
   // Guarantee a socket to send on. Idempotent: a live socket is left ALONE (never churned),
@@ -144,6 +181,7 @@ export class KokonadaSocket {
     this.teardown(); // detach the previous socket's listeners BEFORE swapping
     const socket = this.deps.createSocket(token);
     this.socket = socket;
+    this.epoch = this.deps.getEpoch?.();
     socket.on('connect', this.handleConnect);
     socket.on('connect_error', this.handleConnectError);
     socket.on('playlist_ready', this.handlePlaylist);
@@ -153,6 +191,7 @@ export class KokonadaSocket {
     socket.on('auth_expired', this.handleAuthExpired);
     socket.on('disconnect', this.handleDisconnect);
     socket.on('reconnect_failed', this.handleReconnectFailed);
+    socket.on('connection_error', this.handleConnectionError);
     this.deps.onConnectionChange?.('connecting');
     console.log('[koko] socket opening (connecting)…');
     socket.connect();
@@ -173,6 +212,7 @@ export class KokonadaSocket {
     s.off('auth_expired', this.handleAuthExpired);
     s.off('disconnect', this.handleDisconnect);
     s.off('reconnect_failed', this.handleReconnectFailed);
+    s.off('connection_error', this.handleConnectionError);
   }
 
   // RA-6: forget a socket socket.io will never bring back, so ensureOpen() opens a new one instead of
@@ -210,15 +250,51 @@ export class KokonadaSocket {
   private handleConnectError = (err?: any) => {
     const code = connectErrorCode(err);
     console.warn('[koko] socket connect_error:', code);
-    this.deps.onConnectionChange?.('disconnected');
     // RA-6 / MB-183: the handshake middleware refused the token, and socket.io destroyed the socket on
     // that refusal (socket.js:520-527): it never retries it. Drop it, and refresh before the next open,
     // never reusing the refused token. A transport error stays: the Manager retries that socket.
-    if (code === 'unauthorized') {
-      this.dropSocket();
-      this.needsRefresh = true;
+    if (code !== 'unauthorized') {
+      this.deps.onConnectionChange?.('disconnected', 'transport');
+      return;
     }
+    this.deps.onConnectionChange?.('disconnected', 'refused');
+    this.dropSocket();
+    this.needsRefresh = true;
+    this.onRefusal(); // C4 (charter:282, RA-9): one reconnect() per refusal, counted in the storm window
   };
+
+  // C4 (charter:281, P1-E C): the backend rejected a reading. The payload (the server's text) is dropped
+  // here; the notice is the wiring's, rate-limited in its store (C6).
+  private handleConnectionError = () => {
+    this.deps.onReadingRejected?.();
+  };
+
+  // C4: a refusal (auth_expired or a refused handshake) within the window of the previous one counts
+  // toward the cap; one after it starts a new window. Under the cap it refreshes and reopens
+  // (single-flight); at the cap the loop stops: a live session stays down and gets this window's one
+  // /me probe, and only an ended one logs out.
+  private onRefusal(): void {
+    const t = this.now();
+    if (t - this.lastRefusalAt <= (this.deps.authWindowMs ?? DEFAULT_AUTH_WINDOW_MS)) {
+      this.authFailures += 1;
+    } else {
+      this.authFailures = 1;
+      this.stormProbed = false;
+    }
+    this.lastRefusalAt = t;
+    if (this.authFailures > (this.deps.maxAuthRefreshes ?? DEFAULT_MAX_AUTH_REFRESHES)) {
+      // A fresh token keeps dying immediately — stop the loop. That is no proof the session is dead,
+      // so a live one stays (down) and only an ended one logs out (the architect's ruling B on #309
+      // withdraws the charter's "an auth storm ends the session").
+      const stands = this.stopOrStayDown('refused');
+      if (stands && !this.stormProbed) {
+        this.stormProbed = true;
+        this.deps.onAuthStorm?.();
+      }
+      return;
+    }
+    void this.reconnect();
+  }
 
   // RA-6: the Manager spent its reconnection attempts (manager.js:365-369, through socketFactory's
   // port): this socket is dead for good. Its token was never refused, so the next ensureOpen() opens a
@@ -226,7 +302,7 @@ export class KokonadaSocket {
   private handleReconnectFailed = () => {
     console.warn('[koko] socket reconnect_failed: the socket is dropped');
     this.dropSocket();
-    this.deps.onConnectionChange?.('disconnected');
+    this.deps.onConnectionChange?.('disconnected', 'transport');
   };
 
   private handlePlaylist = (payload: any) => {
@@ -309,25 +385,11 @@ export class KokonadaSocket {
     // for the disconnect the server fires right after auth_expired.
     this.closedByUser = true;
 
-    const t = this.now();
-    this.authFailures = (t - this.lastAuthExpiredAt <= (this.deps.authWindowMs ?? DEFAULT_AUTH_WINDOW_MS))
-      ? this.authFailures + 1
-      : 1;
-    this.lastAuthExpiredAt = t;
-
     // This socket's token is dead: it is never trusted again, and the refresh below never waits on it
     // (reconnect() keeps only a socket whose token stands, RA-10).
     this.dropSocket();
-    this.deps.onConnectionChange?.('disconnected');
-
-    if (this.authFailures > (this.deps.maxAuthRefreshes ?? DEFAULT_MAX_AUTH_REFRESHES)) {
-      // A fresh token keeps dying immediately — stop the loop. That is no proof the session is
-      // dead, so a live one stays (down) and only an ended one logs out (C4; the architect's ruling B
-      // on #309 withdraws the charter's "an auth storm ends the session").
-      this.stopOrStayDown();
-      return;
-    }
-    void this.reconnect();
+    this.deps.onConnectionChange?.('disconnected', 'refused');
+    this.onRefusal();
   };
 
   // Transient disconnects (transport close/error) are handled by the injected socket's
@@ -337,7 +399,7 @@ export class KokonadaSocket {
   // (socket.js:639-643) and never reconnects it, so it is dropped and the next ensureOpen() opens anew.
   private handleDisconnect = (reason?: any) => {
     console.log('[koko] socket DISCONNECTED:', reason);
-    this.deps.onConnectionChange?.('disconnected');
+    this.deps.onConnectionChange?.('disconnected', 'transport');
     if (reason === 'io server disconnect') this.dropSocket();
   };
 
@@ -364,16 +426,18 @@ export class KokonadaSocket {
   }
 
   // The socket cannot authenticate now. Either way no dead socket is left listening, or trusted by
-  // ensureOpen(). A session that has ended (or never was) logs out; a live one — its refresh was
-  // unavailable (C1) — stays down, and the next ensureOpen() or reconnect() refreshes first.
-  private stopOrStayDown(): void {
+  // ensureOpen(). A session that has ended (or never was) logs out, naming the epoch the socket served
+  // (C4); a live one — its refresh was unavailable (C1), or the storm cap was reached — stays down, and
+  // the next ensureOpen() or reconnect() refreshes first. Returns whether the session stands.
+  private stopOrStayDown(cause: ConnectionCause = 'unavailable'): boolean {
     this.dropSocket();
     if (this.deps.isSessionActive?.()) {
       this.needsRefresh = true;
-      this.deps.onConnectionChange?.('disconnected');
-      return;
+      this.deps.onConnectionChange?.('disconnected', cause);
+      return true;
     }
-    this.deps.onLoggedOut();
+    this.deps.onLoggedOut(this.epoch);
+    return false;
   }
 
   private emitEmotion(): void {
@@ -438,7 +502,8 @@ export class KokonadaSocket {
     this.latestReqId = 0;
     this.buildingRetries = 0;
     this.authFailures = 0; // one account's auth storm never spends the next account's refresh budget
-    this.lastAuthExpiredAt = -Infinity;
+    this.lastRefusalAt = -Infinity;
+    this.stormProbed = false;
     this.clearBuildingTimer(); // no building retry may outlive a manual close (D-6)
     this.teardown();          // late events after a manual close are inert
     this.socket?.disconnect();
