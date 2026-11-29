@@ -401,7 +401,8 @@ describe('RA-10: config below or beside the root', () => {
 
   it('the real tree still exits 0', () => {
     const r = checkPagesBoundary(APP, { mustReach: 'src/navigation/AppFlow.tsx' });
-    expect(r.lines).toEqual([expect.stringContaining('no batch page entry exists under src/pages/ yet')]);
+    // Once src/pages holds files (P1's seams, #328), the guard says how many it reached none of.
+    expect(r.lines).toEqual([expect.stringMatching(/no batch page entry exists under src\/pages\/ yet|reaches none of the \d+ batch page file\(s\) under src\/pages\//)]);
     expect(r.code).toBe(0);
   });
 });
