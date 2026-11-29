@@ -6,6 +6,10 @@ buildscript {
         targetSdkVersion = 36
         ndkVersion = "27.1.12297006"
         kotlinVersion = "2.2.0"
+        // MB-259: @react-native-google-signin/google-signin reads this through safeExtGet. Google
+        // removed the legacy Sign-In APIs from play-services-auth 22.0.0 (and play-services-base
+        // 18.11.0); keep it below until the Credential Manager path is ruled (MB-059).
+        googlePlayServicesAuthVersion = "21.4.0"
     }
     repositories {
         google()
@@ -19,3 +23,40 @@ buildscript {
 }
 
 apply plugin: "com.facebook.react.rootproject"
+
+// MB-259: fail any resolution that lands play-services-auth at 22.0.0 or later, or
+// play-services-base at 18.11.0 or later, where the legacy Sign-In APIs are gone. It reads the
+// RESOLVED graph, so a transitive bump or a constraint is caught too, not only a declared version.
+// scripts/lab/googleSigninPin.mjs holds the same ceilings over a written dependency report.
+def googleSignInCeilings = [
+    "com.google.android.gms:play-services-auth": [22, 0, 0],
+    "com.google.android.gms:play-services-base": [18, 11, 0],
+]
+def atOrOverCeiling = { String version, List<Integer> ceiling ->
+    if (!(version ==~ /\d+(\.\d+)*/)) return true // an unreadable version never passes
+    def parts = version.tokenize(".").collect { it as Integer }
+    for (int i = 0; i < ceiling.size(); i++) {
+        int v = i < parts.size() ? parts[i] : 0
+        if (v != ceiling[i]) return v > ceiling[i]
+    }
+    return true
+}
+allprojects {
+    def projectPath = project.path // captured here, not read inside the listener (RA-3; the configuration cache stays off)
+    configurations.configureEach { configuration ->
+        configuration.incoming.afterResolve { resolvable ->
+            resolvable.resolutionResult.allComponents.each { component ->
+                def id = component.moduleVersion
+                if (id == null) return
+                def ceiling = googleSignInCeilings["${id.group}:${id.name}".toString()]
+                if (ceiling != null && atOrOverCeiling(id.version, ceiling)) {
+                    throw new GradleException(
+                        "MB-259: ${id.group}:${id.name} resolved to ${id.version} in ${configuration.name} " +
+                        "of ${projectPath}; it must stay below ${ceiling.join('.')}, where Google removed " +
+                        "the legacy Sign-In APIs that @react-native-google-signin/google-signin calls."
+                    )
+                }
+            }
+        }
+    }
+}
