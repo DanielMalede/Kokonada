@@ -11,7 +11,7 @@ const corpusIngest = require('./discovery/corpusIngest');
 const musicClassifier = require('./musicClassifier');
 const unclassifiedRepo = require('../repositories/unclassifiedRepo');
 const { isYoutubeContent } = require('../utils/youtubeContent');
-const { isSpotifyContent } = require('../utils/spotifyContent');
+const { isSpotifyDerivedLibraryRow } = require('../utils/spotifyContent');
 const { YOUTUBE_EGRESS_ENABLED } = require('../config/youtubeSeal');
 
 const LIBRARY_CAP = 10_000; // max tracks stored per user to stay within 16 MB doc limit
@@ -681,11 +681,11 @@ function _rankByWeight(entries, keyFn) {
 function recomputeFootprint(library) {
   // OPS-587: a Spotify Content row is never ranked into a footprint (Spotify Developer Policy
   // §III.13), so neither worker that recomputes (reclassify, youtubeRetention) nor the generation
-  // views re-derive a Spotify genre or artist from rows an older build stored.
-  const list = (Array.isArray(library) ? library : []).filter((t) => t && !isSpotifyContent(t));
+  // views re-derive a Spotify genre or artist from rows an older build stored. A row with no provider
+  // tag counts as Spotify-derived (CA322-3): every YouTube row is written tagged 'youtube_music'.
+  const list = (Array.isArray(library) ? library : []).filter((t) => t && !isSpotifyDerivedLibraryRow(t));
 
-  // Group by provider so the cross-provider merge is the build-time one. An entry with no
-  // provider (legacy rows, test fixtures) forms its own group rather than being dropped.
+  // Group by provider so the cross-provider merge is the build-time one.
   const groups = new Map();
   for (const t of list) {
     const key = typeof t.provider === 'string' && t.provider ? t.provider : 'unknown';

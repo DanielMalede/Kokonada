@@ -282,7 +282,8 @@ describe('W4-010 (c) · recomputeFootprint ranks the way buildProfile does', () 
     // every single YouTube genre and cut by the top-10 cap. Log saturation (2.77 vs 5.99)
     // puts it back inside the profile, ahead of the YouTube tail.
     const lib = [
-      ...Array.from({ length: 15 }, (_, i) => t(`LegacyArtist${i}`, ['jazz'], 6, null)),
+      // A second non-Spotify provider: an untagged or Spotify row is never ranked (OPS-587, CA322-3).
+      ...Array.from({ length: 15 }, (_, i) => t(`LegacyArtist${i}`, ['jazz'], 6, 'other_provider')),
       ...Array.from({ length: 400 }, (_, i) => t(`YtArtist${i}`, [`yt${i % 12}`], 3, 'youtube_music')),
     ];
     const fp = recomputeFootprint(lib);
@@ -295,9 +296,9 @@ describe('W4-010 (c) · recomputeFootprint ranks the way buildProfile does', () 
 
   it('still counts a library with no affinity data (back-compat with the old pins)', () => {
     const lib = [
-      { artist: 'A', genres: ['rock', 'pop'] },
-      { artist: 'A', genres: ['rock'] },
-      { artist: 'B', genres: ['jazz'] },
+      { artist: 'A', genres: ['rock', 'pop'], provider: 'youtube_music' },
+      { artist: 'A', genres: ['rock'], provider: 'youtube_music' },
+      { artist: 'B', genres: ['jazz'], provider: 'youtube_music' },
     ];
     const fp = recomputeFootprint(lib);
     expect(fp.topArtists[0]).toBe('A');

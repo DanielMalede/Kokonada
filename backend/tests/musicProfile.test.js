@@ -403,10 +403,11 @@ describe('youtube.paginatePlaylistItems', () => {
 
 describe('recomputeFootprint', () => {
   it('ranks genres/artists and derives the distinct genreSet from a library', () => {
+    // Tagged youtube_music: an untagged row is Spotify-derived and is never ranked (CA322-3).
     const lib = [
-      { artist: 'A', genres: ['rock', 'pop'] },
-      { artist: 'A', genres: ['rock'] },
-      { artist: 'B', genres: ['jazz'] },
+      { artist: 'A', genres: ['rock', 'pop'], provider: 'youtube_music' },
+      { artist: 'A', genres: ['rock'], provider: 'youtube_music' },
+      { artist: 'B', genres: ['jazz'], provider: 'youtube_music' },
     ];
     const fp = recomputeFootprint(lib);
     expect(fp.topArtists[0]).toBe('A'); // most frequent artist first

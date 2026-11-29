@@ -1,7 +1,7 @@
 'use strict';
 
 const { recomputeFootprint, withoutYoutube } = require('./musicProfileService');
-const { isSpotifyContent, SPOTIFY_SCHEME_DB } = require('../utils/spotifyContent');
+const { isSpotifyDerivedLibraryRow, SPOTIFY_SCHEME_DB } = require('../utils/spotifyContent');
 
 // OPS-587 (DEC-194 item 137): the read-side views of a stored taste profile that generation and
 // discovery read, and the read-only report that sizes the purge still owed (owner class (b)).
@@ -36,7 +36,7 @@ function isSpotifyTasteFree(profile) {
 function withoutSpotifyTaste(profile) {
   if (!profile) return profile;
   const library = Array.isArray(profile.library) ? profile.library : [];
-  const kept = library.filter((t) => t && !isSpotifyContent(t));
+  const kept = library.filter((t) => t && !isSpotifyDerivedLibraryRow(t));
   const knownArtistIds = [...new Set(kept.flatMap((t) => (Array.isArray(t.artistIds) ? t.artistIds : [])))]
     .filter((id) => typeof id === 'string' && id);
   const view = { ...profile, library: kept, ...recomputeFootprint(kept), knownArtistIds };

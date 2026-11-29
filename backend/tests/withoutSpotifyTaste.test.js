@@ -20,7 +20,8 @@ const sp = (id, artist, genres, extra = {}) => ({
   artistIds: [`spart-${id}`], affinity: 6, ...extra,
 });
 const yt = (id, artist, genres) => ({ id, provider: 'youtube_music', name: `Video ${id}`, artist, genres, artistIds: [], affinity: 3 });
-const other = (id, artist, genres) => ({ id, name: `Track ${id}`, artist, genres, artistIds: [], affinity: 2 });
+// The one non-Spotify provider the library holds. An untagged row is Spotify-derived (CA322-3).
+const other = (id, artist, genres) => ({ id, provider: 'youtube_music', name: `Track ${id}`, artist, genres, artistIds: [], affinity: 2 });
 
 const deepFreeze = (o) => {
   Object.freeze(o);
@@ -117,7 +118,9 @@ describe('musicProfileView.generationView (OPS-587 + DEC-122)', () => {
     profile.library.push(yt('v1', 'YTSENTINEL Channel', ['ytsentinelgenre']));
     profile.topGenres.push('ytsentinelgenre');
     const view = generationView(profile);
-    expect(view.library.map((t) => t.id)).toEqual(['o1']);
+    // o1 is a youtube_music row, so withoutYoutube drops it too: nothing of either provider is left.
+    expect(view.library).toEqual([]);
+    expect(view).toMatchObject({ topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [] });
     expect(JSON.stringify(view)).not.toMatch(/spsentinel|ytsentinel|toponly|spart-/i);
   });
 
@@ -153,5 +156,34 @@ describe('isSpotifyTasteFree — the view knows what it produced', () => {
 
   it('adds no field to the view', () => {
     expect(Object.keys(withoutSpotifyTaste(stored())).sort()).toEqual(['genreSet', 'knownArtistIds', 'lastAnalyzed', 'library', 'topArtists', 'topGenres', 'userId']);
+  });
+});
+
+// CA322-3 (PR #322): the provider enum holds only 'spotify' and 'youtube_music', and every YouTube
+// row is written tagged 'youtube_music'. A library row with no provider tag is a legacy row from a
+// build that wrote only Spotify, so the view and the footprint treat it as Spotify-derived.
+describe('an untagged library row is Spotify-derived (CA322-3)', () => {
+  const untagged = (id, artist, genres) => ({ id, name: `Track ${id}`, artist, genres, artistIds: [`art-${id}`], affinity: 4 });
+
+  it('withoutSpotifyTaste drops an untagged row and keeps a youtube_music row', () => {
+    const profile = {
+      userId: 'u', topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [],
+      library: [
+        untagged('u1', 'UNTAGGED Artist', ['untaggedgenre']),
+        { ...untagged('u2', 'UNTAGGED Two', ['untaggedgenre']), provider: '' },
+        yt('v1', 'Kept Channel', ['keptgenre']),
+      ],
+    };
+    const view = withoutSpotifyTaste(profile);
+    expect(view.library.map((t) => t.id)).toEqual(['v1']);
+    expect(view.topGenres).toEqual(['keptgenre']);
+    expect(view.topArtists).toEqual(['Kept Channel']);
+    expect(view.genreSet).toEqual(['keptgenre']);
+    expect(JSON.stringify(view)).not.toMatch(/untagged|art-u/i);
+  });
+
+  it('recomputeFootprint ranks no untagged row and still ranks a youtube_music row', () => {
+    const fp = recomputeFootprint([untagged('u1', 'UNTAGGED Artist', ['untaggedgenre']), yt('v1', 'Kept Channel', ['keptgenre'])]);
+    expect(fp).toEqual({ topGenres: ['keptgenre'], topArtists: ['Kept Channel'], genreSet: ['keptgenre'] });
   });
 });
