@@ -148,10 +148,10 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-28
 
 ### M10
-- task: `own:v2-tokens-fix` (own)
-- title: Design v2 tokens fix (PR-TOK): a color.<face>.selection token for InlineNotice and LegalReader (UI-336, D316-1), one CTA radius (UI-337), aliased 48 dp repeats (UI-338), token-sourced proportions (UI-340), CommitCTA takes a script prop (UI-341)
-- branch: `feat/v2-tokens-fix`
-- paths: `design-tokens/base.tokens.json`, `design-tokens/direction.abyss.tokens.json`, `mobile/KokonadaHealth/src/design/v2/components/InlineNotice/**`, `mobile/KokonadaHealth/src/design/v2/components/LegalReader/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/lab/scenes/WellHintScene.tsx`, `mobile/KokonadaHealth/src/design/v2/tokens/tokens.generated.ts`, `mobile/KokonadaHealth/src/design/v2/tokens/tokens.extensions.generated.ts`, `mobile/KokonadaHealth/src/design/v2/tokens/tokens.statics.generated.ts`, `mobile/KokonadaHealth/src/design/v2/tokens/__tests__/tokens.rules.test.ts`, `mobile/KokonadaHealth/src/design/lab/scenes/HeroScene.tsx`, `mobile/KokonadaHealth/src/design/lab/__tests__/HeroScene.test.tsx`, `mobile/KokonadaHealth/src/design/v2/__tests__/__fixtures__/fixtureTokens.ts`, `TASKS.md`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-outer.tokens.json`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-inner.tokens.json`, `mobile/KokonadaHealth/scripts/field/bandEvidence.stamp.json`, `backend/tests/shadow.auth.test.js`
+- task: `MB-259` (TASKS)
+- title: Pin Google Sign-In below the legacy-API removal: googlePlayServicesAuthVersion 21.4.0 in the root ext block, plus a guard that fails when play-services-auth resolves at 22+ or play-services-base at 18.11+ (MB-259)
+- branch: `chore/google-signin-pin`
+- paths: `mobile/KokonadaHealth/android/build.gradle`, `mobile/KokonadaHealth/scripts/lab/__tests__/googleSigninPin.test.ts`, `mobile/KokonadaHealth/scripts/lab/googleSigninPin.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/__fixtures__/googleSigninPin/**`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-11-28
