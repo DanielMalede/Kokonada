@@ -82,7 +82,7 @@ describe('playbackServices — C5: the socket wiring', () => {
     server().flush();
     expect(warmStore.getState()).toMatchObject({ connection: 'connected', connectionCause: null });
     server().drop();
-    expect(warmStore.getState()).toMatchObject({ connection: 'disconnected', connectionCause: 'transport' });
+    expect(warmStore.getState()).toMatchObject({ connection: 'disconnected', connectionCause: 'network' });
   });
 
   it('RA-7: a request before the Keychain read lands never wipes the stored session', async () => {

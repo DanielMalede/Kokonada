@@ -105,18 +105,18 @@ describe('warmStore — the connection cause (C5)', () => {
     expect(s.getState().connectionCause).toBeNull();
     s.getState().setConnection('disconnected', 'refused');
     expect(s.getState()).toMatchObject({ connection: 'disconnected', connectionCause: 'refused' });
-    s.getState().setConnection('disconnected', 'unavailable');
-    expect(s.getState().connectionCause).toBe('unavailable');
+    s.getState().setConnection('disconnected', 'storm');
+    expect(s.getState().connectionCause).toBe('storm');
     s.getState().setConnection('disconnected');
     expect(s.getState().connectionCause).toBeNull();
   });
 
   it('connecting and connected carry no cause, and reset clears it', () => {
     const s = createWarmStore();
-    s.getState().setConnection('disconnected', 'transport');
-    s.getState().setConnection('connecting', 'transport');
+    s.getState().setConnection('disconnected', 'network');
+    s.getState().setConnection('connecting', 'network');
     expect(s.getState().connectionCause).toBeNull();
-    s.getState().setConnection('disconnected', 'transport');
+    s.getState().setConnection('disconnected', 'network');
     s.getState().setConnection('connected');
     expect(s.getState().connectionCause).toBeNull();
     s.getState().setConnection('disconnected', 'refused');

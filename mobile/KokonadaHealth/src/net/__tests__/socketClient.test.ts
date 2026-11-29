@@ -11,7 +11,13 @@
 //      ONCE with the fresh one; if refresh fails, log out and STOP.
 
 import { KokonadaSocket } from '../socketClient';
-import type { SocketLike } from '../socketClient';
+import type { SocketLike, ConnectionCause } from '../socketClient';
+import type { ConnectionCause as ShellConnectionCause } from '../../app/ports/shell';
+
+// C4/C5: the socket's cause is the shell port's own type (src/app/ports/shell.ts), so the wiring passes it
+// through unmapped. tsc fails here if the two unions ever differ.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export const causeIsThePorts: Same<ConnectionCause, ShellConnectionCause> = true;
 
 class FakeSocket implements SocketLike {
   handlers = new Map<string, Array<(p?: any) => void>>();
@@ -915,7 +921,7 @@ describe('KokonadaSocket — C4: connection_error, refusal recovery, not ready, 
     expect(created).toHaveLength(0);
   });
 
-  it('onConnectionChange carries an optional cause: refused, transport or unavailable', async () => {
+  it('onConnectionChange carries an optional cause, the shell port type: network, refused or storm', async () => {
     const changes: Array<[string, string | undefined]> = [];
     const { client, created } = build({
       refreshToken: jest.fn(async () => null),
@@ -925,12 +931,29 @@ describe('KokonadaSocket — C4: connection_error, refusal recovery, not ready, 
     client.connect(); // this fake connects at once
     expect(changes).toEqual([['connecting', undefined], ['connected', undefined]]);
     created[0].fire('connect_error', Object.assign(new Error('xhr poll error'), { type: 'TransportError' }));
-    expect(changes[changes.length - 1]).toEqual(['disconnected', 'transport']);
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'network']);
     created[0].fire('disconnect', 'transport close');
-    expect(changes[changes.length - 1]).toEqual(['disconnected', 'transport']);
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'network']);
     refuse(created[0]);
     expect(changes[changes.length - 1]).toEqual(['disconnected', 'refused']);
-    await flush(); // the refusal's refresh is unavailable: down, and the session stands
-    expect(changes[changes.length - 1]).toEqual(['disconnected', 'unavailable']);
+    await flush(); // the refusal's refresh got no verdict (unavailable): down on the network, and the session stands
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'network']);
+  });
+
+  it('the storm cap reports the storm cause', async () => {
+    const changes: Array<[string, string | undefined]> = [];
+    const { client, created } = build({
+      refreshToken: jest.fn(async () => 'access-still-dead'),
+      isSessionActive: () => true,
+      maxAuthRefreshes: 1,
+      now: () => 0,
+      onConnectionChange: (s: string, cause?: string) => changes.push([s, cause]),
+    });
+    client.connect();
+    refuse(created[0]);
+    await flush();
+    refuse(created[1]);
+    await flush();
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'storm']);
   });
 });

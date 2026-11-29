@@ -20,10 +20,12 @@ export interface EmotionIntent {
   activity: string | null;
 }
 
-// C4 (B1 P1 charter:285): why the socket is down. `refused`: the server refused its token (a refused
-// handshake, auth_expired, the storm cap); `transport`: the network or the transport; `unavailable`:
-// the refresh got no verdict and the session stands. Optional: `connecting` and `connected` carry none.
-export type ConnectionCause = 'transport' | 'refused' | 'unavailable';
+// C4 (B1 P1 charter:285): why the socket is down, in the shell port's own union (src/app/ports/shell.ts
+// ConnectionCause; socketClient.test.ts fails tsc if they differ), so C5 passes it through unmapped.
+// `refused`: the server refused its token (a refused handshake, auth_expired); `storm`: the storm cap was
+// reached; `network`: the network or the transport, or a refresh that got no verdict while the session
+// stands. Optional: `connecting` and `connected` carry none.
+export type ConnectionCause = 'network' | 'refused' | 'storm';
 export type SocketStatus = 'connected' | 'connecting' | 'disconnected';
 
 export interface KokonadaSocketDeps {
@@ -254,7 +256,7 @@ export class KokonadaSocket {
     // that refusal (socket.js:520-527): it never retries it. Drop it, and refresh before the next open,
     // never reusing the refused token. A transport error stays: the Manager retries that socket.
     if (code !== 'unauthorized') {
-      this.deps.onConnectionChange?.('disconnected', 'transport');
+      this.deps.onConnectionChange?.('disconnected', 'network');
       return;
     }
     this.deps.onConnectionChange?.('disconnected', 'refused');
@@ -286,7 +288,7 @@ export class KokonadaSocket {
       // A fresh token keeps dying immediately — stop the loop. That is no proof the session is dead,
       // so a live one stays (down) and only an ended one logs out (the architect's ruling B on #309
       // withdraws the charter's "an auth storm ends the session").
-      const stands = this.stopOrStayDown('refused');
+      const stands = this.stopOrStayDown('storm');
       if (stands && !this.stormProbed) {
         this.stormProbed = true;
         this.deps.onAuthStorm?.();
@@ -302,7 +304,7 @@ export class KokonadaSocket {
   private handleReconnectFailed = () => {
     console.warn('[koko] socket reconnect_failed: the socket is dropped');
     this.dropSocket();
-    this.deps.onConnectionChange?.('disconnected', 'transport');
+    this.deps.onConnectionChange?.('disconnected', 'network');
   };
 
   private handlePlaylist = (payload: any) => {
@@ -399,7 +401,7 @@ export class KokonadaSocket {
   // (socket.js:639-643) and never reconnects it, so it is dropped and the next ensureOpen() opens anew.
   private handleDisconnect = (reason?: any) => {
     console.log('[koko] socket DISCONNECTED:', reason);
-    this.deps.onConnectionChange?.('disconnected', 'transport');
+    this.deps.onConnectionChange?.('disconnected', 'network');
     if (reason === 'io server disconnect') this.dropSocket();
   };
 
@@ -429,7 +431,7 @@ export class KokonadaSocket {
   // ensureOpen(). A session that has ended (or never was) logs out, naming the epoch the socket served
   // (C4); a live one — its refresh was unavailable (C1), or the storm cap was reached — stays down, and
   // the next ensureOpen() or reconnect() refreshes first. Returns whether the session stands.
-  private stopOrStayDown(cause: ConnectionCause = 'unavailable'): boolean {
+  private stopOrStayDown(cause: ConnectionCause = 'network'): boolean {
     this.dropSocket();
     if (this.deps.isSessionActive?.()) {
       this.needsRefresh = true;
