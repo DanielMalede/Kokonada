@@ -151,18 +151,22 @@ const _hrBand = (hr) => bandFromHeartRate(hr) ?? 'none';
 // lacking a uri is dropped as unplayable.
 
 // A per-track "why this track" mix-receipt derived ENTIRELY from signals already
-// computed upstream: the track's familiar/discovery role (isDiscovery, set in
-// candidatePool) and the playlist-level trigger + LLM targets (aiResult.params). No new
-// scoring, no guessing — honest, already-present data. Shape: { label, detail? }.
+// computed upstream: the track's discovery role (isDiscovery, set in candidatePool) and the
+// playlist-level trigger + LLM targets (aiResult.params). No new scoring, no guessing — honest,
+// already-present data. Shape: { label?, detail? }.
+//
+// OPS-587 (DEC-194 items 137 and 143, DEC-202 FK-B2-2): no receipt carries the familiar kind
+// ('Familiar favorite') or the favorites basis ('From your favorites'), for anyone. Both claim the
+// track comes from the listener's own taste, and for a Spotify-linked listener that taste is
+// Spotify Content (Spotify Developer Policy §III.13). So only a discovery track carries a label; a
+// library track's receipt claims no kind (the client keeps a receipt only with a label), and the
+// unfeatured fallback ('fallback') claims no basis. Pinned by playlistReady.contract.test.js.
 function buildReceipt(t, context = {}) {
   const { trigger, params, source, targets, hrDriven } = context || {};
-  const label = t?.isDiscovery ? 'New discovery' : 'Familiar favorite';
   const parts = [];
-  if (source === 'favorites') {
-    // Generic double-failure fallback: an off-vibe top-affinity dump. Be HONEST — never
-    // claim a mood/heart match it did not target. (L1)
-    parts.push('From your favorites');
-  } else {
+  // The generic double-failure fallback ('fallback') is an off-vibe top-affinity dump. Be HONEST:
+  // it claims no mood/heart match it did not target (L1), and no favorites basis (OPS-587).
+  if (source !== 'fallback') {
     if (trigger === 'emotion') parts.push('Matched to your mood');
     // biometric / heart / skip_loop — but ONLY when a heart rate actually drove the mix (H3a,
     // DT-S4 R-A, L1). The generation passes hrDriven:false when it had none: a heart request
@@ -173,7 +177,9 @@ function buildReceipt(t, context = {}) {
     if (Number.isFinite(bpm) && bpm > 0) parts.push(`${bpm} BPM`);
   }
   const detail = parts.length ? parts.join(' · ') : undefined;
-  const receipt = detail ? { label, detail } : { label };
+  const receipt = {};
+  if (t?.isDiscovery) receipt.label = 'New discovery';
+  if (detail) receipt.detail = detail;
   // A DISCOVERY track may carry an LLM-written witty caption ("why this discovery"), grounded
   // ONLY in its audio feel + this session's mood, attached upstream by the caption service.
   // Familiar tracks NEVER get one; a blank caption is omitted (the client strips unknowns).
@@ -183,10 +189,10 @@ function buildReceipt(t, context = {}) {
   // W4-006 / S13: the honest "why this mix" line. Already vetted by `explainFor` at the seam —
   // it is only present on the targets when every axis its sentence claims carried real evidence,
   // and it is the state's TONE, never the state's name (HITL H6). ADDITIVE: `label` and `detail`
-  // are untouched, so no existing receipt string changes. Withheld on the favorites
+  // are untouched, so no existing receipt string changes. Withheld on the unfeatured
   // double-failure path, which deliberately claims nothing about mood or heart rate (L1) and
   // where no state took part in choosing the track.
-  if (source !== 'favorites' && typeof targets?.explain === 'string' && targets.explain.trim()) {
+  if (source !== 'fallback' && typeof targets?.explain === 'string' && targets.explain.trim()) {
     receipt.why = targets.explain.trim();
   }
   return receipt;
@@ -1234,8 +1240,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // ── Deterministic emotion-fallback (§5 Fork 4B) ───────────────────────────────
     // The fallback module's playability PORT: keep ALL provider/token I/O here — translate onto
     // the Spotify sink (if any) then normalize to the client contract. featured=0 (no AudioFeature
-    // coverage) ⇒ an honest "From your favorites" receipt (Fork 2: never overclaim a precise
-    // emotion match when the tracks carry no features); featured>0 ⇒ the trigger-tuned receipt.
+    // coverage) ⇒ a receipt that claims nothing (Fork 2: never overclaim a precise emotion match
+    // when the tracks carry no features; OPS-587: no favorites basis); featured>0 ⇒ the
+    // trigger-tuned receipt.
     const resolveFallbackPlayable = async (rawTracks, { featured = 0 } = {}) => {
       let merged = Array.isArray(rawTracks) ? rawTracks : [];
       if (provider === 'spotify' && spotifyToken && merged.length) {
@@ -1246,7 +1253,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       }
       const context = featured > 0
         ? { trigger, params: useEmotion ? buildMoodParams(state.lastEmotionTaps, musicProfile) : {}, hrDriven }
-        : { source: 'favorites' };
+        : { source: 'fallback' };
       // Carry the SERVED (post-translate) canonical identity onto each surviving client track so the
       // fallback's serve ledger records EXACTLY what was served (LOW-1) — not a raw candidate dropped
       // at translation/client-contract — keyed by the SAME identity the normal path records.

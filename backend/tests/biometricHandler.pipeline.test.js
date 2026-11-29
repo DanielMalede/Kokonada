@@ -402,11 +402,14 @@ describe('toClientTrack — receipt (no imageUrl)', () => {
     expect(c).not.toHaveProperty('imageUrl');
   });
 
-  it('receipt.label is "New discovery" for a discovery track and "Familiar favorite" otherwise', () => {
+  // OPS-587 (DEC-202 FK-B2-2): no receipt carries the familiar kind; a library track's receipt has
+  // no label at all (playlistReady.contract.test.js pins every ready path).
+  it('receipt.label is "New discovery" for a discovery track, and a library track carries no label', () => {
     const disc = toClientTrack({ id: 'd1', uri: 'spotify:track:d1', isDiscovery: true }, 'spotify', { trigger: 'emotion' });
     const fam  = toClientTrack({ id: 'f1', uri: 'spotify:track:f1' }, 'spotify', { trigger: 'emotion' });
     expect(disc.receipt.label).toBe('New discovery');
-    expect(fam.receipt.label).toBe('Familiar favorite');
+    expect(fam.receipt).not.toHaveProperty('label');
+    expect(fam.receipt.detail).toContain('mood');
   });
 
   it('receipt.detail reflects the mood trigger and the target BPM from aiResult.params', () => {
@@ -532,7 +535,9 @@ describe('generateAndEmitPlaylist — biometric trigger', () => {
     // No Web-API album-art fetch happens at all — the dead /v1/tracks path is gone.
     expect(spotify.getTracksByIds).toBeUndefined();
     // Every emitted track carries a mix-receipt derived from real signals (isDiscovery + trigger/params)…
-    expect(call[1].tracks.every(t => t.receipt && typeof t.receipt.label === 'string')).toBe(true);
+    // (OPS-587: only a discovery track carries a label, and it is 'New discovery'.)
+    expect(call[1].tracks.every(t => t.receipt && typeof t.receipt === 'object')).toBe(true);
+    expect(call[1].tracks.every(t => t.receipt.label === undefined || t.receipt.label === 'New discovery')).toBe(true);
     expect(call[1].tracks[0].receipt.detail).toContain('mood');
     // …and none carries an imageUrl — the cover is resolved on-device from App Remote.
     expect(call[1].tracks.every(t => !('imageUrl' in t))).toBe(true);
