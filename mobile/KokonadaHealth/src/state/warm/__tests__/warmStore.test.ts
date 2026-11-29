@@ -96,3 +96,31 @@ describe('warmStore — never persisted / logout', () => {
     expect(s.getState().biometricSource).toBe('none');
   });
 });
+
+// C5 (docs/design-v2/pages/B1/P1/charter.md:290): the socket's cause (C4) is passed through to the
+// warm lane next to the status. It is set only while down; a reset or any other status clears it.
+describe('warmStore — the connection cause (C5)', () => {
+  it('starts with no cause; a down status keeps the cause it came with', () => {
+    const s = createWarmStore();
+    expect(s.getState().connectionCause).toBeNull();
+    s.getState().setConnection('disconnected', 'refused');
+    expect(s.getState()).toMatchObject({ connection: 'disconnected', connectionCause: 'refused' });
+    s.getState().setConnection('disconnected', 'unavailable');
+    expect(s.getState().connectionCause).toBe('unavailable');
+    s.getState().setConnection('disconnected');
+    expect(s.getState().connectionCause).toBeNull();
+  });
+
+  it('connecting and connected carry no cause, and reset clears it', () => {
+    const s = createWarmStore();
+    s.getState().setConnection('disconnected', 'transport');
+    s.getState().setConnection('connecting', 'transport');
+    expect(s.getState().connectionCause).toBeNull();
+    s.getState().setConnection('disconnected', 'transport');
+    s.getState().setConnection('connected');
+    expect(s.getState().connectionCause).toBeNull();
+    s.getState().setConnection('disconnected', 'refused');
+    s.getState().reset();
+    expect(s.getState()).toMatchObject({ connection: 'disconnected', connectionCause: null });
+  });
+});
