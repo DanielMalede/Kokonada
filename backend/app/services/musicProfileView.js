@@ -49,19 +49,24 @@ function generationView(profile) {
   return withoutSpotifyTaste(withoutYoutube(profile));
 }
 
-// A stored profile carries a Spotify-derived field when it holds a Spotify library row (by
-// provider or by a spotify: identity) or any knownArtistIds (only Spotify ever filled them). Its
+// A stored profile carries a Spotify-derived field when it holds a Spotify-derived library row (by
+// provider, by a spotify: identity, or untagged) or any knownArtistIds (only Spotify ever filled them). Its
 // footprint fields cannot be attributed on their own, and every profile that had them from Spotify
 // also has one of these two marks. Case-sensitive scheme: persisted identities are lowercase.
 function spotifyDerivedProfileSelector() {
   return { $or: [...spotifyRowClauses(), { 'knownArtistIds.0': { $exists: true } }] };
 }
 
+// The Mongo mirror of isSpotifyDerivedLibraryRow, so the count reads 0 only when the view would drop
+// nothing: every identity isSpotifyContent reads (recordingKey too, AR322-4), and a row with no
+// provider tag (CA322-3; null matches a missing field).
 function spotifyRowClauses() {
   return [
     { 'library.provider': 'spotify' },
+    { 'library.recordingKey': SPOTIFY_SCHEME_DB },
     { 'library.uri': SPOTIFY_SCHEME_DB },
     { 'library.canonicalKey': SPOTIFY_SCHEME_DB },
+    { library: { $elemMatch: { provider: { $in: [null, ''] } } } },
   ];
 }
 

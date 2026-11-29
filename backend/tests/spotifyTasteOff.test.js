@@ -153,6 +153,21 @@ describe('countSpotifyDerivedProfiles — the read-only report before the (b) pu
     expect(report).toEqual({ total: 5, spotifyDerived: 3, withSpotifyRows: 2, withKnownArtistIds: 1 });
   });
 
+  // AR322-4 / CA322-3: the in-memory view drops a row whose recordingKey alone is spotify:, and a row
+  // with no provider tag; the count must find a profile holding either, or it reads 0 too early. The
+  // schema keeps neither shape (no recordingKey path; provider required), so they are written raw,
+  // the way a legacy build left them.
+  it('counts a row identified only by a spotify: recordingKey, and a row with no provider tag', async () => {
+    await MusicProfile.collection.insertMany([
+      { userId: uid(), library: [{ id: 'r1', provider: 'youtube_music', uri: null, recordingKey: 'spotify:r1' }] },
+      { userId: uid(), library: [{ id: 'u1', genres: ['legacy'] }] },
+      { userId: uid(), library: [{ id: 'u2', provider: '', genres: ['legacy'] }] },
+      { userId: uid(), library: [{ id: 'v1', provider: 'youtube_music', uri: null, recordingKey: 'youtube:v1' }] },
+    ]);
+    const report = await countSpotifyDerivedProfiles(MusicProfile);
+    expect(report).toEqual({ total: 4, spotifyDerived: 3, withSpotifyRows: 3, withKnownArtistIds: 0 });
+  });
+
   it('only reads: the stored profiles are byte-identical afterwards', async () => {
     await seed();
     const before = JSON.stringify(await MusicProfile.find({}).sort({ _id: 1 }).lean());
