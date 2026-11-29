@@ -302,7 +302,7 @@ describe('fetchVibeDiscovery', () => {
 });
 
 describe('OAuth scopes', () => {
-  it('requests the scopes the live features use, and not the two only the taste build read (OPS-587)', () => {
+  it('requests the scopes the live features use, and none of the four only the taste build read (OPS-587, BE-310)', () => {
     const url = spotify.getAuthUrl('state123');
     const scope = decodeURIComponent(new URL(url).searchParams.get('scope')).split(' ');
     // The Like path: GET /me/tracks/contains reads, PUT/DELETE /me/tracks write.
@@ -312,9 +312,11 @@ describe('OAuth scopes', () => {
     // the only reader of the top and recently-played endpoints.
     expect(scope).not.toContain('user-top-read');
     expect(scope).not.toContain('user-read-recently-played');
-    // Still requested; unused since OPS-587 and tracked by BE-310.
-    expect(scope).toContain('playlist-read-private');
-    expect(scope).toContain('playlist-read-collaborative');
+    // BE-310 (CA322-1): the taste build was the only reader of the user's own playlists, so the two
+    // playlist-read scopes go too (least privilege, Developer Terms V.3). The vibe-discovery read of
+    // a searched PUBLIC playlist needs neither.
+    expect(scope).not.toContain('playlist-read-private');
+    expect(scope).not.toContain('playlist-read-collaborative');
   });
 
   it('does NOT request user-read-email / user-read-private (least privilege — getProfile only verifies the token)', () => {

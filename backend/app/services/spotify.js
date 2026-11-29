@@ -23,11 +23,10 @@ const SCOPES = [
   // Required for the Like path: GET /me/tracks/contains (areTracksSaved) reads whether a track
   // is already in Liked Songs.
   'user-library-read',
-  // Required to read the user's CURATED PLAYLISTS (/me/playlists + /playlists/{id}/tracks) —
-  // the strongest deliberate taste signal. Without these, paginatePlaylistTracks 403s and the
-  // playlist source is silently empty for every user. Another scope add → reconnect once.
-  'playlist-read-private',
-  'playlist-read-collaborative',
+  // OPS-587 / BE-310: playlist-read-private and playlist-read-collaborative are no longer asked for
+  // either. The user's own playlists (/me/playlists) were read only by the taste-profile build,
+  // which reads no Spotify data now; getVibePlaylistTracks reads searched PUBLIC playlists, which
+  // need neither scope. A token granted before keeps them until the next reconnect.
   // Required to save/remove "Liked Songs" (PUT/DELETE /me/tracks) for the Like
   // button. Another scope add → existing users must reconnect once; the save
   // endpoint detects the 403 and prompts a reconnect.
