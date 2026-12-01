@@ -20,16 +20,16 @@ export interface PulseAffect { domain: string | null; band: string | null; confi
 
 /** affectEngine.BAND_LABELS plus the server's `n/a` (no claim). Anything else is `n/a`. */
 export type PulseBucket = 'min' | 'low' | 'mid' | 'high' | 'peak' | 'n/a';
-export interface PulseDrift { flagged: boolean; direction: 'up' | 'down' | null; referenceDays: number; }
-
-/** The latest consolidated morning (toMorningDTO): buckets, confidences and counts, never a magnitude. */
+/**
+ * The latest consolidated morning (toMorningDTO): buckets, confidences and counts, never a magnitude. Typed
+ * without `drift` (P7 charter :33; DEC-072 OPEN): the server still sends it until C-P7-1, and it is never read.
+ */
 export interface PulseMorning {
   date: string | null;
   readinessBucket: PulseBucket;
   readinessConfidence: number | null;
   sleepDebt: { bucket: PulseBucket; nights: number; confidence: number | null };
   cosinor: { confidence: number | null; source: 'fit' | 'prior' | null };
-  drift: { rhr: PulseDrift; hrv: PulseDrift };
   v: number | null;
 }
 
@@ -42,7 +42,7 @@ export interface PulseState {
   /** Null when the server sent none (its S11 kill switch) or sent it malformed. */
   affect: PulseAffect | null;
   morning: PulseMorning | null;
-  /** (C-P7-1's fact) True only for the literal `true`. */
+  /** C-P7-1's `sources.garminLinked` (P7 charter :28); true only for the literal `true`, absent means false. */
   garminLinked: boolean;
 }
 
@@ -59,12 +59,6 @@ const str = (v: unknown): string | null => (typeof v === 'string' ? v : null);
 const BUCKETS: ReadonlySet<string> = new Set(['min', 'low', 'mid', 'high', 'peak', 'n/a']);
 const bucket = (v: unknown): PulseBucket => (typeof v === 'string' && BUCKETS.has(v) ? (v as PulseBucket) : 'n/a');
 
-function drift(v: unknown): PulseDrift {
-  if (!isObj(v)) return { flagged: false, direction: null, referenceDays: 0 };
-  const d = own(v, 'direction');
-  return { flagged: own(v, 'flagged') === true, direction: d === 'up' || d === 'down' ? d : null, referenceDays: count(own(v, 'referenceDays')) };
-}
-
 function affect(v: unknown): PulseAffect | null {
   if (!isObj(v)) return null;
   return { domain: str(own(v, 'domain')), band: str(own(v, 'band')), confidence: unit(own(v, 'confidence')), computedAt: str(own(v, 'computedAt')) };
@@ -74,7 +68,6 @@ function morning(v: unknown): PulseMorning | null {
   if (!isObj(v)) return null;
   const sd = ownObj(v, 'sleepDebt') ?? {};
   const cos = ownObj(v, 'cosinor') ?? {};
-  const dr = ownObj(v, 'drift') ?? {};
   const source = own(cos, 'source');
   return {
     date: str(own(v, 'date')),
@@ -82,7 +75,6 @@ function morning(v: unknown): PulseMorning | null {
     readinessConfidence: unit(own(v, 'readinessConfidence')),
     sleepDebt: { bucket: bucket(own(sd, 'bucket')), nights: count(own(sd, 'nights')), confidence: unit(own(sd, 'confidence')) },
     cosinor: { confidence: unit(own(cos, 'confidence')), source: source === 'fit' || source === 'prior' ? source : null },
-    drift: { rhr: drift(own(dr, 'rhr')), hrv: drift(own(dr, 'hrv')) },
     v: num(own(v, 'v')),
   };
 }
@@ -96,7 +88,7 @@ export function parsePulseState(raw: unknown): PulseState | null {
   const ln = sl ? ownObj(sl, 'lastNight') : null;
   if (!sv || !vt || !sl || !ln) return null;
   // (RA-106, P7-G C) Body Battery only when linked, whatever the payload holds; Readiness never (BE-013).
-  const garminLinked = own(raw, 'garminLinked') === true;
+  const garminLinked = own(ownObj(raw, 'sources') ?? {}, 'garminLinked') === true;
   return {
     stateVector: { status: str(own(sv, 'status')), confidence: num(own(sv, 'confidence')), computedAt: str(own(sv, 'computedAt')) },
     vitals: {
@@ -134,6 +126,7 @@ export function classifyPulseResponse(res: ApiResult<unknown>): PulseReadResult 
     const data = parsePulseState(res.data);
     return data ? { kind: 'ok', data } : { kind: 'error', error: 'malformed' };
   }
+  if (res.malformed) return { kind: 'error', error: 'malformed' }; // RA-401: a 200 whose body is not JSON
   if (res.status === 403 && (res.code === 'consent_required' || res.code === 'consent_stale')) return { kind: 'consent', code: res.code };
   if (res.status === 429) return { kind: 'error', error: 'rateLimited' };
   if (res.status === undefined) return { kind: 'error', error: 'network' };

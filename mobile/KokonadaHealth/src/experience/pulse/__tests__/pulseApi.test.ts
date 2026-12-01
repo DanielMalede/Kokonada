@@ -38,7 +38,6 @@ const parsed = (): PulseState => ({
     readinessConfidence: 0.5,
     sleepDebt: { bucket: 'low', nights: 3, confidence: 0.4 },
     cosinor: { confidence: 0.3, source: 'fit' },
-    drift: { rhr: { flagged: true, direction: 'up', referenceDays: 14 }, hrv: { flagged: false, direction: null, referenceDays: 14 } },
     v: 2,
   },
   garminLinked: false,
@@ -47,6 +46,13 @@ const parsed = (): PulseState => ({
 describe('parsePulseState — the wire, typed without drift', () => {
   it('parses the server DTO into the typed state (Garmin values dropped: no garminLinked)', () => {
     expect(parsePulseState(wire())).toStrictEqual(parsed());
+  });
+
+  it('(RA-403, DEC-072) the server still sends morning.drift; the parsed morning carries none', () => {
+    expect(wire().morning.drift).toBeDefined();
+    const m = parsePulseState(wire())?.morning;
+    expect(m).not.toHaveProperty('drift');
+    expect(JSON.stringify(m)).not.toMatch(/drift|referenceDays|flagged/);
   });
 
   it('a legacy response with no affect and no morning (the S11 kill switch) parses with both null', () => {
@@ -62,7 +68,7 @@ describe('parsePulseState — the wire, typed without drift', () => {
   });
 });
 
-describe('parsePulseState — the Garmin fence (RA-106, P7-G C; P7-25)', () => {
+describe('parsePulseState — the Garmin fence on sources.garminLinked (RA-106, RA-402, P7-G C; P7-25)', () => {
   it('bodyBattery and dailyReadiness present without garminLinked: neither survives', () => {
     const p = parsePulseState(wire());
     expect(p?.vitals.bodyBattery).toBeNull();
@@ -70,14 +76,20 @@ describe('parsePulseState — the Garmin fence (RA-106, P7-G C; P7-25)', () => {
     expect(p?.garminLinked).toBe(false);
   });
 
-  it.each([['false', false], ['the string "true"', 'true'], ['1', 1], ['an object', {}]])('garminLinked %s is not linked', (_n, linked) => {
-    const p = parsePulseState({ ...wire(), garminLinked: linked });
+  it.each([['false', false], ['the string "true"', 'true'], ['1', 1], ['an object', {}]])('sources.garminLinked %s is not linked', (_n, linked) => {
+    const p = parsePulseState({ ...wire(), sources: { garminLinked: linked } });
     expect(p?.garminLinked).toBe(false);
     expect(p?.vitals.bodyBattery).toBeNull();
   });
 
-  it('garminLinked true keeps Body Battery; Readiness is dropped whatever the payload holds (BE-013)', () => {
-    const p = parsePulseState({ ...wire(), garminLinked: true });
+  it('a top-level garminLinked, or sources that is not an object, is not linked', () => {
+    expect(parsePulseState({ ...wire(), garminLinked: true })?.garminLinked).toBe(false);
+    expect(parsePulseState({ ...wire(), sources: [true] })?.garminLinked).toBe(false);
+    expect(parsePulseState({ ...wire(), sources: 'garminLinked' })?.garminLinked).toBe(false);
+  });
+
+  it('sources.garminLinked true keeps Body Battery; Readiness is dropped whatever the payload holds (BE-013)', () => {
+    const p = parsePulseState({ ...wire(), sources: { garminLinked: true } });
     expect(p?.garminLinked).toBe(true);
     expect(p?.vitals.bodyBattery).toBe(74);
     expect(p?.vitals.dailyReadiness).toBeNull();
@@ -140,7 +152,6 @@ describe('parsePulseState — fails closed (QA-147)', () => {
       date: null, readinessBucket: 'n/a', readinessConfidence: null,
       sleepDebt: { bucket: 'n/a', nights: 0, confidence: null },
       cosinor: { confidence: 0.2, source: null },
-      drift: { rhr: { flagged: false, direction: null, referenceDays: 0 }, hrv: { flagged: false, direction: null, referenceDays: 0 } },
       v: null,
     });
   });
@@ -153,11 +164,11 @@ describe('parsePulseState — fails closed (QA-147)', () => {
   });
 
   it('prototype keys are never read or carried (RA-80)', () => {
-    const raw = JSON.parse(`{"__proto__":{"garminLinked":true},${JSON.stringify(wire()).slice(1)}`);
+    const raw = JSON.parse(`{"__proto__":{"sources":{"garminLinked":true}},${JSON.stringify(wire()).slice(1)}`);
     const p = parsePulseState(raw);
     expect(p?.garminLinked).toBe(false);
     expect(p?.vitals.bodyBattery).toBeNull();
-    const inherited = Object.create({ garminLinked: true });
+    const inherited = Object.create({ sources: { garminLinked: true } });
     Object.assign(inherited, wire());
     expect(parsePulseState(inherited)?.garminLinked).toBe(false);
   });
@@ -166,6 +177,10 @@ describe('parsePulseState — fails closed (QA-147)', () => {
 describe('classifyPulseResponse — consent only on the exact codes (RA-73)', () => {
   it('ok with a parseable body is data', () => {
     expect(classifyPulseResponse({ ok: true, data: wire() })).toStrictEqual({ kind: 'ok', data: parsed() });
+  });
+
+  it('(RA-401) the ApiClient unparseable-body result is malformed, never network', () => {
+    expect(classifyPulseResponse({ ok: false, malformed: true, error: 'invalid response body' })).toStrictEqual({ kind: 'error', error: 'malformed' });
   });
 
   it('ok with an unparseable body is malformed, never data', () => {

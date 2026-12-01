@@ -1,5 +1,5 @@
 import { createPulseStateStore, PULSE_READ_TIMEOUT_MS } from '../pulseStateStore';
-import type { ApiResult } from '../../../net/apiClient';
+import { ApiClient, type ApiResult } from '../../../net/apiClient';
 
 // The server's wire shape (pulseController.toPulseStateDTO); the store parses it (C-P7-2).
 const sample = {
@@ -62,11 +62,20 @@ describe('pulseStateStore C-P7-2 — the parse (QA-147, RA-106)', () => {
     expect(store.getState().data?.vitals.dailyReadiness).toBeNull();
   });
 
-  it('a malformed body is the malformed error, and the last good data is kept', async () => {
-    let body: unknown = sample;
-    const store = createPulseStateStore(async () => ok(body));
+  // RA-401: through the real ApiClient, so the shapes are the ones it produces: a parsed body of the wrong
+  // shape, and a 200 whose body is not JSON at all (an HTML proxy page).
+  it.each([
+    ['a JSON body of the wrong shape', async () => '<html>'],
+    ['a 200 whose body is not JSON', async () => { throw new SyntaxError('Unexpected token <'); }],
+  ])('%s is the malformed error, and the last good data is kept', async (_n, badJson) => {
+    let bad = false;
+    const client = new ApiClient({
+      baseUrl: 'http://127.0.0.1', getAccessToken: () => 'a', refresh: async () => null,
+      fetchImpl: (async () => ({ ok: true, status: 200, json: bad ? badJson : async () => sample })) as unknown as typeof fetch,
+    });
+    const store = createPulseStateStore(() => client.get('/api/pulse/state'));
     await store.getState().refresh();
-    body = '<html>';
+    bad = true;
     await store.getState().refresh();
     expect(store.getState().error).toStrictEqual({ kind: 'malformed' });
     expect(store.getState().data?.vitals.hrv).toBe(68);
