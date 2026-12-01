@@ -21,9 +21,10 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // preview now calls; 220: own:v2-foundations listed the hero components', the F10 parts', copy port's and typeface's 84 uncalled
 // pins under UI-329 and UI-330 and removed srgbToOklab, which fieldLaw.ts now calls; 225: #320 listed the five uncalled
 // v2 auth exports under MB-227; 229: #328 listed P1's two leaf hooks and their two contexts under UI-360; 244: own:v2-f10-b1-controls
-// listed the F10 controls lane's 15 uncalled pins under UI-370; 247: #336 listed the B2 playback contracts' three uncalled
+// listed the F10 controls lane's 15 uncalled pins under UI-370; 259: own:v2-f10-b1-chrome (#329), stacked on #326's 244, listed
+// the chrome-and-legal lane's 15 uncalled pins under UI-410; 262: #336 listed the B2 playback contracts' three uncalled
 // pins, coverFailureCommand, createMoreLikeThis and openSpotifyStoreListingAlone, under MB-301, until the PlaybackPort adapters call them).
-const DEAD_LIST_CEILING = 247;
+const DEAD_LIST_CEILING = 262;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;
