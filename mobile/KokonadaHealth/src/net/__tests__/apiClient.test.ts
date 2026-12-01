@@ -293,3 +293,47 @@ describe('ApiClient C1 — a per-request deadline of 15 s', () => {
     expect(settled).toEqual({ ok: false, error: 'network error' });
   });
 });
+
+// C-P7-2 (RA-73): a 403's body is read, inside the same deadline, and its typed code is returned. The
+// caller decides what the code means: only the exact consent codes may map to consent.
+describe('ApiClient C-P7-2 — a 403 carries the body\'s typed code (RA-73)', () => {
+  const client403 = (res: unknown) => new ApiClient({
+    baseUrl: 'https://api.test', getAccessToken: () => 'a', refresh: async () => null, fetchImpl: jest.fn().mockResolvedValue(res) as any,
+  });
+
+  it.each(['consent_required', 'consent_stale', 'forbidden'])('returns the server\'s `error` code %p on a 403', async (code) => {
+    const res = await client403(jsonRes({ error: code }, 403)).get('/api/pulse/state');
+    expect(res).toEqual({ ok: false, status: 403, code, error: 'request failed (403)' });
+  });
+
+  it('a `code` field wins over `error`', async () => {
+    const res = await client403(jsonRes({ code: 'consent_stale', error: 'x' }, 403)).get('/x');
+    expect(res).toEqual({ ok: false, status: 403, code: 'consent_stale', error: 'request failed (403)' });
+  });
+
+  it.each([
+    ['an HTML proxy page', { ok: false, status: 403, json: async () => { throw new SyntaxError('Unexpected token <'); } }],
+    ['an empty body', { ok: false, status: 403, json: async () => null }],
+    ['a non-string code', jsonRes({ error: { code: 'consent_required' } }, 403)],
+    ['an array body', jsonRes(['consent_required'], 403)],
+  ])('%s gives a 403 with no code', async (_name, res) => {
+    expect(await client403(res).get('/x')).toEqual({ ok: false, status: 403, error: 'request failed (403)' });
+  });
+
+  it('a code on a non-403 status is not returned', async () => {
+    expect(await client403(jsonRes({ error: 'consent_required' }, 500)).get('/x')).toEqual({ ok: false, status: 500, error: 'request failed (500)' });
+  });
+
+  it('a 403 body that never finishes is bounded by the request deadline', async () => {
+    jest.useFakeTimers();
+    try {
+      const client = client403({ ok: false, status: 403, json: () => new Promise(() => undefined) });
+      let settled: unknown;
+      void client.get('/x').then((r) => { settled = r; });
+      await jest.advanceTimersByTimeAsync(15_000);
+      expect(settled).toEqual({ ok: false, error: 'network error' });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

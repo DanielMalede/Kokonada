@@ -12,7 +12,7 @@ import { BACKEND_URL } from '../health/config';
 // 429, inside the hold) while the session is still held: the caller keeps the person signed in.
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | { ok: false; status?: number; sessionKept?: true; error: string };
+  | { ok: false; status?: number; sessionKept?: true; code?: string; error: string };
 
 type Method = 'GET' | 'POST' | 'DELETE' | 'PUT';
 
@@ -64,6 +64,16 @@ async function withDeadline<R>(ms: number, run: (signal: AbortSignal) => Promise
 const routeCode = (body: unknown): boolean =>
   body !== null && typeof body === 'object' && typeof (body as { code?: unknown }).code === 'string';
 
+// C-P7-2 (RA-73): the typed code of a JSON object body, `code` first, then `error` (requireConsent answers
+// `{error: 'consent_required'}`). An HTML proxy page, an empty or array body, or a non-string field has
+// none. The caller decides what a code means; this client never maps one to a state.
+function typedCode(body: unknown): string | null {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return null;
+  const { code, error } = body as { code?: unknown; error?: unknown };
+  if (typeof code === 'string') return code;
+  return typeof error === 'string' ? error : null;
+}
+
 export class ApiClient {
   constructor(private readonly deps: ApiClientDeps) {}
 
@@ -88,7 +98,8 @@ export class ApiClient {
         read ??= Promise.resolve().then(() => res.json()).then((data) => ({ parsed: true, data }), () => ({ parsed: false, data: undefined }));
         return read;
       };
-      if (res.ok || (retried && res.status === 401)) await readOnce(); // inside the deadline
+      // C-P7-2 (RA-73): a 403's body is read too, so its typed code reaches the caller.
+      if (res.ok || res.status === 403 || (retried && res.status === 401)) await readOnce(); // inside the deadline
       return { status: res.status, ok: res.ok, read: readOnce };
     }).catch(() => 'network' as const);
 
@@ -118,6 +129,11 @@ export class ApiClient {
       }
     }
 
+    if (res.status === 403) {
+      const code = typedCode((await res.read()).data);
+      const failed = { ok: false as const, status: 403, error: 'request failed (403)' };
+      return code === null ? failed : { ...failed, code };
+    }
     if (!res.ok) return { ok: false, status: res.status, error: `request failed (${res.status})` };
 
     const answer = await res.read();
