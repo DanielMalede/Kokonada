@@ -104,7 +104,7 @@ const mockDisk = new Map<string, string>();
 
 // A fresh module graph per test: the lane, the switch and the stores are module singletons.
 // `linkedHere` lists the accounts that made an explicit wearable link on THIS phone earlier.
-function load(opts: { linkedHere?: string[] } = { linkedHere: ['user-1'] }) {
+function load(opts: { linkedHere?: string[]; gate?: boolean } = { linkedHere: ['user-1'] }) {
   jest.resetModules();
   const svc = require('../healthLaneServices');
   const { currentUserStore } = require('../../auth/currentUser');
@@ -116,6 +116,12 @@ function load(opts: { linkedHere?: string[] } = { linkedHere: ['user-1'] }) {
     set: (k: string, v: string) => { mockDisk.set(k, v); },
     delete: (k: string) => { mockDisk.delete(k); },
   });
+  // C-P5-7: the health-read gate reads the same encrypted store (the boot binds it on a phone).
+  if (opts.gate !== false) {
+    require('../healthReadGate').configureHealthReadGate({
+      kv: { getString: (k: string) => mockDisk.get(k), set: (k: string, v: string) => { mockDisk.set(k, v); } },
+    });
+  }
   const rn = require('react-native');
   const hc = require('react-native-health-connect');
   const { BleManager } = require('react-native-ble-plx');
@@ -125,6 +131,14 @@ function load(opts: { linkedHere?: string[] } = { linkedHere: ['user-1'] }) {
 }
 
 let running: { stop: () => Promise<void> } | null = null;
+
+// C-P2-4 (item 124): the lane sends only on its push demand, and mints at the first push it allows.
+// A case about a sending feed turns Live on first and gives the fallback a fresh sample to send.
+const settleAll = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+function liveOn(w: { svc: any }): void {
+  mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 72 }] }];
+  w.svc.healthLane.setPushDemand(true);
+}
 
 beforeEach(() => {
   installFakeBackend();
@@ -230,15 +244,20 @@ describe('the production lane, against a fake backend', () => {
     expect(w.svc.healthLane.status()).toBe('idle');
   });
 
-  it('linked + a current grant: ONE consent read, ONE whr_ mint, the Health Connect fallback runs, and no prompt', async () => {
+  it('linked + a current grant: ONE consent read, NO whr_ mint at the start (item 124), the Health Connect fallback runs, and no prompt', async () => {
     const w = load();
     w.signIn('user-1');
     mockHc.granted = [HC_GRANT];
     backend.consent = { granted: true, staleVersion: false };
     running = w.svc.healthLane;
     await expect(w.svc.healthLane.evaluate({ allowStart: true })).resolves.toBe(true);
+    await settleAll();
     expect(hits('GET', '/api/consent/status')).toBe(1);
-    expect(hits('POST', '/api/integrations/watch/token')).toBe(1);
+    expect(hits('POST', '/api/integrations/watch/token')).toBe(0);
+    expect(mockSlots.has(WATCH_SLOT)).toBe(false);
+    liveOn(w);
+    await settleAll();
+    expect(hits('POST', '/api/integrations/watch/token')).toBe(1); // at the first allowed push
     expect(mockSlots.get(WATCH_SLOT)).toBe('whr_minted_1');
     expect(w.svc.healthLane.status()).toBe('running');
     expect(w.warmStore.getState().biometricSource).toBe('health-connect');
@@ -282,7 +301,9 @@ describe('the production lane, against a fake backend', () => {
     mockHc.granted = [HC_GRANT];
     backend.consent = { granted: true, staleVersion: false };
     running = w.svc.healthLane;
+    liveOn(w);
     await w.svc.healthLane.evaluate({ allowStart: true });
+    await settleAll();
     w.warmStore.getState().setLiveHr(77);
 
     await w.svc.onLiveHrDisconnected();
@@ -317,7 +338,9 @@ describe('the production lane, against a fake backend', () => {
     mockHc.granted = [HC_GRANT];
     backend.consent = { granted: true, staleVersion: false };
     running = w.svc.healthLane;
+    liveOn(w);
     await w.svc.healthLane.evaluate({ allowStart: true });
+    await settleAll();
     expect(mockSlots.has(WATCH_SLOT)).toBe(true);
 
     await w.svc.onConsentWithdrawn();
@@ -382,7 +405,9 @@ describe('compliance E5 — a closed gate touches nothing behind it (production 
     mockHc.granted = [HC_GRANT];
     backend.consent = CURRENT;
     running = w.svc.healthLane;
+    liveOn(w);
     await expect(w.svc.healthLane.evaluate({ allowStart: true })).resolves.toBe(true);
+    await settleAll();
     expect(hits('POST', '/api/integrations/watch/token')).toBe(1);
     expect(w.svc.healthLane.status()).toBe('running');
   });
@@ -461,7 +486,9 @@ describe('review H2-C1 — the opt-in is per account on this phone, never the ph
     const w = await accountALinksThisPhoneThenLogsOut();
     accountBSignsIn(w);
 
+    liveOn(w);
     await expect(w.svc.onWearableLinked()).resolves.toBe(true);
+    await settleAll();
     expect(hits('GET', '/api/consent/status')).toBe(1);
     expect(hits('POST', '/api/integrations/watch/token')).toBe(1);
     expect(w.svc.healthLane.status()).toBe('running');
@@ -555,6 +582,7 @@ describe('compliance B6 — withdraw, Disconnect and logout end the feed for goo
     mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 72 }] }];
     backend.consent = CURRENT;
     running = w.svc.healthLane;
+    w.svc.healthLane.setPushDemand(true); // Live on: the feed sends
     await w.svc.healthLane.evaluate({ allowStart: true });
     await settle();
     expect(hits('POST', '/api/integrations/watch/hr')).toBe(1); // the immediate tick
@@ -582,6 +610,7 @@ describe('compliance B6 — withdraw, Disconnect and logout end the feed for goo
     mockBleGrants.set('connect', true);
     backend.consent = CURRENT;
     running = w.svc.healthLane;
+    w.svc.healthLane.setPushDemand(true); // Live on: the feed sends
     await w.svc.healthLane.evaluate({ allowStart: true });
     const manager = mockBleManagers[0] as unknown as { startDeviceScan: jest.Mock; destroy: jest.Mock };
     const onScan = manager.startDeviceScan.mock.calls[0][2];
@@ -623,5 +652,166 @@ describe('compliance B6 — withdraw, Disconnect and logout end the feed for goo
     expect(lateStrap.connect).not.toHaveBeenCalled();
     expect(w.warmStore.getState().liveHr).toBeNull();
     expect(w.svc.healthLane.status()).toBe('idle');
+  });
+});
+
+// C-P2-4, C-P5-7 (PR #340): the production lane reads the health-read gate before anything, mints the
+// whr_ only at the first push the demand and the gate allow, and hands the heart press a one-shot.
+describe('the production lane — the read gate and the push demand (C-P2-4, C-P5-7)', () => {
+  const CURRENT = { granted: true, staleVersion: false };
+  const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
+  const fresh = () => [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 72 }] }];
+
+  it('no store bound for the gate: closed, with no request at all', async () => {
+    const w = load({ linkedHere: ['user-1'], gate: false });
+    w.signIn('user-1');
+    mockHc.granted = [HC_GRANT];
+    backend.consent = CURRENT;
+    await expect(w.svc.healthLane.evaluate({ allowStart: true })).resolves.toBe(false);
+    expect(backend.requests).toEqual([]);
+  });
+
+  it('an owed withdrawal for this account: no request, closed{withdrawn}, and the link stays', async () => {
+    const w = load();
+    w.signIn('user-1');
+    mockHc.granted = [HC_GRANT];
+    backend.consent = CURRENT;
+    mockDisk.set(require('../healthReadGate').owedWithdrawKey('user-1'), '{"requestId":"r","at":1}');
+    await expect(w.svc.healthLane.evaluate({ allowStart: true })).resolves.toBe(false);
+    expect(backend.requests).toEqual([]);
+    expect(w.svc.healthLane.verdict()).toEqual({ state: 'closed', reason: 'withdrawn' });
+    expect(w.liveHrSwitch.isLinkedHere()).toBe(true);
+  });
+
+  it('armed with the demand off: the feed runs and nothing is minted or pushed, across fallback windows', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    try {
+      const { FALLBACK_INTERVAL_MS } = require('../restFallback');
+      const w = load();
+      w.signIn('user-1');
+      mockHc.granted = [HC_GRANT];
+      mockHc.records = fresh();
+      backend.consent = CURRENT;
+      running = w.svc.healthLane;
+      await expect(w.svc.healthLane.evaluate({ allowStart: true })).resolves.toBe(true);
+      expect(w.svc.healthLane.verdict()).toEqual({ state: 'open' });
+      await jest.advanceTimersByTimeAsync(FALLBACK_INTERVAL_MS * 3);
+      await settle();
+      expect(hits('POST', '/api/integrations/watch/token')).toBe(0);
+      expect(hits('POST', '/api/integrations/watch/hr')).toBe(0);
+      expect(w.hc.readRecords).not.toHaveBeenCalled();
+
+      w.svc.healthLane.setPushDemand(true);
+      await settle();
+      expect(hits('POST', '/api/integrations/watch/token')).toBe(1); // lazy: at the first allowed push
+      expect(hits('POST', '/api/integrations/watch/hr')).toBe(1);
+
+      w.svc.healthLane.setPushDemand(false);
+      await jest.advanceTimersByTimeAsync(FALLBACK_INTERVAL_MS * 3);
+      await settle();
+      expect(hits('POST', '/api/integrations/watch/hr')).toBe(1); // Live off: 0 pushes start
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a heart press while armed reads once and sends nothing', async () => {
+    const w = load();
+    w.signIn('user-1');
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = fresh();
+    backend.consent = CURRENT;
+    running = w.svc.healthLane;
+    await w.svc.healthLane.evaluate({ allowStart: true });
+    const before = backend.requests.length;
+    await expect(w.svc.healthLane.oneShot()).resolves.toBe(72);
+    expect(backend.requests.length).toBe(before);
+  });
+
+  it('the Health Connect read switch off: the heart press reads no Health Connect', async () => {
+    const w = load();
+    w.signIn('user-1');
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = fresh();
+    backend.consent = CURRENT;
+    running = w.svc.healthLane;
+    await w.svc.healthLane.evaluate({ allowStart: true });
+    require('../healthReadGate').setHealthConnectRead('user-1', false);
+    await expect(w.svc.healthLane.oneShot()).resolves.toBeNull();
+    expect(w.hc.readRecords).not.toHaveBeenCalled();
+  });
+});
+
+// DEC-194 items 141 and 155 (FK-B2-1 A; MB-250): until C-P2-3, the push demand is v1's Live preference
+// AND the foreground AND availability==='ready', and only under the signed-in ACCOUNT's own Live choice.
+// v1's preference is one device-wide key, so account B would inherit account A's Live; the account's
+// own choice is recorded per account, and B's demand stays off until B turns Live on itself.
+describe('createInterimPushDemand — the interim condition, per account (items 141, 155)', () => {
+  function world() {
+    const disk = new Map<string, string>();
+    const s = { live: false, active: true, ready: true, uid: 'user-a' as string | null };
+    const { createInterimPushDemand, liveChoiceKey } = require('../healthLaneServices');
+    const demand = createInterimPushDemand({
+      liveMode: () => s.live,
+      appActive: () => s.active,
+      availabilityReady: () => s.ready,
+      sessionUid: () => s.uid,
+      kv: { getString: (k: string) => disk.get(k) ?? null, set: (k: string, v: string) => { disk.set(k, v); } },
+    });
+    // The Live toggle as the composition root sees it: the preference moves, and the choice is recorded.
+    const toggle = (on: boolean) => { s.live = on; demand.recordLiveChoice(on); };
+    return { s, disk, demand, toggle, liveChoiceKey };
+  }
+
+  it('names the choice under the account live-HR family', () => {
+    const { liveChoiceKey } = world();
+    expect(liveChoiceKey('user-a')).toBe('koko.liveHr.user-a.live');
+  });
+
+  it('Live on, foreground, ready, by this account: on', () => {
+    const w = world();
+    w.toggle(true);
+    expect(w.demand.current()).toBe(true);
+  });
+
+  it.each([
+    ['Live off', (w: any) => { w.toggle(false); }],
+    ['in the background', (w: any) => { w.s.active = false; }],
+    ['availability not ready', (w: any) => { w.s.ready = false; }],
+    ['no account', (w: any) => { w.s.uid = null; }],
+  ])('%s: off', (_l, change) => {
+    const w = world();
+    w.toggle(true);
+    change(w);
+    expect(w.demand.current()).toBe(false);
+  });
+
+  it('A turns Live on, the session ends without a logout, B signs in: B is off until B chooses (item 155)', () => {
+    const w = world();
+    w.toggle(true);
+    w.s.uid = 'user-b'; // the device-wide preference still reads on
+    expect(w.s.live).toBe(true);
+    expect(w.demand.current()).toBe(false);
+    w.toggle(false);
+    w.toggle(true); // B's own choice
+    expect(w.demand.current()).toBe(true);
+    w.s.uid = 'user-a';
+    expect(w.demand.current()).toBe(true); // A's own choice was on
+  });
+
+  it('a preference set before any choice was recorded (an upgrade) reads as off', () => {
+    const w = world();
+    w.s.live = true;
+    expect(w.demand.current()).toBe(false);
+  });
+
+  it('a store that throws reads as off, and recording never throws', () => {
+    const { createInterimPushDemand } = require('../healthLaneServices');
+    const d = createInterimPushDemand({
+      liveMode: () => true, appActive: () => true, availabilityReady: () => true, sessionUid: () => 'user-a',
+      kv: { getString: () => { throw new Error('locked'); }, set: () => { throw new Error('locked'); } },
+    });
+    expect(() => d.recordLiveChoice(true)).not.toThrow();
+    expect(d.current()).toBe(false);
   });
 });

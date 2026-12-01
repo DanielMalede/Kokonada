@@ -1,10 +1,12 @@
 import { Platform } from 'react-native';
 import { initialize, getGrantedPermissions } from 'react-native-health-connect';
 import { createHealthLane, type HealthLane } from './healthLane';
-import { startBiometrics, clearBiometricFeed } from './biometricsWiring';
+import { startBiometrics, clearBiometricFeed, heartOneShot } from './biometricsWiring';
 import { fetchConsentStatus } from './consentApi';
 import { clearWatchToken } from './liveHrClient';
 import { liveHrSwitch } from './liveHrSwitch';
+import { healthReadAllowed } from './healthReadGate';
+import { getCurrentUserId } from '../auth/currentUser';
 import { warmStore } from '../state/store';
 
 // H2 — the production health lane and the handful of moments that drive it. The lane itself (the
@@ -48,12 +50,70 @@ export async function hasWearableOptIn(): Promise<boolean> {
 export const healthLane: HealthLane = createHealthLane({
   hasWearableOptIn,
   fetchConsentStatus,
-  startFeed: (isActive) => startBiometrics({ warm: warmStore, isActive }),
+  // C-P2-4: the feed reads while armed and sends only on the lane's push demand.
+  startFeed: (isActive, feed) => startBiometrics({ warm: warmStore, isActive, ...feed }),
   clearFeed: () => clearBiometricFeed(warmStore),
   clearWatchToken,
   feedSwitchedOff: () => liveHrSwitch.isOff(),
   forgetWearableOptIn: () => liveHrSwitch.unlink(),
+  // C-P5-7: evaluate is a gated start; an owed withdrawal closes the lane before any request.
+  readAllowed: () => healthReadAllowed(getCurrentUserId(), 'other'),
+  oneShot: () => heartOneShot(warmStore),
 });
+
+// DEC-194 item 141 (FK-B2-1 A) and item 155; MB-250. Until C-P2-3 gives the lane the effective Live
+// mode, the composition root sets the push demand from this interim condition:
+//   v1's Live preference ∧ the foreground ∧ availability==='ready' ∧ the signed-in ACCOUNT's own Live
+//   choice.
+// v1's preference (`koko.liveMode`) is one device-wide key, so on a phone shared by two accounts B would
+// inherit A's Live (RA-157). The account's own choice is recorded here, per account, each time the Live
+// toggle moves (`recordLiveChoice`, which the composition root calls from its Live subscription); a
+// preference no choice was recorded for (another account's, or one set before this build) reads as off.
+// The key is in the account's live-HR family, which an account deletion removes (accountKeyPrefixes).
+// This module only computes; the composition root is the demand's single writer. C-P2-3 deletes it.
+export const LIVE_CHOICE_KEY_PREFIX = 'koko.liveHr';
+export const liveChoiceKey = (uid: string): string => `${LIVE_CHOICE_KEY_PREFIX}.${uid}.live`;
+
+export interface InterimPushDemandDeps {
+  /** v1's stored Live preference (liveModeStore). */
+  liveMode(): boolean;
+  /** AppState is 'active'. */
+  appActive(): boolean;
+  /** The playback availability is 'ready'. */
+  availabilityReady(): boolean;
+  /** The signed-in account. */
+  sessionUid(): string | null;
+  kv: { getString(key: string): string | null | undefined; set(key: string, value: string): void } | null;
+}
+
+export interface InterimPushDemand {
+  current(): boolean;
+  /** The Live toggle moved: record it as the signed-in account's own choice. */
+  recordLiveChoice(on: boolean): void;
+}
+
+export function createInterimPushDemand(d: InterimPushDemandDeps): InterimPushDemand {
+  return {
+    current() {
+      try {
+        const uid = d.sessionUid();
+        if (!uid || !d.kv) return false;
+        return d.liveMode() === true
+          && d.kv.getString(liveChoiceKey(uid)) === '1'
+          && d.appActive() === true
+          && d.availabilityReady() === true;
+      } catch {
+        return false;
+      }
+    },
+    recordLiveChoice(on) {
+      try {
+        const uid = d.sessionUid();
+        if (uid) d.kv?.set(liveChoiceKey(uid), on ? '1' : '0');
+      } catch { /* unrecorded reads as off */ }
+    },
+  };
+}
 
 /**
  * The logout / account-delete binding for sessionTeardown's watch-credential step: the running
