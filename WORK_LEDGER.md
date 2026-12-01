@@ -79,7 +79,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:v2-onb-contract` (own)
 - title: Design v2 B1 G7 onboarding contract C8 (PR-ONB)
 - branch: `feat/v2-onb-contract`
-- paths: `mobile/KokonadaHealth/src/onboarding/accountOnboarding.ts`, `mobile/KokonadaHealth/src/onboarding/__tests__/accountOnboarding.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`
+- paths: `mobile/KokonadaHealth/src/onboarding/accountOnboarding.ts`, `mobile/KokonadaHealth/src/onboarding/__tests__/accountOnboarding.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c8Onboarding.test.ts`
 - resources: none
 - state: claimed
 - started: 2026-12-01
