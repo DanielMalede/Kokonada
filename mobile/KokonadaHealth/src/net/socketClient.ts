@@ -129,7 +129,8 @@ export class KokonadaSocket {
   // The in-flight generation request. Set on send, cleared when its response (playlist or
   // error) arrives. Re-issued on every (re)connect so a request swallowed by a token-expiry
   // gate, a socket churn, or a reply to an orphaned socket is never silently lost.
-  private pending: { kind: 'playlist' | 'heart'; reqId: number; heartRate?: number | null } | null = null;
+  // MB-277 (SA330-1): `epoch` is getEpoch() when it was sent; it is re-sent only on a socket of that epoch.
+  private pending: { kind: 'playlist' | 'heart'; reqId: number; heartRate?: number | null; epoch: number | undefined } | null = null;
   // Building auto-retry state (D-6): the scheduled retry timer + how many building
   // responses the current request has absorbed. Reset on every new request.
   private buildingTimer: unknown = null;
@@ -155,8 +156,10 @@ export class KokonadaSocket {
   // gate, needsRefresh, storm budget and scheduled delay go even when its socket is already down. Only if a
   // socket was open or opening does a new one open, on the current token; otherwise the next ensureOpen()
   // opens it. A socket of this epoch or a newer one stays. With no epoch recorded (no getEpoch), an open
-  // socket is replaced and nothing else happens.
+  // socket is replaced and nothing else happens. MB-277 (SA330-1): whatever else stays, a request sent
+  // under an older epoch (or with none) goes, even when no socket was ever opened (a tokenless request).
   replaceFor(epoch: number): void {
+    if (this.pending && !(this.pending.epoch !== undefined && this.pending.epoch >= epoch)) this.dropPending();
     if (this.epoch !== undefined && this.epoch >= epoch) return;
     const held = this.socket !== null || this.recovery !== null;
     if (this.epoch === undefined && !held) return;
@@ -255,6 +258,9 @@ export class KokonadaSocket {
     // Delivery guarantee: if a generation request is still in flight (no response yet),
     // re-issue it on the fresh socket. Covers a request swallowed by the server's
     // token-expiry gate, a socket churn, or a reply sent to an orphaned socket.
+    // MB-277 (SA330-1): only on a socket of the request's own epoch; one opened for a later session drops
+    // it (a heart request carries the heart rate).
+    if (this.pending && this.pending.epoch !== this.epoch) this.dropPending();
     if (this.pending) {
       const p = this.pending;
       console.log('[koko] RE-SENDING pending request after (re)connect:', p.kind, 'reqId=', p.reqId);
@@ -395,12 +401,24 @@ export class KokonadaSocket {
       this.buildingTimer = null;
       // Only re-issue if this exact request is STILL unanswered (ready/error clears pending).
       if (!this.pending || this.pending.reqId !== reqId) return;
+      // MB-277 (SA330-1): the socket here may be a later session's, its emit buffered until its handshake
+      // and flushed before handleConnect runs: the request goes instead.
+      if (this.pending.epoch !== this.epoch) { this.dropPending(); return; }
       const p = this.pending;
       console.log('[koko] building retry — re-sending request reqId=', reqId);
       if (p.kind === 'playlist') this.socket?.emit('request_playlist', { reqId });
       else this.socket?.emit('request_heart_playlist', { reqId, heartRate: p.heartRate ?? null });
     }, this.deps.buildingRetryMs ?? DEFAULT_BUILDING_RETRY_MS);
   };
+
+  // MB-277: an older session's request ends as disconnect() ends it: no re-send, no building retry, and
+  // its late reply is dropped by the reqId gate.
+  private dropPending(): void {
+    if (this.pending && this.latestReqId === this.pending.reqId) this.latestReqId = 0;
+    this.pending = null;
+    this.buildingRetries = 0;
+    this.clearBuildingTimer();
+  }
 
   private clearBuildingTimer(): void {
     if (this.buildingTimer == null) return;
@@ -505,7 +523,7 @@ export class KokonadaSocket {
     this.ensureOpen(); // never emit into a null socket
     this.reqCounter += 1;
     this.latestReqId = this.reqCounter;
-    this.pending = { kind: 'playlist', reqId: this.latestReqId };
+    this.pending = { kind: 'playlist', reqId: this.latestReqId, epoch: this.deps.getEpoch?.() };
     this.clearBuildingTimer(); this.buildingRetries = 0; // fresh request → fresh building budget
     console.log('[koko] → request_playlist reqId=', this.latestReqId, 'hasSocket=', !!this.socket);
     this.emitEmotion();
@@ -520,7 +538,7 @@ export class KokonadaSocket {
     this.ensureOpen(); // never emit into a null socket
     this.reqCounter += 1;
     this.latestReqId = this.reqCounter;
-    this.pending = { kind: 'heart', reqId: this.latestReqId, heartRate };
+    this.pending = { kind: 'heart', reqId: this.latestReqId, heartRate, epoch: this.deps.getEpoch?.() };
     this.clearBuildingTimer(); this.buildingRetries = 0; // fresh request → fresh building budget
     // RA-45: whether a heart rate rides along, never the value (a release build logs to logcat).
     console.log('[koko] → request_heart_playlist reqId=', this.latestReqId, 'hasHr=', heartRate != null, 'hasSocket=', !!this.socket);
