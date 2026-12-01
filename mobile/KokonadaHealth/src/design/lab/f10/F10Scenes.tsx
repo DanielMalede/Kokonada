@@ -57,7 +57,8 @@ const Row = ({ children }: { readonly children: React.ReactNode }) => <View styl
 
 const ICONS: readonly IconName[] = ['back', 'check', 'close', 'info', 'person', 'session', 'body', 'archive'];
 const SIZES: readonly IconSize[] = ['xs', 's', 'm'];
-const TONES: readonly IconTone[] = ['primary', 'secondary', 'onInk'];
+// The other tones at m: primary is the sizes' rows already.
+const TONES: readonly IconTone[] = ['secondary', 'onInk'];
 
 function C01({ face }: F10BodyProps) {
   const ink = DIRECTIONS.abyss.color[face].text.primary.hex;

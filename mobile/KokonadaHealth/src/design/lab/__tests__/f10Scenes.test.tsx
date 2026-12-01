@@ -98,6 +98,15 @@ describe('the F10 scene group', () => {
     act(() => tree.unmount());
   });
 
+  // The first G8 capture (686c17a) showed C01 drawing its m · primary row twice: once in the sizes, once in the tones.
+  it('C01 draws each glyph once per size (primary) and once per other tone (m): no row twice', async () => {
+    const { tree } = await mount(f10SceneId('dark', 'c01', 'latin'));
+    const rows = tree.root.findAllByType(V2.Icon).map((i) => `${i.props.size ?? 'm'}.${i.props.tone ?? 'primary'}.${i.props.name}`);
+    expect(rows).toHaveLength(8 * 5);
+    expect(new Set(rows).size).toBe(rows.length);
+    act(() => tree.unmount());
+  });
+
   it('turns the lab mode on, so a reserved place draws its outline (C09)', async () => {
     const { tree } = await mount(f10SceneId('dark', 'c09', 'latin'));
     const places = tree.root.findAllByType(V2.ReservedSlot).filter((n) => n.props.kind === 'reservedPlace');
