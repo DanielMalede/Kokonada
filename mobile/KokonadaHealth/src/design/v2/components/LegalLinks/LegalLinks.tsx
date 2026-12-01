@@ -17,14 +17,16 @@ import type { TextScript } from '../Text/Text.tsx';
 /** The documents P1's reader holds (P1 §B). */
 export type LegalDoc = 'privacy' | 'terms';
 
-export interface LegalLinkItem {
-  readonly doc: LegalDoc;
+export interface LegalLinkItem<D extends LegalDoc = LegalDoc> {
+  readonly doc: D;
   /** The bound label, resolved by the caller. */
   readonly label: string;
 }
 
 export interface LegalLinksProps {
-  readonly items: readonly [LegalLinkItem] | readonly [LegalLinkItem, LegalLinkItem];
+  /** The privacy policy alone (the age page), or the privacy policy then the terms (sign-in); never one document twice
+   *  (#329 RA-9). */
+  readonly items: readonly [LegalLinkItem<'privacy'>] | readonly [LegalLinkItem<'privacy'>, LegalLinkItem<'terms'>];
   /** Opens the document in the reader (ShellPorts.links.openLegalDoc). */
   readonly onOpen: (doc: LegalDoc) => void;
   /** The links' hint, resolved by the caller (legal.reader.hint). */

@@ -69,4 +69,15 @@ describe('LegalLinks', () => {
     expect(view.links()).toHaveLength(1);
     view.unmount();
   });
+
+  it('the pair is typed privacy then terms: two links to one document never compile (#329 RA-9)', () => {
+    const ok: LegalLinksProps['items'][] = [[PRIVACY], [PRIVACY, TERMS]];
+    // @ts-expect-error the same document twice: a duplicate key and two links to one document
+    const twice: LegalLinksProps['items'] = [PRIVACY, PRIVACY];
+    // @ts-expect-error terms before privacy
+    const swapped: LegalLinksProps['items'] = [TERMS, PRIVACY];
+    // @ts-expect-error terms alone: the one-link row is the age page's privacy link
+    const termsOnly: LegalLinksProps['items'] = [TERMS];
+    expect([ok.length, twice.length, swapped.length, termsOnly.length]).toEqual([2, 2, 2, 1]);
+  });
 });
