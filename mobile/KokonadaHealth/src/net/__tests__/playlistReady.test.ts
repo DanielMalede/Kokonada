@@ -211,11 +211,24 @@ describe('playlistReady — fails closed (QA-146, QA-147, RA-80, RA-81)', () => 
     expect(parsePlaylistReady(readings)?.tracks[0].codes?.targetBpm).toBeNull();
     const live = clone(load().payloads.buffered);
     live.tracks[0].receipt.codes.targetBpm = 120;
+    live.tracks[0].receipt.codes.basis = 'mood'; // RA-404: the biometric trigger alone must null it
     live.aims.shapedByReadings = false;
     expect(parsePlaylistReady(live)?.tracks[0].codes?.targetBpm).toBeNull();
     const heartRequest = clone(load().payloads.main);
     heartRequest.trigger = 'heart';
     expect(parsePlaylistReady(heartRequest)?.tracks[0].codes?.targetBpm).toBeNull();
+  });
+
+  it.each([40, 220])('(RA-405) targetBpm on the inclusive edge %p is kept', (bpm) => {
+    const p = clone(load().payloads.main);
+    p.tracks[0].receipt.codes.targetBpm = bpm;
+    expect(parsePlaylistReady(p)?.tracks[0].codes?.targetBpm).toBe(bpm);
+  });
+
+  it.each([0, 1])('(RA-405) an aim on the inclusive edge %p is kept', (v) => {
+    const p = clone(load().payloads.main);
+    Object.assign(p.aims, { energyFloor: 0, energyCeiling: 1, valenceTarget: v });
+    expect(parsePlaylistReady(p)?.aims).toMatchObject({ energyFloor: 0, energyCeiling: 1, valenceTarget: v });
   });
 
   it('(RA-56) a readings-shaped set never carries scalar aims, whatever the server sent', () => {
