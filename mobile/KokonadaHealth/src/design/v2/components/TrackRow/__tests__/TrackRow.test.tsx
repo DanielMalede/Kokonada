@@ -56,7 +56,7 @@ describe('TrackRow', () => {
     expect(flat(title)).toMatchObject({ fontSize: BASE.type.ui.body.latin.size, color: C.text.primary.hex });
     expect(flat(artist)).toMatchObject({ fontSize: BASE.type.ui.body.latin.size, color: C.text.secondary.hex });
     expect([title.props.numberOfLines, artist.props.numberOfLines]).toEqual([undefined, undefined]);
-    expect(view.r.root.findAll((n) => n.type === 'Image')).toHaveLength(0);
+    expect(view.r.root.findAll((n) => String(n.type) === 'Image')).toHaveLength(0);
     view.unmount();
   });
 
