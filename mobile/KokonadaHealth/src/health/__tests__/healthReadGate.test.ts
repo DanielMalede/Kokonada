@@ -71,7 +71,7 @@ describe('healthReadGate (C-P5-7, C-P6-4)', () => {
   it.each([
     ['no account', () => configureHealthReadGate({ kv: device().kv }), null],
     ['no store bound', () => configureHealthReadGate({ kv: null }), A],
-    ['a store that throws', () => configureHealthReadGate({ kv: { getString: () => { throw new Error('locked'); }, set: () => {} } }), A],
+    ['a store that throws', () => configureHealthReadGate({ kv: { getString: () => { throw new Error('locked'); } } }), A],
   ])('fails closed with %s', (_label, setup, uid) => {
     setup();
     expect(healthReadAllowed(uid as string | null, 'other')).toBe(false);
