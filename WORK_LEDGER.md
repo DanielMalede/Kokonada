@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-01
 
 ### M02
-- task: `own:b2b3-round3-records` (own)
-- title: Design v2 B2/B3 round-3 records: DEC-194 items 136 (already on main) to 141, DEC-202 (round-3 forks under DEC-142 and the reviewers' errata), DEC-201's errata row no longer adopts RA-110, and the round-3 TASKS rows
-- branch: `docs/b2b3-round3-records`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/decisions/DEC-202.md`, `docs/design-v2/decisions/DEC-203.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `own:v2-onb-contract` (own)
+- title: Design v2 B1 G7 onboarding contract C8 (PR-ONB)
+- branch: `feat/v2-onb-contract`
+- paths: `mobile/KokonadaHealth/src/onboarding/accountOnboarding.ts`, `mobile/KokonadaHealth/src/onboarding/__tests__/accountOnboarding.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c8Onboarding.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-12-01
 
 ### M03
 - task: `own:ra1-heart-discovery-cache` (own)
@@ -157,13 +157,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-29
 
 ### M11
-- task: `own:v2-seams` (own)
-- title: Design v2 seams (PR-SEAMS): P1's navigation contract and leaf hooks, the type-only app ports, the i18n catalogs and the lab page scene group
-- branch: `feat/v2-seams`
-- paths: `mobile/KokonadaHealth/src/pages/P1/navigation/contract.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/useScreenFocus.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/useChromeRects.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/__tests__/**`, `mobile/KokonadaHealth/src/app/ports/**`, `mobile/KokonadaHealth/src/i18n/catalog.en.ts`, `mobile/KokonadaHealth/src/i18n/catalog.he.ts`, `mobile/KokonadaHealth/src/i18n/__tests__/**`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/pages.ts`, `mobile/KokonadaHealth/src/design/lab/scenes.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/sceneGroups.test.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/pagesSceneGroup.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertPagesBoundary.test.ts`
+- task: `own:records-items-152-157` (own)
+- title: Design v2 records: DEC-194 items 152 to 157 (the owner's rounds 41 to 44), DEC-204 (the B2 and B3 re-affirmation errata under DEC-142: P4 under item 143, P5 under item 157), and the re-affirmation rows
+- branch: `docs/records-152-157`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-204.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`, `docs/design-v2/decisions/DEC-039.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/registry/CMP-018.md`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-11-29
 
 ### M12
 - task: `own:v2-socket-contracts` (own)
