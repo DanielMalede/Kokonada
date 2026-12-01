@@ -33,7 +33,6 @@ const LOGOS = {
 function mount(props: Partial<NowPlayingStripProps> = {}, face: Face = 'dark') {
   const all: NowPlayingStripProps = {
     cover: { uri: 'https://i.scdn.co/image/synthetic' },
-    coverLabel: 'Cover art',
     title: 'Song',
     secondLine: 'Artist',
     fallback: { title: 'Untitled song', artist: 'Unknown artist' },
@@ -79,6 +78,17 @@ describe('NowPlayingStrip', () => {
     const meta = view.r.root.findByType(TrackMeta);
     expect([meta.props.variant, meta.props.title, meta.props.artist, meta.props.onTitlePress]).toEqual(['strip', 'Song', 'Artist', undefined]);
     expect(flat(view.byId('.meta'))).toMatchObject({ flex: 1, marginStart: BASE.spacing['4'] });
+    view.unmount();
+  });
+
+  // D333-1: row 1 is one TalkBack stop (the button, named by the caller); row 2 is two (the logo image and the LinkBack).
+  it('row 1 has exactly one accessible node, the button; row 2 has two, the logo and the LinkBack', () => {
+    const view = mount();
+    const accessibleIn = (n: Node) => n.findAll((x) => isHost(x) && x.props.accessible === true);
+    expect(accessibleIn(view.byId('.open')).map((n) => n.props.testID)).toEqual(['strip.open']);
+    expect(accessibleIn(view.byId('.credit')).map((n) => n.props.testID)).toEqual(['strip.attribution.logo', 'linkBack']);
+    const cover = view.r.root.findByType(CoverArt);
+    expect([cover.props.decorative, cover.props.accessibilityLabel]).toEqual([true, undefined]);
     view.unmount();
   });
 

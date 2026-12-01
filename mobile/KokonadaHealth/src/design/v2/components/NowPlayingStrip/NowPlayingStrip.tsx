@@ -6,7 +6,7 @@
 //   · An opaque plate in color.<face>.ground, the full width, padding spacing 3 (8): no hairline, no card, no radius, so
 //     the logo never sits on the field (X2).
 //   · Row 1, at least row.min (56): CoverArt at 48 (cover.strip is planned; target.min stands in, UI-454), spacing 4
-//     (12), then TrackMeta's strip variant. The whole row is one button named by the caller (strip.a11y with its state,
+//     (12), then TrackMeta's strip variant. The cover is decorative there (D333-1): the row is one TalkBack stop. The whole row is one button named by the caller (strip.a11y with its state,
 //     strip.hint) that opens P3, single-flight (RA-92): onOpen returns the push, and until it settles, resolved or
 //     rejected, further presses do nothing.
 //   · Row 2, at least target.min (48): AttributionSlot .s at the start and LinkBack at the end. The LinkBack is the
@@ -26,8 +26,6 @@ import { TrackMeta } from '../TrackMeta/TrackMeta.tsx';
 
 export interface NowPlayingStripProps {
   readonly cover: CoverSource;
-  /** playing.cover.a11y, or coverRetrying.a11y. */
-  readonly coverLabel: string;
   readonly title: string | null;
   /** The artist, or the state's line (strip.paused, strip.disconnected, strip.endOfSet, strip.coverFailed). */
   readonly secondLine: string | null;
@@ -45,7 +43,7 @@ export interface NowPlayingStripProps {
 }
 
 export function NowPlayingStrip(props: NowPlayingStripProps) {
-  const { cover, coverLabel, title, secondLine, fallback, script, accessibilityLabel, accessibilityHint, onOpen, attribution, linkBack, testID = 'strip' } = props;
+  const { cover, title, secondLine, fallback, script, accessibilityLabel, accessibilityHint, onOpen, attribution, linkBack, testID = 'strip' } = props;
   const tokens = useTokens();
   const { focused, onFocus, onBlur } = useFocused();
   const inFlight = useRef(false);
@@ -69,7 +67,7 @@ export function NowPlayingStrip(props: NowPlayingStripProps) {
         accessibilityHint={accessibilityHint}
         style={[styles.row, { minHeight: tokens.base.row.min }]}
       >
-        <CoverArt cover={cover} side={tokens.base.target.min} accessibilityLabel={coverLabel} testID={`${testID}.cover`} />
+        <CoverArt cover={cover} side={tokens.base.target.min} decorative testID={`${testID}.cover`} />
         <View testID={`${testID}.meta`} style={[styles.meta, { marginStart: tokens.base.spacing['4'] }]}>
           <TrackMeta title={title} artist={secondLine} fallback={fallback} script={script} variant="strip" testID={`${testID}.trackMeta`} />
         </View>
