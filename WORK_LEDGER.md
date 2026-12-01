@@ -94,13 +94,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-22
 
 ### M04
-- task: `BE-245` (TASKS)
-- title: PR-A: the DEC-047 Garmin music fence (closed by default): quarantine at ingest and a VitalSample read filter
-- branch: `fix/be245-garmin-fence`
-- paths: `backend/app/services/wearable/garminMusicFence.js`, `backend/app/services/wearable/garminIngest.js`, `backend/app/services/wearable/metricStore.js`, `backend/app/services/biosonic/baselines.js`, `backend/app/workers/dailyAnalysis.worker.js`, `backend/tests/garminMusicFence.unit.test.js`, `backend/tests/garminMusicFence.integration.test.js`, `backend/tests/garminMusicFence.structural.test.js`, `backend/tests/art9GateClass.structural.test.js`, `backend/tests/garminConsentVersionGate.test.js`, `backend/tests/garminFutureCap.integration.test.js`, `backend/tests/garminIngest.test.js`, `backend/tests/garminIngestConsentGate.integration.test.js`, `backend/tests/garminLocationExclusion.test.js`, `backend/tests/garminRetentionFilter.integration.test.js`, `backend/tests/garminVitalSample.integration.test.js`, `backend/tests/garminWebhook.integration.test.js`, `backend/tests/healthStoreConsentVersionGate.test.js`, `backend/tests/integrations.test.js`, `backend/tests/integrationsConsentGate.test.js`, `backend/tests/shadow.garminHrvIdentity.integration.test.js`, `backend/tests/shadow.garminHrvNightIdentity.integration.test.js`, `backend/tests/shadow.garminWebhookSeam.integration.test.js`, `backend/tests/metricStore.test.js`, `backend/tests/baselines.test.js`, `backend/tests/dailyAnalysis.worker.test.js`, `backend/tests/coldBaselineParity.integration.test.js`, `docs/adr/0018-garmin-music-fence.md`, `docs/adr/README.md`, `TASKS.md`, `backend/app/controllers/integrationsController.js`
+- task: `own:v2-f10-design-fixes` (own)
+- title: Design v2 F10: the designer's rulings of 2026-12-01 on the built components: Button height and ui.label, ProgressText reserved line and inline mode, ReservedSlot lines2x, person.svg, ConnectionBanner action row, PagerDots crossfade, StatusMark kind, sheet.hairline, EmotionListSheet row focus, Sheet focus RA-11 to RA-14 (UI-430 to UI-433, UI-435 to UI-438)
+- branch: `feat/v2-f10-design-fixes`
+- paths: `mobile/KokonadaHealth/src/design/v2/components/Button/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressText/**`, `mobile/KokonadaHealth/src/design/v2/components/ReservedSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/AiDisclosure/**`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/**`, `mobile/KokonadaHealth/src/design/v2/components/PagerDots/**`, `mobile/KokonadaHealth/src/design/v2/components/StatusMark/**`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/**`, `mobile/KokonadaHealth/src/design/v2/components/EmotionListSheet/**`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/**`, `mobile/KokonadaHealth/src/design/v2/components/InlineNotice/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/**`, `mobile/KokonadaHealth/src/design/v2/components/Heading/**`, `design-tokens/icons/person.svg`, `design-tokens/direction.abyss.tokens.json`, `mobile/KokonadaHealth/src/design/v2/tokens/**`, `mobile/KokonadaHealth/src/__tests__/shadow.chromeSheetFocus.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-22
+- started: 2026-12-01
 
 ### M05
 - task: `OPS-230` (TASKS)
