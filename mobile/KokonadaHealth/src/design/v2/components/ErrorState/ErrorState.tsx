@@ -52,7 +52,7 @@ export function ErrorState({ title, retry, close, script, tier, testID = 'errorS
   return (
     <Animated.View testID={testID} style={[styles.fill, { paddingHorizontal: direction.layout.gutter, paddingBottom: base.spacing['7'], opacity }]}>
       <View testID={`${testID}.message`} style={styles.message}>
-        <StatusMark size="m" testID={`${testID}.glyph`} />
+        <StatusMark kind="notice" size="m" testID={`${testID}.glyph`} />
         <View testID={`${testID}.titleBox`} style={[styles.stretch, { marginTop: base.spacing['5'] }]}>
           <Heading script={script} level="title" align="center" focusOnMount testID={`${testID}.title`}>
             {title}

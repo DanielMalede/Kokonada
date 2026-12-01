@@ -39,7 +39,7 @@ export function AiDisclosure({ copy, script, labTag, testID = 'aiDisclosure' }: 
   const words = copy(AI_DISCLOSURE_KEY);
   return (
     <View testID={testID} style={styles.row}>
-      <StatusMark size="xs" line={{ role: 'legal', script }} testID={`${testID}.glyph`} />
+      <StatusMark kind="notice" size="xs" line={{ role: 'legal', script }} testID={`${testID}.glyph`} />
       <View testID={`${testID}.column`} style={[styles.column, { marginStart: tokens.base.spacing['3'] }]}>
         {words == null || words.trim() === '' ? (
           <ReservedSlot kind="heldCopy" id={AI_DISCLOSURE_KEY} role="legal" script={script} lines={AI_DISCLOSURE_LINES[script]} tag={labTag} testID={`${testID}.held`} />
