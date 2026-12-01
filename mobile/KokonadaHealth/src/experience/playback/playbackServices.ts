@@ -13,7 +13,6 @@ import { playbackErrorStore } from './playbackErrorStore';
 import { generationStatusStore } from '../generate/generationStatusStore';
 import { liveModeStore } from '../generate/liveModeStore';
 import { ingestNoticeStore } from '../../state/warm/ingestNoticeStore';
-import { fireHaptic } from '../../design/haptics';
 
 // App-level bootstrap: constructs the session → socket → player → orchestrator
 // graph and wires them together. This is the on-device glue; every component it
@@ -67,7 +66,8 @@ export const kokoSocket = new KokonadaSocket({
     const e = store.getState().emotion;
     return { taps: e.taps, textPrompt: e.textPrompt, activity: e.activity };
   },
-  onPlaylist: (payload) => { generationStatusStore.getState().settle(); playbackErrorStore.getState().clear(); fireHaptic('success'); void orchestrator.handlePlaylist(payload); },
+  // (C-P3-2, RA-55; R2, P2-I A; RA-120) No haptic on any playlist_ready: the commit haptic is SessionPort's own.
+  onPlaylist: (payload) => { generationStatusStore.getState().settle(); playbackErrorStore.getState().clear(); void orchestrator.handlePlaylist(payload); },
   // C4: the socket records the epoch it opened under. C5 (B1 P1 charter:291): it reports an end only for
   // that session, and the clear is scoped to it, so an end the session already ran is not run again and a
   // newer session (a sign-in meanwhile) is never touched. A missing token is not an end (RA-7).
