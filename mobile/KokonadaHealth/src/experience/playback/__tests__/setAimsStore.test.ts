@@ -56,12 +56,13 @@ describe('C-P4-2 · sanitizeSetAims (closed shape, fail closed)', () => {
     ['a non-boolean flag is false', { cadenceLocked: 'yes' }, { cadenceLocked: false }],
     ['a confidenceWord outside the key alphabet is null', { confidenceWord: '<b>' }, { confidenceWord: null }],
   ])('%s', (_l, over, want) => {
-    const got = sanitizeSetAims({ ...MUSIC_ONLY, ...over }) as Record<string, unknown>;
+    const got = sanitizeSetAims({ ...MUSIC_ONLY, ...over }) as unknown as Record<string, unknown>;
     for (const [k, v] of Object.entries(want)) expect(got[k]).toBe(v);
   });
 
   it('a missing shapedByReadings is read as shaped (fail closed): no scalar survives', () => {
-    const { shapedByReadings: _drop, ...rest } = MUSIC_ONLY;
+    const rest: Record<string, unknown> = { ...MUSIC_ONLY };
+    delete rest.shapedByReadings;
     const got = sanitizeSetAims(rest)!;
     expect(got.shapedByReadings).toBe(true);
     expect(got).not.toHaveProperty('energyCeiling');
