@@ -106,7 +106,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `MB-277` (TASKS)
 - title: The socket's pending request is stamped with its epoch and never re-sent on another account's socket (SA330-1)
 - branch: `fix/mb277-socket-epoch`
-- paths: `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReplaceFor.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/socket.test.ts`, `TASKS.md`
+- paths: `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReplaceFor.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/socket.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketEpochResend.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-01
