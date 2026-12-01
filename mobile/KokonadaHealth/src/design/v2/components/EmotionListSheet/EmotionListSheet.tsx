@@ -3,7 +3,8 @@
 //
 //   · The title (list.title) is a header that takes TalkBack's focus when the sheet opens. Then one row per place, each a
 //     button of at least row.min (56), its label in ui.body, text.primary, start-aligned, never capped. Then Close
-//     (list.close), a text Button. The rows scroll when they do not fit (font 2.0).
+//     (list.close), a text Button. The rows scroll when they do not fit (font 2.0): the list takes the panel's shrink
+//     below the top inset (#329's RA-1).
 //   · A row hands its point to the caller's onPlace: the same callback, under the same 3-point cap, as a tap (RA-128). The
 //     sheet sends, keeps and emits nothing (RA-39), and stays open until the caller closes it.
 //   · Close, back and a tap on the scrim call onClose. Back closes the sheet before anything else (RA-153, the Sheet's
@@ -37,15 +38,16 @@ export interface EmotionListSheetProps {
   readonly onClose: () => void;
   readonly script: TextScript;
   readonly tier: MotionTier;
+  readonly topInset?: number;
   readonly bottomInset?: number;
   readonly testID?: string;
 }
 
-export function EmotionListSheet({ visible, title, closeLabel, items, onPlace, onClose, script, tier, bottomInset, testID = 'emotionList' }: EmotionListSheetProps) {
+export function EmotionListSheet({ visible, title, closeLabel, items, onPlace, onClose, script, tier, topInset, bottomInset, testID = 'emotionList' }: EmotionListSheetProps) {
   const tokens = useTokens();
   const { base } = tokens;
   return (
-    <Sheet visible={visible} onClose={onClose} tier={tier} bottomInset={bottomInset} testID={`${testID}.sheet`}>
+    <Sheet visible={visible} onClose={onClose} tier={tier} topInset={topInset} bottomInset={bottomInset} testID={`${testID}.sheet`}>
       <Heading script={script} level="title" focusOnMount testID={`${testID}.title`}>
         {title}
       </Heading>
@@ -73,7 +75,7 @@ export function EmotionListSheet({ visible, title, closeLabel, items, onPlace, o
 }
 
 const styles = StyleSheet.create({
-  list: { flexGrow: 0 },
+  list: { flexGrow: 0, flexShrink: 1 },
   row: { justifyContent: 'center' },
   close: { alignItems: 'flex-end' },
 });

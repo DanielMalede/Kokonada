@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, BackHandler, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Modal, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -96,19 +96,30 @@ describe('EmotionListSheet', () => {
     view.unmount();
   });
 
-  it('back closes the sheet first (RA-153): its handler calls onClose and consumes the press', () => {
-    const handlers: (() => boolean | null | undefined)[] = [];
-    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, h) => {
-      handlers.push(h as () => boolean);
-      return { remove: () => handlers.splice(handlers.indexOf(h as () => boolean), 1) };
-    });
+  it('back closes the sheet first (RA-153): the sheet’s Modal takes the back request and calls onClose', () => {
     const onClose = jest.fn();
     const view = mount(OPEN({ onClose }));
-    expect(handlers).toHaveLength(1);
-    expect(handlers[0]()).toBe(true);
+    act(() => view.r.root.findByType(Modal).props.onRequestClose());
     expect(onClose).toHaveBeenCalledTimes(1);
     view.unmount();
-    expect(handlers).toHaveLength(0);
+  });
+
+  it('reopened during its fade-out, the title takes TalkBack’s focus again (#329 RA-8)', () => {
+    const send = AccessibilityInfo.sendAccessibilityEvent as unknown as jest.Mock;
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    const tree = (visible: boolean) => (
+      <DirectionProvider direction="abyss" face="dark">
+        <EmotionListSheet {...OPEN({ visible })} />
+      </DirectionProvider>
+    );
+    act(() => {
+      r = ReactTestRenderer.create(tree(true));
+    });
+    act(() => r.update(tree(false))); // still mounted: the native-driver fade-out never ends under jest
+    send.mockClear();
+    act(() => r.update(tree(true)));
+    expect(send.mock.calls.map((c) => c[1])).toEqual(['focus']);
+    act(() => r.unmount());
   });
 
   it('closed: nothing drawn', () => {
