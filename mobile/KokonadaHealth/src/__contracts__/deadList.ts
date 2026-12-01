@@ -11,7 +11,6 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/auth/auth.ts', name: 'googleStep', row: 'MB-227' },
   { file: 'src/auth/auth.ts', name: 'isLoggedIn', row: 'OPS-429' },
   { file: 'src/auth/auth.ts', name: 'signOut', row: 'MB-018' },
-  { file: 'src/auth/currentUser.ts', name: 'getSessionUid', row: 'MB-227' },
   { file: 'src/design/accentInk.ts', name: 'accentInkFor', row: 'OPS-430' },
   { file: 'src/design/contrast.ts', name: 'flatten', row: 'OPS-431' },
   { file: 'src/design/contrast.ts', name: 'passesAA', row: 'OPS-431' },
@@ -249,5 +248,7 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/pages/P1/navigation/useChromeRects.ts', name: 'useChromeRects', row: 'UI-360' },
   { file: 'src/pages/P1/navigation/useScreenFocus.ts', name: 'ScreenFocusContext', row: 'UI-360' },
   { file: 'src/pages/P1/navigation/useScreenFocus.ts', name: 'useScreenFocus', row: 'UI-360' },
+  { file: 'src/prodBootstrap.ts', name: 'completeSignIn', row: 'MB-291' },
+  { file: 'src/prodBootstrap.ts', name: 'startAppLocalFirst', row: 'MB-290' },
   { file: 'src/state/hot/laneCommit.ts', name: 'smoothTowards', row: 'OPS-435' },
 ];
