@@ -1,0 +1,150 @@
+import React from 'react';
+import { Animated, I18nManager, StyleSheet } from 'react-native';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
+import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
+import { fontFace } from '../../../typeface/faces.ts';
+import { Button, type ButtonProps } from '../Button.tsx';
+
+// Button (F10 group D), the three untinted variants (R3: only CommitCTA is tinted):
+//   · ink: text.primary fill, the label in text.onInk (P1 A.1 item 10, Continue);
+//   · secondary: no fill, a button.keyline keyline (P1 A.4 item 6, Close);
+//   · text: no fill and no keyline (P10 §1 item 1, Skip).
+// ink and secondary are as wide as their column, at least cta.height tall at cta.radius (one CTA radius, UI-337), ui.cta;
+// text is its label's width, at least target.min each way, ui.body. Heights are minimums (R6), labels never capped. No
+// disabled state (R9) and no spinner (R5): busy ignores presses and tells TalkBack, with no visual change. A press scales
+// it to cta.pressScale over motion.press, and not at all at the still tier. Focus by keyboard or D-pad draws the ring.
+
+type Node = ReactTestRenderer.ReactTestInstance;
+const flat = (n: Node) => StyleSheet.flatten(n.props.style) ?? {};
+const isHost = (n: Node) => typeof n.type === 'string';
+const T = DIRECTIONS.abyss;
+
+const base = (p: Partial<ButtonProps> = {}): ButtonProps => ({ label: 'Continue', variant: 'ink', script: 'latin', tier: 'full', onPress: jest.fn(), ...p });
+
+function mount(props: ButtonProps, face: Face = 'dark') {
+  let r!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    r = ReactTestRenderer.create(
+      <DirectionProvider direction="abyss" face={face}>
+        <Button {...props} />
+      </DirectionProvider>,
+    );
+  });
+  const id = props.testID ?? 'button';
+  const byId = (sub: string) => r.root.find((n) => isHost(n) && n.props.testID === `${id}${sub}`);
+  const all = (sub: string) => r.root.findAll((n) => isHost(n) && n.props.testID === `${id}${sub}`);
+  const pressable = () => r.root.find((n) => !isHost(n) && n.props.testID === id && typeof n.props.onPress === 'function');
+  const call = (name: string) => act(() => pressable().props[name]());
+  return { r, byId, all, call, unmount: () => act(() => r.unmount()) };
+}
+
+afterEach(() => jest.restoreAllMocks());
+
+describe('Button: the variants', () => {
+  it.each(['dark', 'light'] as const)('%s ink: text.primary fill, ui.cta in text.onInk, as wide as the column, cta.height at cta.radius', (face) => {
+    const view = mount(base(), face);
+    expect(flat(view.byId(''))).toMatchObject({ alignSelf: 'stretch', minHeight: BASE.cta.height, borderRadius: BASE.cta.radius, backgroundColor: T.color[face].text.primary.hex, alignItems: 'center', justifyContent: 'center' });
+    expect(flat(view.byId('')).borderWidth).toBeUndefined();
+    const t = BASE.type.ui.cta.latin;
+    expect(flat(view.byId('.label'))).toMatchObject({ ...fontFace(BASE.type.face.ui, t.weight), fontSize: t.size, lineHeight: t.lineHeight, color: T.color[face].text.onInk.hex, textAlign: 'center' });
+    view.unmount();
+  });
+
+  it.each(['dark', 'light'] as const)('%s secondary: no fill, the button.keyline width in its colour token, ui.cta in text.primary', (face) => {
+    const view = mount(base({ variant: 'secondary', label: 'Close' }), face);
+    const s = flat(view.byId(''));
+    expect(s).toMatchObject({ alignSelf: 'stretch', minHeight: BASE.cta.height, borderRadius: BASE.cta.radius, borderWidth: T.button.keyline, borderColor: T.color[face].button.keyline.hex });
+    expect(s.backgroundColor).toBeUndefined();
+    expect(flat(view.byId('.label')).color).toBe(T.color[face].text.primary.hex);
+    view.unmount();
+  });
+
+  it.each(['dark', 'light'] as const)('%s text: no fill and no keyline, its label’s own width, at least target.min each way, ui.body in text.primary', (face) => {
+    const view = mount(base({ variant: 'text', label: 'Skip', script: 'hebrew' }), face);
+    const s = flat(view.byId(''));
+    expect(s).toMatchObject({ alignSelf: 'flex-start', minHeight: BASE.target.min, minWidth: BASE.target.min });
+    expect([s.backgroundColor, s.borderWidth]).toEqual([undefined, undefined]);
+    const t = BASE.type.ui.body.hebrew;
+    expect(flat(view.byId('.label'))).toMatchObject({ ...fontFace(BASE.type.face.ui, t.weight), fontSize: t.size, lineHeight: t.lineHeight, color: T.color[face].text.primary.hex });
+    view.unmount();
+  });
+
+  it.each(['ink', 'secondary', 'text'] as const)('%s: heights are minimums and the label is never capped (font 2.0 grows it, R6)', (variant) => {
+    const view = mount(base({ variant }));
+    expect(flat(view.byId('')).height).toBeUndefined();
+    const label = view.byId('.label');
+    for (const prop of ['numberOfLines', 'adjustsFontSizeToFit', 'maxFontSizeMultiplier', 'ellipsizeMode']) expect([prop, label.props[prop]]).toEqual([prop, undefined]);
+    expect(label.props.children).toBe('Continue');
+    view.unmount();
+  });
+});
+
+describe('Button: behaviour', () => {
+  it('the button role and the label as its name; a press calls onPress once', () => {
+    const onPress = jest.fn();
+    const view = mount(base({ onPress, accessibilityHint: 'Leaves the app.' }));
+    const root = view.byId('');
+    expect([root.props.accessibilityRole, root.props.accessibilityLabel, root.props.accessibilityHint]).toEqual(['button', 'Continue', 'Leaves the app.']);
+    view.call('onPress');
+    expect(onPress).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('busy: presses are ignored and TalkBack hears busy; nothing looks different and nothing is disabled (R9)', () => {
+    const onPress = jest.fn();
+    const idle = mount(base({ onPress }));
+    const idleStyle = flat(idle.byId(''));
+    idle.unmount();
+    const view = mount(base({ onPress, busy: true }));
+    view.call('onPress');
+    expect(onPress).not.toHaveBeenCalled();
+    expect(view.byId('').props.accessibilityState).toEqual({ busy: true });
+    expect(flat(view.byId(''))).toEqual(idleStyle);
+    for (const n of view.r.root.findAll(isHost)) expect([n.props.testID, n.props.disabled, n.props.accessibilityState?.disabled]).toEqual([n.props.testID, undefined, undefined]);
+    view.unmount();
+  });
+
+  it('a press scales it to cta.pressScale over motion.press and back; at the still tier it does not move', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    const full = mount(base());
+    full.call('onPressIn');
+    full.call('onPressOut');
+    expect(timing.mock.calls.map(([, c]) => [c.toValue, c.duration])).toEqual([[T.cta.pressScale, BASE.motion.press.duration], [1, BASE.motion.press.duration]]);
+    full.unmount();
+    timing.mockClear();
+    const still = mount(base({ tier: 'still' }));
+    still.call('onPressIn');
+    still.call('onPressOut');
+    expect(timing).not.toHaveBeenCalled();
+    still.unmount();
+  });
+
+  it.each(['ink', 'secondary', 'text'] as const)('%s: keyboard or D-pad focus draws the ring around its shape, blur removes it', (variant) => {
+    const view = mount(base({ variant }), 'light');
+    expect(view.all('.focusRing')).toEqual([]);
+    view.call('onFocus');
+    const out = BASE.focus.offset + BASE.focus.width;
+    const radius = variant === 'text' ? T.radius.xs : BASE.cta.radius;
+    expect(flat(view.byId('.focusRing'))).toMatchObject({ borderWidth: BASE.focus.width, borderColor: T.color.light.focus.hex, top: -out, left: -out, right: -out, bottom: -out, borderRadius: radius + out });
+    view.call('onBlur');
+    expect(view.all('.focusRing')).toEqual([]);
+    view.unmount();
+  });
+
+  it('mirrors with the page: no side is named, no direction set', () => {
+    for (const rtl of [false, true]) {
+      jest.replaceProperty(I18nManager, 'isRTL', rtl);
+      for (const variant of ['ink', 'secondary', 'text'] as const) {
+        const view = mount(base({ variant, script: 'hebrew', label: 'המשך' }));
+        view.call('onFocus');
+        for (const n of view.r.root.findAll(isHost)) {
+          const s = flat(n);
+          expect([variant, n.props.testID, s.direction, s.marginLeft, s.marginRight, s.paddingLeft, s.paddingRight, s.left === s.right]).toEqual([variant, n.props.testID, undefined, undefined, undefined, undefined, undefined, true]);
+        }
+        view.unmount();
+      }
+      jest.restoreAllMocks();
+    }
+  });
+});
