@@ -1,6 +1,5 @@
 import { PlaybackQueue, type QueueTrack } from './playbackQueue';
 import type { MoreLikeThisOutcome } from '../../app/ports/playback';
-import type { SessionStart } from '../../app/ports/session';
 
 // The playback conductor. Owns the queue, drives the Spotify controller, and keeps
 // its model reconciled with the native truth. All fragile edges are handled here:
@@ -454,9 +453,23 @@ export class PlaybackOrchestrator {
 // (r3, E-P3-3; RA-158, RA-78, UI-354) PlaybackPort.moreLikeThis, the pure core the Spotify adapter wraps.
 // `request()` delegates to SessionPort's commit, so the item-119 gate (P2's C-P2-3) covers it, and it never
 // emits request_playlist itself. It is single-flight and always resolves an outcome P3 can draw.
+// The structural shape of SessionPort's `SessionStart` that this core reads. It is declared here, not imported
+// from src/app/ports/session.ts: that port type-imports the v2 Plate components, and this module ships in v1,
+// so the import would put them in the shipped graph QA-116 scans. shadow.p3MoreOutcome pins, at compile time,
+// that SessionPort['commit'] is assignable to MoreLikeThisDeps['commit'].
+export type SessionStartLike =
+  | { readonly kind: 'started' }
+  | { readonly kind: 'latched' }
+  | {
+      readonly kind: 'failed';
+      readonly failure:
+        | { readonly source: 'server'; readonly reason: string }
+        | { readonly source: 'client'; readonly kind: 'offline' | 'timeout' | 'withdrawalOwed' | 'abandoned' };
+    };
+
 export interface MoreLikeThisDeps {
   /** SessionPort.commit. */
-  commit: () => Promise<SessionStart>;
+  commit: () => Promise<SessionStartLike>;
   /** The last item of the current set is the one on screen. */
   endOfSet: () => boolean;
   /** (RA-78) The cold lane still holds, byte-equal, the intent that produced the set (the adapter's check). */
@@ -464,7 +477,7 @@ export interface MoreLikeThisDeps {
 }
 
 /** SessionPort's answer as P3 draws it. `latched` is a start already in flight (P2 generating): one latch. */
-export function moreOutcomeOf(start: SessionStart): MoreLikeThisOutcome {
+export function moreOutcomeOf(start: SessionStartLike): MoreLikeThisOutcome {
   if (start.kind !== 'failed') return { kind: 'started' };
   const f = start.failure;
   if (f.source === 'client') {

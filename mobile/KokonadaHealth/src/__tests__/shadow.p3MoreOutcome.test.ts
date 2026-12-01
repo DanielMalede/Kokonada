@@ -7,8 +7,12 @@
 // adapter will wrap, `createMoreLikeThis`, with SessionPort's real `SessionStart` shapes.
 export {};
 
-import { createMoreLikeThis } from '../experience/playback/playbackOrchestrator';
-import type { SessionStart } from '../app/ports/session';
+import { createMoreLikeThis, type MoreLikeThisDeps } from '../experience/playback/playbackOrchestrator';
+import type { SessionPort, SessionStart } from '../app/ports/session';
+
+// Compile-time pin: SessionPort's real commit fits the core's structural `commit` (tsc fails on drift).
+type Assignable<T extends U, U> = T;
+export type CommitFits = Assignable<SessionPort['commit'], MoreLikeThisDeps['commit']>;
 
 const sessionThat = (result: SessionStart) => ({ commit: jest.fn(async () => result) });
 const view = { endOfSet: () => true, intentMatches: () => true };
