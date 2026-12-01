@@ -85,13 +85,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-28
 
 ### M03
-- task: `own:ra1-heart-discovery-cache` (own)
-- title: BE-231 RA-1: a per-user discovery cache disc:bio:<userId>, refreshed only by user-driven events; the heart branch reads it only and sends no Spotify discovery request
-- branch: `fix/ra1-heart-discovery-cache`
-- paths: `backend/app/sockets/biometricHandler.js`, `backend/app/services/discovery/discoveryCache.js`, `backend/app/utils/userRedisPurge.js`, `backend/app/services/privacy/spotifyErasure.js`, `backend/tests/discoveryCache.test.js`, `backend/tests/discoveryHealthEgress.test.js`, `backend/tests/discoveryHealthEgress.structural.test.js`, `backend/tests/biometricHandler.pipeline.test.js`, `backend/tests/heartConsentGate.integration.test.js`, `backend/tests/userRedisPurge.test.js`, `backend/tests/spotifyDisconnectErasure.integration.test.js`, `backend/tests/sessionHealthDeclarations.test.js`, `backend/tests/consentWithdrawalSessionHealth.integration.test.js`, `backend/tests/shadow.generationFaultReply.test.js`, `backend/tests/youtubeEgressSeam.integration.test.js`, `docs/PRIVACY_DECLARATIONS.md`, `TASKS.md`, `backend/tests/shadow.discoveryRefreshStorm.test.js`
+- task: `own:v2-netp-contracts` (own)
+- title: Design v2 B2 G7 network contracts C-P3-4 and C-P7-2 (PR-NETP)
+- branch: `feat/v2-netp-contracts`
+- paths: `mobile/KokonadaHealth/src/net/playlistReady.ts`, `mobile/KokonadaHealth/src/net/__tests__/playlistReady.test.ts`, `mobile/KokonadaHealth/src/experience/pulse/pulseApi.ts`, `mobile/KokonadaHealth/src/experience/pulse/pulseStateStore.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseApi.test.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseStateStore.test.ts`, `mobile/KokonadaHealth/src/net/apiClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/apiClient.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-22
+- started: 2026-12-01
 
 ### M04
 - task: `BE-245` (TASKS)
