@@ -21,7 +21,8 @@ import com.facebook.react.modules.i18nmanager.I18nUtil
 // carries it. It is opened by an explicit intent with launch arguments (adb, the capture harness),
 // never by a deep link, and it is a thin adapter: every argument is checked in JS (params.ts,
 // protocol.ts), and the names it shares with JS are pinned by nativeContract.test.ts.
-//   · launch:    string extras -> initial prop "labArgs"; the names of any other extras ->
+//   · launch:    the "dir" extra -> the layout direction, before React starts (RA-48);
+//                string extras -> initial prop "labArgs"; the names of any other extras ->
 //                "nonStringKeys" (refused in JS); PowerManager.isPowerSaveMode -> "powerSave"
 //   · onNewIntent: the same split -> device event "labCommand" { args, nonStringKeys }
 //   · a power-save change -> device event "labPowerSave" { powerSave }
@@ -31,10 +32,14 @@ class DesignLabActivity : ReactActivity() {
   override fun getMainComponentName(): String = "KokonadaLab"
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    // F-13: the device captures are Hebrew, right to left. Set before React starts so the first
-    // layout is already mirrored. The preference belongs to the lab package alone.
-    I18nUtil.instance.allowRTL(this, true)
-    I18nUtil.instance.forceRTL(this, true)
+    // The direction, set before React starts so the first layout is already the asked one (RA-48):
+    // right to left unless the launch's "dir" extra says "ltr" (F-13's default). JS refuses any other
+    // value and any READY laid out against it. Left to right also stops allowing RTL, so an RTL device
+    // locale cannot turn it back. The preference belongs to the lab package alone, and every capture
+    // launch force-stops the lab first (am start -S), so React reads it fresh.
+    val rtl = intent?.getStringExtra("dir") != "ltr"
+    I18nUtil.instance.allowRTL(this, rtl)
+    I18nUtil.instance.forceRTL(this, rtl)
     super.onCreate(savedInstanceState)
     reactHost?.addReactInstanceEventListener(reactReady)
   }
