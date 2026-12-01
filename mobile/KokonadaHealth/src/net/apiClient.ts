@@ -12,7 +12,7 @@ import { BACKEND_URL } from '../health/config';
 // 429, inside the hold) while the session is still held: the caller keeps the person signed in.
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | { ok: false; status?: number; sessionKept?: true; code?: string; error: string };
+  | { ok: false; status?: number; sessionKept?: true; code?: string; malformed?: true; error: string };
 
 type Method = 'GET' | 'POST' | 'DELETE' | 'PUT';
 
@@ -89,10 +89,14 @@ export class ApiClient {
     type Attempt = { status: number; ok: boolean; read: () => Promise<{ parsed: boolean; data: unknown }> };
 
     // One attempt, bounded end to end: the response and, when it is read, its body.
+    // RA-406: the status a response arrived with, so a 403 whose body outlasts the deadline stays a 403.
+    let arrived: number | null = null;
     const attempt = (token: string | null, retried = false): Promise<Attempt | 'network'> => withDeadline(timeoutMs, async (signal) => {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = `Bearer ${token}`;
+      arrived = null;
       const res = await fetchImpl(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+      arrived = res.status;
       let read: Promise<{ parsed: boolean; data: unknown }> | null = null;
       const readOnce = () => {
         read ??= Promise.resolve().then(() => res.json()).then((data) => ({ parsed: true, data }), () => ({ parsed: false, data: undefined }));
@@ -101,7 +105,9 @@ export class ApiClient {
       // C-P7-2 (RA-73): a 403's body is read too, so its typed code reaches the caller.
       if (res.ok || res.status === 403 || (retried && res.status === 401)) await readOnce(); // inside the deadline
       return { status: res.status, ok: res.ok, read: readOnce };
-    }).catch(() => 'network' as const);
+    }).catch((): Attempt | 'network' => (arrived === 403
+      ? { status: 403, ok: false, read: async () => ({ parsed: false, data: undefined }) }
+      : 'network'));
 
     // RA-2 (#320): the epoch of the session this request is sent under, read before it is sent.
     const sentEpoch = session?.sessionEpoch();
@@ -137,7 +143,8 @@ export class ApiClient {
     if (!res.ok) return { ok: false, status: res.status, error: `request failed (${res.status})` };
 
     const answer = await res.read();
-    return answer.parsed ? { ok: true, data: answer.data as T } : { ok: false, error: 'invalid response body' };
+    // RA-401: flagged, so a caller tells an unparseable 200 from a transport failure without the string.
+    return answer.parsed ? { ok: true, data: answer.data as T } : { ok: false, malformed: true, error: 'invalid response body' };
   }
 }
 
