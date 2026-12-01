@@ -7,9 +7,13 @@
 //   · Drawn as it is: never tinted, dimmed, transformed or scaled on press, and never faded in. fadeDuration is 0 because
 //     Android's Image fades every new source in over 300 ms by default, which would be an animated opacity on the art; a
 //     track change swaps it in one frame. Nothing here reaches Animated or Reanimated (b2Closure.test.ts).
+//   · Never cropped (CA333-1; CMP-012, Spotify: "Don't crop the artwork in any way"): resizeMode contain, so art that is
+//     not square is letterboxed on surface2, the frame's own fill.
 //   · 'retrying' and 'none' show the media.note placeholder: the note glyph on surface2 in the same square. No spinner.
 //   · With onPress it is an image link (P3: the item page, DEC-193): the link role with the caller's label and hint, and
-//     the focus ring as its only press feedback. Without, it is one image node named by the caller.
+//     the focus ring as its only press feedback. Without, it is one image node named by the caller; decorative inside a
+//     control that carries the name (the strip's row 1, D333-1), it is no TalkBack stop at all: not accessible, its
+//     descendants hidden, no label.
 
 import React from 'react';
 import { Image, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
@@ -24,15 +28,17 @@ export interface CoverArtProps {
   readonly cover: CoverSource;
   /** The square's side in dp. */
   readonly side: number;
-  /** playing.cover.a11y, or coverRetrying.a11y while it retries. */
-  readonly accessibilityLabel: string;
+  /** playing.cover.a11y, or coverRetrying.a11y while it retries; none when decorative. */
+  readonly accessibilityLabel?: string;
+  /** Inside a control that is named already (the strip's row 1): no TalkBack stop of its own. */
+  readonly decorative?: boolean;
   readonly accessibilityHint?: string;
   /** The item page (DEC-193); absent on the strip and in rows, where the row is the control. */
   readonly onPress?: () => void;
   readonly testID?: string;
 }
 
-export function CoverArt({ cover, side, accessibilityLabel, accessibilityHint, onPress, testID = 'coverArt' }: CoverArtProps) {
+export function CoverArt({ cover, side, accessibilityLabel, accessibilityHint, decorative = false, onPress, testID = 'coverArt' }: CoverArtProps) {
   const tokens = useTokens();
   const { width } = useWindowDimensions();
   const { focused, onFocus, onBlur } = useFocused();
@@ -41,15 +47,22 @@ export function CoverArt({ cover, side, accessibilityLabel, accessibilityHint, o
   const frame = (
     <View
       testID={`${testID}.frame`}
-      style={[styles.frame, { width: side, height: side, borderRadius: radius }, typeof cover === 'string' && { backgroundColor: tokens.color.surface2.hex }]}
+      style={[styles.frame, { width: side, height: side, borderRadius: radius, backgroundColor: tokens.color.surface2.hex }]}
     >
       {typeof cover === 'string' ? (
         <Icon name="note" size="m" tone="secondary" testID={`${testID}.placeholder`} />
       ) : (
-        <Image testID={`${testID}.image`} source={{ uri: cover.uri }} fadeDuration={0} resizeMode="cover" style={{ width: side, height: side }} />
+        <Image testID={`${testID}.image`} source={{ uri: cover.uri }} fadeDuration={0} resizeMode="contain" style={{ width: side, height: side }} />
       )}
     </View>
   );
+  if (decorative) {
+    return (
+      <View testID={testID} accessible={false} importantForAccessibility="no-hide-descendants" style={styles.self}>
+        {frame}
+      </View>
+    );
+  }
   if (onPress === undefined) {
     return (
       <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel} style={styles.self}>

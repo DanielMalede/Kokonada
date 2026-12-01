@@ -55,11 +55,32 @@ describe('CoverArt', () => {
       jest.replaceProperty(I18nManager, 'isRTL', rtl);
       const view = mount({});
       const img = view.byId('.image');
-      expect([rtl, img.props.fadeDuration, img.props.tintColor, flat(img).opacity, flat(img).transform, flat(img).tintColor, img.props.resizeMode]).toEqual([rtl, 0, undefined, undefined, undefined, undefined, 'cover']);
+      expect([rtl, img.props.fadeDuration, img.props.tintColor, flat(img).opacity, flat(img).transform, flat(img).tintColor, img.props.resizeMode]).toEqual([rtl, 0, undefined, undefined, undefined, undefined, 'contain']);
       expect([flat(view.byId('.frame')).opacity, flat(view.byId('.frame')).transform]).toEqual([undefined, undefined]);
       view.unmount();
       jest.restoreAllMocks();
     }
+  });
+
+  // CA333-1 (CMP-012; Spotify: "Don't crop the artwork in any way"): art that is not square is letterboxed, never cropped.
+  it('a non-square cover is drawn whole: contain in the square box, the bars on surface2, nothing cropped or stretched', () => {
+    const wide = { uri: 'https://i.scdn.co/image/synthetic-wide' };
+    const view = mount({ cover: wide, side: 200 });
+    const img = view.byId('.image');
+    expect([img.props.source, img.props.resizeMode]).toEqual([wide, 'contain']);
+    expect(flat(img)).toMatchObject({ width: 200, height: 200 });
+    expect(flat(view.byId('.frame'))).toMatchObject({ width: 200, height: 200, backgroundColor: T.color.dark.surface2.hex });
+    view.unmount();
+  });
+
+  // D333-1: inside a control that carries the name (the strip's row 1), the cover is decorative: no TalkBack stop of its own.
+  it('decorative: not accessible, its descendants hidden, no label, nothing pressable', () => {
+    const view = mount({ decorative: true, accessibilityLabel: undefined });
+    const root = view.byId('');
+    expect([root.props.accessible, root.props.importantForAccessibility, root.props.accessibilityLabel, root.props.accessibilityRole]).toEqual([false, 'no-hide-descendants', undefined, undefined]);
+    expect(view.r.root.findAll((n) => isHost(n) && n.props.accessible === true)).toHaveLength(0);
+    expect(view.r.root.findAll((n) => typeof n.props.onPress === 'function')).toHaveLength(0);
+    view.unmount();
   });
 
   it.each(['retrying', 'none'] as const)('%s: the media.note placeholder on surface2 in the same square, no image and no spinner', (cover) => {
