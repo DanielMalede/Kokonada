@@ -25,8 +25,20 @@ export interface IconSource {
 }
 
 export const ICONS = {
+  // The nav's Archive tab (P1 §2, charter §3 "Nav labels and icons"): a dial with its hands, the sessions behind. Proposed
+  // by the chrome lane (PR-F10-B1b); the designer locks its geometry at G8 (UI-371).
+  archive: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'ring', centre: [12, 12], r: 9 },
+      { kind: 'polyline', points: [[12, 7], [12, 12], [15.5, 14]] },
+    ],
+  },
   // The TopBar's back on a pushed screen (P1 §2): it points to the start, so it mirrors.
   back: { grid: 24, mirrorInRtl: true, shapes: [{ kind: 'polyline', points: [[15, 5], [8, 12], [15, 19]] }] },
+  // The nav's Body tab (P1 §2): one pulse line. Proposed by the chrome lane; the designer locks it at G8 (UI-371).
+  body: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[3, 12], [8, 12], [10, 7], [14, 17], [16, 12], [21, 12]] }] },
   // The ticked box (P1 A.1 item 9, P11 S.1 item 4).
   check: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[5, 12.5], [9.5, 17], [19, 7.5]] }] },
   // A modal's and the reader's Close (P1 §2, §B.1).
@@ -55,6 +67,16 @@ export const ICONS = {
     shapes: [
       { kind: 'ring', centre: [12, 8], r: 3.5 },
       { kind: 'arc', centre: [12, 20], r: 7 },
+    ],
+  },
+  // The nav's Session tab (P1 §2): the plate with one point at its lower right (the designer's round-1 note). Proposed by
+  // the chrome lane; the designer locks it at G8 (UI-371).
+  session: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'ring', centre: [12, 12], r: 9 },
+      { kind: 'dot', centre: [15.5, 15.5], r: 1.5 },
     ],
   },
 } as const satisfies Record<string, IconSource>;
