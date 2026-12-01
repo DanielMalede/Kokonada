@@ -4,7 +4,8 @@
 //   · It fills the content inside the gutter. The message is centred in the space: the notice glyph (StatusMark, icon.m 24,
 //     text.secondary), 16, then the title in ui.title, centred and keeping its alignment as it wraps (L7), a header that
 //     takes TalkBack's focus once when it mounts. The actions sit at the bottom: "Try again" (an ink Button) always, then
-//     "Close" (a text Button) on a modal or pushed page. The TopBar, strip and nav around a tab's error are the shell's.
+//     "Close" (a text Button at its own width) on a modal or pushed page, both 56 tall (P1 §6 Targets "error buttons 56";
+//     the designer's ruling 4): one rhythm at the bottom, in thumb reach. The TopBar, strip and nav around a tab's error are the shell's.
 //   · Catalog copy only (RA-24, QA-121): every word is the caller's, and it takes no error and no message, so an
 //     Error.message has no way in.
 //   · It fades in over motion.respond, or motion.fadeReduced at the still tier (P1 §4), on the native driver.
@@ -63,7 +64,7 @@ export function ErrorState({ title, retry, close, script, tier, testID = 'errorS
         <Button variant="ink" label={retry.label} onPress={retry.onPress} script={script} tier={tier} testID={`${testID}.retry`} />
         {close !== undefined && (
           <View style={styles.centre}>
-            <Button variant="text" label={close.label} onPress={close.onPress} script={script} tier={tier} testID={`${testID}.close`} />
+            <Button variant="text" height="cta" label={close.label} onPress={close.onPress} script={script} tier={tier} testID={`${testID}.close`} />
           </View>
         )}
       </View>
