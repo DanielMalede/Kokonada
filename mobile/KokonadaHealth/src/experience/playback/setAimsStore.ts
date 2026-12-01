@@ -32,7 +32,8 @@ const WORD = /^[A-Za-z][A-Za-z0-9.]{0,63}$/;
 
 const own = (o: object, k: string): unknown =>
   (Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined);
-const word = (v: unknown): string | null => (typeof v === 'string' && WORD.test(v) ? v : null);
+// (#336 audit, RA-5) The pattern admits Object.prototype members, so those are refused by name.
+const word = (v: unknown): string | null => (typeof v === 'string' && WORD.test(v) && !(v in Object.prototype) ? v : null);
 
 export function sanitizeSetAims(raw: unknown): SetAims | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;

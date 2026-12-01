@@ -35,6 +35,8 @@ describe('C-P4-2 · the receipt keeps its codes', () => {
     ['a null targetBpm (heart or Live set) stays null', { targetBpm: null }, { targetBpm: null }],
     ['a whyKey with characters outside the key alphabet is null', { whyKey: '__proto__' }, { whyKey: null }],
     ['a whyKey that is not a string is null', { whyKey: 7 }, { whyKey: null }],
+    ['(audit RA-5) a whyKey naming an Object.prototype member is null', { whyKey: 'constructor' }, { whyKey: null }],
+    ['(audit RA-5) a whyKey of toString is null', { whyKey: 'toString' }, { whyKey: null }],
     ['a watch activity is kept', { activitySource: 'watch' }, { activitySource: 'watch' }],
     ['a note activity is kept', { activitySource: 'note' }, { activitySource: 'note' }],
     ['an unknown activity source is null', { activitySource: 'guess' }, { activitySource: null }],

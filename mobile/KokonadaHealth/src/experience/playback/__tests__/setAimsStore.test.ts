@@ -55,6 +55,8 @@ describe('C-P4-2 · sanitizeSetAims (closed shape, fail closed)', () => {
     ['an unknown tempoBand is null', { tempoBand: 'fast' }, { tempoBand: null }],
     ['a non-boolean flag is false', { cadenceLocked: 'yes' }, { cadenceLocked: false }],
     ['a confidenceWord outside the key alphabet is null', { confidenceWord: '<b>' }, { confidenceWord: null }],
+    ['(audit RA-5) a confidenceWord naming an Object.prototype member is null', { confidenceWord: 'toString' }, { confidenceWord: null }],
+    ['(audit RA-5) a liveSource of constructor is null', { liveSource: 'constructor' }, { liveSource: null }],
   ])('%s', (_l, over, want) => {
     const got = sanitizeSetAims({ ...MUSIC_ONLY, ...over }) as unknown as Record<string, unknown>;
     for (const [k, v] of Object.entries(want)) expect(got[k]).toBe(v);

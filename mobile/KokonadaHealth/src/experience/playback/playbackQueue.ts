@@ -29,9 +29,11 @@ export interface ReceiptCodes {
   activitySource: 'chip' | 'watch' | 'note' | null;
 }
 
-// A key the page looks up in its closed Map (P4 `receipt.why.<key>`): letters, digits and dots, never a
-// prototype name, which the leading letter and the absence of '_' exclude.
+// A key the page looks up in its closed Map (P4 `receipt.why.<key>`): letters, digits and dots. The pattern
+// alone admits Object.prototype members (`constructor`, `toString`), so those are refused by name too
+// (#336 audit, RA-5): a plain-object lookup on the page could otherwise return a function.
 const CODE_KEY = /^[A-Za-z][A-Za-z0-9.]{0,63}$/;
+const isCodeKey = (v: string): boolean => CODE_KEY.test(v) && !(v in Object.prototype);
 
 function own(o: object, k: string): unknown {
   return Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined;
@@ -48,7 +50,7 @@ function sanitizeCodes(c: unknown): ReceiptCodes | null {
     kind: kind === 'discovery' ? 'discovery' : null,
     basis: basis === 'mood' || basis === 'heart' ? basis : null,
     targetBpm: typeof bpm === 'number' && Number.isFinite(bpm) ? bpm : null,
-    whyKey: typeof why === 'string' && CODE_KEY.test(why) ? why : null,
+    whyKey: typeof why === 'string' && isCodeKey(why) ? why : null,
     activitySource: activity === 'chip' || activity === 'watch' || activity === 'note' ? activity : null,
   };
 }
