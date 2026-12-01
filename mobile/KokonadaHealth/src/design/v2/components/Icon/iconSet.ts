@@ -109,7 +109,8 @@ export const ICONS = {
       { kind: 'arc', centre: [12, 20], r: 7 },
     ],
   },
-  // Transport's play, on the ink disc (P3 §2 item 13): the subset has no filled shape, so it is a stroked triangle.
+  // Transport's play, on the ink disc (P3 §2 item 13): the subset fills only a dot, never a polygon, so it is a stroked
+  // triangle; the designer judges its weight on the 64 disc at G8-6 (D333-3, UI-371).
   // Proposed by the B2 lane; the designer locks it at G8.
   play: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[8, 5], [19, 12], [8, 19], [8, 5]] }] },
   // Transport's previous (P3 §2 item 13): always LTR, never mirrored. Proposed by the B2 lane; the designer locks it at G8.
