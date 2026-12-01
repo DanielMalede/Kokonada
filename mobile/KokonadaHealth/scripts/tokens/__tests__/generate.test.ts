@@ -265,7 +265,7 @@ describe('buildTokenModel: the F1 gaps', () => {
 
   it('Abyss holds the keylines, the radii from its own scale, the notice, the pager’s dots and the field', () => {
     expect(abyss.button).toEqual({ keyline: 1.5 });
-    expect(abyss.sheet).toEqual({ radius: 28 });
+    expect(abyss.sheet).toEqual({ radius: 28, hairline: 1 });
     expect(abyss.dialog).toEqual({ radius: 20 });
     expect(abyss.notice).toEqual({ border: 1, radius: 14, padding: { horizontal: 16, vertical: 12 }, iconGap: 12 });
     expect(abyss.pager).toEqual({ dot: 6, activeWidth: 16, gap: 8 });
@@ -276,6 +276,11 @@ describe('buildTokenModel: the F1 gaps', () => {
       abyss.radius.m,
       abyss.radius.m,
     ]);
+  });
+
+  it('sheet.hairline (the designer’s ruling 3, UI-434) is a literal that equals base topBar.hairline, so the two never drift (a cross-file alias waits on the generator, UI-464)', () => {
+    expect(abyss.sheet.hairline).toBe(model.base.topBar.hairline);
+    expect(model.base.topBar.hairline).toBe(1);
   });
 
   it.each(['dark', 'light'])('Abyss %s: each new colour role is the token the ledger names', (face) => {

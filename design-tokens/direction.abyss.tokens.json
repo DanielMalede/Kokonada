@@ -288,7 +288,8 @@
   },
   "sheet": {
     "$extensions": {"com.kokonada":{"lock":"designer"}},
-    "radius": {"$type":"dimension","$value":"{radius.xl}"}
+    "radius": {"$type":"dimension","$value":"{radius.xl}"},
+    "hairline": {"$type":"dimension","$value":{"value":1,"unit":"px"}}
   },
   "dialog": {
     "$extensions": {"com.kokonada":{"lock":"designer"}},

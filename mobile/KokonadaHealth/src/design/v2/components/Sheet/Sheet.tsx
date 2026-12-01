@@ -4,8 +4,8 @@
 //     and navigation bars, edge to edge). On Android that is a separate window, so TalkBack's swipe order stays inside the
 //     sheet and never reaches the page beneath (#329's RA-3; accessibilityViewIsModal is iOS-only and is not relied on).
 //   · Abyss has no elevation (R9): a color.scrim layer over the page at the token's own alpha, and at the bottom a panel of
-//     surface1 with a topBar.hairline line in line.hairline along its top edge (a sheet.hairline token is the designer's
-//     to rule, UI-434) and sheet.radius on its top corners, in the content.maxWidth column, inside the gutter, clearing
+//     surface1 with a sheet.hairline (1 dp) line in line.hairline along its top edge (the designer's ruling 3, UI-434: its
+//     own token, never another component's) and sheet.radius on its top corners, in the content.maxWidth column, inside the gutter, clearing
 //     the bottom inset. The layer clears the top inset, and the panel shrinks to fit below it, so a long list scrolls
 //     inside it instead of running off the top of the screen (RA-1).
 //   · Back closes it first (RA-153): the Modal's back request calls onClose. A tap on the scrim closes it too; the scrim is
@@ -80,7 +80,7 @@ export function Sheet({ visible, onClose, tier, topInset = 0, bottomInset = 0, c
             {
               maxWidth: base.content.maxWidth,
               backgroundColor: color.surface1.hex,
-              borderTopWidth: base.topBar.hairline,
+              borderTopWidth: direction.sheet.hairline,
               borderTopColor: color.line.hairline.hex,
               borderTopLeftRadius: radius,
               borderTopRightRadius: radius,
