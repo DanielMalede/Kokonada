@@ -261,6 +261,7 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/health/mapToBackend.ts', name: 'summarizeSleep', row: 'OPS-434' },
   { file: 'src/net/playlistReady.ts', name: 'parsePlaylistReady', row: 'MB-322' },
   { file: 'src/net/serverWait.ts', name: 'WaitHold', row: 'MB-227' },
+  { file: 'src/onboarding/accountOnboarding.ts', name: 'createAccountOnboarding', row: 'MB-310' },
   { file: 'src/pages/P1/navigation/useChromeRects.ts', name: 'ChromeRectsContext', row: 'UI-360' },
   { file: 'src/pages/P1/navigation/useChromeRects.ts', name: 'useChromeRects', row: 'UI-360' },
   { file: 'src/pages/P1/navigation/useScreenFocus.ts', name: 'ScreenFocusContext', row: 'UI-360' },
