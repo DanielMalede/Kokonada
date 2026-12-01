@@ -1,6 +1,5 @@
 import type { ApiResult } from '../net/apiClient';
 import type { ConsentStatus } from './consentApi';
-import type { LiveHrSession } from './liveHr';
 
 // H2 (DT-6) — the health lane: the ONE gate in front of the live-HR feed. The feed covers the
 // whr_ mint (getWatchToken), the BLE scan (BleManager), the Health Connect REST fallback
@@ -8,7 +7,8 @@ import type { LiveHrSession } from './liveHr';
 // every signed-in user with no consent and no wearable check, and threw the session handle away,
 // so nothing could ever stop it (not logout, not a consent withdrawal).
 //
-// The gate opens only when BOTH hold, read in this order:
+// The gate opens only when ALL hold, read in this order:
+//   0. the health-read gate (C-P5-7): no owed withdrawal for this account — no request at all if one is;
 //   1. the account's wearable opt-in (no network — so a mood-only user makes ZERO requests);
 //   2. a FRESH server read of the Art.9 grant: granted && !staleVersion — the lasting form of the
 //      consent sheet's ready | granted_ack (the sheet's own state is per-sheet and transient).
@@ -34,16 +34,47 @@ import type { LiveHrSession } from './liveHr';
 //     changing the answer: evaluate() still reports whether Art.9 processing is open, because the
 //     boot Health Connect sync keys off that, not off the live-HR preference. A switch that cannot
 //     be read counts as off.
+//
+// C-P2-4 (PR #340; RA-61, item 124, DEC-203 AG4-B3-11 A):
+//   • the lane publishes an observable verdict: open, closed{withdrawn|stale|noOptIn} or unknown.
+//     `open` means ARMED: the opt-in ∧ a current grant from a fresh GET ∧ the health-read gate,
+//     whether or not anything is being sent. An owed withdrawal reads as closed{withdrawn} with no
+//     request, and never ends the opt-in (the server said nothing);
+//   • reading is split from sending: an armed lane's feed reads on the phone and sends only while the
+//     push demand is true. setPushDemand is the composition root's, and the demand is the lane's only
+//     reason to send. A 403 consent_* from a push closes the feed and re-reads the grant;
+//   • oneShot() (a heart press) reads once, only while armed and the gate is open; it sends nothing.
 
 export const isCurrentGrant = (s: ConsentStatus | null | undefined): boolean =>
   !!s && s.granted === true && s.staleVersion === false;
+
+export type LaneVerdict =
+  | { state: 'open' }
+  | { state: 'closed'; reason: 'withdrawn' | 'stale' | 'noOptIn' }
+  | { state: 'unknown' };
+
+/** What the lane needs of a running feed. */
+export interface LaneSession {
+  stop(): void;
+  /** The push demand may have changed. */
+  demandChanged?(): void;
+  /** A second 401 in a row: pushes stopped until the demand turns off. */
+  pushRefused?(): boolean;
+}
+
+/** What the lane hands a feed it starts (C-P2-4). */
+export interface LaneFeedControl {
+  pushDemand(): boolean;
+  onConsentClosed(): void;
+  onPushRefused(): void;
+}
 
 export interface HealthLaneDeps {
   /** Did THIS account opt into the wearable path? Must not touch the network. */
   hasWearableOptIn(): Promise<boolean>;
   fetchConsentStatus(): Promise<ApiResult<ConsentStatus>>;
   /** Start the live feed; `isActive` turns false the moment the lane is stopped. */
-  startFeed(isActive: () => boolean): Promise<LiveHrSession | null>;
+  startFeed(isActive: () => boolean, feed: LaneFeedControl): Promise<LaneSession | null>;
   /** Wipe the live reading (warmStore.liveHr + source). */
   clearFeed(): void;
   clearWatchToken(): Promise<void>;
@@ -52,6 +83,10 @@ export interface HealthLaneDeps {
   /** The server says no Art.9 grant is on file (a withdrawal, made on this phone or another): the
    *  account's wearable opt-in on this phone ends with it (compliance B5). */
   forgetWearableOptIn?(): void;
+  /** The health-read gate for the signed-in account, `other` kind (C-P5-7). Absent: open. */
+  readAllowed?(): boolean;
+  /** The heart press's one reading (strap fresh, else Health Connect within the limit). */
+  oneShot?(): Promise<number | null>;
 }
 
 export interface HealthLane {
@@ -63,6 +98,14 @@ export interface HealthLane {
   /** Stop the feed and wipe the reading; `forgetToken` also clears the cached whr_ token. */
   stop(o?: { forgetToken?: boolean }): Promise<void>;
   status(): 'idle' | 'running';
+  verdict(): LaneVerdict;
+  subscribe(listener: (v: LaneVerdict) => void): () => void;
+  /** The composition root's single writer (C-P2-3; the interim demand until then, MB-250). */
+  setPushDemand(on: boolean): void;
+  pushDemand(): boolean;
+  pushRefused(): boolean;
+  /** A heart press: one reading while armed, else null. Sends nothing. */
+  oneShot(): Promise<number | null>;
 }
 
 async function quietly(fn: () => unknown): Promise<void> {
@@ -70,7 +113,10 @@ async function quietly(fn: () => unknown): Promise<void> {
 }
 
 export function createHealthLane(deps: HealthLaneDeps): HealthLane {
-  let session: LiveHrSession | null = null;
+  let session: LaneSession | null = null;
+  let verdict: LaneVerdict = { state: 'unknown' };
+  const listeners = new Set<(v: LaneVerdict) => void>();
+  let demand = false;
   // Bumped by every stop(). An evaluation remembers the era it was REQUESTED in (not the one its
   // deferred work starts in), so a stop() that lands in between still voids it.
   let stopEra = 0;
@@ -82,6 +128,22 @@ export function createHealthLane(deps: HealthLaneDeps): HealthLane {
   // process start (an earlier process, or the pre-H2 boot, may have minted one) and whenever a
   // feed start may mint; false once it has been forgotten.
   let leftoverCredential = true;
+
+  function publish(next: LaneVerdict): void {
+    if (JSON.stringify(next) === JSON.stringify(verdict)) return;
+    verdict = next;
+    for (const l of [...listeners]) {
+      try { l(next); } catch { /* one listener never breaks the lane */ }
+    }
+  }
+
+  function readAllowed(): boolean {
+    try {
+      return deps.readAllowed ? deps.readAllowed() === true : true;
+    } catch {
+      return false; // an unreadable gate is a closed gate
+    }
+  }
 
   async function forgetCredential(): Promise<void> {
     leftoverCredential = false;
@@ -98,17 +160,22 @@ export function createHealthLane(deps: HealthLaneDeps): HealthLane {
   }
 
   // 'closed' is a definitive answer (no opt-in, or the server says the grant is not current), and
-  // 'no-grant' the definitive answer that no grant is on file at all; 'unknown' is anything that
-  // failed to answer (a throw, offline, 401, a refused read).
-  async function gate(): Promise<'open' | 'closed' | 'no-grant' | 'unknown'> {
+  // 'no-grant' the definitive answer that no grant is on file at all; 'owed' the health-read gate
+  // closed (an owed withdrawal) before any request; 'unknown' is anything that failed to answer (a
+  // throw, offline, 401, a refused read).
+  type Gate = { kind: 'open' | 'closed' | 'no-grant' | 'owed' | 'unknown'; verdict: LaneVerdict };
+  async function gate(): Promise<Gate> {
     try {
-      if ((await deps.hasWearableOptIn()) !== true) return 'closed';
+      if (!readAllowed()) return { kind: 'owed', verdict: { state: 'closed', reason: 'withdrawn' } };
+      if ((await deps.hasWearableOptIn()) !== true) return { kind: 'closed', verdict: { state: 'closed', reason: 'noOptIn' } };
       const res = await deps.fetchConsentStatus();
-      if (!res.ok) return 'unknown';
-      if (isCurrentGrant(res.data)) return 'open';
-      return res.data?.granted === false ? 'no-grant' : 'closed';
+      if (!res.ok) return { kind: 'unknown', verdict: { state: 'unknown' } };
+      if (isCurrentGrant(res.data)) return { kind: 'open', verdict: { state: 'open' } };
+      return res.data?.granted === false
+        ? { kind: 'no-grant', verdict: { state: 'closed', reason: 'withdrawn' } }
+        : { kind: 'closed', verdict: { state: 'closed', reason: 'stale' } };
     } catch {
-      return 'unknown';
+      return { kind: 'unknown', verdict: { state: 'unknown' } };
     }
   }
 
@@ -123,13 +190,14 @@ export function createHealthLane(deps: HealthLaneDeps): HealthLane {
   async function run(requestedIn: number, allowStart: boolean): Promise<boolean> {
     const voided = () => requestedIn !== stopEra;
     if (voided()) return false; // stopped before the work began: not even a consent read
-    const verdict = await gate();
+    const answer = await gate();
     if (voided()) return false; // a voided answer may belong to the previous account: act on none of it
+    publish(answer.verdict);
 
-    if (verdict !== 'open') {
-      if (verdict === 'no-grant') await quietly(() => deps.forgetWearableOptIn?.());
+    if (answer.kind !== 'open') {
+      if (answer.kind === 'no-grant') await quietly(() => deps.forgetWearableOptIn?.());
       if (session) await closeFeed(true);
-      else if (verdict !== 'unknown' && leftoverCredential) await forgetCredential();
+      else if (answer.kind !== 'unknown' && leftoverCredential) await forgetCredential();
       return false;
     }
     if (switchedOff()) {
@@ -142,7 +210,16 @@ export function createHealthLane(deps: HealthLaneDeps): HealthLane {
     const current = () => gen === feedGen;
     leftoverCredential = true; // the start may mint one
     try {
-      const started = await deps.startFeed(current);
+      const started = await deps.startFeed(current, {
+        pushDemand: () => current() && demand,
+        // A 403 consent_* from a push: this feed closes, the credential goes, and a fresh read of the
+        // grant sets the verdict. Nothing restarts from here. An older feed's 403 is ignored.
+        onConsentClosed: () => {
+          if (!current()) return;
+          void closeFeed(true).then(() => evaluate({ allowStart: false })).catch(() => undefined);
+        },
+        onPushRefused: () => { /* read through pushRefused() */ },
+      });
       if (!current()) {
         if (started) await quietly(() => started.stop());
         return false;
@@ -173,8 +250,32 @@ export function createHealthLane(deps: HealthLaneDeps): HealthLane {
   async function stop(o: { forgetToken?: boolean } = {}): Promise<void> {
     stopEra += 1;
     inflight = null; // the voided evaluation must not swallow the next one (e.g. the next sign-in)
+    publish({ state: 'unknown' }); // no answer holds for whoever signs in next
     await closeFeed(o.forgetToken === true);
   }
 
-  return { evaluate, stop, status: () => (session ? 'running' : 'idle') };
+  function setPushDemand(on: boolean): void {
+    const next = on === true;
+    if (next === demand) return;
+    demand = next;
+    const running = session;
+    if (running) { try { running.demandChanged?.(); } catch { /* the feed reads the demand live anyway */ } }
+  }
+
+  async function oneShot(): Promise<number | null> {
+    if (verdict.state !== 'open' || !readAllowed() || !deps.oneShot) return null;
+    try { return await deps.oneShot(); } catch { return null; }
+  }
+
+  return {
+    evaluate,
+    stop,
+    status: () => (session ? 'running' : 'idle'),
+    verdict: () => verdict,
+    subscribe: (l) => { listeners.add(l); return () => { listeners.delete(l); }; },
+    setPushDemand,
+    pushDemand: () => demand,
+    pushRefused: () => { try { return session?.pushRefused?.() === true; } catch { return false; } },
+    oneShot,
+  };
 }
