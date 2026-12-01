@@ -8,6 +8,8 @@ import { LabMotionPortsContext } from '../scenes/FieldScene';
 import { drawnFaces } from './__fixtures__/drawnFaces';
 // SCENES reaches FieldView, whose fieldImage.tsx reads Skia's FilterMode on load: the setup stub lacks it (__fixtures__/skiaHeadless.ts).
 jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
+// Jest's asset stub has no intrinsic size; the F10 H14 scene draws the Google images through this module (f10/googleImages.ts).
+jest.mock('../f10/googleImages', () => require('./__fixtures__/googleImages').googleImagesFixture());
 
 // MB-085. READY waits for every probe a scene DECLARES. A scene that renders fewer would stall
 // READY forever, and one that renders more would be refused at runtime, so the declaration and

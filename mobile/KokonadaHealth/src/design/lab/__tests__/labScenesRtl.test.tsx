@@ -48,6 +48,13 @@ jest.mock('../../v2/components/Well/Well', () => ({ Well: ({ children }: { child
 // inset on both sides, and their own suites pin that they name no side and set no direction.
 jest.mock('../../v2/components/InlineNotice/InlineNotice', () => ({ InlineNotice: () => null }));
 jest.mock('../../v2/components/LegalReader/LegalReader', () => ({ LegalReader: () => null }));
+// And the F10 component scenes' bodies (G8): each draws one component's states, which mirror with the page by design, as
+// G8 captures them. They are stubbed to nothing; the stage they sit on (its probe, its column with the same inset on both
+// sides, its caption) is laid out here, and f10Scenes.test.tsx pins each body to the component it draws.
+jest.mock('../f10/F10Scenes', () => {
+  const { F10_ITEMS } = jest.requireActual('../f10/f10Ids');
+  return { F10_BODIES: Object.fromEntries(F10_ITEMS.map(({ id }: { id: string }) => [id, () => null])) };
+});
 
 import { FONT_PROBES_TEST_ID } from '../FontProbes';
 import { LabRoot } from '../LabRoot';
@@ -149,7 +156,7 @@ afterEach(() => {
 });
 
 it('has cases: every scene component of the catalogue', () => {
-  expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene']);
+  expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'F10Scene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene']);
 });
 
 describe.each([...BY_COMPONENT.entries()])('%s (%s)', (_name, scene) => {

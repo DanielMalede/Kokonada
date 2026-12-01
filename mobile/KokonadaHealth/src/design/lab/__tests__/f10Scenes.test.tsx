@@ -1,0 +1,132 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import React from 'react';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import * as V2 from '../../v2/components';
+import { F10_ITEMS, F10_PRE_334, F10_SCRIPTS, f10Scene, f10SceneId } from '../f10/f10Ids';
+import { ProbeRegistry } from '../probe/Probe';
+import { SCENE_GROUPS, SCENE_GROUP_FACES, SCENES } from '../scenes';
+import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../scenes/FieldScene';
+import { F10_SCENES } from '../sceneGroups/f10';
+// SCENES reaches FieldView, whose fieldImage.tsx reads Skia's FilterMode on load: the setup stub lacks it (__fixtures__/skiaHeadless.ts).
+jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
+// Jest's asset stub has no intrinsic size; the F10 H14 scene draws the Google images through this module (f10/googleImages.ts).
+jest.mock('../f10/googleImages', () => require('./__fixtures__/googleImages').googleImagesFixture());
+
+// The G8 lab scenes for the F10 B1 components (the designer's capture plan of 2026-12-01, §7): one scene per component,
+// C01 to C12 (the controls) and H01 to H15 (the chrome and legal parts), each `f10.abyss.<face>.<item>.<script>`. Each
+// scene draws its component through its public props only, with the lab's own words (never a catalog's), at the tier
+// the motion policy gives on the device's settings, which it reports for READY, as the field's policy scenes do.
+
+const CATALOGUE: ReadonlyArray<readonly [string, keyof typeof V2]> = [
+  ['c01', 'Icon'], ['c02', 'Button'], ['c03', 'IconButton'], ['c04', 'Text'], ['c05', 'Heading'], ['c06', 'Link'],
+  ['c07', 'TextField'], ['c08', 'Checkbox'], ['c09', 'ReservedSlot'], ['c10', 'ProgressText'], ['c11', 'Announcer'],
+  ['c12', 'ScreenFrame'],
+  ['h01', 'NavBar'], ['h02', 'NavItem'], ['h03', 'TopBar'], ['h04', 'Avatar'], ['h05', 'ConnectionBanner'], ['h06', 'StatusMark'],
+  ['h07', 'ErrorState'], ['h08', 'LegalLinks'], ['h09', 'VoiceText'], ['h10', 'AiDisclosure'], ['h11', 'PagerDots'],
+  ['h12', 'Sheet'], ['h13', 'EmotionListSheet'], ['h14', 'GoogleSignInButton'], ['h15', 'AppleSignInSlot'],
+];
+
+const answered = (on: boolean) => ({ read: () => Promise.resolve(on), subscribe: () => () => {} });
+const ports = (reduceMotion: boolean, powerSave: boolean) => ({ reduceMotion: answered(reduceMotion), powerSave: answered(powerSave) });
+
+async function mount(id: string, p = ports(false, false)) {
+  const facts: SceneFacts[] = [];
+  const Scene = SCENES[id].Component;
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = ReactTestRenderer.create(
+      <ProbeRegistry onMeasure={() => {}}>
+        <SceneFactsContext.Provider value={(f) => facts.push(f)}>
+          <LabMotionPortsContext.Provider value={p}>
+            <Scene clock={{ t: { value: 0 } } as never} t={0} params={{ run: 'r', scene: id, clock: 'fixed', t: 0, stepMs: 0, frames: 1 }} />
+          </LabMotionPortsContext.Provider>
+        </SceneFactsContext.Provider>
+      </ProbeRegistry>,
+    );
+  });
+  return { tree, facts };
+}
+
+describe('the F10 scene group', () => {
+  it('is its own group, on both faces', () => {
+    expect(SCENE_GROUP_FACES.f10).toEqual(['dark', 'light']);
+    expect(SCENE_GROUPS.f10).toBe(F10_SCENES);
+  });
+
+  it('names the 27 items of the capture plan, in order, each with the component it draws', () => {
+    expect(F10_ITEMS.map((i) => [i.id, i.component])).toEqual(CATALOGUE);
+  });
+
+  it('has one scene per item, face and script: 108 ids, each in the catalogue', () => {
+    const ids = ['dark', 'light'].flatMap((face) => F10_ITEMS.flatMap((i) => F10_SCRIPTS.map((s) => `f10.abyss.${face}.${i.id}.${s}`)));
+    expect(Object.keys(F10_SCENES).sort()).toEqual([...ids].sort());
+    expect(ids).toHaveLength(108);
+    for (const id of ids) expect(SCENES[id]).toBe(F10_SCENES[id]);
+  });
+
+  it('reads its face, item and script from the id, and refuses any other id', () => {
+    expect(f10Scene(f10SceneId('light', 'h05', 'hebrew'))).toEqual({ face: 'light', item: 'h05', script: 'hebrew' });
+    expect(() => f10Scene('f10.abyss.dark.h99.latin')).toThrow(/not a lab F10 scene/);
+    expect(() => f10Scene('parts.abyss.dark.notice.latin')).toThrow(/not a lab F10 scene/);
+  });
+
+  // #334 (the designer's rulings of 2026-12-01) changes these components' props or drawing: a capture of their scenes
+  // before it lands is marked pre-#334 in the capture's sidecar and owed again after it.
+  it('marks the items whose components #334 changes, and those composed of them', () => {
+    expect([...F10_PRE_334].sort()).toEqual(['c02', 'c09', 'c10', 'h05', 'h06', 'h07', 'h10', 'h11', 'h12', 'h13'].sort());
+  });
+
+  it.each(F10_ITEMS.map((i) => [i.id, i.component] as const))('%s draws its component (%s) in both scripts', async (item, component) => {
+    for (const script of F10_SCRIPTS) {
+      const { tree } = await mount(f10SceneId('dark', item, script));
+      expect(tree.root.findAllByType(V2[component] as React.ElementType).length).toBeGreaterThan(0);
+      act(() => tree.unmount());
+    }
+  });
+
+  it.each([
+    ['full', false, false],
+    ['low', false, true],
+    ['still', true, false],
+  ])('reports the %s tier the policy gave, and hands it to the components', async (tier, reduce, saver) => {
+    const { tree, facts } = await mount(f10SceneId('dark', 'c02', 'latin'), ports(reduce, saver));
+    expect(facts[facts.length - 1]).toEqual({ tier });
+    const buttons = tree.root.findAllByType(V2.Button);
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const b of buttons) expect(b.props.tier).toBe(tier);
+    act(() => tree.unmount());
+  });
+
+  it('turns the lab mode on, so a reserved place draws its outline (C09)', async () => {
+    const { tree } = await mount(f10SceneId('dark', 'c09', 'latin'));
+    const places = tree.root.findAllByType(V2.ReservedSlot).filter((n) => n.props.kind === 'reservedPlace');
+    expect(places.length).toBeGreaterThan(0);
+    expect(tree.root.findAll((n) => typeof n.type === 'string' && String(n.props.testID ?? '').startsWith('f10.c09.place')).length).toBeGreaterThan(0);
+    act(() => tree.unmount());
+  });
+
+  it('draws Hebrew words in a Hebrew scene and Latin words in a Latin one, from the lab\'s own words', async () => {
+    const he = await mount(f10SceneId('dark', 'c02', 'hebrew'));
+    expect(he.tree.root.findAllByType(V2.Button).every((b) => /[֐-׿]/.test(b.props.label) && b.props.script === 'hebrew')).toBe(true);
+    act(() => he.tree.unmount());
+    const en = await mount(f10SceneId('dark', 'c02', 'latin'));
+    expect(en.tree.root.findAllByType(V2.Button).every((b) => !/[֐-׿]/.test(b.props.label) && b.props.script === 'latin')).toBe(true);
+    act(() => en.tree.unmount());
+  });
+
+  it('the Google images fixture has each 1x file\'s own intrinsic size, read from the PNG header', () => {
+    const { googleImagesFixture } = jest.requireActual('./__fixtures__/googleImages');
+    for (const face of ['light', 'dark'] as const) {
+      const png = fs.readFileSync(path.join(__dirname, `../../../../assets/brand/google/google_signin_pill_${face}.png`));
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([googleImagesFixture().GOOGLE_IMAGES[face].width, googleImagesFixture().GOOGLE_IMAGES[face].height]);
+    }
+  });
+
+  it('never reads a copy catalog or a legal document: the words are the lab\'s own (no catalog or legal copy import)', () => {
+    const dir = path.join(__dirname, '../f10');
+    const sources = fs.readdirSync(dir).filter((f) => /\.tsx?$/.test(f)).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+    expect(sources.length).toBeGreaterThan(2);
+    for (const s of sources) expect(s).not.toMatch(/i18n\/catalog|legal\/legalCopy|legal\/documents|from '\.\.\/\.\.\/\.\.\/(?:auth|health)\//);
+  });
+});
