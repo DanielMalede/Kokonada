@@ -985,6 +985,21 @@ describe('KokonadaSocket — C4: connection_error, refusal recovery, not ready, 
     expect(server.receivedOn('request_heart_playlist', b)).toEqual([]);
   });
 
+  // MB-278 (RA-2 of #339): a request that opens the socket goes out once. socket.io buffers an emit made
+  // before the handshake and flushes it before 'connect', where the delivery guarantee re-sends `pending`:
+  // the direct emit is made only on a socket that has connected, and handleConnect sends it otherwise.
+  it('a request that opens its socket is sent once, not by both the buffered emit and the re-send', () => {
+    const server = new FakeSocketServer({ validTokens: ['access-a'] });
+    const client = new KokonadaSocket({ ...makeDeps({ getAccessToken: () => 'access-a' }), createSocket: server.createSocket });
+    const heart = client.requestHeartPlaylist(70);
+    server.flush();
+    expect(server.receivedOn('request_heart_playlist')).toEqual([{ reqId: heart, heartRate: 70 }]);
+    server.drop(); // a transport drop: the same socket reconnects
+    const playlist = client.requestPlaylist();
+    server.flush();
+    expect(server.receivedOn('request_playlist')).toEqual([{ reqId: playlist }]);
+  });
+
   // RA-3 (#330 /ship audit): only the first refusal of a window reconnects at once; each later one waits a
   // jittered delay from the injected timer, and disconnect() leaves no delay pending.
   function fakeTimers() {

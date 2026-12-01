@@ -107,6 +107,10 @@ function connectErrorCode(err: any): 'unauthorized' | 'transport' | 'other' {
 
 export class KokonadaSocket {
   private socket: SocketLike | null = null;
+  // MB-278: the socket whose 'connect' last fired and that has not dropped since. A request is emitted at
+  // once only on it; on a socket still handshaking, handleConnect sends `pending` (socket.io would also
+  // flush a buffered emit before 'connect', and the request would go out twice).
+  private connectedSocket: SocketLike | null = null;
   private reqCounter = 0;
   private latestReqId = 0;
   private closedByUser = false;
@@ -173,6 +177,11 @@ export class KokonadaSocket {
   // which permanently blocked reconnection once any initial open failed. Called by every
   // request path so a generation can never be emitted into a null socket. (hasSocket=false bug)
   ensureOpen(): void {
+    // MB-278 (RA-2 of #339): a socket opened under an older epoch is the older session's, even while it is
+    // live and no replaceFor came (a superseded teardown, an involuntary end): it is replaced before any
+    // request of the newer session can ride it. Every request path calls ensureOpen() before its emit.
+    const current = this.deps.getEpoch?.();
+    if (current !== undefined && this.epoch !== undefined && this.epoch < current) this.replaceFor(current);
     if (this.socket || this.recovery) return; // a live socket, or one being opened on a fresh token
     if (this.needsRefresh) { void this.reconnect(); return; } // its token was refused: refresh first
     console.log('[koko] ensureOpen: no live socket — connecting before send');
@@ -247,6 +256,7 @@ export class KokonadaSocket {
   // Bound handlers so on/off pair up and `this` is stable.
   private handleConnect = () => {
     console.log('[koko] socket CONNECTED');
+    this.connectedSocket = this.socket;
     this.deps.onConnectionChange?.('connected');
     // Re-hydrate the server's per-socketId emotion cache on EVERY connect —
     // including the transient reconnects the injected socket performs itself.
@@ -412,7 +422,9 @@ export class KokonadaSocket {
   };
 
   // MB-277: an older session's request ends as disconnect() ends it: no re-send, no building retry, and
-  // its late reply is dropped by the reqId gate.
+  // its late reply is dropped by the reqId gate. RA-3 (#339): no callback fires (no onGenerationError):
+  // every drop follows an account change, and the caller's session teardown owns the UI reset (a building
+  // loader included). A drop reachable without a teardown (MB-279) must signal the UI instead.
   private dropPending(): void {
     if (this.pending && this.latestReqId === this.pending.reqId) this.latestReqId = 0;
     this.pending = null;
@@ -457,6 +469,7 @@ export class KokonadaSocket {
   // (socket.js:639-643) and never reconnects it, so it is dropped and the next ensureOpen() opens anew.
   private handleDisconnect = (reason?: any) => {
     console.log('[koko] socket DISCONNECTED:', reason);
+    this.connectedSocket = null;
     this.deps.onConnectionChange?.('disconnected', 'network');
     if (reason === 'io server disconnect') this.dropSocket();
   };
@@ -526,6 +539,7 @@ export class KokonadaSocket {
     this.pending = { kind: 'playlist', reqId: this.latestReqId, epoch: this.deps.getEpoch?.() };
     this.clearBuildingTimer(); this.buildingRetries = 0; // fresh request → fresh building budget
     console.log('[koko] → request_playlist reqId=', this.latestReqId, 'hasSocket=', !!this.socket);
+    if (!this.isConnected()) return this.latestReqId; // handleConnect sends it, the intent first (MB-278)
     this.emitEmotion();
     this.socket?.emit('request_playlist', { reqId: this.latestReqId });
     return this.latestReqId;
@@ -542,8 +556,13 @@ export class KokonadaSocket {
     this.clearBuildingTimer(); this.buildingRetries = 0; // fresh request → fresh building budget
     // RA-45: whether a heart rate rides along, never the value (a release build logs to logcat).
     console.log('[koko] → request_heart_playlist reqId=', this.latestReqId, 'hasHr=', heartRate != null, 'hasSocket=', !!this.socket);
+    if (!this.isConnected()) return this.latestReqId; // handleConnect sends it (MB-278)
     this.socket?.emit('request_heart_playlist', { reqId: this.latestReqId, heartRate });
     return this.latestReqId;
+  }
+
+  private isConnected(): boolean {
+    return this.socket !== null && this.connectedSocket === this.socket;
   }
 
   // Push the current Live/Manual mode to the server (per-socketId, so it must be re-asserted
