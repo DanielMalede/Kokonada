@@ -318,28 +318,7 @@ function networkOnce(state: LocalFirstState, epoch: number): Promise<void> {
 async function ignite(state: LocalFirstState): Promise<Ignition> {
   const unsubscribe = bindSessionEnd(authSession, (event) => state.deps.dispatch(event));
   const startEpoch = authSession.sessionEpoch();
-
-  try {
-    secureStore = await createSecureStore();
-  } catch {
-    secureStore = null;
-  }
-  const s = secureStore;
-  if (s) {
-    bindLiveModeKV(kvOver(s));
-    bindLiveHrSwitchKV({ ...kvOver(s), delete: (k: string) => { s.removeItem(k); } });
-  }
-
-  try { await authSession.bootstrap(); } catch { /* an unreadable store reads as no session */ }
-  const epoch = authSession.sessionEpoch();
-  const active = authSession.hasSession();
-  const uid = active ? authSession.getSessionUid() : null;
-  state.deps.dispatch({ type: 'LOCAL_READ', session: active ? 'active' : 'none', uid, flags: uid ? readFlags(state.deps, uid) : null });
-
-  // A sign-in that landed while phase 1 was reading (a hung store past the machine's deadline) owns its
-  // session: completeSignIn has run its steps, so phase 2 runs nothing again under it.
-  const network = active && epoch === startEpoch ? networkOnce(state, epoch) : Promise.resolve();
-  return {
+  const ignition = (network: Promise<void>): Ignition => ({
     network,
     retry: () => {
       const kept = state.keptEpoch;
@@ -347,7 +326,43 @@ async function ignite(state: LocalFirstState): Promise<Ignition> {
       return networkOnce(state, kept);
     },
     dispose: unsubscribe,
-  };
+  });
+
+  // #332 RA-4: a fault anywhere below (a machine that throws, a store bind that throws) never rejects the
+  // ignition: it still resolves, and it still carries dispose, so its one subscription can always be removed.
+  try {
+    try {
+      secureStore = await createSecureStore();
+    } catch {
+      secureStore = null;
+    }
+    const s = secureStore;
+    if (s) {
+      bindLiveModeKV(kvOver(s));
+      bindLiveHrSwitchKV({ ...kvOver(s), delete: (k: string) => { s.removeItem(k); } });
+    }
+
+    try { await authSession.bootstrap(); } catch { /* an unreadable store reads as no session */ }
+    const epoch = authSession.sessionEpoch();
+    const active = authSession.hasSession();
+    const uid = active ? authSession.getSessionUid() : null;
+
+    // #332 RA-3: a sign-in that landed while phase 1 was reading (a hung store past the machine's deadline)
+    // owns its session, and completeSignIn has run its steps; but they ran with no store, so the session-owned
+    // wiring that needs one (the cold writer, the connect flags) is done here once the store is open. Phase 2
+    // never runs again under it.
+    if (epoch !== startEpoch && active && s && getCurrentUserId()) {
+      bindConnectKV(kvOver(s), getCurrentUserId);
+      const cp = makeColdPersistence();
+      cp.rehydrate();
+      cp.attach();
+    }
+
+    state.deps.dispatch({ type: 'LOCAL_READ', session: active ? 'active' : 'none', uid, flags: uid ? readFlags(state.deps, uid) : null });
+    return ignition(active && epoch === startEpoch ? networkOnce(state, epoch) : Promise.resolve());
+  } catch {
+    return ignition(Promise.resolve());
+  }
 }
 
 /** C2: the local-first ignition. One per process: a second call returns the first one's Ignition. */
@@ -372,11 +387,18 @@ export interface SignInCompletion {
 
 export type SignInCompletionResult =
   | { readonly ok: true; readonly uid: string; readonly epoch: number }
-  | { readonly ok: false; readonly reason: 'noPass' | 'invalid' | 'notIgnited' };
+  | { readonly ok: false; readonly reason: 'noPass' | 'invalid' | 'notIgnited' | 'storeFailed' | 'superseded' };
 
 /**
  * C2, SIGNED_IN (charter §4): validate; one record; hydrate the flags; replaceFor(epoch); setUser;
  * onSignedIn; dispatch. Without a pass it makes 0 requests and 0 writes.
+ *
+ * #332 RA-1: every step acts only for the session this call installed. C1's setSession validates and moves
+ * the epoch synchronously, before its Keychain write, so the epoch read right after the call is this
+ * sign-in's own; a later sign-in or an end moves it, and from then on this call does nothing more.
+ * #332 RA-2: a record C1 refuses leaves the epoch where it was (`invalid`, nothing installed). A record the
+ * Keychain refuses to store is undone, scoped to this session, and reported as `storeFailed`: a session that
+ * lives only in memory would vanish at the next launch, so the sign-in fails now, where it can be retried.
  */
 export async function completeSignIn(input: SignInCompletion): Promise<SignInCompletionResult> {
   if (input.passed !== true) return { ok: false, reason: 'noPass' };
@@ -384,19 +406,34 @@ export async function completeSignIn(input: SignInCompletion): Promise<SignInCom
   // read as not seen and not resolved, which fails toward onboarding and connect.
   const state = localFirst;
   if (!state?.ignition) return { ok: false, reason: 'notIgnited' };
-  const { record, user } = input;
-  if (!record || !user || typeof user.id !== 'string' || record.uid !== user.id) return { ok: false, reason: 'invalid' };
-  try {
-    await authSession.setSession({ v: 2, access: record.access, refresh: record.refresh, uid: record.uid, ...(input.age ? { age: input.age } : {}) });
-  } catch {
-    return { ok: false, reason: 'invalid' }; // C1's validation: empty tokens, a malformed uid or age
+  const { record } = input;
+  // #332 RA-8: S rides on the exchange as on /me, and reaches the policy port alone; the profile never carries it.
+  const user = { ...input.user } as KokonadaUser & { policy?: unknown };
+  delete user.policy;
+  if (!record || typeof user.id !== 'string' || record.uid !== user.id) return { ok: false, reason: 'invalid' };
+
+  const before = authSession.sessionEpoch();
+  const install = authSession.setSession({ v: 2, access: record.access, refresh: record.refresh, uid: record.uid, ...(input.age ? { age: input.age } : {}) });
+  const mine = authSession.sessionEpoch();
+  if (mine === before) {
+    await install.catch(() => {});
+    return { ok: false, reason: 'invalid' }; // C1 refused the record before installing anything
   }
-  const epoch = authSession.sessionEpoch();
+  const owned = () => authSession.sessionEpoch() === mine && authSession.getSessionUid() === record.uid;
+  try {
+    await install;
+  } catch {
+    try { await authSession.clear({ onlyIfEpoch: mine }); } catch { /* ended in memory regardless */ }
+    return { ok: false, reason: 'storeFailed' };
+  }
+  if (!owned()) return { ok: false, reason: 'superseded' };
+
   const flags = readFlags(state.deps, record.uid);
-  kokoSocket.replaceFor(epoch);
+  kokoSocket.replaceFor(mine);
   currentUserStore.getState().setUser(user);
   await onSignedIn();
-  state.deps.dispatch({ type: 'SIGNED_IN', uid: record.uid, epoch, flags });
+  if (!owned()) return { ok: false, reason: 'superseded' };
+  state.deps.dispatch({ type: 'SIGNED_IN', uid: record.uid, epoch: mine, flags });
   if (input.policyVersion !== undefined) state.deps.policy.serverVersion(input.policyVersion);
-  return { ok: true, uid: record.uid, epoch };
+  return { ok: true, uid: record.uid, epoch: mine };
 }

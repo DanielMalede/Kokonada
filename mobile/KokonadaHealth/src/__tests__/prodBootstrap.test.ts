@@ -742,6 +742,32 @@ describe('prodBootstrap — startAppLocalFirst keeps the session on anything but
     expect(hits('/api/auth/me')).toBe(2);
   });
 
+  // #332 RA-6: the shell's retry never doubles /me.
+  it('a retry while /me is still in flight sends no second /me', async () => {
+    mockSecure = makeSecureStore();
+    backend.meAnswer = 'hang';
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    const ignition = await w.prod.startAppLocalFirst(w.deps);
+    await settle();
+    void ignition.retry();
+    void ignition.retry();
+    await settle();
+    expect(hits('/api/auth/me')).toBe(1);
+  });
+
+  it('a retry after a sign-in replaced the kept session sends no /me', async () => {
+    mockSecure = makeSecureStore();
+    backend.meAnswer = 'offline';
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    expect(hits('/api/auth/me')).toBe(1);
+    await w.signIn(ACCOUNT_B);
+    backend.meAnswer = 'ok';
+    await w.ignition().retry();
+    await settle();
+    expect(hits('/api/auth/me')).toBe(1);
+  });
+
   it('a 401 whose refresh the server refuses (the family is dead): one ENDED for that session, and nothing starts', async () => {
     mockSecure = makeSecureStore();
     backend.meAnswer = 401;
@@ -925,6 +951,17 @@ describe('prodBootstrap — completeSignIn (C2, SIGNED_IN)', () => {
     expect(mockEvents.indexOf('socket')).toBeLessThan(mockEvents.indexOf('dispatch SIGNED_IN'));
     expect(w.orchestrator.resume).toHaveBeenCalledTimes(1);
     expect(w.policyVersions).toEqual([4]);
+  });
+
+  // #332 RA-8: S rides on the exchange too, and is handed to the policy port alone, as in phase 2.
+  it('a user that carries the exchange policy field: the identity is stored without it', async () => {
+    mockSecure = makeSecureStore();
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    await w.boot();
+    const input = exchanged(U1);
+    await w.prod.completeSignIn({ ...input, user: { ...input.user, policy: { version: 7 } }, passed: true });
+    expect(w.currentUserStore.getState().user).toEqual({ id: U1, displayName: U1, email: `${U1}@x.io` });
+    expect(w.machine.events.filter((e) => e.type === 'SIGNED_IN')).toHaveLength(1);
   });
 
   it('the age pass is written into the record only when the adapter hands it (AGE_ATTESTATION_RECORDING on)', async () => {
