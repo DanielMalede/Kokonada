@@ -7,8 +7,9 @@
 //     window's font scale; notice.iconGap; then the text column at flex 1: the body (ui.body, text.primary, never capped,
 //     scaled or ellipsised), and when there are actions, spacing.3 below it, the actions.
 //   · Actions (build note E): zero, one or two, in reading order, and the type takes a link only first. Each is a row at
-//     least target.min (48) tall and wide. A link is ui.body, text.primary, underlined, with the link role; a button the
-//     same ink, not underlined, with the button role. One action sits at the start of the text. Two share one row, the
+//     least target.min (48) tall and wide. A link is ui.body, text.primary, underlined, with the link role; a button (the
+//     dismiss) is ui.label (weight 500, as the text Button, the designer's ruling 6.1) in the same ink, not underlined,
+//     with the button role. One action sits at the start of the text. Two share one row, the
 //     link at the start and the button at the end, only when their measured widths and the gap fit the column; otherwise
 //     they stack, the link first (actionLayout.ts). Each action keeps its own width in both layouts, so the widths it
 //     reports are the label's and never the layout's.
@@ -64,13 +65,15 @@ export function InlineNotice({ body, script, selectable = false, actions = [], t
   const tokens = useTokens();
   const { fontScale } = useWindowDimensions();
   const type = tokens.base.type.ui.body[script];
-  const ink: TextStyle = {
-    ...fontFace(tokens.base.type.face.ui, type.weight),
-    fontSize: type.size,
-    lineHeight: type.lineHeight,
-    letterSpacing: type.tracking * type.size,
+  const inkOf = (t: { readonly size: number; readonly lineHeight: number; readonly weight: number; readonly tracking: number }): TextStyle => ({
+    ...fontFace(tokens.base.type.face.ui, t.weight),
+    fontSize: t.size,
+    lineHeight: t.lineHeight,
+    letterSpacing: t.tracking * t.size,
     color: tokens.color.text.primary.hex,
-  };
+  });
+  const ink = inkOf(type);
+  const labelInk = inkOf(tokens.base.type.ui.label[script]);
 
   const [column, setColumn] = useState<number | null>(null);
   const [widths, setWidths] = useState<readonly (number | null)[]>(() => actions.map(() => null));
@@ -150,7 +153,7 @@ export function InlineNotice({ body, script, selectable = false, actions = [], t
                 accessibilityHint={action.accessibilityHint}
                 style={[styles.action, { minHeight: tokens.base.target.min, minWidth: tokens.base.target.min }]}
               >
-                <Text testID={`${testID}.action.${i}.label`} style={[styles.start, ink, action.kind === 'link' && styles.underline]}>
+                <Text testID={`${testID}.action.${i}.label`} style={[styles.start, action.kind === 'link' ? [ink, styles.underline] : labelInk]}>
                   {action.label}
                 </Text>
               </Pressable>

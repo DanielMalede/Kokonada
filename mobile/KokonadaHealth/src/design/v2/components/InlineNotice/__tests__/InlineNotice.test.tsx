@@ -183,11 +183,14 @@ describe('InlineNotice: the actions (build note E)', () => {
     view.unmount();
   });
 
-  it('the link is ui.body, text.primary, underlined; the button the same ink with no underline (ink only, never tinted)', () => {
-    const view = mount({ body: BODY, script: 'latin', actions: [link(), dismiss()] }, 'light');
+  it.each(['latin', 'hebrew'] as const)('%s: the link is ui.body, text.primary, underlined; the dismiss button ui.label (weight 500, ruling 6.1) in the same ink, no underline (never tinted)', (script) => {
+    const view = mount({ body: BODY, script, actions: [link(), dismiss()] }, 'light');
     const label = (i: number) => view.byId(`inlineNotice.action.${i}.label`);
-    const type = BASE.type.ui.body.latin;
-    for (const i of [0, 1]) expect(flat(label(i))).toMatchObject({ ...fontFace(BASE.type.face.ui, type.weight), fontSize: type.size, lineHeight: type.lineHeight, color: T.color.light.text.primary.hex });
+    const body = BASE.type.ui.body[script];
+    const tag = BASE.type.ui.label[script];
+    expect(tag.weight).toBe(500);
+    expect(flat(label(0))).toMatchObject({ ...fontFace(BASE.type.face.ui, body.weight), fontSize: body.size, lineHeight: body.lineHeight, color: T.color.light.text.primary.hex });
+    expect(flat(label(1))).toMatchObject({ ...fontFace(BASE.type.face.ui, tag.weight), fontSize: tag.size, lineHeight: tag.lineHeight, color: T.color.light.text.primary.hex });
     expect(flat(label(0)).textDecorationLine).toBe('underline');
     expect(flat(label(1)).textDecorationLine).toBeUndefined();
     expect([label(0).props.children, label(1).props.children]).toEqual(['Privacy policy', 'Dismiss']);
