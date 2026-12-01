@@ -67,13 +67,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 ## Malede
 
 ### M01
-- task: `own:garmin-rulings-records` (own)
-- title: Record the owner's 2026-10-28/29 rulings: DEC-047 and DEC-048 DECIDED, TASKS update lines, a DAN row for OAuth domains, #281 review findings
-- branch: `docs/garmin-rulings-records`
-- paths: `TASKS.md`, `docs/design-v2/decisions/DEC-047.md`, `docs/design-v2/decisions/DEC-048.md`, `docs/design-v2/DECISIONS.md`
+- task: `own:v2-play-contracts` (own)
+- title: Design v2 B2 G7 playback contracts C-P3-1, C-P3-2 (with E-P3-3), C-P3-3 and C-P4-2 (PR-PLAY)
+- branch: `feat/v2-play-contracts`
+- paths: `mobile/KokonadaHealth/src/experience/player/spotifyController.ts`, `mobile/KokonadaHealth/src/experience/player/spotifyRemoteAdapter.ts`, `mobile/KokonadaHealth/src/experience/player/spotifyLinkBack.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackOrchestrator.ts`, `mobile/KokonadaHealth/src/experience/playback/nowPlayingStore.ts`, `mobile/KokonadaHealth/src/experience/playback/coverArtResolver.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackQueue.ts`, `mobile/KokonadaHealth/src/experience/playback/setAimsStore.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackServices.ts`, `mobile/KokonadaHealth/src/experience/player/__tests__/**`, `mobile/KokonadaHealth/src/experience/playback/__tests__/**`, `mobile/KokonadaHealth/src/__tests__/shadow.playback.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.context.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.qa4.network.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.experience.test.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.p3MoreOutcome.test.ts`, `mobile/KokonadaHealth/src/testing/stores.ts`, `mobile/KokonadaHealth/src/testing/__tests__/spotify.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-01
+- started: 2026-12-01
 
 ### M02
 - task: `own:records-items-142-151` (own)
