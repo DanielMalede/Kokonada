@@ -30,8 +30,9 @@ const OK: WriteResult = { ok: true };
 const FAILED: WriteResult = { ok: false };
 
 // A uid with a dot, a space or nothing in it would leave its own `koko.onboarding.<uid>.` family, so
-// a removal by that prefix could reach another account's key. Such a uid is refused, never written.
-const UID = /^[A-Za-z0-9_-]+$/;
+// a removal by that prefix could reach another account's key; one past 64 characters is no account id
+// (they are 24 hex). Such a uid is refused, never read or written (#337 RA-3).
+const UID = /^[A-Za-z0-9_-]{1,64}$/;
 const seenKey = (uid: string): string => `koko.onboarding.${uid}.seen`;
 
 export function createAccountOnboarding(kv: OnboardingKV): AccountOnboarding {
