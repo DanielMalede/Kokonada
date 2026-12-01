@@ -5,8 +5,10 @@
 //     at the caller's height, with the caller's inert content and tag ("RESERVED · not final"): no role, label, action or
 //     focus, out of touch and of TalkBack. A reservedPlace that renders nothing does not block navigation (item 74), and
 //     reads no token, so it needs no DirectionProvider above it.
-//   · heldCopy: an R slot the held branch fills (F3-B). It never collapses: everywhere it holds its budget, lines × the
-//     role's line height × the font scale; in the lab the same outline and tag show where it is. A page enters navigation
+//   · heldCopy: an R slot the held branch fills (F3-B). It never collapses: everywhere it holds its budget, the line count
+//     at the font scale × the role's line height × the font scale. The count runs from lines at 1.0 to lines2x at 2.0,
+//     ceil(lines + (lines2x − lines)·(s − 1)), and is lines2x from 2.0 up and lines below 1.0 (the designer's UI-433: words
+//     at 2.0 wrap to more lines than lines × 2.0 holds). In the lab the same outline and tag show where it is. A page enters navigation
 //     only with the approved text in place of every one (DEC-192 rulings 9 and 12), so in an app build it is never seen.
 //   · The outline: a dashed button.keyline keyline in line.control, ink only. reserved.hatch is owed by LB (P1 §8 ledger);
 //     until it lands the outline stands for the hatch. The tag is ui.caption in text.tertiary.
@@ -39,8 +41,21 @@ export interface HeldCopyProps extends SlotBase {
   readonly script: TextScript;
   /** The budget's line count at 1.0, from the key's row in the spec. */
   readonly lines: number;
+  /** The budget's line count at 2.0, from the same row (UI-433). */
+  readonly lines2x: number;
 }
 export type ReservedSlotProps = ReservedPlaceProps | HeldCopyProps;
+
+/** Below this, a product of decimals is float noise, never a line: (10 − 0)·0.3 is 3.0000000000000004 in binary. */
+const NOISE = 1e-9;
+
+/** The held budget's line count at font scale s: lines at 1.0 (and below), lines2x at 2.0 and above, rounded up between. */
+export function heldLines(lines: number, lines2x: number, scale: number): number {
+  if (lines2x < lines) throw new Error(`ReservedSlot: lines2x ${lines2x} is below lines ${lines}`);
+  if (scale <= 1) return lines;
+  if (scale >= 2) return lines2x;
+  return Math.ceil(lines + (lines2x - lines) * (scale - 1) - NOISE);
+}
 
 export function ReservedSlot(props: ReservedSlotProps) {
   const lab = useLabMode();
@@ -54,7 +69,8 @@ function Slot(props: ReservedSlotProps & { readonly lab: boolean }) {
   const tokens = useTokens();
   const { fontScale } = useWindowDimensions();
   const id = props.testID ?? `reservedSlot.${props.id}`;
-  const minHeight = props.kind === 'heldCopy' ? props.lines * tokens.base.type.ui[props.role][props.script].lineHeight * fontScale : props.minHeight;
+  const minHeight =
+    props.kind === 'heldCopy' ? heldLines(props.lines, props.lines2x, fontScale) * tokens.base.type.ui[props.role][props.script].lineHeight * fontScale : props.minHeight;
   const script: TextScript = props.kind === 'heldCopy' ? props.script : 'latin';
   const outline = lab ? { borderStyle: 'dashed' as const, borderWidth: tokens.direction.button.keyline, borderColor: tokens.color.line.control.hex } : null;
   return (
