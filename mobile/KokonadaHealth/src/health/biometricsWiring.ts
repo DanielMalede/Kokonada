@@ -1,6 +1,7 @@
 import { startLiveHr, createLiveHrLane, type LiveHrSession, type StartLiveHrOptions, type LiveHrLaneDeps } from './liveHr';
 import type { LiveHrCallbacks } from './bleHeartRate';
-import { freshLiveHr, monotonicNow, type WarmStore } from '../state/warm/warmStore';
+import { monotonicNow, type WarmStore } from '../state/warm/warmStore';
+import { freshLiveHr } from './liveHrLimits';
 
 // Missing feeder for the warm lane. startLiveHr streams HR to the backend but never
 // touched warmStore, so PulseScreen showed a value nothing set (QA4 Suspect #3). This

@@ -127,7 +127,7 @@ describe('warmStore — the connection cause (C5)', () => {
 
 // RA-62 (C-P2-4): the reading carries a monotonic `liveHrAt`; presence uses the DEC-087 limit; a stale
 // value is read as null. The limit is one constant, read by P2 and P7.
-import { freshLiveHr } from '../warmStore';
+import { freshLiveHr } from '../../../health/liveHrLimits';
 import { LIVE_HR_MAX_AGE_MS } from '../../../health/liveHrLimits';
 
 describe('warmStore — liveHrAt and freshness (RA-62)', () => {
@@ -172,5 +172,19 @@ describe('warmStore — liveHrAt and freshness (RA-62)', () => {
 
   it('the limit is a positive finite number of milliseconds', () => {
     expect(Number.isFinite(LIVE_HR_MAX_AGE_MS) && LIVE_HR_MAX_AGE_MS > 0).toBe(true);
+  });
+});
+
+// QA-043 (scoped tsc): the warm lane sits under the Stage 0 trees' closure, and src/health/ is a boundary
+// of it, so the warm store holds the stamp and imports nothing from src/health; the freshness read lives
+// with the limit, in src/health/liveHrLimits.ts.
+describe('warmStore — no import from src/health (QA-043 boundary)', () => {
+  it('warmStore.ts has no import or require of a health module', () => {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const fs = require('fs') as typeof import('fs');
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const path = require('path') as typeof import('path');
+    const src = fs.readFileSync(path.resolve(__dirname, '..', 'warmStore.ts'), 'utf8');
+    expect(src).not.toMatch(/from\s+['"][./]*health\/|require\(\s*['"][./]*health\//);
   });
 });

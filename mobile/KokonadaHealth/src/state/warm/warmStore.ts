@@ -1,6 +1,5 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { ConnectionCause } from '../../net/socketClient';
-import { LIVE_HR_MAX_AGE_MS } from '../../health/liveHrLimits';
 
 // WARM LANE — live, throttled, EPHEMERAL device state. Never persisted: raw HR
 // lives here only in memory and dies with the process (zero-knowledge posture).
@@ -56,13 +55,6 @@ export type WarmStore = StoreApi<WarmState>;
 export function monotonicNow(): number {
   const p = (globalThis as { performance?: { now?: () => number } }).performance;
   return typeof p?.now === 'function' ? p.now() : Date.now();
-}
-
-/** RA-62: the reading when it is within LIVE_HR_MAX_AGE_MS of `now` (monotonic), otherwise null. */
-export function freshLiveHr(s: Pick<WarmState, 'liveHr' | 'liveHrAt'>, now: number): number | null {
-  if (s.liveHr == null || s.liveHrAt == null) return null;
-  const age = now - s.liveHrAt;
-  return age >= 0 && age <= LIVE_HR_MAX_AGE_MS ? s.liveHr : null;
 }
 
 // A permission set severs the biometric pipeline if either grant is explicitly
