@@ -67,6 +67,8 @@ export interface KokonadaSocketDeps {
   // Injectable scheduler so the building auto-retry is deterministic in tests.
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (id: unknown) => void;
+  // RA-3 (#330): the jitter of the delay before a later refusal's reconnect, a number in [0, 1].
+  random?: () => number;
   // Surface the live socket lifecycle so the UI can show a truthful connection badge
   // (the Pulse indicator was previously hardcoded to 'disconnected' — nothing wired it).
   onConnectionChange?: (status: SocketStatus, cause?: ConnectionCause) => void;
@@ -82,6 +84,12 @@ export interface KokonadaSocketDeps {
 
 const DEFAULT_MAX_AUTH_REFRESHES = 5;
 const DEFAULT_AUTH_WINDOW_MS = 60_000;
+// RA-3 (#330): after a window's first refused handshake, each later one waits before its refresh: from
+// 1 s up to a ceiling that doubles per refusal (2 s, 4 s, …), capped at 30 s, with jitter (charter:905,
+// transport retry 1–30 s), so a handshake refused for a reason other than the token never rotates the
+// refresh token back to back.
+const REFUSAL_DELAY_MIN_MS = 1_000;
+const REFUSAL_DELAY_MAX_MS = 30_000;
 // Building auto-retry: each playlist_building (profile build OR the server's warmup
 // heartbeat — a retry mid-generation is adopted and answered, never dropped) refreshes
 // the loader and schedules a re-request. Patience must OUTLAST the server's 180s warmup
@@ -114,6 +122,8 @@ export class KokonadaSocket {
   private lastRefusalAt = -Infinity;
   // Set once this storm window's one /me probe went out (onAuthStorm); a new window clears it.
   private stormProbed = false;
+  // RA-3: the delay scheduled before a later refusal's reconnect; cleared by disconnect() and reconnect().
+  private refusalTimer: unknown = null;
   // C4: the session epoch the current (or last) socket was opened under; undefined before any open.
   private epoch: number | undefined = undefined;
   // The in-flight generation request. Set on send, cleared when its response (playlist or
@@ -137,18 +147,21 @@ export class KokonadaSocket {
     const token = this.deps.getAccessToken();
     if (!token) return;
     this.closedByUser = false;
-    this.open(token);
+    this.open(token, this.deps.getEpoch?.());
   }
 
-  // C4 (charter:284): a socket opened under an older epoch belongs to an older session. It is swapped
-  // out at the account boundary (as disconnect(): the old session's request, reqId gate and storm budget
-  // end with it), and a new one opens on the current token. A socket of this epoch or a newer one stays;
-  // with nothing open or opening, nothing opens here (the next ensureOpen() does).
+  // C4 (charter:284): state recorded under an older epoch belongs to an older session. replaceFor() ends
+  // it at the account boundary as disconnect() does (RA-1, #330): the old session's pending request, reqId
+  // gate, needsRefresh, storm budget and scheduled delay go even when its socket is already down. Only if a
+  // socket was open or opening does a new one open, on the current token; otherwise the next ensureOpen()
+  // opens it. A socket of this epoch or a newer one stays. With no epoch recorded (no getEpoch), an open
+  // socket is replaced and nothing else happens.
   replaceFor(epoch: number): void {
     if (this.epoch !== undefined && this.epoch >= epoch) return;
-    if (this.socket === null && this.recovery === null) return;
+    const held = this.socket !== null || this.recovery !== null;
+    if (this.epoch === undefined && !held) return;
     this.disconnect();
-    this.connect();
+    if (held) this.connect();
   }
 
   // Guarantee a socket to send on. Idempotent: a live socket is left ALONE (never churned),
@@ -166,10 +179,11 @@ export class KokonadaSocket {
   // C4: the refusal path (the architect's ruling B on #309): refresh, then open on the fresh token — the
   // way back after a refused token left the socket down (the session stands; C1). Single-flight. Only a
   // fresh token replaces a socket: a live one whose token was never refused stays when the refresh is
-  // unavailable (RA-10), a dead session logs out, and a disconnect() while it waits wins. Nothing here
-  // retries on its own: refresh-if-needed with backoff and Retry-After, and the triggers that call it
-  // (foreground, network back), are design/v2-b1's.
+  // unavailable (RA-10), a dead session logs out, and a disconnect() while it waits wins. A refusal calls
+  // it itself (C4): the window's first at once, each later one after a jittered delay (RA-3); the cap
+  // stops it. The other triggers (foreground, network back, Try again) are the shell's.
   reconnect(): Promise<void> {
+    this.clearRefusalTimer(); // a reconnect from any trigger supersedes a scheduled one
     if (!this.recovery) {
       const run = this.refreshAndReconnect();
       this.recovery = run;
@@ -179,11 +193,13 @@ export class KokonadaSocket {
     return this.recovery;
   }
 
-  private open(token: string): void {
+  // `epoch` is the session epoch the token was obtained under (RA-2, #330): connect()'s own read, or the
+  // one a refresh started under, never a later read.
+  private open(token: string, epoch: number | undefined): void {
     this.teardown(); // detach the previous socket's listeners BEFORE swapping
     const socket = this.deps.createSocket(token);
     this.socket = socket;
-    this.epoch = this.deps.getEpoch?.();
+    this.epoch = epoch;
     socket.on('connect', this.handleConnect);
     socket.on('connect_error', this.handleConnectError);
     socket.on('playlist_ready', this.handlePlaylist);
@@ -262,7 +278,7 @@ export class KokonadaSocket {
     this.deps.onConnectionChange?.('disconnected', 'refused');
     this.dropSocket();
     this.needsRefresh = true;
-    this.onRefusal(); // C4 (charter:282, RA-9): one reconnect() per refusal, counted in the storm window
+    this.onRefusal(true); // C4 (charter:282, RA-9): one reconnect() per refusal, counted in the storm window
   };
 
   // C4 (charter:281, P1-E C): the backend rejected a reading. The payload (the server's text) is dropped
@@ -274,8 +290,9 @@ export class KokonadaSocket {
   // C4: a refusal (auth_expired or a refused handshake) within the window of the previous one counts
   // toward the cap; one after it starts a new window. Under the cap it refreshes and reopens
   // (single-flight); at the cap the loop stops: a live session stays down and gets this window's one
-  // /me probe, and only an ended one logs out.
-  private onRefusal(): void {
+  // /me probe, and only an ended one logs out. RA-3: a refused handshake that is not the window's first
+  // waits a jittered delay before its reconnect; auth_expired keeps v1's immediate refresh.
+  private onRefusal(handshake = false): void {
     const t = this.now();
     if (t - this.lastRefusalAt <= (this.deps.authWindowMs ?? DEFAULT_AUTH_WINDOW_MS)) {
       this.authFailures += 1;
@@ -295,7 +312,28 @@ export class KokonadaSocket {
       }
       return;
     }
-    void this.reconnect();
+    if (!handshake || this.authFailures === 1) {
+      void this.reconnect();
+      return;
+    }
+    const ceiling = Math.min(REFUSAL_DELAY_MAX_MS, REFUSAL_DELAY_MIN_MS * 2 ** (this.authFailures - 1));
+    const jitter = Math.min(1, Math.max(0, this.deps.random ? this.deps.random() : Math.random()));
+    const delay = REFUSAL_DELAY_MIN_MS + jitter * (ceiling - REFUSAL_DELAY_MIN_MS);
+    this.clearRefusalTimer();
+    const closes = this.closes;
+    const set = this.deps.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+    this.refusalTimer = set(() => {
+      this.refusalTimer = null;
+      if (closes !== this.closes) return; // a disconnect() since: the close wins
+      void this.reconnect();
+    }, delay);
+  }
+
+  private clearRefusalTimer(): void {
+    if (this.refusalTimer == null) return;
+    const clear = this.deps.clearTimer ?? ((id: unknown) => clearTimeout(id as any));
+    clear(this.refusalTimer);
+    this.refusalTimer = null;
   }
 
   // RA-6: the Manager spent its reconnection attempts (manager.js:365-369, through socketFactory's
@@ -407,6 +445,7 @@ export class KokonadaSocket {
 
   private async refreshAndReconnect(): Promise<void> {
     const closes = this.closes;
+    const epoch = this.deps.getEpoch?.(); // RA-2: the session this refresh is for
     try {
       let fresh: string | null = null;
       try { fresh = await this.deps.refreshToken(); } catch { /* no verdict: as a null refresh */ }
@@ -418,10 +457,17 @@ export class KokonadaSocket {
         this.stopOrStayDown();
         return;
       }
+      // RA-2 (#330): a sign-in or an end landed while the refresh was answered (AuthSession saves the
+      // rotation after its own epoch check): the token belongs to the older session. Nothing opens on it;
+      // the next ensureOpen() or reconnect() refreshes for the current one.
+      if (this.deps.getEpoch && this.deps.getEpoch() !== epoch) {
+        this.needsRefresh = true;
+        return;
+      }
       this.needsRefresh = false;
       this.closedByUser = false; // permit the fresh session's lifecycle again
       this.dropSocket(); // the old socket goes only now, for one on the fresh token
-      this.open(fresh);
+      this.open(fresh, epoch);
     } catch {
       this.stopOrStayDown();
     }
@@ -507,6 +553,7 @@ export class KokonadaSocket {
     this.lastRefusalAt = -Infinity;
     this.stormProbed = false;
     this.clearBuildingTimer(); // no building retry may outlive a manual close (D-6)
+    this.clearRefusalTimer(); // ...nor a refusal's delayed reconnect (RA-3)
     this.teardown();          // late events after a manual close are inert
     this.socket?.disconnect();
     this.socket = null;
