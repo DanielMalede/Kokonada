@@ -60,6 +60,46 @@ export const ICONS = {
       { kind: 'line', from: [12, 11.5], to: [12, 16.5] },
     ],
   },
+  // LinkBack's trailing glyph (P3 §3 "LinkBack": a trailing link-out glyph): the item leaves the app. Proposed by the B2
+  // lane (PR-F10-B2); the designer locks it at G8 (UI-371).
+  'link-out': {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'polyline', points: [[11, 5], [5, 5], [5, 19], [19, 19], [19, 13]] },
+      { kind: 'polyline', points: [[14, 5], [19, 5], [19, 10]] },
+      { kind: 'line', from: [19, 5], to: [11, 13] },
+    ],
+  },
+  // Transport's next (P3 §2 item 13): always LTR, never mirrored (P3 §4). Proposed by the B2 lane; the designer locks it at G8.
+  next: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'polyline', points: [[6, 6], [15, 12], [6, 18], [6, 6]] },
+      { kind: 'line', from: [18, 6], to: [18, 18] },
+    ],
+  },
+  // The cover's placeholder while the art resolves or retries (P3 §3 "connecting", "cover retrying": media.note).
+  // Proposed by the B2 lane; the designer locks it at G8.
+  note: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'dot', centre: [8.5, 17], r: 2.75 },
+      { kind: 'line', from: [11.25, 17], to: [11.25, 5] },
+      { kind: 'line', from: [11.25, 5], to: [16.5, 7.5] },
+    ],
+  },
+  // Transport's pause, on the ink disc (P3 §2 item 13). Proposed by the B2 lane; the designer locks it at G8.
+  pause: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'line', from: [8, 5], to: [8, 19] },
+      { kind: 'line', from: [16, 5], to: [16, 19] },
+    ],
+  },
   // The Avatar while the profile is pending, and with no usable letter (P1 §2).
   person: {
     grid: 24,
@@ -67,6 +107,18 @@ export const ICONS = {
     shapes: [
       { kind: 'ring', centre: [12, 8], r: 3.5 },
       { kind: 'arc', centre: [12, 20], r: 7 },
+    ],
+  },
+  // Transport's play, on the ink disc (P3 §2 item 13): the subset has no filled shape, so it is a stroked triangle.
+  // Proposed by the B2 lane; the designer locks it at G8.
+  play: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[8, 5], [19, 12], [8, 19], [8, 5]] }] },
+  // Transport's previous (P3 §2 item 13): always LTR, never mirrored. Proposed by the B2 lane; the designer locks it at G8.
+  previous: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'line', from: [6, 6], to: [6, 18] },
+      { kind: 'polyline', points: [[18, 6], [9, 12], [18, 18], [18, 6]] },
     ],
   },
   // The nav's Session tab (P1 §2): the plate with one point at its lower right (the designer's round-1 note). Proposed by
