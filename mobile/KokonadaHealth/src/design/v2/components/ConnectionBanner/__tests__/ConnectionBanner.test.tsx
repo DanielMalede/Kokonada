@@ -1,5 +1,5 @@
 import React from 'react';
-import { Dimensions, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Dimensions, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -10,9 +10,11 @@ import { ConnectionBanner, type ConnectionBannerProps } from '../ConnectionBanne
 //   · In the notice slot, as wide as the column, at least row.min (56) tall, ink only (DSN-020): notice.surface in its
 //     notice.border keyline at notice.radius, padded by notice.padding. Never a state colour, an alert role or a live
 //     region: the page's Announcer speaks each transition (P1 §6).
-//   · down: the notice glyph (icon.s, text.secondary) at the start, the title and body, and "Try again", a button of at
-//     least 48 at the end (P1 §3; RTL puts the glyph on the right and the action on the left by mirroring).
-//   · reconnecting: ProgressText at the start, no action. backOnline: the caller's words, no action.
+//   · down: InlineNotice's anatomy at every font scale (the designer's 1b): the notice glyph (icon.s, text.secondary),
+//     notice.iconGap, the text column (title, then body), then spacing.3 and an action row under the text with "Try
+//     again", a button of at least 48, at its end (P1 §3; RTL puts the glyph on the right and the action on the left).
+//   · reconnecting: ProgressText inline at the start (1k: no delay, fade or announcement of its own), no action.
+//     backOnline: the caller's words, no action.
 //   · Presentational: the hold, the caps and which state shows are the page's (connectionDisplay.ts).
 
 // ProgressText fades through reanimated; the shared setup's mock has no Easing, so this file carries ProgressText's own
@@ -95,12 +97,32 @@ describe('ConnectionBanner', () => {
     view.unmount();
   });
 
-  it('reconnecting: ProgressText at the start, with no glyph and no action', () => {
+  it.each([1, 1.5, 2])('down at font %s (1b): InlineNotice’s anatomy, never the action beside the words: glyph, notice.iconGap, the text column, then spacing.3 and an action row with Try again at its end', (scale) => {
+    const window = Dimensions.get('window');
+    jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
+    const view = mount({ ...DOWN(), script: 'hebrew' });
+    // The nearest host nodes under a node: a composite child (StatusMark, Text, Button) stands for the host it renders.
+    const hosts = (n: Node): Node[] => (n.children as Node[]).filter((c) => typeof c !== 'string').flatMap((c) => (isHost(c) ? [c] : hosts(c)));
+    const kids = (sub: string) => hosts(view.byId(sub)).map((k) => k.props.testID);
+    expect(kids('.row')).toEqual(['connectionBanner.glyph', 'connectionBanner.column']);
+    expect(flat(view.byId('.column'))).toMatchObject({ flex: 1, marginStart: T.notice.iconGap });
+    expect(kids('.column')).toEqual(['connectionBanner.title', 'connectionBanner.body', 'connectionBanner.actions']);
+    expect(flat(view.byId('.actions'))).toMatchObject({ marginTop: BASE.spacing['3'], flexDirection: 'row', justifyContent: 'flex-end' });
+    expect(view.byId('.actions').findAll((n) => isHost(n) && n.props.testID === 'connectionBanner.retry')).toHaveLength(1);
+    expect(flat(view.byId('.glyph')).marginTop).toBe(Math.max(0, (BASE.type.ui.body.hebrew.lineHeight * scale - BASE.icon.s) / 2));
+    view.unmount();
+  });
+
+  it('reconnecting (1k): ProgressText inline at the start, its words on the first frame, with no delay, no fade and no announcement of its own; no glyph and no action', () => {
     jest.useFakeTimers();
-    const view = mount({ state: 'reconnecting', label: 'RECONNECTING', script: 'latin', tier: 'still' });
-    act(() => jest.advanceTimersByTime(BASE.feedback.progressDelay));
+    const announce = AccessibilityInfo.announceForAccessibility as unknown as jest.Mock;
+    announce.mockClear();
+    const view = mount({ state: 'reconnecting', label: 'RECONNECTING', script: 'latin', tier: 'full' });
     const words = view.byId('.progress');
     expect([words.props.children, flat(words).textAlign]).toEqual(['RECONNECTING', 'left']);
+    expect(flat(view.byId('.progress.fade')).opacity).toBe(1);
+    act(() => jest.advanceTimersByTime(BASE.feedback.progressDelay * 10));
+    expect(announce).not.toHaveBeenCalled();
     expect([view.all('.glyph'), view.all('.retry')]).toEqual([[], []]);
     view.unmount();
   });
