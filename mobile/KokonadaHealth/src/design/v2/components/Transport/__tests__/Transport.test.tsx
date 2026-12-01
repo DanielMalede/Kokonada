@@ -1,5 +1,5 @@
 import React from 'react';
-import { I18nManager, StyleSheet } from 'react-native';
+import { Animated, I18nManager, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS } from '../../../tokens/tokens.generated.ts';
@@ -30,6 +30,7 @@ function mount(props: Partial<TransportProps> = {}) {
     labels: LABELS,
     restrictedNote: NOTE,
     script: 'latin',
+    tier: 'full',
     onPrevious: jest.fn(),
     onToggle: jest.fn(),
     onNext: jest.fn(),
@@ -118,6 +119,29 @@ describe('Transport', () => {
     const open = mount();
     expect(open.has('.restricted')).toBe(false);
     open.unmount();
+  });
+
+  it.each(['full', 'low'] as const)('%s: each control scales to cta.pressScale over motion.press on press, and back (D333-2)', (tier) => {
+    for (const name of ['previous', 'toggle', 'next']) {
+      const timing = jest.spyOn(Animated, 'timing');
+      const view = mount({ tier });
+      act(() => view.control(name).props.onPressIn());
+      act(() => view.control(name).props.onPressOut());
+      expect([name, timing.mock.calls.map(([, c]) => [c.toValue, c.duration])]).toEqual([name, [[DIRECTIONS.abyss.cta.pressScale, BASE.motion.press.duration], [1, BASE.motion.press.duration]]]);
+      view.unmount();
+      timing.mockRestore();
+    }
+  });
+
+  it('still: no control scales on press (D333-2)', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    const view = mount({ tier: 'still' });
+    for (const name of ['previous', 'toggle', 'next']) {
+      act(() => view.control(name).props.onPressIn());
+      act(() => view.control(name).props.onPressOut());
+    }
+    expect(timing).not.toHaveBeenCalled();
+    view.unmount();
   });
 
   it('keyboard or D-pad focus draws the focus ring on the control it is on', () => {
