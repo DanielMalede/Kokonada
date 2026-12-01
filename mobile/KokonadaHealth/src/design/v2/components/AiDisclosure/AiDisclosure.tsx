@@ -4,7 +4,7 @@
 //   · It renders the held key legal.aiDisclosure.short and never types its words. It asks the caller's copy lookup for that
 //     one key; the approved sentence enters with the held branch, locked to the consent version, and never through this
 //     file or legalCopy.ts (QA-080).
-//   · While the key is held (the lookup answers null or nothing), it is a heldCopy ReservedSlot at the key's budget: 4
+//   · While the key is held (the lookup answers null, undefined, or only white space), it is a heldCopy ReservedSlot at the key's budget: 4
 //     lines in Latin and 5 in Hebrew at 1.0, times the font scale, so it never collapses and the plate never moves when the
 //     sentence lands (P10 charter §3).
 //   · The info glyph (StatusMark, icon.xs 16, text.secondary) at the start, aligned to the first line; 8; then the words in
@@ -41,7 +41,7 @@ export function AiDisclosure({ copy, script, labTag, testID = 'aiDisclosure' }: 
     <View testID={testID} style={styles.row}>
       <StatusMark size="xs" line={{ role: 'legal', script }} testID={`${testID}.glyph`} />
       <View testID={`${testID}.column`} style={[styles.column, { marginStart: tokens.base.spacing['3'] }]}>
-        {words === null || words === '' ? (
+        {words == null || words.trim() === '' ? (
           <ReservedSlot kind="heldCopy" id={AI_DISCLOSURE_KEY} role="legal" script={script} lines={AI_DISCLOSURE_LINES[script]} tag={labTag} testID={`${testID}.held`} />
         ) : (
           <Text role="legal" script={script} tone="secondary" testID={`${testID}.text`}>
