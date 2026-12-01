@@ -160,7 +160,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:records-items-152-157` (own)
 - title: Design v2 records: DEC-194 items 152 to 157 (the owner's rounds 41 to 44), DEC-204 (the B2 and B3 re-affirmation errata under DEC-142: P4 under item 143, P5 under item 157), and the re-affirmation rows
 - branch: `docs/records-152-157`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-204.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-204.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`, `docs/design-v2/decisions/DEC-039.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/registry/CMP-018.md`
 - resources: none
 - state: claimed
 - started: 2026-11-29
