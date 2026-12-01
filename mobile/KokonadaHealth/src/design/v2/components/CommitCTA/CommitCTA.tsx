@@ -137,10 +137,13 @@ export function useCtaMachine(paint: CtaPaint, tier: MotionTier, taps: readonly 
     setHeld((h) => ({ ...h, machine: ctaReduce(h.machine, { kind: 'start', live }, t, context.current.mode, context.current.paint) }));
   }, []);
 
-  // fieldOff: the field's ledger on JS. Keyed like FieldView (direction and face) and by fieldOff itself.
-  const ledgerKey = `${paint.id}|${paint.face}|${fieldOff}`;
+  // fieldOff: the field's ledger on JS, keyed like FieldView (direction and face). It lives only while the field is off:
+  // a render with the field on drops it, so turning the field off again starts a fresh ledger whose first input is a
+  // reset (mountedLive's ids), never a start against taps it saw before (RA-1).
+  const ledgerKey = `${paint.id}|${paint.face}`;
   const ledger = useRef<{ key: string; ledger: Ledger; seq: number; taps: readonly Tap[] } | null>(null);
-  if (fieldOff && (ledger.current === null || ledger.current.key !== ledgerKey)) {
+  if (!fieldOff) ledger.current = null;
+  else if (ledger.current === null || ledger.current.key !== ledgerKey) {
     ledger.current = { key: ledgerKey, ledger: emptyLedger(ledgerConfig(paint.id, [], { radiusPx: 1, pxPerDp: 1 })), seq: 0, taps };
   }
   useEffect(() => {
