@@ -1,5 +1,5 @@
 import { getGranted } from './healthConnect';
-import { fetchSixMonthHistory } from './fetchHistory';
+import { fetchSixMonthHistory, HealthReadBlockedError } from './fetchHistory';
 import { toBackendSamples } from './mapToBackend';
 import { uploadSamples } from './uploadClient';
 import { healthReadAllowed } from './healthReadGate';
@@ -151,7 +151,7 @@ export async function syncMedicalProfile(deps: HealthSyncDeps = {}): Promise<Hea
     }
 
     if (!stillAllowed()) return { ...GATED };
-    const history = await (deps.fetch ?? fetchSixMonthHistory)();
+    const history = await (deps.fetch ?? (() => fetchSixMonthHistory({ allowed: stillAllowed })))();
     if (!stillAllowed()) return { ...GATED };
     const samples = toBackendSamples(history);
     counts = countByType(samples);
@@ -176,6 +176,7 @@ export async function syncMedicalProfile(deps: HealthSyncDeps = {}): Promise<Hea
     publishCounts(uid, counts);
     return { synced: true, accepted: up.accepted, inserted: up.inserted, counts };
   } catch (e: any) {
+    if (e instanceof HealthReadBlockedError) return { ...GATED };
     // Un-swallow (#90): make the boundary failure visible. The counts (if we got as far
     // as reading them) distinguish "read fine, upload broke" from "watch shared nothing".
     const error = e?.message ? String(e.message) : String(e);

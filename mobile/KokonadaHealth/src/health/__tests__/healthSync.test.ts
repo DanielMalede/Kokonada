@@ -250,3 +250,14 @@ describe('syncMedicalProfile · the gate before each upload chunk (MB-280, B3·R
     expect(res).toMatchObject({ synced: false, reason: 'gated' });
   });
 });
+
+describe('syncMedicalProfile · the default fetch reads under the same gate', () => {
+  it('a fetch refused by the gate mid-way is gated, not an error', async () => {
+    const { HealthReadBlockedError } = jest.requireActual('../fetchHistory');
+    const res = await syncMedicalProfile({
+      ...base, granted: async () => [{}], minIntervalMs: 0,
+      fetch: async () => { throw new HealthReadBlockedError(); },
+    });
+    expect(res).toEqual({ synced: false, reason: 'gated' });
+  });
+});
