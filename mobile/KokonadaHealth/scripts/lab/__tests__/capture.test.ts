@@ -788,6 +788,14 @@ describe('the surface rules of the B8 scene prefixes (UI-223)', () => {
     expect(surfaceRule('hero.abyss.light.empty.hebrew')).toMatchObject({ prefix: 'hero.', status: 'ready' });
     expect(surfaceRule('heroes.abyss.dark')).toBeNull();
   });
+
+  it('G8: an F10 component scene draws no field and is held to nothing, but its READY tier is held to the shot\'s expect', () => {
+    expect(surfaceRule('f10.abyss.dark.c02.latin')).toMatchObject({ prefix: 'f10.', status: undefined });
+    expect(surfaceProblem('f10.abyss.light.h05.hebrew', { shaderStatus: null })).toBeNull();
+    expect(surfaceRule('f100.abyss.dark')).toBeNull();
+    expect(tierProblem('f10.abyss.dark.c02.latin', { tier: 'low' }, 'low')).toBeNull();
+    expect(tierProblem('f10.abyss.dark.c02.latin', { tier: 'full' }, 'still')).toMatch(/READY says tier "full" but the shot's expect.tier is "still"/);
+  });
 });
 
 describe('the new proofs', () => {

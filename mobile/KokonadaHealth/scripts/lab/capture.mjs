@@ -275,6 +275,8 @@ const SURFACES = [
   { prefix: 'hero.', status: 'ready', drawn: 'by the field shader under the plate, never its fallback' },
   { prefix: 'fonts.', status: undefined, drawn: 'without the field' },
   { prefix: 'parts.', status: undefined, drawn: 'without the field' },
+  // G8: the F10 component scenes draw no field; their READY tier is the policy's, held to the shot's expect (tierProblem).
+  { prefix: 'f10.', status: undefined, drawn: 'without the field' },
   { prefix: 'smoke', whole: true, status: undefined, drawn: 'without the field' },
 ];
 
