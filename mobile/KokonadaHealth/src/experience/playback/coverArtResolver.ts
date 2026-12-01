@@ -141,9 +141,11 @@ export class CoverArtResolver {
 
   // Drop the dedupe latch (wired from the remoteDisconnected path) so a reconnect re-fetches
   // the current cover instead of being deduped into staleness.
+  // (audit RA-2) The pending retry is gone, so the status may not keep claiming one: it returns to none.
   reset(): void {
     this.cancelRetry();
     this.last = undefined;
+    this.deps.onStatus?.('none', null);
   }
 }
 

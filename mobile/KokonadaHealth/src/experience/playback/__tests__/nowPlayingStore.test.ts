@@ -78,3 +78,35 @@ describe('C-P3-3 · cover status (RA-71, RA-98)', () => {
     expect(s.getState().coverFailed).toBeNull();
   });
 });
+
+describe('#336 audit · RA-6 · the older-report guard outlives an unknown position', () => {
+  it('valid at 5, invalid at 6 (position null), then an older report at 4: still ignored', () => {
+    const s = createNowPlayingStore();
+    s.getState().setPosition(A, 60_000, 200_000, 5);
+    s.getState().setPosition(A, NaN, 200_000, 6);
+    expect(s.getState().position).toBeNull(); // control
+    s.getState().setPosition(A, 30_000, 200_000, 4);
+    expect(s.getState().position).toBeNull();
+    s.getState().setPosition(A, 61_000, 200_000, 7);
+    expect(s.getState().position?.ms).toBe(61_000);
+  });
+});
+
+describe('#336 audit · RA-2 · reset() clears every channel', () => {
+  it('track, playing, cover, its pair, cover status and failure, position and the older-report guard', () => {
+    const s = createNowPlayingStore();
+    const initial = { ...s.getState() };
+    s.getState().set({ track: { id: 'a', uri: A, title: 't', artist: 'x', receipt: null, recordingKey: null }, isPlaying: true });
+    s.getState().setCover('file:///c.jpg', A);
+    s.getState().setCoverStatus('failed', A, 'IMAGE_FETCH_FAILED');
+    s.getState().setPosition(A, 10, 100, 1_000_000);
+    s.getState().reset();
+    const st = s.getState();
+    for (const k of ['track', 'isPlaying', 'coverUri', 'coverTrackUri', 'coverStatus', 'coverFailed', 'position'] as const) {
+      expect(st[k]).toEqual(initial[k]);
+    }
+    // the guard went with it: a report stamped earlier than the pre-reset one lands (a new account, a new clock)
+    st.setPosition(A, 5, 100, 1);
+    expect(s.getState().position?.ms).toBe(5);
+  });
+});
