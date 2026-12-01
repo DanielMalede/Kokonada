@@ -3,7 +3,7 @@ import { Dimensions, StyleSheet, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
-import { ReservedSlot, heldLines, type ReservedSlotProps } from '../ReservedSlot.tsx';
+import { ReservedSlot, type ReservedSlotProps } from '../ReservedSlot.tsx';
 import { LabModeProvider } from '../labMode.tsx';
 
 // ReservedSlot (F10, the legal group; P1 charter §0.3, P10 brief B1-RA-122, DEC-194 items 74 and 75), two kinds:
@@ -103,12 +103,24 @@ describe('ReservedSlot: reservedPlace (B1-RA-122)', () => {
 
 describe('ReservedSlot: heldCopy', () => {
   it('UI-433: the line count runs from lines at 1.0 to lines2x at 2.0, rounded up, and holds lines2x above 2.0 and lines below 1.0', () => {
-    expect([1, 1.5, 2, 2.5].map((s) => heldLines(4, 8, s))).toEqual([4, 6, 8, 8]);
-    expect([1, 1.5, 2, 3].map((s) => heldLines(5, 9, s))).toEqual([5, 7, 9, 9]);
-    expect([1.1, 1.3, 1.85, 0.85].map((s) => heldLines(4, 8, s))).toEqual([5, 6, 8, 4]);
+    const window = Dimensions.get('window');
+    const lh = BASE.type.ui.legal.latin.lineHeight;
+    const held = (lines: number, lines2x: number, scale: number) => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
+      const view = mount({ kind: 'heldCopy', id: 'ai', role: 'legal', script: 'latin', lines, lines2x }, undefined);
+      const h = flat(view.byId('reservedSlot.ai')).minHeight as number;
+      view.unmount();
+      jest.restoreAllMocks();
+      return h / (lh * scale);
+    };
+    const near = (xs: number[]) => xs.map((x) => Math.round(x * 1e9) / 1e9);
+    expect(near([1, 1.5, 2, 2.5].map((s) => held(4, 8, s)))).toEqual([4, 6, 8, 8]);
+    expect(near([1, 1.5, 2, 3].map((s) => held(5, 9, s)))).toEqual([5, 7, 9, 9]);
+    expect(near([1.1, 1.3, 1.85, 0.85].map((s) => held(4, 8, s)))).toEqual([5, 6, 8, 4]);
     // No float noise: (lines2x − lines)·(s − 1) that is a whole number in decimal never rounds up one more.
-    expect(heldLines(0, 10, 1.3)).toBe(3);
-    expect(() => heldLines(5, 4, 1)).toThrow(/lines2x 4 is below lines 5/);
+    expect(near([held(0, 10, 1.3)])).toEqual([3]);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => mount({ kind: 'heldCopy', id: 'ai', role: 'legal', script: 'latin', lines: 5, lines2x: 4 }, undefined)).toThrow(/lines2x 4 is below lines 5/);
   });
 
   it('never collapses: it holds its line count at the font scale × the role’s line height × the font scale, in the lab and outside it', () => {

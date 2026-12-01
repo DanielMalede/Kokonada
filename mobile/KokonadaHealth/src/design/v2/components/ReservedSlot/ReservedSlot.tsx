@@ -50,7 +50,7 @@ export type ReservedSlotProps = ReservedPlaceProps | HeldCopyProps;
 const NOISE = 1e-9;
 
 /** The held budget's line count at font scale s: lines at 1.0 (and below), lines2x at 2.0 and above, rounded up between. */
-export function heldLines(lines: number, lines2x: number, scale: number): number {
+function heldLines(lines: number, lines2x: number, scale: number): number {
   if (lines2x < lines) throw new Error(`ReservedSlot: lines2x ${lines2x} is below lines ${lines}`);
   if (scale <= 1) return lines;
   if (scale >= 2) return lines2x;
