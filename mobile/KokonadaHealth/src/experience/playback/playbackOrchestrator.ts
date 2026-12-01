@@ -58,7 +58,7 @@ export interface PlaybackOrchestratorDeps {
   // (C-P3-2; CMP-034, r3 E-P3-3) May the conductor ask for more on its own at the end of the queue? Read at
   // each request. Absent means v1 (true); v2 passes false, so More goes only through SessionPort's commit.
   autoContinue?: () => boolean;
-  // (C-P3-2, RA-54) May the conductor play this pushed set (trigger 'biometric')? A refused push is never
+  // (C-P3-2, RA-54) May the conductor play this pushed set (any trigger but 'emotion' or 'heart')? A refused push is never
   // loaded: queue, cursor, playing state, the generation guard and the set hook are untouched. Absent: v1.
   acceptPushed?: (payload: PlaylistPayload) => boolean;
   // (C-P4-2) Each set the conductor loads (its payload), and null when clear() empties it. Never called for
@@ -216,7 +216,11 @@ export class PlaybackOrchestrator {
       'first=', payload?.tracks?.[0]?.uri, 'context=', payload?.contextUri ?? '(none)');
     // (RA-54) A push the conductor may not play touches nothing at all: "load but do not play" would replace
     // the queue under the audible track, and the next PlayerState would reclaim into the pushed set.
-    if (payload?.trigger === 'biometric' && this.acceptPushed && !this.acceptPushed(payload)) return;
+    // (audit RA-7) A push is any set that is not an answer to a request of mine: the backend's own
+    // userInitiated set is {'emotion','heart'} (biometricHandler.js:947), so 'biometric', 'skip_loop', an
+    // unknown trigger and a missing one are all gated.
+    const requested = payload?.trigger === 'emotion' || payload?.trigger === 'heart';
+    if (!requested && this.acceptPushed && !this.acceptPushed(payload)) return;
     this.cancelPendingPlay();
     this.clearGenerationGuard(); // the requested generation arrived
     // A generation requested before Disconnect Spotify still answers. Drop it: the guard is released

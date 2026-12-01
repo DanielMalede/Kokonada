@@ -86,13 +86,33 @@ describe('C-P3-2 · RA-54 · acceptPushed gates only pushed (biometric) sets', (
   it('a refused push leaves queue, cursor, playing state and the generation guard untouched', async () => {
     const sets: unknown[] = [];
     const w = build({ acceptPushed: () => false, onSet: (s: unknown) => sets.push(s) });
-    await w.orchestrator.handlePlaylist({ trigger: 'emotion', reqId: 1, tracks: [T('m1'), T('m2')] });
+    await w.orchestrator.handlePlaylist({ trigger: 'emotion', reqId: 1, tracks: [T('m1')] });
     expect(sets).toHaveLength(1);
+    // (audit RA-8) arm the generation guard: past the end, one request is in flight
+    w.orchestrator.skipNext();
+    expect(w.socket.requests).toBe(1);
     await w.orchestrator.handlePlaylist({ trigger: 'biometric', reqId: 1, tracks: [T('b1')] });
     expect(w.player.log).toEqual(['play spotify:track:m1']);
-    expect(w.orchestrator.getQueueTracks().map((t) => t.id)).toEqual(['m1', 'm2']);
+    expect(w.orchestrator.getQueueTracks().map((t) => t.id)).toEqual(['m1']);
     expect(w.orchestrator.getNowPlaying().track?.id).toBe('m1');
     expect(sets).toHaveLength(1); // the set hook saw no refused push
+    // the refused push did not answer the request: the guard still holds, so a second end sends nothing
+    w.orchestrator.skipNext();
+    expect(w.socket.requests).toBe(1);
+  });
+
+  it.each(['skip_loop', 'surprise', undefined])('(audit RA-7) an unrequested set with trigger %p is refused too', async (trigger) => {
+    const w = build({ acceptPushed: () => false });
+    await w.orchestrator.handlePlaylist({ trigger: 'emotion', reqId: 1, tracks: [T('m1')] });
+    await w.orchestrator.handlePlaylist({ trigger, reqId: 1, tracks: [T('x1')] } as any);
+    expect(w.player.log).toEqual(['play spotify:track:m1']);
+    expect(w.orchestrator.getQueueTracks().map((t) => t.id)).toEqual(['m1']);
+  });
+
+  it.each(['emotion', 'heart'])('(audit RA-7) an answer to my own request (%s) is never gated', async (trigger) => {
+    const w = build({ acceptPushed: () => false });
+    await w.orchestrator.handlePlaylist({ trigger, reqId: 1, tracks: [T('a1')] });
+    expect(w.player.log).toEqual(['play spotify:track:a1']);
   });
 
   it('an accepted push plays, and the predicate sees the payload', async () => {
