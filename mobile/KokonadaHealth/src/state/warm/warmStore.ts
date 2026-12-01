@@ -1,9 +1,11 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import type { ConnectionCause } from '../../net/socketClient';
 
 // WARM LANE — live, throttled, EPHEMERAL device state. Never persisted: raw HR
 // lives here only in memory and dies with the process (zero-knowledge posture).
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected';
+export type { ConnectionCause };
 export type BiometricSource = 'ble' | 'health-connect' | 'none';
 export type Grant = 'granted' | 'denied' | 'unknown';
 
@@ -15,11 +17,13 @@ export interface Permissions {
 export interface WarmState {
   liveHr: number | null;
   connection: ConnectionStatus;
+  // C5 (B1 P1 charter:290): why the socket is down (C4), only while it is; null otherwise.
+  connectionCause: ConnectionCause | null;
   biometricSource: BiometricSource;
   permissions: Permissions;
 
   setLiveHr(hr: number): void;
-  setConnection(status: ConnectionStatus): void;
+  setConnection(status: ConnectionStatus, cause?: ConnectionCause): void;
   setBiometricSource(source: BiometricSource): void;
   setPermissions(perms: Permissions): void;
   reset(): void;
@@ -35,6 +39,7 @@ function isPlausibleHr(hr: number): boolean {
 const baseline = {
   liveHr: null as number | null,
   connection: 'disconnected' as ConnectionStatus,
+  connectionCause: null as ConnectionCause | null,
   biometricSource: 'none' as BiometricSource,
   permissions: { bluetooth: 'unknown' as Grant, health: 'unknown' as Grant },
 };
@@ -57,8 +62,8 @@ export function createWarmStore(): WarmStore {
       set({ liveHr: hr });
     },
 
-    setConnection(status: ConnectionStatus) {
-      set({ connection: status });
+    setConnection(status: ConnectionStatus, cause?: ConnectionCause) {
+      set({ connection: status, connectionCause: status === 'disconnected' ? cause ?? null : null });
     },
 
     setBiometricSource(source: BiometricSource) {
