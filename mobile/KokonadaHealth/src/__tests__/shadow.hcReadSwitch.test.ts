@@ -37,8 +37,10 @@ function boot(uid: string) {
   user.getState().setUser({ id: uid, displayName: uid, email: 'x@example.invalid' });
   const hc = require('react-native-health-connect');
   hc.readRecords.mockClear();
+  // P6's switch writer (not built yet): the stored value, then the gate's notice.
+  const setSwitch = (id: string, on: boolean) => { disk.set(gate.hcReadKey(id), on ? '1' : '0'); gate.notifyHealthReadGateChanged(); };
   return {
-    gate, disk, hc,
+    gate, disk, hc, setSwitch,
     signIn: (id: string) => user.getState().setUser({ id, displayName: id, email: 'x@example.invalid' }),
     reads: () => hc.readRecords.mock.calls.length,
   };
@@ -53,7 +55,7 @@ describe('shadow · C-P6-4 · the Health Connect read switch', () => {
 
   it('off: the sync, the history fetch, the latest-sample read and the lane start make 0 readRecords', async () => {
     const w = boot(A);
-    w.gate.setHealthConnectRead(A, false);
+    w.setSwitch(A, false);
     expect(w.disk.get(w.gate.hcReadKey(A))).toBe('0');
 
     const upload = jest.fn();
@@ -76,7 +78,7 @@ describe('shadow · C-P6-4 · the Health Connect read switch', () => {
       const ctrl = startRestFallback(sender, {});
       await settle();
       expect(w.reads()).toBe(1); // control: it reads while the switch is on
-      w.gate.setHealthConnectRead(A, false);
+      w.setSwitch(A, false);
       expect(ctrl.stopped()).toBe(true); // at once, not at the next tick
       await jest.advanceTimersByTimeAsync(FALLBACK_INTERVAL_MS * 4);
       await settle();
@@ -88,7 +90,7 @@ describe('shadow · C-P6-4 · the Health Connect read switch', () => {
 
   it("per account: A's switch off never stops B's reads", async () => {
     const w = boot(A);
-    w.gate.setHealthConnectRead(A, false);
+    w.setSwitch(A, false);
     w.signIn(B);
     await require('../health/fetchHistory').fetchSixMonthHistory();
     expect(w.reads()).toBeGreaterThan(0);
@@ -96,8 +98,8 @@ describe('shadow · C-P6-4 · the Health Connect read switch', () => {
 
   it('on again: reads resume', async () => {
     const w = boot(A);
-    w.gate.setHealthConnectRead(A, false);
-    w.gate.setHealthConnectRead(A, true);
+    w.setSwitch(A, false);
+    w.setSwitch(A, true);
     await expect(require('../health/restFallback').readLatestHealthConnectSample()).resolves.toMatchObject({ bpm: 70 });
     expect(w.reads()).toBe(1);
   });

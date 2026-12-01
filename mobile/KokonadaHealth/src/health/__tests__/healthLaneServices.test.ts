@@ -736,7 +736,9 @@ describe('the production lane — the read gate and the push demand (C-P2-4, C-P
     backend.consent = CURRENT;
     running = w.svc.healthLane;
     await w.svc.healthLane.evaluate({ allowStart: true });
-    require('../healthReadGate').setHealthConnectRead('user-1', false);
+    const gate = require('../healthReadGate');
+    mockDisk.set(gate.hcReadKey('user-1'), '0'); // the switch off, as P6's writer stores it
+    gate.notifyHealthReadGateChanged();
     await expect(w.svc.healthLane.oneShot()).resolves.toBeNull();
     expect(w.hc.readRecords).not.toHaveBeenCalled();
   });

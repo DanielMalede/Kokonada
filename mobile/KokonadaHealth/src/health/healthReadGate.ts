@@ -11,9 +11,9 @@
 //     Connect reads only; the strap and the lane's other starts do not read Health Connect.
 //
 // It fails closed: no account, no store bound yet, a store that throws, or a switch value this build does
-// not recognise all read as "not allowed". The marker's writer and the switch's writer call
-// notifyHealthReadGateChanged (setHealthConnectRead does it itself), so a running reader (the REST
-// fallback) stops at once rather than at its next tick.
+// not recognise all read as "not allowed". The marker's writer and the switch's writer (P6's Health
+// Connect row, not built yet) call notifyHealthReadGateChanged after a write, so a running reader (the
+// REST fallback) stops at once rather than at its next tick. The gate reads both facts live, at each call.
 
 export const OWED_WITHDRAW_KEY_PREFIX = 'koko.consent';
 export const owedWithdrawKey = (uid: string): string => `${OWED_WITHDRAW_KEY_PREFIX}.${uid}.owedWithdraw`;
@@ -24,20 +24,17 @@ export const hcReadKey = (uid: string): string => `${HEALTH_PREFS_KEY_PREFIX}.${
 /** `healthConnect`: a Health Connect data read (the switch applies). `other`: the lane's other starts. */
 export type HealthReadKind = 'healthConnect' | 'other';
 
+/** The gate only reads; the facts' writers write through their own modules. */
 export interface HealthReadGateKV {
   getString(key: string): string | null | undefined;
-  set(key: string, value: string): void;
 }
 
 let kv: HealthReadGateKV | null = null;
-// What this process decided for the switch, per account, so a failed write cannot undo a switch-off.
-const decided = new Map<string, boolean>();
 const listeners = new Set<() => void>();
 
 /** Bind the encrypted store the boot opened (null unbinds: everything reads as not allowed). */
 export function configureHealthReadGate(o: { kv: HealthReadGateKV | null }): void {
   kv = o.kv;
-  decided.clear();
   notifyHealthReadGateChanged();
 }
 
@@ -46,7 +43,6 @@ function present(value: string | null | undefined): boolean {
 }
 
 function switchOn(uid: string, store: HealthReadGateKV): boolean {
-  if (decided.has(uid)) return decided.get(uid) === true;
   const v = store.getString(hcReadKey(uid));
   if (!present(v)) return true; // the default is on (C-P6-4)
   return v === '1';
@@ -66,13 +62,6 @@ export function healthReadAllowed(uid: string | null, kind: HealthReadKind = 'he
   } catch {
     return false;
   }
-}
-
-/** The Health Connect read switch (C-P6-4). Off stops every Health Connect read for this account at once. */
-export function setHealthConnectRead(uid: string, on: boolean): void {
-  decided.set(uid, on);
-  try { kv?.set(hcReadKey(uid), on ? '1' : '0'); } catch { /* honoured for this process anyway */ }
-  notifyHealthReadGateChanged();
 }
 
 export function subscribeHealthReadGate(listener: () => void): () => void {

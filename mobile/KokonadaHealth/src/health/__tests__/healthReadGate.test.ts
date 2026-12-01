@@ -5,7 +5,6 @@ import {
   healthReadAllowed,
   owedWithdrawKey,
   hcReadKey,
-  setHealthConnectRead,
   subscribeHealthReadGate,
   notifyHealthReadGateChanged,
 } from '../healthReadGate';
@@ -79,26 +78,19 @@ describe('healthReadGate (C-P5-7, C-P6-4)', () => {
     expect(healthReadAllowed(uid as string | null, 'healthConnect')).toBe(false);
   });
 
-  it('setHealthConnectRead writes the switch and tells subscribers at once', () => {
+  it('reads the switch live: a write by its writer (P6) followed by a notice reaches subscribers at once', () => {
     const d = device();
     configureHealthReadGate({ kv: d.kv });
-    const seen: number[] = [];
-    const off = subscribeHealthReadGate(() => seen.push(1));
-    setHealthConnectRead(A, false);
-    expect(d.keys.get(hcReadKey(A))).toBe('0');
-    expect(healthReadAllowed(A, 'healthConnect')).toBe(false);
-    setHealthConnectRead(A, true);
-    expect(healthReadAllowed(A, 'healthConnect')).toBe(true);
-    expect(seen).toHaveLength(2);
+    const seen: boolean[] = [];
+    const off = subscribeHealthReadGate(() => seen.push(healthReadAllowed(A, 'healthConnect')));
+    d.keys.set(hcReadKey(A), '0');
+    notifyHealthReadGateChanged();
+    d.keys.set(hcReadKey(A), '1');
+    notifyHealthReadGateChanged();
+    expect(seen).toEqual([false, true]);
     off();
     notifyHealthReadGateChanged();
     expect(seen).toHaveLength(2);
-  });
-
-  it('a switch-off whose write fails still holds for this process', () => {
-    configureHealthReadGate({ kv: { getString: () => null, set: () => { throw new Error('disk'); } } });
-    setHealthConnectRead(A, false);
-    expect(healthReadAllowed(A, 'healthConnect')).toBe(false);
   });
 
   it('notifyHealthReadGateChanged reaches every subscriber, and one that throws never stops the rest', () => {
