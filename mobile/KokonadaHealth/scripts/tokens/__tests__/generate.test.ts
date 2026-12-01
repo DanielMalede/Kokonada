@@ -278,7 +278,7 @@ describe('buildTokenModel: the F1 gaps', () => {
     ]);
   });
 
-  it('sheet.hairline (the designer’s ruling 3, UI-434) is a literal that equals base topBar.hairline, so the two never drift (a cross-file alias waits on the generator, UI-464)', () => {
+  it('sheet.hairline (the designer’s ruling 3, UI-434) is a literal that equals base topBar.hairline, so the two never drift (a cross-file alias waits on the generator, UI-474)', () => {
     expect(abyss.sheet.hairline).toBe(model.base.topBar.hairline);
     expect(model.base.topBar.hairline).toBe(1);
   });
