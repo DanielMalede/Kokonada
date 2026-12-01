@@ -11,7 +11,9 @@ import { PagerDots, type PagerDotsProps } from '../PagerDots.tsx';
 //     pager.activeWidth (16) wide. Ink only: the current step in text.primary, the others in line.control.
 //   · One TalkBack node with the caller's label ("Step n of 3", onboarding.pager.a11y), no role, no live region; the dots
 //     are hidden. Not a control: it takes no touch (steps change in place, with no swipe pager).
-//   · A step change fades the row in over motion.respond, or motion.fadeReduced at the still tier (P10 §3).
+//   · A step change crossfades two stacked rows of the same geometry (the designer's 1d; P10 §3 "the step line and the
+//     pager crossfade"): the old step's row 1→0 and the new step's 0→1, over motion.respond, or motion.fadeReduced at the
+//     still tier, on the native driver. The first frame does not fade.
 //   · It runs with the page: right to left in RTL, since its row mirrors.
 
 type Node = ReactTestRenderer.ReactTestInstance;
@@ -63,15 +65,37 @@ describe('PagerDots', () => {
   });
 
   it.each([
-    ['full', BASE.motion.respond.duration],
-    ['low', BASE.motion.respond.duration],
-    ['still', BASE.motion.fadeReduced.duration],
-  ] as const)('a step change at the %s tier fades the row in over %d ms; the first frame does not fade', (tier, duration) => {
+    ['full', BASE.motion.respond.duration, BASE.motion.respond.easing],
+    ['low', BASE.motion.respond.duration, BASE.motion.respond.easing],
+    ['still', BASE.motion.fadeReduced.duration, BASE.motion.fadeReduced.easing],
+  ] as const)('1d, %s: a step change crossfades the old row 1→0 and the new 0→1 over %d ms on the native driver; the first frame does not fade', (tier, duration) => {
     const timing = jest.spyOn(Animated, 'timing');
     const view = mount({ count: 3, index: 0, label: 'Step 1 of 3', tier });
     expect(timing).not.toHaveBeenCalled();
+    expect(flat(view.byId('.row')).opacity).toBe(1);
+    expect(flat(view.byId('.row.out')).opacity).toBe(0);
     view.update({ count: 3, index: 1, label: 'Step 2 of 3', tier });
-    expect(timing.mock.calls.map((c) => [(c[1] as { toValue: number }).toValue, (c[1] as { duration: number }).duration])).toEqual([[1, duration]]);
+    const calls = timing.mock.calls.map((c) => [c[0], (c[1] as { toValue: number }).toValue, (c[1] as { duration: number }).duration, (c[1] as { useNativeDriver: boolean }).useNativeDriver]);
+    expect(calls.map(([, to, d, native]) => [to, d, native]).sort()).toEqual([[0, duration, true], [1, duration, true]]);
+    // Each fade drives its own row's opacity: the outgoing row's value goes to 0, the incoming row's to 1.
+    expect(calls.find(([, to]) => to === 0)?.[0]).not.toBe(calls.find(([, to]) => to === 1)?.[0]);
+    view.unmount();
+  });
+
+  it('1d: the outgoing row holds the old step and the incoming the new, with the same geometry, stacked on one centre, both hidden and untouchable', () => {
+    jest.spyOn(Animated, 'timing');
+    const view = mount({ count: 3, index: 0, label: 'Step 1 of 3', tier: 'full' });
+    view.update({ count: 3, index: 1, label: 'Step 2 of 3', tier: 'full' });
+    // The incoming row's dots keep their ids (.dot.n); the outgoing row's are .row.out.dot.n.
+    const pill = (row: string) => [0, 1, 2].findIndex((i) => flat(view.byId(`${row}.dot.${i}`)).width === T.pager.activeWidth);
+    expect([pill(''), pill('.row.out')]).toEqual([1, 0]);
+    const out = flat(view.byId('.row.out'));
+    expect(out).toMatchObject({ position: 'absolute', flexDirection: 'row', alignItems: 'center', columnGap: T.pager.gap });
+    expect([out.left, out.right, out.top, out.bottom]).toEqual([undefined, undefined, undefined, undefined]);
+    for (const row of ['.row', '.row.out']) {
+      expect([view.byId(row).props.accessibilityElementsHidden, view.byId(row).props.importantForAccessibility]).toEqual([true, 'no-hide-descendants']);
+    }
+    expect(view.byId('').props.pointerEvents).toBe('none');
     view.unmount();
   });
 
