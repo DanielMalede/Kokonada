@@ -1,0 +1,129 @@
+import React from 'react';
+import { Dimensions, StyleSheet, Text } from 'react-native';
+import ReactTestRenderer, { act } from 'react-test-renderer';
+import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
+import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
+import { ReservedSlot, type ReservedSlotProps } from '../ReservedSlot.tsx';
+import { LabModeProvider } from '../labMode.tsx';
+
+// ReservedSlot (F10, the legal group; P1 charter §0.3, P10 brief B1-RA-122, DEC-194 items 74 and 75), two kinds:
+//   · reservedPlace: space kept for a later ruling (DEC-066's consent place). Outside the lab it renders nothing and takes
+//     no space, whatever __DEV__ is; in the lab it draws inert outlines, with no role, label, action or focus, marked by
+//     the caller's tag ("RESERVED · not final"). Lab mode comes only from the provider the lab root mounts.
+//   · heldCopy: an R slot the held branch fills. It never collapses: it holds its budget (lines × the role's line height ×
+//     the font scale) everywhere; in the lab the same outline and tag show where it is.
+// Its tag is the caller's (lab-only strings, never a catalog's); the slot holds no copy.
+
+type Node = ReactTestRenderer.ReactTestInstance;
+const flat = (n: Node) => StyleSheet.flatten(n.props.style) ?? {};
+const isHost = (n: Node) => typeof n.type === 'string';
+const T = DIRECTIONS.abyss;
+const TAG = 'RESERVED · not final';
+
+function mount(props: ReservedSlotProps, lab: boolean | undefined, face: Face = 'dark') {
+  const slot = <ReservedSlot {...props} />;
+  let r!: ReactTestRenderer.ReactTestRenderer;
+  act(() => {
+    r = ReactTestRenderer.create(
+      <DirectionProvider direction="abyss" face={face}>
+        {lab === undefined ? slot : <LabModeProvider value={lab}>{slot}</LabModeProvider>}
+      </DirectionProvider>,
+    );
+  });
+  const hosts = () => r.root.findAll(isHost);
+  const byId = (id: string) => r.root.find((n) => isHost(n) && n.props.testID === id);
+  return { r, hosts, byId, unmount: () => act(() => r.unmount()) };
+}
+
+const inert = (nodes: Node[]) => {
+  for (const n of nodes) {
+    expect([n.props.testID, n.props.accessibilityRole, n.props.role, n.props.accessibilityLabel, n.props.onPress, n.props.focusable === true, n.props.accessible === true]).toEqual([
+      n.props.testID, undefined, undefined, undefined, undefined, false, false,
+    ]);
+  }
+};
+
+describe('ReservedSlot: reservedPlace (B1-RA-122)', () => {
+  it.each([true, false])('outside the lab (__DEV__ %s): no node at all, whether or not a provider says no', (dev) => {
+    const g = global as unknown as { __DEV__: boolean };
+    const was = g.__DEV__;
+    g.__DEV__ = dev;
+    try {
+      for (const lab of [undefined, false]) {
+        const view = mount({ kind: 'reservedPlace', id: 'p10.consent', tag: TAG, minHeight: BASE.well.consentSlotHeight }, lab);
+        expect([dev, lab, view.r.toJSON()]).toEqual([dev, lab, null]);
+        view.unmount();
+      }
+    } finally {
+      g.__DEV__ = was;
+    }
+  });
+
+  it('outside the lab it reads no tokens: it renders nothing even with no DirectionProvider above it (the brief’s bare mount)', () => {
+    for (const lab of [undefined, false]) {
+      const slot = <ReservedSlot kind="reservedPlace" id="p10.consent" />;
+      let r!: ReactTestRenderer.ReactTestRenderer;
+      act(() => {
+        r = ReactTestRenderer.create(lab === undefined ? slot : <LabModeProvider value={lab}>{slot}</LabModeProvider>);
+      });
+      expect([lab, r.toJSON()]).toEqual([lab, null]);
+      act(() => r.unmount());
+    }
+  });
+
+  it.each(['dark', 'light'] as const)('%s inside the lab: an inert outline at the caller’s height with the tag, nothing with a role, label, action or focus', (face) => {
+    const view = mount({ kind: 'reservedPlace', id: 'p10.consent', tag: TAG, minHeight: BASE.well.consentSlotHeight }, true, face);
+    expect(view.hosts().length).toBeGreaterThan(0);
+    inert(view.hosts());
+    const box = view.byId('reservedSlot.p10.consent');
+    expect(flat(box)).toMatchObject({ minHeight: BASE.well.consentSlotHeight, borderStyle: 'dashed', borderWidth: T.button.keyline, borderColor: T.color[face].line.control.hex });
+    expect(box.props.pointerEvents).toBe('none');
+    expect(box.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(view.byId('reservedSlot.p10.consent.tag').props.children).toBe(TAG);
+    view.unmount();
+  });
+
+  it('the binding’s own mount (kind and id only) draws something in the lab and nothing outside it', () => {
+    const lab = mount({ kind: 'reservedPlace', id: 'p10.consent' }, true);
+    expect(lab.hosts().length).toBeGreaterThan(0);
+    inert(lab.hosts());
+    lab.unmount();
+    expect(mount({ kind: 'reservedPlace', id: 'p10.consent' }, undefined).r.toJSON()).toBeNull();
+  });
+
+  it('the caller’s inert outlines inside it stay inert: the slot takes them out of touch and of TalkBack', () => {
+    const view = mount({ kind: 'reservedPlace', id: 'p10.consent', children: <Text testID="pill">·</Text> }, true);
+    const box = view.byId('reservedSlot.p10.consent');
+    expect(box.findAll((n) => n.props.testID === 'pill').length).toBeGreaterThan(0);
+    expect([box.props.pointerEvents, box.props.accessibilityElementsHidden]).toEqual(['none', true]);
+    view.unmount();
+  });
+});
+
+describe('ReservedSlot: heldCopy', () => {
+  it('never collapses: it holds lines × the role’s line height × the font scale, in the lab and outside it', () => {
+    const window = Dimensions.get('window');
+    for (const scale of [1, 2]) {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
+      for (const lab of [undefined, true]) {
+        const view = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'hebrew', lines: 4, tag: TAG }, lab);
+        const want = 4 * BASE.type.ui.legal.hebrew.lineHeight * scale;
+        expect([scale, lab, flat(view.byId('reservedSlot.age.notice')).minHeight]).toEqual([scale, lab, want]);
+        inert(view.hosts());
+        view.unmount();
+      }
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('outside the lab it is empty space: no outline and no tag; inside, the outline and the tag', () => {
+    const app = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'latin', lines: 2, tag: TAG }, undefined);
+    expect(flat(app.byId('reservedSlot.age.notice')).borderWidth).toBeUndefined();
+    expect(app.hosts().length).toBe(1);
+    app.unmount();
+    const lab = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'latin', lines: 2, tag: TAG }, true, 'light');
+    expect(flat(lab.byId('reservedSlot.age.notice'))).toMatchObject({ borderStyle: 'dashed', borderColor: T.color.light.line.control.hex });
+    expect(flat(lab.byId('reservedSlot.age.notice.tag'))).toMatchObject({ fontSize: BASE.type.ui.caption.latin.size, color: T.color.light.text.tertiary.hex });
+    lab.unmount();
+  });
+});
