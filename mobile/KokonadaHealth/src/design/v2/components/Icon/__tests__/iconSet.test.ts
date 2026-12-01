@@ -1,0 +1,59 @@
+import { BASE } from '../../../tokens/tokens.generated.ts';
+import { ICONS } from '../iconSet.ts';
+import { parseIconSvg, readIconSources } from './__fixtures__/svgSubset.ts';
+
+// DT-10's source of truth is one SVG set on a 24 grid with a 1.5 stroke, under design-tokens/icons/ (the designer's F10
+// inventory). src/design/v2 imports nothing outside itself, so the Icon reads iconSet.ts, and this test holds the two
+// equal: a source edited without its mirror, or a mirror edited without its source, fails here.
+
+const H = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"';
+
+describe('the DT-10 icon set', () => {
+  const sources = readIconSources();
+
+  it('reads the real folder: one source per icon the B1 specs name (P1 §2 person, §3 the notice glyph, A.1 check; the TopBar back and close)', () => {
+    expect(Object.keys(sources).sort()).toEqual(['back', 'check', 'close', 'info', 'person']);
+  });
+
+  it('iconSet.ts is the sources, shape for shape, name for name', () => {
+    expect(Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, v.source]))).toEqual(ICONS);
+  });
+
+  it('every source is on the 24 grid with the icon.stroke token as its stroke', () => {
+    for (const [name, s] of Object.entries(sources)) {
+      expect([name, s.source.grid, s.strokeWidth]).toEqual([name, 24, BASE.icon.stroke]);
+    }
+  });
+
+  it('only the back chevron mirrors in RTL; check, close, info and person never do', () => {
+    expect(Object.entries(ICONS).filter(([, s]) => s.mirrorInRtl).map(([k]) => k)).toEqual(['back']);
+  });
+
+  it('every shape sits inside the grid, its stroke included', () => {
+    const half = BASE.icon.stroke / 2;
+    for (const [name, s] of Object.entries(ICONS)) {
+      const pts: (readonly [number, number, number])[] = s.shapes.flatMap((sh) =>
+        sh.kind === 'line' ? [[...sh.from, half] as const, [...sh.to, half] as const]
+          : sh.kind === 'polyline' ? sh.points.map((p) => [...p, half] as const)
+            : sh.kind === 'dot' ? [[sh.centre[0] - sh.r, sh.centre[1] - sh.r, 0] as const, [sh.centre[0] + sh.r, sh.centre[1] + sh.r, 0] as const]
+              : sh.kind === 'ring' ? [[sh.centre[0] - sh.r, sh.centre[1] - sh.r, half] as const, [sh.centre[0] + sh.r, sh.centre[1] + sh.r, half] as const]
+                : [[sh.centre[0] - sh.r, sh.centre[1] - sh.r, half] as const, [sh.centre[0] + sh.r, sh.centre[1], half] as const]);
+      for (const [x, y, pad] of pts) {
+        expect([name, x - pad >= 0, y - pad >= 0, x + pad <= s.grid, y + pad <= s.grid]).toEqual([name, true, true, true, true]);
+      }
+    }
+  });
+
+  it.each([
+    ['a rect', `${H}><rect x="2" y="2" width="4" height="4"/></svg>`, /outside the subset/],
+    ['a curve', `${H}><path d="M2 2 C 4 4 6 6 8 8"/></svg>`, /one upper semicircle/],
+    ['a lower arc', `${H}><path d="M5 20 A7 7 0 0 0 19 20"/></svg>`, /one upper semicircle/],
+    ['a quarter arc', `${H}><path d="M5 20 A7 7 0 0 1 12 13"/></svg>`, /not an upper semicircle/],
+    ['a filled stroked circle', `${H}><circle cx="12" cy="12" r="3" fill="currentColor"/></svg>`, /either stroked/],
+    ['a butt cap', H.replace('stroke-linecap="round"', 'stroke-linecap="butt"') + '><line x1="2" y1="2" x2="8" y2="8"/></svg>', /stroke-linecap/],
+    ['an off-grid viewBox', H.replace('0 0 24 24', '0 0 24 20') + '><line x1="2" y1="2" x2="8" y2="8"/></svg>', /square grid/],
+    ['nothing drawn', `${H}></svg>`, /no shape/],
+  ])('refuses a planted source with %s, so the renderer never draws what it cannot', (_what, text, error) => {
+    expect(() => parseIconSvg('planted.svg', text)).toThrow(error);
+  });
+});

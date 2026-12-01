@@ -107,7 +107,7 @@ describe('node scripts/tokens/generate.mjs', () => {
   it('--check fails, and names the file, when a source changes', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokens-'));
     try {
-      for (const name of fs.readdirSync(DESIGN_TOKENS)) fs.copyFileSync(path.join(DESIGN_TOKENS, name), path.join(dir, name));
+      for (const name of fs.readdirSync(DESIGN_TOKENS).filter((n) => n.endsWith(".json"))) fs.copyFileSync(path.join(DESIGN_TOKENS, name), path.join(dir, name)); // sources only: design-tokens/icons/ is a folder (UI-377)
       const file = path.join(dir, 'direction.abyss.tokens.json');
       const json = JSON.parse(fs.readFileSync(file, 'utf8'));
       json.field.shimmer.deg.$value = 4;
@@ -156,7 +156,7 @@ describe('node scripts/tokens/generate.mjs', () => {
   it('refuses sources that fail the schema, with the error', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tokens-'));
     try {
-      for (const name of fs.readdirSync(DESIGN_TOKENS)) fs.copyFileSync(path.join(DESIGN_TOKENS, name), path.join(dir, name));
+      for (const name of fs.readdirSync(DESIGN_TOKENS).filter((n) => n.endsWith(".json"))) fs.copyFileSync(path.join(DESIGN_TOKENS, name), path.join(dir, name)); // sources only: design-tokens/icons/ is a folder (UI-377)
       const file = path.join(dir, 'direction.abyss.tokens.json');
       const json = JSON.parse(fs.readFileSync(file, 'utf8'));
       json.color.dark.surface2.$value.hex = '#000000';
