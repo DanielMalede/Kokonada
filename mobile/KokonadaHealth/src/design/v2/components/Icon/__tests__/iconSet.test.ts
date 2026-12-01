@@ -44,6 +44,17 @@ describe('the DT-10 icon set', () => {
     }
   });
 
+  it('person (UI-431): the head clears the shoulders by 1.25 between their stroke edges, and the art spans y 3.5 to 21.25', () => {
+    const half = BASE.icon.stroke / 2;
+    const [head, shoulders] = ICONS.person.shapes;
+    expect([head, shoulders]).toEqual([{ kind: 'ring', centre: [12, 7.5], r: 3.25 }, { kind: 'arc', centre: [12, 20.5], r: 7 }]);
+    if (head.kind !== 'ring' || shoulders.kind !== 'arc') throw new Error('person: a ring and an arc');
+    const headBottom = head.centre[1] + head.r + half;
+    const shouldersTop = shoulders.centre[1] - shoulders.r - half;
+    expect(shouldersTop - headBottom).toBeCloseTo(1.25, 10);
+    expect([head.centre[1] - head.r - half, shoulders.centre[1] + half]).toEqual([3.5, 21.25]);
+  });
+
   it.each([
     ['a rect', `${H}><rect x="2" y="2" width="4" height="4"/></svg>`, /outside the subset/],
     ['a curve', `${H}><path d="M2 2 C 4 4 6 6 8 8"/></svg>`, /one upper semicircle/],

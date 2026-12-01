@@ -65,8 +65,8 @@ export const ICONS = {
     grid: 24,
     mirrorInRtl: false,
     shapes: [
-      { kind: 'ring', centre: [12, 8], r: 3.5 },
-      { kind: 'arc', centre: [12, 20], r: 7 },
+      { kind: 'ring', centre: [12, 7.5], r: 3.25 },
+      { kind: 'arc', centre: [12, 20.5], r: 7 },
     ],
   },
   // The nav's Session tab (P1 §2): the plate with one point at its lower right (the designer's round-1 note). Proposed by
