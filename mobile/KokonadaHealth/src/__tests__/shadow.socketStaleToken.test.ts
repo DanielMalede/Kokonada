@@ -67,5 +67,6 @@ describe('shadow · RA-9 · a refused handshake refreshes once and reconnects', 
     expect(refreshToken.mock.calls.length).toBeLessThanOrEqual(5); // DEFAULT_MAX_AUTH_REFRESHES, socketClient.ts:62
     expect(server.sockets.length).toBeLessThanOrEqual(6);
     expect(onLoggedOut).not.toHaveBeenCalled(); // the session still stands; the shell probes /me (CH C4)
+    c.disconnect(); // #330 RA-3: ends the later refusal's delayed reconnect, so no timer outlives the test
   });
 });

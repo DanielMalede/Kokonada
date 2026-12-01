@@ -32,7 +32,7 @@ describe('shadow · RA-7 · no token yet is not a session end', () => {
     expect(server.sockets).toHaveLength(0);
   });
 
-  it("the app's wiring: a request before the Keychain read lands never wipes the stored session", async () => {
+  it('a socket wired to an unscoped clear(), as v1 was: a request before the Keychain read lands never wipes the stored session (the app wiring is pinned in playbackServices.cover.test.ts)', async () => {
     let land!: (p: TokenPair | null) => void;
     const deps = {
       loadTokens: jest.fn(() => new Promise<TokenPair | null>((r) => { land = r; })),
@@ -42,7 +42,7 @@ describe('shadow · RA-7 · no token yet is not a session end', () => {
     };
     const session = new AuthSession(deps);
     const server = new FakeSocketServer({ validTokens: ['access-1'] });
-    const sock = new KokonadaSocket({ // playbackServices.ts:57-70
+    const sock = new KokonadaSocket({ // v1's playbackServices.ts:57-70 (before C5 scoped the clear)
       createSocket: server.createSocket,
       getAccessToken: () => session.getAccessToken(),
       refreshToken: () => session.refresh(),
