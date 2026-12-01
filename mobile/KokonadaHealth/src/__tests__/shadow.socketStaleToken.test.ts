@@ -3,20 +3,27 @@
 // the socket and sets needsRefresh, and nothing reopens until a request (:131-132).
 export {};
 
+import * as path from 'path';
 import { KokonadaSocket } from '../net/socketClient';
 import { FakeSocketServer } from '../testing/socket';
+import { loadMutant } from '../testing/mutant';
+import { SRC_ROOT } from '../testing/guards/productionImports';
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
 jest.spyOn(console, 'warn').mockImplementation(() => {});
 
 const settle = async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setImmediate(r)); };
 
-function client(server: FakeSocketServer, first: string, next: () => string | null) {
+// #330 RA-7: since RA-3 a later refusal waits on setTimer; here the delay runs on the next tick, so the loop
+// really reaches the cap inside the test instead of stopping at a real 1-2 s timer.
+function client(server: FakeSocketServer, first: string, next: () => string | null, Ctor: typeof KokonadaSocket = KokonadaSocket) {
   let token: string | null = first;
   const refreshToken = jest.fn(async () => { token = next(); return token; });
   const onLoggedOut = jest.fn();
-  const c = new KokonadaSocket({
+  const c = new Ctor({
     createSocket: server.createSocket,
+    setTimer: (fn: () => void) => setImmediate(fn),
+    clearTimer: (id: unknown) => clearImmediate(id as ReturnType<typeof setImmediate>),
     getAccessToken: () => token,
     refreshToken,
     isSessionActive: () => token !== null,
@@ -57,16 +64,31 @@ describe('shadow · RA-9 · a refused handshake refreshes once and reconnects', 
     expect(onLoggedOut).not.toHaveBeenCalled();
   });
 
-  it('a deleted account (every handshake refused, every refresh "succeeds", RA-19): bounded, never a loop', async () => {
+  async function deletedAccount(Ctor: typeof KokonadaSocket = KokonadaSocket) {
     const server = new FakeSocketServer({ validTokens: [] });
     let n = 0;
-    const { c, refreshToken, onLoggedOut } = client(server, 'access-0', () => `access-${(n += 1)}`);
+    const { c, refreshToken, onLoggedOut } = client(server, 'access-0', () => `access-${(n += 1)}`, Ctor);
     c.connect();
     for (let i = 0; i < 30; i += 1) { server.flush(); await settle(); }
-    expect(refreshToken.mock.calls.length).toBeGreaterThan(0);
-    expect(refreshToken.mock.calls.length).toBeLessThanOrEqual(5); // DEFAULT_MAX_AUTH_REFRESHES, socketClient.ts:62
-    expect(server.sockets.length).toBeLessThanOrEqual(6);
+    c.disconnect(); // ends any delayed reconnect, so no timer outlives the test
+    return { server, refreshToken, onLoggedOut };
+  }
+
+  it('a deleted account (every handshake refused, every refresh "succeeds", RA-19): bounded, never a loop', async () => {
+    const { server, refreshToken, onLoggedOut } = await deletedAccount();
+    expect(refreshToken).toHaveBeenCalledTimes(5); // DEFAULT_MAX_AUTH_REFRESHES: the cap, reached (#330 RA-7)
+    expect(server.sockets).toHaveLength(6);
     expect(onLoggedOut).not.toHaveBeenCalled(); // the session still stands; the shell probes /me (CH C4)
-    c.disconnect(); // #330 RA-3: ends the later refusal's delayed reconnect, so no timer outlives the test
   });
+
+  it('PLANTED (#330 RA-7): with the storm cap check dropped (in memory) the same case loops past the cap and fails', async () => {
+    const mutant = loadMutant<{ KokonadaSocket: typeof KokonadaSocket }>(
+      path.join(SRC_ROOT, 'net', 'socketClient.ts'),
+      [{ find: 'if (this.authFailures > (this.deps.maxAuthRefreshes ?? DEFAULT_MAX_AUTH_REFRESHES)) {', replace: 'if (false) { /* planted: no cap */' }],
+      require,
+    );
+    const { server, refreshToken } = await deletedAccount(mutant.KokonadaSocket);
+    expect(refreshToken.mock.calls.length).toBeGreaterThan(5);
+    expect(server.sockets.length).toBeGreaterThan(6);
+  }, 30000);
 });
