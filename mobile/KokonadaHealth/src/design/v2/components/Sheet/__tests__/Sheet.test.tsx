@@ -1,5 +1,5 @@
 import React from 'react';
-import { Animated, BackHandler, StyleSheet, Text } from 'react-native';
+import { Animated, Modal, StyleSheet, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -10,34 +10,16 @@ import { Sheet, type SheetProps } from '../Sheet.tsx';
 //   · Abyss has no elevation: a color.scrim layer (at its own alpha) over the page, and a panel of surface1 with a hairline
 //     in line.hairline along its top edge and sheet.radius on its top corners, at the bottom, in the content.maxWidth
 //     column, clearing the bottom inset.
-//   · Back closes it first (RA-153): while it is open it holds a hardwareBackPress handler that calls onClose and consumes
-//     the press; the handler is gone the moment it closes. A tap on the scrim closes it too.
+//   · Its own window: a transparent Modal under the system bars (RA-3), so TalkBack stays in it on Android.
+//   · Back closes it first (RA-153): the Modal's back request calls onClose. A tap on the scrim closes it too.
 //   · It fades in and out over motion.respond, or motion.fadeReduced at the still tier, and unmounts when the fade-out ends.
-//   · The panel is a modal region for TalkBack. No haptic (P10 §4).
-//
-// BackHandler is the stateful fake below: Android's semantics (the newest handler first, stopping at the first that
-// returns true), with remove() really unsubscribing. The preset's iOS module ignores both.
+//   · No haptic (P10 §4). The page's own BackHandler listeners never see a back press while the Modal is up; the Modal
+//     takes it.
 
 type Node = ReactTestRenderer.ReactTestInstance;
 const flat = (n: Node) => StyleSheet.flatten(n.props.style) ?? {};
 const isHost = (n: Node) => typeof n.type === 'string';
 const T = DIRECTIONS.abyss;
-
-type Handler = () => boolean | null | undefined;
-function installBackHandler() {
-  const handlers: Handler[] = [];
-  jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, handler) => {
-    const h = handler as Handler;
-    handlers.push(h);
-    return { remove: () => { const i = handlers.lastIndexOf(h); if (i >= 0) handlers.splice(i, 1); } };
-  });
-  /** Presses back: true when a handler consumed it. */
-  const pressBack = () => {
-    for (let i = handlers.length - 1; i >= 0; i--) if (handlers[i]() === true) return true;
-    return false;
-  };
-  return { pressBack, count: () => handlers.length };
-}
 
 // A native-driver timing never reports its end under jest (the native module is a mock), so the fade is this stateful fake:
 // it lands on its value after its duration on the (fake) clock and then reports finished; stop() cancels it unfinished.
@@ -94,21 +76,19 @@ afterEach(() => {
 });
 
 describe('Sheet', () => {
-  it('closed: nothing drawn and no back handler held', () => {
-    const back = installBackHandler();
+  it('closed: nothing drawn, no Modal', () => {
     const view = mount({ visible: false, onClose: jest.fn(), tier: 'full' });
     expect(view.r.toJSON()).toBeNull();
-    expect(back.count()).toBe(0);
+    expect(view.r.root.findAllByType(Modal)).toEqual([]);
     view.unmount();
   });
 
   it.each(['dark', 'light'] as const)('%s, open: the scrim at its alpha, and a surface1 panel with a hairline top and sheet.radius top corners', (face) => {
-    installBackHandler();
     const view = mount({ visible: true, onClose: jest.fn(), tier: 'full', bottomInset: INSET }, face);
     expect(flat(view.byId('.scrim'))).toMatchObject({ backgroundColor: T.color[face].scrim.hex, opacity: T.color[face].scrim.alpha });
     expect(flat(view.byId('.panel'))).toMatchObject({
       backgroundColor: T.color[face].surface1.hex,
-      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopWidth: BASE.topBar.hairline,
       borderTopColor: T.color[face].line.hairline.hex,
       borderTopLeftRadius: T.sheet.radius,
       borderTopRightRadius: T.sheet.radius,
@@ -116,34 +96,25 @@ describe('Sheet', () => {
       paddingBottom: INSET + BASE.spacing['7'],
       paddingHorizontal: T.layout.gutter,
     });
-    expect(view.byId('.panel').props.accessibilityViewIsModal).toBe(true);
+    expect(BASE.topBar.hairline).toBe(1); // RA-7: the token, never StyleSheet.hairlineWidth (about 0.33 dp)
+    expect(view.r.root.findByType(Modal).findAll((n) => isHost(n) && n.props.testID === 'sheet.panel')).toHaveLength(1);
     expect(view.r.root.findAll((n) => isHost(n) && n.props.testID === 'sheetContent')).toHaveLength(1);
     view.unmount();
   });
 
-  it('back closes it first and is consumed; once closed the handler is gone, so back falls through to the page', () => {
-    const back = installBackHandler();
+  it('back closes it first: the Modal’s back request calls onClose once; once closed the Modal is gone with the fade', () => {
+    installTiming();
     const onClose = jest.fn();
     const view = mount({ visible: true, onClose, tier: 'full' });
-    expect(back.pressBack()).toBe(true);
+    act(() => view.r.root.findByType(Modal).props.onRequestClose());
     expect(onClose).toHaveBeenCalledTimes(1);
     view.update({ visible: false, onClose, tier: 'full' });
-    expect(back.count()).toBe(0);
-    expect(back.pressBack()).toBe(false);
-    expect(onClose).toHaveBeenCalledTimes(1);
+    act(() => jest.advanceTimersByTime(BASE.motion.respond.duration + 1));
+    expect(view.r.root.findAllByType(Modal)).toEqual([]);
     view.unmount();
-  });
-
-  it('unmounting while open removes the handler too', () => {
-    const back = installBackHandler();
-    const view = mount({ visible: true, onClose: jest.fn(), tier: 'full' });
-    expect(back.count()).toBe(1);
-    view.unmount();
-    expect(back.count()).toBe(0);
   });
 
   it('a tap on the scrim closes it; the scrim is not a TalkBack stop', () => {
-    installBackHandler();
     const onClose = jest.fn();
     const view = mount({ visible: true, onClose, tier: 'full' });
     const scrim = view.r.root.find((n) => !isHost(n) && n.props.testID === 'sheet.scrimTouch' && typeof n.props.onPress === 'function');
@@ -157,7 +128,6 @@ describe('Sheet', () => {
     ['full', BASE.motion.respond.duration],
     ['still', BASE.motion.fadeReduced.duration],
   ] as const)('at the %s tier it fades in, and out over %d ms, unmounting only when the fade-out ends', (tier, duration) => {
-    installBackHandler();
     installTiming();
     const view = mount({ visible: false, onClose: jest.fn(), tier });
     view.update({ visible: true, onClose: jest.fn(), tier });
