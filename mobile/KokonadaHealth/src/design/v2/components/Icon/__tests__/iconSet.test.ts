@@ -55,6 +55,11 @@ describe('the DT-10 icon set', () => {
     expect([head.centre[1] - head.r - half, shoulders.centre[1] + half]).toEqual([3.5, 21.25]);
   });
 
+  it('the body glyph is one soft wave, never a clinical trace (D329-4: no ECG/QRS spike)', () => {
+    expect(ICONS.body.shapes).toEqual([{ kind: 'polyline', points: [[3, 12], [7.5, 9], [12, 12], [16.5, 15], [21, 12]] }]);
+    expect(sources.body.source.shapes).toEqual(ICONS.body.shapes);
+  });
+
   it.each([
     ['a rect', `${H}><rect x="2" y="2" width="4" height="4"/></svg>`, /outside the subset/],
     ['a curve', `${H}><path d="M2 2 C 4 4 6 6 8 8"/></svg>`, /one upper semicircle/],
