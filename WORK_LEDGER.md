@@ -103,13 +103,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-22
 
 ### M05
-- task: `OPS-230` (TASKS)
-- title: remove DAN-053 from Next up (the owner's words); record #277's post-merge findings on OPS-230, OPS-345 and OPS-288
-- branch: `docs/ops230-nextup-dan053`
-- paths: `TASKS.md`
+- task: `MB-277` (TASKS)
+- title: The socket's pending request is stamped with its epoch and never re-sent on another account's socket (SA330-1)
+- branch: `fix/mb277-socket-epoch`
+- paths: `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReplaceFor.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/socket.test.ts`, `TASKS.md`
 - resources: none
-- state: in-review · PR #282
-- started: 2026-10-28
+- state: claimed
+- started: 2026-12-01
 
 ### M06
 - task: `own:dan015-page-round` (own)
