@@ -65,9 +65,9 @@ describe('PagerDots', () => {
   });
 
   it.each([
-    ['full', BASE.motion.respond.duration, BASE.motion.respond.easing],
-    ['low', BASE.motion.respond.duration, BASE.motion.respond.easing],
-    ['still', BASE.motion.fadeReduced.duration, BASE.motion.fadeReduced.easing],
+    ['full', BASE.motion.respond.duration],
+    ['low', BASE.motion.respond.duration],
+    ['still', BASE.motion.fadeReduced.duration],
   ] as const)('1d, %s: a step change crossfades the old row 1→0 and the new 0→1 over %d ms on the native driver; the first frame does not fade', (tier, duration) => {
     const timing = jest.spyOn(Animated, 'timing');
     const view = mount({ count: 3, index: 0, label: 'Step 1 of 3', tier });

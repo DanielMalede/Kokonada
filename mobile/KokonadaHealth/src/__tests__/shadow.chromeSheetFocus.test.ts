@@ -54,7 +54,7 @@ function sheet(visible: boolean, extra: Partial<SheetProps> = {}) {
     React.createElement(
       Sheet,
       { visible, onClose: () => undefined, tier: 'full', ...extra },
-      React.createElement(Heading, { script: 'latin', focusOnMount: true, testID: 'title' }, 'T'),
+      React.createElement(Heading, { script: 'latin', focusOnMount: true, testID: 'title', children: 'T' }),
       React.createElement(Counter),
     ),
   );
@@ -115,7 +115,7 @@ describe('RA-12 (UI-436): the focus waits for the Modal’s window to be shown',
     let r!: ReactTestRenderer.ReactTestRenderer;
     act(() => {
       r = ReactTestRenderer.create(
-        React.createElement(DirectionProvider, { direction: 'abyss', face: 'dark' }, React.createElement(Heading, { script: 'latin', focusOnMount: true }, 'T')),
+        React.createElement(DirectionProvider, { direction: 'abyss', face: 'dark' }, React.createElement(Heading, { script: 'latin', focusOnMount: true, children: 'T' })),
       );
     });
     expect(focuses()).toBe(1);
