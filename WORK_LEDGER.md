@@ -88,7 +88,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:v2-netp-contracts` (own)
 - title: Design v2 B2 G7 network contracts C-P3-4 and C-P7-2 (PR-NETP)
 - branch: `feat/v2-netp-contracts`
-- paths: `mobile/KokonadaHealth/src/net/playlistReady.ts`, `mobile/KokonadaHealth/src/net/__tests__/playlistReady.test.ts`, `mobile/KokonadaHealth/src/net/__tests__/__fixtures__/playlistReady.v2.json`, `mobile/KokonadaHealth/src/experience/pulse/pulseApi.ts`, `mobile/KokonadaHealth/src/experience/pulse/pulseStateStore.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseApi.test.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseStateStore.test.ts`, `mobile/KokonadaHealth/src/net/apiClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/apiClient.test.ts`, `TASKS.md`
+- paths: `mobile/KokonadaHealth/src/net/playlistReady.ts`, `mobile/KokonadaHealth/src/net/__tests__/playlistReady.test.ts`, `mobile/KokonadaHealth/src/net/__tests__/__fixtures__/playlistReady.v2.json`, `mobile/KokonadaHealth/src/experience/pulse/pulseApi.ts`, `mobile/KokonadaHealth/src/experience/pulse/pulseStateStore.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseApi.test.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseStateStore.test.ts`, `mobile/KokonadaHealth/src/net/apiClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/apiClient.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-01
