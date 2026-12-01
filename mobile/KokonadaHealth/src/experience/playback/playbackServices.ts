@@ -27,10 +27,18 @@ export { authSession };
 // what is audible), resolved client-side to a local file — NOT from the queue and NOT via
 // the Web API (which 403s in Dev Mode). Fire-and-forget, deduped per (image, track), and
 // stored with the track URI it was reported with (HX-4 M3).
+// (C-P3-3, RA-71) A failed fetch is retried on a bounded, jittered backoff; the status reaches the store.
+// The pause after the cap is the Spotify adapter's alone (coverFailureCommand, RA-98); nothing here pauses.
 const coverResolver = new CoverArtResolver({
   getTrackImage: (imageUri) => spotifyRemoteAdapter.getTrackImage!(imageUri),
   setCover: (coverUri, trackUri) => nowPlayingStore.getState().setCover(coverUri, trackUri),
+  onStatus: (status, trackUri, reason) => nowPlayingStore.getState().setCoverStatus(status, trackUri, reason),
+  retry: { maxRetries: 3, baseMs: 800 },
 });
+
+// (C-P3-3, RA-79) positionAt is monotonic: performance.now() never steps with the wall clock.
+const monotonicNow = (): number =>
+  (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
 
 export const player = new SpotifyPlayerController({
   remote: spotifyRemoteAdapter,
@@ -48,6 +56,7 @@ export const player = new SpotifyPlayerController({
   // `orchestrator` is declared below — the closure resolves at event time, well after init.
   onRemoteState: (s) => {
     orchestrator.syncToRemote(s.uri, s.isPaused, s.positionMs, s.durationMs);
+    nowPlayingStore.getState().setPosition(s.uri, s.positionMs, s.durationMs, monotonicNow());
     // Resolve the current track's cover off the playback path (deduped per track change),
     // paired with the track URI from this same PlayerState.
     coverResolver.onImageUri(s.imageUri ?? null, s.uri);
