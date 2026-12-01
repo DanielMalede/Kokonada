@@ -1,5 +1,5 @@
 import React from 'react';
-import { AccessibilityInfo, Modal, StyleSheet } from 'react-native';
+import { AccessibilityInfo, Modal, ScrollView, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -125,6 +125,20 @@ describe('EmotionListSheet', () => {
   it('closed: nothing drawn', () => {
     const view = mount(OPEN({ visible: false }));
     expect(view.r.toJSON()).toBeNull();
+    view.unmount();
+  });
+
+  it.each(['dark', 'light'] as const)('%s: keyboard or D-pad focus on a row draws the focus ring, blur removes it; the list leaves room for it (D329-1, WCAG 2.4.7)', (face) => {
+    const view = mount(OPEN(), face);
+    const row = () => view.r.root.find((n) => !isHost(n) && n.props.testID === 'emotionList.item.a' && typeof n.props.onFocus === 'function');
+    act(() => row().props.onFocus());
+    expect(flat(view.byId('.item.a.focusRing'))).toMatchObject({ borderWidth: BASE.focus.width, borderColor: T.color[face].focus.hex });
+    act(() => row().props.onBlur());
+    expect(view.r.root.findAll((n) => isHost(n) && n.props.testID === 'emotionList.item.a.focusRing')).toEqual([]);
+    const out = BASE.focus.offset + BASE.focus.width;
+    const list = view.r.root.findByType(ScrollView);
+    expect(StyleSheet.flatten(list.props.style).marginHorizontal).toBe(-out);
+    expect(StyleSheet.flatten(list.props.contentContainerStyle)).toMatchObject({ paddingHorizontal: out, paddingVertical: out });
     view.unmount();
   });
 });
