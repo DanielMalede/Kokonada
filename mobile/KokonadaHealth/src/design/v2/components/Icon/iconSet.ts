@@ -37,8 +37,8 @@ export const ICONS = {
   },
   // The TopBar's back on a pushed screen (P1 §2): it points to the start, so it mirrors.
   back: { grid: 24, mirrorInRtl: true, shapes: [{ kind: 'polyline', points: [[15, 5], [8, 12], [15, 19]] }] },
-  // The nav's Body tab (P1 §2): one pulse line. Proposed by the chrome lane; the designer locks it at G8 (UI-371).
-  body: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[3, 12], [8, 12], [10, 7], [14, 17], [16, 12], [21, 12]] }] },
+  // The nav's Body tab (P1 §2): one soft wave, never a clinical trace (the designer's D329-4: no ECG/QRS spike).
+  body: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[3, 12], [7.5, 9], [12, 12], [16.5, 15], [21, 12]] }] },
   // The ticked box (P1 A.1 item 9, P11 S.1 item 4).
   check: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[5, 12.5], [9.5, 17], [19, 7.5]] }] },
   // A modal's and the reader's Close (P1 §2, §B.1).
