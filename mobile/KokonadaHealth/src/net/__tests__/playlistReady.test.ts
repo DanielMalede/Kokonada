@@ -4,14 +4,15 @@
 // fallback paths). One payload per ready path: main, the deterministic fallback, the no-playback
 // familiar-only build and the warm buffer.
 //
-// The fixture lives here until PR-BE-GEN commits backend/tests/fixtures/playlistReady.v2.json; that file
+// The fixture lives in the app until PR-BE-GEN commits backend/tests/fixtures/playlistReady.v2.json; that file
 // must equal this one byte for byte, pinned by a parity test (TASKS row MB-320).
 
 import * as fs from 'fs';
 import * as path from 'path';
 import { parsePlaylistReady, PLAYLIST_READY_MAX_TRACKS, type PlaylistReady } from '../playlistReady';
 
-const FIXTURE = path.join(__dirname, '__fixtures__', 'playlistReady.v2.json');
+// At the app root, as consentSheetMain.json is: the design-system lint admits no .json under src/.
+const FIXTURE = path.resolve(__dirname, '../../../__tests__/fixtures/playlistReady.v2.json');
 type Json = Record<string, any>;
 const load = (): { contract: string; version: number; payloads: Record<string, Json> } => JSON.parse(fs.readFileSync(FIXTURE, 'utf8'));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v));
