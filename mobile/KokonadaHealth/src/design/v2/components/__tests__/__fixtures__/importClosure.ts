@@ -2,8 +2,9 @@
 // The import closure of a v2 component, read from the TypeScript syntax tree of every file it reaches by a relative import
 // (type-only imports included: a coupling is a coupling), as PlateTouch's closure test reads its own. For each file: every
 // module it names (import and export declarations, require, dynamic import, jest.mock), every name it takes from
-// 'react-native', and every identifier and string literal in it. Test-only: the closure tests of InlineNotice and
-// LegalReader hold their components to it, each with planted sources of its own.
+// 'react-native', and every identifier and every piece of text in it (string literals, JSX text, template pieces).
+// Test-only: the closure tests of InlineNotice and LegalReader hold their components to it, each with planted sources of
+// its own.
 
 import * as fs from 'fs';
 import * as path from 'path';
@@ -38,6 +39,9 @@ export function scan(source: string, fileName: string): Scan {
     }
     if (ts.isIdentifier(n)) out.identifiers.push(n.text);
     if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n)) out.strings.push(n.text);
+    // Words also enter as JSX text and as the literal pieces of a template with substitutions (#329's RA-5).
+    if (ts.isJsxText(n) && n.text.trim() !== '') out.strings.push(n.text.trim());
+    if (ts.isTemplateHead(n) || ts.isTemplateMiddle(n) || ts.isTemplateTail(n)) out.strings.push(n.text);
     ts.forEachChild(n, visit);
   };
   visit(file);
