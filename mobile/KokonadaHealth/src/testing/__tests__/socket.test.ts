@@ -148,7 +148,8 @@ describe('QA-045 · the socket fake under the real KokonadaSocket', () => {
     const { sock } = client(server);
     sock.connect();
     server.flush();
-    expect(server.liveListeners()).toBe(9); // the nine events KokonadaSocket listens to (RA-6 added reconnect_failed)
+    // the ten events KokonadaSocket listens to (RA-6 added reconnect_failed; C4, B1 P1 charter.md:281, connection_error)
+    expect(server.liveListeners()).toBe(10);
     sock.disconnect();
     expect(server.liveListeners()).toBe(0);
     expect(() => server.assertNoLiveListeners()).not.toThrow();
