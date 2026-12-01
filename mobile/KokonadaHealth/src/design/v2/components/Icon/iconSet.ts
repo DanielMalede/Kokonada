@@ -79,6 +79,16 @@ export const ICONS = {
       { kind: 'dot', centre: [15.5, 15.5], r: 1.5 },
     ],
   },
+  // The nav's Session tab (P1 §2): the plate with one point at its lower right (the designer's round-1 note). Proposed by
+  // the chrome lane; the designer locks it at G8 (UI-371).
+  session: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'ring', centre: [12, 12], r: 9 },
+      { kind: 'dot', centre: [15.5, 15.5], r: 1.5 },
+    ],
+  },
 } as const satisfies Record<string, IconSource>;
 
 export type IconName = keyof typeof ICONS;
