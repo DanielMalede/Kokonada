@@ -414,6 +414,9 @@ export class KokonadaSocket {
       // MB-277 (SA330-1): the socket here may be a later session's, its emit buffered until its handshake
       // and flushed before handleConnect runs: the request goes instead.
       if (this.pending.epoch !== this.epoch) { this.dropPending(); return; }
+      // RA-5 of #339 (MB-168): on a socket not connected now, socket.io would buffer the emit and flush it on
+      // reconnect, and handleConnect re-sends `pending` too: that re-send is the retry.
+      if (!this.isConnected()) return;
       const p = this.pending;
       console.log('[koko] building retry — re-sending request reqId=', reqId);
       if (p.kind === 'playlist') this.socket?.emit('request_playlist', { reqId });
