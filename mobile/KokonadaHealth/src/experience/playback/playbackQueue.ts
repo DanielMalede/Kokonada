@@ -13,6 +13,44 @@ export interface TrackReceipt {
   // only for a discovery track with a caption. Additive over the backend `receipt.caption`; a
   // discovery track with no caption degrades to the quiet "New discovery" pill.
   caption?: string;
+  // (C-P4-2) The receipt's codes from C-P4-1, which P4's receiptModel reads; v2 never renders the v1 text.
+  // Absent on a v1 or pre-C-P4-1 payload.
+  codes?: ReceiptCodes;
+}
+
+// (C-P4-2; DEC-194 items 137 and 143, DEC-204 point 1, designer ruling 5) Only drawable values survive:
+// `kind` is 'discovery' or null (familiar and unknown fail closed, never defaulting to discovery), `basis`
+// is 'mood' or 'heart' or null (favorites is never drawn), and every other field is closed or null.
+export interface ReceiptCodes {
+  kind: 'discovery' | null;
+  basis: 'mood' | 'heart' | null;
+  targetBpm: number | null;
+  whyKey: string | null;
+  activitySource: 'chip' | 'watch' | 'note' | null;
+}
+
+// A key the page looks up in its closed Map (P4 `receipt.why.<key>`): letters, digits and dots, never a
+// prototype name, which the leading letter and the absence of '_' exclude.
+const CODE_KEY = /^[A-Za-z][A-Za-z0-9.]{0,63}$/;
+
+function own(o: object, k: string): unknown {
+  return Object.prototype.hasOwnProperty.call(o, k) ? (o as Record<string, unknown>)[k] : undefined;
+}
+
+function sanitizeCodes(c: unknown): ReceiptCodes | null {
+  if (!c || typeof c !== 'object' || Array.isArray(c)) return null;
+  const kind = own(c, 'kind');
+  const basis = own(c, 'basis');
+  const bpm = own(c, 'targetBpm');
+  const why = own(c, 'whyKey');
+  const activity = own(c, 'activitySource');
+  return {
+    kind: kind === 'discovery' ? 'discovery' : null,
+    basis: basis === 'mood' || basis === 'heart' ? basis : null,
+    targetBpm: typeof bpm === 'number' && Number.isFinite(bpm) ? bpm : null,
+    whyKey: typeof why === 'string' && CODE_KEY.test(why) ? why : null,
+    activitySource: activity === 'chip' || activity === 'watch' || activity === 'note' ? activity : null,
+  };
 }
 
 export interface QueueTrack {
@@ -50,6 +88,8 @@ function sanitizeReceipt(r: unknown): TrackReceipt | null {
   if (typeof caption === 'string' && caption.trim()) {
     receipt.caption = caption.trim();
   }
+  const codes = sanitizeCodes((r as any).codes);
+  if (codes) receipt.codes = codes;
   return receipt;
 }
 

@@ -7,6 +7,7 @@ import { playerStatusStore } from '../player/playerStatusStore';
 import { store, warmStore } from '../../state/store';
 import { PlaybackOrchestrator, type PlaybackSocket } from './playbackOrchestrator';
 import { nowPlayingStore } from './nowPlayingStore';
+import { setAimsStore } from './setAimsStore';
 import { reportPlaybackFailure } from './playbackFailureReporter';
 import { CoverArtResolver } from './coverArtResolver';
 import { playbackErrorStore } from './playbackErrorStore';
@@ -121,6 +122,8 @@ export const orchestrator = new PlaybackOrchestrator({
   // Self-heal: when a discovery track fails to play on device, tell the backend to null its
   // stale cached URI. Fire-and-forget, deduped per session; only fires for a real recordingKey.
   onPlaybackFailed: (recordingKey) => reportPlaybackFailure(recordingKey),
+  // (C-P4-2) The aims follow exactly the set that loads: replaced on a new set, cleared on clear().
+  onSet: (set) => { if (set) setAimsStore.getState().replace(set.aims ?? null); else setAimsStore.getState().clear(); },
 });
 
 // Called once at app entry (after login). Restores the session, connects the socket
