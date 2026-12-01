@@ -12,6 +12,7 @@ import { CoverArtResolver } from './coverArtResolver';
 import { playbackErrorStore } from './playbackErrorStore';
 import { generationStatusStore } from '../generate/generationStatusStore';
 import { liveModeStore } from '../generate/liveModeStore';
+import { ingestNoticeStore } from '../../state/warm/ingestNoticeStore';
 import { fireHaptic } from '../../design/haptics';
 
 // App-level bootstrap: constructs the session → socket → player → orchestrator
@@ -67,14 +68,21 @@ export const kokoSocket = new KokonadaSocket({
     return { taps: e.taps, textPrompt: e.textPrompt, activity: e.activity };
   },
   onPlaylist: (payload) => { generationStatusStore.getState().settle(); playbackErrorStore.getState().clear(); fireHaptic('success'); void orchestrator.handlePlaylist(payload); },
-  onLoggedOut: () => { void authSession.clear(); },
+  // C4: the socket records the epoch it opened under. C5 (B1 P1 charter:291): it reports an end only for
+  // that session, and the clear is scoped to it, so an end the session already ran is not run again and a
+  // newer session (a sign-in meanwhile) is never touched. A missing token is not an end (RA-7).
+  getEpoch: () => authSession.sessionEpoch(),
+  onLoggedOut: (epoch) => { if (epoch !== undefined) void authSession.clear({ onlyIfEpoch: epoch }); },
+  // C5 (charter:289): a reading the backend rejected (connection_error) feeds the quiet notice (C6).
+  onReadingRejected: () => { ingestNoticeStore.getState().readingRejected(); },
   onGenerationError: (message) => {
     generationStatusStore.getState().settle();                         // stop the analysis loader
     orchestrator.onGenerationError();                                  // unblock the generation guard
     playbackErrorStore.getState().set(message ?? 'Could not generate a playlist — try again');
   },
   // Drive the (previously dead) Pulse connection badge from the real socket lifecycle.
-  onConnectionChange: (status) => { warmStore.getState().setConnection(status); },
+  // C5 (charter:290): the cause (C4) rides along.
+  onConnectionChange: (status, cause) => { warmStore.getState().setConnection(status, cause); },
   // Part 2b: tell the server our Live/Manual mode so it only auto-drives Live-mode users.
   getLiveMode: () => liveModeStore.getState().liveMode,
   // A Live-mode cold-buffer recalibration is warming — show the loader ("assembling …").
