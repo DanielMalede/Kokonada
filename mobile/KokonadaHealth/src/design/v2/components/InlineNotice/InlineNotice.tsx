@@ -153,7 +153,7 @@ export function InlineNotice({ body, script, selectable = false, actions = [], t
                 accessibilityHint={action.accessibilityHint}
                 style={[styles.action, { minHeight: tokens.base.target.min, minWidth: tokens.base.target.min }]}
               >
-                <Text testID={`${testID}.action.${i}.label`} style={[styles.start, action.kind === 'link' ? [ink, styles.underline] : labelInk]}>
+                <Text testID={`${testID}.action.${i}.label`} style={[styles.start, action.kind === 'link' ? ink : labelInk, action.kind === 'link' && styles.underline]}>
                   {action.label}
                 </Text>
               </Pressable>
