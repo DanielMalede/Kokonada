@@ -28,7 +28,7 @@ export function ListRow({ label, script, leading, onPress, accessibilityRole, ac
   const content = (
     <View testID={`${testID}.row`} style={styles.row}>
       {leading === undefined ? null : <View testID={`${testID}.leading`}>{leading}</View>}
-      <Text testID={`${testID}.label`} style={[textAlignStyles.start, styles.label, { marginStart: leading === undefined ? 0 : tokens.base.spacing['4'] }, textStyle(tokens, 'body', script, 'primary')]}>
+      <Text testID={`${testID}.label`} style={[textAlignStyles.start, styles.label, { marginStart: tokens.base.spacing[leading === undefined ? '0' : '4'] }, textStyle(tokens, 'body', script, 'primary')]}>
         {label}
       </Text>
     </View>

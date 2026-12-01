@@ -40,7 +40,7 @@ describe('the Spotify logo manifest holds the files that ship', () => {
 
   it('the checks are not blind: a planted byte change fails the hash, and a cleared logo has nothing visible', () => {
     const bytes = Buffer.from(fs.readFileSync(path.join(ASSETS, SPOTIFY_LOGO.files.dark.file)));
-    bytes[bytes.length - 20] ^= 0xff;
+    bytes[bytes.length - 20] = 255 - bytes[bytes.length - 20];
     expect(crypto.createHash('sha256').update(bytes).digest('hex')).not.toBe(SPOTIFY_LOGO.files.dark.sha256);
     const png = readPng(fs.readFileSync(path.join(ASSETS, SPOTIFY_LOGO.files.dark.file)));
     expect(() => visibleBounds({ ...png, alpha: () => 0 })).toThrow('nothing visible');

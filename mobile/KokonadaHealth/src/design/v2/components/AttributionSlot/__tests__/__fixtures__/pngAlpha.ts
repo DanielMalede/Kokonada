@@ -51,7 +51,7 @@ export function readPng(bytes: Buffer): PngAlpha {
       let v = line[i];
       if (filter === 1) v += left;
       else if (filter === 2) v += up;
-      else if (filter === 3) v += (left + up) >> 1;
+      else if (filter === 3) v += Math.floor((left + up) / 2);
       else if (filter === 4) {
         const p = left + up - corner;
         const pa = Math.abs(p - left);
@@ -59,7 +59,7 @@ export function readPng(bytes: Buffer): PngAlpha {
         const pc = Math.abs(p - corner);
         v += pa <= pb && pa <= pc ? left : pb <= pc ? up : corner;
       } else if (filter !== 0) throw new Error(`unknown filter ${filter}`);
-      row[i] = v & 255;
+      row[i] = v % 256;
     }
     row.copy(pixels, y * stride);
     previous = row;

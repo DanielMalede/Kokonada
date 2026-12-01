@@ -47,7 +47,7 @@ export function EmptyState({ title, body, script, tier, action, reserved, testID
           {title}
         </Text>
       )}
-      <Text testID={`${testID}.body`} style={[textStyle(tokens, 'body', script, 'secondary'), styles.centre, { marginTop: title === undefined ? 0 : tokens.base.spacing['3'] }]}>
+      <Text testID={`${testID}.body`} style={[textStyle(tokens, 'body', script, 'secondary'), styles.centre, { marginTop: tokens.base.spacing[title === undefined ? '0' : '3'] }]}>
         {body}
       </Text>
       {way === undefined || way === null ? null : (
