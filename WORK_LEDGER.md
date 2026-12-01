@@ -148,22 +148,22 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-28
 
 ### M10
-- task: `MB-259` (TASKS)
-- title: Pin Google Sign-In below the legacy-API removal: googlePlayServicesAuthVersion 21.4.0 in the root ext block, plus a guard that fails when play-services-auth resolves at 22+ or play-services-base at 18.11+ (MB-259)
-- branch: `chore/google-signin-pin`
-- paths: `mobile/KokonadaHealth/android/build.gradle`, `mobile/KokonadaHealth/scripts/lab/__tests__/googleSigninPin.test.ts`, `mobile/KokonadaHealth/scripts/lab/googleSigninPin.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/__fixtures__/googleSigninPin/**`, `TASKS.md`
+- task: `own:v2-f10-b1-chrome` (own)
+- title: Design v2 F10 for B1, chrome and legal lane: NavBar, NavItem, TopBar, Avatar, ConnectionBanner, StatusMark, ErrorState, LegalLinks, VoiceText, AiDisclosure, PagerDots, Sheet, EmotionListSheet, GoogleSignInButton, AppleSignInSlot (PR-F10-B1b)
+- branch: `feat/v2-f10-b1-chrome`
+- paths: `mobile/KokonadaHealth/src/design/v2/components/NavBar/**`, `mobile/KokonadaHealth/src/design/v2/components/NavItem/**`, `mobile/KokonadaHealth/src/design/v2/components/TopBar/**`, `mobile/KokonadaHealth/src/design/v2/components/Avatar/**`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/**`, `mobile/KokonadaHealth/src/design/v2/components/StatusMark/**`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/**`, `mobile/KokonadaHealth/src/design/v2/components/LegalLinks/**`, `mobile/KokonadaHealth/src/design/v2/components/VoiceText/**`, `mobile/KokonadaHealth/src/design/v2/components/AiDisclosure/**`, `mobile/KokonadaHealth/src/design/v2/components/PagerDots/**`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/**`, `mobile/KokonadaHealth/src/design/v2/components/EmotionListSheet/**`, `mobile/KokonadaHealth/src/design/v2/components/GoogleSignInButton/**`, `mobile/KokonadaHealth/src/design/v2/components/AppleSignInSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `mobile/KokonadaHealth/assets/brand/google/**`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/freshness.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__tests__/shadow.chromeSheet.test.ts`, `mobile/KokonadaHealth/src/design/v2/components/__tests__/__fixtures__/importClosure.ts`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-11-29
 
 ### M11
-- task: `own:v2-seams` (own)
-- title: Design v2 seams (PR-SEAMS): P1's navigation contract and leaf hooks, the type-only app ports, the i18n catalogs and the lab page scene group
-- branch: `feat/v2-seams`
-- paths: `mobile/KokonadaHealth/src/pages/P1/navigation/contract.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/useScreenFocus.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/useChromeRects.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/__tests__/**`, `mobile/KokonadaHealth/src/app/ports/**`, `mobile/KokonadaHealth/src/i18n/catalog.en.ts`, `mobile/KokonadaHealth/src/i18n/catalog.he.ts`, `mobile/KokonadaHealth/src/i18n/__tests__/**`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/pages.ts`, `mobile/KokonadaHealth/src/design/lab/scenes.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/sceneGroups.test.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/pagesSceneGroup.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertPagesBoundary.test.ts`
+- task: `own:records-items-152-157` (own)
+- title: Design v2 records: DEC-194 items 152 to 157 (the owner's rounds 41 to 44), DEC-204 (the B2 and B3 re-affirmation errata under DEC-142: P4 under item 143, P5 under item 157), and the re-affirmation rows
+- branch: `docs/records-152-157`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-204.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`, `docs/design-v2/decisions/DEC-039.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/registry/CMP-018.md`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-11-29
 
 ### M12
 - task: `own:v2-socket-contracts` (own)
