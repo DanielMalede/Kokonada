@@ -43,3 +43,16 @@ describe('liveModeStore', () => {
     expect(s.getState().liveMode).toBe(true);
   });
 });
+
+// RA-8 (#340): a change says where it came from, so the composition root records only the person's own toggle
+// as the account's Live choice, never the hydrate.
+describe('liveModeStore — the source of a change (RA-8)', () => {
+  it('setLiveMode is a toggle; hydrate is a hydrate', () => {
+    const s = createLiveModeStore(fakeKV({ [LIVE_MODE_KEY]: '1' }));
+    const seen: string[] = [];
+    s.subscribe((st) => { seen.push(`${st.liveMode}:${st.source}`); });
+    s.getState().hydrate();
+    s.getState().setLiveMode(false);
+    expect(seen).toEqual(['true:hydrate', 'false:toggle']);
+  });
+});
