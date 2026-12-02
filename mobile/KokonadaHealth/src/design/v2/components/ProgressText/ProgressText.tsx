@@ -40,9 +40,16 @@ export function ProgressText({ label, script, tier, align = 'center', inline = f
     return () => clearTimeout(handle);
   }, [inline, feedback.progressDelay]);
 
+  // inline is read on every render, not only at mount: a caller that turns it on mid-delay shows its words at once
+  // (#334's RA-5).
+  const visible = inline || shown;
   const opacity = useSharedValue(inline ? 1 : 0);
   useEffect(() => {
-    if (!shown || inline) return;
+    if (inline) {
+      opacity.value = 1;
+      return;
+    }
+    if (!shown) return;
     const fade = tier === 'still' ? motion.fadeReduced : motion.respond;
     const [x1, y1, x2, y2] = fade.easing;
     opacity.value = withTiming(1, { duration: fade.duration, easing: Easing.bezier(x1, y1, x2, y2) });
@@ -52,14 +59,14 @@ export function ProgressText({ label, script, tier, align = 'center', inline = f
   return (
     <Animated.View
       testID={`${testID}.fade`}
-      accessibilityElementsHidden={!shown}
-      importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
+      accessibilityElementsHidden={!visible}
+      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
       style={[styles.self, fade]}
     >
       <Text testID={testID} style={[align === 'center' ? textAlignStyles.center : textAlignStyles.start, textStyle(tokens, 'body', script, 'secondary')]}>
         {label}
       </Text>
-      {shown && !inline && <Announcer message={label} />}
+      {visible && !inline && <Announcer message={label} />}
     </Animated.View>
   );
 }

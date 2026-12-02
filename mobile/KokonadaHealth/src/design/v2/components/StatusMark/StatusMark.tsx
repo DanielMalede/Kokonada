@@ -2,7 +2,9 @@
 // (P1 A.1 item 8), the sign-in-incomplete line's (A.1 item 2) and the AI line's (P10 §1 item 2).
 //
 //   · kind is a required closed union (the designer's ruling 2): B1 has one kind, notice, so B3 adds its variants (P9's
-//     health status, the outcome lines) without touching a call site. Any other kind fails closed: it throws.
+//     health status, the outcome lines) without touching a call site. Any other kind fails closed: a development build
+//     throws, so the gap is seen at once, and a release build draws nothing, since the mark is decorative and the words
+//     beside it carry the state (R8; #334's RA-3).
 //   · The notice kind is the info glyph of the icon set (DT-10) at an icon.* size, in a text ink: text.secondary by default, text.primary on
 //     the invalid line. Never a state colour (R8): the words beside it carry the state.
 //   · Decorative: hidden from TalkBack and from touch.
@@ -31,10 +33,14 @@ export interface StatusMarkProps {
 }
 
 export function StatusMark({ kind, size, tone = 'secondary', line, testID = 'statusMark' }: StatusMarkProps) {
-  const glyph = Object.prototype.hasOwnProperty.call(GLYPH, kind) ? GLYPH[kind] : undefined;
-  if (glyph === undefined) throw new Error(`StatusMark: unknown kind ${String(kind)}`);
+  // The hooks run first, so a kind that changes between renders never changes the hook order.
   const tokens = useTokens();
   const { fontScale } = useWindowDimensions();
+  const glyph = Object.prototype.hasOwnProperty.call(GLYPH, kind) ? GLYPH[kind] : undefined;
+  if (glyph === undefined) {
+    if (__DEV__) throw new Error(`StatusMark: unknown kind ${String(kind)}`);
+    return null;
+  }
   const side = tokens.base.icon[size];
   const marginTop = line === undefined ? undefined : glyphOffset(tokens.base.type.ui[line.role][line.script].lineHeight, fontScale, side);
   return (
