@@ -748,15 +748,20 @@ describe('the production lane — the read gate and the push demand (C-P2-4, C-P
 // AND the foreground AND availability==='ready', and only under the signed-in ACCOUNT's own Live choice.
 // v1's preference is one device-wide key, so account B would inherit account A's Live; the account's
 // own choice is recorded per account, and B's demand stays off until B turns Live on itself.
+// DEC-194 item 165 (it changes item 162): the interim send is allowed only while ALL hold at once — the
+// foreground, the account's own Live choice (155), the player 'connected' (162), a track loaded and playback
+// not paused. Each condition off on its own gives no demand.
 describe('createInterimPushDemand — the interim condition, per account (items 141, 155)', () => {
   function world() {
     const disk = new Map<string, string>();
-    const s = { live: false, active: true, ready: true, uid: 'user-a' as string | null };
+    const s = { live: false, active: true, ready: true, loaded: true, playing: true, uid: 'user-a' as string | null };
     const { createInterimPushDemand, liveChoiceKey } = require('../healthLaneServices');
     const demand = createInterimPushDemand({
       liveMode: () => s.live,
       appActive: () => s.active,
       availabilityReady: () => s.ready,
+      trackLoaded: () => s.loaded,
+      playing: () => s.playing,
       sessionUid: () => s.uid,
       kv: { getString: (k: string) => disk.get(k) ?? null, set: (k: string, v: string) => { disk.set(k, v); } },
     });
@@ -770,7 +775,7 @@ describe('createInterimPushDemand — the interim condition, per account (items 
     expect(liveChoiceKey('user-a')).toBe('koko.liveHr.user-a.live');
   });
 
-  it('Live on, foreground, ready, by this account: on', () => {
+  it('Live on, foreground, connected, a track loaded and playing, by this account: on (items 155, 162, 165)', () => {
     const w = world();
     w.toggle(true);
     expect(w.demand.current()).toBe(true);
@@ -779,7 +784,9 @@ describe('createInterimPushDemand — the interim condition, per account (items 
   it.each([
     ['Live off', (w: any) => { w.toggle(false); }],
     ['in the background', (w: any) => { w.s.active = false; }],
-    ['availability not ready', (w: any) => { w.s.ready = false; }],
+    ['the player not connected (item 162)', (w: any) => { w.s.ready = false; }],
+    ['no track loaded (item 165)', (w: any) => { w.s.loaded = false; }],
+    ['playback paused (item 165)', (w: any) => { w.s.playing = false; }],
     ['no account', (w: any) => { w.s.uid = null; }],
   ])('%s: off', (_l, change) => {
     const w = world();
@@ -810,7 +817,7 @@ describe('createInterimPushDemand — the interim condition, per account (items 
   it('a store that throws reads as off, and recording never throws', () => {
     const { createInterimPushDemand } = require('../healthLaneServices');
     const d = createInterimPushDemand({
-      liveMode: () => true, appActive: () => true, availabilityReady: () => true, sessionUid: () => 'user-a',
+      liveMode: () => true, appActive: () => true, availabilityReady: () => true, trackLoaded: () => true, playing: () => true, sessionUid: () => 'user-a',
       kv: { getString: () => { throw new Error('locked'); }, set: () => { throw new Error('locked'); } },
     });
     expect(() => d.recordLiveChoice(true)).not.toThrow();

@@ -64,7 +64,9 @@ export const healthLane: HealthLane = createHealthLane({
 // DEC-194 item 141 (FK-B2-1 A) and item 155; MB-250. Until C-P2-3 gives the lane the effective Live
 // mode, the composition root sets the push demand from this interim condition:
 //   v1's Live preference ∧ the foreground ∧ availability==='ready' ∧ the signed-in ACCOUNT's own Live
-//   choice.
+//   choice ∧ a track loaded ∧ playback not paused.
+// Item 162: until the PlaybackPort adapter exists, availability==='ready' is v1's player status 'connected'.
+// Item 165 (it changes item 162): the send is allowed only while all of these hold at the same moment.
 // v1's preference (`koko.liveMode`) is one device-wide key, so on a phone shared by two accounts B would
 // inherit A's Live (RA-157). The account's own choice is recorded here, per account, each time the Live
 // toggle moves (`recordLiveChoice`, which the composition root calls from its Live subscription); a
@@ -79,8 +81,12 @@ export interface InterimPushDemandDeps {
   liveMode(): boolean;
   /** AppState is 'active'. */
   appActive(): boolean;
-  /** The playback availability is 'ready'. */
+  /** The playback availability is 'ready' (item 162: v1's player status is 'connected'). */
   availabilityReady(): boolean;
+  /** A track is loaded (item 165). */
+  trackLoaded(): boolean;
+  /** Playback is not paused (item 165). */
+  playing(): boolean;
   /** The signed-in account. */
   sessionUid(): string | null;
   kv: { getString(key: string): string | null | undefined; set(key: string, value: string): void } | null;
@@ -101,7 +107,9 @@ export function createInterimPushDemand(d: InterimPushDemandDeps): InterimPushDe
         return d.liveMode() === true
           && d.kv.getString(liveChoiceKey(uid)) === '1'
           && d.appActive() === true
-          && d.availabilityReady() === true;
+          && d.availabilityReady() === true
+          && d.trackLoaded() === true
+          && d.playing() === true;
       } catch {
         return false;
       }
