@@ -104,6 +104,8 @@ describe('READY', () => {
     expect(h.of('READY')).toEqual([{
       run: 'r1', seq: 0, scene: 'smoke', clock: 'fixed', t: 1500, powerSave: false, pixelRatio: ratio,
       isRTL: true, fontScale: 1.3,
+      // RA-48: the direction the launch asked for; this launch named none.
+      dir: null,
       probes: {
         stage: { dp: { x: 0, y: 0, width: 400, height: 800 }, px: { x: 0, y: 0, width: 400 * ratio, height: 800 * ratio } },
         mark: { dp: { x: 120, y: 320, width: 160, height: 160 }, px: { x: 120 * ratio, y: 320 * ratio, width: 160 * ratio, height: 160 * ratio } },
@@ -160,6 +162,34 @@ describe('READY', () => {
     h.command({ seq: '1', cmd: 'step' });
     h.tick(2);
     expect(h.of('READY')[1]).toMatchObject({ seq: 1, isRTL: true, fontScale: 0.85 });
+  });
+
+  // RA-48 (X-LTR A, DEC-195): a launch may name its direction; the activity lays the lab out that way before React starts.
+  // READY says what was asked beside what React Native observed, and a READY whose observed isRTL is not the asked
+  // direction is never sent: one ERROR naming both, so no capture passes for the column it was not.
+  it.each([
+    ['ltr', false],
+    ['rtl', true],
+  ])('a launch that asks for %s and is laid out that way: READY says dir and the observed isRTL', (dir, rtl) => {
+    jest.replaceProperty(I18nManager, 'isRTL', rtl);
+    const h = setup({ ...FIXED, labArgs: { ...FIXED.labArgs, dir } });
+    h.layout();
+    h.tick(2);
+    expect(h.of('ERROR')).toEqual([]);
+    expect(h.of('READY')).toHaveLength(1);
+    expect(h.of('READY')[0]).toMatchObject({ dir, isRTL: rtl });
+  });
+
+  it.each([
+    ['ltr', true, 'right to left'],
+    ['rtl', false, 'left to right'],
+  ])('a launch that asks for %s but is laid out the other way: one ERROR naming both, and no READY', (dir, rtl, seen) => {
+    jest.replaceProperty(I18nManager, 'isRTL', rtl);
+    const h = setup({ ...FIXED, labArgs: { ...FIXED.labArgs, dir } });
+    h.layout();
+    h.tick(10);
+    expect(h.of('READY')).toEqual([]);
+    expect(h.of('ERROR')).toEqual([{ run: 'r1', errors: [`the launch asked for dir ${dir}, but React Native laid the lab out ${seen} (I18nManager.isRTL ${rtl}) (RA-48)`] }]);
   });
 
   it('carries the sentinel: the lab uses it at runtime, so it survives into the bundle', () => {

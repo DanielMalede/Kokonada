@@ -114,14 +114,47 @@ export const LAB_SHARED_MODULES = [
   'assets/fonts/Heebo-SemiBold.ttf', 'assets/fonts/Bellefair-Regular.ttf',
 ];
 
-/** The only packages the lab may import. Health, Bluetooth, auth and Spotify are not among them. */
-export const LAB_PACKAGES = ['react', 'react-native', 'react-native-reanimated', '@shopify/react-native-skia'];
+/**
+ * F-4 widened for batch B1 (P1 charter §0.2 (Y, P0); X1-B, DEC-195): what the B1 pages' lab scenes need, each class by
+ * name. `exact`: the two copy catalogs, the legal links and the auth error codes (each closure stays inside v2 and these,
+ * labExclusion.test.ts). `classes`: the batch pages (never a test file under them), the type-only app ports (one level,
+ * never their tests; the adapters stay out), and the six pre-approved Google sign-in images (no other brand file). The
+ * health config, the legal copy, the bundled legal documents and the auth session stay denied, each beside a planted
+ * control in labExclusion.test.ts.
+ */
+export const LAB_B1_MODULES = Object.freeze({
+  exact: Object.freeze(['src/i18n/catalog.en.ts', 'src/i18n/catalog.he.ts', 'src/legal/legalLinks.ts', 'src/auth/authErrors.ts']),
+  classes: Object.freeze([
+    /^src\/pages\/(?:[^/]+\/)+[^/]+\.(?:ts|tsx)$/,
+    /^src\/app\/ports\/[^/]+\.ts$/,
+    /^assets\/brand\/google\/google_signin_pill_(?:light|dark)(?:@[23]x)?\.png$/,
+  ]),
+});
+
+/**
+ * What no class lets in (RA-2, the #335 audit at 958c8fb): a test, a mock or a fixture folder at any depth, and a test or
+ * spec file, so a page or a port never carries its tests into the lab.
+ */
+export const LAB_NEVER = Object.freeze([/(^|\/)(__tests__|__mocks__|__fixtures__)\//, /\.(test|spec)\.tsx?$/]);
+
+const isB1Module = (f) => LAB_B1_MODULES.exact.includes(f)
+  || (LAB_B1_MODULES.classes.some((re) => re.test(f)) && !LAB_NEVER.some((re) => re.test(f)));
+
+/**
+ * The only packages the lab may import. Health, Bluetooth, auth and Spotify are not among them. `@scope/*` allows that
+ * scope (P1's `@react-navigation/*`, F-4 for B1), never a package that merely starts with its name.
+ */
+export const LAB_PACKAGES = [
+  'react', 'react-native', 'react-native-reanimated', '@shopify/react-native-skia', '@react-navigation/*', 'react-native-screens',
+];
+
+const packageAllowed = (pkg) => LAB_PACKAGES.some((p) => (p.endsWith('/*') ? pkg.startsWith(p.slice(0, -1)) : pkg === p));
 
 /** The app modules among `files` (absolute) that the lab may not reach, as app-relative posix paths. */
 export function labClosureViolations(appRoot, files) {
   return files
     .map((f) => toPosix(appRoot, f))
-    .filter((f) => !isLabPath(f) && !f.startsWith('src/design/v2/') && !LAB_SHARED_MODULES.includes(f))
+    .filter((f) => !isLabPath(f) && !f.startsWith('src/design/v2/') && !LAB_SHARED_MODULES.includes(f) && !isB1Module(f))
     .sort();
 }
 
@@ -131,7 +164,7 @@ const isBare = (spec) => !spec.startsWith('.') && !spec.startsWith('/');
 
 /** The packages a source names that are not on LAB_PACKAGES, in source order. */
 export function packageViolationsInSource(source, fileName) {
-  return moduleSpecifiers(source, fileName).filter(isBare).map(packageOf).filter((p) => !LAB_PACKAGES.includes(p));
+  return moduleSpecifiers(source, fileName).filter(isBare).map(packageOf).filter((p) => !packageAllowed(p));
 }
 
 /** Every package the files (absolute) import, sorted and unique. */

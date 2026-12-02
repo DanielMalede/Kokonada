@@ -8,6 +8,14 @@
 export type ClockMode = 'fixed' | 'stepped' | 'realtime';
 export const CLOCK_MODES: readonly ClockMode[] = ['fixed', 'stepped', 'realtime'];
 
+/**
+ * The lab's layout direction (RA-48, X-LTR A): DesignLabActivity reads the same `dir` extra before React starts and lays
+ * the lab out that way; LabRoot refuses a READY whose observed isRTL differs. Absent, the activity's right-to-left
+ * default holds (F-13).
+ */
+export type LabDirection = 'rtl' | 'ltr';
+export const LAB_DIRECTIONS: readonly LabDirection[] = ['rtl', 'ltr'];
+
 export type LabParams = {
   /** The harness's id for this launch, echoed on every protocol line. */
   run: string;
@@ -23,6 +31,8 @@ export type LabParams = {
   stall?: number;
   /** A hero dial (lab only): how many times longer the beads' motion, and a timed scene's schedule, run. Absent unless given. */
   beadTimeScale?: number;
+  /** The direction the launch asked for (RA-48). Absent unless the launch gives it. */
+  dir?: LabDirection;
 };
 
 /** What the parser needs to know of each scene. */
@@ -32,7 +42,7 @@ export type ParseResult =
   | { ok: true; params: LabParams }
   | { ok: false; run: string | null; errors: string[] };
 
-const KEYS: readonly string[] = ['run', 'scene', 'clock', 't', 'stepMs', 'frames', 'stall', 'beadTimeScale'];
+const KEYS: readonly string[] = ['run', 'scene', 'clock', 't', 'stepMs', 'frames', 'stall', 'beadTimeScale', 'dir'];
 /** The hero dials' ranges: a stall of at most two seconds; a time scale that only stretches (under 1 it would hide a frame of skew). */
 const STALL_MAX = 2000;
 const TIME_SCALE_MAX = 16;
@@ -169,6 +179,13 @@ export function parseLabArgs(
   const beadTimeScale = decimal('beadTimeScale');
   if (typeof beadTimeScale === 'number' && !(beadTimeScale >= 1 && beadTimeScale <= TIME_SCALE_MAX)) errors.push(`beadTimeScale must be in [1, ${TIME_SCALE_MAX}]`);
 
+  const dirRaw = values.dir;
+  let dir: LabDirection | undefined;
+  if (dirRaw !== undefined) {
+    if ((LAB_DIRECTIONS as readonly string[]).includes(dirRaw)) dir = dirRaw as LabDirection;
+    else errors.push(`dir must be ${LAB_DIRECTIONS.join(' or ')} (got "${echo(dirRaw)}")`);
+  }
+
   if (errors.length > 0 || run === undefined || scene === undefined || clock === undefined) {
     return { ok: false, run: run !== undefined && RUN.test(run) ? run : null, errors };
   }
@@ -178,6 +195,7 @@ export function parseLabArgs(
       run, scene, clock, t: typeof t === 'number' ? t : 0, stepMs: typeof stepMs === 'number' ? stepMs : 0, frames,
       ...(typeof stall === 'number' ? { stall } : {}),
       ...(typeof beadTimeScale === 'number' ? { beadTimeScale } : {}),
+      ...(dir !== undefined ? { dir } : {}),
     },
   };
 }
