@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { circumplexToScreen } from '../../../../../experience/wheel/wheelGeometry.ts';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
 import { beadPaint } from '../../Bead/beadModel.ts';
@@ -24,7 +23,13 @@ const T = DIRECTIONS.abyss;
 const SIDE = BASE.spacing['9'];
 const BEAD = BASE.spacing['3'];
 const RING = T.bead.setting.width;
-const LAYOUT = { cx: SIDE / 2, cy: SIDE / 2, radius: SIDE / 2 - BEAD / 2 };
+const R = SIDE / 2 - BEAD / 2; // DSN-025: R = 20 − 4
+/** DSN-025's placement, written out: the unit disc, y up, onto the lens; a point outside the disc sits on its rim. */
+function expectedAt(p: PlatePoint) {
+  const r = Math.hypot(p.x, p.y);
+  const [x, y] = r > 1 ? [p.x / r, p.y / r] : [p.x, p.y];
+  return { x: SIDE / 2 + x * R, y: SIDE / 2 - y * R };
+}
 
 function mount(props: MomentMarkProps, face: Face = 'dark') {
   let r!: ReactTestRenderer.ReactTestRenderer;
@@ -66,7 +71,7 @@ describe('MomentMark', () => {
     const view = mount({ points: ANCHORS }, face);
     expect(view.beads()).toHaveLength(3);
     ANCHORS.forEach((point, i) => {
-      const at = circumplexToScreen(point, LAYOUT);
+      const at = expectedAt(point);
       const paint = beadPaint('abyss', face, point);
       // The beads sit inside the lens's border box; the rim is inside the lens, so the content origin is the rim's width in.
       expect(flat(view.byId(`.bead.${i}`))).toMatchObject({
@@ -87,6 +92,13 @@ describe('MomentMark', () => {
   it('a point at the centre takes the neutral bead, as the hero does', () => {
     const view = mount({ points: [{ x: 0, y: 0 }] });
     expect(flat(view.byId('.bead.0.fill')).backgroundColor).toBe(beadPaint('abyss', 'dark', { x: 0, y: 0 }).fill);
+    view.unmount();
+  });
+
+  it('a point outside the disc sits on the lens’s rim circle, as the hero reads it', () => {
+    const view = mount({ points: [{ x: 3, y: 4 }] });
+    const at = expectedAt({ x: 0.6, y: 0.8 });
+    expect(flat(view.byId('.bead.0'))).toMatchObject({ left: at.x - BEAD / 2 - RING - BASE.plate.rim.width, top: at.y - BEAD / 2 - RING - BASE.plate.rim.width });
     view.unmount();
   });
 

@@ -4,8 +4,10 @@
 //   · A 40 dp lens (spacing.9): plate.ring fill with a flat plate.rim.width rim in plate.rim.base.
 //   · 1–3 beads of 8 dp (spacing.3), each filled with the hero group's own placement colour (beadModel's beadPaint, never
 //     reimplemented), in a bead.setting.width ring of bead.setting outside the disc, as the hero's bead.
-//   · Placed by wheelGeometry (circumplexToScreen, y up) with R = 20 − 4 (DSN-025). An absolute child is placed from the
-//     lens's padding box, inside the rim, so each place is moved in by the rim's width.
+//   · Placed as DSN-025 places a point (wheelGeometry's mapping, y up) with R = 20 − 4: the hero group's own reading of a
+//     tap (beadModel's readPoint, the clamp onto the unit disc that wheelGeometry's clampToDisc also applies), so the lens
+//     stays inside src/design/v2 (isolation.test.ts). An absolute child is placed from the lens's padding box, inside the
+//     rim, so each place is moved in by the rim's width.
 //   · Always LTR: the lens lays out left to right under any page direction (Android swaps left and right in RTL), so the
 //     RTL coordinates equal the LTR capture. No halo, depth, motion or field.
 //   · With no points the lens is drawn alone, as decoration. A point that is not finite is not drawn; at most three are.
@@ -14,9 +16,8 @@
 
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { circumplexToScreen } from '../../../../experience/wheel/wheelGeometry.ts';
 import { useTokens } from '../../tokens/useTokens.ts';
-import { beadPaint } from '../Bead/beadModel.ts';
+import { beadPaint, readPoint } from '../Bead/beadModel.ts';
 import type { PlatePoint } from '../Plate/geometry.ts';
 
 export interface MomentMarkProps {
@@ -33,7 +34,7 @@ export function MomentMark({ points, testID = 'momentMark' }: MomentMarkProps) {
   const bead = base.spacing['3'];
   const ring = direction.bead.setting.width;
   const rim = base.plate.rim.width;
-  const layout = { cx: side / 2, cy: side / 2, radius: side / 2 - bead / 2 };
+  const r = side / 2 - bead / 2;
   const shown = points
     .filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
     .slice(0, MAX_BEADS);
@@ -56,7 +57,8 @@ export function MomentMark({ points, testID = 'momentMark' }: MomentMarkProps) {
       ]}
     >
       {shown.map((point, i) => {
-        const at = circumplexToScreen(point, layout);
+        const p = readPoint(point);
+        const at = { x: side / 2 + p.x * r, y: side / 2 - p.y * r };
         const paint = beadPaint(id, face, point);
         const box = bead + 2 * ring;
         return (

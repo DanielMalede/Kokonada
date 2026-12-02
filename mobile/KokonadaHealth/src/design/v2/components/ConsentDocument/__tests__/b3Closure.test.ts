@@ -16,8 +16,8 @@ import { offences, relTo, scan, type Bans, type Scan } from '../../__tests__/__f
 //     accessibilityViewIsModal or Platform.
 //   · The static ones never animate (R5, P8 §2): Skeleton's, MarkChip's and MomentMark's closures reach no Animated and no
 //     Reanimated.
-//   · MomentMark's geometry is wheelGeometry (DSN-025, B3D-23), the one place the lane reaches outside src/design/v2: the
-//     walk names exactly that file and its clampToDisc module, and nothing else outside.
+//   · The lane stays inside src/design/v2 (isolation.test.ts): MomentMark places its beads with the hero group's own reading
+//     of a tap, never by importing wheelGeometry, so the walk reaches no file outside v2.
 
 const SRC = path.resolve(__dirname, '../../../../..');
 const V2 = path.join(SRC, 'design', 'v2');
@@ -51,7 +51,7 @@ function walk(...entries: string[]): Map<string, Scan> {
 const BANS: Bans = {
   modules: [
     /(^|\/)copy(\/|$)/, /(^|\/)i18n(\/|$)/, /(^|\/)locales?(\/|$)/, /(^|\/)legal(\/|$)/, /legalLinks|legalCopy|CopyPort|useCopy/,
-    /async-storage|mmkv|encrypted-storage|keychain|sqlite|react-native-fs/i, /react-native-ble-plx|react-native-health-connect/, /(^|\/)(app|health|playback)\//,
+    /async-storage|mmkv|encrypted-storage|keychain|sqlite|react-native-fs/i, /react-native-ble-plx|react-native-health-connect/, /(^|\/)(state|app|health|playback)\//,
     /haptic/i,
   ],
   rnNames: new Set(['Linking', 'ActivityIndicator', 'RefreshControl', 'PermissionsAndroid', 'AsyncStorage', 'Vibration']),
@@ -98,8 +98,8 @@ describe('the B3 lane’s closure is presentational', () => {
     expect([...files.values()].flatMap((s) => s.rnNames)).toEqual(expect.arrayContaining(['Modal', 'Pressable', 'ScrollView', 'Image']));
   });
 
-  it('outside src/design/v2 it reaches only wheelGeometry and its clampToDisc module (MomentMark, B3D-23)', () => {
-    expect(outside.sort()).toEqual(['experience/wheel/wheelGeometry.ts', 'state/hot/laneCommit.ts']);
+  it('it reaches no file outside src/design/v2', () => {
+    expect(outside).toEqual([]);
   });
 
   it('no file in it opens a URL, draws a spinner, reads copy or legal modules, persists, asks a permission, reaches health code or plays a haptic', () => {
@@ -174,7 +174,11 @@ describe('the B3 lane’s closure is presentational', () => {
     expect(motion(scan(source, planted('Skeleton')))).toContain(found);
   });
 
-  it('flags a planted walk that reaches a third file outside src/design/v2', () => {
+  it('flags a planted file that reaches the app’s state', () => {
+    expect(offences(scan(from('{ clampToDisc }', '../../../../state/hot/' + 'laneCommit'), planted('MomentMark')), BANS)).toContain('module ../../../../state/hot/laneCommit');
+  });
+
+  it('the walk resolves a bare specifier to its file', () => {
     const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'b3walk-'));
     const a = path.join(dir, 'a.ts');
     fs.writeFileSync(a, from('{ x }', './b'));
