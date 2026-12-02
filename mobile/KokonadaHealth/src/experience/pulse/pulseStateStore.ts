@@ -75,7 +75,9 @@ export function createPulseStateStore(fetcher: Fetcher = fetchPulseState, opts: 
       let outcome: PulseReadResult | 'timeout';
       try {
         outcome = await Promise.race([
-          fetcher().then(classifyPulseResponse, (): PulseReadResult => ({ kind: 'error', error: 'server' })),
+          // AR338-6: the executor runs the fetcher now and turns a synchronous throw into a rejection.
+          new Promise<ApiResult<unknown>>((resolve) => { resolve(fetcher()); })
+            .then(classifyPulseResponse, (): PulseReadResult => ({ kind: 'error', error: 'server' })),
           bound,
         ]);
       } finally {

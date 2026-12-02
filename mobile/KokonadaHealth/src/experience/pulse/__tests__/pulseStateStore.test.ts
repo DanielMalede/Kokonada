@@ -47,6 +47,15 @@ describe('pulseStateStore', () => {
     expect(store.getState().loading).toBe(false);
   });
 
+  // AR338-6: v1 caught a fetcher that throws before returning a promise; the bounded read keeps that.
+  it('never rejects when the fetcher throws synchronously; the read ends as the server error', async () => {
+    const store = createPulseStateStore(() => { throw new Error('sync'); });
+    await expect(store.getState().refresh()).resolves.toBeUndefined();
+    expect(store.getState().loading).toBe(false);
+    expect(store.getState().error).toStrictEqual({ kind: 'server' });
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
   it('never throws even if the fetcher rejects', async () => {
     const store = createPulseStateStore(async () => { throw new Error('airplane'); });
     await expect(store.getState().refresh()).resolves.toBeUndefined();
