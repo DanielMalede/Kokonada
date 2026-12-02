@@ -63,6 +63,15 @@ let healthBootWired = false;
 // RA-2 (#340): set while any wiring step failed; the demand is then written off, never on, because a step that
 // never ran (an event listener) cannot turn it off later.
 let wiringBroken = false;
+// RA-11 (the delta audit at bba0035): the verified identity, unless the held session names another account (a
+// session that died without a logout leaves the old current user in place while the next one is installed).
+// Then the demand reads nobody and no toggle is recorded for anyone, until the identity catches up.
+function agreedUid(): string | null {
+  const user = getCurrentUserId();
+  const sessionUid = authSession.getSessionUid();
+  if (user && sessionUid && user !== sessionUid) return null;
+  return user;
+}
 const wiredSteps = new Set<string>();
 const interimDemand = createInterimPushDemand({
   liveMode: () => liveModeStore.getState().liveMode,
@@ -70,9 +79,9 @@ const interimDemand = createInterimPushDemand({
   availabilityReady: () => playerStatusStore.getState().status === 'connected',
   trackLoaded: () => nowPlayingStore.getState().track != null,
   playing: () => nowPlayingStore.getState().isPlaying === true,
-  sessionUid: getCurrentUserId,
+  sessionUid: () => agreedUid(),
   // RA-5: before /me lands (local-first), a toggle belongs to the session record's own uid.
-  choiceUid: () => getCurrentUserId() ?? (authSession.hasSession() ? authSession.getSessionUid() : null),
+  choiceUid: () => agreedUid() ?? (getCurrentUserId() === null && authSession.hasSession() ? authSession.getSessionUid() : null),
   // Late-bound to the boot's store: with none open, no choice reads and none is kept, so the demand stays off.
   kv: {
     getString: (k: string) => secureStore?.getItem(k) ?? null,

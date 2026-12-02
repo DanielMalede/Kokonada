@@ -765,6 +765,57 @@ describe('prodBootstrap — a Live toggle before /me counts as the session accou
   });
 });
 
+// RA-11 (the delta audit at bba0035): a session that dies without a logout leaves account A as the current user
+// while B's session is installed before /me; a toggle in that window belongs to neither, and A's key stays unwritten.
+describe("prodBootstrap — a toggle while the identity and the session disagree is nobody's choice (RA-11)", () => {
+  it("A ends dead, B is installed before /me, a toggle: A's choice key stays unwritten, and no demand", async () => {
+    const { liveChoiceKey } = require('../health/healthLaneServices');
+    mockSecure = linkedDisk({ [U1]: 'on', [ACCOUNT_B]: 'on' });
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    await settle();
+    expect(w.currentUserStore.getState().user?.id).toBe(U1);
+    await w.authSession.clear(); // A's session dies: no logout, no teardown, A stays the current user
+    await w.authSession.setSession({ v: 2, access: 'access-b', refresh: 'refresh-b', uid: ACCOUNT_B });
+    expect(w.currentUserStore.getState().user?.id).toBe(U1);
+    liveOn(); // the toggle moves in the window
+    await settle();
+    expect((mockSecure as any).getItem(liveChoiceKey(U1)) ?? null).toBeNull();
+    expect((mockSecure as any).getItem(liveChoiceKey(ACCOUNT_B)) ?? null).toBeNull();
+    expect(w.healthLane.pushDemand()).toBe(false);
+  });
+});
+
+// RA-12 (the delta audit at bba0035): a wiring step that failed in one ignition is retried at the next, and the
+// steps that already ran are not wired twice.
+describe('prodBootstrap — a failed wiring step is retried once, and nothing is wired twice (RA-12)', () => {
+  it('AppState fails in startApp, startAppLocalFirst wires it: two subscribe attempts, one Live listener, demand on', async () => {
+    const { liveChoiceKey } = require('../health/healthLaneServices');
+    const writes: string[] = [];
+    const { liveHrLinkKey } = require('../health/liveHrSwitch');
+    mockSecure = makeSecureStore({ [liveHrLinkKey(U1)]: 'on' }, writes);
+    const w = load({ signedIn: true, ignition: 'v1', uid: U1 });
+    const rn = require('react-native');
+    rn.AppState.addEventListener.mockImplementationOnce(() => { throw new Error('no AppState'); });
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
+    backend.consent = { granted: true, staleVersion: false };
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    await w.prod.startApp(); // first ignition: the AppState step fails
+    await settle();
+    const second = await w.prod.startAppLocalFirst(w.deps); // same module graph: the retry
+    await second.network;
+    await settle();
+    warn.mockRestore();
+    expect(rn.AppState.addEventListener).toHaveBeenCalledTimes(2);
+    writes.length = 0;
+    liveOn(); // one toggle among the five conditions
+    await settle();
+    expect(writes.filter((k) => k === liveChoiceKey(U1))).toHaveLength(1);
+    expect(w.healthLane.pushDemand()).toBe(true);
+  });
+});
+
 // C2 (B1 charter §6 item 2): the boot used to clear the stored session on ANY failed /me — an
 // airplane-mode cold start or a 5xx signed the user out for good. Only a dead session is cleared
 // now: a 401 whose refresh the server answers 401 (AuthSession ends it). Everything else keeps the
