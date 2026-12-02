@@ -2810,6 +2810,8 @@ _(put anything you are unsure about here rather than losing it)_
 - [x] `UI-488` `P3` **The C01 lab scene drew its `m · primary` icon row twice, once among the sizes and once among the tones (seen on the first G8 capture at `686c17a`).**
   - where: `mobile/KokonadaHealth/src/design/lab/f10/F10Scenes.tsx` · done when: the tones loop draws only the other tones, pinned in `f10Scenes.test.tsx` · related: `UI-480` · src: own:v2-g8-lab (#335), the G8 capture run at `686c17a` · added: 2026-12-01
   - **closed 2026-12-01:** the tones loop draws `secondary` and `onInk` only; `f10Scenes.test.tsx` pins 40 glyphs, none twice (red at 48 first).
+- [ ] `UI-489` `P1` **RA-5 (S2, NOT VERIFIED; the /ship audit of #335 at `958c8fb`): nothing proves a capture's picture is its own run. The two settle grabs are compared only with each other, and no pixel of an `f10.*` scene is checked against the scene, so if the compositor stalls after READY, two identical stale frames of the previous shot (which differs from the next by font scale alone) would pass.**
+  - where: `mobile/KokonadaHealth/scripts/lab/capture.mjs:618-639` (after the settle grabs) · `scripts/lab/__tests__/capture.test.ts` (FakeDevice) · done when: the harness samples the stage probe's corner against the face's ground (`DIRECTIONS.abyss.color[face].ground.hex`) within a tolerance and refuses a shot that does not match, a FakeDevice test that returns the previous shot's frame is refused, and an emulator capture under host memory pressure shows it, with its manifest naming the AVD, API level and GPU renderer · related: `UI-487`, `UI-481` · src: own:v2-g8-lab (#335), the /ship resilience audit at `958c8fb` (PR335_resilience_audit_958c8fb.md) · added: 2026-12-02
 ---
 
 ## Infra · CI · repo hygiene
