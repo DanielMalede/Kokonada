@@ -11,7 +11,7 @@ import { Button, type ButtonProps } from '../Button.tsx';
 //   · secondary: no fill, a button.keyline keyline (P1 A.4 item 6, Close);
 //   · text: no fill and no keyline (P10 §1 item 1, Skip).
 // ink and secondary are as wide as their column, at least cta.height tall at cta.radius (one CTA radius, UI-337), ui.cta;
-// text is its label's width, at least target.min each way, ui.body. Heights are minimums (R6), labels never capped. No
+// text is its label's width, at least target.min each way (cta.height under height 'cta'), ui.label (ruling 6.1). Heights are minimums (R6), labels never capped. No
 // disabled state (R9) and no spinner (R5): busy ignores presses and tells TalkBack, with no visual change. A press scales
 // it to cta.pressScale over motion.press, and not at all at the still tier. Focus by keyboard or D-pad draws the ring.
 

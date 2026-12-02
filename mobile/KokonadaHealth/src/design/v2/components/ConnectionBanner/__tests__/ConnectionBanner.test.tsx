@@ -135,7 +135,12 @@ describe('ConnectionBanner', () => {
   });
 
   it('never an alert role or a live region, in any state', () => {
-    for (const props of [DOWN(), { state: 'backOnline', label: 'BACK', script: 'latin', tier: 'full' } as const]) {
+    const states: ConnectionBannerProps[] = [
+      DOWN(),
+      { state: 'reconnecting', label: 'RECONNECTING', script: 'latin', tier: 'full' },
+      { state: 'backOnline', label: 'BACK', script: 'latin', tier: 'full' },
+    ];
+    for (const props of states) {
       const view = mount(props);
       const found = view.r.root.findAll((n) => isHost(n) && (n.props.accessibilityRole === 'alert' || n.props.accessibilityLiveRegion !== undefined));
       expect(found).toEqual([]);
