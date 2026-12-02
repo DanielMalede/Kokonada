@@ -102,14 +102,34 @@ describe('useCtaMachine: a new direction or face starts it again (F8)', () => {
     expect(cta().machine.tint).toMatchObject({ node: 'C', owner: 0, paint: OTHER });
   });
 
-  it('the same paint in a new object, or new taps alone, change nothing: the machine carries on', () => {
+  it('the same paint in a new object, or taps whose count the machine already heard, change nothing: the machine carries on', () => {
     const { cta, update } = probe(DARK, [J]);
     act(() => cta().store(2));
     act(() => cta().start(1, mountedLive([J, R])));
     const before = cta().machine;
     update({ ...DARK }, [J, R]);
-    update({ id: 'abyss', face: 'dark' }, [J]);
+    update({ id: 'abyss', face: 'dark' }, [R, J]);
     expect(cta().machine).toBe(before);
+  });
+
+  // C-P2-5, RA-58b: the store's count is the taps the render carries, so a start that reaches the machine from an
+  // effect that runs before the page's own (FieldView's fallback ledger on JS) is never read against a stale count.
+  it('new taps are heard as the store’s count in the render that carries them, with no restart: the ramp and the tint carry on', () => {
+    const { cta, update } = probe(DARK, [J]);
+    act(() => cta().start(1, mountedLive([J])));
+    const before = cta().machine;
+    update(DARK, [J, R]);
+    expect(cta().machine).toMatchObject({ taps: 2, opacity: before.opacity, tint: before.tint, starts: before.starts });
+    update(DARK, []);
+    expect(ctaState(cta().machine, now(), DARK).phase).toBe('hiding');
+    expect(cta().machine.starts).toBe(before.starts);
+  });
+
+  it('a start heard after a first placement is read against that placement’s count, whatever order the effects ran in', () => {
+    const { cta, update } = probe(DARK, []);
+    update(DARK, [J]);
+    act(() => cta().start(1, mountedLive([J])));
+    expect(ctaState(cta().machine, now(), DARK)).toMatchObject({ phase: 'showing', pressable: true });
   });
 
   it('after a switch, the starts it hears are read in the new paint', () => {

@@ -202,13 +202,19 @@ export const FONT_SCALE_TOLERANCE = 0.01;
  * Problems with a READY: another build (sentinel), another step than the one sent (seq), another
  * scene, a probe the plan needs missing, a layout that is not RTL, a font scale that did not take.
  * @param {any} ready
- * @param {{ sentinel: string, scene: string, probes: string[], seq?: number, fontScale?: number }} expected
+ * @param {{ sentinel: string, scene: string, probes: string[], seq?: number, fontScale?: number, dir?: 'rtl'|'ltr' }} expected
  */
-export function checkReady(ready, { sentinel, scene, probes, seq = undefined, fontScale = undefined }) {
+export function checkReady(ready, { sentinel, scene, probes, seq = undefined, fontScale = undefined, dir = undefined }) {
   const problems = [];
   if (seq !== undefined && ready.seq !== seq) problems.push(`READY is for seq ${ready.seq}, but the harness sent ${seq}`);
-  // F-13: every device capture is right to left, and only the app can report its real direction.
-  if (ready.isRTL !== true) problems.push(`READY says isRTL ${JSON.stringify(ready.isRTL)}: every capture must be laid out right to left (F-13)`);
+  // Only the app can report its real direction. A shot that names none is right to left (F-13); one that names its dir
+  // (RA-48, X-LTR A) is laid out that way, and READY echoes the dir it was launched with.
+  if (dir === undefined) {
+    if (ready.isRTL !== true) problems.push(`READY says isRTL ${JSON.stringify(ready.isRTL)}: every capture must be laid out right to left (F-13)`);
+  } else {
+    if (ready.isRTL !== (dir === 'rtl')) problems.push(`READY says isRTL ${JSON.stringify(ready.isRTL)}, but the shot asked for dir ${dir} (RA-48)`);
+    if (ready.dir !== dir) problems.push(`READY says dir ${JSON.stringify(ready.dir ?? null)}, but the shot asked for dir ${dir}: the lab did not take the direction (RA-48)`);
+  }
   // The scale the app really used, against the one the harness set: a check that the setting took
   // effect, never a size. 1e-9 absorbs binary floating point at exactly 0.01.
   if (fontScale !== undefined && !(typeof ready.fontScale === 'number' && Math.abs(ready.fontScale - fontScale) <= FONT_SCALE_TOLERANCE + 1e-9)) {
