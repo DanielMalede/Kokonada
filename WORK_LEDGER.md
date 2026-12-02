@@ -67,13 +67,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 ## Malede
 
 ### M01
-- task: `own:v2-play-contracts` (own)
-- title: Design v2 B2 G7 playback contracts C-P3-1, C-P3-2 (with E-P3-3), C-P3-3 and C-P4-2 (PR-PLAY)
-- branch: `feat/v2-play-contracts`
-- paths: `mobile/KokonadaHealth/src/experience/player/spotifyController.ts`, `mobile/KokonadaHealth/src/experience/player/spotifyRemoteAdapter.ts`, `mobile/KokonadaHealth/src/experience/player/spotifyLinkBack.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackOrchestrator.ts`, `mobile/KokonadaHealth/src/experience/playback/nowPlayingStore.ts`, `mobile/KokonadaHealth/src/experience/playback/coverArtResolver.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackQueue.ts`, `mobile/KokonadaHealth/src/experience/playback/setAimsStore.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackServices.ts`, `mobile/KokonadaHealth/src/experience/player/__tests__/**`, `mobile/KokonadaHealth/src/experience/playback/__tests__/**`, `mobile/KokonadaHealth/src/__tests__/shadow.playback.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.context.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.qa4.network.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.experience.test.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.p3MoreOutcome.test.ts`, `mobile/KokonadaHealth/src/testing/stores.ts`, `mobile/KokonadaHealth/src/testing/__tests__/spotify.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.p3MoreOutcomeTypes.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.coverStatusReset.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.positionWallClock.test.ts`
+- task: `own:records-items-158-162` (own)
+- title: Design v2 records: DEC-194 items 158 to 162 (the owner's rounds 45 and 46: #322's stored Spotify fields, item 157 narrows item 127, OPS-643 redacted re-scribes, MB-292 sign in once, MB-331 connected counts as ready), and the #331 review's N1 and N2
+- branch: `docs/records-158-162`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-02
 
 ### M02
 - task: `own:v2-onb-contract` (own)
