@@ -48,9 +48,20 @@ describe('capture-plans/v1.json, the evidence session', () => {
     ]);
   });
 
-  it('names every part plan in capture-plans/, so a new part cannot be left out of the session', () => {
-    const plans = fs.readdirSync(PLANS_DIR).filter((f) => f.endsWith('.json') && !isSessionPlan(JSON.parse(fs.readFileSync(path.join(PLANS_DIR, f), 'utf8'))));
-    expect(loaded.parts.map((p: { file: string }) => p.file).sort()).toEqual(plans.sort());
+  // A part plan belongs to exactly one session, so a new part cannot be left out of every session: v1.json holds the V1
+  // evidence parts, and a G8 session (g8-*.json) holds its batch's component plans (f10-b1.json), which are not V1 evidence.
+  it('every part plan in capture-plans/ is named by exactly one session plan, and v1.json names every v1 part', () => {
+    const docs = fs.readdirSync(PLANS_DIR).filter((f) => f.endsWith('.json')).map((f) => [f, JSON.parse(fs.readFileSync(path.join(PLANS_DIR, f), 'utf8'))] as const);
+    const plans = docs.filter(([, d]) => !isSessionPlan(d)).map(([f]) => f).sort();
+    const named = docs.filter(([, d]) => isSessionPlan(d)).flatMap(([, d]) => loadSession(d, PLANS_DIR).parts.map((p: { file: string }) => p.file));
+    expect([...named].sort()).toEqual(plans);
+    expect(loaded.parts.map((p: { file: string }) => p.file).sort()).toEqual(plans.filter((f) => f === 'smoke.json' || f.startsWith('v1-')));
+  });
+
+  it('g8-b1.json is the B1 G8 session: valid, its one part the F10 component plan', () => {
+    const g8 = loadSession(JSON.parse(fs.readFileSync(path.join(PLANS_DIR, 'g8-b1.json'), 'utf8')), PLANS_DIR);
+    expect(g8.errors).toEqual([]);
+    expect(g8.parts.map((p: { file: string }) => p.file)).toEqual(['f10-b1.json']);
   });
 
   it('pauses for the owner after the grain swatch (UI-092) and after the field (the light face, UI-244), nowhere else', () => {
