@@ -25,20 +25,36 @@ const strip = (src: string) => src
   .map((l) => l.replace(/(^|[^:'"`])\/\/.*$/, '$1'))
   .join('\n');
 
-// A call of setPushDemand on anything (healthLane.setPushDemand(x), lane.setPushDemand(x)), not its declaration.
-const WRITE = /\.setPushDemand\(/;
+// A write of the push demand in any spelling (RA-6, #340 audit): a member call (healthLane.setPushDemand(x)), a
+// destructured or aliased call (const { setPushDemand } = lane; setPushDemand(x)), and bracket access
+// (lane['setPushDemand'](x)). Declarations do not count: the interface member, a method or function definition,
+// and the object literal key that defines it.
+const DECLARATION = /^\s*(?:(?:async\s+)?function\s+setPushDemand\b|setPushDemand\s*\(\s*\w+\s*:[^)]*\)\s*(?::\s*[\w<>| ]+)?\s*[;{])|^\s*setPushDemand\s*[,:]/;
+const MENTION = /\bsetPushDemand\b|\[\s*['"`]setPushDemand['"`]\s*\]/;
+function writes(code: string): boolean {
+  return code.split('\n').some((line) => MENTION.test(line) && !DECLARATION.test(line));
+}
 
 describe('shadow · MB-250 · the push demand has one writer', () => {
   it('the detector sees a call and ignores a comment or the declaration', () => {
-    expect(WRITE.test(strip('healthLane.setPushDemand(true);'))).toBe(true);
-    expect(WRITE.test(strip('// healthLane.setPushDemand(true)'))).toBe(false);
-    expect(WRITE.test(strip('  setPushDemand(on: boolean): void;'))).toBe(false);
-    expect(WRITE.test(strip('function setPushDemand(on: boolean): void {'))).toBe(false);
+    expect(writes(strip('healthLane.setPushDemand(true);'))).toBe(true);
+    expect(writes(strip('// healthLane.setPushDemand(true)'))).toBe(false);
+    expect(writes(strip('  setPushDemand(on: boolean): void;'))).toBe(false);
+    expect(writes(strip('  function setPushDemand(on: boolean): void {'))).toBe(false);
+    expect(writes(strip('    setPushDemand,'))).toBe(false); // the object literal key that defines it
+  });
+
+  it('RA-6: the detector sees a destructured call and bracket access', () => {
+    expect(writes(strip('const { setPushDemand } = healthLane;\nsetPushDemand(true);'))).toBe(true);
+    expect(writes(strip('setPushDemand(true);'))).toBe(true); // the bare call after a destructure
+    expect(writes(strip('const { setPushDemand: write } = healthLane;'))).toBe(true);
+    expect(writes(strip("healthLane['setPushDemand'](true);"))).toBe(true);
+    expect(writes(strip('healthLane["setPushDemand"](true);'))).toBe(true);
   });
 
   it('only prodBootstrap.ts calls setPushDemand', () => {
     const writers = walk(SRC)
-      .filter((f) => WRITE.test(strip(fs.readFileSync(f, 'utf8'))))
+      .filter((f) => writes(strip(fs.readFileSync(f, 'utf8'))))
       .map((f) => path.relative(SRC, f).replace(/\\/g, '/'))
       .sort();
     expect(writers).toEqual(['prodBootstrap.ts']);

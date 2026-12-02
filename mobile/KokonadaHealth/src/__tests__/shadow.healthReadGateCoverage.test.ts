@@ -119,7 +119,19 @@ describe('shadow · MB-332 · the re-send limit comes from the composition', () 
   });
 
   // (apiClient.ts and socketFactory.ts read health/config's BACKEND_URL, a crossing scopedTsc already lists.)
+  // RA-7 (#340 audit): every import form (from, require, import()) and every path spelling of src/health.
+  const HEALTH_IMPORT = /(?:from\s+|require\(\s*|import\(\s*)['"][./]*(?:src\/)?health\//;
+
+  it('RA-7: the detector sees every import form and path spelling', () => {
+    expect(HEALTH_IMPORT.test("import { x } from '../health/liveHrLimits';")).toBe(true);
+    expect(HEALTH_IMPORT.test("const x = require('../health/liveHrLimits');")).toBe(true);
+    expect(HEALTH_IMPORT.test("const m = await import('../health/liveHrLimits');")).toBe(true);
+    expect(HEALTH_IMPORT.test("import { x } from '../../src/health/liveHrLimits';")).toBe(true);
+    expect(HEALTH_IMPORT.test("import { x } from './serverWait';")).toBe(false);
+    expect(HEALTH_IMPORT.test("import type { HealthStatus } from '../app/ports/healthState';")).toBe(false);
+  });
+
   it('the socket client imports nothing from src/health: the limit arrives as a dependency', () => {
-    expect(code('net/socketClient.ts')).not.toMatch(/from\s+['"]\.\.\/health\//);
+    expect(code('net/socketClient.ts')).not.toMatch(HEALTH_IMPORT);
   });
 });
