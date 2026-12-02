@@ -70,7 +70,7 @@ export function ConsentChoicePair({ decline, agree, columnWidth, script, tier, l
   };
   const common = { script, tier, busy: latched, side };
   return (
-    <View testID={testID} style={{ flexDirection: side ? 'row' : 'column', gap: base.spacing['3'] }}>
+    <View testID={testID} style={[side ? styles.row : styles.column, { gap: base.spacing['3'] }]}>
       <Choice {...common} own={decline} other={agree.label} onPress={() => run(decline)} testID={`${testID}.decline`} />
       <Choice {...common} own={agree} other={decline.label} onPress={() => run(agree)} testID={`${testID}.agree`} />
     </View>
@@ -146,6 +146,8 @@ function Choice({ own, other, onPress, script, tier, busy, side, testID }: Choic
 }
 
 const styles = StyleSheet.create({
+  row: { flexDirection: 'row' },
+  column: { flexDirection: 'column' },
   full: { alignSelf: 'stretch' },
   half: { flexGrow: 1, flexBasis: 0, alignSelf: 'stretch' },
   box: { justifyContent: 'center' },

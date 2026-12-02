@@ -144,7 +144,7 @@ describe('Dialog', () => {
   });
 
   it.each(['dark', 'light'] as const)('%s: the scrim at its alpha; a surface1 panel with a 1 dp line.control keyline at dialog.radius, spacing.7 padding, in the column', (face) => {
-    const view = mount(PROPS({ topInset: 10, bottomInset: 20 }), face);
+    const view = mount(PROPS({ topInset: BASE.spacing['3'], bottomInset: BASE.spacing['5'] }), face);
     expect(flat(view.byId('.scrim'))).toMatchObject({ backgroundColor: T.color[face].scrim.hex, opacity: T.color[face].scrim.alpha });
     expect(flat(view.byId('.panel'))).toMatchObject({
       backgroundColor: T.color[face].surface1.hex,
@@ -154,9 +154,9 @@ describe('Dialog', () => {
       padding: BASE.spacing['7'],
       maxWidth: BASE.content.maxWidth,
       width: '100%',
-      maxHeight: Dimensions.get('window').height - 10 - 20 - BASE.spacing['10'],
+      maxHeight: Dimensions.get('window').height - BASE.spacing['3'] - BASE.spacing['5'] - BASE.spacing['10'],
     });
-    expect(flat(view.byId(''))).toMatchObject({ paddingTop: 10, paddingBottom: 20, paddingHorizontal: T.layout.gutter });
+    expect(flat(view.byId(''))).toMatchObject({ paddingTop: BASE.spacing['3'], paddingBottom: BASE.spacing['5'], paddingHorizontal: T.layout.gutter });
     expect(T.dialog.radius).toBe(T.radius.l);
     view.unmount();
   });

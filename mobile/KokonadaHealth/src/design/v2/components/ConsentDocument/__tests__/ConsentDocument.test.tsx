@@ -97,7 +97,7 @@ describe('ConsentDocument', () => {
   it('never an image and never a press: no Image, no Pressable, no link role', () => {
     const view = mount({ blocks: BLOCKS, script: 'latin' });
     const hosts = view.r.root.findAll(isHost);
-    expect(hosts.filter((n) => n.type === 'Image' || typeof n.props.onPress === 'function' || n.props.accessibilityRole === 'link')).toEqual([]);
+    expect(hosts.filter((n) => String(n.type) === 'Image' || typeof n.props.onPress === 'function' || n.props.accessibilityRole === 'link')).toEqual([]);
     view.unmount();
   });
 

@@ -13,7 +13,7 @@
 //   · Hidden from TalkBack and from touch: the row's label speaks the points (archive.row.a11y).
 
 import React from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { circumplexToScreen } from '../../../../experience/wheel/wheelGeometry.ts';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { beadPaint } from '../Bead/beadModel.ts';
@@ -34,22 +34,26 @@ export function MomentMark({ points, testID = 'momentMark' }: MomentMarkProps) {
   const ring = direction.bead.setting.width;
   const rim = base.plate.rim.width;
   const layout = { cx: side / 2, cy: side / 2, radius: side / 2 - bead / 2 };
-  const shown = points.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y)).slice(0, MAX_BEADS);
+  const shown = points
+    .filter(p => Number.isFinite(p.x) && Number.isFinite(p.y))
+    .slice(0, MAX_BEADS);
   return (
     <View
       testID={testID}
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{
-        direction: 'ltr',
-        width: side,
-        height: side,
-        borderRadius: side / 2,
-        backgroundColor: color.plate.ring.hex,
-        borderWidth: rim,
-        borderColor: color.plate.rim.base.hex,
-      }}
+      style={[
+        styles.lens,
+        {
+          width: side,
+          height: side,
+          borderRadius: side / 2,
+          backgroundColor: color.plate.ring.hex,
+          borderWidth: rim,
+          borderColor: color.plate.rim.base.hex,
+        },
+      ]}
     >
       {shown.map((point, i) => {
         const at = circumplexToScreen(point, layout);
@@ -59,21 +63,36 @@ export function MomentMark({ points, testID = 'momentMark' }: MomentMarkProps) {
           <View
             key={i}
             testID={`${testID}.bead.${i}`}
-            style={{
-              position: 'absolute',
-              left: at.x - box / 2 - rim,
-              top: at.y - box / 2 - rim,
-              width: box,
-              height: box,
-              borderRadius: box / 2,
-              borderWidth: ring,
-              borderColor: paint.setting,
-            }}
+            style={[
+              styles.bead,
+              {
+                left: at.x - box / 2 - rim,
+                top: at.y - box / 2 - rim,
+                width: box,
+                height: box,
+                borderRadius: box / 2,
+                borderWidth: ring,
+                borderColor: paint.setting,
+              },
+            ]}
           >
-            <View testID={`${testID}.bead.${i}.fill`} style={{ width: bead, height: bead, borderRadius: bead / 2, backgroundColor: paint.fill }} />
+            <View
+              testID={`${testID}.bead.${i}.fill`}
+              style={{
+                width: bead,
+                height: bead,
+                borderRadius: bead / 2,
+                backgroundColor: paint.fill,
+              }}
+            />
           </View>
         );
       })}
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  lens: { direction: 'ltr' },
+  bead: { position: 'absolute' },
+});

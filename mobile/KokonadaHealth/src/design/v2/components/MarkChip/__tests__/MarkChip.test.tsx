@@ -36,7 +36,7 @@ function mount(props: MarkChipProps, face: Face = 'dark') {
 describe('MarkChip', () => {
   it('dark: a white chip of spacing.9 at radius.s, the mark inside it', () => {
     const view = mount({ source: MARK }, 'dark');
-    expect(flat(view.chip())).toMatchObject({ width: BASE.spacing['9'], height: BASE.spacing['9'], borderRadius: T.radius.s, backgroundColor: '#FFFFFF' });
+    expect(flat(view.chip())).toMatchObject({ width: BASE.spacing['9'], height: BASE.spacing['9'], borderRadius: T.radius.s, backgroundColor: T.color.light.surface1.hex });
     const image = view.r.root.findByType(Image);
     expect(image.props.source).toBe(MARK);
     view.unmount();
@@ -65,7 +65,7 @@ describe('MarkChip', () => {
     view.unmount();
   });
 
-  it('the white is the light face’s surface1 token, the one white the tokens carry', () => {
-    expect(T.color.light.surface1.hex).toBe('#FFFFFF');
+  it('the chip’s colour is white: the light face’s surface1 token is OKLab L 1 with no chroma', () => {
+    expect(T.color.light.surface1.oklab).toEqual([1, 0, 0]);
   });
 });

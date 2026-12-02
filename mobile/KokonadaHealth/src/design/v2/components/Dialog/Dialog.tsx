@@ -227,7 +227,7 @@ export function Dialog({ visible, title, body, confirm, dismiss, busy, onClosed,
                   </Text>
                 ))}
               </ScrollView>
-              <View testID={`${testID}.actions`} style={{ flexDirection: 'column', gap: base.spacing['3'], marginTop: base.spacing['7'] }}>
+              <View testID={`${testID}.actions`} style={[styles.stack, { gap: base.spacing['3'], marginTop: base.spacing['7'] }]}>
                 <Action action={confirm} kind="ink" onPress={() => decide(confirm)} script={script} tier={tier} testID={`${testID}.confirm`} />
                 <Action action={dismiss} kind="text" onPress={() => decide(dismiss)} script={script} tier={tier} testID={`${testID}.dismiss`} />
               </View>
@@ -290,6 +290,7 @@ const styles = StyleSheet.create({
   layer: { justifyContent: 'center', alignItems: 'center' },
   panel: { width: '100%', flexShrink: 1 },
   body: { flexGrow: 0, flexShrink: 1 },
+  stack: { flexDirection: 'column' },
   wide: { alignSelf: 'stretch' },
   centre: { alignItems: 'center', justifyContent: 'center' },
   label: { textAlign: 'center' },

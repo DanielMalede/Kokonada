@@ -11,7 +11,7 @@
 //   · Hidden from TalkBack and from touch: the row's words name the provider. It never mirrors.
 
 import React from 'react';
-import { Image, View, type ImageSourcePropType } from 'react-native';
+import { Image, StyleSheet, View, type ImageSourcePropType } from 'react-native';
 import { DIRECTIONS } from '../../tokens/tokens.generated.ts';
 import { useTokens } from '../../tokens/useTokens.ts';
 
@@ -32,9 +32,13 @@ export function MarkChip({ source, testID = 'markChip' }: MarkChipProps) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={{ width: side, height: side, borderRadius: direction.radius.s, backgroundColor: chip, alignItems: 'center', justifyContent: 'center' }}
+      style={[styles.chip, { width: side, height: side, borderRadius: direction.radius.s, backgroundColor: chip }]}
     >
       <Image testID={`${testID}.mark`} source={source} accessible={false} resizeMode="contain" fadeDuration={0} style={{ width: side - 2 * pad, height: side - 2 * pad }} />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  chip: { alignItems: 'center', justifyContent: 'center' },
+});
