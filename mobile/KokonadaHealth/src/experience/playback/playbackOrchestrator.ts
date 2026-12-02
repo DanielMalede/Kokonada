@@ -1,4 +1,5 @@
 import { PlaybackQueue, type QueueTrack } from './playbackQueue';
+import type { MoreLikeThisOutcome } from '../../app/ports/playback';
 
 // The playback conductor. Owns the queue, drives the Spotify controller, and keeps
 // its model reconciled with the native truth. All fragile edges are handled here:
@@ -54,6 +55,25 @@ export interface PlaybackOrchestratorDeps {
   // yields ok:false, so without this a dead connection would runaway-skip the whole queue.
   // Default 3.
   maxConsecutiveFailures?: number;
+  // (C-P3-2; CMP-034, r3 E-P3-3) May the conductor ask for more on its own at the end of the queue? Read at
+  // each request. Absent means v1 (true); v2 passes false, so More goes only through SessionPort's commit.
+  autoContinue?: () => boolean;
+  // (C-P3-2, RA-54) May the conductor play this pushed set (any trigger but 'emotion' or 'heart')? A refused push is never
+  // loaded: queue, cursor, playing state, the generation guard and the set hook are untouched. Absent: v1.
+  acceptPushed?: (payload: PlaylistPayload) => boolean;
+  // (C-P4-2) Each set the conductor loads (its payload), and null when clear() empties it. Never called for
+  // a refused or suspended set (RA-54), so a set-level store follows exactly the set that plays.
+  onSet?: (set: PlaylistPayload | null) => void;
+}
+
+// The playlist_ready payload the conductor reads. `trigger` and `reqId` come from the socket; `aims` (C-P4-1)
+// is opaque here and sanitized by setAimsStore.
+export interface PlaylistPayload {
+  tracks: QueueTrack[];
+  contextUri?: string | null;
+  trigger?: string;
+  reqId?: number;
+  aims?: unknown;
 }
 
 const realScheduler: Scheduler = {
@@ -71,6 +91,9 @@ export class PlaybackOrchestrator {
   private readonly generationTimeoutMs: number;
   private readonly onPlaybackFailed?: (recordingKey: string) => void;
   private readonly maxConsecutiveFailures: number;
+  private readonly autoContinue: () => boolean;
+  private readonly acceptPushed?: (payload: PlaylistPayload) => boolean;
+  private readonly onSet?: (set: PlaylistPayload | null) => void;
   // Streak of back-to-back failed plays; cleared by any real play. Caps the auto-skip.
   private consecutiveFailures = 0;
 
@@ -101,6 +124,9 @@ export class PlaybackOrchestrator {
     this.generationTimeoutMs = deps.generationTimeoutMs ?? 20000;
     this.onPlaybackFailed = deps.onPlaybackFailed;
     this.maxConsecutiveFailures = deps.maxConsecutiveFailures ?? 3;
+    this.autoContinue = deps.autoContinue ?? (() => true);
+    this.acceptPushed = deps.acceptPushed;
+    this.onSet = deps.onSet;
   }
 
   getNowPlaying(): NowPlaying {
@@ -185,9 +211,16 @@ export class PlaybackOrchestrator {
     this.emit();
   }
 
-  async handlePlaylist(payload: { tracks: QueueTrack[]; contextUri?: string | null }): Promise<void> {
+  async handlePlaylist(payload: PlaylistPayload): Promise<void> {
     console.log('[koko] orchestrator.handlePlaylist tracks=', payload?.tracks?.length ?? 0,
       'first=', payload?.tracks?.[0]?.uri, 'context=', payload?.contextUri ?? '(none)');
+    // (RA-54) A push the conductor may not play touches nothing at all: "load but do not play" would replace
+    // the queue under the audible track, and the next PlayerState would reclaim into the pushed set.
+    // (audit RA-7) A push is any set that is not an answer to a request of mine: the backend's own
+    // userInitiated set is {'emotion','heart'} (biometricHandler.js:947), so 'biometric', 'skip_loop', an
+    // unknown trigger and a missing one are all gated.
+    const requested = payload?.trigger === 'emotion' || payload?.trigger === 'heart';
+    if (!requested && this.acceptPushed && !this.acceptPushed(payload)) return;
     this.cancelPendingPlay();
     this.clearGenerationGuard(); // the requested generation arrived
     // A generation requested before Disconnect Spotify still answers. Drop it: the guard is released
@@ -197,6 +230,7 @@ export class PlaybackOrchestrator {
       ? payload.contextUri
       : null;
     this.queue.load(payload?.tracks ?? []);
+    this.onSet?.(payload);
     await this.playCurrent();
   }
 
@@ -221,6 +255,7 @@ export class PlaybackOrchestrator {
     this.isPlaying = false;
     this.sawActivePlayback = false;
     this.consecutiveFailures = 0;
+    this.onSet?.(null);
     this.emit();
   }
 
@@ -303,12 +338,13 @@ export class PlaybackOrchestrator {
 
   async togglePlayPause(): Promise<void> {
     if (this.suspended) return; // Spotify is disconnected: a resume here would reconnect it (B1)
+    // (RA-89) The glyph follows the command's result: a pause or resume the remote refused changes nothing.
     if (this.isPlaying) {
-      await this.player.pause();
-      this.isPlaying = false;
+      const res = await this.player.pause();
+      if (res?.ok) this.isPlaying = false;
     } else {
-      await this.player.resume();
-      this.isPlaying = true;
+      const res = await this.player.resume();
+      if (res?.ok) this.isPlaying = true;
     }
     this.emit();
   }
@@ -401,6 +437,9 @@ export class PlaybackOrchestrator {
   // fire a storm of generation requests / hit Spotify rate limits. One request is
   // in flight until its playlist arrives (or errors). (S11-2)
   private requestMore(): void {
+    // (C-P3-2; CMP-034, r3 E-P3-3) v2 never asks for more on its own: both end-of-queue calls stop here, and
+    // More like this goes only through SessionPort's commit (createMoreLikeThis), under the item-119 gate.
+    if (!this.autoContinue()) return;
     if (this.generationPending) return;
     this.generationPending = true;
     this.socket.ensureConnected(); // revive a background-killed socket first
@@ -413,4 +452,64 @@ export class PlaybackOrchestrator {
       this.generationPending = false;
     }, this.generationTimeoutMs);
   }
+}
+
+// (r3, E-P3-3; RA-158, RA-78, UI-354) PlaybackPort.moreLikeThis, the pure core the Spotify adapter wraps.
+// `request()` delegates to SessionPort's commit, so the item-119 gate (P2's C-P2-3) covers it, and it never
+// emits request_playlist itself. It is single-flight and always resolves an outcome P3 can draw.
+// The structural shape of SessionPort's `SessionStart` that this core reads. It is declared here, not imported
+// from src/app/ports/session.ts: that port type-imports the v2 Plate components, and this module ships in v1,
+// so the import would put them in the shipped graph QA-116 scans. shadow.p3MoreOutcome pins, at compile time,
+// that SessionPort['commit'] is assignable to MoreLikeThisDeps['commit'].
+export type SessionStartLike =
+  | { readonly kind: 'started' }
+  | { readonly kind: 'latched' }
+  | {
+      readonly kind: 'failed';
+      readonly failure:
+        | { readonly source: 'server'; readonly reason: string }
+        | { readonly source: 'client'; readonly kind: 'offline' | 'timeout' | 'withdrawalOwed' | 'abandoned' };
+    };
+
+export interface MoreLikeThisDeps {
+  /** SessionPort.commit. */
+  commit: () => Promise<SessionStartLike>;
+  /** The last item of the current set is the one on screen. */
+  endOfSet: () => boolean;
+  /** (RA-78) The cold lane still holds, byte-equal, the intent that produced the set (the adapter's check). */
+  intentMatches: () => boolean;
+}
+
+/** SessionPort's answer as P3 draws it. `latched` is a start already in flight (P2 generating): one latch. */
+export function moreOutcomeOf(start: SessionStartLike): MoreLikeThisOutcome {
+  if (start.kind !== 'failed') return { kind: 'started' };
+  const f = start.failure;
+  if (f.source === 'client') {
+    if (f.kind === 'abandoned') return { kind: 'failed', reason: 'timeout' }; // the 30 s auto-settle (RA-60)
+    return { kind: 'failed', reason: f.kind };
+  }
+  return { kind: 'failed', reason: 'generic' }; // a server reason is drawn with P2's generic line
+}
+
+export function createMoreLikeThis(deps: MoreLikeThisDeps): { readonly available: boolean; request(): Promise<MoreLikeThisOutcome> } {
+  let inFlight = false;
+  return {
+    get available() {
+      return !inFlight && deps.endOfSet() && deps.intentMatches();
+    },
+    async request(): Promise<MoreLikeThisOutcome> {
+      // A second press while the first runs sends nothing; P3 already shows the first one's busy state.
+      if (inFlight) return { kind: 'started' };
+      // Not offered (P3 routes to P2 instead): a stray press commits nothing and fails closed.
+      if (!deps.endOfSet() || !deps.intentMatches()) return { kind: 'failed', reason: 'generic' };
+      inFlight = true;
+      try {
+        return moreOutcomeOf(await deps.commit());
+      } catch {
+        return { kind: 'failed', reason: 'generic' };
+      } finally {
+        inFlight = false;
+      }
+    },
+  };
 }
