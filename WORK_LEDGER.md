@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-01
 
 ### M02
-- task: `own:records-items-142-151` (own)
-- title: Design v2 records: DEC-194 items 142 to 151 (the owner's rounds 37, 39 and 40), DEC-087 partly ruled (DEC-196, DEC-197, item 147), and the purge-plan pointer for OPS-587
-- branch: `docs/records-142-151`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-087.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `own:v2-onb-contract` (own)
+- title: Design v2 B1 G7 onboarding contract C8 (PR-ONB)
+- branch: `feat/v2-onb-contract`
+- paths: `mobile/KokonadaHealth/src/onboarding/accountOnboarding.ts`, `mobile/KokonadaHealth/src/onboarding/__tests__/accountOnboarding.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c8Onboarding.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-12-01
 
 ### M03
 - task: `own:ra1-heart-discovery-cache` (own)
@@ -103,13 +103,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-01
 
 ### M05
-- task: `OPS-230` (TASKS)
-- title: remove DAN-053 from Next up (the owner's words); record #277's post-merge findings on OPS-230, OPS-345 and OPS-288
-- branch: `docs/ops230-nextup-dan053`
-- paths: `TASKS.md`
+- task: `MB-277` (TASKS)
+- title: The socket's pending request is stamped with its epoch and never re-sent on another account's socket (SA330-1)
+- branch: `fix/mb277-socket-epoch`
+- paths: `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReplaceFor.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/socket.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketEpochResend.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReconnectDuplicate.test.ts`, `TASKS.md`
 - resources: none
-- state: in-review · PR #282
-- started: 2026-10-28
+- state: claimed
+- started: 2026-12-01
 
 ### M06
 - task: `own:dan015-page-round` (own)
