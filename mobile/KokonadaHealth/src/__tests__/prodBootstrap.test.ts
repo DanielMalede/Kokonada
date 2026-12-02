@@ -34,7 +34,10 @@ jest.mock('../experience/playback/playbackServices', () => ({
   player: { connect: jest.fn(async () => true) },
   playbackSocket: { ensureConnected: jest.fn(() => { mockEvents.push('socket'); }) },
   orchestrator: { resume: jest.fn() },
-  kokoSocket: { replaceFor: jest.fn((epoch: number) => { mockEvents.push(`replaceFor ${epoch}`); }) },
+  kokoSocket: {
+    replaceFor: jest.fn((epoch: number) => { mockEvents.push(`replaceFor ${epoch}`); }),
+    abandonPendingHeart: jest.fn(() => { mockEvents.push('abandonPendingHeart'); }),
+  },
 }));
 let mockSecure: unknown = null;
 jest.mock('../storage/secureStoreFactory', () => ({
@@ -617,6 +620,24 @@ describe.each(IGNITIONS)('prodBootstrap — the health-read gate and the interim
     expect(require('../experience/generate/liveModeStore').liveModeStore.getState().liveMode).toBe(true);
     expect(w.healthLane.pushDemand()).toBe(false);
     expect(HEALTH_PATHS.slice(1).map(hits)).toEqual([0, 0]);
+  });
+
+  // MB-332 (C-P2-4): a `closed` lane verdict drops the socket's pending heart request, so no reconnect or
+  // building retry re-sends a heart rate after the grant is gone.
+  it('a closed verdict drops the pending heart request; an open one does not', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    backend.consent = CURRENT;
+    await w.boot();
+    await settle();
+    expect(w.healthLane.verdict()).toEqual({ state: 'open' });
+    expect(mockEvents).not.toContain('abandonPendingHeart');
+    backend.consent = { granted: false, staleVersion: false }; // withdrawn on another phone
+    await w.services.recheckHealthOnForeground();
+    await settle();
+    expect(w.healthLane.verdict()).toEqual({ state: 'closed', reason: 'withdrawn' });
+    expect(mockEvents.filter((e) => e === 'abandonPendingHeart')).toHaveLength(1);
   });
 
   it('a condition dropping while sending stops the sends at once', async () => {

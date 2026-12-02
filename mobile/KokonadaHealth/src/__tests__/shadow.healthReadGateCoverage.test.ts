@@ -110,3 +110,16 @@ describe('shadow · B3X-3 rule 3 · every gated start sits behind the one gate',
     expect(code('health/healthSync.ts')).toMatch(/for \(let i = 0; i < samples\.length; i \+= UPLOAD_CHUNK\) \{\s*if \(!stillAllowed\(\)\)/);
   });
 });
+
+// MB-332 (QA-005): the production socket judges a re-sent heart rate by the lane's limit, passed in by the
+// composition (playbackServices); the socket client imports nothing from src/health.
+describe('shadow · MB-332 · the re-send limit comes from the composition', () => {
+  it('playbackServices gives the production socket LIVE_HR_MAX_AGE_MS', () => {
+    expect(code('experience/playback/playbackServices.ts')).toMatch(/heartRateMaxAgeMs:\s*LIVE_HR_MAX_AGE_MS/);
+  });
+
+  // (apiClient.ts and socketFactory.ts read health/config's BACKEND_URL, a crossing scopedTsc already lists.)
+  it('the socket client imports nothing from src/health: the limit arrives as a dependency', () => {
+    expect(code('net/socketClient.ts')).not.toMatch(/from\s+['"]\.\.\/health\//);
+  });
+});

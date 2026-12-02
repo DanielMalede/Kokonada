@@ -90,6 +90,9 @@ function wireHealthBoot(s: SecureStore | null): void {
     playerStatusStore.subscribe(syncPushDemand);
     nowPlayingStore.subscribe(syncPushDemand);
     currentUserStore.subscribe(syncPushDemand);
+    // MB-332 (C-P2-4): a `closed` verdict (withdrawn, stale, no opt-in) drops the socket's pending heart
+    // request, so no reconnect or building retry re-sends a heart rate after the grant is gone.
+    healthLane.subscribe((v) => { if (v.state === 'closed') kokoSocket.abandonPendingHeart(); });
   }
   syncPushDemand();
 }
