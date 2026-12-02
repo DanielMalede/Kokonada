@@ -824,3 +824,24 @@ describe('createInterimPushDemand — the interim condition, per account (items 
     expect(d.current()).toBe(false);
   });
 });
+
+// RA-5 (#340 audit): the choice is recorded under the session's own uid while no verified identity is held yet
+// (the local-first ignition before /me), and the demand still reads only the verified uid.
+describe('createInterimPushDemand — the uid a choice is recorded under (RA-5)', () => {
+  it('no verified uid yet: the toggle is recorded under the session uid; the demand waits for the verified one', () => {
+    const disk = new Map<string, string>();
+    const s = { verified: null as string | null };
+    const { createInterimPushDemand, liveChoiceKey } = require('../healthLaneServices');
+    const d = createInterimPushDemand({
+      liveMode: () => true, appActive: () => true, availabilityReady: () => true, trackLoaded: () => true, playing: () => true,
+      sessionUid: () => s.verified,
+      choiceUid: () => s.verified ?? 'session-uid',
+      kv: { getString: (k: string) => disk.get(k) ?? null, set: (k: string, v: string) => { disk.set(k, v); } },
+    });
+    d.recordLiveChoice(true);
+    expect(disk.get(liveChoiceKey('session-uid'))).toBe('1');
+    expect(d.current()).toBe(false);
+    s.verified = 'session-uid';
+    expect(d.current()).toBe(true);
+  });
+});

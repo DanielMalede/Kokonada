@@ -87,8 +87,13 @@ export interface InterimPushDemandDeps {
   trackLoaded(): boolean;
   /** Playback is not paused (item 165). */
   playing(): boolean;
-  /** The signed-in account. */
+  /** The signed-in account, verified (the demand reads only this one). */
   sessionUid(): string | null;
+  /**
+   * RA-5 (#340): the account a toggle is recorded for. Defaults to sessionUid; the composition root also names
+   * the session record's own uid while no verified identity is held yet (local-first, before /me).
+   */
+  choiceUid?(): string | null;
   kv: { getString(key: string): string | null | undefined; set(key: string, value: string): void } | null;
 }
 
@@ -116,7 +121,7 @@ export function createInterimPushDemand(d: InterimPushDemandDeps): InterimPushDe
     },
     recordLiveChoice(on) {
       try {
-        const uid = d.sessionUid();
+        const uid = d.choiceUid ? d.choiceUid() : d.sessionUid();
         if (uid) d.kv?.set(liveChoiceKey(uid), on ? '1' : '0');
       } catch { /* unrecorded reads as off */ }
     },

@@ -60,6 +60,10 @@ function makeColdPersistence(): ColdPersistenceLike {
 //     preference hydrated at boot is never recorded as anyone's, so a preference another account left on
 //     sends nothing (item 155). C-P2-3's PR deletes this interim wire.
 let healthBootWired = false;
+// RA-2 (#340): set while any wiring step failed; the demand is then written off, never on, because a step that
+// never ran (an event listener) cannot turn it off later.
+let wiringBroken = false;
+const wiredSteps = new Set<string>();
 const interimDemand = createInterimPushDemand({
   liveMode: () => liveModeStore.getState().liveMode,
   appActive: () => AppState?.currentState === 'active',
@@ -67,6 +71,8 @@ const interimDemand = createInterimPushDemand({
   trackLoaded: () => nowPlayingStore.getState().track != null,
   playing: () => nowPlayingStore.getState().isPlaying === true,
   sessionUid: getCurrentUserId,
+  // RA-5: before /me lands (local-first), a toggle belongs to the session record's own uid.
+  choiceUid: () => getCurrentUserId() ?? (authSession.hasSession() ? authSession.getSessionUid() : null),
   // Late-bound to the boot's store: with none open, no choice reads and none is kept, so the demand stays off.
   kv: {
     getString: (k: string) => secureStore?.getItem(k) ?? null,
@@ -75,33 +81,50 @@ const interimDemand = createInterimPushDemand({
 });
 
 function syncPushDemand(): void {
-  healthLane.setPushDemand(interimDemand.current());
+  healthLane.setPushDemand(!wiringBroken && interimDemand.current());
 }
 
-// The boot never throws (H2, C2): each wiring step is guarded on its own, so one that fails (an AppState
-// that cannot subscribe) leaves the others wired and the boot running. A step that failed leaves the demand
-// off where it reads (an unreadable foreground is not the foreground), never on.
-function guarded(step: () => void): void {
-  try { step(); } catch { /* the boot goes on; the demand fails closed */ }
+// The boot never throws (H2, C2). Each wiring step runs on its own, under a fixed code. A step that throws is
+// reported by that code alone (no error text, no id: the text could carry either), marks the wiring broken so
+// the demand is written off from then on, and is retried at the next ignition; healthBootWired is set only once
+// every step has run.
+const WIRING_STEPS: ReadonlyArray<readonly [code: string, run: () => void]> = [
+  // RA-8: only the person's own toggle is recorded as the account's choice; a hydrate never is.
+  ['liveMode', () => { liveModeStore.subscribe((now, before) => {
+    if (now.source === 'toggle' && now.liveMode !== before.liveMode) interimDemand.recordLiveChoice(now.liveMode);
+    syncPushDemand();
+  }); }],
+  ['appState', () => { AppState.addEventListener('change', syncPushDemand); }],
+  ['playerStatus', () => { playerStatusStore.subscribe(syncPushDemand); }],
+  ['nowPlaying', () => { nowPlayingStore.subscribe(syncPushDemand); }],
+  ['currentUser', () => { currentUserStore.subscribe(syncPushDemand); }],
+  // MB-332, RA-1 (#340): any verdict but `open` (a withdrawal or a Disconnect here goes through stop(), which
+  // publishes `unknown`; a withdrawal elsewhere gives `closed`) drops the socket's pending heart request, so
+  // no reconnect or building retry re-sends a heart rate once the lane is not armed.
+  ['laneVerdict', () => { healthLane.subscribe((v) => { if (v.state !== 'open') kokoSocket.abandonPendingHeart(); }); }],
+];
+
+function runStep(code: string, run: () => void): boolean {
+  try {
+    run();
+    return true;
+  } catch {
+    console.warn('[koko] health wiring step failed', code);
+    return false;
+  }
 }
 
 function wireHealthBoot(s: SecureStore | null): void {
-  guarded(() => configureHealthReadGate({ kv: s ? { getString: (k: string) => s.getItem(k) } : null }));
+  runStep('readGate', () => configureHealthReadGate({ kv: s ? { getString: (k: string) => s.getItem(k) } : null }));
   if (!healthBootWired) {
-    healthBootWired = true;
-    guarded(() => liveModeStore.subscribe((now, before) => {
-      if (now.liveMode !== before.liveMode) interimDemand.recordLiveChoice(now.liveMode);
-      syncPushDemand();
-    }));
-    guarded(() => AppState.addEventListener('change', syncPushDemand));
-    guarded(() => playerStatusStore.subscribe(syncPushDemand));
-    guarded(() => nowPlayingStore.subscribe(syncPushDemand));
-    guarded(() => currentUserStore.subscribe(syncPushDemand));
-    // MB-332 (C-P2-4): a `closed` verdict (withdrawn, stale, no opt-in) drops the socket's pending heart
-    // request, so no reconnect or building retry re-sends a heart rate after the grant is gone.
-    guarded(() => healthLane.subscribe((v) => { if (v.state === 'closed') kokoSocket.abandonPendingHeart(); }));
+    for (const [code, run] of WIRING_STEPS) {
+      if (wiredSteps.has(code)) continue;
+      if (runStep(code, run)) wiredSteps.add(code);
+    }
+    wiringBroken = wiredSteps.size !== WIRING_STEPS.length;
+    healthBootWired = !wiringBroken;
   }
-  guarded(syncPushDemand);
+  runStep('sync', syncPushDemand);
 }
 
 // MB-230: the sync's KV deletes the old device-wide keys.

@@ -642,21 +642,84 @@ describe.each(IGNITIONS)('prodBootstrap — the health-read gate and the interim
 
   // The boot never throws (H2, C2): a wiring step that throws (an AppState that cannot subscribe) leaves the
   // boot running and the demand off, since an unreadable foreground is not the foreground.
-  it('a wiring step that throws never breaks the boot, and the demand stays off', async () => {
+  // RA-2 (#340 /ship audit): a wiring step that throws never breaks the boot (H2, C2); the step is named by a fixed
+  // code in one warning (no error text, no id), and while any step is unwired the demand is written off, never on.
+  it('RA-2: a wiring step that throws never breaks the boot; it is reported by a fixed code and the demand stays off', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     mockSecure = linkedDisk({ [U1]: 'on' });
     const w = load({ signedIn: true, ignition: ign, uid: U1 });
     // After load(): it resets the module registry, and with it the react-native mock.
-    require('react-native').AppState.addEventListener.mockImplementationOnce(() => { throw new Error('no AppState'); });
+    require('react-native').AppState.addEventListener.mockImplementationOnce(() => { throw new Error('no AppState U1'); });
     mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
     backend.consent = CURRENT;
     await expect(w.boot()).resolves.toBeUndefined();
     await settle();
     expect(hits('/api/consent/status')).toBe(1); // the lane still started
-    mockAppState.current = 'unknown-state';
-    liveOn('foreground');
-    mockAppState.current = 'background';
+    liveOn(); // every condition on
     await settle();
     expect(w.healthLane.pushDemand()).toBe(false);
+    expect(hits('/api/integrations/watch/hr')).toBe(0);
+    const wiring = warn.mock.calls.filter((c) => c[0] === '[koko] health wiring step failed');
+    expect(wiring).toEqual([['[koko] health wiring step failed', 'appState']]);
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(U1);
+    warn.mockRestore();
+  });
+
+  it('RA-2: with the AppState subscription failed, a demand that was on never survives the background', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    require('react-native').AppState.addEventListener.mockImplementationOnce(() => { throw new Error('no AppState'); });
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
+    backend.consent = CURRENT;
+    await w.boot();
+    liveOn();
+    await settle();
+    mockAppState.current = 'background'; // no listener can see this: the subscription failed
+    await settle();
+    expect(w.healthLane.pushDemand()).toBe(false);
+  });
+
+  it('RA-1: a withdrawal made on this phone drops the pending heart request (stop publishes no closed verdict)', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    backend.consent = CURRENT;
+    await w.boot();
+    await settle();
+    expect(w.healthLane.verdict()).toEqual({ state: 'open' });
+    mockEvents.length = 0;
+    await w.services.onConsentWithdrawn();
+    await settle();
+    expect(mockEvents.filter((e) => e === 'abandonPendingHeart')).toHaveLength(1);
+  });
+
+  it('RA-1: a live-HR Disconnect drops the pending heart request', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    backend.consent = CURRENT;
+    await w.boot();
+    await settle();
+    mockEvents.length = 0;
+    await w.services.onLiveHrDisconnected();
+    await settle();
+    expect(mockEvents.filter((e) => e === 'abandonPendingHeart')).toHaveLength(1);
+  });
+
+  // RA-8: the boot's hydrate is never recorded as the account's choice, whatever the call order.
+  it('RA-8: binding the Live store again after the boot, with Live stored on, records no choice for the account', async () => {
+    const { liveChoiceKey } = require('../health/healthLaneServices');
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    await w.boot();
+    await settle();
+    (mockSecure as any).setItem('koko.liveMode', '1');
+    const { bindLiveModeKV, liveModeStore } = require('../experience/generate/liveModeStore');
+    bindLiveModeKV({ getString: (k: string) => (mockSecure as any).getItem(k) ?? undefined, set: (k: string, v: string) => { (mockSecure as any).setItem(k, v); } });
+    expect(liveModeStore.getState().liveMode).toBe(true); // the hydrate ran
+    expect((mockSecure as any).getItem(liveChoiceKey(U1)) ?? null).toBeNull(); // absent (SecureStore answers null)
   });
 
   it('a condition dropping while sending stops the sends at once', async () => {
@@ -675,6 +738,30 @@ describe.each(IGNITIONS)('prodBootstrap — the health-read gate and the interim
     await jest.advanceTimersByTimeAsync(FALLBACK_INTERVAL_MS * 3);
     await settle();
     expect(hits('/api/integrations/watch/hr')).toBe(before);
+  });
+});
+
+// RA-5 (#340 /ship audit): in the local-first ignition the identity lands only after /me, so a Live toggle made
+// before it is recorded under the session's own uid (the record's), and the demand still waits for the verified one.
+describe('prodBootstrap — a Live toggle before /me counts as the session account\'s choice (RA-5)', () => {
+  it('toggled while /me is offline: no demand yet; once /me lands for that account, the demand is on', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    backend.meAnswer = 'offline';
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
+    backend.consent = { granted: true, staleVersion: false };
+    await w.boot();
+    await settle();
+    expect(w.currentUserStore.getState().user).toBeNull();
+    liveOn(); // the toggle moves before the identity is known
+    await settle();
+    expect(w.healthLane.pushDemand()).toBe(false); // gated on the verified uid
+    backend.meAnswer = 'ok';
+    await w.ignition().retry();
+    await settle();
+    expect(w.currentUserStore.getState().user?.id).toBe(U1);
+    expect(w.healthLane.pushDemand()).toBe(true);
   });
 });
 
