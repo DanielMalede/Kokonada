@@ -170,6 +170,52 @@ describe('playlistReady — fails closed (QA-146, QA-147, RA-80, RA-81)', () => 
     expect(parsePlaylistReady(raw)).toBeNull();
   });
 
+  // AR338-1: shapedByReadings fails closed. Only a literal false means no reading shaped the set.
+  it('aims without shapedByReadings are readings-shaped: no scalar aims, and no targetBpm even on an emotion trigger', () => {
+    const p = clone(load().payloads.main);
+    delete p.aims.shapedByReadings;
+    const out = parsePlaylistReady(p);
+    expect(out?.trigger).toBe('emotion');
+    expect(out?.aims).toMatchObject({ shapedByReadings: true, energyCeiling: null, energyFloor: null, valenceTarget: null });
+    expect(out?.tracks[0].codes?.targetBpm).toBeNull();
+  });
+
+  it.each([['yes', 'yes'], ['1', 1], ['null', null], ['the string "false"', 'false'], ['0', 0], ['an object', {}]])('shapedByReadings %s is shaped', (_n, v) => {
+    const p = clone(load().payloads.main);
+    p.aims.shapedByReadings = v;
+    const out = parsePlaylistReady(p);
+    expect(out?.aims).toMatchObject({ shapedByReadings: true, energyCeiling: null, energyFloor: null, valenceTarget: null });
+    expect(out?.tracks[0].codes?.targetBpm).toBeNull();
+  });
+
+  it('only a literal false keeps the scalar aims and the targetBpm', () => {
+    const out = parsePlaylistReady(load().payloads.main);
+    expect(out?.aims).toMatchObject({ shapedByReadings: false, energyCeiling: 0.7, energyFloor: 0.3, valenceTarget: 0.6 });
+    expect(out?.tracks[0].codes?.targetBpm).toBe(118);
+  });
+
+  it('an inherited shapedByReadings false is never read: the set stays shaped', () => {
+    const p = clone(load().payloads.main);
+    const aims = Object.assign(Object.create({ shapedByReadings: false }), p.aims);
+    delete aims.shapedByReadings;
+    p.aims = aims;
+    expect(parsePlaylistReady(p)?.aims?.shapedByReadings).toBe(true);
+  });
+
+  // SA338-3: the walk is bounded, so a huge list of invalid rows is never read in full.
+  it('the track walk stops after PLAYLIST_READY_MAX_TRACKS * 4 entries, valid or not', () => {
+    const p = clone(load().payloads.main);
+    const valid = p.tracks[1];
+    let reads = 0;
+    const list = new Proxy(Array.from({ length: 100_000 }, (_v, i) => (i < 100_000 - 1 ? null : valid)), {
+      get(target, key, recv) { if (typeof key === 'string' && /^[0-9]+$/.test(key)) reads += 1; return Reflect.get(target, key, recv); },
+    });
+    p.tracks = list;
+    const out = parsePlaylistReady(p);
+    expect(out?.tracks).toEqual([]);
+    expect(reads).toBeLessThanOrEqual(PLAYLIST_READY_MAX_TRACKS * 4);
+  });
+
   it('a 500-row payload is capped at PLAYLIST_READY_MAX_TRACKS', () => {
     const p = clone(load().payloads.main);
     p.tracks = Array.from({ length: 500 }, (_v, i) => ({ ...p.tracks[0], id: `t${i}`, uri: `spotify:track:t${i}` }));
@@ -251,13 +297,13 @@ describe('playlistReady — fails closed (QA-146, QA-147, RA-80, RA-81)', () => 
     expect(parsePlaylistReady(p)?.aims).toMatchObject({ energyCeiling: null, energyFloor: null, valenceTarget: 0.6 });
   });
 
-  it('a boolean code is true only for the literal true; a token that is not a short lowercase word is null', () => {
+  it('a boolean code is true only for the literal true (shapedByReadings fails closed: AR338-1); a token that is not a short lowercase word is null', () => {
     const p = clone(load().payloads.main);
     Object.assign(p.aims, { cadenceLocked: 'true', activityDriven: 1, shapedByReadings: 'yes', tempoBand: 'Brisk Pace', confidenceWord: 7, liveSource: '<b>' });
     p.tracks[0].receipt.codes.whyKey = 'x'.repeat(80);
     p.tracks[0].receipt.codes.activitySource = 'phone';
     const out = parsePlaylistReady(p);
-    expect(out?.aims).toMatchObject({ cadenceLocked: false, activityDriven: false, shapedByReadings: false, tempoBand: null, confidenceWord: null, liveSource: null });
+    expect(out?.aims).toMatchObject({ cadenceLocked: false, activityDriven: false, shapedByReadings: true, tempoBand: null, confidenceWord: null, liveSource: null });
     expect(out?.tracks[0].codes?.whyKey).toBeNull();
     expect(out?.tracks[0].codes?.activitySource).toBeNull();
   });

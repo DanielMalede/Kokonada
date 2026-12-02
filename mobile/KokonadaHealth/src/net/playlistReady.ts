@@ -12,6 +12,7 @@
 
 /** (RA-75) A 500-row payload is capped here; a set is never near this. */
 export const PLAYLIST_READY_MAX_TRACKS = 100;
+const WALK_FACTOR = 4;
 
 export interface ReceiptCodes {
   readonly kind: 'discovery' | null;
@@ -72,7 +73,8 @@ const HR_TRIGGERS: readonly string[] = ['biometric', 'heart'];
 
 function aimsOf(v: unknown): SetAims | null {
   if (!isObj(v)) return null;
-  const shapedByReadings = flag(own(v, 'shapedByReadings'));
+  // AR338-1: fails closed. Only a literal false says no reading shaped the set; absent or malformed is shaped.
+  const shapedByReadings = own(v, 'shapedByReadings') !== false;
   let energyCeiling = shapedByReadings ? null : unit(own(v, 'energyCeiling'));
   let energyFloor = shapedByReadings ? null : unit(own(v, 'energyFloor'));
   if (energyCeiling !== null && energyFloor !== null && energyFloor > energyCeiling) { energyCeiling = null; energyFloor = null; }
@@ -127,7 +129,8 @@ export function parsePlaylistReady(raw: unknown): PlaylistReady | null {
   const aims = aimsOf(own(raw, 'aims'));
   const hrSet = (trigger !== null && HR_TRIGGERS.includes(trigger)) || aims?.shapedByReadings === true;
   const tracks: ReadyTrack[] = [];
-  for (const item of list) {
+  // SA338-3: the walk itself is bounded, so a huge list of invalid rows is never read in full.
+  for (const item of list.slice(0, PLAYLIST_READY_MAX_TRACKS * WALK_FACTOR)) {
     if (tracks.length >= PLAYLIST_READY_MAX_TRACKS) break;
     const t = trackOf(item, hrSet);
     if (t) tracks.push(t);
