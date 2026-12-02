@@ -5,6 +5,8 @@ export {};
 
 import { KokonadaSocket } from '../net/socketClient';
 import { FakeSocketServer } from '../testing/socket';
+// MB-332: the live heart-rate limit, as playbackServices injects it; these re-sends happen within it.
+import { LIVE_HR_MAX_AGE_MS } from '../health/liveHrLimits';
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
 jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -18,7 +20,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
     const server = new FakeSocketServer({ validTokens: ['a-1'] });
     let token: string | null = null;
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => token,
       refreshToken: async () => token,
       isSessionActive: () => true,
@@ -39,7 +41,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
   it('a request swallowed by auth_expired is re-sent on the refreshed socket of the same epoch', async () => {
     const server = new FakeSocketServer({ validTokens: ['a-1', 'a-2'] });
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => 'a-1',
       refreshToken: async () => 'a-2',
       isSessionActive: () => true,
@@ -64,7 +66,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
     const server = new FakeSocketServer({ validTokens: ['a-1'] });
     const scheduled: Array<() => void> = [];
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => 'a-1',
       refreshToken: async () => 'a-1',
       isSessionActive: () => true,
@@ -91,7 +93,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
     const server = new FakeSocketServer({ validTokens: ['b-1'] });
     let token: string | null = null;
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => token,
       refreshToken: async () => token,
       isSessionActive: () => true,
@@ -118,7 +120,7 @@ describe('shadow · MB-278 · a newer session never rides an older socket', () =
     let epoch = 1;
     let token = 'a-1';
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => token,
       refreshToken: async () => token,
       isSessionActive: () => true,

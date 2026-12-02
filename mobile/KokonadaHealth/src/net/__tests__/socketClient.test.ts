@@ -144,14 +144,23 @@ describe('KokonadaSocket — delivery guarantee (re-send pending request on reco
     expect(sock.clientEmits('request_playlist')).toHaveLength(0);
   });
 
-  it('re-issues a pending heart-playlist request with its HR', () => {
-    const { client, created } = build();
+  // MB-332 (QA-005): v1 pinned "re-issues a pending heart-playlist request with its HR" whatever the rate's
+  // age. The ruled contract: the re-send carries the rate only within heartRateMaxAgeMs (on the socket's
+  // monotonic clock, from when it was taken); past it, or with no limit given, it carries null (fail closed).
+  it.each([
+    ['within the limit: its HR', { heartRateMaxAgeMs: 30_000 }, 30_000, 72],
+    ['past the limit: null', { heartRateMaxAgeMs: 30_000 }, 30_001, null],
+    ['no limit given: null', {}, 0, null],
+  ])('re-issues a pending heart-playlist request, %s (QA-005, MB-332)', (_l, opts, elapsed, rate) => {
+    let t = 0;
+    const { client, created } = build({ now: () => t, ...opts });
     client.connect();
     const sock = created[0];
     const reqId = client.requestHeartPlaylist(72);
     sock.emitted.length = 0;
+    t = elapsed;
     sock.fire('connect');
-    expect(sock.clientEmits('request_heart_playlist')[0].payload).toEqual({ reqId, heartRate: 72 });
+    expect(sock.clientEmits('request_heart_playlist')[0].payload).toEqual({ reqId, heartRate: rate });
   });
 
   it('clears the pending request on a matching playlist_error too', () => {
@@ -990,7 +999,8 @@ describe('KokonadaSocket — C4: connection_error, refusal recovery, not ready, 
   // the direct emit is made only on a socket that has connected, and handleConnect sends it otherwise.
   it('a request that opens its socket is sent once, not by both the buffered emit and the re-send', () => {
     const server = new FakeSocketServer({ validTokens: ['access-a'] });
-    const client = new KokonadaSocket({ ...makeDeps({ getAccessToken: () => 'access-a' }), createSocket: server.createSocket });
+    // MB-332: the production limit is injected (playbackServices); the re-send here is within it.
+    const client = new KokonadaSocket({ ...makeDeps({ getAccessToken: () => 'access-a', heartRateMaxAgeMs: 30_000, now: () => 0 }), createSocket: server.createSocket });
     const heart = client.requestHeartPlaylist(70);
     server.flush();
     expect(server.receivedOn('request_heart_playlist')).toEqual([{ reqId: heart, heartRate: 70 }]);
@@ -1125,4 +1135,51 @@ describe('KokonadaSocket — planted: a new storm window without its probe reset
     expect(await run(KokonadaSocket)).toBe(2);
     expect(await run(Mutant)).toBe(1);
   }, 30000);
+});
+
+// MB-332 (C-P2-4; QA-005, RA-62): a pending heart request carries its rate on a re-send only while the rate
+// is within the live heart-rate limit, judged on the socket's monotonic clock from when it was taken; past
+// it, or with no limit to judge by, the re-send carries null. A `closed` lane verdict drops the pending
+// heart request, so no reconnect re-sends it.
+// The re-send's own cases are the rewritten v1 test above ('re-issues a pending heart-playlist request, …').
+describe('KokonadaSocket — a re-sent heart request never carries a stale rate (MB-332, QA-005)', () => {
+  const LIMIT = 30_000;
+
+  it('the first send is the caller\'s rate, whatever the limit (the caller judged it fresh)', () => {
+    const { client, created } = build({ now: () => 0, heartRateMaxAgeMs: LIMIT });
+    client.connect();
+    const sock = created[0];
+    sock.fire('connect');
+    const reqId = client.requestHeartPlaylist(72);
+    expect(sock.clientEmits('request_heart_playlist').map((e) => e.payload)).toEqual([{ reqId, heartRate: 72 }]);
+  });
+
+  it('abandonPendingHeart: the pending heart request is dropped; a reconnect re-sends nothing and its late reply is ignored', () => {
+    const onPlaylist = jest.fn();
+    const { client, created } = build({ now: () => 0, heartRateMaxAgeMs: LIMIT, onPlaylist });
+    client.connect();
+    const sock = created[0];
+    sock.fire('connect');
+    const reqId = client.requestHeartPlaylist(72);
+    client.abandonPendingHeart();
+    sock.emitted.length = 0;
+    sock.fire('disconnect', 'transport close');
+    sock.fire('connect');
+    expect(sock.clientEmits('request_heart_playlist')).toEqual([]);
+    sock.fire('playlist_ready', { reqId, tracks: ['a'] });
+    expect(onPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('abandonPendingHeart leaves a pending mood request alone (it carries no heart rate)', () => {
+    const { client, created } = build({ now: () => 0, heartRateMaxAgeMs: LIMIT });
+    client.connect();
+    const sock = created[0];
+    sock.fire('connect');
+    const reqId = client.requestPlaylist();
+    client.abandonPendingHeart();
+    sock.emitted.length = 0;
+    sock.fire('disconnect', 'transport close');
+    sock.fire('connect');
+    expect(sock.clientEmits('request_playlist').map((e) => e.payload)).toEqual([{ reqId }]);
+  });
 });

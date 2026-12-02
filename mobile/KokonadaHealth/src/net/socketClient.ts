@@ -80,6 +80,13 @@ export interface KokonadaSocketDeps {
   // The storm window's clock: monotonic unless injected (C1, RA-119), so a wall clock that jumps never
   // resets or stretches the count.
   now?: () => number;
+  /**
+   * MB-332 (C-P2-4; QA-005, RA-62): how long a heart rate stays current, in ms on `now`'s clock. A re-sent
+   * heart request carries its rate only within it, otherwise null; without it, a re-send carries null (an
+   * age that cannot be judged is never sent as current). The composition root passes the health lane's
+   * LIVE_HR_MAX_AGE_MS, so src/net imports nothing from src/health.
+   */
+  heartRateMaxAgeMs?: number;
 }
 
 const DEFAULT_MAX_AUTH_REFRESHES = 5;
@@ -134,7 +141,7 @@ export class KokonadaSocket {
   // error) arrives. Re-issued on every (re)connect so a request swallowed by a token-expiry
   // gate, a socket churn, or a reply to an orphaned socket is never silently lost.
   // MB-277 (SA330-1): `epoch` is getEpoch() when it was sent; it is re-sent only on a socket of that epoch.
-  private pending: { kind: 'playlist' | 'heart'; reqId: number; heartRate?: number | null; epoch: number | undefined } | null = null;
+  private pending: { kind: 'playlist' | 'heart'; reqId: number; heartRate?: number | null; heartRateAt?: number; epoch: number | undefined } | null = null;
   // Building auto-retry state (D-6): the scheduled retry timer + how many building
   // responses the current request has absorbed. Reset on every new request.
   private buildingTimer: unknown = null;
@@ -275,7 +282,7 @@ export class KokonadaSocket {
       const p = this.pending;
       console.log('[koko] RE-SENDING pending request after (re)connect:', p.kind, 'reqId=', p.reqId);
       if (p.kind === 'playlist') this.socket?.emit('request_playlist', { reqId: p.reqId });
-      else this.socket?.emit('request_heart_playlist', { reqId: p.reqId, heartRate: p.heartRate ?? null });
+      else this.socket?.emit('request_heart_playlist', { reqId: p.reqId, heartRate: this.currentRate(p) });
     }
   };
 
@@ -420,7 +427,7 @@ export class KokonadaSocket {
       const p = this.pending;
       console.log('[koko] building retry — re-sending request reqId=', reqId);
       if (p.kind === 'playlist') this.socket?.emit('request_playlist', { reqId });
-      else this.socket?.emit('request_heart_playlist', { reqId, heartRate: p.heartRate ?? null });
+      else this.socket?.emit('request_heart_playlist', { reqId, heartRate: this.currentRate(p) });
     }, this.deps.buildingRetryMs ?? DEFAULT_BUILDING_RETRY_MS);
   };
 
@@ -433,6 +440,23 @@ export class KokonadaSocket {
     this.pending = null;
     this.buildingRetries = 0;
     this.clearBuildingTimer();
+  }
+
+  // MB-332 (QA-005): the pending heart request's rate, only while it is within the limit; otherwise null.
+  private currentRate(p: { heartRate?: number | null; heartRateAt?: number }): number | null {
+    const limit = this.deps.heartRateMaxAgeMs;
+    if (p.heartRate == null || p.heartRateAt === undefined || typeof limit !== 'number' || !Number.isFinite(limit)) return null;
+    const age = this.now() - p.heartRateAt;
+    return age >= 0 && age <= limit ? p.heartRate : null;
+  }
+
+  /**
+   * MB-332 (C-P2-4): the health lane's verdict turned `closed` (a withdrawal, a stale grant, no opt-in): the
+   * pending heart request is dropped as an account change drops it, so no reconnect or building retry
+   * re-sends it and its late reply is ignored. A pending mood request carries no heart rate and stays.
+   */
+  abandonPendingHeart(): void {
+    if (this.pending?.kind === 'heart') this.dropPending();
   }
 
   private clearBuildingTimer(): void {
@@ -555,7 +579,7 @@ export class KokonadaSocket {
     this.ensureOpen(); // never emit into a null socket
     this.reqCounter += 1;
     this.latestReqId = this.reqCounter;
-    this.pending = { kind: 'heart', reqId: this.latestReqId, heartRate, epoch: this.deps.getEpoch?.() };
+    this.pending = { kind: 'heart', reqId: this.latestReqId, heartRate, heartRateAt: this.now(), epoch: this.deps.getEpoch?.() };
     this.clearBuildingTimer(); this.buildingRetries = 0; // fresh request → fresh building budget
     // RA-45: whether a heart rate rides along, never the value (a release build logs to logcat).
     console.log('[koko] → request_heart_playlist reqId=', this.latestReqId, 'hasHr=', heartRate != null, 'hasSocket=', !!this.socket);
