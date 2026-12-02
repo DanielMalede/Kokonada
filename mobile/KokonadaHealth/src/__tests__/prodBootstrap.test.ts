@@ -24,8 +24,9 @@ jest.mock('react-native', () => ({
 }));
 jest.mock('../experience/playback/playbackServices', () => ({
   player: { connect: jest.fn(async () => true) },
-  playbackSocket: { ensureConnected: jest.fn() },
+  playbackSocket: { ensureConnected: jest.fn(() => { mockEvents.push('socket'); }) },
   orchestrator: { resume: jest.fn() },
+  kokoSocket: { replaceFor: jest.fn((epoch: number) => { mockEvents.push(`replaceFor ${epoch}`); }) },
 }));
 let mockSecure: unknown = null;
 jest.mock('../storage/secureStoreFactory', () => ({
@@ -52,10 +53,15 @@ const HC_GRANT = { accessType: 'read', recordType: 'HeartRate' };
 // The Keychain, by service — it outlives a process the way the real one does.
 const keychainSlots = new Map<string, string>();
 
-type Answer = 'ok' | 'offline' | number; // 'offline': the request throws, as RN's fetch does with no network
+type Answer = 'ok' | 'offline' | 'hang' | number; // 'offline': the request throws, as RN's fetch does with no network; 'hang': it never settles
+
+// Account ids are Mongo ids: C1's session record holds only a 24-hex uid.
+const U1 = 'c1'.repeat(12);
+const ACCOUNT_A = 'a0'.repeat(12);
+const ACCOUNT_B = 'b0'.repeat(12);
 
 interface FakeBackend {
-  me: { id: string; displayName: string; email: string };
+  me: { id: string; displayName: string; email: string; policy?: unknown };
   meAnswer: Answer; // how GET /api/auth/me answers the boot's stored access token
   refreshAnswer: Answer; // how POST /api/auth/refresh answers (ok rotates to access-2/refresh-2)
   spotifyConnected: boolean;
@@ -68,7 +74,7 @@ let backend: FakeBackend;
 
 function installFakeBackend(): void {
   backend = {
-    me: { id: 'u1', displayName: 'Dan', email: 'd@x.io' },
+    me: { id: U1, displayName: 'Dan', email: 'd@x.io' },
     meAnswer: 'ok',
     refreshAnswer: 'ok',
     spotifyConnected: false,
@@ -88,10 +94,12 @@ function installFakeBackend(): void {
       // A rotated token is always accepted; the stored one answers as the test says.
       if (auth === 'Bearer access-2' || backend.meAnswer === 'ok') return json(200, backend.me);
       if (backend.meAnswer === 'offline') throw new TypeError('Network request failed');
+      if (backend.meAnswer === 'hang') return new Promise(() => {});
       return json(backend.meAnswer, { error: 'x' });
     }
     if (method === 'POST' && path === '/api/auth/refresh') {
       if (backend.refreshAnswer === 'offline') throw new TypeError('Network request failed');
+      if (backend.refreshAnswer === 'hang') return new Promise(() => {});
       if (backend.refreshAnswer === 'ok') return json(200, { token: 'access-2', refreshToken: 'refresh-2' });
       return json(backend.refreshAnswer, { error: 'Invalid refresh token' });
     }
@@ -140,11 +148,22 @@ let lane: { stop: () => Promise<void> } | null = null;
 // Fresh module graph per test (or per simulated process): prodBootstrap holds singletons (session,
 // current user, stores, lane). The Keychain and the encrypted disk carry over, as they do on a phone.
 // signedIn 'as-left': the session slot is whatever the previous process left in the Keychain.
-function load(opts: { signedIn: boolean | 'as-left' }) {
+// C2: `ignition` names the boot under test. v1 is startApp + the sign-in screen's own sequence; localFirst is
+// startAppLocalFirst + completeSignIn over a recording boot machine. `uid` stores C1's v2 record for that
+// account instead of v1's bare pair (both ignitions read it).
+type IgnitionName = 'v1' | 'localFirst';
+const IGNITIONS: ReadonlyArray<readonly [string, IgnitionName]> = [
+  ['v1 (startApp, onSignedIn)', 'v1'],
+  ['local-first (startAppLocalFirst, completeSignIn)', 'localFirst'],
+];
+const recordFor = (uid: string, n = '1') => JSON.stringify({ v: 2, access: `access-${n}`, refresh: `refresh-${n}`, uid });
+
+function load(opts: { signedIn: boolean | 'as-left'; ignition?: IgnitionName; uid?: string }) {
   jest.resetModules();
   const Keychain = require('react-native-keychain');
-  if (opts.signedIn === true) keychainSlots.set(SESSION_SLOT, JSON.stringify({ access: 'access-1', refresh: 'refresh-1' }));
-  else if (opts.signedIn === false) keychainSlots.delete(SESSION_SLOT);
+  if (opts.signedIn === true) {
+    keychainSlots.set(SESSION_SLOT, opts.uid ? recordFor(opts.uid) : JSON.stringify({ access: 'access-1', refresh: 'refresh-1' }));
+  } else if (opts.signedIn === false) keychainSlots.delete(SESSION_SLOT);
   Keychain.getGenericPassword.mockImplementation(async ({ service }: { service: string }) =>
     (keychainSlots.has(service) ? { password: keychainSlots.get(service) } : false));
   Keychain.setGenericPassword.mockImplementation(async (_u: string, password: string, { service }: { service: string }) => {
@@ -156,7 +175,8 @@ function load(opts: { signedIn: boolean | 'as-left' }) {
     return true;
   });
   const prod = require('../prodBootstrap');
-  const { player, orchestrator } = require('../experience/playback/playbackServices');
+  const { startAppLocalFirst, completeSignIn } = require('../prodBootstrap');
+  const { player, orchestrator, playbackSocket, kokoSocket } = require('../experience/playback/playbackServices');
   const { syncMedicalProfile } = require('../health/healthSync');
   const { requestMultiple } = require('react-native').PermissionsAndroid;
   const services = require('../health/healthLaneServices');
@@ -164,14 +184,50 @@ function load(opts: { signedIn: boolean | 'as-left' }) {
   const { authSession } = require('../auth/session');
   const hc = require('react-native-health-connect');
   lane = services.healthLane;
+  // The boot machine and the policy port the composition root binds at the cutover, recorded.
+  const machine = { events: [] as any[], requestsAtLocalRead: -1, epochAtLocalRead: -1, seen: new Set<string>() };
+  const policyVersions: unknown[] = [];
+  const deps = {
+    dispatch: (e: any) => {
+      if (e.type === 'LOCAL_READ') {
+        machine.requestsAtLocalRead = backend.requests.length;
+        machine.epochAtLocalRead = authSession.sessionEpoch();
+      }
+      machine.events.push(e);
+      mockEvents.push(`dispatch ${e.type}`);
+    },
+    policy: { serverVersion: (v: unknown) => { policyVersions.push(v); } },
+    onboardingSeen: (uid: string) => machine.seen.has(uid),
+  };
+  const ignition = opts.ignition ?? 'v1';
+  let ignited: any = null;
+  const boot = async () => {
+    if (ignition === 'v1') return prod.startApp();
+    ignited = await startAppLocalFirst(deps);
+    await ignited.network;
+  };
   // The sign-in screen's own sequence: the provider answers, the identity lands, then onSignedIn.
+  // Local-first: the sign-in adapter hands completeSignIn the exchange's record and user, with the pass.
   const signIn = async (id: string) => {
+    if (ignition === 'localFirst') {
+      const r = await completeSignIn({
+        record: { v: 2, access: `access-${id}`, refresh: `refresh-${id}`, uid: id },
+        user: { id, displayName: id, email: `${id}@x.io` },
+        passed: true,
+      });
+      expect(r).toEqual(expect.objectContaining({ ok: true }));
+      return;
+    }
     await authSession.setSession({ access: `access-${id}`, refresh: `refresh-${id}` });
     currentUserStore.getState().setUser({ id, displayName: id, email: `${id}@x.io` });
     await prod.onSignedIn();
   };
   const watchReads = () => Keychain.getGenericPassword.mock.calls.filter(([o]: any[]) => o?.service === WATCH_SLOT).length;
-  return { prod, player, orchestrator, syncMedicalProfile, requestMultiple, healthLane: services.healthLane, services, currentUserStore, authSession, signIn, hc, watchReads };
+  const types = () => machine.events.map((e) => e.type);
+  return {
+    prod, player, orchestrator, playbackSocket, kokoSocket, syncMedicalProfile, requestMultiple, healthLane: services.healthLane, services,
+    currentUserStore, authSession, signIn, boot, hc, watchReads, deps, machine, types, policyVersions, ignition: () => ignited,
+  };
 }
 
 beforeEach(() => {
@@ -238,13 +294,16 @@ describe('prodBootstrap — the Spotify player at boot (H2)', () => {
   });
 });
 
-describe('prodBootstrap — the health lane at boot and sign-in (H2)', () => {
+// QA-098 (RA-11, C2): every case runs over both ignitions. v1's startApp and onSignedIn stay until the
+// cutover, and the local-first ignition must open no other door to live heart rate, the whr_ mint or
+// Bluetooth: the same cases, the same disk, the same fake backend.
+describe.each(IGNITIONS)('prodBootstrap — the health lane at boot and sign-in (H2) · %s', (_name, ign) => {
   it('signed-out boot: no consent read, no whr_ mint, no Health Connect sync', async () => {
-    mockSecure = linkedDisk({ u1: 'on' });
-    const { prod, syncMedicalProfile } = load({ signedIn: false });
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const { boot, syncMedicalProfile } = load({ signedIn: false, ignition: ign });
     mockHc.granted = [HC_GRANT]; // a device-level grant must not matter
     backend.consent = { granted: true, staleVersion: false };
-    await prod.startApp();
+    await boot();
     await settle();
     expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
     expect(syncMedicalProfile).not.toHaveBeenCalled();
@@ -252,9 +311,9 @@ describe('prodBootstrap — the health lane at boot and sign-in (H2)', () => {
 
   it('signed-in, mood-only (no wearable link): no health request leaves the device, no prompt, and the boot sync does not run', async () => {
     mockSecure = makeSecureStore();
-    const { prod, syncMedicalProfile, requestMultiple, healthLane } = load({ signedIn: true });
+    const { boot, syncMedicalProfile, requestMultiple, healthLane } = load({ signedIn: true, ignition: ign, uid: U1 });
     backend.consent = { granted: true, staleVersion: false }; // even a server grant must not matter
-    await prod.startApp();
+    await boot();
     await settle();
     expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
     expect(syncMedicalProfile).not.toHaveBeenCalled();
@@ -263,11 +322,11 @@ describe('prodBootstrap — the health lane at boot and sign-in (H2)', () => {
   });
 
   it('signed-in, linked here + a current grant: one consent read, one whr_ mint, then the boot sync — never a prompt', async () => {
-    mockSecure = linkedDisk({ u1: 'on' });
-    const { prod, syncMedicalProfile, requestMultiple, healthLane } = load({ signedIn: true });
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const { boot, syncMedicalProfile, requestMultiple, healthLane } = load({ signedIn: true, ignition: ign, uid: U1 });
     mockHc.granted = [HC_GRANT];
     backend.consent = { granted: true, staleVersion: false };
-    await prod.startApp();
+    await boot();
     await settle();
     expect(hits('/api/consent/status')).toBe(1);
     expect(hits('/api/integrations/watch/token')).toBe(1);
@@ -282,11 +341,11 @@ describe('prodBootstrap — the health lane at boot and sign-in (H2)', () => {
     ['no grant on file', { granted: false, staleVersion: false }],
     ['a stale grant', { granted: true, staleVersion: true }],
   ])('signed-in, linked here, but %s: no mint, and the boot sync does not run', async (_l, consent) => {
-    mockSecure = linkedDisk({ u1: 'on' });
-    const { prod, syncMedicalProfile, healthLane } = load({ signedIn: true });
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const { boot, syncMedicalProfile, healthLane } = load({ signedIn: true, ignition: ign, uid: U1 });
     mockHc.granted = [HC_GRANT];
     backend.consent = consent;
-    await prod.startApp();
+    await boot();
     await settle();
     expect(hits('/api/consent/status')).toBe(1);
     expect(hits('/api/integrations/watch/token')).toBe(0);
@@ -295,35 +354,35 @@ describe('prodBootstrap — the health lane at boot and sign-in (H2)', () => {
   });
 
   it('a Disconnect from an earlier session (the durable switch in the encrypted store) keeps live HR off — the Art.9 sync still runs', async () => {
-    mockSecure = linkedDisk({ u1: 'off' });
-    const { prod, syncMedicalProfile, healthLane } = load({ signedIn: true });
+    mockSecure = linkedDisk({ [U1]: 'off' });
+    const { boot, syncMedicalProfile, healthLane } = load({ signedIn: true, ignition: ign, uid: U1 });
     mockHc.granted = [HC_GRANT];
     backend.consent = { granted: true, staleVersion: false };
-    await prod.startApp();
+    await boot();
     await settle();
     expect(hits('/api/integrations/watch/token')).toBe(0);
     expect(healthLane.status()).toBe('idle');
     expect(syncMedicalProfile).toHaveBeenCalledTimes(1);
   });
 
-  it('onSignedIn, linked here + a current grant: starts the lane once (one consent read, one mint)', async () => {
-    mockSecure = linkedDisk({ u1: 'on' });
-    const { prod, healthLane, signIn } = load({ signedIn: false });
+  it('a sign-in, linked here + a current grant: starts the lane once (one consent read, one mint)', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const { boot, healthLane, signIn } = load({ signedIn: false, ignition: ign });
     mockHc.granted = [HC_GRANT];
     backend.consent = { granted: true, staleVersion: false };
-    await prod.startApp();
-    await signIn('u1');
+    await boot();
+    await signIn(U1);
     await settle();
     expect(hits('/api/consent/status')).toBe(1);
     expect(hits('/api/integrations/watch/token')).toBe(1);
     expect(healthLane.status()).toBe('running');
   });
 
-  it('onSignedIn, mood-only: no health request leaves the device', async () => {
+  it('a sign-in, mood-only: no health request leaves the device', async () => {
     mockSecure = makeSecureStore();
-    const { prod, signIn } = load({ signedIn: false });
-    await prod.startApp();
-    await signIn('u1');
+    const { boot, signIn } = load({ signedIn: false, ignition: ign });
+    await boot();
+    await signIn(U1);
     await settle();
     expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
   });
@@ -333,17 +392,17 @@ describe('prodBootstrap — the health lane at boot and sign-in (H2)', () => {
 // link; account B, holding a current Art.9 grant given on ANOTHER phone, signs in here. Nothing
 // health-related may happen for B — not at sign-in, and not at B's next boot, whose Health Connect
 // history sync would otherwise upload this phone's data to B.
-describe('prodBootstrap — account B on the phone where account A linked (review H2-C1)', () => {
+describe.each(IGNITIONS)('prodBootstrap — account B on the phone where account A linked (review H2-C1) · %s', (_name, ign) => {
   it('B signs in: no consent read, no mint, no credential read, no Health Connect read — and B\'s next boot runs no sync', async () => {
-    mockSecure = linkedDisk({ 'account-a': 'on' });
+    mockSecure = linkedDisk({ [ACCOUNT_A]: 'on' });
     mockHc.granted = [HC_GRANT];
     mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
     backend.consent = { granted: true, staleVersion: false };
 
     // Process 1: a signed-out launch, then B signs in.
-    const first = load({ signedIn: false });
-    await first.prod.startApp();
-    await first.signIn('account-b');
+    const first = load({ signedIn: false, ignition: ign });
+    await first.boot();
+    await first.signIn(ACCOUNT_B);
     await settle();
     expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
     expect(first.watchReads()).toBe(0);
@@ -351,9 +410,9 @@ describe('prodBootstrap — account B on the phone where account A linked (revie
     expect(first.healthLane.status()).toBe('idle');
 
     // Process 2: B's stored session boots the app.
-    backend.me = { id: 'account-b', displayName: 'B', email: 'b@x.io' };
-    const second = load({ signedIn: true });
-    await second.prod.startApp();
+    backend.me = { id: ACCOUNT_B, displayName: 'B', email: 'b@x.io' };
+    const second = load({ signedIn: true, ignition: ign, uid: ACCOUNT_B });
+    await second.boot();
     await settle();
     expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
     expect(second.watchReads()).toBe(0);
@@ -368,7 +427,7 @@ describe('prodBootstrap — account B on the phone where account A linked (revie
 // refresh family: the socket's auth-expired path and the boot's dead-token path only clear the session
 // pair), so the logout teardown that stops the feed and wipes the whr_ credential never ran. The
 // credential belongs to the account it was minted for; the Keychain slot belongs to the phone.
-describe('prodBootstrap — a fresh sign-in starts the health lane from nothing (identity boundary)', () => {
+describe.each(IGNITIONS)('prodBootstrap — a fresh sign-in starts the health lane from nothing (identity boundary) · %s', (_name, ign) => {
   const current = { granted: true, staleVersion: false };
   const pushesOn = (token: string) =>
     backend.requests.filter((r) => r.path === '/api/integrations/watch/hr' && r.auth === `Bearer ${token}`).length;
@@ -376,19 +435,19 @@ describe('prodBootstrap — a fresh sign-in starts the health lane from nothing 
   it('a feed still running on account A\'s credential is stopped when B signs in, and B\'s readings ride only a credential minted for B', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
     const { FALLBACK_INTERVAL_MS } = require('../health/restFallback');
-    mockSecure = linkedDisk({ 'account-a': 'on', 'account-b': 'on' }); // both linked this phone before
+    mockSecure = linkedDisk({ [ACCOUNT_A]: 'on', [ACCOUNT_B]: 'on' }); // both linked this phone before
     mockHc.granted = [HC_GRANT];
     mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
     backend.consent = current;
-    backend.me = { id: 'account-a', displayName: 'A', email: 'a@x.io' };
+    backend.me = { id: ACCOUNT_A, displayName: 'A', email: 'a@x.io' };
 
-    const w = load({ signedIn: true });
-    await w.prod.startApp();
+    const w = load({ signedIn: true, ignition: ign, uid: ACCOUNT_A });
+    await w.boot();
     await settle();
     expect(pushesOn('whr_minted_1')).toBe(1); // A's feed is live on A's credential
 
     await w.authSession.clear(); // A's session dies — no logout, no teardown
-    await w.signIn('account-b');
+    await w.signIn(ACCOUNT_B);
     await settle();
 
     expect(backend.mints).toBe(2); // B gets a credential of its own
@@ -402,15 +461,15 @@ describe('prodBootstrap — a fresh sign-in starts the health lane from nothing 
   });
 
   it('a credential account A left in the Keychain (its session died, so nothing wiped it) is never used for B', async () => {
-    mockSecure = linkedDisk({ 'account-b': 'on' });
+    mockSecure = linkedDisk({ [ACCOUNT_B]: 'on' });
     mockHc.granted = [HC_GRANT];
     mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
     backend.consent = current;
     keychainSlots.set(WATCH_SLOT, 'whr_account_a');
 
-    const w = load({ signedIn: false }); // the boot found A's session dead and landed on SignIn
-    await w.prod.startApp();
-    await w.signIn('account-b');
+    const w = load({ signedIn: false, ignition: ign }); // the boot found A's session dead and landed on SignIn
+    await w.boot();
+    await w.signIn(ACCOUNT_B);
     await settle();
 
     expect(pushesOn('whr_account_a')).toBe(0);
@@ -420,19 +479,19 @@ describe('prodBootstrap — a fresh sign-in starts the health lane from nothing 
   });
 
   it('B with no link here: A\'s running feed and A\'s credential are both gone, and nothing is minted', async () => {
-    mockSecure = linkedDisk({ 'account-a': 'on' });
+    mockSecure = linkedDisk({ [ACCOUNT_A]: 'on' });
     mockHc.granted = [HC_GRANT];
     backend.consent = current;
-    backend.me = { id: 'account-a', displayName: 'A', email: 'a@x.io' };
+    backend.me = { id: ACCOUNT_A, displayName: 'A', email: 'a@x.io' };
 
-    const w = load({ signedIn: true });
-    await w.prod.startApp();
+    const w = load({ signedIn: true, ignition: ign, uid: ACCOUNT_A });
+    await w.boot();
     await settle();
     expect(w.healthLane.status()).toBe('running');
 
     await w.authSession.clear();
     backend.requests.length = 0;
-    await w.signIn('account-b');
+    await w.signIn(ACCOUNT_B);
     await settle();
 
     expect(w.healthLane.status()).toBe('idle');
@@ -541,5 +600,386 @@ describe('prodBootstrap — identity recovery at boot (C2)', () => {
     expect(currentUserStore.getState().user).toEqual(backend.me);
     expect(authSession.getAccessToken()).toBe('access-2');
     expect(keychainSlots.get(SESSION_SLOT)).toBe(JSON.stringify({ access: 'access-2', refresh: 'refresh-2' }));
+  });
+});
+
+// C2 (B1 P1 charter §2): the local-first ignition. Phase 1 reads only the device (the secure store, the
+// session record with C1's generation guard, the per-account flags) and dispatches LOCAL_READ, so the route
+// resolves with no network. Phase 2 runs v1's order behind it: /me (refreshing on a 401), the uid check, the
+// socket, the player if linked, the health lane, the medical sync.
+describe('prodBootstrap — startAppLocalFirst, phase 1 is local only (C2)', () => {
+  it('a signed-in cold start: LOCAL_READ carries the record\'s uid and its own flags before any request, then phase 2 runs in v1\'s order', async () => {
+    const { resolvedKey } = require('../experience/connect/connectStore');
+    mockSecure = makeSecureStore({ [resolvedKey(U1)]: '1', [resolvedKey(ACCOUNT_A)]: '1' });
+    backend.spotifyConnected = true;
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    w.machine.seen.add(U1);
+    await w.boot();
+    await settle();
+    expect(w.machine.requestsAtLocalRead).toBe(0);
+    expect(w.machine.events[0]).toEqual({
+      type: 'LOCAL_READ', session: 'active', uid: U1, flags: { uid: U1, onboardingSeen: true, connectResolved: true },
+    });
+    expect(w.types()).toEqual(['LOCAL_READ', 'PROFILE']);
+    expect(w.machine.events[1]).toEqual({ type: 'PROFILE', user: backend.me });
+    expect(w.currentUserStore.getState().user).toEqual(backend.me);
+    // /me, then the socket, then the player's link check: the charter's order.
+    const order = ['dispatch LOCAL_READ', 'GET /api/auth/me', 'dispatch PROFILE', 'socket', 'GET /api/integrations/status'];
+    expect(order.map((e) => mockEvents.indexOf(e))).toEqual([...order.map((e) => mockEvents.indexOf(e))].sort((a, b) => a - b));
+    expect(order.every((e) => mockEvents.includes(e))).toBe(true);
+    expect(w.player.connect).toHaveBeenCalledTimes(1);
+  });
+
+  it('the flags are this account\'s: another account\'s keys on the same phone are never read as its own', async () => {
+    const { resolvedKey } = require('../experience/connect/connectStore');
+    mockSecure = makeSecureStore({ [resolvedKey(ACCOUNT_A)]: '1' });
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    w.machine.seen.add(ACCOUNT_A);
+    await w.boot();
+    expect(w.machine.events[0]).toEqual({
+      type: 'LOCAL_READ', session: 'active', uid: U1, flags: { uid: U1, onboardingSeen: false, connectResolved: false },
+    });
+  });
+
+  it('signed out: LOCAL_READ with no session, and nothing leaves the device at all', async () => {
+    mockSecure = makeSecureStore();
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    await w.boot();
+    await settle();
+    expect(w.machine.events).toEqual([{ type: 'LOCAL_READ', session: 'none', uid: null, flags: null }]);
+    expect(backend.requests).toEqual([]);
+    expect(w.playbackSocket.ensureConnected).not.toHaveBeenCalled();
+    expect(w.policyVersions).toEqual([]);
+  });
+
+  it('no encrypted store on this phone: LOCAL_READ still resolves, with no flags read', async () => {
+    mockSecure = null; // createSecureStore throws
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    expect(w.machine.events[0]).toEqual({
+      type: 'LOCAL_READ', session: 'active', uid: U1, flags: { uid: U1, onboardingSeen: false, connectResolved: false },
+    });
+  });
+
+  it('a v1-era pair without a uid: LOCAL_READ names no uid, and phase 2 starts nothing under it', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    mockHc.granted = [HC_GRANT];
+    backend.consent = { granted: true, staleVersion: false };
+    const w = load({ signedIn: true, ignition: 'localFirst' }); // v1's bare pair
+    await w.boot();
+    await settle();
+    expect(w.machine.events[0]).toEqual({ type: 'LOCAL_READ', session: 'active', uid: null, flags: null });
+    expect(w.playbackSocket.ensureConnected).not.toHaveBeenCalled();
+    expect(w.player.connect).not.toHaveBeenCalled();
+    expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
+    expect(w.currentUserStore.getState().user).toBeNull();
+  });
+});
+
+describe('prodBootstrap — startAppLocalFirst keeps the session on anything but dead (C2)', () => {
+  const RECORD = recordFor(U1);
+
+  it.each([
+    ['an offline cold start (the /me request throws)', 'offline' as Answer, 'ok' as Answer],
+    ['/me answering 5xx', 503 as Answer, 'ok' as Answer],
+    ['/me answering 429', 429 as Answer, 'ok' as Answer],
+    ['a 401 whose refresh cannot reach the server', 401 as Answer, 'offline' as Answer],
+    ['a 401 whose refresh gets a 5xx', 401 as Answer, 503 as Answer],
+    ['a 401 whose refresh hits the auth rate limit (429)', 401 as Answer, 429 as Answer],
+  ])('%s: the route resolved locally, the session is kept, and nothing starts', async (_l, meAnswer, refreshAnswer) => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    mockHc.granted = [HC_GRANT];
+    backend.consent = { granted: true, staleVersion: false };
+    backend.spotifyConnected = true;
+    backend.meAnswer = meAnswer;
+    backend.refreshAnswer = refreshAnswer;
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    await settle();
+    expect(w.types()).toEqual(['LOCAL_READ']);
+    expect(keychainSlots.get(SESSION_SLOT)).toBe(RECORD);
+    expect(w.authSession.getSessionUid()).toBe(U1);
+    expect(w.currentUserStore.getState().user).toBeNull();
+    expect(w.playbackSocket.ensureConnected).not.toHaveBeenCalled();
+    expect(w.player.connect).not.toHaveBeenCalled();
+    expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
+    expect(w.syncMedicalProfile).not.toHaveBeenCalled();
+    expect(w.policyVersions).toEqual([]);
+  });
+
+  it('/me never settling: the ignition resolves on LOCAL_READ, the request ends at its deadline, and the session is kept', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    mockSecure = makeSecureStore();
+    backend.meAnswer = 'hang';
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    const ignition = await w.prod.startAppLocalFirst(w.deps);
+    expect(w.types()).toEqual(['LOCAL_READ']);
+    let done = false;
+    void ignition.network.then(() => { done = true; });
+    await settle();
+    expect(done).toBe(false);
+    await jest.advanceTimersByTimeAsync(15_000);
+    await settle();
+    expect(done).toBe(true);
+    expect(w.types()).toEqual(['LOCAL_READ']);
+    expect(keychainSlots.get(SESSION_SLOT)).toBe(RECORD);
+    expect(w.playbackSocket.ensureConnected).not.toHaveBeenCalled();
+  });
+
+  it('the shell retries a kept session: the next attempt with a network recovers it, with no new sign-in', async () => {
+    mockSecure = makeSecureStore();
+    backend.meAnswer = 'offline';
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    backend.meAnswer = 'ok';
+    await w.ignition().retry();
+    await settle();
+    expect(w.types()).toEqual(['LOCAL_READ', 'PROFILE']);
+    expect(w.currentUserStore.getState().user).toEqual(backend.me);
+    expect(w.playbackSocket.ensureConnected).toHaveBeenCalledTimes(1);
+    await w.ignition().retry(); // recovered: a retry does nothing more
+    await settle();
+    expect(hits('/api/auth/me')).toBe(2);
+  });
+
+  // #332 RA-6: the shell's retry never doubles /me.
+  it('a retry while /me is still in flight sends no second /me', async () => {
+    mockSecure = makeSecureStore();
+    backend.meAnswer = 'hang';
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    const ignition = await w.prod.startAppLocalFirst(w.deps);
+    await settle();
+    void ignition.retry();
+    void ignition.retry();
+    await settle();
+    expect(hits('/api/auth/me')).toBe(1);
+  });
+
+  it('a retry after a sign-in replaced the kept session sends no /me', async () => {
+    mockSecure = makeSecureStore();
+    backend.meAnswer = 'offline';
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    expect(hits('/api/auth/me')).toBe(1);
+    await w.signIn(ACCOUNT_B);
+    backend.meAnswer = 'ok';
+    await w.ignition().retry();
+    await settle();
+    expect(hits('/api/auth/me')).toBe(1);
+  });
+
+  it('a 401 whose refresh the server refuses (the family is dead): one ENDED for that session, and nothing starts', async () => {
+    mockSecure = makeSecureStore();
+    backend.meAnswer = 401;
+    backend.refreshAnswer = 401;
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    await settle();
+    expect(w.types()).toEqual(['LOCAL_READ', 'ENDED']);
+    expect(w.machine.events[1]).toEqual({ type: 'ENDED', reason: 'sessionEnded', epoch: w.machine.epochAtLocalRead });
+    expect(keychainSlots.has(SESSION_SLOT)).toBe(false);
+    expect(w.playbackSocket.ensureConnected).not.toHaveBeenCalled();
+  });
+
+  it('a 401 whose refresh rotates: /me is retried on the fresh token, and the rotation keeps the uid', async () => {
+    mockSecure = makeSecureStore();
+    backend.meAnswer = 401;
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    await settle();
+    expect(w.types()).toEqual(['LOCAL_READ', 'PROFILE']);
+    expect(keychainSlots.get(SESSION_SLOT)).toBe(recordFor(U1, '2'));
+  });
+});
+
+// RA-1 (S0): the record says A, the server says the token is B's. Nothing may run as A or as B.
+describe('prodBootstrap — startAppLocalFirst, a /me id that differs from the record\'s uid (RA-1)', () => {
+  it('SESSION_DEAD for that session before any socket, health or emit work: never main as A, 0 health requests, 0 emits', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on', [ACCOUNT_B]: 'on' });
+    mockHc.granted = [HC_GRANT];
+    backend.consent = { granted: true, staleVersion: false };
+    backend.spotifyConnected = true;
+    backend.me = { id: ACCOUNT_B, displayName: 'B', email: 'b@x.io', policy: { version: 3 } };
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    await settle();
+    const epoch = w.authSession.sessionEpoch();
+    expect(w.types()).toEqual(['LOCAL_READ', 'SESSION_DEAD']);
+    expect(w.machine.events[1]).toEqual({ type: 'SESSION_DEAD', reason: 'sessionEnded', epoch });
+    expect(w.currentUserStore.getState().user).toBeNull();
+    expect(w.playbackSocket.ensureConnected).not.toHaveBeenCalled();
+    expect(w.player.connect).not.toHaveBeenCalled();
+    expect(hits('/api/integrations/status')).toBe(0);
+    expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
+    expect(w.syncMedicalProfile).not.toHaveBeenCalled();
+    expect(w.policyVersions).toEqual([]);
+  });
+});
+
+// (R3, items 92 and 97) The policy version rides on /me: phase 2 step 1 hands it to the policy port, with no
+// request of its own; phase 1 reads nothing from the network.
+describe('prodBootstrap — startAppLocalFirst hands /me\'s policy.version to the policy port (C10)', () => {
+  it.each([
+    ['a version', { version: 3 }, 3],
+    ['a malformed version, as the server sent it (the pure rule judges it)', { version: '3' }, '3'],
+    ['no policy field', undefined, undefined],
+  ])('%s', async (_l, policy, handed) => {
+    mockSecure = makeSecureStore();
+    backend.me = { id: U1, displayName: 'Dan', email: 'd@x.io', ...(policy === undefined ? {} : { policy }) };
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    await settle();
+    expect(w.policyVersions).toEqual([handed]);
+    // S is held by the policy port alone, in memory: never in the profile the shell keeps.
+    expect(w.currentUserStore.getState().user).toEqual({ id: U1, displayName: 'Dan', email: 'd@x.io' });
+    expect(w.machine.events[1]).toEqual({ type: 'PROFILE', user: { id: U1, displayName: 'Dan', email: 'd@x.io' } });
+    expect(backend.requests.map((r) => r.path).filter((p) => p !== '/api/auth/me' && p !== '/api/integrations/status')).toEqual([]);
+    expect(hits('/api/auth/me')).toBe(1);
+  });
+});
+
+describe('prodBootstrap — one ignition per process, one subscription to authSession (C2, RA-117)', () => {
+  it('a second startAppLocalFirst is the same ignition: one store open, one /me, one subscription', async () => {
+    mockSecure = makeSecureStore();
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    const { createSecureStore } = require('../storage/secureStoreFactory');
+    const subscribe = jest.spyOn(w.authSession, 'subscribe');
+    const first = await w.prod.startAppLocalFirst(w.deps);
+    const second = await w.prod.startAppLocalFirst(w.deps);
+    await first.network;
+    await settle();
+    expect(second).toBe(first);
+    expect(createSecureStore).toHaveBeenCalledTimes(1);
+    expect(hits('/api/auth/me')).toBe(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+    expect(w.types()).toEqual(['LOCAL_READ', 'PROFILE']);
+  });
+
+  it('a dead end mid-session is one ENDED; the teardown\'s own clear never starts another; dispose stops delivery', async () => {
+    mockSecure = makeSecureStore();
+    backend.refreshAnswer = 401;
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    await w.boot();
+    const held = w.authSession.sessionEpoch();
+    await w.authSession.refresh(); // the server refuses the family: AuthSession ends the session as dead
+    expect(w.machine.events.filter((e) => e.type === 'ENDED')).toEqual([{ type: 'ENDED', reason: 'sessionEnded', epoch: held }]);
+    await w.authSession.setSession({ v: 2, access: 'a2', refresh: 'r2', uid: U1 });
+    await w.authSession.clear(); // the teardown's own credential clear
+    expect(w.types().filter((t) => t === 'ENDED')).toHaveLength(1);
+    w.ignition().dispose();
+    await w.authSession.setSession({ v: 2, access: 'a3', refresh: 'r3', uid: U1 });
+    await w.authSession.refresh();
+    expect(w.types().filter((t) => t === 'ENDED')).toHaveLength(1);
+  });
+
+  it('a sign-in while /me is in flight owns the session: the late /me sets no identity and starts nothing', async () => {
+    mockSecure = makeSecureStore();
+    let answer: (v: unknown) => void = () => {};
+    const w = load({ signedIn: true, ignition: 'localFirst', uid: U1 });
+    const realFetch = (global as any).fetch;
+    (global as any).fetch = jest.fn((url: string, init?: any) => (String(url).endsWith('/api/auth/me')
+      ? new Promise((r) => { answer = r; })
+      : realFetch(url, init)));
+    const ignition = await w.prod.startAppLocalFirst(w.deps);
+    await settle();
+    await w.signIn(ACCOUNT_B);
+    (w.playbackSocket.ensureConnected as jest.Mock).mockClear();
+    answer({ ok: true, status: 200, json: async () => ({ id: U1, displayName: 'Dan', email: 'd@x.io' }) });
+    await ignition.network;
+    await settle();
+    expect(w.types()).toEqual(['LOCAL_READ', 'SIGNED_IN']);
+    expect(w.currentUserStore.getState().user?.id).toBe(ACCOUNT_B);
+    expect(w.playbackSocket.ensureConnected).not.toHaveBeenCalled();
+  });
+});
+
+describe('prodBootstrap — completeSignIn (C2, SIGNED_IN)', () => {
+  const exchanged = (uid: string, extra: Record<string, unknown> = {}) => ({
+    record: { v: 2, access: `access-${uid}`, refresh: `refresh-${uid}`, uid },
+    user: { id: uid, displayName: uid, email: `${uid}@x.io` },
+    ...extra,
+  });
+
+  it('without a pass in this process: refused, with 0 requests, 0 Keychain writes and 0 dispatches', async () => {
+    mockSecure = makeSecureStore();
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    await w.boot();
+    const Keychain = require('react-native-keychain');
+    Keychain.setGenericPassword.mockClear();
+    const before = w.machine.events.length;
+    await expect(w.prod.completeSignIn({ ...exchanged(U1), passed: false })).resolves.toEqual({ ok: false, reason: 'noPass' });
+    await settle();
+    expect(backend.requests).toEqual([]);
+    expect(Keychain.setGenericPassword).not.toHaveBeenCalled();
+    expect(w.machine.events.length).toBe(before);
+    expect(w.authSession.hasSession()).toBe(false);
+  });
+
+  it('a record whose uid is not the user\'s: refused, nothing installed', async () => {
+    mockSecure = makeSecureStore();
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    await w.boot();
+    const input = { ...exchanged(U1), user: { id: ACCOUNT_B, displayName: 'B', email: 'b@x.io' }, passed: true };
+    await expect(w.prod.completeSignIn(input)).resolves.toEqual({ ok: false, reason: 'invalid' });
+    expect(keychainSlots.has(SESSION_SLOT)).toBe(false);
+    expect(w.types()).toEqual(['LOCAL_READ']);
+  });
+
+  it('before the ignition: refused, nothing installed', async () => {
+    mockSecure = makeSecureStore();
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    await expect(w.prod.completeSignIn({ ...exchanged(U1), passed: true })).resolves.toEqual({ ok: false, reason: 'notIgnited' });
+    expect(keychainSlots.has(SESSION_SLOT)).toBe(false);
+  });
+
+  it('with a pass: one v2 record, the flags for that uid, replaceFor(epoch), the identity, then SIGNED_IN; the exchange\'s policy version goes to the port', async () => {
+    const { resolvedKey } = require('../experience/connect/connectStore');
+    mockSecure = makeSecureStore({ [resolvedKey(U1)]: '1' });
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    w.machine.seen.add(U1);
+    await w.boot();
+    const result = await w.prod.completeSignIn({ ...exchanged(U1, { policyVersion: 4 }), passed: true });
+    await settle();
+    const epoch = w.authSession.sessionEpoch();
+    expect(result).toEqual({ ok: true, uid: U1, epoch });
+    expect(keychainSlots.get(SESSION_SLOT)).toBe(JSON.stringify({ v: 2, access: `access-${U1}`, refresh: `refresh-${U1}`, uid: U1 }));
+    expect(w.kokoSocket.replaceFor).toHaveBeenCalledWith(epoch);
+    expect(w.currentUserStore.getState().user).toEqual({ id: U1, displayName: U1, email: `${U1}@x.io` });
+    expect(w.types()).toEqual(['LOCAL_READ', 'SIGNED_IN']);
+    expect(w.machine.events[1]).toEqual({ type: 'SIGNED_IN', uid: U1, epoch, flags: { uid: U1, onboardingSeen: true, connectResolved: true } });
+    expect(mockEvents.indexOf(`replaceFor ${epoch}`)).toBeLessThan(mockEvents.indexOf('socket'));
+    expect(mockEvents.indexOf('socket')).toBeLessThan(mockEvents.indexOf('dispatch SIGNED_IN'));
+    expect(w.orchestrator.resume).toHaveBeenCalledTimes(1);
+    expect(w.policyVersions).toEqual([4]);
+  });
+
+  // #332 RA-8: S rides on the exchange too, and is handed to the policy port alone, as in phase 2.
+  it('a user that carries the exchange policy field: the identity is stored without it', async () => {
+    mockSecure = makeSecureStore();
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    await w.boot();
+    const input = exchanged(U1);
+    await w.prod.completeSignIn({ ...input, user: { ...input.user, policy: { version: 7 } }, passed: true });
+    expect(w.currentUserStore.getState().user).toEqual({ id: U1, displayName: U1, email: `${U1}@x.io` });
+    expect(w.machine.events.filter((e) => e.type === 'SIGNED_IN')).toHaveLength(1);
+  });
+
+  it('the age pass is written into the record only when the adapter hands it (AGE_ATTESTATION_RECORDING on)', async () => {
+    mockSecure = makeSecureStore();
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    await w.boot();
+    const age = { over16: true, on: '2026-12-01' };
+    await w.prod.completeSignIn({ ...exchanged(U1), age, passed: true });
+    expect(JSON.parse(keychainSlots.get(SESSION_SLOT)!)).toEqual({ v: 2, access: `access-${U1}`, refresh: `refresh-${U1}`, uid: U1, age });
+  });
+
+  it('a dead end after a sign-in is still one ENDED, for the signed-in session', async () => {
+    mockSecure = makeSecureStore();
+    backend.refreshAnswer = 401;
+    const w = load({ signedIn: false, ignition: 'localFirst' });
+    await w.boot();
+    const r = await w.prod.completeSignIn({ ...exchanged(U1), passed: true });
+    await w.authSession.refresh();
+    expect(w.machine.events.filter((e) => e.type === 'ENDED')).toEqual([{ type: 'ENDED', reason: 'sessionEnded', epoch: r.epoch }]);
   });
 });
