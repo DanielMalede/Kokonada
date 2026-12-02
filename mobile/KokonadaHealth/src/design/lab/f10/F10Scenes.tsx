@@ -201,10 +201,10 @@ function C09({ script }: F10BodyProps) {
     <>
       <StateLabel>reservedPlace · lab on</StateLabel>
       <ReservedSlot kind="reservedPlace" id="f10.place" tag={w.reserved} minHeight={BASE.spacing['10']} testID="f10.c09.place" />
-      <StateLabel>heldCopy · body · 3 lines</StateLabel>
-      <ReservedSlot kind="heldCopy" id="f10.held.body" tag={w.reserved} role="body" script={script} lines={3} testID="f10.c09.heldBody" />
-      <StateLabel>heldCopy · legal · 4 lines</StateLabel>
-      <ReservedSlot kind="heldCopy" id="f10.held.legal" tag={w.reserved} role="legal" script={script} lines={4} testID="f10.c09.heldLegal" />
+      <StateLabel>heldCopy · body · 3 lines, 6 at 2.0</StateLabel>
+      <ReservedSlot kind="heldCopy" id="f10.held.body" tag={w.reserved} role="body" script={script} lines={3} lines2x={6} testID="f10.c09.heldBody" />
+      <StateLabel>heldCopy · legal · 4 lines, 8 at 2.0</StateLabel>
+      <ReservedSlot kind="heldCopy" id="f10.held.legal" tag={w.reserved} role="legal" script={script} lines={4} lines2x={8} testID="f10.c09.heldLegal" />
     </>
   );
 }
@@ -332,13 +332,13 @@ function H06({ script }: F10BodyProps) {
         <React.Fragment key={size}>
           <StateLabel>{`${size} beside ${role}`}</StateLabel>
           <View style={styles.markRow}>
-            <StatusMark size={size} line={{ role, script }} />
+            <StatusMark kind="notice" size={size} line={{ role, script }} />
             <View style={styles.markText}><Text role={role} script={script}>{w.body}</Text></View>
           </View>
         </React.Fragment>
       ))}
       <StateLabel>s · primary</StateLabel>
-      <StatusMark size="s" tone="primary" />
+      <StatusMark kind="notice" size="s" tone="primary" />
     </>
   );
 }
