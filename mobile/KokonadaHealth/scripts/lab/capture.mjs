@@ -91,6 +91,7 @@ const KEYS = {
 };
 const FACES = ['dark', 'light'];
 const TIERS = ['full', 'low', 'still'];
+const DIRS = ['rtl', 'ltr'];
 const DIRECTION = /^[a-z]+$/;
 const evenIn = (v, lo, hi) => intIn(v, lo, hi) && v % 2 === 0;
 const unknownKeys = (value, keys, at, e) => {
@@ -166,6 +167,8 @@ export function validatePlan(plan) {
     else for (const [k, v] of Object.entries(s.args)) {
       if (k === 'run' || k === 'scene') e.push(`${at}.args.${k} is set by the harness`);
       else if (!TOKEN.test(k) || typeof v !== 'string' || !TOKEN.test(v)) e.push(`${at}.args.${k} "${v}" is not a plain token`);
+      // RA-48: the lab's direction, which the activity applies before React starts and READY must show.
+      else if (k === 'dir' && !DIRS.includes(v)) e.push(`${at}.args.dir must be rtl or ltr, got "${v}"`);
     }
     const d = s.device;
     if (!isObject(d)) e.push(`${at}.device must be an object`);
@@ -272,6 +275,8 @@ const SURFACES = [
   { prefix: 'hero.', status: 'ready', drawn: 'by the field shader under the plate, never its fallback' },
   { prefix: 'fonts.', status: undefined, drawn: 'without the field' },
   { prefix: 'parts.', status: undefined, drawn: 'without the field' },
+  // G8: the F10 component scenes draw no field; their READY tier is the policy's, held to the shot's expect (tierProblem).
+  { prefix: 'f10.', status: undefined, drawn: 'without the field' },
   { prefix: 'smoke', whole: true, status: undefined, drawn: 'without the field' },
 ];
 
@@ -594,7 +599,7 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
     }
     const payload = await ready;
     const readyAt = now();
-    const problems = checkReady(payload, { sentinel: build.sentinel, scene: shot.scene, probes: shot.probes, seq: 0, fontScale: shot.device.fontScale });
+    const problems = checkReady(payload, { sentinel: build.sentinel, scene: shot.scene, probes: shot.probes, seq: 0, fontScale: shot.device.fontScale, dir: shot.args.dir });
     if (problems.length) throw new Error(`${shot.id}: ${problems.join('; ')}`);
     // UI-240: a ratio the device's density contradicts fails here, before a screen is read, never later in a report.
     const ratio = pixelRatioProblem(payload, facts.density);

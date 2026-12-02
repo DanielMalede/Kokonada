@@ -11,8 +11,8 @@ const H = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="non
 describe('the DT-10 icon set', () => {
   const sources = readIconSources();
 
-  it('reads the real folder: one source per icon the B1 specs name (P1 §2 person, §3 the notice glyph, A.1 check; the TopBar back and close; the three nav glyphs, charter §3 "Nav labels and icons")', () => {
-    expect(Object.keys(sources).sort()).toEqual(['archive', 'back', 'body', 'check', 'close', 'info', 'person', 'session']);
+  it('reads the real folder: one source per icon the B1 specs name (P1 §2 person, §3 the notice glyph, A.1 check; the TopBar back and close; the three nav glyphs, charter §3 "Nav labels and icons") and the B2 media glyphs (P3 §2: Transport’s previous, play, pause and next; LinkBack’s link-out; the cover’s media.note placeholder)', () => {
+    expect(Object.keys(sources).sort()).toEqual(['archive', 'back', 'body', 'check', 'close', 'info', 'link-out', 'next', 'note', 'pause', 'person', 'play', 'previous', 'session']);
   });
 
   it('iconSet.ts is the sources, shape for shape, name for name', () => {
@@ -25,7 +25,7 @@ describe('the DT-10 icon set', () => {
     }
   });
 
-  it('only the back chevron mirrors in RTL; check, close, info, person and the nav glyphs never do (the nav order mirrors, not its glyphs)', () => {
+  it('only the back chevron mirrors in RTL; check, close, info, person, the nav glyphs and the media glyphs never do (the nav order mirrors, not its glyphs; P3 §4: Transport stays LTR and its glyphs are never mirrored)', () => {
     expect(Object.entries(ICONS).filter(([, s]) => s.mirrorInRtl).map(([k]) => k)).toEqual(['back']);
   });
 

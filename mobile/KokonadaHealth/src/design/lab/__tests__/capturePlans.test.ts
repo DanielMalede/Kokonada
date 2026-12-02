@@ -10,10 +10,12 @@ import { FIELD_DIRECTION, FIELD_FACES, FIELD_SCENES, FIELD_TIERS } from '../fiel
 import { parseLabArgs } from '../params';
 import { GRAIN_SPECS } from '../grain/grainFrames';
 import { SCENES } from '../scenes';
+import { F10_SCENES } from '../sceneGroups/f10';
 import { STORM_SCENE_SPECS } from '../storm/stormScenes';
 import { WITNESS_SCENE_FACTS } from '../witness/witnessFrames';
 // SCENES reaches FieldView, whose fieldImage.tsx reads Skia's FilterMode on load: the setup stub lacks it (__fixtures__/skiaHeadless.ts).
 jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
+jest.mock('../f10/googleImages', () => require('./__fixtures__/googleImages').googleImagesFixture());
 
 // B8-5b (the architect's B8 plan, F4 and "Contracts fixed now"): every capture plan in scripts/lab/capture-plans/, whichever
 // exist, is a valid plan whose every shot launches a lab scene with exactly that scene's probes, in arguments the lab
@@ -43,7 +45,7 @@ type Shot = {
  *  (on Android RN's reduced motion is a transition animator scale of 0; the harness sets every scale to animatorScale). */
 function shotFacts(shot: Shot): Expect {
   const facts = catalogueFacts(shot.scene);
-  if (!FIELD_SCENES[shot.scene]?.policy) return facts;
+  if (!FIELD_SCENES[shot.scene]?.policy && !shot.scene.startsWith('f10.')) return facts;
   return { ...facts, tier: resolveMotionTier({ reduceMotion: shot.device.animatorScale === 0, powerSave: shot.device.powerSave }) };
 }
 const load = (file: string) => JSON.parse(fs.readFileSync(path.join(PLANS_DIR, file), 'utf8')) as { id: string; shots: Shot[] };
@@ -79,6 +81,9 @@ function catalogueFacts(id: string): Expect {
     const tier = body[body.length - 1];
     if (body.length >= 2 && TIERS.includes(tier)) return { direction, face, hero: body.slice(0, -1).join('.'), tier };
   }
+  // G8: an F10 component scene (f10.<direction>.<face>.<item>.<script>) draws no field and no hero; its tier is the motion
+  // policy's on the device's settings (shotFacts), as a policy scene's is.
+  if (ok && group === 'f10' && Object.prototype.hasOwnProperty.call(F10_SCENES, id)) return { direction, face, hero: null, tier: null };
   throw new Error(`the catalogue states no facts for scene "${id}"`);
 }
 
@@ -98,12 +103,14 @@ describe('the catalogue\'s facts, by the plan\'s grammar', () => {
     // A storm scene draws FieldView at its case's tier (storm/stormScenes.ts), and READY says it (UI-241).
     ['storm.abyss.dark.first-full', { direction: 'abyss', face: 'dark', hero: null, tier: 'full' }],
     ['storm.abyss.dark.toggle-still', { direction: 'abyss', face: 'dark', hero: null, tier: 'still' }],
+    // An F10 component scene: no hero, and its tier comes from the shot's device state (shotFacts), as a policy scene's does.
+    ['f10.abyss.light.h05.hebrew', { direction: 'abyss', face: 'light', hero: null, tier: null }],
   ])('%s', (id, facts) => {
     expect(catalogueFacts(id)).toEqual(facts);
   });
 
   it.each(['witness.abyss.dark.extra', 'grain.abyss.dark.medium', 'grain.abyss.dark', 'grain.abyss.dark.still', 'cost.abyss.dark.full', 'cost.abyss.dusk.three.full',
-    'storm.abyss.dark', 'storm.abyss.dark.burst', 'storm.calm.dark.burst', 'near.abyss.dark.ne', 'field.abyss.dark.nowhere.full'])('states no facts for %s', (id) => {
+    'storm.abyss.dark', 'storm.abyss.dark.burst', 'f10.abyss.dark.c99.latin', 'f10.abyss.dark', 'storm.calm.dark.burst', 'near.abyss.dark.ne', 'field.abyss.dark.nowhere.full'])('states no facts for %s', (id) => {
     expect(() => catalogueFacts(id)).toThrow(new RegExp(`"${id.replace(/\./g, '\\.')}"`));
   });
 });
@@ -197,11 +204,11 @@ describe('the plans together measure the frame cap of every moving tier (UI-171,
 
 describe('the plans and the harness, against the lab', () => {
   it('the plans this branch ships are there (a plan another package adds later is checked once it exists)', () => {
-    expect(PLAN_FILES).toEqual(expect.arrayContaining(['smoke.json', 'v1-field.json']));
+    expect(PLAN_FILES).toEqual(expect.arrayContaining(['smoke.json', 'v1-field.json', 'f10-b1.json']));
   });
 
   // F10 G8: the fonts scenes draw no field, as smoke does; nor do the F10 parts scenes (LF3).
-  const FIELDLESS = (id: string) => id === 'smoke' || id.startsWith('fonts.') || id.startsWith('parts.');
+  const FIELDLESS = (id: string) => id === 'smoke' || id.startsWith('fonts.') || id.startsWith('parts.') || id.startsWith('f10.');
 
   it('every lab scene has a surface rule: a field scene is the field shader\'s, a fallback scene the fallback\'s, smoke, the fonts and the parts scenes nobody\'s', () => {
     for (const id of Object.keys(SCENES)) {

@@ -121,13 +121,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-22
 
 ### M07
-- task: `OPS-066` (TASKS)
-- title: Stage 0 Q2: scoped tsc and the full-project type ratchet (QA-043), the recorded test counts (QA-042), the QA-115 action-props scanner
-- branch: `test/s0-q2-tsc`
-- paths: `mobile/KokonadaHealth/scripts/tsc/**`, `mobile/KokonadaHealth/scripts/baselines/**`, `mobile/KokonadaHealth/src/testing/guards/tsProgram.ts`, `mobile/KokonadaHealth/src/testing/__tests__/tsProgram.test.ts`, `docs/design-v2/registry/QA-042.md`, `docs/design-v2/registry/QA-043.md`, `docs/design-v2/registry/QA-115.md`, `TASKS.md`
+- task: `own:v2-g8-lab` (own)
+- title: Design v2 PR-LAB and the G8 lab scenes for the F10 B1 components: LabRoot, the lab's launch-argument direction (RA-48), import-graph exclusion, one scene per control and chrome component, and the emulator capture set (UI-372, UI-411)
+- branch: `feat/v2-g8-lab`
+- paths: `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/android/app/src/lab/java/com/kokonadahealth/lab/DesignLabActivity.kt`, `mobile/KokonadaHealth/scripts/lab/assertLabExcluded.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertLabExcluded.test.ts`, `mobile/KokonadaHealth/scripts/lab/assertPagesBoundary.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertPagesBoundary.test.ts`, `mobile/KokonadaHealth/scripts/jest/__tests__/devPreviewExcluded.test.ts`, `mobile/KokonadaHealth/scripts/jest/__tests__/jestProjects.test.ts`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/scripts/lab/README.md`, `TASKS.md`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/lib/protocol.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/capture.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/harnessProtocol.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/captureSession.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10Plan.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-11-17
+- started: 2026-12-01
 
 ### M08
 - task: `own:v2-foundations` (own)
@@ -139,13 +139,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-28
 
 ### M09
-- task: `own:v2-f10-b1-controls` (own)
-- title: Design v2 F10 for B1, controls lane: Icon, Button, IconButton, Text, ScreenFrame, Announcer, Heading, Link, TextField, Checkbox, ReservedSlot, ProgressText and the DT-10 icon set (PR-F10-B1a)
-- branch: `feat/v2-f10-b1-controls`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/Icon/**`, `mobile/KokonadaHealth/src/design/v2/components/Button/**`, `mobile/KokonadaHealth/src/design/v2/components/IconButton/**`, `mobile/KokonadaHealth/src/design/v2/components/Text/**`, `mobile/KokonadaHealth/src/design/v2/components/ScreenFrame/**`, `mobile/KokonadaHealth/src/design/v2/components/Announcer/**`, `mobile/KokonadaHealth/src/design/v2/components/Heading/**`, `mobile/KokonadaHealth/src/design/v2/components/Link/**`, `mobile/KokonadaHealth/src/design/v2/components/TextField/**`, `mobile/KokonadaHealth/src/design/v2/components/Checkbox/**`, `mobile/KokonadaHealth/src/design/v2/components/ReservedSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressText/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/scripts/tokens/__tests__/freshness.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`
+- task: `own:v2-boot-contract` (own)
+- title: Design v2 B1 G7 boot contract C2: the local-first ignition in prodBootstrap (PR-BOOT)
+- branch: `feat/v2-boot-contract`
+- paths: `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/prodBootstrap.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.sessionEndBridge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthLane.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__tests__/shadow.completeSignInOwnership.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-12-01
 
 ### M10
 - task: `own:v2-f10-b1-chrome` (own)
@@ -166,13 +166,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-29
 
 ### M12
-- task: `own:v2-socket-contracts` (own)
-- title: Design v2 B1 G7 socket and playback contracts C4, C5, C6 (PR-SOCK; B2's C-P2-1 follows on the same files)
-- branch: `feat/v2-socket-contracts`
-- paths: `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackServices.ts`, `mobile/KokonadaHealth/src/experience/playback/__tests__/playbackServices.cover.test.ts`, `mobile/KokonadaHealth/src/experience/generate/generationStatusStore.ts`, `mobile/KokonadaHealth/src/experience/generate/__tests__/generationStatusStore.test.ts`, `mobile/KokonadaHealth/src/state/warm/ingestNoticeStore.ts`, `mobile/KokonadaHealth/src/state/warm/__tests__/ingestNoticeStore.test.ts`, `mobile/KokonadaHealth/src/testing/stores.ts`, `mobile/KokonadaHealth/src/testing/__tests__/stores.test.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.tokenlessConnect.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketStaleToken.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketListenerParity.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReplaceFor.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/socket.test.ts`, `mobile/KokonadaHealth/src/state/warm/warmStore.ts`, `mobile/KokonadaHealth/src/state/warm/__tests__/warmStore.test.ts`, `TASKS.md`
+- task: `own:v2-f10-b2` (own)
+- title: Design v2 F10 for B2: CoverArt, AttributionSlot, LinkBack, TrackMeta, TrackRow, Transport, ProgressTrack, SourceTag, NowPlayingStrip, MedicalDisclaimer, NumberText, EmptyState, Toggle, RadioGroup, ListRow, and C-P2-5's ctaState pin (PR-F10-B2)
+- branch: `feat/v2-f10-b2`
+- paths: `mobile/KokonadaHealth/src/design/v2/components/CoverArt/**`, `mobile/KokonadaHealth/src/design/v2/components/AttributionSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/LinkBack/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackMeta/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackRow/**`, `mobile/KokonadaHealth/src/design/v2/components/Transport/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressTrack/**`, `mobile/KokonadaHealth/src/design/v2/components/SourceTag/**`, `mobile/KokonadaHealth/src/design/v2/components/NowPlayingStrip/**`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/v2/components/NumberText/**`, `mobile/KokonadaHealth/src/design/v2/components/EmptyState/**`, `mobile/KokonadaHealth/src/design/v2/components/Toggle/**`, `mobile/KokonadaHealth/src/design/v2/components/RadioGroup/**`, `mobile/KokonadaHealth/src/design/v2/components/ListRow/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/assets/brand/spotify/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-29
+- started: 2026-12-01
 
 ## Bedrack
 

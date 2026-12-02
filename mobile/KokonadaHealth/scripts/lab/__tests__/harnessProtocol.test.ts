@@ -112,6 +112,21 @@ describe('checkReady', () => {
     expect(checkReady({ ...ready, isRTL: undefined }, { sentinel: 'S', scene: 'smoke', probes: [] }).join()).toMatch(/isRTL undefined/);
   });
 
+  // RA-48 (X-LTR A): a shot that asks for dir ltr needs a READY laid out left to right, and one that asks for rtl (or names
+  // none, F-13) needs right to left; READY must also echo the direction the shot asked for, so a lab that ignored the
+  // extra cannot pass on a device that happens to lay out the asked way.
+  it('fails a READY whose direction is not the one the shot asked for (RA-48)', () => {
+    const ltr = { ...ready, isRTL: false, dir: 'ltr' };
+    expect(checkReady(ltr, { sentinel: 'S', scene: 'smoke', probes: [], dir: 'ltr' })).toEqual([]);
+    expect(checkReady({ ...ready, dir: 'rtl' }, { sentinel: 'S', scene: 'smoke', probes: [], dir: 'rtl' })).toEqual([]);
+    expect(checkReady({ ...ltr, isRTL: true }, { sentinel: 'S', scene: 'smoke', probes: [], dir: 'ltr' }).join())
+      .toMatch(/isRTL true.*asked for dir ltr/);
+    expect(checkReady({ ...ready, isRTL: false, dir: 'rtl' }, { sentinel: 'S', scene: 'smoke', probes: [], dir: 'rtl' }).join())
+      .toMatch(/isRTL false.*asked for dir rtl/);
+    expect(checkReady({ ...ready, isRTL: false, dir: null }, { sentinel: 'S', scene: 'smoke', probes: [], dir: 'ltr' }).join())
+      .toMatch(/READY says dir null.*asked for dir ltr/);
+  });
+
   it('fails a READY whose font scale is more than 0.01 from the scale the harness set (the setting did not take effect)', () => {
     const at = (fontScale: unknown) => checkReady({ ...ready, fontScale }, { sentinel: 'S', scene: 'smoke', probes: [], fontScale: 1.3 });
     expect(at(1.3)).toEqual([]);
