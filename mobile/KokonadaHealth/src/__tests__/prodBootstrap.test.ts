@@ -640,6 +640,25 @@ describe.each(IGNITIONS)('prodBootstrap — the health-read gate and the interim
     expect(mockEvents.filter((e) => e === 'abandonPendingHeart')).toHaveLength(1);
   });
 
+  // The boot never throws (H2, C2): a wiring step that throws (an AppState that cannot subscribe) leaves the
+  // boot running and the demand off, since an unreadable foreground is not the foreground.
+  it('a wiring step that throws never breaks the boot, and the demand stays off', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    // After load(): it resets the module registry, and with it the react-native mock.
+    require('react-native').AppState.addEventListener.mockImplementationOnce(() => { throw new Error('no AppState'); });
+    mockHc.granted = [HC_GRANT];
+    backend.consent = CURRENT;
+    await expect(w.boot()).resolves.toBeUndefined();
+    await settle();
+    expect(hits('/api/consent/status')).toBe(1); // the lane still started
+    mockAppState.current = 'unknown-state';
+    liveOn('foreground');
+    mockAppState.current = 'background';
+    await settle();
+    expect(w.healthLane.pushDemand()).toBe(false);
+  });
+
   it('a condition dropping while sending stops the sends at once', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
     const { FALLBACK_INTERVAL_MS } = require('../health/restFallback');

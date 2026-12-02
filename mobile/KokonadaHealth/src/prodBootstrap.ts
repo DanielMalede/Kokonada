@@ -62,7 +62,7 @@ function makeColdPersistence(): ColdPersistenceLike {
 let healthBootWired = false;
 const interimDemand = createInterimPushDemand({
   liveMode: () => liveModeStore.getState().liveMode,
-  appActive: () => AppState.currentState === 'active',
+  appActive: () => AppState?.currentState === 'active',
   availabilityReady: () => playerStatusStore.getState().status === 'connected',
   trackLoaded: () => nowPlayingStore.getState().track != null,
   playing: () => nowPlayingStore.getState().isPlaying === true,
@@ -78,23 +78,30 @@ function syncPushDemand(): void {
   healthLane.setPushDemand(interimDemand.current());
 }
 
+// The boot never throws (H2, C2): each wiring step is guarded on its own, so one that fails (an AppState
+// that cannot subscribe) leaves the others wired and the boot running. A step that failed leaves the demand
+// off where it reads (an unreadable foreground is not the foreground), never on.
+function guarded(step: () => void): void {
+  try { step(); } catch { /* the boot goes on; the demand fails closed */ }
+}
+
 function wireHealthBoot(s: SecureStore | null): void {
-  configureHealthReadGate({ kv: s ? { getString: (k: string) => s.getItem(k) } : null });
+  guarded(() => configureHealthReadGate({ kv: s ? { getString: (k: string) => s.getItem(k) } : null }));
   if (!healthBootWired) {
     healthBootWired = true;
-    liveModeStore.subscribe((now, before) => {
+    guarded(() => liveModeStore.subscribe((now, before) => {
       if (now.liveMode !== before.liveMode) interimDemand.recordLiveChoice(now.liveMode);
       syncPushDemand();
-    });
-    AppState.addEventListener('change', syncPushDemand);
-    playerStatusStore.subscribe(syncPushDemand);
-    nowPlayingStore.subscribe(syncPushDemand);
-    currentUserStore.subscribe(syncPushDemand);
+    }));
+    guarded(() => AppState.addEventListener('change', syncPushDemand));
+    guarded(() => playerStatusStore.subscribe(syncPushDemand));
+    guarded(() => nowPlayingStore.subscribe(syncPushDemand));
+    guarded(() => currentUserStore.subscribe(syncPushDemand));
     // MB-332 (C-P2-4): a `closed` verdict (withdrawn, stale, no opt-in) drops the socket's pending heart
     // request, so no reconnect or building retry re-sends a heart rate after the grant is gone.
-    healthLane.subscribe((v) => { if (v.state === 'closed') kokoSocket.abandonPendingHeart(); });
+    guarded(() => healthLane.subscribe((v) => { if (v.state === 'closed') kokoSocket.abandonPendingHeart(); }));
   }
-  syncPushDemand();
+  guarded(syncPushDemand);
 }
 
 // MB-230: the sync's KV deletes the old device-wide keys.
