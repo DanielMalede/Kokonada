@@ -2,6 +2,9 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { LAB_EVENTS, LAB_PROPS } from '../LabRoot';
+import { parseLabArgs } from '../params';
+
+const LAB_DIR_EXTRA = 'dir';
 // SCENES reaches FieldView, whose fieldImage.tsx reads Skia's FilterMode on load: the setup stub lacks it (__fixtures__/skiaHeadless.ts).
 jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
 
@@ -49,11 +52,22 @@ describe('the lab activity and the lab runtime use the same names', () => {
     expect(ready.slice(0, ready.indexOf('}'))).toContain('emitPowerSave()');
   });
 
-  it('forces right-to-left before React starts (before super.onCreate), as F-13 requires', () => {
-    const onCreate = code.slice(code.indexOf('override fun onCreate'));
-    const force = onCreate.indexOf('forceRTL(this, true)');
+  // F-13 and RA-48 (X-LTR A, DEC-195): the direction is set before React starts (before super.onCreate), from the launch's
+  // `dir` extra, the key params.ts takes; anything but "ltr" keeps the right-to-left default, and JS refuses a value that
+  // is neither. Left to right also stops allowing RTL, so a device in an RTL locale cannot turn it back.
+  it('sets the direction from the dir extra before React starts (before super.onCreate)', () => {
+    const onCreate = code.slice(code.indexOf('override fun onCreate'), code.indexOf('override fun onDestroy'));
+    const read = onCreate.indexOf(`getStringExtra("${LAB_DIR_EXTRA}")`);
     const superCall = onCreate.indexOf('super.onCreate(');
-    expect(force).toBeGreaterThan(-1);
-    expect(superCall).toBeGreaterThan(force);
+    expect(read).toBeGreaterThan(-1);
+    expect(onCreate.indexOf('allowRTL(this, rtl)')).toBeGreaterThan(read);
+    expect(onCreate.indexOf('forceRTL(this, rtl)')).toBeGreaterThan(read);
+    expect(superCall).toBeGreaterThan(onCreate.indexOf('forceRTL(this, rtl)'));
+    expect(onCreate).toMatch(/val rtl = intent\?\.getStringExtra\("dir"\) != "ltr"/);
+  });
+
+  it('the dir extra the activity reads is a launch key params.ts accepts', () => {
+    expect(parseLabArgs({ run: 'r', scene: 'smoke', clock: 'realtime', [LAB_DIR_EXTRA]: 'ltr' }, [], { smoke: { periodMs: 1 } }))
+      .toMatchObject({ ok: true, params: { dir: 'ltr' } });
   });
 });

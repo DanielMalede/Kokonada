@@ -12,7 +12,8 @@
 
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text } from 'react-native';
-import { mountedLive, type Tap } from '../../field/placementLedger.ts';
+import { modeFor } from '../../field/fieldDriver.ts';
+import { admittedLive, emptyLedger, ledgerConfig, mountedLive, needsFrames, reconcile, stillLive, type Ledger, type Tap } from '../../field/placementLedger.ts';
 import type { MotionTier } from '../../motion/useMotionPolicy.ts';
 import { useTokens, type Tokens } from '../../tokens/useTokens.ts';
 import { fontFace } from '../../typeface/faces.ts';
@@ -99,13 +100,30 @@ export function CommitCTA({ machine, label, script, onCommit, tier, busy = false
  * fresh ledger gives them). A new direction or face is a remount of FieldView with a fresh ledger (F8), so the machine
  * starts again from mountedLive of the taps at that moment, in the render that sees the change, so no frame shows the
  * old one. `start` takes onStart's shape and keeps its identity, so a page binds `onStart={cta.start}` directly.
+ *
+ * The store's count is read from `taps` in the render that carries it (C-P2-5, RA-58b), never only from an effect: a
+ * FieldView drawing its fallback runs its ledger on JS in its own effect, which React runs before the page's, so a
+ * first placement's start reached a machine that still counted 0 taps and was dropped. `store` stays for a caller
+ * that tells the count itself; telling the same count again changes nothing.
+ *
+ * fieldOff (C-P2-5): the page mounts no FieldView, so nothing else admits a start. The hook then runs the field's own
+ * ledger on JS (placementLedger's reconcile, as FieldView's fallback runs it): one step at each change of the taps or
+ * the tier, then one per animation frame only while the ledger needs frames, none at rest. Its starts keep the field's
+ * spacing (motion.settle apart) and reach the machine as FieldView's do (admittedLive, then stillLive). Turning the
+ * field off or on is a fresh ledger on either side, so the machine starts again from mountedLive, as at a remount.
  */
-export function useCtaMachine(paint: CtaPaint, tier: MotionTier, taps: readonly Tap[]) {
-  const made = (p: CtaPaint) => ({ machine: ctaInitial(p, mountedLive(taps), taps.length, now()), id: p.id, face: p.face });
+export function useCtaMachine(paint: CtaPaint, tier: MotionTier, taps: readonly Tap[], fieldOff = false) {
+  const made = (p: CtaPaint) => ({ machine: ctaInitial(p, mountedLive(taps), taps.length, now()), id: p.id, face: p.face, fieldOff, count: taps.length });
   const [held, setHeld] = useState(() => made(paint));
   let current = held;
-  if (held.id !== paint.id || held.face !== paint.face) {
+  if (held.id !== paint.id || held.face !== paint.face || held.fieldOff !== fieldOff) {
     current = made(paint);
+    setHeld(current);
+  } else if (held.count !== taps.length) {
+    // A count the machine already heard (through store) changes nothing; any other is the store's event.
+    const mode: CtaMode = tier === 'still' ? 'reduced' : 'settle';
+    const machine = held.machine.taps === taps.length ? held.machine : ctaReduce(held.machine, { kind: 'store', taps: taps.length }, now(), mode, paint);
+    current = { ...held, count: taps.length, machine };
     setHeld(current);
   }
   const context = useRef({ paint, mode: (tier === 'still' ? 'reduced' : 'settle') as CtaMode });
@@ -118,6 +136,38 @@ export function useCtaMachine(paint: CtaPaint, tier: MotionTier, taps: readonly 
     const t = now();
     setHeld((h) => ({ ...h, machine: ctaReduce(h.machine, { kind: 'start', live }, t, context.current.mode, context.current.paint) }));
   }, []);
+
+  // fieldOff: the field's ledger on JS, keyed like FieldView (direction and face). It lives only while the field is off:
+  // a render with the field on drops it, so turning the field off again starts a fresh ledger whose first input is a
+  // reset (mountedLive's ids), never a start against taps it saw before (RA-1).
+  const ledgerKey = `${paint.id}|${paint.face}`;
+  const ledger = useRef<{ key: string; ledger: Ledger; seq: number; taps: readonly Tap[] } | null>(null);
+  if (!fieldOff) ledger.current = null;
+  else if (ledger.current === null || ledger.current.key !== ledgerKey) {
+    ledger.current = { key: ledgerKey, ledger: emptyLedger(ledgerConfig(paint.id, [], { radiusPx: 1, pxPerDp: 1 })), seq: 0, taps };
+  }
+  useEffect(() => {
+    const own = ledger.current;
+    if (!fieldOff || own === null) return undefined;
+    if (own.taps !== taps) {
+      own.taps = taps;
+      own.seq += 1;
+    }
+    let handle: ReturnType<typeof requestAnimationFrame> | null = null;
+    const step = () => {
+      handle = null;
+      const prev = own.ledger;
+      const next = reconcile(prev, { seq: own.seq, taps: own.taps }, now(), modeFor(tier));
+      own.ledger = next;
+      if (next.starts > prev.starts) start(next.admitted, stillLive(admittedLive(next), own.taps));
+      if (needsFrames(next)) handle = requestAnimationFrame(step);
+    };
+    step();
+    return () => {
+      if (handle !== null) cancelAnimationFrame(handle);
+    };
+  }, [fieldOff, taps, tier, ledgerKey, start]);
+
   return { machine: current.machine, store, start };
 }
 

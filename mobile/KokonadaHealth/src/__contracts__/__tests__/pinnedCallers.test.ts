@@ -24,9 +24,11 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // listed the F10 controls lane's 15 uncalled pins under UI-370; 259: own:v2-f10-b1-chrome (#329), stacked on #326's 244, listed
 // the chrome-and-legal lane's 15 uncalled pins under UI-410; 260: #337 listed C8's createAccountOnboarding under MB-310; 263: #336 listed the B2
 // playback contracts' three uncalled pins, coverFailureCommand, createMoreLikeThis and openSpotifyStoreListingAlone, under
-// MB-301, until the PlaybackPort adapters call them; 264: #332 listed C2's two uncalled ignition exports, startAppLocalFirst
-// under MB-290 and completeSignIn under MB-291, and removed getSessionUid, which prodBootstrap now calls).
-const DEAD_LIST_CEILING = 264;
+// MB-301, until the PlaybackPort adapters call them; 282: own:v2-f10-b2 (#333) listed the B2 lane's 19 uncalled pins under UI-450:
+// its fifteen components and attributionGeometry, formatClock, progressFraction and toggleTravel; 283: #332 listed C2's two
+// uncalled ignition exports, startAppLocalFirst under MB-290 and completeSignIn under MB-291, and removed getSessionUid,
+// which prodBootstrap now calls).
+const DEAD_LIST_CEILING = 283;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;

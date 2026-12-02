@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-  barePackages, importClosure, labClosureViolations, labImporters, labModules, labPackageViolations, LAB_SHARED_MODULES,
+  barePackages, importClosure, labClosureViolations, labImporters, labModules, labPackageViolations, LAB_SHARED_MODULES, LAB_B1_MODULES, LAB_PACKAGES,
   moduleSpecifiers, packageViolationsInSource,
 } from '../../../../scripts/lab/importGraph.mjs';
 
@@ -118,6 +118,69 @@ describe('the lab reaches only what F-4 allows (deny by default)', () => {
     const closures = ['src/experience/wheel/wheelGeometry.ts', 'src/design/v2FaceSources.ts'].flatMap((f) => importClosure(path.join(APP, f)).map(rel));
     expect([...new Set(closures)].filter(outsideV2).sort()).toEqual([...LAB_SHARED_MODULES].sort());
     expect(LAB_SHARED_MODULES).toEqual(expect.arrayContaining(['src/design/v2FaceSources.ts', 'assets/fonts/Heebo-Regular.ttf', 'assets/fonts/Bellefair-Regular.ttf']));
+  });
+});
+
+// F-4 widened for B1 (P1 charter §0.2 (Y, P0); X1-B, DEC-195): before any B1 lab capture the lab may also reach the batch
+// pages, the two copy catalogs, the legal links, the auth error codes, the type-only app ports, the pre-approved Google
+// sign-in images, and P1's navigation packages. Each class is pinned by name and each sits beside a planted file of the
+// same neighbourhood that stays denied: the health config, the legal copy and the bundled legal documents, the adapters,
+// the auth session, a third catalog, a test file under a page, any other brand image, and the health, Bluetooth, auth and
+// Spotify packages.
+describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
+  const at = (files: string[]) => labClosureViolations(APP, files.map((f) => path.join(APP, f)));
+
+  it.each([
+    ['a batch page', 'src/pages/P1/navigation/contract.ts', 'src/pages/P1/navigation/__tests__/contract.test.ts'],
+    ['a page lab-adjacent folder at any depth', 'src/pages/P10/model/stepModel.ts', 'src/pages.ts'],
+    ['the English catalog', 'src/i18n/catalog.en.ts', 'src/i18n/catalog.fr.ts'],
+    ['the Hebrew catalog', 'src/i18n/catalog.he.ts', 'src/i18n/__tests__/catalogs.test.ts'],
+    ['the legal links', 'src/legal/legalLinks.ts', 'src/legal/legalCopy.ts'],
+    ['the legal links, never the bundled documents', 'src/legal/legalLinks.ts', 'src/legal/documents/privacy.en.ts'],
+    ['the auth error codes', 'src/auth/authErrors.ts', 'src/auth/authSession.ts'],
+    ['a type-only app port', 'src/app/ports/shell.ts', 'src/app/adapters/shellAdapter.ts'],
+    // RA-2 (#335 audit at 958c8fb): never a test, a mock or a fixture beside a page or a port.
+    ['a page, never a test beside it', 'src/pages/P1/navigation/contract.ts', 'src/pages/P1/navigation/contract.test.ts'],
+    ['a page, never its mocks', 'src/pages/P1/navigation/contract.ts', 'src/pages/P1/__mocks__/contract.ts'],
+    ['a port, never a test beside it', 'src/app/ports/shell.ts', 'src/app/ports/shell.test.ts'],
+    ['a type-only app port, never a port test', 'src/app/ports/signIn.ts', 'src/app/ports/__tests__/ports.test.ts'],
+    ['a pre-approved Google image', 'assets/brand/google/google_signin_pill_dark@3x.png', 'assets/brand/spotify/logo.png'],
+    ['a pre-approved Google image, never another file there', 'assets/brand/google/google_signin_pill_light.png', 'assets/brand/google/README.md'],
+  ])('%s is allowed, and its planted neighbour is not', (_label, allowed, planted) => {
+    expect(at([allowed])).toEqual([]);
+    expect(at([allowed, planted])).toEqual([planted]);
+  });
+
+  it('the health config stays denied whatever else is allowed (the lab build premise)', () => {
+    expect(at(['src/health/config.ts', ...LAB_B1_MODULES.exact])).toEqual(['src/health/config.ts']);
+  });
+
+  it('the exact B1 modules are the files that exist, so a rename fails here, not silently', () => {
+    for (const f of LAB_B1_MODULES.exact) expect(fs.existsSync(path.join(APP, f))).toBe(true);
+    expect([...LAB_B1_MODULES.exact].sort()).toEqual(['src/auth/authErrors.ts', 'src/i18n/catalog.en.ts', 'src/i18n/catalog.he.ts', 'src/legal/legalLinks.ts']);
+  });
+
+  it('each exact module reaches nothing outside v2 and the allowed classes (its closure is clean)', () => {
+    const closure = LAB_B1_MODULES.exact.flatMap((f: string) => importClosure(path.join(APP, f)));
+    expect(labClosureViolations(APP, closure)).toEqual([]);
+    expect(labPackageViolations(closure)).toEqual([]);
+  });
+
+  it("P1's navigation packages are allowed; health, Bluetooth, auth and Spotify stay planted denials", () => {
+    const source = [
+      "import { NavigationContainer } from '@react-navigation/native';",
+      "import { createNativeStackNavigator } from '@react-navigation/native-stack';",
+      "import { enableScreens } from 'react-native-screens';",
+      "import { initialize } from 'react-native-health-connect';",
+      "import { BleManager } from 'react-native-ble-plx';",
+      "import { GoogleSignin } from '@react-native-google-signin/google-signin';",
+      "import { SpotifyRemote } from '@kokonada/spotify-remote';",
+      "import { x } from 'react-navigation-shim';",
+    ].join('\n');
+    expect(packageViolationsInSource(source, 'planted.ts')).toEqual([
+      'react-native-health-connect', 'react-native-ble-plx', '@react-native-google-signin/google-signin', '@kokonada/spotify-remote', 'react-navigation-shim',
+    ]);
+    expect(LAB_PACKAGES).toEqual(expect.arrayContaining(['@react-navigation/*', 'react-native-screens']));
   });
 });
 
