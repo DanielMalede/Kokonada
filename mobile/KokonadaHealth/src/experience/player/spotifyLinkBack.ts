@@ -82,3 +82,18 @@ export async function openSpotifyStoreListing(uri: string | null): Promise<void>
     /* best-effort — never throw into the UI */
   }
 }
+
+// (C-P3-1, RA-101; fork P3-H A) GET SPOTIFY FREE with no item on screen: P2's notInstalled notice and P3's
+// no-set EmptyState, through PlaybackPort.openStoreListing(). The same listing, item-free, with no parameter
+// (ruling 111): the Play Store app first, then the Play web page. openSpotifyStoreListing above is unchanged.
+export async function openSpotifyStoreListingAlone(): Promise<void> {
+  try {
+    if (Platform.OS === 'ios') {
+      await Linking.openURL(SPOTIFY_APP_STORE);
+      return;
+    }
+    await Linking.openURL(SPOTIFY_PLAY_STORE_APP).catch(() => Linking.openURL(SPOTIFY_PLAY_STORE_WEB));
+  } catch {
+    /* best-effort — never throw into the UI */
+  }
+}

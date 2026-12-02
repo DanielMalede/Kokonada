@@ -7,13 +7,13 @@ import { playerStatusStore } from '../player/playerStatusStore';
 import { store, warmStore } from '../../state/store';
 import { PlaybackOrchestrator, type PlaybackSocket } from './playbackOrchestrator';
 import { nowPlayingStore } from './nowPlayingStore';
+import { setAimsStore } from './setAimsStore';
 import { reportPlaybackFailure } from './playbackFailureReporter';
 import { CoverArtResolver } from './coverArtResolver';
 import { playbackErrorStore } from './playbackErrorStore';
 import { generationStatusStore } from '../generate/generationStatusStore';
 import { liveModeStore } from '../generate/liveModeStore';
 import { ingestNoticeStore } from '../../state/warm/ingestNoticeStore';
-import { fireHaptic } from '../../design/haptics';
 
 // App-level bootstrap: constructs the session → socket → player → orchestrator
 // graph and wires them together. This is the on-device glue; every component it
@@ -28,10 +28,18 @@ export { authSession };
 // what is audible), resolved client-side to a local file — NOT from the queue and NOT via
 // the Web API (which 403s in Dev Mode). Fire-and-forget, deduped per (image, track), and
 // stored with the track URI it was reported with (HX-4 M3).
+// (C-P3-3, RA-71) A failed fetch is retried on a bounded, jittered backoff; the status reaches the store.
+// The pause after the cap is the Spotify adapter's alone (coverFailureCommand, RA-98); nothing here pauses.
 const coverResolver = new CoverArtResolver({
   getTrackImage: (imageUri) => spotifyRemoteAdapter.getTrackImage!(imageUri),
   setCover: (coverUri, trackUri) => nowPlayingStore.getState().setCover(coverUri, trackUri),
+  onStatus: (status, trackUri, reason) => nowPlayingStore.getState().setCoverStatus(status, trackUri, reason),
+  retry: { maxRetries: 3, baseMs: 800 },
 });
+
+// (C-P3-3, RA-79) positionAt is monotonic: performance.now() never steps with the wall clock.
+const monotonicNow = (): number =>
+  (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
 
 export const player = new SpotifyPlayerController({
   remote: spotifyRemoteAdapter,
@@ -49,6 +57,7 @@ export const player = new SpotifyPlayerController({
   // `orchestrator` is declared below — the closure resolves at event time, well after init.
   onRemoteState: (s) => {
     orchestrator.syncToRemote(s.uri, s.isPaused, s.positionMs, s.durationMs);
+    nowPlayingStore.getState().setPosition(s.uri, s.positionMs, s.durationMs, monotonicNow());
     // Resolve the current track's cover off the playback path (deduped per track change),
     // paired with the track URI from this same PlayerState.
     coverResolver.onImageUri(s.imageUri ?? null, s.uri);
@@ -67,7 +76,8 @@ export const kokoSocket = new KokonadaSocket({
     const e = store.getState().emotion;
     return { taps: e.taps, textPrompt: e.textPrompt, activity: e.activity };
   },
-  onPlaylist: (payload) => { generationStatusStore.getState().settle(); playbackErrorStore.getState().clear(); fireHaptic('success'); void orchestrator.handlePlaylist(payload); },
+  // (C-P3-2, RA-55; R2, P2-I A; RA-120) No haptic on any playlist_ready: the commit haptic is SessionPort's own.
+  onPlaylist: (payload) => { generationStatusStore.getState().settle(); playbackErrorStore.getState().clear(); void orchestrator.handlePlaylist(payload); },
   // C4: the socket records the epoch it opened under. C5 (B1 P1 charter:291): it reports an end only for
   // that session, and the clear is scoped to it, so an end the session already ran is not run again and a
   // newer session (a sign-in meanwhile) is never touched. A missing token is not an end (RA-7).
@@ -112,6 +122,8 @@ export const orchestrator = new PlaybackOrchestrator({
   // Self-heal: when a discovery track fails to play on device, tell the backend to null its
   // stale cached URI. Fire-and-forget, deduped per session; only fires for a real recordingKey.
   onPlaybackFailed: (recordingKey) => reportPlaybackFailure(recordingKey),
+  // (C-P4-2) The aims follow exactly the set that loads: replaced on a new set, cleared on clear().
+  onSet: (set) => { if (set) setAimsStore.getState().replace(set.aims ?? null); else setAimsStore.getState().clear(); },
 });
 
 // Called once at app entry (after login). Restores the session, connects the socket
