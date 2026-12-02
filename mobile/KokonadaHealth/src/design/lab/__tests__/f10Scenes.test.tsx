@@ -3,7 +3,7 @@ import * as path from 'path';
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import * as V2 from '../../v2/components';
-import { F10_ITEMS, F10_PRE_334, F10_SCRIPTS, f10Scene, f10SceneId } from '../f10/f10Ids';
+import { F10_ITEMS, F10_PRE_334, F10_SCRIPTS, f10Scene, f10SceneId, type F10Item } from '../f10/f10Ids';
 import { ProbeRegistry } from '../probe/Probe';
 import { SCENE_GROUPS, SCENE_GROUP_FACES, SCENES } from '../scenes';
 import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../scenes/FieldScene';
@@ -85,17 +85,35 @@ describe('the F10 scene group', () => {
     }
   });
 
-  it.each([
+  // RA-3 (the #335 audit at 958c8fb): every body that hands the policy tier down hands that tier, never a literal, to every
+  // v2 component that takes one; READY's tier is F10Stage's, so only this pin keeps a -lm or -db shot from drawing at full.
+  const TIER_ITEMS = ['c02', 'c08', 'c10', 'c12', 'h01', 'h02', 'h03', 'h04', 'h05', 'h07', 'h11', 'h12', 'h13'];
+  const V2_TYPES = new Set<unknown>(Object.values(V2));
+  const tiered = (tree: ReactTestRenderer.ReactTestRenderer) => tree.root.findAll((n) => V2_TYPES.has(n.type) && 'tier' in n.props);
+
+  it('the items whose bodies hand the tier down are exactly these', async () => {
+    const found: string[] = [];
+    for (const { id } of F10_ITEMS) {
+      const { tree } = await mount(f10SceneId('dark', id, 'latin'));
+      if (tiered(tree).length > 0) found.push(id);
+      act(() => tree.unmount());
+    }
+    expect(found).toEqual(TIER_ITEMS);
+  });
+
+  describe.each([
     ['full', false, false],
     ['low', false, true],
     ['still', true, false],
-  ])('reports the %s tier the policy gave, and hands it to the components', async (tier, reduce, saver) => {
-    const { tree, facts } = await mount(f10SceneId('dark', 'c02', 'latin'), ports(reduce, saver));
-    expect(facts[facts.length - 1]).toEqual({ tier });
-    const buttons = tree.root.findAllByType(V2.Button);
-    expect(buttons.length).toBeGreaterThan(0);
-    for (const b of buttons) expect(b.props.tier).toBe(tier);
-    act(() => tree.unmount());
+  ])('at the %s tier the policy gave', (tier, reduce, saver) => {
+    it.each(TIER_ITEMS)('%s reports it and hands it to every v2 component that takes a tier', async (item) => {
+      const { tree, facts } = await mount(f10SceneId('dark', item as F10Item, 'latin'), ports(reduce, saver));
+      expect(facts[facts.length - 1]).toEqual({ tier });
+      const nodes = tiered(tree);
+      expect(nodes.length).toBeGreaterThan(0);
+      for (const n of nodes) expect([String((n.type as { name?: string }).name), n.props.tier]).toEqual([String((n.type as { name?: string }).name), tier]);
+      act(() => tree.unmount());
+    });
   });
 
   // The first G8 capture (686c17a) showed C01 drawing its m · primary row twice: once in the sizes, once in the tones.
