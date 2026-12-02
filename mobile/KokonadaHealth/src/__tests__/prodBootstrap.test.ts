@@ -13,8 +13,16 @@ export {};
 // stateful fake `fetch` that answers by path and logs every request, so the assertions are about
 // what actually leaves the device — and in what order, and on which credential.
 
+const mockAppState = { current: 'active' as string, listeners: new Set<(state: string) => void>() };
 jest.mock('react-native', () => ({
   Platform: { OS: 'android', Version: 31 },
+  AppState: {
+    get currentState() { return mockAppState.current; },
+    addEventListener: jest.fn((_type: string, fn: (state: string) => void) => {
+      mockAppState.listeners.add(fn);
+      return { remove: () => { mockAppState.listeners.delete(fn); } };
+    }),
+  },
   PermissionsAndroid: {
     PERMISSIONS: { BLUETOOTH_SCAN: 'scan', BLUETOOTH_CONNECT: 'connect', ACCESS_FINE_LOCATION: 'loc' },
     RESULTS: { GRANTED: 'granted', DENIED: 'denied' },
@@ -145,6 +153,30 @@ const linkedDisk = (links: Record<string, 'on' | 'off'>) => {
 
 let lane: { stop: () => Promise<void> } | null = null;
 
+// MB-330, DEC-194 items 155, 162 and 165: the interim push demand holds only while ALL of these hold at once:
+// the foreground, the signed-in account's own Live choice (the toggle moved while it was signed in), v1's
+// player status 'connected', a track loaded, and playback not paused. Each helper below moves one of them
+// through the real store the composition root reads.
+const conditions = {
+  foreground: (on: boolean) => {
+    mockAppState.current = on ? 'active' : 'background';
+    for (const l of [...mockAppState.listeners]) l(mockAppState.current);
+  },
+  ownLive: (on: boolean) => { require('../experience/generate/liveModeStore').liveModeStore.getState().setLiveMode(on); },
+  connected: (on: boolean) => { require('../experience/player/playerStatusStore').playerStatusStore.getState().set(on ? 'connected' : 'connecting'); },
+  trackLoaded: (on: boolean) => {
+    const np = require('../experience/playback/nowPlayingStore').nowPlayingStore;
+    np.getState().set({ track: on ? { id: 'trk-1', title: 'T', artist: 'A' } : null, isPlaying: np.getState().isPlaying });
+  },
+  playing: (on: boolean) => {
+    const np = require('../experience/playback/nowPlayingStore').nowPlayingStore;
+    np.getState().set({ track: np.getState().track, isPlaying: on });
+  },
+} as const;
+type Condition = keyof typeof conditions;
+const CONDITIONS = Object.keys(conditions) as Condition[];
+const liveOn = (except?: Condition) => { for (const c of CONDITIONS) conditions[c](c !== except); };
+
 // Fresh module graph per test (or per simulated process): prodBootstrap holds singletons (session,
 // current user, stores, lane). The Keychain and the encrypted disk carry over, as they do on a phone.
 // signedIn 'as-left': the session slot is whatever the previous process left in the Keychain.
@@ -232,6 +264,8 @@ function load(opts: { signedIn: boolean | 'as-left'; ignition?: IgnitionName; ui
 
 beforeEach(() => {
   installFakeBackend();
+  mockAppState.current = 'active';
+  mockAppState.listeners.clear();
   mockSecure = null;
   mockEvents.length = 0;
   mockHc.granted = [];
@@ -321,16 +355,21 @@ describe.each(IGNITIONS)('prodBootstrap — the health lane at boot and sign-in 
     expect(healthLane.status()).toBe('idle');
   });
 
-  it('signed-in, linked here + a current grant: one consent read, one whr_ mint, then the boot sync — never a prompt', async () => {
+  it('signed-in, linked here + a current grant: one consent read, the boot sync, and NO whr_ mint until a push is demanded (item 124) — never a prompt', async () => {
     mockSecure = linkedDisk({ [U1]: 'on' });
     const { boot, syncMedicalProfile, requestMultiple, healthLane } = load({ signedIn: true, ignition: ign, uid: U1 });
     mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
     backend.consent = { granted: true, staleVersion: false };
     await boot();
     await settle();
     expect(hits('/api/consent/status')).toBe(1);
-    expect(hits('/api/integrations/watch/token')).toBe(1);
+    expect(hits('/api/integrations/watch/token')).toBe(0);
     expect(healthLane.status()).toBe('running');
+    liveOn();
+    await settle();
+    expect(hits('/api/integrations/watch/token')).toBe(1); // lazily, at the first allowed push
+    expect(hits('/api/integrations/watch/hr')).toBe(1);
     expect(syncMedicalProfile).toHaveBeenCalledTimes(1);
     // The sync reads and uploads Art.9 data, so it waits for the gate's answer.
     expect(mockEvents.indexOf('hc-sync')).toBeGreaterThan(mockEvents.indexOf('GET /api/consent/status'));
@@ -365,17 +404,21 @@ describe.each(IGNITIONS)('prodBootstrap — the health lane at boot and sign-in 
     expect(syncMedicalProfile).toHaveBeenCalledTimes(1);
   });
 
-  it('a sign-in, linked here + a current grant: starts the lane once (one consent read, one mint)', async () => {
+  it('a sign-in, linked here + a current grant: starts the lane once (one consent read), and mints only once the account turns Live on', async () => {
     mockSecure = linkedDisk({ [U1]: 'on' });
     const { boot, healthLane, signIn } = load({ signedIn: false, ignition: ign });
     mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
     backend.consent = { granted: true, staleVersion: false };
     await boot();
     await signIn(U1);
     await settle();
     expect(hits('/api/consent/status')).toBe(1);
-    expect(hits('/api/integrations/watch/token')).toBe(1);
+    expect(hits('/api/integrations/watch/token')).toBe(0);
     expect(healthLane.status()).toBe('running');
+    liveOn();
+    await settle();
+    expect(hits('/api/integrations/watch/token')).toBe(1);
   });
 
   it('a sign-in, mood-only: no health request leaves the device', async () => {
@@ -444,10 +487,16 @@ describe.each(IGNITIONS)('prodBootstrap — a fresh sign-in starts the health la
     const w = load({ signedIn: true, ignition: ign, uid: ACCOUNT_A });
     await w.boot();
     await settle();
+    liveOn(); // A turns Live on
+    await settle();
     expect(pushesOn('whr_minted_1')).toBe(1); // A's feed is live on A's credential
 
     await w.authSession.clear(); // A's session dies — no logout, no teardown
     await w.signIn(ACCOUNT_B);
+    await settle();
+    expect(backend.mints).toBe(1); // item 155: A's Live is not B's; nothing is minted for B yet
+    conditions.ownLive(false);
+    conditions.ownLive(true); // B's own choice
     await settle();
 
     expect(backend.mints).toBe(2); // B gets a credential of its own
@@ -470,6 +519,8 @@ describe.each(IGNITIONS)('prodBootstrap — a fresh sign-in starts the health la
     const w = load({ signedIn: false, ignition: ign }); // the boot found A's session dead and landed on SignIn
     await w.boot();
     await w.signIn(ACCOUNT_B);
+    await settle();
+    liveOn(); // B turns Live on
     await settle();
 
     expect(pushesOn('whr_account_a')).toBe(0);
@@ -497,6 +548,93 @@ describe.each(IGNITIONS)('prodBootstrap — a fresh sign-in starts the health la
     expect(w.healthLane.status()).toBe('idle');
     expect(keychainSlots.has(WATCH_SLOT)).toBe(false);
     expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
+  });
+});
+
+// MB-330 (L1's composition-root half): both ignitions bind the health-read gate to the store they opened
+// (C-P5-7), and the composition root is the single writer of the lane's push demand, from the interim
+// condition of DEC-194 items 141, 155, 162 and 165.
+describe.each(IGNITIONS)('prodBootstrap — the health-read gate and the interim push demand (MB-330) · %s', (_name, ign) => {
+  const CURRENT = { granted: true, staleVersion: false };
+
+  it('the boot binds the read gate to its store: an owed withdrawal on this phone means 0 health requests', async () => {
+    const { owedWithdrawKey } = require('../health/healthReadGate');
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    (mockSecure as any).setItem(owedWithdrawKey(U1), '{"requestId":"r","at":1}');
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    backend.consent = CURRENT;
+    await w.boot();
+    liveOn();
+    await settle();
+    expect(HEALTH_PATHS.map(hits)).toEqual([0, 0, 0]);
+    expect(w.syncMedicalProfile).not.toHaveBeenCalled();
+  });
+
+  it('all five conditions at once: the lane sends', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
+    backend.consent = CURRENT;
+    await w.boot();
+    liveOn();
+    await settle();
+    expect(w.healthLane.pushDemand()).toBe(true);
+    expect(hits('/api/integrations/watch/hr')).toBe(1);
+  });
+
+  it.each(CONDITIONS.map((c) => [c] as const))('item 165: with %s off and every other condition on, 0 sends; turned on, it sends', async (off) => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
+    backend.consent = CURRENT;
+    await w.boot();
+    liveOn(off);
+    await settle();
+    expect(w.healthLane.status()).toBe('running'); // armed: the phone reads
+    expect(w.healthLane.pushDemand()).toBe(false);
+    expect(hits('/api/integrations/watch/token')).toBe(0);
+    expect(hits('/api/integrations/watch/hr')).toBe(0);
+
+    conditions[off](true); // control: this one condition was the only thing holding it back
+    await settle();
+    expect(w.healthLane.pushDemand()).toBe(true);
+    expect(hits('/api/integrations/watch/hr')).toBe(1);
+  });
+
+  it('item 155: a Live preference left on by another account never sends for this one', async () => {
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    (mockSecure as any).setItem('koko.liveMode', '1'); // the device-wide v1 preference, left on
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
+    backend.consent = CURRENT;
+    await w.boot();
+    for (const c of CONDITIONS) if (c !== 'ownLive') conditions[c](true);
+    await settle();
+    expect(require('../experience/generate/liveModeStore').liveModeStore.getState().liveMode).toBe(true);
+    expect(w.healthLane.pushDemand()).toBe(false);
+    expect(HEALTH_PATHS.slice(1).map(hits)).toEqual([0, 0]);
+  });
+
+  it('a condition dropping while sending stops the sends at once', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    const { FALLBACK_INTERVAL_MS } = require('../health/restFallback');
+    mockSecure = linkedDisk({ [U1]: 'on' });
+    const w = load({ signedIn: true, ignition: ign, uid: U1 });
+    mockHc.granted = [HC_GRANT];
+    mockHc.records = [{ samples: [{ time: new Date().toISOString(), beatsPerMinute: 70 }] }];
+    backend.consent = CURRENT;
+    await w.boot();
+    liveOn();
+    await settle();
+    const before = hits('/api/integrations/watch/hr');
+    conditions.playing(false); // paused
+    await jest.advanceTimersByTimeAsync(FALLBACK_INTERVAL_MS * 3);
+    await settle();
+    expect(hits('/api/integrations/watch/hr')).toBe(before);
   });
 });
 

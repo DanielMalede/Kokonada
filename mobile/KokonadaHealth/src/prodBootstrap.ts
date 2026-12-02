@@ -1,3 +1,4 @@
+import { AppState } from 'react-native';
 import { bootstrapApp, type ColdPersistenceLike } from './appBootstrap';
 import { authSession } from './auth/session';
 import type { AgePass, AuthSession, SessionRecord } from './auth/authSession';
@@ -7,14 +8,17 @@ import type { KokonadaUser } from './auth/auth';
 import { playbackSocket, player, orchestrator, kokoSocket } from './experience/playback/playbackServices';
 import { connectPlayerIfLinked } from './experience/player/playerBootGate';
 import type { IntegrationsStatus } from './experience/profile/profileController';
-import { healthLane } from './health/healthLaneServices';
+import { healthLane, createInterimPushDemand } from './health/healthLaneServices';
+import { configureHealthReadGate } from './health/healthReadGate';
 import { bindLiveHrSwitchKV } from './health/liveHrSwitch';
 import { syncMedicalProfile } from './health/healthSync';
 import { store } from './state/store';
 import { ColdPersistence } from './state/cold/coldPersistence';
 import { setColdPersistence } from './state/cold/coldPersistenceHolder';
 import { createSecureStore } from './storage/secureStoreFactory';
-import { bindLiveModeKV } from './experience/generate/liveModeStore';
+import { bindLiveModeKV, liveModeStore } from './experience/generate/liveModeStore';
+import { playerStatusStore } from './experience/player/playerStatusStore';
+import { nowPlayingStore } from './experience/playback/nowPlayingStore';
 import { bindOnboardingKV } from './onboarding/onboardingStore';
 import { bindConnectKV, connectStore } from './experience/connect/connectStore';
 import type { SecureStore } from './storage/secureStore';
@@ -45,6 +49,56 @@ function makeColdPersistence(): ColdPersistenceLike {
   return cp;
 }
 
+// MB-330 (L1's composition-root half; C-P5-7, MB-250, DEC-194 items 141, 155, 162 and 165). Both ignitions
+// call wireHealthBoot right after the Live preference is bound and hydrated:
+//   • the health-read gate reads the store this boot opened (none opened: every health read fails closed);
+//   • this module is the ONE writer of the lane's push demand (shadow.pushDemandSingleWriter). Until C-P2-3
+//     gives the lane the effective Live mode, the demand is the interim condition, true only while all of
+//     these hold at the same moment: the foreground, the signed-in account's own Live choice, v1's player
+//     status 'connected' (item 162), a track loaded and playback not paused (item 165). It is re-read on
+//     every change of any of them. A Live toggle is recorded as the signed-in account's own choice; the
+//     preference hydrated at boot is never recorded as anyone's, so a preference another account left on
+//     sends nothing (item 155). C-P2-3's PR deletes this interim wire.
+let healthBootWired = false;
+const interimDemand = createInterimPushDemand({
+  liveMode: () => liveModeStore.getState().liveMode,
+  appActive: () => AppState.currentState === 'active',
+  availabilityReady: () => playerStatusStore.getState().status === 'connected',
+  trackLoaded: () => nowPlayingStore.getState().track != null,
+  playing: () => nowPlayingStore.getState().isPlaying === true,
+  sessionUid: getCurrentUserId,
+  // Late-bound to the boot's store: with none open, no choice reads and none is kept, so the demand stays off.
+  kv: {
+    getString: (k: string) => secureStore?.getItem(k) ?? null,
+    set: (k: string, v: string) => { secureStore?.setItem(k, v); },
+  },
+});
+
+function syncPushDemand(): void {
+  healthLane.setPushDemand(interimDemand.current());
+}
+
+function wireHealthBoot(s: SecureStore | null): void {
+  configureHealthReadGate({ kv: s ? { getString: (k: string) => s.getItem(k) } : null });
+  if (!healthBootWired) {
+    healthBootWired = true;
+    liveModeStore.subscribe((now, before) => {
+      if (now.liveMode !== before.liveMode) interimDemand.recordLiveChoice(now.liveMode);
+      syncPushDemand();
+    });
+    AppState.addEventListener('change', syncPushDemand);
+    playerStatusStore.subscribe(syncPushDemand);
+    nowPlayingStore.subscribe(syncPushDemand);
+    currentUserStore.subscribe(syncPushDemand);
+  }
+  syncPushDemand();
+}
+
+// MB-230: the sync's KV deletes the old device-wide keys.
+const syncKv = (s: SecureStore | null) => (s
+  ? { getString: (k: string) => s.getItem(k), set: (k: string, v: string) => { s.setItem(k, v); }, delete: (k: string) => { s.removeItem(k); } }
+  : null);
+
 export async function startApp(): Promise<void> {
   try {
     secureStore = await createSecureStore();
@@ -66,6 +120,7 @@ export async function startApp(): Promise<void> {
     // same store; a withdrawal deletes it.
     bindLiveHrSwitchKV({ ...kv, delete: (k: string) => { s.removeItem(k); } });
   }
+  wireHealthBoot(s);
 
   // Recover the logged-in identity from a stored session (currentUser is in-memory and
   // does not survive a restart; the token does). C2: a failed /me signs out only a DEAD session,
@@ -125,8 +180,7 @@ export async function startApp(): Promise<void> {
   // encrypted KV, fail-soft. H2: it reads Health Connect and uploads Art.9 data, so it waits for the
   // lane's answer and runs only when the gate is open — never signed out, never for a mood-only
   // account, never after a withdrawal (the OS Health Connect grant survives one).
-  const kvForSync = s ? { getString: (k: string) => s.getItem(k), set: (k: string, v: string) => { s.setItem(k, v); } } : null;
-  void laneBoot.then((open) => { if (open) void syncMedicalProfile({ kv: kvForSync }); }).catch(() => {});
+  void laneBoot.then((open) => { if (open) void syncMedicalProfile({ kv: syncKv(s) }); }).catch(() => {});
 }
 
 // After a fresh login: wire the authenticated session (socket + biometrics + cold
@@ -249,8 +303,7 @@ function readFlags(deps: LocalFirstDeps, uid: string): BootFlags {
 function startHealthLane(): void {
   const s = secureStore;
   const laneBoot = healthLane.evaluate({ allowStart: true });
-  const kvForSync = s ? { getString: (k: string) => s.getItem(k), set: (k: string, v: string) => { s.setItem(k, v); } } : null;
-  void laneBoot.then((open) => { if (open) void syncMedicalProfile({ kv: kvForSync }); }).catch(() => {});
+  void laneBoot.then((open) => { if (open) void syncMedicalProfile({ kv: syncKv(s) }); }).catch(() => {});
 }
 
 interface LocalFirstState {
@@ -341,6 +394,7 @@ async function ignite(state: LocalFirstState): Promise<Ignition> {
       bindLiveModeKV(kvOver(s));
       bindLiveHrSwitchKV({ ...kvOver(s), delete: (k: string) => { s.removeItem(k); } });
     }
+    wireHealthBoot(s);
 
     try { await authSession.bootstrap(); } catch { /* an unreadable store reads as no session */ }
     const epoch = authSession.sessionEpoch();
