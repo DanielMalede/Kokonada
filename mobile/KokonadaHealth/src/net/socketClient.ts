@@ -456,7 +456,9 @@ export class KokonadaSocket {
    * re-sends it and its late reply is ignored. A pending mood request carries no heart rate and stays.
    */
   abandonPendingHeart(): void {
-    if (this.pending?.kind !== 'heart') return;
+    // RA-10 (the delta audit at bba0035): a heart request that carries no rate has nothing to protect; it stays
+    // pending and silent, and its re-send carries no rate either.
+    if (this.pending?.kind !== 'heart' || this.pending.heartRate == null) return;
     this.dropPending();
     // RA-4 (#340), MB-279's rule: a drop reachable without a teardown signals the UI, so the loader never waits
     // out the generation timeout. No message: the UI shows its own generic copy, and no new words are added.
