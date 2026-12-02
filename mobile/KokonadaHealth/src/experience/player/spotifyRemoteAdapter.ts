@@ -1,5 +1,5 @@
 import { SpotifyRemote } from '@kokonada/spotify-remote';
-import type { SpotifyRemoteLike } from './spotifyController';
+import { NEEDS_SIGN_IN, type RemoteConnectOptions, type SpotifyRemoteLike } from './spotifyController';
 import { SPOTIFY_CLIENT_ID, SPOTIFY_REDIRECT_URI } from '../../health/config';
 
 // Configure the native module once with app identity (dashboard-registered client +
@@ -29,7 +29,7 @@ let offDisconnect: (() => void) | null = null;
 let offPlayerState: (() => void) | null = null;
 
 export const spotifyRemoteAdapter: SpotifyRemoteLike = {
-  connect: async (_token: string) => {
+  connect: async (_token: string, options?: RemoteConnectOptions) => {
     // AUTHORIZE-ONCE (D-1): a silent connect first — the native handshake authenticates
     // against Spotify's cached grant with NO UI. Only an authorization-required failure runs
     // the one-time authorize() Activity. The old unconditional authorize() launched Spotify's
@@ -49,6 +49,11 @@ export const spotifyRemoteAdapter: SpotifyRemoteLike = {
         code === 'NOT_LOGGED_IN' ||
         code === 'USER_NOT_AUTHORIZED' ||
         /NOT_LOGGED_IN|authorization is required|not logged in/i.test(`${code} ${msg}`);
+      // (C-P3-1, RA-53) A non-interactive connect never opens the login Activity: it reports that only
+      // the sign-in action can connect. Absent options keep v1's behaviour (authorize here).
+      if (needsAuth && options?.interactive === false) {
+        throw Object.assign(new Error('Spotify sign-in is required'), { code: NEEDS_SIGN_IN });
+      }
       if (needsAuth) {
         await SpotifyRemote.authorize();
         await SpotifyRemote.connect();
