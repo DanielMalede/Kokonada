@@ -18,7 +18,7 @@ describe('shadow · MB-168 · one send per (re)connect', () => {
     });
     c.connect(); server.flush();
     const a = server.latest();
-    const reqId = c.requestHeartPlaylist(71);
+    const reqId = c.requestHeartPlaylist(71, performance.now()) /* RA-3: a reading taken now, on the socket clock */;
     server.send('playlist_building', { reqId }, a); server.deliver();
     expect(scheduled).toHaveLength(1);
     server.drop(); scheduled[0](); server.flush();

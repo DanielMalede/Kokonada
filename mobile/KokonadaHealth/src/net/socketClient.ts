@@ -456,7 +456,11 @@ export class KokonadaSocket {
    * re-sends it and its late reply is ignored. A pending mood request carries no heart rate and stays.
    */
   abandonPendingHeart(): void {
-    if (this.pending?.kind === 'heart') this.dropPending();
+    if (this.pending?.kind !== 'heart') return;
+    this.dropPending();
+    // RA-4 (#340), MB-279's rule: a drop reachable without a teardown signals the UI, so the loader never waits
+    // out the generation timeout. No message: the UI shows its own generic copy, and no new words are added.
+    this.deps.onGenerationError?.();
   }
 
   private clearBuildingTimer(): void {
@@ -575,11 +579,15 @@ export class KokonadaSocket {
   // "Listen to your heart" — generation from the live HR alone (no emotion input).
   // Shares the reqId counter with requestPlaylist, so the playlist response is
   // gated identically. heartRate is only a hint; the server prefers its own window.
-  requestHeartPlaylist(heartRate: number | null): number {
+  // RA-3 (#340): `sampledAt` is when the reading was taken, on this socket's monotonic clock (the warm store's
+  // liveHrAt is the same performance.now() source). A re-send judges the READING's age from it; with none, a
+  // re-send carries no rate.
+  requestHeartPlaylist(heartRate: number | null, sampledAt?: number): number {
     this.ensureOpen(); // never emit into a null socket
     this.reqCounter += 1;
     this.latestReqId = this.reqCounter;
-    this.pending = { kind: 'heart', reqId: this.latestReqId, heartRate, heartRateAt: this.now(), epoch: this.deps.getEpoch?.() };
+    const at = typeof sampledAt === 'number' && Number.isFinite(sampledAt) ? sampledAt : undefined;
+    this.pending = { kind: 'heart', reqId: this.latestReqId, heartRate, heartRateAt: at, epoch: this.deps.getEpoch?.() };
     this.clearBuildingTimer(); this.buildingRetries = 0; // fresh request → fresh building budget
     // RA-45: whether a heart rate rides along, never the value (a release build logs to logcat).
     console.log('[koko] → request_heart_playlist reqId=', this.latestReqId, 'hasHr=', heartRate != null, 'hasSocket=', !!this.socket);

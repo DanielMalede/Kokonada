@@ -113,7 +113,8 @@ export const kokoSocket = new KokonadaSocket({
 // the first open failed (e.g. a tokenless boot), which stranded the socket at hasSocket=false.
 export const playbackSocket: PlaybackSocket & { syncLiveMode(): void } = {
   requestPlaylist: () => { generationStatusStore.getState().begin(); return kokoSocket.requestPlaylist(); },
-  requestHeartPlaylist: (hr) => { generationStatusStore.getState().begin(); return kokoSocket.requestHeartPlaylist(hr); },
+  // RA-3 (#340): the reading's stamp, when the caller has one, rides through to the socket.
+  requestHeartPlaylist: (hr: number | null, sampledAt?: number) => { generationStatusStore.getState().begin(); return kokoSocket.requestHeartPlaylist(hr, sampledAt); },
   ensureConnected: () => kokoSocket.ensureOpen(),
   // Push the freshly-toggled Live/Manual choice to the server (Part 2b).
   syncLiveMode: () => kokoSocket.syncLiveMode(),

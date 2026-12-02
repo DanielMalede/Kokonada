@@ -156,7 +156,7 @@ describe('KokonadaSocket — delivery guarantee (re-send pending request on reco
     const { client, created } = build({ now: () => t, ...opts });
     client.connect();
     const sock = created[0];
-    const reqId = client.requestHeartPlaylist(72);
+    const reqId = client.requestHeartPlaylist(72, t); // RA-3: the reading taken now
     sock.emitted.length = 0;
     t = elapsed;
     sock.fire('connect');
@@ -1001,7 +1001,7 @@ describe('KokonadaSocket — C4: connection_error, refusal recovery, not ready, 
     const server = new FakeSocketServer({ validTokens: ['access-a'] });
     // MB-332: the production limit is injected (playbackServices); the re-send here is within it.
     const client = new KokonadaSocket({ ...makeDeps({ getAccessToken: () => 'access-a', heartRateMaxAgeMs: 30_000, now: () => 0 }), createSocket: server.createSocket });
-    const heart = client.requestHeartPlaylist(70);
+    const heart = client.requestHeartPlaylist(70, 0); // RA-3: a reading taken at 0, on this socket's clock
     server.flush();
     expect(server.receivedOn('request_heart_playlist')).toEqual([{ reqId: heart, heartRate: 70 }]);
     server.drop(); // a transport drop: the same socket reconnects
