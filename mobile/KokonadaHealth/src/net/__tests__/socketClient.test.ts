@@ -13,6 +13,7 @@
 import { KokonadaSocket } from '../socketClient';
 import type { SocketLike, ConnectionCause } from '../socketClient';
 import type { ConnectionCause as ShellConnectionCause } from '../../app/ports/shell';
+import { FakeSocketServer } from '../../testing/socket';
 
 // C4/C5: the socket's cause is the shell port's own type (src/app/ports/shell.ts), so the wiring passes it
 // through unmapped. tsc fails here if the two unions ever differ.
@@ -951,6 +952,54 @@ describe('KokonadaSocket — C4: connection_error, refusal recovery, not ready, 
     expect(created[1].clientEmits('request_heart_playlist')).toEqual([]);
   });
 
+  // MB-277 = SA330-1 (#330): the building retry re-sends only on a socket of its request's own epoch. A
+  // socket.io emit before the handshake is buffered and flushed BEFORE the 'connect' handlers run, so the
+  // retry is a path of its own, apart from handleConnect's re-send.
+  it("MB-277: a building retry that fires while account B's socket opens never sends A's request on it", async () => {
+    const server = new FakeSocketServer({ validTokens: ['access-a', 'access-b'] });
+    let epoch = 1;
+    let token = 'access-a';
+    const scheduled: Array<() => void> = [];
+    const client = new KokonadaSocket({
+      ...makeDeps({ getEpoch: () => epoch, getAccessToken: () => token, isSessionActive: () => true }),
+      createSocket: server.createSocket,
+      setTimer: (fn: () => void) => { scheduled.push(fn); return scheduled.length; },
+      clearTimer: () => {},
+    });
+    client.connect();
+    server.flush();
+    const a = server.latest();
+    const reqId = client.requestHeartPlaylist(71);
+    server.send('playlist_building', { reqId }, a);
+    server.deliver();
+    expect(scheduled).toHaveLength(1); // A's retry is armed
+    a.serverDisconnect(); // the server closes A's session: the socket is dropped
+    epoch = 2;
+    token = 'access-b'; // B signs in; no replaceFor
+    client.ensureOpen(); // B's socket opens, its handshake still in flight
+    const b = server.latest();
+    expect(b.token).toBe('access-b');
+    scheduled[0](); // A's retry fires
+    server.flush();
+    expect(b.state).toBe('connected');
+    expect(server.receivedOn('request_heart_playlist', b)).toEqual([]);
+  });
+
+  // MB-278 (RA-2 of #339): a request that opens the socket goes out once. socket.io buffers an emit made
+  // before the handshake and flushes it before 'connect', where the delivery guarantee re-sends `pending`:
+  // the direct emit is made only on a socket that has connected, and handleConnect sends it otherwise.
+  it('a request that opens its socket is sent once, not by both the buffered emit and the re-send', () => {
+    const server = new FakeSocketServer({ validTokens: ['access-a'] });
+    const client = new KokonadaSocket({ ...makeDeps({ getAccessToken: () => 'access-a' }), createSocket: server.createSocket });
+    const heart = client.requestHeartPlaylist(70);
+    server.flush();
+    expect(server.receivedOn('request_heart_playlist')).toEqual([{ reqId: heart, heartRate: 70 }]);
+    server.drop(); // a transport drop: the same socket reconnects
+    const playlist = client.requestPlaylist();
+    server.flush();
+    expect(server.receivedOn('request_playlist')).toEqual([{ reqId: playlist }]);
+  });
+
   // RA-3 (#330 /ship audit): only the first refusal of a window reconnects at once; each later one waits a
   // jittered delay from the injected timer, and disconnect() leaves no delay pending.
   function fakeTimers() {
@@ -1051,7 +1100,6 @@ describe('KokonadaSocket — planted: a new storm window without its probe reset
     const path = require('path');
     const { loadMutant } = require('../../testing/mutant');
     const { APP_ROOT } = require('../../testing/guards/productionImports');
-    const { FakeSocketServer } = require('../../testing/socket');
     const run = async (Ctor: typeof KokonadaSocket) => {
       const server = new FakeSocketServer({ validTokens: [] });
       let t = 0;
