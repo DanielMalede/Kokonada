@@ -125,13 +125,20 @@ export const LAB_SHARED_MODULES = [
 export const LAB_B1_MODULES = Object.freeze({
   exact: Object.freeze(['src/i18n/catalog.en.ts', 'src/i18n/catalog.he.ts', 'src/legal/legalLinks.ts', 'src/auth/authErrors.ts']),
   classes: Object.freeze([
-    /^src\/pages\/(?:(?!__tests__\/)[^/]+\/)+[^/]+\.(?:ts|tsx)$/,
+    /^src\/pages\/(?:[^/]+\/)+[^/]+\.(?:ts|tsx)$/,
     /^src\/app\/ports\/[^/]+\.ts$/,
     /^assets\/brand\/google\/google_signin_pill_(?:light|dark)(?:@[23]x)?\.png$/,
   ]),
 });
 
-const isB1Module = (f) => LAB_B1_MODULES.exact.includes(f) || LAB_B1_MODULES.classes.some((re) => re.test(f));
+/**
+ * What no class lets in (RA-2, the #335 audit at 958c8fb): a test, a mock or a fixture folder at any depth, and a test or
+ * spec file, so a page or a port never carries its tests into the lab.
+ */
+export const LAB_NEVER = Object.freeze([/(^|\/)(__tests__|__mocks__|__fixtures__)\//, /\.(test|spec)\.tsx?$/]);
+
+const isB1Module = (f) => LAB_B1_MODULES.exact.includes(f)
+  || (LAB_B1_MODULES.classes.some((re) => re.test(f)) && !LAB_NEVER.some((re) => re.test(f)));
 
 /**
  * The only packages the lab may import. Health, Bluetooth, auth and Spotify are not among them. `@scope/*` allows that

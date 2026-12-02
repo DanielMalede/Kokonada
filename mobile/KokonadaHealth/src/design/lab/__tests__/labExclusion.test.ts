@@ -139,6 +139,10 @@ describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
     ['the legal links, never the bundled documents', 'src/legal/legalLinks.ts', 'src/legal/documents/privacy.en.ts'],
     ['the auth error codes', 'src/auth/authErrors.ts', 'src/auth/authSession.ts'],
     ['a type-only app port', 'src/app/ports/shell.ts', 'src/app/adapters/shellAdapter.ts'],
+    // RA-2 (#335 audit at 958c8fb): never a test, a mock or a fixture beside a page or a port.
+    ['a page, never a test beside it', 'src/pages/P1/navigation/contract.ts', 'src/pages/P1/navigation/contract.test.ts'],
+    ['a page, never its mocks', 'src/pages/P1/navigation/contract.ts', 'src/pages/P1/__mocks__/contract.ts'],
+    ['a port, never a test beside it', 'src/app/ports/shell.ts', 'src/app/ports/shell.test.ts'],
     ['a type-only app port, never a port test', 'src/app/ports/signIn.ts', 'src/app/ports/__tests__/ports.test.ts'],
     ['a pre-approved Google image', 'assets/brand/google/google_signin_pill_dark@3x.png', 'assets/brand/spotify/logo.png'],
     ['a pre-approved Google image, never another file there', 'assets/brand/google/google_signin_pill_light.png', 'assets/brand/google/README.md'],
