@@ -111,3 +111,30 @@ describe('parseLabArgs: what is refused, with the reason', () => {
     expect(errorsOf({})).toEqual(['run is required', 'scene is required', 'clock is required']);
   });
 });
+
+// RA-48 (X-LTR A, DEC-195; P1 charter §0.2): the lab's launch-argument direction. `dir` is `rtl` or `ltr`; the activity
+// reads the same extra before React starts and lays the lab out that way, and LabRoot refuses a READY whose observed
+// isRTL differs. Absent, the activity keeps its right-to-left default (F-13) and the params carry no dir.
+describe('parseLabArgs: the direction (RA-48)', () => {
+  it('takes rtl and ltr, exactly as written', () => {
+    expect(ok({ ...FIXED, dir: 'ltr' })).toMatchObject({ dir: 'ltr' });
+    expect(ok({ ...FIXED, dir: 'rtl' })).toMatchObject({ dir: 'rtl' });
+  });
+
+  it('absent, the params carry no dir: a launch without it is the launch it always was', () => {
+    expect(ok(FIXED)).not.toHaveProperty('dir');
+  });
+
+  it.each([
+    ['upper case', 'LTR'],
+    ['a word for it', 'left'],
+    ['an empty value', ''],
+    ['auto, which would let the device decide', 'auto'],
+  ])('refuses %s, never a default', (_label, dir) => {
+    expect(errorsOf({ ...FIXED, dir })).toEqual([`dir must be rtl or ltr (got "${dir}")`]);
+  });
+
+  it('refuses a dir that is not a string extra', () => {
+    expect(errorsOf(FIXED, ['dir'])).toEqual(['dir must be a string extra (--es), not another type']);
+  });
+});

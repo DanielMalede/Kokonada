@@ -152,6 +152,30 @@ cannot prove.
 
 `node scripts/lab/capture.mjs --check` verifies the build's stamp chain with no phone attached.
 
+### The lab's direction (RA-48)
+
+- A shot may name its direction with `args.dir`: `rtl` or `ltr`, nothing else. The harness passes it to the lab as the
+  `dir` extra.
+- `DesignLabActivity` reads that extra before React starts. Every capture launch force-stops the lab first, so React reads
+  the direction fresh. Anything other than `ltr` keeps the right-to-left default (F-13), and `ltr` also stops allowing RTL,
+  so a device in an RTL locale cannot turn it back.
+- The lab refuses a value other than `rtl` or `ltr`. LabRoot also refuses to send READY when the asked direction is not the
+  one React Native laid out (`I18nManager.isRTL`): it sends an ERROR that names both.
+- READY echoes `dir`. The harness refuses a shot whose observed `isRTL` is not the asked direction, or whose READY does not
+  echo it. A shot that names no `dir` is held to right to left, as before.
+- The manifest row records the observed `isRTL` and the tier JS observed (`motion.tier`).
+
+### The F10 component scenes and the G8 session
+
+- `src/design/lab/sceneGroups/f10.ts` registers one scene per F10 B1 component: C01 to C12 and H01 to H15, on both faces and
+  in both scripts (`f10.abyss.<face>.<item>.<script>`).
+- Each scene draws its component through its public props, in the lab's own words, at the tier the motion policy gives on
+  the device's settings. READY reports that tier.
+- `capture-plans/f10-b1.json` holds the designer's M8: dark and light, × EN left to right and HE right to left, × font 1.0
+  and 2.0. Beside it are a dark battery-saver shot (+DB) and a light still shot for the items with motion.
+- `capture-plans/g8-b1.json` is the session it runs in, apart from the V1 evidence session `v1.json`. Every part plan is in
+  exactly one session.
+
 ## iOS
 
 There is no lab target on iOS. The Xcode bundle phase refuses any entry but `index.js`: it runs
