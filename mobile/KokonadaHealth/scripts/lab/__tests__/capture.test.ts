@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { capture, checkBuild, movingReason, Refused, renderFacts, surfaceProblem, surfaceRule, tierProblem, validatePlan, witnessInsetsFromReady, witnessProblems, witnessSampleProblems } from '../capture.mjs';
+import { capture, checkBuild, movingReason, Refused, renderFacts, SETTLE_GRABS_MAX, surfaceProblem, surfaceRule, tierProblem, validatePlan, witnessInsetsFromReady, witnessProblems, witnessSampleProblems } from '../capture.mjs';
 import { STORM_SCENE_SPECS } from '../../../src/design/lab/storm/stormScenes';
 import { witnessLayout } from '../../../src/design/lab/witness/witnessLayout';
 import { witnessProbeProblems } from '../../../src/design/lab/witness/witnessProbes';
@@ -1677,5 +1677,68 @@ describe('UI-263: the fake phone answers on a later turn of the event loop, neve
     expect(seen).toEqual([]);
     await new Promise((r) => setImmediate(r));
     expect(seen).toEqual(['READY r1', 'KOKONADA_HARNESS MARK r1-grabs', 'a line the lab logs now']);
+  });
+});
+
+// UI-523 (#345's G8 run at bbfca0f, system animations on): the first grab after READY often caught the window transition,
+// the previous shot's scene or the starting window, and one refused pair ended the item's whole run. The shot now grabs
+// again, each grab against the one before, until a pair agrees or SETTLE_GRABS_MAX grabs were taken; the row is cut from
+// the pair that agreed, and the retry is recorded in the manifest's checks. A frame that never settles is still refused.
+describe('UI-523: a first grab caught in the window transition settles within the shot', () => {
+  const stale = () => rawFrame((x, y) => (y < STATUS_BAR ? [0, 0, 0, 255] : [200, 10, 10, 255]));
+  const grabsIn = (w: ReturnType<typeof world>) => w.device.commands.filter((c) => c === 'exec-out screencap').length;
+
+  it('passes on the first agreeing pair, cuts the row from it, and records the retry', async () => {
+    const w = world();
+    w.device.frames = [stale, screen()];
+    const { manifest } = await w.run();
+    expect(manifest.outcome).toBe('passed');
+    const first = manifest.rows[0];
+    const png = await decodePng(fs.readFileSync(path.join(w.outDir, first.file)));
+    expect(Array.from(png.rgba.slice(0, 4))).toEqual(appPixel(0, STATUS_BAR).map((v, i) => (i < 3 ? v % 256 : v)));
+    expect(manifest.checks).toEqual([{ shot: 'smoke-fixed', repeat: 1, kind: 'settle', grabs: 3, passed: true }]);
+    expect(manifest.settleFailures).toEqual([]);
+    expect(w.device.state()).toEqual(w.before);
+  });
+
+  it('a frame that never settles is still refused, after SETTLE_GRABS_MAX grabs and not one pair', async () => {
+    const w = world();
+    w.device.frames = [() => { frameNo.n += 1; const n = frameNo.n; return rawFrame((x, y) => [x, y, n % 256, 255]); }];
+    await expect(w.run()).rejects.toThrow(/did not settle/);
+    expect(SETTLE_GRABS_MAX).toBeGreaterThan(2);
+    expect(SETTLE_GRABS_MAX).toBeLessThanOrEqual(10);
+    expect(grabsIn(w)).toBe(SETTLE_GRABS_MAX);
+    expect(w.device.state()).toEqual(w.before);
+  });
+});
+
+// UI-527 (#345's G8 run at bbfca0f): on a hung device the launch outlasted READY's timeout, READY's wait rejected while
+// nothing listened yet, and Node ended the process on the unhandled rejection: no manifest.json, nothing restored. A launch
+// that outlasts READY's wait must fail the run through its own path.
+describe('UI-527: a launch that outlasts READY\'s wait fails the run, never the process', () => {
+  it('leaves no unhandled rejection, writes the manifest as failed and restores the phone', async () => {
+    const w = world();
+    const shell = w.device.shell.bind(w.device);
+    w.device.shell = async (args: string[]) => {
+      if (args[0] === 'am' && args[1] === 'start') {
+        await new Promise((r) => setTimeout(r, 400)); // READY's wait is 200 ms
+        throw new Error('adb shell am start timed out after 60000 ms');
+      }
+      return shell(args);
+    };
+    const unhandled: unknown[] = [];
+    const listener = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', listener);
+    try {
+      await expect(w.run()).rejects.toThrow(/am start timed out/);
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      process.off('unhandledRejection', listener);
+    }
+    expect(unhandled).toEqual([]);
+    const manifest = JSON.parse(fs.readFileSync(path.join(w.outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.outcome).toBe('failed');
+    expect(manifest.failure).toMatch(/am start timed out/);
+    expect(w.device.state()).toEqual(w.before);
   });
 });

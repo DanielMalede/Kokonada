@@ -581,6 +581,9 @@ async function runProof({ plan, shot, adb, lab, run, outDir, sleep, out }) {
   if (!still && frames === 0) throw new Error(`${shot.id}: the positive control drew no frame in ${proof.seconds} s, so a zero-frames proof beside it would prove nothing`);
 }
 
+/** The most grabs a still shot takes to find two in a row that agree (UI-523): 2 is the plain pair. */
+export const SETTLE_GRABS_MAX = 6;
+
 async function captureShot({ plan, shot, repeat, adb, build, facts, render, tiers, witness, outDir, sleep, now, signal, out }) {
   const observed = await applyShot(adb, shot.device);
   await adb.shell(['logcat', '-c']);
@@ -591,12 +594,10 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
   try {
     const launched = now();
     const ready = waitForLab({ source: stream, run, seq: 0, timeoutMs: plan.readyTimeoutMs, signal });
-    try {
-      await adb.run(launchArgs(plan.app, run, { scene: shot.scene, ...shot.args }));
-    } catch (e) {
-      ready.catch(() => {});
-      throw e;
-    }
+    // UI-527: READY's wait runs while the launch is awaited, so on a hung device it can reject first; marked handled at
+    // once (the `await ready` below still sees the rejection), so Node never ends the process on it with nothing written.
+    ready.catch(() => {});
+    await adb.run(launchArgs(plan.app, run, { scene: shot.scene, ...shot.args }));
     const payload = await ready;
     const readyAt = now();
     const problems = checkReady(payload, { sentinel: build.sentinel, scene: shot.scene, probes: shot.probes, seq: 0, fontScale: shot.device.fontScale, dir: shot.args.dir });
@@ -615,16 +616,28 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
       throw new Error(`${shot.id}: READY says power save ${payload.powerSave} but the device says ${powerSaveAtReady}`);
     }
 
-    const first = requireSrgb(parseRawScreencap(await adb.execOut(['screencap'])));
+    const grab = async () => requireSrgb(parseRawScreencap(await adb.execOut(['screencap'])));
+    let first = await grab();
     await sleep(plan.settleMs);
-    const second = requireSrgb(parseRawScreencap(await adb.execOut(['screencap'])));
-    const captured = now();
-    if ((await readPowerSave(adb)) !== powerSaveAtReady) throw new Error(`${shot.id}: power save changed while the screen was being read`);
+    let second = await grab();
     if (first.width !== second.width || first.height !== second.height) throw new Error(`${shot.id}: the screen changed size between grabs`);
     const screen = { width: first.width, height: first.height };
     const region = appRegion(screen, parseSystemBars(await adb.shell(['dumpsys', 'window'])));
-    const appRegionHash = regionHash(first, region);
     const motion = movingReason(shot);
+    // UI-523: a still shot whose pair differs grabs again, each grab against the one before, until a pair agrees or
+    // SETTLE_GRABS_MAX grabs were taken (the window transition after a launch, with the system animations on). The row
+    // is cut from the pair that agreed, and a retry is recorded among the checks.
+    let grabs = 2;
+    while (!motion && grabs < SETTLE_GRABS_MAX && regionHash(second, region) !== regionHash(first, region)) {
+      first = second;
+      await sleep(plan.settleMs);
+      second = await grab();
+      grabs += 1;
+      if (first.width !== second.width || first.height !== second.height) throw new Error(`${shot.id}: the screen changed size between grabs`);
+    }
+    const captured = now();
+    if ((await readPowerSave(adb)) !== powerSaveAtReady) throw new Error(`${shot.id}: power save changed while the screen was being read`);
+    const appRegionHash = regionHash(first, region);
     if (motion) out.moving.push({ shot: shot.id, repeat, reason: motion });
     else if (regionHash(second, region) !== appRegionHash) {
       // Keep what was seen: both grabs (the app region) and where they differ, so a refusal can be looked at.
@@ -646,6 +659,7 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
       if (seen.length) throw new Error(`${shot.id}: the witness row does not show its layout: ${seen.join('; ')}`);
     }
     const checks = [];
+    if (grabs > 2) checks.push({ shot: shot.id, repeat, kind: 'settle', grabs, passed: true });
     const notFlat = shot.checks?.notFlat;
     if (notFlat) {
       const crop = probeCrop(payload.probes[notFlat.probe].px, region);
