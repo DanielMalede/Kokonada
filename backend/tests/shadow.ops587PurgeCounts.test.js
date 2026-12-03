@@ -250,9 +250,14 @@ describe('the OPS-587 purge plan counts, read from the runbook (#344 RA-1)', () 
     expect(c7).toContain('`PROD_DB` is `test`. ');
     expect(c7).toContain('assertDbName');
     expect(c7).toContain('`MongoDB connected [db=test]`');
+    expect(c7).toContain('Stop if `MONGO_DB_NAME` is not `test`, if that log line is missing or names another database');
+    // #346 RA-1: the cluster tie compares Railway's MONGO_URI host with the MCP's host (C-8).
+    expect(c7).toMatch(/if the host in `MONGO_URI` differs from the MCP's host/);
     expect(text).not.toContain('If `PROD_DB` is `test` or empty, stop.');
     const step3 = lines.find((l) => l.startsWith('3. **Variables** tab'));
     expect(step3).toContain('`MongoDB connected`');
+    expect(step3).toContain('the host in `MONGO_URI`');
+    expect(step3).toContain('Never paste the URI.');
 
     const { assertDbName } = require('../app/config/db');
     const saved = { NODE_ENV: process.env.NODE_ENV, MONGO_DB_NAME: process.env.MONGO_DB_NAME };
