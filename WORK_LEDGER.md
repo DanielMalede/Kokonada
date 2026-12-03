@@ -67,13 +67,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 ## Malede
 
 ### M01
-- task: `own:records-items-158-162` (own)
-- title: Design v2 records: DEC-194 items 158 to 162 (the owner's rounds 45 and 46: #322's stored Spotify fields, item 157 narrows item 127, OPS-643 redacted re-scribes, MB-292 sign in once, MB-331 connected counts as ready), and the #331 review's N1 and N2
-- branch: `docs/records-158-162`
+- task: `own:records-167` (own)
+- title: Design v2 records: owner item 167 in DEC-194 (Round 48, MB-250 device half at G11P), its DECISIONS.md row, and the owed TASKS rows from the #341 delta reviews, #334 and the 2026-11-29 re-affirmations
+- branch: `docs/records-167`
 - paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-02
+- started: 2026-12-03
 
 ### M02
 - task: `own:v2-onb-contract` (own)
