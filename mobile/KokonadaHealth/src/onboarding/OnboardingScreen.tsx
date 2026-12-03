@@ -24,7 +24,7 @@ import { PulseHero } from './PulseHero';
 import { WheelTeaseHero } from './WheelTeaseHero';
 
 // The FTUE: three full-bleed panels, one idea each, near-wordless. Horizontal, paging
-// swipe (interruptible). Skip (top-right, persistent) bypasses to Sign-in; Continue
+// swipe (interruptible). Skip (the top end corner, persistent: top-right in LTR, top-left in RTL) bypasses to Sign-in; Continue
 // advances; on the last panel it becomes "Begin" (the one terminal moment with a haptic).
 // Both exits call onComplete → markSeen, so the App route machine flips to Sign-in (never
 // back to Onboarding). Every motion is token-driven and stills under reduced motion; the
@@ -186,9 +186,9 @@ export function OnboardingScreen({
         )}
       </View>
 
-      {/* Skip — quiet, persistent, top-right (safe-area aware). Absolutely positioned, so it sits
+      {/* Skip — quiet, persistent, in the top end corner (top-right in LTR, top-left in RTL; safe-area aware). Absolutely positioned, so it sits
           last in the tree without moving. That fixes tree order only; TalkBack may still reach this
-          top-right exit first (it sorts by screen position), which device capture O5 settles. */}
+          top end-corner exit first (it sorts by screen position), which device capture O5 settles. */}
       <Pressable
         onPress={complete}
         accessibilityRole="button"
