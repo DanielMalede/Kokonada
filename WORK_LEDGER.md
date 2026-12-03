@@ -97,7 +97,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:v2-g8-b23-scenes` (own)
 - title: Design v2 G8 lab scenes for F10 B2 (UI-451) and F10 B3 (UI-516): one scene per component, registration, capture plans f10-b2.json and f10-b3.json with their plan tests
 - branch: `feat/v2-g8-b23-scenes`
-- paths: `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `TASKS.md`
+- paths: `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-03
