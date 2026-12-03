@@ -95,6 +95,20 @@ describe('GenerateScreen — the top inset (UI-528, UI-023)', () => {
   });
 });
 
+// RA-5 (PR349_resilience_ship_90a2acb, UI-541): a landscape three-button navigation bar sits on a side edge;
+// the scroll clears it through the port's logical sides, and the aurora stays full-bleed under it.
+describe('GenerateScreen — side insets (RA-5)', () => {
+  it('the ScrollView takes the start and end insets as margins', async () => {
+    const tree = await mount('dark', makeStore(), makeSocket(), { top: 0, left: 20, right: 48, bottom: 0 });
+    try {
+      const st = RN.StyleSheet.flatten(tree.root.findByType(RN.ScrollView).props.style);
+      expect([st.marginStart, st.marginEnd]).toEqual([20, 48]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
+});
+
 describe('GenerateScreen — 4-state morphing CTA', () => {
   it('disabled with no taps / activity / prompt / HR (inert, not tinted)', async () => {
     const tree = await mount('dark', makeStore(), makeSocket());

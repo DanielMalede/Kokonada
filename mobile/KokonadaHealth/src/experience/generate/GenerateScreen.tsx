@@ -248,10 +248,11 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
       </View>
 
       {/* UI-528 / UI-023: edge to edge on every API, so the scroll starts below the status bar and the
-          cutout; the aurora above stays full-bleed under the bars (DEC-173 ruling 5). */}
+          cutout, and clears a side navigation bar in landscape (RA-5); the aurora above stays full-bleed
+          under the bars (DEC-173 ruling 5). */}
       <ScrollView
         ref={scrollRef}
-        style={[styles.scroll, { marginTop: insets.top }]}
+        style={[styles.scroll, { marginTop: insets.top, marginStart: insets.start, marginEnd: insets.end }]}
         contentContainerStyle={[styles.scrollContent, keyboardInset > 0 && { paddingBottom: space['3xl'] + keyboardInset }]}
         onScroll={onScroll}
         onContentSizeChange={onContentSizeChange}
