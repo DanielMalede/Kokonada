@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, View, Easing } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../design/v2/insets/systemInsets';
 import { useMotion } from '../design/theme';
 import { space, motion } from '../design/tokens';
 import { OfflineBanner } from '../design/system/OfflineBanner';
@@ -30,6 +31,7 @@ export interface SystemStateDockProps {
 
 export function SystemStateDock({ store = singletonWarmStore, onRetry }: SystemStateDockProps) {
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
   const { reduced, duration } = useMotion();
   const [connection, setConnection] = useState(() => store.getState().connection);
 
@@ -59,7 +61,7 @@ export function SystemStateDock({ store = singletonWarmStore, onRetry }: SystemS
   };
 
   return (
-    <View testID="system-state-dock" style={{ paddingTop: visible ? insets.top : 0 }}>
+    <View testID="system-state-dock" style={{ paddingTop: visible ? insets.top : 0, paddingStart: sides.start, paddingEnd: sides.end }}>
       <Animated.View
         style={{
           opacity: slide,

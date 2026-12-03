@@ -14,6 +14,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../../design/v2/insets/systemInsets';
 import { warmStore } from '../../state/store';
 import type { WarmState, BiometricSource, ConnectionStatus } from '../../state/warm/warmStore';
 import { pulseStateStore, type PulseStoreState } from './pulseStateStore';
@@ -215,6 +216,7 @@ export function PulseScreen() {
   const { c } = useTheme();
   const { reduced, duration } = useMotion();
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
   const navigation = useNavigation<{ navigate: (name: string) => void }>();
 
   const [w, setW] = useState<Pick<WarmState, 'liveHr' | 'connection' | 'biometricSource'>>(() => {
@@ -275,7 +277,7 @@ export function PulseScreen() {
 
   const scrollStyle = { backgroundColor: c.surface.base };
   // The sides take the window's side insets too: a landscape three-button navigation bar sits on a side (RA-5).
-  const contentStyle = { paddingLeft: space.xl + insets.left, paddingRight: space.xl + insets.right, paddingTop: insets.top + space.xl, paddingBottom: space['3xl'] };
+  const contentStyle = { paddingStart: space.xl + sides.start, paddingEnd: space.xl + sides.end, paddingTop: insets.top + space.xl, paddingBottom: space['3xl'] };
   const refreshControl = (
     <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.accent.glow} colors={[c.accent.glow]} />
   );

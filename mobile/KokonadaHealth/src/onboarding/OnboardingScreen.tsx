@@ -11,6 +11,7 @@ import {
   type NativeScrollEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../design/v2/insets/systemInsets';
 import { useTheme, useMotion } from '../design/theme';
 import { space, radius, type as typography, motion, type HapticKey } from '../design/tokens';
 import { fireHaptic } from '../design/haptics';
@@ -54,6 +55,7 @@ export function OnboardingScreen({
   const { c } = useTheme();
   const { reduced, duration } = useMotion();
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
   const width = Dimensions.get('window').width;
   const heroSize = width * HERO_FRACTION;
 
@@ -130,7 +132,7 @@ export function OnboardingScreen({
       </Animated.ScrollView>
 
       {/* Bottom chrome: pager dots + the AI notice + the primary CTA (safe-area aware), in flow */}
-      <View style={[styles.chrome, { paddingBottom: insets.bottom + space.xl }]}>
+      <View testID="onboarding-chrome" style={[styles.chrome, { paddingBottom: insets.bottom + space.xl, paddingStart: space.xl + sides.start, paddingEnd: space.xl + sides.end }]}>
         <View
           accessible
           accessibilityRole="progressbar"
@@ -191,7 +193,7 @@ export function OnboardingScreen({
         onPress={complete}
         accessibilityRole="button"
         accessibilityLabel="Skip"
-        style={[styles.skip, { top: insets.top + space.md }]}
+        style={[styles.skip, { top: insets.top + space.md, end: space.xl + sides.end }]}
         hitSlop={space.sm}
       >
         <Text style={{ color: c.content.secondary, fontSize: typography.size.callout, fontWeight: typography.weight.medium }}>Skip</Text>
@@ -203,7 +205,7 @@ export function OnboardingScreen({
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   pager: { flex: 1 },
-  skip: { position: 'absolute', right: space.xl, paddingVertical: space.sm, paddingHorizontal: space.sm },
+  skip: { position: 'absolute', paddingVertical: space.sm, paddingHorizontal: space.sm },
   chrome: { alignItems: 'center', paddingHorizontal: space.xl },
   dots: { flexDirection: 'row', alignItems: 'center', marginBottom: space.xl },
   legal: { width: '100%', maxWidth: CTA_MAX_WIDTH, marginBottom: space.lg },

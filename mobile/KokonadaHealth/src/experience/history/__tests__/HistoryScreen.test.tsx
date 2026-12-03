@@ -78,7 +78,9 @@ describe('HistoryScreen — side insets (RA-5)', () => {
       const root = tree.root.findAll((n) => n.props?.testID === 'history-screen')[0];
       expect(root).toBeDefined();
       const st = Object.assign({}, ...[root.props.style].flat(Infinity).filter(Boolean));
-      expect([st.paddingLeft, st.paddingRight]).toEqual([20, 48]);
+      // RA-14: logical sides from the port (LTR here, so start is left); never a physical Left/Right.
+      expect([st.paddingStart, st.paddingEnd]).toEqual([20, 48]);
+      expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
     } finally {
       await ReactTestRenderer.act(async () => { tree.unmount(); });
     }

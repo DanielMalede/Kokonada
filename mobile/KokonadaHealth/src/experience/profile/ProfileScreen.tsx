@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, Image, Alert, Linking, AppState, Modal, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../../design/v2/insets/systemInsets';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme, useMotion } from '../../design/theme';
 import { space, radius, stroke, type as typography, elevation } from '../../design/tokens';
@@ -45,6 +46,7 @@ export function ProfileScreen() {
   const { c } = useTheme();
   const { reduced } = useMotion();
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
 
   const [snap, setSnap] = useState<ProfileSnapshot>({ me: null, integrations: null });
   const [loaded, setLoaded] = useState(false);
@@ -260,8 +262,8 @@ export function ProfileScreen() {
 
   const frame = {
     // The sides take the window's side insets: a landscape three-button navigation bar sits on a side (RA-5).
-    paddingLeft: space.xl + insets.left,
-    paddingRight: space.xl + insets.right,
+    paddingStart: space.xl + sides.start,
+    paddingEnd: space.xl + sides.end,
     paddingTop: insets.top + space['3xl'],
     paddingBottom: insets.bottom + space['3xl'],
     gap: space.xl,
@@ -443,7 +445,7 @@ export function ProfileScreen() {
         <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType={reduced ? 'none' : 'slide'} onRequestClose={() => setConsentStore(null)}>
           <View
             testID="consent-modal-frame"
-            style={[styles.consentFrame, { paddingTop: Math.max(space.none, insets.top - space['3xl']), paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: c.surface.base }]}
+            style={[styles.consentFrame, { paddingTop: Math.max(space.none, insets.top - space['3xl']), paddingBottom: insets.bottom, paddingStart: sides.start, paddingEnd: sides.end, backgroundColor: c.surface.base }]}
           >
             <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
           </View>

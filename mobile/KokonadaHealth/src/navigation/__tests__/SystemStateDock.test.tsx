@@ -28,11 +28,11 @@ beforeEach(() => {
 afterAll(() => { jest.useRealTimers(); });
 
 type Store = ReturnType<typeof createWarmStore>;
-async function mount(store: Store, onRetry?: () => void) {
+async function mount(store: Store, onRetry?: () => void, metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
         <SystemStateDock store={store} onRetry={onRetry} />
       </SystemInsetsRoot></SafeAreaProvider>,
     );
@@ -47,6 +47,18 @@ const flat = (node: any): Record<string, any> => {
 };
 const banner = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findAll((n) => host(n) && n.props?.testID === 'offline-banner')[0];
 const dock = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findAll((n) => host(n) && n.props?.testID === 'system-state-dock')[0];
+
+// RA-5 / RA-14 (PR349_resilience_delta_9f45382, UI-560): a landscape three-button navigation bar sits on a side
+// edge; the sides take the port's logical start/end (LTR here, so start is left), never a physical Left/Right.
+describe('SystemStateDock — side insets (RA-5, RA-14)', () => {
+  it('the dock pads each side by the inset on that side, so its banners clear a side navigation bar', async () => {
+    const tree = await mount(createWarmStore(), undefined, { ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    const st = flat(dock(tree));
+    expect([st.paddingStart, st.paddingEnd]).toEqual([20, 48]);
+    expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+});
 
 describe('SystemStateDock — the live system-state shell (E2)', () => {
   it('(a) warmStore disconnect surfaces the banner after ONE grace window (single debounce, not double)', async () => {

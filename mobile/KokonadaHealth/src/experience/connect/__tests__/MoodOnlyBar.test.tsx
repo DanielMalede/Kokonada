@@ -62,13 +62,13 @@ afterEach(async () => {
   for (const t of mounted.splice(0)) await ReactTestRenderer.act(async () => { t.unmount(); });
 });
 
-async function render(resolved: boolean) {
+async function render(resolved: boolean, metrics: typeof METRICS = METRICS) {
   const connect = createConnectStore(undefined, () => 'u1');
   if (resolved) connect.getState().markResolved();
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
         <MoodOnlyBar connect={connect} onMoodOnly={() => {}} onContinue={() => {}} />
       </SystemInsetsRoot></SafeAreaProvider>,
     );
@@ -76,6 +76,18 @@ async function render(resolved: boolean) {
   mounted.push(tree);
   return tree;
 }
+
+// RA-5 / RA-14 (PR349_resilience_delta_9f45382, UI-560): a landscape three-button navigation bar sits on a side
+// edge; the sides take the port's logical start/end (LTR here, so start is left), never a physical Left/Right.
+describe('MoodOnlyBar — side insets (RA-5, RA-14)', () => {
+  it.each([false, true])('the bar pads each side by space.xl plus the inset on that side (resolved %s)', async (resolved) => {
+    const tree = await render(resolved, { ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    const bar = tree.root.findAll((n) => n.props?.testID === 'mood-only-bar')[0];
+    const st = RN.StyleSheet.flatten(bar.props.style);
+    expect([st.paddingStart, st.paddingEnd]).toEqual([space.xl + 20, space.xl + 48]);
+    expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+  });
+});
 
 describe('MoodOnlyBar — AA label + bottom safe-area (designer REVISE)', () => {
   it('the mood-only LABEL is content.primary (AA on base), NEVER an accent glow/glowInk', async () => {

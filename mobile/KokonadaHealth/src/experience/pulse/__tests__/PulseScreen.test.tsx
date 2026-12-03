@@ -101,7 +101,9 @@ describe('PulseScreen — side insets (RA-5)', () => {
     const tree = await render({ ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
     try {
       const st = RN.StyleSheet.flatten(tree.root.findAllByType(RN.ScrollView)[0].props.contentContainerStyle);
-      expect([st.paddingLeft, st.paddingRight]).toEqual([space.xl + 20, space.xl + 48]);
+      // RA-14: logical sides from the port (LTR here, so start is left); never a physical Left/Right.
+      expect([st.paddingStart, st.paddingEnd]).toEqual([space.xl + 20, space.xl + 48]);
+      expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
     } finally {
       await ReactTestRenderer.act(async () => { tree.unmount(); });
     }

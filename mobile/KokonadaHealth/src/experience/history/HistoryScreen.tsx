@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, View, Text, FlatList, RefreshControl, StyleSheet, Easing } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../../design/v2/insets/systemInsets';
 import { useTheme, useMotion } from '../../design/theme';
 import { space, radius, type as typography, elevation, motion } from '../../design/tokens';
 import { Skeleton, EmptyState } from '../../design/system';
@@ -63,6 +64,7 @@ export function HistoryScreen({ onGenerate = () => {}, onOpenSession = () => {} 
   const { c } = useTheme();
   const { reduced, duration } = useMotion();
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
 
   const [state, setState] = useState<SessionsFeedState>(INITIAL);
   const [hasLoaded, setHasLoaded] = useState(false); // true once the FIRST page RESOLVES — guards the empty-flash
@@ -163,7 +165,7 @@ export function HistoryScreen({ onGenerate = () => {}, onOpenSession = () => {} 
 
   return (
     // The sides take the window's side insets: a landscape three-button navigation bar sits on a side (RA-5).
-    <View testID="history-screen" style={[styles.screen, { backgroundColor: c.surface.base, paddingLeft: insets.left, paddingRight: insets.right }]}>
+    <View testID="history-screen" style={[styles.screen, { backgroundColor: c.surface.base, paddingStart: sides.start, paddingEnd: sides.end }]}>
       <View style={[styles.header, { paddingTop: insets.top + space.md }]}>
         <Text accessibilityRole="header" style={[styles.title, { color: c.content.primary }]}>History</Text>
       </View>
