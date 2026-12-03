@@ -5,6 +5,8 @@ export {};
 
 import { KokonadaSocket } from '../net/socketClient';
 import { FakeSocketServer } from '../testing/socket';
+// MB-332: the live heart-rate limit, as playbackServices injects it; these re-sends happen within it.
+import { LIVE_HR_MAX_AGE_MS } from '../health/liveHrLimits';
 
 jest.spyOn(console, 'log').mockImplementation(() => {});
 jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -18,7 +20,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
     const server = new FakeSocketServer({ validTokens: ['a-1'] });
     let token: string | null = null;
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => token,
       refreshToken: async () => token,
       isSessionActive: () => true,
@@ -27,7 +29,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
       onPlaylist: jest.fn(),
       onLoggedOut: jest.fn(),
     });
-    const reqId = c.requestHeartPlaylist(71);
+    const reqId = c.requestHeartPlaylist(71, performance.now()) /* RA-3: a reading taken now, on the socket clock */;
     expect(server.sockets).toHaveLength(0);
     token = 'a-1'; // authSession.bootstrap() installs the stored pair; the epoch stays (authSession.ts:145-155)
     c.ensureOpen();
@@ -39,7 +41,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
   it('a request swallowed by auth_expired is re-sent on the refreshed socket of the same epoch', async () => {
     const server = new FakeSocketServer({ validTokens: ['a-1', 'a-2'] });
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => 'a-1',
       refreshToken: async () => 'a-2',
       isSessionActive: () => true,
@@ -51,7 +53,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
     c.connect();
     server.flush();
     server.expire('a-1');
-    const reqId = c.requestHeartPlaylist(71); // refused at the server: auth_expired, refresh, reopen
+    const reqId = c.requestHeartPlaylist(71, performance.now()) /* RA-3: a reading taken now, on the socket clock */; // refused at the server: auth_expired, refresh, reopen
     await settle();
     server.flush();
     const a2 = server.sockets.find((s) => s.token === 'a-2');
@@ -64,7 +66,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
     const server = new FakeSocketServer({ validTokens: ['a-1'] });
     const scheduled: Array<() => void> = [];
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => 'a-1',
       refreshToken: async () => 'a-1',
       isSessionActive: () => true,
@@ -78,7 +80,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
     c.connect();
     server.flush();
     const a = server.latest();
-    const reqId = c.requestHeartPlaylist(71);
+    const reqId = c.requestHeartPlaylist(71, performance.now()) /* RA-3: a reading taken now, on the socket clock */;
     server.send('playlist_building', { reqId }, a);
     server.deliver();
     expect(scheduled).toHaveLength(1);
@@ -91,7 +93,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
     const server = new FakeSocketServer({ validTokens: ['b-1'] });
     let token: string | null = null;
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => token,
       refreshToken: async () => token,
       isSessionActive: () => true,
@@ -100,7 +102,7 @@ describe('shadow · MB-277 · a request of the same epoch is still delivered', (
       onPlaylist: jest.fn(),
       onLoggedOut: jest.fn(),
     });
-    const reqId = c.requestHeartPlaylist(64);
+    const reqId = c.requestHeartPlaylist(64, performance.now()) /* RA-3: a reading taken now, on the socket clock */;
     c.replaceFor(2);
     c.replaceFor(2);
     c.replaceFor(1); // an older call is a no-op for a newer request
@@ -118,7 +120,7 @@ describe('shadow · MB-278 · a newer session never rides an older socket', () =
     let epoch = 1;
     let token = 'a-1';
     const c = new KokonadaSocket({
-      createSocket: server.createSocket,
+      createSocket: server.createSocket, heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
       getAccessToken: () => token,
       refreshToken: async () => token,
       isSessionActive: () => true,
@@ -134,7 +136,7 @@ describe('shadow · MB-278 · a newer session never rides an older socket', () =
     // B signs in; A's teardown was superseded (sessionTeardown.ts:86,105) and nothing calls replaceFor (MB-275)
     epoch = 2;
     token = 'b-1';
-    const reqId = c.requestHeartPlaylist(64);
+    const reqId = c.requestHeartPlaylist(64, performance.now()) /* RA-3: a reading taken now, on the socket clock */;
     server.flush();
     expect(server.receivedOn('request_heart_playlist', a)).toEqual([]);
     const b = server.sockets.find((s) => s.token === 'b-1');

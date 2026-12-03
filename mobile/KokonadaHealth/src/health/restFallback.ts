@@ -1,21 +1,39 @@
 import { initialize, readRecords } from 'react-native-health-connect';
-import { pushLiveHr } from './liveHrClient';
 import { isPlausibleHr } from './hrMeasurement';
-import type { LiveHrCallbacks } from './bleHeartRate';
+import type { LiveHrCallbacks, LiveHrSender } from './bleHeartRate';
+import { healthReadAllowed, subscribeHealthReadGate } from './healthReadGate';
+import { getCurrentUserId } from '../auth/currentUser';
 
 // STRICT fallback cadence when BLE is unavailable/denied: push exactly every 3 minutes.
 export const FALLBACK_INTERVAL_MS = 3 * 60 * 1000;
 
+// C-P6-4, C-P5-7: a Health Connect read start. The default gate is the signed-in account's.
+const hcAllowed = (): boolean => healthReadAllowed(getCurrentUserId(), 'healthConnect');
+
 export interface FallbackController {
   stop: () => void;
+  /** The push demand turned on: tick now rather than at the next interval. */
+  kick: () => void;
+  stopped: () => boolean;
+}
+
+export interface FallbackOptions {
+  /** The health-read gate, Health Connect kind (default: the signed-in account's). */
+  allowed?: () => boolean;
+  /** Told when the gate may have changed (default: the gate's own subscription). */
+  subscribe?: (listener: () => void) => () => void;
 }
 
 /**
- * Read the single most-recent HeartRate sample Health Connect holds within the last
- * couple of fallback windows and return its BPM (or null if none). Health Connect is
- * populated by Garmin's background sync, so this is a near-live value without BLE.
+ * Read the single most-recent HeartRate sample Health Connect holds within the last couple of fallback
+ * windows: its BPM and its time (epoch ms, Health Connect's wall clock), or null if none. With the gate
+ * closed it reads nothing and returns null.
  */
-export async function readLatestHealthConnectHr(now: Date = new Date()): Promise<number | null> {
+export async function readLatestHealthConnectSample(
+  now: Date = new Date(),
+  allowed: () => boolean = hcAllowed,
+): Promise<{ bpm: number; at: number } | null> {
+  if (!allowed()) return null;
   await initialize();
   const { records } = await readRecords('HeartRate', {
     timeRangeFilter: {
@@ -25,46 +43,60 @@ export async function readLatestHealthConnectHr(now: Date = new Date()): Promise
     },
   });
 
-  let latest: { t: number; bpm: number } | null = null;
+  let latest: { at: number; bpm: number } | null = null;
   for (const rec of (records as any[]) ?? []) {
     for (const s of rec.samples ?? []) {
-      const t = new Date(s.time).getTime();
+      const at = new Date(s.time).getTime();
       const bpm = s.beatsPerMinute;
-      if (isPlausibleHr(bpm) && (!latest || t > latest.t)) latest = { t, bpm };
+      if (isPlausibleHr(bpm) && Number.isFinite(at) && (!latest || at > latest.at)) latest = { at, bpm };
     }
   }
-  return latest ? latest.bpm : null;
+  return latest ? { bpm: latest.bpm, at: latest.at } : null;
 }
 
 /**
- * Poll Health Connect for the latest HR every 3 minutes and push it to /watch/hr.
- * This is the strict fallback used when the user denies BLE permission or BLE is
- * unavailable. Fires once immediately, then on the fixed interval.
+ * The strict fallback used when the user denies BLE permission or BLE is unavailable: every 3 minutes,
+ * read the latest Health Connect HR and push it to /watch/hr. Item 124 (C-P2-4): it never ticks while the
+ * push demand is false — no readRecords and no push. C-P6-4: once the Health Connect gate is found closed
+ * (the read switch off, or an owed withdrawal) it stops for good; the lane starts a new one if it reopens.
  */
-export function startRestFallback(watchToken: string, cb: LiveHrCallbacks = {}): FallbackController {
+export function startRestFallback(
+  sender: LiveHrSender,
+  cb: LiveHrCallbacks = {},
+  o: FallbackOptions = {},
+): FallbackController {
+  const allowed = o.allowed ?? hcAllowed;
   let stopped = false;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let unsubscribe: () => void = () => {};
+
+  const stop = () => {
+    stopped = true;
+    if (timer) clearInterval(timer);
+    timer = null;
+    unsubscribe();
+  };
 
   const tick = async () => {
     if (stopped) return;
+    if (!allowed()) { stop(); return; }
+    if (!sender.canSend()) return; // item 124: no demand, no read
     try {
-      const hr = await readLatestHealthConnectHr();
-      // stop() may have landed while the read was in flight (logout / withdrawal): drop it.
-      if (stopped) return;
-      if (hr != null) {
-        cb.onHr?.(hr);
-        await pushLiveHr(hr, watchToken);
+      const s = await readLatestHealthConnectSample(new Date(), allowed);
+      // stop() (logout / withdrawal), the switch or the demand may have changed while the read was in
+      // flight: drop the reading.
+      if (stopped || !sender.canSend()) return;
+      if (s != null) {
+        cb.onHr?.(s.bpm);
+        await sender.push(s.bpm);
       }
     } catch (e) {
       cb.onError?.(e as Error);
     }
   };
 
-  tick();
-  const timer = setInterval(tick, FALLBACK_INTERVAL_MS);
-  return {
-    stop: () => {
-      stopped = true;
-      clearInterval(timer);
-    },
-  };
+  unsubscribe = (o.subscribe ?? subscribeHealthReadGate)(() => { if (!allowed()) stop(); });
+  void tick();
+  if (!stopped) timer = setInterval(() => { void tick(); }, FALLBACK_INTERVAL_MS);
+  return { stop, kick: () => { void tick(); }, stopped: () => stopped };
 }

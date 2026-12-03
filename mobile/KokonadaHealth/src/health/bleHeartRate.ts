@@ -7,12 +7,24 @@ import {
   shouldSend,
   newGateState,
 } from './hrMeasurement';
-import { pushLiveHr } from './liveHrClient';
+import type { PushResult } from './liveHrClient';
 
 export interface LiveHrCallbacks {
   onHr?: (hr: number) => void;
   onStatus?: (status: string) => void;
   onError?: (err: Error) => void;
+}
+
+/**
+ * C-P2-4 (item 124): how a feed sends. A feed never holds the whr_ token; it asks the lane's sender,
+ * which allows a push only while the push demand is on and the health-read gate is open, and mints the
+ * token lazily at the first push it allows (liveHr.ts, createWatchSender).
+ */
+export interface LiveHrSender {
+  /** May a push start now? */
+  canSend(): boolean;
+  /** Push one reading. Resolves null when no request left the phone. */
+  push(hr: number): Promise<PushResult | null>;
 }
 
 export interface BleController {
@@ -22,13 +34,14 @@ export interface BleController {
 /**
  * Stream heart rate in real time from the first device advertising the standard BLE
  * Heart Rate Service (0x180D) — e.g. a Garmin watch with "Broadcast Heart Rate"
- * enabled. Each reading is gated (delta + liveness) and POSTed to /watch/hr via the
- * watch device token. Returns a controller whose stop() tears the whole thing down.
+ * enabled. Every reading reaches the phone (onHr); item 124: it is pushed to /watch/hr
+ * only while the sender allows, and then gated (delta + liveness). Returns a
+ * controller whose stop() tears the whole thing down.
  *
  * Native (react-native-ble-plx); the parsing/gating it relies on is the pure logic in
  * hrMeasurement.ts, which is unit-tested independently.
  */
-export function startBleHeartRate(watchToken: string, cb: LiveHrCallbacks = {}): BleController {
+export function startBleHeartRate(sender: LiveHrSender, cb: LiveHrCallbacks = {}): BleController {
   const manager = new BleManager();
   const gate = newGateState();
   let device: Device | null = null;
@@ -73,14 +86,16 @@ export function startBleHeartRate(watchToken: string, cb: LiveHrCallbacks = {}):
           cb.onHr?.(hr);
 
           const now = Date.now();
-          if (shouldSend(hr, gate, now)) {
+          // The delta gate advances only on a push that may start, so the first reading after
+          // the demand turns on is sent.
+          if (sender.canSend() && shouldSend(hr, gate, now)) {
             gate.lastSent = hr;
             gate.lastSentAt = now;
             try {
-              const res = await pushLiveHr(hr, watchToken);
+              const res = await sender.push(hr);
               // On rate-limit, hold the gate open a bit by resetting lastSentAt back so
               // we don't hammer; the next qualifying reading naturally retries.
-              if (res.rateLimited) gate.lastSentAt = now - 20_000;
+              if (res?.rateLimited) gate.lastSentAt = now - 20_000;
             } catch (e) {
               cb.onError?.(e as Error);
             }

@@ -37,16 +37,35 @@ const settle = () => new Promise((r) => setImmediate(r));
 // 0x2A37 payload: flags 0 (8-bit HR), 72 bpm → base64 of [0x00, 0x48].
 const HR_72 = Buffer.from([0x00, 72]).toString('base64');
 
+// C-P2-4 (item 124): the feed no longer holds a token; it pushes through the lane's sender, which says
+// whether a push may start (the push demand and the read gate) and mints lazily.
+const demand = { on: true };
+const sender = {
+  canSend: jest.fn(() => demand.on),
+  push: jest.fn(async (_hr: number) => ({ ok: true, status: 202, rateLimited: false })),
+};
+
 beforeEach(() => {
   jest.clearAllMocks();
+  demand.on = true;
   mockManager = new FakeManager();
-  (global as any).fetch = jest.fn().mockResolvedValue({ ok: true, status: 200 });
 });
+
+async function monitored(onHr: (hr: number) => void = () => {}) {
+  const ctrl = startBleHeartRate(sender, { onHr });
+  const dev = new FakeDevice();
+  mockManager.scanCb!(null, dev);
+  dev.connectGate(dev);
+  await settle();
+  dev.discoverGate(dev);
+  await settle();
+  return { ctrl, beat: async (v: string) => { dev.monitored!(null, { value: v }); await settle(); } };
+}
 
 describe('startBleHeartRate — a stop() during connect/discover never leaves a live link', () => {
   it('control: an uninterrupted connect is monitored and a reading reaches onHr and the push', async () => {
     const onHr = jest.fn();
-    const ctrl = startBleHeartRate('fake-test-token', { onHr });
+    const ctrl = startBleHeartRate(sender, { onHr });
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     dev.connectGate(dev);
@@ -57,13 +76,13 @@ describe('startBleHeartRate — a stop() during connect/discover never leaves a 
     dev.monitored!(null, { value: HR_72 });
     await settle();
     expect(onHr).toHaveBeenCalledWith(72);
-    expect((global as any).fetch).toHaveBeenCalledTimes(1);
+    expect(sender.push).toHaveBeenCalledWith(72);
     ctrl.stop();
   });
 
   it('stop() while connect() is pending: the device is cancelled when it resolves and never monitored', async () => {
     const onHr = jest.fn();
-    const ctrl = startBleHeartRate('fake-test-token', { onHr });
+    const ctrl = startBleHeartRate(sender, { onHr });
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     expect(dev.connect).toHaveBeenCalledTimes(1);
@@ -76,11 +95,11 @@ describe('startBleHeartRate — a stop() during connect/discover never leaves a 
     expect(dev.discoverAllServicesAndCharacteristics).not.toHaveBeenCalled();
     expect(dev.monitorCharacteristicForService).not.toHaveBeenCalled();
     expect(onHr).not.toHaveBeenCalled();
-    expect((global as any).fetch).not.toHaveBeenCalled();
+    expect(sender.push).not.toHaveBeenCalled();
   });
 
   it('stop() while services are being discovered: the device is cancelled and never monitored', async () => {
-    const ctrl = startBleHeartRate('fake-test-token', {});
+    const ctrl = startBleHeartRate(sender, {});
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     dev.connectGate(dev);
@@ -93,5 +112,31 @@ describe('startBleHeartRate — a stop() during connect/discover never leaves a 
 
     expect(dev.cancelConnection).toHaveBeenCalled();
     expect(dev.monitorCharacteristicForService).not.toHaveBeenCalled();
+  });
+});
+
+describe('startBleHeartRate — item 124: the phone reads, and pushes only while the sender allows', () => {
+  const HR_90 = Buffer.from([0x00, 90]).toString('base64');
+
+  it('demand off: every reading reaches the phone, none is pushed', async () => {
+    demand.on = false;
+    const onHr = jest.fn();
+    const { ctrl, beat } = await monitored(onHr);
+    await beat(HR_72);
+    await beat(HR_90);
+    expect(onHr.mock.calls.map((c) => c[0])).toEqual([72, 90]);
+    expect(sender.push).not.toHaveBeenCalled();
+    ctrl.stop();
+  });
+
+  it('demand off then on: the first reading after it turns on is pushed (the delta gate did not advance while off)', async () => {
+    demand.on = false;
+    const { ctrl, beat } = await monitored();
+    await beat(HR_72);
+    demand.on = true;
+    await beat(HR_72);
+    expect(sender.push).toHaveBeenCalledTimes(1);
+    expect(sender.push).toHaveBeenCalledWith(72);
+    ctrl.stop();
   });
 });
