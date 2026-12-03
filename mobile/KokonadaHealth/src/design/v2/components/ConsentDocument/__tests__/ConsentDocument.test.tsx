@@ -3,6 +3,7 @@ import { StyleSheet, Text, type NativeScrollEvent } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
+import { glyphOffset } from '../../InlineNotice/actionLayout.ts';
 import { readerSpace } from '../../LegalReader/readerSpace.ts';
 import { textStyle } from '../../Text/Text.tsx';
 import { ConsentDocument, moreBelow, PreviewMarker, ScrollCue, type ConsentBlock, type ConsentDocumentProps } from '../ConsentDocument.tsx';
@@ -134,6 +135,28 @@ describe('PreviewMarker', () => {
   });
 });
 
+describe('PreviewMarker at font 2.0 (RA-3)', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('its info glyph is top-aligned to the label’s first line at fontScale 2, in text.primary', () => {
+    jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 360, height: 800, scale: 2.625, fontScale: 2 });
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      r = ReactTestRenderer.create(
+        <DirectionProvider direction="abyss" face="dark">
+          <PreviewMarker label="PREVIEW" script="latin" />
+        </DirectionProvider>,
+      );
+    });
+    const glyph = r.root.find((n) => isHost(n) && n.props.testID === 'previewMarker.glyph');
+    expect(flat(glyph).marginTop).toBe(glyphOffset(BASE.type.ui.label.latin.lineHeight, 2, BASE.icon.xs));
+    expect(flat(glyph).marginTop).toBe((BASE.type.ui.label.latin.lineHeight * 2 - BASE.icon.xs) / 2);
+    const icon = glyph.find((n) => !isHost(n) && n.props.name === 'info');
+    expect([icon.props.size, icon.props.tone]).toEqual(['xs', 'primary']);
+    act(() => r.unmount());
+  });
+});
+
 describe('ScrollCue and moreBelow', () => {
   const ev = (offset: number, viewport: number, content: number) =>
     ({ contentOffset: { x: 0, y: offset }, layoutMeasurement: { width: 300, height: viewport }, contentSize: { width: 300, height: content } }) as NativeScrollEvent;
@@ -145,6 +168,9 @@ describe('ScrollCue and moreBelow', () => {
     [699.5, 500, 1200, false],
     [0, 500, 400, false],
     [Number.NaN, 500, 1200, true],
+    [0, 500, Number.NaN, true],
+    [0, Number.NaN, 1200, true],
+    [0, 500, Number.POSITIVE_INFINITY, true],
   ] as const)('offset %d, viewport %d, content %d → more below: %s', (offset, viewport, content, expected) => {
     expect(moreBelow(ev(offset, viewport, content))).toBe(expected);
   });
