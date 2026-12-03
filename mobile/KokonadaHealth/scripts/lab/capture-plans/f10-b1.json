@@ -5833,6 +5833,214 @@
         "hero": null,
         "tier": "full"
       }
+    },
+    {
+      "id": "h16-d-en-1x",
+      "repeat": 1,
+      "scene": "f10.abyss.dark.h16.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "h16-d-en-2x",
+      "repeat": 1,
+      "scene": "f10.abyss.dark.h16.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "h16-d-he-1x",
+      "repeat": 1,
+      "scene": "f10.abyss.dark.h16.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "h16-d-he-2x",
+      "repeat": 1,
+      "scene": "f10.abyss.dark.h16.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "h16-l-en-1x",
+      "repeat": 1,
+      "scene": "f10.abyss.light.h16.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "h16-l-en-2x",
+      "repeat": 1,
+      "scene": "f10.abyss.light.h16.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "h16-l-he-1x",
+      "repeat": 1,
+      "scene": "f10.abyss.light.h16.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "h16-l-he-2x",
+      "repeat": 1,
+      "scene": "f10.abyss.light.h16.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
     }
   ]
 }

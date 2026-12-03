@@ -97,6 +97,8 @@ function C02({ script, tier }: F10BodyProps) {
       <Button label={w.skip} variant="text" script={script} tier={tier} onPress={NOOP} testID="f10.c02.text48" />
       <StateLabel>text · ui.label · height 56 (cta)</StateLabel>
       <Button label={w.skip} variant="text" height="cta" script={script} tier={tier} onPress={NOOP} testID="f10.c02.text56" />
+      <StateLabel>text · align center</StateLabel>
+      <Button label={w.close} variant="text" align="center" script={script} tier={tier} onPress={NOOP} testID="f10.c02.textCentre" />
       <StateLabel>ink · long label</StateLabel>
       <Button label={w.long} variant="ink" script={script} tier={tier} onPress={NOOP} />
     </>
@@ -254,12 +256,12 @@ function C11({ script }: F10BodyProps) {
   );
 }
 
-function C12({ script, tier }: F10BodyProps) {
+function C12({ script, tier, bottomInset }: F10BodyProps) {
   const w = W[script];
   return (
     <View style={styles.fill}>
       <ScreenFrame
-        insets={{ top: 0, bottom: BASE.spacing['5'] }}
+        insets={{ top: 0, bottom: bottomInset }}
         footer={<Button label={w.go} variant="ink" script={script} tier={tier} onPress={NOOP} />}
         testID="f10.c12.frame"
       >
@@ -435,12 +437,12 @@ function H11({ script, tier }: F10BodyProps) {
   );
 }
 
-function H12({ script, tier }: F10BodyProps) {
+function H12({ script, tier, bottomInset }: F10BodyProps) {
   const w = W[script];
   return (
     <>
       <Text role="body" script={script}>{w.body}</Text>
-      <Sheet visible onClose={NOOP} tier={tier} testID="f10.h12.sheet">
+      <Sheet visible onClose={NOOP} tier={tier} bottomInset={bottomInset} testID="f10.h12.sheet">
         <Heading script={script}>{w.title}</Heading>
         <Text role="body" script={script}>{w.sheetBody}</Text>
         <Button label={w.close} variant="text" script={script} tier={tier} onPress={NOOP} />
@@ -449,10 +451,20 @@ function H12({ script, tier }: F10BodyProps) {
   );
 }
 
-function H13({ script, tier }: F10BodyProps) {
+function H13({ script, tier, bottomInset }: F10BodyProps) {
+  return <EmotionList script={script} tier={tier} bottomInset={bottomInset} count={8} />;
+}
+
+// D335-2: H13's four-item state, the panel shrunk to a short list.
+function H16({ script, tier, bottomInset }: F10BodyProps) {
+  return <EmotionList script={script} tier={tier} bottomInset={bottomInset} count={4} />;
+}
+
+function EmotionList({ script, tier, bottomInset, count }: Omit<F10BodyProps, 'face'> & { readonly count: 4 | 8 }) {
   const w = W[script];
-  // Neutral placeholders, never affect words (D335-1): the list's words are the page's. The last one wraps at 2.0.
-  const items = [1, 2, 3, 4, 5, 6, 7, 8].map((n, i) => ({
+  // Neutral placeholders, never affect words (D335-1): the list's words are the page's. In the eight-item list the last
+  // one wraps at 2.0.
+  const items = [1, 2, 3, 4, 5, 6, 7, 8].slice(0, count).map((n, i) => ({
     key: `row${n}`,
     label: n === 8 ? `${w.row} ${n}, ${w.rowLong}` : `${w.row} ${n}`,
     point: { x: Math.cos(i) * 0.5, y: Math.sin(i) * 0.5 },
@@ -460,7 +472,7 @@ function H13({ script, tier }: F10BodyProps) {
   return (
     <>
       <Text role="body" script={script}>{w.body}</Text>
-      <EmotionListSheet visible title={w.sheetTitle} closeLabel={w.close} items={items} onPlace={NOOP} onClose={NOOP} script={script} tier={tier} />
+      <EmotionListSheet visible title={w.sheetTitle} closeLabel={w.close} items={items} onPlace={NOOP} onClose={NOOP} script={script} tier={tier} bottomInset={bottomInset} />
     </>
   );
 }
@@ -490,7 +502,7 @@ function H15({ script }: F10BodyProps) {
 export const F10_BODIES: Readonly<Record<F10Item, (p: F10BodyProps) => React.ReactNode>> = {
   c01: C01, c02: C02, c03: C03, c04: C04, c05: C05, c06: C06, c07: C07, c08: C08, c09: C09, c10: C10, c11: C11, c12: C12,
   h01: H01, h02: H02, h03: H03, h04: H04, h05: H05, h06: H06, h07: H07, h08: H08, h09: H09, h10: H10, h11: H11, h12: H12,
-  h13: H13, h14: H14, h15: H15,
+  h13: H13, h14: H14, h15: H15, h16: H16,
 };
 
 const styles = StyleSheet.create({

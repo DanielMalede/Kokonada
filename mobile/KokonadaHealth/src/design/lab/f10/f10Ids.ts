@@ -33,6 +33,8 @@ export const F10_ITEMS = [
   { id: 'h13', component: 'EmotionListSheet' },
   { id: 'h14', component: 'GoogleSignInButton' },
   { id: 'h15', component: 'AppleSignInSlot' },
+  // D335-2 (the designer's G8 round 1 of #345): H13's four-item state, its own scene because two sheets cannot both be up.
+  { id: 'h16', component: 'EmotionListSheet', title: 'H13 · EmotionListSheet · 4 items (D335-2)' },
 ] as const;
 export type F10Item = (typeof F10_ITEMS)[number]['id'];
 

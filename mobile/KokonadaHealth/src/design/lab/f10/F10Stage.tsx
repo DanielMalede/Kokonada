@@ -8,9 +8,11 @@
 // tier, so READY waits; past F10_INSET_DEADLINE_MS it says the inset cannot be known, which LabRoot sends as an ERROR. A
 // reported 0 is known: a window below the status bar (API 30 and 34, where edge to edge is not enforced and
 // android/gradle.properties leaves edgeToEdgeEnabled false) has nothing above it to clear.
+// The facts carry the top inset in px (RA-2: READY's stageTopPx, which the harness holds to the window the stage laid out
+// in), and the body gets the window's bottom inset (UI-new5: a footer or a sheet clears the gesture bar).
 
 import React, { useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { PixelRatio, StyleSheet, View } from 'react-native';
 import { LabModeProvider, Text } from '../../v2/components';
 import type { MotionTier } from '../../v2/motion/useMotionPolicy';
 import { DirectionProvider } from '../../v2/tokens/DirectionProvider';
@@ -18,9 +20,15 @@ import { BASE, DIRECTIONS, type Face } from '../../v2/tokens/tokens.generated';
 import { Probe } from '../probe/Probe';
 import { SceneFactsContext, usePolicyTier } from '../scenes/FieldScene';
 import { f10Scene, F10_ITEMS, type F10Item, type F10Script } from './f10Ids';
-import { useStageTop } from './stageInsets';
+import { useStageInsets } from './stageInsets';
 
-export type F10BodyProps = { readonly face: Face; readonly script: F10Script; readonly tier: MotionTier };
+export type F10BodyProps = {
+  readonly face: Face;
+  readonly script: F10Script;
+  readonly tier: MotionTier;
+  /** The window's bottom inset in dp (UI-new5): 0 until reported, and on a window fitted above the navigation bar. */
+  readonly bottomInset: number;
+};
 
 /** How long the stage waits for the window's top inset before it says it cannot be known (well inside the harness's 30 s). */
 export const F10_INSET_DEADLINE_MS = 5000;
@@ -29,7 +37,8 @@ export function F10Stage({ sceneId, body: Body }: { readonly sceneId: string; re
   const { face, item, script } = f10Scene(sceneId);
   const { tier, observed, unreadable } = usePolicyTier(sceneId);
   const facts = useContext(SceneFactsContext);
-  const top = useStageTop();
+  const insets = useStageInsets();
+  const top = insets?.top ?? null;
   const insetKnown = top !== null;
   const [insetLate, setInsetLate] = useState(false);
   useEffect(() => {
@@ -39,9 +48,9 @@ export function F10Stage({ sceneId, body: Body }: { readonly sceneId: string; re
   }, [insetKnown]);
   useLayoutEffect(() => {
     if (unreadable !== null) facts?.({ tier: null, unreadable });
-    else if (insetKnown) facts?.({ tier: observed });
+    else if (insetKnown) facts?.({ tier: observed, stageTopPx: top * PixelRatio.get() });
     else facts?.(insetLate ? { tier: null, unreadable: `the top window inset never arrived within ${F10_INSET_DEADLINE_MS} ms (UI-522)` } : { tier: null });
-  }, [facts, observed, unreadable, insetKnown, insetLate]);
+  }, [facts, observed, unreadable, insetKnown, insetLate, top]);
   const direction = DIRECTIONS.abyss;
   const inset = { paddingTop: (top ?? BASE.spacing['0']) + BASE.spacing['5'], paddingHorizontal: direction.layout.gutter };
   return (
@@ -51,7 +60,7 @@ export function F10Stage({ sceneId, body: Body }: { readonly sceneId: string; re
           <View testID={`f10.${item}.column`} style={[styles.stage, inset]}>
             <Text role="caption" script="latin" tone="tertiary" testID={`f10.${item}.title`}>{title(item)}</Text>
             <View style={styles.gap} />
-            <Body face={face} script={script} tier={tier} />
+            <Body face={face} script={script} tier={tier} bottomInset={insets?.bottom ?? BASE.spacing['0']} />
           </View>
         </LabModeProvider>
       </DirectionProvider>
@@ -68,7 +77,10 @@ export function StateLabel({ children }: { readonly children: string }) {
   );
 }
 
-const title = (item: F10Item) => `${item.toUpperCase()} · ${F10_ITEMS.find((i) => i.id === item)?.component ?? item}`;
+const title = (item: F10Item) => {
+  const entry = F10_ITEMS.find((i) => i.id === item);
+  return entry !== undefined && 'title' in entry ? entry.title : `${item.toUpperCase()} · ${entry?.component ?? item}`;
+};
 
 const styles = StyleSheet.create({
   stage: { flex: 1 },
