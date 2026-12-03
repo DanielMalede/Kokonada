@@ -81,7 +81,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `docs/ops587-plan-c7`
 - paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #346
 - started: 2026-12-03
 
 ### M03
