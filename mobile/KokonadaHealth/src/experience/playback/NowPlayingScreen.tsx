@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Image, Pressable, Animated, Easing, StyleSheet, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { nowPlayingStore } from './nowPlayingStore';
 import { orchestrator } from './playbackServices';
 import type { NowPlaying } from './playbackOrchestrator';
@@ -62,6 +63,7 @@ export function NowPlayingScreen() {
   const { c } = useTheme();
   const { reduced, duration } = useMotion();
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   // H1: bound the hero cover to the LIVE viewport so it can never overflow the non-scrolling
   // artWrap and occlude the meta/transport rows. Responsive on width AND height — so portrait,
   // landscape, split-screen and small phones all stay legible — capped at the design maximum on
@@ -183,7 +185,8 @@ export function NowPlayingScreen() {
     : { opacity: reveal, transform: [{ translateY: reveal.interpolate({ inputRange: [0, 1], outputRange: [space.xs, 0] }) }] };
 
   return (
-    <View style={[styles.screen, { backgroundColor: c.surface.base }]}>
+    // The sides take the window's side insets: a landscape three-button navigation bar sits on a side (RA-5).
+    <View testID="now-playing-screen" style={[styles.screen, { backgroundColor: c.surface.base, paddingLeft: space.xl + insets.left, paddingRight: space.xl + insets.right }]}>
       {/* Album art — the REAL cover for the CURRENTLY PLAYING track, resolved client-side from
           the live App Remote player state (no Web API). A token-styled bio panel stands in
           whenever coverUri is null (not yet resolved, a non-Spotify track, or a failed fetch).
