@@ -3,6 +3,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import * as RN from 'react-native';
 import { AccessibilityInfo, Keyboard } from 'react-native';
 import { Provider } from 'react-redux';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { configureStore } from '@reduxjs/toolkit';
 import emotionReducer, { addTap, setActivity, setTextPrompt } from '../../../state/cold/emotionSlice';
 import { GenerateScreen } from '../GenerateScreen';
@@ -33,11 +34,17 @@ jest.setTimeout(20000);
 const makeStore = () => configureStore({ reducer: { emotion: emotionReducer } });
 const makeSocket = () => ({ requestPlaylist: jest.fn(() => 1), requestHeartPlaylist: jest.fn(() => 2), syncLiveMode: jest.fn() });
 
-async function mount(scheme: ThemeName, store: ReturnType<typeof makeStore>, socket: any) {
+// The app shell's SafeAreaProvider, with the window's insets (zero unless a case sets them).
+const NO_INSETS = { top: 0, left: 0, right: 0, bottom: 0 };
+const metrics = (insets = NO_INSETS) => ({ frame: { x: 0, y: 0, width: 390, height: 844 }, insets });
+
+async function mount(scheme: ThemeName, store: ReturnType<typeof makeStore>, socket: any, insets = NO_INSETS) {
   jest.spyOn(RN, 'useColorScheme').mockReturnValue(scheme);
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(<Provider store={store}><GenerateScreen socket={socket} /></Provider>);
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={metrics(insets)}><Provider store={store}><GenerateScreen socket={socket} /></Provider></SafeAreaProvider>,
+    );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
   return tree;
@@ -62,6 +69,26 @@ afterEach(async () => {
     warmStore.getState().reset(); // setLiveHr(null) is a no-op (plausibility guard) — reset the singleton
   });
   jest.restoreAllMocks();
+});
+
+// UI-528 T4 (UI-023, the designer's spec): the window is edge to edge on every API, so the scroll content
+// starts below the status bar and the cutout (marginTop: insets.top, paddingTop: space.xl), while the
+// aurora field stays full-bleed under the bars (DEC-173 ruling 5).
+describe('GenerateScreen — the top inset (UI-528, UI-023)', () => {
+  it('the ScrollView starts at the top inset with space.xl above its content; the aurora stays full-bleed', async () => {
+    const tree = await mount('dark', makeStore(), makeSocket(), { top: 24, left: 0, right: 0, bottom: 48 });
+    try {
+      const scroll = tree.root.findByType(RN.ScrollView);
+      expect(RN.StyleSheet.flatten(scroll.props.style).marginTop).toBe(24);
+      expect(RN.StyleSheet.flatten(scroll.props.contentContainerStyle).paddingTop).toBe(space.xl);
+      const root = scroll.parent!;
+      expect(RN.StyleSheet.flatten(root.props.style).paddingTop ?? 0).toBe(0);
+      const field = root.findAll((n) => n.type === RN.View && RN.StyleSheet.flatten(n.props.style)?.position === 'absolute')[0];
+      expect(RN.StyleSheet.flatten(field.props.style)).toMatchObject({ top: 0, bottom: 0, left: 0, right: 0 });
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
 });
 
 describe('GenerateScreen — 4-state morphing CTA', () => {

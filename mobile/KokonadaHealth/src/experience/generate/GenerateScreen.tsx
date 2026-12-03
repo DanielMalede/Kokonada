@@ -3,6 +3,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet, Keyboard, AccessibilityI
 import type { NativeSyntheticEvent, NativeScrollEvent } from 'react-native';
 import { useStore, useSelector } from 'react-redux';
 import { useSharedValue } from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RadialWheel } from '../wheel/RadialWheel';
 import { BioAura } from '../aura/BioAura';
 import { LivingAurora } from '../aurora/LivingAurora';
@@ -64,6 +65,7 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
   const { name, c } = useTheme();
   const { reduced } = useMotion();
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const fullSize = Math.min(width - space.xl * 2, WHEEL_MAX);
 
   const controller = useMemo(
@@ -245,9 +247,11 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
         <LivingAurora width={width} height={height} reduced={reduced} />
       </View>
 
+      {/* UI-528 / UI-023: edge to edge on every API, so the scroll starts below the status bar and the
+          cutout; the aurora above stays full-bleed under the bars (DEC-173 ruling 5). */}
       <ScrollView
         ref={scrollRef}
-        style={styles.scroll}
+        style={[styles.scroll, { marginTop: insets.top }]}
         contentContainerStyle={[styles.scrollContent, keyboardInset > 0 && { paddingBottom: space['3xl'] + keyboardInset }]}
         onScroll={onScroll}
         onContentSizeChange={onContentSizeChange}
@@ -426,8 +430,9 @@ function ctaTreatment(mode: string, c: any, stops: readonly [string, string, str
 const styles = StyleSheet.create({
   root: { flex: 1 },
   scroll: { flex: 1 },
-  // Vertical rhythm: safe-top 4xl / safe-bottom 3xl, base 16 with 24 breaks (styles.gap24).
-  scrollContent: { alignItems: 'center', paddingTop: space['4xl'], paddingBottom: space['3xl'], paddingHorizontal: space.xl },
+  // Vertical rhythm: below the top inset xl (UI-023, the designer's spec) / safe-bottom 3xl, base 16 with
+  // 24 breaks (styles.gap24).
+  scrollContent: { alignItems: 'center', paddingTop: space.xl, paddingBottom: space['3xl'], paddingHorizontal: space.xl },
   gap16: { marginTop: space.lg },
   gap24: { marginTop: space.xl },
   fullWidth: { width: '100%', alignItems: 'center' },
