@@ -94,13 +94,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M04
-- task: `own:v2-f10-design-fixes` (own)
-- title: Design v2 F10: the designer's rulings of 2026-12-01 on the built components: Button height and ui.label, ProgressText reserved line and inline mode, ReservedSlot lines2x, person.svg, ConnectionBanner action row, PagerDots crossfade, StatusMark kind, sheet.hairline, EmotionListSheet row focus, Sheet focus RA-11 to RA-14 (UI-430 to UI-433, UI-435 to UI-438)
-- branch: `feat/v2-f10-design-fixes`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/Button/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressText/**`, `mobile/KokonadaHealth/src/design/v2/components/ReservedSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/AiDisclosure/**`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/**`, `mobile/KokonadaHealth/src/design/v2/components/PagerDots/**`, `mobile/KokonadaHealth/src/design/v2/components/StatusMark/**`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/**`, `mobile/KokonadaHealth/src/design/v2/components/EmotionListSheet/**`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/**`, `mobile/KokonadaHealth/src/design/v2/components/InlineNotice/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/**`, `mobile/KokonadaHealth/src/design/v2/components/Heading/**`, `design-tokens/icons/person.svg`, `design-tokens/direction.abyss.tokens.json`, `mobile/KokonadaHealth/src/design/v2/tokens/**`, `mobile/KokonadaHealth/src/__tests__/shadow.chromeSheetFocus.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-inner.tokens.json`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-outer.tokens.json`, `mobile/KokonadaHealth/scripts/field/bandEvidence.stamp.json`, `mobile/KokonadaHealth/src/design/lab/scenes/NoticeScene.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.f10DesignFixes.test.ts`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/lab/f10/F10Scenes.tsx`
+- task: `own:v2-g8-b23-scenes` (own)
+- title: Design v2 G8 lab scenes for F10 B2 (UI-451) and F10 B3 (UI-516): one scene per component, registration, capture plans f10-b2.json and f10-b3.json with their plan tests
+- branch: `feat/v2-g8-b23-scenes`
+- paths: `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-03
 
 ### M05
 - task: `MB-277` (TASKS)
