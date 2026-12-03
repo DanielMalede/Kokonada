@@ -259,7 +259,9 @@ export function ProfileScreen() {
   const wearableConnected = !!integ?.biometricProvider || wearable !== 'none' || !!me?.wearableProvider;
 
   const frame = {
-    paddingHorizontal: space.xl,
+    // The sides take the window's side insets: a landscape three-button navigation bar sits on a side (RA-5).
+    paddingLeft: space.xl + insets.left,
+    paddingRight: space.xl + insets.right,
     paddingTop: insets.top + space['3xl'],
     paddingBottom: insets.bottom + space['3xl'],
     gap: space.xl,
