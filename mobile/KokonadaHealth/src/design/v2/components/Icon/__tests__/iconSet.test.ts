@@ -11,8 +11,8 @@ const H = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="non
 describe('the DT-10 icon set', () => {
   const sources = readIconSources();
 
-  it('reads the real folder: one source per icon the B1 specs name (P1 §2 person, §3 the notice glyph, A.1 check; the TopBar back and close; the three nav glyphs, charter §3 "Nav labels and icons") and the B2 media glyphs (P3 §2: Transport’s previous, play, pause and next; LinkBack’s link-out; the cover’s media.note placeholder)', () => {
-    expect(Object.keys(sources).sort()).toEqual(['archive', 'back', 'body', 'check', 'close', 'info', 'link-out', 'next', 'note', 'pause', 'person', 'play', 'previous', 'session']);
+  it('reads the real folder: one source per icon the B1 specs name (P1 §2 person, §3 the notice glyph, A.1 check; the TopBar back and close; the three nav glyphs, charter §3 "Nav labels and icons") the B2 media glyphs (P3 §2: Transport’s previous, play, pause and next; LinkBack’s link-out; the cover’s media.note placeholder) and the B3 status and confirm glyphs (P5 §0.4, §0.10: StatusMark’s check-circle, circle and circle-dash; the destructive confirm’s erase)', () => {
+    expect(Object.keys(sources).sort()).toEqual(['archive', 'back', 'body', 'check', 'check-circle', 'circle', 'circle-dash', 'close', 'erase', 'info', 'link-out', 'next', 'note', 'pause', 'person', 'play', 'previous', 'session']);
   });
 
   it('iconSet.ts is the sources, shape for shape, name for name', () => {
@@ -53,6 +53,24 @@ describe('the DT-10 icon set', () => {
     const shouldersTop = shoulders.centre[1] - shoulders.r - half;
     expect(shouldersTop - headBottom).toBeCloseTo(1.25, 10);
     expect([head.centre[1] - head.r - half, shoulders.centre[1] + half]).toEqual([3.5, 21.25]);
+  });
+
+  it('the B3 status glyphs share info’s r 9 ring, so a status swaps shape without moving: circle is the ring, check-circle adds a check, circle-dash breaks it into eight even dashes', () => {
+    const ring = { kind: 'ring', centre: [12, 12], r: 9 };
+    expect(ICONS.circle.shapes).toEqual([ring]);
+    expect(ICONS['check-circle'].shapes[0]).toEqual(ring);
+    expect(ICONS['check-circle'].shapes.slice(1).map((s) => s.kind)).toEqual(['polyline']);
+    const dashes = ICONS['circle-dash'].shapes;
+    expect(dashes).toHaveLength(8);
+    for (const d of dashes) {
+      if (d.kind !== 'line') throw new Error('circle-dash: lines only');
+      for (const p of [d.from, d.to]) expect(Math.hypot(p[0] - 12, p[1] - 12)).toBeCloseTo(9, 1);
+    }
+    expect(ICONS.info.shapes[0]).toEqual(ring);
+  });
+
+  it('erase is drawn with no red and no fill: strokes only (R4)', () => {
+    expect(ICONS.erase.shapes.every((s) => s.kind === 'line' || s.kind === 'polyline')).toBe(true);
   });
 
   it('the body glyph is one soft wave, never a clinical trace (D329-4: no ECG/QRS spike)', () => {

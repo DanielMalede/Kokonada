@@ -41,6 +41,34 @@ export const ICONS = {
   body: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[3, 12], [7.5, 9], [12, 12], [16.5, 15], [21, 12]] }] },
   // The ticked box (P1 A.1 item 9, P11 S.1 item 4).
   check: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[5, 12.5], [9.5, 17], [19, 7.5]] }] },
+  // B3's status glyphs (P5 §0.10 DT-10; StatusMark's kinds, P6 §5, P9 §1): each on info's r 9 ring, so a status swaps
+  // its shape without moving. check-circle: done (P6's "Connected"). Proposed by the F10 B3 lane (PR-F10-B3); the designer
+  // locks their geometry at G8-4.
+  'check-circle': {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'ring', centre: [12, 12], r: 9 },
+      { kind: 'polyline', points: [[8, 12.5], [11, 15.5], [16.5, 9.5]] },
+    ],
+  },
+  // circle: off, nothing yet (an empty status).
+  circle: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'ring', centre: [12, 12], r: 9 }] },
+  // circle-dash: not available (P6 §3, YouTube and Garmin unconfigured): the ring broken into eight even dashes.
+  'circle-dash': {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'line', from: [10.24, 3.17], to: [13.76, 3.17] },
+      { kind: 'line', from: [17, 4.52], to: [19.48, 7] },
+      { kind: 'line', from: [20.83, 10.24], to: [20.83, 13.76] },
+      { kind: 'line', from: [19.48, 17], to: [17, 19.48] },
+      { kind: 'line', from: [13.76, 20.83], to: [10.24, 20.83] },
+      { kind: 'line', from: [7, 19.48], to: [4.52, 17] },
+      { kind: 'line', from: [3.17, 13.76], to: [3.17, 10.24] },
+      { kind: 'line', from: [4.52, 7], to: [7, 4.52] },
+    ],
+  },
   // A modal's and the reader's Close (P1 §2, §B.1).
   close: {
     grid: 24,
@@ -48,6 +76,17 @@ export const ICONS = {
     shapes: [
       { kind: 'line', from: [6, 6], to: [18, 18] },
       { kind: 'line', from: [18, 6], to: [6, 18] },
+    ],
+  },
+  // A destructive confirm's glyph (P5 §0.4; P9 §5: Delete account): an eraser on its line, strokes only, never red (R4).
+  // Proposed by the F10 B3 lane (PR-F10-B3); the designer locks its geometry at G8-3.
+  erase: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'polyline', points: [[9, 19.5], [4.5, 15], [13.5, 6], [19.5, 12], [12, 19.5], [9, 19.5]] },
+      { kind: 'line', from: [9, 10.5], to: [15, 16.5] },
+      { kind: 'line', from: [12, 19.5], to: [20, 19.5] },
     ],
   },
   // The notice glyph (P1 §3, A.1 item 8; P10 §1 item 2).
