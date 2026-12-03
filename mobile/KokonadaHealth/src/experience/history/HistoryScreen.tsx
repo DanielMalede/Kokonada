@@ -162,7 +162,8 @@ export function HistoryScreen({ onGenerate = () => {}, onOpenSession = () => {} 
   }
 
   return (
-    <View style={[styles.screen, { backgroundColor: c.surface.base }]}>
+    // The sides take the window's side insets: a landscape three-button navigation bar sits on a side (RA-5).
+    <View testID="history-screen" style={[styles.screen, { backgroundColor: c.surface.base, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <View style={[styles.header, { paddingTop: insets.top + space.md }]}>
         <Text accessibilityRole="header" style={[styles.title, { color: c.content.primary }]}>History</Text>
       </View>

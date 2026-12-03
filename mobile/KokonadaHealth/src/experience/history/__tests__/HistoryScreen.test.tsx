@@ -54,11 +54,11 @@ const item = (id: string, over: Partial<SessionItem> = {}): SessionItem => ({
   tracks: [{ id: 't1', title: 'Song A', artist: 'Artist A' }], ...over,
 });
 
-async function render(props: Partial<React.ComponentProps<typeof HistoryScreen>> = {}) {
+async function render(props: Partial<React.ComponentProps<typeof HistoryScreen>> = {}, metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}><HistoryScreen {...props} /></SafeAreaProvider>,
+      <SafeAreaProvider initialMetrics={metrics}><HistoryScreen {...props} /></SafeAreaProvider>,
     );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
@@ -66,6 +66,23 @@ async function render(props: Partial<React.ComponentProps<typeof HistoryScreen>>
 }
 
 beforeEach(() => { jest.clearAllMocks(); jest.restoreAllMocks(); });
+
+// RA-5 (PR349_resilience_ship_90a2acb, UI-541): edge to edge on every API, so a landscape three-button
+// navigation bar sits on a side edge; the screen clears it on both sides.
+describe('HistoryScreen — side insets (RA-5)', () => {
+  it('the screen root pads each side by the inset on that side', async () => {
+    fetchSessions.mockResolvedValue({ ok: true, data: { items: [], nextCursor: null } });
+    const tree = await render({}, { ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    try {
+      const root = tree.root.findAll((n) => n.props?.testID === 'history-screen')[0];
+      expect(root).toBeDefined();
+      const st = Object.assign({}, ...[root.props.style].flat(Infinity).filter(Boolean));
+      expect([st.paddingLeft, st.paddingRight]).toEqual([20, 48]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
+});
 
 describe('HistoryScreen — the quiet archive (§9)', () => {
   it('state-stable frame — the "History" header renders identically across loading, empty, error and list', async () => {
