@@ -443,7 +443,7 @@ export function ProfileScreen() {
         <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType={reduced ? 'none' : 'slide'} onRequestClose={() => setConsentStore(null)}>
           <View
             testID="consent-modal-frame"
-            style={[styles.consentFrame, { paddingTop: Math.max(0, insets.top - space['3xl']), paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: c.surface.base }]}
+            style={[styles.consentFrame, { paddingTop: Math.max(space.none, insets.top - space['3xl']), paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: c.surface.base }]}
           >
             <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
           </View>
