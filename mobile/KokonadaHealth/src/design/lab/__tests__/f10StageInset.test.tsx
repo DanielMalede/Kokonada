@@ -56,15 +56,28 @@ describe('the F10 stage\'s top inset (UI-522)', () => {
     act(() => tree.unmount());
   });
 
-  it('holds READY while the top inset is 0, and reports the tier once it arrives', async () => {
+  it('holds READY while no inset was reported, and reports the tier once the window\'s insets arrive', async () => {
     const facts: SceneFacts[] = [];
     let tree!: ReactTestRenderer.ReactTestRenderer;
-    await act(async () => { tree = ReactTestRenderer.create(stage(insets(0), facts)); });
+    await act(async () => { tree = ReactTestRenderer.create(stage(null, facts)); });
     expect(facts.length).toBeGreaterThan(0);
     expect(facts.every((f) => f.tier === null && f.unreadable === undefined)).toBe(true);
     await act(async () => { tree.update(stage(insets(48.76), facts)); });
     expect(facts[facts.length - 1]).toEqual({ tier: 'full' });
     expect(paddingTop(tree)).toBe(48.76 + BASE.spacing['5']);
+    act(() => tree.unmount());
+  });
+
+  // The lab's window is edge to edge only where Android enforces it (API 35 and up for target SDK 35+:
+  // android/gradle.properties sets edgeToEdgeEnabled=false), so on API 30 and 34 it sits below the status bar and the
+  // provider reports a top inset of 0. That 0 is known, not missing: the stage uses it, and READY follows.
+  it('uses a reported top inset of 0 as is (a window below the status bar, API 30 and 34), and reports the tier', async () => {
+    (StatusBar as { currentHeight?: number | null }).currentHeight = 63;
+    const facts: SceneFacts[] = [];
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => { tree = ReactTestRenderer.create(stage(insets(0), facts)); });
+    expect(facts[facts.length - 1]).toEqual({ tier: 'full' });
+    expect(paddingTop(tree)).toBe(BASE.spacing['5']);
     act(() => tree.unmount());
   });
 

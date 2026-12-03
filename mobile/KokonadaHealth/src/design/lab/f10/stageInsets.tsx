@@ -10,7 +10,7 @@ export function StageInsetsProvider({ children }: { readonly children?: ReactNod
   return <SafeAreaProvider>{children}</SafeAreaProvider>;
 }
 
-/** The window's top inset in dp, or null where no provider has reported one. */
+/** The window's top inset in dp (0 for a window below the status bar), or null where no provider has reported one. */
 export function useStageTop(): number | null {
   return useContext(SafeAreaInsetsContext)?.top ?? null;
 }

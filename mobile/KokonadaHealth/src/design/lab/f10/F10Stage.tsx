@@ -4,8 +4,10 @@
 // stage reports to LabRoot for READY and hands to the scene's body. One column under the status bar, with the gutter on
 // both sides, so it mirrors with the page and its one probe, the stage, lands the same under either direction.
 // The top inset is the window's, as it arrives (f10/stageInsets.tsx; UI-522), never StatusBar.currentHeight, which React
-// Native may export as 0 for the whole process. Until the top inset is known and above 0 the stage reports no tier, so
-// READY waits; past F10_INSET_DEADLINE_MS it says the inset cannot be known, which LabRoot sends as an ERROR.
+// Native may export as 0 for the whole process. Until the provider has reported the window's insets the stage reports no
+// tier, so READY waits; past F10_INSET_DEADLINE_MS it says the inset cannot be known, which LabRoot sends as an ERROR. A
+// reported 0 is known: a window below the status bar (API 30 and 34, where edge to edge is not enforced and
+// android/gradle.properties leaves edgeToEdgeEnabled false) has nothing above it to clear.
 
 import React, { useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -28,7 +30,7 @@ export function F10Stage({ sceneId, body: Body }: { readonly sceneId: string; re
   const { tier, observed, unreadable } = usePolicyTier(sceneId);
   const facts = useContext(SceneFactsContext);
   const top = useStageTop();
-  const insetKnown = top !== null && top > 0;
+  const insetKnown = top !== null;
   const [insetLate, setInsetLate] = useState(false);
   useEffect(() => {
     if (insetKnown) return undefined;
@@ -41,7 +43,7 @@ export function F10Stage({ sceneId, body: Body }: { readonly sceneId: string; re
     else facts?.(insetLate ? { tier: null, unreadable: `the top window inset never arrived within ${F10_INSET_DEADLINE_MS} ms (UI-522)` } : { tier: null });
   }, [facts, observed, unreadable, insetKnown, insetLate]);
   const direction = DIRECTIONS.abyss;
-  const inset = { paddingTop: (insetKnown ? top : BASE.spacing['0']) + BASE.spacing['5'], paddingHorizontal: direction.layout.gutter };
+  const inset = { paddingTop: (top ?? BASE.spacing['0']) + BASE.spacing['5'], paddingHorizontal: direction.layout.gutter };
   return (
     <Probe id="stage" style={[styles.stage, { backgroundColor: direction.color[face].ground.hex }]}>
       <DirectionProvider direction="abyss" face={face}>
