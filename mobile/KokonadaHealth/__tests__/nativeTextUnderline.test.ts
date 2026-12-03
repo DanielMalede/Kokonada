@@ -1,4 +1,6 @@
-/// <reference types="node" />
+// No `/// <reference types="node" />` here, unlike the tests under src/: from this root folder it loads
+// @types/node's globals ahead of React Native's, and the project's fetch calls then fail their AbortSignal
+// overloads (scripts/tsc's full-project ratchet). The node types still reach this file through the program.
 import * as fs from 'fs';
 import * as path from 'path';
 
