@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <line x1="10.24" y1="3.17" x2="13.76" y2="3.17"/>
+  <line x1="17" y1="4.52" x2="19.48" y2="7"/>
+  <line x1="20.83" y1="10.24" x2="20.83" y2="13.76"/>
+  <line x1="19.48" y1="17" x2="17" y2="19.48"/>
+  <line x1="13.76" y1="20.83" x2="10.24" y2="20.83"/>
+  <line x1="7" y1="19.48" x2="4.52" y2="17"/>
+  <line x1="3.17" y1="13.76" x2="3.17" y2="10.24"/>
+  <line x1="4.52" y1="7" x2="7" y2="4.52"/>
+</svg>
