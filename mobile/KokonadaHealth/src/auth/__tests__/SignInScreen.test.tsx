@@ -9,11 +9,12 @@ jest.mock('../currentUser', () => ({ currentUserStore: { getState: () => ({ setU
 jest.mock('../../prodBootstrap', () => ({ onSignedIn: jest.fn().mockResolvedValue(undefined) }));
 
 import { AppleButton } from '@invertase/react-native-apple-authentication';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SignInScreen } from '../SignInScreen';
 import { signInWithGoogle, signInWithApple } from '../auth';
 import { currentUserStore } from '../currentUser';
 import { onSignedIn } from '../../prodBootstrap';
-import { type as typography } from '../../design/tokens';
+import { space, type as typography } from '../../design/tokens';
 import * as theme from '../../design/theme';
 import { SIGN_IN_BUTTON_HEIGHT, GOOGLE_SIGN_IN_WIDTH } from '../GoogleSignInButton';
 import { StyleSheet } from 'react-native';
@@ -31,9 +32,11 @@ function texts(node: any, acc: string[] = []): string[] {
 const byLabel = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
   tree.root.findAll((n) => n.props.accessibilityLabel === label)[0];
 
-async function render() {
+// The app shell's SafeAreaProvider (the screen reads its side insets, RA-5); zero insets unless a case sets them.
+const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
+async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
-  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<SignInScreen />); });
+  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={metrics}><SignInScreen /></SafeAreaProvider>); });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
   return tree;
 }
@@ -41,6 +44,22 @@ async function render() {
 beforeEach(() => {
   jest.clearAllMocks();
   signIn.mockResolvedValue({ id: 'u1', displayName: 'Dan', email: 'd@x.io' });
+});
+
+// RA-5 (PR349_resilience_ship_90a2acb, UI-541): edge to edge on every API, so a landscape three-button
+// navigation bar sits on a side edge; the screen clears it on both sides.
+describe('SignInScreen — side insets (RA-5)', () => {
+  it('the screen root pads each side by space.xl plus the inset on that side', async () => {
+    const tree = await render({ ...METRICS, insets: { top: 0, left: 20, right: 48, bottom: 0 } });
+    try {
+      const root = tree.root.findAll((n) => n.props?.testID === 'signin-screen')[0];
+      expect(root).toBeDefined();
+      const st = Object.assign({}, ...[root.props.style].flat(Infinity).filter(Boolean));
+      expect([st.paddingLeft, st.paddingRight]).toEqual([space.xl + 20, space.xl + 48]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
 });
 
 describe('SignInScreen (Wave 2.8 reskin — logic contract preserved)', () => {
