@@ -22,13 +22,17 @@ const stripComments = (source: string): string =>
 
 const readIfPresent = (file: string): string => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
 
-const NEW_FILES = ['KokonadaTextView.kt', 'KokonadaTextViewManager.kt', 'KokonadaTextPackage.kt'].map((name) =>
-  path.join(KOTLIN, 'text', name),
-);
-const [viewFile, managerFile, packageFile] = NEW_FILES;
+const NEW_FILES = [
+  'KokonadaTextView.kt',
+  'KokonadaTextViewManager.kt',
+  'KokonadaTextPackage.kt',
+  'KokonadaSelectableTextViewManager.kt',
+].map((name) => path.join(KOTLIN, 'text', name));
+const [viewFile, managerFile, packageFile, selectableFile] = NEW_FILES;
 const view = stripComments(readIfPresent(viewFile));
 const manager = stripComments(readIfPresent(managerFile));
 const pkg = stripComments(readIfPresent(packageFile));
+const selectable = stripComments(readIfPresent(selectableFile));
 const mainApplication = stripComments(fs.readFileSync(path.join(KOTLIN, 'MainApplication.kt'), 'utf8'));
 
 // The body of the first `fun <name>(` in `code`, by brace matching.
@@ -47,9 +51,9 @@ const functionBody = (code: string, name: string): string => {
 };
 
 describe('the app text view is registered as RCTText ahead of React Native (assertion 1)', () => {
-  it('the three new Kotlin files exist in com.kokonadahealth.text', () => {
+  it('the four new Kotlin files exist in com.kokonadahealth.text', () => {
     for (const file of NEW_FILES) expect(fs.existsSync(file)).toBe(true);
-    for (const code of [view, manager, pkg]) expect(code).toMatch(/^\s*package com\.kokonadahealth\.text\s*$/m);
+    for (const code of [view, manager, pkg, selectable]) expect(code).toMatch(/^\s*package com\.kokonadahealth\.text\s*$/m);
   });
 
   it('MainApplication puts KokonadaTextPackage first in the package list', () => {
@@ -60,7 +64,7 @@ describe('the app text view is registered as RCTText ahead of React Native (asse
   });
 });
 
-describe('KokonadaTextPackage answers only RCTText, and steps aside for the prepared-layout path (assertion 2)', () => {
+describe('KokonadaTextPackage answers RCTText, or RCTSelectableText alone while the prepared-layout flag is on (assertion 2, RA-3)', () => {
   it('is a ReactPackage resolved lazily by name (ViewManagerOnDemandReactPackage)', () => {
     expect(pkg).toMatch(/class KokonadaTextPackage\s*:\s*ReactPackage\s*,\s*ViewManagerOnDemandReactPackage\s*\{/);
     expect(pkg).toContain('import com.facebook.react.ViewManagerOnDemandReactPackage');
@@ -70,15 +74,22 @@ describe('KokonadaTextPackage answers only RCTText, and steps aside for the prep
     expect(pkg).toMatch(/override fun createViewManagers\([^)]*\)\s*:\s*List<ViewManager<in Nothing, in Nothing>>\s*=\s*emptyList\(\)/);
   });
 
-  it('names and creates only "RCTText", and only while enablePreparedTextLayout() is off', () => {
+  // With the flag off, RN's Text and selectable Text both mount RCTText (TextNativeComponent.js). With it on, RCTText
+  // becomes RN's PreparedLayoutTextView (a ViewGroup: no TextView layout to drop), but selectable Text moves to
+  // RCTSelectableText, still a ReactTextView with the defect; every legal surface is selectable.
+  it('names and creates RCTText while enablePreparedTextLayout() is off, and RCTSelectableText alone while it is on', () => {
     const create = functionBody(pkg, 'createViewManager');
     expect(pkg).toMatch(/private const val RCT_TEXT = "RCTText"/);
     expect(pkg).toMatch(
-      /override fun getViewManagerNames\([^)]*\)\s*:\s*Collection<String>\s*=\s*if \(preparedTextLayout\(\)\) emptyList\(\) else listOf\(RCT_TEXT\)/,
+      /override fun getViewManagerNames\([^)]*\)\s*:\s*Collection<String>\s*=\s*if \(preparedTextLayout\(\)\) listOf\(KokonadaSelectableTextViewManager\.REACT_CLASS\) else listOf\(RCT_TEXT\)/,
     );
     expect(pkg.match(/"RCTText"/g)).toHaveLength(1);
-    expect(create).toMatch(/if \(viewManagerName != RCT_TEXT \|\| preparedTextLayout\(\)\) return null/);
-    expect(create).toMatch(/return KokonadaTextViewManager\(\)/);
+    expect(create).toMatch(/viewManagerName == RCT_TEXT && !preparedTextLayout\(\)\s*->\s*KokonadaTextViewManager\(\)/);
+    expect(create).toMatch(
+      /viewManagerName == KokonadaSelectableTextViewManager\.REACT_CLASS && preparedTextLayout\(\)\s*->\s*KokonadaSelectableTextViewManager\(\)/,
+    );
+    expect(create).toMatch(/else\s*->\s*null/);
+    expect(create.match(/->/g)).toHaveLength(3);
     expect(pkg).toMatch(/fun preparedTextLayout\(\)[^=]*=\s*ReactNativeFeatureFlags\.enablePreparedTextLayout\(\)/);
     expect(pkg).toContain('import com.facebook.react.internal.featureflags.ReactNativeFeatureFlags');
   });
@@ -87,6 +98,18 @@ describe('KokonadaTextPackage answers only RCTText, and steps aside for the prep
     expect(manager).toMatch(/class KokonadaTextViewManager\s*:\s*ReactTextViewManager\(\)/);
     expect(manager.match(/\boverride\b/g)).toHaveLength(1);
     expect(manager).toMatch(
+      /override fun createViewInstance\(context: ThemedReactContext\): ReactTextView\s*=\s*KokonadaTextView\(context\)/,
+    );
+  });
+
+  // RN's SelectableTextViewManager is final, so it cannot be subclassed: the app's manager is what it is, a
+  // ReactTextViewManager renamed RCTSelectableText (the tripwire below pins that RN's adds nothing else).
+  it('the selectable manager is a ReactTextViewManager named RCTSelectableText that creates KokonadaTextView', () => {
+    expect(selectable).toMatch(/class KokonadaSelectableTextViewManager\s*:\s*ReactTextViewManager\(\)/);
+    expect(selectable).toMatch(/const val REACT_CLASS: String = "RCTSelectableText"/);
+    expect(selectable.match(/\boverride\b/g)).toHaveLength(2);
+    expect(selectable).toMatch(/override fun getName\(\): String = REACT_CLASS/);
+    expect(selectable).toMatch(
       /override fun createViewInstance\(context: ThemedReactContext\): ReactTextView\s*=\s*KokonadaTextView\(context\)/,
     );
   });
@@ -119,7 +142,9 @@ describe('KokonadaTextView rebuilds a dropped layout before RN picks its draw br
     expect(onDraw.match(/super\.onDraw\(canvas\)/g)).toHaveLength(1);
   });
 
-  it('never rebuilds through TextView.onPreDraw (it also scrolls text into view and touches the pre-draw listener)', () => {
+  // RA-5: TextView.onPreDraw also runs bringTextIntoView. measure itself may register the pre-draw listener (movable
+  // or overflowing text), as Fabric's mount does; that part is not a difference.
+  it('never rebuilds through TextView.onPreDraw (it would also scroll the text into view)', () => {
     expect(view).not.toMatch(/onPreDraw\(/);
   });
 });
@@ -146,6 +171,15 @@ describe('the installed React Native still has the gap the workaround fills (ass
     expect(kt).toMatch(/public open class ReactTextViewManager/);
     expect(kt).toMatch(/public override fun createViewInstance\(context: ThemedReactContext\): ReactTextView/);
     expect(kt).toMatch(/public const val REACT_CLASS: String = "RCTText"/);
+    expect(kt).toMatch(/public open fun getName\(\)|override fun getName\(\): String = REACT_CLASS/);
+  });
+
+  it("RN's SelectableTextViewManager is still a ReactTextViewManager that only renames itself RCTSelectableText", () => {
+    const kt = stripComments(fs.readFileSync(path.join(RN_TEXT, 'SelectableTextViewManager.kt'), 'utf8'));
+    expect(kt).toMatch(/public class SelectableTextViewManager[\s\S]*?:\s*ReactTextViewManager\(reactTextViewManagerCallback\)\s*\{/);
+    expect(kt.match(/\boverride\b/g)).toHaveLength(1);
+    expect(kt).toMatch(/override fun getName\(\): String = REACT_CLASS/);
+    expect(kt).toMatch(/public const val REACT_CLASS: String = "RCTSelectableText"/);
   });
 });
 
