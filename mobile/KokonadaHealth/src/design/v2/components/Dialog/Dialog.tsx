@@ -12,7 +12,8 @@
 //     scrollbar always shown (persistentScrollbar), with a 1 dp line.control line under the title while it is scrolled.
 //     So at font 2.0, on 320 dp and on a landscape phone, both actions stay on screen and in the accessibility tree.
 //   · Actions stacked, full width: the confirm on top (ink, at least cta.height), spacing.3, the way out (text, at least
-//     target.min). Back and a tap on the scrim are the way out: they never confirm and never count as consent (CMP-078).
+//     target.min). A destructive confirm (destructive) carries the erase glyph at icon.s before its label, in the label's
+//     onInk colour: never red (R4), hidden from TalkBack. Back and a tap on the scrim are the way out: they never confirm and never count as consent (CMP-078).
 //   · Open guard (RA-135, RA-150): until the open fade ends plus DIALOG_GUARD_MS, both actions and the scrim ignore
 //     presses, so the press that opened a Dialog can never confirm it. One decision per open: once an action, back or the
 //     scrim has run, nothing else runs until the next open, so a confirm runs at most once.
@@ -46,6 +47,7 @@ import {
 import type { MotionTier } from '../../motion/useMotionPolicy.ts';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { FocusRing, useFocused } from '../Button/FocusRing.tsx';
+import { Icon, type IconName } from '../Icon/Icon.tsx';
 import { readerSpace } from '../LegalReader/readerSpace.ts';
 import { ProgressText } from '../ProgressText/ProgressText.tsx';
 import { textStyle, type TextScript } from '../Text/Text.tsx';
@@ -68,6 +70,8 @@ export interface DialogProps {
   readonly confirm: DialogAction;
   /** The way out (Button text). Back and the scrim call it. */
   readonly dismiss: DialogAction;
+  /** A destructive confirm (a disconnect, a withdrawal, a deletion): the erase glyph on the confirming action. */
+  readonly destructive?: boolean;
   /** While set, the ProgressText line shown in place of the body and the actions. */
   readonly busy?: string;
   /** Once, after a finished close has removed the window: where the page returns focus to the opener. */
@@ -81,7 +85,7 @@ export interface DialogProps {
   readonly testID?: string;
 }
 
-export function Dialog({ visible, title, body, confirm, dismiss, busy, onClosed, script, tier, topInset = 0, bottomInset = 0, testID = 'dialog' }: DialogProps) {
+export function Dialog({ visible, title, body, confirm, dismiss, destructive = false, busy, onClosed, script, tier, topInset = 0, bottomInset = 0, testID = 'dialog' }: DialogProps) {
   const tokens = useTokens();
   const { base, direction, color } = tokens;
   const { height } = useWindowDimensions();
@@ -228,7 +232,7 @@ export function Dialog({ visible, title, body, confirm, dismiss, busy, onClosed,
                 ))}
               </ScrollView>
               <View testID={`${testID}.actions`} style={[styles.stack, { gap: base.spacing['3'], marginTop: base.spacing['7'] }]}>
-                <Action action={confirm} kind="ink" onPress={() => decide(confirm)} script={script} tier={tier} testID={`${testID}.confirm`} />
+                <Action action={confirm} kind="ink" glyph={destructive ? 'erase' : undefined} onPress={() => decide(confirm)} script={script} tier={tier} testID={`${testID}.confirm`} />
                 <Action action={dismiss} kind="text" onPress={() => decide(dismiss)} script={script} tier={tier} testID={`${testID}.dismiss`} />
               </View>
             </>
@@ -242,6 +246,8 @@ export function Dialog({ visible, title, body, confirm, dismiss, busy, onClosed,
 interface ActionProps {
   readonly action: DialogAction;
   readonly kind: 'ink' | 'text';
+  /** A glyph before the label, in the label's colour. */
+  readonly glyph?: IconName;
   readonly onPress: () => void;
   readonly script: TextScript;
   readonly tier: MotionTier;
@@ -249,7 +255,7 @@ interface ActionProps {
 }
 
 /** One of the Dialog's two actions, full width: Button's ink or text look (P5 §0.4), in the column. */
-function Action({ action, kind, onPress, script, tier, testID }: ActionProps) {
+function Action({ action, kind, glyph, onPress, script, tier, testID }: ActionProps) {
   const tokens = useTokens();
   const { base, direction, color } = tokens;
   const { focused, onFocus, onBlur } = useFocused();
@@ -277,9 +283,16 @@ function Action({ action, kind, onPress, script, tier, testID }: ActionProps) {
         accessibilityHint={action.hint}
         style={[styles.wide, styles.centre, shape]}
       >
-        <Text testID={`${testID}.label`} style={[styles.label, textStyle(tokens, ink ? 'cta' : 'body', script, ink ? 'onInk' : 'primary')]}>
-          {action.label}
-        </Text>
+        <View testID={`${testID}.content`} style={[styles.content, { gap: base.spacing['3'] }]}>
+          {glyph !== undefined && (
+            <View testID={`${testID}.glyph`} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+              <Icon name={glyph} size="s" tone={ink ? 'onInk' : 'primary'} testID={`${testID}.glyph.icon`} />
+            </View>
+          )}
+          <Text testID={`${testID}.label`} style={[styles.label, styles.shrink, textStyle(tokens, ink ? 'cta' : 'body', script, ink ? 'onInk' : 'primary')]}>
+            {action.label}
+          </Text>
+        </View>
         <FocusRing visible={focused} radius={shape.borderRadius} testID={`${testID}.focusRing`} />
       </Pressable>
     </Animated.View>
@@ -294,6 +307,8 @@ const styles = StyleSheet.create({
   wide: { alignSelf: 'stretch' },
   centre: { alignItems: 'center', justifyContent: 'center' },
   label: { textAlign: 'center' },
+  content: { flexDirection: 'row', alignItems: 'center' },
+  shrink: { flexShrink: 1 },
   // React Native lays 'left' at the paragraph's start, the right under RTL (as the LegalReader).
   start: { textAlign: 'left' },
 });

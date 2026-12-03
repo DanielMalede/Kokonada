@@ -195,6 +195,25 @@ describe('Dialog', () => {
     view.unmount();
   });
 
+  it.each(['dark', 'light'] as const)('%s: a destructive confirm carries the erase glyph in its ink label colour, never red (P5 §0.4, R4); hidden from TalkBack', (face) => {
+    const view = mount(PROPS({ destructive: true }), face);
+    const glyphs = view.r.root.findAll((n) => !isHost(n) && n.props.name === 'erase');
+    expect(glyphs.map((g) => [g.props.size, g.props.tone])).toEqual([['s', 'onInk']]);
+    const box = view.byId('.confirm.glyph');
+    expect([box.props.importantForAccessibility, box.props.accessibilityElementsHidden]).toEqual(['no-hide-descendants', true]);
+    expect(flat(view.byId('.confirm.content'))).toMatchObject({ flexDirection: 'row', alignItems: 'center', gap: BASE.spacing['3'] });
+    expect(flat(view.byId('.confirm')).backgroundColor).toBe(T.color[face].text.primary.hex);
+    expect(view.r.root.findAll((n) => !isHost(n) && n.props.name === 'erase' && n.props.testID?.startsWith('dialog.dismiss'))).toEqual([]);
+    view.unmount();
+  });
+
+  it('a confirm that is not destructive carries no glyph', () => {
+    const view = mount(PROPS());
+    expect(view.all('.confirm.glyph')).toEqual([]);
+    expect(view.r.root.findAll((n) => !isHost(n) && typeof n.props.name === 'string' && n.props.size !== undefined)).toEqual([]);
+    view.unmount();
+  });
+
   it('TalkBack order: the title, the body, the confirm, then the way out', () => {
     const view = mount(PROPS());
     const order = view.r.root
