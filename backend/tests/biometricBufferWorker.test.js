@@ -12,6 +12,7 @@ const shadowBufferRepo = require('../app/repositories/shadowBufferRepo');
 const MusicProfile = require('../app/models/MusicProfile');
 const serveLedger = require('../app/services/ledger/serveLedger');
 const bufferWorker = require('../app/workers/biometricBuffer.worker');
+const { isSpotifyTasteFree } = require('../app/services/musicProfileView');
 
 const lean = (v) => ({ lean: () => Promise.resolve(v) });
 
@@ -60,19 +61,35 @@ describe('biometricBuffer.worker', () => {
     await bufferWorker.process({ data: { userId: 'u1', bioMoodKey: 'bio:peak:running', heartRate: 150, activity: 'running' } });
 
     const { musicProfile } = orchestrator.generateV2.mock.calls[0][0];
-    expect(musicProfile.library.map((t) => t.id)).toEqual(['sp1']);
+    expect(musicProfile.library.map((t) => t.id)).toEqual([]);
     expect(JSON.stringify(musicProfile)).not.toMatch(/ytsentinel|vid1/i);
   });
 
-  it('a profile with no YouTube row reaches generateV2 as the same object, and a missing one as {}', async () => {
-    const spotifyOnly = { userId: 'u1', topGenres: ['house'], library: [{ id: 'sp1', provider: 'spotify', genres: ['house'] }] };
-    MusicProfile.findOne.mockReturnValue(lean(spotifyOnly));
-    await bufferWorker.process({ data: { userId: 'u1', bioMoodKey: 'bio:active:none', heartRate: 100 } });
-    expect(orchestrator.generateV2.mock.calls[0][0].musicProfile).toBe(spotifyOnly);
+  // OPS-587 (DEC-194 item 137): the worker reads the same generation view as the handler
+  // (musicProfileView.generationView, real here), so no Spotify-derived row, genre, artist or artist
+  // id stored before the build stopped reading Spotify reaches generateV2 either.
+  it('hands generateV2 the Spotify-taste-free view: no Spotify row, genre, artist or artist id', async () => {
+    MusicProfile.findOne.mockReturnValue(lean({
+      userId: 'u1',
+      topGenres: ['spsentinelgenre'], topArtists: ['SPSENTINEL Artist'], genreSet: ['spsentinelgenre'],
+      knownArtistIds: ['spart-1'],
+      library: [{ id: 'sp1', provider: 'spotify', uri: 'spotify:track:sp1', artist: 'SPSENTINEL Artist', genres: ['spsentinelgenre'], artistIds: ['spart-1'] }],
+    }));
 
+    await bufferWorker.process({ data: { userId: 'u1', bioMoodKey: 'bio:active:none', heartRate: 100 } });
+
+    const { musicProfile } = orchestrator.generateV2.mock.calls[0][0];
+    expect(musicProfile).toMatchObject({ library: [], topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [] });
+    expect(JSON.stringify(musicProfile)).not.toMatch(/spsentinel|spart-|sp1/i);
+    // BE-314 (RA-7): the very object the view returned, so the pool cache labels its partition
+    // Spotify-free; a copy on the path would be labelled raw.
+    expect(isSpotifyTasteFree(musicProfile)).toBe(true);
+  });
+
+  it('a missing profile reaches generateV2 as {}', async () => {
     MusicProfile.findOne.mockReturnValue(lean(null));
     await bufferWorker.process({ data: { userId: 'u1', bioMoodKey: 'bio:active:none', heartRate: 100 } });
-    expect(orchestrator.generateV2.mock.calls[1][0].musicProfile).toEqual({});
+    expect(orchestrator.generateV2.mock.calls[0][0].musicProfile).toEqual({});
   });
 
   it('skips a job missing its user or bio-mood key (never generates)', async () => {

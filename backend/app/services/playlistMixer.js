@@ -25,7 +25,8 @@ function _matchesProvider(track, provider) {
  * survives only if its genres intersect the user's taste OR it is by a known artist.
  * Off-taste and unverifiable (genre-unknown, unknown-artist) candidates are discarded
  * — so a Rock track pulled from a "Beast Mode" playlist never reaches an Afrobeat
- * listener's playlist. Pure; accepts arrays or Sets; case-insensitive on genres.
+ * listener's playlist. An EMPTY taste filters nothing (OPS-587). Pure; accepts arrays
+ * or Sets; case-insensitive on genres.
  *
  * @param {object[]} tracks  discovery candidates, tagged with `genres` + `artistIds`
  * @param {{ genreSet?: Iterable<string>, knownArtistIds?: Iterable<string> }} profile
@@ -34,6 +35,11 @@ function _matchesProvider(track, provider) {
 function personalizeWhitelist(tracks, { genreSet = [], knownArtistIds = [] } = {}) {
   const genres  = new Set([...(genreSet || [])].map(g => String(g).toLowerCase()));
   const artists = new Set([...(knownArtistIds || [])]);
+  // OPS-587, the owner's ruling of 2026-11-28 ("an empty taste = no filter"): with no taste to
+  // judge against — every Spotify account, now that no profile is built from Spotify data — the
+  // mood-search candidates pass unfiltered, and the selection pipeline chooses by the mood targets
+  // and the heart rate alone. Filtering on an empty taste would discard every candidate.
+  if (genres.size === 0 && artists.size === 0) return (tracks || []).filter(Boolean);
   return (tracks || []).filter((t) => {
     if (!t) return false;
     const g = (t.genres || []).map(x => String(x).toLowerCase());

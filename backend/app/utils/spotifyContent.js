@@ -28,6 +28,16 @@ function isSpotifyContent(row) {
   return isSpotifyKey(row.recordingKey) || isSpotifyKey(row.uri) || isSpotifyKey(row.canonicalKey);
 }
 
+// The taste-library variant (OPS-587, CA322-3): a MusicProfile library row is Spotify-derived when it
+// is Spotify Content OR carries no provider tag. The library's provider enum is 'spotify' |
+// 'youtube_music' and every YouTube row is written tagged, so an untagged row is a legacy row from a
+// build that wrote only Spotify. Used where a taste is re-derived, never by the corpus gates above.
+function isSpotifyDerivedLibraryRow(row) {
+  if (!row || typeof row !== 'object') return false;
+  if (isSpotifyContent(row)) return true;
+  return typeof row.provider !== 'string' || row.provider.trim() === '';
+}
+
 // Standing-data variant used by the corpus purge + leak monitor: a persisted cache ROW is
 // Spotify Content when its identity is spotify: OR it carries a bare spotifyId (AudioFeature
 // stores the id without a scheme). Shared so the purge selector and the monitor never drift.
@@ -49,4 +59,4 @@ function spotifyRowSelector() {
   };
 }
 
-module.exports = { isSpotifyContent, isSpotifyKey, isSpotifyRow, spotifyRowSelector, SPOTIFY_SCHEME, SPOTIFY_SCHEME_DB };
+module.exports = { isSpotifyContent, isSpotifyDerivedLibraryRow, isSpotifyKey, isSpotifyRow, spotifyRowSelector, SPOTIFY_SCHEME, SPOTIFY_SCHEME_DB };

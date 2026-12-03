@@ -104,6 +104,15 @@ jest.mock('../app/services/biosonic/translate', () => {
   actual.translate = jest.fn(() => ({}));
   return actual;
 });
+// OPS-587: generation reads musicProfileView.withoutSpotifyTaste (after withoutYoutube), which since no profile is built from
+// Spotify data leaves this file's stored (Spotify) taste empty, so nothing would seed a request.
+// This file proves what a request carries when there IS a taste to seed it, so the view passes the
+// profile through here; the RA-1 block runs the real view once to pin that the stored Spotify
+// taste seeds nothing (BE-312 tracks the taste-seeded paths left unreachable).
+jest.mock('../app/services/musicProfileView', () => {
+  const real = jest.requireActual('../app/services/musicProfileView');
+  return { ...real, withoutSpotifyTaste: jest.fn((p) => p) };
+});
 jest.mock('../app/services/privacy/consent', () => ({
   getConsentStatus:       jest.fn().mockResolvedValue({ granted: true, currentVersion: 1, staleVersion: false }),
   HEALTH_CONSENT_PURPOSE: 'health_biometric_processing',
@@ -133,6 +142,7 @@ function loadWorld() {
     discoveryFetch: require('../app/services/discovery/discoveryFetch'),
     engine:         require('../app/services/geminiEngine'),
     handler:        require('../app/sockets/biometricHandler'),
+    view:           require('../app/services/musicProfileView'),
   };
 }
 const W = loadWorld();
@@ -494,6 +504,17 @@ describe.each([200, 403])('RA-1, with /recommendations answering %i: the heart-r
     expect(log).not.toMatch(/energetic|driving|high-energy|calm|mellow|soft|upbeat|groovy|steady|ambient|"type":"playlist"/);
     expect(cachedIds().length).toBeGreaterThan(0);
     expect(redisFake.store.get(KEY).ttl).toBeLessThanOrEqual(6 * 3600);
+  });
+
+  it('OPS-587, the real view: the stored Spotify taste seeds nothing, so opening a live session sends Spotify nothing', async () => {
+    W.view.withoutSpotifyTaste.mockImplementation(jest.requireActual('../app/services/musicProfileView').withoutSpotifyTaste);
+    try {
+      expect(await connect(W).liveMode(true)).toBe('');
+      expect(fetchVibe).not.toHaveBeenCalled();
+      expect(cachedIds()).toEqual([]);
+    } finally {
+      W.view.withoutSpotifyTaste.mockImplementation((p) => p);
+    }
   });
 
   it('the session-open request is byte-identical whatever heart rate and activity the socket already holds', async () => {

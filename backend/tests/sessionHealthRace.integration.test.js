@@ -470,7 +470,8 @@ describe('the buffer-serve lane — a warm buffer served as consent is withdrawn
     const state = _debounceMap.get(socket.id);
     expect(state.stableHR).not.toBeNull();
     const key = 'bio:peak:resting';
-    await redis.set(`buffer:${user._id}:${key}`, JSON.stringify({ tracks: [{ id: 'lib-1', name: 'Familiar 1', uri: 'spotify:track:lib1', provider: 'spotify' }], familiar: 1, discovery: 0 }));
+    // Seeded at the current schema: an entry without it is a pre-deploy buffer and a cold miss (OPS-587).
+    await redis.set(`buffer:${user._id}:${key}`, JSON.stringify({ v: shadowBufferRepo.BUFFER_SCHEMA, tracks: [{ id: 'lib-1', name: 'Familiar 1', uri: 'spotify:track:lib1', provider: 'spotify' }], familiar: 1, discovery: 0 }));
     const gate = hold(ServeEvent, 'insertMany');
 
     const serving = recalibrateForBand(socket, state);

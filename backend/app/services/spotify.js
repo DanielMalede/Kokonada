@@ -16,17 +16,17 @@ const BASE_API  = 'https://api.spotify.com/v1';
 const SCOPES = [
   'user-read-playback-state',
   'user-modify-playback-state',
-  'user-read-recently-played',
-  'user-top-read',
-  // Required to read Saved Tracks (/me/tracks) when building the taste profile
-  // from listening history. Adding a scope means each user must reconnect Spotify
-  // once to re-consent (buildProfile degrades gracefully on a pre-consent token).
+  // OPS-587 (DEC-194 item 137): user-top-read and user-read-recently-played are no longer asked
+  // for. Their only reader was the taste-profile build, and the server builds no profile from
+  // Spotify data (Spotify Developer Policy §III.13). A token granted before keeps them until the
+  // next reconnect; nothing calls the endpoints they open.
+  // Required for the Like path: GET /me/tracks/contains (areTracksSaved) reads whether a track
+  // is already in Liked Songs.
   'user-library-read',
-  // Required to read the user's CURATED PLAYLISTS (/me/playlists + /playlists/{id}/tracks) —
-  // the strongest deliberate taste signal. Without these, paginatePlaylistTracks 403s and the
-  // playlist source is silently empty for every user. Another scope add → reconnect once.
-  'playlist-read-private',
-  'playlist-read-collaborative',
+  // OPS-587 / BE-310: playlist-read-private and playlist-read-collaborative are no longer asked for
+  // either. The user's own playlists (/me/playlists) were read only by the taste-profile build,
+  // which reads no Spotify data now; getVibePlaylistTracks reads searched PUBLIC playlists, which
+  // need neither scope. A token granted before keeps them until the next reconnect.
   // Required to save/remove "Liked Songs" (PUT/DELETE /me/tracks) for the Like
   // button. Another scope add → existing users must reconnect once; the save
   // endpoint detects the 403 and prompts a reconnect.

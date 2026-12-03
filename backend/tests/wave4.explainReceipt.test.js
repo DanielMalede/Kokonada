@@ -150,13 +150,14 @@ describe('buildReceipt surfaces the line without changing what was already there
     expect(ct.receipt.why).toBeUndefined();
   });
 
-  test('the favorites double-failure fallback stays honest and unadorned', () => {
+  test('the unfeatured double-failure fallback stays honest and unadorned', () => {
     // That path deliberately claims nothing about mood or heart rate (L1). A "why this mix" line
-    // there would be describing a state that had no part in choosing the track.
+    // there would be describing a state that had no part in choosing the track. Since OPS-587 it
+    // claims no favorites basis either (DEC-202 FK-B2-2).
     const ct = toClientTrack(track(), 'spotify', {
-      source: 'favorites', targets: { explain: taxonomy.byId('deep-rest').explainTemplate.text },
+      source: 'fallback', targets: { explain: taxonomy.byId('deep-rest').explainTemplate.text },
     });
-    expect(ct.receipt.detail).toBe('From your favorites');
+    expect(ct.receipt.detail).toBeUndefined();
     expect(ct.receipt.why).toBeUndefined();
   });
 
