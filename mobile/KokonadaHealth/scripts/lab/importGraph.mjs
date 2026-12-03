@@ -143,9 +143,11 @@ const isB1Module = (f) => LAB_B1_MODULES.exact.includes(f)
 /**
  * The only packages the lab may import. Health, Bluetooth, auth and Spotify are not among them. `@scope/*` allows that
  * scope (P1's `@react-navigation/*`, F-4 for B1), never a package that merely starts with its name.
+ * react-native-safe-area-context reads the window's insets for the F10 stage (UI-522); it holds no user data.
  */
 export const LAB_PACKAGES = [
   'react', 'react-native', 'react-native-reanimated', '@shopify/react-native-skia', '@react-navigation/*', 'react-native-screens',
+  'react-native-safe-area-context',
 ];
 
 const packageAllowed = (pkg) => LAB_PACKAGES.some((p) => (p.endsWith('/*') ? pkg.startsWith(p.slice(0, -1)) : pkg === p));

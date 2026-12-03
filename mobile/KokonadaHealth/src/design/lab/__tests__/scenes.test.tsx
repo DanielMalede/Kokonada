@@ -10,6 +10,8 @@ import { drawnFaces } from './__fixtures__/drawnFaces';
 jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
 // Jest's asset stub has no intrinsic size; the F10 H14 scene draws the Google images through this module (f10/googleImages.ts).
 jest.mock('../f10/googleImages', () => require('./__fixtures__/googleImages').googleImagesFixture());
+// The native insets provider never reports under Jest: a pass-through provider and a fixed top inset (UI-522).
+jest.mock('../f10/stageInsets', () => require('./__fixtures__/stageInsets').stageInsetsFixture());
 
 // MB-085. READY waits for every probe a scene DECLARES. A scene that renders fewer would stall
 // READY forever, and one that renders more would be refused at runtime, so the declaration and

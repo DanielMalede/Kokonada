@@ -12,6 +12,8 @@ import { F10_SCENES } from '../sceneGroups/f10';
 jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
 // Jest's asset stub has no intrinsic size; the F10 H14 scene draws the Google images through this module (f10/googleImages.ts).
 jest.mock('../f10/googleImages', () => require('./__fixtures__/googleImages').googleImagesFixture());
+// The native insets provider never reports under Jest: a pass-through provider and a fixed top inset (UI-522).
+jest.mock('../f10/stageInsets', () => require('./__fixtures__/stageInsets').stageInsetsFixture());
 
 // The G8 lab scenes for the F10 B1 components (the designer's capture plan of 2026-12-01, §7): one scene per component,
 // C01 to C12 (the controls) and H01 to H15 (the chrome and legal parts), each `f10.abyss.<face>.<item>.<script>`. Each
@@ -63,6 +65,15 @@ describe('the F10 scene group', () => {
     expect(Object.keys(F10_SCENES).sort()).toEqual([...ids].sort());
     expect(ids).toHaveLength(108);
     for (const id of ids) expect(SCENES[id]).toBe(F10_SCENES[id]);
+  });
+
+  it('mounts every F10 scene under the stage-insets provider, which reads the window insets (UI-522)', async () => {
+    const { StageInsetsProvider } = jest.requireMock('../f10/stageInsets');
+    for (const id of [f10SceneId('dark', 'c01', 'latin'), f10SceneId('light', 'h13', 'hebrew')]) {
+      const { tree } = await mount(id);
+      expect(tree.root.findAllByType(StageInsetsProvider)).toHaveLength(1);
+      act(() => tree.unmount());
+    }
   });
 
   it('reads its face, item and script from the id, and refuses any other id', () => {

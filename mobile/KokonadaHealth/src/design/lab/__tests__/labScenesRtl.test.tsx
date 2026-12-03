@@ -55,6 +55,8 @@ jest.mock('../f10/F10Scenes', () => {
   const { F10_ITEMS } = jest.requireActual('../f10/f10Ids');
   return { F10_BODIES: Object.fromEntries(F10_ITEMS.map(({ id }: { id: string }) => [id, () => null])) };
 });
+// The native insets provider never reports under Jest: a pass-through provider and a fixed top inset (UI-522).
+jest.mock('../f10/stageInsets', () => require('./__fixtures__/stageInsets').stageInsetsFixture());
 
 import { FONT_PROBES_TEST_ID } from '../FontProbes';
 import { LabRoot } from '../LabRoot';
