@@ -82,6 +82,14 @@ describe('ErrorState', () => {
     view.unmount();
   });
 
+  it('ruling 4 (UI-412): Try again 56, then spacing.3, then Close 56, a text Button at its own width (P1 §6 Targets: "error buttons 56")', () => {
+    const view = mount({ ...TAB, close: { label: 'CLOSE', onPress: () => undefined } });
+    expect([flat(view.byId('.retry')).minHeight, flat(view.byId('.close')).minHeight]).toEqual([56, 56]);
+    expect(flat(view.byId('.close'))).toMatchObject({ minHeight: BASE.cta.height, alignSelf: 'flex-start' });
+    expect(flat(view.byId('.actions')).rowGap).toBe(BASE.spacing['3']);
+    view.unmount();
+  });
+
   it('it fills the content: the message centred in the space, the actions at the bottom, inside the gutter', () => {
     const view = mount(TAB);
     expect(flat(view.byId(''))).toMatchObject({ flex: 1, paddingHorizontal: T.layout.gutter });

@@ -32,25 +32,40 @@ function mount(props: StatusMarkProps, face: Face = 'dark') {
 afterEach(() => jest.restoreAllMocks());
 
 describe('StatusMark', () => {
+  it('kind (ruling 2): a required closed union, notice the one B1 kind; it draws the info glyph, and any other kind fails closed', () => {
+    const view = mount({ kind: 'notice', size: 's' });
+    expect(view.r.root.findAll((n) => !isHost(n) && n.props.name === 'info')).toHaveLength(1);
+    view.unmount();
+    // @ts-expect-error kind is required: B3 adds its variants without touching a call site, so none may omit it.
+    const none: StatusMarkProps = { size: 's' };
+    // @ts-expect-error only the B1 kind exists until B3's G4 defines the others.
+    const other: StatusMarkProps = { kind: 'success', size: 's' };
+    for (const props of [none, other]) {
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      expect(() => mount(props)).toThrow(/StatusMark: unknown kind/);
+      jest.restoreAllMocks();
+    }
+  });
+
   it.each([
     ['xs', BASE.icon.xs],
     ['s', BASE.icon.s],
     ['m', BASE.icon.m],
   ] as const)('the info glyph at icon.%s, in text.secondary by default', (size, side) => {
-    const view = mount({ size });
+    const view = mount({ kind: 'notice', size });
     expect(flat(view.byId('.icon'))).toMatchObject({ width: side, height: side });
     expect(flat(view.byId('.icon.part.0')).borderColor).toBe(T.color.dark.text.secondary.hex);
     view.unmount();
   });
 
   it.each(['dark', 'light'] as const)('%s: the tone asked for, always a text ink (the invalid line is text.primary)', (face) => {
-    const view = mount({ size: 'xs', tone: 'primary' }, face);
+    const view = mount({ kind: 'notice', size: 'xs', tone: 'primary' }, face);
     expect(flat(view.byId('.icon.part.0')).borderColor).toBe(T.color[face].text.primary.hex);
     view.unmount();
   });
 
   it('decorative: hidden from TalkBack and from touch, so the words beside it carry the state', () => {
-    const view = mount({ size: 's' });
+    const view = mount({ kind: 'notice', size: 's' });
     const root = view.byId('');
     expect([root.props.accessibilityElementsHidden, root.props.importantForAccessibility, root.props.pointerEvents]).toEqual([true, 'no-hide-descendants', 'none']);
     expect(root.props.accessibilityRole).toBeUndefined();
@@ -60,13 +75,13 @@ describe('StatusMark', () => {
   it('top-aligned to the first line beside it: half the line height (× the font scale) less the glyph, never below 0', () => {
     const { fontScale } = Dimensions.get('window');
     const line = BASE.type.ui.body.latin.lineHeight;
-    const view = mount({ size: 's', line: { role: 'body', script: 'latin' } });
+    const view = mount({ kind: 'notice', size: 's', line: { role: 'body', script: 'latin' } });
     expect(flat(view.byId('')).marginTop).toBe((line * fontScale - BASE.icon.s) / 2);
     view.unmount();
-    const big = mount({ size: 'm', line: { role: 'legal', script: 'latin' } });
+    const big = mount({ kind: 'notice', size: 'm', line: { role: 'legal', script: 'latin' } });
     expect(flat(big.byId('')).marginTop).toBe(Math.max(0, (BASE.type.ui.legal.latin.lineHeight * fontScale - BASE.icon.m) / 2));
     big.unmount();
-    const none = mount({ size: 's' });
+    const none = mount({ kind: 'notice', size: 's' });
     expect(flat(none.byId('')).marginTop).toBeUndefined();
     none.unmount();
   });

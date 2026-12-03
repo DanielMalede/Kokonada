@@ -83,12 +83,19 @@ describe('Sheet', () => {
     view.unmount();
   });
 
+  it('the hairline is the Sheet’s own token, sheet.hairline (ruling 3, UI-434): it follows that token and never another component’s (R1)', () => {
+    jest.replaceProperty(T.sheet, 'hairline', 2);
+    const view = mount({ visible: true, onClose: jest.fn(), tier: 'full' });
+    expect([flat(view.byId('.panel')).borderTopWidth, BASE.topBar.hairline]).toEqual([2, 1]);
+    view.unmount();
+  });
+
   it.each(['dark', 'light'] as const)('%s, open: the scrim at its alpha, and a surface1 panel with a hairline top and sheet.radius top corners', (face) => {
     const view = mount({ visible: true, onClose: jest.fn(), tier: 'full', bottomInset: INSET }, face);
     expect(flat(view.byId('.scrim'))).toMatchObject({ backgroundColor: T.color[face].scrim.hex, opacity: T.color[face].scrim.alpha });
     expect(flat(view.byId('.panel'))).toMatchObject({
       backgroundColor: T.color[face].surface1.hex,
-      borderTopWidth: BASE.topBar.hairline,
+      borderTopWidth: T.sheet.hairline,
       borderTopColor: T.color[face].line.hairline.hex,
       borderTopLeftRadius: T.sheet.radius,
       borderTopRightRadius: T.sheet.radius,
@@ -96,7 +103,7 @@ describe('Sheet', () => {
       paddingBottom: INSET + BASE.spacing['7'],
       paddingHorizontal: T.layout.gutter,
     });
-    expect(BASE.topBar.hairline).toBe(1); // RA-7: the token, never StyleSheet.hairlineWidth (about 0.33 dp)
+    expect(T.sheet.hairline).toBe(1); // RA-7: the token, never StyleSheet.hairlineWidth (about 0.33 dp)
     expect(view.r.root.findByType(Modal).findAll((n) => isHost(n) && n.props.testID === 'sheet.panel')).toHaveLength(1);
     expect(view.r.root.findAll((n) => isHost(n) && n.props.testID === 'sheetContent')).toHaveLength(1);
     view.unmount();
