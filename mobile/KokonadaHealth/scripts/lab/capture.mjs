@@ -351,6 +351,9 @@ const STAGE_TOLERANCE_PX = 1;
  * Why READY's stage is not the app window, or null. The stage is measured from the React root, which fills the screen
  * where the window is edge to edge (API 35 and up for target SDK 35+) and the app region between the bars where it is
  * fitted (API 30 and 34: android/gradle.properties sets edgeToEdgeEnabled=false; UI-483). Either, at the origin.
+ * @param {any} ready
+ * @param {{ width: number, height: number }} screen
+ * @param {{ width: number, height: number } | null} [region]
  */
 export function stageProblem(ready, screen, region = null) {
   const px = ready.probes?.stage?.px;
