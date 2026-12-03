@@ -88,7 +88,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:ops587-purge-plan` (own)
 - title: OPS-587 class (b) purge plan: the Spotify-derived taste fields (DEC-194 items 158, 163, 164)
 - branch: `docs/ops587-purge-plan`
-- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `TASKS.md`
+- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `TASKS.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`
 - resources: none
 - state: claimed
 - started: 2026-12-03
