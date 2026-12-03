@@ -6,9 +6,6 @@
 //   · Its hint is the caller's true one (legal.reader.hint; PRIVACY_POLICY_HINT on the policy notice), or none.
 //   · Never capped or scaled down; at font 2.0 the label wraps and the row grows. Its target is its label's width.
 //   · Keyboard or D-pad focus draws the focus ring. It mirrors with the page.
-//   · The label is its own memoised element (UI-new1): focus re-renders the Link to draw the ring, and on React Native
-//     0.88 (Fabric, Android) a re-rendered label was redrawn without its underline and, in a row shrink-wrapped to its
-//     width, with its last word wrapped into a clipped line. Focus never re-renders it now.
 
 import React from 'react';
 import { Pressable, StyleSheet, Text } from 'react-native';
@@ -37,20 +34,13 @@ export function Link({ label, script, onPress, accessibilityHint, testID = 'link
       accessibilityHint={accessibilityHint}
       style={[styles.row, { minHeight: tokens.base.target.min, minWidth: tokens.base.target.min }]}
     >
-      <LinkLabel label={label} script={script} testID={`${testID}.label`} />
+      <Text testID={`${testID}.label`} style={[textAlignStyles.start, textStyle(tokens, 'body', script, 'primary'), styles.underline]}>
+        {label}
+      </Text>
       <FocusRing visible={focused} radius={tokens.direction.radius.xs} testID={`${testID}.focusRing`} />
     </Pressable>
   );
 }
-
-const LinkLabel = React.memo(function LinkLabel({ label, script, testID }: { readonly label: string; readonly script: TextScript; readonly testID: string }) {
-  const tokens = useTokens();
-  return (
-    <Text testID={testID} style={[textAlignStyles.start, textStyle(tokens, 'body', script, 'primary'), styles.underline]}>
-      {label}
-    </Text>
-  );
-});
 
 const styles = StyleSheet.create({
   row: { alignSelf: 'flex-start', justifyContent: 'center' },
