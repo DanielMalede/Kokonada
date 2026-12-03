@@ -3,6 +3,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { EmotionTabBar } from '../EmotionTabBar';
 import { TAB_ROUTES, TAB_LABELS, type TabRoute } from '../tabRoutes';
@@ -53,9 +54,9 @@ async function render(store: ReturnType<typeof makeStore>, props: BottomTabBarPr
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
       <Provider store={store}>
-        <SafeAreaProvider initialMetrics={metrics}>
+        <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
           <EmotionTabBar {...props} triggerHaptic={triggerHaptic} />
-        </SafeAreaProvider>
+        </SystemInsetsRoot></SafeAreaProvider>
       </Provider>,
     );
   });

@@ -3,6 +3,7 @@ import * as RN from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { AccessibilityInfo } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 import { colors, space, haptics, type ThemeName } from '../../design/tokens';
 import { contrastRatio, AA_NORMAL } from '../../design/contrast';
 import { textScrimFill } from '../../design/auroraSurfaces';
@@ -75,9 +76,9 @@ async function render(props?: Partial<React.ComponentProps<typeof OnboardingScre
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
         <OnboardingScreen {...props} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });

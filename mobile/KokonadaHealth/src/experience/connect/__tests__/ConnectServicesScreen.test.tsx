@@ -2,6 +2,7 @@ import React from 'react';
 import * as RN from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { ConnectServicesScreen } from '../ConnectServicesScreen';
 import { createConnectStore, resolvedKey, moodOnlyKey } from '../connectStore';
 import { colors, type ThemeName } from '../../../design/tokens';
@@ -70,9 +71,9 @@ async function render(props: Partial<React.ComponentProps<typeof ConnectServices
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
         <ConnectServicesScreen loadIntegrations={async () => null} {...props} connect={connect} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
@@ -271,9 +272,9 @@ describe('ConnectServicesScreen — mood-only path (T5)', () => {
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <SafeAreaProvider initialMetrics={METRICS}>
+        <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
           <ConnectServicesScreen connect={connect} loadIntegrations={async () => null} triggerHaptic={triggerHaptic} />
-        </SafeAreaProvider>,
+        </SystemInsetsRoot></SafeAreaProvider>,
       );
     });
     // This test mounts its OWN tree (it needs a per-test KV + haptic spy), so it must register with

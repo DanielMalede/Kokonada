@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert, Modal } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { ConnectServicesScreen } from '../ConnectServicesScreen';
 import { createConnectStore } from '../connectStore';
 import { createConnectController, type ConnectControllerDeps } from '../connectController';
@@ -44,9 +45,9 @@ async function renderFlow(over: Partial<ConnectControllerDeps> = {}, metrics: ty
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={metrics}>
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
         <ConnectServicesScreen connect={connect} loadIntegrations={async () => null} controller={controller} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await flush();

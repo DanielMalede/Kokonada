@@ -10,6 +10,7 @@ jest.mock('../../prodBootstrap', () => ({ onSignedIn: jest.fn().mockResolvedValu
 
 import { AppleButton } from '@invertase/react-native-apple-authentication';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 import { SignInScreen } from '../SignInScreen';
 import { signInWithGoogle, signInWithApple } from '../auth';
 import { currentUserStore } from '../currentUser';
@@ -36,7 +37,7 @@ const byLabel = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
-  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={metrics}><SignInScreen /></SafeAreaProvider>); });
+  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot><SignInScreen /></SystemInsetsRoot></SafeAreaProvider>); });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
   return tree;
 }

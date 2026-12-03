@@ -2,6 +2,7 @@ import React from 'react';
 import * as RN from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { MoodOnlyBar } from '../MoodOnlyBar';
 import { createConnectStore } from '../connectStore';
 import { colors, space, stroke, type ThemeName } from '../../../design/tokens';
@@ -67,9 +68,9 @@ async function render(resolved: boolean) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
         <MoodOnlyBar connect={connect} onMoodOnly={() => {}} onContinue={() => {}} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   mounted.push(tree);

@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 
 jest.setTimeout(20000); // cold-require headroom for CI 4-core starvation (same as ProfileScreen, #105)
 
@@ -66,9 +67,9 @@ async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={metrics}>
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
         <PulseScreen />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   return tree;

@@ -5,6 +5,7 @@ import * as RN from 'react-native';
 import { Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 import { useFrameCallback } from 'react-native-reanimated';
 import { useMotion } from '../../design/theme';
 import { useCalmPulse } from '../../design/system/useCalmPulse';
@@ -131,7 +132,7 @@ describe('QA-103 · teardown parity across every category', () => {
     probes.trackStore(warm, 'dock-warm');
     const before = probes.snapshot();
     let tree!: ReactTestRenderer.ReactTestRenderer;
-    await act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}><SystemStateDock store={warm} /></SafeAreaProvider>); });
+    await act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><SystemStateDock store={warm} /></SystemInsetsRoot></SafeAreaProvider>); });
     await act(async () => { tree.unmount(); });
     expect(() => probes.assertParity(before)).not.toThrow();
   });
@@ -146,7 +147,7 @@ describe('QA-103 · teardown parity across every category', () => {
     probes.trackStore(warm, 'dock-warm');
     const before = probes.snapshot();
     let tree!: ReactTestRenderer.ReactTestRenderer;
-    await act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}><Mutant store={warm} /></SafeAreaProvider>); });
+    await act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><Mutant store={warm} /></SystemInsetsRoot></SafeAreaProvider>); });
     await act(async () => { tree.unmount(); });
     expect(() => probes.assertParity(before)).toThrow(/store dock-warm: 1 more/);
   }, MUTANT_TIMEOUT_MS);

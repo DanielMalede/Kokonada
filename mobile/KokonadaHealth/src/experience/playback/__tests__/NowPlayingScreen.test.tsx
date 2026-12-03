@@ -47,6 +47,7 @@ const forceUpNextOnForP3 = () => {
 };
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { NowPlayingScreen } from '../NowPlayingScreen';
 import { orchestrator } from '../playbackServices';
 import { nowPlayingStore } from '../nowPlayingStore';
@@ -109,7 +110,7 @@ afterEach(async () => {
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
-  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={metrics}><NowPlayingScreen /></SafeAreaProvider>); });
+  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot><NowPlayingScreen /></SystemInsetsRoot></SafeAreaProvider>); });
   // Flush useMotion's async reduce-motion probe + any resulting re-render deterministically.
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
   mounted.push(tree);

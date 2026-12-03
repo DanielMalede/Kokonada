@@ -2,6 +2,7 @@ import React from 'react';
 import { ActivityIndicator, AccessibilityInfo } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 
 const mockFetchSessions = jest.fn();
 jest.mock('../sessionsApi', () => ({ fetchSessions: (...a: any[]) => mockFetchSessions(...a) }));
@@ -58,7 +59,7 @@ async function render(props: Partial<React.ComponentProps<typeof HistoryScreen>>
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={metrics}><HistoryScreen {...props} /></SafeAreaProvider>,
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot><HistoryScreen {...props} /></SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
@@ -211,7 +212,7 @@ describe('HistoryScreen — the quiet archive (§9)', () => {
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <SafeAreaProvider initialMetrics={METRICS}><HistoryScreen /></SafeAreaProvider>,
+        <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><HistoryScreen /></SystemInsetsRoot></SafeAreaProvider>,
       );
     });
     await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); }); // reduced settles true first
@@ -230,7 +231,7 @@ describe('HistoryScreen — the quiet archive (§9)', () => {
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <SafeAreaProvider initialMetrics={METRICS}><HistoryScreen /></SafeAreaProvider>,
+        <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><HistoryScreen /></SystemInsetsRoot></SafeAreaProvider>,
       );
     });
     await ReactTestRenderer.act(async () => { tree.unmount(); });

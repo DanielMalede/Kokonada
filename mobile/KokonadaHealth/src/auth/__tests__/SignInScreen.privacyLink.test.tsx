@@ -9,6 +9,7 @@ jest.mock('../currentUser', () => ({ currentUserStore: { getState: () => ({ setU
 jest.mock('../../prodBootstrap', () => ({ onSignedIn: jest.fn().mockResolvedValue(undefined) }));
 
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 import { SignInScreen } from '../SignInScreen';
 import { signInWithGoogle } from '../auth';
 import { space } from '../../design/tokens';
@@ -38,7 +39,7 @@ beforeEach(() => {
 // The app shell's SafeAreaProvider (the screen reads its side insets, RA-5); zero insets unless a case sets them.
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 async function render() {
-  await ReactTestRenderer.act(async () => { mounted = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}><SignInScreen /></SafeAreaProvider>); });
+  await ReactTestRenderer.act(async () => { mounted = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><SignInScreen /></SystemInsetsRoot></SafeAreaProvider>); });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
   return mounted!;
 }

@@ -4,6 +4,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 
 // RootNavigator is the SHELL every screen renders in. The 5 screens are heavy (Skia, sockets,
 // native surfaces), so they are stubbed to markers — this suite pins the COMPOSITION (the dock
@@ -31,9 +32,9 @@ async function mount() {
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
       <Provider store={store}>
-        <SafeAreaProvider initialMetrics={METRICS}>
+        <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
           <RootNavigator />
-        </SafeAreaProvider>
+        </SystemInsetsRoot></SafeAreaProvider>
       </Provider>,
     );
   });

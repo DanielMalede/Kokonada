@@ -82,6 +82,7 @@ jest.mock('../../../health/healthLaneServices', () => ({
 
 import { Linking, Alert, AccessibilityInfo, Image, Modal, ScrollView } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { ProfileScreen } from '../ProfileScreen';
 import { profileController } from '../profileServices';
 import { playerStatusStore } from '../../player/playerStatusStore';
@@ -120,7 +121,7 @@ async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={metrics}><ProfileScreen /></SafeAreaProvider>,
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot><ProfileScreen /></SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   // Flush the mount effect's async loadProfile().then(setSnap) chain deterministically.

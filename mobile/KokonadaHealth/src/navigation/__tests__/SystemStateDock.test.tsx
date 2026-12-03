@@ -2,6 +2,7 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Animated } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 
 // Deterministic theme + motion (real useColorScheme/useReduceMotion resolve async under jest). The
 // mock is shared by the dock AND the OfflineBanner beneath it (both import design/theme), so one
@@ -31,9 +32,9 @@ async function mount(store: Store, onRetry?: () => void) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
         <SystemStateDock store={store} onRetry={onRetry} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   return tree;
