@@ -50,12 +50,13 @@ export interface ConsentChoicePairProps {
   readonly tier: MotionTier;
   /** The page's latch: held while its machine is in flight or terminal. */
   readonly latched: boolean;
-  /** The page's offer counter: incremented each time it offers the pair again (submit_error's Try again). */
-  readonly offer?: number;
+  /** The page's offer counter: incremented each time it offers the pair again (submit_error's Try again). Required
+   *  (RA-14), so no page can omit P5's G7 contract. */
+  readonly offer: number;
   readonly testID?: string;
 }
 
-export function ConsentChoicePair({ decline, agree, columnWidth, script, tier, latched, offer = 0, testID = 'consentPair' }: ConsentChoicePairProps) {
+export function ConsentChoicePair({ decline, agree, columnWidth, script, tier, latched, offer, testID = 'consentPair' }: ConsentChoicePairProps) {
   const { base } = useTokens();
   const side = Number.isFinite(columnWidth) && columnWidth >= base.content.maxWidth;
   // The pair's own latch: set by the first press, before the page has re-rendered, so a second press in the same frame

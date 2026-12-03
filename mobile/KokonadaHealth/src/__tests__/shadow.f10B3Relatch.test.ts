@@ -120,6 +120,7 @@ describe('RA-12: a label change that is not a new offer never frees a spent pair
         script: 'latin',
         tier: 'full',
         latched: false,
+        offer: 0,
       });
     }
     let r!: ReactTestRenderer.ReactTestRenderer;

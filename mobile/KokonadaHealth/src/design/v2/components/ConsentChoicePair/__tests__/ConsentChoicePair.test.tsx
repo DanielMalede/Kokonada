@@ -32,8 +32,14 @@ const PROPS = (over: Partial<ConsentChoicePairProps> = {}): ConsentChoicePairPro
   script: 'latin',
   tier: 'full',
   latched: false,
+  offer: 0,
   ...over,
 });
+
+// RA-14 (the second /ship delta re-audit of #342): offer is required, so a page cannot forget P5's G7 contract.
+// @ts-expect-error a pair with no offer counter does not type-check
+const NO_OFFER: ConsentChoicePairProps = { decline: { label: 'D', onPress: () => undefined }, agree: { label: 'A', onPress: () => undefined }, columnWidth: 312, script: 'latin', tier: 'full', latched: false };
+void NO_OFFER;
 
 function mount(props: ConsentChoicePairProps, face: Face = 'dark') {
   let r!: ReactTestRenderer.ReactTestRenderer;
