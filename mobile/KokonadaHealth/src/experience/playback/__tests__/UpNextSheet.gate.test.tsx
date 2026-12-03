@@ -74,10 +74,10 @@ describe('UpNextSheet — unreachable by any path until P3 (DEC-099)', () => {
     expect(jest.requireActual('../upNextGate').UP_NEXT_ENABLED).toBe(false);
   });
 
-  // RA-13 (PR349_resilience_ship_90a2acb, UI-545): with edgeToEdgeEnabled every RN Modal draws under the
+  // RA-13 (PR349_resilience_ship_90a2acb, UI-564): with edgeToEdgeEnabled every RN Modal draws under the
   // navigation bar, and the sheet pads its bottom by a fixed space.xl. Opening the gate therefore also needs
   // the sheet's paddingBottom to take the window's bottom inset; this fails the moment the gate opens without it.
-  it('the gate cannot open while the sheet pads its bottom without insets.bottom (UI-545)', () => {
+  it('the gate cannot open while the sheet pads its bottom without insets.bottom (UI-564)', () => {
     const fs = jest.requireActual('fs');
     const path = jest.requireActual('path');
     const sheet: string = fs.readFileSync(path.join(__dirname, '..', 'UpNextSheet.tsx'), 'utf8');

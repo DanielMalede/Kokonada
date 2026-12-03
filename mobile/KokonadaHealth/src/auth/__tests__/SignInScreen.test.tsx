@@ -46,7 +46,7 @@ beforeEach(() => {
   signIn.mockResolvedValue({ id: 'u1', displayName: 'Dan', email: 'd@x.io' });
 });
 
-// RA-5 (PR349_resilience_ship_90a2acb, UI-541): edge to edge on every API, so a landscape three-button
+// RA-5 (PR349_resilience_ship_90a2acb, UI-560): edge to edge on every API, so a landscape three-button
 // navigation bar sits on a side edge; the screen clears it on both sides.
 describe('SignInScreen — side insets (RA-5)', () => {
   it('the screen root pads each side by space.xl plus the inset on that side', async () => {

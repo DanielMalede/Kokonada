@@ -508,7 +508,7 @@ describe('ProfileScreen', () => {
     }
   });
 
-  // RA-5 (PR349_resilience_ship_90a2acb, UI-541): a landscape three-button navigation bar sits on a side edge.
+  // RA-5 (PR349_resilience_ship_90a2acb, UI-560): a landscape three-button navigation bar sits on a side edge.
   it('RA-5: the profile content pads each side by space.xl plus the inset on that side', async () => {
     const tree = await render({ ...METRICS, insets: { top: 0, left: 20, right: 48, bottom: 0 } });
     try {

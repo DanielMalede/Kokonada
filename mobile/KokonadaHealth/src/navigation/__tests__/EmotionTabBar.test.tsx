@@ -171,7 +171,7 @@ describe('EmotionTabBar — emotion-tinted chrome', () => {
     await ReactTestRenderer.act(async () => { tree.unmount(); });
   });
 
-  // RA-5 (PR349_resilience_ship_90a2acb, UI-541): edge to edge on every API, so in landscape with three-button
+  // RA-5 (PR349_resilience_ship_90a2acb, UI-560): edge to edge on every API, so in landscape with three-button
   // navigation the bar sits on a side edge; the trailing tab must clear it.
   it('(j2) the bar clears the side safe-area insets (a landscape three-button navigation bar)', async () => {
     const tree = await render(makeStore(), makeProps(0).props, jest.fn(), { ...METRICS, insets: { ...METRICS.insets, left: 0, right: 48 } });

@@ -95,7 +95,7 @@ describe('GenerateScreen — the top inset (UI-528, UI-023)', () => {
   });
 });
 
-// RA-5 (PR349_resilience_ship_90a2acb, UI-541): a landscape three-button navigation bar sits on a side edge;
+// RA-5 (PR349_resilience_ship_90a2acb, UI-560): a landscape three-button navigation bar sits on a side edge;
 // the scroll clears it through the port's logical sides, and the aurora stays full-bleed under it.
 describe('GenerateScreen — side insets (RA-5)', () => {
   it('the ScrollView takes the start and end insets as margins', async () => {
