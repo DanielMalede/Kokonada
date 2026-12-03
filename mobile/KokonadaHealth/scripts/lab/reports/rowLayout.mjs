@@ -3,7 +3,9 @@
 // bar, with both settle grabs agreeing. This report reads every kept frame of a set of runs and holds each to its own shot:
 //   · the ground: the frame's top-left pixel is the ground its face draws (the mode of that face's frames);
 //   · the title: the first band of ink is the stage's title, on the start side its direction names (the left in LTR,
-//     the right in RTL), and its top is where every other frame of the same window and font scale has it (the mode).
+//     the right in RTL), and its top is its group's (the same window and font scale): an anchor given absolutely (RA-10:
+//     the CLI derives it from schema-3 rows, which insetProblem held to their window), or else the group's own mode, and
+//     never a group of one frame or a tie, which are reported unjudged.
 // A frame that fails any is named with its run, never counted as verified. It reads only the frames; it judges no pixel
 // of the scene itself.
 //
@@ -44,18 +46,38 @@ const mode = (values) => {
   return [...count.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]?.[0];
 };
 
+/** The single most common value, or undefined when none is, or when two share the top count (a tie is never settled). */
+const strictMode = (values) => {
+  const count = new Map();
+  for (const v of values) count.set(v, (count.get(v) ?? 0) + 1);
+  const ranked = [...count.entries()].sort((a, b) => b[1] - a[1]);
+  if (ranked.length === 0 || (ranked.length > 1 && ranked[0][1] === ranked[1][1])) return undefined;
+  return ranked[0][0];
+};
+
 /**
  * Every frame's problems, judged against the others of its set.
  * @param {Array<{ id: string, face: 'dark'|'light', rtl: boolean, group: string, img: { width: number, height: number, rgba: Uint8Array } }>} frames
  *   group: the frames whose titles share a top (the same window and font scale).
+ * @param {{ expectedTop?: Record<string, number> }} [options] expectedTop: each group's title top, given absolutely (RA-10).
  * @returns {{ groundByFace: Record<string, string>, topByGroup: Record<string, number|null>, frames: Array<{ id: string, ok: boolean, problems: string[], band: object }> }}
  */
-export function rowLayoutProblems(frames) {
+export function rowLayoutProblems(frames, { expectedTop = {} } = {}) {
   const bands = frames.map((f) => ({ f, band: inkBand(f.img) }));
   const groundByFace = {};
   for (const face of new Set(frames.map((f) => f.face))) groundByFace[face] = mode(bands.filter((b) => b.f.face === face).map((b) => b.band.ground.join(',')));
   const topByGroup = {};
-  for (const group of new Set(frames.map((f) => f.group))) topByGroup[group] = mode(bands.filter((b) => b.f.group === group && b.band.top !== null).map((b) => b.band.top)) ?? null;
+  const unjudged = {};
+  for (const group of new Set(frames.map((f) => f.group))) {
+    const tops = bands.filter((b) => b.f.group === group && b.band.top !== null).map((b) => b.band.top);
+    if (Object.prototype.hasOwnProperty.call(expectedTop, group)) topByGroup[group] = expectedTop[group];
+    else if (tops.length < 2) { topByGroup[group] = null; unjudged[group] = 'unjudged: a group of one frame has nothing to be judged against'; }
+    else {
+      const m = strictMode(tops);
+      topByGroup[group] = m ?? null;
+      if (m === undefined) unjudged[group] = 'unjudged: the group\'s title tops tie, and no anchor was given';
+    }
+  }
   return {
     groundByFace,
     topByGroup,
@@ -65,7 +87,8 @@ export function rowLayoutProblems(frames) {
       if (band.top === null) problems.push('the frame has no ink: no title');
       else {
         const want = topByGroup[f.group];
-        if (want !== null && Math.abs(band.top - want) > TITLE_TOP_TOLERANCE_PX) problems.push(`the title's top ${band.top} px is not ${want} px, where the other frames of ${f.group} have it`);
+        if (unjudged[f.group]) problems.push(unjudged[f.group]);
+        else if (want !== null && Math.abs(band.top - want) > TITLE_TOP_TOLERANCE_PX) problems.push(`the title's top ${band.top} px is not ${want} px, where the other frames of ${f.group} have it`);
         const startOk = f.rtl ? band.maxX >= f.img.width - TITLE_START_PX : band.minX <= TITLE_START_PX;
         if (!startOk) problems.push(`the title's ink ${band.minX}-${band.maxX} px is not at the ${f.rtl ? 'right' : 'left'} (its direction's start)`);
       }
@@ -95,17 +118,27 @@ export function collectRows(folders) {
 }
 
 async function main(argv) {
-  const out = argv[argv.indexOf('--out') + 1];
-  const folders = argv.filter((a, i) => a !== '--out' && argv[i - 1] !== '--out');
-  if (!out || folders.length === 0) { console.error('usage: rowLayout.mjs --out <report.json> <capture folder> [...]'); return 2; }
+  // RA-10: --out is required, named, and checked before a frame is read.
+  const at = argv.indexOf('--out');
+  const out = at >= 0 ? argv[at + 1] : undefined;
+  const folders = argv.filter((a, i) => i !== at && i !== at + 1);
+  if (at < 0 || !out || out.startsWith('--') || folders.length === 0) { console.error('usage: rowLayout.mjs --out <report.json> <capture folder> [...] (--out is required)'); return 2; }
   const rows = collectRows(folders);
   const frames = [];
   for (const r of rows) {
     const img = await decodePng(fs.readFileSync(path.join(r.dir, r.row.file)));
     const face = r.row.expect?.face ?? (/-d-/.test(r.row.shot) ? 'dark' : 'light');
-    frames.push({ id: `${r.manifest}#${r.row.shot}.${r.row.repeat}`, face, rtl: r.row.isRTL === true, group: `${r.row.window ?? 'edgeToEdge'} ${scaleOf(r.row.shot)}`, img });
+    frames.push({ id: `${r.manifest}#${r.row.shot}.${r.row.repeat}`, face, rtl: r.row.isRTL === true, group: `${r.row.window ?? 'edgeToEdge'} ${scaleOf(r.row.shot)}`, img, schema3: r.row.schemaVersion === 3 && r.passedRun });
   }
-  const report = rowLayoutProblems(frames);
+  // RA-10: each group is anchored by its schema-3 rows of passed runs, which insetProblem held to their window; a group
+  // with none of them falls back to its own strict mode (never a group of one, never a tie).
+  const expectedTop = {};
+  for (const group of new Set(frames.map((f) => f.group))) {
+    const tops = frames.filter((f) => f.group === group && f.schema3).map((f) => inkBand(f.img).top).filter((t) => t !== null);
+    const m = strictMode(tops);
+    if (m !== undefined) expectedTop[group] = m;
+  }
+  const report = rowLayoutProblems(frames, { expectedTop });
   const byId = new Map(report.frames.map((f) => [f.id, f]));
   const result = {
     folders, groundByFace: report.groundByFace, topByGroup: report.topByGroup,

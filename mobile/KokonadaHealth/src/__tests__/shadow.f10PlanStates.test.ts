@@ -16,7 +16,8 @@ const VARIANTS: Record<string, 'db' | 'lm'> = {
   'h01-l-he-1x-lm': 'lm', 'h02-l-he-1x-lm': 'lm', 'h04-l-he-1x-lm': 'lm', 'h05-l-he-1x-lm': 'lm',
   'h07-d-he-1x-db': 'db', 'h07-l-he-1x-lm': 'lm', 'h11-l-he-1x-lm': 'lm', 'h12-l-he-1x-lm': 'lm',
 };
-const PLUS = ['c07', 'c11', 'c12', 'h03', 'h12'];
+// RA-11: h13 and h16, whose sheets take the window's bottom inset, join the ⊕ set (51 shots).
+const PLUS = ['c07', 'c11', 'c12', 'h03', 'h12', 'h13', 'h16'];
 
 describe('shadow: f10-b1.json state variants and the ⊕ set (RA-5)', () => {
   it('has unique ids', () => {
@@ -33,10 +34,10 @@ describe('shadow: f10-b1.json state variants and the ⊕ set (RA-5)', () => {
       : { animatorScale: 1, powerSave: false, tier: 'full' };
     expect([id, s.device.animatorScale, s.device.powerSave, s.expect.tier]).toEqual([id, want.animatorScale, want.powerSave, want.tier]);
   });
-  it('the ⊕ items (UI-483) hold 35 shots', () => {
-    expect(plan.shots.filter((s) => PLUS.includes(s.id.slice(0, 3))).length).toBe(35);
+  it('the ⊕ items (UI-483, RA-11) hold 51 shots', () => {
+    expect(plan.shots.filter((s) => PLUS.includes(s.id.slice(0, 3))).length).toBe(51);
   });
-  it('f10-b1-plus.json is exactly those 35 shots, as the main plan holds them, in the session g8-b1-plus.json', () => {
+  it('f10-b1-plus.json is exactly those 51 shots, as the main plan holds them, in the session g8-b1-plus.json', () => {
     const plus = read('f10-b1-plus.json') as { id: string; shots: Shot[] };
     const omit = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).filter(([k]) => k !== 'shots' && k !== 'id'));
     const mainRest = omit(read('f10-b1.json'));

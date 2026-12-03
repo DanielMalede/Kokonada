@@ -1778,6 +1778,34 @@ describe('UI-527: a launch that outlasts READY\'s wait fails the run, never the 
   });
 });
 
+// RA-8 (#345's delta audit at f3b3705): the READY wait listens to its own signal; an outer signal already aborted before
+// the wait began (a Ctrl-C during the shot's setup) must end it at once, and the wait is aborted when the shot ends.
+describe('RA-8: the READY wait and the run\'s signal', () => {
+  it('a Ctrl-C during the shot\'s setup ends the READY wait at once, never after readyTimeoutMs', async () => {
+    const w = world();
+    const controller = new AbortController();
+    w.device.onCommand = (line) => { if (line.startsWith('logcat -c')) controller.abort(); };
+    w.device.scenario = () => {}; // the lab never answers
+    const t0 = Date.now();
+    await expect(w.run({ signal: controller.signal, plan: { ...PLAN, readyTimeoutMs: 5000 } })).rejects.toThrow(/interrupted/);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(w.device.state()).toEqual(w.before);
+  });
+
+  it('a launch that throws leaves no READY timer running after the run (the wait is aborted when the shot ends)', async () => {
+    const w = world();
+    const shell = w.device.shell.bind(w.device);
+    w.device.shell = async (args: string[]) => {
+      if (args[0] === 'am' && args[1] === 'start') throw new Error('adb shell am start failed (exit 1): fake');
+      return shell(args);
+    };
+    const timers = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+    const before = timers();
+    await expect(w.run({ plan: { ...PLAN, readyTimeoutMs: 60000 } })).rejects.toThrow(/am start failed/);
+    expect(timers()).toBeLessThanOrEqual(before);
+  });
+});
+
 // RA-3 and RA-2 (#345's /ship audit at beb3b51): a row says which window the stage filled and, for a scene that reports one
 // (the F10 stage), its top inset in px, under row schema version 3; rows of versions 1 and 2 stay valid as written.
 describe('the row\'s window and stage top inset (RA-2, RA-3)', () => {

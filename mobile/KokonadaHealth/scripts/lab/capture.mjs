@@ -658,6 +658,8 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
     const waiting = new AbortController();
     const forward = () => waiting.abort();
     signal?.addEventListener('abort', forward);
+    // RA-8: a signal aborted before this listener was added (a Ctrl-C during the shot's setup) never fires it.
+    if (signal?.aborted) waiting.abort();
     const ready = waitForLab({ source: stream, run, seq: 0, timeoutMs: plan.readyTimeoutMs, signal: waiting.signal });
     // UI-527: READY's wait runs while the launch is awaited, so on a hung device it can reject first; marked handled at
     // once (the `await ready` below still sees the rejection), so Node never ends the process on it with nothing written.

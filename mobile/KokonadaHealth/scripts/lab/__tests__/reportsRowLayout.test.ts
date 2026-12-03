@@ -39,7 +39,7 @@ describe('the row-layout report (RA-4)', () => {
   });
 
   it('judges the title\'s top within its own group only (another window or font scale has its own)', () => {
-    const r = rowLayoutProblems([f('a', frame()), f('b', frame()), f('fitted', frame({ top: 80 }), { group: 'fitted 1x' })]);
+    const r = rowLayoutProblems([f('a', frame()), f('b', frame()), f('fitted', frame({ top: 80 }), { group: 'fitted 1x' }), f('fitted2', frame({ top: 80 }), { group: 'fitted 1x' })]);
     expect(r.frames.every((x) => x.ok)).toBe(true);
   });
 
@@ -54,6 +54,32 @@ describe('the row-layout report (RA-4)', () => {
       f('ltr', frame()), f('rtl', rtlOk, { rtl: true }), f('rtlWrong', frame(), { rtl: true }), f('ltrWrong', frame({ x0: TITLE_START_PX + 5, x1: W - 10 })),
     ]);
     expect(r.frames.filter((x) => !x.ok).map((x) => x.id)).toEqual(['rtlWrong', 'ltrWrong']);
+  });
+
+  // RA-10 (#345's delta audit at f3b3705): a group's own mode cannot judge it alone. Each group's top is anchored
+  // absolutely when an anchor is given (the CLI derives it from schema-3 rows, which insetProblem already held to their
+  // window); a group of one frame, or a tie, with no anchor is reported unjudged, never held.
+  it('RA-10: a group whose every frame is laid out high is named, never held by its own mode', () => {
+    const r = rowLayoutProblems([f('a', frame({ top: 33 })), f('b', frame({ top: 33 }))], { expectedTop: { 'edgeToEdge 1x': 50 } });
+    expect(r.frames.map((x) => x.ok)).toEqual([false, false]);
+  });
+  it('RA-10: a group of one frame is reported unjudged, never held', () => {
+    const r = rowLayoutProblems([f('a', frame()), f('alone', frame({ top: 80 }), { group: 'fitted 2x' })]);
+    expect(r.frames.find((x) => x.id === 'alone')!.problems.join()).toMatch(/unjudged|one frame/);
+  });
+  it('RA-10: a tie between two tops is never settled toward the higher (smaller) one', () => {
+    const r = rowLayoutProblems([f('high', frame({ top: 33 })), f('right', frame({ top: 50 }))], { expectedTop: { 'edgeToEdge 1x': 50 } });
+    expect(r.frames.filter((x) => !x.ok).map((x) => x.id)).toEqual(['high']);
+  });
+  it('RA-10: a tie with no anchor is unjudged, both frames named', () => {
+    const r = rowLayoutProblems([f('high', frame({ top: 33 })), f('right', frame({ top: 50 }))]);
+    expect(r.frames.every((x) => !x.ok && /unjudged/.test(x.problems.join()))).toBe(true);
+  });
+  it('RA-10: the CLI refuses to run without --out, before it reads a frame', () => {
+    const { spawnSync } = require('child_process');
+    const p = require('path');
+    const r = spawnSync(process.execPath, [p.join(__dirname, '../reports/rowLayout.mjs'), p.join(__dirname, 'no-such-folder')], { encoding: 'utf8' });
+    expect([r.status, r.stderr]).toEqual([2, expect.stringMatching(/--out/)]);
   });
 
   it('names a frame with no ink at all', () => {
