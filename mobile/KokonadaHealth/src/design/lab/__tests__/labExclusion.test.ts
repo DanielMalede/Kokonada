@@ -186,6 +186,16 @@ describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
     ]);
     expect(LAB_PACKAGES).toEqual(expect.arrayContaining(['@react-navigation/*', 'react-native-screens']));
   });
+
+  // UI-522: the F10 stage reads the window's insets as they arrive (StatusBar.currentHeight is 0 on some launches), so
+  // the safe-area package joins the list, and the list is pinned whole: nothing else joins it unseen.
+  it('allows the safe-area insets package (UI-522) and nothing else beyond the pinned list', () => {
+    expect(packageViolationsInSource("import { SafeAreaProvider } from 'react-native-safe-area-context';", 'planted.ts')).toEqual([]);
+    expect([...LAB_PACKAGES]).toEqual([
+      'react', 'react-native', 'react-native-reanimated', '@shopify/react-native-skia', '@react-navigation/*', 'react-native-screens',
+      'react-native-safe-area-context',
+    ]);
+  });
 });
 
 describe('nothing outside the lab imports it', () => {
