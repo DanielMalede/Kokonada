@@ -85,10 +85,10 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-02
 
 ### M03
-- task: `own:ops587-purge-plan` (own)
-- title: OPS-587 class (b) purge plan: the Spotify-derived taste fields (DEC-194 items 158, 163, 164)
-- branch: `docs/ops587-purge-plan`
-- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `TASKS.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`
+- task: `own:records-168` (own)
+- title: Design v2 records: owner items 168-170 and the OPS-587 (b) approval in DEC-194, DEC-074 status, DEC-039 stale line, owed TASKS rows (#341, #343, #334, #322 deploy)
+- branch: `docs/records-168`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-074.md`, `docs/design-v2/decisions/DEC-039.md`, `docs/design-v2/DECISIONS.md`, `docs/design-v2/registry/CMP-018.md`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-03
