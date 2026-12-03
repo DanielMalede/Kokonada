@@ -67,10 +67,10 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 ## Malede
 
 ### M01
-- task: `own:records-167` (own)
-- title: Design v2 records: owner item 167 in DEC-194 (Round 48, MB-250 device half at G11P), its DECISIONS.md row, and the owed TASKS rows from the #341 delta reviews, #334 and the 2026-11-29 re-affirmations
-- branch: `docs/records-167`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `own:v2-g8-b1-captures` (own)
+- title: Design v2 G8 for F10 B1: refresh the Design Lab scenes to main after #334 (UI-482, D335-1, D335-4) and capture f10-b1.json on the emulator (UI-480, UI-481, UI-484)
+- branch: `feat/v2-g8-b1-captures`
+- paths: `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/src/__tests__/shadow.f10Plan.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-03
