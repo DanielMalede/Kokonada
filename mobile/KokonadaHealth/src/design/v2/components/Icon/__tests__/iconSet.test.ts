@@ -69,7 +69,21 @@ describe('the DT-10 icon set', () => {
     expect(ICONS.info.shapes[0]).toEqual(ring);
   });
 
-  it('erase is drawn with no red and no fill: strokes only (R4)', () => {
+  it('circle-dash’s eight dashes are evenly spaced: equal angular gaps between consecutive dash midpoints (RA-6)', () => {
+    const mids = ICONS['circle-dash'].shapes.map((d) => {
+      if (d.kind !== 'line') throw new Error('circle-dash: lines only');
+      return Math.atan2((d.from[1] + d.to[1]) / 2 - 12, (d.from[0] + d.to[0]) / 2 - 12);
+    });
+    const step = (2 * Math.PI) / mids.length;
+    mids.forEach((a, i) => {
+      const next = mids[(i + 1) % mids.length];
+      const gap = (((next - a) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+      expect(Math.abs(gap - step)).toBeLessThan(1e-2);
+    });
+  });
+
+  // The never-red guard for erase is the Dialog's (Dialog.test.tsx: the glyph takes the onInk tone); a shape carries no colour.
+  it('erase is drawn in strokes only: lines and a polyline, no ring, dot or arc', () => {
     expect(ICONS.erase.shapes.every((s) => s.kind === 'line' || s.kind === 'polyline')).toBe(true);
   });
 
