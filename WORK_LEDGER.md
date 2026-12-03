@@ -79,7 +79,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:ops587-plan-c7` (own)
 - title: docs: OPS-587 (b) plan amendment: C-7 names PROD_DB = test, tied to production by db.js's name guard and the deploy log (own:ops587-plan-c7)
 - branch: `docs/ops587-plan-c7`
-- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`, `TASKS.md`
+- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`, `backend/tests/shadow.dbNameBootGuard.test.js`, `TASKS.md`
 - resources: none
 - state: in-review · PR #346
 - started: 2026-12-03
