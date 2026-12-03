@@ -1411,7 +1411,8 @@ describe('RA-51: a failed rm after the recording', () => {
 // named none; so the stamp's and each row's tokens, the world's, are put back to the {} the goldens were taken with, and
 // the APK's hash, at the top and in each row, to that of the same APK packing the stamp with {}. UI-276: each row names
 // its schema version first and READY's Skia backend after skiaVersion now; each is held to what it must be and taken out
-// too.
+// too. RA-2, RA-3 (row schema 3): window and stageTopPx come last, after pixelRatio; each is held to what it must be on
+// this phone (edge to edge, and no stage top inset for a smoke or field scene) and taken out too.
 describe('UI-240: the manifest bytes are the inline assembly\'s', () => {
   const FIXED = new Date('2026-11-15T10:00:00.000Z');
   const bytesOf = (w: ReturnType<typeof world>) => {
@@ -1425,12 +1426,16 @@ describe('UI-240: the manifest bytes are the inline assembly\'s', () => {
     m.stamp.tokens = {};
     m.apkSha256 = apkThen;
     for (const row of m.rows) {
+      expect(Object.keys(row).slice(-2)).toEqual(['window', 'stageTopPx']);
+      expect([row.window, row.stageTopPx]).toEqual(['edgeToEdge', null]);
+      delete row.window;
+      delete row.stageTopPx;
       expect(Object.keys(row).pop()).toBe('pixelRatio');
       expect(row.pixelRatio).toBe(K450);
       delete row.pixelRatio;
       const keys = Object.keys(row);
       expect(keys[0]).toBe('schemaVersion');
-      expect(row.schemaVersion).toBe(2);
+      expect(row.schemaVersion).toBe(3);
       delete row.schemaVersion;
       expect(keys[keys.indexOf('skiaVersion') + 1]).toBe('skiaBackend');
       expect(row.skiaBackend).toEqual(LAB_SKIA_BACKEND);
@@ -1696,8 +1701,18 @@ describe('UI-523: a first grab caught in the window transition settles within th
     const first = manifest.rows[0];
     const png = await decodePng(fs.readFileSync(path.join(w.outDir, first.file)));
     expect(Array.from(png.rgba.slice(0, 4))).toEqual(appPixel(0, STATUS_BAR).map((v, i) => (i < 3 ? v % 256 : v)));
-    expect(manifest.checks).toEqual([{ shot: 'smoke-fixed', repeat: 1, kind: 'settle', grabs: 3, passed: true }]);
+    // RA-4: after a retry settles, one more grab settleMs later must agree too, so the row is never cut from a rest.
+    expect(manifest.checks).toEqual([{ shot: 'smoke-fixed', repeat: 1, kind: 'settle', grabs: 4, passed: true }]);
     expect(manifest.settleFailures).toEqual([]);
+    expect(w.device.state()).toEqual(w.before);
+  });
+
+  // RA-4 (#345's /ship audit at beb3b51): a scene that moves, rests one interval and moves again was cut from the rest.
+  it('a frame that moves, rests one interval and moves again is refused, never cut from the rest', async () => {
+    const w = world();
+    const tint = (n: number) => () => rawFrame((x, y) => (y < STATUS_BAR ? [0, 0, 0, 255] : [n, 10, 10, 255]));
+    w.device.frames = [tint(1), tint(2), tint(3), tint(3), tint(4), tint(5), tint(6), tint(7)];
+    await expect(w.run()).rejects.toThrow(/did not settle/);
     expect(w.device.state()).toEqual(w.before);
   });
 
@@ -1740,6 +1755,44 @@ describe('UI-527: a launch that outlasts READY\'s wait fails the run, never the 
     expect(manifest.outcome).toBe('failed');
     expect(manifest.failure).toMatch(/am start timed out/);
     expect(w.device.state()).toEqual(w.before);
+  });
+
+  // RA-6 (#345's /ship audit at beb3b51): when the launch throws, the READY wait it orphaned is aborted, and a lab ERROR that
+  // came in during the launch reaches the failure instead of being discarded.
+  it('a lab ERROR that came during a failed launch is named in the failure, and the orphaned wait is aborted', async () => {
+    const w = world();
+    const shell = w.device.shell.bind(w.device);
+    w.device.shell = async (args: string[]) => {
+      if (args[0] === 'am' && args[1] === 'start') {
+        const run = args[args.indexOf('run') + 1];
+        w.device.emit(`I ReactNativeJS: KOKONADA_LAB ERROR ${JSON.stringify({ run, errors: ['the scene threw on mount'] })}`);
+        await new Promise((r) => setTimeout(r, 20));
+        throw new Error('adb shell am start failed (exit 1): fake');
+      }
+      return shell(args);
+    };
+    await expect(w.run()).rejects.toThrow(/am start failed.*the lab refused run .*the scene threw on mount/s);
+    const manifest = JSON.parse(fs.readFileSync(path.join(w.outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.failure).toMatch(/the scene threw on mount/);
+    expect(w.device.state()).toEqual(w.before);
+  });
+});
+
+// RA-3 and RA-2 (#345's /ship audit at beb3b51): a row says which window the stage filled and, for a scene that reports one
+// (the F10 stage), its top inset in px, under row schema version 3; rows of versions 1 and 2 stay valid as written.
+describe('the row\'s window and stage top inset (RA-2, RA-3)', () => {
+  it('a smoke row: version 3, an edge-to-edge window, no stage top inset', async () => {
+    const w = world();
+    const { manifest } = await w.run();
+    expect(manifest.rows[0]).toMatchObject({ schemaVersion: 3, window: 'edgeToEdge', stageTopPx: null });
+    expect(validateRow(manifest.rows[0])).toEqual([]);
+  });
+  it('a version-2 row without them is still valid, and a version-3 row without them is not', async () => {
+    const w = world();
+    const { manifest } = await w.run();
+    const older = Object.fromEntries(Object.entries(manifest.rows[0]).filter(([k]) => k !== 'window' && k !== 'stageTopPx'));
+    expect(validateRow({ ...older, schemaVersion: 2 })).toEqual([]);
+    expect(validateRow(older).join()).toMatch(/window/);
   });
 });
 

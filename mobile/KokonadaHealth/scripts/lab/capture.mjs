@@ -367,6 +367,58 @@ export function stageProblem(ready, screen, region = null) {
   return `READY's stage ${px.x},${px.y} ${px.width}x${px.height} px is not the app window 0,0 ${screen.width}x${screen.height}${nor} within ${STAGE_TOLERANCE_PX} px: the scene's layout would be offset (UI-216)`;
 }
 
+/**
+ * Which window READY's stage filled (RA-3): the screen ('edgeToEdge'), the app region between the bars ('fitted'), or
+ * null when it filled neither (stageProblem names that).
+ * @param {any} ready
+ * @param {{ width: number, height: number }} screen
+ * @param {{ x: number, y: number, width: number, height: number } | null} [region]
+ * @returns {'edgeToEdge' | 'fitted' | null}
+ */
+export function stageWindow(ready, screen, region = null) {
+  const px = ready.probes?.stage?.px;
+  if (!isObject(px)) return null;
+  const off = (size) => Math.max(Math.abs(px.x), Math.abs(px.y), Math.abs(px.width - size.width), Math.abs(px.height - size.height));
+  if (off(screen) <= STAGE_TOLERANCE_PX) return 'edgeToEdge';
+  if (region && off(region) <= STAGE_TOLERANCE_PX) return 'fitted';
+  return null;
+}
+
+/**
+ * READY's probes in screen coordinates (RA-3): a fitted window's probes are measured from the React root, which starts
+ * at the app region's corner, so each is moved by it; an edge-to-edge window's are the screen's already. Every probe
+ * check (classifyProbes, probeCrop, the witness row) reads these.
+ * @param {any} ready
+ * @param {{ width: number, height: number }} screen
+ * @param {{ x: number, y: number, width: number, height: number } | null} [region]
+ * @returns {Record<string, { dp?: any, px: { x: number, y: number, width: number, height: number } }>}
+ */
+export function screenProbes(ready, screen, region = null) {
+  const probes = ready.probes ?? {};
+  if (stageWindow(ready, screen, region) !== 'fitted' || !region) return probes;
+  return Object.fromEntries(Object.entries(probes).map(([id, rect]) => [id, {
+    ...rect, px: { ...rect.px, x: rect.px.x + region.x, y: rect.px.y + region.y },
+  }]));
+}
+
+/**
+ * Why READY's stage top inset does not fit the window the stage laid out in, or null (RA-2, UI-522): on an edge-to-edge
+ * window the stage must clear the status bar (the app region's top), on a fitted one nothing is above it (0). A scene
+ * that lays out under the status bar, or clears it twice, is refused here, before its pixels are kept.
+ * @param {any} ready
+ * @param {{ width: number, height: number }} screen
+ * @param {{ x: number, y: number, width: number, height: number }} region
+ */
+export function insetProblem(ready, screen, region) {
+  const top = ready.stageTopPx;
+  if (typeof top !== 'number' || !Number.isFinite(top)) return 'READY carries no stage top inset (stageTopPx): the stage\'s top cannot be checked against the window (RA-2, UI-522)';
+  const window = stageWindow(ready, screen, region);
+  if (window === null) return null; // stageProblem names it
+  const want = window === 'edgeToEdge' ? region.y : 0;
+  if (Math.abs(top - want) <= STAGE_TOLERANCE_PX) return null;
+  return `READY's stage top inset ${top} px does not fit the ${window === 'edgeToEdge' ? 'edge-to-edge' : 'fitted'} window, which needs ${want} px: the scene would lie under the status bar or clear it twice (UI-522)`;
+}
+
 // ---- the witness row check (the designer's witness BLOCK, 2026-11-15; the witness developer's spec) ------------------
 // A witness shot's Views are laid out by React Native, which can mirror them under RTL, while the field canvas draws at
 // the layout's own coordinates; and its patches must sit inside what the capture keeps. So the harness rebuilds the
@@ -602,12 +654,29 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
   const lab = collectLab({ source: stream, run });
   try {
     const launched = now();
-    const ready = waitForLab({ source: stream, run, seq: 0, timeoutMs: plan.readyTimeoutMs, signal });
+    // RA-6: the READY wait has its own abort, so a launch that throws never leaves it waiting out its timer.
+    const waiting = new AbortController();
+    const forward = () => waiting.abort();
+    signal?.addEventListener('abort', forward);
+    const ready = waitForLab({ source: stream, run, seq: 0, timeoutMs: plan.readyTimeoutMs, signal: waiting.signal });
     // UI-527: READY's wait runs while the launch is awaited, so on a hung device it can reject first; marked handled at
     // once (the `await ready` below still sees the rejection), so Node never ends the process on it with nothing written.
-    ready.catch(() => {});
-    await adb.run(launchArgs(plan.app, run, { scene: shot.scene, ...shot.args }));
-    const payload = await ready;
+    let readyRefusal = null;
+    ready.catch((e) => { readyRefusal = e; });
+    let payload;
+    try {
+      try {
+        await adb.run(launchArgs(plan.app, run, { scene: shot.scene, ...shot.args }));
+      } catch (e) {
+        // RA-6: a lab ERROR that came in during the launch is named with the launch's own failure, never discarded.
+        await new Promise((r) => setImmediate(r));
+        throw readyRefusal ? new Error(`${e.message}; ${readyRefusal.message}`) : e;
+      }
+      payload = await ready;
+    } finally {
+      signal?.removeEventListener('abort', forward);
+      waiting.abort();
+    }
     const readyAt = now();
     const problems = checkReady(payload, { sentinel: build.sentinel, scene: shot.scene, probes: shot.probes, seq: 0, fontScale: shot.device.fontScale, dir: shot.args.dir });
     if (problems.length) throw new Error(`${shot.id}: ${problems.join('; ')}`);
@@ -644,6 +713,17 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
       grabs += 1;
       if (first.width !== second.width || first.height !== second.height) throw new Error(`${shot.id}: the screen changed size between grabs`);
     }
+    // RA-4: a retry that settled must stay settled one interval more, so a scene that rests between moves is never cut
+    // from its rest. Otherwise the last two grabs are the refused pair.
+    if (!motion && grabs > 2 && regionHash(second, region) === regionHash(first, region)) {
+      await sleep(plan.settleMs);
+      const third = await grab();
+      grabs += 1;
+      if (regionHash(third, region) !== regionHash(second, region)) {
+        first = second;
+        second = third;
+      }
+    }
     const captured = now();
     if ((await readPowerSave(adb)) !== powerSaveAtReady) throw new Error(`${shot.id}: power save changed while the screen was being read`);
     const appRegionHash = regionHash(first, region);
@@ -663,15 +743,23 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
     await judgeLines({ adb, lab, token: `${run}-grabs`, shot, plan, signal });
     const stage = stageProblem(payload, screen, region);
     if (stage) throw new Error(`${shot.id}: ${stage}`);
+    // RA-3: every probe check reads the probes in screen coordinates (a fitted window's are moved by the app region).
+    const window = stageWindow(payload, screen, region);
+    const placed = { ...payload, probes: screenProbes(payload, screen, region) };
+    // RA-2: the F10 stage reports its top inset; it must fit the window it laid out in.
+    if (shot.scene.startsWith('f10.')) {
+      const inset = insetProblem(payload, screen, region);
+      if (inset) throw new Error(`${shot.id}: ${inset}`);
+    }
     if (shot.scene.startsWith('witness.')) {
-      const seen = witnessProblems({ face: shot.expect.face, ready: payload, region, witness });
+      const seen = witnessProblems({ face: shot.expect.face, ready: placed, region, witness });
       if (seen.length) throw new Error(`${shot.id}: the witness row does not show its layout: ${seen.join('; ')}`);
     }
     const checks = [];
     if (grabs > 2) checks.push({ shot: shot.id, repeat, kind: 'settle', grabs, passed: true });
     const notFlat = shot.checks?.notFlat;
     if (notFlat) {
-      const crop = probeCrop(payload.probes[notFlat.probe].px, region);
+      const crop = probeCrop(placed.probes[notFlat.probe].px, region);
       if (!crop) throw new Error(`${shot.id}.${repeat}: the probe ${notFlat.probe} has no pixel in the app region, so its ground cannot be judged`);
       const range = colourRange(first, crop);
       if (range < notFlat.minRange) throw new Error(`${shot.id}.${repeat}: the probe ${notFlat.probe} is flat ground: range ${range}, under the plan's ${notFlat.minRange} (UI-215)`);
@@ -684,7 +772,7 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
     if (observed.night !== 'yes' && observed.night !== 'no') throw new Error(`${shot.id}: night mode ${observed.night} is not explicit`);
     const row = buildRow({
       shot, repeat, file, sha256: sha256(png), appRegionHash, build, app: plan.app, facts, frame: first, observed, ready: payload, region,
-      probes: classifyProbes(payload.probes, screen, region), timestamps: { launched, ready: readyAt, captured },
+      probes: classifyProbes(placed.probes, screen, region), window, timestamps: { launched, ready: readyAt, captured },
       renderFacts: renderFacts(shot.expect.tier, tiers), render,
     });
     const errors = validateRow(row);
