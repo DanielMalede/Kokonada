@@ -10,6 +10,7 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Provider } from 'react-redux';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../app/SystemInsetsRoot';
 import { configureStore } from '@reduxjs/toolkit';
 import emotionReducer from '../state/cold/emotionSlice';
 import { screenToCircumplex, isOnWheel, type WheelLayout } from '../experience/wheel/wheelGeometry';
@@ -207,10 +208,10 @@ describe('ATTACK 6 (autonomous): GenerateScreen warm-store subscription on unmou
 
     let tree: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
-      // The app shell's SafeAreaProvider: Generate reads the top inset (UI-528).
+      // The app shell's SafeAreaProvider and SystemInsetsRoot: Generate reads the top inset (UI-528).
       tree = ReactTestRenderer.create(
         <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } }}>
-          <Provider store={store}><GenerateScreen /></Provider>
+          <SystemInsetsRoot><Provider store={store}><GenerateScreen /></Provider></SystemInsetsRoot>
         </SafeAreaProvider>,
       );
     });

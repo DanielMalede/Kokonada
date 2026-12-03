@@ -4,6 +4,7 @@ import * as RN from 'react-native';
 import { AccessibilityInfo, Keyboard } from 'react-native';
 import { Provider } from 'react-redux';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { configureStore } from '@reduxjs/toolkit';
 import emotionReducer, { addTap, setActivity, setTextPrompt } from '../../../state/cold/emotionSlice';
 import { GenerateScreen } from '../GenerateScreen';
@@ -34,7 +35,7 @@ jest.setTimeout(20000);
 const makeStore = () => configureStore({ reducer: { emotion: emotionReducer } });
 const makeSocket = () => ({ requestPlaylist: jest.fn(() => 1), requestHeartPlaylist: jest.fn(() => 2), syncLiveMode: jest.fn() });
 
-// The app shell's SafeAreaProvider, with the window's insets (zero unless a case sets them).
+// The app shell's SafeAreaProvider and SystemInsetsRoot, with the window's insets (zero unless a case sets them).
 const NO_INSETS = { top: 0, left: 0, right: 0, bottom: 0 };
 const metrics = (insets = NO_INSETS) => ({ frame: { x: 0, y: 0, width: 390, height: 844 }, insets });
 
@@ -43,7 +44,9 @@ async function mount(scheme: ThemeName, store: ReturnType<typeof makeStore>, soc
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={metrics(insets)}><Provider store={store}><GenerateScreen socket={socket} /></Provider></SafeAreaProvider>,
+      <SafeAreaProvider initialMetrics={metrics(insets)}>
+        <SystemInsetsRoot><Provider store={store}><GenerateScreen socket={socket} /></Provider></SystemInsetsRoot>
+      </SafeAreaProvider>,
     );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
@@ -675,7 +678,9 @@ describe('GenerateScreen — the focused prompt clears the keyboard (H1 G5: targ
     const count = () => ['keyboardDidShow', 'keyboardDidHide'].map((e) => RN.DeviceEventEmitter.listenerCount(e));
     const [shows, hides] = count();
     const { tree, native } = await typingOnG5();
-    expect(count()).toEqual([shows + 1, hides + 1]); // the same two listeners as before, no new one
+    // The screen's one show and one hide listener, plus SystemInsetsRoot's pair (the app shell mounts it once
+    // above every screen, UI-528); no other.
+    expect(count()).toEqual([shows + 2, hides + 2]);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
     live.splice(0);
     expect(count()).toEqual([shows, hides]);

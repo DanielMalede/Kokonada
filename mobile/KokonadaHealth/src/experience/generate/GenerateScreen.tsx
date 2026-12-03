@@ -3,7 +3,7 @@ import { View, Text, Pressable, ScrollView, StyleSheet, Keyboard, AccessibilityI
 import type { NativeSyntheticEvent, NativeScrollEvent } from 'react-native';
 import { useStore, useSelector } from 'react-redux';
 import { useSharedValue } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../../design/v2/insets/systemInsets';
 import { RadialWheel } from '../wheel/RadialWheel';
 import { BioAura } from '../aura/BioAura';
 import { LivingAurora } from '../aurora/LivingAurora';
@@ -65,7 +65,7 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
   const { name, c } = useTheme();
   const { reduced } = useMotion();
   const { width, height } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
+  const insets = useSystemInsets(); // the one inset source (UI-528): App's SystemInsetsRoot
   const fullSize = Math.min(width - space.xl * 2, WHEEL_MAX);
 
   const controller = useMemo(
