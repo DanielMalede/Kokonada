@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `own:v2-f10-b3` (own)
-- title: Design v2 F10 for B3: ConsentChoicePair, ConsentDocument, Dialog (with the open guard), MarkChip, Skeleton, MomentMark, and StatusMark's B3 kinds (PR-F10-B3)
-- branch: `feat/v2-f10-b3`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/ConsentChoicePair/**`, `mobile/KokonadaHealth/src/design/v2/components/ConsentDocument/**`, `mobile/KokonadaHealth/src/design/v2/components/Dialog/**`, `mobile/KokonadaHealth/src/design/v2/components/MarkChip/**`, `mobile/KokonadaHealth/src/design/v2/components/Skeleton/**`, `mobile/KokonadaHealth/src/design/v2/components/MomentMark/**`, `mobile/KokonadaHealth/src/design/v2/components/StatusMark/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/shadow.deadListUnique.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10B3Latches.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10B3Relatch.test.ts`, `TASKS.md`
+- task: `own:ops587-plan-c7` (own)
+- title: docs: OPS-587 (b) plan amendment: C-7 names PROD_DB = test, tied to production by db.js's name guard and the deploy log (own:ops587-plan-c7)
+- branch: `docs/ops587-plan-c7`
+- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-02
+- started: 2026-12-03
 
 ### M03
 - task: `own:ops587-purge-plan` (own)
