@@ -3,7 +3,7 @@
 
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
-import { SystemInsetsContext, useSystemInsets, keyboardOverlap, type SystemInsets } from '../systemInsets';
+import { SystemInsetsContext, useSystemInsets, keyboardOverlap, type SystemInsets } from '../systemInsets.ts';
 
 function Probe({ onRead }: { onRead: (v: SystemInsets) => void }) {
   onRead(useSystemInsets());
