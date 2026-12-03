@@ -1,5 +1,6 @@
-// ConsentChoicePair (F10 group F; P5 §2.2, §2.3; DEC-074 as ruled, QA-138, RA-102, RA-103; DEC-194 items 112, 119 and
-// 145): Decline and Agree, with "no" exactly as easy as "yes". A consent surface: it lays out and latches, and decides
+// ConsentChoicePair (F10 group F; P5 §2.2, §2.3; DEC-074, ruled by the owner on 2026-12-03 as DEC-194 item 169 (same fill:
+// both outlined, Decline first; its DECIDED record follows in the next records PR), QA-138, RA-102, RA-103; DEC-194 items
+// 112, 119 and 145): Decline and Agree, with "no" exactly as easy as "yes". A consent surface: it lays out and latches, and decides
 // nothing. What a press means (the request, the owed withdrawal, RA-162's and RA-163's handling) is the page's.
 //
 //   · Decline first, then Agree; in submit_error the page passes Try again in the second slot, with the same geometry.
