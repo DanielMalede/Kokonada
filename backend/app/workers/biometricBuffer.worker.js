@@ -3,7 +3,7 @@
 const orchestrator = require('../services/generation/orchestrator');
 const shadowBufferRepo = require('../repositories/shadowBufferRepo');
 const MusicProfile = require('../models/MusicProfile');
-const { withoutYoutube } = require('../services/musicProfileService');
+const { generationView } = require('../services/musicProfileView');
 
 // Part 3 shadow worker: precompiles a live-biometric playlist buffer for a (user, band)
 // on a confirmed HR transition, so flipping to Live mode plays instantly. Reuses generateV2
@@ -15,8 +15,9 @@ async function process(job) {
   const { userId, bioMoodKey, moodKey = null, provider = null, heartRate = null, activity = null } = job?.data ?? {};
   if (!userId || !bioMoodKey) return { skipped: 'missing-key' };
 
-  // DEC-122 / DEC-040: the same YouTube-free view generation reads (musicProfileService.withoutYoutube).
-  const profile = withoutYoutube(await MusicProfile.findOne({ userId }).lean());
+  // DEC-122 / DEC-040 and OPS-587: the same view generation reads (musicProfileView.generationView):
+  // no YouTube row, and no Spotify-derived row, genre, artist or artist id.
+  const profile = generationView(await MusicProfile.findOne({ userId }).lean());
 
   const playlist = await orchestrator.generateV2({
     userId,

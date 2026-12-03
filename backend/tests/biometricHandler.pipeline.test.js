@@ -159,6 +159,15 @@ jest.mock('../app/repositories/trackCatalogRepo', () => ({
 // now exercises the same `new Date(...)` conversion the real adapter performs, closing the
 // divergence: this mock could never before prove an unparseable provider timestamp is
 // rejected end-to-end, because the field it would be rejected ON did not exist.
+// OPS-587: generation reads musicProfileView.withoutSpotifyTaste (after withoutYoutube), real by default. The library-fallback
+// blocks below switch it to a pass-through (readStoredLibraryAsIs) to keep pinning the fallback
+// ladder's mechanics on a stored library — a rung the real view leaves empty for every account
+// since no profile is built from Spotify data and YouTube rows are stripped (BE-312).
+jest.mock('../app/services/musicProfileView', () => {
+  const real = jest.requireActual('../app/services/musicProfileView');
+  return { ...real, withoutSpotifyTaste: jest.fn(real.withoutSpotifyTaste) };
+});
+
 jest.mock('../app/services/wearable/adapter', () => ({
   normalize: jest.fn((source, raw) => {
     const KNOWN = ['garmin', 'apple_watch', 'fitbit'];
@@ -198,6 +207,15 @@ const crossPlatform    = require('../app/services/crossPlatform');
 const trackCatalogRepo = require('../app/repositories/trackCatalogRepo');
 const baselines        = require('../app/services/biosonic/baselines');
 const sleepHistoryRepo = require('../app/repositories/sleepHistoryRepo');
+const musicProfileView = require('../app/services/musicProfileView');
+
+// See the musicProfileView mock above: these blocks pin the library-fallback ladder on a stored
+// library, so that view passes the profile through for them and is restored to the real one after.
+function readStoredLibraryAsIs() {
+  const real = jest.requireActual('../app/services/musicProfileView').withoutSpotifyTaste;
+  beforeEach(() => musicProfileView.withoutSpotifyTaste.mockImplementation((p) => p));
+  afterEach(() => musicProfileView.withoutSpotifyTaste.mockImplementation(real));
+}
 
 const {
   registerBiometricHandler,
@@ -384,11 +402,14 @@ describe('toClientTrack — receipt (no imageUrl)', () => {
     expect(c).not.toHaveProperty('imageUrl');
   });
 
-  it('receipt.label is "New discovery" for a discovery track and "Familiar favorite" otherwise', () => {
+  // OPS-587 (DEC-202 FK-B2-2): no receipt carries the familiar kind; a library track's receipt has
+  // no label at all (playlistReady.contract.test.js pins every ready path).
+  it('receipt.label is "New discovery" for a discovery track, and a library track carries no label', () => {
     const disc = toClientTrack({ id: 'd1', uri: 'spotify:track:d1', isDiscovery: true }, 'spotify', { trigger: 'emotion' });
     const fam  = toClientTrack({ id: 'f1', uri: 'spotify:track:f1' }, 'spotify', { trigger: 'emotion' });
     expect(disc.receipt.label).toBe('New discovery');
-    expect(fam.receipt.label).toBe('Familiar favorite');
+    expect(fam.receipt).not.toHaveProperty('label');
+    expect(fam.receipt.detail).toContain('mood');
   });
 
   it('receipt.detail reflects the mood trigger and the target BPM from aiResult.params', () => {
@@ -514,7 +535,9 @@ describe('generateAndEmitPlaylist — biometric trigger', () => {
     // No Web-API album-art fetch happens at all — the dead /v1/tracks path is gone.
     expect(spotify.getTracksByIds).toBeUndefined();
     // Every emitted track carries a mix-receipt derived from real signals (isDiscovery + trigger/params)…
-    expect(call[1].tracks.every(t => t.receipt && typeof t.receipt.label === 'string')).toBe(true);
+    // (OPS-587: only a discovery track carries a label, and it is 'New discovery'.)
+    expect(call[1].tracks.every(t => t.receipt && typeof t.receipt === 'object')).toBe(true);
+    expect(call[1].tracks.every(t => t.receipt.label === undefined || t.receipt.label === 'New discovery')).toBe(true);
     expect(call[1].tracks[0].receipt.detail).toContain('mood');
     // …and none carries an imageUrl — the cover is resolved on-device from App Remote.
     expect(call[1].tracks.every(t => !('imageUrl' in t))).toBe(true);
@@ -567,6 +590,35 @@ describe('generateAndEmitPlaylist — biometric trigger', () => {
 // resolved spotify: URI re-introduces Spotify Content into the shared corpus (ADR-0011 containment /
 // ADR-0010 Discovery ⊥ Runtime-Resolver), where the leak monitor counts it and the purge deletes the
 // whole row. youtube: discovery tracks therefore re-resolve on every serve, exactly like mbid: ones.
+// OPS-587 (DEC-194 item 137): the server builds no taste profile from Spotify data (Spotify
+// Developer Policy §III.13), and a profile stored before that is read through
+// withoutSpotifyTaste (musicProfileView, after withoutYoutube), so no stored Spotify row, genre, artist or artist id reaches
+// any generation step.
+describe('generateAndEmitPlaylist — no Spotify-derived taste reaches generation (OPS-587)', () => {
+  const spotifyTasteProfile = () => makeMusicProfile({
+    topGenres: ['spsentinelgenre'], topArtists: ['SPSENTINEL Artist'], genreSet: ['spsentinelgenre'], knownArtistIds: ['spart-sentinel'],
+    library: [{ id: 'sp-lib-1', provider: 'spotify', uri: 'spotify:track:sp-lib-1', genres: ['spsentinelgenre'], artist: 'SPSENTINEL Artist', artistIds: ['spart-sentinel'] }],
+  });
+
+  it.each(['biometric', 'emotion'])('the %s run hands every step an empty taste', async (trigger) => {
+    MusicProfile.findOne.mockReturnValue(musicProfileQuery(spotifyTasteProfile()));
+    const socket = makeSocket();
+    await generateAndEmitPlaylist(socket, trigger, makeState({ stableHR: 95, lastEmotionTaps: trigger === 'emotion' ? ['calm'] : [] }));
+
+    const handedOut = [
+      ...geminiEngine.adjustBiometricPlaylist.mock.calls,
+      ...geminiEngine.buildEmotionPlaylist.mock.calls,
+    ].map(([arg]) => arg.musicProfile);
+    const orchestrator = require('../app/services/generation/orchestrator');
+    handedOut.push(...orchestrator.generateV2.mock.calls.map(([arg]) => arg.musicProfile));
+    expect(handedOut.length).toBeGreaterThan(0);
+    for (const profile of handedOut) {
+      expect(profile).toMatchObject({ library: [], topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [] });
+      expect(JSON.stringify(profile)).not.toMatch(/spsentinel|spart-sentinel|sp-lib-1/i);
+    }
+  });
+});
+
 describe('generateAndEmitPlaylist — Spotify resolver never caches resolved URIs back to the catalog', () => {
   it('does NOT call trackCatalogRepo.updateResolvedUris even when translation resolves a youtube: track to a spotify: URI', async () => {
     const orchestrator = require('../app/services/generation/orchestrator');
@@ -1266,6 +1318,7 @@ describe('generateAndEmitPlaylist — no-playback short-circuit (skip wasted LLM
 // ── Error handling ────────────────────────────────────────────────────────────
 
 describe('error handling', () => {
+  readStoredLibraryAsIs();
   it('emits playlist_error when no music provider is connected', async () => {
     User.findById.mockResolvedValue({
       _id: 'user-123',
@@ -1374,6 +1427,7 @@ describe('error handling', () => {
 // return a playlist built ONLY from the user's personal history, honoring the emotion tap —
 // never random, never the global corpus — and record the SAME serve side-effects.
 describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
+  readStoredLibraryAsIs();
   const orchestrator = require('../app/services/generation/orchestrator');
 
   it('G-1: LLM throw + library>0 + Spotify sink → playlist_ready{fallback:true}, never playlist_error', async () => {
@@ -1869,6 +1923,7 @@ describe('HR physiological validation (Bug: HR=0 / garbage / stale)', () => {
 });
 
 describe('mood-aware fallback when the LLM fails (zero-tolerance holds without AI)', () => {
+  readStoredLibraryAsIs();
   it('builds a strictly on-vibe playlist instead of off-vibe library tracks', async () => {
     const orchestrator = require('../app/services/generation/orchestrator');
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Groq 429'));
@@ -3261,6 +3316,7 @@ describe('D-6 v2 — warmup heartbeat + reqId adoption', () => {
 // wall-clock (which VOIDS the run into a hard error). The AI budget bounds that step below
 // the wall-clock so the existing library fallback serves a REAL playlist instead.
 describe('generation AI budget (stall → library fallback, not hard timeout)', () => {
+  readStoredLibraryAsIs();
   afterEach(() => { jest.useRealTimers(); });
 
   it('an AI/discovery stall falls back to a real playlist and trips the discovery-skip gate', async () => {

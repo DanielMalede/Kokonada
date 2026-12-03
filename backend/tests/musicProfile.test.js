@@ -60,7 +60,6 @@ const youtube = require('../app/services/youtube');
 // ── Service under test (required after mocks are set up) ─────────────────────
 const {
   buildProfile,
-  _analyzeSpotifyProfile,
   _analyzeYouTubeTracks,
   _deduplicateById,
   _rankByFrequency,
@@ -154,101 +153,7 @@ describe('SOURCE_WEIGHTS — curated playlists are a deliberate signal', () => {
   });
 });
 
-// ── _analyzeSpotifyProfile (listening-history based) ──────────────────────────
-
-describe('_analyzeSpotifyProfile', () => {
-  const artist = (id, name, genres = []) => ({ id, name, genres });
-  const spTrack = (id, artists = [artist('a1', 'A1')], extra = {}) => ({
-    id, name: `Song ${id}`, uri: `spotify:track:${id}`, popularity: 50, artists, ...extra,
-  });
-
-  it('ranks tracks by weighted affinity across sources (top > recent)', () => {
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [
-        { tracks: [spTrack('t1')], weight: 6 }, // top short-term
-        { tracks: [spTrack('t2')], weight: 2 }, // recently played
-      ],
-      artistLists: [],
-      artistGenres: {},
-    });
-    expect(library[0].id).toBe('t1');
-    expect(library[0].affinity).toBeGreaterThan(library[1].affinity);
-  });
-
-  it('dedupes a track present in multiple sources, summing affinity', () => {
-    const t1 = spTrack('t1');
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [
-        { tracks: [t1], weight: 6 },
-        { tracks: [t1], weight: 2 },
-      ],
-      artistLists: [], artistGenres: {},
-    });
-    expect(library).toHaveLength(1);
-    expect(library[0].affinity).toBeGreaterThan(7); // 6 + 2 + position bonuses
-  });
-
-  it('derives topGenres and genreSet from artist objects, not albums', () => {
-    const { topGenres, genreSet } = _analyzeSpotifyProfile({
-      trackSources: [],
-      artistLists: [{ artists: [artist('a1', 'A1', ['indie', 'dream pop'])], weight: 3 }],
-      artistGenres: {},
-    });
-    expect(topGenres).toContain('indie');
-    expect(genreSet).toEqual(expect.arrayContaining(['indie', 'dream pop']));
-  });
-
-  it('tags each library track with its artists\' genres', () => {
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [{ tracks: [spTrack('t1', [artist('a1', 'A1')])], weight: 6 }],
-      artistLists: [{ artists: [artist('a1', 'A1', ['techno'])], weight: 3 }],
-      artistGenres: {},
-    });
-    expect(library[0].genres).toContain('techno');
-    expect(library[0].artistIds).toContain('a1');
-  });
-
-  it('falls back to fetched artistGenres for artists not in the top lists', () => {
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [{ tracks: [spTrack('t1', [artist('a9', 'A9')])], weight: 3 }],
-      artistLists: [],
-      artistGenres: { a9: ['ambient'] },
-    });
-    expect(library[0].genres).toContain('ambient');
-  });
-
-  it('records knownArtistIds spanning top artists and track artists', () => {
-    const { knownArtistIds } = _analyzeSpotifyProfile({
-      trackSources: [{ tracks: [spTrack('t1', [artist('a2', 'A2')])], weight: 3 }],
-      artistLists: [{ artists: [artist('a1', 'A1', ['rock'])], weight: 3 }],
-      artistGenres: {},
-    });
-    expect(knownArtistIds).toEqual(expect.arrayContaining(['a1', 'a2']));
-  });
-
-  it('leaves audio fields null (audio-features is gone) and keeps name/uri', () => {
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [{ tracks: [spTrack('t1')], weight: 6 }],
-      artistLists: [], artistGenres: {},
-    });
-    expect(library[0].tempo).toBeNull();
-    expect(library[0].energy).toBeNull();
-    expect(library[0].name).toBe('Song t1');
-    expect(library[0].uri).toBe('spotify:track:t1');
-    expect(library[0].provider).toBe('spotify');
-  });
-
-  it('caps library at 10000 tracks', () => {
-    const many = Array.from({ length: 12000 }, (_, i) => spTrack(String(i)));
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [{ tracks: many, weight: 1 }],
-      artistLists: [], artistGenres: {},
-    });
-    expect(library).toHaveLength(10000);
-  });
-});
-
-// ── _analyzeYouTubeTracks ─────────────────────────────────────────────────────
+// ── _analyzeYouTubeTracks (no Spotify analysis since OPS-587) ─────────────────
 
 describe('_analyzeYouTubeTracks', () => {
   it('extracts genres from known video tags', () => {
@@ -498,10 +403,11 @@ describe('youtube.paginatePlaylistItems', () => {
 
 describe('recomputeFootprint', () => {
   it('ranks genres/artists and derives the distinct genreSet from a library', () => {
+    // Tagged youtube_music: an untagged row is Spotify-derived and is never ranked (CA322-3).
     const lib = [
-      { artist: 'A', genres: ['rock', 'pop'] },
-      { artist: 'A', genres: ['rock'] },
-      { artist: 'B', genres: ['jazz'] },
+      { artist: 'A', genres: ['rock', 'pop'], provider: 'youtube_music' },
+      { artist: 'A', genres: ['rock'], provider: 'youtube_music' },
+      { artist: 'B', genres: ['jazz'], provider: 'youtube_music' },
     ];
     const fp = recomputeFootprint(lib);
     expect(fp.topArtists[0]).toBe('A'); // most frequent artist first
@@ -553,7 +459,8 @@ describe('buildProfile', () => {
   const savedSet = () => MusicProfile.findOneAndUpdate.mock.calls[0][1].$set;
 
   it('enqueues feature hydration for the built library (dark launch, fire-and-forget)', async () => {
-    await buildProfile('user123', makeMockUser({ hasSpotify: true }));
+    youtube.paginateLikedVideos.mockResolvedValue([makeYouTubeVideo('v1', ['pop'])]);
+    await buildProfile('user123', makeMockUser({ hasSpotify: false, hasYouTube: true }));
 
     expect(featureService.enqueueHydration).toHaveBeenCalledTimes(1);
     const [libraryArg] = featureService.enqueueHydration.mock.calls[0];
@@ -601,39 +508,33 @@ describe('buildProfile', () => {
     expect(ingested).toEqual([]); // the youtube_music library track is excluded (ToS containment)
   });
 
-  it('builds from listening history (top/saved/recent) without calling audio-features', async () => {
+  // OPS-587 (DEC-194 item 137): the server builds no taste profile from Spotify data (Spotify
+  // Developer Policy §III.13). A Spotify-linked build reads no Spotify endpoint and saves an empty
+  // taste; the row is still written, so generation does not wait on a build that never lands.
+  it('a Spotify-linked build calls no Spotify read endpoint (OPS-587)', async () => {
     await buildProfile('user123', makeMockUser({ hasSpotify: true }));
-    expect(spotify.getTopTracks).toHaveBeenCalled();
-    expect(spotify.getTopArtists).toHaveBeenCalled();
-    expect(spotify.getRecentlyPlayed).toHaveBeenCalledWith('sp-token', 50);
-    expect(spotify.batchAudioFeatures).not.toHaveBeenCalled(); // regression guard
+    for (const fn of ['getTopTracks', 'getTopArtists', 'paginateLikedSongs', 'getRecentlyPlayed', 'paginatePlaylistTracks', 'getArtistsGenres', 'batchAudioFeatures']) {
+      expect(spotify[fn]).not.toHaveBeenCalled();
+    }
   });
 
-  it('saves topGenres from artist objects, plus genreSet, knownArtistIds and topArtists', async () => {
+  it('a Spotify-linked build saves an empty taste: no row, genre, artist or artist id (OPS-587)', async () => {
     await buildProfile('user123', makeMockUser({ hasSpotify: true }));
     const saved = savedSet();
-    expect(saved.topGenres).toContain('electronic');
-    expect(saved.genreSet).toEqual(expect.arrayContaining(['electronic', 'downtempo']));
-    expect(saved.knownArtistIds).toEqual(expect.arrayContaining(['a1']));
-    expect(saved.topArtists).toContain('Bonobo');
+    expect(saved).toMatchObject({ library: [], topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [] });
     expect(saved.lastAnalyzed).toBeInstanceOf(Date);
   });
 
-  it('ranks a top track above a recently-played track by affinity', async () => {
-    await buildProfile('user123', makeMockUser({ hasSpotify: true }));
-    const lib = savedSet().library;
-    const t1 = lib.find(t => t.id === 't1'); // from top tracks (short_term)
-    const t3 = lib.find(t => t.id === 't3'); // from recently played
-    expect(t1.affinity).toBeGreaterThan(t3.affinity);
-  });
-
-  it('degrades gracefully when top endpoints 403 (token predates new scopes)', async () => {
-    const forbidden = Object.assign(new Error('forbidden'), { response: { status: 403 } });
-    spotify.getTopTracks.mockRejectedValue(forbidden);
-    spotify.getTopArtists.mockRejectedValue(forbidden);
-    await buildProfile('user123', makeMockUser({ hasSpotify: true }));
-    // Still builds from saved + recently-played rather than throwing.
-    expect(savedSet().library.length).toBeGreaterThan(0);
+  it('a Spotify + YouTube build saves the YouTube taste alone (OPS-587)', async () => {
+    youtube.paginateLikedVideos.mockResolvedValue([makeYouTubeVideo('v1', ['pop'], 'Pop Artist - Topic')]);
+    await buildProfile('user123', makeMockUser({ hasSpotify: true, hasYouTube: true }));
+    const saved = savedSet();
+    expect(saved.library.map((t) => t.provider)).toEqual(['youtube_music']);
+    expect(saved.topGenres).toEqual(['pop']);
+    expect(saved.topArtists).toEqual(['Pop Artist']);
+    expect(saved.genreSet).toEqual(['pop']);
+    expect(saved.knownArtistIds).toEqual([]);
+    expect(JSON.stringify(saved)).not.toMatch(/Bonobo|Tycho|electronic|downtempo|ambient/);
   });
 
   it('upserts the MusicProfile (creates if not exists)', async () => {
@@ -719,10 +620,9 @@ describe('buildProfile', () => {
     expect(result).toEqual(mockProfile);
   });
 
-  it('isolates a YouTube failure so the Spotify profile is still saved (stale YT token must not abort)', async () => {
-    // Real-world bug: a stale YouTube token threw an unguarded 401 that aborted the
-    // ENTIRE build before the (good) Spotify data was saved — so no profile existed
-    // and generation produced nothing. A provider failure must be isolated.
+  it('isolates a YouTube failure so the profile is still saved (stale YT token must not abort)', async () => {
+    // Real-world bug: a stale YouTube token threw an unguarded 401 that aborted the ENTIRE build,
+    // so no profile existed and generation waited on it forever. A provider failure is isolated.
     const unauthorized = Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } });
     youtube.paginateLikedVideos.mockRejectedValue(unauthorized);
     youtube.paginatePlaylistItems.mockRejectedValue(unauthorized);
@@ -730,10 +630,8 @@ describe('buildProfile', () => {
     await expect(
       buildProfile('user123', makeMockUser({ hasSpotify: true, hasYouTube: true })),
     ).resolves.toBeDefined();
-
-    // The good Spotify data is still persisted despite YouTube failing.
     expect(MusicProfile.findOneAndUpdate).toHaveBeenCalled();
-    expect(savedSet().library.length).toBeGreaterThan(0);
+    expect(savedSet().library).toEqual([]);
   });
 
   it('NEVER sends Spotify artist names to the LLM genre backfill (Wave-0 H-3 caller gate)', async () => {
@@ -800,69 +698,16 @@ describe('buildProfile', () => {
     expect(allNames).not.toContain('GhostArtist'); // provider-less → excluded (fail-closed)
   });
 
-  it('does NOT call the LLM backfill when Spotify already provided genres', async () => {
-    // Default beforeEach gives Bonobo genres via getTopArtists → no backfill needed.
-    await buildProfile('user123', makeMockUser({ hasSpotify: true }));
-    expect(geminiEngine.inferArtistGenres).not.toHaveBeenCalled();
-  });
-
-  it('isolates a Spotify failure so a YouTube profile is still saved', async () => {
-    const unauthorized = Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } });
-    // An unexpected Spotify throw (not a per-endpoint 403 caught by _safeFetch) must
-    // not abort a YouTube-connected user's build either.
-    spotify.getTopTracks.mockRejectedValue(unauthorized);
-    spotify.getTopArtists.mockRejectedValue(unauthorized);
-    spotify.paginateLikedSongs.mockRejectedValue(unauthorized);
-    spotify.getRecentlyPlayed.mockRejectedValue(unauthorized);
-    spotify.paginatePlaylistTracks.mockRejectedValue(unauthorized);
-    youtube.paginateLikedVideos.mockResolvedValue([makeYouTubeVideo('v1', ['pop'])]);
-
-    await expect(
-      buildProfile('user123', makeMockUser({ hasSpotify: true, hasYouTube: true })),
-    ).resolves.toBeDefined();
-    expect(MusicProfile.findOneAndUpdate).toHaveBeenCalled();
-  });
 });
 
 // ── canonical identity attachment (variance engine, Phase 1) ─────────────────
 
 describe('canonical identity attachment', () => {
-  const artist = (id, name, genres = []) => ({ id, name, genres });
-  const spTrack = (id, artists = [artist('a1', 'A1')], extra = {}) => ({
-    id, name: `Song ${id}`, uri: `spotify:track:${id}`, popularity: 50, artists, ...extra,
-  });
-
-  it('spotify library entries carry the ISRC and an isrc-based canonicalKey', () => {
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [
-        { tracks: [spTrack('t1', undefined, { external_ids: { isrc: 'US-UM7-12-34567' } })], weight: 6 },
-      ],
-      artistLists: [], artistGenres: {},
-    });
-    expect(library[0].isrc).toBe('US-UM7-12-34567');
-    expect(library[0].canonicalKey).toBe('isrc:USUM71234567');
-  });
-
-  it('spotify entries without an ISRC get the artist|title fingerprint', () => {
-    const { library } = _analyzeSpotifyProfile({
-      trackSources: [{ tracks: [spTrack('t1', [artist('a1', 'Beyoncé')])], weight: 6 }],
-      artistLists: [], artistGenres: {},
-    });
-    expect(library[0].isrc).toBeNull();
-    expect(library[0].canonicalKey).toBe('at:beyonce|song t1');
-  });
-
-  it('youtube entries parse the video title/channel into the same key as the Spotify copy', () => {
+  it('youtube entries parse the video title/channel into the artist|title fingerprint', () => {
     const videos = [
       { id: 'v1', snippet: { title: 'Beyoncé - Halo (Official Video)', channelTitle: 'BeyoncéVEVO', tags: [] } },
     ];
     const { library: ytLibrary } = _analyzeYouTubeTracks(videos);
-    const { library: spLibrary } = _analyzeSpotifyProfile({
-      trackSources: [{ tracks: [{ ...spTrack('t9', [artist('a1', 'Beyoncé')]), name: 'Halo' }], weight: 6 }],
-      artistLists: [], artistGenres: {},
-    });
-
     expect(ytLibrary[0].canonicalKey).toBe('at:beyonce|halo');
-    expect(ytLibrary[0].canonicalKey).toBe(spLibrary[0].canonicalKey);
   });
 });

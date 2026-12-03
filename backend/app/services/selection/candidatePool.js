@@ -3,6 +3,8 @@
 const { getRedis } = require('../../config/redis');
 const { attachCanonicalKeys, canonicalKey } = require('../identity/trackIdentity');
 const { applyRecencyDecay } = require('./affinity');
+const { isSpotifyContent } = require('../../utils/spotifyContent');
+const { isSpotifyTasteFree } = require('../musicProfileView');
 
 // Identity trust boundary (shadow-audit): tracks from OUR library carry keys
 // attached at profile build — fill only the missing ones (regex canonicalization
@@ -17,11 +19,20 @@ function _fillMissingKeys(tracks) {
 
 // Mood-partitioned candidate pools. The library partition (exclude-genre filtered,
 // affinity-capped) is cached per (user, mood) in Redis and invalidated by the
-// profile's lastAnalyzed stamp; request-time discovery tracks are appended fresh.
+// profile's lastAnalyzed stamp, the view it was built from and POOL_SCHEMA; request-time discovery tracks are appended fresh.
 // Canonical dedup happens HERE, at the pool boundary — root causes 2–4 die here.
 
 const POOL_MAX = () => parseInt(process.env.SELECTION_POOL_MAX || '10000', 10);
 const POOL_TTL_S = () => parseInt(process.env.SELECTION_POOL_TTL_S || String(12 * 3600), 10);
+
+// The cached partition's schema version. A hit needs it, builtFrom and the entry's `view` to match.
+// Bump it whenever what the partition is built FROM changes without a new lastAnalyzed. 2 = OPS-587:
+// generation reads musicProfileView's Spotify-taste-free view, so no entry written before it (each
+// built from the raw stored profile, with its Spotify rows) is ever served again. The key keeps its
+// `pool:<userId>:` prefix, so userRedisPurge and invalidateUserPools still match every entry.
+// `view` is there because a view keeps lastAnalyzed: builtFrom alone cannot tell a partition built
+// from the view from one built from the raw profile it was made from (RA-1, PR #322).
+const POOL_SCHEMA = 2;
 
 const _poolKey = (userId, moodKey) => `pool:${userId}:${moodKey ?? 'none'}`;
 
@@ -60,6 +71,7 @@ function _partitionLibrary(library, excludeGenres, now) {
 
 async function buildPool({ userId, musicProfile = {}, moodKey = null, excludeGenres = [], discoveryTracks = [], now = Date.now() }) {
   const builtFrom = musicProfile.lastAnalyzed ? new Date(musicProfile.lastAnalyzed).getTime() : 0;
+  const view = isSpotifyTasteFree(musicProfile) ? 'spotifyTasteFree' : 'raw';
   const redis = getRedis();
   const key = _poolKey(userId, moodKey);
 
@@ -70,8 +82,13 @@ async function buildPool({ userId, musicProfile = {}, moodKey = null, excludeGen
       if (cached) {
         const parsed = JSON.parse(cached);
         // Identity is NEVER trusted from cache: recompute canonicalKeys so a
-        // tampered/poisoned entry cannot smuggle forged keys past the ledger.
-        if (parsed.builtFrom === builtFrom) partition = attachCanonicalKeys(parsed.tracks || []);
+        // tampered/poisoned entry cannot smuggle forged keys past the ledger. Nor is a view's
+        // content: the view's own library holds no Spotify row, so a hit gives it none either,
+        // exactly what a miss would (OPS-587).
+        if (parsed.v === POOL_SCHEMA && parsed.builtFrom === builtFrom && parsed.view === view) {
+          const tracks = parsed.tracks || [];
+          partition = attachCanonicalKeys(view === 'raw' ? tracks : tracks.filter((t) => t && !isSpotifyContent(t)));
+        }
       }
     } catch { /* cache miss on any error */ }
   }
@@ -79,7 +96,7 @@ async function buildPool({ userId, musicProfile = {}, moodKey = null, excludeGen
   if (!partition) {
     partition = _partitionLibrary(musicProfile.library, excludeGenres, now);
     if (redis) {
-      redis.set(key, JSON.stringify({ builtFrom, tracks: partition }), 'EX', POOL_TTL_S()).catch(() => {});
+      redis.set(key, JSON.stringify({ v: POOL_SCHEMA, builtFrom, view, tracks: partition }), 'EX', POOL_TTL_S()).catch(() => {});
     }
   }
 
@@ -118,4 +135,4 @@ async function invalidateUserPools(userId) {
   return keys.length;
 }
 
-module.exports = { buildPool, invalidateUserPools };
+module.exports = { buildPool, invalidateUserPools, POOL_SCHEMA };

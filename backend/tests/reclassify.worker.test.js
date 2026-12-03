@@ -63,6 +63,25 @@ describe('reclassify.worker', () => {
     expect(unclassifiedRepo.remove).not.toHaveBeenCalled();
   });
 
+  // OPS-587: the promotion recomputes the footprint with the REAL recomputeFootprint here, so a
+  // Spotify row an older build stored is not re-ranked into the written genres or artists.
+  it('a promotion writes a footprint with no Spotify-derived genre or artist (OPS-587)', async () => {
+    const musicProfileService = require('../app/services/musicProfileService');
+    const real = jest.requireActual('../app/services/musicProfileService').recomputeFootprint;
+    musicProfileService.recomputeFootprint.mockImplementationOnce(real);
+    MusicProfile.findOne.mockReturnValue({ lean: () => Promise.resolve({ userId: 'u1', library: [
+      { id: 's1', provider: 'spotify', uri: 'spotify:track:s1', artist: 'SPSENTINEL Artist', genres: ['spsentinelgenre'] },
+    ] }) });
+    const row = { _id: 'r9', userId: 'u1', attempts: 0, track: { id: 'v9', provider: 'youtube_music', name: 'Song', artist: 'YT Artist', genres: ['pop'], canonicalKey: 'at:yt artist|song' } };
+    unclassifiedRepo.dueBatch.mockResolvedValue([row]);
+    musicClassifier.classifyTracks.mockResolvedValue({ music: [row.track], nonMusic: [], unclassified: [] });
+
+    await reclassify({});
+    const setArg = MusicProfile.updateOne.mock.calls[0][1].$set;
+    expect({ topGenres: setArg.topGenres, topArtists: setArg.topArtists, genreSet: setArg.genreSet })
+      .toEqual({ topGenres: ['pop'], topArtists: ['YT Artist'], genreSet: ['pop'] });
+  });
+
   it('registers a reclassify queue + processor', () => {
     const { QUEUES } = require('../app/queues/definitions');
     const { DEFAULT_PROCESSORS } = require('../app/workers');

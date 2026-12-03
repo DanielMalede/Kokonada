@@ -124,3 +124,22 @@ describe('youtubeRetention.worker — transient vs terminal refresh failure (H1)
     expect(res.purged).toBe(1);
   });
 });
+
+// OPS-587: this purge (a disconnected YouTube user) keeps the Spotify rows, but with the REAL
+// recomputeFootprint the footprint it writes ranks none of them, so it overwrites the stored
+// Spotify-derived topGenres, topArtists and genreSet. A connected user's refresh goes through
+// buildProfile instead, which overwrites the Spotify rows too: part of the (b) purge happens here.
+// Only profiles that are never rebuilt are left to the owner's (b) plan.
+describe('youtubeRetention.worker — the purge writes no Spotify-derived footprint (OPS-587)', () => {
+  it('keeps the Spotify row and writes an empty footprint when only Spotify rows remain', async () => {
+    const real = jest.requireActual('../app/services/musicProfileService').recomputeFootprint;
+    musicProfileService.recomputeFootprint.mockImplementation(real);
+    stubProfiles(profile('u9', { library: [{ ...SPOTIFY_ROW, artist: 'SPSENTINEL Artist', genres: ['spsentinelgenre'] }, YT_ROW], lastAnalyzed: VERY_STALE }));
+    User.findById.mockResolvedValue({ _id: 'u9', youtubeMusicToken: null });
+    await run();
+    const setArg = MusicProfile.updateOne.mock.calls[0][1].$set;
+    expect(setArg.library.map((t) => t.id)).toEqual(['s1']);
+    expect({ topGenres: setArg.topGenres, topArtists: setArg.topArtists, genreSet: setArg.genreSet })
+      .toEqual({ topGenres: [], topArtists: [], genreSet: [] });
+  });
+});
