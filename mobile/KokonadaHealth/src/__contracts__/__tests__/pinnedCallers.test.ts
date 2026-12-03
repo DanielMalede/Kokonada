@@ -27,8 +27,8 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // MB-301, until the PlaybackPort adapters call them; 282: own:v2-f10-b2 (#333) listed the B2 lane's 19 uncalled pins under UI-450:
 // its fifteen components and attributionGeometry, formatClock, progressFraction and toggleTravel; 283: #332 listed C2's two
 // uncalled ignition exports, startAppLocalFirst under MB-290 and completeSignIn under MB-291, and removed getSessionUid,
-// which prodBootstrap now calls).
-const DEAD_LIST_CEILING = 283;
+// which prodBootstrap now calls; 284: #338 listed C-P3-4's parsePlaylistReady under MB-322).
+const DEAD_LIST_CEILING = 284;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;
