@@ -138,6 +138,18 @@ describe('the F10 scene group', () => {
       }
     });
 
+    // RA-9 (#345's delta audit at f3b3705): the emulator proof taps H05's Try-again 5 dp above its bottom edge, so a press
+    // must be seen: the lab logs it on a line the harness never reads as a lab line.
+    it('H05 logs a press of its Try-again as "F10_PRESS h05.retry"', async () => {
+      const log = jest.spyOn(console, 'log').mockImplementation(() => {});
+      const { tree } = await mount(f10SceneId('dark', 'h05', 'latin'));
+      const retry = tree.root.find((n) => typeof n.type !== 'string' && n.props.testID === 'connectionBanner.retry' && typeof n.props.onPress === 'function');
+      act(() => retry.props.onPress());
+      expect(log.mock.calls.map((c) => c[0])).toContain('F10_PRESS h05.retry');
+      log.mockRestore();
+      act(() => tree.unmount());
+    });
+
     it('C09 draws held copy with pseudo-text over it, and a lab-off slot that takes no space (D335-3)', async () => {
       const { tree } = await mount(f10SceneId('dark', 'c09', 'latin'));
       const held = byType(tree, V2.ReservedSlot).filter((n) => n.props.kind === 'heldCopy');

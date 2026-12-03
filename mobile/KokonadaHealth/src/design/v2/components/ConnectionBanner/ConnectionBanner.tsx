@@ -50,6 +50,8 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
   const notice = tokens.direction.notice;
   // UI-new11: the Try-again target is target.min tall while its label's line is shorter; half the difference is given
   // back under it, so the space below the glyphs matches the padding above. Never more: at font 2.0 the line fills it.
+  // RA-9: it is taken from the box's own bottom padding, never by a negative margin on a child, so the 48 dp target stays
+  // inside its row, its column and the banner, where Android delivers a touch.
   const { fontScale } = useWindowDimensions();
   const actionSlack = Math.max(0, tokens.base.target.min - tokens.base.type.ui.label[script].lineHeight * fontScale);
   return (
@@ -64,7 +66,8 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
           borderWidth: notice.border,
           borderRadius: notice.radius,
           paddingHorizontal: notice.padding.horizontal,
-          paddingVertical: notice.padding.vertical,
+          paddingTop: notice.padding.vertical,
+          paddingBottom: props.state === 'down' ? Math.max(tokens.base.spacing['0'], notice.padding.vertical - actionSlack / 2) : notice.padding.vertical,
         },
       ]}
     >
@@ -83,7 +86,7 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
               </Text>
             )}
             {props.state === 'down' && (
-              <View testID={`${testID}.actions`} style={[styles.actions, { marginTop: tokens.base.spacing['3'], marginBottom: -actionSlack / 2 }]}>
+              <View testID={`${testID}.actions`} style={[styles.actions, { marginTop: tokens.base.spacing['3'] }]}>
                 <Button variant="text" label={props.retry.label} onPress={props.retry.onPress} script={script} tier={tier} testID={`${testID}.retry`} />
               </View>
             )}

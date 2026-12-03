@@ -21,6 +21,8 @@ import { GOOGLE_IMAGES } from './googleImages';
 import { StateLabel, type F10BodyProps } from './F10Stage';
 
 const NOOP = () => {};
+/** A press the emulator proof must see (RA-9): a logcat line the harness never reads as a lab line. */
+const labPress = (id: string) => () => console.log(`F10_PRESS ${id}`);
 
 /** The lab's own words, by script. */
 const W: Readonly<Record<F10Script, Readonly<Record<string, string>>>> = {
@@ -338,7 +340,7 @@ function H05({ script, tier }: F10BodyProps) {
   return (
     <>
       <StateLabel>down</StateLabel>
-      <ConnectionBanner state="down" title={w.down} body={w.downBody} retry={{ label: w.retry, onPress: NOOP }} script={script} tier={tier} />
+      <ConnectionBanner state="down" title={w.down} body={w.downBody} retry={{ label: w.retry, onPress: labPress('h05.retry') }} script={script} tier={tier} />
       <StateLabel>reconnecting</StateLabel>
       <ConnectionBanner state="reconnecting" label={w.reconnecting} script={script} tier={tier} />
       <StateLabel>backOnline</StateLabel>
