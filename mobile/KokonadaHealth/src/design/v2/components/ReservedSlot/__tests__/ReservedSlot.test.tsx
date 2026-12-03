@@ -10,8 +10,9 @@ import { LabModeProvider } from '../labMode.tsx';
 //   · reservedPlace: space kept for a later ruling (DEC-066's consent place). Outside the lab it renders nothing and takes
 //     no space, whatever __DEV__ is; in the lab it draws inert outlines, with no role, label, action or focus, marked by
 //     the caller's tag ("RESERVED · not final"). Lab mode comes only from the provider the lab root mounts.
-//   · heldCopy: an R slot the held branch fills. It never collapses: it holds its budget (lines × the role's line height ×
-//     the font scale) everywhere; in the lab the same outline and tag show where it is.
+//   · heldCopy: an R slot the held branch fills. It never collapses: it holds its budget everywhere, the line count at the
+//     font scale s (lines at 1.0, lines2x at 2.0: ceil(lines + (lines2x − lines)·(s − 1)), lines2x from 2.0 up, UI-433) ×
+//     the role's line height × s; in the lab the same outline and tag show where it is.
 // Its tag is the caller's (lab-only strings, never a catalog's); the slot holds no copy.
 
 type Node = ReactTestRenderer.ReactTestInstance;
@@ -101,13 +102,34 @@ describe('ReservedSlot: reservedPlace (B1-RA-122)', () => {
 });
 
 describe('ReservedSlot: heldCopy', () => {
-  it('never collapses: it holds lines × the role’s line height × the font scale, in the lab and outside it', () => {
+  it('UI-433: the line count runs from lines at 1.0 to lines2x at 2.0, rounded up, and holds lines2x above 2.0 and lines below 1.0', () => {
     const window = Dimensions.get('window');
-    for (const scale of [1, 2]) {
+    const lh = BASE.type.ui.legal.latin.lineHeight;
+    const held = (lines: number, lines2x: number, scale: number) => {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
+      const view = mount({ kind: 'heldCopy', id: 'ai', role: 'legal', script: 'latin', lines, lines2x }, undefined);
+      const h = flat(view.byId('reservedSlot.ai')).minHeight as number;
+      view.unmount();
+      jest.restoreAllMocks();
+      return h / (lh * scale);
+    };
+    const near = (xs: number[]) => xs.map((x) => Math.round(x * 1e9) / 1e9);
+    expect(near([1, 1.5, 2, 2.5].map((s) => held(4, 8, s)))).toEqual([4, 6, 8, 8]);
+    expect(near([1, 1.5, 2, 3].map((s) => held(5, 9, s)))).toEqual([5, 7, 9, 9]);
+    expect(near([1.1, 1.3, 1.85, 0.85].map((s) => held(4, 8, s)))).toEqual([5, 6, 8, 4]);
+    // No float noise: (lines2x − lines)·(s − 1) that is a whole number in decimal never rounds up one more.
+    expect(near([held(0, 10, 1.3)])).toEqual([3]);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(() => mount({ kind: 'heldCopy', id: 'ai', role: 'legal', script: 'latin', lines: 5, lines2x: 4 }, undefined)).toThrow(/lines2x 4 is below lines 5/);
+  });
+
+  it('never collapses: it holds its line count at the font scale × the role’s line height × the font scale, in the lab and outside it', () => {
+    const window = Dimensions.get('window');
+    for (const [scale, count] of [[1, 4], [1.5, 6], [2, 8]] as const) {
       jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
       for (const lab of [undefined, true]) {
-        const view = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'hebrew', lines: 4, tag: TAG }, lab);
-        const want = 4 * BASE.type.ui.legal.hebrew.lineHeight * scale;
+        const view = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'hebrew', lines: 4, lines2x: 8, tag: TAG }, lab);
+        const want = count * BASE.type.ui.legal.hebrew.lineHeight * scale;
         expect([scale, lab, flat(view.byId('reservedSlot.age.notice')).minHeight]).toEqual([scale, lab, want]);
         inert(view.hosts());
         view.unmount();
@@ -117,11 +139,11 @@ describe('ReservedSlot: heldCopy', () => {
   });
 
   it('outside the lab it is empty space: no outline and no tag; inside, the outline and the tag', () => {
-    const app = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'latin', lines: 2, tag: TAG }, undefined);
+    const app = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'latin', lines: 2, lines2x: 4, tag: TAG }, undefined);
     expect(flat(app.byId('reservedSlot.age.notice')).borderWidth).toBeUndefined();
     expect(app.hosts().length).toBe(1);
     app.unmount();
-    const lab = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'latin', lines: 2, tag: TAG }, true, 'light');
+    const lab = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'latin', lines: 2, lines2x: 4, tag: TAG }, true, 'light');
     expect(flat(lab.byId('reservedSlot.age.notice'))).toMatchObject({ borderStyle: 'dashed', borderColor: T.color.light.line.control.hex });
     expect(flat(lab.byId('reservedSlot.age.notice.tag'))).toMatchObject({ fontSize: BASE.type.ui.caption.latin.size, color: T.color.light.text.tertiary.hex });
     lab.unmount();

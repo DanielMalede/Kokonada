@@ -3,13 +3,14 @@
 //
 //   · Never capped or scaled (Text's rules): at font 2.0 it wraps, keeping its alignment (L7).
 //   · focusOnMount moves TalkBack's focus to it once, when it mounts (the blocked title, ErrorState's title, P1 §6); a
-//     re-render never moves it again.
+//     re-render never moves it again. Inside a Sheet it waits for the Sheet's window to be shown (FocusGate, RA-12).
 //   · Its words are the caller's.
 
-import React, { useEffect, useRef } from 'react';
+import React, { useContext, useEffect, useRef } from 'react';
 import { AccessibilityInfo, Text as RNText } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { textAlignStyles, textStyle, type TextAlign, type TextScript } from '../Text/Text.tsx';
+import { FocusGate } from './focusGate.ts';
 
 export type HeadingLevel = 'display' | 'title';
 
@@ -27,10 +28,12 @@ export function Heading({ children, script, level = 'title', align = 'start', fo
   const tokens = useTokens();
   const node = useRef<React.ComponentRef<typeof RNText>>(null);
   const focus = useRef(focusOnMount);
+  const open = useContext(FocusGate);
   useEffect(() => {
-    if (!focus.current || node.current === null) return;
+    if (!focus.current || !open || node.current === null) return;
+    focus.current = false;
     AccessibilityInfo.sendAccessibilityEvent(node.current as never, 'focus');
-  }, []);
+  }, [open]);
   return (
     <RNText
       ref={node}

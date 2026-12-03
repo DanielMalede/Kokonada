@@ -4,12 +4,12 @@ import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
 import { LabModeProvider } from '../../ReservedSlot/labMode.tsx';
-import { AI_DISCLOSURE_KEY, AI_DISCLOSURE_LINES, AiDisclosure, type AiDisclosureProps } from '../AiDisclosure.tsx';
+import { AI_DISCLOSURE_KEY, AI_DISCLOSURE_LINES, AI_DISCLOSURE_LINES_2X, AiDisclosure, type AiDisclosureProps } from '../AiDisclosure.tsx';
 
 // AiDisclosure (F10 group F; P10 §1 item 2, charter §3; P11 S.1 item 1): the AI line, one shared constant for P10 and
 // P11's first layer. It renders the held key legal.aiDisclosure.short and never types its words: it asks the caller's
 // copy lookup for that one key, and while the key is held it is a heldCopy ReservedSlot at the key's budget (4 lines EN,
-// 5 HE at 1.0), which never collapses. A 16 info glyph at the start; ui.legal, text.secondary; never a live region.
+// 5 HE at 1.0; 8 and 9 at 2.0, P10 §6, UI-433), which never collapses. A 16 info glyph at the start; ui.legal, text.secondary; never a live region.
 
 type Node = ReactTestRenderer.ReactTestInstance;
 const flat = (n: Node) => StyleSheet.flatten(n.props.style) ?? {};
@@ -36,9 +36,26 @@ function mount(props: AiDisclosureProps, { face = 'dark' as Face, lab = false } 
 }
 
 describe('AiDisclosure', () => {
-  it('the key is the shared constant’s, and the budgets are the spec row’s (P10 §6: 4 / 5 lines at 1.0)', () => {
+  it('the key is the shared constant’s, and the budgets are the spec row’s (P10 §6: 4 / 5 lines at 1.0, 8 / 9 at 2.0)', () => {
     expect(AI_DISCLOSURE_KEY).toBe('legal.aiDisclosure.short');
     expect(AI_DISCLOSURE_LINES).toEqual({ latin: 4, hebrew: 5 });
+    expect(AI_DISCLOSURE_LINES_2X).toEqual({ latin: 8, hebrew: 9 });
+  });
+
+  it.each([
+    ['latin', 1, 80],
+    ['latin', 1.5, 180],
+    ['latin', 2, 320],
+    ['hebrew', 1, 110],
+    ['hebrew', 1.5, 231],
+    ['hebrew', 2, 396],
+  ] as const)('UI-433, held (%s) at font %s: the slot holds %d dp (lines at the scale × ui.legal’s line height × the scale)', (script, scale, dp) => {
+    const window = Dimensions.get('window');
+    jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
+    const view = mount({ copy: () => null, script });
+    expect(flat(view.byId('.held')).minHeight).toBeCloseTo(dp, 10);
+    view.unmount();
+    jest.restoreAllMocks();
   });
 
   it('asks the caller’s lookup for that one key and nothing else', () => {
@@ -51,7 +68,7 @@ describe('AiDisclosure', () => {
   it.each(['latin', 'hebrew'] as const)('held (%s): a heldCopy slot at the key’s budget, never collapsed, and no words drawn', (script) => {
     const view = mount({ copy: () => null, script });
     const slot = view.byId('.held');
-    expect(flat(slot).minHeight).toBe(AI_DISCLOSURE_LINES[script] * BASE.type.ui.legal[script].lineHeight * fontScale);
+    expect(flat(slot).minHeight).toBeGreaterThanOrEqual(AI_DISCLOSURE_LINES[script] * BASE.type.ui.legal[script].lineHeight * fontScale);
     expect(view.all('.text')).toEqual([]);
     expect(view.texts()).toEqual([]);
     view.unmount();

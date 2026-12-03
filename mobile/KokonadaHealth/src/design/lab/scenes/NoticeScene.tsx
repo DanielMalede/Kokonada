@@ -21,8 +21,9 @@ import { SAMPLE_ADDRESS } from '../parts/sampleLegalDoc';
 import { Probe } from '../probe/Probe';
 import type { LabParams } from '../params';
 
-/** The notices and the counter are ui.body and ui.caption, both Heebo at 400. */
-export const NOTICE_SCENE_FONTS: readonly LabFaceId[] = ['Heebo-Regular'];
+/** The notices and the counter are ui.body and ui.caption, both Heebo at 400; a notice's dismiss is ui.label, Heebo at 500
+ * (the designer's ruling 6.1). */
+export const NOTICE_SCENE_FONTS: readonly LabFaceId[] = ['Heebo-Regular', 'Heebo-Medium'];
 
 const WORDS: Readonly<Record<PartsScript, { none: string; one: string; two: string; link: string; dismiss: string; hint: string }>> = {
   latin: {

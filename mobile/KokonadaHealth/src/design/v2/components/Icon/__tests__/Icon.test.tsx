@@ -74,11 +74,13 @@ describe('iconPlan: the source’s shapes on the icon’s own box', () => {
     const plan = iconPlan(ICONS.person, BASE.icon.s, S);
     expect(plan.map((p) => p.kind)).toEqual(['ring', 'arc', 'dot', 'dot']);
     const arc = plan[1];
-    if (arc.kind !== 'arc') throw new Error('not an arc');
+    const source = ICONS.person.shapes[1];
+    if (arc.kind !== 'arc' || source.kind !== 'arc') throw new Error('not an arc');
+    const cy = source.centre[1];
     expect(close(arc.ring, 2 * 7 * k + S) && close(arc.width, arc.ring) && close(arc.height, 7 * k + S / 2)).toBe(true);
-    expect(close(arc.left + arc.width / 2, 12 * k) && close(arc.top + arc.height, 20 * k)).toBe(true);
+    expect(close(arc.left + arc.width / 2, 12 * k) && close(arc.top + arc.height, cy * k)).toBe(true);
     const caps = plan.slice(2).map((d) => (d.kind === 'dot' ? [d.left + d.size / 2, d.top + d.size / 2, d.size] : []));
-    expect(caps.every(([x, y, s], i) => close(x, (i === 0 ? 5 : 19) * k) && close(y, 20 * k) && s === S)).toBe(true);
+    expect(caps.every(([x, y, s], i) => close(x, (i === 0 ? 5 : 19) * k) && close(y, cy * k) && s === S)).toBe(true);
   });
 });
 
