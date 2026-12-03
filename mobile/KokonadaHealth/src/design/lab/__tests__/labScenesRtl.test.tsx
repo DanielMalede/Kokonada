@@ -55,6 +55,17 @@ jest.mock('../f10/F10Scenes', () => {
   const { F10_ITEMS } = jest.requireActual('../f10/f10Ids');
   return { F10_BODIES: Object.fromEntries(F10_ITEMS.map(({ id }: { id: string }) => [id, () => null])) };
 });
+// The F10 B2 and B3 bodies the same way (G8, UI-451 and UI-516; f10BatchScenes.test.tsx pins each to its component), and
+// the window insets their stage waits for, which the native provider never reports under Jest.
+jest.mock('../f10batch/B2Scenes', () => {
+  const { F10B2_ITEMS } = jest.requireActual('../f10batch/batchIds');
+  return { F10B2_BODIES: Object.fromEntries(F10B2_ITEMS.map(({ id }: { id: string }) => [id, () => null])) };
+});
+jest.mock('../f10batch/B3Scenes', () => {
+  const { F10B3_ITEMS } = jest.requireActual('../f10batch/batchIds');
+  return { F10B3_BODIES: Object.fromEntries(F10B3_ITEMS.map(({ id }: { id: string }) => [id, () => null])) };
+});
+jest.mock('../f10batch/windowInsets', () => require('./__fixtures__/windowInsets').windowInsetsFixture());
 
 import { FONT_PROBES_TEST_ID } from '../FontProbes';
 import { LabRoot } from '../LabRoot';
@@ -156,7 +167,7 @@ afterEach(() => {
 });
 
 it('has cases: every scene component of the catalogue', () => {
-  expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'F10Scene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene']);
+  expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'F10B2Scene', 'F10B3Scene', 'F10Scene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene']);
 });
 
 describe.each([...BY_COMPONENT.entries()])('%s (%s)', (_name, scene) => {
