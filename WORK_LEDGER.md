@@ -85,13 +85,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-02
 
 ### M03
-- task: `own:v2-netp-contracts` (own)
-- title: Design v2 B2 G7 network contracts C-P3-4 and C-P7-2 (PR-NETP)
-- branch: `feat/v2-netp-contracts`
-- paths: `mobile/KokonadaHealth/src/net/playlistReady.ts`, `mobile/KokonadaHealth/src/net/__tests__/playlistReady.test.ts`, `mobile/KokonadaHealth/src/net/__tests__/__fixtures__/playlistReady.v2.json`, `mobile/KokonadaHealth/__tests__/fixtures/playlistReady.v2.json`, `mobile/KokonadaHealth/src/experience/pulse/pulseApi.ts`, `mobile/KokonadaHealth/src/experience/pulse/pulseStateStore.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseApi.test.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseStateStore.test.ts`, `mobile/KokonadaHealth/src/net/apiClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/apiClient.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.netpContracts.test.ts`, `TASKS.md`
+- task: `own:ops587-purge-plan` (own)
+- title: OPS-587 class (b) purge plan: the Spotify-derived taste fields (DEC-194 items 158, 163, 164)
+- branch: `docs/ops587-purge-plan`
+- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `TASKS.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-03
 
 ### M04
 - task: `own:v2-f10-design-fixes` (own)
