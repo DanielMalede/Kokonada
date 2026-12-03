@@ -263,17 +263,36 @@ export async function readRenderFacts(adb) {
 
 const prop = async (adb, name) => (await adb.shell(['getprop', name])).trim();
 
-/** What a manifest row records about the device. */
+/**
+ * The display's rotation (0 to 3) from the DisplayInfo lines of `dumpsys display`, or null when none says it or two
+ * disagree. `wm size` is the display's natural size whatever its rotation, so a landscape phone is told by this (RA-3 of
+ * PR348_resilience_ship_70785ed, UI-530).
+ * @param {string} text
+ */
+export function parseDisplayRotation(text) {
+  const seen = new Set();
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = /DisplayInfo\{.*?\brotation ([0-3])\b/.exec(line);
+    if (m) seen.add(Number(m[1]));
+  }
+  return seen.size === 1 ? [...seen][0] : null;
+}
+
+/** What a manifest row records about the device, and the API level and rotation a device-class plan is held to. */
 export async function readDeviceFacts(adb) {
   const size = parseWmSize(await adb.shell(['wm', 'size']));
+  const display = await adb.shell(['dumpsys', 'display']);
+  const sdk = await prop(adb, 'ro.build.version.sdk');
   return {
     model: await prop(adb, 'ro.product.model'),
     fingerprint: await prop(adb, 'ro.build.fingerprint'),
     width: size.width,
     height: size.height,
     density: parseWmDensity(await adb.shell(['wm', 'density'])),
-    refreshRate: parseRefreshRate(await adb.shell(['dumpsys', 'display'])),
+    refreshRate: parseRefreshRate(display),
     forceDark: (await prop(adb, 'debug.hwui.force_dark')) === 'true',
     locale: (await prop(adb, 'persist.sys.locale')) || (await prop(adb, 'ro.product.locale')) || 'und',
+    sdk: /^\d+$/.test(sdk) ? Number(sdk) : null,
+    rotation: parseDisplayRotation(display),
   };
 }
