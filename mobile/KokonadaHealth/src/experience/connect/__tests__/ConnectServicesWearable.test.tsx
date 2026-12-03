@@ -1,5 +1,5 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Modal } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ConnectServicesScreen } from '../ConnectServicesScreen';
@@ -36,14 +36,14 @@ function makeLeafDeps(over: Partial<ConnectControllerDeps> = {}) {
   };
 }
 
-async function renderFlow(over: Partial<ConnectControllerDeps> = {}) {
+async function renderFlow(over: Partial<ConnectControllerDeps> = {}, metrics: typeof METRICS = METRICS) {
   const connect = createConnectStore(undefined, () => 'u1');
   const leaf = makeLeafDeps(over);
   const controller = createConnectController({ ...leaf, markResolved: () => connect.getState().markResolved() } as ConnectControllerDeps);
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={metrics}>
         <ConnectServicesScreen connect={connect} loadIntegrations={async () => null} controller={controller} />
       </SafeAreaProvider>,
     );
@@ -74,6 +74,35 @@ describe('ConnectServicesScreen — wearable → §11 consent → OS sheet (T6)'
     expect(leaf.requestHealthPermissions).toHaveBeenCalledTimes(1);
     expect(connect.getState().resolved).toBe(true);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  // UI-528 T4 (MB-038): edge to edge on every API, so the Modal draws under both bars; ConsentSheet (J18)
+  // pads its action bar by a fixed space.xl, so the host pads the Modal's child by the window's insets.
+  it('UI-528: the consent wall sits inside a frame padded by the window insets, Agree and Decline within it', async () => {
+    const { tree } = await renderFlow(
+      { fetchConsentStatus: jest.fn().mockResolvedValue(okStatus({ granted: false })) },
+      { ...METRICS, insets: { top: 24, left: 4, right: 6, bottom: 48 } },
+    );
+    try {
+      await tapWearable(tree);
+      const modal = tree.root.findByType(Modal);
+      expect(modal.props.statusBarTranslucent).toBe(true);
+      expect(modal.props.navigationBarTranslucent).toBe(true);
+      const frame = modal.findAll((n) => n.props.testID === 'consent-modal-frame')[0];
+      expect(frame).toBeDefined();
+      const flat = (node: ReactTestRenderer.ReactTestInstance) => {
+        const st = node.props.style;
+        return Array.isArray(st) ? Object.assign({}, ...st.flat(Infinity).filter(Boolean)) : (st ?? {});
+      };
+      const st = flat(frame);
+      expect([st.paddingTop, st.paddingBottom, st.paddingLeft, st.paddingRight]).toEqual([24, 48, 4, 6]);
+      expect(st.backgroundColor).toBe(flat(consentNodes(tree, 'consent-sheet')[0]).backgroundColor);
+      for (const id of ['consent-agree', 'consent-decline']) {
+        expect(frame.findAll((n) => n.props.testID === id).length).toBeGreaterThan(0);
+      }
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
   });
 
   it('an already-consented tap short-circuits invisibly — no wall, OS sheet + resolve run directly', async () => {

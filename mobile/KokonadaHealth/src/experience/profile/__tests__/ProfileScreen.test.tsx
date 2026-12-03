@@ -80,7 +80,7 @@ jest.mock('../../../health/healthLaneServices', () => ({
   onLiveHrDisconnected: jest.fn(async () => {}),
 }));
 
-import { Linking, Alert, AccessibilityInfo, Image } from 'react-native';
+import { Linking, Alert, AccessibilityInfo, Image, Modal } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ProfileScreen } from '../ProfileScreen';
 import { profileController } from '../profileServices';
@@ -116,11 +116,11 @@ function texts(node: any, acc: string[] = []): string[] {
 // ConnectServices suite so a headless render never needs the app shell's real provider.
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 
-async function render() {
+async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}><ProfileScreen /></SafeAreaProvider>,
+      <SafeAreaProvider initialMetrics={metrics}><ProfileScreen /></SafeAreaProvider>,
     );
   });
   // Flush the mount effect's async loadProfile().then(setSnap) chain deterministically.
@@ -475,6 +475,35 @@ describe('ProfileScreen', () => {
     expect(requestHealthPermissions).toHaveBeenCalledTimes(1);
     alertSpy.mockRestore();
     await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  // UI-528 T4 (MB-038): the window is edge to edge on every API, and every RN Modal then draws under both
+  // bars. ConsentSheet (J18) pads its action bar by a fixed space.xl, so the host pads the Modal's child by
+  // the window's insets: Agree and Decline sit inside the padded box, clear of a three-button bar.
+  it('UI-528: the consent wall sits inside a frame padded by the window insets, Agree and Decline within it', async () => {
+    (fetchConsentStatus as jest.Mock).mockResolvedValue(status({ granted: false }));
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await render({ ...METRICS, insets: { top: 24, left: 4, right: 6, bottom: 48 } });
+    try {
+      await ReactTestRenderer.act(async () => { await byLabel(tree, 'sync-health').props.onPress(); });
+      await flush();
+      const modal = tree.root.findByType(Modal);
+      expect(modal.props.statusBarTranslucent).toBe(true);
+      expect(modal.props.navigationBarTranslucent).toBe(true);
+      const frame = modal.findAll((n) => n.props.testID === 'consent-modal-frame')[0];
+      expect(frame).toBeDefined();
+      const st = flattenStyle(frame);
+      expect([st.paddingTop, st.paddingBottom, st.paddingLeft, st.paddingRight]).toEqual([24, 48, 4, 6]);
+      // The padding shows the sheet's own surface, never the screen behind a transparent Modal.
+      const sheet = consentNodes(tree, 'consent-sheet')[0];
+      expect(st.backgroundColor).toBe(flattenStyle(sheet).backgroundColor);
+      for (const id of ['consent-agree', 'consent-decline']) {
+        expect(frame.findAll((n) => n.props.testID === id).length).toBeGreaterThan(0);
+      }
+    } finally {
+      alertSpy.mockRestore();
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
   });
 
   it('T8: when Health Connect is unavailable, routes to the install path — no wall, no OS sheet', async () => {

@@ -432,10 +432,17 @@ export function ProfileScreen() {
       </ScrollView>
 
       {/* The §11 Art.9 consent wall, just-in-time before the OS health sheet. Reaching the OS sheet
-          (onProceed) requires a server-acked current grant; Decline / back just dismisses. */}
+          (onProceed) requires a server-acked current grant; Decline / back just dismisses.
+          UI-528: the window is edge to edge, so the Modal draws under both bars; the frame pads the
+          sheet by the window's insets on its own surface, so Agree and Decline clear a three-button bar. */}
       {consentStore ? (
-        <Modal visible transparent statusBarTranslucent animationType={reduced ? 'none' : 'slide'} onRequestClose={() => setConsentStore(null)}>
-          <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
+        <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType={reduced ? 'none' : 'slide'} onRequestClose={() => setConsentStore(null)}>
+          <View
+            testID="consent-modal-frame"
+            style={[styles.consentFrame, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: c.surface.base }]}
+          >
+            <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
+          </View>
         </Modal>
       ) : null}
     </>
@@ -443,6 +450,7 @@ export function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  consentFrame: { flex: 1 },
   header: { alignItems: 'center', gap: space.sm },
   avatarWrap: { width: AVATAR * AVATAR_SEAL_SCALE, height: AVATAR * AVATAR_SEAL_SCALE, alignItems: 'center', justifyContent: 'center' },
   sealWrap: { position: 'absolute', top: space.none, left: space.none, right: space.none, bottom: space.none, alignItems: 'center', justifyContent: 'center' },
