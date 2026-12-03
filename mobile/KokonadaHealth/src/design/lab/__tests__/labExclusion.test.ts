@@ -146,6 +146,10 @@ describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
     ['a type-only app port, never a port test', 'src/app/ports/signIn.ts', 'src/app/ports/__tests__/ports.test.ts'],
     ['a pre-approved Google image', 'assets/brand/google/google_signin_pill_dark@3x.png', 'assets/brand/spotify/logo.png'],
     ['a pre-approved Google image, never another file there', 'assets/brand/google/google_signin_pill_light.png', 'assets/brand/google/README.md'],
+    // B2's G8 (UI-451): the two Spotify Full Logo files AttributionSlot's manifest pins, by exact name, and nothing else there.
+    ['the white Spotify manifest logo', 'assets/brand/spotify/Spotify_Full_Logo_RGB_White.png', 'assets/brand/spotify/Spotify_Icon_RGB_Green.png'],
+    ['the black Spotify manifest logo', 'assets/brand/spotify/Spotify_Full_Logo_RGB_Black.png', 'assets/brand/spotify/Spotify_Full_Logo_RGB_Black@2x.png'],
+    ['a Spotify manifest logo, never another brand folder', 'assets/brand/spotify/Spotify_Full_Logo_RGB_White.png', 'assets/brand/apple/Spotify_Full_Logo_RGB_White.png'],
   ])('%s is allowed, and its planted neighbour is not', (_label, allowed, planted) => {
     expect(at([allowed])).toEqual([]);
     expect(at([allowed, planted])).toEqual([planted]);
