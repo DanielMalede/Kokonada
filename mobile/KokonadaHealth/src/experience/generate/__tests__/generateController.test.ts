@@ -75,11 +75,14 @@ describe('GenerateController — submit', () => {
     expect(result).toEqual({ mode: 'generate', reqId: 1 });
   });
 
-  it('heart mode requests a heart playlist with the live HR', () => {
+  // RA-3 (#340): the reading's monotonic stamp rides along, so a re-send judges the reading's age.
+  it('heart mode requests a heart playlist with the live HR and the stamp it was read at', () => {
     const { warm, controller, socket } = build();
     warm.getState().setLiveHr(82);
+    const at = warm.getState().liveHrAt;
+    expect(typeof at).toBe('number');
     const result = controller.submit();
-    expect(socket.requestHeartPlaylist).toHaveBeenCalledWith(82);
+    expect(socket.requestHeartPlaylist).toHaveBeenCalledWith(82, at);
     expect(result).toEqual({ mode: 'listen-to-heart', reqId: 2 });
   });
 

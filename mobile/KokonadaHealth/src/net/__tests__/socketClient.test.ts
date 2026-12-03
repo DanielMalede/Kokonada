@@ -11,7 +11,14 @@
 //      ONCE with the fresh one; if refresh fails, log out and STOP.
 
 import { KokonadaSocket } from '../socketClient';
-import type { SocketLike } from '../socketClient';
+import type { SocketLike, ConnectionCause } from '../socketClient';
+import type { ConnectionCause as ShellConnectionCause } from '../../app/ports/shell';
+import { FakeSocketServer } from '../../testing/socket';
+
+// C4/C5: the socket's cause is the shell port's own type (src/app/ports/shell.ts), so the wiring passes it
+// through unmapped. tsc fails here if the two unions ever differ.
+type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export const causeIsThePorts: Same<ConnectionCause, ShellConnectionCause> = true;
 
 class FakeSocket implements SocketLike {
   handlers = new Map<string, Array<(p?: any) => void>>();
@@ -137,14 +144,23 @@ describe('KokonadaSocket — delivery guarantee (re-send pending request on reco
     expect(sock.clientEmits('request_playlist')).toHaveLength(0);
   });
 
-  it('re-issues a pending heart-playlist request with its HR', () => {
-    const { client, created } = build();
+  // MB-332 (QA-005): v1 pinned "re-issues a pending heart-playlist request with its HR" whatever the rate's
+  // age. The ruled contract: the re-send carries the rate only within heartRateMaxAgeMs (on the socket's
+  // monotonic clock, from when it was taken); past it, or with no limit given, it carries null (fail closed).
+  it.each([
+    ['within the limit: its HR', { heartRateMaxAgeMs: 30_000 }, 30_000, 72],
+    ['past the limit: null', { heartRateMaxAgeMs: 30_000 }, 30_001, null],
+    ['no limit given: null', {}, 0, null],
+  ])('re-issues a pending heart-playlist request, %s (QA-005, MB-332)', (_l, opts, elapsed, rate) => {
+    let t = 0;
+    const { client, created } = build({ now: () => t, ...opts });
     client.connect();
     const sock = created[0];
-    const reqId = client.requestHeartPlaylist(72);
+    const reqId = client.requestHeartPlaylist(72, t); // RA-3: the reading taken now
     sock.emitted.length = 0;
+    t = elapsed;
     sock.fire('connect');
-    expect(sock.clientEmits('request_heart_playlist')[0].payload).toEqual({ reqId, heartRate: 72 });
+    expect(sock.clientEmits('request_heart_playlist')[0].payload).toEqual({ reqId, heartRate: rate });
   });
 
   it('clears the pending request on a matching playlist_error too', () => {
@@ -735,5 +751,435 @@ describe('KokonadaSocket — an unavailable refresh is not a logout; reconnect()
     expect(deps.onLoggedOut).not.toHaveBeenCalled();
     expect(created.length).toBeLessThanOrEqual(7);
     expect(created.every(noListeners)).toBe(true);
+  });
+});
+
+// C4, delta (docs/design-v2/pages/B1/P1/charter.md:280-286): connection_error feeds the ingest notice,
+// a refused handshake recovers on its own inside a storm window that counts refusals, a tokenless
+// connect() is "not ready" (RA-7), the socket records the epoch it was opened under, and the
+// connection change carries an optional cause.
+describe('KokonadaSocket — C4: connection_error, refusal recovery, not ready, epoch, cause', () => {
+  const noListeners = (s: FakeSocket) => [...s.handlers.values()].every((l) => l.length === 0);
+  const events = (s: FakeSocket) => [...s.handlers.entries()].filter(([, l]) => l.length > 0).map(([e]) => e).sort();
+  const refuse = (s: FakeSocket) => s.fire('connect_error', new Error('unauthorized'));
+  // RA-3: a later refusal's reconnect waits on the injected timer; here it runs on the next tick.
+  const soon = { setTimer: (fn: () => void) => setImmediate(fn), clearTimer: (id: unknown) => clearImmediate(id as any) };
+  const drain = async () => { for (let i = 0; i < 3; i += 1) await flush(); };
+
+  it('connection_error calls onReadingRejected() with no arguments: the payload never leaves the socket', () => {
+    const onReadingRejected = jest.fn();
+    const statuses: string[] = [];
+    const { client, created } = build({ onReadingRejected, onConnectionChange: (s: string) => statuses.push(s) });
+    client.connect();
+    const before = statuses.length;
+    created[0].fire('connection_error', { message: 'Biometric reading rejected: grief on a tuesday', code: 'stale' });
+    expect(onReadingRejected).toHaveBeenCalledTimes(1);
+    expect(onReadingRejected.mock.calls[0]).toEqual([]);
+    expect(statuses.length).toBe(before); // a rejected reading is not a connection change
+  });
+
+  it('listener parity: every event open() attaches, connection_error included, teardown() detaches', async () => {
+    const { client, created } = build({ onReadingRejected: jest.fn(), isSessionActive: () => true });
+    client.connect();
+    expect(events(created[0])).toEqual([
+      'auth_expired', 'connect', 'connect_error', 'connection_error', 'disconnect',
+      'live_assembling', 'playlist_building', 'playlist_error', 'playlist_ready', 'reconnect_failed',
+    ]);
+    await client.reconnect(); // replaced on a fresh token
+    expect(noListeners(created[0])).toBe(true);
+    client.disconnect();
+    expect(created.every(noListeners)).toBe(true);
+  });
+
+  it('planted: teardown() with the connection_error detach dropped (in memory) leaves the dead socket heard, and the parity check fails', async () => {
+    const path = require('path');
+    const { loadMutant } = require('../../testing/mutant');
+    const { APP_ROOT } = require('../../testing/guards/productionImports');
+    const { KokonadaSocket: Mutant } = loadMutant(
+      path.join(APP_ROOT, 'src/net/socketClient.ts'),
+      [{ find: "s.off('connection_error', this.handleConnectionError);", replace: '' }],
+      require,
+    );
+    const created: FakeSocket[] = [];
+    const onReadingRejected = jest.fn();
+    const client = new Mutant({
+      ...makeDeps({ onReadingRejected, isSessionActive: () => true }),
+      createSocket: (t: string) => { const s = new FakeSocket(t); created.push(s); return s; },
+    });
+    client.connect();
+    await client.reconnect();
+    expect(noListeners(created[0])).toBe(false); // the check fails on the mutant
+    expect(events(created[0])).toEqual(['connection_error']);
+    created[0].fire('connection_error');
+    expect(onReadingRejected).toHaveBeenCalledTimes(1); // a dead socket's late event still reaches the notice
+  }, 30000);
+
+  it('a refused handshake reconnects once per refusal on a fresh token, with no outside trigger (a later one after its delay)', async () => {
+    let n = 1;
+    const refreshToken = jest.fn(async () => `access-${(n += 1)}`);
+    const { client, created } = build({ refreshToken, isSessionActive: () => true, ...soon });
+    client.connect();
+    refuse(created[0]);
+    await flush();
+    expect(refreshToken).toHaveBeenCalledTimes(1);
+    expect(created.map((s) => s.token)).toEqual(['access-1', 'access-2']);
+    refuse(created[1]);
+    await drain();
+    expect(refreshToken).toHaveBeenCalledTimes(2);
+    expect(created.map((s) => s.token)).toEqual(['access-1', 'access-2', 'access-3']);
+    expect(noListeners(created[0]) && noListeners(created[1])).toBe(true);
+  });
+
+  it('the storm window counts refusals and auth_expired together; at the cap, one /me probe through onAuthStorm and the live session stays', async () => {
+    const onAuthStorm = jest.fn();
+    const { client, created, deps } = build({
+      refreshToken: jest.fn(async () => 'access-still-dead'),
+      isSessionActive: () => true,
+      maxAuthRefreshes: 4,
+      now: () => 0,
+      onAuthStorm,
+      ...soon,
+    });
+    client.connect();
+    for (let i = 0; i < 20; i++) {
+      const s = created[created.length - 1];
+      if (i % 2) s.fire('auth_expired'); else refuse(s);
+      await drain();
+    }
+    expect(deps.refreshToken).toHaveBeenCalledTimes(4);
+    expect(created).toHaveLength(5);
+    expect(onAuthStorm).toHaveBeenCalledTimes(1);
+    expect(onAuthStorm.mock.calls[0]).toEqual([]);
+    expect(deps.onLoggedOut).not.toHaveBeenCalled();
+    client.ensureOpen(); // a request after the cap: one more refresh, refused again, and no second probe
+    await drain();
+    refuse(created[created.length - 1]);
+    await drain();
+    expect(onAuthStorm).toHaveBeenCalledTimes(1);
+    expect(created.every(noListeners)).toBe(true);
+  });
+
+  it('a storm cap on an ended session logs out and sends no probe', async () => {
+    const onAuthStorm = jest.fn();
+    const { client, created, deps } = build({ refreshToken: jest.fn(async () => 'access-still-dead'), maxAuthRefreshes: 2, now: () => 0, onAuthStorm, ...soon });
+    client.connect();
+    for (let i = 0; i < 6; i++) { refuse(created[created.length - 1]); await drain(); }
+    expect(deps.onLoggedOut).toHaveBeenCalledTimes(1);
+    expect(onAuthStorm).not.toHaveBeenCalled();
+  });
+
+  it('the storm window runs on the monotonic clock: a wall clock that jumps ahead never resets the count (RA-119)', async () => {
+    let wall = 1_000_000;
+    const dateNow = jest.spyOn(Date, 'now').mockImplementation(() => (wall += 120_000));
+    const perfNow = jest.spyOn(globalThis.performance, 'now').mockImplementation(() => 5_000);
+    try {
+      const { client, created, deps } = build({ refreshToken: jest.fn(async () => 'access-still-dead'), isSessionActive: () => true, maxAuthRefreshes: 3, ...soon });
+      client.connect();
+      for (let i = 0; i < 12; i++) { refuse(created[created.length - 1]); await drain(); }
+      expect(deps.refreshToken).toHaveBeenCalledTimes(3);
+    } finally {
+      dateNow.mockRestore();
+      perfNow.mockRestore();
+    }
+  });
+
+  // RA-7 (charter.md:283): with no token the socket is not ready. It ends nothing and opens nothing.
+  it('a tokenless connect() or ensureOpen() is "not ready": no onLoggedOut, no socket', () => {
+    const { client, created, deps } = build({ getAccessToken: () => null });
+    client.connect();
+    client.ensureOpen();
+    client.requestPlaylist();
+    expect(deps.onLoggedOut).not.toHaveBeenCalled();
+    expect(created).toHaveLength(0);
+  });
+
+  it('records the epoch it was opened under: onLoggedOut names it, so the wiring ends only that session', async () => {
+    let epoch = 7;
+    const { client, created, deps } = build({ getEpoch: () => epoch, refreshToken: jest.fn(async () => null), isSessionActive: () => false });
+    client.connect();
+    epoch = 8; // the session ended under the socket
+    created[0].fire('auth_expired');
+    await flush();
+    expect(deps.onLoggedOut).toHaveBeenCalledTimes(1);
+    expect(deps.onLoggedOut).toHaveBeenCalledWith(7);
+  });
+
+  it('replaceFor(epoch) swaps out a socket opened under an older epoch, and keeps its own or a newer one', () => {
+    let epoch = 1;
+    let token = 'access-a';
+    const onPlaylist = jest.fn();
+    const { client, created } = build({ getEpoch: () => epoch, getAccessToken: () => token, onPlaylist });
+    client.connect();
+    const old = client.requestHeartPlaylist(64);
+    client.replaceFor(1); // its own epoch: kept
+    client.replaceFor(0); // older than its own: kept
+    expect(created).toHaveLength(1);
+    epoch = 2;
+    token = 'access-b';
+    client.replaceFor(2);
+    expect(created.map((s) => s.token)).toEqual(['access-a', 'access-b']);
+    expect(noListeners(created[0])).toBe(true);
+    expect(created[0].disconnectCalls).toBeGreaterThan(0);
+    // RA-5: the older session's request is not carried over, and its late reply is dropped
+    expect(created[1].clientEmits('request_heart_playlist')).toHaveLength(0);
+    created[1].fire('playlist_ready', { reqId: old, tracks: [] });
+    expect(onPlaylist).not.toHaveBeenCalled();
+    client.replaceFor(2); // the new socket is the new epoch's own
+    expect(created).toHaveLength(2);
+  });
+
+  it('replaceFor(epoch) with no socket opens nothing (the next ensureOpen() does)', () => {
+    const { client, created } = build({ getEpoch: () => 3 });
+    client.replaceFor(3);
+    client.replaceFor(4);
+    expect(created).toHaveLength(0);
+  });
+
+  // RA-1 (#330 /ship audit): a socket already down still ends the older session at replaceFor().
+  it('replaceFor(epoch) over a down socket ends the older session: a later ensureOpen() re-sends nothing', async () => {
+    let epoch = 1;
+    let token = 'access-a';
+    const answers: Array<string | null> = [null, 'access-b'];
+    const { client, created } = build({
+      getEpoch: () => epoch,
+      getAccessToken: () => token,
+      refreshToken: jest.fn(async () => (answers.length ? answers.shift()! : null)),
+      isSessionActive: () => true,
+    });
+    client.connect();
+    client.requestHeartPlaylist(71);
+    refuse(created[0]); // refused; its refresh is unavailable: down, the request still pending
+    await flush();
+    expect(created).toHaveLength(1);
+    epoch = 2;
+    token = 'access-b';
+    client.replaceFor(2);
+    expect(created).toHaveLength(1); // nothing was open, so nothing opens here
+    client.ensureOpen();
+    await flush();
+    expect(created.map((s) => s.token)).toEqual(['access-a', 'access-b']);
+    expect(created[1].clientEmits('request_heart_playlist')).toEqual([]);
+  });
+
+  // MB-277 = SA330-1 (#330): the building retry re-sends only on a socket of its request's own epoch. A
+  // socket.io emit before the handshake is buffered and flushed BEFORE the 'connect' handlers run, so the
+  // retry is a path of its own, apart from handleConnect's re-send.
+  it("MB-277: a building retry that fires while account B's socket opens never sends A's request on it", async () => {
+    const server = new FakeSocketServer({ validTokens: ['access-a', 'access-b'] });
+    let epoch = 1;
+    let token = 'access-a';
+    const scheduled: Array<() => void> = [];
+    const client = new KokonadaSocket({
+      ...makeDeps({ getEpoch: () => epoch, getAccessToken: () => token, isSessionActive: () => true }),
+      createSocket: server.createSocket,
+      setTimer: (fn: () => void) => { scheduled.push(fn); return scheduled.length; },
+      clearTimer: () => {},
+    });
+    client.connect();
+    server.flush();
+    const a = server.latest();
+    const reqId = client.requestHeartPlaylist(71);
+    server.send('playlist_building', { reqId }, a);
+    server.deliver();
+    expect(scheduled).toHaveLength(1); // A's retry is armed
+    a.serverDisconnect(); // the server closes A's session: the socket is dropped
+    epoch = 2;
+    token = 'access-b'; // B signs in; no replaceFor
+    client.ensureOpen(); // B's socket opens, its handshake still in flight
+    const b = server.latest();
+    expect(b.token).toBe('access-b');
+    scheduled[0](); // A's retry fires
+    server.flush();
+    expect(b.state).toBe('connected');
+    expect(server.receivedOn('request_heart_playlist', b)).toEqual([]);
+  });
+
+  // MB-278 (RA-2 of #339): a request that opens the socket goes out once. socket.io buffers an emit made
+  // before the handshake and flushes it before 'connect', where the delivery guarantee re-sends `pending`:
+  // the direct emit is made only on a socket that has connected, and handleConnect sends it otherwise.
+  it('a request that opens its socket is sent once, not by both the buffered emit and the re-send', () => {
+    const server = new FakeSocketServer({ validTokens: ['access-a'] });
+    // MB-332: the production limit is injected (playbackServices); the re-send here is within it.
+    const client = new KokonadaSocket({ ...makeDeps({ getAccessToken: () => 'access-a', heartRateMaxAgeMs: 30_000, now: () => 0 }), createSocket: server.createSocket });
+    const heart = client.requestHeartPlaylist(70, 0); // RA-3: a reading taken at 0, on this socket's clock
+    server.flush();
+    expect(server.receivedOn('request_heart_playlist')).toEqual([{ reqId: heart, heartRate: 70 }]);
+    server.drop(); // a transport drop: the same socket reconnects
+    const playlist = client.requestPlaylist();
+    server.flush();
+    expect(server.receivedOn('request_playlist')).toEqual([{ reqId: playlist }]);
+  });
+
+  // RA-3 (#330 /ship audit): only the first refusal of a window reconnects at once; each later one waits a
+  // jittered delay from the injected timer, and disconnect() leaves no delay pending.
+  function fakeTimers() {
+    const pending = new Map<number, { fn: () => void; ms: number }>();
+    let next = 0;
+    return {
+      setTimer: (fn: () => void, ms: number) => { next += 1; pending.set(next, { fn, ms }); return next; },
+      clearTimer: (id: unknown) => { pending.delete(id as number); },
+      pending,
+      runAll: () => { const all = [...pending.entries()]; pending.clear(); for (const [, t] of all) t.fn(); },
+    };
+  }
+
+  it('every handshake refused, every refresh succeeding: the second refresh waits for the jittered delay', async () => {
+    const timers = fakeTimers();
+    let n = 1;
+    const refreshToken = jest.fn(async () => `access-${(n += 1)}`);
+    const { client, created } = build({ refreshToken, isSessionActive: () => true, now: () => 0, random: () => 0.5, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+    client.connect();
+    refuse(created[0]);
+    await flush();
+    expect(refreshToken).toHaveBeenCalledTimes(1); // the first refusal reconnects at once (RA-9)
+    refuse(created[1]);
+    await flush();
+    expect(refreshToken).toHaveBeenCalledTimes(1); // the second waits
+    expect(timers.pending.size).toBe(1);
+    const [{ ms }] = [...timers.pending.values()];
+    expect(ms).toBeGreaterThanOrEqual(1_000);
+    timers.runAll();
+    await flush();
+    expect(refreshToken).toHaveBeenCalledTimes(2);
+    expect(created.map((s) => s.token)).toEqual(['access-1', 'access-2', 'access-3']);
+  });
+
+  it('the delay grows with jitter inside its bounds, and disconnect() leaves no delay pending', async () => {
+    const timers = fakeTimers();
+    const delays: number[] = [];
+    const setTimer = (fn: () => void, ms: number) => { delays.push(ms); return timers.setTimer(fn, ms); };
+    const { client, created } = build({ refreshToken: jest.fn(async () => 'access-dead'), isSessionActive: () => true, maxAuthRefreshes: 4, now: () => 0, random: () => 1, setTimer, clearTimer: timers.clearTimer });
+    client.connect();
+    for (let i = 0; i < 4; i += 1) { refuse(created[created.length - 1]); await flush(); timers.runAll(); await flush(); }
+    expect(delays).toEqual([2_000, 4_000, 8_000]);
+    refuse(created[created.length - 1]); // the cap: no delay is scheduled
+    await flush();
+    expect(timers.pending.size).toBe(0);
+    const { client: c2, created: made2 } = build({ refreshToken: jest.fn(async () => 'access-dead'), isSessionActive: () => true, now: () => 0, setTimer: timers.setTimer, clearTimer: timers.clearTimer });
+    c2.connect();
+    refuse(made2[0]);
+    await flush();
+    refuse(made2[1]);
+    await flush();
+    expect(timers.pending.size).toBe(1);
+    c2.disconnect();
+    expect(timers.pending.size).toBe(0);
+  });
+
+  it('onConnectionChange carries an optional cause, the shell port type: network, refused or storm', async () => {
+    const changes: Array<[string, string | undefined]> = [];
+    const { client, created } = build({
+      refreshToken: jest.fn(async () => null),
+      isSessionActive: () => true,
+      onConnectionChange: (s: string, cause?: string) => changes.push([s, cause]),
+    });
+    client.connect(); // this fake connects at once
+    expect(changes).toEqual([['connecting', undefined], ['connected', undefined]]);
+    created[0].fire('connect_error', Object.assign(new Error('xhr poll error'), { type: 'TransportError' }));
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'network']);
+    created[0].fire('disconnect', 'transport close');
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'network']);
+    refuse(created[0]);
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'refused']);
+    await flush(); // the refusal's refresh got no verdict (unavailable): down on the network, and the session stands
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'network']);
+  });
+
+  it('the storm cap reports the storm cause', async () => {
+    const changes: Array<[string, string | undefined]> = [];
+    const { client, created } = build({
+      refreshToken: jest.fn(async () => 'access-still-dead'),
+      isSessionActive: () => true,
+      maxAuthRefreshes: 1,
+      now: () => 0,
+      onConnectionChange: (s: string, cause?: string) => changes.push([s, cause]),
+    });
+    client.connect();
+    refuse(created[0]);
+    await flush();
+    refuse(created[1]);
+    await flush();
+    expect(changes[changes.length - 1]).toEqual(['disconnected', 'storm']);
+  });
+});
+
+// RA-4 (#330 /ship audit): shadow.socketReplaceFor's new-window probe case kills the mutant that keeps
+// stormProbed across windows.
+describe('KokonadaSocket — planted: a new storm window without its probe reset', () => {
+  it('the window branch with `stormProbed = false` dropped (in memory) never probes the second storm', async () => {
+    const path = require('path');
+    const { loadMutant } = require('../../testing/mutant');
+    const { APP_ROOT } = require('../../testing/guards/productionImports');
+    const run = async (Ctor: typeof KokonadaSocket) => {
+      const server = new FakeSocketServer({ validTokens: [] });
+      let t = 0;
+      const onAuthStorm = jest.fn();
+      const c = new Ctor({
+        createSocket: server.createSocket, getAccessToken: () => 'x-0', refreshToken: async () => 'x-1',
+        isSessionActive: () => true, now: () => t, maxAuthRefreshes: 1, onAuthStorm,
+        getEmotionIntent: () => ({ taps: [], textPrompt: '', activity: null }), onPlaylist: jest.fn(), onLoggedOut: jest.fn(),
+      });
+      c.connect();
+      for (let i = 0; i < 4; i += 1) { server.flush(); await flush(); }
+      t = 120_000;
+      c.ensureOpen();
+      for (let i = 0; i < 4; i += 1) { await flush(); server.flush(); }
+      c.disconnect();
+      return onAuthStorm.mock.calls.length;
+    };
+    const { KokonadaSocket: Mutant } = loadMutant(
+      path.join(APP_ROOT, 'src/net/socketClient.ts'),
+      [{ find: '      this.authFailures = 1;\n      this.stormProbed = false;\n', replace: '      this.authFailures = 1;\n' }],
+      require,
+    );
+    expect(await run(KokonadaSocket)).toBe(2);
+    expect(await run(Mutant)).toBe(1);
+  }, 30000);
+});
+
+// MB-332 (C-P2-4; QA-005, RA-62): a pending heart request carries its rate on a re-send only while the rate
+// is within the live heart-rate limit, judged on the socket's monotonic clock from when it was taken; past
+// it, or with no limit to judge by, the re-send carries null. A `closed` lane verdict drops the pending
+// heart request, so no reconnect re-sends it.
+// The re-send's own cases are the rewritten v1 test above ('re-issues a pending heart-playlist request, …').
+describe('KokonadaSocket — a re-sent heart request never carries a stale rate (MB-332, QA-005)', () => {
+  const LIMIT = 30_000;
+
+  it('the first send is the caller\'s rate, whatever the limit (the caller judged it fresh)', () => {
+    const { client, created } = build({ now: () => 0, heartRateMaxAgeMs: LIMIT });
+    client.connect();
+    const sock = created[0];
+    sock.fire('connect');
+    const reqId = client.requestHeartPlaylist(72);
+    expect(sock.clientEmits('request_heart_playlist').map((e) => e.payload)).toEqual([{ reqId, heartRate: 72 }]);
+  });
+
+  it('abandonPendingHeart: the pending heart request is dropped; a reconnect re-sends nothing and its late reply is ignored', () => {
+    const onPlaylist = jest.fn();
+    const { client, created } = build({ now: () => 0, heartRateMaxAgeMs: LIMIT, onPlaylist });
+    client.connect();
+    const sock = created[0];
+    sock.fire('connect');
+    const reqId = client.requestHeartPlaylist(72);
+    client.abandonPendingHeart();
+    sock.emitted.length = 0;
+    sock.fire('disconnect', 'transport close');
+    sock.fire('connect');
+    expect(sock.clientEmits('request_heart_playlist')).toEqual([]);
+    sock.fire('playlist_ready', { reqId, tracks: ['a'] });
+    expect(onPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('abandonPendingHeart leaves a pending mood request alone (it carries no heart rate)', () => {
+    const { client, created } = build({ now: () => 0, heartRateMaxAgeMs: LIMIT });
+    client.connect();
+    const sock = created[0];
+    sock.fire('connect');
+    const reqId = client.requestPlaylist();
+    client.abandonPendingHeart();
+    sock.emitted.length = 0;
+    sock.fire('disconnect', 'transport close');
+    sock.fire('connect');
+    expect(sock.clientEmits('request_playlist').map((e) => e.payload)).toEqual([{ reqId }]);
   });
 });

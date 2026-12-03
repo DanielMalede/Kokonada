@@ -279,6 +279,13 @@ function LabSession({ params, scene, initialPowerSave, deps }: {
         return;
       }
       const now = latest.current;
+      // RA-48: a launch that named its direction is laid out that way, or it is refused. The activity set it before React
+      // started; what React Native reports now is what the capture shows, so a READY over the other direction is never sent.
+      const isRTL = I18nManager.isRTL;
+      if (params.dir !== undefined && isRTL !== (params.dir === 'rtl')) {
+        fail(`the launch asked for dir ${params.dir}, but React Native laid the lab out ${isRTL ? 'right to left' : 'left to right'} (I18nManager.isRTL ${isRTL}) (RA-48)`);
+        return;
+      }
       // Formatted before anything is sent: a READY that cannot be written is an ERROR that ends the
       // run, and the command gate never settles, so no later command or READY can follow it.
       let line: string;
@@ -286,9 +293,10 @@ function LabSession({ params, scene, initialPowerSave, deps }: {
         line = formatLine('READY', {
           run: params.run, seq: now.seq, scene: params.scene, clock: params.clock, t: now.t,
           powerSave: now.powerSave, pixelRatio: PixelRatio.get(),
-          // Read now, as the app lays out: the harness refuses a shot unless isRTL is true (F-13), and
-          // compares fontScale with the scale it set, only to confirm the setting took effect.
-          isRTL: I18nManager.isRTL, fontScale: PixelRatio.getFontScale(),
+          // Read now, as the app lays out: the harness refuses a shot whose isRTL is not the direction it asked for
+          // (RA-48; right to left when it asked for none, F-13), and compares fontScale with the scale it set, only to
+          // confirm the setting took effect. dir is what the launch asked for, null when it named none.
+          isRTL, fontScale: PixelRatio.getFontScale(), dir: params.dir ?? null,
           probes, sentinel: LAB_SENTINEL,
           shaderStatus: shader.current?.status ?? null, shaderReason: clip(shader.current?.reason ?? null),
           tier: facts.current?.tier ?? null,

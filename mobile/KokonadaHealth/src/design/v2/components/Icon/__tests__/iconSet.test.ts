@@ -11,8 +11,8 @@ const H = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="non
 describe('the DT-10 icon set', () => {
   const sources = readIconSources();
 
-  it('reads the real folder: one source per icon the B1 specs name (P1 §2 person, §3 the notice glyph, A.1 check; the TopBar back and close)', () => {
-    expect(Object.keys(sources).sort()).toEqual(['back', 'check', 'close', 'info', 'person']);
+  it('reads the real folder: one source per icon the B1 specs name (P1 §2 person, §3 the notice glyph, A.1 check; the TopBar back and close; the three nav glyphs, charter §3 "Nav labels and icons") and the B2 media glyphs (P3 §2: Transport’s previous, play, pause and next; LinkBack’s link-out; the cover’s media.note placeholder)', () => {
+    expect(Object.keys(sources).sort()).toEqual(['archive', 'back', 'body', 'check', 'close', 'info', 'link-out', 'next', 'note', 'pause', 'person', 'play', 'previous', 'session']);
   });
 
   it('iconSet.ts is the sources, shape for shape, name for name', () => {
@@ -25,7 +25,7 @@ describe('the DT-10 icon set', () => {
     }
   });
 
-  it('only the back chevron mirrors in RTL; check, close, info and person never do', () => {
+  it('only the back chevron mirrors in RTL; check, close, info, person, the nav glyphs and the media glyphs never do (the nav order mirrors, not its glyphs; P3 §4: Transport stays LTR and its glyphs are never mirrored)', () => {
     expect(Object.entries(ICONS).filter(([, s]) => s.mirrorInRtl).map(([k]) => k)).toEqual(['back']);
   });
 
@@ -42,6 +42,22 @@ describe('the DT-10 icon set', () => {
         expect([name, x - pad >= 0, y - pad >= 0, x + pad <= s.grid, y + pad <= s.grid]).toEqual([name, true, true, true, true]);
       }
     }
+  });
+
+  it('person (UI-431): the head clears the shoulders by 1.25 between their stroke edges, and the art spans y 3.5 to 21.25', () => {
+    const half = BASE.icon.stroke / 2;
+    const [head, shoulders] = ICONS.person.shapes;
+    expect([head, shoulders]).toEqual([{ kind: 'ring', centre: [12, 7.5], r: 3.25 }, { kind: 'arc', centre: [12, 20.5], r: 7 }]);
+    if (head.kind !== 'ring' || shoulders.kind !== 'arc') throw new Error('person: a ring and an arc');
+    const headBottom = head.centre[1] + head.r + half;
+    const shouldersTop = shoulders.centre[1] - shoulders.r - half;
+    expect(shouldersTop - headBottom).toBeCloseTo(1.25, 10);
+    expect([head.centre[1] - head.r - half, shoulders.centre[1] + half]).toEqual([3.5, 21.25]);
+  });
+
+  it('the body glyph is one soft wave, never a clinical trace (D329-4: no ECG/QRS spike)', () => {
+    expect(ICONS.body.shapes).toEqual([{ kind: 'polyline', points: [[3, 12], [7.5, 9], [12, 12], [16.5, 15], [21, 12]] }]);
+    expect(sources.body.source.shapes).toEqual(ICONS.body.shapes);
   });
 
   it.each([

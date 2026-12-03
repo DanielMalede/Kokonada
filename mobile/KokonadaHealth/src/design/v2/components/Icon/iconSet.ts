@@ -25,8 +25,20 @@ export interface IconSource {
 }
 
 export const ICONS = {
+  // The nav's Archive tab (P1 §2, charter §3 "Nav labels and icons"): a dial with its hands, the sessions behind. Proposed
+  // by the chrome lane (PR-F10-B1b); the designer locks its geometry at G8 (UI-371).
+  archive: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'ring', centre: [12, 12], r: 9 },
+      { kind: 'polyline', points: [[12, 7], [12, 12], [15.5, 14]] },
+    ],
+  },
   // The TopBar's back on a pushed screen (P1 §2): it points to the start, so it mirrors.
   back: { grid: 24, mirrorInRtl: true, shapes: [{ kind: 'polyline', points: [[15, 5], [8, 12], [15, 19]] }] },
+  // The nav's Body tab (P1 §2): one soft wave, never a clinical trace (the designer's D329-4: no ECG/QRS spike).
+  body: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[3, 12], [7.5, 9], [12, 12], [16.5, 15], [21, 12]] }] },
   // The ticked box (P1 A.1 item 9, P11 S.1 item 4).
   check: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[5, 12.5], [9.5, 17], [19, 7.5]] }] },
   // A modal's and the reader's Close (P1 §2, §B.1).
@@ -48,13 +60,76 @@ export const ICONS = {
       { kind: 'line', from: [12, 11.5], to: [12, 16.5] },
     ],
   },
+  // LinkBack's trailing glyph (P3 §3 "LinkBack": a trailing link-out glyph): the item leaves the app. Proposed by the B2
+  // lane (PR-F10-B2); the designer locks it at G8 (UI-371).
+  'link-out': {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'polyline', points: [[11, 5], [5, 5], [5, 19], [19, 19], [19, 13]] },
+      { kind: 'polyline', points: [[14, 5], [19, 5], [19, 10]] },
+      { kind: 'line', from: [19, 5], to: [11, 13] },
+    ],
+  },
+  // Transport's next (P3 §2 item 13): always LTR, never mirrored (P3 §4). Proposed by the B2 lane; the designer locks it at G8.
+  next: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'polyline', points: [[6, 6], [15, 12], [6, 18], [6, 6]] },
+      { kind: 'line', from: [18, 6], to: [18, 18] },
+    ],
+  },
+  // The cover's placeholder while the art resolves or retries (P3 §3 "connecting", "cover retrying": media.note).
+  // Proposed by the B2 lane; the designer locks it at G8.
+  note: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'dot', centre: [8.5, 17], r: 2.75 },
+      { kind: 'line', from: [11.25, 17], to: [11.25, 5] },
+      { kind: 'line', from: [11.25, 5], to: [16.5, 7.5] },
+    ],
+  },
+  // Transport's pause, on the ink disc (P3 §2 item 13). Proposed by the B2 lane; the designer locks it at G8.
+  pause: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'line', from: [8, 5], to: [8, 19] },
+      { kind: 'line', from: [16, 5], to: [16, 19] },
+    ],
+  },
   // The Avatar while the profile is pending, and with no usable letter (P1 §2).
   person: {
     grid: 24,
     mirrorInRtl: false,
     shapes: [
-      { kind: 'ring', centre: [12, 8], r: 3.5 },
-      { kind: 'arc', centre: [12, 20], r: 7 },
+      { kind: 'ring', centre: [12, 7.5], r: 3.25 },
+      { kind: 'arc', centre: [12, 20.5], r: 7 },
+    ],
+  },
+  // Transport's play, on the ink disc (P3 §2 item 13): the subset fills only a dot, never a polygon, so it is a stroked
+  // triangle; the designer judges its weight on the 64 disc at G8-6 (D333-3, UI-371).
+  // Proposed by the B2 lane; the designer locks it at G8.
+  play: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'polyline', points: [[8, 5], [19, 12], [8, 19], [8, 5]] }] },
+  // Transport's previous (P3 §2 item 13): always LTR, never mirrored. Proposed by the B2 lane; the designer locks it at G8.
+  previous: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'line', from: [6, 6], to: [6, 18] },
+      { kind: 'polyline', points: [[18, 6], [9, 12], [18, 18], [18, 6]] },
+    ],
+  },
+  // The nav's Session tab (P1 §2): the plate with one point at its lower right (the designer's round-1 note). Proposed by
+  // the chrome lane; the designer locks it at G8 (UI-371).
+  session: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'ring', centre: [12, 12], r: 9 },
+      { kind: 'dot', centre: [15.5, 15.5], r: 1.5 },
     ],
   },
 } as const satisfies Record<string, IconSource>;

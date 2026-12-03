@@ -67,67 +67,67 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 ## Malede
 
 ### M01
-- task: `own:garmin-rulings-records` (own)
-- title: Record the owner's 2026-10-28/29 rulings: DEC-047 and DEC-048 DECIDED, TASKS update lines, a DAN row for OAuth domains, #281 review findings
-- branch: `docs/garmin-rulings-records`
-- paths: `TASKS.md`, `docs/design-v2/decisions/DEC-047.md`, `docs/design-v2/decisions/DEC-048.md`, `docs/design-v2/DECISIONS.md`
+- task: `own:records-items-158-162` (own)
+- title: Design v2 records: DEC-194 items 158 to 162 (the owner's rounds 45 and 46: #322's stored Spotify fields, item 157 narrows item 127, OPS-643 redacted re-scribes, MB-292 sign in once, MB-331 connected counts as ready), and the #331 review's N1 and N2
+- branch: `docs/records-158-162`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-01
+- started: 2026-12-02
 
 ### M02
-- task: `own:b2b3-round3-records` (own)
-- title: Design v2 B2/B3 round-3 records: DEC-194 items 136 (already on main) to 141, DEC-202 (round-3 forks under DEC-142 and the reviewers' errata), DEC-201's errata row no longer adopts RA-110, and the round-3 TASKS rows
-- branch: `docs/b2b3-round3-records`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/decisions/DEC-202.md`, `docs/design-v2/decisions/DEC-203.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `own:v2-onb-contract` (own)
+- title: Design v2 B1 G7 onboarding contract C8 (PR-ONB)
+- branch: `feat/v2-onb-contract`
+- paths: `mobile/KokonadaHealth/src/onboarding/accountOnboarding.ts`, `mobile/KokonadaHealth/src/onboarding/__tests__/accountOnboarding.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c8Onboarding.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-12-01
 
 ### M03
-- task: `own:ra1-heart-discovery-cache` (own)
-- title: BE-231 RA-1: a per-user discovery cache disc:bio:<userId>, refreshed only by user-driven events; the heart branch reads it only and sends no Spotify discovery request
-- branch: `fix/ra1-heart-discovery-cache`
-- paths: `backend/app/sockets/biometricHandler.js`, `backend/app/services/discovery/discoveryCache.js`, `backend/app/utils/userRedisPurge.js`, `backend/app/services/privacy/spotifyErasure.js`, `backend/tests/discoveryCache.test.js`, `backend/tests/discoveryHealthEgress.test.js`, `backend/tests/discoveryHealthEgress.structural.test.js`, `backend/tests/biometricHandler.pipeline.test.js`, `backend/tests/heartConsentGate.integration.test.js`, `backend/tests/userRedisPurge.test.js`, `backend/tests/spotifyDisconnectErasure.integration.test.js`, `backend/tests/sessionHealthDeclarations.test.js`, `backend/tests/consentWithdrawalSessionHealth.integration.test.js`, `backend/tests/shadow.generationFaultReply.test.js`, `backend/tests/youtubeEgressSeam.integration.test.js`, `docs/PRIVACY_DECLARATIONS.md`, `TASKS.md`, `backend/tests/shadow.discoveryRefreshStorm.test.js`
+- task: `own:v2-netp-contracts` (own)
+- title: Design v2 B2 G7 network contracts C-P3-4 and C-P7-2 (PR-NETP)
+- branch: `feat/v2-netp-contracts`
+- paths: `mobile/KokonadaHealth/src/net/playlistReady.ts`, `mobile/KokonadaHealth/src/net/__tests__/playlistReady.test.ts`, `mobile/KokonadaHealth/src/net/__tests__/__fixtures__/playlistReady.v2.json`, `mobile/KokonadaHealth/__tests__/fixtures/playlistReady.v2.json`, `mobile/KokonadaHealth/src/experience/pulse/pulseApi.ts`, `mobile/KokonadaHealth/src/experience/pulse/pulseStateStore.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseApi.test.ts`, `mobile/KokonadaHealth/src/experience/pulse/__tests__/pulseStateStore.test.ts`, `mobile/KokonadaHealth/src/net/apiClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/apiClient.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.netpContracts.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-22
+- started: 2026-12-01
 
 ### M04
-- task: `BE-245` (TASKS)
-- title: PR-A: the DEC-047 Garmin music fence (closed by default): quarantine at ingest and a VitalSample read filter
-- branch: `fix/be245-garmin-fence`
-- paths: `backend/app/services/wearable/garminMusicFence.js`, `backend/app/services/wearable/garminIngest.js`, `backend/app/services/wearable/metricStore.js`, `backend/app/services/biosonic/baselines.js`, `backend/app/workers/dailyAnalysis.worker.js`, `backend/tests/garminMusicFence.unit.test.js`, `backend/tests/garminMusicFence.integration.test.js`, `backend/tests/garminMusicFence.structural.test.js`, `backend/tests/art9GateClass.structural.test.js`, `backend/tests/garminConsentVersionGate.test.js`, `backend/tests/garminFutureCap.integration.test.js`, `backend/tests/garminIngest.test.js`, `backend/tests/garminIngestConsentGate.integration.test.js`, `backend/tests/garminLocationExclusion.test.js`, `backend/tests/garminRetentionFilter.integration.test.js`, `backend/tests/garminVitalSample.integration.test.js`, `backend/tests/garminWebhook.integration.test.js`, `backend/tests/healthStoreConsentVersionGate.test.js`, `backend/tests/integrations.test.js`, `backend/tests/integrationsConsentGate.test.js`, `backend/tests/shadow.garminHrvIdentity.integration.test.js`, `backend/tests/shadow.garminHrvNightIdentity.integration.test.js`, `backend/tests/shadow.garminWebhookSeam.integration.test.js`, `backend/tests/metricStore.test.js`, `backend/tests/baselines.test.js`, `backend/tests/dailyAnalysis.worker.test.js`, `backend/tests/coldBaselineParity.integration.test.js`, `docs/adr/0018-garmin-music-fence.md`, `docs/adr/README.md`, `TASKS.md`, `backend/app/controllers/integrationsController.js`
+- task: `own:v2-f10-design-fixes` (own)
+- title: Design v2 F10: the designer's rulings of 2026-12-01 on the built components: Button height and ui.label, ProgressText reserved line and inline mode, ReservedSlot lines2x, person.svg, ConnectionBanner action row, PagerDots crossfade, StatusMark kind, sheet.hairline, EmotionListSheet row focus, Sheet focus RA-11 to RA-14 (UI-430 to UI-433, UI-435 to UI-438)
+- branch: `feat/v2-f10-design-fixes`
+- paths: `mobile/KokonadaHealth/src/design/v2/components/Button/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressText/**`, `mobile/KokonadaHealth/src/design/v2/components/ReservedSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/AiDisclosure/**`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/**`, `mobile/KokonadaHealth/src/design/v2/components/PagerDots/**`, `mobile/KokonadaHealth/src/design/v2/components/StatusMark/**`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/**`, `mobile/KokonadaHealth/src/design/v2/components/EmotionListSheet/**`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/**`, `mobile/KokonadaHealth/src/design/v2/components/InlineNotice/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/**`, `mobile/KokonadaHealth/src/design/v2/components/Heading/**`, `design-tokens/icons/person.svg`, `design-tokens/direction.abyss.tokens.json`, `mobile/KokonadaHealth/src/design/v2/tokens/**`, `mobile/KokonadaHealth/src/__tests__/shadow.chromeSheetFocus.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-inner.tokens.json`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-outer.tokens.json`, `mobile/KokonadaHealth/scripts/field/bandEvidence.stamp.json`, `mobile/KokonadaHealth/src/design/lab/scenes/NoticeScene.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.f10DesignFixes.test.ts`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/lab/f10/F10Scenes.tsx`
 - resources: none
 - state: claimed
-- started: 2026-11-22
+- started: 2026-12-01
 
 ### M05
-- task: `OPS-230` (TASKS)
-- title: remove DAN-053 from Next up (the owner's words); record #277's post-merge findings on OPS-230, OPS-345 and OPS-288
-- branch: `docs/ops230-nextup-dan053`
-- paths: `TASKS.md`
-- resources: none
-- state: in-review · PR #282
-- started: 2026-10-28
-
-### M06
-- task: `own:dan015-page-round` (own)
-- title: docs: DEC-190 records the owner's round-6 legal-basis rulings and the page round's findings as TASKS rows (own:dan015-page-round)
-- branch: `docs/dan015-page-round`
-- paths: `TASKS.md`, `docs/design-v2/decisions/DEC-190.md`, `docs/design-v2/DECISIONS.md`
-- resources: none
-- state: in-review · PR #300
-- started: 2026-11-22
-
-### M07
-- task: `OPS-066` (TASKS)
-- title: Stage 0 Q2: scoped tsc and the full-project type ratchet (QA-043), the recorded test counts (QA-042), the QA-115 action-props scanner
-- branch: `test/s0-q2-tsc`
-- paths: `mobile/KokonadaHealth/scripts/tsc/**`, `mobile/KokonadaHealth/scripts/baselines/**`, `mobile/KokonadaHealth/src/testing/guards/tsProgram.ts`, `mobile/KokonadaHealth/src/testing/__tests__/tsProgram.test.ts`, `docs/design-v2/registry/QA-042.md`, `docs/design-v2/registry/QA-043.md`, `docs/design-v2/registry/QA-115.md`, `TASKS.md`
+- task: `MB-277` (TASKS)
+- title: The socket's pending request is stamped with its epoch and never re-sent on another account's socket (SA330-1)
+- branch: `fix/mb277-socket-epoch`
+- paths: `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReplaceFor.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/socket.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketEpochResend.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReconnectDuplicate.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-17
+- started: 2026-12-01
+
+### M06
+- task: `own:v2-hl1` (own)
+- title: Design v2 B2 G7 health lane L1: C-P2-4, the item-124 split, C-P6-4, C-P5-7, with the per-account Live condition of DEC-194 item 155 (PR-HL1)
+- branch: `feat/v2-hl1`
+- paths: `mobile/KokonadaHealth/src/health/healthLane.ts`, `mobile/KokonadaHealth/src/health/liveHr.ts`, `mobile/KokonadaHealth/src/health/restFallback.ts`, `mobile/KokonadaHealth/src/health/biometricsWiring.ts`, `mobile/KokonadaHealth/src/health/healthSync.ts`, `mobile/KokonadaHealth/src/health/fetchHistory.ts`, `mobile/KokonadaHealth/src/health/healthLaneServices.ts`, `mobile/KokonadaHealth/src/health/healthReadGate.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthLane.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/liveHr.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/restFallback.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/biometricsWiring.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthSync.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/fetchHistory.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthLaneServices.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthReadGate.test.ts`, `mobile/KokonadaHealth/src/state/warm/warmStore.ts`, `mobile/KokonadaHealth/src/state/warm/__tests__/warmStore.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.hcReadSwitch.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthReadGateCoverage.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.owedWithdraw.test.ts`, `mobile/KokonadaHealth/src/experience/profile/profileServices.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c9Composition.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/health/bleHeartRate.ts`, `mobile/KokonadaHealth/src/health/__tests__/bleHeartRate.test.ts`, `mobile/KokonadaHealth/src/health/liveHrLimits.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartOneShotAge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.liveHrSendsOnlyWhenLive.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/profileServices.healthLane.test.ts`, `backend/tests/surfaceBoundaryGuard.test.js`, `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/prodBootstrap.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.pushDemandSingleWriter.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.bootLateIdentity.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthLane.test.ts`, `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackServices.ts`, `mobile/KokonadaHealth/src/__contracts__/pins.ts`, `mobile/KokonadaHealth/src/__contracts__/retire.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketEpochResend.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReconnectDuplicate.test.ts`, `mobile/KokonadaHealth/src/experience/generate/generateController.ts`, `mobile/KokonadaHealth/src/experience/generate/__tests__/generateController.test.ts`, `mobile/KokonadaHealth/src/experience/generate/liveModeStore.ts`, `mobile/KokonadaHealth/src/experience/generate/__tests__/liveModeStore.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartResendSampleAge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartAbandonSignals.test.ts`
+- resources: none
+- state: claimed
+- started: 2026-12-01
+
+### M07
+- task: `own:v2-g8-lab` (own)
+- title: Design v2 PR-LAB and the G8 lab scenes for the F10 B1 components: LabRoot, the lab's launch-argument direction (RA-48), import-graph exclusion, one scene per control and chrome component, and the emulator capture set (UI-372, UI-411)
+- branch: `feat/v2-g8-lab`
+- paths: `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/android/app/src/lab/java/com/kokonadahealth/lab/DesignLabActivity.kt`, `mobile/KokonadaHealth/scripts/lab/assertLabExcluded.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertLabExcluded.test.ts`, `mobile/KokonadaHealth/scripts/lab/assertPagesBoundary.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertPagesBoundary.test.ts`, `mobile/KokonadaHealth/scripts/jest/__tests__/devPreviewExcluded.test.ts`, `mobile/KokonadaHealth/scripts/jest/__tests__/jestProjects.test.ts`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/scripts/lab/README.md`, `TASKS.md`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/lib/protocol.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/capture.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/harnessProtocol.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/captureSession.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10Plan.test.ts`
+- resources: none
+- state: claimed
+- started: 2026-12-01
 
 ### M08
 - task: `own:spotify-taste-off` (own)
@@ -139,40 +139,40 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-28
 
 ### M09
-- task: `own:v2-f10-b1-controls` (own)
-- title: Design v2 F10 for B1, controls lane: Icon, Button, IconButton, Text, ScreenFrame, Announcer, Heading, Link, TextField, Checkbox, ReservedSlot, ProgressText and the DT-10 icon set (PR-F10-B1a)
-- branch: `feat/v2-f10-b1-controls`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/Icon/**`, `mobile/KokonadaHealth/src/design/v2/components/Button/**`, `mobile/KokonadaHealth/src/design/v2/components/IconButton/**`, `mobile/KokonadaHealth/src/design/v2/components/Text/**`, `mobile/KokonadaHealth/src/design/v2/components/ScreenFrame/**`, `mobile/KokonadaHealth/src/design/v2/components/Announcer/**`, `mobile/KokonadaHealth/src/design/v2/components/Heading/**`, `mobile/KokonadaHealth/src/design/v2/components/Link/**`, `mobile/KokonadaHealth/src/design/v2/components/TextField/**`, `mobile/KokonadaHealth/src/design/v2/components/Checkbox/**`, `mobile/KokonadaHealth/src/design/v2/components/ReservedSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressText/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/scripts/tokens/__tests__/freshness.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`
+- task: `own:v2-boot-contract` (own)
+- title: Design v2 B1 G7 boot contract C2: the local-first ignition in prodBootstrap (PR-BOOT)
+- branch: `feat/v2-boot-contract`
+- paths: `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/prodBootstrap.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.sessionEndBridge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthLane.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__tests__/shadow.completeSignInOwnership.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-12-01
 
 ### M10
-- task: `MB-259` (TASKS)
-- title: Pin Google Sign-In below the legacy-API removal: googlePlayServicesAuthVersion 21.4.0 in the root ext block, plus a guard that fails when play-services-auth resolves at 22+ or play-services-base at 18.11+ (MB-259)
-- branch: `chore/google-signin-pin`
-- paths: `mobile/KokonadaHealth/android/build.gradle`, `mobile/KokonadaHealth/scripts/lab/__tests__/googleSigninPin.test.ts`, `mobile/KokonadaHealth/scripts/lab/googleSigninPin.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/__fixtures__/googleSigninPin/**`, `TASKS.md`
+- task: `own:v2-f10-b1-chrome` (own)
+- title: Design v2 F10 for B1, chrome and legal lane: NavBar, NavItem, TopBar, Avatar, ConnectionBanner, StatusMark, ErrorState, LegalLinks, VoiceText, AiDisclosure, PagerDots, Sheet, EmotionListSheet, GoogleSignInButton, AppleSignInSlot (PR-F10-B1b)
+- branch: `feat/v2-f10-b1-chrome`
+- paths: `mobile/KokonadaHealth/src/design/v2/components/NavBar/**`, `mobile/KokonadaHealth/src/design/v2/components/NavItem/**`, `mobile/KokonadaHealth/src/design/v2/components/TopBar/**`, `mobile/KokonadaHealth/src/design/v2/components/Avatar/**`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/**`, `mobile/KokonadaHealth/src/design/v2/components/StatusMark/**`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/**`, `mobile/KokonadaHealth/src/design/v2/components/LegalLinks/**`, `mobile/KokonadaHealth/src/design/v2/components/VoiceText/**`, `mobile/KokonadaHealth/src/design/v2/components/AiDisclosure/**`, `mobile/KokonadaHealth/src/design/v2/components/PagerDots/**`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/**`, `mobile/KokonadaHealth/src/design/v2/components/EmotionListSheet/**`, `mobile/KokonadaHealth/src/design/v2/components/GoogleSignInButton/**`, `mobile/KokonadaHealth/src/design/v2/components/AppleSignInSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `mobile/KokonadaHealth/assets/brand/google/**`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/freshness.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__tests__/shadow.chromeSheet.test.ts`, `mobile/KokonadaHealth/src/design/v2/components/__tests__/__fixtures__/importClosure.ts`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-11-29
 
 ### M11
-- task: `own:v2-seams` (own)
-- title: Design v2 seams (PR-SEAMS): P1's navigation contract and leaf hooks, the type-only app ports, the i18n catalogs and the lab page scene group
-- branch: `feat/v2-seams`
-- paths: `mobile/KokonadaHealth/src/pages/P1/navigation/contract.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/useScreenFocus.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/useChromeRects.ts`, `mobile/KokonadaHealth/src/pages/P1/navigation/__tests__/**`, `mobile/KokonadaHealth/src/app/ports/**`, `mobile/KokonadaHealth/src/i18n/catalog.en.ts`, `mobile/KokonadaHealth/src/i18n/catalog.he.ts`, `mobile/KokonadaHealth/src/i18n/__tests__/**`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/pages.ts`, `mobile/KokonadaHealth/src/design/lab/scenes.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/sceneGroups.test.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/pagesSceneGroup.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertPagesBoundary.test.ts`
+- task: `own:records-items-152-157` (own)
+- title: Design v2 records: DEC-194 items 152 to 157 (the owner's rounds 41 to 44), DEC-204 (the B2 and B3 re-affirmation errata under DEC-142: P4 under item 143, P5 under item 157), and the re-affirmation rows
+- branch: `docs/records-152-157`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-204.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`, `docs/design-v2/decisions/DEC-039.md`, `docs/design-v2/decisions/DEC-201.md`, `docs/design-v2/registry/CMP-018.md`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-11-29
 
 ### M12
-- task: `own:v2-teardown-contract` (own)
-- title: Design v2 B1 G7 teardown contract C9 (PR-TD; C-B2-T and C-P9-4 follow on the same files)
-- branch: `feat/v2-teardown-contract`
-- paths: `mobile/KokonadaHealth/src/experience/profile/sessionTeardown.ts`, `mobile/KokonadaHealth/src/experience/profile/profileServices.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/sessionTeardown.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.authMigration.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/profileController.test.ts`, `backend/tests/ciWorkflowPermissions.test.js`, `mobile/KokonadaHealth/src/health/liveHrSwitch.ts`, `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c9Composition.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c9Teardown.test.ts`, `mobile/KokonadaHealth/src/experience/connect/connectStore.ts`, `TASKS.md`
+- task: `own:v2-f10-b2` (own)
+- title: Design v2 F10 for B2: CoverArt, AttributionSlot, LinkBack, TrackMeta, TrackRow, Transport, ProgressTrack, SourceTag, NowPlayingStrip, MedicalDisclaimer, NumberText, EmptyState, Toggle, RadioGroup, ListRow, and C-P2-5's ctaState pin (PR-F10-B2)
+- branch: `feat/v2-f10-b2`
+- paths: `mobile/KokonadaHealth/src/design/v2/components/CoverArt/**`, `mobile/KokonadaHealth/src/design/v2/components/AttributionSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/LinkBack/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackMeta/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackRow/**`, `mobile/KokonadaHealth/src/design/v2/components/Transport/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressTrack/**`, `mobile/KokonadaHealth/src/design/v2/components/SourceTag/**`, `mobile/KokonadaHealth/src/design/v2/components/NowPlayingStrip/**`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/v2/components/NumberText/**`, `mobile/KokonadaHealth/src/design/v2/components/EmptyState/**`, `mobile/KokonadaHealth/src/design/v2/components/Toggle/**`, `mobile/KokonadaHealth/src/design/v2/components/RadioGroup/**`, `mobile/KokonadaHealth/src/design/v2/components/ListRow/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/assets/brand/spotify/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-12-01
 
 ## Bedrack
 

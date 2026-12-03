@@ -6,10 +6,12 @@ import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts
 import { fontFace } from '../../../typeface/faces.ts';
 import { ProgressText, type ProgressTextProps } from '../ProgressText.tsx';
 
-// ProgressText (F10 group E): the words that stand for a wait, never a spinner (R5). Nothing for feedback.progressDelay
-// (400 ms) after it mounts, so a quick answer draws nothing (P1 §1 boot.ending; P11 busy: "after 400 ms, never before");
-// then the caller's words in ui.body, text.secondary, faded in over motion.respond (motion.fadeReduced at the still tier,
-// P1 §4), announced politely once. Centred by default (boot.ending), or at the start (the banner, P11's status slot).
+// ProgressText (F10 group E): the words that stand for a wait, never a spinner (R5). From mount its line is reserved at
+// opacity 0 and hidden from TalkBack, so nothing jumps when it shows (UI-432); for feedback.progressDelay (400 ms) a quick
+// answer draws and says nothing (P1 §1 boot.ending; P11 busy: "after 400 ms, never before"); then the caller's words in
+// ui.body, text.secondary, fade in over motion.respond (motion.fadeReduced at the still tier, P1 §4) and are announced
+// politely once. Centred by default (boot.ending), or at the start (P11's status slot). The inline mode (the banner, the
+// designer's 1k) has no delay, no fade and no announcement: its host's entry fade carries the words, the page speaks.
 
 jest.mock('react-native-reanimated', () => {
   const { useRef } = require('react');
@@ -68,14 +70,16 @@ beforeEach(() => {
 afterEach(() => jest.useRealTimers());
 
 describe('ProgressText', () => {
-  it('draws nothing and says nothing until feedback.progressDelay has passed, then shows and speaks once', () => {
+  it('UI-432: from mount the line is reserved at opacity 0 and hidden from TalkBack, saying nothing until feedback.progressDelay; then shown and spoken once', () => {
     const view = mount({ label: 'Signing in…', script: 'latin', tier: 'full' });
-    expect(view.r.toJSON()).toBeNull();
+    const fade = () => view.all('progressText.fade')[0];
+    const hidden = () => [flat(fade()).opacity, fade().props.importantForAccessibility, fade().props.accessibilityElementsHidden];
+    expect(view.all('progressText')[0].props.children).toBe('Signing in…');
+    expect(hidden()).toEqual([0, 'no-hide-descendants', true]);
     view.advance(BASE.feedback.progressDelay - 1);
-    expect([view.r.toJSON(), announce.mock.calls.length]).toEqual([null, 0]);
+    expect([hidden(), announce.mock.calls.length]).toEqual([[0, 'no-hide-descendants', true], 0]);
     view.advance(1);
-    const [text] = view.all('progressText');
-    expect(text.props.children).toBe('Signing in…');
+    expect(hidden()).toEqual([1, 'auto', false]);
     expect(announce.mock.calls).toEqual([['Signing in…']]);
     view.advance(BASE.feedback.progressDelay * 10);
     expect(announce).toHaveBeenCalledTimes(1);
@@ -106,7 +110,7 @@ describe('ProgressText', () => {
     for (const [tier, duration] of [['full', BASE.motion.respond.duration], ['low', BASE.motion.respond.duration], ['still', BASE.motion.fadeReduced.duration]] as const) {
       timings().splice(0);
       const view = mount({ label: 'Signing in…', script: 'latin', tier });
-      expect(timings()).toEqual([]);
+      expect([timings(), flat(view.all('progressText.fade')[0]).opacity]).toEqual([[], 0]);
       view.advance(BASE.feedback.progressDelay);
       expect([tier, timings().map((t) => [t.toValue, t.config.duration])]).toEqual([tier, [[1, duration]]]);
       expect(flat(view.all('progressText.fade')[0]).opacity).toBe(1);
@@ -124,6 +128,19 @@ describe('ProgressText', () => {
       expect(['ActivityIndicator', 'RefreshControl']).not.toContain(String(n.type));
       expect([n.props.accessibilityRole, n.props.accessibilityLiveRegion]).toEqual([undefined, undefined]);
     }
+    view.unmount();
+  });
+
+  it.each(['full', 'still'] as const)('inline (1k, %s): shown from the first frame at full opacity, never faded, never announced, even as its words change', (tier) => {
+    const view = mount({ label: 'Reconnecting…', script: 'latin', tier, align: 'start', inline: true });
+    const fade = () => view.all('progressText.fade')[0];
+    expect([flat(fade()).opacity, fade().props.importantForAccessibility, fade().props.accessibilityElementsHidden]).toEqual([1, 'auto', false]);
+    expect(view.all('progressText')[0].props.children).toBe('Reconnecting…');
+    view.advance(BASE.feedback.progressDelay * 10);
+    view.update({ label: 'Still trying…', script: 'latin', tier, align: 'start', inline: true });
+    view.advance(BASE.feedback.progressDelay * 10);
+    expect(view.all('progressText')[0].props.children).toBe('Still trying…');
+    expect([timings(), announce.mock.calls]).toEqual([[], []]);
     view.unmount();
   });
 });

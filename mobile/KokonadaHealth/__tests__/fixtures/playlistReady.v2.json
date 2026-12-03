@@ -1,0 +1,138 @@
+{
+  "contract": "playlist_ready",
+  "version": 2,
+  "payloads": {
+    "main": {
+      "trigger": "emotion",
+      "mode": "live",
+      "reqId": 7,
+      "params": { "target_bpm": 118, "energy": 0.6 },
+      "tracks": [
+        {
+          "id": "4uLU6hMCjMI75M1A2tKUQC",
+          "uri": "spotify:track:4uLU6hMCjMI75M1A2tKUQC",
+          "recordingKey": "spotify:4uLU6hMCjMI75M1A2tKUQC",
+          "title": "First Track",
+          "artist": "First Artist",
+          "receipt": {
+            "label": "New discovery",
+            "detail": "Matched to your mood · 118 BPM",
+            "codes": { "kind": "discovery", "basis": "mood", "targetBpm": 118, "whyKey": "steady_lift", "activitySource": "chip" }
+          }
+        },
+        {
+          "id": "7ouMYWpwJ422jRcDASZB7P",
+          "uri": "spotify:track:7ouMYWpwJ422jRcDASZB7P",
+          "recordingKey": null,
+          "title": "Second Track",
+          "artist": "Second Artist",
+          "receipt": {
+            "label": "New discovery",
+            "codes": { "kind": "discovery", "basis": "mood", "targetBpm": null, "whyKey": null, "activitySource": null }
+          }
+        }
+      ],
+      "familiar": 0,
+      "discovery": 2,
+      "contextUri": "spotify:playlist:37i9dQZF1DXcBWIGoYBM5M",
+      "aims": {
+        "tempoBand": "active",
+        "cadenceLocked": false,
+        "activityDriven": true,
+        "confidenceWord": null,
+        "shapedByReadings": false,
+        "liveSource": null,
+        "energyCeiling": 0.7,
+        "energyFloor": 0.3,
+        "valenceTarget": 0.6
+      }
+    },
+    "fallback": {
+      "trigger": "emotion",
+      "mode": "live",
+      "reqId": 8,
+      "params": {},
+      "tracks": [
+        {
+          "id": "1301WleyT98MSxVHPZCA6M",
+          "uri": "spotify:track:1301WleyT98MSxVHPZCA6M",
+          "recordingKey": null,
+          "title": "Third Track",
+          "artist": "Third Artist",
+          "receipt": {
+            "label": "Library track",
+            "codes": { "kind": null, "basis": null, "targetBpm": null, "whyKey": null, "activitySource": null }
+          }
+        }
+      ],
+      "familiar": 1,
+      "discovery": 0,
+      "fallback": true,
+      "fallbackTier": 2,
+      "aims": null
+    },
+    "noPlayback": {
+      "trigger": "emotion",
+      "mode": "live",
+      "reqId": 9,
+      "tracks": [
+        {
+          "id": "0VjIjW4GlUZAMYd2vXMi3b",
+          "uri": "spotify:track:0VjIjW4GlUZAMYd2vXMi3b",
+          "recordingKey": null,
+          "title": "Fourth Track",
+          "artist": "Fourth Artist",
+          "receipt": {
+            "label": "Library track",
+            "codes": { "kind": null, "basis": null, "targetBpm": null, "whyKey": null, "activitySource": null }
+          }
+        }
+      ],
+      "familiar": 1,
+      "discovery": 0,
+      "fallback": true,
+      "aims": null
+    },
+    "buffered": {
+      "trigger": "biometric",
+      "mode": "live",
+      "reqId": 7,
+      "tracks": [
+        {
+          "id": "3n3Ppam7vgaVa1iaRUc9Lp",
+          "uri": "spotify:track:3n3Ppam7vgaVa1iaRUc9Lp",
+          "recordingKey": "spotify:3n3Ppam7vgaVa1iaRUc9Lp",
+          "title": "Fifth Track",
+          "artist": "Fifth Artist",
+          "receipt": {
+            "label": "New discovery",
+            "codes": { "kind": "discovery", "basis": "heart", "targetBpm": null, "whyKey": "steady_lift", "activitySource": "watch" }
+          }
+        },
+        {
+          "id": "6rqhFgbbKwnb9MLmUQDhG6",
+          "uri": "spotify:track:6rqhFgbbKwnb9MLmUQDhG6",
+          "recordingKey": null,
+          "title": "Sixth Track",
+          "artist": "Sixth Artist",
+          "receipt": {
+            "label": "New discovery",
+            "codes": { "kind": "discovery", "basis": "heart", "targetBpm": null, "whyKey": null, "activitySource": null }
+          }
+        }
+      ],
+      "familiar": 0,
+      "discovery": 2,
+      "buffered": true,
+      "contextUri": "spotify:playlist:37i9dQZF1DX4sWSpwq3LiO",
+      "aims": {
+        "tempoBand": "peak",
+        "cadenceLocked": true,
+        "activityDriven": false,
+        "confidenceWord": "medium",
+        "shapedByReadings": true,
+        "liveSource": "sensor"
+      }
+    }
+  }
+}

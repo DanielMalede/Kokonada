@@ -100,9 +100,9 @@ describe('QA-045 · the socket fake under the real KokonadaSocket', () => {
     server.flush(); // the manager's reconnect: same socket, same token
     expect(server.sockets).toHaveLength(1);
     expect(states[states.length - 1]).toBe('connected');
-    // socket.io flushes the buffered request, THEN KokonadaSocket's connect handler re-sends the
-    // pending one: the server sees the same reqId twice (recorded as an OPS-067 finding).
-    expect(server.receivedOn('request_playlist')).toEqual([{ reqId }, { reqId }]);
+    // MB-168 / MB-278 (#339): a request made while the socket is down is not emitted into socket.io's
+    // buffer; the connect handler sends it once. This pinned the double send before.
+    expect(server.receivedOn('request_playlist')).toEqual([{ reqId }]);
   });
 
   it('scripted out-of-order delivery: the client sees the scripted order, and the stale answer is dropped by the reqId gate', () => {
@@ -148,7 +148,8 @@ describe('QA-045 · the socket fake under the real KokonadaSocket', () => {
     const { sock } = client(server);
     sock.connect();
     server.flush();
-    expect(server.liveListeners()).toBe(9); // the nine events KokonadaSocket listens to (RA-6 added reconnect_failed)
+    // the ten events KokonadaSocket listens to (RA-6 added reconnect_failed; C4, B1 P1 charter.md:281, connection_error)
+    expect(server.liveListeners()).toBe(10);
     sock.disconnect();
     expect(server.liveListeners()).toBe(0);
     expect(() => server.assertNoLiveListeners()).not.toThrow();
@@ -221,9 +222,9 @@ describe('QA-045 · the socket fake under the real KokonadaSocket', () => {
     const reqId = sock.requestPlaylist();
     server.flush();
     expect(server.sockets.map((s) => s.token)).toEqual(['tok-a', 'tok-a']);
-    // Emitted while the new socket connects: socket.io flushes it, then the connect handler re-sends
-    // the pending one (the OPS-067 double send the transport-drop test above records).
-    expect(server.receivedOn('request_playlist', server.sockets[1])).toEqual([{ reqId }, { reqId }]);
+    // Made while the new socket connects: the connect handler sends it once (MB-168 / MB-278, #339; this
+    // pinned the double send before).
+    expect(server.receivedOn('request_playlist', server.sockets[1])).toEqual([{ reqId }]);
     expect(() => server.assertNoLiveListeners({ except: [server.sockets[1]] })).not.toThrow();
   });
 

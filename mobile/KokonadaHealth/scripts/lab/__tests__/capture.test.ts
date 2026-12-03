@@ -296,6 +296,14 @@ describe('restore runs on every exit path', () => {
     await fails(w, /right to left/);
   });
 
+  // RA-48 (X-LTR A): a shot may ask for its direction (args.dir), which the activity applies before React starts.
+  it('a READY that is right to left for a shot that asked for dir ltr (the lab did not take the direction)', async () => {
+    const w = world();
+    const plan = { ...PLAN, shots: [{ ...PLAN.shots[0], args: { ...PLAN.shots[0].args, dir: 'ltr' } }] };
+    w.device.scenario = (extras, d) => d.emit(readyLine(extras.run, extras, d));
+    await expect(w.run({ plan })).rejects.toThrow(/isRTL true, but the shot asked for dir ltr/);
+  });
+
   it('a READY whose font scale is not the one the harness set (the setting did not take effect)', async () => {
     const w = world();
     w.device.scenario = (extras, d) => d.emit(readyLine(extras.run, extras, d, { fontScale: 0.8 }));
@@ -448,6 +456,25 @@ describe('the shipped smoke plan', () => {
     expect(control.args.clock).toBe('realtime');
     expect(control.device.animatorScale).toBeGreaterThan(0);
     expect(control.proof.seconds).toBe(still.proof.seconds);
+  });
+
+  // RA-48: a shot's direction is rtl or ltr, passed to the lab as the dir extra; a run of a left-to-right shot whose lab
+  // laid it out left to right and echoed the dir writes a row that says isRTL false.
+  it('validatePlan takes args.dir rtl or ltr only', () => {
+    const withDir = (dir: string) => validatePlan({ ...PLAN, shots: [{ ...PLAN.shots[0], args: { ...PLAN.shots[0].args, dir } }] });
+    expect(withDir('ltr')).toEqual([]);
+    expect(withDir('rtl')).toEqual([]);
+    expect(withDir('auto').join()).toMatch(/args\.dir must be rtl or ltr/);
+  });
+
+  it('captures a left-to-right shot whose READY is left to right and echoes the dir: the row says isRTL false', async () => {
+    const w = world();
+    const plan = { ...PLAN, shots: [{ ...PLAN.shots[0], args: { ...PLAN.shots[0].args, dir: 'ltr' } }] };
+    w.device.scenario = (extras, d) => d.emit(readyLine(extras.run, extras, d, { isRTL: extras.dir !== 'ltr', dir: extras.dir ?? null }));
+    const { manifest } = await w.run({ plan });
+    expect(manifest.outcome).toBe('passed');
+    expect(manifest.rows.map((r: { isRTL: boolean }) => r.isRTL)).toEqual([false, false]);
+    expect(w.device.commands.filter((c) => c.startsWith('am start')).every((c) => /--es dir ltr/.test(c))).toBe(true);
   });
 
   it('validatePlan names what is wrong', () => {
@@ -760,6 +787,14 @@ describe('the surface rules of the B8 scene prefixes (UI-223)', () => {
     expect(surfaceRule('fontsx.abyss.dark')).toBeNull();
     expect(surfaceRule('hero.abyss.light.empty.hebrew')).toMatchObject({ prefix: 'hero.', status: 'ready' });
     expect(surfaceRule('heroes.abyss.dark')).toBeNull();
+  });
+
+  it('G8: an F10 component scene draws no field and is held to nothing, but its READY tier is held to the shot\'s expect', () => {
+    expect(surfaceRule('f10.abyss.dark.c02.latin')).toMatchObject({ prefix: 'f10.', status: undefined });
+    expect(surfaceProblem('f10.abyss.light.h05.hebrew', { shaderStatus: null })).toBeNull();
+    expect(surfaceRule('f100.abyss.dark')).toBeNull();
+    expect(tierProblem('f10.abyss.dark.c02.latin', { tier: 'low' }, 'low')).toBeNull();
+    expect(tierProblem('f10.abyss.dark.c02.latin', { tier: 'full' }, 'still')).toMatch(/READY says tier "full" but the shot's expect.tier is "still"/);
   });
 });
 

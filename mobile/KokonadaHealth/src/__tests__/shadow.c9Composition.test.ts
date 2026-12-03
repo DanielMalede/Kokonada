@@ -147,6 +147,34 @@ describe('shadow · C9 account deletion in the prod composition (PR #321)', () =
     ].sort());
   });
 
+  // C-P5-7, C-P6-4, MB-230 (PR #340): the owed-withdrawal marker, the Health Connect read switch and the
+  // health sync's keys are the account's own. A deletion removes A's; a logout keeps the marker (item 112).
+  it("a deletion removes A's health-read gate and sync keys and keeps B's; a logout keeps A's owed marker", async () => {
+    const gate = () => require('../health/healthReadGate');
+    const sync = () => require('../health/healthSync');
+    const seed = (w: ReturnType<typeof load>) => {
+      for (const uid of [UID_A, UID_B]) {
+        w.keys.set(gate().owedWithdrawKey(uid), '{"requestId":"r","at":1}');
+        w.keys.set(gate().hcReadKey(uid), '0');
+        w.keys.set(sync().healthSyncLastAtKey(uid), '1');
+        w.keys.set(sync().healthSyncCountsKey(uid), '{}');
+      }
+    };
+
+    const del = load();
+    await signedIn(del);
+    seed(del);
+    await del.profileController.deleteAccount();
+    expect([...del.keys.keys()].filter((k) => k.includes(UID_A))).toEqual([]);
+    expect([...del.keys.keys()].filter((k) => k.includes(UID_B)).length).toBe(7);
+
+    const out = load();
+    await signedIn(out);
+    seed(out);
+    await out.profileController.logout();
+    expect(out.keys.has(gate().owedWithdrawKey(UID_A))).toBe(true);
+  });
+
   it('a logout while the deletion is in flight still revokes before it signs out', async () => {
     const w = load();
     await signedIn(w);

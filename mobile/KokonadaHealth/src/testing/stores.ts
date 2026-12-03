@@ -65,12 +65,14 @@ export const APP_STORE_SINGLETONS: RegisteredStore[] = [
   { key: 'src/experience/generate/generationStatusStore.ts#generationStatusStore', name: 'generationStatus', kind: 'zustand', load: () => require('../experience/generate/generationStatusStore').generationStatusStore },
   { key: 'src/experience/generate/liveModeStore.ts#liveModeStore', name: 'liveMode', kind: 'zustand', load: () => require('../experience/generate/liveModeStore').liveModeStore },
   { key: 'src/experience/playback/nowPlayingStore.ts#nowPlayingStore', name: 'nowPlaying', kind: 'zustand', load: () => require('../experience/playback/nowPlayingStore').nowPlayingStore },
+  { key: 'src/experience/playback/setAimsStore.ts#setAimsStore', name: 'setAims', kind: 'zustand', load: () => require('../experience/playback/setAimsStore').setAimsStore },
   { key: 'src/experience/playback/playbackErrorStore.ts#playbackErrorStore', name: 'playbackError', kind: 'zustand', load: () => require('../experience/playback/playbackErrorStore').playbackErrorStore },
   { key: 'src/experience/player/playerStatusStore.ts#playerStatusStore', name: 'playerStatus', kind: 'zustand', load: () => require('../experience/player/playerStatusStore').playerStatusStore },
   { key: 'src/experience/pulse/pulseStateStore.ts#pulseStateStore', name: 'pulseState', kind: 'zustand', load: () => require('../experience/pulse/pulseStateStore').pulseStateStore },
   { key: 'src/onboarding/onboardingStore.ts#onboardingStore', name: 'onboarding', kind: 'zustand', load: () => require('../onboarding/onboardingStore').onboardingStore },
   { key: 'src/state/store.ts#store', name: 'redux', kind: 'redux', load: () => require('../state/store').store },
   { key: 'src/state/store.ts#warmStore', name: 'warm', kind: 'zustand', load: () => require('../state/store').warmStore },
+  { key: 'src/state/warm/ingestNoticeStore.ts#ingestNoticeStore', name: 'ingestNotice', kind: 'zustand', load: () => require('../state/warm/ingestNoticeStore').ingestNoticeStore },
 ];
 
 // The functions that make stores. A test that calls one tracks the instance with trackStore().
@@ -80,10 +82,12 @@ export const STORE_FACTORIES: string[] = [
   'src/experience/generate/generationStatusStore.ts#createGenerationStatusStore',
   'src/experience/generate/liveModeStore.ts#createLiveModeStore',
   'src/experience/playback/nowPlayingStore.ts#createNowPlayingStore',
+  'src/experience/playback/setAimsStore.ts#createSetAimsStore',
   'src/experience/player/playerStatusStore.ts#createPlayerStatusStore',
   'src/experience/pulse/pulseStateStore.ts#createPulseStateStore',
   'src/health/consentStore.ts#createConsentFlow',
   'src/onboarding/onboardingStore.ts#createOnboardingStore',
+  'src/state/warm/ingestNoticeStore.ts#createIngestNoticeStore',
   'src/state/warm/warmStore.ts#createWarmStore',
 ];
 
