@@ -245,12 +245,14 @@ export function ConnectServicesScreen({
           Reaching the OS sheet (onProceed) requires a server-acked current grant; Decline / back
           / background just dismisses — the mood-only path stays fully intact (resolved unchanged).
           UI-528: the window is edge to edge, so the Modal draws under both bars; the frame pads the
-          sheet by the window's insets on its own surface, so Agree and Decline clear a three-button bar. */}
+          sheet by the window's insets on its own surface, so Agree and Decline clear a three-button bar.
+          At the top it adds only what exceeds the space['3xl'] ConsentSheet already reserves there (RA-3),
+          so the wall keeps its height. */}
       {consentStore ? (
         <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={() => setConsentStore(null)}>
           <View
             testID="consent-modal-frame"
-            style={[styles.consentFrame, { paddingTop: insets.top, paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: c.surface.base }]}
+            style={[styles.consentFrame, { paddingTop: Math.max(0, insets.top - space['3xl']), paddingBottom: insets.bottom, paddingLeft: insets.left, paddingRight: insets.right, backgroundColor: c.surface.base }]}
           >
             <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
           </View>

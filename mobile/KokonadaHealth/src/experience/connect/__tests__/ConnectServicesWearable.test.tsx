@@ -6,6 +6,7 @@ import { ConnectServicesScreen } from '../ConnectServicesScreen';
 import { createConnectStore } from '../connectStore';
 import { createConnectController, type ConnectControllerDeps } from '../connectController';
 import { createConsentFlow } from '../../../health/consentStore';
+import { space } from '../../../design/tokens';
 
 // T6 — the wearable path, tested END TO END with the REAL controller + REAL consentStore + REAL
 // ConsentSheet against stateful fakes (only the leaf I/O — availability, network, OS sheet, sync —
@@ -81,7 +82,7 @@ describe('ConnectServicesScreen — wearable → §11 consent → OS sheet (T6)'
   it('UI-528: the consent wall sits inside a frame padded by the window insets, Agree and Decline within it', async () => {
     const { tree } = await renderFlow(
       { fetchConsentStatus: jest.fn().mockResolvedValue(okStatus({ granted: false })) },
-      { ...METRICS, insets: { top: 24, left: 4, right: 6, bottom: 48 } },
+      { ...METRICS, insets: { top: 60, left: 4, right: 6, bottom: 48 } },
     );
     try {
       await tapWearable(tree);
@@ -95,7 +96,9 @@ describe('ConnectServicesScreen — wearable → §11 consent → OS sheet (T6)'
         return Array.isArray(st) ? Object.assign({}, ...st.flat(Infinity).filter(Boolean)) : (st ?? {});
       };
       const st = flat(frame);
-      expect([st.paddingTop, st.paddingBottom, st.paddingLeft, st.paddingRight]).toEqual([24, 48, 4, 6]);
+      // RA-3 (PR349_resilience_ship_90a2acb): ConsentSheet (J18) already reserves space['3xl'] at its top,
+      // so the frame adds only the part of the status bar that exceeds it; the sheet keeps its height.
+      expect([st.paddingTop, st.paddingBottom, st.paddingLeft, st.paddingRight]).toEqual([Math.max(0, 60 - space['3xl']), 48, 4, 6]);
       expect(st.backgroundColor).toBe(flat(consentNodes(tree, 'consent-sheet')[0]).backgroundColor);
       for (const id of ['consent-agree', 'consent-decline']) {
         expect(frame.findAll((n) => n.props.testID === id).length).toBeGreaterThan(0);

@@ -91,7 +91,7 @@ import { requestHealthPermissions, checkAvailability } from '../../../health/hea
 import { syncMedicalProfile } from '../../../health/healthSync';
 import { fetchWatchStatus, revokeWatchPairing } from '../../../health/watchPairingClient';
 import { onWearableLinked, onConsentWithdrawn, onLiveHrDisconnected } from '../../../health/healthLaneServices';
-import { colors } from '../../../design/tokens';
+import { colors, space } from '../../../design/tokens';
 
 const loadProfile = profileController.loadProfile as jest.Mock;
 const logout = profileController.logout as jest.Mock;
@@ -483,7 +483,7 @@ describe('ProfileScreen', () => {
   it('UI-528: the consent wall sits inside a frame padded by the window insets, Agree and Decline within it', async () => {
     (fetchConsentStatus as jest.Mock).mockResolvedValue(status({ granted: false }));
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    const tree = await render({ ...METRICS, insets: { top: 24, left: 4, right: 6, bottom: 48 } });
+    const tree = await render({ ...METRICS, insets: { top: 60, left: 4, right: 6, bottom: 48 } });
     try {
       await ReactTestRenderer.act(async () => { await byLabel(tree, 'sync-health').props.onPress(); });
       await flush();
@@ -493,7 +493,9 @@ describe('ProfileScreen', () => {
       const frame = modal.findAll((n) => n.props.testID === 'consent-modal-frame')[0];
       expect(frame).toBeDefined();
       const st = flattenStyle(frame);
-      expect([st.paddingTop, st.paddingBottom, st.paddingLeft, st.paddingRight]).toEqual([24, 48, 4, 6]);
+      // RA-3 (PR349_resilience_ship_90a2acb): ConsentSheet (J18) already reserves space['3xl'] at its top,
+      // so the frame adds only the part of the status bar that exceeds it; the sheet keeps its height.
+      expect([st.paddingTop, st.paddingBottom, st.paddingLeft, st.paddingRight]).toEqual([Math.max(0, 60 - space['3xl']), 48, 4, 6]);
       // The padding shows the sheet's own surface, never the screen behind a transparent Modal.
       const sheet = consentNodes(tree, 'consent-sheet')[0];
       expect(st.backgroundColor).toBe(flattenStyle(sheet).backgroundColor);
