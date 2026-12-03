@@ -8,12 +8,16 @@ import * as path from 'path';
 type Shot = { id: string; scene: string; args: Record<string, string>; device: { fontScale: number } };
 const plan = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../scripts/lab/capture-plans/f10-b1.json'), 'utf8')) as { shots: Shot[] };
 const SCENE = /^f10\.abyss\.(dark|light)\.([ch]\d\d)\.(latin|hebrew)$/;
-const ID = /^([ch]\d\d)-([dl])-(en|he)-(\d)x(?:-[a-z0-9]+)?$/;
+// The scale in an id is `1x`, `2x`, or `1p5x` for 1.5 (an id may hold no dot).
+const ID = /^([ch]\d\d)-([dl])-(en|he)-(\d(?:p\d)?)x(?:-[a-z0-9]+)?$/;
 const ITEMS = 'c01 c02 c03 c04 c05 c06 c07 c08 c09 c10 c11 c12 h01 h02 h03 h04 h05 h06 h07 h08 h09 h10 h11 h12 h13 h14 h15'.split(' ');
 
 describe('shadow: capture-plans/f10-b1.json (RA-1)', () => {
-  it('holds the 216 shots it was reviewed with', () => {
-    expect(plan.shots).toHaveLength(216);
+  it('holds the 216 shots it was reviewed with, and the 8 at font 1.5 for C09 and H06 (UI-482, UI-485)', () => {
+    expect(plan.shots).toHaveLength(224);
+    const mid = plan.shots.filter((s) => s.device.fontScale === 1.5).map((s) => s.id).sort();
+    const want = ['c09', 'h06'].flatMap((i) => ['d', 'l'].flatMap((f) => ['en', 'he'].map((sc) => `${i}-${f}-${sc}-1p5x`))).sort();
+    expect(mid).toEqual(want);
   });
 
   it.each(plan.shots.map((s) => [s.id, s] as const))('%s: dir follows the script; the id names its scene and font scale', (_id, s) => {
@@ -24,7 +28,7 @@ describe('shadow: capture-plans/f10-b1.json (RA-1)', () => {
     const [, idItem, idFace, idScript, idScale] = im!;
     expect([s.id, s.args.dir]).toEqual([s.id, script === 'hebrew' ? 'rtl' : 'ltr']);
     expect([idItem, idFace, idScript]).toEqual([item, face[0], script === 'hebrew' ? 'he' : 'en']);
-    expect([s.id, s.device.fontScale]).toEqual([s.id, Number(idScale)]);
+    expect([s.id, s.device.fontScale]).toEqual([s.id, Number(idScale.replace('p', '.'))]);
   });
 
   it('shoots every F10 scene at font scale 1 except the four the plan leaves out by design', () => {

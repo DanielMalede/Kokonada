@@ -71,10 +71,76 @@ describe('the F10 scene group', () => {
     expect(() => f10Scene('parts.abyss.dark.notice.latin')).toThrow(/not a lab F10 scene/);
   });
 
-  // #334 (the designer's rulings of 2026-12-01) changes these components' props or drawing: a capture of their scenes
-  // before it lands is marked pre-#334 in the capture's sidecar and owed again after it.
-  it('marks the items whose components #334 changes, and those composed of them', () => {
-    expect([...F10_PRE_334].sort()).toEqual(['c02', 'c09', 'c10', 'h05', 'h06', 'h07', 'h10', 'h11', 'h12', 'h13'].sort());
+  // #334 (the designer's rulings of 2026-12-01) has landed (21a2a39) and the scenes draw its states (UI-482), so no item is
+  // pre-#334 any more: every capture from this lab is current.
+  it('marks no item pre-#334: the scenes draw #334\'s states (UI-482)', () => {
+    expect(F10_PRE_334).toEqual([]);
+  });
+
+  describe('#334\'s states (UI-482) and the designer\'s review of #335 (D335-1, D335-3, D335-4)', () => {
+    const he = /[֐-׿]/;
+    const byType = (tree: ReactTestRenderer.ReactTestRenderer, t: React.ElementType) => tree.root.findAllByType(t);
+
+    it('C02 draws the text Button at both heights, 48 (target) and 56 (cta), in both scripts', async () => {
+      for (const script of F10_SCRIPTS) {
+        const { tree } = await mount(f10SceneId('dark', 'c02', script));
+        const text = byType(tree, V2.Button).filter((b) => b.props.variant === 'text');
+        expect(text.map((b) => b.props.height ?? 'target').sort()).toEqual(['cta', 'target']);
+        act(() => tree.unmount());
+      }
+    });
+
+    it('C09 draws held copy with pseudo-text over it, and a lab-off slot that takes no space (D335-3)', async () => {
+      const { tree } = await mount(f10SceneId('dark', 'c09', 'latin'));
+      const held = byType(tree, V2.ReservedSlot).filter((n) => n.props.kind === 'heldCopy');
+      expect(held.map((n) => [n.props.lines, n.props.lines2x])).toEqual([[3, 6], [4, 8]]);
+      expect(tree.root.findAll((n) => n.props.testID === 'f10.c09.pseudo').length).toBeGreaterThan(0);
+      const off = tree.root.findAllByType(V2.LabModeProvider).filter((n) => n.props.value === false);
+      expect(off).toHaveLength(1);
+      expect(off[0].findAllByType(V2.ReservedSlot).map((n) => n.props.testID)).toEqual(['f10.c09.labOff']);
+      act(() => tree.unmount());
+    });
+
+    it('C10 draws ProgressText delayed and inline, and outlines the reserved line', async () => {
+      const { tree } = await mount(f10SceneId('dark', 'c10', 'latin'));
+      expect(byType(tree, V2.ProgressText).map((n) => Boolean(n.props.inline))).toEqual([false, false, true]);
+      expect(tree.root.findAll((n) => n.props.testID === 'f10.c10.reserved').length).toBeGreaterThan(0);
+      act(() => tree.unmount());
+    });
+
+    it('H06 draws every StatusMark kind, and a standalone s secondary mark (D335-3)', async () => {
+      const { tree } = await mount(f10SceneId('dark', 'h06', 'latin'));
+      const marks = byType(tree, V2.StatusMark);
+      expect([...new Set(marks.map((m) => m.props.kind))].sort()).toEqual(['done', 'notice', 'off', 'unavailable']);
+      expect(marks.some((m) => m.props.size === 's' && (m.props.tone ?? 'secondary') === 'secondary' && m.props.line === undefined)).toBe(true);
+      act(() => tree.unmount());
+    });
+
+    it('H13 labels its rows with neutral placeholders, never affect words, with one long entry (D335-1)', async () => {
+      const expected = {
+        latin: (i: number) => `Sample row ${i}`,
+        hebrew: (i: number) => `שורה לדוגמה ${i}`,
+      };
+      for (const script of F10_SCRIPTS) {
+        const { tree } = await mount(f10SceneId('dark', 'h13', script));
+        const labels: string[] = byType(tree, V2.EmotionListSheet)[0].props.items.map((i: { label: string }) => i.label);
+        expect(labels).toHaveLength(8);
+        labels.forEach((l, i) => expect(l.startsWith(expected[script](i + 1))).toBe(true));
+        expect(labels.filter((l) => l.length > 40)).toHaveLength(1);
+        expect(labels.join(' ')).not.toMatch(/Calm|Tense|Bright|Low|Restless|Steady|Warm|Heavy|רגוע|מתוח|מואר|נמוך|חסר מנוחה|יציב|חם|כבד/);
+        act(() => tree.unmount());
+      }
+    });
+
+    it('H14 names the Google button in the scene\'s script: a Hebrew sample label in Hebrew (D335-4)', async () => {
+      for (const script of F10_SCRIPTS) {
+        const { tree } = await mount(f10SceneId('dark', 'h14', script));
+        const labels = byType(tree, V2.GoogleSignInButton).map((b) => b.props.label as string);
+        expect(labels.length).toBeGreaterThan(0);
+        for (const l of labels) expect(he.test(l)).toBe(script === 'hebrew');
+        act(() => tree.unmount());
+      }
+    });
   });
 
   it.each(F10_ITEMS.map((i) => [i.id, i.component] as const))('%s draws its component (%s) in both scripts', async (item, component) => {
