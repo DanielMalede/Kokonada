@@ -15,7 +15,7 @@ import { createWarmStore, type WarmStore } from '../../state/warm/warmStore';
 import { createConsentFlow } from '../consentStore';
 import type { ApiResult } from '../../net/apiClient';
 import type { ConsentStatus } from '../consentApi';
-import type { LiveHrSession } from '../liveHr';
+import type { LiveHrSession, StartLiveHrOptions } from '../liveHr';
 import type { LiveHrCallbacks } from '../bleHeartRate';
 
 const CURRENT: ConsentStatus = { granted: true, currentVersion: 1, staleVersion: false };
@@ -26,7 +26,13 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-interface FakeSession extends LiveHrSession { emit(hr: number): void; stop: jest.Mock }
+interface FakeSession extends LiveHrSession {
+  emit(hr: number): void;
+  stop: jest.Mock;
+  demandChanged: jest.Mock;
+  // What the lane handed the feed (C-P2-4): its push demand and the two outcomes.
+  feed: StartLiveHrOptions;
+}
 
 function makeWorld() {
   const log: string[] = [];
@@ -42,16 +48,22 @@ function makeWorld() {
     // The durable per-account live-HR switch (Disconnect). Off = the user switched live HR off.
     switchedOff: false,
     switchThrows: false,
+    // C-P5-7: the health-read gate (an owed withdrawal closes it), and the heart press's reading.
+    readAllowed: true,
+    oneShot: 68 as number | null,
   };
 
   const device = {
-    start: jest.fn(async (cb: LiveHrCallbacks): Promise<LiveHrSession> => {
+    start: jest.fn(async (cb: LiveHrCallbacks, feed: StartLiveHrOptions): Promise<LiveHrSession> => {
       log.push('device.start');
       if (world.startHold) await world.startHold;
       if (world.startFails) throw new Error('Watch token mint failed (403)');
       const s: FakeSession = {
         mode: 'ble',
         stop: jest.fn(() => { log.push('session.stop'); }),
+        demandChanged: jest.fn(),
+        pushRefused: () => false,
+        feed,
         // Deliberately does NOT check its own stopped flag: a BLE monitor callback can already be
         // queued when stop() runs. Dropping it is the lane's isActive guard's job.
         emit: (hr: number) => cb.onHr?.(hr),
@@ -77,11 +89,14 @@ function makeWorld() {
   // The account's wearable link on this phone ends (compliance B5: a withdrawal clears the opt-in).
   const forgetWearableOptIn = jest.fn(() => { log.push('forgetOptIn'); world.optIn = false; });
 
+  const oneShot = jest.fn(async () => world.oneShot);
   const lane: HealthLane = createHealthLane({
     hasWearableOptIn,
     fetchConsentStatus,
-    startFeed: (isActive) => startBiometrics({ warm, isActive, start: device.start }),
+    startFeed: (isActive, feed) => startBiometrics({ warm, isActive, start: device.start, ...feed }),
     clearFeed: () => { log.push('clearFeed'); clearBiometricFeed(warm); },
+    readAllowed: () => world.readAllowed,
+    oneShot,
     clearWatchToken,
     feedSwitchedOff: () => {
       if (world.switchThrows) throw new Error('keystore locked');
@@ -90,7 +105,7 @@ function makeWorld() {
     forgetWearableOptIn,
   });
 
-  return { world, lane, warm, log, device, hasWearableOptIn, fetchConsentStatus, clearWatchToken, forgetWearableOptIn };
+  return { world, lane, warm, log, device, hasWearableOptIn, fetchConsentStatus, clearWatchToken, forgetWearableOptIn, oneShot };
 }
 
 describe('healthLane.evaluate — the gate stays CLOSED unless opt-in AND a current grant', () => {
@@ -523,5 +538,150 @@ describe('isCurrentGrant — parity with the consent sheet', () => {
         expect({ s, current: isCurrentGrant(s) }).toEqual({ s, current: flow.getState().flow === 'ready' });
       }
     }
+  });
+});
+
+// C-P2-4 (RA-61; r3, DEC-203 AG4-B3-11 A): the lane publishes an observable verdict. `open` means armed:
+// the opt-in, a current grant from a fresh GET, and the health-read gate (C-P5-7), whether or not
+// anything is being sent.
+describe('healthLane.verdict — open, closed{withdrawn|stale|noOptIn} or unknown (C-P2-4)', () => {
+  it.each([
+    ['a current grant', (w: ReturnType<typeof makeWorld>) => { void w; }, { state: 'open' }],
+    ['no opt-in', (w: ReturnType<typeof makeWorld>) => { w.world.optIn = false; }, { state: 'closed', reason: 'noOptIn' }],
+    ['no grant on file', (w: ReturnType<typeof makeWorld>) => { w.world.consent = { ok: true, data: { granted: false, currentVersion: 1, staleVersion: false } }; }, { state: 'closed', reason: 'withdrawn' }],
+    ['a stale grant', (w: ReturnType<typeof makeWorld>) => { w.world.consent = { ok: true, data: { granted: true, currentVersion: 2, staleVersion: true } }; }, { state: 'closed', reason: 'stale' }],
+    ['offline', (w: ReturnType<typeof makeWorld>) => { w.world.consent = { ok: false, status: 0 } as any; }, { state: 'unknown' }],
+    ['a throw', (w: ReturnType<typeof makeWorld>) => { w.world.consent = 'throw'; }, { state: 'unknown' }],
+  ])('%s', async (_l, setup, expected) => {
+    const w = makeWorld();
+    setup(w);
+    await w.lane.evaluate({ allowStart: true });
+    expect(w.lane.verdict()).toEqual(expected);
+  });
+
+  it('starts unknown, notifies each change once, and a stop() makes it unknown again', async () => {
+    const w = makeWorld();
+    expect(w.lane.verdict()).toEqual({ state: 'unknown' });
+    const seen: unknown[] = [];
+    const off = w.lane.subscribe((v) => seen.push(v));
+    await w.lane.evaluate({ allowStart: true });
+    await w.lane.evaluate({ allowStart: false }); // same answer: no second notice
+    await w.lane.stop();
+    off();
+    expect(seen).toEqual([{ state: 'open' }, { state: 'unknown' }]);
+  });
+
+  it('a listener that throws never breaks the lane', async () => {
+    const w = makeWorld();
+    w.lane.subscribe(() => { throw new Error('bad listener'); });
+    await expect(w.lane.evaluate({ allowStart: true })).resolves.toBe(true);
+  });
+});
+
+describe('healthLane — the health-read gate is a gated start (C-P5-7, B3X-3 rule 3)', () => {
+  it('an owed withdrawal: no opt-in read, no consent GET, closed{withdrawn}, nothing starts', async () => {
+    const w = makeWorld();
+    w.world.readAllowed = false;
+    await expect(w.lane.evaluate({ allowStart: true })).resolves.toBe(false);
+    expect(w.hasWearableOptIn).not.toHaveBeenCalled();
+    expect(w.fetchConsentStatus).not.toHaveBeenCalled();
+    expect(w.device.start).not.toHaveBeenCalled();
+    expect(w.lane.verdict()).toEqual({ state: 'closed', reason: 'withdrawn' });
+    expect(w.forgetWearableOptIn).not.toHaveBeenCalled(); // the server said nothing; the link stays
+  });
+
+  it('the gate closing while a feed runs: the next re-check stops it and forgets the token', async () => {
+    const w = makeWorld();
+    await w.lane.evaluate({ allowStart: true });
+    expect(w.lane.status()).toBe('running');
+    w.world.readAllowed = false;
+    await w.lane.evaluate({ allowStart: false });
+    expect(w.lane.status()).toBe('idle');
+    expect(w.world.sessions[0].stop).toHaveBeenCalled();
+    expect(w.clearWatchToken).toHaveBeenCalled();
+  });
+});
+
+describe('healthLane.setPushDemand — the only reason to send (item 124, C-P2-4)', () => {
+  it('armed with the demand off: the feed runs (it reads) and is told the demand is off', async () => {
+    const w = makeWorld();
+    await w.lane.evaluate({ allowStart: true });
+    const s = w.world.sessions[0];
+    expect(s.feed.pushDemand()).toBe(false);
+    s.emit(72);
+    expect(w.warm.getState().liveHr).toBe(72); // the phone still reads
+  });
+
+  it('turning it on and off reaches the running feed at once; a repeat is not a change', async () => {
+    const w = makeWorld();
+    await w.lane.evaluate({ allowStart: true });
+    const s = w.world.sessions[0];
+    w.lane.setPushDemand(true);
+    expect(s.feed.pushDemand()).toBe(true);
+    expect(w.lane.pushDemand()).toBe(true);
+    w.lane.setPushDemand(true);
+    expect(s.demandChanged).toHaveBeenCalledTimes(1);
+    w.lane.setPushDemand(false);
+    expect(s.feed.pushDemand()).toBe(false);
+    expect(s.demandChanged).toHaveBeenCalledTimes(2);
+  });
+
+  it('a demand set before the feed starts holds for it', async () => {
+    const w = makeWorld();
+    w.lane.setPushDemand(true);
+    await w.lane.evaluate({ allowStart: true });
+    expect(w.world.sessions[0].feed.pushDemand()).toBe(true);
+  });
+
+  it("a 403 consent_* from a push closes the lane: the feed stops, the token goes, the grant is re-read, nothing restarts", async () => {
+    const w = makeWorld();
+    await w.lane.evaluate({ allowStart: true });
+    const s = w.world.sessions[0];
+    w.world.consent = { ok: true, data: { granted: false, currentVersion: 1, staleVersion: false } };
+    s.feed.onConsentClosed?.();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+    expect(s.stop).toHaveBeenCalled();
+    expect(w.clearWatchToken).toHaveBeenCalled();
+    expect(w.fetchConsentStatus).toHaveBeenCalledTimes(2);
+    expect(w.lane.verdict()).toEqual({ state: 'closed', reason: 'withdrawn' });
+    expect(w.device.start).toHaveBeenCalledTimes(1);
+  });
+
+  it("an old feed's 403, after a stop and a restart, never touches the new feed", async () => {
+    const w = makeWorld();
+    await w.lane.evaluate({ allowStart: true });
+    const old = w.world.sessions[0];
+    await w.lane.stop();
+    await w.lane.evaluate({ allowStart: true });
+    const current = w.world.sessions[1];
+    old.feed.onConsentClosed?.();
+    await new Promise((r) => setImmediate(r));
+    expect(current.stop).not.toHaveBeenCalled();
+    expect(w.lane.status()).toBe('running');
+  });
+});
+
+describe('healthLane.oneShot — a heart press reads once, only when armed (C-P2-4)', () => {
+  it('armed: the one-shot reading', async () => {
+    const w = makeWorld();
+    await w.lane.evaluate({ allowStart: true });
+    await expect(w.lane.oneShot()).resolves.toBe(68);
+  });
+
+  it('not armed (closed or unknown): null, and nothing is read', async () => {
+    const w = makeWorld();
+    w.world.optIn = false;
+    await w.lane.evaluate({ allowStart: true });
+    await expect(w.lane.oneShot()).resolves.toBeNull();
+    expect(w.oneShot).not.toHaveBeenCalled();
+  });
+
+  it('armed but the gate closed since (an owed withdrawal written meanwhile): null', async () => {
+    const w = makeWorld();
+    await w.lane.evaluate({ allowStart: true });
+    w.world.readAllowed = false;
+    await expect(w.lane.oneShot()).resolves.toBeNull();
+    expect(w.oneShot).not.toHaveBeenCalled();
   });
 });

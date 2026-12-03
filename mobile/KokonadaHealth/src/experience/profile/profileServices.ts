@@ -11,6 +11,8 @@ import { CONNECT_KEY_PREFIX } from '../connect/connectStore';
 import { bootSecureStore } from '../../prodBootstrap';
 import { clearWatchToken } from '../../health/liveHrClient';
 import { healthLane, stopLaneThenClearToken } from '../../health/healthLaneServices';
+import { OWED_WITHDRAW_KEY_PREFIX, HEALTH_PREFS_KEY_PREFIX } from '../../health/healthReadGate';
+import { HEALTH_SYNC_KEY_PREFIX } from '../../health/healthSync';
 import { warmStore } from '../../state/store';
 import { player, kokoSocket, orchestrator } from '../playback/playbackServices';
 import { playerStatusStore } from '../player/playerStatusStore';
@@ -33,10 +35,16 @@ const LEGACY_JWT_SERVICE = 'com.kokonadahealth.jwt';
 // every exported per-account key builder in src (liveHrLinkKey included) falls under one of these.
 // The live-HR prefix is spelled here, not imported: shadow.healthLane pins that only the lane services
 // and the boot import liveHrSwitch, the module that writes the link.
+// PR #340: the health-read gate's two facts (C-P5-7's owed-withdrawal marker, C-P6-4's Health Connect
+// read switch) and the health sync's keys (MB-230) are the account's own too. A logout keeps them all:
+// the owed marker goes only on a confirmed withdrawal or with the account (item 112, B3X-3 rule 5).
 const LIVE_HR_LINK_PREFIX = 'koko.liveHr';
 export const accountKeyPrefixes = (uid: string): string[] => [
   `${CONNECT_KEY_PREFIX}.${uid}.`,
   `${LIVE_HR_LINK_PREFIX}.${uid}.`,
+  `${OWED_WITHDRAW_KEY_PREFIX}.${uid}.`,
+  `${HEALTH_PREFS_KEY_PREFIX}.${uid}.`,
+  `${HEALTH_SYNC_KEY_PREFIX}.${uid}.`,
 ];
 
 // C9: the Google SDK refuses signOut and revokeAccess until configure() ran in this process

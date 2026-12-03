@@ -119,7 +119,9 @@ describe('the profile build sends no YouTube artist name to the LLM backfill (HX
       : []));
     await buildProfile('user-mixed', user({ spotifyLinked: true }));
 
-    expect(saved().library.map((t) => t.provider).sort()).toEqual(['spotify', 'youtube_music', 'youtube_music']);
+    // OPS-587: the Spotify top tracks are never read, so no Spotify row is built at all.
+    expect(spotify.getTopTracks).not.toHaveBeenCalled();
+    expect(saved().library.map((t) => t.provider).sort()).toEqual(['youtube_music', 'youtube_music']);
     expect(llmCall.chatJson).not.toHaveBeenCalled();
     expect(http).toEqual([]);
     expect(llmText()).not.toMatch(/YTSENTINEL|Spotify Only Artist/i);

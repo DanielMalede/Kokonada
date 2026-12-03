@@ -6,7 +6,7 @@ import type { WarmStore } from '../../state/warm/warmStore';
 // The socket surface the Generate screen needs. KokonadaSocket implements all.
 export interface SocketApi {
   requestPlaylist(): number;
-  requestHeartPlaylist(hr: number | null): number;
+  requestHeartPlaylist(hr: number | null, sampledAt?: number): number;
   // Push the current Live/Manual mode to the server (Part 2b). Optional so the unit
   // tests can inject a minimal socket without it.
   syncLiveMode?(): void;
@@ -87,7 +87,9 @@ export class GenerateController {
       return { mode, reqId: this.deps.socket.requestPlaylist() };
     }
     if (mode === 'listen-to-heart') {
-      return { mode, reqId: this.deps.socket.requestHeartPlaylist(this.liveHr()) };
+      // RA-3 (#340): the reading's monotonic stamp rides along, so a re-send judges the reading's age.
+      const at = this.deps.warmStore.getState().liveHrAt;
+      return { mode, reqId: this.deps.socket.requestHeartPlaylist(this.liveHr(), at ?? undefined) };
     }
     return null;
   }

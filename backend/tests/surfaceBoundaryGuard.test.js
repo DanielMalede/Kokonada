@@ -84,9 +84,11 @@ describe('surface boundary — the Connect IQ watch app is gone; the live-HR lan
     const client = read('mobile/KokonadaHealth/src/health/liveHrClient.ts');
     expect(client).toContain('/api/integrations/watch/token');
     expect(client).toContain('/api/integrations/watch/hr');
-    // The chain the mobile health lane starts for a linked, consented account (H2).
-    expect(read('mobile/KokonadaHealth/src/health/bleHeartRate.ts')).toContain('pushLiveHr');
-    expect(read('mobile/KokonadaHealth/src/health/restFallback.ts')).toContain('pushLiveHr');
+    // The chain the mobile health lane starts for a linked, consented account (H2). Since C-P2-4 (item 124)
+    // both feeds push through the lane's sender, which calls pushLiveHr only on the push demand (#340).
+    expect(read('mobile/KokonadaHealth/src/health/liveHr.ts')).toContain('pushLiveHr');
+    expect(read('mobile/KokonadaHealth/src/health/bleHeartRate.ts')).toContain('sender.push(');
+    expect(read('mobile/KokonadaHealth/src/health/restFallback.ts')).toContain('sender.push(');
   });
 
   it('the revoke affordance survives — a health credential must stay revocable', () => {
