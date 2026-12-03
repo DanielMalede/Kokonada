@@ -48,12 +48,12 @@ function makeProps(index = 0) {
   return { props: { state, descriptors, navigation: { navigate, emit } } as unknown as BottomTabBarProps, navigate, emit };
 }
 
-async function render(store: ReturnType<typeof makeStore>, props: BottomTabBarProps, triggerHaptic = jest.fn()) {
+async function render(store: ReturnType<typeof makeStore>, props: BottomTabBarProps, triggerHaptic = jest.fn(), metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
       <Provider store={store}>
-        <SafeAreaProvider initialMetrics={METRICS}>
+        <SafeAreaProvider initialMetrics={metrics}>
           <EmotionTabBar {...props} triggerHaptic={triggerHaptic} />
         </SafeAreaProvider>
       </Provider>,
@@ -169,6 +169,19 @@ describe('EmotionTabBar — emotion-tinted chrome', () => {
     const container = tree.root.findAll((n) => host(n) && n.props?.accessibilityRole === 'tablist')[0];
     expect(flat(container).paddingBottom).toBeGreaterThanOrEqual(BOTTOM);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  // RA-5 (PR349_resilience_ship_90a2acb, UI-541): edge to edge on every API, so in landscape with three-button
+  // navigation the bar sits on a side edge; the trailing tab must clear it.
+  it('(j2) the bar clears the side safe-area insets (a landscape three-button navigation bar)', async () => {
+    const tree = await render(makeStore(), makeProps(0).props, jest.fn(), { ...METRICS, insets: { ...METRICS.insets, left: 0, right: 48 } });
+    try {
+      const container = tree.root.findAll((n) => host(n) && n.props?.accessibilityRole === 'tablist')[0];
+      expect(flat(container).paddingRight).toBeGreaterThanOrEqual(48);
+      expect(flat(container).paddingLeft ?? 0).toBe(0);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
   });
 
   it('(k) the LIGHT face flows through — focused ink + inactive secondary come from the light palette', async () => {

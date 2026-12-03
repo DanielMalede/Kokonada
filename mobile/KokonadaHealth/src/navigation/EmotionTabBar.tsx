@@ -42,7 +42,7 @@ export function EmotionTabBar({ state, navigation, triggerHaptic = fireHaptic }:
       accessibilityRole="tablist"
       style={[
         styles.bar,
-        { backgroundColor: c.surface.base, borderTopColor: c.surface.hairline, paddingBottom: space.sm + insets.bottom },
+        { backgroundColor: c.surface.base, borderTopColor: c.surface.hairline, paddingBottom: space.sm + insets.bottom, paddingLeft: insets.left, paddingRight: insets.right }, // sides: a landscape nav bar (RA-5)
       ]}
     >
       {state.routes.map((route, index) => {
