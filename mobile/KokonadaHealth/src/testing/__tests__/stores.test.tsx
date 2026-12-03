@@ -6,7 +6,6 @@ import ReactTestRenderer, { act } from 'react-test-renderer';
 import { Provider, useSelector } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 import emotionReducer from '../../state/cold/emotionSlice';
 import { createWarmStore } from '../../state/warm/warmStore';
 import { SystemStateDock } from '../../navigation/SystemStateDock';
@@ -110,7 +109,7 @@ describe('QA-045 · live subscribe counts (zustand)', () => {
     const warm = createWarmStore();
     const t = trackStore(warm, 'warm');
     try {
-      const tree = render(<SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><SystemStateDock store={warm} /></SystemInsetsRoot></SafeAreaProvider>);
+      const tree = render(<SafeAreaProvider initialMetrics={METRICS}><SystemStateDock store={warm} sides={{ start: 0, end: 0 }} /></SafeAreaProvider>);
       expect(t.live()).toBe(1);
       act(() => { tree.unmount(); });
       expect(t.live()).toBe(0);
@@ -129,7 +128,7 @@ describe('QA-045 · live subscribe counts (zustand)', () => {
     const warm = createWarmStore();
     const t = trackStore(warm, 'warm');
     try {
-      const tree = render(<SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><Mutant store={warm} /></SystemInsetsRoot></SafeAreaProvider>);
+      const tree = render(<SafeAreaProvider initialMetrics={METRICS}><Mutant store={warm} sides={{ start: 0, end: 0 }} /></SafeAreaProvider>);
       act(() => { tree.unmount(); });
       expect(t.live()).toBe(1);
       expect(() => t.assertNoLiveSubscriptions()).toThrow(/warm: 1 live subscription/);

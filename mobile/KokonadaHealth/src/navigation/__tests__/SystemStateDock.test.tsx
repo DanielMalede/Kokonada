@@ -28,12 +28,14 @@ beforeEach(() => {
 afterAll(() => { jest.useRealTimers(); });
 
 type Store = ReturnType<typeof createWarmStore>;
-async function mount(store: Store, onRetry?: () => void, metrics: typeof METRICS = METRICS) {
+// The dock takes the shell's logical sides as a prop (RootNavigator reads them from the inset port).
+const NO_SIDES = { start: 0, end: 0 };
+async function mount(store: Store, onRetry?: () => void, sides: { start: number; end: number } = NO_SIDES) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
-        <SystemStateDock store={store} onRetry={onRetry} />
+      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
+        <SystemStateDock store={store} onRetry={onRetry} sides={sides} />
       </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
@@ -52,7 +54,7 @@ const dock = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findAll((n) => h
 // edge; the sides take the port's logical start/end (LTR here, so start is left), never a physical Left/Right.
 describe('SystemStateDock — side insets (RA-5, RA-14)', () => {
   it('the dock pads each side by the inset on that side, so its banners clear a side navigation bar', async () => {
-    const tree = await mount(createWarmStore(), undefined, { ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    const tree = await mount(createWarmStore(), undefined, { start: 20, end: 48 });
     const st = flat(dock(tree));
     expect([st.paddingStart, st.paddingEnd]).toEqual([20, 48]);
     expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
