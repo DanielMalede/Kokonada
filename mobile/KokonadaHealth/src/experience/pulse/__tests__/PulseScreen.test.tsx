@@ -62,11 +62,11 @@ const allText = (tree: ReactTestRenderer.ReactTestRenderer) => texts(tree.toJSON
 const byLabel = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
   tree.root.findAll((n) => n.props.accessibilityLabel === label);
 
-async function render() {
+async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={metrics}>
         <PulseScreen />
       </SafeAreaProvider>,
     );
@@ -91,6 +91,20 @@ afterEach(() => {
   mockSyncCounts = null;
   mockFocusCb = null;
   jest.clearAllMocks();
+});
+
+// RA-5 (PR349_resilience_ship_90a2acb, UI-541): edge to edge on every API, so a landscape three-button
+// navigation bar sits on a side edge; the dashboard's content clears it on both sides.
+describe('PulseScreen — side insets (RA-5)', () => {
+  it('the content pads each side by space.xl plus the inset on that side', async () => {
+    const tree = await render({ ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    try {
+      const st = RN.StyleSheet.flatten(tree.root.findAllByType(RN.ScrollView)[0].props.contentContainerStyle);
+      expect([st.paddingLeft, st.paddingRight]).toEqual([space.xl + 20, space.xl + 48]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
 });
 
 describe('PulseScreen — sacred pipeline wiring (unchanged by the reskin)', () => {

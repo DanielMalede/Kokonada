@@ -274,7 +274,8 @@ export function PulseScreen() {
   const tileBasis: `${number}%` = oneCol ? '100%' : '48%';
 
   const scrollStyle = { backgroundColor: c.surface.base };
-  const contentStyle = { paddingHorizontal: space.xl, paddingTop: insets.top + space.xl, paddingBottom: space['3xl'] };
+  // The sides take the window's side insets too: a landscape three-button navigation bar sits on a side (RA-5).
+  const contentStyle = { paddingLeft: space.xl + insets.left, paddingRight: space.xl + insets.right, paddingTop: insets.top + space.xl, paddingBottom: space['3xl'] };
   const refreshControl = (
     <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.accent.glow} colors={[c.accent.glow]} />
   );
