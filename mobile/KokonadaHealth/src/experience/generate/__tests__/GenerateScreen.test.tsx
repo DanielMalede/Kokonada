@@ -5,6 +5,7 @@ import { AccessibilityInfo, Keyboard } from 'react-native';
 import { Provider } from 'react-redux';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
+import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { configureStore } from '@reduxjs/toolkit';
 import emotionReducer, { addTap, setActivity, setTextPrompt } from '../../../state/cold/emotionSlice';
 import { GenerateScreen } from '../GenerateScreen';
@@ -711,7 +712,17 @@ describe('GenerateScreen — ATTACK-6 EXTENDED: every subscription torn down on 
       return { remove: () => { kbRemoves += 1; } } as any;
     });
 
-    const tree = await mount('dark', makeStore(), makeSocket());
+    // A static inset provider, not SystemInsetsRoot, so every keyboard listener counted here is the screen's
+    // own (RA-6, PR349_resilience_ship_90a2acb: the root's pair would satisfy a weaker count).
+    jest.spyOn(RN, 'useColorScheme').mockReturnValue('dark');
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(
+        <SystemInsetsContext.Provider value={{ top: 0, bottom: 0, start: 0, end: 0, keyboard: 0 }}>
+          <Provider store={makeStore()}><GenerateScreen socket={makeSocket()} /></Provider>
+        </SystemInsetsContext.Provider>,
+      );
+    });
     await ReactTestRenderer.act(async () => { tree.unmount(); });
 
     for (const [name, c] of Object.entries(counts)) {
@@ -719,7 +730,7 @@ describe('GenerateScreen — ATTACK-6 EXTENDED: every subscription torn down on 
       expect(c.unsub).toBe(c.sub);               // …and every subscription cleaned up (${name})
       void name;
     }
-    expect(kbAdds).toBeGreaterThan(0);           // keyboard listeners were added
+    expect(kbAdds).toBe(2);                      // the screen's keyboardDidShow and keyboardDidHide listeners
     expect(kbRemoves).toBe(kbAdds);              // …and all removed
   });
 });
