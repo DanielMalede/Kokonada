@@ -97,3 +97,24 @@ describe('Link', () => {
     }
   });
 });
+
+// UI-new1 (the designer's G8 round 1 of #345, C06 and H08). On the API 35 emulator (React Native 0.88, Fabric) keyboard
+// focus re-rendered the Link, which re-created its label with a new style array; the paragraph was then redrawn without
+// its underline span and, in a row shrink-wrapped to the label's measured width, with the last word wrapped into a
+// clipped second line ("A sample" for "A sample link"), and stayed so after blur. Seen in
+// G8_captures/b53c100…/c06-investigation (the dump keeps "A sample link" at the same bounds; the grab draws "A sample").
+// The label is its own memoised element: focus, which only draws the ring, never re-renders it.
+describe('Link: focus never re-renders the label (UI-new1)', () => {
+  it('the label\'s element is the same before focus, while focused and after blur, and its words and underline are kept', () => {
+    const view = mount({ label: 'A sample link', script: 'latin', onPress: () => undefined });
+    const before = view.byId('.label').props;
+    view.focus();
+    expect(view.all('.focusRing')).toHaveLength(1);
+    expect(view.byId('.label').props).toBe(before);
+    view.blur();
+    expect(view.byId('.label').props).toBe(before);
+    expect(view.byId('.label').props.children).toBe('A sample link');
+    expect(StyleSheet.flatten(view.byId('.label').props.style).textDecorationLine).toBe('underline');
+    view.unmount();
+  });
+});
