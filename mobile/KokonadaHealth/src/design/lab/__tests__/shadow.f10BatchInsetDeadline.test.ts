@@ -3,13 +3,13 @@
 // view never reports under Jest, which is the state the deadline exists for.
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { BATCH_INSET_DEADLINE_MS } from '../design/lab/f10batch/BatchStage';
-import { batchSceneId } from '../design/lab/f10batch/batchIds';
-import { ProbeRegistry } from '../design/lab/probe/Probe';
-import { SCENES } from '../design/lab/scenes';
-import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../design/lab/scenes/FieldScene';
-jest.mock('@shopify/react-native-skia', () => require('../design/lab/__tests__/__fixtures__/skiaHeadless').skiaHeadless());
-jest.mock('../design/lab/f10batch/spotifyLogos', () => require('../design/lab/__tests__/__fixtures__/spotifyLogos').spotifyLogosFixture());
+import { BATCH_INSET_DEADLINE_MS } from '../f10batch/BatchStage';
+import { batchSceneId } from '../f10batch/batchIds';
+import { ProbeRegistry } from '../probe/Probe';
+import { SCENES } from '../scenes';
+import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../scenes/FieldScene';
+jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
+jest.mock('../f10batch/spotifyLogos', () => require('./__fixtures__/spotifyLogos').spotifyLogosFixture());
 
 const answered = (on: boolean) => ({ read: () => Promise.resolve(on), subscribe: () => () => {} });
 const PORTS = { reduceMotion: answered(false), powerSave: answered(false) };

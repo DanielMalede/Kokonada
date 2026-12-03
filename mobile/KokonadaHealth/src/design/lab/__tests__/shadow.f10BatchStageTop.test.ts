@@ -4,12 +4,12 @@
 // gives them once the native view has reported.
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { BatchStage } from '../design/lab/f10batch/BatchStage';
-import { batchSceneId } from '../design/lab/f10batch/batchIds';
-import { WindowInsetsContext } from '../design/lab/f10batch/windowInsets';
-import { ProbeRegistry } from '../design/lab/probe/Probe';
-import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../design/lab/scenes/FieldScene';
-jest.mock('@shopify/react-native-skia', () => require('../design/lab/__tests__/__fixtures__/skiaHeadless').skiaHeadless());
+import { BatchStage } from '../f10batch/BatchStage';
+import { batchSceneId } from '../f10batch/batchIds';
+import { WindowInsetsContext } from '../f10batch/windowInsets';
+import { ProbeRegistry } from '../probe/Probe';
+import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../scenes/FieldScene';
+jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
 
 const answered = (on: boolean) => ({ read: () => Promise.resolve(on), subscribe: () => () => {} });
 const PORTS = { reduceMotion: answered(false), powerSave: answered(false) };
