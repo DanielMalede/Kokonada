@@ -1,7 +1,11 @@
 // StatusMark (F10 group E): the notice glyph the chrome shares. The banner's and ErrorState's (P1 §3), the invalid line's
 // (P1 A.1 item 8), the sign-in-incomplete line's (A.1 item 2) and the AI line's (P10 §1 item 2).
 //
-//   · The info glyph of the icon set (DT-10) at an icon.* size, in a text ink: text.secondary by default, text.primary on
+//   · kind is a required closed union (the designer's ruling 2): B1 has one kind, notice, so B3 adds its variants (P9's
+//     health status, the outcome lines) without touching a call site. Any other kind fails closed: a development build
+//     throws, so the gap is seen at once, and a release build draws nothing, since the mark is decorative and the words
+//     beside it carry the state (R8; #334's RA-3).
+//   · The notice kind is the info glyph of the icon set (DT-10) at an icon.* size, in a text ink: text.secondary by default, text.primary on
 //     the invalid line. Never a state colour (R8): the words beside it carry the state.
 //   · Decorative: hidden from TalkBack and from touch.
 //   · Given the line beside it (a ui.* role and script), it is top-aligned to that line's first line by the type token and
@@ -11,11 +15,16 @@
 import React from 'react';
 import { View, useWindowDimensions } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
-import { Icon, type IconSize } from '../Icon/Icon.tsx';
+import { Icon, type IconName, type IconSize } from '../Icon/Icon.tsx';
 import { glyphOffset } from '../InlineNotice/actionLayout.ts';
 import type { TextScript, TypeRole } from '../Text/Text.tsx';
 
+/** The status a mark's shape carries. B1 has one; B3's G4 defines the others. */
+export type StatusMarkKind = 'notice';
+const GLYPH: Readonly<Record<StatusMarkKind, IconName>> = { notice: 'info' };
+
 export interface StatusMarkProps {
+  readonly kind: StatusMarkKind;
   readonly size: IconSize;
   readonly tone?: 'primary' | 'secondary';
   /** The words beside it, to align the glyph to their first line. */
@@ -23,9 +32,15 @@ export interface StatusMarkProps {
   readonly testID?: string;
 }
 
-export function StatusMark({ size, tone = 'secondary', line, testID = 'statusMark' }: StatusMarkProps) {
+export function StatusMark({ kind, size, tone = 'secondary', line, testID = 'statusMark' }: StatusMarkProps) {
+  // The hooks run first, so a kind that changes between renders never changes the hook order.
   const tokens = useTokens();
   const { fontScale } = useWindowDimensions();
+  const glyph = Object.prototype.hasOwnProperty.call(GLYPH, kind) ? GLYPH[kind] : undefined;
+  if (glyph === undefined) {
+    if (__DEV__) throw new Error(`StatusMark: unknown kind ${String(kind)}`);
+    return null;
+  }
   const side = tokens.base.icon[size];
   const marginTop = line === undefined ? undefined : glyphOffset(tokens.base.type.ui[line.role][line.script].lineHeight, fontScale, side);
   return (
@@ -36,7 +51,7 @@ export function StatusMark({ size, tone = 'secondary', line, testID = 'statusMar
       importantForAccessibility="no-hide-descendants"
       style={marginTop === undefined ? undefined : { marginTop }}
     >
-      <Icon name="info" size={size} tone={tone} testID={`${testID}.icon`} />
+      <Icon name={glyph} size={size} tone={tone} testID={`${testID}.icon`} />
     </View>
   );
 }

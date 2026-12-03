@@ -4,10 +4,13 @@
 //   · In the notice slot's flow, as wide as the column, at least row.min (56) tall. Ink only (DSN-020): notice.surface in a
 //     notice.border keyline at notice.radius, padded by notice.padding, as InlineNotice. Never a state colour, the alert
 //     role or a live region: the page's Announcer speaks each transition, politely, within the page's limits (P1 §6).
-//   · down: the notice glyph (StatusMark, icon.s, text.secondary) at the start, aligned to the first line; notice.iconGap;
-//     the title (ui.body, text.primary) and the body (ui.body, text.secondary) at flex 1; then "Try again", a text Button
-//     of at least target.min at the end. One banner for every cause (P1-N A).
-//   · reconnecting: ProgressText at the start (its own 400 ms delay and fade), no glyph and no action.
+//   · down: InlineNotice's anatomy at every font scale (P1 §3.1 items 1 to 3; the designer's 1b): the notice glyph
+//     (StatusMark, icon.s, text.secondary) at the start, aligned to the first line; notice.iconGap; the text column at
+//     flex 1, the title (ui.body, text.primary) then the body (ui.body, text.secondary); then spacing.3 and, under the text,
+//     an action row with "Try again", a text Button of at least target.min, at its end. Never beside the words: at font 2.0
+//     on 320 dp that left Hebrew about 110 dp. One banner for every cause (P1-N A).
+//   · reconnecting: ProgressText inline at the start (1k): no delay, no fade and no announcement of its own; the banner's
+//     entry fade carries the words and the page's Announcer speaks the transition once. No glyph and no action.
 //   · backOnline: the caller's words, no action.
 //   · It mirrors with the page: in RTL the glyph is on the right and the action on the left (P1 §3).
 //   · Presentational only: which state shows, the hold, the 5 s announcement cap and the storm cap are the page's
@@ -62,11 +65,11 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
       ]}
     >
       {props.state === 'reconnecting' ? (
-        <ProgressText label={props.label} script={script} tier={tier} align="start" testID={`${testID}.progress`} />
+        <ProgressText label={props.label} script={script} tier={tier} align="start" inline testID={`${testID}.progress`} />
       ) : (
         <View testID={`${testID}.row`} style={styles.row}>
-          {props.state === 'down' && <StatusMark size="s" line={{ role: 'body', script }} testID={`${testID}.glyph`} />}
-          <View style={[styles.column, props.state === 'down' ? { marginStart: notice.iconGap } : null]}>
+          {props.state === 'down' && <StatusMark kind="notice" size="s" line={{ role: 'body', script }} testID={`${testID}.glyph`} />}
+          <View testID={`${testID}.column`} style={[styles.column, props.state === 'down' ? { marginStart: notice.iconGap } : null]}>
             <Text role="body" script={script} testID={`${testID}.title`}>
               {props.state === 'down' ? props.title : props.label}
             </Text>
@@ -75,12 +78,12 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
                 {props.body}
               </Text>
             )}
+            {props.state === 'down' && (
+              <View testID={`${testID}.actions`} style={[styles.actions, { marginTop: tokens.base.spacing['3'] }]}>
+                <Button variant="text" label={props.retry.label} onPress={props.retry.onPress} script={script} tier={tier} testID={`${testID}.retry`} />
+              </View>
+            )}
           </View>
-          {props.state === 'down' && (
-            <View style={[styles.action, { marginStart: tokens.base.spacing['3'] }]}>
-              <Button variant="text" label={props.retry.label} onPress={props.retry.onPress} script={script} tier={tier} testID={`${testID}.retry`} />
-            </View>
-          )}
         </View>
       )}
     </View>
@@ -91,5 +94,6 @@ const styles = StyleSheet.create({
   box: { alignSelf: 'stretch', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'flex-start' },
   column: { flex: 1 },
-  action: { alignSelf: 'center' },
+  // The end of the row: the right in LTR, the left under RTL (P1 §3: "the action on the left").
+  actions: { flexDirection: 'row', justifyContent: 'flex-end' },
 });
