@@ -11,7 +11,7 @@ import { Button, type ButtonProps } from '../Button.tsx';
 //   · secondary: no fill, a button.keyline keyline (P1 A.4 item 6, Close);
 //   · text: no fill and no keyline (P10 §1 item 1, Skip).
 // ink and secondary are as wide as their column, at least cta.height tall at cta.radius (one CTA radius, UI-337), ui.cta;
-// text is its label's width, at least target.min each way, ui.body. Heights are minimums (R6), labels never capped. No
+// text is its label's width, at least target.min each way (cta.height under height 'cta'), ui.label (ruling 6.1). Heights are minimums (R6), labels never capped. No
 // disabled state (R9) and no spinner (R5): busy ignores presses and tells TalkBack, with no visual change. A press scales
 // it to cta.pressScale over motion.press, and not at all at the still tier. Focus by keyboard or D-pad draws the ring.
 
@@ -23,20 +23,21 @@ const T = DIRECTIONS.abyss;
 const base = (p: Partial<ButtonProps> = {}): ButtonProps => ({ label: 'Continue', variant: 'ink', script: 'latin', tier: 'full', onPress: jest.fn(), ...p });
 
 function mount(props: ButtonProps, face: Face = 'dark') {
+  const tree = (p: ButtonProps) => (
+    <DirectionProvider direction="abyss" face={face}>
+      <Button {...p} />
+    </DirectionProvider>
+  );
   let r!: ReactTestRenderer.ReactTestRenderer;
   act(() => {
-    r = ReactTestRenderer.create(
-      <DirectionProvider direction="abyss" face={face}>
-        <Button {...props} />
-      </DirectionProvider>,
-    );
+    r = ReactTestRenderer.create(tree(props));
   });
   const id = props.testID ?? 'button';
   const byId = (sub: string) => r.root.find((n) => isHost(n) && n.props.testID === `${id}${sub}`);
   const all = (sub: string) => r.root.findAll((n) => isHost(n) && n.props.testID === `${id}${sub}`);
   const pressable = () => r.root.find((n) => !isHost(n) && n.props.testID === id && typeof n.props.onPress === 'function');
   const call = (name: string) => act(() => pressable().props[name]());
-  return { r, byId, all, call, unmount: () => act(() => r.unmount()) };
+  return { r, byId, all, call, update: (p: ButtonProps) => act(() => r.update(tree(p))), unmount: () => act(() => r.unmount()) };
 }
 
 afterEach(() => jest.restoreAllMocks());
@@ -60,13 +61,29 @@ describe('Button: the variants', () => {
     view.unmount();
   });
 
-  it.each(['dark', 'light'] as const)('%s text: no fill and no keyline, its label’s own width, at least target.min each way, ui.body in text.primary', (face) => {
+  it.each(['dark', 'light'] as const)('%s text: no fill and no keyline, its label’s own width, at least target.min each way, ui.label (weight 500) in text.primary (ruling 6.1)', (face) => {
     const view = mount(base({ variant: 'text', label: 'Skip', script: 'hebrew' }), face);
     const s = flat(view.byId(''));
     expect(s).toMatchObject({ alignSelf: 'flex-start', minHeight: BASE.target.min, minWidth: BASE.target.min });
     expect([s.backgroundColor, s.borderWidth]).toEqual([undefined, undefined]);
-    const t = BASE.type.ui.body.hebrew;
+    const t = BASE.type.ui.label.hebrew;
+    expect(t.weight).toBe(500);
     expect(flat(view.byId('.label'))).toMatchObject({ ...fontFace(BASE.type.face.ui, t.weight), fontSize: t.size, lineHeight: t.lineHeight, color: T.color[face].text.primary.hex });
+    view.unmount();
+  });
+
+  it('text at height cta: at least base.cta.height (56) tall, still its label’s own width (ruling 4); target is the default', () => {
+    for (const [height, want] of [[undefined, BASE.target.min], ['target', BASE.target.min], ['cta', BASE.cta.height]] as const) {
+      const view = mount(base({ variant: 'text', label: 'Close', height }));
+      expect([height, flat(view.byId(''))]).toEqual([height, expect.objectContaining({ alignSelf: 'flex-start', minHeight: want, minWidth: BASE.target.min })]);
+      view.unmount();
+    }
+    expect(BASE.cta.height).toBe(56);
+  });
+
+  it.each(['ink', 'secondary'] as const)('%s ignores height: it is always at least cta.height', (variant) => {
+    const view = mount(base({ variant, height: 'target' }));
+    expect(flat(view.byId('')).minHeight).toBe(BASE.cta.height);
     view.unmount();
   });
 
@@ -105,19 +122,46 @@ describe('Button: behaviour', () => {
     view.unmount();
   });
 
-  it('a press scales it to cta.pressScale over motion.press and back; at the still tier it does not move', () => {
+  it('a press scales it to cta.pressScale over motion.press and back', () => {
     const timing = jest.spyOn(Animated, 'timing');
     const full = mount(base());
     full.call('onPressIn');
     full.call('onPressOut');
     expect(timing.mock.calls.map(([, c]) => [c.toValue, c.duration])).toEqual([[T.cta.pressScale, BASE.motion.press.duration], [1, BASE.motion.press.duration]]);
     full.unmount();
-    timing.mockClear();
+  });
+
+  it('UI-430: at the still tier a press does not shrink it, and release returns the scale to 1 at once (duration 0)', () => {
+    const timing = jest.spyOn(Animated, 'timing');
     const still = mount(base({ tier: 'still' }));
     still.call('onPressIn');
-    still.call('onPressOut');
     expect(timing).not.toHaveBeenCalled();
+    still.call('onPressOut');
+    expect(timing.mock.calls.map(([, c]) => [c.toValue, c.duration])).toEqual([[1, 0]]);
     still.unmount();
+  });
+
+  it('UI-430: while busy a press does not shrink it, and release still returns the scale to 1', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    const busy = mount(base({ busy: true }));
+    busy.call('onPressIn');
+    expect(timing).not.toHaveBeenCalled();
+    busy.call('onPressOut');
+    expect(timing.mock.calls.map(([, c]) => [c.toValue, c.duration])).toEqual([[1, BASE.motion.press.duration]]);
+    busy.unmount();
+  });
+
+  it('UI-430: a press that began before the tier went still, or before the latch, is still released back to 1', () => {
+    for (const [after, duration] of [[{ tier: 'still' as const }, 0], [{ busy: true }, BASE.motion.press.duration]] as const) {
+      const timing = jest.spyOn(Animated, 'timing');
+      const view = mount(base());
+      view.call('onPressIn');
+      view.update(base(after));
+      view.call('onPressOut');
+      expect([after, timing.mock.calls.map(([, c]) => [c.toValue, c.duration])]).toEqual([after, [[T.cta.pressScale, BASE.motion.press.duration], [1, duration]]]);
+      view.unmount();
+      jest.restoreAllMocks();
+    }
   });
 
   it.each(['ink', 'secondary', 'text'] as const)('%s: keyboard or D-pad focus draws the ring around its shape, blur removes it', (variant) => {

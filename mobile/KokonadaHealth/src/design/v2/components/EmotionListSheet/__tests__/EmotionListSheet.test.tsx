@@ -62,6 +62,9 @@ describe('EmotionListSheet', () => {
     const view = mount(OPEN());
     const title = view.byId('.title');
     expect([title.props.children, title.props.accessibilityRole]).toEqual(['LIST-TITLE', 'header']);
+    // The focus waits for Android to show the Modal's window (RA-12); the jest mock never fires onShow, so fire it here.
+    expect(send.mock.calls.map((c) => c[1])).toEqual([]);
+    act(() => view.r.root.findByType(Modal).props.onShow());
     expect(send.mock.calls.map((c) => c[1])).toEqual(['focus']);
     view.unmount();
   });
@@ -115,6 +118,7 @@ describe('EmotionListSheet', () => {
     act(() => {
       r = ReactTestRenderer.create(tree(true));
     });
+    act(() => r.root.findByType(Modal).props.onShow()); // the window is shown (RA-12); it stays up through the fade-out
     act(() => r.update(tree(false))); // still mounted: the native-driver fade-out never ends under jest
     send.mockClear();
     act(() => r.update(tree(true)));
