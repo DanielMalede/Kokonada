@@ -17,6 +17,8 @@ class KokonadaTextView(context: Context) : ReactTextView(context) {
   override fun onDraw(canvas: Canvas) {
     if (layout == null && spanned != null && width > 0 && height > 0) {
       // Without forceLayout, measure may serve its cache for unchanged specs and never rebuild the layout.
+      // Not through TextView.onPreDraw: it would also scroll the text into view (bringTextIntoView). measure
+      // itself may register the pre-draw listener (movable or overflowing text), exactly as Fabric's mount does.
       forceLayout()
       measure(
         MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),

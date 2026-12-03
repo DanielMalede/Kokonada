@@ -7,10 +7,14 @@ import com.facebook.react.internal.featureflags.ReactNativeFeatureFlags
 import com.facebook.react.uimanager.ViewManager
 
 /**
- * Registers KokonadaTextViewManager as "RCTText". The bridgeless resolver asks the on-demand packages in list
+ * Registers the app's text view under RN's text names. The bridgeless resolver asks the on-demand packages in list
  * order and keeps the first non-null answer, so this package sits at index 0 of MainApplication's list, ahead of
- * MainReactPackage. When RN's prepared-layout text is on, its view is a ViewGroup with no TextView layout to drop,
- * so this package answers nothing and RN's own manager serves.
+ * MainReactPackage.
+ *
+ * While enablePreparedTextLayout is off (RN's default), Text and selectable Text both mount "RCTText", and this
+ * package answers it. While the flag is on, "RCTText" becomes RN's PreparedLayoutTextView, a ViewGroup with no
+ * TextView layout to drop, so RN's own manager serves it; but selectable Text then mounts "RCTSelectableText",
+ * still a ReactTextView with the defect, and this package answers that instead.
  */
 class KokonadaTextPackage : ReactPackage, ViewManagerOnDemandReactPackage {
 
@@ -20,15 +24,18 @@ class KokonadaTextPackage : ReactPackage, ViewManagerOnDemandReactPackage {
   ): List<ViewManager<in Nothing, in Nothing>> = emptyList()
 
   override fun getViewManagerNames(reactContext: ReactApplicationContext): Collection<String> =
-    if (preparedTextLayout()) emptyList() else listOf(RCT_TEXT)
+    if (preparedTextLayout()) listOf(KokonadaSelectableTextViewManager.REACT_CLASS) else listOf(RCT_TEXT)
 
   override fun createViewManager(
     reactContext: ReactApplicationContext,
     viewManagerName: String,
-  ): ViewManager<in Nothing, in Nothing>? {
-    if (viewManagerName != RCT_TEXT || preparedTextLayout()) return null
-    return KokonadaTextViewManager()
-  }
+  ): ViewManager<in Nothing, in Nothing>? =
+    when {
+      viewManagerName == RCT_TEXT && !preparedTextLayout() -> KokonadaTextViewManager()
+      viewManagerName == KokonadaSelectableTextViewManager.REACT_CLASS && preparedTextLayout() ->
+        KokonadaSelectableTextViewManager()
+      else -> null
+    }
 
   private fun preparedTextLayout(): Boolean = ReactNativeFeatureFlags.enablePreparedTextLayout()
 
