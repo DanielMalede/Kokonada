@@ -238,4 +238,40 @@ describe('the OPS-587 purge plan counts, read from the runbook (#344 RA-1)', () 
     ]);
     expect(await UnclassifiedTrack.collection.countDocuments(filter(blocks, 'X1'))).toBe(2);
   });
+
+  // own:ops587-plan-c7: the run stopped at A0 on 2026-12-03 because production's MONGO_DB_NAME is
+  // `test`. The amended C-7 names PROD_DB = `test` and rests on the boot guard: a production process
+  // with MONGO_DB_NAME set boots only when its connection's name equals it.
+  it('C-7 names PROD_DB = `test` and ties it to production through the boot guard and the deploy log', () => {
+    const text = fs.readFileSync(RUNBOOK, 'utf8');
+    const lines = text.split(/\r?\n/);
+    const c7 = lines.find((l) => l.startsWith('| C-7 |'));
+    expect(c7).toBeDefined();
+    expect(c7).toContain('`PROD_DB` is `test`. ');
+    expect(c7).toContain('assertDbName');
+    expect(c7).toContain('`MongoDB connected [db=test]`');
+    expect(c7).toContain('Stop if `MONGO_DB_NAME` is not `test`, if that log line is missing or names another database');
+    // #346 RA-1: the cluster tie compares Railway's MONGO_URI host with the MCP's host (C-8).
+    expect(c7).toMatch(/if the host in `MONGO_URI` differs from the MCP's host/);
+    expect(text).not.toContain('If `PROD_DB` is `test` or empty, stop.');
+    const step3 = lines.find((l) => l.startsWith('3. **Variables** tab'));
+    expect(step3).toContain('`MongoDB connected`');
+    expect(step3).toContain('the host in `MONGO_URI`');
+    expect(step3).toContain('Never paste the URI.');
+
+    const { assertDbName } = require('../app/config/db');
+    const saved = { NODE_ENV: process.env.NODE_ENV, MONGO_DB_NAME: process.env.MONGO_DB_NAME };
+    try {
+      process.env.NODE_ENV = 'production';
+      process.env.MONGO_DB_NAME = 'test';
+      expect(() => assertDbName('test')).not.toThrow();
+      expect(() => assertDbName('kokonada')).toThrow(/does not match/);
+      delete process.env.MONGO_DB_NAME;
+      expect(() => assertDbName('test')).toThrow(/default 'test' database/);
+    } finally {
+      for (const [k, v] of Object.entries(saved)) {
+        if (v === undefined) delete process.env[k]; else process.env[k] = v;
+      }
+    }
+  });
 });
