@@ -43,7 +43,7 @@ export function Link({ label, script, onPress, accessibilityHint, testID = 'link
   );
 }
 
-const LinkLabel = React.memo(function LinkLabel({ label, script, testID }: { readonly label: string; readonly script: TextScript; readonly testID: string }) {
+const LinkLabel = React.memo(function LinkLabelText({ label, script, testID }: { readonly label: string; readonly script: TextScript; readonly testID: string }) {
   const tokens = useTokens();
   return (
     <Text testID={testID} style={[textAlignStyles.start, textStyle(tokens, 'body', script, 'primary'), styles.underline]}>
