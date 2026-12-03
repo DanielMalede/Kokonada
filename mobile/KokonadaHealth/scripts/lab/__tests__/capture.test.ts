@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { capture, checkBuild, movingReason, Refused, renderFacts, SETTLE_GRABS_MAX, surfaceProblem, surfaceRule, tierProblem, validatePlan, witnessInsetsFromReady, witnessProblems, witnessSampleProblems } from '../capture.mjs';
+import { capture, checkBuild, movingReason, Refused, renderFacts, SETTLE_GRABS_MAX, stageProblem, surfaceProblem, surfaceRule, tierProblem, validatePlan, witnessInsetsFromReady, witnessProblems, witnessSampleProblems } from '../capture.mjs';
 import { STORM_SCENE_SPECS } from '../../../src/design/lab/storm/stormScenes';
 import { witnessLayout } from '../../../src/design/lab/witness/witnessLayout';
 import { witnessProbeProblems } from '../../../src/design/lab/witness/witnessProbes';
@@ -1740,5 +1740,32 @@ describe('UI-527: a launch that outlasts READY\'s wait fails the run, never the 
     expect(manifest.outcome).toBe('failed');
     expect(manifest.failure).toMatch(/am start timed out/);
     expect(w.device.state()).toEqual(w.before);
+  });
+});
+
+// UI-483 (#345, API 30 and 34): the lab's window is edge to edge only where Android enforces it (API 35 and up for target
+// SDK 35+; android/gradle.properties sets edgeToEdgeEnabled=false). Below that the window is fitted between the status
+// and navigation bars, so READY's stage (measured from the React root) is the app region, not the screen: 1080 × 2211 on
+// API 30 (bars 63 and 126 px), 1080 × 2209 on API 34 (128 and 63). The stage must fill one of the two, at the origin.
+describe('UI-483: the stage fills the screen (edge to edge) or the app region between the bars (a fitted window)', () => {
+  const ready = (width: number, height: number, x = 0, y = 0) => ({ probes: { stage: { px: { x, y, width, height } } } });
+  const screenRect = { width: 1080, height: 2400 };
+  const api30 = { x: 0, y: 63, width: 1080, height: 2211 };
+  const api34 = { x: 0, y: 128, width: 1080, height: 2209 };
+
+  it.each([
+    ['edge to edge (API 35, 36)', ready(1079.9999656677246, 2400), api34],
+    ['fitted between a 3-button bar and the status bar (API 30)', ready(1079.9999656677246, 2210.9999771118164), api30],
+    ['fitted between a gesture bar and the status bar (API 34)', ready(1079.9999656677246, 2208.999984741211), api34],
+  ])('%s: no problem', (_label, r, region) => {
+    expect(stageProblem(r, screenRect, region)).toBeNull();
+  });
+
+  it.each([
+    ['offset by the status bar', ready(1080, 2211, 0, 63), api30],
+    ['the app region\'s height but another screen\'s bars', ready(1080, 2211), api34],
+    ['half the width', ready(540, 2400), api34],
+  ])('%s: refused, naming both sizes it may be', (_label, r, region) => {
+    expect(stageProblem(r, screenRect, region)).toMatch(/is not the app window 0,0 1080x2400 nor the app region 0,0 1080x22\d\d within 1 px/);
   });
 });

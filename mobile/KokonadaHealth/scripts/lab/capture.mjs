@@ -347,15 +347,21 @@ export function regionDifference(a, b, region) {
 // window the whole screen; a pixel absorbs the layout's rounding to the pixel grid.
 const STAGE_TOLERANCE_PX = 1;
 
-/** Why READY's stage is not the app window, or null. */
-export function stageProblem(ready, screen) {
+/**
+ * Why READY's stage is not the app window, or null. The stage is measured from the React root, which fills the screen
+ * where the window is edge to edge (API 35 and up for target SDK 35+) and the app region between the bars where it is
+ * fitted (API 30 and 34: android/gradle.properties sets edgeToEdgeEnabled=false; UI-483). Either, at the origin.
+ */
+export function stageProblem(ready, screen, region = null) {
   const px = ready.probes?.stage?.px;
   if (!isObject(px) || ![px.x, px.y, px.width, px.height].every((v) => typeof v === 'number' && Number.isFinite(v))) {
     return 'READY has no stage rect: the scene\'s layout cannot be checked against the app window (UI-216)';
   }
-  const off = Math.max(Math.abs(px.x), Math.abs(px.y), Math.abs(px.width - screen.width), Math.abs(px.height - screen.height));
-  if (off <= STAGE_TOLERANCE_PX) return null;
-  return `READY's stage ${px.x},${px.y} ${px.width}x${px.height} px is not the app window 0,0 ${screen.width}x${screen.height} within ${STAGE_TOLERANCE_PX} px: the scene's layout would be offset (UI-216)`;
+  const off = (size) => Math.max(Math.abs(px.x), Math.abs(px.y), Math.abs(px.width - size.width), Math.abs(px.height - size.height));
+  if (off(screen) <= STAGE_TOLERANCE_PX) return null;
+  if (region && off(region) <= STAGE_TOLERANCE_PX) return null;
+  const nor = region ? ` nor the app region 0,0 ${region.width}x${region.height}` : '';
+  return `READY's stage ${px.x},${px.y} ${px.width}x${px.height} px is not the app window 0,0 ${screen.width}x${screen.height}${nor} within ${STAGE_TOLERANCE_PX} px: the scene's layout would be offset (UI-216)`;
 }
 
 // ---- the witness row check (the designer's witness BLOCK, 2026-11-15; the witness developer's spec) ------------------
@@ -652,7 +658,7 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
     }
     // UI-225: an ERROR the lab sent after READY (a fallback that landed after it) makes the grabs a picture of nothing READY named.
     await judgeLines({ adb, lab, token: `${run}-grabs`, shot, plan, signal });
-    const stage = stageProblem(payload, screen);
+    const stage = stageProblem(payload, screen, region);
     if (stage) throw new Error(`${shot.id}: ${stage}`);
     if (shot.scene.startsWith('witness.')) {
       const seen = witnessProblems({ face: shot.expect.face, ready: payload, region, witness });
