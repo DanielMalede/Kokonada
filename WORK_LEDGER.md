@@ -79,7 +79,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:rn-text-underline` (own)
 - title: Fix the RN 0.88 underline loss (UI-573, UI-529): app-level KokonadaTextView registered as RCTText through an on-demand ReactPackage first in MainApplication (architect option B2)
 - branch: `fix/rn-text-underline`
-- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `TASKS.md`
+- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-03
