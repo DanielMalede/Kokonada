@@ -24,6 +24,8 @@ jest.mock('../app/services/features/featureService', () => ({ enqueueHydration: 
 jest.mock('../app/services/discovery/corpusIngest', () => ({ ingestLibrary: jest.fn(async () => ({})) }));
 
 const fs = require('fs');
+const http = require('http');
+const https = require('https');
 const path = require('path');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
@@ -45,8 +47,12 @@ function runbookFilters(text = fs.readFileSync(RUNBOOK, 'utf8')) {
 }
 function filter(blocks, id, tr = new Date()) {
   if (!(id in blocks)) throw new Error(`the runbook has no filter block ${id}`);
-  return EJSON.parse(blocks[id].replace(/<T_r>/g, tr.toISOString()), { relaxed: false });
+  return EJSON.parse(blocks[id].replace(/<T_r>/g, trText(tr)), { relaxed: false });
 }
+// The runbook's T_r text (#344 RA-13): YYYY-MM-DDTHH:MM:00Z, the minute and nothing finer.
+function trText(tr) { return `${tr.toISOString().slice(0, 16)}:00Z`; }
+const TR_FORMAT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00Z$/;
+const EXPECTED_IDS = ['E1', 'I1', 'L1', 'L2', 'P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P6a', 'P6b', 'P7a', 'P7b', 'P8', 'U1', 'U2', 'U3', 'X1'];
 
 const PROFILE_IDS = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P6a', 'P6b', 'P7a', 'P7b', 'E1', 'L1', 'L2'];
 async function counts(blocks, tr) {
@@ -73,6 +79,12 @@ afterAll(async () => {
 beforeEach(async () => {
   await Promise.all([User.deleteMany({}), MusicProfile.deleteMany({}), UnclassifiedTrack.deleteMany({})]);
   for (const m of ['log', 'info', 'warn']) jest.spyOn(console, m).mockImplementation(() => {});
+  // No network egress from this test (#344): every HTTP(S) request and fetch throws. The in-memory
+  // mongod is reached over the driver's own sockets, which these do not touch; it is started in
+  // beforeAll, before this guard, so its first-run binary download is not blocked.
+  const refuse = () => { throw new Error('network egress is refused in shadow.ops587PurgeCounts'); };
+  for (const mod of [http, https]) for (const fn of ['request', 'get']) jest.spyOn(mod, fn).mockImplementation(refuse);
+  if (typeof globalThis.fetch === 'function') jest.spyOn(globalThis, 'fetch').mockImplementation(async () => refuse());
 });
 afterEach(() => jest.restoreAllMocks());
 
@@ -129,6 +141,10 @@ describe('the OPS-587 purge plan counts, read from the runbook (#344 RA-1)', () 
     const user = await spotifyLinkedUser();
     await buildProfile(String(user._id), user);
     const tr = trOf(new Date(Date.now() + 10 * 60000)); // the next tap, 10 minutes after this rebuild
+    // The substituted text is exactly the format the runbook states.
+    expect(fs.readFileSync(RUNBOOK, 'utf8')).toContain('written `YYYY-MM-DDTHH:MM:00Z`');
+    expect(trText(tr)).toMatch(TR_FORMAT);
+    expect(blocks.P8.replace(/<T_r>/g, trText(tr))).toContain(`"$date": "${trText(tr)}"`);
     const c = await counts(blocks, tr);
     expect(c).toMatchObject({ P1: 1, P8: 0, E1: 1, L1: 1, L2: 1 });
   });
@@ -150,11 +166,11 @@ describe('the OPS-587 purge plan counts, read from the runbook (#344 RA-1)', () 
     const blocks = runbookFilters();
     expect(filter(blocks, 'P2')).toEqual(EJSON.parse(EJSON.stringify(spotifyDerivedProfileSelector(), { relaxed: false }), { relaxed: false }));
     const rows = [
-      { id: 'a', provider: ' ' },
+      { id: 'a', provider: '\u00a0' },
       { id: 'b', provider: 'SPOTIFY' },
       { id: 'c', provider: 'youtube_music', uri: ' Spotify:track:x' },
       { id: 'd' },
-      { id: 'e', provider: 'youtube_music', canonicalKey: ' spotify:x' },
+      { id: 'e', provider: 'youtube_music', canonicalKey: '\u00a0spotify:x' },
     ];
     for (const row of rows) {
       expect({ row: row.id, js: isSpotifyDerivedLibraryRow(row) }).toEqual({ row: row.id, js: true });
@@ -178,11 +194,45 @@ describe('the OPS-587 purge plan counts, read from the runbook (#344 RA-1)', () 
     expect(await User.collection.countDocuments(filter(blocks, 'U2'))).toBe(0);
   });
 
+  it('the network guard refuses HTTP(S) and fetch inside a test', async () => {
+    expect(() => https.get('https://example.test/')).toThrow(/network egress is refused/);
+    expect(() => http.request('http://example.test/')).toThrow(/network egress is refused/);
+    if (typeof globalThis.fetch === 'function') await expect(globalThis.fetch('https://example.test/')).rejects.toThrow(/network egress is refused/);
+  });
+
+  it('every json fence is a labelled block, each ID once, and the IDs are the expected set (#344 RA-11)', () => {
+    const text = fs.readFileSync(RUNBOOK, 'utf8');
+    const ids = [...text.matchAll(/```json ([A-Z][A-Za-z0-9]*)\r?\n/g)].map((m) => m[1]);
+    const fences = text.split(/\r?\n/).filter((l) => /^```\s*json/i.test(l)).length;
+    expect(fences).toBe(ids.length);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect([...ids].sort()).toEqual([...EXPECTED_IDS].sort());
+    expect(Object.keys(runbookFilters()).sort()).toEqual([...EXPECTED_IDS].sort());
+  });
+
+  it('P6, P6a, P6b, P7b and U3 each read 1 on their own seed (#344 RA-12)', async () => {
+    const blocks = runbookFilters();
+    const count = (id) => MusicProfile.collection.countDocuments(filter(blocks, id));
+    const uid = new mongoose.Types.ObjectId();
+    await MusicProfile.collection.insertOne({ userId: uid, library: [], topGenres: ['indie'], knownArtistIds: [] });
+    expect({ P6: await count('P6'), P6a: await count('P6a'), P6b: await count('P6b') }).toEqual({ P6: 1, P6a: 1, P6b: 0 });
+    await MusicProfile.collection.updateOne({ userId: uid }, { $set: { library: [{ id: 'y', provider: 'youtube_music', uri: 'youtube:v' }] } });
+    expect({ P6: await count('P6'), P6a: await count('P6a'), P6b: await count('P6b'), P7b: await count('P7b') }).toEqual({ P6: 1, P6a: 0, P6b: 1, P7b: 0 });
+    await MusicProfile.collection.updateOne({ userId: uid }, { $set: { instrumentalness: 0.3 } });
+    expect(await count('P7b')).toBe(1);
+
+    const user = await spotifyLinkedUser();
+    expect(await User.collection.countDocuments(filter(blocks, 'U3'))).toBe(0);
+    user.setToken('youtubeMusicToken', { accessToken: 'yt', refreshToken: 'yr', expiresAt: Date.now() + 3600e3 });
+    await user.save();
+    expect(await User.collection.countDocuments(filter(blocks, 'U3'))).toBe(1);
+  });
+
   it('X1 mirrors P5 over track.*', async () => {
     const blocks = runbookFilters();
     const uid = new mongoose.Types.ObjectId();
     await UnclassifiedTrack.collection.insertMany([
-      { userId: uid, track: { id: 'a', provider: ' ' } },
+      { userId: uid, track: { id: 'a', provider: '\u00a0' } },
       { userId: uid, track: { id: 'b', provider: 'youtube_music', recordingKey: 'SPOTIFY:x' } },
       { userId: uid, track: { id: 'y', provider: 'youtube_music', uri: 'youtube:v' } },
     ]);

@@ -32,7 +32,7 @@ This plan removes them. Its evidence closes OPS-587 part (b).
 | C-5 | No deploy during the run. | No merge to `main` from S1 until S5 ends, because a merge deploys. The owner sees no deploy in progress at S1. |
 | C-6 | The pre-deploy caches have expired. | **Pause & Guide 1, steps 1 to 4.** The owner reads `SELECTION_POOL_TTL_S` in Railway. The session never reads it. The run starts no earlier than `T_d` + max(12 h, `SELECTION_POOL_TTL_S`). By then every Redis entry built from the raw profile has expired: the pool partitions (`candidatePool.js:26`, 12 h when the variable is unset), `disc:bio:` (`discoveryCache.js:34`, 6 h) and the shadow buffers (`shadowBufferRepo.js:10`, 30 min). The evidence records the value and the start time. |
 | C-7 | The production database, named. | The repository does not hold the name. `backend/app/config/db.js:7-22` takes it from `MONGO_URI` or `MONGO_DB_NAME`, and both are set only in Railway. **Pause & Guide 1, step 3:** the owner reads `MONGO_DB_NAME` (a database name, not a secret) and gives it in his own words. In this file it is called `PROD_DB`. Every count names `database: PROD_DB` and its collection. If `PROD_DB` is `test` or empty, stop. |
-| C-8 | The MongoDB MCP is read-only from S1 to S5. | **Pause & Guide 2.** The session starts S1 only after the owner says which of the two ways below is in force, and the evidence line records it (`read-only: flag` or `read-only: atlas-user`). |
+| C-8 | The MongoDB MCP is read-only from S1 to S5. | **Pause & Guide 2.** The session starts S1 only after the owner says which of the two ways below is in force, and, under either way, confirms in his own words that the MCP connection's host is the production Atlas cluster (the read-only switch alone ties nothing to production, SA344-7). The evidence line records the way (`read-only: flag` or `read-only: atlas-user`) and `host confirmed: <his words>`. |
 
 ### Pause & Guide 1 — the owner reads three values in Railway (read only)
 
@@ -47,13 +47,15 @@ This plan removes them. Its evidence closes OPS-587 part (b).
 1. Open the MongoDB MCP server's configuration in the agent's settings (the `mongodb` plugin entry).
 2. Add the environment variable `MDB_MCP_READ_ONLY` with the value `true` (or add the `--readOnly` argument to its command line).
 3. Restart the session, so the MCP starts again with the flag.
-4. The session lists its MongoDB tools and confirms that no write tool (`insert-many`, `update-many`, `delete-many`, `drop-collection`, `drop-database`, `create-index`, `rename-collection`, `create-collection`) is offered. Reply "DONE".
+4. The session lists its MongoDB tools and confirms that no write tool (`insert-many`, `update-many`, `delete-many`, `drop-collection`, `drop-database`, `create-index`, `rename-collection`, `create-collection`) is offered.
+5. In Atlas, open the project's cluster and its **Connect** dialog. Compare its host with the host of the connection string the MCP's configuration uses, read on screen and never pasted. Tell the session, in your own words, that the MCP's host is the production cluster. Optionally, also confirm that the app build on your phone targets the production API. Reply "DONE".
 
 **Way B, a read-only Atlas user (`read-only: atlas-user`):**
 1. In Atlas, open the project, then **Database Access**, then **Add New Database User**.
-2. Choose password authentication, and choose a temporary user name. Under **Built-in Role**, choose **Only read any database**, or under **Specific Privileges** choose `read` on `PROD_DB`. Set **Temporary User** to expire in 7 days.
-3. Put that user's connection string into the MCP's configuration in place of the current one. Never paste it into the chat. Then restart the session.
-4. After S5, delete the temporary user in **Database Access**. Reply "DONE".
+2. Choose password authentication, and choose a temporary user name. Under **Specific Privileges**, grant only `read` on `PROD_DB`, and nothing else: no built-in role, and no right on any other database. Set **Temporary User** to expire in 7 days.
+3. Put that user's connection string only into the user-level configuration of the MongoDB plugin, outside every repository, in place of the current one. Never put it into a tracked file such as `.mcp.json`, and never paste it into the chat. Then restart the session.
+4. Tell the session, in your own words, that the host in that connection string is the production Atlas cluster (the host shown in the cluster's **Connect** dialog). Optionally, also confirm that the app build on your phone targets the production API.
+5. After S5, delete the temporary user in **Database Access**. Reply "DONE".
 
 ## 2. The pre-check (S1, read only)
 
@@ -306,7 +308,7 @@ At S1:
 ## 3. The Reconnect (S2, the owner on his phone)
 
 **The control, just before the tap.**
-1. The session takes the current UTC time, floors it to the minute, and subtracts 2 minutes. That is `T_r`. Record it.
+1. The session takes the current UTC time, floors it to the minute, and subtracts 2 minutes. That is `T_r`, written `YYYY-MM-DDTHH:MM:00Z` (for example `2026-12-05T09:41:00Z`), and that exact text replaces `<T_r>` in P8. Record it.
 2. Count P8 with that `T_r`. It must read 0 (the negative control). Then the owner taps.
 
 **What the owner does.** In the app: Profile, then the Spotify row, then **Reconnect** (`ProfileScreen.tsx:107-112,327`). Spotify's OAuth runs again in place.
@@ -441,11 +443,13 @@ Any difference from the column is a STOP at **A5**. The purge is not recorded as
 
 It carries no `T_r`, no U or I1 values and no time of the owner's own actions. Those would show, on a public repository, that he has Spotify linked and when he used the app (SA344-5).
 
-**Option 2: the full record in private.** The full block below goes to `Kokonada-private/ops587/purge-evidence-<date>.md`. The public comment carries only that file's SHA-256 and the P, E, L and X1 counts.
+**Option 2: the full record in private.** The full block below goes to `Kokonada-private/ops587/purge-evidence-<date>.md`. Its first line is `salt: <32 random hex characters>`, drawn once for this file (for example `node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"`), so its SHA-256 cannot be confirmed by guessing the counts and times. The public comment carries only that file's SHA-256 and the P, E, L and X1 counts.
+
+**Under both options, P1 and P8 show the branch taken** (§2.6: 1 and 1 after a Reconnect, 0 and 0 after a Disconnect), and so whether the owner kept Spotify linked (SA344-9). The owner decides at his (b) approval whether the public record carries P1 and P8, or says only "every count matched its column" with the counts kept in the private record.
 
 ```
 OPS-587 (b) purge — plan docs/runbooks/OPS-587-spotify-taste-purge.md @ blob <sha> (approved: "<the owner's words>")
-main <sha> · deployed <sha> · T_d <UTC> · deadline <UTC> · PROD_DB <name> · read-only: <flag|atlas-user> · SELECTION_POOL_TTL_S <value|unset> · start <UTC>
+main <sha> · deployed <sha> · T_d <UTC> · deadline <UTC> · PROD_DB <name> · read-only: <flag|atlas-user> · host confirmed: "<his words>" · SELECTION_POOL_TTL_S <value|unset> · start <UTC>
 S1 <UTC>  U1= U2= U3= I1= · P1= P2= P3= P4= P5= P6= P6a= P6b= P7a= P7b= E1= L1= L2= · X1=
 S2 T_r <UTC> · control P8=0 · branch reconnect|disconnect · check <UTC>  (every count of its column)
 S4 skipped | BE-351 @ <blob sha>: scanned= targeted= updated= unchanged= raced= rowsRemoved= strayFieldsRemoved=
