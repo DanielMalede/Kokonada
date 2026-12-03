@@ -266,7 +266,7 @@ const prop = async (adb, name) => (await adb.shell(['getprop', name])).trim();
 /**
  * The default display's rotation (0 to 3) from `dumpsys display`, or null when it cannot be read. `wm size` is the
  * display's natural size whatever its rotation, so a landscape phone is told by this (RA-3 of
- * PR348_resilience_ship_70785ed, UI-530). LogicalDisplay prints mBaseDisplayInfo, whose rotation AOSP keeps at 0, and
+ * PR348_resilience_ship_70785ed, UI-550). LogicalDisplay prints mBaseDisplayInfo, whose rotation AOSP keeps at 0, and
  * mOverrideDisplayInfo, which carries the real one (RA-7 of PR348_resilience_delta_685ecf1): display 0's override line
  * answers, its base line only when it has no override line; lines that disagree within that source are unreadable.
  * @param {string} text

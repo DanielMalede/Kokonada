@@ -9,7 +9,7 @@ const ROTATED = [
   '  mOverrideDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, real 2400 x 1080, rotation 1, state ON}',
 ].join('\n');
 
-describe('shadow: the display rotation on a rotated phone (RA-7, UI-530)', () => {
+describe('shadow: the display rotation on a rotated phone (RA-7, UI-550)', () => {
   it('reads the logical display override, not the base that always says 0', () => {
     expect(parseDisplayRotation(ROTATED)).toBe(1);
   });

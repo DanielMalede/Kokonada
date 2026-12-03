@@ -67,7 +67,7 @@ describe('reading the device', () => {
     });
   });
 
-  // RA-3 (PR348_resilience_ship_70785ed, UI-530): the API level and the display's rotation, so a plan for one device class
+  // RA-3 (PR348_resilience_ship_70785ed, UI-550): the API level and the display's rotation, so a plan for one device class
   // is refused on another. `wm size` is the natural size whatever the rotation; DisplayInfo carries the rotation.
   it('reads the API level, and null when the property is not a number', async () => {
     const d = new FakeDevice();

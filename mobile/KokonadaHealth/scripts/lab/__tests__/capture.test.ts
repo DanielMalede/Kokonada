@@ -410,7 +410,7 @@ describe('it refuses before touching the phone', () => {
     expect(w.mutations()).toEqual([]);
   });
 
-  // RA-3 of PR348_resilience_ship_70785ed (UI-530): a plan for one device class is refused on another (exit 2), before
+  // RA-3 of PR348_resilience_ship_70785ed (UI-550): a plan for one device class is refused on another (exit 2), before
   // any shot and any change to the phone; on its own class it runs.
   it('the plan names a device class the phone is not (an API 30 plan on an API 36 phone)', async () => {
     const w = world();
