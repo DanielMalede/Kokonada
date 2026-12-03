@@ -16,7 +16,10 @@
 //   · Single-flight (RA-102): the first press latches the pair and every later press on either is ignored. The page holds
 //     its own latch (latched) while its machine is in flight; when that latch is released after it was held
 //     (submit_error's Try again) the pair takes one press again. A page that never latches leaves the pair spent, which
-//     is the terminal state the spec asks for. While the page's latch holds TalkBack hears busy; nothing looks different.
+//     is the terminal state the spec asks for. The pair also takes one press again whenever the second slot's label
+//     changes (RA-2, #342's audit): P5's Try again arrives that way, so a page that holds and releases its latch inside
+//     one batch (an offline short-circuit) still gets Try again. P5's G7 pins this contract: a new offer is a new label.
+//     While the page's latch holds TalkBack hears busy; nothing looks different.
 //   · A press scales the button to cta.pressScale over motion.press (not at the still tier), as Button. No haptic
 //     (haptics.consent is empty in Abyss). Keyboard or D-pad focus draws the focus ring. It mirrors with the page.
 //   · Every word is the caller's (T11): the labels and hints come resolved from the page's keys.
@@ -53,7 +56,9 @@ export function ConsentChoicePair({ decline, agree, columnWidth, script, tier, l
   const { base } = useTokens();
   const side = Number.isFinite(columnWidth) && columnWidth >= base.content.maxWidth;
   // The pair's own latch: set by the first press, before the page has re-rendered, so a second press in the same frame
-  // finds it set. Released only when the page's latch moves from held to released.
+  // finds it set. Released when the page's latch moves from held to released, or when the second slot's label changes
+  // (RA-2: a page that holds and releases its latch in one batch never commits the held render, but its Try again
+  // always arrives as a new label).
   const spent = useRef(false);
   const held = useRef(latched);
   useEffect(() => {
@@ -63,6 +68,12 @@ export function ConsentChoicePair({ decline, agree, columnWidth, script, tier, l
       spent.current = false;
     }
   }, [latched]);
+  const offer = useRef(agree.label);
+  useEffect(() => {
+    if (agree.label === offer.current) return;
+    offer.current = agree.label;
+    spent.current = false;
+  }, [agree.label]);
   const run = (choice: ConsentChoice) => {
     if (latched || spent.current) return;
     spent.current = true;
