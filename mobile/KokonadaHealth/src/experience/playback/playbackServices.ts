@@ -14,6 +14,7 @@ import { playbackErrorStore } from './playbackErrorStore';
 import { generationStatusStore } from '../generate/generationStatusStore';
 import { liveModeStore } from '../generate/liveModeStore';
 import { ingestNoticeStore } from '../../state/warm/ingestNoticeStore';
+import { LIVE_HR_MAX_AGE_MS } from '../../health/liveHrLimits';
 
 // App-level bootstrap: constructs the session → socket → player → orchestrator
 // graph and wires them together. This is the on-device glue; every component it
@@ -66,6 +67,9 @@ export const player = new SpotifyPlayerController({
 
 export const kokoSocket = new KokonadaSocket({
   createSocket: createBackendSocket,
+  // MB-332 (QA-005): a re-sent heart request carries its rate only within the live heart-rate limit; the
+  // limit is passed in here, so src/net imports nothing from src/health.
+  heartRateMaxAgeMs: LIVE_HR_MAX_AGE_MS,
   getAccessToken: () => authSession.getAccessToken(),
   refreshToken: () => authSession.refresh(),
   // C4: a null refresh while the session still holds its pair was `unavailable` (C1): the socket
@@ -109,7 +113,8 @@ export const kokoSocket = new KokonadaSocket({
 // the first open failed (e.g. a tokenless boot), which stranded the socket at hasSocket=false.
 export const playbackSocket: PlaybackSocket & { syncLiveMode(): void } = {
   requestPlaylist: () => { generationStatusStore.getState().begin(); return kokoSocket.requestPlaylist(); },
-  requestHeartPlaylist: (hr) => { generationStatusStore.getState().begin(); return kokoSocket.requestHeartPlaylist(hr); },
+  // RA-3 (#340): the reading's stamp, when the caller has one, rides through to the socket.
+  requestHeartPlaylist: (hr: number | null, sampledAt?: number) => { generationStatusStore.getState().begin(); return kokoSocket.requestHeartPlaylist(hr, sampledAt); },
   ensureConnected: () => kokoSocket.ensureOpen(),
   // Push the freshly-toggled Live/Manual choice to the server (Part 2b).
   syncLiveMode: () => kokoSocket.syncLiveMode(),

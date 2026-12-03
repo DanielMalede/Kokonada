@@ -14,8 +14,13 @@ interface KV {
   set(key: string, value: string): void;
 }
 
+// RA-8 (#340): where the last change came from. Only a `toggle` (the person's own setLiveMode) is ever recorded
+// as an account's Live choice (DEC-194 item 155); a `hydrate` restores the device-wide preference and never is.
+export type LiveModeSource = 'initial' | 'toggle' | 'hydrate';
+
 export interface LiveModeState {
   liveMode: boolean;
+  source: LiveModeSource;
   setLiveMode(on: boolean): void;
   hydrate(): void; // read the persisted value (call once after the KV backend is ready)
 }
@@ -23,15 +28,16 @@ export interface LiveModeState {
 export function createLiveModeStore(kv?: KV) {
   return createStore<LiveModeState>((set) => ({
     liveMode: false,
+    source: 'initial' as LiveModeSource,
     setLiveMode(on: boolean) {
       const v = !!on;
-      set({ liveMode: v });
+      set({ liveMode: v, source: 'toggle' });
       try { kv?.set(LIVE_MODE_KEY, v ? '1' : '0'); } catch { /* persistence is best-effort */ }
     },
     hydrate() {
       try {
         const raw = kv?.getString(LIVE_MODE_KEY);
-        if (raw != null) set({ liveMode: raw === '1' });
+        if (raw != null) set({ liveMode: raw === '1', source: 'hydrate' });
       } catch { /* a corrupt/unavailable store just keeps the default */ }
     },
   }));

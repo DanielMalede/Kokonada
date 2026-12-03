@@ -85,6 +85,13 @@ function load() {
   const { currentUserStore } = require('../../../auth/currentUser');
   mockLaneStatus = () => healthLane.status();
   currentUserStore.getState().setUser({ id: 'account-a', displayName: 'A', email: 'a@x.io' });
+  // C-P5-7: the health-read gate reads the encrypted store the boot binds (no marker, switch on).
+  const disk = new Map<string, string>();
+  require('../../../health/healthReadGate').configureHealthReadGate({
+    kv: { getString: (k: string) => disk.get(k), set: (k: string, v: string) => { disk.set(k, v); } },
+  });
+  // C-P2-4 (item 124): account A has Live on, so the fallback reads and sends.
+  healthLane.setPushDemand(true);
   // Account A links a wearable on this phone (the explicit action that opens the lane for A).
   const linkWearable = () => onWearableLinked();
   return { profileController, healthLane, warmStore, linkWearable };
