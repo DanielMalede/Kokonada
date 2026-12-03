@@ -38,12 +38,37 @@ describe('StatusMark', () => {
     view.unmount();
     // @ts-expect-error kind is required: B3 adds its variants without touching a call site, so none may omit it.
     const none: StatusMarkProps = { size: 's' };
-    // @ts-expect-error only the B1 kind exists until B3's G4 defines the others.
+    // @ts-expect-error the union is closed: B1's notice and B3's done, off and unavailable, nothing else.
     const other: StatusMarkProps = { kind: 'success', size: 's' };
     for (const props of [none, other]) {
       jest.spyOn(console, 'error').mockImplementation(() => undefined);
       expect(() => mount(props)).toThrow(/StatusMark: unknown kind/);
       jest.restoreAllMocks();
+    }
+  });
+
+  it.each([
+    ['notice', 'info'],
+    ['done', 'check-circle'],
+    ['off', 'circle'],
+    ['unavailable', 'circle-dash'],
+  ] as const)('B3’s kinds (P5 §0.10, P6 §5, P9 §1; G8-4’s four variants): %s draws the %s glyph, its shape the only difference', (kind, glyph) => {
+    const view = mount({ kind, size: 's' });
+    const icons = view.r.root.findAll((n) => !isHost(n) && typeof n.props.name === 'string' && n.props.size === 's');
+    expect(icons.map((i) => [i.props.name, i.props.tone])).toEqual([[glyph, 'secondary']]);
+    view.unmount();
+  });
+
+  it('every kind is decorative and keeps the same box, so a status changes shape and never moves the words beside it', () => {
+    for (const kind of ['notice', 'done', 'off', 'unavailable'] as const) {
+      const view = mount({ kind, size: 'm', line: { role: 'body', script: 'latin' } });
+      const box = view.byId('');
+      expect([box.props.importantForAccessibility, box.props.pointerEvents, flat(box).marginTop]).toEqual([
+        'no-hide-descendants',
+        'none',
+        Math.max(0, (BASE.type.ui.body.latin.lineHeight * Dimensions.get('window').fontScale - BASE.icon.m) / 2),
+      ]);
+      view.unmount();
     }
   });
 
