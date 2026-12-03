@@ -124,14 +124,18 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
   const closed = useRef(onClosed);
   closed.current = onClosed;
 
+  // Whether this open's fade and its guard have run (RA-13): until then arming is the open fade's alone.
+  const opened = useRef(false);
   useEffect(() => {
     if (!visible) return;
     armed.current = false;
     decided.current = false;
+    opened.current = false;
   }, [visible]);
 
   // RA-11: re-arm DIALOG_GUARD_MS after a busy line cleared; a close or a reopen drops the pending re-arm (the open fade
-  // arms a reopened Dialog itself).
+  // arms a reopened Dialog itself). RA-13 (the second delta re-audit): a busy line cleared during the open fade never arms
+  // the actions early; the re-arm arms only once the open fade's guard has run, and otherwise leaves arming to it.
   const busyNow = busy !== undefined;
   useEffect(() => {
     if (!visible) {
@@ -141,7 +145,7 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
     if (busyNow || !rearm.current) return;
     const guard = setTimeout(() => {
       rearm.current = false;
-      armed.current = true;
+      if (opened.current) armed.current = true;
     }, DIALOG_GUARD_MS);
     return () => clearTimeout(guard);
   }, [busyNow, visible]);
@@ -157,6 +161,7 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
       guard = setTimeout(() => {
         guard = null;
         if (visible) {
+          opened.current = true;
           armed.current = true;
           return;
         }

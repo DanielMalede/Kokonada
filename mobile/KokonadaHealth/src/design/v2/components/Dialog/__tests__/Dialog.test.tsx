@@ -304,6 +304,22 @@ describe('Dialog', () => {
     view.unmount();
   });
 
+  it('RA-13: a busy line cleared during the open fade never arms the actions before the fade plus its guard', () => {
+    const confirm = jest.fn();
+    const props = (busy?: string) => PROPS({ busy, confirm: { label: 'C', onPress: confirm } });
+    const view = mount(props('D-WORKING'));
+    view.show();
+    view.tick(FADE / 4);
+    view.update(props());
+    view.tick(DIALOG_GUARD_MS + 1); // past the busy re-arm, still inside FADE + DIALOG_GUARD_MS
+    view.press('.confirm');
+    expect(confirm).not.toHaveBeenCalled();
+    view.tick(FADE);
+    view.press('.confirm');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
   it('RA-11: a busy line cleared just before a close never shortens the next open’s guard', () => {
     const confirm = jest.fn();
     const props = (visible: boolean, busy?: string) => PROPS({ visible, busy, confirm: { label: 'C', onPress: confirm } });
