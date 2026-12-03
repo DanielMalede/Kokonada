@@ -264,17 +264,20 @@ export async function readRenderFacts(adb) {
 const prop = async (adb, name) => (await adb.shell(['getprop', name])).trim();
 
 /**
- * The display's rotation (0 to 3) from the DisplayInfo lines of `dumpsys display`, or null when none says it or two
- * disagree. `wm size` is the display's natural size whatever its rotation, so a landscape phone is told by this (RA-3 of
- * PR348_resilience_ship_70785ed, UI-530).
+ * The default display's rotation (0 to 3) from `dumpsys display`, or null when it cannot be read. `wm size` is the
+ * display's natural size whatever its rotation, so a landscape phone is told by this (RA-3 of
+ * PR348_resilience_ship_70785ed, UI-530). LogicalDisplay prints mBaseDisplayInfo, whose rotation AOSP keeps at 0, and
+ * mOverrideDisplayInfo, which carries the real one (RA-7 of PR348_resilience_delta_685ecf1): display 0's override line
+ * answers, its base line only when it has no override line; lines that disagree within that source are unreadable.
  * @param {string} text
  */
 export function parseDisplayRotation(text) {
-  const seen = new Set();
+  const bySource = { Override: new Set(), Base: new Set() };
   for (const line of String(text).split(/\r?\n/)) {
-    const m = /DisplayInfo\{.*?\brotation ([0-3])\b/.exec(line);
-    if (m) seen.add(Number(m[1]));
+    const m = /\bm(Override|Base)DisplayInfo=DisplayInfo\{.*?\bdisplayId 0\b.*?\brotation ([0-3])\b/.exec(line);
+    if (m) bySource[m[1]].add(Number(m[2]));
   }
+  const seen = bySource.Override.size > 0 ? bySource.Override : bySource.Base;
   return seen.size === 1 ? [...seen][0] : null;
 }
 

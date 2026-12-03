@@ -17,10 +17,13 @@ describe('shadow: the plan device class (RA-3, UI-530)', () => {
     ['f10-b3-a34', PIXEL6_35, /API 34/],
     ['f10-b3-a36', PIXEL6_35, /API 36/],
     ['f10-b3-a36', { ...PIXEL6_35, sdk: null }, /API 36.*unreadable/],
-    ['f10-b3-n320', PIXEL6_35, /320 dp/],
+    ['f10-b3-n320', { ...PIXEL6_35, rotation: 0 }, /320 dp/],
     ['f10-b3-n320', { width: 640, height: 1280, density: 320, sdk: 35, rotation: 1 }, /320 dp/],
-    ['f10-b3-ls', PIXEL6_35, /landscape/],
+    ['f10-b3-n320', { width: 640, height: 1280, density: 320, sdk: 35, rotation: null }, /rotation is unreadable/],
+    ['f10-b3-n320', { width: 640, height: 1280, density: 320, sdk: 35 }, /rotation is unreadable/],
     ['f10-b3-ls', { ...PIXEL6_35, rotation: 0 }, /landscape/],
+    ['f10-b3-ls', { width: 2400, height: 1080, density: 420, sdk: 35, rotation: null }, /rotation is unreadable/],
+    ['f10-b3-ls', PIXEL6_35, /rotation is unreadable/],
   ] as const)('%s refuses a device of another class', (planId, facts, why) => {
     expect(fn!(planId, facts)).toMatch(why);
   });
@@ -28,9 +31,9 @@ describe('shadow: the plan device class (RA-3, UI-530)', () => {
     ['f10-b3-a30', { ...PIXEL6_35, sdk: 30 }],
     ['f10-b3-a34', { ...PIXEL6_35, sdk: 34 }],
     ['f10-b3-a36', { ...PIXEL6_35, sdk: 36 }],
-    ['f10-b3-n320', { width: 640, height: 1280, density: 320, sdk: 35 }],
     ['f10-b3-n320', { width: 640, height: 1280, density: 320, sdk: 35, rotation: 0 }],
-    ['f10-b3-ls', { width: 2400, height: 1080, density: 420, sdk: 35 }],
+    ['f10-b3-n320', { width: 640, height: 1280, density: 320, sdk: 35, rotation: 2 }],
+    ['f10-b3-ls', { width: 2400, height: 1080, density: 420, sdk: 35, rotation: 0 }],
     ['f10-b3-ls', { ...PIXEL6_35, rotation: 1 }],
     ['f10-b3-ls', { ...PIXEL6_35, rotation: 3 }],
     ['f10-b3', PIXEL6_35],

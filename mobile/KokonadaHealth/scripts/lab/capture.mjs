@@ -209,6 +209,10 @@ export function deviceClassProblem(planId, facts) {
     const have = facts.sdk === null ? 'an API level that is unreadable (ro.build.version.sdk)' : `API ${facts.sdk}`;
     return `the plan ${planId} is for API ${want}, but the device runs ${have}: its pictures would be filed under the wrong API level (UI-530)`;
   }
+  // RA-7 (PR348_resilience_delta_685ecf1): an orientation plan is never judged by the natural size alone.
+  if (facts.rotation === null || facts.rotation === undefined) {
+    return `the plan ${planId} names an orientation, but the display's rotation is unreadable (dumpsys display): it cannot be held to its class (UI-530)`;
+  }
   // wm size is the natural size; a rotation of 1 or 3 turns it.
   const turned = facts.rotation === 1 || facts.rotation === 3;
   const landscape = turned ? facts.width < facts.height : facts.width > facts.height;

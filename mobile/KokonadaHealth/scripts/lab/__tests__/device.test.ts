@@ -79,10 +79,17 @@ describe('reading the device', () => {
 
   it.each([
     ['mOverrideDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, real 2400 x 1080, modes [{id=1, width=1080, height=2400, fps=60.0}], rotation 1, state ON}', 1],
-    ['mBaseDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, real 1080 x 2400, rotation 0, state ON}\nmOverrideDisplayInfo=DisplayInfo{"Built-in Screen", real 1080 x 2400, rotation 0, state ON}', 0],
-    ['mBaseDisplayInfo=DisplayInfo{"a", rotation 0}\nmOverrideDisplayInfo=DisplayInfo{"a", rotation 1}', null],
+    ['mBaseDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, real 1080 x 2400, rotation 0, state ON}\nmOverrideDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, real 1080 x 2400, rotation 0, state ON}', 0],
+    // RA-7 (PR348_resilience_delta_685ecf1): the base always says 0; the override holds the real rotation.
+    ['mBaseDisplayInfo=DisplayInfo{"a", displayId 0, rotation 0}\nmOverrideDisplayInfo=DisplayInfo{"a", displayId 0, rotation 1}', 1],
+    // No override line for display 0: the base line answers.
+    ['mBaseDisplayInfo=DisplayInfo{"a", displayId 0, rotation 3}', 3],
+    // Another display's override never answers for display 0.
+    ['mBaseDisplayInfo=DisplayInfo{"a", displayId 0, rotation 0}\nmOverrideDisplayInfo=DisplayInfo{"b", displayId 2, rotation 1}', 0],
+    // Two overrides for display 0 that disagree: unreadable.
+    ['mOverrideDisplayInfo=DisplayInfo{"a", displayId 0, rotation 0}\nmOverrideDisplayInfo=DisplayInfo{"a", displayId 0, rotation 1}', null],
     ['  mActiveSfDisplayMode=DisplayMode{id=1, width=1080, height=2340}', null],
-  ] as const)('reads the display rotation from DisplayInfo (%#), null when absent or when two disagree', (text, want) => {
+  ] as const)('reads display 0\'s rotation from its override DisplayInfo, else its base (%#); null when absent or ambiguous', (text, want) => {
     expect(parseDisplayRotation(text)).toBe(want);
   });
 
