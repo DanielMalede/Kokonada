@@ -5,6 +5,8 @@
 //     health status, the outcome lines) without touching a call site. Any other kind fails closed: a development build
 //     throws, so the gap is seen at once, and a release build draws nothing, since the mark is decorative and the words
 //     beside it carry the state (R8; #334's RA-3).
+//   · B3's kinds (done, off, unavailable; PR-F10-B3) are check-circle, circle and circle-dash on info's ring, so a status
+//     changes shape and never moves the words beside it.
 //   · The notice kind is the info glyph of the icon set (DT-10) at an icon.* size, in a text ink: text.secondary by default, text.primary on
 //     the invalid line. Never a state colour (R8): the words beside it carry the state.
 //   · Decorative: hidden from TalkBack and from touch.
@@ -19,9 +21,13 @@ import { Icon, type IconName, type IconSize } from '../Icon/Icon.tsx';
 import { glyphOffset } from '../InlineNotice/actionLayout.ts';
 import type { TextScript, TypeRole } from '../Text/Text.tsx';
 
-/** The status a mark's shape carries. B1 has one; B3's G4 defines the others. */
-export type StatusMarkKind = 'notice';
-const GLYPH: Readonly<Record<StatusMarkKind, IconName>> = { notice: 'info' };
+/**
+ * The status a mark's shape carries (the designer's ruling 2; G8-4's four variants). B1's notice is the info glyph; B3
+ * adds, on the same r 9 ring (P5 §0.10 DT-10; P6 §5, P9 §1): done (check-circle, P6's "Connected"), off (circle, an empty
+ * status) and unavailable (circle-dash, P6's YouTube and Garmin unconfigured). Which state maps to which kind is the page's.
+ */
+export type StatusMarkKind = 'notice' | 'done' | 'off' | 'unavailable';
+const GLYPH: Readonly<Record<StatusMarkKind, IconName>> = { notice: 'info', done: 'check-circle', off: 'circle', unavailable: 'circle-dash' };
 
 export interface StatusMarkProps {
   readonly kind: StatusMarkKind;
