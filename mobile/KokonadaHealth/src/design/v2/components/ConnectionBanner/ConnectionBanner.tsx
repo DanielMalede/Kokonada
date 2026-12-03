@@ -17,7 +17,7 @@
 //     (system/connectionDisplay.ts). Every word is the caller's.
 
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { MotionTier } from '../../motion/useMotionPolicy.ts';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { Button } from '../Button/Button.tsx';
@@ -48,6 +48,10 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
   const tokens = useTokens();
   const { script, tier, testID = 'connectionBanner' } = props;
   const notice = tokens.direction.notice;
+  // UI-new11: the Try-again target is target.min tall while its label's line is shorter; half the difference is given
+  // back under it, so the space below the glyphs matches the padding above. Never more: at font 2.0 the line fills it.
+  const { fontScale } = useWindowDimensions();
+  const actionSlack = Math.max(0, tokens.base.target.min - tokens.base.type.ui.label[script].lineHeight * fontScale);
   return (
     <View
       testID={testID}
@@ -79,7 +83,7 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
               </Text>
             )}
             {props.state === 'down' && (
-              <View testID={`${testID}.actions`} style={[styles.actions, { marginTop: tokens.base.spacing['3'] }]}>
+              <View testID={`${testID}.actions`} style={[styles.actions, { marginTop: tokens.base.spacing['3'], marginBottom: -actionSlack / 2 }]}>
                 <Button variant="text" label={props.retry.label} onPress={props.retry.onPress} script={script} tier={tier} testID={`${testID}.retry`} />
               </View>
             )}

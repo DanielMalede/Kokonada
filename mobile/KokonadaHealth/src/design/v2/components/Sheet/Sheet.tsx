@@ -103,7 +103,7 @@ export function Sheet({ visible, onClose, onClosed, tier, topInset = 0, bottomIn
         importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
         style={[StyleSheet.absoluteFill, styles.layer, { paddingTop: topInset, opacity }]}
       >
-        <Pressable testID={`${testID}.scrimTouch`} accessible={false} importantForAccessibility="no" onPress={() => close.current()} style={StyleSheet.absoluteFill}>
+        <Pressable testID={`${testID}.scrimTouch`} accessible={false} importantForAccessibility="no" focusable={false} onPress={() => close.current()} style={StyleSheet.absoluteFill}>
           <View testID={`${testID}.scrim`} style={[StyleSheet.absoluteFill, { backgroundColor: color.scrim.hex, opacity: color.scrim.alpha }]} />
         </Pressable>
         <View
@@ -113,8 +113,11 @@ export function Sheet({ visible, onClose, onClosed, tier, topInset = 0, bottomIn
             {
               maxWidth: base.content.maxWidth,
               backgroundColor: color.surface1.hex,
-              borderTopWidth: direction.sheet.hairline,
-              borderTopColor: color.line.hairline.hex,
+              // UI-new6: the hairline follows the top and both top corners, none at the bottom (on a full-width sheet the
+              // sides fall on the screen's edges).
+              borderWidth: direction.sheet.hairline,
+              borderBottomWidth: base.spacing['0'],
+              borderColor: color.line.hairline.hex,
               borderTopLeftRadius: radius,
               borderTopRightRadius: radius,
               paddingTop: base.spacing['7'],

@@ -148,3 +148,15 @@ describe('ConnectionBanner', () => {
     }
   });
 });
+
+// UI-new11 (the designer's G8 round 1 of #345, H05): the down state's Try-again target is target.min tall while its label's
+// line is shorter, so the space under the glyphs was about 14 dp more than the padding above. The action row gives back
+// half the difference at the bottom, from the tokens, and never more than that difference (font 2.0 fills the target).
+describe('ConnectionBanner: the down state balanced (UI-new11)', () => {
+  it.each(['latin', 'hebrew'] as const)('%s: the action row\'s bottom margin is -(target.min - ui.label line × font scale)/2, at most 0', (script) => {
+    const view = mount({ ...DOWN(), script });
+    const line = BASE.type.ui.label[script].lineHeight * fontScale;
+    expect(flat(view.byId('.actions')).marginBottom).toBe(-Math.max(0, BASE.target.min - line) / 2);
+    view.unmount();
+  });
+});
