@@ -26,7 +26,9 @@
 //   · Back is only asked of a visible Dialog (#329's RA-14): once closing, the back request does nothing.
 //   · Busy (P5 §0.4, P9 §5 "deleting"): the body and the actions give way to the caller's ProgressText line in place; no
 //     buttons, and back and the scrim are ignored. The bound is the page's (P5 §0.7). When the busy line clears (the
-//     request failed and the page shows the actions again) the Dialog takes one decision again (RA-1).
+//     request failed and the page shows the actions again) the Dialog takes one decision again (RA-1), after the same
+//     DIALOG_GUARD_MS guard an open has (RA-11). The page's contract: a decision that succeeds clears busy in the same
+//     render that sets visible to false, or keeps busy until then; it never shows the actions of a finished decision.
 //   · It fades in and out over motion.respond, or motion.fadeReduced at the still tier, on the native driver, with no
 //     scale (P6 §6). No haptic. It mirrors with the page. Every word is the caller's.
 
@@ -105,11 +107,17 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
   const armed = useRef(false);
   const decided = useRef(false);
   // RA-1 (#342's audit): a busy line that clears (the request failed, so the page shows the actions again) frees the
-  // decision, and only the decision: the open guard stays as it was. Found in the render that clears it, as the reopen.
+  // decision. RA-11 (its delta re-audit): the returning actions are guarded as an open is, so a tap already in motion never
+  // lands on a reappearing confirm: the guard closes in the render that clears busy, and reopens DIALOG_GUARD_MS later.
   const [wasBusy, setWasBusy] = useState(busy !== undefined);
+  const rearm = useRef(false);
   if ((busy !== undefined) !== wasBusy) {
     setWasBusy(busy !== undefined);
-    if (busy === undefined) decided.current = false;
+    if (busy === undefined) {
+      decided.current = false;
+      armed.current = false;
+      rearm.current = true;
+    }
   }
   const ended = useRef(false);
   const titleNode = useRef<React.ComponentRef<typeof Text>>(null);
@@ -121,6 +129,22 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
     armed.current = false;
     decided.current = false;
   }, [visible]);
+
+  // RA-11: re-arm DIALOG_GUARD_MS after a busy line cleared; a close or a reopen drops the pending re-arm (the open fade
+  // arms a reopened Dialog itself).
+  const busyNow = busy !== undefined;
+  useEffect(() => {
+    if (!visible) {
+      rearm.current = false;
+      return;
+    }
+    if (busyNow || !rearm.current) return;
+    const guard = setTimeout(() => {
+      rearm.current = false;
+      armed.current = true;
+    }, DIALOG_GUARD_MS);
+    return () => clearTimeout(guard);
+  }, [busyNow, visible]);
 
   useEffect(() => {
     if (visible) setMounted(true);

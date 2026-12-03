@@ -104,6 +104,8 @@ describe('RA-1: a Dialog whose busy line clears (the request failed) takes a dec
 
   it('the way out runs once, and nothing after it', () => {
     const { r, confirm, dismiss } = setup();
+    // RA-11 (#342's delta re-audit): the returning actions take the open guard's DIALOG_GUARD_MS first.
+    act(() => jest.advanceTimersByTime(DIALOG_GUARD_MS + 1));
     pressButton(r, 'dialog.dismiss');
     pressButton(r, 'dialog.confirm');
     expect([confirm.mock.calls.length, dismiss.mock.calls.length]).toEqual([1, 1]);
@@ -124,6 +126,7 @@ describe('RA-2: a latch held and released in one batch still frees the pair for 
     function Page() {
       const [latched, setLatched] = useState(false);
       const [label, setLabel] = useState('AGREE');
+      const [offer, setOffer] = useState(0);
       return React.createElement(ConsentChoicePair, {
         decline: { label: 'DECLINE', onPress: () => undefined },
         agree: {
@@ -133,12 +136,15 @@ describe('RA-2: a latch held and released in one batch still frees the pair for 
             setLatched(true);
             setLatched(false);
             setLabel('TRY');
+            // RA-12: the page bumps its offer counter when it shows Try again (the label changes with it), never per press.
+            if (label !== 'TRY') setOffer((n) => n + 1);
           },
         },
         columnWidth: 312,
         script: 'latin',
         tier: 'full',
         latched,
+        offer,
       });
     }
     let r!: ReactTestRenderer.ReactTestRenderer;

@@ -304,6 +304,26 @@ describe('Dialog', () => {
     view.unmount();
   });
 
+  it('RA-11: a busy line cleared just before a close never shortens the next open’s guard', () => {
+    const confirm = jest.fn();
+    const props = (visible: boolean, busy?: string) => PROPS({ visible, busy, confirm: { label: 'C', onPress: confirm } });
+    const view = mount(props(true));
+    ready(view);
+    view.press('.confirm');
+    view.update(props(true, 'D-WORKING'));
+    view.update(props(true));
+    view.update(props(false));
+    view.tick(FADE + DIALOG_GUARD_MS + 1);
+    view.update(props(true));
+    view.tick(DIALOG_GUARD_MS + 1); // past a stale re-arm, still inside the open fade plus its guard
+    view.press('.confirm');
+    expect(confirm).toHaveBeenCalledTimes(1);
+    view.tick(FADE);
+    view.press('.confirm');
+    expect(confirm).toHaveBeenCalledTimes(2);
+    view.unmount();
+  });
+
   it('each open is a new decision: confirm, close, reopen, and the confirm runs again after its own guard', () => {
     const confirm = jest.fn();
     const props = (visible: boolean) => PROPS({ visible, confirm: { label: 'C', onPress: confirm } });
