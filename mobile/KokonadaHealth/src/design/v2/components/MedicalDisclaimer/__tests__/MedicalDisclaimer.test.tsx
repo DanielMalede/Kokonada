@@ -1,16 +1,22 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS } from '../../../tokens/tokens.generated.ts';
 import { ReservedSlot } from '../../ReservedSlot/ReservedSlot.tsx';
-import { MEDICAL_CONSULT_KEY, MEDICAL_DISCLAIMER_KEY, MEDICAL_LINES, MedicalDisclaimer, type MedicalKey } from '../MedicalDisclaimer.tsx';
+import { MEDICAL_CONSULT_KEY, MEDICAL_DISCLAIMER_KEY, MEDICAL_LINES, MEDICAL_LINES_2X, MedicalDisclaimer, type MedicalKey } from '../MedicalDisclaimer.tsx';
 
 // MedicalDisclaimer (F10; P4 §2 item 5, P7 §2 item 5; REG-005, REG-079, REG-082, compliance P4/P7 "never truncated"):
 //   · The two held keys, legal.medical.disclaimer then legal.medical.consult, spacing 3 (8) apart; never legalCopy.ts, and
 //     no word of its own (T11): it asks the caller's copy lookup for each key.
 //   · Each line in ui.legal, text.secondary, never capped. While a key is held (the lookup answers null or white space)
-//     it is a heldCopy ReservedSlot at that key's provisional budget, so the page never moves when the text lands.
+//     it is a heldCopy ReservedSlot at that key's budget, so the page never moves when the text lands.
+//
+// The budgets are the designer's ruling of 2026-12-02 (UI-455; Kokonada-private/design-v2/medical_disclaimer_budgets_ruling_2026-12-02.md):
+//   "RULING: `legal.medical.disclaimer` = {latin lines 3, lines2x 6; hebrew lines 4, lines2x 8}"
+//   "RULING: `legal.medical.consult` = {latin lines 3, lines2x 5; hebrew lines 3, lines2x 6}"
+//   "Spot check at 1.5: disclaimer Latin ceil(4.5) = 5, Hebrew 6; consult Latin ceil(4) = 4, Hebrew ceil(4.5) = 5."
+//   Character budgets 105/120 (disclaimer) and 80/90 (consult); consult Latin at 1.0 moves from 2 to 3.
 //   · Plain text: no role, no live region, no alert.
 
 type Node = ReactTestRenderer.ReactTestInstance;
@@ -71,5 +77,29 @@ describe('MedicalDisclaimer', () => {
     expect(view.r.root.findAllByType(ReservedSlot).map((s) => s.props.id)).toEqual([MEDICAL_DISCLAIMER_KEY]);
     expect(view.byId('.consult').props.children).toBe('approved');
     view.unmount();
+  });
+});
+
+describe('MedicalDisclaimer: the held budgets (the designer’s ruling of 2026-12-02, UI-455)', () => {
+  it('the ruled counts at 1.0 and 2.0', () => {
+    expect(MEDICAL_LINES).toEqual({ [MEDICAL_DISCLAIMER_KEY]: { latin: 3, hebrew: 4 }, [MEDICAL_CONSULT_KEY]: { latin: 3, hebrew: 3 } });
+    expect(MEDICAL_LINES_2X).toEqual({ [MEDICAL_DISCLAIMER_KEY]: { latin: 6, hebrew: 8 }, [MEDICAL_CONSULT_KEY]: { latin: 5, hebrew: 6 } });
+  });
+
+  // lines(s) per the ruling: [key, script, at 1.0, at 1.5, at 2.0]; height = lines(s) × ui.legal lineHeight × s.
+  it.each([
+    ['disclaimer', 'latin', 3, 5, 6],
+    ['disclaimer', 'hebrew', 4, 6, 8],
+    ['consult', 'latin', 3, 4, 5],
+    ['consult', 'hebrew', 3, 5, 6],
+  ] as const)('held %s (%s) holds %d / %d / %d lines at 1.0 / 1.5 / 2.0', (name, script, at1, at15, at2) => {
+    const window = Dimensions.get('window');
+    for (const [scale, lines] of [[1, at1], [1.5, at15], [2, at2]] as const) {
+      jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
+      const view = mount(() => null, script);
+      expect([name, scale, flat(view.byId(`.${name}.held`)).minHeight]).toEqual([name, scale, lines * BASE.type.ui.legal[script].lineHeight * scale]);
+      view.unmount();
+      jest.restoreAllMocks();
+    }
   });
 });

@@ -105,8 +105,8 @@ export const ICONS = {
     grid: 24,
     mirrorInRtl: false,
     shapes: [
-      { kind: 'ring', centre: [12, 8], r: 3.5 },
-      { kind: 'arc', centre: [12, 20], r: 7 },
+      { kind: 'ring', centre: [12, 7.5], r: 3.25 },
+      { kind: 'arc', centre: [12, 20.5], r: 7 },
     ],
   },
   // Transport's play, on the ink disc (P3 §2 item 13): the subset fills only a dot, never a polygon, so it is a stroked

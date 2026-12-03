@@ -5,7 +5,7 @@
 
 export const EXTENSIONS_SOURCE = {
   base: 'db566233a1a1945d994176202b76ee12c4c45d6ad0798d99aa59e4a131130a46',
-  'direction.abyss': '5506e40ccec8a1c13e751975f2dccc98d823e1572dcd2be815792cad3da94071',
+  'direction.abyss': '41a13d9c56527984511353555b2d3f934bf5bd72f5665f2b6582f76e6d1b0a46',
 };
 
 export const EXTENSIONS = {
