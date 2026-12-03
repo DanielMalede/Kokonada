@@ -103,13 +103,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-01
 
 ### M05
-- task: `MB-277` (TASKS)
-- title: The socket's pending request is stamped with its epoch and never re-sent on another account's socket (SA330-1)
-- branch: `fix/mb277-socket-epoch`
-- paths: `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReplaceFor.test.ts`, `mobile/KokonadaHealth/src/testing/__tests__/socket.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketEpochResend.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReconnectDuplicate.test.ts`, `TASKS.md`
+- task: `own:v2-f5a-edge-to-edge` (own)
+- title: Design v2 F5a: edge to edge on every supported API (UI-528, DEC-173 ruling 5, CMP-110): inset port, SystemInsetsRoot, native bar styles, live-v1 inset mitigation
+- branch: `feat/v2-f5a-edge-to-edge`
+- paths: `mobile/KokonadaHealth/android/gradle.properties`, `mobile/KokonadaHealth/android/app/src/main/res/values/styles.xml`, `mobile/KokonadaHealth/android/app/src/main/res/values-night/styles.xml`, `mobile/KokonadaHealth/android/app/src/main/res/values-v27/styles.xml`, `mobile/KokonadaHealth/android/app/src/main/res/values-night-v27/styles.xml`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainActivity.kt`, `mobile/KokonadaHealth/App.tsx`, `mobile/KokonadaHealth/__tests__/App.test.tsx`, `mobile/KokonadaHealth/src/design/v2/insets/**`, `mobile/KokonadaHealth/src/app/SystemInsetsRoot.tsx`, `mobile/KokonadaHealth/src/app/__tests__/SystemInsetsRoot.test.tsx`, `mobile/KokonadaHealth/src/experience/profile/ProfileScreen.tsx`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreen.test.tsx`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreenGrantProvenance.test.tsx`, `mobile/KokonadaHealth/src/experience/connect/ConnectServicesScreen.tsx`, `mobile/KokonadaHealth/src/experience/connect/__tests__/ConnectServicesScreen.test.tsx`, `mobile/KokonadaHealth/src/experience/connect/__tests__/ConnectServicesGrantProvenance.test.tsx`, `mobile/KokonadaHealth/src/experience/connect/__tests__/ConnectServicesLaneWiring.test.tsx`, `mobile/KokonadaHealth/src/experience/connect/__tests__/ConnectServicesWearable.test.tsx`, `mobile/KokonadaHealth/src/experience/generate/GenerateScreen.tsx`, `mobile/KokonadaHealth/src/experience/generate/__tests__/GenerateScreen.test.tsx`, `mobile/KokonadaHealth/src/experience/playback/UpNextSheet.tsx`, `mobile/KokonadaHealth/src/experience/playback/__tests__/UpNextSheet.test.tsx`, `mobile/KokonadaHealth/src/experience/playback/__tests__/UpNextSheet.render.test.tsx`, `mobile/KokonadaHealth/src/experience/playback/__tests__/UpNextSheet.gate.test.tsx`, `mobile/KokonadaHealth/src/__tests__/edgeToEdge.config.test.ts`, `mobile/KokonadaHealth/scripts/tsc/tsc-baseline.json`, `mobile/KokonadaHealth/scripts/lint/design-system-baseline.json`, `mobile/KokonadaHealth/src/__contracts__/testFloor.baseline.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-03
 
 ### M06
 - task: `own:v2-hl1` (own)
