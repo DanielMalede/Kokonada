@@ -4,7 +4,7 @@
 
 import React from 'react';
 import * as RN from 'react-native';
-import { DeviceEventEmitter, Dimensions, I18nManager, StatusBar } from 'react-native';
+import { DeviceEventEmitter, I18nManager, StatusBar } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SystemInsetsRoot } from '../SystemInsetsRoot';
@@ -35,7 +35,7 @@ const keyboard = (event: 'keyboardDidShow' | 'keyboardDidHide', screenY: number)
     DeviceEventEmitter.emit(event, {
       duration: 0,
       easing: 'keyboard',
-      endCoordinates: { screenX: 0, screenY, width: 390, height: Math.max(0, Dimensions.get('window').height - screenY) },
+      endCoordinates: { screenX: 0, screenY, width: 390, height: Math.max(0, METRICS.frame.height - screenY) },
     });
   });
 
@@ -59,12 +59,12 @@ describe('SystemInsetsRoot', () => {
     expect(read).toEqual({ top: 24, bottom: 48, start: 9, end: 5, keyboard: 0 });
   });
 
-  it('keyboardDidShow sets keyboard to the overlap with the window; keyboardDidHide sets 0', async () => {
+  it('keyboardDidShow sets keyboard to the overlap with the measured root frame; keyboardDidHide sets 0', async () => {
     live.push(await mount());
-    const windowHeight = Dimensions.get('window').height;
-    await keyboard('keyboardDidShow', windowHeight - 300);
+    const rootBottom = METRICS.frame.y + METRICS.frame.height;
+    await keyboard('keyboardDidShow', rootBottom - 300);
     expect(read?.keyboard).toBe(300);
-    await keyboard('keyboardDidHide', windowHeight);
+    await keyboard('keyboardDidHide', rootBottom);
     expect(read?.keyboard).toBe(0);
   });
 

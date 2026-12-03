@@ -25,12 +25,14 @@ export function useSystemInsets(): SystemInsets {
 }
 
 /**
- * How much of a window of `windowHeight` dp the keyboard covers, given its top in screen dp. 0 when the
- * window already ends above it (a fitted window the system resized), so the same formula holds edge to edge.
+ * How much of the measured root the keyboard covers: `rootBottom` is the screen y (dp) of the root view's
+ * bottom edge, as the adapter measures it (safe-area-context's frame), and `keyboardTopScreenY` the
+ * keyboard's top in screen dp. 0 when the root ends above the keyboard. Never pass window metrics
+ * (useWindowDimensions): on Android they leave out the navigation bar (RA-2, PR349_resilience_ship_90a2acb).
  */
-export function keyboardOverlap(windowHeight: number, keyboardTopScreenY: number): number {
-  if (!Number.isFinite(windowHeight) || !Number.isFinite(keyboardTopScreenY) || windowHeight <= 0) {
+export function keyboardOverlap(rootBottom: number, keyboardTopScreenY: number): number {
+  if (!Number.isFinite(rootBottom) || !Number.isFinite(keyboardTopScreenY) || rootBottom <= 0) {
     return 0;
   }
-  return Math.min(windowHeight, Math.max(0, windowHeight - keyboardTopScreenY));
+  return Math.min(rootBottom, Math.max(0, rootBottom - keyboardTopScreenY));
 }

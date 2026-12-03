@@ -41,22 +41,22 @@ describe('the port module', () => {
   });
 });
 
-describe('keyboardOverlap(windowHeight, keyboardTopScreenY)', () => {
-  it('a closed keyboard (its top at or below the window bottom) overlaps 0', () => {
+describe('keyboardOverlap(rootBottom, keyboardTopScreenY)', () => {
+  it('a closed keyboard (its top at or below the root bottom) overlaps 0', () => {
     expect(keyboardOverlap(800, 800)).toBe(0);
     expect(keyboardOverlap(800, 900)).toBe(0);
   });
 
-  it('a window the system already shrank above the keyboard (fitted, adjustResize) overlaps 0', () => {
-    // The window ends above the keyboard's top, so nothing of it is covered.
+  it('a root that already ends above the top of the keyboard overlaps 0', () => {
+    // Nothing of the measured root is covered. (Not a claim about window metrics: see RA-2.)
     expect(keyboardOverlap(500, 560)).toBe(0);
   });
 
-  it('an edge-to-edge window gives the full overlap', () => {
+  it('a root reaching the bottom of the screen gives the full overlap', () => {
     expect(keyboardOverlap(800, 500)).toBe(300);
   });
 
-  it('never more than the window itself', () => {
+  it('never more than the root itself', () => {
     expect(keyboardOverlap(800, -20)).toBe(800);
   });
 
