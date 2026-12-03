@@ -40,9 +40,10 @@ export function BatchStage({ sceneId, body: Body }: { readonly sceneId: string; 
   }, [known]);
   useLayoutEffect(() => {
     if (unreadable !== null) facts?.({ tier: null, unreadable });
-    else if (known) facts?.({ tier: observed });
+    // RA-2: the top inset the column was laid out with, 0 included, so the harness can hold it to the window's mode.
+    else if (insets !== null) facts?.({ tier: observed, stageTopDp: insets.top });
     else facts?.(late ? { tier: null, unreadable: `the window insets never arrived within ${BATCH_INSET_DEADLINE_MS} ms (UI-522)` } : { tier: null });
-  }, [facts, observed, unreadable, known, late]);
+  }, [facts, observed, unreadable, insets, late]);
   const direction = DIRECTIONS.abyss;
   const pad = { paddingTop: (insets?.top ?? BASE.spacing['0']) + BASE.spacing['5'], paddingHorizontal: direction.layout.gutter };
   return (

@@ -141,7 +141,8 @@ describe.each(['f10b2', 'f10b3'] as const)('the %s bodies and the tier', (group)
   describe.each([['full', false, false], ['low', false, true], ['still', true, false]])('at the %s tier the policy gave', (tier, reduce, saver) => {
     it.each(TIER_ITEMS[group])('%s reports it and hands it to every v2 component that takes a tier', async (item) => {
       const { tree, facts } = await mount(batchSceneId(group, 'dark', item, 'latin'), ports(reduce, saver));
-      expect(facts[facts.length - 1]).toEqual({ tier });
+      const { WINDOW_INSETS_FIXTURE } = jest.requireActual('./__fixtures__/windowInsets');
+      expect(facts[facts.length - 1]).toEqual({ tier, stageTopDp: WINDOW_INSETS_FIXTURE.top });
       const nodes = tiered(tree);
       expect(nodes.length).toBeGreaterThan(0);
       for (const n of nodes) expect([String((n.type as { name?: string }).name), n.props.tier]).toEqual([String((n.type as { name?: string }).name), tier]);
