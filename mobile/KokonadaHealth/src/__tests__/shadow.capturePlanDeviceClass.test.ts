@@ -1,14 +1,14 @@
-// RA-3 (#348 at 70785ed, PR348_resilience_ship_70785ed; UI-530): a plan whose id names a device class (-a30, -a34, -a36,
+// RA-3 (#348 at 70785ed, PR348_resilience_ship_70785ed; UI-550): a plan whose id names a device class (-a30, -a34, -a36,
 // -n320, -ls) is refused on a device of another class, before any shot, so no capture files the wrong picture under the
 // right name. `wm size` gives the display's natural size whatever its rotation, so landscape is the rotation the display
-// reports (dumpsys display), or the size when no rotation was read.
+// reports (dumpsys display); an orientation plan is refused when no rotation was read (RA-7).
 import * as capture from '../../scripts/lab/capture.mjs';
 
 type Facts = { width: number; height: number; density: number; sdk: number | null; rotation?: number | null };
 const fn = (capture as Record<string, unknown>).deviceClassProblem as ((planId: string, facts: Facts) => string | null) | undefined;
 const PIXEL6_35: Facts = { width: 1080, height: 2400, density: 420, sdk: 35 };
 
-describe('shadow: the plan device class (RA-3, UI-530)', () => {
+describe('shadow: the plan device class (RA-3, UI-550)', () => {
   it('the harness exports deviceClassProblem', () => {
     expect(typeof fn).toBe('function');
   });
