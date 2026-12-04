@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { capture, checkBuild, movingReason, Refused, renderFacts, SETTLE_GRABS_MAX, stageProblem, surfaceProblem, surfaceRule, tierProblem, validatePlan, witnessInsetsFromReady, witnessProblems, witnessSampleProblems } from '../capture.mjs';
+import { capture, checkBuild, insetChecked, movingReason, Refused, renderFacts, SETTLE_GRABS_MAX, stageProblem, surfaceProblem, surfaceRule, tierProblem, validatePlan, witnessInsetsFromReady, witnessProblems, witnessSampleProblems } from '../capture.mjs';
 import { STORM_SCENE_SPECS } from '../../../src/design/lab/storm/stormScenes';
 import { witnessLayout } from '../../../src/design/lab/witness/witnessLayout';
 import { witnessProbeProblems } from '../../../src/design/lab/witness/witnessProbes';
@@ -408,6 +408,19 @@ describe('it refuses before touching the phone', () => {
     w.device.props['debug.hwui.force_dark'] = 'true';
     await expect(w.run()).rejects.toThrow(/force-dark/);
     expect(w.mutations()).toEqual([]);
+  });
+
+  // RA-3 of PR348_resilience_ship_70785ed (UI-550): a plan for one device class is refused on another (exit 2), before
+  // any shot and any change to the phone; on its own class it runs.
+  it('the plan names a device class the phone is not (an API 30 plan on an API 36 phone)', async () => {
+    const w = world();
+    w.device.props['ro.build.version.sdk'] = '36';
+    await expect(w.run({ plan: { ...PLAN, id: 'f10-b3-a30' } })).rejects.toThrow(/API 30/);
+    await expect(w.run({ plan: { ...PLAN, id: 'f10-b3-a30' } })).rejects.toBeInstanceOf(Refused);
+    expect(w.mutations()).toEqual([]);
+    expect(fs.existsSync(w.outDir)).toBe(false);
+    const { manifest } = await w.run({ plan: { ...PLAN, id: 'f10-b3-a36' } });
+    expect(manifest.outcome).toBe('passed');
   });
 
   it('the output folder is inside the repository (evidence never goes into git)', async () => {
@@ -1848,5 +1861,14 @@ describe('UI-483: the stage fills the screen (edge to edge) or the app region be
     ['half the width', ready(540, 2400), api34],
   ])('%s: refused, naming both sizes it may be', (_label, r, region) => {
     expect(stageProblem(r, screenRect, region)).toMatch(/is not the app window 0,0 1080x2400 nor the app region 0,0 1080x22\d\d within 1 px/);
+  });
+});
+
+describe('#352: the F10 batch stages (B2 and B3) are held to their top inset as the F10 stage is (RA-2, UI-522)', () => {
+  it.each([
+    ['f10.abyss.dark.c02.latin', true], ['f10b2.abyss.light.m01.hebrew', true], ['f10b3.abyss.dark.k06.latin', true],
+    ['field.abyss.dark', false], ['witness.abyss.dark', false], ['f10b4.abyss.dark.k01.latin', false], ['xf10.abyss.dark', false],
+  ])('%s: checked %p', (scene, want) => {
+    expect(insetChecked(scene)).toBe(want);
   });
 });
