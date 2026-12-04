@@ -2,9 +2,10 @@ import React from 'react';
 import * as RN from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { ConnectServicesScreen } from '../ConnectServicesScreen';
 import { createConnectStore, resolvedKey, moodOnlyKey } from '../connectStore';
-import { colors, type ThemeName } from '../../../design/tokens';
+import { colors, space, type ThemeName } from '../../../design/tokens';
 import { contrastRatio, AA_NORMAL } from '../../../design/contrast';
 
 // Production wraps the app in a SafeAreaProvider; supply one (zero insets) so the safe-area
@@ -65,20 +66,31 @@ afterEach(async () => {
   for (const t of mounted.splice(0)) await ReactTestRenderer.act(async () => { t.unmount(); });
 });
 
-async function render(props: Partial<React.ComponentProps<typeof ConnectServicesScreen>> = {}) {
+async function render(props: Partial<React.ComponentProps<typeof ConnectServicesScreen>> = {}, metrics: typeof METRICS = METRICS) {
   const connect = props.connect ?? createConnectStore(undefined, () => 'u1');
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
         <ConnectServicesScreen loadIntegrations={async () => null} {...props} connect={connect} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
   mounted.push(tree);
   return { tree, connect };
 }
+
+// RA-5 / RA-14 (PR349_resilience_delta_9f45382, UI-560): a landscape three-button navigation bar sits on a side
+// edge; the sides take the port's logical start/end (LTR here, so start is left), never a physical Left/Right.
+describe('ConnectServicesScreen — side insets (RA-5, RA-14)', () => {
+  it('the scroll content pads each side by space.xl plus the inset on that side', async () => {
+    const { tree } = await render({}, { ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    const st = RN.StyleSheet.flatten(tree.root.findAllByType(RN.ScrollView)[0].props.contentContainerStyle);
+    expect([st.paddingStart, st.paddingEnd]).toEqual([space.xl + 20, space.xl + 48]);
+    expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+  });
+});
 
 describe('ConnectServicesScreen — shell, honest provider rows, screen-level states', () => {
   it('renders the wordmark, title and the default (none-connected) subtitle', async () => {
@@ -271,9 +283,9 @@ describe('ConnectServicesScreen — mood-only path (T5)', () => {
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <SafeAreaProvider initialMetrics={METRICS}>
+        <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
           <ConnectServicesScreen connect={connect} loadIntegrations={async () => null} triggerHaptic={triggerHaptic} />
-        </SafeAreaProvider>,
+        </SystemInsetsRoot></SafeAreaProvider>,
       );
     });
     // This test mounts its OWN tree (it needs a per-test KV + haptic spy), so it must register with

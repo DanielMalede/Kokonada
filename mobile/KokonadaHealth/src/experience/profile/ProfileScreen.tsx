@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, Pressable, ScrollView, Image, Alert, Linking, AppState, Modal, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../../design/v2/insets/systemInsets';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme, useMotion } from '../../design/theme';
 import { space, radius, stroke, type as typography, elevation } from '../../design/tokens';
@@ -53,6 +54,7 @@ export function ProfileScreen() {
   const { c } = useTheme();
   const { reduced } = useMotion();
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
 
   const [snap, setSnap] = useState<ProfileSnapshot>({ me: null, integrations: null });
   const [loaded, setLoaded] = useState(false);
@@ -285,7 +287,9 @@ export function ProfileScreen() {
   const wearableConnected = !!integ?.biometricProvider || wearable !== 'none' || !!me?.wearableProvider;
 
   const frame = {
-    paddingHorizontal: space.xl,
+    // The sides take the window's side insets: a landscape three-button navigation bar sits on a side (RA-5).
+    paddingStart: space.xl + sides.start,
+    paddingEnd: space.xl + sides.end,
     paddingTop: insets.top + space['3xl'],
     paddingBottom: insets.bottom + space['3xl'],
     gap: space.xl,
@@ -458,10 +462,19 @@ export function ProfileScreen() {
       </ScrollView>
 
       {/* The §11 Art.9 consent wall, just-in-time before the OS health sheet. Reaching the OS sheet
-          (onProceed) requires a server-acked current grant; Decline / back just dismisses. */}
+          (onProceed) requires a server-acked current grant; Decline / back just dismisses.
+          UI-528: the window is edge to edge, so the Modal draws under both bars; the frame pads the
+          sheet by the window's insets on its own surface, so Agree and Decline clear a three-button bar.
+          At the top it adds only what exceeds the space['3xl'] ConsentSheet already reserves there (RA-3),
+          so the wall keeps its height. */}
       {consentStore ? (
-        <Modal visible transparent statusBarTranslucent animationType={reduced ? 'none' : 'slide'} onRequestClose={() => setConsentStore(null)}>
-          <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
+        <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType={reduced ? 'none' : 'slide'} onRequestClose={() => setConsentStore(null)}>
+          <View
+            testID="consent-modal-frame"
+            style={[styles.consentFrame, { paddingTop: Math.max(space.none, insets.top - space['3xl']), paddingBottom: insets.bottom, paddingStart: sides.start, paddingEnd: sides.end, backgroundColor: c.surface.base }]}
+          >
+            <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
+          </View>
         </Modal>
       ) : null}
     </>
@@ -469,6 +482,7 @@ export function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  consentFrame: { flex: 1 },
   header: { alignItems: 'center', gap: space.sm },
   avatarWrap: { width: AVATAR * AVATAR_SEAL_SCALE, height: AVATAR * AVATAR_SEAL_SCALE, alignItems: 'center', justifyContent: 'center' },
   sealWrap: { position: 'absolute', top: space.none, left: space.none, right: space.none, bottom: space.none, alignItems: 'center', justifyContent: 'center' },

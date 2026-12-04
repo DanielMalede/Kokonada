@@ -80,8 +80,9 @@ jest.mock('../../../health/healthLaneServices', () => ({
   onLiveHrDisconnected: jest.fn(async () => {}),
 }));
 
-import { Linking, Alert, AccessibilityInfo, Image } from 'react-native';
+import { Linking, Alert, AccessibilityInfo, Image, Modal, ScrollView } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { ProfileScreen } from '../ProfileScreen';
 import { profileController } from '../profileServices';
 import { playerStatusStore } from '../../player/playerStatusStore';
@@ -91,7 +92,7 @@ import { requestHealthPermissions, checkAvailability } from '../../../health/hea
 import { syncMedicalProfile } from '../../../health/healthSync';
 import { fetchWatchStatus, revokeWatchPairing } from '../../../health/watchPairingClient';
 import { onWearableLinked, onConsentWithdrawn, onLiveHrDisconnected } from '../../../health/healthLaneServices';
-import { colors } from '../../../design/tokens';
+import { colors, space } from '../../../design/tokens';
 
 const loadProfile = profileController.loadProfile as jest.Mock;
 const logout = profileController.logout as jest.Mock;
@@ -116,11 +117,11 @@ function texts(node: any, acc: string[] = []): string[] {
 // ConnectServices suite so a headless render never needs the app shell's real provider.
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 
-async function render() {
+async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}><ProfileScreen /></SafeAreaProvider>,
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot><ProfileScreen /></SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   // Flush the mount effect's async loadProfile().then(setSnap) chain deterministically.
@@ -475,6 +476,57 @@ describe('ProfileScreen', () => {
     expect(requestHealthPermissions).toHaveBeenCalledTimes(1);
     alertSpy.mockRestore();
     await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  // UI-528 T4 (MB-038): the window is edge to edge on every API, and every RN Modal then draws under both
+  // bars. ConsentSheet (J18) pads its action bar by a fixed space.xl, so the host pads the Modal's child by
+  // the window's insets: Agree and Decline sit inside the padded box, clear of a three-button bar.
+  // RA-16 (PR349_resilience_delta_9f45382): the clamp holds below the sheet's own reserved top (24 and 0 give 0),
+  // and the reserved amount is read from ConsentSheet's rendered root, so a change there (J18) cannot go unseen.
+  it.each([60, 24, 0])('UI-528: the consent wall sits inside a frame padded by the window insets (top %d), Agree and Decline within it', async (top) => {
+    (fetchConsentStatus as jest.Mock).mockResolvedValue(status({ granted: false }));
+    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    const tree = await render({ ...METRICS, insets: { top, left: 4, right: 6, bottom: 48 } });
+    try {
+      await ReactTestRenderer.act(async () => { await byLabel(tree, 'sync-health').props.onPress(); });
+      await flush();
+      const modal = tree.root.findByType(Modal);
+      expect(modal.props.statusBarTranslucent).toBe(true);
+      expect(modal.props.navigationBarTranslucent).toBe(true);
+      const frame = modal.findAll((n) => n.props.testID === 'consent-modal-frame')[0];
+      expect(frame).toBeDefined();
+      const st = flattenStyle(frame);
+      // RA-3 (PR349_resilience_ship_90a2acb): ConsentSheet (J18) already reserves a top padding of its own,
+      // so the frame adds only the part of the status bar that exceeds it; the sheet keeps its height.
+      // RA-14: the sides are logical (start/end from the port); LTR here, so start is left.
+      const sheet = consentNodes(tree, 'consent-sheet')[0];
+      const reserved = flattenStyle(sheet).paddingTop as number;
+      expect(reserved).toBeGreaterThan(0);
+      expect([st.paddingTop, st.paddingBottom, st.paddingStart, st.paddingEnd]).toEqual([Math.max(0, top - reserved), 48, 4, 6]);
+      expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+      // The padding shows the sheet's own surface, never the screen behind a transparent Modal.
+      expect(st.backgroundColor).toBe(flattenStyle(sheet).backgroundColor);
+      for (const id of ['consent-agree', 'consent-decline']) {
+        expect(frame.findAll((n) => n.props.testID === id).length).toBeGreaterThan(0);
+      }
+    } finally {
+      alertSpy.mockRestore();
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
+
+  // RA-5 (PR349_resilience_ship_90a2acb, UI-560): a landscape three-button navigation bar sits on a side edge.
+  it('RA-5: the profile content pads each side by space.xl plus the inset on that side', async () => {
+    const tree = await render({ ...METRICS, insets: { top: 0, left: 20, right: 48, bottom: 0 } });
+    try {
+      const scroll = tree.root.findAllByType(ScrollView)[0];
+      const st = flattenStyle({ props: { style: scroll.props.contentContainerStyle } });
+      // RA-14: logical sides from the port (LTR here, so start is left); never a physical Left/Right.
+      expect([st.paddingStart, st.paddingEnd]).toEqual([space.xl + 20, space.xl + 48]);
+      expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
   });
 
   it('T8: when Health Connect is unavailable, routes to the install path — no wall, no OS sheet', async () => {

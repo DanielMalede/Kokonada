@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert, I18nManager } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 
 jest.setTimeout(20000); // cold-require headroom for CI (compile time, not assertion time)
 
@@ -71,9 +72,9 @@ async function grantThroughConnect() {
   const connect = createConnectStore(undefined, () => 'u1');
   await ReactTestRenderer.act(async () => {
     mounted = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
         <ConnectServicesScreen connect={connect} loadIntegrations={async () => null} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await flush();

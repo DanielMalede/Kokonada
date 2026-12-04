@@ -46,6 +46,8 @@ const forceUpNextOnForP3 = () => {
   afterEach(() => { mockUpNextOverride = undefined; });
 };
 
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { NowPlayingScreen } from '../NowPlayingScreen';
 import { orchestrator } from '../playbackServices';
 import { nowPlayingStore } from '../nowPlayingStore';
@@ -104,9 +106,11 @@ afterEach(async () => {
   for (const t of mounted.splice(0)) await ReactTestRenderer.act(async () => { t.unmount(); });
 });
 
-async function render() {
+// The app shell's SafeAreaProvider (the screen reads its side insets, RA-5); zero insets unless a case sets them.
+const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
+async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
-  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<NowPlayingScreen />); });
+  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot><NowPlayingScreen /></SystemInsetsRoot></SafeAreaProvider>); });
   // Flush useMotion's async reduce-motion probe + any resulting re-render deterministically.
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
   mounted.push(tree);
@@ -122,6 +126,24 @@ beforeEach(() => {
 afterEach(() => {
   nowPlayingStore.getState().set({ track: null, isPlaying: false });
   nowPlayingStore.getState().setCover(null, null);
+});
+
+// RA-5 (PR349_resilience_ship_90a2acb, UI-560): edge to edge on every API, so a landscape three-button
+// navigation bar sits on a side edge; the screen clears it on both sides.
+describe('NowPlayingScreen — side insets (RA-5)', () => {
+  it('the screen root pads each side by space.xl plus the inset on that side', async () => {
+    const tree = await render({ ...METRICS, insets: { top: 0, left: 20, right: 48, bottom: 0 } });
+    try {
+      const root = tree.root.findAll((n) => n.props?.testID === 'now-playing-screen')[0];
+      expect(root).toBeDefined();
+      const st = Object.assign({}, ...[root.props.style].flat(Infinity).filter(Boolean));
+      // RA-14: logical sides from the port (LTR here, so start is left); never a physical Left/Right.
+      expect([st.paddingStart, st.paddingEnd]).toEqual([space.xl + 20, space.xl + 48]);
+      expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
 });
 
 describe('NowPlayingScreen (Wave 2.8 reskin — playback contract preserved)', () => {

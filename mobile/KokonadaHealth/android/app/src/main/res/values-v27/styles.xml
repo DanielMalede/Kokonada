@@ -1,0 +1,9 @@
+<resources>
+    <!-- The light face from API 27 (UI-528): dark status- and navigation-bar icons from the first frame,
+         before JS runs. The base items repeat values/styles.xml's AppTheme. -->
+    <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
