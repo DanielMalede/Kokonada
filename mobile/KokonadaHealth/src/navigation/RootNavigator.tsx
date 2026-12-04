@@ -9,6 +9,7 @@ import { HistoryScreen } from '../experience/history/HistoryScreen';
 import { ProfileScreen } from '../experience/profile/ProfileScreen';
 import { SystemStateDock } from './SystemStateDock';
 import { EmotionTabBar } from './EmotionTabBar';
+import { useSystemInsets } from '../design/v2/insets/systemInsets';
 
 // The 5-tab shell from the approved blueprint, now dressed in E2 chrome. All five tabs are live:
 // Generate (Skia wheel + bio-aura + context suite), Now Playing, Pulse (state-vector gauges),
@@ -25,9 +26,10 @@ export { TAB_ROUTES } from './tabRoutes';
 const Tab = createBottomTabNavigator();
 
 export default function RootNavigator() {
+  const { start, end } = useSystemInsets(); // the dock's logical sides (RA-14)
   return (
     <View style={styles.root}>
-      <SystemStateDock />
+      <SystemStateDock sides={{ start, end }} />
       <NavigationContainer>
         <Tab.Navigator
           tabBar={(props) => <EmotionTabBar {...props} />}
