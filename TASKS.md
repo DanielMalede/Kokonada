@@ -1850,6 +1850,17 @@ _(put anything you are unsure about here rather than losing it)_
       - or a lower stop line during the native step only;
       - or build the APK in CI (the `mobile-android-compile` job already compiles `android/**`) and download it;
       - or capture on the owner's real phone at G11P.
+  - **update 2026-12-04 — part B resumed under the owner's new rules** (two emulators allowed, a 250 MB stop line, `-memory 1536`, never two native builds at once). **The build now compiles completely, but stops at signing, so there is still no APK and no capture.**
+    - The native build ran to completion for the first time, waiting each time for #350's lab build and emulator to leave room. The lowest free memory while this lane's build ran was 1293 MB, at 07:57:18. The lowest overall was 307 MB, at 08:21:04, during the wait, with only #350's emulator running and nothing of this lane's.
+    - `:app:validateSigningDebug` fails: "Keystore file `C:/Users/danie/.android/debug.keystore` not found for signing config 'debug'". AGP did not generate Android's default debug key in either case:
+      - with `-PkokonadaDebugKeystore` set to that default path;
+      - with the evidence copy's `build.gradle` storeFile override removed (uncommitted, then reverted).
+    - Per the instructions, the run stopped there. No other key was looked for, and none was created or copied.
+    - A way out needs the owner's choice:
+      - he creates Android's default debug key himself (Android Studio's first debug build creates it, or `keytool -genkeypair` with Android's documented debug parameters);
+      - or he authorises an agent to run that one command;
+      - or the APK is built in CI.
+    - Everything else is ready and waits only on a signed APK: the build is incremental, the bundle is embedded, and the API 28 AVD is created. The capture helpers exist too: `-s <serial>` on every adb call, own AVDs only, and a manifest per folder naming the AVD, the API level and the GPU renderer.
 - [ ] `UI-560` `P2` **Landscape puts a three-button navigation bar on a side, and nothing pads for it: `ScreenFrame`'s `FrameInsets` has no start or end inset, and `MainActivity` sets no `screenOrientation`, so the window rotates.** `SystemInsets` already carries `start` and `end` (#349), and the consent frames pad left and right.
   - where: `mobile/KokonadaHealth/src/design/v2/components/ScreenFrame/` (`FrameInsets`) · `android/app/src/main/AndroidManifest.xml` (MainActivity) · done when: the designer rules either to extend `FrameInsets` with start and end, or to lock portrait, and an API 30 three-button landscape capture shows nothing under the bar · related: `UI-559` · src: the architect's UI-528 ruling at `6467bbf` (§1 option A) · added: 2026-12-03
   - **update 2026-12-03 — RA-5 (S2, EXPOSED), the /ship resilience audit `PR349_resilience_ship_90a2acb` (BLOCK at `90a2acb`):** the live v1 surfaces now pad by the side insets. EmotionTabBar is at `fd8ed91`, pinned by its test (j2) with `{left: 0, right: 48}`. Pulse is at `3d702da`, History at `df56c7f`, Profile at `5b04448`, Generate at `947e6e3` (the port's start and end as margins), Sign-in at `74cde1d` and Now Playing at `5f3e4a3`. Each was pinned by a case watched red first. Still open: ScreenFrame's `FrameInsets` has no start or end, and the API 30 landscape three-button capture is **NOT VERIFIED**. Locking portrait (`screenOrientation` in the manifest) stays an option: it is a J6/J11 decision for security-auditor, compliance-auditor and the designer, and #349 does not take it.
