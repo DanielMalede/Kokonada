@@ -326,7 +326,7 @@ describe('B3: each scene draws what UI-516 and the B3 specs list', () => {
     const wide = await within('f10b3', 'k03', 'latin', (t) => [pairs(t).map((x) => x.columnWidth), pages(t), notes(t)] as const, LANDSCAPE);
     expect([wide[0], wide[1]]).toEqual([[maxW, maxW, maxW], [maxW, maxW, maxW]]);
     // A stacked case on a device whose column is content.maxWidth draws side by side, as a page would, and says so.
-    expect(wide[2].some((s) => s.includes(`stacked needs a column under content.maxWidth; this device's is ${maxW} dp, so the pair is side by side`))).toBe(true);
+    expect(wide[2].some((s) => s.includes(`stacked needs a column under content.maxWidth; this device's is ${LANDSCAPE} dp, so the pair is side by side`))).toBe(true);
   });
 
   it('the B3 scenes hold no bare column width (UI-621): no PHONE_COLUMN, no 312', () => {

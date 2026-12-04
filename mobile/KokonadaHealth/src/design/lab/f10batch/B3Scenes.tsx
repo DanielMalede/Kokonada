@@ -9,8 +9,8 @@
 //     D-pad focus, the open and tap-through guards (two adb taps within 100 ms) and the Dialog's focus on onShow are filed
 //     as owed (TASKS), never drawn as a picture of something else.
 
-import React, { useCallback, useState } from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
 import {
   ConsentChoicePair, ConsentDocument, Dialog, ListRow, MarkChip, MomentMark, PreviewMarker, ScrollCue, Skeleton, StatusMark, Text,
   type ConsentBlock, type IconSize,
@@ -19,7 +19,7 @@ import type { StatusMarkKind } from '../../v2/components/StatusMark/StatusMark';
 import { BASE } from '../../v2/tokens/tokens.generated';
 import { StateLabel } from '../f10/F10Stage';
 import type { BatchScript, F10B3Item } from './batchIds';
-import type { BatchBodyProps } from './BatchStage';
+import type { BatchBody, BatchBodyProps } from './BatchStage';
 import { LAB_ART } from './labImages';
 import { atLength } from './labText';
 
@@ -63,25 +63,6 @@ export const B3_WORDS: Readonly<Record<BatchScript, Readonly<Record<string, stri
   },
 };
 
-/**
- * The pair's column (UI-620, UI-621): the width the stage lays the scene's column out at, measured through onLayout, capped
- * at content.maxWidth as a page's column is (P5 §2.2). Nothing is drawn until the layout pass has reported it, so no frame
- * shows a pair at an assumed width; the harness's READY waits its frames after the scene's first commit, and the layout
- * pass lands within them.
- */
-function MeasuredColumn({ item, children }: { readonly item: string; readonly children: (measured: number) => React.ReactNode }) {
-  const [measured, setMeasured] = useState<number | null>(null);
-  const onLayout = useCallback((e: LayoutChangeEvent) => {
-    const w = e.nativeEvent.layout.width;
-    setMeasured((prev) => (prev === w ? prev : w));
-  }, []);
-  return (
-    <View testID={`f10b3.${item}.measure`} onLayout={onLayout} style={styles.measure}>
-      {measured === null ? null : children(measured)}
-    </View>
-  );
-}
-
 type PairCase = { readonly key: string; readonly want: 'stacked' | 'side'; readonly latched?: boolean; readonly agree?: string; readonly decline?: string };
 
 /** What the device draws for a case, said in the scene where it is not what the case asks for. */
@@ -93,7 +74,7 @@ function columnNote(want: PairCase['want'], measured: number): string | null {
       ? `side by side at content.maxWidth (${max} dp; this device's column ${Math.round(measured)} dp)`
       : `side by side needs a content.maxWidth column (${max} dp); this device's is ${Math.round(measured)} dp, so the pair stacks, as a page draws it`;
   }
-  return column >= max ? `stacked needs a column under content.maxWidth; this device's is ${max} dp, so the pair is side by side, as a page draws it` : null;
+  return column >= max ? `stacked needs a column under content.maxWidth; this device's is ${Math.round(measured)} dp, so the pair is side by side, as a page draws it` : null;
 }
 
 function pair(script: BatchScript, tier: BatchBodyProps['tier'], measured: number, c: PairCase) {
@@ -115,33 +96,39 @@ function pair(script: BatchScript, tier: BatchBodyProps['tier'], measured: numbe
   );
 }
 
-function pairs(item: string, cases: (w: Readonly<Record<string, string>>) => ReadonlyArray<readonly [string, PairCase]>) {
-  return function PairBody({ script, tier }: BatchBodyProps) {
+/**
+ * The pair scenes (UI-620, UI-621): each draws at the column the stage measured (BatchStage, `measuresColumn`), capped at
+ * content.maxWidth as a page's column is (P5 §2.2); the stage holds READY until it has it (#352 RA-1).
+ */
+function pairs(cases: (w: Readonly<Record<string, string>>) => ReadonlyArray<readonly [string, PairCase]>): BatchBody {
+  function PairBody({ script, tier, column }: BatchBodyProps) {
+    if (column === undefined) throw new Error('a pair scene is drawn only at a measured column (measuresColumn)');
     return (
-      <MeasuredColumn item={item}>
-        {(measured) => cases(B3_WORDS[script]).map(([label, c]) => (
+      <>
+        {cases(B3_WORDS[script]).map(([label, c]) => (
           <React.Fragment key={c.key}>
             <StateLabel>{label}</StateLabel>
-            {pair(script, tier, measured, c)}
+            {pair(script, tier, column, c)}
           </React.Fragment>
         ))}
-      </MeasuredColumn>
+      </>
     );
-  };
+  }
+  return Object.assign(PairBody, { measuresColumn: true });
 }
 
-const K01 = pairs('k01', (w) => [
+const K01 = pairs((w) => [
   ['stacked · Decline above Agree', { key: 'k01.short', want: 'stacked' }],
   ['stacked · Agree forced to wrap (equal heights)', { key: 'k01.wrap', want: 'stacked', agree: w.yesLong }],
   ['stacked · Decline forced to wrap (equal heights)', { key: 'k01.declinewrap', want: 'stacked', decline: w.noLong }],
 ]);
 
-const K02 = pairs('k02', (w) => [
+const K02 = pairs((w) => [
   ['side by side · Decline at the start', { key: 'k02.short', want: 'side' }],
   ['side by side · one label forced to wrap (equal heights)', { key: 'k02.wrap', want: 'side', agree: w.yesLong }],
 ]);
 
-const K03 = pairs('k03', (w) => [
+const K03 = pairs((w) => [
   ['latched · stacked (looks the same; TalkBack hears busy)', { key: 'k03.stacked', want: 'stacked', latched: true }],
   ['latched · side by side', { key: 'k03.side', want: 'side', latched: true }],
   ['Try again in the second slot (submit_error)', { key: 'k03.retry', want: 'stacked', agree: w.retry }],
@@ -298,14 +285,13 @@ function K15({ script }: BatchBodyProps) {
   );
 }
 
-export const F10B3_BODIES: Readonly<Record<F10B3Item, (p: BatchBodyProps) => React.ReactNode>> = {
+export const F10B3_BODIES: Readonly<Record<F10B3Item, BatchBody>> = {
   k01: K01, k02: K02, k03: K03, k04: K04, k05: K05,
   k06: dialog('k06'), k07: dialog('k07'), k08: dialog('k08'), k09: dialog('k09'), k10: dialog('k10'), k11: dialog('k11'),
   k12: K12, k13: K13, k14: K14, k15: K15,
 };
 
 const styles = StyleSheet.create({
-  measure: { alignSelf: 'stretch' },
   row: { flexDirection: 'row', alignItems: 'center', gap: BASE.spacing['4'] },
   stack: { gap: BASE.spacing['2'] },
   gap: { height: BASE.spacing['2'] },
