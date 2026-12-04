@@ -3,9 +3,10 @@
 // bar, with both settle grabs agreeing. This report reads every kept frame of a set of runs and holds each to its own shot:
 //   · the ground: the frame's top-left pixel is the ground its face draws (the mode of that face's frames);
 //   · the title: the first band of ink is the stage's title, on the start side its direction names (the left in LTR,
-//     the right in RTL), and its top is its group's (the same window and font scale): an anchor given absolutely (RA-10:
-//     the CLI derives it from schema-3 rows, which insetProblem held to their window), or else the group's own mode, and
-//     never a group of one frame or a tie, which are reported unjudged.
+//     the right in RTL), and its top is its group's (one device, the same window and font scale): an anchor given
+//     absolutely (RA-10: the CLI derives it from two or more schema-3 rows, which insetProblem held to their window, and
+//     RA-12: names the runs it came from, so a group anchored only by its own runs shows as selfAnchored), or else the
+//     group's own mode, and never a group of one frame or a tie, which are reported unjudged.
 // A frame that fails any is named with its run, never counted as verified. It reads only the frames; it judges no pixel
 // of the scene itself.
 //
@@ -100,6 +101,46 @@ export function rowLayoutProblems(frames, { expectedTop = {} } = {}) {
 /** The scale an F10 shot id names: 1x, 2x, or 1p5x for 1.5. */
 const scaleOf = (shot) => /-(\d(?:p\d)?)x(?:-[a-z0-9]+)?$/.exec(shot)?.[1] ?? 'unknown';
 
+/**
+ * The group a row's title top is shared by (RA-12): one device (its build fingerprint and density, the row's own or else
+ * its manifest's), one window and one font scale. Different system images draw a font's line at different heights.
+ */
+export function groupKey(row, manifestDevice = undefined) {
+  const device = row.device ?? manifestDevice ?? {};
+  return `${device.fingerprint ?? 'unknown-device'}@${device.density ?? '?'} ${row.window ?? 'edgeToEdge'} ${scaleOf(row.shot)}`;
+}
+
+/**
+ * Each group's anchor from its schema-3 frames of passed runs (RA-10, RA-12): their strict mode, only when at least two
+ * of them agree on it, with the sorted runs they came from. A group with fewer than two, or a tie, has no anchor.
+ * @param {Array<{ group: string, schema3?: boolean, run?: string, img: object }>} frames
+ * @returns {Record<string, { top: number, runs: string[] }>}
+ */
+export function anchorsFrom(frames) {
+  const anchors = {};
+  for (const group of new Set(frames.map((f) => f.group))) {
+    const own = frames.filter((f) => f.group === group && f.schema3).map((f) => ({ run: f.run, top: inkBand(f.img).top })).filter((x) => x.top !== null);
+    if (own.length < 2) continue;
+    const top = strictMode(own.map((x) => x.top));
+    if (top === undefined) continue;
+    anchors[group] = { top, runs: [...new Set(own.map((x) => x.run))].sort() };
+  }
+  return anchors;
+}
+
+/**
+ * Where each anchor came from, for the report (RA-12): selfAnchored when every run the group judges is one of the runs
+ * its anchor came from, so nothing outside those runs vouches for the top.
+ */
+export function anchorSources(anchors, frames) {
+  const out = {};
+  for (const [group, a] of Object.entries(anchors)) {
+    const judged = new Set(frames.filter((f) => f.group === group).map((f) => f.run));
+    out[group] = { ...a, selfAnchored: [...judged].every((r) => a.runs.includes(r)) };
+  }
+  return out;
+}
+
 /** Every manifest under the folders, and every row of each, with the frame it kept. */
 export function collectRows(folders) {
   const rows = [];
@@ -109,7 +150,7 @@ export function collectRows(folders) {
       if (fs.statSync(full).isDirectory()) walk(full);
       else if (name === 'manifest.json') {
         const m = JSON.parse(fs.readFileSync(full, 'utf8'));
-        for (const row of m.rows ?? []) rows.push({ dir, manifest: full, passedRun: m.outcome === 'passed', row });
+        for (const row of m.rows ?? []) rows.push({ dir, manifest: full, device: m.device, passedRun: m.outcome === 'passed', row });
       }
     }
   };
@@ -128,20 +169,17 @@ async function main(argv) {
   for (const r of rows) {
     const img = await decodePng(fs.readFileSync(path.join(r.dir, r.row.file)));
     const face = r.row.expect?.face ?? (/-d-/.test(r.row.shot) ? 'dark' : 'light');
-    frames.push({ id: `${r.manifest}#${r.row.shot}.${r.row.repeat}`, face, rtl: r.row.isRTL === true, group: `${r.row.window ?? 'edgeToEdge'} ${scaleOf(r.row.shot)}`, img, schema3: r.row.schemaVersion === 3 && r.passedRun });
+    frames.push({ id: `${r.manifest}#${r.row.shot}.${r.row.repeat}`, face, rtl: r.row.isRTL === true, group: groupKey(r.row, r.device), run: r.manifest, img, schema3: r.row.schemaVersion === 3 && r.passedRun });
   }
-  // RA-10: each group is anchored by its schema-3 rows of passed runs, which insetProblem held to their window; a group
-  // with none of them falls back to its own strict mode (never a group of one, never a tie).
-  const expectedTop = {};
-  for (const group of new Set(frames.map((f) => f.group))) {
-    const tops = frames.filter((f) => f.group === group && f.schema3).map((f) => inkBand(f.img).top).filter((t) => t !== null);
-    const m = strictMode(tops);
-    if (m !== undefined) expectedTop[group] = m;
-  }
+  // RA-10, RA-12: each group is anchored by two or more of its schema-3 rows of passed runs, which insetProblem held to
+  // their window, and the report names the runs each anchor came from; a group with no anchor falls back to its own
+  // strict mode (never a group of one, never a tie).
+  const anchors = anchorsFrom(frames);
+  const expectedTop = Object.fromEntries(Object.entries(anchors).map(([g, a]) => [g, a.top]));
   const report = rowLayoutProblems(frames, { expectedTop });
   const byId = new Map(report.frames.map((f) => [f.id, f]));
   const result = {
-    folders, groundByFace: report.groundByFace, topByGroup: report.topByGroup,
+    folders, groundByFace: report.groundByFace, topByGroup: report.topByGroup, anchorByGroup: anchorSources(anchors, frames),
     rows: rows.map((r) => {
       const f = byId.get(`${r.manifest}#${r.row.shot}.${r.row.repeat}`);
       return { manifest: r.manifest, shot: r.row.shot, repeat: r.row.repeat, file: r.row.file, sha256: r.row.sha256, passedRun: r.passedRun, ok: f.ok, problems: f.problems };

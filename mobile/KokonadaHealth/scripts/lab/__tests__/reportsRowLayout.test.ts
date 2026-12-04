@@ -1,4 +1,4 @@
-import { inkBand, rowLayoutProblems, TITLE_START_PX } from '../reports/rowLayout.mjs';
+import { anchorsFrom, anchorSources, groupKey, inkBand, rowLayoutProblems, TITLE_START_PX } from '../reports/rowLayout.mjs';
 
 // RA-4 (#345's /ship audit at beb3b51): the row-layout report, moved into the repository from a scratch script. At bbfca0f
 // it was the only check that caught three passed rows whose whole scene lay 128 px high (UI-522). Synthetic frames: a
@@ -80,6 +80,39 @@ describe('the row-layout report (RA-4)', () => {
     const p = require('path');
     const r = spawnSync(process.execPath, [p.join(__dirname, '../reports/rowLayout.mjs'), p.join(__dirname, 'no-such-folder')], { encoding: 'utf8' });
     expect([r.status, r.stderr]).toEqual([2, expect.stringMatching(/--out/)]);
+  });
+
+  // RA-12 (#345's delta audit at 1845467): the CLI's anchor came from the schema-3 frames' own mode, so one schema-3 frame
+  // anchored itself and a run of schema-3 rows was judged by itself; and the group key pooled every device. An anchor
+  // needs two schema-3 frames, names the runs it came from (so a group anchored only by itself shows as such), and a
+  // group is one device's (its fingerprint and density), one window and one font scale.
+  const s3 = (id: string, top: number, run: string, group = 'edgeToEdge 1x') => ({ ...f(id, frame({ top }), { group }), schema3: true, run });
+  it('RA-12: one schema-3 frame never anchors its own group', () => {
+    expect((anchorsFrom as any)([s3('a', 33, 'm1'), { ...f('b', frame({ top: 50 })), schema3: false, run: 'm0' }])).toEqual({});
+  });
+  it('RA-12: an anchor names the runs it came from, so a run anchored only by itself is visible as such', () => {
+    const a = (anchorsFrom as any)([s3('a', 33, 'm1'), s3('b', 33, 'm1')]);
+    expect(a['edgeToEdge 1x']).toEqual({ top: 33, runs: ['m1'] });
+  });
+  it('RA-12: a tie among the schema-3 frames anchors nothing', () => {
+    expect((anchorsFrom as any)([s3('a', 33, 'm1'), s3('b', 50, 'm2')])).toEqual({});
+  });
+  it('RA-12: the report marks a group self-anchored when every run it judges is one its anchor came from', () => {
+    const frames = [s3('a', 50, 'm1'), s3('b', 50, 'm1'), { ...f('c', frame()), schema3: false, run: 'm0' }, s3('d', 50, 'm2', 'fitted 1x'), s3('e', 50, 'm2', 'fitted 1x')];
+    expect((anchorSources as any)((anchorsFrom as any)(frames), frames)).toEqual({
+      'edgeToEdge 1x': { top: 50, runs: ['m1'], selfAnchored: false },
+      'fitted 1x': { top: 50, runs: ['m2'], selfAnchored: true },
+    });
+  });
+  it('RA-12: the group key names the device (fingerprint and density), the window and the font scale', () => {
+    const row = (fingerprint: string, density = 420) => ({ shot: 'c07-d-en-2x', window: 'fitted', device: { fingerprint, density } });
+    const api30 = (groupKey as any)(row('google/sdk_gphone_x86_64/x:11/R/1:userdebug/dev-keys'));
+    const api35 = (groupKey as any)(row('google/sdk_gphone64_x86_64/x:15/A/2:userdebug/dev-keys'));
+    expect(api30).not.toBe(api35);
+    expect(api30).toMatch(/ fitted 2$/);
+    expect((groupKey as any)(row('fp', 420))).not.toBe((groupKey as any)(row('fp', 560)));
+    // a row without its own device falls back to its manifest's
+    expect((groupKey as any)({ shot: 'c07-d-en-1x' }, { fingerprint: 'fp', density: 420 })).toBe((groupKey as any)({ shot: 'c07-d-en-1x', window: 'edgeToEdge', device: { fingerprint: 'fp', density: 420 } }));
   });
 
   it('names a frame with no ink at all', () => {
