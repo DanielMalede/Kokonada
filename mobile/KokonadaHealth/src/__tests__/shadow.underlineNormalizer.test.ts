@@ -33,7 +33,7 @@ describe('UnderlineSpanNormalizer swaps RN underline spans and nothing else (RA-
       /for \(span in text\.getSpans\(0, text\.length, CanvasEffectSpan::class\.java\)\) \{\s*if \(span\.javaClass\.name != RN_UNDERLINE_SPAN\) continue\s*val start = /,
     );
     expect(post).not.toMatch(/\b(break|return)\b/);
-    expect(post).not.toMatch(/==\s*RN_UNDERLINE_SPAN/);
+    expect(post).not.toMatch(/[=]=\s*RN_UNDERLINE_SPAN/);
     expect(post.match(/RN_UNDERLINE_SPAN/g)).toHaveLength(1);
   });
 });
