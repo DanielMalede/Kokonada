@@ -187,6 +187,43 @@ export function validatePlan(plan) {
   return e;
 }
 
+// ---- the device class a plan names (RA-3 of PR348_resilience_ship_70785ed, UI-550) ---------------
+
+// A plan id ending -a<NN> is for API level NN, -n320 for a 320 dp wide phone in portrait, -ls for a phone in landscape.
+const DEVICE_CLASS = /-(?:a(\d{2})|(n320)|(ls))$/;
+// The widest short side, in dp, that still counts as the 320 dp class.
+const N320_MAX_DP = 330;
+
+/**
+ * Why the device is not of the class the plan's id names, or null (a plan that names none runs anywhere). A wrong-class
+ * run would file its pictures under the right name, so the CLI refuses it before the first shot.
+ * @param {string} planId
+ * @param {{ width: number, height: number, density: number, sdk: number | null, rotation?: number | null }} facts
+ */
+export function deviceClassProblem(planId, facts) {
+  const m = DEVICE_CLASS.exec(planId);
+  if (!m) return null;
+  if (m[1] !== undefined) {
+    const want = Number(m[1]);
+    if (facts.sdk === want) return null;
+    const have = facts.sdk === null ? 'an API level that is unreadable (ro.build.version.sdk)' : `API ${facts.sdk}`;
+    return `the plan ${planId} is for API ${want}, but the device runs ${have}: its pictures would be filed under the wrong API level (UI-550)`;
+  }
+  // RA-7 (PR348_resilience_delta_685ecf1): an orientation plan is never judged by the natural size alone.
+  if (facts.rotation === null || facts.rotation === undefined) {
+    return `the plan ${planId} names an orientation, but the display's rotation is unreadable (dumpsys display): it cannot be held to its class (UI-550)`;
+  }
+  // wm size is the natural size; a rotation of 1 or 3 turns it.
+  const turned = facts.rotation === 1 || facts.rotation === 3;
+  const landscape = turned ? facts.width < facts.height : facts.width > facts.height;
+  if (m[3] !== undefined) {
+    return landscape ? null : `the plan ${planId} is for a phone in landscape, but the device is in portrait: its pictures would be filed as landscape (UI-550)`;
+  }
+  const shortDp = Math.min(facts.width, facts.height) / (facts.density / 160);
+  if (!landscape && shortDp <= N320_MAX_DP) return null;
+  return `the plan ${planId} is for a 320 dp phone in portrait, but the device is ${Math.round(shortDp)} dp wide${landscape ? ' and in landscape' : ''}: its pictures would be filed as 320 dp (UI-550)`;
+}
+
 // ---- the render facts an expect implies (F4) ---------------------------------------------------
 
 /** The field image's upscale sampling (FIELD_SAMPLING in src/design/v2/field/fieldImage.tsx), pinned by capturePlans.test.ts. */
@@ -277,6 +314,9 @@ const SURFACES = [
   { prefix: 'parts.', status: undefined, drawn: 'without the field' },
   // G8: the F10 component scenes draw no field; their READY tier is the policy's, held to the shot's expect (tierProblem).
   { prefix: 'f10.', status: undefined, drawn: 'without the field' },
+  // G8 for B2 and B3 (UI-451, UI-516): the batch component scenes, as B1's.
+  { prefix: 'f10b2.', status: undefined, drawn: 'without the field' },
+  { prefix: 'f10b3.', status: undefined, drawn: 'without the field' },
   { prefix: 'smoke', whole: true, status: undefined, drawn: 'without the field' },
 ];
 
@@ -721,10 +761,13 @@ export async function capture({
   fs.rmSync(path.dirname(pulled), { recursive: true, force: true });
   const installProblems = verifyStampChain({ head: build.head, porcelain: '', stamp: build.stamp, builtApkSha256: build.apkSha256, installedApkSha256: installedSha });
   if (installProblems.length) throw new Refused(installProblems.join('\n'));
-  const facts = await readDeviceFacts(adb);
+  // The API level and the rotation hold the plan to its device class (UI-550); the manifest records the rest, as before.
+  const { sdk, rotation, ...facts } = await readDeviceFacts(adb);
   if (facts.forceDark) throw new Refused('force-dark is on: the OS repaints apps dark (debug.hwui.force_dark=true). Switch it off and capture again.');
   const rateProblems = plan.shots.map((s) => rateDisplayProblem(s, facts.refreshRate)).filter((p) => p !== null);
   if (rateProblems.length) throw new Refused(rateProblems.join('\n'));
+  const deviceClass = deviceClassProblem(plan.id, { ...facts, sdk, rotation });
+  if (deviceClass) throw new Refused(deviceClass);
   // F5: the GPU and the display's colour facts, read once; a fact adb does not give is null with its reason, never refused.
   const render = await readRenderFacts(adb);
 

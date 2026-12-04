@@ -10,6 +10,10 @@ import { drawnFaces } from './__fixtures__/drawnFaces';
 jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
 // Jest's asset stub has no intrinsic size; the F10 H14 scene draws the Google images through this module (f10/googleImages.ts).
 jest.mock('../f10/googleImages', () => require('./__fixtures__/googleImages').googleImagesFixture());
+// The F10 B2 and B3 scenes (UI-451, UI-516): AttributionSlot refuses a logo without the manifest's size, and the native
+// insets provider never reports under Jest (f10BatchStage.test.tsx holds the real module).
+jest.mock('../f10batch/spotifyLogos', () => require('./__fixtures__/spotifyLogos').spotifyLogosFixture());
+jest.mock('../f10batch/windowInsets', () => require('./__fixtures__/windowInsets').windowInsetsFixture());
 
 // MB-085. READY waits for every probe a scene DECLARES. A scene that renders fewer would stall
 // READY forever, and one that renders more would be refused at runtime, so the declaration and

@@ -52,6 +52,7 @@ export class FakeDevice {
   props: Record<string, string> = {
     'ro.product.model': 'SM-S906B',
     'ro.build.fingerprint': 'samsung/g0sxeea/g0s:16/BP2A/1:user/release-keys',
+    'ro.build.version.sdk': '36',
     'debug.hwui.force_dark': '',
     'persist.sys.locale': 'he-IL',
   };
