@@ -2,6 +2,7 @@ import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import { Animated } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 
 // Deterministic theme + motion (real useColorScheme/useReduceMotion resolve async under jest). The
 // mock is shared by the dock AND the OfflineBanner beneath it (both import design/theme), so one
@@ -27,13 +28,15 @@ beforeEach(() => {
 afterAll(() => { jest.useRealTimers(); });
 
 type Store = ReturnType<typeof createWarmStore>;
-async function mount(store: Store, onRetry?: () => void) {
+// The dock takes the shell's logical sides as a prop (RootNavigator reads them from the inset port).
+const NO_SIDES = { start: 0, end: 0 };
+async function mount(store: Store, onRetry?: () => void, sides: { start: number; end: number } = NO_SIDES) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
-        <SystemStateDock store={store} onRetry={onRetry} />
-      </SafeAreaProvider>,
+      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
+        <SystemStateDock store={store} onRetry={onRetry} sides={sides} />
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   return tree;
@@ -46,6 +49,18 @@ const flat = (node: any): Record<string, any> => {
 };
 const banner = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findAll((n) => host(n) && n.props?.testID === 'offline-banner')[0];
 const dock = (t: ReactTestRenderer.ReactTestRenderer) => t.root.findAll((n) => host(n) && n.props?.testID === 'system-state-dock')[0];
+
+// RA-5 / RA-14 (PR349_resilience_delta_9f45382, UI-560): a landscape three-button navigation bar sits on a side
+// edge; the sides take the port's logical start/end (LTR here, so start is left), never a physical Left/Right.
+describe('SystemStateDock — side insets (RA-5, RA-14)', () => {
+  it('the dock pads each side by the inset on that side, so its banners clear a side navigation bar', async () => {
+    const tree = await mount(createWarmStore(), undefined, { start: 20, end: 48 });
+    const st = flat(dock(tree));
+    expect([st.paddingStart, st.paddingEnd]).toEqual([20, 48]);
+    expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+});
 
 describe('SystemStateDock — the live system-state shell (E2)', () => {
   it('(a) warmStore disconnect surfaces the banner after ONE grace window (single debounce, not double)', async () => {

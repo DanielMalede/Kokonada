@@ -1,7 +1,12 @@
 <resources>
+    <!-- Edge to edge on every API (UI-528): the bars are transparent (RN's enableEdgeToEdge), and their icons
+         follow the face. The light face takes dark icons here; values-night takes light ones. The navigation-bar
+         icons (API 27+) are in values-v27 and values-night-v27. Every variant repeats the same base items.
+         Never set enforceNavigationBarContrast to false: three-button navigation keeps its contrast scrim. -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <!-- Customize your theme here. -->
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 
     <style name="BootTheme" parent="Theme.BootSplash">

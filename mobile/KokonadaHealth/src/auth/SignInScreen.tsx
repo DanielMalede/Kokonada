@@ -1,5 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { View, Text, StyleSheet, Dimensions, Platform } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../design/v2/insets/systemInsets';
 import { appleAuth, AppleButton } from '@invertase/react-native-apple-authentication';
 import { signInWithGoogle, signInWithApple, type KokonadaUser } from './auth';
 import { signInErrorMessage } from './signInWords';
@@ -23,6 +25,8 @@ const GLOW_FRACTION = 0.66;
 export function SignInScreen() {
   const { c, name } = useTheme();
   const { reduced, duration } = useMotion();
+  const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Synchronous re-entry latch — immune to stale-closure races, so a fast Google+Apple
@@ -66,7 +70,8 @@ export function SignInScreen() {
   const appleButtonStyle = name === 'dark' ? AppleButton.Style.WHITE : AppleButton.Style.WHITE_OUTLINE;
 
   return (
-    <View style={[styles.screen, { backgroundColor: c.surface.base }]}>
+    // The sides take the window's side insets: a landscape three-button navigation bar sits on a side (RA-5).
+    <View testID="signin-screen" style={[styles.screen, { backgroundColor: c.surface.base, paddingStart: space.xl + sides.start, paddingEnd: space.xl + sides.end }]}>
       <View style={styles.hero}>
         <BreathingGlow color={c.accent.glow} reduced={reduced} breathMs={duration.breath} size={Dimensions.get('window').width * GLOW_FRACTION} />
         <Text

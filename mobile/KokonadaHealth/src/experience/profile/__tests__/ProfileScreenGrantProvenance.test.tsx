@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert, I18nManager } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 
 jest.setTimeout(20000); // cold-require headroom for CI (same rationale as ProfileScreen.test.tsx, #84)
 
@@ -91,7 +92,7 @@ describe('Profile â€” a grant from "Sync now" carries the build and the deviceâ€
   it('the grant body has appVersion and the device locale as a language tag, and the OS sheet follows', async () => {
     jest.spyOn(I18nManager, 'getConstants').mockReturnValue({ isRTL: false, doLeftAndRightSwapInRTL: true, localeIdentifier: 'en_GB' });
     await ReactTestRenderer.act(async () => {
-      mounted = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}><ProfileScreen /></SafeAreaProvider>);
+      mounted = ReactTestRenderer.create(<SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><ProfileScreen /></SystemInsetsRoot></SafeAreaProvider>);
     });
     await flush();
     const tree = mounted!;
