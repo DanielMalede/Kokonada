@@ -112,13 +112,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-01
 
 ### M06
-- task: `own:v2-hl1` (own)
-- title: Design v2 B2 G7 health lane L1: C-P2-4, the item-124 split, C-P6-4, C-P5-7, with the per-account Live condition of DEC-194 item 155 (PR-HL1)
-- branch: `feat/v2-hl1`
-- paths: `mobile/KokonadaHealth/src/health/healthLane.ts`, `mobile/KokonadaHealth/src/health/liveHr.ts`, `mobile/KokonadaHealth/src/health/restFallback.ts`, `mobile/KokonadaHealth/src/health/biometricsWiring.ts`, `mobile/KokonadaHealth/src/health/healthSync.ts`, `mobile/KokonadaHealth/src/health/fetchHistory.ts`, `mobile/KokonadaHealth/src/health/healthLaneServices.ts`, `mobile/KokonadaHealth/src/health/healthReadGate.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthLane.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/liveHr.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/restFallback.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/biometricsWiring.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthSync.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/fetchHistory.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthLaneServices.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthReadGate.test.ts`, `mobile/KokonadaHealth/src/state/warm/warmStore.ts`, `mobile/KokonadaHealth/src/state/warm/__tests__/warmStore.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.hcReadSwitch.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthReadGateCoverage.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.owedWithdraw.test.ts`, `mobile/KokonadaHealth/src/experience/profile/profileServices.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c9Composition.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/health/bleHeartRate.ts`, `mobile/KokonadaHealth/src/health/__tests__/bleHeartRate.test.ts`, `mobile/KokonadaHealth/src/health/liveHrLimits.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartOneShotAge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.liveHrSendsOnlyWhenLive.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/profileServices.healthLane.test.ts`, `backend/tests/surfaceBoundaryGuard.test.js`, `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/prodBootstrap.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.pushDemandSingleWriter.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.bootLateIdentity.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthLane.test.ts`, `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackServices.ts`, `mobile/KokonadaHealth/src/__contracts__/pins.ts`, `mobile/KokonadaHealth/src/__contracts__/retire.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketEpochResend.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReconnectDuplicate.test.ts`, `mobile/KokonadaHealth/src/experience/generate/generateController.ts`, `mobile/KokonadaHealth/src/experience/generate/__tests__/generateController.test.ts`, `mobile/KokonadaHealth/src/experience/generate/liveModeStore.ts`, `mobile/KokonadaHealth/src/experience/generate/__tests__/liveModeStore.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartResendSampleAge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartAbandonSignals.test.ts`
-- resources: none
-- state: claimed
-- started: 2026-12-01
+- task: `own:ops587-purge-run` (own)
+- title: OPS-587 (b) purge run under the approved plan at blob fba61a2: read-only production counts, the purge, the update line and the PROD_DB finding row
+- branch: `chore/ops587-purge-run`
+- paths: `TASKS.md`
+- resources: `res:atlas-prod`
+- state: in-review · PR #353
+- started: 2026-12-04
 
 ### M07
 - task: `own:v2-g8-lab` (own)
