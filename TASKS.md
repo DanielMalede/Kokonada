@@ -1857,7 +1857,7 @@ _(put anything you are unsure about here rather than losing it)_
       - or capture on the owner's real phone at G11P.
   - **update 2026-12-04 — part B resumed under the owner's new rules** (two emulators allowed, a 250 MB stop line, `-memory 1536`, never two native builds at once). **The build now compiles completely, but stops at signing, so there is still no APK and no capture.**
     - The native build ran to completion for the first time, waiting each time for #350's lab build and emulator to leave room. The lowest free memory while this lane's build ran was 1293 MB, at 07:57:18. The lowest overall was 307 MB, at 08:21:04, during the wait, with only #350's emulator running and nothing of this lane's.
-    - `:app:validateSigningDebug` fails: "Keystore file `C:/Users/danie/.android/debug.keystore` not found for signing config 'debug'". AGP did not generate Android's default debug key in either case:
+    - `:app:validateSigningDebug` fails: "Keystore file `~/.android/debug.keystore` not found for signing config 'debug'". AGP did not generate Android's default debug key in either case:
       - with `-PkokonadaDebugKeystore` set to that default path;
       - with the evidence copy's `build.gradle` storeFile override removed (uncommitted, then reverted).
     - Per the instructions, the run stopped there. No other key was looked for, and none was created or copied.
