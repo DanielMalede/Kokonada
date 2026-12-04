@@ -88,7 +88,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:rn-text-rtl-wrap` (own)
 - title: RN text follow-ups on #350: Android UnderlineSpan via onPostProcessSpannable (UI-601), useBoundsForWidth off on SDK 35+ (UI-624), tighter parity tripwire (UI-627)
 - branch: `fix/rn-text-rtl-wrap`
-- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.selectableManagerParity.test.ts`, `TASKS.md`
+- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/android/app/proguard-rules.pro`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.selectableManagerParity.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.underlineNormalizer.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-04
