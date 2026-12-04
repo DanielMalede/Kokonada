@@ -94,13 +94,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M04
-- task: `own:v2-g8-b23-scenes` (own)
-- title: Design v2 G8 lab scenes for F10 B2 (UI-451) and F10 B3 (UI-516): one scene per component, registration, capture plans f10-b2.json and f10-b3.json with their plan tests
-- branch: `feat/v2-g8-b23-scenes`
-- paths: `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `mobile/KokonadaHealth/scripts/lab/lib/device.mjs`, `mobile/KokonadaHealth/scripts/lab/__fixtures__/fakeDevice.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/device.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/capture.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.capturePlanDeviceClass.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10BatchPlanSuffixes.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.capturePlanRotation.test.ts`, `TASKS.md`
+- task: `own:v2-g8-b23-captures` (own)
+- title: Design v2 G8 for F10 B2 and B3: fix D348-1 to D348-4 on the lab scenes (UI-620 to UI-623) and capture f10-b2.json and f10-b3.json on the API 35 emulator (UI-451, UI-516)
+- branch: `feat/v2-g8-b23-captures`
+- paths: `mobile/KokonadaHealth/src/design/lab/f10batch/**`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/f10b2.ts`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/f10b3.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/f10-b2.json`, `mobile/KokonadaHealth/scripts/lab/capture-plans/f10-b3*.json`, `mobile/KokonadaHealth/scripts/lab/capture-plans/g8-b2.json`, `mobile/KokonadaHealth/scripts/lab/capture-plans/g8-b3*.json`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-03
+- started: 2026-12-04
 
 ### M05
 - task: `MB-277` (TASKS)
