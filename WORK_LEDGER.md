@@ -117,7 +117,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `fix/spotify-connect-failure-msg`
 - paths: `mobile/KokonadaHealth/src/experience/profile/ProfileScreen.tsx`, `mobile/KokonadaHealth/src/experience/profile/spotifyConnectReturn.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/spotifyConnectReturn.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreen.test.tsx`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreenGrantProvenance.test.tsx`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #355
 - started: 2026-12-04
 
 ### M07
