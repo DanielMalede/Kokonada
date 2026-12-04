@@ -118,7 +118,9 @@ export const LAB_SHARED_MODULES = [
  * F-4 widened for batch B1 (P1 charter §0.2 (Y, P0); X1-B, DEC-195): what the B1 pages' lab scenes need, each class by
  * name. `exact`: the two copy catalogs, the legal links and the auth error codes (each closure stays inside v2 and these,
  * labExclusion.test.ts). `classes`: the batch pages (never a test file under them), the type-only app ports (one level,
- * never their tests; the adapters stay out), and the six pre-approved Google sign-in images (no other brand file). The
+ * never their tests; the adapters stay out), and the six pre-approved Google sign-in images (no other brand file). For B2's
+ * G8 (UI-451: AttributionSlot and the strip, P3-21's attribution bounds) the two Spotify Full Logo files AttributionSlot's
+ * manifest pins join them, by exact name: no other file of that folder. The
  * health config, the legal copy, the bundled legal documents and the auth session stay denied, each beside a planted
  * control in labExclusion.test.ts.
  */
@@ -128,6 +130,7 @@ export const LAB_B1_MODULES = Object.freeze({
     /^src\/pages\/(?:[^/]+\/)+[^/]+\.(?:ts|tsx)$/,
     /^src\/app\/ports\/[^/]+\.ts$/,
     /^assets\/brand\/google\/google_signin_pill_(?:light|dark)(?:@[23]x)?\.png$/,
+    /^assets\/brand\/spotify\/Spotify_Full_Logo_RGB_(?:White|Black)\.png$/,
   ]),
 });
 

@@ -76,31 +76,31 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `own:ops587-plan-c7` (own)
-- title: docs: OPS-587 (b) plan amendment: C-7 names PROD_DB = test, tied to production by db.js's name guard and the deploy log (own:ops587-plan-c7)
-- branch: `docs/ops587-plan-c7`
-- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`, `backend/tests/shadow.dbNameBootGuard.test.js`, `TASKS.md`
+- task: `own:rn-text-underline` (own)
+- title: Fix the RN 0.88 underline loss (UI-573, UI-529): app-level KokonadaTextView registered as RCTText through an on-demand ReactPackage first in MainApplication (architect option B2)
+- branch: `fix/rn-text-underline`
+- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `TASKS.md`
 - resources: none
-- state: in-review · PR #346
+- state: claimed
 - started: 2026-12-03
 
 ### M03
-- task: `own:ops587-purge-plan` (own)
-- title: OPS-587 class (b) purge plan: the Spotify-derived taste fields (DEC-194 items 158, 163, 164)
-- branch: `docs/ops587-purge-plan`
-- paths: `docs/runbooks/OPS-587-spotify-taste-purge.md`, `TASKS.md`, `backend/tests/shadow.ops587PurgeCounts.test.js`
+- task: `own:records-168` (own)
+- title: Design v2 records: owner items 168-170 and the OPS-587 (b) approval in DEC-194, DEC-074 status, DEC-039 stale line, owed TASKS rows (#341, #343, #334, #322 deploy)
+- branch: `docs/records-168`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-074.md`, `docs/design-v2/decisions/DEC-039.md`, `docs/design-v2/DECISIONS.md`, `docs/design-v2/registry/CMP-018.md`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-03
 
 ### M04
-- task: `own:v2-f10-design-fixes` (own)
-- title: Design v2 F10: the designer's rulings of 2026-12-01 on the built components: Button height and ui.label, ProgressText reserved line and inline mode, ReservedSlot lines2x, person.svg, ConnectionBanner action row, PagerDots crossfade, StatusMark kind, sheet.hairline, EmotionListSheet row focus, Sheet focus RA-11 to RA-14 (UI-430 to UI-433, UI-435 to UI-438)
-- branch: `feat/v2-f10-design-fixes`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/Button/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressText/**`, `mobile/KokonadaHealth/src/design/v2/components/ReservedSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/AiDisclosure/**`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/**`, `mobile/KokonadaHealth/src/design/v2/components/PagerDots/**`, `mobile/KokonadaHealth/src/design/v2/components/StatusMark/**`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/**`, `mobile/KokonadaHealth/src/design/v2/components/EmotionListSheet/**`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/**`, `mobile/KokonadaHealth/src/design/v2/components/InlineNotice/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/**`, `mobile/KokonadaHealth/src/design/v2/components/Heading/**`, `design-tokens/icons/person.svg`, `design-tokens/direction.abyss.tokens.json`, `mobile/KokonadaHealth/src/design/v2/tokens/**`, `mobile/KokonadaHealth/src/__tests__/shadow.chromeSheetFocus.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-inner.tokens.json`, `mobile/KokonadaHealth/scripts/tokens/__tests__/__fixtures__/direction.fixture-outer.tokens.json`, `mobile/KokonadaHealth/scripts/field/bandEvidence.stamp.json`, `mobile/KokonadaHealth/src/design/lab/scenes/NoticeScene.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.f10DesignFixes.test.ts`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/lab/f10/F10Scenes.tsx`
+- task: `own:v2-g8-b23-scenes` (own)
+- title: Design v2 G8 lab scenes for F10 B2 (UI-451) and F10 B3 (UI-516): one scene per component, registration, capture plans f10-b2.json and f10-b3.json with their plan tests
+- branch: `feat/v2-g8-b23-scenes`
+- paths: `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `mobile/KokonadaHealth/scripts/lab/lib/device.mjs`, `mobile/KokonadaHealth/scripts/lab/__fixtures__/fakeDevice.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/device.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/capture.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.capturePlanDeviceClass.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10BatchPlanSuffixes.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.capturePlanRotation.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-03
 
 ### M05
 - task: `MB-277` (TASKS)
@@ -112,13 +112,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-01
 
 ### M06
-- task: `own:v2-hl1` (own)
-- title: Design v2 B2 G7 health lane L1: C-P2-4, the item-124 split, C-P6-4, C-P5-7, with the per-account Live condition of DEC-194 item 155 (PR-HL1)
-- branch: `feat/v2-hl1`
-- paths: `mobile/KokonadaHealth/src/health/healthLane.ts`, `mobile/KokonadaHealth/src/health/liveHr.ts`, `mobile/KokonadaHealth/src/health/restFallback.ts`, `mobile/KokonadaHealth/src/health/biometricsWiring.ts`, `mobile/KokonadaHealth/src/health/healthSync.ts`, `mobile/KokonadaHealth/src/health/fetchHistory.ts`, `mobile/KokonadaHealth/src/health/healthLaneServices.ts`, `mobile/KokonadaHealth/src/health/healthReadGate.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthLane.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/liveHr.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/restFallback.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/biometricsWiring.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthSync.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/fetchHistory.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthLaneServices.test.ts`, `mobile/KokonadaHealth/src/health/__tests__/healthReadGate.test.ts`, `mobile/KokonadaHealth/src/state/warm/warmStore.ts`, `mobile/KokonadaHealth/src/state/warm/__tests__/warmStore.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.hcReadSwitch.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthReadGateCoverage.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.owedWithdraw.test.ts`, `mobile/KokonadaHealth/src/experience/profile/profileServices.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.c9Composition.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/health/bleHeartRate.ts`, `mobile/KokonadaHealth/src/health/__tests__/bleHeartRate.test.ts`, `mobile/KokonadaHealth/src/health/liveHrLimits.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartOneShotAge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.liveHrSendsOnlyWhenLive.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/profileServices.healthLane.test.ts`, `backend/tests/surfaceBoundaryGuard.test.js`, `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/prodBootstrap.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.pushDemandSingleWriter.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.bootLateIdentity.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthLane.test.ts`, `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/__tests__/socketClient.test.ts`, `mobile/KokonadaHealth/src/experience/playback/playbackServices.ts`, `mobile/KokonadaHealth/src/__contracts__/pins.ts`, `mobile/KokonadaHealth/src/__contracts__/retire.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketEpochResend.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.socketReconnectDuplicate.test.ts`, `mobile/KokonadaHealth/src/experience/generate/generateController.ts`, `mobile/KokonadaHealth/src/experience/generate/__tests__/generateController.test.ts`, `mobile/KokonadaHealth/src/experience/generate/liveModeStore.ts`, `mobile/KokonadaHealth/src/experience/generate/__tests__/liveModeStore.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartResendSampleAge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.heartAbandonSignals.test.ts`
-- resources: none
-- state: claimed
-- started: 2026-12-01
+- task: `own:ops587-purge-run` (own)
+- title: OPS-587 (b) purge run under the approved plan at blob fba61a2: read-only production counts, the purge, the update line and the PROD_DB finding row
+- branch: `chore/ops587-purge-run`
+- paths: `TASKS.md`
+- resources: `res:atlas-prod`
+- state: in-review · PR #353
+- started: 2026-12-04
 
 ### M07
 - task: `own:v2-g8-lab` (own)

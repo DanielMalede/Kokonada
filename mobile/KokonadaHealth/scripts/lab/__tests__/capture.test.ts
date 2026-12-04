@@ -410,6 +410,19 @@ describe('it refuses before touching the phone', () => {
     expect(w.mutations()).toEqual([]);
   });
 
+  // RA-3 of PR348_resilience_ship_70785ed (UI-550): a plan for one device class is refused on another (exit 2), before
+  // any shot and any change to the phone; on its own class it runs.
+  it('the plan names a device class the phone is not (an API 30 plan on an API 36 phone)', async () => {
+    const w = world();
+    w.device.props['ro.build.version.sdk'] = '36';
+    await expect(w.run({ plan: { ...PLAN, id: 'f10-b3-a30' } })).rejects.toThrow(/API 30/);
+    await expect(w.run({ plan: { ...PLAN, id: 'f10-b3-a30' } })).rejects.toBeInstanceOf(Refused);
+    expect(w.mutations()).toEqual([]);
+    expect(fs.existsSync(w.outDir)).toBe(false);
+    const { manifest } = await w.run({ plan: { ...PLAN, id: 'f10-b3-a36' } });
+    expect(manifest.outcome).toBe('passed');
+  });
+
   it('the output folder is inside the repository (evidence never goes into git)', async () => {
     const w = world();
     await expect(w.run({ outDir: path.join(w.repoRoot, 'evidence') })).rejects.toThrow(/inside the repository/);

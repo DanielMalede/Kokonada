@@ -49,7 +49,14 @@ export const FIELD_SCENE_PROBES = ['stage'] as const;
  * What a scene observed, for READY (B8-6): the tier FieldView draws at, or null while it is not known yet; and, when a
  * setting the tier needs cannot be read (UI-241), which one and why: the tier will never be known.
  */
-export type SceneFacts = { readonly tier: MotionTier | null; readonly unreadable?: string; readonly stageTopPx?: number };
+export type SceneFacts = {
+  readonly tier: MotionTier | null;
+  readonly unreadable?: string;
+  /** The F10 batch stage's top inset in dp, as it laid its column out (#348 RA-2); READY carries it once #345's harness half lands. */
+  readonly stageTopDp?: number;
+  /** The F10 B1 stage's top inset in px, as it laid its column out (UI-522); READY carries it to the row (schema 3). */
+  readonly stageTopPx?: number;
+};
 /**
  * LabRoot listens: a scene that reports a null tier holds READY, a known tier that changes after READY is an ERROR, and so
  * is a setting the scene says it cannot read.
