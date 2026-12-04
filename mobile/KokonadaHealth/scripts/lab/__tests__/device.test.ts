@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import {
   applySession, applyShot, parseDisplayColour, parseGfxFrames, parseGles, parseJank, parseNight, parseRefreshMode, parseRefreshRate,
-  parseSystemBars, parseWmDensity, parseWmSize, readDeviceFacts, readDisplayMode, readRenderFacts, restoreDevice, snapshotDevice,
+  parseSystemBars, parseWmDensity, parseWmSize, parseDisplayRotation, readDeviceFacts, readDisplayMode, readRenderFacts, restoreDevice, snapshotDevice,
 } from '../lib/device.mjs';
 import { DUMPSYS_WINDOW, FakeDevice, NAV_BAR, SCREEN, STATUS_BAR } from '../__fixtures__/fakeDevice';
 
@@ -63,7 +63,34 @@ describe('reading the device', () => {
     expect(await readDeviceFacts(new FakeDevice())).toEqual({
       model: 'SM-S906B', fingerprint: 'samsung/g0sxeea/g0s:16/BP2A/1:user/release-keys',
       width: SCREEN.width, height: SCREEN.height, density: 450, refreshRate: 120, forceDark: false, locale: 'he-IL',
+      sdk: 36, rotation: null,
     });
+  });
+
+  // RA-3 (PR348_resilience_ship_70785ed, UI-550): the API level and the display's rotation, so a plan for one device class
+  // is refused on another. `wm size` is the natural size whatever the rotation; DisplayInfo carries the rotation.
+  it('reads the API level, and null when the property is not a number', async () => {
+    const d = new FakeDevice();
+    d.props['ro.build.version.sdk'] = '30';
+    expect((await readDeviceFacts(d)).sdk).toBe(30);
+    d.props['ro.build.version.sdk'] = '';
+    expect((await readDeviceFacts(d)).sdk).toBeNull();
+  });
+
+  it.each([
+    ['mOverrideDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, real 2400 x 1080, modes [{id=1, width=1080, height=2400, fps=60.0}], rotation 1, state ON}', 1],
+    ['mBaseDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, real 1080 x 2400, rotation 0, state ON}\nmOverrideDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, real 1080 x 2400, rotation 0, state ON}', 0],
+    // RA-7 (PR348_resilience_delta_685ecf1): the base always says 0; the override holds the real rotation.
+    ['mBaseDisplayInfo=DisplayInfo{"a", displayId 0, rotation 0}\nmOverrideDisplayInfo=DisplayInfo{"a", displayId 0, rotation 1}', 1],
+    // No override line for display 0: the base line answers.
+    ['mBaseDisplayInfo=DisplayInfo{"a", displayId 0, rotation 3}', 3],
+    // Another display's override never answers for display 0.
+    ['mBaseDisplayInfo=DisplayInfo{"a", displayId 0, rotation 0}\nmOverrideDisplayInfo=DisplayInfo{"b", displayId 2, rotation 1}', 0],
+    // Two overrides for display 0 that disagree: unreadable.
+    ['mOverrideDisplayInfo=DisplayInfo{"a", displayId 0, rotation 0}\nmOverrideDisplayInfo=DisplayInfo{"a", displayId 0, rotation 1}', null],
+    ['  mActiveSfDisplayMode=DisplayMode{id=1, width=1080, height=2340}', null],
+  ] as const)('reads display 0\'s rotation from its override DisplayInfo, else its base (%#); null when absent or ambiguous', (text, want) => {
+    expect(parseDisplayRotation(text)).toBe(want);
   });
 
   it('reports force-dark when the OS forces it, so the run can refuse', async () => {

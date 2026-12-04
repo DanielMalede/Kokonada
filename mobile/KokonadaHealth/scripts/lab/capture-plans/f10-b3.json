@@ -1,0 +1,3862 @@
+{
+  "id": "f10-b3",
+  "app": {
+    "package": "com.kokonadahealth.lab",
+    "activity": "com.kokonadahealth.lab.DesignLabActivity"
+  },
+  "readyTimeoutMs": 30000,
+  "settleMs": 300,
+  "session": {
+    "stayOn": true
+  },
+  "shots": [
+    {
+      "id": "k01-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-d-en-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-d-en-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-d-he-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-d-he-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-l-en-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-l-en-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-l-he-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-l-he-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k02.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-d-en-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k02.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-d-en-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k02.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k02.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k02.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-d-he-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k02.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-d-he-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k02.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k02.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k02.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-l-en-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k02.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-l-en-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k02.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k02.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k02.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-l-he-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k02.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-l-he-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k02.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k02-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k02.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k03.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-d-en-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k03.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-d-en-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k03.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k03.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k03.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-d-he-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k03.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-d-he-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k03.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k03.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k03.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-l-en-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k03.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-l-en-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k03.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k03.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k03.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-l-he-1p3x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k03.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.3,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-l-he-1p5x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k03.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1.5,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k03-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k03.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k04-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k04.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k04-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k04.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k04-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k04.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k04-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k04.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k04-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k04.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k04-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k04.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k04-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k04.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k04-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k04.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k05-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k05.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k05-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k05.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k05-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k05.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k05-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k05.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k05-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k05.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k05-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k05.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k05-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k05.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k05-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k05.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k06-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k06.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k06-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k06.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k06-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k06.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k06-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k06.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k06-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k06.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k06-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k06.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k06-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k06.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k06-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k06.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k07-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k07.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k07-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k07.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k07-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k07.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k07-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k07.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k07-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k07.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k07-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k07.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k07-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k07.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k07-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k07.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k08-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k08.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k08-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k08.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k08-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k08.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k08-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k08.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k08-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k08.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k08-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k08.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k08-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k08.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k08-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k08.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k09-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k09.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k09-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k09.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k09-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k09.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k09-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k09.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k09-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k09.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k09-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k09.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k09-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k09.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k09-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k09.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k10-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k10.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k10-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k10.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k10-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k10.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k10-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k10.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k10-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k10.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k10-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k10.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k10-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k10.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k10-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k10.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k11-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k11.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k11-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k11.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k11-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k11.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k11-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k11.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k11-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k11.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k11-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k11.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k11-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k11.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k11-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k11.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k12-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k12.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k12-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k12.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k12-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k12.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k12-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k12.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k12-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k12.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k12-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k12.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k12-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k12.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k12-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k12.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k13-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k13.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k13-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k13.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k13-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k13.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k13-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k13.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k13-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k13.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k13-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k13.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k13-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k13.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k13-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k13.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k14-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k14.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k14-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k14.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k14-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k14.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k14-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k14.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k14-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k14.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k14-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k14.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k14-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k14.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k14-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k14.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k15-d-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k15.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k15-d-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k15.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k15-d-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k15.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k15-d-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k15.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k15-l-en-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k15.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k15-l-en-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k15.latin",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "ltr"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k15-l-he-1x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k15.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k15-l-he-2x",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k15.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 2,
+        "night": "no",
+        "animatorScale": 1,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "full"
+      }
+    },
+    {
+      "id": "k01-d-he-1x-db",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": true
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "low"
+      }
+    },
+    {
+      "id": "k01-l-he-1x-lm",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k01.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 0,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "still"
+      }
+    },
+    {
+      "id": "k06-d-he-1x-db",
+      "repeat": 1,
+      "scene": "f10b3.abyss.dark.k06.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "yes",
+        "animatorScale": 1,
+        "powerSave": true
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "dark",
+        "hero": null,
+        "tier": "low"
+      }
+    },
+    {
+      "id": "k06-l-he-1x-lm",
+      "repeat": 1,
+      "scene": "f10b3.abyss.light.k06.hebrew",
+      "args": {
+        "clock": "fixed",
+        "t": "0",
+        "frames": "60",
+        "dir": "rtl"
+      },
+      "device": {
+        "fontScale": 1,
+        "night": "no",
+        "animatorScale": 0,
+        "powerSave": false
+      },
+      "probes": [
+        "stage"
+      ],
+      "expect": {
+        "direction": "abyss",
+        "face": "light",
+        "hero": null,
+        "tier": "still"
+      }
+    }
+  ]
+}

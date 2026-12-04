@@ -146,6 +146,10 @@ describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
     ['a type-only app port, never a port test', 'src/app/ports/signIn.ts', 'src/app/ports/__tests__/ports.test.ts'],
     ['a pre-approved Google image', 'assets/brand/google/google_signin_pill_dark@3x.png', 'assets/brand/spotify/logo.png'],
     ['a pre-approved Google image, never another file there', 'assets/brand/google/google_signin_pill_light.png', 'assets/brand/google/README.md'],
+    // B2's G8 (UI-451): the two Spotify Full Logo files AttributionSlot's manifest pins, by exact name, and nothing else there.
+    ['the white Spotify manifest logo', 'assets/brand/spotify/Spotify_Full_Logo_RGB_White.png', 'assets/brand/spotify/Spotify_Icon_RGB_Green.png'],
+    ['the black Spotify manifest logo', 'assets/brand/spotify/Spotify_Full_Logo_RGB_Black.png', 'assets/brand/spotify/Spotify_Full_Logo_RGB_Black@2x.png'],
+    ['a Spotify manifest logo, never another brand folder', 'assets/brand/spotify/Spotify_Full_Logo_RGB_White.png', 'assets/brand/apple/Spotify_Full_Logo_RGB_White.png'],
   ])('%s is allowed, and its planted neighbour is not', (_label, allowed, planted) => {
     expect(at([allowed])).toEqual([]);
     expect(at([allowed, planted])).toEqual([planted]);
@@ -181,6 +185,16 @@ describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
       'react-native-health-connect', 'react-native-ble-plx', '@react-native-google-signin/google-signin', '@kokonada/spotify-remote', 'react-navigation-shim',
     ]);
     expect(LAB_PACKAGES).toEqual(expect.arrayContaining(['@react-navigation/*', 'react-native-screens']));
+  });
+
+  // UI-522: the F10 stage reads the window's insets as they arrive (StatusBar.currentHeight is 0 on some launches), so
+  // the safe-area package joins the list, and the list is pinned whole: nothing else joins it unseen.
+  it('allows the safe-area insets package (UI-522) and nothing else beyond the pinned list', () => {
+    expect(packageViolationsInSource("import { SafeAreaProvider } from 'react-native-safe-area-context';", 'planted.ts')).toEqual([]);
+    expect([...LAB_PACKAGES]).toEqual([
+      'react', 'react-native', 'react-native-reanimated', '@shopify/react-native-skia', '@react-navigation/*', 'react-native-screens',
+      'react-native-safe-area-context',
+    ]);
   });
 });
 

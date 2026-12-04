@@ -10,6 +10,8 @@ import type { LabFaceId } from './fonts';
 import type { LabParams } from './params';
 import { COST_SCENES } from './sceneGroups/cost';
 import { F10_SCENES } from './sceneGroups/f10';
+import { F10B2_SCENES } from './sceneGroups/f10b2';
+import { F10B3_SCENES } from './sceneGroups/f10b3';
 import { FONTS_SCENES } from './sceneGroups/fonts';
 import { GRAIN_SCENES } from './sceneGroups/grain';
 import { HERO_LAB_SCENES } from './sceneGroups/hero';
@@ -55,7 +57,8 @@ const fieldScenes: Record<string, Scene> = Object.fromEntries(Object.values(FIEL
 // The scene groups, each in its own file under sceneGroups/, by group: the faces its ids may name. A group's id is
 // `<group>.abyss.<face>`, alone or followed by `.<more>` (the B8 plan's "Contracts fixed now"). The B8 benches (B8-0),
 // then F10's fonts and hero scenes (G8), then the F10 parts B1's pages need (LF3),
-// then the batch pages' own scenes (PR-SEAMS; sceneGroups/pages.ts), then one scene per F10 B1 component (G8, sceneGroups/f10.ts).
+// then the batch pages' own scenes (PR-SEAMS; sceneGroups/pages.ts), then one scene per F10 B1 component (G8, sceneGroups/f10.ts),
+// then the F10 B2 and B3 components' scenes (G8, UI-451 and UI-516; sceneGroups/f10b2.ts and f10b3.ts).
 export const SCENE_GROUP_FACES = {
   witness: ['dark', 'light'],
   grain: ['dark', 'light'],
@@ -66,6 +69,8 @@ export const SCENE_GROUP_FACES = {
   parts: ['dark', 'light'],
   pages: ['dark', 'light'],
   f10: ['dark', 'light'],
+  f10b2: ['dark', 'light'],
+  f10b3: ['dark', 'light'],
 } as const satisfies Readonly<Record<string, readonly Face[]>>;
 export type SceneGroupName = keyof typeof SCENE_GROUP_FACES;
 
@@ -79,6 +84,8 @@ export const SCENE_GROUPS: Readonly<Record<SceneGroupName, Readonly<Record<strin
   parts: PARTS_SCENES,
   pages: PAGES_SCENES,
   f10: F10_SCENES,
+  f10b2: F10B2_SCENES,
+  f10b3: F10B3_SCENES,
 };
 
 const hasPrefix = (group: SceneGroupName, id: string): boolean => (SCENE_GROUP_FACES[group] as readonly string[])
