@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `own:rn-text-underline` (own)
-- title: Fix the RN 0.88 underline loss (UI-573, UI-529): app-level KokonadaTextView registered as RCTText through an on-demand ReactPackage first in MainApplication (architect option B2)
-- branch: `fix/rn-text-underline`
-- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `TASKS.md`
+- task: `own:records-172` (own)
+- title: Design v2 records: RR347-10 ruling, #350 RA-2/UI-624 acceptance, DEC-194 items, owed TASKS rows from #347/#349/#350/#351 reviews, TASKS header cleanup, DEC-202/DEC-203 DEC-074 status (OPS-679)
+- branch: `docs/records-172`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-202.md`, `docs/design-v2/decisions/DEC-203.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-03
+- started: 2026-12-04
 
 ### M03
 - task: `own:records-168` (own)
