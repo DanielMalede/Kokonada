@@ -10,7 +10,7 @@
 // edge to edge is not enforced) has nothing to clear. The body gets both insets for the Dialog, which takes them.
 
 import React, { useContext, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { PixelRatio, StyleSheet, View } from 'react-native';
 import { LabModeProvider, Text } from '../../v2/components';
 import type { MotionTier } from '../../v2/motion/useMotionPolicy';
 import { DirectionProvider } from '../../v2/tokens/DirectionProvider';
@@ -40,8 +40,9 @@ export function BatchStage({ sceneId, body: Body }: { readonly sceneId: string; 
   }, [known]);
   useLayoutEffect(() => {
     if (unreadable !== null) facts?.({ tier: null, unreadable });
-    // RA-2: the top inset the column was laid out with, 0 included, so the harness can hold it to the window's mode.
-    else if (insets !== null) facts?.({ tier: observed, stageTopDp: insets.top });
+    // RA-2: the top inset the column was laid out with, in px as READY carries it (stageTopPx, as the F10 stage's), 0
+    // included, so the harness can hold it to the window's mode.
+    else if (insets !== null) facts?.({ tier: observed, stageTopPx: insets.top * PixelRatio.get() });
     else facts?.(late ? { tier: null, unreadable: `the window insets never arrived within ${BATCH_INSET_DEADLINE_MS} ms (UI-522)` } : { tier: null });
   }, [facts, observed, unreadable, insets, late]);
   const direction = DIRECTIONS.abyss;

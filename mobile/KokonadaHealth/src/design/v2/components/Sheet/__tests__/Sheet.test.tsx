@@ -86,17 +86,20 @@ describe('Sheet', () => {
   it('the hairline is the Sheet’s own token, sheet.hairline (ruling 3, UI-434): it follows that token and never another component’s (R1)', () => {
     jest.replaceProperty(T.sheet, 'hairline', 2);
     const view = mount({ visible: true, onClose: jest.fn(), tier: 'full' });
-    expect([flat(view.byId('.panel')).borderTopWidth, BASE.topBar.hairline]).toEqual([2, 1]);
+    expect([flat(view.byId('.panel')).borderWidth, BASE.topBar.hairline]).toEqual([2, 1]);
     view.unmount();
   });
 
-  it.each(['dark', 'light'] as const)('%s, open: the scrim at its alpha, and a surface1 panel with a hairline top and sheet.radius top corners', (face) => {
+  // UI-new6 (the designer's G8 round 1 of #345, UI-482): the hairline runs along the top and round both top corners, never
+  // stopping where the radius begins (on the light face the corners vanished into the ground); none at the bottom.
+  it.each(['dark', 'light'] as const)('%s, open: the scrim at its alpha, and a surface1 panel whose hairline follows the top and both top corners (UI-new6)', (face) => {
     const view = mount({ visible: true, onClose: jest.fn(), tier: 'full', bottomInset: INSET }, face);
     expect(flat(view.byId('.scrim'))).toMatchObject({ backgroundColor: T.color[face].scrim.hex, opacity: T.color[face].scrim.alpha });
     expect(flat(view.byId('.panel'))).toMatchObject({
       backgroundColor: T.color[face].surface1.hex,
-      borderTopWidth: T.sheet.hairline,
-      borderTopColor: T.color[face].line.hairline.hex,
+      borderWidth: T.sheet.hairline,
+      borderBottomWidth: BASE.spacing['0'],
+      borderColor: T.color[face].line.hairline.hex,
       borderTopLeftRadius: T.sheet.radius,
       borderTopRightRadius: T.sheet.radius,
       maxWidth: BASE.content.maxWidth,
@@ -126,6 +129,8 @@ describe('Sheet', () => {
     const view = mount({ visible: true, onClose, tier: 'full' });
     const scrim = view.r.root.find((n) => !isHost(n) && n.props.testID === 'sheet.scrimTouch' && typeof n.props.onPress === 'function');
     expect(scrim.props.accessible).toBe(false);
+    // UI-525 (the designer's ruling, G8 round 1 of #345): out of the keyboard's order too; Close and Back are the way out.
+    expect(scrim.props.focusable).toBe(false);
     act(() => scrim.props.onPress());
     expect(onClose).toHaveBeenCalledTimes(1);
     view.unmount();

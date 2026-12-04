@@ -77,7 +77,7 @@ describe('ConnectionBanner', () => {
       borderWidth: T.notice.border,
       borderRadius: T.notice.radius,
       paddingHorizontal: T.notice.padding.horizontal,
-      paddingVertical: T.notice.padding.vertical,
+      paddingTop: T.notice.padding.vertical, // RA-9: the bottom is the down state's own (the UI-new11 block)
     });
     view.unmount();
   });
@@ -146,5 +146,27 @@ describe('ConnectionBanner', () => {
       expect(found).toEqual([]);
       view.unmount();
     }
+  });
+});
+
+// UI-new11 (the designer's G8 round 1 of #345, H05): the down state's Try-again target is target.min tall while its label's
+// line is shorter, so the space under the glyphs was about 14 dp more than the padding above. RA-9 (#345's delta audit at
+// f3b3705): the slack is taken from the box's own bottom padding, never by a negative margin on a child, so the 48 dp
+// target stays inside its row, its column and the banner (where Android delivers a touch).
+describe('ConnectionBanner: the down state balanced, its target inside its parents (UI-new11, RA-9)', () => {
+  it.each(['latin', 'hebrew'] as const)('%s: the box\'s bottom padding is max(0, padding.vertical - slack/2), and no child has a margin below', (script) => {
+    const view = mount({ ...DOWN(), script });
+    const slack = Math.max(0, BASE.target.min - BASE.type.ui.label[script].lineHeight * fontScale);
+    const pad = DIRECTIONS.abyss.notice.padding.vertical;
+    expect(flat(view.byId('')).paddingBottom).toBe(Math.max(0, pad - slack / 2));
+    expect(flat(view.byId('')).paddingTop).toBe(pad);
+    expect(flat(view.byId('.actions')).marginBottom ?? 0).toBe(0);
+    view.unmount();
+  });
+  it('the words states keep the symmetric padding', () => {
+    const view = mount({ state: 'backOnline', label: 'BACK', script: 'latin', tier: 'full' });
+    const pad = DIRECTIONS.abyss.notice.padding.vertical;
+    expect([flat(view.byId('')).paddingTop, flat(view.byId('')).paddingBottom]).toEqual([pad, pad]);
+    view.unmount();
   });
 });

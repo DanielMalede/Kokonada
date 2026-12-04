@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { PixelRatio, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import * as V2 from '../../v2/components';
 import { BASE } from '../../v2/tokens/tokens.generated';
@@ -160,7 +160,7 @@ describe.each(['f10b2', 'f10b3'] as const)('the %s bodies and the tier', (group)
     it.each(TIER_ITEMS[group])('%s reports it and hands it to every v2 component that takes a tier', async (item) => {
       const { tree, facts } = await mount(batchSceneId(group, 'dark', item, 'latin'), ports(reduce, saver));
       const { WINDOW_INSETS_FIXTURE } = jest.requireActual('./__fixtures__/windowInsets');
-      expect(facts[facts.length - 1]).toEqual({ tier, stageTopDp: WINDOW_INSETS_FIXTURE.top });
+      expect(facts[facts.length - 1]).toEqual({ tier, stageTopPx: WINDOW_INSETS_FIXTURE.top * PixelRatio.get() });
       const nodes = tiered(tree);
       expect(nodes.length).toBeGreaterThan(0);
       for (const n of nodes) expect([String((n.type as { name?: string }).name), n.props.tier]).toEqual([String((n.type as { name?: string }).name), tier]);

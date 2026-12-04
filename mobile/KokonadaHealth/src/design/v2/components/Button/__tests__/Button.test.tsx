@@ -192,3 +192,32 @@ describe('Button: behaviour', () => {
     }
   });
 });
+
+// UI-new3 and UI-new4 (the designer's G8 round 1 of #345, C02 (a) and (b), H07): the text variant takes `align`. At its
+// default, start, the button sits at the column's start edge and so does its label (a short label no longer floats about
+// 6 dp in from the edge inside its 48 dp minimum); at center the button and its label are centred (ErrorState's Close).
+// ink and secondary are as wide as their column and ignore it.
+describe('Button: the text variant\'s align (UI-new3, UI-new4)', () => {
+  const box = (view: ReturnType<typeof mount>) => flat(view.byId('.box'));
+  it('start (the default): the box at the start, its content and its label at the start', () => {
+    const view = mount(base({ variant: 'text', label: 'Skip' }));
+    expect(box(view).alignSelf).toBe('flex-start');
+    expect(flat(view.byId('')).alignItems).toBe('flex-start');
+    expect(flat(view.byId('.label')).textAlign).toBe('left'); // React Native lays 'left' at the start, the right under RTL
+    view.unmount();
+  });
+  it('center: the box centred in its column, its content and its label centred', () => {
+    const view = mount(base({ variant: 'text', label: 'Close', align: 'center' }));
+    expect(box(view).alignSelf).toBe('center');
+    expect(flat(view.byId('')).alignItems).toBe('center');
+    expect(flat(view.byId('.label')).textAlign).toBe('center');
+    view.unmount();
+  });
+  it.each(['ink', 'secondary'] as const)('%s ignores align: as wide as its column, its label centred', (variant) => {
+    const view = mount(base({ variant, align: 'start' }));
+    expect(box(view).alignSelf).toBe('stretch');
+    expect(flat(view.byId('')).alignItems).toBe('center');
+    expect(flat(view.byId('.label')).textAlign).toBe('center');
+    view.unmount();
+  });
+});
