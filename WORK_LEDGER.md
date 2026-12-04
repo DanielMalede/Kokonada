@@ -112,12 +112,12 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-01
 
 ### M06
-- task: `own:ops587-purge-run` (own)
-- title: OPS-587 (b) purge run under the approved plan at blob fba61a2: read-only production counts, the purge, the update line and the PROD_DB finding row
-- branch: `chore/ops587-purge-run`
-- paths: `TASKS.md`
-- resources: `res:atlas-prod`
-- state: in-review · PR #353
+- task: `own:spotify-connect-failure-msg` (own)
+- title: Show the Spotify connect failure in the app (OPS-681): the OAuth callback's ?error=spotify_* deep link back into the app is surfaced on the Profile screen instead of returning silently
+- branch: `fix/spotify-connect-failure-msg`
+- paths: `mobile/KokonadaHealth/src/experience/profile/ProfileScreen.tsx`, `mobile/KokonadaHealth/src/experience/profile/spotifyConnectReturn.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/spotifyConnectReturn.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreen.test.tsx`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreenGrantProvenance.test.tsx`, `TASKS.md`
+- resources: none
+- state: claimed
 - started: 2026-12-04
 
 ### M07
