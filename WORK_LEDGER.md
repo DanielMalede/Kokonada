@@ -85,13 +85,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M03
-- task: `own:records-168` (own)
-- title: Design v2 records: owner items 168-170 and the OPS-587 (b) approval in DEC-194, DEC-074 status, DEC-039 stale line, owed TASKS rows (#341, #343, #334, #322 deploy)
-- branch: `docs/records-168`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-074.md`, `docs/design-v2/decisions/DEC-039.md`, `docs/design-v2/DECISIONS.md`, `docs/design-v2/registry/CMP-018.md`, `TASKS.md`
+- task: `own:rn-text-rtl-wrap` (own)
+- title: RN text follow-ups on #350: Android UnderlineSpan via onPostProcessSpannable (UI-601), useBoundsForWidth off on SDK 35+ (UI-624), tighter parity tripwire (UI-627)
+- branch: `fix/rn-text-rtl-wrap`
+- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.selectableManagerParity.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-03
+- started: 2026-12-04
 
 ### M04
 - task: `own:v2-g8-b23-scenes` (own)
