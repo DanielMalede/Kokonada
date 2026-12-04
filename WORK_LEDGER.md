@@ -117,7 +117,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `chore/ops587-purge-run`
 - paths: `TASKS.md`
 - resources: `res:atlas-prod`
-- state: claimed
+- state: in-review · PR #353
 - started: 2026-12-04
 
 ### M07
