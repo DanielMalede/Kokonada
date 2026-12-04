@@ -26,6 +26,7 @@ import { SpotifyDisconnectControl, SPOTIFY_DISCONNECT_COPY } from './SpotifyDisc
 import { LiveHeartRateCard } from './LiveHeartRateCard';
 import { VaultConsentPanel } from './VaultConsentPanel';
 import { ConsentSheet } from './ConsentSheet';
+import { parseSpotifyConnectReturn, takeInitialSpotifyReturn, type SpotifyConnectReturn } from './spotifyConnectReturn';
 import type { ProfileSnapshot } from './profileController';
 
 // SCREENS §10 — Profile / Privacy Vault. Identity, honest integration status, the watch pairing
@@ -37,6 +38,13 @@ import type { ProfileSnapshot } from './profileController';
 // The still glow seal is a halo a little larger than the avatar so it reads as depth, not a disc.
 const AVATAR = space['4xl']; // 64
 const AVATAR_SEAL_SCALE = 1.6; // seal field / avatar — named, not a magic number
+
+// OPS-681: one plain failure pair for every failed Spotify return. It names no code, no account
+// tier and no cause: the backend's error codes are diagnostics, not copy.
+export const SPOTIFY_CONNECT_FAILED_COPY = {
+  title: 'Could not connect Spotify',
+  body: 'The connection didn’t go through. Please try again later.',
+} as const;
 
 const spotifyProvider = PROVIDERS.find((p) => p.id === 'spotify')!;
 const youtubeProvider = PROVIDERS.find((p) => p.id === 'youtube')!;
@@ -94,6 +102,24 @@ export function ProfileScreen() {
     // Returning from the Spotify OAuth browser (or any resume) re-pulls status so badges refresh.
     const appSub = AppState.addEventListener('change', (st) => { if (st === 'active') reload(); });
     return () => { mountedRef.current = false; offPlayer(); offWarm(); appSub?.remove?.(); };
+  }, [reload]);
+
+  // OPS-681: the Spotify OAuth callback lands back here as kokonada://integrations?… — a 'url'
+  // event while running (singleTask → onNewIntent), or getInitialURL() on a cold start. A failure
+  // says so; a cancel stays silent (the user chose it, and the row already reads as before); a
+  // success re-reads the profile so the row shows Connected.
+  useEffect(() => {
+    let live = true;
+    const onReturn = (outcome: SpotifyConnectReturn) => {
+      if (!live) return;
+      if (outcome.kind === 'failed') Alert.alert(SPOTIFY_CONNECT_FAILED_COPY.title, SPOTIFY_CONNECT_FAILED_COPY.body);
+      else if (outcome.kind === 'success') reload();
+    };
+    const urlSub = Linking.addEventListener('url', ({ url }) => onReturn(parseSpotifyConnectReturn(url)));
+    Linking.getInitialURL()
+      .then((url) => onReturn(takeInitialSpotifyReturn(url)))
+      .catch(() => {});
+    return () => { live = false; urlSub?.remove?.(); };
   }, [reload]);
 
   // T7 — refresh on EVERY tab focus (not just first mount). A bottom-tab screen stays MOUNTED after

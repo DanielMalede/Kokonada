@@ -769,7 +769,12 @@ describe('ProfileScreen', () => {
 
   // ── T10: reduced-motion polish — the consent Modal drops its slide when reduce-motion is on ─────
   it('T10: under reduced motion, the consent Modal uses animationType "none" (no slide)', async () => {
-    const rm = jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true as any);
+    // The preset's isReduceMotionEnabled is itself a jest.fn, so spyOn hands back that same mock and
+    // mockRestore() would wipe its default (resolve false): every later render's useMotion would
+    // then call .then on undefined. Put the preset's own implementation back instead.
+    const rm = AccessibilityInfo.isReduceMotionEnabled as jest.Mock;
+    const presetImpl = rm.getMockImplementation();
+    rm.mockResolvedValue(true as any);
     (fetchConsentStatus as jest.Mock).mockResolvedValue(status({ granted: false }));
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     const tree = await render();
@@ -777,7 +782,143 @@ describe('ProfileScreen', () => {
     await flush();
     const modal = tree.root.findAll((n) => typeof n.props.onRequestClose === 'function')[0];
     expect(modal.props.animationType).toBe('none');
-    rm.mockRestore(); alertSpy.mockRestore();
+    rm.mockImplementation(presetImpl!); alertSpy.mockRestore();
     await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+});
+
+// ── OPS-681: the Spotify OAuth return deep link ──────────────────────────────────────────────────
+// The backend's callback sends the app back to kokonada://integrations?error=<code> on failure and
+// ?music=spotify on success; Android delivers it as a Linking 'url' event (singleTask →
+// onNewIntent) or, on a cold start, as getInitialURL(). A stateful fake Linking with a real
+// listener set and real remove() stands in for the native module, so subscription and teardown are
+// proven on behaviour, not on call counts alone.
+describe('ProfileScreen — Spotify connect return (OPS-681)', () => {
+  type UrlListener = (e: { url: string }) => void;
+  // Linking.addEventListener and getInitialURL are already jest.fn()s in the preset, so spyOn would
+  // hand back that shared mock and mockRestore() would strip it (QA-112, OPS-031): capture each
+  // preset implementation and put it back instead.
+  const fakeLinking = () => {
+    const listeners = new Set<UrlListener>();
+    let initialUrl: string | null = null;
+    const add = Linking.addEventListener as unknown as jest.Mock;
+    const initial = Linking.getInitialURL as unknown as jest.Mock;
+    const presetAdd = add.getMockImplementation();
+    const presetInitial = initial.getMockImplementation();
+    add.mockImplementation((type: string, fn: UrlListener) => {
+      if (type === 'url') listeners.add(fn);
+      return { remove: () => { listeners.delete(fn); } };
+    });
+    initial.mockImplementation(async () => initialUrl);
+    return {
+      listeners,
+      setInitial: (u: string | null) => { initialUrl = u; },
+      fire: async (url: string) => {
+        await ReactTestRenderer.act(async () => { [...listeners].forEach((fn) => fn({ url })); });
+        await flush();
+      },
+      restore: () => { add.mockImplementation(presetAdd!); initial.mockImplementation(presetInitial!); },
+    };
+  };
+  const byTestId = (tree: ReactTestRenderer.ReactTestRenderer, id: string) =>
+    tree.root.findAll((n) => n.props.testID === id)[0];
+  const FAIL_TITLE = 'Could not connect Spotify';
+  const FAIL_BODY = 'The connection didn’t go through. Please try again later.';
+
+  let link: ReturnType<typeof fakeLinking>;
+  let alertSpy: jest.SpyInstance;
+  beforeEach(() => {
+    link = fakeLinking();
+    alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  });
+  afterEach(() => { link.restore(); alertSpy.mockRestore(); });
+
+  it('a failed return (error=spotify_failed) shows the failure alert once, without the code', async () => {
+    const tree = await render();
+    expect(link.listeners.size).toBe(1);
+    await link.fire('kokonada://integrations?error=spotify_failed');
+    expect(alertSpy.mock.calls).toEqual([[FAIL_TITLE, FAIL_BODY]]);
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  it('every failure kind (spotify_state, another spotify_* error) shows the same plain alert, never the code', async () => {
+    const tree = await render();
+    await link.fire('kokonada://integrations?error=spotify_state');
+    await link.fire('kokonada://integrations?error=spotify_invalid_scope');
+    expect(alertSpy.mock.calls).toEqual([[FAIL_TITLE, FAIL_BODY], [FAIL_TITLE, FAIL_BODY]]);
+    const shown = JSON.stringify(alertSpy.mock.calls);
+    expect(shown).not.toMatch(/spotify_|invalid_scope|premium|403/i);
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  it('a cancelled return (error=spotify_access_denied) shows nothing: the user chose to cancel', async () => {
+    const tree = await render();
+    await link.fire('kokonada://integrations?error=spotify_access_denied');
+    expect(alertSpy).not.toHaveBeenCalled();
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  it('a successful return (music=spotify) shows no alert and re-reads the profile so the row refreshes', async () => {
+    const tree = await render();
+    const before = loadProfile.mock.calls.length;
+    loadProfile.mockResolvedValue({
+      me: { id: 'u1', displayName: 'Dan Malede', email: 'd@x.io', wearableProvider: null },
+      integrations: { spotifyConnected: true },
+    });
+    await link.fire('kokonada://integrations?music=spotify');
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(loadProfile.mock.calls.length).toBe(before + 1);
+    expect(byTestId(tree, 'reconnect-spotify')).toBeTruthy(); // the row now reads Connected
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  it('a URL that is not a Spotify return (YouTube, another host) does nothing', async () => {
+    const tree = await render();
+    const before = loadProfile.mock.calls.length;
+    await link.fire('kokonada://integrations?error=youtube_failed');
+    await link.fire('kokonada://player?error=spotify_failed');
+    await link.fire('https://example.com/?error=spotify_failed');
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(loadProfile.mock.calls.length).toBe(before);
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  it('unmount removes the url subscription: a return after unmount reaches no listener and shows nothing', async () => {
+    const tree = await render();
+    expect(link.listeners.size).toBe(1);
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+    expect(link.listeners.size).toBe(0);
+    await link.fire('kokonada://integrations?error=spotify_failed');
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('cold start: a failed return in getInitialURL shows the alert once, and a remount does not show it again', async () => {
+    link.setInitial('kokonada://integrations?error=spotify_failed&cold=1');
+    const first = await render();
+    expect(alertSpy.mock.calls).toEqual([[FAIL_TITLE, FAIL_BODY]]);
+    await ReactTestRenderer.act(async () => { first.unmount(); });
+    const second = await render(); // the OS keeps answering getInitialURL() with the launch intent
+    expect(alertSpy).toHaveBeenCalledTimes(1);
+    await ReactTestRenderer.act(async () => { second.unmount(); });
+  });
+
+  it('cold start: an initial URL that is not a Spotify return, or none, shows nothing', async () => {
+    link.setInitial('kokonada://integrations?error=youtube_failed');
+    const a = await render();
+    await ReactTestRenderer.act(async () => { a.unmount(); });
+    link.setInitial(null);
+    const b = await render();
+    await ReactTestRenderer.act(async () => { b.unmount(); });
+    expect(alertSpy).not.toHaveBeenCalled();
+  });
+
+  it('cold start: an initial URL that resolves after unmount shows nothing', async () => {
+    let resolveInitial!: (u: string | null) => void;
+    (Linking.getInitialURL as jest.Mock).mockImplementation(() => new Promise((r) => { resolveInitial = r; }));
+    const tree = await render();
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+    await ReactTestRenderer.act(async () => { resolveInitial('kokonada://integrations?error=spotify_failed&cold=late'); });
+    await flush();
+    expect(alertSpy).not.toHaveBeenCalled();
   });
 });
