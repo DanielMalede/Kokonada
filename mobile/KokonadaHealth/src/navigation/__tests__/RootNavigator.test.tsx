@@ -4,6 +4,7 @@ import ReactTestRenderer from 'react-test-renderer';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 
 // RootNavigator is the SHELL every screen renders in. The 5 screens are heavy (Skia, sockets,
 // native surfaces), so they are stubbed to markers — this suite pins the COMPOSITION (the dock
@@ -25,15 +26,15 @@ import { warmStore } from '../../state/store';
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 47, left: 0, right: 0, bottom: 34 } };
 const host = (n: any) => typeof n.type === 'string';
 
-async function mount() {
+async function mount(metrics: typeof METRICS = METRICS) {
   const store = configureStore({ reducer: { emotion: emotionReducer } });
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
       <Provider store={store}>
-        <SafeAreaProvider initialMetrics={METRICS}>
+        <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
           <RootNavigator />
-        </SafeAreaProvider>
+        </SystemInsetsRoot></SafeAreaProvider>
       </Provider>,
     );
   });
@@ -48,6 +49,16 @@ describe('RootNavigator — the E2 shell composition', () => {
   it('mounts under Provider + SafeAreaProvider without throwing', async () => {
     const tree = await mount();
     expect(tree.root.findAll((n) => host(n) && n.props?.testID === 'screen-Generate').length).toBeGreaterThan(0);
+    await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  // RA-5 / RA-14 (PR349_resilience_delta_9f45382): the shell hands the dock the port's logical sides, so its
+  // banners clear a side navigation bar on the right edge in either direction.
+  it('hands the SystemStateDock the logical side insets from the one inset source', async () => {
+    const tree = await mount({ ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    const dock = tree.root.findAll((n) => host(n) && n.props?.testID === 'system-state-dock')[0];
+    const st = Object.assign({}, ...[dock.props.style].flat(Infinity).filter(Boolean));
+    expect([st.paddingStart, st.paddingEnd]).toEqual([20, 48]);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
   });
 

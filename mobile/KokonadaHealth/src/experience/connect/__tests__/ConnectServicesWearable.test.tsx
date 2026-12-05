@@ -1,7 +1,8 @@
 import React from 'react';
-import { Alert } from 'react-native';
+import { Alert, Modal } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 import { ConnectServicesScreen } from '../ConnectServicesScreen';
 import { createConnectStore } from '../connectStore';
 import { createConnectController, type ConnectControllerDeps } from '../connectController';
@@ -36,16 +37,16 @@ function makeLeafDeps(over: Partial<ConnectControllerDeps> = {}) {
   };
 }
 
-async function renderFlow(over: Partial<ConnectControllerDeps> = {}) {
+async function renderFlow(over: Partial<ConnectControllerDeps> = {}, metrics: typeof METRICS = METRICS) {
   const connect = createConnectStore(undefined, () => 'u1');
   const leaf = makeLeafDeps(over);
   const controller = createConnectController({ ...leaf, markResolved: () => connect.getState().markResolved() } as ConnectControllerDeps);
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
         <ConnectServicesScreen connect={connect} loadIntegrations={async () => null} controller={controller} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await flush();
@@ -74,6 +75,43 @@ describe('ConnectServicesScreen — wearable → §11 consent → OS sheet (T6)'
     expect(leaf.requestHealthPermissions).toHaveBeenCalledTimes(1);
     expect(connect.getState().resolved).toBe(true);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  // UI-528 T4 (MB-038): edge to edge on every API, so the Modal draws under both bars; ConsentSheet (J18)
+  // pads its action bar by a fixed space.xl, so the host pads the Modal's child by the window's insets.
+  // RA-16 (PR349_resilience_delta_9f45382): the clamp holds below the sheet's own reserved top (24 and 0 give 0),
+  // and the reserved amount is read from ConsentSheet's rendered root, so a change there (J18) cannot go unseen.
+  it.each([60, 24, 0])('UI-528: the consent wall sits inside a frame padded by the window insets (top %d), Agree and Decline within it', async (top) => {
+    const { tree } = await renderFlow(
+      { fetchConsentStatus: jest.fn().mockResolvedValue(okStatus({ granted: false })) },
+      { ...METRICS, insets: { top, left: 4, right: 6, bottom: 48 } },
+    );
+    try {
+      await tapWearable(tree);
+      const modal = tree.root.findByType(Modal);
+      expect(modal.props.statusBarTranslucent).toBe(true);
+      expect(modal.props.navigationBarTranslucent).toBe(true);
+      const frame = modal.findAll((n) => n.props.testID === 'consent-modal-frame')[0];
+      expect(frame).toBeDefined();
+      const flat = (node: ReactTestRenderer.ReactTestInstance) => {
+        const st = node.props.style;
+        return Array.isArray(st) ? Object.assign({}, ...st.flat(Infinity).filter(Boolean)) : (st ?? {});
+      };
+      const st = flat(frame);
+      // RA-3 (PR349_resilience_ship_90a2acb): ConsentSheet (J18) already reserves a top padding of its own,
+      // so the frame adds only the part of the status bar that exceeds it; the sheet keeps its height.
+      // RA-14: the sides are logical (start/end from the port); LTR here, so start is left.
+      const reserved = flat(consentNodes(tree, 'consent-sheet')[0]).paddingTop as number;
+      expect(reserved).toBeGreaterThan(0);
+      expect([st.paddingTop, st.paddingBottom, st.paddingStart, st.paddingEnd]).toEqual([Math.max(0, top - reserved), 48, 4, 6]);
+      expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+      expect(st.backgroundColor).toBe(flat(consentNodes(tree, 'consent-sheet')[0]).backgroundColor);
+      for (const id of ['consent-agree', 'consent-decline']) {
+        expect(frame.findAll((n) => n.props.testID === id).length).toBeGreaterThan(0);
+      }
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
   });
 
   it('an already-consented tap short-circuits invisibly — no wall, OS sheet + resolve run directly', async () => {

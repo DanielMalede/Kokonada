@@ -1,6 +1,10 @@
 package com.kokonadahealth
 
+import android.content.res.Configuration
+import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
+import androidx.core.view.WindowInsetsControllerCompat
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
@@ -26,9 +30,39 @@ class MainActivity : ReactActivity() {
   }
 
   /**
+   * The window is edge to edge (gradle.properties edgeToEdgeEnabled, UI-528), and the system-bar icons follow
+   * the face. The theme (the styles.xml of each values directory) and React Native's enableEdgeToEdge set them once, at creation;
+   * the manifest's configChanges includes uiMode, so a live light/dark switch never recreates this activity
+   * and they would go stale. Re-apply them here from the new uiMode. The contrast scrim of three-button
+   * navigation is left as the theme set it (enforceNavigationBarContrast, never false).
+   */
+  @Suppress("DEPRECATION") // Window.navigationBarColor, used below API 29 only
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    val lightFace =
+        (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) != Configuration.UI_MODE_NIGHT_YES
+    WindowInsetsControllerCompat(window, window.decorView).run {
+      isAppearanceLightStatusBars = lightFace
+      isAppearanceLightNavigationBars = lightFace
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+      // Below API 29 there is no contrast scrim: enableEdgeToEdge paints the bar with a semi-opaque scrim
+      // per face (React Native's WindowUtil.kt values), so it must turn with the icons.
+      window.navigationBarColor = if (lightFace) LIGHT_NAV_SCRIM else DARK_NAV_SCRIM
+    }
+  }
+
+  /**
    * Returns the instance of the [ReactActivityDelegate]. We use [DefaultReactActivityDelegate]
    * which allows you to enable New Architecture with a single boolean flags [fabricEnabled]
    */
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
+
+  private companion object {
+    // React Native's own pre-API-29 navigation-bar scrims (WindowUtil.kt LightNavigationBarColor and
+    // DarkNavigationBarColor), which are internal to it.
+    val LIGHT_NAV_SCRIM: Int = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)
+    val DARK_NAV_SCRIM: Int = Color.argb(0x80, 0x1b, 0x1b, 0x1b)
+  }
 }
