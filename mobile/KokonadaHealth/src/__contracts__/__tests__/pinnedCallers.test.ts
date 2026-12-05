@@ -29,8 +29,9 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // uncalled ignition exports, startAppLocalFirst under MB-290 and completeSignIn under MB-291, and removed getSessionUid,
 // which prodBootstrap now calls; 284: #338 listed C-P3-4's parsePlaylistReady under MB-322; 293: #342 listed the B3
 // lane's 9 uncalled pins under UI-520: ConsentChoicePair, ConsentDocument, PreviewMarker, ScrollCue, moreBelow, Dialog,
-// MarkChip, MomentMark and Skeleton).
-const DEAD_LIST_CEILING = 293;
+// MarkChip, MomentMark and Skeleton; 294: #345 listed D352-1's LineStrut and FirstLineSlot under UI-410 and removed
+// glyphOffset, which no line height comes from any more).
+const DEAD_LIST_CEILING = 294;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;

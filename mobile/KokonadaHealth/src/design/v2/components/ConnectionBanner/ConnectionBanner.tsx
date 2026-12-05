@@ -16,11 +16,12 @@
 //   · Presentational only: which state shows, the hold, the 5 s announcement cap and the storm cap are the page's
 //     (system/connectionDisplay.ts). Every word is the caller's.
 
-import React from 'react';
-import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import React, { useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import type { MotionTier } from '../../motion/useMotionPolicy.ts';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { Button } from '../Button/Button.tsx';
+import { LineStrut } from '../LineStrut/LineStrut.tsx';
 import { ProgressText } from '../ProgressText/ProgressText.tsx';
 import { StatusMark } from '../StatusMark/StatusMark.tsx';
 import { Text, type TextScript } from '../Text/Text.tsx';
@@ -52,8 +53,10 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
   // back under it, so the space below the glyphs matches the padding above. Never more: at font 2.0 the line fills it.
   // RA-9: it is taken from the box's own bottom padding, never by a negative margin on a child, so the 48 dp target stays
   // inside its row, its column and the banner, where Android delivers a touch.
-  const { fontScale } = useWindowDimensions();
-  const actionSlack = Math.max(0, tokens.base.target.min - tokens.base.type.ui.label[script].lineHeight * fontScale);
+  // D352-1: the label's line is the platform's, read from a ui.label strut laid over the actions (it takes no room), never
+  // token × font scale, which Android 14 and later do not draw. Until it is laid out nothing is given back.
+  const [labelLine, setLabelLine] = useState<number | null>(null);
+  const actionSlack = labelLine === null ? 0 : Math.max(0, tokens.base.target.min - labelLine);
   return (
     <View
       testID={testID}
@@ -87,6 +90,7 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
             )}
             {props.state === 'down' && (
               <View testID={`${testID}.actions`} style={[styles.actions, { marginTop: tokens.base.spacing['3'] }]}>
+                <LineStrut role="label" script={script} overlay onLineHeight={setLabelLine} testID={`${testID}.labelLine`} />
                 <Button variant="text" label={props.retry.label} onPress={props.retry.onPress} script={script} tier={tier} testID={`${testID}.retry`} />
               </View>
             )}

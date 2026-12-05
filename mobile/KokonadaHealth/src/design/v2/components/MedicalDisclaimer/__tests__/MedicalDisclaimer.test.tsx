@@ -86,7 +86,8 @@ describe('MedicalDisclaimer: the held budgets (the designer’s ruling of 2026-1
     expect(MEDICAL_LINES_2X).toEqual({ [MEDICAL_DISCLAIMER_KEY]: { latin: 6, hebrew: 8 }, [MEDICAL_CONSULT_KEY]: { latin: 5, hebrew: 6 } });
   });
 
-  // lines(s) per the ruling: [key, script, at 1.0, at 1.5, at 2.0]; height = lines(s) × ui.legal lineHeight × s.
+  // lines(s) per the ruling: [key, script, at 1.0, at 1.5, at 2.0]; each a ui.legal line the platform lays out (D352-1: a
+  // strut of lines(s) lines, never lines × token × font scale, which Android 14 and later do not draw).
   it.each([
     ['disclaimer', 'latin', 3, 5, 6],
     ['disclaimer', 'hebrew', 4, 6, 8],
@@ -97,7 +98,8 @@ describe('MedicalDisclaimer: the held budgets (the designer’s ruling of 2026-1
     for (const [scale, lines] of [[1, at1], [1.5, at15], [2, at2]] as const) {
       jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
       const view = mount(() => null, script);
-      expect([name, scale, flat(view.byId(`.${name}.held`)).minHeight]).toEqual([name, scale, lines * BASE.type.ui.legal[script].lineHeight * scale]);
+      const strut = view.byId(`.${name}.held.strut`);
+      expect([name, scale, String(strut.props.children).split('\n').length, flat(strut).lineHeight]).toEqual([name, scale, lines, BASE.type.ui.legal[script].lineHeight]);
       view.unmount();
       jest.restoreAllMocks();
     }
