@@ -3,6 +3,9 @@ import ReactTestRenderer from 'react-test-renderer';
 import * as RN from 'react-native';
 import { AccessibilityInfo, Keyboard } from 'react-native';
 import { Provider } from 'react-redux';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
+import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { configureStore } from '@reduxjs/toolkit';
 import emotionReducer, { addTap, setActivity, setTextPrompt } from '../../../state/cold/emotionSlice';
 import { GenerateScreen } from '../GenerateScreen';
@@ -33,11 +36,19 @@ jest.setTimeout(20000);
 const makeStore = () => configureStore({ reducer: { emotion: emotionReducer } });
 const makeSocket = () => ({ requestPlaylist: jest.fn(() => 1), requestHeartPlaylist: jest.fn(() => 2), syncLiveMode: jest.fn() });
 
-async function mount(scheme: ThemeName, store: ReturnType<typeof makeStore>, socket: any) {
+// The app shell's SafeAreaProvider and SystemInsetsRoot, with the window's insets (zero unless a case sets them).
+const NO_INSETS = { top: 0, left: 0, right: 0, bottom: 0 };
+const metrics = (insets = NO_INSETS) => ({ frame: { x: 0, y: 0, width: 390, height: 844 }, insets });
+
+async function mount(scheme: ThemeName, store: ReturnType<typeof makeStore>, socket: any, insets = NO_INSETS) {
   jest.spyOn(RN, 'useColorScheme').mockReturnValue(scheme);
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
-    tree = ReactTestRenderer.create(<Provider store={store}><GenerateScreen socket={socket} /></Provider>);
+    tree = ReactTestRenderer.create(
+      <SafeAreaProvider initialMetrics={metrics(insets)}>
+        <SystemInsetsRoot><Provider store={store}><GenerateScreen socket={socket} /></Provider></SystemInsetsRoot>
+      </SafeAreaProvider>,
+    );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
   return tree;
@@ -62,6 +73,40 @@ afterEach(async () => {
     warmStore.getState().reset(); // setLiveHr(null) is a no-op (plausibility guard) — reset the singleton
   });
   jest.restoreAllMocks();
+});
+
+// UI-528 T4 (UI-023, the designer's spec): the window is edge to edge on every API, so the scroll content
+// starts below the status bar and the cutout (marginTop: insets.top, paddingTop: space.xl), while the
+// aurora field stays full-bleed under the bars (DEC-173 ruling 5).
+describe('GenerateScreen — the top inset (UI-528, UI-023)', () => {
+  it('the ScrollView starts at the top inset with space.xl above its content; the aurora stays full-bleed', async () => {
+    const tree = await mount('dark', makeStore(), makeSocket(), { top: 24, left: 0, right: 0, bottom: 48 });
+    try {
+      const scroll = tree.root.findByType(RN.ScrollView);
+      expect(RN.StyleSheet.flatten(scroll.props.style).marginTop).toBe(24);
+      expect(RN.StyleSheet.flatten(scroll.props.contentContainerStyle).paddingTop).toBe(space.xl);
+      const root = scroll.parent!;
+      expect(RN.StyleSheet.flatten(root.props.style).paddingTop ?? 0).toBe(0);
+      const field = root.findAll((n) => n.type === RN.View && RN.StyleSheet.flatten(n.props.style)?.position === 'absolute')[0];
+      expect(RN.StyleSheet.flatten(field.props.style)).toMatchObject({ top: 0, bottom: 0, left: 0, right: 0 });
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
+});
+
+// RA-5 (PR349_resilience_ship_90a2acb, UI-560): a landscape three-button navigation bar sits on a side edge;
+// the scroll clears it through the port's logical sides, and the aurora stays full-bleed under it.
+describe('GenerateScreen — side insets (RA-5)', () => {
+  it('the ScrollView takes the start and end insets as margins', async () => {
+    const tree = await mount('dark', makeStore(), makeSocket(), { top: 0, left: 20, right: 48, bottom: 0 });
+    try {
+      const st = RN.StyleSheet.flatten(tree.root.findByType(RN.ScrollView).props.style);
+      expect([st.marginStart, st.marginEnd]).toEqual([20, 48]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
 });
 
 describe('GenerateScreen — 4-state morphing CTA', () => {
@@ -648,7 +693,9 @@ describe('GenerateScreen — the focused prompt clears the keyboard (H1 G5: targ
     const count = () => ['keyboardDidShow', 'keyboardDidHide'].map((e) => RN.DeviceEventEmitter.listenerCount(e));
     const [shows, hides] = count();
     const { tree, native } = await typingOnG5();
-    expect(count()).toEqual([shows + 1, hides + 1]); // the same two listeners as before, no new one
+    // The screen's one show and one hide listener, plus SystemInsetsRoot's pair (the app shell mounts it once
+    // above every screen, UI-528); no other.
+    expect(count()).toEqual([shows + 2, hides + 2]);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
     live.splice(0);
     expect(count()).toEqual([shows, hides]);
@@ -679,7 +726,17 @@ describe('GenerateScreen — ATTACK-6 EXTENDED: every subscription torn down on 
       return { remove: () => { kbRemoves += 1; } } as any;
     });
 
-    const tree = await mount('dark', makeStore(), makeSocket());
+    // A static inset provider, not SystemInsetsRoot, so every keyboard listener counted here is the screen's
+    // own (RA-6, PR349_resilience_ship_90a2acb: the root's pair would satisfy a weaker count).
+    jest.spyOn(RN, 'useColorScheme').mockReturnValue('dark');
+    let tree!: ReactTestRenderer.ReactTestRenderer;
+    await ReactTestRenderer.act(async () => {
+      tree = ReactTestRenderer.create(
+        <SystemInsetsContext.Provider value={{ top: 0, bottom: 0, start: 0, end: 0, keyboard: 0 }}>
+          <Provider store={makeStore()}><GenerateScreen socket={makeSocket()} /></Provider>
+        </SystemInsetsContext.Provider>,
+      );
+    });
     await ReactTestRenderer.act(async () => { tree.unmount(); });
 
     for (const [name, c] of Object.entries(counts)) {
@@ -687,7 +744,7 @@ describe('GenerateScreen — ATTACK-6 EXTENDED: every subscription torn down on 
       expect(c.unsub).toBe(c.sub);               // …and every subscription cleaned up (${name})
       void name;
     }
-    expect(kbAdds).toBeGreaterThan(0);           // keyboard listeners were added
+    expect(kbAdds).toBe(2);                      // the screen's keyboardDidShow and keyboardDidHide listeners
     expect(kbRemoves).toBe(kbAdds);              // …and all removed
   });
 });

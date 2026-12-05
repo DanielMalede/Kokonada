@@ -2,6 +2,7 @@ import React from 'react';
 import { Alert } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 
 // H2-7 — the PRODUCTION binding of the Connect screen (its default controller, no `controller`
 // prop): a Health Connect link made here must tell the health lane, and the mood-only escape must
@@ -48,9 +49,9 @@ async function render() {
   const connect = createConnectStore(undefined, () => 'u1');
   await ReactTestRenderer.act(async () => {
     mounted = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot>
         <ConnectServicesScreen connect={connect} loadIntegrations={async () => null} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await flush();

@@ -3,6 +3,7 @@ import * as RN from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { AccessibilityInfo } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 import { colors, space, haptics, type ThemeName } from '../../design/tokens';
 import { contrastRatio, AA_NORMAL } from '../../design/contrast';
 import { textScrimFill } from '../../design/auroraSurfaces';
@@ -71,13 +72,13 @@ afterEach(async () => {
   for (const t of mounted.splice(0)) await ReactTestRenderer.act(async () => { t.unmount(); });
 });
 
-async function render(props?: Partial<React.ComponentProps<typeof OnboardingScreen>>) {
+async function render(props?: Partial<React.ComponentProps<typeof OnboardingScreen>>, metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}>
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
         <OnboardingScreen {...props} />
-      </SafeAreaProvider>,
+      </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
@@ -90,6 +91,26 @@ async function press(node: any) {
 
 beforeEach(() => {
   (AccessibilityInfo.isReduceMotionEnabled as jest.Mock) = jest.fn().mockResolvedValue(true); // deterministic: Begin pre-settled
+});
+
+// RA-5 / RA-14 (PR349_resilience_delta_9f45382, UI-560): a landscape three-button navigation bar sits on a side
+// edge; the sides take the port's logical start/end (LTR here, so start is left), never a physical Left/Right.
+describe('OnboardingScreen — side insets (RA-5, RA-14)', () => {
+  it('the bottom chrome pads each side by space.xl plus the inset on that side', async () => {
+    const tree = await render(undefined, { ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    const chrome = tree.root.findAll((n) => n.props?.testID === 'onboarding-chrome')[0];
+    expect(chrome).toBeDefined();
+    const st = RN.StyleSheet.flatten(chrome.props.style);
+    expect([st.paddingStart, st.paddingEnd]).toEqual([space.xl + 20, space.xl + 48]);
+    expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+  });
+  it('Skip sits space.xl in from the end edge plus the inset there, never a physical right', async () => {
+    const tree = await render(undefined, { ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    const skip = tree.root.findAll((n) => n.props?.accessibilityLabel === 'Skip' && typeof n.type !== 'string')[0];
+    const st = RN.StyleSheet.flatten(typeof skip.props.style === 'function' ? skip.props.style({ pressed: false }) : skip.props.style);
+    expect(st.end).toBe(space.xl + 48);
+    expect([st.right, st.left]).toEqual([undefined, undefined]);
+  });
 });
 
 describe('OnboardingScreen — three-panel FTUE', () => {

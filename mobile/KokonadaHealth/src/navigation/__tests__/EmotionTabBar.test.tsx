@@ -1,8 +1,10 @@
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import { I18nManager } from 'react-native';
 import { Provider } from 'react-redux';
 import { configureStore } from '@reduxjs/toolkit';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../app/SystemInsetsRoot';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { EmotionTabBar } from '../EmotionTabBar';
 import { TAB_ROUTES, TAB_LABELS, type TabRoute } from '../tabRoutes';
@@ -48,14 +50,14 @@ function makeProps(index = 0) {
   return { props: { state, descriptors, navigation: { navigate, emit } } as unknown as BottomTabBarProps, navigate, emit };
 }
 
-async function render(store: ReturnType<typeof makeStore>, props: BottomTabBarProps, triggerHaptic = jest.fn()) {
+async function render(store: ReturnType<typeof makeStore>, props: BottomTabBarProps, triggerHaptic = jest.fn(), metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
       <Provider store={store}>
-        <SafeAreaProvider initialMetrics={METRICS}>
+        <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot>
           <EmotionTabBar {...props} triggerHaptic={triggerHaptic} />
-        </SafeAreaProvider>
+        </SystemInsetsRoot></SafeAreaProvider>
       </Provider>,
     );
   });
@@ -169,6 +171,27 @@ describe('EmotionTabBar — emotion-tinted chrome', () => {
     const container = tree.root.findAll((n) => host(n) && n.props?.accessibilityRole === 'tablist')[0];
     expect(flat(container).paddingBottom).toBeGreaterThanOrEqual(BOTTOM);
     await ReactTestRenderer.act(async () => { tree.unmount(); });
+  });
+
+  // RA-5 (PR349_resilience_ship_90a2acb, UI-560): edge to edge on every API, so in landscape with three-button
+  // navigation the bar sits on a side edge; the trailing tab must clear it.
+  // RA-14 (PR349_resilience_delta_9f45382): the sides are logical. The bar sits on the physical right
+  // ({left: 0, right: 48}); in LTR that is the end edge, in RTL (the owner's Hebrew phone) the start edge.
+  // React Native swaps paddingLeft/Right in RTL on Android, so only start/end from the port land on the bar.
+  it.each([
+    [false, 0, 48],
+    [true, 48, 0],
+  ])('(j2) the bar clears the side safe-area insets on the edge the nav bar is on (isRTL %s: start %d, end %d)', async (rtl, start, end) => {
+    jest.replaceProperty(I18nManager, 'isRTL', rtl);
+    const tree = await render(makeStore(), makeProps(0).props, jest.fn(), { ...METRICS, insets: { ...METRICS.insets, left: 0, right: 48 } });
+    try {
+      const container = tree.root.findAll((n) => host(n) && n.props?.accessibilityRole === 'tablist')[0];
+      expect([flat(container).paddingStart, flat(container).paddingEnd]).toEqual([start, end]);
+      expect([flat(container).paddingLeft, flat(container).paddingRight]).toEqual([undefined, undefined]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+      jest.restoreAllMocks();
+    }
   });
 
   it('(k) the LIGHT face flows through — focused ink + inactive secondary come from the light palette', async () => {

@@ -26,9 +26,13 @@ export interface SystemStateDockProps {
   store?: WarmStore;
   // The socket reconnect entry (socketClient owns connect/disconnect — the dock never does).
   onRetry?: () => void;
+  // The window's logical side insets, from the shell (RootNavigator reads the inset port): the dock pads by
+  // them so its banners clear a side navigation bar on the right edge in either direction (RA-5, RA-14).
+  // A prop, so the dock stays outside src/design/v2 (QA-043's scoped type-check boundary).
+  sides: { start: number; end: number };
 }
 
-export function SystemStateDock({ store = singletonWarmStore, onRetry }: SystemStateDockProps) {
+export function SystemStateDock({ store = singletonWarmStore, onRetry, sides }: SystemStateDockProps) {
   const insets = useSafeAreaInsets();
   const { reduced, duration } = useMotion();
   const [connection, setConnection] = useState(() => store.getState().connection);
@@ -59,7 +63,7 @@ export function SystemStateDock({ store = singletonWarmStore, onRetry }: SystemS
   };
 
   return (
-    <View testID="system-state-dock" style={{ paddingTop: visible ? insets.top : 0 }}>
+    <View testID="system-state-dock" style={{ paddingTop: visible ? insets.top : 0, paddingStart: sides.start, paddingEnd: sides.end }}>
       <Animated.View
         style={{
           opacity: slide,

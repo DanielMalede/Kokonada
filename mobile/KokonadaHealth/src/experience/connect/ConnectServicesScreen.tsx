@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { View, Text, Pressable, ScrollView, Dimensions, Alert, Modal, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../../design/v2/insets/systemInsets';
 import { useTheme, useMotion } from '../../design/theme';
 import { space, radius, type as typography, elevation, type HapticKey } from '../../design/tokens';
 import { fireHaptic } from '../../design/haptics';
@@ -123,6 +124,7 @@ export function ConnectServicesScreen({
   const { c } = useTheme();
   const { reduced, duration } = useMotion();
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
   const { resolved, moodOnly } = useConnectSnapshot(connect);
   const [integrations, setIntegrations] = useState<IntegrationsStatus | null>(null);
   // A non-null consentStore means the §11 Art.9 wall is presented (just-in-time, before the OS sheet).
@@ -196,7 +198,7 @@ export function ConnectServicesScreen({
     <View style={[styles.screen, { backgroundColor: c.surface.base }]}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + space['3xl'] }]}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + space['3xl'], paddingStart: space.xl + sides.start, paddingEnd: space.xl + sides.end }]}
         showsVerticalScrollIndicator={false}
       >
         {/* A — Header zone (disjoint from the cards; the aura never sits behind body text) */}
@@ -243,10 +245,19 @@ export function ConnectServicesScreen({
 
       {/* The §11 Art.9 consent wall, presented just-in-time before the OS Health Connect sheet.
           Reaching the OS sheet (onProceed) requires a server-acked current grant; Decline / back
-          / background just dismisses — the mood-only path stays fully intact (resolved unchanged). */}
+          / background just dismisses — the mood-only path stays fully intact (resolved unchanged).
+          UI-528: the window is edge to edge, so the Modal draws under both bars; the frame pads the
+          sheet by the window's insets on its own surface, so Agree and Decline clear a three-button bar.
+          At the top it adds only what exceeds the space['3xl'] ConsentSheet already reserves there (RA-3),
+          so the wall keeps its height. */}
       {consentStore ? (
-        <Modal visible transparent statusBarTranslucent animationType="slide" onRequestClose={() => setConsentStore(null)}>
-          <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
+        <Modal visible transparent statusBarTranslucent navigationBarTranslucent animationType="slide" onRequestClose={() => setConsentStore(null)}>
+          <View
+            testID="consent-modal-frame"
+            style={[styles.consentFrame, { paddingTop: Math.max(space.none, insets.top - space['3xl']), paddingBottom: insets.bottom, paddingStart: sides.start, paddingEnd: sides.end, backgroundColor: c.surface.base }]}
+          >
+            <ConsentSheet store={consentStore} onProceed={onConsentProceed} onDecline={() => setConsentStore(null)} />
+          </View>
         </Modal>
       ) : null}
     </View>
@@ -255,6 +266,7 @@ export function ConnectServicesScreen({
 
 const styles = StyleSheet.create({
   screen: { flex: 1 },
+  consentFrame: { flex: 1 },
   scroll: { flex: 1 },
   scrollContent: { paddingHorizontal: space.xl, paddingBottom: space.xl },
   header: { alignItems: 'flex-start', gap: space.sm, marginBottom: space.xl },
