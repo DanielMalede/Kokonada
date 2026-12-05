@@ -27,12 +27,14 @@ const NEW_FILES = [
   'KokonadaTextViewManager.kt',
   'KokonadaTextPackage.kt',
   'KokonadaSelectableTextViewManager.kt',
+  'UnderlineSpanNormalizer.kt',
 ].map((name) => path.join(KOTLIN, 'text', name));
-const [viewFile, managerFile, packageFile, selectableFile] = NEW_FILES;
+const [viewFile, managerFile, packageFile, selectableFile, normalizerFile] = NEW_FILES;
 const view = stripComments(readIfPresent(viewFile));
 const manager = stripComments(readIfPresent(managerFile));
 const pkg = stripComments(readIfPresent(packageFile));
 const selectable = stripComments(readIfPresent(selectableFile));
+const normalizer = stripComments(readIfPresent(normalizerFile));
 const mainApplication = stripComments(fs.readFileSync(path.join(KOTLIN, 'MainApplication.kt'), 'utf8'));
 
 // The body of the first `fun <name>(` in `code`, by brace matching.
@@ -51,9 +53,9 @@ const functionBody = (code: string, name: string): string => {
 };
 
 describe('the app text view is registered as RCTText ahead of React Native (assertion 1)', () => {
-  it('the four new Kotlin files exist in com.kokonadahealth.text', () => {
+  it('the five new Kotlin files exist in com.kokonadahealth.text', () => {
     for (const file of NEW_FILES) expect(fs.existsSync(file)).toBe(true);
-    for (const code of [view, manager, pkg, selectable]) expect(code).toMatch(/^\s*package com\.kokonadahealth\.text\s*$/m);
+    for (const code of [view, manager, pkg, selectable, normalizer]) expect(code).toMatch(/^\s*package com\.kokonadahealth\.text\s*$/m);
   });
 
   it('MainApplication puts KokonadaTextPackage first in the package list', () => {
@@ -94,8 +96,8 @@ describe('KokonadaTextPackage answers RCTText, or RCTSelectableText alone while 
     expect(pkg).toContain('import com.facebook.react.internal.featureflags.ReactNativeFeatureFlags');
   });
 
-  it('the manager subclasses ReactTextViewManager and overrides createViewInstance alone', () => {
-    expect(manager).toMatch(/class KokonadaTextViewManager\s*:\s*ReactTextViewManager\(\)/);
+  it('the manager subclasses ReactTextViewManager built with the underline normalizer, and overrides createViewInstance alone', () => {
+    expect(manager).toMatch(/class KokonadaTextViewManager\s*:\s*ReactTextViewManager\(UnderlineSpanNormalizer\)/);
     expect(manager.match(/\boverride\b/g)).toHaveLength(1);
     expect(manager).toMatch(
       /override fun createViewInstance\(context: ThemedReactContext\): ReactTextView\s*=\s*KokonadaTextView\(context\)/,
@@ -104,8 +106,8 @@ describe('KokonadaTextPackage answers RCTText, or RCTSelectableText alone while 
 
   // RN's SelectableTextViewManager is final, so it cannot be subclassed: the app's manager is what it is, a
   // ReactTextViewManager renamed RCTSelectableText (the tripwire below pins that RN's adds nothing else).
-  it('the selectable manager is a ReactTextViewManager named RCTSelectableText that creates KokonadaTextView', () => {
-    expect(selectable).toMatch(/class KokonadaSelectableTextViewManager\s*:\s*ReactTextViewManager\(\)/);
+  it('the selectable manager is a ReactTextViewManager built with the underline normalizer, named RCTSelectableText, that creates KokonadaTextView', () => {
+    expect(selectable).toMatch(/class KokonadaSelectableTextViewManager\s*:\s*ReactTextViewManager\(UnderlineSpanNormalizer\)/);
     expect(selectable).toMatch(/const val REACT_CLASS: String = "RCTSelectableText"/);
     expect(selectable.match(/\boverride\b/g)).toHaveLength(2);
     expect(selectable).toMatch(/override fun getName\(\): String = REACT_CLASS/);
@@ -180,6 +182,136 @@ describe('the installed React Native still has the gap the workaround fills (ass
     expect(kt.match(/\boverride\b/g)).toHaveLength(1);
     expect(kt).toMatch(/override fun getName\(\): String = REACT_CLASS/);
     expect(kt).toMatch(/public const val REACT_CLASS: String = "RCTSelectableText"/);
+  });
+});
+
+// UI-601 (RA-7), fix B1. RN 0.88 draws an underline (ReactUnderlineSpan) itself, in TextDecorationStyle.kt's
+// drawSpannedDecoration: the first line runs from the text's start to the line's RIGHT edge and the last line from the
+// line's LEFT edge to the text's end. In right-to-left text both are zero-length, so a Hebrew link that wraps draws no
+// underline on its first or last line. Android's own UnderlineSpan is drawn per run by Layout.draw, in either direction
+// and on RN's fallback draw path too. The normalizer swaps one for the other as RN builds each Spannable.
+describe('UnderlineSpanNormalizer swaps RN underline spans for Android UnderlineSpan (UI-601, B1)', () => {
+  const post = functionBody(normalizer, 'onPostProcessSpannable');
+
+  it('is a stateless ReactTextViewManagerCallback object', () => {
+    expect(normalizer).toMatch(/^\s*object UnderlineSpanNormalizer\s*:\s*ReactTextViewManagerCallback\s*\{/m);
+    expect(normalizer).toContain('import com.facebook.react.views.text.ReactTextViewManagerCallback');
+    expect(normalizer).toMatch(/override fun onPostProcessSpannable\(text: Spannable\)/);
+    expect(normalizer).not.toMatch(/\b(var|lateinit)\b/);
+  });
+
+  it("matches RN's internal underline span by its fully qualified class name", () => {
+    expect(normalizer).toMatch(
+      /const val RN_UNDERLINE_SPAN: String = "com\.facebook\.react\.views\.text\.internal\.span\.ReactUnderlineSpan"/,
+    );
+    expect(post).toMatch(/text\.getSpans\(0, text\.length, CanvasEffectSpan::class\.java\)/);
+    expect(post).toMatch(/\.javaClass\.name\s*(!=|==)\s*RN_UNDERLINE_SPAN/);
+  });
+
+  it('reads start, end and flags first, removes the RN span, then sets an UnderlineSpan over the same range and flags', () => {
+    const at = (re: RegExp): number => post.search(re);
+    const start = at(/val start = text\.getSpanStart\(span\)/);
+    const end = at(/val end = text\.getSpanEnd\(span\)/);
+    const flags = at(/val flags = text\.getSpanFlags\(span\)/);
+    const remove = at(/text\.removeSpan\(span\)/);
+    const set = at(/text\.setSpan\(UnderlineSpan\(\), start, end, flags\)/);
+    for (const i of [start, end, flags]) {
+      expect(i).toBeGreaterThan(-1);
+      expect(remove).toBeGreaterThan(i);
+    }
+    expect(set).toBeGreaterThan(remove);
+    expect(normalizer).toContain('import android.text.style.UnderlineSpan');
+    expect(post.match(/setSpan\(/g)).toHaveLength(1);
+    expect(post.match(/removeSpan\(/g)).toHaveLength(1);
+  });
+});
+
+describe('the installed React Native still has the RTL underline gap B1 fills (UI-601 tripwires)', () => {
+  const RN_SPAN = path.join(RN_TEXT, 'internal/span');
+
+  it("TextDecorationStyle.kt still runs the first line to getLineRight and the last from getLineLeft (left-to-right only); drop the swap when this changes", () => {
+    const kt = stripComments(fs.readFileSync(path.join(RN_TEXT, 'TextDecorationStyle.kt'), 'utf8'));
+    expect(kt).toMatch(
+      /val rawX1 =\s*if \(line == startLine\) layout\.getPrimaryHorizontal\(clampedStart\)\s*else layout\.getLineLeft\(line\)\s*val rawX2 =\s*if \(line == endLine\) layout\.getPrimaryHorizontal\(clampedEnd\) else layout\.getLineRight\(line\)/,
+    );
+  });
+
+  it('ReactUnderlineSpan is still the internal CanvasEffectSpan at the class name the normalizer matches', () => {
+    const kt = stripComments(readIfPresent(path.join(RN_SPAN, 'ReactUnderlineSpan.kt')));
+    expect(kt).toMatch(/^\s*package com\.facebook\.react\.views\.text\.internal\.span\s*$/m);
+    expect(kt).toMatch(/internal class ReactUnderlineSpan\([\s\S]*?\)\s*:\s*CanvasEffectSpan\(\), ReactSpan \{/);
+    expect(readIfPresent(path.join(RN_SPAN, 'CanvasEffectSpan.kt'))).toMatch(/public abstract class CanvasEffectSpan\b/);
+  });
+
+  it('RN builds every Text underline as a ReactUnderlineSpan, and calls the callback on both spannable builders', () => {
+    const kt = stripComments(fs.readFileSync(path.join(RN_TEXT, 'TextLayoutManager.kt'), 'utf8'));
+    expect(kt.match(/ReactUnderlineSpan\(/g)).toHaveLength(2);
+    expect(kt).not.toMatch(/\bUnderlineSpan\(\)/);
+    expect(functionBody(kt, 'createSpannableFromAttributedString').match(/reactTextViewManagerCallback\?\.onPostProcessSpannable\(/g)).toHaveLength(2);
+  });
+
+  it("the view's spannable takes the constructor callback, and measurement takes the manager, which delegates to it", () => {
+    const kt = stripComments(fs.readFileSync(path.join(RN_TEXT, 'ReactTextViewManager.kt'), 'utf8'));
+    expect(kt).toMatch(/public constructor\(\s*protected var reactTextViewManagerCallback: ReactTextViewManagerCallback\? = null,?\s*\)/);
+    expect(functionBody(kt, 'getReactTextUpdate')).toMatch(
+      /TextLayoutManager\.getOrCreateSpannableForText\([\s\S]*?reactTextViewManagerCallback,[\s\S]*?\)\s*view\.setSpanned\(spanned\)/,
+    );
+    expect(kt).toMatch(/override fun onPostProcessSpannable\(text: Spannable\) \{\s*reactTextViewManagerCallback\?\.onPostProcessSpannable\(text\)\s*\}/);
+    const fabric = stripComments(fs.readFileSync(path.join(RN, 'ReactAndroid/src/main/java/com/facebook/react/fabric/FabricUIManager.java'), 'utf8'));
+    expect(fabric.match(/textViewManager instanceof ReactTextViewManagerCallback\s*\?\s*\(ReactTextViewManagerCallback\) textViewManager/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+// Android's UnderlineSpan draws in the text colour, solid. RN's span would honour textDecorationColor and
+// textDecorationStyle; the swap drops both, so the app must not use them.
+describe('no app source sets textDecorationColor or textDecorationStyle (UI-601 guard)', () => {
+  const walk = (dir: string, out: string[] = []): string[] => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      if (e.name === 'node_modules' || e.name === '__tests__' || e.name.startsWith('.')) continue;
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p, out);
+      else if (/\.(ts|tsx|js|jsx)$/.test(e.name)) out.push(p);
+    }
+    return out;
+  };
+
+  it('src holds neither property', () => {
+    const files = walk(path.join(APP, 'src'));
+    expect(files.length).toBeGreaterThan(100);
+    const hits = files.filter((f) => /textDecoration(Color|Style)/.test(fs.readFileSync(f, 'utf8')));
+    expect(hits.map((f) => path.relative(APP, f).split(path.sep).join('/'))).toEqual([]);
+  });
+});
+
+// UI-624, fix F1. With targetSdk 35 or higher, TextView defaults useBoundsForWidth to true and breaks lines by glyph
+// bounds, while RN measures by advances (its buildLayout never sets the flag). A label whose ink just overhangs its
+// advances, laid out again after a configuration change, wraps inside a box RN sized for one line ("A sample link"
+// drew "A sample"). Proven at T0 on API 36: with `am compat disable 63938206` the label stays one line.
+describe('KokonadaTextView breaks lines by advances, as RN measured (UI-624, F1)', () => {
+  it('turns useBoundsForWidth off on API 35 and up, in init', () => {
+    const init = view.slice(view.search(/\binit\s*\{/));
+    expect(view.search(/\binit\s*\{/)).toBeGreaterThan(-1);
+    expect(init).toMatch(
+      /^init\s*\{\s*if \(Build\.VERSION\.SDK_INT >= (Build\.VERSION_CODES\.VANILLA_ICE_CREAM|35)\) useBoundsForWidth = false\s*\}/,
+    );
+    expect(view).toContain('import android.os.Build');
+  });
+
+  it("RN's buildLayout still never sets useBoundsForWidth, and its reflection handle stays unused", () => {
+    const kt = stripComments(fs.readFileSync(path.join(RN_TEXT, 'TextLayoutManager.kt'), 'utf8'));
+    const build = functionBody(kt, 'buildLayout');
+    expect(build).toMatch(/StaticLayout\.Builder\.obtain\(/);
+    expect(build).not.toMatch(/UseBoundsForWidth/);
+    expect(kt.match(/setUseBoundsForWidthMethod/g)).toHaveLength(1);
+    const java = stripComments(fs.readFileSync(path.join(RN_TEXT, 'ReactTextView.java'), 'utf8'));
+    expect(java).not.toMatch(/UseBoundsForWidth/);
+  });
+
+  it('the app targets SDK 35 or higher, where the TextView default is on (otherwise the switch is moot)', () => {
+    const gradle = fs.readFileSync(path.join(APP, 'android/build.gradle'), 'utf8');
+    const m = gradle.match(/targetSdkVersion = (\d+)/);
+    expect(m).not.toBeNull();
+    expect(Number(m?.[1])).toBeGreaterThanOrEqual(35);
   });
 });
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useSelector } from 'react-redux';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../design/v2/insets/systemInsets';
 import type { BottomTabBarProps } from '@react-navigation/bottom-tabs';
 import { useTheme } from '../design/theme';
 import { space, radius, type as typography, type HapticKey } from '../design/tokens';
@@ -34,6 +35,7 @@ export type EmotionTabBarProps = BottomTabBarProps & {
 export function EmotionTabBar({ state, navigation, triggerHaptic = fireHaptic }: EmotionTabBarProps) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
   const quadrant = useSelector((s: { emotion: { taps: { x: number; y: number }[] } }) => emotionAccentFor(s.emotion.taps));
   const accent = c.emotionAccent[quadrant];
 
@@ -42,7 +44,7 @@ export function EmotionTabBar({ state, navigation, triggerHaptic = fireHaptic }:
       accessibilityRole="tablist"
       style={[
         styles.bar,
-        { backgroundColor: c.surface.base, borderTopColor: c.surface.hairline, paddingBottom: space.sm + insets.bottom },
+        { backgroundColor: c.surface.base, borderTopColor: c.surface.hairline, paddingBottom: space.sm + insets.bottom, paddingStart: sides.start, paddingEnd: sides.end }, // sides: a landscape nav bar (RA-5, RA-14)
       ]}
     >
       {state.routes.map((route, index) => {

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSystemInsets } from '../../design/v2/insets/systemInsets';
 import { useTheme } from '../../design/theme';
 import { space, radius, stroke, type as typography } from '../../design/tokens';
 import type { ConnectState } from './connectStore';
@@ -41,9 +42,10 @@ export interface MoodOnlyBarProps {
 export function MoodOnlyBar({ connect, onMoodOnly, onContinue }: MoodOnlyBarProps) {
   const { c } = useTheme();
   const insets = useSafeAreaInsets();
+  const sides = useSystemInsets(); // logical start/end from the one inset source (RA-14)
   const { resolved } = useConnectSnapshot(connect);
   // Pin above the gesture-nav home indicator (mirrors OnboardingScreen's bottom chrome).
-  const barStyle = { backgroundColor: c.surface.base, borderTopColor: c.surface.hairline, paddingBottom: insets.bottom + space.xl };
+  const barStyle = { backgroundColor: c.surface.base, borderTopColor: c.surface.hairline, paddingBottom: insets.bottom + space.xl, paddingStart: space.xl + sides.start, paddingEnd: space.xl + sides.end };
 
   if (resolved) {
     return (

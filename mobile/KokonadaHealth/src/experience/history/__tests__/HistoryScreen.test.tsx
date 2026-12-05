@@ -2,6 +2,7 @@ import React from 'react';
 import { ActivityIndicator, AccessibilityInfo } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { SystemInsetsRoot } from '../../../app/SystemInsetsRoot';
 
 const mockFetchSessions = jest.fn();
 jest.mock('../sessionsApi', () => ({ fetchSessions: (...a: any[]) => mockFetchSessions(...a) }));
@@ -54,11 +55,11 @@ const item = (id: string, over: Partial<SessionItem> = {}): SessionItem => ({
   tracks: [{ id: 't1', title: 'Song A', artist: 'Artist A' }], ...over,
 });
 
-async function render(props: Partial<React.ComponentProps<typeof HistoryScreen>> = {}) {
+async function render(props: Partial<React.ComponentProps<typeof HistoryScreen>> = {}, metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
     tree = ReactTestRenderer.create(
-      <SafeAreaProvider initialMetrics={METRICS}><HistoryScreen {...props} /></SafeAreaProvider>,
+      <SafeAreaProvider initialMetrics={metrics}><SystemInsetsRoot><HistoryScreen {...props} /></SystemInsetsRoot></SafeAreaProvider>,
     );
   });
   await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); });
@@ -66,6 +67,25 @@ async function render(props: Partial<React.ComponentProps<typeof HistoryScreen>>
 }
 
 beforeEach(() => { jest.clearAllMocks(); jest.restoreAllMocks(); });
+
+// RA-5 (PR349_resilience_ship_90a2acb, UI-560): edge to edge on every API, so a landscape three-button
+// navigation bar sits on a side edge; the screen clears it on both sides.
+describe('HistoryScreen — side insets (RA-5)', () => {
+  it('the screen root pads each side by the inset on that side', async () => {
+    fetchSessions.mockResolvedValue({ ok: true, data: { items: [], nextCursor: null } });
+    const tree = await render({}, { ...METRICS, insets: { ...METRICS.insets, left: 20, right: 48 } });
+    try {
+      const root = tree.root.findAll((n) => n.props?.testID === 'history-screen')[0];
+      expect(root).toBeDefined();
+      const st = Object.assign({}, ...[root.props.style].flat(Infinity).filter(Boolean));
+      // RA-14: logical sides from the port (LTR here, so start is left); never a physical Left/Right.
+      expect([st.paddingStart, st.paddingEnd]).toEqual([20, 48]);
+      expect([st.paddingLeft, st.paddingRight]).toEqual([undefined, undefined]);
+    } finally {
+      await ReactTestRenderer.act(async () => { tree.unmount(); });
+    }
+  });
+});
 
 describe('HistoryScreen — the quiet archive (§9)', () => {
   it('state-stable frame — the "History" header renders identically across loading, empty, error and list', async () => {
@@ -194,7 +214,7 @@ describe('HistoryScreen — the quiet archive (§9)', () => {
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <SafeAreaProvider initialMetrics={METRICS}><HistoryScreen /></SafeAreaProvider>,
+        <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><HistoryScreen /></SystemInsetsRoot></SafeAreaProvider>,
       );
     });
     await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); }); // reduced settles true first
@@ -213,7 +233,7 @@ describe('HistoryScreen — the quiet archive (§9)', () => {
     let tree!: ReactTestRenderer.ReactTestRenderer;
     await ReactTestRenderer.act(async () => {
       tree = ReactTestRenderer.create(
-        <SafeAreaProvider initialMetrics={METRICS}><HistoryScreen /></SafeAreaProvider>,
+        <SafeAreaProvider initialMetrics={METRICS}><SystemInsetsRoot><HistoryScreen /></SystemInsetsRoot></SafeAreaProvider>,
       );
     });
     await ReactTestRenderer.act(async () => { tree.unmount(); });
