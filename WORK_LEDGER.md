@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `own:rn-text-underline` (own)
-- title: Fix the RN 0.88 underline loss (UI-573, UI-529): app-level KokonadaTextView registered as RCTText through an on-demand ReactPackage first in MainApplication (architect option B2)
-- branch: `fix/rn-text-underline`
-- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `TASKS.md`
+- task: `own:records-172` (own)
+- title: Design v2 records: RR347-10 ruling, #350 RA-2/UI-624 acceptance, DEC-194 items, owed TASKS rows from #347/#349/#350/#351 reviews, TASKS header cleanup, DEC-202/DEC-203 DEC-074 status (OPS-679)
+- branch: `docs/records-172`
+- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-202.md`, `docs/design-v2/decisions/DEC-203.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-03
+- started: 2026-12-04
 
 ### M03
 - task: `own:rn-text-rtl-wrap` (own)
@@ -112,12 +112,12 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M06
-- task: `own:ops587-purge-run` (own)
-- title: OPS-587 (b) purge run under the approved plan at blob fba61a2: read-only production counts, the purge, the update line and the PROD_DB finding row
-- branch: `chore/ops587-purge-run`
-- paths: `TASKS.md`
-- resources: `res:atlas-prod`
-- state: in-review · PR #353
+- task: `own:spotify-connect-failure-msg` (own)
+- title: Show the Spotify connect failure in the app (OPS-681): the OAuth callback's ?error=spotify_* deep link back into the app is surfaced on the Profile screen instead of returning silently
+- branch: `fix/spotify-connect-failure-msg`
+- paths: `mobile/KokonadaHealth/src/experience/profile/ProfileScreen.tsx`, `mobile/KokonadaHealth/src/experience/profile/spotifyConnectReturn.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/spotifyConnectReturn.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreen.test.tsx`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreenGrantProvenance.test.tsx`, `TASKS.md`
+- resources: none
+- state: in-review · PR #355
 - started: 2026-12-04
 
 ### M07
