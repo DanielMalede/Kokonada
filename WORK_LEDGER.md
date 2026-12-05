@@ -81,7 +81,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `docs/mb367-evidence`
 - paths: `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #356
 - started: 2026-12-05
 
 ### M03
