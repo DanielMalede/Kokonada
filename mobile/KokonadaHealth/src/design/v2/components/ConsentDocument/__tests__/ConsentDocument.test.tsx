@@ -3,7 +3,6 @@ import { StyleSheet, Text, type NativeScrollEvent } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
-import { glyphOffset } from '../../InlineNotice/actionLayout.ts';
 import { readerSpace } from '../../LegalReader/readerSpace.ts';
 import { textStyle } from '../../Text/Text.tsx';
 import { ConsentDocument, moreBelow, PreviewMarker, ScrollCue, type ConsentBlock, type ConsentDocumentProps } from '../ConsentDocument.tsx';
@@ -138,7 +137,7 @@ describe('PreviewMarker', () => {
 describe('PreviewMarker at font 2.0 (RA-3)', () => {
   afterEach(() => jest.restoreAllMocks());
 
-  it('its info glyph is top-aligned to the label’s first line at fontScale 2, in text.primary', () => {
+  it('D352-1: its info glyph is centred on the label’s first line by the platform’s own line (a ui.label strut beside it) at fontScale 2, in text.primary', () => {
     jest.spyOn(require('react-native'), 'useWindowDimensions').mockReturnValue({ width: 360, height: 800, scale: 2.625, fontScale: 2 });
     let r!: ReactTestRenderer.ReactTestRenderer;
     act(() => {
@@ -149,8 +148,9 @@ describe('PreviewMarker at font 2.0 (RA-3)', () => {
       );
     });
     const glyph = r.root.find((n) => isHost(n) && n.props.testID === 'previewMarker.glyph');
-    expect(flat(glyph).marginTop).toBe(glyphOffset(BASE.type.ui.label.latin.lineHeight, 2, BASE.icon.xs));
-    expect(flat(glyph).marginTop).toBe((BASE.type.ui.label.latin.lineHeight * 2 - BASE.icon.xs) / 2);
+    expect([flat(glyph).flexDirection, flat(glyph).alignItems, flat(glyph).marginTop]).toEqual(['row', 'center', undefined]);
+    const strut = r.root.find((n) => isHost(n) && n.props.testID === 'previewMarker.glyph.strut');
+    expect([strut.props.children, flat(strut).lineHeight]).toEqual(['\u200B', BASE.type.ui.label.latin.lineHeight]);
     const icon = glyph.find((n) => !isHost(n) && n.props.name === 'info');
     expect([icon.props.size, icon.props.tone]).toEqual(['xs', 'primary']);
     act(() => r.unmount());

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { capture, checkBuild, movingReason, Refused, renderFacts, surfaceProblem, surfaceRule, tierProblem, validatePlan, witnessInsetsFromReady, witnessProblems, witnessSampleProblems } from '../capture.mjs';
+import { capture, checkBuild, movingReason, Refused, renderFacts, SETTLE_GRABS_MAX, stageProblem, surfaceProblem, surfaceRule, tierProblem, validatePlan, witnessInsetsFromReady, witnessProblems, witnessSampleProblems } from '../capture.mjs';
 import { STORM_SCENE_SPECS } from '../../../src/design/lab/storm/stormScenes';
 import { witnessLayout } from '../../../src/design/lab/witness/witnessLayout';
 import { witnessProbeProblems } from '../../../src/design/lab/witness/witnessProbes';
@@ -1424,7 +1424,8 @@ describe('RA-51: a failed rm after the recording', () => {
 // named none; so the stamp's and each row's tokens, the world's, are put back to the {} the goldens were taken with, and
 // the APK's hash, at the top and in each row, to that of the same APK packing the stamp with {}. UI-276: each row names
 // its schema version first and READY's Skia backend after skiaVersion now; each is held to what it must be and taken out
-// too.
+// too. RA-2, RA-3 (row schema 3): window and stageTopPx come last, after pixelRatio; each is held to what it must be on
+// this phone (edge to edge, and no stage top inset for a smoke or field scene) and taken out too.
 describe('UI-240: the manifest bytes are the inline assembly\'s', () => {
   const FIXED = new Date('2026-11-15T10:00:00.000Z');
   const bytesOf = (w: ReturnType<typeof world>) => {
@@ -1438,12 +1439,16 @@ describe('UI-240: the manifest bytes are the inline assembly\'s', () => {
     m.stamp.tokens = {};
     m.apkSha256 = apkThen;
     for (const row of m.rows) {
+      expect(Object.keys(row).slice(-2)).toEqual(['window', 'stageTopPx']);
+      expect([row.window, row.stageTopPx]).toEqual(['edgeToEdge', null]);
+      delete row.window;
+      delete row.stageTopPx;
       expect(Object.keys(row).pop()).toBe('pixelRatio');
       expect(row.pixelRatio).toBe(K450);
       delete row.pixelRatio;
       const keys = Object.keys(row);
       expect(keys[0]).toBe('schemaVersion');
-      expect(row.schemaVersion).toBe(2);
+      expect(row.schemaVersion).toBe(3);
       delete row.schemaVersion;
       expect(keys[keys.indexOf('skiaVersion') + 1]).toBe('skiaBackend');
       expect(row.skiaBackend).toEqual(LAB_SKIA_BACKEND);
@@ -1690,5 +1695,171 @@ describe('UI-263: the fake phone answers on a later turn of the event loop, neve
     expect(seen).toEqual([]);
     await new Promise((r) => setImmediate(r));
     expect(seen).toEqual(['READY r1', 'KOKONADA_HARNESS MARK r1-grabs', 'a line the lab logs now']);
+  });
+});
+
+// UI-523 (#345's G8 run at bbfca0f, system animations on): the first grab after READY often caught the window transition,
+// the previous shot's scene or the starting window, and one refused pair ended the item's whole run. The shot now grabs
+// again, each grab against the one before, until a pair agrees or SETTLE_GRABS_MAX grabs were taken; the row is cut from
+// the pair that agreed, and the retry is recorded in the manifest's checks. A frame that never settles is still refused.
+describe('UI-523: a first grab caught in the window transition settles within the shot', () => {
+  const stale = () => rawFrame((x, y) => (y < STATUS_BAR ? [0, 0, 0, 255] : [200, 10, 10, 255]));
+  const grabsIn = (w: ReturnType<typeof world>) => w.device.commands.filter((c) => c === 'exec-out screencap').length;
+
+  it('passes on the first agreeing pair, cuts the row from it, and records the retry', async () => {
+    const w = world();
+    w.device.frames = [stale, screen()];
+    const { manifest } = await w.run();
+    expect(manifest.outcome).toBe('passed');
+    const first = manifest.rows[0];
+    const png = await decodePng(fs.readFileSync(path.join(w.outDir, first.file)));
+    expect(Array.from(png.rgba.slice(0, 4))).toEqual(appPixel(0, STATUS_BAR).map((v, i) => (i < 3 ? v % 256 : v)));
+    // RA-4: after a retry settles, one more grab settleMs later must agree too, so the row is never cut from a rest.
+    expect(manifest.checks).toEqual([{ shot: 'smoke-fixed', repeat: 1, kind: 'settle', grabs: 4, passed: true }]);
+    expect(manifest.settleFailures).toEqual([]);
+    expect(w.device.state()).toEqual(w.before);
+  });
+
+  // RA-4 (#345's /ship audit at beb3b51): a scene that moves, rests one interval and moves again was cut from the rest.
+  it('a frame that moves, rests one interval and moves again is refused, never cut from the rest', async () => {
+    const w = world();
+    const tint = (n: number) => () => rawFrame((x, y) => (y < STATUS_BAR ? [0, 0, 0, 255] : [n, 10, 10, 255]));
+    w.device.frames = [tint(1), tint(2), tint(3), tint(3), tint(4), tint(5), tint(6), tint(7)];
+    await expect(w.run()).rejects.toThrow(/did not settle/);
+    expect(w.device.state()).toEqual(w.before);
+  });
+
+  it('a frame that never settles is still refused, after SETTLE_GRABS_MAX grabs and not one pair', async () => {
+    const w = world();
+    w.device.frames = [() => { frameNo.n += 1; const n = frameNo.n; return rawFrame((x, y) => [x, y, n % 256, 255]); }];
+    await expect(w.run()).rejects.toThrow(/did not settle/);
+    expect(SETTLE_GRABS_MAX).toBeGreaterThan(2);
+    expect(SETTLE_GRABS_MAX).toBeLessThanOrEqual(10);
+    expect(grabsIn(w)).toBe(SETTLE_GRABS_MAX);
+    expect(w.device.state()).toEqual(w.before);
+  });
+});
+
+// UI-527 (#345's G8 run at bbfca0f): on a hung device the launch outlasted READY's timeout, READY's wait rejected while
+// nothing listened yet, and Node ended the process on the unhandled rejection: no manifest.json, nothing restored. A launch
+// that outlasts READY's wait must fail the run through its own path.
+describe('UI-527: a launch that outlasts READY\'s wait fails the run, never the process', () => {
+  it('leaves no unhandled rejection, writes the manifest as failed and restores the phone', async () => {
+    const w = world();
+    const shell = w.device.shell.bind(w.device);
+    w.device.shell = async (args: string[]) => {
+      if (args[0] === 'am' && args[1] === 'start') {
+        await new Promise((r) => setTimeout(r, 400)); // READY's wait is 200 ms
+        throw new Error('adb shell am start timed out after 60000 ms');
+      }
+      return shell(args);
+    };
+    const unhandled: unknown[] = [];
+    const listener = (e: unknown) => unhandled.push(e);
+    process.on('unhandledRejection', listener);
+    try {
+      await expect(w.run()).rejects.toThrow(/am start timed out/);
+      await new Promise((r) => setTimeout(r, 50));
+    } finally {
+      process.off('unhandledRejection', listener);
+    }
+    expect(unhandled).toEqual([]);
+    const manifest = JSON.parse(fs.readFileSync(path.join(w.outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.outcome).toBe('failed');
+    expect(manifest.failure).toMatch(/am start timed out/);
+    expect(w.device.state()).toEqual(w.before);
+  });
+
+  // RA-6 (#345's /ship audit at beb3b51): when the launch throws, the READY wait it orphaned is aborted, and a lab ERROR that
+  // came in during the launch reaches the failure instead of being discarded.
+  it('a lab ERROR that came during a failed launch is named in the failure, and the orphaned wait is aborted', async () => {
+    const w = world();
+    const shell = w.device.shell.bind(w.device);
+    w.device.shell = async (args: string[]) => {
+      if (args[0] === 'am' && args[1] === 'start') {
+        const run = args[args.indexOf('run') + 1];
+        w.device.emit(`I ReactNativeJS: KOKONADA_LAB ERROR ${JSON.stringify({ run, errors: ['the scene threw on mount'] })}`);
+        await new Promise((r) => setTimeout(r, 20));
+        throw new Error('adb shell am start failed (exit 1): fake');
+      }
+      return shell(args);
+    };
+    await expect(w.run()).rejects.toThrow(/am start failed.*the lab refused run .*the scene threw on mount/s);
+    const manifest = JSON.parse(fs.readFileSync(path.join(w.outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.failure).toMatch(/the scene threw on mount/);
+    expect(w.device.state()).toEqual(w.before);
+  });
+});
+
+// RA-8 (#345's delta audit at f3b3705): the READY wait listens to its own signal; an outer signal already aborted before
+// the wait began (a Ctrl-C during the shot's setup) must end it at once, and the wait is aborted when the shot ends.
+describe('RA-8: the READY wait and the run\'s signal', () => {
+  it('a Ctrl-C during the shot\'s setup ends the READY wait at once, never after readyTimeoutMs', async () => {
+    const w = world();
+    const controller = new AbortController();
+    w.device.onCommand = (line) => { if (line.startsWith('logcat -c')) controller.abort(); };
+    w.device.scenario = () => {}; // the lab never answers
+    const t0 = Date.now();
+    await expect(w.run({ signal: controller.signal, plan: { ...PLAN, readyTimeoutMs: 5000 } })).rejects.toThrow(/interrupted/);
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(w.device.state()).toEqual(w.before);
+  });
+
+  it('a launch that throws leaves no READY timer running after the run (the wait is aborted when the shot ends)', async () => {
+    const w = world();
+    const shell = w.device.shell.bind(w.device);
+    w.device.shell = async (args: string[]) => {
+      if (args[0] === 'am' && args[1] === 'start') throw new Error('adb shell am start failed (exit 1): fake');
+      return shell(args);
+    };
+    const timers = () => process.getActiveResourcesInfo().filter((r) => r === 'Timeout').length;
+    const before = timers();
+    await expect(w.run({ plan: { ...PLAN, readyTimeoutMs: 60000 } })).rejects.toThrow(/am start failed/);
+    expect(timers()).toBeLessThanOrEqual(before);
+  });
+});
+
+// RA-3 and RA-2 (#345's /ship audit at beb3b51): a row says which window the stage filled and, for a scene that reports one
+// (the F10 stage), its top inset in px, under row schema version 3; rows of versions 1 and 2 stay valid as written.
+describe('the row\'s window and stage top inset (RA-2, RA-3)', () => {
+  it('a smoke row: version 3, an edge-to-edge window, no stage top inset', async () => {
+    const w = world();
+    const { manifest } = await w.run();
+    expect(manifest.rows[0]).toMatchObject({ schemaVersion: 3, window: 'edgeToEdge', stageTopPx: null });
+    expect(validateRow(manifest.rows[0])).toEqual([]);
+  });
+  it('a version-2 row without them is still valid, and a version-3 row without them is not', async () => {
+    const w = world();
+    const { manifest } = await w.run();
+    const older = Object.fromEntries(Object.entries(manifest.rows[0]).filter(([k]) => k !== 'window' && k !== 'stageTopPx'));
+    expect(validateRow({ ...older, schemaVersion: 2 })).toEqual([]);
+    expect(validateRow(older).join()).toMatch(/window/);
+  });
+});
+
+// UI-483 (#345, API 30 and 34): the lab's window is edge to edge only where Android enforces it (API 35 and up for target
+// SDK 35+; android/gradle.properties sets edgeToEdgeEnabled=false). Below that the window is fitted between the status
+// and navigation bars, so READY's stage (measured from the React root) is the app region, not the screen: 1080 × 2211 on
+// API 30 (bars 63 and 126 px), 1080 × 2209 on API 34 (128 and 63). The stage must fill one of the two, at the origin.
+describe('UI-483: the stage fills the screen (edge to edge) or the app region between the bars (a fitted window)', () => {
+  const ready = (width: number, height: number, x = 0, y = 0) => ({ probes: { stage: { px: { x, y, width, height } } } });
+  const screenRect = { width: 1080, height: 2400 };
+  const api30 = { x: 0, y: 63, width: 1080, height: 2211 };
+  const api34 = { x: 0, y: 128, width: 1080, height: 2209 };
+
+  it.each([
+    ['edge to edge (API 35, 36)', ready(1079.9999656677246, 2400), api34],
+    ['fitted between a 3-button bar and the status bar (API 30)', ready(1079.9999656677246, 2210.9999771118164), api30],
+    ['fitted between a gesture bar and the status bar (API 34)', ready(1079.9999656677246, 2208.999984741211), api34],
+  ])('%s: no problem', (_label, r, region) => {
+    expect(stageProblem(r, screenRect, region)).toBeNull();
+  });
+
+  it.each([
+    ['offset by the status bar', ready(1080, 2211, 0, 63), api30],
+    ['the app region\'s height but another screen\'s bars', ready(1080, 2211), api34],
+    ['half the width', ready(540, 2400), api34],
+  ])('%s: refused, naming both sizes it may be', (_label, r, region) => {
+    expect(stageProblem(r, screenRect, region)).toMatch(/is not the app window 0,0 1080x2400 nor the app region 0,0 1080x22\d\d within 1 px/);
   });
 });

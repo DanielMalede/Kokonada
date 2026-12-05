@@ -54,6 +54,8 @@ export type SceneFacts = {
   readonly unreadable?: string;
   /** The F10 batch stage's top inset in dp, as it laid its column out (#348 RA-2); READY carries it once #345's harness half lands. */
   readonly stageTopDp?: number;
+  /** The F10 B1 stage's top inset in px, as it laid its column out (UI-522); READY carries it to the row (schema 3). */
+  readonly stageTopPx?: number;
 };
 /**
  * LabRoot listens: a scene that reports a null tier holds READY, a known tier that changes after READY is an ERROR, and so
