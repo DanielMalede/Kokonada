@@ -67,10 +67,10 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 ## Malede
 
 ### M01
-- task: `own:records-167` (own)
-- title: Design v2 records: owner item 167 in DEC-194 (Round 48, MB-250 device half at G11P), its DECISIONS.md row, and the owed TASKS rows from the #341 delta reviews, #334 and the 2026-11-29 re-affirmations
-- branch: `docs/records-167`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `own:v2-g8-b1-captures` (own)
+- title: Design v2 G8 for F10 B1: refresh the Design Lab scenes to main after #334 (UI-482, D335-1, D335-4) and capture f10-b1.json on the emulator (UI-480, UI-481, UI-484)
+- branch: `feat/v2-g8-b1-captures`
+- paths: `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/src/__tests__/shadow.f10Plan.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `mobile/KokonadaHealth/scripts/lab/lib/**`, `mobile/KokonadaHealth/scripts/lab/__tests__/**`, `mobile/KokonadaHealth/scripts/lab/__fixtures__/**`, `mobile/KokonadaHealth/scripts/lab/reports/**`, `mobile/KokonadaHealth/src/__tests__/shadow.f10PlanStates.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10StageInsetDeadline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.captureFittedWindow.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.connectionBannerTarget.test.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.f10PlusInsets.test.ts`, `mobile/KokonadaHealth/src/design/v2/components/Button/**`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/**`, `mobile/KokonadaHealth/src/design/v2/components/Link/**`, `mobile/KokonadaHealth/src/design/v2/components/TextField/**`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/**`, `mobile/KokonadaHealth/src/design/v2/components/EmotionListSheet/**`, `mobile/KokonadaHealth/src/design/v2/components/IconButton/**`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/**`, `mobile/KokonadaHealth/src/__tests__/shadow.connectionBannerScales.test.tsx`
 - resources: none
 - state: claimed
 - started: 2026-12-03
@@ -94,13 +94,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-04
 
 ### M04
-- task: `own:v2-g8-b23-scenes` (own)
-- title: Design v2 G8 lab scenes for F10 B2 (UI-451) and F10 B3 (UI-516): one scene per component, registration, capture plans f10-b2.json and f10-b3.json with their plan tests
-- branch: `feat/v2-g8-b23-scenes`
-- paths: `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `mobile/KokonadaHealth/scripts/lab/lib/device.mjs`, `mobile/KokonadaHealth/scripts/lab/__fixtures__/fakeDevice.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/device.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/capture.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.capturePlanDeviceClass.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10BatchPlanSuffixes.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.capturePlanRotation.test.ts`, `TASKS.md`
+- task: `own:v2-g8-b23-captures` (own)
+- title: Design v2 G8 for F10 B2 and B3: fix D348-1 to D348-4 on the lab scenes (UI-620 to UI-623) and capture f10-b2.json and f10-b3.json on the API 35 emulator (UI-451, UI-516)
+- branch: `feat/v2-g8-b23-captures`
+- paths: `mobile/KokonadaHealth/src/design/lab/f10batch/**`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/f10b2.ts`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/f10b3.ts`, `mobile/KokonadaHealth/src/design/lab/__tests__/**`, `mobile/KokonadaHealth/scripts/lab/capture-plans/f10-b2.json`, `mobile/KokonadaHealth/scripts/lab/capture-plans/f10-b3*.json`, `mobile/KokonadaHealth/scripts/lab/capture-plans/g8-b2.json`, `mobile/KokonadaHealth/scripts/lab/capture-plans/g8-b3*.json`, `TASKS.md`, `mobile/KokonadaHealth/scripts/lab/__tests__/capture.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/manifestBuilders.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/manifestSkiaBackend.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/reportsRowLayout.test.ts`, `mobile/KokonadaHealth/scripts/lab/capture-plans/f10-b1-plus.json`, `mobile/KokonadaHealth/scripts/lab/capture-plans/f10-b1.json`, `mobile/KokonadaHealth/scripts/lab/capture-plans/g8-b1-plus.json`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `mobile/KokonadaHealth/scripts/lab/lib/manifest.mjs`, `mobile/KokonadaHealth/scripts/lab/reports/rowLayout.mjs`, `mobile/KokonadaHealth/src/__tests__/shadow.captureFittedWindow.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.connectionBannerTarget.test.tsx`, `mobile/KokonadaHealth/src/__tests__/shadow.f10Plan.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10PlanStates.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10PlusInsets.test.ts`, `mobile/KokonadaHealth/src/design/lab/LabRoot.tsx`, `mobile/KokonadaHealth/src/design/lab/f10/F10Scenes.tsx`, `mobile/KokonadaHealth/src/design/lab/f10/F10Stage.tsx`, `mobile/KokonadaHealth/src/design/lab/f10/f10Ids.ts`, `mobile/KokonadaHealth/src/design/lab/f10/stageInsets.tsx`, `mobile/KokonadaHealth/src/design/lab/sceneGroups/f10.ts`, `mobile/KokonadaHealth/src/design/lab/scenes/FieldScene.tsx`, `mobile/KokonadaHealth/src/design/v2/components/Button/Button.tsx`, `mobile/KokonadaHealth/src/design/v2/components/Button/__tests__/Button.test.tsx`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/ConnectionBanner.tsx`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/__tests__/ConnectionBanner.test.tsx`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/ErrorState.tsx`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/__tests__/ErrorState.test.tsx`, `mobile/KokonadaHealth/src/design/v2/components/IconButton/IconButton.tsx`, `mobile/KokonadaHealth/src/design/v2/components/IconButton/__tests__/IconButton.test.tsx`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/Sheet.tsx`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/__tests__/Sheet.test.tsx`, `mobile/KokonadaHealth/src/design/v2/components/TextField/TextField.tsx`, `mobile/KokonadaHealth/src/design/v2/components/TextField/__tests__/TextField.test.tsx`
 - resources: none
 - state: claimed
-- started: 2026-12-03
+- started: 2026-12-04
 
 ### M05
 - task: `own:v2-f5a-edge-to-edge` (own)

@@ -55,6 +55,8 @@ jest.mock('../f10/F10Scenes', () => {
   const { F10_ITEMS } = jest.requireActual('../f10/f10Ids');
   return { F10_BODIES: Object.fromEntries(F10_ITEMS.map(({ id }: { id: string }) => [id, () => null])) };
 });
+// The native insets provider never reports under Jest: a pass-through provider and a fixed top inset (UI-522).
+jest.mock('../f10/stageInsets', () => require('./__fixtures__/stageInsets').stageInsetsFixture());
 // The F10 B2 and B3 bodies the same way (G8, UI-451 and UI-516; f10BatchScenes.test.tsx pins each to its component), and
 // the window insets their stage waits for, which the native provider never reports under Jest.
 jest.mock('../f10batch/B2Scenes', () => {

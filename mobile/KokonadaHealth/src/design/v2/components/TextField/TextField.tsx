@@ -13,7 +13,7 @@
 //   · inputRef lets the page blur it (opening the reader blurs the focused field, P1 A.2).
 
 import React, { useState, type ComponentRef, type Ref } from 'react';
-import { StyleSheet, TextInput, type TextInputProps } from 'react-native';
+import { I18nManager, StyleSheet, TextInput, type TextInputProps } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { textStyle, type TextScript } from '../Text/Text.tsx';
 
@@ -69,6 +69,7 @@ export function TextField({ value, onChangeText, label, script, maxLength, minWi
       style={[
         textStyle(tokens, 'title', script, 'primary'),
         styles.digits,
+        I18nManager.isRTL ? styles.startRtl : styles.startLtr,
         {
           minHeight: base.input.field.minHeight,
           minWidth,
@@ -85,6 +86,9 @@ export function TextField({ value, onChangeText, label, script, maxLength, minWi
 }
 
 const styles = StyleSheet.create({
-  // React Native lays 'left' at the field's start, the right under RTL.
-  digits: { fontVariant: ['tabular-nums'], textAlign: 'left', textAlignVertical: 'center' },
+  // No textAlign here: an Android TextInput (EditText) does not flip 'left' under RTL as Text does, so the start side is
+  // named at render from I18nManager.isRTL (UI-new2; P1 §A.2 "start-aligned"). The digits stay one left-to-right run.
+  digits: { fontVariant: ['tabular-nums'], textAlignVertical: 'center' },
+  startLtr: { textAlign: 'left' },
+  startRtl: { textAlign: 'right' },
 });

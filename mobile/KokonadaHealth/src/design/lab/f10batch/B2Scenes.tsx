@@ -44,7 +44,7 @@ export const B2_WORDS: Readonly<Record<BatchScript, Readonly<Record<string, stri
     opt0: 'None', opt1: 'Option one', opt2: 'Option two', opt3: 'Option three', opt4: 'Option four', opt5: 'Option five', opt6: 'Option six',
     rowPlain: 'A plain sample row', rowButton: 'A row that does something', rowRadio: 'A chosen row',
     rowLong: 'A row with a much longer label that wraps beside its mark at the largest text size',
-    pseudo: 'Pseudo text at the budget, the lab\'s own words standing in for the held line, as long as the budget allows and no longer than it at all, ever, in this lab sample.',
+    pseudo: 'Lab sample · Pseudo text at the budget, the lab\'s own words standing in for the held line, as long as the budget allows and no longer than it at all, ever, in this lab sample.',
   },
   hebrew: {
     openApp: 'OPEN SPOTIFY', getApp: 'GET SPOTIFY FREE', spotify: 'Spotify', appHint: 'פותח את האפליקציה', storeHint: 'פותח את החנות',
@@ -62,7 +62,7 @@ export const B2_WORDS: Readonly<Record<BatchScript, Readonly<Record<string, stri
     opt0: 'כלום', opt1: 'אפשרות אחת', opt2: 'אפשרות שתיים', opt3: 'אפשרות שלוש', opt4: 'אפשרות ארבע', opt5: 'אפשרות חמש', opt6: 'אפשרות שש',
     rowPlain: 'שורה פשוטה לדוגמה', rowButton: 'שורה שעושה משהו', rowRadio: 'שורה שנבחרה',
     rowLong: 'שורה עם תווית ארוכה הרבה יותר שנשברת לצד הסימן שלה בגודל הטקסט הגדול ביותר',
-    pseudo: 'טקסט מדומה בתקציב, המילים של המעבדה במקום השורה המוחזקת, באורך שהתקציב מתיר ולא יותר ממנו בכלל, אף פעם, בדוגמה הזו של המעבדה, וגם לא בשום מקום אחר שלה.',
+    pseudo: 'דוגמת מעבדה · טקסט מדומה בתקציב, המילים של המעבדה במקום השורה המוחזקת, באורך שהתקציב מתיר ולא יותר ממנו בכלל, אף פעם, בדוגמה הזו של המעבדה, וגם לא בשום מקום אחר שלה.',
   },
 };
 

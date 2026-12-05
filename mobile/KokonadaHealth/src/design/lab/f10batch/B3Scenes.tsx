@@ -19,7 +19,7 @@ import type { StatusMarkKind } from '../../v2/components/StatusMark/StatusMark';
 import { BASE } from '../../v2/tokens/tokens.generated';
 import { StateLabel } from '../f10/F10Stage';
 import type { BatchScript, F10B3Item } from './batchIds';
-import type { BatchBodyProps } from './BatchStage';
+import type { BatchBody, BatchBodyProps } from './BatchStage';
 import { LAB_ART } from './labImages';
 import { atLength } from './labText';
 
@@ -30,6 +30,7 @@ export const B3_WORDS: Readonly<Record<BatchScript, Readonly<Record<string, stri
   latin: {
     no: 'Not this · lab sample', yes: 'Yes, this · lab sample', retry: 'Try again · lab sample',
     yesLong: 'Yes, this much longer answer has to wrap onto a second line · lab sample',
+    noLong: 'Not this, a much longer answer that has to wrap onto a second line · lab sample',
     noHint: 'A lab sample hint', yesHint: 'Another lab sample hint',
     heading: 'LAB SAMPLE · a placeholder heading', heading2: 'A second placeholder heading',
     para: 'A placeholder paragraph in the lab\'s own words. It stands where the page\'s document will be and says nothing of its own.',
@@ -46,6 +47,7 @@ export const B3_WORDS: Readonly<Record<BatchScript, Readonly<Record<string, stri
   hebrew: {
     no: 'לא זה · דוגמת מעבדה', yes: 'כן, זה · דוגמת מעבדה', retry: 'ניסיון נוסף · דוגמת מעבדה',
     yesLong: 'כן, התשובה הארוכה הרבה יותר הזו צריכה להישבר לשורה שנייה · דוגמת מעבדה',
+    noLong: 'לא זה, תשובה ארוכה הרבה יותר שצריכה להישבר לשורה שנייה · דוגמת מעבדה',
     noHint: 'רמז לדוגמה של המעבדה', yesHint: 'רמז נוסף לדוגמה של המעבדה',
     heading: 'דוגמת מעבדה · כותרת ממלאת מקום', heading2: 'כותרת שנייה ממלאת מקום',
     para: 'פסקה ממלאת מקום במילים של המעבדה. היא עומדת במקום שבו יהיה המסמך של העמוד ואינה אומרת דבר משלה.',
@@ -61,58 +63,76 @@ export const B3_WORDS: Readonly<Record<BatchScript, Readonly<Record<string, stri
   },
 };
 
-/** A column narrower than content.maxWidth (a phone's 312 dp column): the pair stacks. */
-const PHONE_COLUMN = 312;
+type PairCase = { readonly key: string; readonly want: 'stacked' | 'side'; readonly latched?: boolean; readonly agree?: string; readonly decline?: string };
 
-function pair(script: BatchScript, tier: BatchBodyProps['tier'], opts: { side: boolean; latched?: boolean; agree?: string; key: string }) {
+/** What the device draws for a case, said in the scene where it is not what the case asks for. */
+function columnNote(want: PairCase['want'], measured: number): string | null {
+  const max = BASE.content.maxWidth;
+  const column = Math.min(measured, max);
+  if (want === 'side') {
+    return column >= max
+      ? `side by side at content.maxWidth (${max} dp; this device's column ${Math.round(measured)} dp)`
+      : `side by side needs a content.maxWidth column (${max} dp); this device's is ${Math.round(measured)} dp, so the pair stacks, as a page draws it`;
+  }
+  return column >= max ? `stacked needs a column under content.maxWidth; this device's is ${Math.round(measured)} dp, so the pair is side by side, as a page draws it` : null;
+}
+
+function pair(script: BatchScript, tier: BatchBodyProps['tier'], measured: number, c: PairCase) {
   const w = B3_WORDS[script];
+  const column = Math.min(measured, BASE.content.maxWidth);
+  const note = columnNote(c.want, measured);
   return (
-    <ConsentChoicePair
-      decline={{ label: w.no, onPress: NOOP, hint: w.noHint }}
-      agree={{ label: opts.agree ?? w.yes, onPress: NOOP, hint: w.yesHint }}
-      columnWidth={opts.side ? BASE.content.maxWidth : PHONE_COLUMN}
-      script={script} tier={tier} latched={opts.latched ?? false} offer={0} testID={`f10b3.${opts.key}`}
-    />
+    <React.Fragment key={c.key}>
+      {note === null ? null : <StateLabel>{note}</StateLabel>}
+      <View testID={`f10b3.${c.key}.page`} style={{ width: column }}>
+        <ConsentChoicePair
+          decline={{ label: c.decline ?? w.no, onPress: NOOP, hint: w.noHint }}
+          agree={{ label: c.agree ?? w.yes, onPress: NOOP, hint: w.yesHint }}
+          columnWidth={column}
+          script={script} tier={tier} latched={c.latched ?? false} offer={0} testID={`f10b3.${c.key}`}
+        />
+      </View>
+    </React.Fragment>
   );
 }
 
-function K01({ script, tier }: BatchBodyProps) {
-  const w = B3_WORDS[script];
-  return (
-    <>
-      <StateLabel>stacked · Decline above Agree</StateLabel>
-      {pair(script, tier, { side: false, key: 'k01.short' })}
-      <StateLabel>stacked · one label forced to wrap (equal heights)</StateLabel>
-      {pair(script, tier, { side: false, agree: w.yesLong, key: 'k01.wrap' })}
-    </>
-  );
+/**
+ * The pair scenes (UI-620, UI-621): each draws at the column the stage measured (BatchStage, `measuresColumn`), capped at
+ * content.maxWidth as a page's column is (P5 §2.2); the stage holds READY until it has it (#352 RA-1).
+ */
+function pairs(cases: (w: Readonly<Record<string, string>>) => ReadonlyArray<readonly [string, PairCase]>): BatchBody {
+  function PairBody({ script, tier, column }: BatchBodyProps) {
+    if (column === undefined) throw new Error('a pair scene is drawn only at a measured column (measuresColumn)');
+    return (
+      <>
+        {cases(B3_WORDS[script]).map(([label, c]) => (
+          <React.Fragment key={c.key}>
+            <StateLabel>{label}</StateLabel>
+            {pair(script, tier, column, c)}
+          </React.Fragment>
+        ))}
+      </>
+    );
+  }
+  return Object.assign(PairBody, { measuresColumn: true });
 }
 
-function K02({ script, tier }: BatchBodyProps) {
-  const w = B3_WORDS[script];
-  return (
-    <>
-      <StateLabel>side by side (column at content.maxWidth) · Decline at the start</StateLabel>
-      {pair(script, tier, { side: true, key: 'k02.short' })}
-      <StateLabel>side by side · one label forced to wrap (equal heights)</StateLabel>
-      {pair(script, tier, { side: true, agree: w.yesLong, key: 'k02.wrap' })}
-    </>
-  );
-}
+const K01 = pairs((w) => [
+  ['stacked · Decline above Agree', { key: 'k01.short', want: 'stacked' }],
+  ['stacked · Agree forced to wrap (equal heights)', { key: 'k01.wrap', want: 'stacked', agree: w.yesLong }],
+  ['stacked · Decline forced to wrap (equal heights)', { key: 'k01.declinewrap', want: 'stacked', decline: w.noLong }],
+]);
 
-function K03({ script, tier }: BatchBodyProps) {
-  const w = B3_WORDS[script];
-  return (
-    <>
-      <StateLabel>latched · stacked (looks the same; TalkBack hears busy)</StateLabel>
-      {pair(script, tier, { side: false, latched: true, key: 'k03.stacked' })}
-      <StateLabel>latched · side by side</StateLabel>
-      {pair(script, tier, { side: true, latched: true, key: 'k03.side' })}
-      <StateLabel>Try again in the second slot (submit_error)</StateLabel>
-      {pair(script, tier, { side: false, agree: w.retry, key: 'k03.retry' })}
-    </>
-  );
-}
+const K02 = pairs((w) => [
+  ['side by side · Decline at the start', { key: 'k02.short', want: 'side' }],
+  ['side by side · one label forced to wrap (equal heights)', { key: 'k02.wrap', want: 'side', agree: w.yesLong }],
+]);
+
+const K03 = pairs((w) => [
+  ['latched · stacked (looks the same; TalkBack hears busy)', { key: 'k03.stacked', want: 'stacked', latched: true }],
+  ['latched · side by side', { key: 'k03.side', want: 'side', latched: true }],
+  ['Try again in the second slot (submit_error)', { key: 'k03.retry', want: 'stacked', agree: w.retry }],
+]);
 
 function blocks(script: BatchScript): readonly ConsentBlock[] {
   const w = B3_WORDS[script];
@@ -265,7 +285,7 @@ function K15({ script }: BatchBodyProps) {
   );
 }
 
-export const F10B3_BODIES: Readonly<Record<F10B3Item, (p: BatchBodyProps) => React.ReactNode>> = {
+export const F10B3_BODIES: Readonly<Record<F10B3Item, BatchBody>> = {
   k01: K01, k02: K02, k03: K03, k04: K04, k05: K05,
   k06: dialog('k06'), k07: dialog('k07'), k08: dialog('k08'), k09: dialog('k09'), k10: dialog('k10'), k11: dialog('k11'),
   k12: K12, k13: K13, k14: K14, k15: K15,
