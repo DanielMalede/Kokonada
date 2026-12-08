@@ -62,10 +62,13 @@ describe('QA-118 · v1 pins are retired, never re-pointed', () => {
     expect(checkPins(PINS, read, RETIRE, readDecStatus)).toEqual([]);
   });
 
+  // A planted check runs one pin: the RETIRE entries it is held to are that pin's own (another's would be "no such pin").
+  const retireFor = (id: string) => RETIRE.filter((e) => e.kind !== 'pin' || e.target === id);
+
   it('planted: one emotion-anchor literal changed in memory is red', () => {
     const p = pin('tokens-emotion-anchors');
     const src = plantedEdit(p.id, (w) => w.replace(/#([0-9A-F])/, (_m, c: string) => '#' + (c === 'F' ? 'E' : 'F')));
-    expect(checkPins([p], (f) => (f === p.file ? src : read(f)), RETIRE, readDecStatus)).toEqual([
+    expect(checkPins([p], (f) => (f === p.file ? src : read(f)), retireFor(p.id), readDecStatus)).toEqual([
       `pin ${p.id}: the pinned assertion in ${p.file} ${JSON.stringify(p.fullTitle)} changed (a v1 pin is retired with a RETIRE entry, never re-pointed)`,
     ]);
   });
@@ -73,7 +76,7 @@ describe('QA-118 · v1 pins are retired, never re-pointed', () => {
   it('planted: the backend consent pin re-pointed to accept the adjacent version is red', () => {
     const p = pin('consent-rejects-older');
     const src = plantedEdit(p.id, (w) => w.replace('CURRENT_CONSENT_VERSION - 1', 'CURRENT_CONSENT_VERSION - 2'));
-    expect(checkPins([p], (f) => (f === p.file ? src : read(f)), RETIRE, readDecStatus)).toHaveLength(1);
+    expect(checkPins([p], (f) => (f === p.file ? src : read(f)), retireFor(p.id), readDecStatus)).toHaveLength(1);
   });
 
   it('planted: a pinned test deleted is red without a RETIRE entry and green with a valid one', () => {

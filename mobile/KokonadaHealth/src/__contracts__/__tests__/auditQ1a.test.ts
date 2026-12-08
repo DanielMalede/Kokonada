@@ -4,6 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { CONTRACTS } from '../manifest';
 import { PINS } from '../pins';
+import { RETIRE } from '../retire';
 import { TEST_FLOOR } from '../testFloor.baseline';
 import { APP_ROOT } from '../../testing/guards/productionImports';
 import { indexTests, listJestTests, normalizeEol } from '../../testing/guards/contracts';
@@ -122,7 +123,9 @@ describe('RA-4 · every pin’s window covers its value', () => {
     expect(() => sub('breathMsForArousal(0)', 'breathMsForArousal(1)')(window)).toThrow('is not inside the window');
   });
 
-  const cases = PINS.flatMap((p) => (EDITS[p.id] ?? []).map((edit, i) => [p.id, i, edit] as const));
+  // A retired pin's test is gone by design (RETIRE, e.g. bootsplash-one-face by DEC-195 P12-I A): it has no window to edit.
+  const live = PINS.filter((p) => !RETIRE.some((e) => e.kind === 'pin' && e.target === p.id));
+  const cases = live.flatMap((p) => (EDITS[p.id] ?? []).map((edit, i) => [p.id, i, edit] as const));
   it.each(cases)('%s, edit %d, lands inside the hashed window and turns the pin changed', (id, _i, edit) => {
     const p = PINS.find((x) => x.id === id)!;
     const src = normalizeEol(readRepo(p.file) as string);
