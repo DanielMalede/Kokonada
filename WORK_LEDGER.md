@@ -117,7 +117,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `feat/playlist-wire-v2`
 - paths: `backend/app/sockets/biometricHandler.js`, `backend/app/services/generation/orchestrator.js`, `backend/app/services/generation/deterministicFallback.js`, `backend/app/services/generation/targetsBuilder.js`, `backend/app/agents/runtime/knowledge/stateTaxonomy.js`, `backend/app/agents/runtime/knowledge/explain.js`, `backend/tests/playlistWireV2.test.js`, `backend/tests/fixtures/playlistReady.v2.json`, `backend/tests/playlistReady.contract.test.js`, `backend/tests/biometricHandler.pipeline.test.js`, `backend/tests/biometricHandler.contextUri.test.js`, `backend/tests/shadow.generationFaultReply.test.js`, `backend/tests/socket.payloadDoor.test.js`, `backend/tests/websocket.test.js`, `backend/tests/wave4.explainReceipt.test.js`, `backend/tests/captionPipeline.test.js`, `backend/tests/playlistNormalization.test.js`, `backend/tests/stateTaxonomy.test.js`, `backend/tests/shadow.aimsNoVital.test.js`, `backend/tests/wave4.affectSeam.test.js`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #362
 - started: 2026-12-08
 
 ### M07
