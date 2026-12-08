@@ -232,7 +232,7 @@ export function collectNotices({ root, sources = null, curated = CURATED }) {
 
 /**
  * The bundled faces (assets/fonts/README.md: Heebo 3.100, Bellefair 1.003), each with its own per-family OFL text
- * (CMP-117). No General Sans (CMP-120): a face file the list does not know stops the run.
+ * (CMP-117). No dropped face (CMP-120): a face file the list does not know stops the run.
  */
 export const FONTS = Object.freeze([
   { family: 'Bellefair', version: '1.003', file: 'OFL-Bellefair.txt' },

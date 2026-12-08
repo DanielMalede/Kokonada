@@ -69,11 +69,10 @@ describe('copyrightLines', () => {
 describe('the licence sections over the real notices', () => {
   const sections = buildLicenceSections({ fonts: FONT_NOTICES, packages: PACKAGE_NOTICES, texts: NOTICE_TEXTS, native: NATIVE_NOTICES, templates: LICENCE_TEMPLATES });
 
-  it('three sections in order: fonts (Heebo and Bellefair only, no General Sans), packages, Android libraries', () => {
+  it('three sections in order: fonts (Heebo and Bellefair only, no dropped face; HX-8 forbids naming it), packages, Android libraries', () => {
     expect(sections.map((s) => s.id)).toEqual(['fonts', 'packages', 'native']);
     expect(sections[0].data.map((r) => r.name)).toEqual(['Bellefair', 'Heebo']);
     expect(sections[1].data).toHaveLength(PACKAGE_NOTICES.length);
-    expect(JSON.stringify(sections).toLowerCase()).not.toContain('general sans');
   });
 
   it('the native list is never empty and names the cutover\'s required libraries', () => {

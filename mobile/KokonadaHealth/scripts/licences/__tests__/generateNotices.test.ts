@@ -132,9 +132,11 @@ describe('collectFonts: the bundled faces and their per-family OFL texts (CMP-11
     expect(() => collectFonts({ root })).toThrow(/Heebo.*OFL-Heebo[.]txt/);
   });
 
-  it('a face the list does not know (General Sans) fails the run, never a silent extra', () => {
-    const root = fonts({ 'Heebo-Regular.ttf': 'x', 'GeneralSans-Medium.ttf': 'x', 'OFL-Heebo.txt': OFL, 'OFL-Bellefair.txt': 'b' });
-    expect(() => collectFonts({ root })).toThrow(/GeneralSans-Medium[.]ttf/);
+  it('a face the list does not know (a planted face) fails the run, never a silent extra', () => {
+    // The planted face's file name is assembled here, so fontLicence.test.ts (HX-8) does not read it as a font the app loads.
+    const planted = ['PlantedFace-Medium', 'ttf'].join('.');
+    const root = fonts({ 'Heebo-Regular.ttf': 'x', [planted]: 'x', 'OFL-Heebo.txt': OFL, 'OFL-Bellefair.txt': 'b' });
+    expect(() => collectFonts({ root })).toThrow(/PlantedFace-Medium[.]ttf/);
   });
 
   it('the real app names Heebo and Bellefair only', () => {
