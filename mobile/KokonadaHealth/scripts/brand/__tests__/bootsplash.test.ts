@@ -49,6 +49,18 @@ describe('bootsplash — the splash ground and mark per qualifier', () => {
     expect(fills(xml)).toEqual([hexAt(face, roles.lens).hex, hexAt(face, roles.bead).hex]);
   });
 
+  it('B1-RA-31: every AppTheme variant draws its window on the face ground, so the splash hands off with no flash', () => {
+    const variants = dirs().filter((d) => d.startsWith('values') && existsSync(path.join(RES, d, 'styles.xml'))).sort();
+    expect(variants).toEqual(['values', 'values-night', 'values-night-v27', 'values-v27']);
+    for (const d of variants) {
+      const theme = /<style name="AppTheme"[\s\S]*?<\/style>/.exec(read(d, 'styles.xml'))?.[0] ?? '';
+      const ref = /<item name="android:windowBackground">@color\/([\w_]+)<\/item>/.exec(theme)?.[1];
+      expect([d, ref]).toEqual([d, 'bootsplash_background']);
+    }
+    expect(colourIn('values', 'bootsplash_background')).toBe(T.dark.ground.hex);
+    expect(colourIn('values-notnight', 'bootsplash_background')).toBe(T.light.ground.hex);
+  });
+
   it('the theme still draws BootTheme’s logo and ground from these resources', () => {
     const styles = read('values', 'styles.xml');
     expect(styles).toContain('<item name="bootSplashBackground">@color/bootsplash_background</item>');
