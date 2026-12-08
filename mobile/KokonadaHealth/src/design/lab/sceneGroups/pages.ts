@@ -6,8 +6,10 @@
 import type { Scene } from '../scenes';
 import { P2_SCENES } from '../pages/P2/scenes';
 import { P3_SCENES } from '../pages/P3/scenes';
+import { P4_SCENES } from '../pages/P4/scenes';
 
 export const PAGES_SCENES: Readonly<Record<string, Scene>> = {
   ...P2_SCENES,
   ...P3_SCENES, // P3: pages.abyss.<face>.P3.<state>, one per face and state (pages/P3/scenes.tsx)
+  ...P4_SCENES,
 };
