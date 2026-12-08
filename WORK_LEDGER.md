@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `MB-367` (TASKS)
-- title: MB-367 closed on emulator evidence and the OPS-681 Spotify connect restored (TASKS only)
-- branch: `docs/mb367-evidence`
-- paths: `TASKS.md`
+- task: `OPS-621` (TASKS)
+- title: CMP-018 HALT lifted for the stored taste profile after the OPS-587 purge; CMP-008 re-verified; owed TASKS rows
+- branch: `docs/cmp018-lift`
+- paths: `TASKS.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/registry/CMP-008.md`
 - resources: none
-- state: in-review · PR #356
-- started: 2026-12-05
+- state: in-review · PR #357
+- started: 2026-12-08
 
 ### M03
 - task: `own:rn-text-rtl-wrap` (own)
