@@ -1,5 +1,5 @@
 import BootSplash from 'react-native-bootsplash';
-import { bootSplashPort, createAppSplashHandoff, frameScheduler, SPLASH_DEADLINE_MS } from '../index.ts';
+import { bootSplashPort, createAppSplashHandoff, createSplashHide, frameScheduler, SPLASH_DEADLINE_MS } from '../index.ts';
 
 // P12's page entry wires the handoff to the real library (react-native-bootsplash: one native splash, no JS splash) and
 // to the platform's clock and frames. The library is the jest.setup.js stand-in here; what is pinned is the wiring.
@@ -59,5 +59,31 @@ describe('P12 page entry', () => {
     expect(handoff.marker()).toMatchObject({ reason: 'routed', tier: 'low' });
     jest.advanceTimersByTime(SPLASH_DEADLINE_MS * 2);
     expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  it('the shell binding: the root mounts at creation; the shell’s hide is the routed layout (one frame, the tier’s fade, once)', async () => {
+    jest.useFakeTimers();
+    isVisible.mockReturnValue(true);
+    const hideSplash = createSplashHide(() => 'still');
+    await settle();
+    hideSplash();
+    hideSplash();
+    expect(hide).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(20);
+    expect(hide).toHaveBeenCalledTimes(1);
+    expect(hide).toHaveBeenCalledWith({ fade: false });
+    await settle();
+    hideSplash();
+    jest.advanceTimersByTime(SPLASH_DEADLINE_MS * 2);
+    expect(hide).toHaveBeenCalledTimes(1);
+  });
+
+  it('the shell binding still hides at the deadline when the shell never calls it', async () => {
+    jest.useFakeTimers();
+    isVisible.mockReturnValue(true);
+    createSplashHide(() => 'full');
+    await settle();
+    jest.advanceTimersByTime(SPLASH_DEADLINE_MS);
+    expect(hide).toHaveBeenCalledWith({ fade: true });
   });
 });
