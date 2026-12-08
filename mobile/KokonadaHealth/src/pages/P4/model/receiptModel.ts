@@ -108,7 +108,7 @@ const TEMPO_MAX = 220;
 
 function findTrack(set: ReceiptSet, trackId: unknown): ReceiptTrackInput | null {
   if (typeof trackId !== 'string' || trackId === '' || !Array.isArray(set.tracks)) return null;
-  for (const t of set.tracks) if (isObj(t) && own(t, 'id') === trackId) return t;
+  for (const t of set.tracks as readonly unknown[]) if (isObj(t) && own(t, 'id') === trackId) return t as unknown as ReceiptTrackInput;
   return null;
 }
 
