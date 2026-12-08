@@ -68,6 +68,7 @@ export const P6_NEUTRAL_KEYS = [
   'common.continue',
   'shell.link.notConnected',
   'shell.notice.dismiss',
+  'shell.back',
 ] as const;
 
 /** The R keys, each with its spec budget (chars at 1.0, lines at 1.0); the 2.0 line count is in P6_HELD_LINES_2X. */

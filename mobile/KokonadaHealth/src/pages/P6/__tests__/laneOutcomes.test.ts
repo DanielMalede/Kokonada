@@ -7,7 +7,7 @@ const hc = (over: Partial<HcFacts> = {}): HcFacts => ({
   availability: 'available', grant: 'none', readSwitch: true, consent: CURRENT, outcome: null, revoked: false, busy: false, ...over,
 });
 const NO_DEVICE: HeartRateDeviceView = { state: 'none', label: null, lastSignalAt: null };
-const strap = (over: Partial<StrapFacts> = {}): StrapFacts => ({ view: NO_DEVICE, outcome: null, consent: CURRENT, busy: false, ...over });
+const strap = (over: Partial<StrapFacts> = {}): StrapFacts => ({ view: NO_DEVICE, outcome: null, consent: CURRENT, busy: false, available: true, ...over });
 
 // QA-143: every Health Connect outcome has a designed state and a wired way forward (spec §5).
 describe('hcRow', () => {
@@ -102,6 +102,13 @@ describe('strapRow (C-P6-2 rows)', () => {
   it('owed withdrawal: withdrawing, no action', () => {
     const row = strapRow(strap({ consent: { ...CURRENT, owed: true } }));
     expect(row.status?.key).toBe('connect.health.withdrawing');
+    expect(row.actions).toEqual([]);
+  });
+
+  it('no pairing path in this build (no chooser, C-P6-3): Not yet available, no action, never a false cause', () => {
+    const row = strapRow(strap({ available: false }));
+    expect(row.status?.key).toBe('connect.status.notYetAvailable');
+    expect(row.mark).toBe('unavailable');
     expect(row.actions).toEqual([]);
   });
 

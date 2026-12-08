@@ -115,10 +115,15 @@ export interface StrapFacts {
   readonly outcome: StrapOutcome | null;
   readonly consent: ConsentStatus | null;
   readonly busy: boolean;
+  /** A pairing path is bound (the companion chooser, C-P6-3). Without one the row says so and offers nothing. */
+  readonly available: boolean;
 }
 
 export function strapRow(f: StrapFacts): LaneRow {
   if (f.consent?.owed === true) return WITHDRAWING;
+  if (!f.available && f.view.state === 'none') {
+    return { status: text('connect.status.notYetAvailable'), mark: 'unavailable', actions: [], connected: false };
+  }
   if (f.busy || f.view.state === 'pairing' || f.view.state === 'connecting') {
     return { status: CONNECTING, mark: null, actions: [], connected: false, label: f.view.label };
   }
