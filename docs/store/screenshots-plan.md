@@ -24,14 +24,20 @@ Run a quick search for each name before capture, and replace any that turns out 
 | :-- | :-- | :-- | :-- | :-- |
 | 1 | Paper Lanterns at Low Tide | Orrel & the Quiet Static | פנסי נייר בשפל | אורל והשקט הסטטי |
 | 2 | Slow Orbit, Warm Hands | Maren Velsk | מסלול איטי, ידיים חמות | מרן ולסק |
-| 3 | Glasshouse Weather | The Tamsin Arcade | מזג אוויר של חממה | ארקייד טמסין |
+| 3 | Weather Inside the Glass | The Tamsin Arcade | מזג האוויר שבתוך הזכוכית | ארקייד טמסין |
 | 4 | Nine Small Rooms | Kalu Brennhaven | תשעה חדרים קטנים | קאלו ברנהייבן |
 | 5 | Copper Morning | Isa Lindqvar Trio | בוקר נחושת | השלישייה של איסה לינדקוואר |
 | 6 | Underneath the Long Light | Fennick Moor | מתחת לאור הארוך | פניק מור |
-| 7 | Drift Index | Solveig Arranha | מדד סחיפה | סולוויג אראניה |
-| 8 | A Room With the Window Open | Noam Tzafrir-Elle | חדר עם חלון פתוח | נעם צפריר-אל |
+| 7 | Drift Index | Tovel Arranha | מדד סחיפה | טובל אראניה |
+| 8 | A Room With the Window Open | Ortha Vennick | חדר עם חלון פתוח | אורתה וניק |
 
 Hebrew artist names are transliterations of the invented Latin names, so neither column names a real Hebrew-language artist.
+
+**Collision check (from general knowledge, no web search; round 2).** Three entries were changed because they sat close to real names:
+- "Solveig Arranha" → "Tovel Arranha": "Solveig" evokes the real DJ Martin Solveig.
+- "Glasshouse Weather" → "Weather Inside the Glass": "Glasshouse" is the title of a real album (Jessie Ware, 2017).
+- "Noam Tzafrir-Elle" → "Ortha Vennick": a common Hebrew first name and surname pattern could match a real person.
+Lower risk, kept, but check first: "Paper Lanterns" may be used by real acts as a band name (here it only begins a track title); "Kalu" is a real first name used by working musicians; "Copper Morning" is a generic phrase that real songs may use as a title. No other entry matches a real act or work that I know of. This is not a clearance: the web search above still runs before any capture.
 
 ## The shot list
 
@@ -55,7 +61,15 @@ Order is the listing order. Each shot is one state from the page's spec, in both
 
 ## Graphics owed (from P12's BrandMark)
 
-P12's mark is being built in a parallel lane; none of these exists yet. Each lands under `mobile/KokonadaHealth/assets/store/` once P12's mark is final.
+**Round 2: DRAFT renders exist** (from P12's interim mark, `MARK_INTERIM = true` in `mobile/KokonadaHealth/src/design/v2/brand/markGeometry.ts`), made by `docs/store/tools/renderStoreGraphics.mjs` (pure Node, deterministic: two runs give byte-identical files; run from the repo root). Every file name carries `.DRAFT`, and each PNG has a `tEXt` Comment saying it is a draft. None may be uploaded before the trademark clearance (CMP-137) and P12's final mark.
+
+| File | Size | Format | sha256 |
+| :-- | :-- | :-- | :-- |
+| `mobile/KokonadaHealth/assets/store/icon-512.DRAFT.png` | 512 × 512 | PNG, RGBA 8-bit, opaque | `f4a6706c6380d904a5875928b60a5d93724676cc5afec8b68ac83b40126660b8` |
+| `mobile/KokonadaHealth/assets/store/feature-1024x500.dark.DRAFT.png` | 1024 × 500 | PNG, RGB 8-bit, no alpha | `ba5357d3feafd8bde76b77692eefa0cc248304e4da018343ca2d1071e8660fd8` |
+| `mobile/KokonadaHealth/assets/store/feature-1024x500.light.DRAFT.png` | 1024 × 500 | PNG, RGB 8-bit, no alpha | `45790e0d1eb6e566056fc5c8a6427f95f2e6df1c8369ca3a8225a08ca17ddf35` |
+
+The icon uses the launcher's proportions (a 60 lens on the 108 layer), in the dark treatment on the dark ground. Each feature graphic has the mark alone, with a 200 px lens centred on its face's ground. There is no text, so no font licence is involved.
 
 | Asset | Play spec | Source | Rules |
 | :-- | :-- | :-- | :-- |
