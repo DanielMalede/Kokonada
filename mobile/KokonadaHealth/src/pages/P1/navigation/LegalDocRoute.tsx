@@ -12,7 +12,9 @@
 
 import React from 'react';
 import { View } from 'react-native';
-import { ScreenFrame, Text, TopBar } from '../../../design/v2/components/index.ts';
+import { ScreenFrame } from '../../../design/v2/components/ScreenFrame/ScreenFrame.tsx';
+import { Text } from '../../../design/v2/components/Text/Text.tsx';
+import { TopBar } from '../../../design/v2/components/TopBar/TopBar.tsx';
 import { LegalReader, type LegalBlock, type LegalDocument } from '../../../design/v2/components/LegalReader/index.ts';
 import { useCopy } from '../../../design/v2/copy/useCopy.ts';
 import { useSystemInsets } from '../../../design/v2/insets/systemInsets.ts';

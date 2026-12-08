@@ -9,7 +9,8 @@
 
 import React, { useEffect, useMemo, useReducer, useRef } from 'react';
 import { View } from 'react-native';
-import { Announcer, ConnectionBanner } from '../../../design/v2/components/index.ts';
+import { Announcer } from '../../../design/v2/components/Announcer/Announcer.tsx';
+import { ConnectionBanner } from '../../../design/v2/components/ConnectionBanner/ConnectionBanner.tsx';
 import { InlineNotice } from '../../../design/v2/components/InlineNotice/index.ts';
 import { useCopy } from '../../../design/v2/copy/useCopy.ts';
 import { useTokens } from '../../../design/v2/tokens/useTokens.ts';

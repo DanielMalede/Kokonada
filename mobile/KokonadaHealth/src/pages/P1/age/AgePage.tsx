@@ -11,7 +11,13 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, View } from 'react-native';
-import { Button, Checkbox, Icon, LegalLinks, Text, TextField, ScreenFrame } from '../../../design/v2/components/index.ts';
+import { Button } from '../../../design/v2/components/Button/Button.tsx';
+import { Checkbox } from '../../../design/v2/components/Checkbox/Checkbox.tsx';
+import { Icon } from '../../../design/v2/components/Icon/Icon.tsx';
+import { LegalLinks } from '../../../design/v2/components/LegalLinks/LegalLinks.tsx';
+import { Text } from '../../../design/v2/components/Text/Text.tsx';
+import { TextField } from '../../../design/v2/components/TextField/TextField.tsx';
+import { ScreenFrame } from '../../../design/v2/components/ScreenFrame/ScreenFrame.tsx';
 import { InlineNotice } from '../../../design/v2/components/InlineNotice/index.ts';
 import { Well } from '../../../design/v2/components/Well/index.ts';
 import { useCopy } from '../../../design/v2/copy/useCopy.ts';

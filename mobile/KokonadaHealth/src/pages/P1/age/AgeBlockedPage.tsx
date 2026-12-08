@@ -7,7 +7,9 @@
 
 import React, { useEffect } from 'react';
 import { BackHandler, View } from 'react-native';
-import { Button, Link, ScreenFrame } from '../../../design/v2/components/index.ts';
+import { Button } from '../../../design/v2/components/Button/Button.tsx';
+import { Link } from '../../../design/v2/components/Link/Link.tsx';
+import { ScreenFrame } from '../../../design/v2/components/ScreenFrame/ScreenFrame.tsx';
 import { useCopy } from '../../../design/v2/copy/useCopy.ts';
 import { useSystemInsets } from '../../../design/v2/insets/systemInsets.ts';
 import { useTokens } from '../../../design/v2/tokens/useTokens.ts';

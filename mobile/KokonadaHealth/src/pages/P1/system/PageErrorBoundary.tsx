@@ -4,7 +4,7 @@
 
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import { ErrorState } from '../../../design/v2/components/index.ts';
+import { ErrorState } from '../../../design/v2/components/ErrorState/ErrorState.tsx';
 import { useCopy } from '../../../design/v2/copy/useCopy.ts';
 import { useTokens } from '../../../design/v2/tokens/useTokens.ts';
 import { useShell } from '../navigation/shellContext.ts';

@@ -6,7 +6,9 @@
 
 import React, { useEffect, useMemo, useReducer, useRef } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import { Avatar, NavBar, TopBar, type NavTab } from '../../../design/v2/components/index.ts';
+import { Avatar } from '../../../design/v2/components/Avatar/Avatar.tsx';
+import { NavBar, type NavTab } from '../../../design/v2/components/NavBar/NavBar.tsx';
+import { TopBar } from '../../../design/v2/components/TopBar/TopBar.tsx';
 import { useCopy } from '../../../design/v2/copy/useCopy.ts';
 import { useSystemInsets } from '../../../design/v2/insets/systemInsets.ts';
 import type { ChromeRects, ChromeRectsSource, Rect, TabName } from './contract.ts';

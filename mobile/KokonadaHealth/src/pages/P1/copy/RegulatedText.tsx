@@ -3,7 +3,8 @@
 // transform), so a hashed key renders exactly its catalog string.
 
 import React from 'react';
-import { ReservedSlot, Text, type TextScript, type TextTone, type TypeRole } from '../../../design/v2/components/index.ts';
+import { ReservedSlot } from '../../../design/v2/components/ReservedSlot/ReservedSlot.tsx';
+import { Text, type TextScript, type TextTone, type TypeRole } from '../../../design/v2/components/Text/Text.tsx';
 import { useCopy } from '../../../design/v2/copy/useCopy.ts';
 import type { CopyArgs } from '../../../design/v2/copy/CopyPort.ts';
 import { P1_R_KEYS, type P1RKey } from './keys.ts';
