@@ -126,7 +126,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `chore/models-per-dispatch`
 - paths: `CLAUDE.md`, `AGENTS.md`, `docs/ORCHESTRATOR_FABLE.md`, `docs/design-v2/decisions/DEC-205.md`, `docs/design-v2/decisions/DEC-199.md`, `docs/design-v2/DECISIONS.md`, `backend/tests/instructionLayerWaiver.test.js`, `backend/tests/shadow.instructionLayerWaiver.test.js`, `backend/tests/claudeSettings.policy.test.js`, `TASKS.md`, `.claude/agents/architect.md`, `.claude/agents/compliance-auditor.md`, `.claude/agents/coordinator.md`, `.claude/agents/custodian.md`, `.claude/agents/designer.md`, `.claude/agents/developer.md`, `.claude/agents/regulatory-researcher.md`, `.claude/agents/resilience-auditor.md`, `.claude/agents/security-auditor.md`, `.claude/agents/sentinel.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #363
 - started: 2026-12-08
 
 ### M08
