@@ -112,13 +112,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M06
-- task: `own:spotify-connect-failure-msg` (own)
-- title: Show the Spotify connect failure in the app (OPS-681): the OAuth callback's ?error=spotify_* deep link back into the app is surfaced on the Profile screen instead of returning silently
-- branch: `fix/spotify-connect-failure-msg`
-- paths: `mobile/KokonadaHealth/src/experience/profile/ProfileScreen.tsx`, `mobile/KokonadaHealth/src/experience/profile/spotifyConnectReturn.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/spotifyConnectReturn.test.ts`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreen.test.tsx`, `mobile/KokonadaHealth/src/experience/profile/__tests__/ProfileScreenGrantProvenance.test.tsx`, `TASKS.md`
+- task: `own:c-p2-2-c-p4-1-playlist-wire` (own)
+- title: Server: playlist wire v2 — closed reason on playlist_error and a code on progress (C-P2-2), per-track receipt codes and per-set aims on playlist_ready (C-P4-1), for design-v2 P2 and P4
+- branch: `feat/playlist-wire-v2`
+- paths: `backend/app/sockets/biometricHandler.js`, `backend/app/services/generation/orchestrator.js`, `backend/app/services/generation/deterministicFallback.js`, `backend/app/services/generation/targetsBuilder.js`, `backend/tests/playlistWireV2.test.js`, `backend/tests/fixtures/playlistReady.v2.json`, `backend/tests/playlistReady.contract.test.js`, `backend/tests/biometricHandler.pipeline.test.js`, `backend/tests/biometricHandler.contextUri.test.js`, `backend/tests/shadow.generationFaultReply.test.js`, `backend/tests/socket.payloadDoor.test.js`, `backend/tests/websocket.test.js`, `backend/tests/wave4.explainReceipt.test.js`, `backend/tests/captionPipeline.test.js`, `backend/tests/playlistNormalization.test.js`, `TASKS.md`
 - resources: none
-- state: in-review · PR #355
-- started: 2026-12-04
+- state: claimed
+- started: 2026-12-08
 
 ### M07
 - task: `own:v2-g8-lab` (own)
