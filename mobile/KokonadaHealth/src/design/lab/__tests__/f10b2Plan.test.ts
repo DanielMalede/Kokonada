@@ -15,16 +15,19 @@ type Shot = { id: string; scene: string; args: Record<string, string>; device: {
 const DIR = path.resolve(__dirname, '../../../../scripts/lab/capture-plans');
 const load = (f: string) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
 const plan = load('f10-b2.json') as { id: string; shots: Shot[] };
-const SCENE = /^f10b2\.abyss\.(dark|light)\.([mo]\d\d)\.(latin|hebrew)$/;
-const ID = /^([mo]\d\d)-([dl])-(en|he)-(\d(?:p\d)?)x(-db|-lm)?$/;
+const SCENE = /^f10b2\.abyss\.(dark|light)\.([mo]\d\d[a-z]?)\.(latin|hebrew)$/;
+const ID = /^([mo]\d\d[a-z]?)-([dl])-(en|he)-(\d(?:p\d)?)x(-db|-lm)?$/;
 const ITEMS = F10B2_ITEMS.map((i) => i.id);
 const ids = (pred: (s: Shot) => boolean) => plan.shots.filter(pred).map((s) => s.id).sort();
 const each = (items: readonly string[], scale: string) => items.flatMap((i) => ['d', 'l'].flatMap((f) => ['en', 'he'].map((sc) => `${i}-${f}-${sc}-${scale}x`))).sort();
 
 describe('capture-plans/f10-b2.json (UI-451)', () => {
-  it('holds 168 shots: 144 at 1.0 and 2.0, 4 at 1.5 for m06, 8 at 1.3 and 8 more at 1.5 for o01 and o02, and 4 at the other tiers', () => {
+  // D352-9 (the designer's G8 round 1 on #352): m04's unknown and cross-script states and o04's body alone are their own
+  // items (m04b, o04b), as the stage does not scroll and they fell below the fold at 2.0.
+  it('holds 184 shots: 160 at 1.0 and 2.0 (m04b and o04b among them), 4 at 1.5 for m06, 8 at 1.3 and 8 more at 1.5 for o01 and o02, and 4 at the other tiers', () => {
     expect(plan.id).toBe('f10-b2');
-    expect(plan.shots).toHaveLength(168);
+    expect(ITEMS).toEqual(expect.arrayContaining(['m04b', 'o04b']));
+    expect(plan.shots).toHaveLength(184);
     expect(ids((s) => s.device.fontScale === 1.3)).toEqual(each(['o01', 'o02'], '1p3'));
     expect(ids((s) => s.device.fontScale === 1.5)).toEqual(each(['m06', 'o01', 'o02'], '1p5'));
     expect(ids((s) => s.device.fontScale === 2)).toEqual(each(ITEMS, '2'));

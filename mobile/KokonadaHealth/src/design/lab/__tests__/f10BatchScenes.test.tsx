@@ -2,12 +2,13 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import React from 'react';
+import { PixelRatio, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import * as V2 from '../../v2/components';
 import { BASE } from '../../v2/tokens/tokens.generated';
 import { StateLabel } from '../f10/F10Stage';
 import { B2_WORDS } from '../f10batch/B2Scenes';
-import { B3_WORDS } from '../f10batch/B3Scenes';
+import { B3_WORDS, K11B_SWITCH_MS } from '../f10batch/B3Scenes';
 import { BATCH_GROUPS, BATCH_SCRIPTS, batchScene, batchSceneId, type BatchGroup } from '../f10batch/batchIds';
 import { LAB_ART } from '../f10batch/labImages';
 import { ProbeRegistry } from '../probe/Probe';
@@ -29,15 +30,15 @@ jest.mock('../f10batch/windowInsets', () => require('./__fixtures__/windowInsets
 // consent copy), at the tier the motion policy gives on the device's settings, which it reports for READY, as B1's do.
 
 const B2_CATALOGUE: ReadonlyArray<readonly [string, keyof typeof V2]> = [
-  ['m01', 'CoverArt'], ['m02', 'AttributionSlot'], ['m03', 'LinkBack'], ['m04', 'TrackMeta'], ['m05', 'TrackMeta'],
+  ['m01', 'CoverArt'], ['m02', 'AttributionSlot'], ['m03', 'LinkBack'], ['m04', 'TrackMeta'], ['m04b', 'TrackMeta'], ['m05', 'TrackMeta'],
   ['m06', 'TrackRow'], ['m07', 'Transport'], ['m08', 'ProgressTrack'], ['m09', 'SourceTag'], ['m10', 'NowPlayingStrip'],
   ['m11', 'NowPlayingStrip'], ['o01', 'MedicalDisclaimer'], ['o02', 'MedicalDisclaimer'], ['o03', 'NumberText'],
-  ['o04', 'EmptyState'], ['o05', 'Toggle'], ['o06', 'RadioGroup'], ['o07', 'ListRow'],
+  ['o04', 'EmptyState'], ['o04b', 'EmptyState'], ['o05', 'Toggle'], ['o06', 'RadioGroup'], ['o07', 'ListRow'],
 ];
 const B3_CATALOGUE: ReadonlyArray<readonly [string, keyof typeof V2]> = [
-  ['k01', 'ConsentChoicePair'], ['k02', 'ConsentChoicePair'], ['k03', 'ConsentChoicePair'], ['k04', 'ConsentDocument'],
+  ['k01', 'ConsentChoicePair'], ['k01b', 'ConsentChoicePair'], ['k02', 'ConsentChoicePair'], ['k03', 'ConsentChoicePair'], ['k04', 'ConsentDocument'],
   ['k05', 'ConsentDocument'], ['k06', 'Dialog'], ['k07', 'Dialog'], ['k08', 'Dialog'], ['k09', 'Dialog'], ['k10', 'Dialog'],
-  ['k11', 'Dialog'], ['k12', 'MarkChip'], ['k13', 'Skeleton'], ['k14', 'MomentMark'], ['k15', 'StatusMark'],
+  ['k11', 'Dialog'], ['k11b', 'Dialog'], ['k12', 'MarkChip'], ['k13', 'Skeleton'], ['k14', 'MomentMark'], ['k15', 'StatusMark'],
 ];
 const CATALOGUE: Readonly<Record<BatchGroup, ReadonlyArray<readonly [string, keyof typeof V2]>>> = { f10b2: B2_CATALOGUE, f10b3: B3_CATALOGUE };
 const GROUP_SCENES = { f10b2: F10B2_SCENES, f10b3: F10B3_SCENES };
@@ -45,7 +46,23 @@ const GROUP_SCENES = { f10b2: F10B2_SCENES, f10b3: F10B3_SCENES };
 const answered = (on: boolean) => ({ read: () => Promise.resolve(on), subscribe: () => () => {} });
 const ports = (reduceMotion: boolean, powerSave: boolean) => ({ reduceMotion: answered(reduceMotion), powerSave: answered(powerSave) });
 
-async function mount(id: string, p = ports(false, false)) {
+/**
+ * The width the stage lays a scene's column out at, in dp, as a device reports it through onLayout (UI-620): a Pixel 6
+ * in portrait (411 dp less the two 24 dp gutters), and the same phone in landscape (914 dp less the gutters), the one
+ * device class with room for a column at content.maxWidth (the -ls AVD).
+ */
+const PHONE = 363;
+const LANDSCAPE = 866;
+
+/** The native layout pass: every view that measures the column hears the width it was laid out at. */
+async function layOut(tree: ReactTestRenderer.ReactTestRenderer, width: number) {
+  const views = tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props.onLayout === 'function' && String(n.props.testID ?? '').endsWith('.measure'));
+  await act(async () => {
+    for (const v of views) v.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width, height: 0 } } });
+  });
+}
+
+async function mount(id: string, p = ports(false, false), width: number | null = PHONE) {
   const facts: SceneFacts[] = [];
   const Scene = SCENES[id].Component;
   let tree!: ReactTestRenderer.ReactTestRenderer;
@@ -60,6 +77,9 @@ async function mount(id: string, p = ports(false, false)) {
       </ProbeRegistry>,
     );
   });
+  if (width !== null) await layOut(tree, width);
+  // k11b opens not busy and switches to busy after K11B_SWITCH_MS, holding READY until it has (#352, D352-3).
+  if (id.includes('.k11b.')) await act(async () => { await new Promise((r) => setTimeout(r, K11B_SWITCH_MS + 50)); });
   return { tree, facts };
 }
 type Tree = ReactTestRenderer.ReactTestRenderer;
@@ -71,8 +91,8 @@ function annotation(n: Node): boolean {
   return false;
 }
 const all = (tree: Tree, c: keyof typeof V2) => tree.root.findAllByType(V2[c] as React.ElementType);
-async function within<T>(group: BatchGroup, item: string, script: 'latin' | 'hebrew', read: (tree: Tree) => T): Promise<T> {
-  const { tree } = await mount(batchSceneId(group, 'dark', item, script));
+async function within<T>(group: BatchGroup, item: string, script: 'latin' | 'hebrew', read: (tree: Tree) => T, width: number | null = PHONE): Promise<T> {
+  const { tree } = await mount(batchSceneId(group, 'dark', item, script), ports(false, false), width);
   const out = read(tree);
   act(() => tree.unmount());
   return out;
@@ -121,8 +141,8 @@ describe.each(['f10b2', 'f10b3'] as const)('the %s scene group', (group) => {
 // RA-3 of the #335 audit, carried: READY's tier is the stage's, so every body that hands the policy tier down hands that
 // tier, never a literal, to every v2 component that takes one.
 const TIER_ITEMS: Readonly<Record<BatchGroup, readonly string[]>> = {
-  f10b2: ['m07', 'o04', 'o05'],
-  f10b3: ['k01', 'k02', 'k03', 'k06', 'k07', 'k08', 'k09', 'k10', 'k11'],
+  f10b2: ['m07', 'o04', 'o04b', 'o05'],
+  f10b3: ['k01', 'k01b', 'k02', 'k03', 'k06', 'k07', 'k08', 'k09', 'k10', 'k11', 'k11b'],
 };
 const V2_TYPES = new Set<unknown>(Object.values(V2));
 const tiered = (tree: Tree) => tree.root.findAll((n) => V2_TYPES.has(n.type) && 'tier' in n.props);
@@ -142,7 +162,7 @@ describe.each(['f10b2', 'f10b3'] as const)('the %s bodies and the tier', (group)
     it.each(TIER_ITEMS[group])('%s reports it and hands it to every v2 component that takes a tier', async (item) => {
       const { tree, facts } = await mount(batchSceneId(group, 'dark', item, 'latin'), ports(reduce, saver));
       const { WINDOW_INSETS_FIXTURE } = jest.requireActual('./__fixtures__/windowInsets');
-      expect(facts[facts.length - 1]).toEqual({ tier, stageTopDp: WINDOW_INSETS_FIXTURE.top });
+      expect(facts[facts.length - 1]).toEqual({ tier, stageTopPx: WINDOW_INSETS_FIXTURE.top * PixelRatio.get() });
       const nodes = tiered(tree);
       expect(nodes.length).toBeGreaterThan(0);
       for (const n of nodes) expect([String((n.type as { name?: string }).name), n.props.tier]).toEqual([String((n.type as { name?: string }).name), tier]);
@@ -169,13 +189,18 @@ describe('B2: each scene draws the states UI-451 and the B2 specs list', () => {
     expect(labels).toEqual([B2_WORDS.hebrew.openApp, B2_WORDS.hebrew.getApp, null]);
   });
 
-  it('m04 TrackMeta full: short, long (two-line reserve and wrap), the title as a link, unknown (the fallback), and a title in the other script', async () => {
+  it('m04 TrackMeta full: short, long (two-line reserve and wrap), and the title as a link', async () => {
     const metas = await within('f10b2', 'm04', 'latin', (t) => all(t, 'TrackMeta').map((m) => m.props));
-    expect(metas.every((m) => m.variant === 'full')).toBe(true);
-    expect(metas.some((m) => m.title === null && m.artist === null)).toBe(true);
+    expect(metas.map((m) => m.variant)).toEqual(['full', 'full', 'full']);
     expect(metas.some((m) => typeof m.onTitlePress === 'function')).toBe(true);
-    expect(metas.some((m) => /[֐-׿]/.test(m.title ?? ''))).toBe(true);
     expect(Math.max(...metas.map((m) => (m.title ?? '').length))).toBeGreaterThan(60);
+  });
+
+  // D352-9 (the designer's G8 round 1 on #352): the stage does not scroll, so m04's last two states fell below the fold at
+  // 2.0; they are their own item.
+  it('m04b TrackMeta full: unknown (the fallback) and a title in the other script (isolated)', async () => {
+    const metas = await within('f10b2', 'm04b', 'latin', (t) => all(t, 'TrackMeta').map((m) => m.props));
+    expect(metas.map((m) => [m.variant, m.title === null && m.artist === null, /[֐-׿]/.test(m.title ?? '')])).toEqual([['full', true, false], ['full', false, true]]);
   });
 
   it('m05 TrackMeta strip: the artist, each state line, an ellipsis-length title, and unknown', async () => {
@@ -230,7 +255,8 @@ describe('B2: each scene draws the states UI-451 and the B2 specs list', () => {
     const a = d.copy(V2.MEDICAL_DISCLAIMER_KEY);
     const b = d.copy(V2.MEDICAL_CONSULT_KEY);
     expect([a.length, b.length]).toEqual([disclaimer, consult]);
-    for (const s of [a, b]) expect(s).toMatch(script === 'latin' ? /^Pseudo text/ : /^טקסט מדומה/);
+    // UI-622 (D348-3): the cut keeps the text's start, so the lab-sample marker leads it at every budget.
+    for (const s of [a, b]) expect(s).toMatch(script === 'latin' ? /^Lab sample · Pseudo text/ : /^דוגמת מעבדה · טקסט מדומה/);
   });
 
   it('o03 NumberText: a whole value, a fraction, no unit, a unit that wraps, and a value that is not finite (draws nothing)', async () => {
@@ -238,9 +264,14 @@ describe('B2: each scene draws the states UI-451 and the B2 specs list', () => {
     expect(n).toEqual([[72, B2_WORDS.latin.unit, 0], [3.5, B2_WORDS.latin.unit, 1], [1234, null, 0], [18, B2_WORDS.latin.unitLong, 0], [Number.NaN, B2_WORDS.latin.unit, 0]]);
   });
 
-  it('o04 EmptyState: title, body and a secondary action; an ink action; a reserved place; the body alone', async () => {
+  it('o04 EmptyState: title, body and a secondary action; an ink action; a reserved place', async () => {
     const e = await within('f10b2', 'o04', 'latin', (t) => all(t, 'EmptyState').map((x) => [x.props.title !== undefined, x.props.action?.variant ?? (x.props.action ? 'default' : null), x.props.reserved !== undefined]));
-    expect(e).toEqual([[true, 'default', false], [true, 'ink', false], [true, null, true], [false, null, false]]);
+    expect(e).toEqual([[true, 'default', false], [true, 'ink', false], [true, null, true]]);
+  });
+
+  it('o04b EmptyState: the body alone (D352-9: below the fold at 2.0 in o04)', async () => {
+    const e = await within('f10b2', 'o04b', 'latin', (t) => all(t, 'EmptyState').map((x) => [x.props.title !== undefined, x.props.action ?? null, x.props.body]));
+    expect(e).toEqual([[false, null, B2_WORDS.latin.emptyBody]]);
   });
 
   it('o05 Toggle: off and on with the explanation, on and busy, and a long label alone', async () => {
@@ -262,29 +293,70 @@ describe('B2: each scene draws the states UI-451 and the B2 specs list', () => {
 describe('B3: each scene draws what UI-516 and the B3 specs list', () => {
   const maxW = BASE.content.maxWidth;
 
-  it('k01 ConsentChoicePair stacked: short labels, and one label forced to wrap', async () => {
-    const p = await within('f10b3', 'k01', 'latin', (t) => all(t, 'ConsentChoicePair').map((x) => x.props));
-    expect(p.map((x) => x.columnWidth < maxW)).toEqual([true, true]);
-    expect(p.map((x) => x.latched)).toEqual([false, false]);
-    expect(p[1].agree.label.length).toBeGreaterThan(40);
+  // UI-620 and UI-621 (D348-1, D348-2): the pair's columnWidth is the column the stage lays out, measured (capped at
+  // content.maxWidth, the page's column, P5 §2.2), and the pair is drawn in a view of exactly that width; never a constant.
+  // Side by side is drawn only where the device has a content.maxWidth column, and a scene says so where it has not.
+  const pairs = (t: Tree) => all(t, 'ConsentChoicePair').map((x) => x.props);
+  const pages = (t: Tree) => t.root.findAll((n) => typeof n.type === 'string' && /^f10b3\.k0[1-3]b?\.[a-z]+\.page$/.test(String(n.props.testID ?? '')))
+    .map((n) => StyleSheet.flatten(n.props.style).width);
+  const notes = (t: Tree) => t.root.findAllByType(StateLabel).map((l) => String(l.props.children));
+
+  it.each(['k01', 'k01b', 'k02', 'k03'])('%s draws no pair until the stage has laid its column out (measured, never assumed)', async (item) => {
+    expect(await within('f10b3', item, 'latin', (t) => pairs(t).length, null)).toBe(0);
   });
 
-  it('k02 ConsentChoicePair side by side (the column at content.maxWidth): short labels, and one label forced to wrap', async () => {
-    const p = await within('f10b3', 'k02', 'latin', (t) => all(t, 'ConsentChoicePair').map((x) => x.props));
-    expect(p.map((x) => x.columnWidth >= maxW)).toEqual([true, true]);
-    expect(p[1].agree.label.length).toBeGreaterThan(40);
-  });
-
-  it('k03 ConsentChoicePair latched (stacked and side by side), and Try again in the second slot', async () => {
-    const p = await within('f10b3', 'k03', 'latin', (t) => all(t, 'ConsentChoicePair').map((x) => [x.props.latched, x.props.columnWidth >= maxW, x.props.agree.label]));
+  it('k01 ConsentChoicePair stacked: short labels, and Agree forced to wrap, each at the measured column', async () => {
     const w = B3_WORDS.latin;
-    expect(p).toEqual([[true, false, w.yes], [true, true, w.yes], [false, false, w.retry]]);
+    const [p, widths] = await within('f10b3', 'k01', 'latin', (t) => [pairs(t), pages(t)] as const);
+    expect(p.map((x) => x.columnWidth)).toEqual([PHONE, PHONE]);
+    expect(widths).toEqual([PHONE, PHONE]);
+    expect(p.map((x) => x.latched)).toEqual([false, false]);
+    expect([p[1].agree.label.length > 40, p[1].decline.label]).toEqual([true, w.no]);
+  });
+
+  // UI-661 and D352-9 (the designer's pick): the Decline-long pair is its own item, so it is whole at every scale to 2.0.
+  it('k01b ConsentChoicePair stacked: Decline forced to wrap, alone, at the measured column (UI-623)', async () => {
+    const w = B3_WORDS.latin;
+    const [p, widths] = await within('f10b3', 'k01b', 'latin', (t) => [pairs(t), pages(t)] as const);
+    expect(p.map((x) => [x.columnWidth, x.latched, x.decline.label === w.noLong, x.agree.label])).toEqual([[PHONE, false, true, w.yes]]);
+    expect(widths).toEqual([PHONE]);
+  });
+
+  it('k02 ConsentChoicePair side by side where the device has a content.maxWidth column (-ls): the pair at exactly that column', async () => {
+    const [p, widths, said] = await within('f10b3', 'k02', 'latin', (t) => [pairs(t), pages(t), notes(t)] as const, LANDSCAPE);
+    expect(p.map((x) => x.columnWidth)).toEqual([maxW, maxW]);
+    expect(widths).toEqual([maxW, maxW]);
+    expect(p[1].agree.label.length).toBeGreaterThan(40);
+    expect(said.some((s) => s.includes(`side by side at content.maxWidth (${maxW} dp; this device's column ${LANDSCAPE} dp)`))).toBe(true);
+  });
+
+  it('k02 on a phone: no content.maxWidth column, so the pair stacks at the measured column, as a page draws it, and the scene says so', async () => {
+    const [p, widths, said] = await within('f10b3', 'k02', 'latin', (t) => [pairs(t), pages(t), notes(t)] as const);
+    expect(p.map((x) => x.columnWidth)).toEqual([PHONE, PHONE]);
+    expect(widths).toEqual([PHONE, PHONE]);
+    expect(said.filter((s) => s.includes(`side by side needs a content.maxWidth column (${maxW} dp); this device's is ${PHONE} dp, so the pair stacks`))).toHaveLength(2);
+  });
+
+  it('k03 ConsentChoicePair latched (stacked and side by side), and Try again in the second slot, at the measured column', async () => {
+    const w = B3_WORDS.latin;
+    const phone = await within('f10b3', 'k03', 'latin', (t) => [pairs(t).map((x) => [x.latched, x.columnWidth, x.agree.label]), notes(t)] as const);
+    expect(phone[0]).toEqual([[true, PHONE, w.yes], [true, PHONE, w.yes], [false, PHONE, w.retry]]);
+    expect(phone[1].some((s) => s.includes(`this device's is ${PHONE} dp, so the pair stacks`))).toBe(true);
+    const wide = await within('f10b3', 'k03', 'latin', (t) => [pairs(t).map((x) => x.columnWidth), pages(t), notes(t)] as const, LANDSCAPE);
+    expect([wide[0], wide[1]]).toEqual([[maxW, maxW, maxW], [maxW, maxW, maxW]]);
+    // A stacked case on a device whose column is content.maxWidth draws side by side, as a page would, and says so.
+    expect(wide[2].some((s) => s.includes(`stacked needs a column under content.maxWidth; this device's is ${LANDSCAPE} dp, so the pair is side by side`))).toBe(true);
+  });
+
+  it('the B3 scenes hold no bare column width (UI-621): no PHONE_COLUMN, no 312', () => {
+    const src = fs.readFileSync(path.join(__dirname, '../f10batch/B3Scenes.tsx'), 'utf8');
+    expect(src).not.toMatch(/PHONE_COLUMN|\b312\b/);
   });
 
   it('the pair\'s and the document\'s words are placeholders marked as lab samples, never consent copy', async () => {
     for (const script of BATCH_SCRIPTS) {
       const mark = script === 'latin' ? /lab sample/i : /דוגמת מעבדה/;
-      for (const item of ['k01', 'k02', 'k03']) {
+      for (const item of ['k01', 'k01b', 'k02', 'k03']) {
         const labels = await within('f10b3', item, script, (t) => all(t, 'ConsentChoicePair').flatMap((x) => [x.props.decline.label, x.props.agree.label]));
         for (const l of labels) expect([item, l, mark.test(l)]).toEqual([item, l, true]);
       }

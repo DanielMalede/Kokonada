@@ -6,7 +6,8 @@
 //     focus, out of touch and of TalkBack. A reservedPlace that renders nothing does not block navigation (item 74), and
 //     reads no token, so it needs no DirectionProvider above it.
 //   · heldCopy: an R slot the held branch fills (F3-B). It never collapses: everywhere it holds its budget, the line count
-//     at the font scale × the role's line height × the font scale. The count runs from lines at 1.0 to lines2x at 2.0,
+//     at the font scale, each line of the role as the platform lays it out (a strut of that many lines, D352-1: never
+//     token × font scale, which Android 14 and later do not draw). The count runs from lines at 1.0 to lines2x at 2.0,
 //     ceil(lines + (lines2x − lines)·(s − 1)), and is lines2x from 2.0 up and lines below 1.0 (the designer's UI-433: words
 //     at 2.0 wrap to more lines than lines × 2.0 holds). In the lab the same outline and tag show where it is. A page enters navigation
 //     only with the approved text in place of every one (DEC-192 rulings 9 and 12), so in an app build it is never seen.
@@ -17,6 +18,7 @@
 import React, { type ReactNode } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
+import { LineStrut } from '../LineStrut/LineStrut.tsx';
 import { textAlignStyles, textStyle, type TextScript, type TypeRole } from '../Text/Text.tsx';
 import { useLabMode } from './labMode.tsx';
 
@@ -69,8 +71,9 @@ function Slot(props: ReservedSlotProps & { readonly lab: boolean }) {
   const tokens = useTokens();
   const { fontScale } = useWindowDimensions();
   const id = props.testID ?? `reservedSlot.${props.id}`;
-  const minHeight =
-    props.kind === 'heldCopy' ? heldLines(props.lines, props.lines2x, fontScale) * tokens.base.type.ui[props.role][props.script].lineHeight * fontScale : props.minHeight;
+  // the font scale picks how many lines are held (UI-433); their height is the platform's (D352-1)
+  const held = props.kind === 'heldCopy' ? heldLines(props.lines, props.lines2x, fontScale) : null;
+  const minHeight = props.kind === 'heldCopy' ? undefined : props.minHeight;
   const script: TextScript = props.kind === 'heldCopy' ? props.script : 'latin';
   const outline = lab ? { borderStyle: 'dashed' as const, borderWidth: tokens.direction.button.keyline, borderColor: tokens.color.line.control.hex } : null;
   return (
@@ -79,10 +82,11 @@ function Slot(props: ReservedSlotProps & { readonly lab: boolean }) {
       pointerEvents="none"
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
-      style={[styles.slot, { minHeight }, outline]}
+      style={[styles.slot, held === null ? null : styles.held, minHeight === undefined ? null : { minHeight }, outline]}
     >
+      {props.kind === 'heldCopy' && held !== null && <LineStrut role={props.role} script={props.script} lines={held} testID={`${id}.strut`} />}
       {lab && props.tag !== undefined && (
-        <Text testID={`${id}.tag`} accessible={false} style={[textAlignStyles.start, textStyle(tokens, 'caption', script, 'tertiary')]}>
+        <Text testID={`${id}.tag`} accessible={false} style={[textAlignStyles.start, styles.tag, textStyle(tokens, 'caption', script, 'tertiary')]}>
           {props.tag}
         </Text>
       )}
@@ -93,4 +97,6 @@ function Slot(props: ReservedSlotProps & { readonly lab: boolean }) {
 
 const styles = StyleSheet.create({
   slot: { alignSelf: 'stretch' },
+  held: { flexDirection: 'row', alignItems: 'flex-start' },
+  tag: { flex: 1 },
 });

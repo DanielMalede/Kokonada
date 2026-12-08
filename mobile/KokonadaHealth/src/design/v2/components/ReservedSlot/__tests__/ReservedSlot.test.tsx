@@ -104,14 +104,14 @@ describe('ReservedSlot: reservedPlace (B1-RA-122)', () => {
 describe('ReservedSlot: heldCopy', () => {
   it('UI-433: the line count runs from lines at 1.0 to lines2x at 2.0, rounded up, and holds lines2x above 2.0 and lines below 1.0', () => {
     const window = Dimensions.get('window');
-    const lh = BASE.type.ui.legal.latin.lineHeight;
+    // D352-1: the count is the held strut's lines (the platform lays each one out), never a height from token × font scale.
     const held = (lines: number, lines2x: number, scale: number) => {
       jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
       const view = mount({ kind: 'heldCopy', id: 'ai', role: 'legal', script: 'latin', lines, lines2x }, undefined);
-      const h = flat(view.byId('reservedSlot.ai')).minHeight as number;
+      const n = String(view.byId('reservedSlot.ai.strut').props.children).split('\n').length;
       view.unmount();
       jest.restoreAllMocks();
-      return h / (lh * scale);
+      return n;
     };
     const near = (xs: number[]) => xs.map((x) => Math.round(x * 1e9) / 1e9);
     expect(near([1, 1.5, 2, 2.5].map((s) => held(4, 8, s)))).toEqual([4, 6, 8, 8]);
@@ -123,14 +123,16 @@ describe('ReservedSlot: heldCopy', () => {
     expect(() => mount({ kind: 'heldCopy', id: 'ai', role: 'legal', script: 'latin', lines: 5, lines2x: 4 }, undefined)).toThrow(/lines2x 4 is below lines 5/);
   });
 
-  it('never collapses: it holds its line count at the font scale × the role’s line height × the font scale, in the lab and outside it', () => {
+  it('D352-1: never collapses: it holds its line count as that many lines of the role laid out by the platform (a strut of them), in the lab and outside it, never a height from token × font scale', () => {
     const window = Dimensions.get('window');
     for (const [scale, count] of [[1, 4], [1.5, 6], [2, 8]] as const) {
       jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
       for (const lab of [undefined, true]) {
         const view = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'hebrew', lines: 4, lines2x: 8, tag: TAG }, lab);
-        const want = count * BASE.type.ui.legal.hebrew.lineHeight * scale;
-        expect([scale, lab, flat(view.byId('reservedSlot.age.notice')).minHeight]).toEqual([scale, lab, want]);
+        const strut = view.byId('reservedSlot.age.notice.strut');
+        expect([scale, lab, flat(view.byId('reservedSlot.age.notice')).minHeight, String(strut.props.children).split('\n').length, flat(strut).lineHeight, flat(strut).opacity]).toEqual([
+          scale, lab, undefined, count, BASE.type.ui.legal.hebrew.lineHeight, 0,
+        ]);
         inert(view.hosts());
         view.unmount();
       }
@@ -141,7 +143,8 @@ describe('ReservedSlot: heldCopy', () => {
   it('outside the lab it is empty space: no outline and no tag; inside, the outline and the tag', () => {
     const app = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'latin', lines: 2, lines2x: 4, tag: TAG }, undefined);
     expect(flat(app.byId('reservedSlot.age.notice')).borderWidth).toBeUndefined();
-    expect(app.hosts().length).toBe(1);
+    // the slot and its held strut (D352-1), nothing else
+    expect(app.hosts().map((n) => n.props.testID)).toEqual(['reservedSlot.age.notice', 'reservedSlot.age.notice.strut']);
     app.unmount();
     const lab = mount({ kind: 'heldCopy', id: 'age.notice', role: 'legal', script: 'latin', lines: 2, lines2x: 4, tag: TAG }, true, 'light');
     expect(flat(lab.byId('reservedSlot.age.notice'))).toMatchObject({ borderStyle: 'dashed', borderColor: T.color.light.line.control.hex });

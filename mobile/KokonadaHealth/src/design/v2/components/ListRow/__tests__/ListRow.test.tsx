@@ -6,8 +6,9 @@ import { BASE, DIRECTIONS } from '../../../tokens/tokens.generated.ts';
 import { ListRow, type ListRowProps } from '../ListRow.tsx';
 
 // ListRow (F10; P2 spec §2 Options, E-P2-4: the rows of the activity RadioGroup): one row of a list, one target.
-//   · At least row.min (56), as wide as its column. The caller's leading mark at the start, spacing 4 (12), then the label
-//     in ui.body, text.primary, at flex 1, wrapping and never capped.
+//   · At least row.min (56), as wide as its column. The caller's leading mark centred in a fixed spacing.9 (40) slot at the
+//     start (P5 §0.3, D352-4), on the centre of the label's first line (LineStrut's FirstLineSlot, D352-1), spacing.5 (16),
+//     then the label in ui.body, text.primary, at flex 1, wrapping and never capped.
 //   · Pressable with the caller's role and state (a radio, a button) and the label as its name; without onPress it is
 //     plain. Keyboard or D-pad focus draws the focus ring around the row. It mirrors with the page.
 
@@ -31,14 +32,30 @@ function mount(props: Partial<ListRowProps>) {
 }
 
 describe('ListRow', () => {
-  it('at least row.min; the leading mark at the start, 12, the label in ui.body, text.primary, flex 1, never capped', () => {
+  it('at least row.min; the leading mark at the start, 16, the label in ui.body, text.primary, flex 1, never capped', () => {
     const view = mount({ leading: <View testID="the.mark" /> });
     expect(flat(view.byId(''))).toMatchObject({ minHeight: BASE.row.min, alignSelf: 'stretch' });
     const kids = (view.byId('.row').children as Node[]).map((n) => n.props.testID);
     expect(kids).toEqual(['listRow.leading', 'listRow.label']);
     const label = view.byId('.label');
-    expect(flat(label)).toMatchObject({ flex: 1, marginStart: BASE.spacing['4'], fontSize: BASE.type.ui.body.latin.size, color: DIRECTIONS.abyss.color.dark.text.primary.hex });
+    expect(flat(label)).toMatchObject({ flex: 1, marginStart: BASE.spacing['5'], fontSize: BASE.type.ui.body.latin.size, color: DIRECTIONS.abyss.color.dark.text.primary.hex });
     expect(label.props.numberOfLines).toBeUndefined();
+    view.unmount();
+  });
+
+  // D352-4 (the designer's G8 round 1 on #352 at 74d42ec; P5 §0.3 row.leadingSlot): every row with a mark starts its
+  // label at one edge (40 + 16 = 56 dp), whatever the mark's own width, and a wrapped label keeps its mark on line 1.
+  it.each([['a narrow mark', 16], ['a wide mark', 40]] as const)('D352-4, %s: a fixed spacing.9 slot, the mark centred in it on the label’s first line', (_name, w) => {
+    const view = mount({ leading: <View testID="the.mark" style={{ width: w, height: w }} />, script: 'hebrew' });
+    expect(flat(view.byId('.row'))).toMatchObject({ flexDirection: 'row', alignItems: 'flex-start' });
+    const slot = view.byId('.leading');
+    expect(flat(slot)).toMatchObject({ width: BASE.spacing['9'], alignItems: 'center' });
+    // The mark sits in a FirstLineSlot of the label's own role and script: its strut is one ui.body line.
+    const first = view.byId('.leading.firstLine');
+    expect(first.findAll((n) => isHost(n) && n.props.testID === 'the.mark')).toHaveLength(1);
+    const strut = view.byId('.leading.firstLine.strut');
+    expect(flat(strut).fontSize).toBe(BASE.type.ui.body.hebrew.size);
+    expect(flat(view.byId('.label')).marginStart).toBe(BASE.spacing['5']);
     view.unmount();
   });
 
