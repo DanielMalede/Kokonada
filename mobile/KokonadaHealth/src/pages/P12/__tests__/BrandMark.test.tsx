@@ -67,7 +67,7 @@ describe('BrandMark', () => {
     const view = mount({ label: 'Kokonada' });
     expect(view.r.root.findAllByType(Text)).toHaveLength(0);
     const hosts = view.r.root.findAll((n) => isHost(n));
-    expect(hosts.every((n) => n.type === 'View')).toBe(true);
+    expect(hosts.every((n) => String(n.type) === 'View')).toBe(true);
     expect(view.r.root.findAllByType(View)).toHaveLength(3);
     view.unmount();
   });
