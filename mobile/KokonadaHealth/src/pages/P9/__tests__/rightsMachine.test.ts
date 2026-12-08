@@ -312,6 +312,27 @@ describe('P9 rightsMachine · notices and the account switch', () => {
     expect(m.state()).toMatchObject({ running: null, exportNotice: null, dialog: null });
   });
 
+  it('reset during a running deletion keeps it: its own teardown ends the session, and ACCOUNT_DELETED still follows', async () => {
+    const w = fakeWorld();
+    const m = createRightsMachine(w.deps);
+    m.open('delete');
+    m.confirm();
+    m.reset(); // the deletion's teardown fires the session-ended event before the DELETE's answer resolves
+    expect(m.state()).toMatchObject({ dialog: 'delete', running: 'delete' });
+    w.pending.delete.resolve({ kind: 'deleted' });
+    await flush();
+    expect(w.ended).toEqual(['accountDeleted']);
+  });
+
+  it('reset during a logout keeps it, so LOGGED_OUT still follows', async () => {
+    const w = fakeWorld();
+    const m = createRightsMachine(w.deps);
+    const out = m.logout();
+    m.reset();
+    await out;
+    expect(w.ended).toEqual(['loggedOut']);
+  });
+
   it('notifies subscribers on each change', () => {
     const w = fakeWorld();
     const m = createRightsMachine(w.deps);

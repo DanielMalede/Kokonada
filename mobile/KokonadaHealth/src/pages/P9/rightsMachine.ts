@@ -180,6 +180,9 @@ export function createRightsMachine(deps: RightsDeps): RightsMachine {
       return loggingOut;
     },
     reset() {
+      // A deletion or a logout ends the session itself: the session-ended event it causes is its own outcome, not
+      // an account switch, so it keeps running to its ACCOUNT_DELETED or LOGGED_OUT.
+      if (current.running === 'delete' || current.loggingOut) return;
       generation += 1;
       inFlight = null;
       loggingOut = null;
