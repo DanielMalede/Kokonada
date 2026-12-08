@@ -85,13 +85,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-08
 
 ### M03
-- task: `own:rn-text-rtl-wrap` (own)
-- title: RN text follow-ups on #350: Android UnderlineSpan via onPostProcessSpannable (UI-601), useBoundsForWidth off on SDK 35+ (UI-624), tighter parity tripwire (UI-627)
-- branch: `fix/rn-text-rtl-wrap`
-- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/android/app/proguard-rules.pro`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.selectableManagerParity.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.underlineNormalizer.test.ts`, `TASKS.md`
+- task: `own:v2-test-build` (own)
+- title: Design v2 full test build: all 13 pages (P1-P14, P13 store assets) integrated against production on test/v2-full; never merged to main as-is
+- branch: `test/v2-full`
+- paths: `mobile/KokonadaHealth/src/pages/**`, `mobile/KokonadaHealth/src/app/**`, `mobile/KokonadaHealth/src/i18n/**`, `mobile/KokonadaHealth/src/design/v2/**`, `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/src/navigation/**`, `mobile/KokonadaHealth/App.tsx`, `mobile/KokonadaHealth/src/__tests__/**`, `mobile/KokonadaHealth/scripts/brand/**`, `mobile/KokonadaHealth/scripts/lab/**`, `mobile/KokonadaHealth/package.json`, `mobile/KokonadaHealth/package-lock.json`, `design-tokens/base.tokens.json`, `design-tokens/direction.abyss.tokens.json`, `design-tokens/icons/**`, `docs/design-v2/pages/**`, `docs/store/**`, `mobile/KokonadaHealth/assets/**`, `TASKS.md`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-12-04
+- started: 2026-12-08
 
 ### M04
 - task: `own:v2-g8-b23-scenes` (own)
