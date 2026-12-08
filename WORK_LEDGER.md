@@ -76,12 +76,12 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `own:ops155-coord-low` (own)
-- title: OPS-155 coordinator engine LOW items: setSlot clear error, recency note in start/rescope, post-push re-check gh failure message, Windows trailing-backslash folder path, partly broken claim warning, help text, check --merge rename source path
-- branch: `fix/ops155-coord-low`
-- paths: `scripts/coord/coord.js`, `scripts/coord/lib/**`, `backend/tests/coord.*.test.js`, `backend/tests/shadow.coord.*.test.js`, `TASKS.md`
+- task: `own:arch011-halt-reissue` (own)
+- title: ARCH-011 records: re-issue CMP-021, CMP-038, CMP-046 and CMP-138 on merged fixes and recorded evidence; correct the 2026-12-08 Spotify effective-date lines in CMP-018 and CMP-008 (Terms V11 and Policy effective 2027-01-07); INDEX HALT table cross-references; owed TASKS rows
+- branch: `docs/arch011-halt-reissue`
+- paths: `docs/design-v2/registry/CMP-008.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/registry/CMP-021.md`, `docs/design-v2/registry/CMP-022.md`, `docs/design-v2/registry/CMP-038.md`, `docs/design-v2/registry/CMP-046.md`, `docs/design-v2/registry/CMP-138.md`, `docs/design-v2/registry/INDEX.md`, `TASKS.md`
 - resources: none
-- state: in-review · PR #358
+- state: claimed
 - started: 2026-12-08
 
 ### M03
