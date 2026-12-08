@@ -399,3 +399,10 @@ describe('one source per value (base.tokens.json)', () => {
     expect(BASE.topBar.hairline).toBe(1);
   });
 });
+
+describe('the brand mark sizes (P12 spec §1, charter §3)', () => {
+  it('the splash mark sits on a 288 canvas: brand.mark.splashCanvas, the splash vector viewport', () => {
+    expect(BASE.brand.mark).toEqual({ splash: 128, page: 80, splashCanvas: 288 });
+    expect(BASE.brand.mark.splash).toBeLessThan(BASE.brand.mark.splashCanvas);
+  });
+});

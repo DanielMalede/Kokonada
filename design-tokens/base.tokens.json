@@ -270,7 +270,8 @@
     "$extensions": {"com.kokonada":{"lock":"designer"}},
     "mark": {
       "splash": {"$type":"dimension","$value":{"value":128,"unit":"px"}},
-      "page": {"$type":"dimension","$value":{"value":80,"unit":"px"}}
+      "page": {"$type":"dimension","$value":{"value":80,"unit":"px"}},
+      "splashCanvas": {"$type":"dimension","$value":{"value":288,"unit":"px"}}
     }
   },
   "input": {

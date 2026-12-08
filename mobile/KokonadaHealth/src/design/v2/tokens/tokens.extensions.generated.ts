@@ -4,7 +4,7 @@
 // EXTENSIONS_SOURCE holds the sha256 of each source file it was built from.
 
 export const EXTENSIONS_SOURCE = {
-  base: 'db566233a1a1945d994176202b76ee12c4c45d6ad0798d99aa59e4a131130a46',
+  base: '4dde10a697049a7da1ce3bb6622b0b5d0246c64e528e1eb504528c2c1b0bcb7a',
   'direction.abyss': '41a13d9c56527984511353555b2d3f934bf5bd72f5665f2b6582f76e6d1b0a46',
 };
 
