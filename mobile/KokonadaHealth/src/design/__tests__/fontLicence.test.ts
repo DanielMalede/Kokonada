@@ -272,7 +272,8 @@ function coverageGaps(b: Buffer, required: readonly number[]): string[] | string
 
 const span = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 const niqqudIn = (s: string) =>
-  [...new Set((s.match(/[ְ-ׇ]/g) ?? []).map((c) => c.codePointAt(0) as number))].sort((a, b) => a - b);
+  // The maqaf (U+05BE) sits in that block but is punctuation, not a point: CMP122_REQUIRED names it on its own.
+  [...new Set((s.match(/[ְ-ׇ]/g) ?? []).map((c) => c.codePointAt(0) as number))].filter((c) => c !== 0x05be).sort((a, b) => a - b);
 const isTestFile = (f: string) => /\/__tests__\/|\.test\.[cm]?[jt]sx?$/.test(f);
 /** The niqqud the copy uses: each point of U+05B0–U+05C7 the app's own source holds, its tests left out. */
 const COPY_NIQQUD = niqqudIn(TEXT_FILES.filter((f) => f.startsWith(`${APP}src/`) && !isTestFile(f)).map(text).join('\n'));
