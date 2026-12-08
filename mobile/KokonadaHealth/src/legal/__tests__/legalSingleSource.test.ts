@@ -73,8 +73,10 @@ describe('the notice ships on exactly the three DT-7 surfaces', () => {
     for (const s of SCREENS) expect(read(path.join(SRC, s))).toMatch(/<LegalNote\s+lines=\{[A-Z_]+_LEGAL_LINES\}\s*\/>/);
   });
 
-  it('the legal copy is consumed only by those screens and the primitive', () => {
-    expect(importersOf('legal/legalCopy')).toEqual([...SCREENS, 'legal/LegalNote.tsx'].sort());
+  it('the legal copy is consumed only by those screens, the primitive and the draft overlay of the test build', () => {
+    // The test build (own:v2-test-build, never merged): its EN draft overlay reads the two medical lines from here, so the
+    // phrases keep one spelling; that overlay is the only other consumer.
+    expect(importersOf('legal/legalCopy')).toEqual([...SCREENS, 'legal/LegalNote.tsx', 'i18n/testBuildDraft.en.ts'].sort());
   });
 
   it('the consent sheet uses neither — its disclosure waits for counsel and the version bump', () => {

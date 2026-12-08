@@ -2,6 +2,8 @@
 // The test build's overlay over catalog.en.ts (the owner's ruling, 2026-12-08): every held and placeholder key gets a
 // draft, so every screen is usable. Keyed exactly like the catalogs; ICU arguments as the copy port reads them.
 
+import { MEDICAL_CONSULT_REMINDER, MEDICAL_DISCLAIMER } from '../legal/legalCopy';
+
 export const TEST_BUILD_DRAFT_EN: Readonly<Record<string, string>> = {
   // Held (R) keys: the specs' EN proposals where given; otherwise a short neutral draft. The owner words these at M4 (c).
   'shell.notice.accountDeleted': 'Your account was deleted.',
@@ -22,8 +24,8 @@ export const TEST_BUILD_DRAFT_EN: Readonly<Record<string, string>> = {
   'signIn.parental': 'If you\'re under 18, use Kokonada with a parent\'s consent.',
   'signIn.terms.label': 'I accept the terms of use.',
   'legal.aiDisclosure.short': 'An AI chooses music from the points you mark and, if you share health data, also estimates your emotional state; it can be wrong.',
-  'legal.medical.disclaimer': 'Kokonada is not a medical device and does not diagnose, treat, cure, or prevent any medical condition.',
-  'legal.medical.consult': 'Consult a healthcare professional for medical advice, diagnosis, or treatment.',
+  'legal.medical.disclaimer': MEDICAL_DISCLAIMER, // the one spelling (legalSingleSource.test.ts)
+  'legal.medical.consult': MEDICAL_CONSULT_REMINDER,
   'onboarding.step.1.line': 'Place a point for how you feel right now.',
   'onboarding.step.2.line': 'Add up to three. The newest can be taken back.',
   'onboarding.step.3.line': 'Each time, Kokonada tunes the music to your points.',
