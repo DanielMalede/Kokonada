@@ -19,6 +19,7 @@ import { DirectionProvider } from '../design/v2/tokens/DirectionProvider.tsx';
 import { TypefaceProvider } from '../design/v2/typeface/TypefaceProvider.tsx';
 import { CopyProvider } from '../design/v2/copy/useCopy.ts';
 import { LabModeProvider } from '../design/v2/components/ReservedSlot/labMode.tsx';
+import { HeldTextProvider, type HeldTextLookup } from '../design/v2/components/ReservedSlot/heldText.tsx';
 import { ShellRoot, type ShellNavigationRef } from '../pages/P1/ShellRoot.tsx';
 import { BootStoreContext, bootStore, useBootRoute, type BootStore } from '../pages/P1/boot/useBoot.ts';
 import { createAppCopyPort, heldKeyStatus } from '../pages/P1/copy/appCopy.ts';
@@ -56,7 +57,10 @@ export function AppRoot({ compose, bind = bindShellServices, store = bootStore, 
   const services = useMemo(() => bind(store, navigationOver(navRef)), [bind, store, navRef]);
   useEffect(() => { void services.ignite().catch(() => {}); }, [services]);
   const composition = useMemo(() => compose?.(services) ?? {}, [compose, services]);
-  const copy = useMemo(() => createAppCopyPort({ budgets: composition.copyBudgets }), [composition.copyBudgets]);
+  const copy = useMemo(() => {
+    const base = createAppCopyPort({ budgets: composition.copyBudgets });
+    return composition.wrapCopy ? composition.wrapCopy(base) : base;
+  }, [composition]);
   const ports = useMemo(() => (composition.nowPlaying ? { ...services.shell, nowPlaying: composition.nowPlaying } : services.shell), [services, composition.nowPlaying]);
   const routes = useMemo(
     () => gateRoutes(applyScreens(composition.routes ?? ROUTE_TABLE, composition.screens), composition.keyStatus ?? heldKeyStatus, { mode: composition.gateMode ?? TEST_BUILD_DEFAULTS.gateMode }).admitted,
@@ -66,13 +70,18 @@ export function AppRoot({ compose, bind = bindShellServices, store = bootStore, 
   const context = useMemo(() => ({ ...services, resolveConnect }), [services, resolveConnect]);
   const openURL = useMemo(() => (url: string) => Linking.openURL(url).then(() => undefined), []);
 
+  const PageProviders = composition.Providers ?? Passthrough;
+  const held = composition.heldText;
+
   const shell = (
     <CopyProvider port={copy}>
+      <HeldTextProvider lookup={held ?? NO_HELD_TEXT}>
       <LabModeProvider value={composition.labMode ?? TEST_BUILD_DEFAULTS.labMode}>
         <ServicesContext.Provider value={context}>
           <BootStoreContext.Provider value={store}>
             <MainLifecycle />
           </BootStoreContext.Provider>
+          <PageProviders>
           <ShellRoot
             ports={ports}
             routes={routes}
@@ -87,8 +96,10 @@ export function AppRoot({ compose, bind = bindShellServices, store = bootStore, 
             navigationRef={navRef}
             {...(subscribeLinks ? { subscribeLinks } : {})}
           />
+          </PageProviders>
         </ServicesContext.Provider>
       </LabModeProvider>
+      </HeldTextProvider>
     </CopyProvider>
   );
 
@@ -105,6 +116,12 @@ export function AppRoot({ compose, bind = bindShellServices, store = bootStore, 
       </Provider>
     </GestureHandlerRootView>
   );
+}
+
+const NO_HELD_TEXT: HeldTextLookup = () => null;
+
+function Passthrough({ children }: { readonly children?: React.ReactNode }) {
+  return <>{children}</>;
 }
 
 /** v1's foreground reconciliation, on main only. */

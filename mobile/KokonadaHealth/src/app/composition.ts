@@ -17,6 +17,9 @@
 //   gateMode    'preview' in the test build (every route enters, R slots held); 'enforce' at the cutover
 //   labMode     draws the held R slots' outlines and tags, so the test build shows where each goes
 //   copyBudgets other pages' R budgets for the app copy port, from their copy/keys.ts
+//   Providers   the pages' port contexts, mounted once above the navigator (every route reads its own)
+//   wrapCopy    wraps the app copy port (the test build's draft overlay); absent, the catalogs alone
+//   heldText    the words a held slot draws (the test build's drafts); absent, every held slot holds its budget
 //
 // Services (ShellServices, handed to compose):
 //   store       the boot machine's store
@@ -26,7 +29,9 @@
 //   session     logout() and deleteAccount() for P9: each runs the end through the machine
 //   navigation  push(name, params), goBack(), openLegalDoc(doc) over the root navigator
 
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
+import type { CopyPort } from '../design/v2/copy/CopyPort.ts';
+import type { HeldTextLookup } from '../design/v2/components/ReservedSlot/heldText.tsx';
 import type { NowPlayingPorts, ShellPorts } from './ports/shell.ts';
 import type { SignInPort } from './ports/signIn.ts';
 import type { OnboardingPort } from './ports/onboarding.ts';
@@ -67,6 +72,9 @@ export interface AppComposition {
   readonly keyStatus?: KeyStatus;
   readonly labMode?: boolean;
   readonly copyBudgets?: Readonly<Record<string, { readonly chars: number; readonly lines: number }>>;
+  readonly Providers?: ComponentType<{ readonly children?: ReactNode }>;
+  readonly wrapCopy?: (base: CopyPort) => CopyPort;
+  readonly heldText?: HeldTextLookup;
 }
 
 export type Compose = (services: ShellServices) => AppComposition;

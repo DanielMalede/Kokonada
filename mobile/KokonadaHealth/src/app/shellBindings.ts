@@ -6,7 +6,6 @@
 // Production only: the tests bind createShellAdapter and createSignInAdapter to stateful fakes.
 
 import { AppState } from 'react-native';
-import BootSplash from 'react-native-bootsplash';
 import * as Keychain from 'react-native-keychain';
 import { authSession } from '../auth/session.ts';
 import { exchangeGoogle, googleStep } from '../auth/auth.ts';
@@ -21,7 +20,9 @@ import { kokoSocket } from '../experience/playback/playbackServices.ts';
 import { profileController } from '../experience/profile/profileServices.ts';
 import { createAccountOnboarding } from '../onboarding/accountOnboarding.ts';
 import { reduceMotionSource } from '../design/v2/motion/reduceMotionSource.ts';
-import type { PowerSaveSource } from '../design/v2/motion/ports.ts';
+import type { MotionPorts, PowerSaveSource } from '../design/v2/motion/ports.ts';
+import { createSplashHide } from '../pages/P12/index.ts';
+import { createMotionTierReader } from './motionTierReader.ts';
 import type { BootStore } from '../pages/P1/boot/useBoot.ts';
 import { createShellAdapter, type Source } from './adapters/shellAdapter.ts';
 import { createSignInAdapter } from './adapters/signInAdapter.ts';
@@ -31,6 +32,8 @@ import type { ShellNavigation, ShellServices } from './composition.ts';
 
 /** No battery-saver signal outside the lab yet (motion/ports.ts: a native module at F3): the full tier. */
 const NO_POWER_SAVE: PowerSaveSource = { read: async () => false, subscribe: () => () => {} };
+/** The shell's motion ports, once per process (a new source is a new, unanswered one). */
+const SHELL_MOTION: MotionPorts = { reduceMotion: reduceMotionSource, powerSave: NO_POWER_SAVE };
 
 const zustand = <S, T>(store: { getState(): S; subscribe(fn: () => void): () => void }, pick: (s: S) => T): Source<T> => ({
   get: () => pick(store.getState()),
@@ -69,7 +72,8 @@ export function bindShellServices(store: BootStore, navigation: ShellNavigation)
         return () => sub.remove();
       },
     },
-    hideSplash: () => { void BootSplash.hide({ fade: true }).catch(() => {}); },
+    // P12's handoff: one frame after the first routed layout, the tier's fade (none at still), one hide per showing.
+    hideSplash: createSplashHide(createMotionTierReader(SHELL_MOTION).tier),
     kv: () => bootSecureStore(),
     connect: zustand(connectStore, (s) => ({ resolved: s.resolved, moodOnly: s.moodOnly })),
     onboarding,
@@ -77,7 +81,7 @@ export function bindShellServices(store: BootStore, navigation: ShellNavigation)
     bundledPolicyVersion: () => null,
     resolveLegalDoc: () => null,
     openLegalDoc: (doc) => navigation.openLegalDoc(doc),
-    motion: { reduceMotion: reduceMotionSource, powerSave: NO_POWER_SAVE },
+    motion: SHELL_MOTION,
     // C9's teardown is profileServices' (one per epoch). A dead session or a /me mismatch runs it through
     // the logout path (its server call is harmless for a dead family and revokes a mismatched one); an
     // account deletion has run it already, inside deleteAccount, before ACCOUNT_DELETED.

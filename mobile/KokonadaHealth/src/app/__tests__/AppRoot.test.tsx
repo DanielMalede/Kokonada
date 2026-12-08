@@ -13,6 +13,8 @@ import { moduleSpecifiers, readSource } from '../../testing/guards/sourceFiles';
 import { APP_ROOT } from '../../testing/guards/productionImports';
 import type { PageRoute, StripPlacement } from '../../pages/P1/navigation/contract';
 import type { SignInPort } from '../ports/signIn';
+import { useCopy } from '../../design/v2/copy/useCopy';
+import { ReservedSlot } from '../../design/v2/components/ReservedSlot/ReservedSlot';
 
 // The composition root (B1 P1 charter §1 src/app/__tests__): AppRoot over fake services draws the
 // machine's route, the boot stand-ins work on the services, the integrator's screens replace a route's
@@ -148,6 +150,52 @@ describe('AppRoot · the composition root', () => {
     expect(activeTab()).toEqual(['tab.session']);
     await act(async () => { nav.push('P90.body'); });
     expect(activeTab()).toEqual(['tab.body']); // a repeated request selects again
+  });
+
+  it('the composition wraps the copy port and the routes: a page reads the wrapped copy and the provided context', async () => {
+    const Ctx = React.createContext<string | null>(null);
+    const Reader = () => {
+      const copy = useCopy();
+      const ctx = React.useContext(Ctx);
+      const r = copy.resolve('age.title' as never);
+      return <View testID={`reader.${ctx}.${r.kind === 'text' ? r.text : 'held'}`} />;
+    };
+    const routes: PageRoute[] = [...P1_ROUTES, { name: 'P90.reader' as never, group: 'pushed', component: Reader, regulatedKeys: [] }];
+    let nav!: ShellNavigation;
+    const Providers = ({ children }: { children?: React.ReactNode }) => <Ctx.Provider value="ports">{children}</Ctx.Provider>;
+    const { tree, store } = await render((s) => {
+      nav = s.navigation;
+      return { routes, Providers, wrapCopy: (base) => ({ ...base, resolve: (k: never, a?: never) => (k === 'age.title' ? { kind: 'text', text: 'Draft' } : base.resolve(k, a)) }) };
+    });
+    mounted = tree;
+    await act(async () => { store.dispatch({ type: 'LOCAL_READ', session: 'active', uid: UID, flags: { uid: UID, onboardingSeen: true, connectResolved: true }, epoch: 1 }); });
+    await act(async () => { nav.push('P90.reader'); });
+    expect(has(tree, 'reader.ports.Draft')).toBe(true);
+  });
+
+  it('without wrapCopy the app port holds the key (the switch-off path)', async () => {
+    const Reader = () => {
+      const r = useCopy().resolve('age.title' as never);
+      return <View testID={`reader.${r.kind}`} />;
+    };
+    const routes: PageRoute[] = [...P1_ROUTES, { name: 'P90.reader' as never, group: 'pushed', component: Reader, regulatedKeys: [] }];
+    let nav!: ShellNavigation;
+    const { tree, store } = await render((s) => { nav = s.navigation; return { routes }; });
+    mounted = tree;
+    await act(async () => { store.dispatch({ type: 'LOCAL_READ', session: 'active', uid: UID, flags: { uid: UID, onboardingSeen: true, connectResolved: true }, epoch: 1 }); });
+    await act(async () => { nav.push('P90.reader'); });
+    expect(has(tree, 'reader.reserved')).toBe(true);
+  });
+
+  it('heldText reaches the held slots', async () => {
+    const Slot = () => <ReservedSlot kind="heldCopy" id="age.title" role="body" script="latin" lines={1} lines2x={2} />;
+    const routes: PageRoute[] = [...P1_ROUTES, { name: 'P90.slot' as never, group: 'pushed', component: Slot, regulatedKeys: [] }];
+    let nav!: ShellNavigation;
+    const { tree, store } = await render((s) => { nav = s.navigation; return { routes, heldText: (k) => (k === 'age.title' ? 'Drafted words' : null) }; });
+    mounted = tree;
+    await act(async () => { store.dispatch({ type: 'LOCAL_READ', session: 'active', uid: UID, flags: { uid: UID, onboardingSeen: true, connectResolved: true }, epoch: 1 }); });
+    await act(async () => { nav.push('P90.slot'); });
+    expect(tree.root.findAll((n) => typeof n.type === 'string' && n.props.children === 'Drafted words').length).toBe(1);
   });
 
   it('applyScreens keeps every other route as it is', () => {

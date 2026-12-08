@@ -20,7 +20,7 @@ function mount(props: ReservedSlotProps, lookup?: (key: string) => string | null
       </DirectionProvider>,
     );
   });
-  const texts = () => r.root.findAll((n) => isHost(n) && n.type === 'Text').map((n) => String(n.props.children));
+  const texts = () => r.root.findAll((n) => isHost(n) && String(n.type) === 'Text').map((n) => String(n.props.children));
   const byId = (id: string) => r.root.findAll((n) => isHost(n) && n.props.testID === id);
   return { texts, byId };
 }
