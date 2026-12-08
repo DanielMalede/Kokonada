@@ -72,6 +72,8 @@ jest.mock('../f10batch/windowInsets', () => require('./__fixtures__/windowInsets
 // with the page by design, and each page's own suite pins its layout. They are stubbed to nothing here, as the F10 bodies
 // are; the stage each page scene sits on (its probe, its providers) is laid out by this model under both directions.
 const stubPage = (file: string, ...names: string[]) => ({ ...jest.requireActual(file), ...Object.fromEntries(names.map((n) => [n, () => null])) });
+jest.mock('../../../pages/P1/age/AgePage', () => stubPage('../../../pages/P1/age/AgePage', 'AgePage'));
+jest.mock('../../../pages/P1/age/AgeBlockedPage', () => stubPage('../../../pages/P1/age/AgeBlockedPage', 'AgeBlockedPage'));
 jest.mock('../../../pages/P2/SessionPage', () => stubPage('../../../pages/P2/SessionPage', 'SessionPage'));
 jest.mock('../../../pages/P3/PlayingPage', () => stubPage('../../../pages/P3/PlayingPage', 'PlayingView'));
 jest.mock('../../../pages/P4/ReceiptPage', () => stubPage('../../../pages/P4/ReceiptPage', 'ReceiptPage'));
@@ -190,7 +192,7 @@ afterEach(() => {
 it('has cases: every scene component of the catalogue', () => {
   expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'F10B2Scene', 'F10B3Scene', 'F10Scene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene',
     // The page scenes (test build): one component per page scene file.
-    'AboutScene', 'LicencesScene', 'P10Scene', 'P11Scene', 'P12BrandMarkScene', 'P2Scene', 'P3SceneComponent', 'P4Scene', 'P5Scene', 'P6Scene', 'P7Scene', 'P8Scene', 'P9Scene'].sort());
+    'AboutScene', 'LicencesScene', 'P1Scene', 'P10Scene', 'P11Scene', 'P12BrandMarkScene', 'P2Scene', 'P3SceneComponent', 'P4Scene', 'P5Scene', 'P6Scene', 'P7Scene', 'P8Scene', 'P9Scene'].sort());
 });
 
 describe.each([...BY_COMPONENT.entries()])('%s (%s)', (_name, scene) => {

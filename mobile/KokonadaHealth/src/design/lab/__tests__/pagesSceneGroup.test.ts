@@ -23,7 +23,7 @@ describe('the page scene group', () => {
     const ids = Object.keys(PAGES_SCENES);
     for (const id of ids) expect(id).toMatch(/^pages\.abyss\.(dark|light)\.P\d+\./);
     const pagesIn = (face: string) => [...new Set(ids.filter((id) => id.startsWith(`pages.abyss.${face}.`)).map((id) => id.split('.')[3]))].sort();
-    const BUILT = ['P10', 'P11', 'P12', 'P14', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9'];
+    const BUILT = ['P1', 'P10', 'P11', 'P12', 'P14', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7', 'P8', 'P9'];
     expect(pagesIn('dark')).toEqual(BUILT);
     expect(pagesIn('light')).toEqual(BUILT);
     expect(Object.keys(composeScenes({}, { ...empty(), pages: PAGES_SCENES }))).toEqual(ids);
