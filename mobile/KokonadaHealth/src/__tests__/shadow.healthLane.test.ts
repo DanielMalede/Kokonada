@@ -160,9 +160,28 @@ describe('the per-account wearable link changes only through the named triggers'
     expect(svc.match(/\bmarkLinked\(/g)).toHaveLength(1);
   });
 
-  it('onWearableLinked is reached only from the two hosts of the connect controller, as its onWearableLinked step', () => {
-    expect(importersOf('health/healthLaneServices').filter((f) => PROD.find((p) => p.file === f)!.code.includes('onWearableLinked')))
-      .toEqual(['experience/connect/ConnectServicesScreen.tsx', 'experience/profile/ProfileScreen.tsx']);
+  // The design-v2 test build adds P6's integrations adapter as the third host: it holds no controller to hand the
+  // step to, so it calls onWearableLinked as the same after-grant step v1's controller runs (connectController.runSync:
+  // the real Health Connect grant), and after a strap the person chose. Nothing else.
+  const LINK_HOSTS = ['app/adapters/integrationsAdapter.prod.ts', 'experience/connect/ConnectServicesScreen.tsx', 'experience/profile/ProfileScreen.tsx'];
+  const linkCallers = (files: ReadonlyArray<{ file: string; abs: string; code: string }>) =>
+    files.filter((p) => importsOf(p.abs, p.code).includes('health/healthLaneServices') && p.code.includes('onWearableLinked')).map((p) => p.file).sort();
+
+  it('planted control: a fourth importer that calls onWearableLinked is caught', () => {
+    const abs = path.join(SRC_ROOT, 'pages', 'PX', 'planted.ts');
+    const planted = { file: 'pages/PX/planted.ts', abs, code: "import { onWearableLinked } from '../../health/healthLaneServices';\nvoid onWearableLinked();" };
+    expect(linkCallers([...PROD, planted])).toEqual([...LINK_HOSTS, 'pages/PX/planted.ts'].sort());
+  });
+
+  it('the test build host calls it only as the after-grant and after-strap-chosen steps', () => {
+    const code = PROD.find((p) => p.file === 'app/adapters/integrationsAdapter.prod.ts')!.code;
+    expect(code.match(/\bonWearableLinked\(\)/g)).toHaveLength(2);
+    expect(code).toMatch(/afterHcGrant:\s*\(\)\s*=>\s*\{\s*void onWearableLinked\(\)/);
+    expect(code).toMatch(/afterStrapChosen:\s*\(\)\s*=>\s*\{\s*void onWearableLinked\(\)/);
+  });
+
+  it('onWearableLinked is reached only from the two hosts of the connect controller, as its onWearableLinked step, and the test build host', () => {
+    expect(linkCallers(PROD)).toEqual(LINK_HOSTS);
     for (const f of ['experience/connect/ConnectServicesScreen.tsx', 'experience/profile/ProfileScreen.tsx']) {
       const code = PROD.find((p) => p.file === f)!.code;
       expect({ f, calls: code.match(/\bonWearableLinked\(\)/g) }).toEqual({ f, calls: ['onWearableLinked()'] });
@@ -182,12 +201,30 @@ describe('the Spotify player connects only from its gated call sites', () => {
   // prodBootstrap: behind a session AND a server-confirmed link (playerBootGate). spotifyLinkBack:
   // the user's own return from Spotify's OAuth. playbackServices: the dead startPlayback() — no
   // caller, flagged for the custodian; it must not be re-wired.
-  it('player.connect( appears only in prodBootstrap, spotifyLinkBack and the dead startPlayback', () => {
-    expect(filesMatching(/\bplayer\.connect\(/)).toEqual([
-      'experience/playback/playbackServices.ts',
-      'experience/player/spotifyLinkBack.ts',
-      'prodBootstrap.ts',
-    ]);
+  // The design-v2 test build adds P3's playback adapter: the person's own Reconnect, behind the boot's gate
+  // (connectPlayerIfLinked: a server-confirmed Spotify link, failing closed), as its one connect binding.
+  const CONNECT_SITES = [
+    'app/adapters/spotifyPlaybackAdapter.ts',
+    'experience/playback/playbackServices.ts',
+    'experience/player/spotifyLinkBack.ts',
+    'prodBootstrap.ts',
+  ];
+
+  it('planted control: another file that calls player.connect( is caught', () => {
+    const planted = [...PROD, { file: 'pages/PX/planted.ts', abs: '', code: 'void services.player.connect();' }];
+    expect(planted.filter((p) => /\bplayer\.connect\(/.test(p.code)).map((p) => p.file).sort()).toEqual([...CONNECT_SITES, 'pages/PX/planted.ts'].sort());
+  });
+
+  it('player.connect( appears only in prodBootstrap, spotifyLinkBack, the dead startPlayback and the test build adapter', () => {
+    expect(filesMatching(/\bplayer\.connect\(/)).toEqual(CONNECT_SITES);
+  });
+
+  it('the playback adapter connects once, only through the server-confirmed link gate', () => {
+    const code = PROD.find((p) => p.file === 'app/adapters/spotifyPlaybackAdapter.ts')!.code;
+    // the singleton once; the core's other call is its injected binding (deps.player), which is this one
+    expect(code.match(/\bservices\.player\.connect\(/g)).toHaveLength(1);
+    expect(code.match(/\b(\w+)\.player\.connect\(/g)!.filter((m) => !/^(services|deps)\./.test(m))).toEqual([]);
+    expect(code).toMatch(/connectPlayerIfLinked\(\{[^}]*connect:\s*\(\)\s*=>\s*services\.player\.connect\(\)/);
   });
 
   it('startPlayback stays uncalled', () => {

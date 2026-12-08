@@ -257,12 +257,15 @@ export function createSpotifyPlaybackAdapter(options: SpotifyPlaybackOptions = {
   const { nowPlayingStore } = require('../../experience/playback/nowPlayingStore.ts') as typeof import('../../experience/playback/nowPlayingStore.ts');
   const { setAimsStore } = require('../../experience/playback/setAimsStore.ts') as typeof import('../../experience/playback/setAimsStore.ts');
   const { playerStatusStore } = require('../../experience/player/playerStatusStore.ts') as typeof import('../../experience/player/playerStatusStore.ts');
+  const { connectPlayerIfLinked } = require('../../experience/player/playerBootGate.ts') as typeof import('../../experience/player/playerBootGate.ts');
+  const { apiGet } = require('../../net/apiClient.ts') as typeof import('../../net/apiClient.ts');
   return createSpotifyPlaybackCore({
     nowPlaying: nowPlayingStore,
     playerStatus: playerStatusStore,
     player: {
       availabilityReason: () => services.player.availabilityReason(),
-      connect: () => services.player.connect(),
+      // H2's boot gate for the person's Reconnect too (shadow.healthLane): only on a link the server confirms now.
+      connect: () => connectPlayerIfLinked({ fetchIntegrations: () => apiGet('/api/integrations/status'), connect: () => services.player.connect() }),
       signIn: () => services.player.signIn(),
     },
     orchestrator: services.orchestrator,
