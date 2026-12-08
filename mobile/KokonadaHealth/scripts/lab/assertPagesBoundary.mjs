@@ -1,7 +1,8 @@
 // The src/pages boundary guard (OPS-506). Batch pages (DEC-192, /page BATCH MODE) are built under
 // src/pages/ and stay lab-only until their cutover, so the release graph must reach none of them.
 //
-//   node scripts/lab/assertPagesBoundary.mjs                  the real app (with a floor: the walk must reach AppFlow)
+//   node scripts/lab/assertPagesBoundary.mjs                  the real app (test build: the walk must reach src/app/AppRoot.tsx,
+//                                                             and reaches the pages only through it)
 //   node scripts/lab/assertPagesBoundary.mjs --root <dir>     another app root (a planted fixture tree)
 //
 // The walk starts at App.tsx and at the release entry index.js, when it exists. In index.js, the one edge
@@ -238,7 +239,7 @@ function resolveLocal(file, spec) {
  * files on disk as app-relative posix paths, and every page reached with the import chain that reaches it.
  * `mustReach` (app-relative) is a floor: a walk that does not reach it could not run.
  */
-export function checkPagesBoundary(appRoot, { mustReach } = {}) {
+export function checkPagesBoundary(appRoot, { mustReach, admitThrough } = {}) {
   const fail = (e) => ({ code: 2, lines: [`the src/pages boundary guard could not run: ${e.message}`], closure: [], pages: [], reached: [] });
   try {
     const given = path.resolve(appRoot);
@@ -272,10 +273,14 @@ export function checkPagesBoundary(appRoot, { mustReach } = {}) {
         if (!localDirs.has(dir) && fs.existsSync(path.join(dir, 'package.json'))) throw new Error(`${toPosix(root, dir)}/package.json is not a local package's manifest, and this walk does not model it`);
       }
     };
+    // `admitThrough` (the test build's composition root): a page reached only through that file is admitted. The walk
+    // runs twice, the second time without entering the admitted file, so a page some other edge also reaches is red.
+    const walkFrom = (skip) => {
     const parent = new Map(entries.map((e) => [e, null]));
     const queue = [...entries];
     while (queue.length) {
       const file = queue.shift();
+      if (skip !== null && file === skip) continue;
       checkDirectories(file);
       if (!PARSED.test(file)) continue;
       const source = fs.readFileSync(file, 'utf8');
@@ -291,6 +296,9 @@ export function checkPagesBoundary(appRoot, { mustReach } = {}) {
         }
       }
     }
+    return parent;
+    };
+    const parent = walkFrom(null);
 
     const chainTo = (file) => {
       const chain = [];
@@ -302,6 +310,15 @@ export function checkPagesBoundary(appRoot, { mustReach } = {}) {
     const reached = [...parent.keys()].filter((f) => isPagePath(toPosix(root, f)))
       .map((f) => ({ page: toPosix(root, f), chain: chainTo(f) }))
       .sort((a, b) => a.page.localeCompare(b.page));
+    let stray = reached;
+    if (admitThrough !== undefined) {
+      if (!closure.includes(admitThrough)) throw new Error(`the walk did not reach ${admitThrough}, the file it admits pages through`);
+      const without = walkFrom(real(path.join(root, admitThrough)));
+      const strayChain = (file) => { const c = []; for (let f = file; f; f = without.get(f)) c.unshift(toPosix(root, f)); return c; };
+      stray = [...without.keys()].filter((f) => isPagePath(toPosix(root, f)))
+        .map((f) => ({ page: toPosix(root, f), chain: strayChain(f) }))
+        .sort((a, b) => a.page.localeCompare(b.page));
+    }
 
     const pagesDir = path.join(root, PAGES_DIR);
     const pages = [];
@@ -316,12 +333,13 @@ export function checkPagesBoundary(appRoot, { mustReach } = {}) {
 
     const names = entries.map((e) => toPosix(root, e)).join(' and ');
     const head = `the import graph of ${names}: ${closure.length} modules, through ${packages.length} local package(s)`;
-    if (reached.length) {
+    if (stray.length) {
       return { code: 1, closure, pages, reached, lines: [
-        `${head}; it reaches ${reached.length} batch page file(s) outside the Design Lab route:`,
-        ...reached.map((r) => `  ${r.chain.join(' -> ')}`),
+        `${head}; it reaches ${stray.length} batch page file(s) outside the Design Lab route${admitThrough !== undefined ? ` and not only through ${admitThrough}` : ''}:`,
+        ...stray.map((r) => `  ${r.chain.join(' -> ')}`),
       ] };
     }
+    if (reached.length) return { code: 0, closure, pages, reached, lines: [`${head}; it reaches ${reached.length} batch page file(s), each only through ${admitThrough}`] };
     const tail = pages.length === 0
       ? 'no batch page entry exists under src/pages/ yet'
       : `it reaches none of the ${pages.length} batch page file(s) under src/pages/`;
@@ -337,10 +355,11 @@ function main(argv) {
     if (argv[i] === '--root' && argv[i + 1]) root = path.resolve(argv[++i]);
     else { console.error(`unknown argument: ${argv[i]}`); return 2; }
   }
-  // The real app has a floor: a walk of it that never reaches AppFlow is not seeing the app.
+  // The real app has a floor: a walk of it that never reaches the composition root is not seeing the app. The design-v2
+  // test build (own:v2-test-build) reaches the batch pages by design, and only through that root.
   const r = root
     ? checkPagesBoundary(root)
-    : checkPagesBoundary(path.resolve(path.dirname(process.argv[1]), '../..'), { mustReach: 'src/navigation/AppFlow.tsx' });
+    : checkPagesBoundary(path.resolve(path.dirname(process.argv[1]), '../..'), { mustReach: 'src/app/AppRoot.tsx', admitThrough: 'src/app/AppRoot.tsx' });
   (r.code === 0 ? console.log : console.error)(r.lines.join('\n'));
   return r.code;
 }

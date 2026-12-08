@@ -19,6 +19,8 @@ const fixture = (name: string) => path.join(FIXTURES, name);
 
 // Planting a mutant loads @babel/core inside the test VM on first use (src/testing/mutant.ts).
 const MUTANT_TIMEOUT_MS = 30000;
+// The CLI's options on the real tree in the test build: the floor and the one admitted door are the composition root.
+const REAL_APP = { mustReach: 'src/app/AppRoot.tsx', admitThrough: 'src/app/AppRoot.tsx' };
 
 describe('the guard over fixture trees', () => {
   it('a clean tree, with a page on disk that the release graph does not reach, is green', () => {
@@ -112,14 +114,29 @@ describe('the aliases the guard follows are the ones Metro resolves', () => {
 });
 
 describe('the guard over the real tree (CI runs this suite in its jest shards)', () => {
+  // The design-v2 test build (own:v2-test-build): App.tsx renders P1's composition root, so the release graph reaches
+  // the batch pages by design, and only through src/app/AppRoot.tsx (REAL_APP: the CLI's options on the real tree).
   const r = checkPagesBoundary(APP);
 
-  it('walks the real app, through its local package, and reaches no batch page', () => {
-    expect(r.closure).toContain('src/navigation/AppFlow.tsx');
+  it('walks the real app, through its local package, and reaches the batch pages only through the composition root', () => {
+    expect(r.closure).toContain('src/app/AppRoot.tsx');
     expect(r.closure).toContain('modules/spotify-remote/src/index.ts');
     expect(r.closure.length).toBeGreaterThan(100);
-    expect(r.reached).toEqual([]);
-    expect(r.code).toBe(0);
+    expect(r.reached.length).toBeGreaterThan(0);
+    expect(r.code).toBe(1);
+    for (const { chain } of r.reached) expect(chain).toContain('src/app/AppRoot.tsx');
+    expect(checkPagesBoundary(APP, REAL_APP).code).toBe(0);
+  });
+
+  it('admitThrough admits only the pages reached through the admitted file', () => {
+    const root = tree({ ...BASE, 'App.tsx': "import './src/app/root';\nimport './src/stray';\n", 'src/app/root.ts': "import '../pages/alpha';\n", 'src/stray.ts': 'export {};\n' });
+    const ok = checkPagesBoundary(root, { admitThrough: 'src/app/root.ts' });
+    expect(ok.code).toBe(0);
+    expect(ok.lines.join('\n')).toContain('1 batch page file(s), each only through src/app/root.ts');
+    const stray = tree({ ...BASE, 'App.tsx': "import './src/app/root';\nimport './src/pages/alpha';\n", 'src/app/root.ts': 'export {};\n' });
+    const bad = checkPagesBoundary(stray, { admitThrough: 'src/app/root.ts' });
+    expect(bad.code).toBe(1);
+    expect(bad.lines.join('\n')).toContain('App.tsx -> src/pages/alpha/index.tsx');
   });
 
   it('the CLI exits 0 on the real tree, 1 on a planted import and 2 on a missing App.tsx', () => {
@@ -291,7 +308,7 @@ describe('RA-6: the floor on the walk of the real app', () => {
     const r = checkPagesBoundary(root, { mustReach: 'src/navigation/AppFlow.tsx' });
     expect(r.code).toBe(2);
     expect(r.lines.join('\n')).toContain('src/navigation/AppFlow.tsx');
-    expect(checkPagesBoundary(APP, { mustReach: 'src/navigation/AppFlow.tsx' }).code).toBe(0);
+    expect(checkPagesBoundary(APP, REAL_APP).code).toBe(0);
   });
 });
 
@@ -400,9 +417,9 @@ describe('RA-10: config below or beside the root', () => {
   });
 
   it('the real tree still exits 0', () => {
-    const r = checkPagesBoundary(APP, { mustReach: 'src/navigation/AppFlow.tsx' });
-    // Once src/pages holds files (P1's seams, #328), the guard says how many it reached none of.
-    expect(r.lines).toEqual([expect.stringMatching(/no batch page entry exists under src\/pages\/ yet|reaches none of the \d+ batch page file\(s\) under src\/pages\//)]);
+    const r = checkPagesBoundary(APP, REAL_APP);
+    // The test build reaches the pages through the composition root alone.
+    expect(r.lines).toEqual([expect.stringMatching(/reaches \d+ batch page file\(s\), each only through src\/app\/AppRoot\.tsx/)]);
     expect(r.code).toBe(0);
   });
 });
