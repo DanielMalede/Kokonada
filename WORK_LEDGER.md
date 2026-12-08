@@ -81,7 +81,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `fix/ops155-coord-low`
 - paths: `scripts/coord/coord.js`, `scripts/coord/lib/**`, `backend/tests/coord.*.test.js`, `backend/tests/shadow.coord.*.test.js`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #358
 - started: 2026-12-08
 
 ### M03
