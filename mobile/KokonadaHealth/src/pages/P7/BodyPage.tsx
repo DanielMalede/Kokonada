@@ -144,18 +144,15 @@ export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPa
 
   let body: React.ReactNode;
   if (m.mode === 'noGrant' || m.mode === 'staleGrant') {
+    const titleKey = m.mode === 'noGrant' ? 'body.consent.required.title' : 'body.consent.stale.title';
+    const title = maybe(titleKey);
     body = (
       <View testID="body.consent" style={{ marginTop: s['7'] }}>
-        <ReservedSlot
-          kind="heldCopy"
-          id={m.mode === 'noGrant' ? 'body.consent.required.title' : 'body.consent.stale.title'}
-          role="title"
-          script={script}
-          lines={3}
-          lines2x={6}
-          tag={labTag}
-          testID="body.consent.title"
-        />
+        {title !== null ? (
+          <Text role="title" script={script} testID="body.consent.title">{title}</Text>
+        ) : (
+          <ReservedSlot kind="heldCopy" id={titleKey} role="title" script={script} lines={3} lines2x={6} tag={labTag} testID="body.consent.title.held" />
+        )}
         <ReservedSlot kind="reservedPlace" id="body.consent.action" minHeight={tokens.base.target.min} tag={labTag} testID="body.consent.action" />
       </View>
     );
@@ -208,6 +205,8 @@ export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPa
         {m.accessPartial ? (
           <View style={{ marginTop: s['7'] }}>
             <InlineNotice testID="body.access" body={maybe('body.access.partial') ?? ''} script={script} />
+            {/* CMP-071: the action to P6.integrations is a place until P6 exists in navigation. */}
+            <ReservedSlot kind="reservedPlace" id="body.access.action" minHeight={tokens.base.target.min} tag={labTag} testID="body.access.action" />
           </View>
         ) : null}
         <View testID="body.section.heartRate" style={{ marginTop: s['8'] }}>

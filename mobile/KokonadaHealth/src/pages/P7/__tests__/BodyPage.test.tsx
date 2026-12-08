@@ -109,3 +109,81 @@ describe('BodyPage', () => {
     v.unmount();
   });
 });
+
+// Round 2: once the port returns text for the held and pending keys (the test build's draft overlay, later the approved
+// copy), the page draws the words instead of held slots: units, sources, empty sentences, the headline, the consent title.
+describe('BodyPage with every key worded', () => {
+  const ARGS: Readonly<Record<string, string>> = {
+    'body.age': '{minutes} min ago',
+    'body.updated': 'Updated {minutes} min ago',
+    'body.lastUpdated': 'Last updated {minutes} min ago',
+    'body.state.readAs': 'Read as {word}',
+    'body.headline.meta': '{confidence} · {age}',
+    'body.sleep.night': 'Night of {date}',
+  };
+  const keys = Object.keys(P7_COPY_SPEC);
+  const worded = createCopyPort({
+    spec: Object.fromEntries(keys.map((k) => [k, { class: 'N' as const }])),
+    catalogs: { en: Object.fromEntries(keys.map((k) => [k, ARGS[k] ?? `[${k}]`])) },
+    mode: 'strict',
+  });
+  function mountWorded(port: FakeBodyPort) {
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      r = ReactTestRenderer.create(
+        <DirectionProvider direction="abyss" face="dark">
+          <CopyProvider port={worded}>
+            <BodyPage port={port} tier="still" focused={false} now={() => NOW} />
+          </CopyProvider>
+        </DirectionProvider>,
+      );
+    });
+    const texts = () => r.root.findAll((n) => (n.type as unknown) === 'Text').map((n) => [n.props.children].flat().join(''));
+    const has = (id: string) => r.root.findAll((n) => isHost(n) && n.props.testID === id).length > 0;
+    return { r, texts, has, unmount: () => act(() => r.unmount()) };
+  }
+  const strip = (t: string) => t.replace(/[\u2066-\u2069]/g, '');
+
+  it('full: units, sources, the live mark, the headline word and its confidence, ages', () => {
+    const v = mountWorded(createFakeBodyPort(fullBodyView(NOW)));
+    const t = v.texts().map(strip);
+    for (const want of ['[body.unit.bpm]', '[body.unit.ms]', '[body.unit.min]', '[body.source.sensor]', '[body.source.healthConnect]', '[body.live]',
+      'Read as [state.word.rest.mid]', '[body.confidence.high] · 5 min ago', 'Night of 2026-12-07', 'Updated 1 min ago']) {
+      expect({ want, shown: t.includes(want) }).toEqual({ want, shown: true });
+    }
+    expect([v.has('body.headline.held'), v.has('body.headline.confidence.held')]).toEqual([false, false]);
+    v.unmount();
+  });
+
+  it('honest-empty rows say their sentence', () => {
+    const v = mountWorded(createFakeBodyPort({ ...fullBodyView(NOW), liveHr: null, restingHr: null }));
+    expect(v.texts()).toEqual(expect.arrayContaining(['[body.empty.now]', '[body.empty.resting]']));
+    v.unmount();
+  });
+
+  it.each([['none', '[body.consent.required.title]'], ['stale', '[body.consent.stale.title]']] as const)('grant %s: the consent title as words', (grant, title) => {
+    const v = mountWorded(createFakeBodyPort({ ...fullBodyView(NOW), grant }));
+    expect(v.texts()).toContain(title);
+    expect(v.has('body.consent.title.held')).toBe(false);
+    v.unmount();
+  });
+
+  it('no source: the empty state with its title and body', () => {
+    const v = mountWorded(createFakeBodyPort({ ...fullBodyView(NOW), restingHr: null, hrv: null, liveHr: null, hcLinked: false, sleep: { deep: null, light: null, rem: null, night: null, at: null } }));
+    expect(v.texts()).toEqual(expect.arrayContaining(['[body.empty.noSource.title]', '[body.empty.noSource.body]']));
+    v.unmount();
+  });
+
+  it('insufficient access: the notice and the place kept for its P6 action', () => {
+    const v = mountWorded(createFakeBodyPort({ ...fullBodyView(NOW), access: 'partial' }));
+    expect(v.has('body.access')).toBe(true);
+    expect(v.r.root.findAll((n) => n.props.testID === 'body.access.action').length).toBeGreaterThan(0);
+    v.unmount();
+  });
+
+  it('the headline fallback for an off-list read', () => {
+    const v = mountWorded(createFakeBodyPort({ ...fullBodyView(NOW), affect: { domain: 'emotional', band: 'mid', confidence: 0.5 } }));
+    expect(v.texts().map(strip)).toContain('Read as [state.fallback]');
+    v.unmount();
+  });
+});
