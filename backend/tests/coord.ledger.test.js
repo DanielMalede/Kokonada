@@ -380,6 +380,26 @@ describe('OPS-152 · ledger — byte-stable edits', () => {
     expect(err.message).not.toMatch(/\n/);
     expect(err.message).toMatch(/^WORK_LEDGER\.md has no "### M13" slot heading/);
   });
+
+  test('OPS-155 · a broken People header rides on the structure error', () => {
+    // a renamed row whose role no longer parses: the slot is lost AND the header has errors
+    const broken = ledgerText().replace('| Malede | owner |', '| Malede Daniel | boss |');
+    const err = structureError(broken, 'M02');
+    expect(err.code).toBe('LEDGER_STRUCTURE');
+    expect(err.message).not.toMatch(/\n/);
+    expect(err.message).toMatch(/"### M02" heading, but not under/);
+    expect(err.message).toMatch(/; its header: .*People row 1 needs a role/);
+  });
+
+  test('OPS-155 · an empty People table is said as (none)', () => {
+    const empty = ledgerText()
+      .replace(/^\| `DanielMalede` .*\n/m, '')
+      .replace(/^\| `DanielBedrack` .*\n/m, '');
+    expect(empty).not.toMatch(/DanielMalede|DanielBedrack/);
+    const err = structureError(empty, 'M02');
+    expect(err.code).toBe('LEDGER_STRUCTURE');
+    expect(err.message).toMatch(/People table names \(none\)/);
+  });
 });
 
 describe('OPS-152 · ledger — picking a slot', () => {
