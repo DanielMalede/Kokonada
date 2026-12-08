@@ -24,7 +24,7 @@ describe('P11 · the closure', () => {
   const files = sources(DIR);
 
   it('finds the page files', () => {
-    expect(files.map((f) => path.basename(f)).sort()).toEqual(['SignInPage.tsx', 'keys.ts', 'route.ts', 'signInModel.ts']);
+    expect(files.map((f) => path.basename(f)).sort()).toEqual(['SignInPage.tsx', 'fakeSignInPort.ts', 'keys.ts', 'route.ts', 'signInModel.ts']);
   });
 
   it.each([

@@ -13,7 +13,7 @@ import { Checkbox, GoogleSignInButton, LegalLinks, ProgressText, ReservedSlot } 
 import { InlineNotice } from '../../../design/v2/components/InlineNotice';
 import { Well } from '../../../design/v2/components/Well';
 import { CATALOG_EN } from '../../../i18n/catalog.en.ts';
-import { createFakeSignInPort, type FakeSignInPort } from '../../../design/lab/pages/P11/fakeSignInPort.ts';
+import { createFakeSignInPort, type FakeSignInPort } from '../fakeSignInPort.ts';
 import { P11_COPY } from '../copy/keys.ts';
 import { SignInPage, type SignInPageProps } from '../SignInPage.tsx';
 
