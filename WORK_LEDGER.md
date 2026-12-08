@@ -81,7 +81,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `docs/arch011-halt-reissue`
 - paths: `docs/design-v2/registry/CMP-008.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/registry/CMP-021.md`, `docs/design-v2/registry/CMP-022.md`, `docs/design-v2/registry/CMP-038.md`, `docs/design-v2/registry/CMP-046.md`, `docs/design-v2/registry/CMP-138.md`, `docs/design-v2/registry/INDEX.md`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #360
 - started: 2026-12-08
 
 ### M03
