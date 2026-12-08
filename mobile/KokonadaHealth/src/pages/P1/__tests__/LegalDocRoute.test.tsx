@@ -56,6 +56,7 @@ describe('P1.legalDoc', () => {
     const source = readSource(file);
     const specs = moduleSpecifiers(source, file);
     expect(specs.filter((s) => /legal\/documents|net\/|socket/.test(s))).toEqual([]);
-    expect(source).not.toMatch(/\bLinking\s*[.,}]/);
+    const code = source.replace(/^\s*\/\/.*$/gm, '');
+    expect(code).not.toMatch(/\bLinking\b/);
   });
 });
