@@ -4,5 +4,11 @@
 // scenes.ts's composeScenes holds them to. It starts empty: the first page lane adds the first scene.
 
 import type { Scene } from '../scenes';
+import { P14_SCENES } from '../pages/P14/scenes';
 
-export const PAGES_SCENES: Readonly<Record<string, Scene>> = {};
+export const PAGES_SCENES: Readonly<Record<string, Scene>> = {
+  'pages.abyss.dark.P14.about': P14_SCENES['pages.abyss.dark.P14.about'],
+  'pages.abyss.light.P14.about': P14_SCENES['pages.abyss.light.P14.about'],
+  'pages.abyss.dark.P14.licences': P14_SCENES['pages.abyss.dark.P14.licences'],
+  'pages.abyss.light.P14.licences': P14_SCENES['pages.abyss.light.P14.licences'],
+};
