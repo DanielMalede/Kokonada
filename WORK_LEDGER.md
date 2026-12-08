@@ -121,13 +121,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-04
 
 ### M07
-- task: `own:v2-g8-lab` (own)
-- title: Design v2 PR-LAB and the G8 lab scenes for the F10 B1 components: LabRoot, the lab's launch-argument direction (RA-48), import-graph exclusion, one scene per control and chrome component, and the emulator capture set (UI-372, UI-411)
-- branch: `feat/v2-g8-lab`
-- paths: `mobile/KokonadaHealth/scripts/lab/importGraph.mjs`, `mobile/KokonadaHealth/src/design/lab/**`, `mobile/KokonadaHealth/android/app/src/lab/java/com/kokonadahealth/lab/DesignLabActivity.kt`, `mobile/KokonadaHealth/scripts/lab/assertLabExcluded.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertLabExcluded.test.ts`, `mobile/KokonadaHealth/scripts/lab/assertPagesBoundary.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertPagesBoundary.test.ts`, `mobile/KokonadaHealth/scripts/jest/__tests__/devPreviewExcluded.test.ts`, `mobile/KokonadaHealth/scripts/jest/__tests__/jestProjects.test.ts`, `mobile/KokonadaHealth/scripts/lab/capture-plans/**`, `mobile/KokonadaHealth/scripts/lab/README.md`, `TASKS.md`, `mobile/KokonadaHealth/scripts/lab/capture.mjs`, `mobile/KokonadaHealth/scripts/lab/lib/protocol.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/capture.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/harnessProtocol.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/captureSession.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.f10Plan.test.ts`
+- task: `own:models-per-dispatch` (own)
+- title: CLAUDE.md § Models: the orchestrator chooses each dispatch's model and effort by task (owner ruling 2026-12-08), class (a)
+- branch: `chore/models-per-dispatch`
+- paths: `CLAUDE.md`, `AGENTS.md`, `docs/ORCHESTRATOR_FABLE.md`, `docs/design-v2/decisions/DEC-205.md`, `docs/design-v2/decisions/DEC-199.md`, `docs/design-v2/DECISIONS.md`, `backend/tests/instructionLayerWaiver.test.js`, `backend/tests/shadow.instructionLayerWaiver.test.js`, `backend/tests/claudeSettings.policy.test.js`, `TASKS.md`, `.claude/agents/architect.md`, `.claude/agents/compliance-auditor.md`, `.claude/agents/coordinator.md`, `.claude/agents/custodian.md`, `.claude/agents/designer.md`, `.claude/agents/developer.md`, `.claude/agents/regulatory-researcher.md`, `.claude/agents/resilience-auditor.md`, `.claude/agents/security-auditor.md`, `.claude/agents/sentinel.md`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-08
 
 ### M08
 - task: `own:spotify-taste-off` (own)
