@@ -23,12 +23,12 @@ jest.mock('react-native-reanimated', () => {
 });
 
 type Node = ReactTestRenderer.ReactTestInstance;
-let backHandlers: Array<() => boolean | null | undefined> = [];
+let backHandlers: Array<(...args: never[]) => boolean | null | undefined> = [];
 
 beforeEach(() => {
   backHandlers = [];
   jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_e, handler) => {
-    backHandlers.push(handler);
+    backHandlers.push(handler as never);
     return { remove: () => { backHandlers = backHandlers.filter((h) => h !== handler); } };
   });
 });
