@@ -54,9 +54,24 @@ describe('capture-plans/f10-b3.json (UI-516), the main phone AVD', () => {
   });
 });
 
-describe.each([['f10-b3-n320.json', '-n320'], ['f10-b3-ls.json', '-ls']])('capture-plans/%s', (file, suffix) => {
-  it(`holds the pair and the Dialog's 260, 330 and 340 bodies at 2.0, both faces and scripts: 20 shots, each id ending ${suffix}`, () => {
-    expect(shotsOf(file).map((s) => s.id).sort()).toEqual(each(NARROW, '2', suffix));
+describe('capture-plans/f10-b3-n320.json', () => {
+  it('holds the pair and the Dialog’s 260, 330 and 340 bodies at 2.0, both faces and scripts: 20 shots, each id ending -n320', () => {
+    expect(shotsOf('f10-b3-n320.json').map((s) => s.id).sort()).toEqual(each(NARROW, '2', '-n320'));
+  });
+});
+
+// D352-8 (the designer's G8 round 1 on #352): G8-5's side-by-side item is "side by side × both faces × 1.0 to 2.0 × LTR
+// and RTL" at the real 560 column, which only the landscape AVD has. So -ls holds k02 and k03 at 1.0, 1.3, 1.5 and 2.0
+// beside the 2.0 set -n320 shares.
+describe('capture-plans/f10-b3-ls.json', () => {
+  it('holds the 2.0 set (20) and k02 and k03 at 1.0, 1.3 and 1.5, and k03 at 2.0 (28 more): 48 shots, each id ending -ls', () => {
+    const want = [...each(NARROW, '2', '-ls'), ...each(['k02', 'k03'], '1', '-ls'), ...each(['k02', 'k03'], '1p3', '-ls'), ...each(['k02', 'k03'], '1p5', '-ls'), ...each(['k03'], '2', '-ls')].sort();
+    expect(shotsOf('f10-b3-ls.json').map((s) => s.id).sort()).toEqual(want);
+  });
+
+  it('so k02 and k03 are each at all four scales there', () => {
+    const ids = shotsOf('f10-b3-ls.json').map((s) => s.id);
+    for (const item of ['k02', 'k03']) for (const scale of ['1', '1p3', '1p5', '2']) expect([item, scale, ids.filter((i) => i.startsWith(`${item}-`) && i.includes(`-${scale}x-`)).length]).toEqual([item, scale, 4]);
   });
 });
 

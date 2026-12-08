@@ -11,7 +11,8 @@ const rows = FILES.flatMap((f) => (JSON.parse(fs.readFileSync(path.join(DIR, f),
 
 describe('shadow: the B2 and B3 plan ids name their device state (RA-5)', () => {
   // f10-b2 184 and f10-b3 172 since #352's round-1 splits (m04b, o04b, k01b, k11b; D352-9, UI-661, D352-3).
-  it('has cases', () => { expect(rows.length).toBe(184 + 172 + 20 + 20 + 18); });
+  // f10-b3-ls 48 since D352-8 (k02 and k03 at all four scales on the landscape AVD).
+  it('has cases', () => { expect(rows.length).toBe(184 + 172 + 20 + 48 + 18); });
   it.each(rows)('%s %s', (_f, id, s) => {
     const suffix = /-(db|lm)$/.exec(id)?.[1] ?? null;
     const want = s.device.powerSave ? 'db' : s.device.animatorScale === 0 ? 'lm' : null;
