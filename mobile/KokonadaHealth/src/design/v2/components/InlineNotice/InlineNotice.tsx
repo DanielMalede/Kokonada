@@ -3,8 +3,8 @@
 // alert role or a live region (the page's Announcer speaks it once, LEDGER §10), and it never takes focus.
 //
 //   · Anatomy: notice.surface inside a notice.border keyline at notice.radius, padded by notice.padding. In it a row: the
-//     notice glyph (icon.s, text.secondary) at the start, top-aligned to the text's first line by the type token and the
-//     window's font scale; notice.iconGap; then the text column at flex 1: the body (ui.body, text.primary, never capped,
+//     notice glyph (icon.s, text.secondary) at the start, centred on the text's first line as the platform lays it out
+//     (FirstLineSlot, D352-1); notice.iconGap; then the text column at flex 1: the body (ui.body, text.primary, never capped,
 //     scaled or ellipsised), and when there are actions, spacing.3 below it, the actions.
 //   · Actions (build note E): zero, one or two, in reading order, and the type takes a link only first. Each is a row at
 //     least target.min (48) tall and wide. A link is ui.body, text.primary, underlined, with the link role; a button (the
@@ -20,10 +20,11 @@
 //   · It mirrors with the page: no side is named and no direction set.
 
 import React, { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions, type LayoutChangeEvent, type TextStyle } from 'react-native';
+import { Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import { useTokens, type Tokens } from '../../tokens/useTokens.ts';
 import { fontFace } from '../../typeface/faces.ts';
-import { glyphOffset, noticeActionLayout } from './actionLayout.ts';
+import { FirstLineSlot } from '../LineStrut/LineStrut.tsx';
+import { noticeActionLayout } from './actionLayout.ts';
 
 /** The scripts the notice's type is set for: the keys of ui.body (LEDGER §5.4). */
 export type NoticeScript = keyof Tokens['base']['type']['ui']['body'];
@@ -63,7 +64,6 @@ const gapOf = (tokens: Tokens) => tokens.base.spacing['5'];
 
 export function InlineNotice({ body, script, selectable = false, actions = [], testID = 'inlineNotice' }: InlineNoticeProps) {
   const tokens = useTokens();
-  const { fontScale } = useWindowDimensions();
   const type = tokens.base.type.ui.body[script];
   const inkOf = (t: { readonly size: number; readonly lineHeight: number; readonly weight: number; readonly tracking: number }): TextStyle => ({
     ...fontFace(tokens.base.type.face.ui, t.weight),
@@ -96,7 +96,7 @@ export function InlineNotice({ body, script, selectable = false, actions = [], t
   const stroke = tokens.base.icon.stroke;
   const mark = tokens.base.glyph;
   const dot = stroke * mark.infoDot;
-  const glyphStyle = { width: icon, height: icon, marginTop: glyphOffset(type.lineHeight, fontScale, icon) };
+  const glyphStyle = { width: icon, height: icon };
   const glyphInk = tokens.color.text.secondary.hex;
 
   return (
@@ -114,6 +114,8 @@ export function InlineNotice({ body, script, selectable = false, actions = [], t
         },
       ]}
     >
+      {/* D352-1: centred on the body's first line as the platform lays it out, never token × font scale. */}
+      <FirstLineSlot role="body" script={script} testID={`${testID}.glyphLine`}>
       <View testID={`${testID}.glyph`} style={glyphStyle} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         <View
           testID={`${testID}.glyph.ring`}
@@ -125,6 +127,7 @@ export function InlineNotice({ body, script, selectable = false, actions = [], t
           <View testID={`${testID}.glyph.bar`} style={{ width: stroke, height: icon * mark.infoBar, marginTop: tokens.base.spacing['1'], backgroundColor: glyphInk }} />
         </View>
       </View>
+      </FirstLineSlot>
       <View testID={`${testID}.column`} style={[styles.column, { marginStart: tokens.direction.notice.iconGap }]}>
         <Text
           testID={`${testID}.body`}

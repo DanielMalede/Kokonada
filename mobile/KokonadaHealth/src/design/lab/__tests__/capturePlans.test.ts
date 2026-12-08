@@ -18,6 +18,8 @@ import { WITNESS_SCENE_FACTS } from '../witness/witnessFrames';
 // SCENES reaches FieldView, whose fieldImage.tsx reads Skia's FilterMode on load: the setup stub lacks it (__fixtures__/skiaHeadless.ts).
 jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
 jest.mock('../f10/googleImages', () => require('./__fixtures__/googleImages').googleImagesFixture());
+// The native insets provider never reports under Jest: a pass-through provider and a fixed top inset (UI-522).
+jest.mock('../f10/stageInsets', () => require('./__fixtures__/stageInsets').stageInsetsFixture());
 
 // B8-5b (the architect's B8 plan, F4 and "Contracts fixed now"): every capture plan in scripts/lab/capture-plans/, whichever
 // exist, is a valid plan whose every shot launches a lab scene with exactly that scene's probes, in arguments the lab
