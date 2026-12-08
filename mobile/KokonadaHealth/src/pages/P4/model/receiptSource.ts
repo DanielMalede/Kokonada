@@ -13,6 +13,7 @@
 
 import type { OnChange, Unsubscribe } from '../../../app/ports/common.ts';
 import type { HealthStatePort } from '../../../app/ports/healthState.ts';
+import type { AttributionLogos } from '../../../design/v2/components/AttributionSlot/AttributionSlot.tsx';
 import type { ReceiptCover, ReceiptSet, ReceiptTrackInput } from './receiptModel.ts';
 
 export interface ReceiptSourceView {
@@ -36,10 +37,11 @@ export interface ReceiptSourcePort {
   openStoreListing(uri: string | null): void;
 }
 
-/** What the composition root passes P4. */
+/** What the composition root passes P4. The logos are the root's Metro assets (AttributionSlot's manifest files). */
 export interface ReceiptPorts {
   readonly source: ReceiptSourcePort;
   readonly healthState: HealthStatePort;
+  readonly spotifyLogos: AttributionLogos;
 }
 
 interface StoreLike<S> {

@@ -86,6 +86,23 @@ export const TRUST_KEY = 'receipt.trust';
 /** Brand words, never translated (LinkBack, AttributionSlot). */
 export const LOCKED = { openApp: 'OPEN SPOTIFY', getApp: 'GET SPOTIFY FREE', spotify: 'Spotify' } as const;
 
+/**
+ * The held budgets (spec §5 "chars · lines EN/HE"): the line count at 1.0 by script; 2.0 holds twice that (UI-433).
+ * `receipt.aim.tempo` and `receipt.aim.tempoBand.*` have no budget in the spec; they hold the basis line's 2/3.
+ */
+export type HeldBudget = { readonly latin: number; readonly hebrew: number };
+const B23: HeldBudget = { latin: 2, hebrew: 3 };
+export const HELD_BUDGET = {
+  basis: B23,
+  why: { latin: 3, hebrew: 5 },
+  confidence: B23,
+  readings: { latin: 3, hebrew: 6 },
+  activityWatch: B23,
+  tempo: B23,
+  tempoBand: B23,
+  trust: { latin: 7, hebrew: 13 },
+} as const satisfies Record<string, HeldBudget>;
+
 /** Every R key the page can render: the route's regulatedKeys. */
 export const REGULATED_KEYS: readonly string[] = [
   ...LEGAL_KEYS,
