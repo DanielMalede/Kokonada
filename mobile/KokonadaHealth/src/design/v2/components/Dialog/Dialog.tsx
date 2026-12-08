@@ -25,7 +25,8 @@
 //     onShow), and again when the Dialog is reopened while the window is still up. Order: title, body, actions.
 //   · Back is only asked of a visible Dialog (#329's RA-14): once closing, the back request does nothing.
 //   · Busy (P5 §0.4, P9 §5 "deleting"): the body and the actions give way to the caller's ProgressText line in place; no
-//     buttons, and back and the scrim are ignored. The bound is the page's (P5 §0.7). When the busy line clears (the
+//     buttons, and back and the scrim are ignored. "In place" (D352-3): the panel holds the height it last had while not
+//     busy (its minHeight while busy), so the centred panel neither shrinks nor moves its title; the hold ends with busy. The bound is the page's (P5 §0.7). When the busy line clears (the
 //     request failed and the page shows the actions again) the Dialog takes one decision again (RA-1), after the same
 //     DIALOG_GUARD_MS guard an open has (RA-11). The page's contract: a decision that succeeds clears busy in the same
 //     render that sets visible to false, or keeps busy until then; it never shows the actions of a finished decision.
@@ -44,6 +45,7 @@ import {
   Text,
   View,
   useWindowDimensions,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
@@ -96,6 +98,8 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
   const [shown, setShown] = useState(false);
   const [focusTick, setFocusTick] = useState(0);
   const [scrolled, setScrolled] = useState(false);
+  // D352-3: the panel's height as last laid out while not busy, held as its minHeight while busy.
+  const [restHeight, setRestHeight] = useState<number | null>(null);
   const [opacity] = useState(() => new Animated.Value(0));
   // A reopen while the window is still up: its onShow will not fire again, so focus is asked for here (in the render that
   // opens it, so the first commit already carries it).
@@ -202,6 +206,11 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
     dismiss.onPress();
   };
   const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => setScrolled(e.nativeEvent.contentOffset.y > 0);
+  const onPanelLayout = (e: LayoutChangeEvent) => {
+    if (isBusy) return;
+    const h = e.nativeEvent.layout.height;
+    setRestHeight((prev) => (prev === h ? prev : h));
+  };
   const space = readerSpace(tokens);
   const hairline = base.topBar.hairline;
 
@@ -229,6 +238,7 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
         </Pressable>
         <View
           testID={`${testID}.panel`}
+          onLayout={onPanelLayout}
           style={[
             styles.panel,
             {
@@ -240,6 +250,7 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
               borderRadius: direction.dialog.radius,
               padding: base.spacing['7'],
             },
+            isBusy && restHeight !== null ? { minHeight: restHeight } : undefined,
           ]}
         >
           <Text ref={titleNode} testID={`${testID}.title`} accessibilityRole="header" style={[styles.start, textStyle(tokens, 'title', script, 'primary')]}>
@@ -257,7 +268,15 @@ export function Dialog({ visible, title, body, confirm, dismiss, destructive = f
             </View>
           ) : (
             <>
-              <ScrollView testID={`${testID}.body`} persistentScrollbar onScroll={onScroll} scrollEventThrottle={16} style={styles.body}>
+              <ScrollView
+                testID={`${testID}.body`}
+                persistentScrollbar
+                onScroll={onScroll}
+                scrollEventThrottle={16}
+                style={styles.body}
+                // D352-2: the always-on scrollbar draws on the end edge; the body keeps a spacing.3 gutter there.
+                contentContainerStyle={{ paddingEnd: base.spacing['3'] }}
+              >
                 {body.map((paragraph, i) => (
                   <Text
                     key={i}

@@ -33,6 +33,8 @@ export const F10_ITEMS = [
   { id: 'h13', component: 'EmotionListSheet' },
   { id: 'h14', component: 'GoogleSignInButton' },
   { id: 'h15', component: 'AppleSignInSlot' },
+  // D335-2 (the designer's G8 round 1 of #345): H13's four-item state, its own scene because two sheets cannot both be up.
+  { id: 'h16', component: 'EmotionListSheet', title: 'H13 · EmotionListSheet · 4 items (D335-2)' },
 ] as const;
 export type F10Item = (typeof F10_ITEMS)[number]['id'];
 
@@ -41,12 +43,11 @@ export const F10_SCRIPTS = ['latin', 'hebrew'] as const;
 export type F10Script = (typeof F10_SCRIPTS)[number];
 
 /**
- * The items whose components #334 (the designer's rulings of 2026-12-01) changes, or that compose one it changes: Button
- * (C02; inside ErrorState H07 and ConnectionBanner H05), ReservedSlot (C09; inside AiDisclosure H10), ProgressText (C10;
- * inside ConnectionBanner), ConnectionBanner, StatusMark (H06), PagerDots (H11), Sheet (H12; inside EmotionListSheet H13).
- * A capture of these before #334 lands is pre-#334 and owed again after it.
+ * The items still drawn before #334 (the designer's rulings of 2026-12-01). #334 landed (21a2a39) and the scenes draw its
+ * states (UI-482): the text Button at 48 and 56, ProgressText's reserved line and inline mode, ReservedSlot's lines2x,
+ * every StatusMark kind and the banner's action row. None is left, so every capture from this lab is current.
  */
-export const F10_PRE_334: readonly F10Item[] = ['c02', 'c09', 'c10', 'h05', 'h06', 'h07', 'h10', 'h11', 'h12', 'h13'];
+export const F10_PRE_334: readonly F10Item[] = [];
 
 export const f10SceneId = (face: Face, item: F10Item, script: F10Script) => `f10.${FIELD_DIRECTION}.${face}.${item}.${script}`;
 

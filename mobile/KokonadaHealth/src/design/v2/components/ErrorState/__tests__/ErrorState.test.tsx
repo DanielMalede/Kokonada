@@ -115,3 +115,15 @@ describe('ErrorState', () => {
     view.unmount();
   });
 });
+
+// UI-new3 (the designer's G8 round 1 of #345, H07): Close is centred under the centred stack, through the text Button's own
+// align, since a parent's alignItems never moves a child that sets its own alignSelf.
+describe('ErrorState: Close is centred (UI-new3)', () => {
+  it('passes align center to the text Button', () => {
+    const view = mount({ ...TAB, close: { label: 'CLOSE', onPress: () => undefined } });
+    const close = view.r.root.find((n) => !isHost(n) && n.props.testID === 'errorState.close' && n.props.variant === 'text');
+    expect(close.props.align).toBe('center');
+    expect(flat(view.byId('.close.box')).alignSelf).toBe('center');
+    view.unmount();
+  });
+});

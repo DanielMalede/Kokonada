@@ -20,8 +20,8 @@ type Shot = { id: string; scene: string; args: Record<string, string>; device: {
 const DIR = path.resolve(__dirname, '../../../../scripts/lab/capture-plans');
 const load = (f: string) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
 const shotsOf = (f: string) => (load(f) as { shots: Shot[] }).shots;
-const SCENE = /^f10b3\.abyss\.(dark|light)\.(k\d\d)\.(latin|hebrew)$/;
-const ID = /^(k\d\d)-([dl])-(en|he)-(\d(?:p\d)?)x(-db|-lm|-n320|-ls|-a30|-a34|-a36)?$/;
+const SCENE = /^f10b3\.abyss\.(dark|light)\.(k\d\d[a-z]?)\.(latin|hebrew)$/;
+const ID = /^(k\d\d[a-z]?)-([dl])-(en|he)-(\d(?:p\d)?)x(-db|-lm|-n320|-ls|-a30|-a34|-a36)?$/;
 const ITEMS = F10B3_ITEMS.map((i) => i.id);
 const each = (items: readonly string[], scale: string, suffix = '', faces = ['d', 'l'], scripts = ['en', 'he']) =>
   items.flatMap((i) => faces.flatMap((f) => scripts.map((sc) => `${i}-${f}-${sc}-${scale}x${suffix}`))).sort();
@@ -32,10 +32,13 @@ describe('capture-plans/f10-b3.json (UI-516), the main phone AVD', () => {
   const shots = shotsOf('f10-b3.json');
   const ids = (pred: (s: Shot) => boolean) => shots.filter(pred).map((s) => s.id).sort();
 
-  it('holds 148 shots: 120 at 1.0 and 2.0, 12 at 1.3 and 12 at 1.5 for the pair, and 4 at the other tiers', () => {
-    expect(shots).toHaveLength(148);
-    expect(ids((s) => s.device.fontScale === 1.3)).toEqual(each(['k01', 'k02', 'k03'], '1p3'));
-    expect(ids((s) => s.device.fontScale === 1.5)).toEqual(each(['k01', 'k02', 'k03'], '1p5'));
+  // UI-661 and D352-9: k01's Decline-long pair is its own item, k01b, at 1.0, 1.3, 1.5 and 2.0; D352-3: k11b opens the
+  // Dialog not busy and then goes busy, at 1.0 and 2.0.
+  it('holds 172 shots: 136 at 1.0 and 2.0 (k01b and k11b among them), 16 at 1.3 and 16 at 1.5 for the pair, and 4 at the other tiers', () => {
+    expect(ITEMS).toEqual(expect.arrayContaining(['k01b', 'k11b']));
+    expect(shots).toHaveLength(172);
+    expect(ids((s) => s.device.fontScale === 1.3)).toEqual(each(['k01', 'k01b', 'k02', 'k03'], '1p3'));
+    expect(ids((s) => s.device.fontScale === 1.5)).toEqual(each(['k01', 'k01b', 'k02', 'k03'], '1p5'));
     expect(ids((s) => s.device.fontScale === 2)).toEqual(each(ITEMS, '2'));
   });
 
@@ -51,9 +54,24 @@ describe('capture-plans/f10-b3.json (UI-516), the main phone AVD', () => {
   });
 });
 
-describe.each([['f10-b3-n320.json', '-n320'], ['f10-b3-ls.json', '-ls']])('capture-plans/%s', (file, suffix) => {
-  it(`holds the pair and the Dialog's 260, 330 and 340 bodies at 2.0, both faces and scripts: 20 shots, each id ending ${suffix}`, () => {
-    expect(shotsOf(file).map((s) => s.id).sort()).toEqual(each(NARROW, '2', suffix));
+describe('capture-plans/f10-b3-n320.json', () => {
+  it('holds the pair and the Dialog’s 260, 330 and 340 bodies at 2.0, both faces and scripts: 20 shots, each id ending -n320', () => {
+    expect(shotsOf('f10-b3-n320.json').map((s) => s.id).sort()).toEqual(each(NARROW, '2', '-n320'));
+  });
+});
+
+// D352-8 (the designer's G8 round 1 on #352): G8-5's side-by-side item is "side by side × both faces × 1.0 to 2.0 × LTR
+// and RTL" at the real 560 column, which only the landscape AVD has. So -ls holds k02 and k03 at 1.0, 1.3, 1.5 and 2.0
+// beside the 2.0 set -n320 shares.
+describe('capture-plans/f10-b3-ls.json', () => {
+  it('holds the 2.0 set (20) and k02 and k03 at 1.0, 1.3 and 1.5, and k03 at 2.0 (28 more): 48 shots, each id ending -ls', () => {
+    const want = [...each(NARROW, '2', '-ls'), ...each(['k02', 'k03'], '1', '-ls'), ...each(['k02', 'k03'], '1p3', '-ls'), ...each(['k02', 'k03'], '1p5', '-ls'), ...each(['k03'], '2', '-ls')].sort();
+    expect(shotsOf('f10-b3-ls.json').map((s) => s.id).sort()).toEqual(want);
+  });
+
+  it('so k02 and k03 are each at all four scales there', () => {
+    const ids = shotsOf('f10-b3-ls.json').map((s) => s.id);
+    for (const item of ['k02', 'k03']) for (const scale of ['1', '1p3', '1p5', '2']) expect([item, scale, ids.filter((i) => i.startsWith(`${item}-`) && i.includes(`-${scale}x-`)).length]).toEqual([item, scale, 4]);
   });
 });
 

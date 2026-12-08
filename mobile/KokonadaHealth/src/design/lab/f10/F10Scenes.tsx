@@ -10,16 +10,19 @@ import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
   AiDisclosure, Announcer, AppleSignInSlot, Avatar, Button, Checkbox, ConnectionBanner, EmotionListSheet, ErrorState,
-  GoogleSignInButton, Heading, Icon, IconButton, LegalLinks, Link, NavBar, NavItem, PagerDots, ProgressText, ReservedSlot,
-  ScreenFrame, Sheet, StatusMark, Text, TextField, TopBar, VoiceText,
+  GoogleSignInButton, Heading, Icon, IconButton, LabModeProvider, LegalLinks, Link, NavBar, NavItem, PagerDots, ProgressText,
+  ReservedSlot, ScreenFrame, Sheet, StatusMark, Text, TextField, TopBar, VoiceText,
   type IconName, type IconSize, type IconTone, type NavTab, type TypeRole,
 } from '../../v2/components';
+import type { StatusMarkKind } from '../../v2/components/StatusMark/StatusMark';
 import { BASE, DIRECTIONS } from '../../v2/tokens/tokens.generated';
 import type { F10Item, F10Script } from './f10Ids';
 import { GOOGLE_IMAGES } from './googleImages';
 import { StateLabel, type F10BodyProps } from './F10Stage';
 
 const NOOP = () => {};
+/** A press the emulator proof must see (RA-9): a logcat line the harness never reads as a lab line. */
+const labPress = (id: string) => () => console.log(`F10_PRESS ${id}`);
 
 /** The lab's own words, by script. */
 const W: Readonly<Record<F10Script, Readonly<Record<string, string>>>> = {
@@ -33,8 +36,8 @@ const W: Readonly<Record<F10Script, Readonly<Record<string, string>>>> = {
     profile: 'Your profile', down: 'No connection', downBody: 'The sample server cannot be reached right now.', retry: 'Try again',
     reconnecting: 'Reconnecting', back2: 'Back online', error: 'Something went wrong in this sample', privacy: 'Privacy policy',
     terms: 'Terms of use', legalHint: 'Opens the document', voice: 'Place a point where you are', step: 'Step', sheetTitle: 'Choose a feeling',
-    feel1: 'Calm', feel2: 'Tense', feel3: 'Bright', feel4: 'Low', feel5: 'Restless', feel6: 'Steady', feel7: 'Warm', feel8: 'Heavy',
-    google: 'Sign in with Google', reserved: 'RESERVED · not final', sheetBody: 'Sheet content in the lab\'s own words. It scrolls when it is longer than the panel.',
+    row: 'Sample row', rowLong: 'a longer entry that wraps at the largest text size',
+    google: 'Sign in with Google', inline: 'Reconnecting, inline', reserved: 'RESERVED · not final', sheetBody: 'Sheet content in the lab\'s own words. It scrolls when it is longer than the panel.',
     pseudo: 'Pseudo text at the budget: this line stands in for the held sentence and runs to the length the spec allows for it, no more.',
   },
   hebrew: {
@@ -47,8 +50,8 @@ const W: Readonly<Record<F10Script, Readonly<Record<string, string>>>> = {
     profile: 'הפרופיל שלך', down: 'אין חיבור', downBody: 'אי אפשר להגיע לשרת לדוגמה כרגע.', retry: 'ניסיון נוסף',
     reconnecting: 'מתחבר מחדש', back2: 'החיבור חזר', error: 'משהו השתבש בדוגמה הזו', privacy: 'מדיניות הפרטיות',
     terms: 'תנאי השימוש', legalHint: 'פותח את המסמך', voice: 'הניחו נקודה איפה שאתם', step: 'שלב', sheetTitle: 'בחירת תחושה',
-    feel1: 'רגוע', feel2: 'מתוח', feel3: 'מואר', feel4: 'נמוך', feel5: 'חסר מנוחה', feel6: 'יציב', feel7: 'חם', feel8: 'כבד',
-    google: 'Sign in with Google', reserved: 'RESERVED · not final', sheetBody: 'תוכן הגיליון במילים של המעבדה. הוא נגלל כשהוא ארוך מהלוח.',
+    row: 'שורה לדוגמה', rowLong: 'רשומה ארוכה יותר שנשברת בגודל הטקסט הגדול ביותר',
+    google: 'כניסה לדוגמה עם Google', inline: 'מתחבר מחדש, בשורה', reserved: 'RESERVED · not final', sheetBody: 'תוכן הגיליון במילים של המעבדה. הוא נגלל כשהוא ארוך מהלוח.',
     pseudo: 'טקסט מדומה בתקציב: השורה הזו עומדת במקום המשפט המוחזק ומגיעה לאורך שהמפרט מתיר לו, לא יותר מזה בכלל.',
   },
 };
@@ -92,8 +95,12 @@ function C02({ script, tier }: F10BodyProps) {
       <Button label={w.go} variant="ink" script={script} tier={tier} onPress={NOOP} busy />
       <StateLabel>secondary · idle</StateLabel>
       <Button label={w.more} variant="secondary" script={script} tier={tier} onPress={NOOP} />
-      <StateLabel>text · idle</StateLabel>
-      <Button label={w.skip} variant="text" script={script} tier={tier} onPress={NOOP} />
+      <StateLabel>text · ui.label · height 48 (target)</StateLabel>
+      <Button label={w.skip} variant="text" script={script} tier={tier} onPress={NOOP} testID="f10.c02.text48" />
+      <StateLabel>text · ui.label · height 56 (cta)</StateLabel>
+      <Button label={w.skip} variant="text" height="cta" script={script} tier={tier} onPress={NOOP} testID="f10.c02.text56" />
+      <StateLabel>text · align center</StateLabel>
+      <Button label={w.close} variant="text" align="center" script={script} tier={tier} onPress={NOOP} testID="f10.c02.textCentre" />
       <StateLabel>ink · long label</StateLabel>
       <Button label={w.long} variant="ink" script={script} tier={tier} onPress={NOOP} />
     </>
@@ -195,28 +202,47 @@ function C08({ script, tier }: F10BodyProps) {
   );
 }
 
+// The held body slot with pseudo-text over it (UI-482): the budget's words drawn on the slot's own top, so a capture at
+// font 1.0, 1.5 and 2.0 shows whether the held lines hold them. The words overflow the outline rather than clip, so a
+// slot too short shows. The legal slot below keeps its outline and tag clear.
 function C09({ script }: F10BodyProps) {
   const w = W[script];
   return (
     <>
       <StateLabel>reservedPlace · lab on</StateLabel>
       <ReservedSlot kind="reservedPlace" id="f10.place" tag={w.reserved} minHeight={BASE.spacing['10']} testID="f10.c09.place" />
-      <StateLabel>heldCopy · body · 3 lines, 6 at 2.0</StateLabel>
-      <ReservedSlot kind="heldCopy" id="f10.held.body" tag={w.reserved} role="body" script={script} lines={3} lines2x={6} testID="f10.c09.heldBody" />
+      <StateLabel>reservedPlace · lab off (no space, 0 × 0)</StateLabel>
+      <LabModeProvider value={false}>
+        <ReservedSlot kind="reservedPlace" id="f10.placeOff" tag={w.reserved} minHeight={BASE.spacing['10']} testID="f10.c09.labOff" />
+      </LabModeProvider>
+      <StateLabel>heldCopy · body · 3 lines, 6 at 2.0 · pseudo-text over it</StateLabel>
+      <View>
+        <ReservedSlot kind="heldCopy" id="f10.held.body" role="body" script={script} lines={3} lines2x={6} testID="f10.c09.heldBody" />
+        <View style={styles.over} pointerEvents="none">
+          <Text role="body" script={script} testID="f10.c09.pseudo">{w.pseudo}</Text>
+        </View>
+      </View>
       <StateLabel>heldCopy · legal · 4 lines, 8 at 2.0</StateLabel>
       <ReservedSlot kind="heldCopy" id="f10.held.legal" tag={w.reserved} role="legal" script={script} lines={4} lines2x={8} testID="f10.c09.heldLegal" />
     </>
   );
 }
 
-function C10({ script, tier }: F10BodyProps) {
+// The reserved line: the outline is the lab's, drawn around the inline ProgressText, so its box (the line the delayed ones
+// hold from mount at opacity 0) shows in a still frame. The 400 ms before the delayed words show is a filmstrip (UI-485).
+function C10({ face, script, tier }: F10BodyProps) {
   const w = W[script];
+  const line = DIRECTIONS.abyss.color[face].line.control.hex;
   return (
     <>
       <StateLabel>centre</StateLabel>
       <ProgressText label={w.progress} script={script} tier={tier} testID="f10.c10.centre" />
       <StateLabel>start</StateLabel>
       <ProgressText label={w.progress2} script={script} tier={tier} align="start" testID="f10.c10.start" />
+      <StateLabel>inline · start (no delay, no fade)</StateLabel>
+      <View testID="f10.c10.reserved" style={[styles.outline, { borderColor: line }]}>
+        <ProgressText label={w.inline} script={script} tier={tier} align="start" inline testID="f10.c10.inline" />
+      </View>
     </>
   );
 }
@@ -232,12 +258,12 @@ function C11({ script }: F10BodyProps) {
   );
 }
 
-function C12({ script, tier }: F10BodyProps) {
+function C12({ script, tier, bottomInset }: F10BodyProps) {
   const w = W[script];
   return (
     <View style={styles.fill}>
       <ScreenFrame
-        insets={{ top: 0, bottom: BASE.spacing['5'] }}
+        insets={{ top: 0, bottom: bottomInset }}
         footer={<Button label={w.go} variant="ink" script={script} tier={tier} onPress={NOOP} />}
         testID="f10.c12.frame"
       >
@@ -314,7 +340,7 @@ function H05({ script, tier }: F10BodyProps) {
   return (
     <>
       <StateLabel>down</StateLabel>
-      <ConnectionBanner state="down" title={w.down} body={w.downBody} retry={{ label: w.retry, onPress: NOOP }} script={script} tier={tier} />
+      <ConnectionBanner state="down" title={w.down} body={w.downBody} retry={{ label: w.retry, onPress: labPress('h05.retry') }} script={script} tier={tier} />
       <StateLabel>reconnecting</StateLabel>
       <ConnectionBanner state="reconnecting" label={w.reconnecting} script={script} tier={tier} />
       <StateLabel>backOnline</StateLabel>
@@ -322,6 +348,8 @@ function H05({ script, tier }: F10BodyProps) {
     </>
   );
 }
+
+const KINDS: readonly StatusMarkKind[] = ['notice', 'done', 'off', 'unavailable'];
 
 function H06({ script }: F10BodyProps) {
   const w = W[script];
@@ -339,6 +367,10 @@ function H06({ script }: F10BodyProps) {
       ))}
       <StateLabel>s · primary</StateLabel>
       <StatusMark kind="notice" size="s" tone="primary" />
+      <StateLabel>s · secondary</StateLabel>
+      <StatusMark kind="notice" size="s" testID="f10.h06.secondary" />
+      <StateLabel>kind · notice · done · off · unavailable (s)</StateLabel>
+      <Row>{KINDS.map((kind) => <StatusMark key={kind} kind={kind} size="s" testID={`f10.h06.${kind}`} />)}</Row>
     </>
   );
 }
@@ -407,12 +439,12 @@ function H11({ script, tier }: F10BodyProps) {
   );
 }
 
-function H12({ script, tier }: F10BodyProps) {
+function H12({ script, tier, bottomInset }: F10BodyProps) {
   const w = W[script];
   return (
     <>
       <Text role="body" script={script}>{w.body}</Text>
-      <Sheet visible onClose={NOOP} tier={tier} testID="f10.h12.sheet">
+      <Sheet visible onClose={NOOP} tier={tier} bottomInset={bottomInset} testID="f10.h12.sheet">
         <Heading script={script}>{w.title}</Heading>
         <Text role="body" script={script}>{w.sheetBody}</Text>
         <Button label={w.close} variant="text" script={script} tier={tier} onPress={NOOP} />
@@ -421,14 +453,28 @@ function H12({ script, tier }: F10BodyProps) {
   );
 }
 
-function H13({ script, tier }: F10BodyProps) {
+function H13({ script, tier, bottomInset }: F10BodyProps) {
+  return <EmotionList script={script} tier={tier} bottomInset={bottomInset} count={8} />;
+}
+
+// D335-2: H13's four-item state, the panel shrunk to a short list.
+function H16({ script, tier, bottomInset }: F10BodyProps) {
+  return <EmotionList script={script} tier={tier} bottomInset={bottomInset} count={4} />;
+}
+
+function EmotionList({ script, tier, bottomInset, count }: Omit<F10BodyProps, 'face'> & { readonly count: 4 | 8 }) {
   const w = W[script];
-  const keys = ['feel1', 'feel2', 'feel3', 'feel4', 'feel5', 'feel6', 'feel7', 'feel8'];
-  const items = keys.map((key, i) => ({ key, label: w[key], point: { x: Math.cos(i) * 0.5, y: Math.sin(i) * 0.5 } }));
+  // Neutral placeholders, never affect words (D335-1): the list's words are the page's. In the eight-item list the last
+  // one wraps at 2.0.
+  const items = [1, 2, 3, 4, 5, 6, 7, 8].slice(0, count).map((n, i) => ({
+    key: `row${n}`,
+    label: n === 8 ? `${w.row} ${n}, ${w.rowLong}` : `${w.row} ${n}`,
+    point: { x: Math.cos(i) * 0.5, y: Math.sin(i) * 0.5 },
+  }));
   return (
     <>
       <Text role="body" script={script}>{w.body}</Text>
-      <EmotionListSheet visible title={w.sheetTitle} closeLabel={w.close} items={items} onPlace={NOOP} onClose={NOOP} script={script} tier={tier} />
+      <EmotionListSheet visible title={w.sheetTitle} closeLabel={w.close} items={items} onPlace={NOOP} onClose={NOOP} script={script} tier={tier} bottomInset={bottomInset} />
     </>
   );
 }
@@ -458,7 +504,7 @@ function H15({ script }: F10BodyProps) {
 export const F10_BODIES: Readonly<Record<F10Item, (p: F10BodyProps) => React.ReactNode>> = {
   c01: C01, c02: C02, c03: C03, c04: C04, c05: C05, c06: C06, c07: C07, c08: C08, c09: C09, c10: C10, c11: C11, c12: C12,
   h01: H01, h02: H02, h03: H03, h04: H04, h05: H05, h06: H06, h07: H07, h08: H08, h09: H09, h10: H10, h11: H11, h12: H12,
-  h13: H13, h14: H14, h15: H15,
+  h13: H13, h14: H14, h15: H15, h16: H16,
 };
 
 const styles = StyleSheet.create({
@@ -467,4 +513,6 @@ const styles = StyleSheet.create({
   panel: { paddingHorizontal: BASE.spacing['3'], paddingBottom: BASE.spacing['3'], marginTop: BASE.spacing['3'] },
   markRow: { flexDirection: 'row', alignItems: 'flex-start', gap: BASE.spacing['3'] },
   markText: { flex: 1 },
+  over: { position: 'absolute', top: 0, start: 0, end: 0 },
+  outline: { borderWidth: DIRECTIONS.abyss.button.keyline, borderStyle: 'dashed' },
 });
