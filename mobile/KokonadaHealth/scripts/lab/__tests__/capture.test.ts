@@ -56,6 +56,7 @@ class LabDevice extends FakeDevice {
       return [
         `      InsetsSource id=1 type=statusBars frame=[0,0][${width},${statusBar}] visible=true mFlags=[]`,
         `      InsetsSource id=2 type=navigationBars frame=[0,${height - navBar}][${width},${height}] visible=true mFlags=[]`,
+        this.focusLines(),
       ].join('\n');
     }
     if (args[0] === 'rm' && args[1] === '-f') { this.commands.push(args.join(' ')); this.files.delete(args[2]); return ''; }
@@ -1861,5 +1862,40 @@ describe('UI-483: the stage fills the screen (edge to edge) or the app region be
     ['half the width', ready(540, 2400), api34],
   ])('%s: refused, naming both sizes it may be', (_label, r, region) => {
     expect(stageProblem(r, screenRect, region)).toMatch(/is not the app window 0,0 1080x2400 nor the app region 0,0 1080x22\d\d within 1 px/);
+  });
+});
+
+// #345 round 2 (A7 at 02cdc5b): 25 frames showed "System UI isn't responding" over the scene and their run passed. The
+// window manager's focus is read after the settle pair, before the frame is accepted: a frame is the lab's only while the
+// lab activity is the focused app and the focused window is the lab's.
+describe('the focused window (A7 false green)', () => {
+  it('a system dialog focused over the scene refuses the shot: no row, no frame, and the device restored', async () => {
+    const w = world();
+    w.device.focusOverlay = 'Application Not Responding: com.android.systemui';
+    await expect(w.run()).rejects.toThrow(/focused window is Application Not Responding: com\.android\.systemui, not the lab/);
+    const manifest = JSON.parse(fs.readFileSync(path.join(w.outDir, 'manifest.json'), 'utf8'));
+    expect(manifest.outcome).toBe('failed');
+    expect(manifest.rows).toEqual([]);
+    expect(fs.readdirSync(w.outDir).filter((f) => /^smoke-[a-z]+\.\d\.png$/.test(f))).toEqual([]);
+    expect(w.device.state()).toEqual(w.before);
+  });
+
+  it('reads the focus after the settle pair: a dialog that appears between the grabs is caught', async () => {
+    const w = world();
+    let grabbed = 0;
+    const grab = w.device.execOut.bind(w.device);
+    w.device.execOut = async (args: string[]) => {
+      const frame = await grab(args);
+      if ((grabbed += 1) === 2) w.device.focusOverlay = 'Application Not Responding: com.android.systemui';
+      return frame;
+    };
+    await expect(w.run()).rejects.toThrow(/focused window is Application Not Responding/);
+  });
+
+  it('the lab activity focused (the fake focuses what am start launched) passes as before', async () => {
+    const w = world();
+    const { manifest } = await w.run();
+    expect(manifest.outcome).toBe('passed');
+    expect(w.device.commands.filter((c) => c === 'dumpsys window').length).toBeGreaterThanOrEqual(manifest.rows.length);
   });
 });
