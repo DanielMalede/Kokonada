@@ -528,7 +528,53 @@ function prominenceOf(entry, region) {
   return 'normal';
 }
 
+/**
+ * C-P4-1 (B2 P4 charter §2): each state's OPAQUE explain key, the `whyKey` a receipt carries so the
+ * app can look up its own music-only line (`receipt.why.<key>`) in a closed Map. Opaque on purpose:
+ * the key names no state (HITL H6, the tone, never the name) and is a short lowercase token both app
+ * parsers keep. Written out rather than derived from the table's order, so a reordered or inserted
+ * state can never silently move another state's key; a state without a key fails at load.
+ */
+const EXPLAIN_KEYS = Object.freeze({
+  'deep-rest': 'why01',
+  meditative: 'why02',
+  'resting-content': 'why03',
+  'drowsy-low-battery': 'why04',
+  'post-exertion-recovery': 'why05',
+  'sleep-onset-wind-down': 'why06',
+  'acute-stress': 'why07',
+  'simmering-tension': 'why08',
+  'anxious-restless': 'why09',
+  'overload-needs-downshift': 'why10',
+  'recovering-from-stress': 'why11',
+  'deep-focus': 'why12',
+  'light-focus': 'why13',
+  'creative-flow': 'why14',
+  'mental-fatigue': 'why15',
+  'restless-distracted': 'why16',
+  warmup: 'why17',
+  'steady-cardio': 'why18',
+  'peak-effort': 'why19',
+  intervals: 'why20',
+  cooldown: 'why21',
+  'obligated-workout-low-recovery': 'why22',
+  'casual-walk': 'why23',
+  'commute-active': 'why24',
+  'morning-activation': 'why25',
+  'morning-sluggish': 'why26',
+  'afternoon-dip': 'why27',
+  'evening-unwind': 'why28',
+  'night-owl-alert': 'why29',
+  'pre-sleep': 'why30',
+  'energized-positive': 'why31',
+  'low-mood-low-energy': 'why32',
+  'tense-but-positive': 'why33',
+  'neutral-baseline': 'why34',
+});
+
 function buildState(entry) {
+  const key = Object.prototype.hasOwnProperty.call(EXPLAIN_KEYS, entry.id) ? EXPLAIN_KEYS[entry.id] : null;
+  if (!key) throw new Error(`stateTaxonomy: state ${entry.id} has no explain key`);
   const region = solveRegion(entry.axes);
   const prominence = prominenceOf(entry, region);
   const enterThreshold = round4((ENTER_PRIOR_MULTIPLE[prominence] / TABLE.length));
@@ -553,7 +599,7 @@ function buildState(entry) {
       textureBias: Object.freeze({ acousticness, instrumentalness }),
       trajectoryArchetype,
     }),
-    explainTemplate: Object.freeze({ text, claims: Object.freeze([...claims]) }),
+    explainTemplate: Object.freeze({ key, text, claims: Object.freeze([...claims]) }),
   });
 }
 
