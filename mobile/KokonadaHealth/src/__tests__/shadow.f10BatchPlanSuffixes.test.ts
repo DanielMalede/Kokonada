@@ -10,7 +10,8 @@ const FILES = ['f10-b2.json', 'f10-b3.json', 'f10-b3-n320.json', 'f10-b3-ls.json
 const rows = FILES.flatMap((f) => (JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8')) as { shots: Shot[] }).shots.map((s) => [f, s.id, s] as const));
 
 describe('shadow: the B2 and B3 plan ids name their device state (RA-5)', () => {
-  it('has cases', () => { expect(rows.length).toBe(168 + 148 + 20 + 20 + 18); });
+  // f10-b2 184 and f10-b3 172 since #352's round-1 splits (m04b, o04b, k01b, k11b; D352-9, UI-661, D352-3).
+  it('has cases', () => { expect(rows.length).toBe(184 + 172 + 20 + 20 + 18); });
   it.each(rows)('%s %s', (_f, id, s) => {
     const suffix = /-(db|lm)$/.exec(id)?.[1] ?? null;
     const want = s.device.powerSave ? 'db' : s.device.animatorScale === 0 ? 'lm' : null;
