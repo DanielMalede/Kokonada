@@ -1,0 +1,1 @@
+| דף `P7` | גוף (הדופק) | הנתיב `/api/pulse/state`, השדות `affect` ו-`morning`, וקודי תצוגה | דגם `Garmin` ליד הערך, `Body Battery™`, מקור `Health Connect`, בלי תוויות קליניות, ושעון `30` הימים של `Garmin` |

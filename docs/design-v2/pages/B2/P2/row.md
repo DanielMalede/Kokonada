@@ -1,0 +1,1 @@
+| דף `P2` | סשן: בחירה וג'נסיס | עד `3` נגיעות, `screenToCircumplex`, האירועים `emotion_update`, `request_playlist`, `live_mode`, `biometric_ack` ו-`recalibration_*`, ומצבי `Spotify`: לא מותקן, בלי `Premium`, מכשיר אחר פעיל, ניתוק | גילוי `AI` בחלק העליון, ויזואליה של דופק רק אחרי הסכמה, בלי טענות יעילות, בלי צליל, ורשימה חלופית ללוח |
