@@ -317,6 +317,10 @@ const SURFACES = [
   // G8 for B2 and B3 (UI-451, UI-516): the batch component scenes, as B1's.
   { prefix: 'f10b2.', status: undefined, drawn: 'without the field' },
   { prefix: 'f10b3.', status: undefined, drawn: 'without the field' },
+  // The page scenes (test build, own:v2-test-build): the pages that draw the field (P2 session, P10 onboarding: route
+  // field true) must say ready; every other page scene draws no field.
+  ...['dark', 'light'].flatMap((face) => ['P2', 'P10'].map((page) => ({ prefix: `pages.abyss.${face}.${page}.`, status: 'ready', drawn: 'by the field shader under the page, never its fallback' }))),
+  { prefix: 'pages.', status: undefined, drawn: 'without the field' },
   { prefix: 'smoke', whole: true, status: undefined, drawn: 'without the field' },
 ];
 

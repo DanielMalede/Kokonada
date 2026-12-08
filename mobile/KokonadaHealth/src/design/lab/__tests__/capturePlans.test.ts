@@ -223,7 +223,9 @@ describe('the plans and the harness, against the lab', () => {
   });
 
   // F10 G8: the fonts scenes draw no field, as smoke does; nor do the F10 parts scenes (LF3).
-  const FIELDLESS = (id: string) => id === 'smoke' || id.startsWith('fonts.') || id.startsWith('parts.') || id.startsWith('f10.') || /^f10b[23]\./.test(id);
+  // The page scenes (test build) draw no field, except the pages whose route draws one (P2, P10).
+  const FIELDED_PAGE = /^pages\.abyss\.(dark|light)\.(P2|P10)\./;
+  const FIELDLESS = (id: string) => id === 'smoke' || id.startsWith('fonts.') || id.startsWith('parts.') || id.startsWith('f10.') || /^f10b[23]\./.test(id) || (id.startsWith('pages.') && !FIELDED_PAGE.test(id));
 
   it('every lab scene has a surface rule: a field scene is the field shader\'s, a fallback scene the fallback\'s, smoke, the fonts and the parts scenes nobody\'s', () => {
     for (const id of Object.keys(SCENES)) {
