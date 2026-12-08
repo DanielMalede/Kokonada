@@ -23,7 +23,11 @@ jest.mock('../src/app/AppRoot', () => {
   };
 });
 
+jest.mock('../src/app/testBuildComposition', () => ({ composeTestBuild: function composeTestBuild() { return {}; } }));
+
 import App from '../App';
+import { TEST_BUILD } from '../src/app/testBuild';
+import { composeTestBuild } from '../src/app/testBuildComposition';
 
 test('App mounts exactly one AppRoot', async () => {
   let tree!: ReactTestRenderer.ReactTestRenderer;
@@ -37,4 +41,15 @@ test('App.tsx imports the composition root, never v1 AppFlow', () => {
   const src = fs.readFileSync(path.join(__dirname, '..', 'App.tsx'), 'utf8');
   expect(src).toMatch(/from '\.\/src\/app\/AppRoot'/);
   expect(src).not.toMatch(/AppFlow'/);
+});
+
+test('under TEST_BUILD (on, on this branch only) App composes the test build; off, AppRoot gets no compose', async () => {
+  expect(TEST_BUILD).toBe(true);
+  mounts.length = 0;
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<App />); });
+  await ReactTestRenderer.act(async () => { tree.unmount(); });
+  expect((mounts[0] as { compose?: unknown }).compose).toBe(composeTestBuild);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'App.tsx'), 'utf8');
+  expect(src).toMatch(/compose=\{TEST_BUILD \? composeTestBuild : undefined\}/);
 });
