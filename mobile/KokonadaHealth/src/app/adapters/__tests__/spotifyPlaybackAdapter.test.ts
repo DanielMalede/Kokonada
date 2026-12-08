@@ -1,6 +1,7 @@
 import { PlaybackOrchestrator, type PlaybackPlayer } from '../../../experience/playback/playbackOrchestrator';
 import { createNowPlayingStore } from '../../../experience/playback/nowPlayingStore';
 import { createPlayerStatusStore } from '../../../experience/player/playerStatusStore';
+import { createSetAimsStore } from '../../../experience/playback/setAimsStore';
 import { createSpotifyPlaybackCore, type SpotifyLinks } from '../spotifyPlaybackAdapter';
 
 // The Spotify adapter (B2 P3 charter §2, QA-134): the provider-neutral PlaybackPort over the real v1 conductor and its
@@ -32,6 +33,7 @@ function rig(opts: { linked?: boolean; installed?: boolean; commit?: boolean } =
     onNowPlaying: (state) => nowPlaying.getState().set(state),
   });
   const status = createPlayerStatusStore();
+  const setAims = createSetAimsStore();
   let reason: 'notInstalled' | 'needsSignIn' | null = null;
   const links: SpotifyLinks = {
     isInstalled: async () => opts.installed ?? true,
@@ -53,6 +55,7 @@ function rig(opts: { linked?: boolean; installed?: boolean; commit?: boolean } =
     links,
     retryCover: () => commands.push('retryCover'),
     providerLinked: () => opts.linked ?? true,
+    setAims,
     onForeground: (cb) => { foreground = cb; return () => { foreground = null; }; },
     moreLikeThis: opts.commit ? { commit: async () => { commands.push('commit'); return { kind: 'started' }; }, intentMatches: () => true } : undefined,
   });
@@ -60,7 +63,7 @@ function rig(opts: { linked?: boolean; installed?: boolean; commit?: boolean } =
     await orchestrator.handlePlaylist({ tracks: tracks.map((t) => ({ ...t, receipt: null, recordingKey: null })), trigger: 'emotion' });
   };
   const flush = () => new Promise((r) => setImmediate(r));
-  return { core, commands, nowPlaying, status, orchestrator, load, flush, timers, setReason: (r: typeof reason) => { reason = r; }, foreground: () => foreground?.() };
+  return { setAims, core, commands, nowPlaying, status, orchestrator, load, flush, timers, setReason: (r: typeof reason) => { reason = r; }, foreground: () => foreground?.() };
 }
 
 describe('spotifyPlaybackAdapter · availability', () => {
@@ -142,6 +145,21 @@ describe('spotifyPlaybackAdapter · the view', () => {
     ]);
     orchestrator.syncToRemote(B, false);
     expect(core.port.nowPlaying()).toMatchObject({ trackId: 't2', endOfSet: true });
+  });
+});
+
+describe('spotifyPlaybackAdapter · Live', () => {
+  it('marks the view live while the loaded set came from Live, and tells subscribers', async () => {
+    const { core, load, setAims } = rig();
+    await load();
+    expect(core.port.nowPlaying()!.live).toBe(false);
+    const seen: number[] = [];
+    core.port.subscribe(() => seen.push(1));
+    setAims.getState().replace({ liveSource: 'heart', shapedByReadings: true });
+    expect(core.port.nowPlaying()!.live).toBe(true);
+    expect(seen.length).toBeGreaterThan(0);
+    setAims.getState().clear();
+    expect(core.port.nowPlaying()!.live).toBe(false);
   });
 });
 
