@@ -20,7 +20,7 @@ const fixture = (name: string) => path.join(FIXTURES, name);
 // Planting a mutant loads @babel/core inside the test VM on first use (src/testing/mutant.ts).
 const MUTANT_TIMEOUT_MS = 30000;
 // The CLI's options on the real tree in the test build: the floor and the one admitted door are the composition root.
-const REAL_APP = { mustReach: 'src/app/AppRoot.tsx', admitThrough: 'src/app/AppRoot.tsx' };
+const REAL_APP = { mustReach: 'src/app/AppRoot.tsx', admitThrough: ['src/app/AppRoot.tsx', 'src/app/testBuildComposition.tsx'] };
 
 describe('the guard over fixture trees', () => {
   it('a clean tree, with a page on disk that the release graph does not reach, is green', () => {
@@ -124,7 +124,7 @@ describe('the guard over the real tree (CI runs this suite in its jest shards)',
     expect(r.closure.length).toBeGreaterThan(100);
     expect(r.reached.length).toBeGreaterThan(0);
     expect(r.code).toBe(1);
-    for (const { chain } of r.reached) expect(chain).toContain('src/app/AppRoot.tsx');
+    for (const { chain } of r.reached) expect(chain.includes('src/app/AppRoot.tsx') || chain.includes('src/app/testBuildComposition.tsx')).toBe(true);
     expect(checkPagesBoundary(APP, REAL_APP).code).toBe(0);
   });
 
@@ -137,6 +137,20 @@ describe('the guard over the real tree (CI runs this suite in its jest shards)',
     const bad = checkPagesBoundary(stray, { admitThrough: 'src/app/root.ts' });
     expect(bad.code).toBe(1);
     expect(bad.lines.join('\n')).toContain('App.tsx -> src/pages/alpha/index.tsx');
+  });
+
+  it('admitThrough takes several doors (the test build: AppRoot and its composition); a page reached past all of them is red', () => {
+    const files = { ...BASE, 'src/app/root.ts': "import '../pages/alpha';\n", 'src/app/compose.ts': "import '../pages/alpha/parts/card';\n" };
+    const root = tree({ ...files, 'App.tsx': "import './src/app/root';\nimport './src/app/compose';\n", 'src/pages/alpha/parts/card.ts': 'export {};\n' });
+    const ok = checkPagesBoundary(root, { admitThrough: ['src/app/root.ts', 'src/app/compose.ts'] });
+    expect(ok.code).toBe(0);
+    expect(ok.lines.join('\n')).toContain('each only through src/app/root.ts or src/app/compose.ts');
+    expect(checkPagesBoundary(root, { admitThrough: 'src/app/root.ts' }).code).toBe(1); // one door alone leaves compose's page stray
+    const stray = tree({ ...files, 'App.tsx': "import './src/app/root';\nimport './src/app/compose';\nimport './src/pages/alpha';\n", 'src/pages/alpha/parts/card.ts': 'export {};\n' });
+    const bad = checkPagesBoundary(stray, { admitThrough: ['src/app/root.ts', 'src/app/compose.ts'] });
+    expect(bad.code).toBe(1);
+    expect(bad.lines.join('\n')).toContain('App.tsx -> src/pages/alpha/index.tsx');
+    expect(checkPagesBoundary(root, { admitThrough: ['src/app/root.ts', 'src/app/nowhere.ts'] }).code).toBe(2); // a door the walk never reaches
   });
 
   it('the CLI exits 0 on the real tree, 1 on a planted import and 2 on a missing App.tsx', () => {
