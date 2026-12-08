@@ -226,7 +226,7 @@ export function createBodyAdapter(deps: BodyAdapterDeps = {}): BodyAdapter {
         if (lastFocusAt !== null && t - lastFocusAt <= FOCUS_WINDOW_MS) return;
       }
       lastFocusAt = t;
-      void run();
+      run().catch(() => undefined);
     },
     openHcPermissions() {
       return hs === null ? Promise.resolve(false) : hs.openHcPermissions();
