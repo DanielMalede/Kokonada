@@ -228,17 +228,55 @@ export function collectNotices({ root, sources = null, curated = CURATED }) {
   return [...seen.values()].sort((a, b) => byCodePoint(a.name, b.name) || byCodePoint(a.version, b.version));
 }
 
-/** The TypeScript module for a sorted notice list: each distinct text once, by index. */
-export function renderNotices(notices) {
+/**
+ * The bundled faces (assets/fonts/README.md: Heebo 3.100, Bellefair 1.003), each with its own per-family OFL text
+ * (CMP-117). No General Sans (CMP-120): a face file the list does not know stops the run.
+ */
+export const FONTS = Object.freeze([
+  { family: 'Bellefair', version: '1.003', file: 'OFL-Bellefair.txt' },
+  { family: 'Heebo', version: '3.100', file: 'OFL-Heebo.txt' },
+]);
+const FONT_FILE = /\.(?:ttf|otf)$/i;
+
+/** One notice per bundled family, sorted; [] when the root bundles no font directory. */
+export function collectFonts({ root }) {
+  const dir = path.join(root, 'assets/fonts');
+  if (!fs.existsSync(dir)) return [];
+  const faces = fs.readdirSync(dir).filter((f) => FONT_FILE.test(f)).sort(byCodePoint);
+  const problems = [];
+  const used = new Set();
+  for (const face of faces) {
+    const font = FONTS.find((f) => face.startsWith(`${f.family}-`));
+    if (font === undefined) problems.push(`${face}: a bundled face no font notice names`);
+    else used.add(font.family);
+  }
+  const notices = [];
+  for (const font of FONTS) {
+    if (!used.has(font.family)) continue;
+    const file = path.join(dir, font.file);
+    if (!fs.existsSync(file)) {
+      problems.push(`${font.family}: bundled with no ${font.file} of its own`);
+      continue;
+    }
+    notices.push({ name: font.family, version: font.version, licence: 'OFL-1.1', text: normaliseText(fs.readFileSync(file, 'utf8')), source: 'file' });
+  }
+  if (problems.length > 0) throw new Error(`generateNotices: ${problems.length} font problem(s):\n  ${problems.join('\n  ')}`);
+  return notices.sort((a, b) => byCodePoint(a.name, b.name));
+}
+
+/** The TypeScript module for sorted package and font notice lists: each distinct text once, by index. */
+export function renderNotices(notices, fonts = []) {
   const texts = [];
   const index = new Map();
-  const rows = notices.map((n) => {
+  const row = (n) => {
     if (!index.has(n.text)) {
       index.set(n.text, texts.length);
       texts.push(n.text);
     }
     return `  { name: ${JSON.stringify(n.name)}, version: ${JSON.stringify(n.version)}, licence: ${JSON.stringify(n.licence)}, text: ${index.get(n.text)}, curated: ${n.source === 'curated'} },`;
-  });
+  };
+  const fontRows = fonts.map(row);
+  const rows = notices.map(row);
   const templates = Object.keys(LICENCE_TEMPLATES)
     .sort(byCodePoint)
     .map((k) => `  ${JSON.stringify(k)}: ${JSON.stringify(LICENCE_TEMPLATES[k])},`);
@@ -247,7 +285,7 @@ export function renderNotices(notices) {
     '// packages ship (B3 P14 charter §2 C-P14-1). Never edit by hand: run `node scripts/licences/generateNotices.mjs`',
     '// after any dependency change; its test fails while this file is not its output.',
     '',
-    '/** One npm package in the app: `text` indexes NOTICE_TEXTS; `curated` marks a text filled from a template. */',
+    '/** One package or font in the app: `text` indexes NOTICE_TEXTS; `curated` marks a text filled from a template. */',
     'export interface PackageNotice {',
     '  readonly name: string;',
     '  readonly version: string;',
@@ -255,6 +293,11 @@ export function renderNotices(notices) {
     '  readonly text: number;',
     '  readonly curated: boolean;',
     '}',
+    '',
+    `/** ${fonts.length} bundled font families, each with its own OFL text (CMP-117). */`,
+    'export const FONT_NOTICES: readonly PackageNotice[] = [',
+    ...fontRows,
+    '];',
     '',
     `/** ${notices.length} packages, by name then version. */`,
     'export const PACKAGE_NOTICES: readonly PackageNotice[] = [',
@@ -275,7 +318,7 @@ export function renderNotices(notices) {
 }
 
 export function generateNotices(options) {
-  return renderNotices(collectNotices(options));
+  return renderNotices(collectNotices(options), collectFonts(options));
 }
 
 function main(argv) {

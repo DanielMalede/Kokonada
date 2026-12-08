@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { collectNotices, generateNotices, LICENCE_TEMPLATES, renderNotices } from '../generateNotices.mjs';
+import { collectFonts, collectNotices, generateNotices, LICENCE_TEMPLATES, renderNotices } from '../generateNotices.mjs';
 
 // C-P14-1 (B3 P14 charter §2, §8; RA-122, QA-163): the open-source notices, generated from the lockfile's production
 // closure and the licence files the installed packages ship, sorted and byte-identical on every run. A package with no
@@ -111,6 +111,37 @@ describe('collectNotices over a planted tree', () => {
   });
 });
 
+describe('collectFonts: the bundled faces and their per-family OFL texts (CMP-117, CMP-120)', () => {
+  function fonts(files: Readonly<Record<string, string>>): string {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'p14-fonts-'));
+    fs.mkdirSync(path.join(root, 'assets/fonts'), { recursive: true });
+    for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(root, 'assets/fonts', file), text);
+    return root;
+  }
+  const OFL = 'Copyright 2014 The Heebo Project Authors\r\n\r\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.\r\n';
+
+  it('one notice per family, from its own OFL file, sorted', () => {
+    const root = fonts({ 'Heebo-Regular.ttf': 'x', 'Heebo-Medium.ttf': 'x', 'Bellefair-Regular.ttf': 'x', 'OFL-Heebo.txt': OFL, 'OFL-Bellefair.txt': 'Copyright 2015 Bellefair\n' });
+    const out = collectFonts({ root });
+    expect(out.map((f) => `${f.name}@${f.version} ${f.licence}`)).toEqual(['Bellefair@1.003 OFL-1.1', 'Heebo@3.100 OFL-1.1']);
+    expect(out[1].text).toBe('Copyright 2014 The Heebo Project Authors\n\nThis Font Software is licensed under the SIL Open Font License, Version 1.1.');
+  });
+
+  it('a bundled face with no OFL text of its own fails the run', () => {
+    const root = fonts({ 'Heebo-Regular.ttf': 'x', 'Bellefair-Regular.ttf': 'x', 'OFL-Bellefair.txt': 'b' });
+    expect(() => collectFonts({ root })).toThrow(/Heebo.*OFL-Heebo[.]txt/);
+  });
+
+  it('a face the list does not know (General Sans) fails the run, never a silent extra', () => {
+    const root = fonts({ 'Heebo-Regular.ttf': 'x', 'GeneralSans-Medium.ttf': 'x', 'OFL-Heebo.txt': OFL, 'OFL-Bellefair.txt': 'b' });
+    expect(() => collectFonts({ root })).toThrow(/GeneralSans-Medium[.]ttf/);
+  });
+
+  it('the real app names Heebo and Bellefair only', () => {
+    expect(collectFonts({ root: APP }).map((f) => f.name)).toEqual(['Bellefair', 'Heebo']);
+  });
+});
+
 describe('the rendered module', () => {
   it('two runs are byte-identical, whatever order the lockfile lists its packages in', () => {
     const a = generateNotices({ root: plant(BASE) });
@@ -128,6 +159,7 @@ describe('the rendered module', () => {
     expect(out).not.toContain('\r');
     expect(out).toContain('export const PACKAGE_NOTICES');
     expect(out).toContain('export const LICENCE_TEMPLATES');
+    expect(out).toContain('export const FONT_NOTICES');
   });
 
   it('carries the canonical texts the native list cites (Apache-2.0 in full, BSD-3-Clause, MIT)', () => {
