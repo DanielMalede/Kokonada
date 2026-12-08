@@ -9,10 +9,10 @@
 //     D-pad focus, the open and tap-through guards (two adb taps within 100 ms) and the Dialog's focus on onShow are filed
 //     as owed (TASKS), never drawn as a picture of something else.
 
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import {
-  ConsentChoicePair, ConsentDocument, Dialog, ListRow, MarkChip, MomentMark, PreviewMarker, ScrollCue, Skeleton, StatusMark, Text,
+  ConsentChoicePair, ConsentDocument, Dialog, DIALOG_GUARD_MS, ListRow, MarkChip, MomentMark, PreviewMarker, ScrollCue, Skeleton, StatusMark, Text,
   type ConsentBlock, type IconSize,
 } from '../../v2/components';
 import type { StatusMarkKind } from '../../v2/components/StatusMark/StatusMark';
@@ -120,7 +120,11 @@ function pairs(cases: (w: Readonly<Record<string, string>>) => ReadonlyArray<rea
 const K01 = pairs((w) => [
   ['stacked · Decline above Agree', { key: 'k01.short', want: 'stacked' }],
   ['stacked · Agree forced to wrap (equal heights)', { key: 'k01.wrap', want: 'stacked', agree: w.yesLong }],
-  ['stacked · Decline forced to wrap (equal heights)', { key: 'k01.declinewrap', want: 'stacked', decline: w.noLong }],
+]);
+
+/** k01's Decline-long pair, its own item (UI-661, D352-9: below the fold at 1.5 and 2.0 in k01), at every scale to 2.0. */
+const K01b = pairs((w) => [
+  ['stacked · Decline forced to wrap (equal heights)', { key: 'k01b.declinewrap', want: 'stacked', decline: w.noLong }],
 ]);
 
 const K02 = pairs((w) => [
@@ -201,6 +205,41 @@ function dialog(item: keyof typeof DIALOGS) {
     );
   };
 }
+
+/**
+ * When k11b switches the Dialog to busy (D352-3): after the open fade and twice the Dialog's guard (DIALOG_GUARD_MS), by
+ * which time the panel has laid out not busy, so the busy panel holds that height. READY waits for the switch.
+ */
+export const K11B_SWITCH_MS = BASE.motion.respond.duration + 2 * DIALOG_GUARD_MS;
+
+/** k11b: the Dialog opened not busy, then busy, in place (D352-3; UI-517 reading 1). */
+function K11bBody({ script, tier, insets, release }: BatchBodyProps) {
+  const w = B3_WORDS[script];
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const handle = setTimeout(() => setBusy(true), K11B_SWITCH_MS);
+    return () => clearTimeout(handle);
+  }, []);
+  useEffect(() => {
+    if (busy) release?.();
+  }, [busy, release]);
+  return (
+    <>
+      <Text role="body" script={script}>{w.page}</Text>
+      <Dialog
+        visible
+        title={w.title}
+        body={[w.short]}
+        confirm={{ label: w.confirm, onPress: NOOP }}
+        dismiss={{ label: w.dismiss, onPress: NOOP }}
+        busy={busy ? w.busy : undefined}
+        script={script} tier={tier} topInset={insets.top} bottomInset={insets.bottom}
+        testID="f10b3.k11b.dialog"
+      />
+    </>
+  );
+}
+const K11b: BatchBody = Object.assign(K11bBody, { holdsReady: true });
 
 function K12({ script }: BatchBodyProps) {
   const w = B3_WORDS[script];
@@ -286,8 +325,8 @@ function K15({ script }: BatchBodyProps) {
 }
 
 export const F10B3_BODIES: Readonly<Record<F10B3Item, BatchBody>> = {
-  k01: K01, k02: K02, k03: K03, k04: K04, k05: K05,
-  k06: dialog('k06'), k07: dialog('k07'), k08: dialog('k08'), k09: dialog('k09'), k10: dialog('k10'), k11: dialog('k11'),
+  k01: K01, k01b: K01b, k02: K02, k03: K03, k04: K04, k05: K05,
+  k06: dialog('k06'), k07: dialog('k07'), k08: dialog('k08'), k09: dialog('k09'), k10: dialog('k10'), k11: dialog('k11'), k11b: K11b,
   k12: K12, k13: K13, k14: K14, k15: K15,
 };
 

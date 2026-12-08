@@ -138,10 +138,19 @@ function M04({ script }: BatchBodyProps) {
       <TrackMeta variant="full" title={w.titleLong} artist={w.artistLong} fallback={fallback(script)} script={script} testID="f10b2.m04.long" />
       <StateLabel>full · the title as a link</StateLabel>
       <TrackMeta variant="full" title={w.title} artist={w.artist} fallback={fallback(script)} script={script} onTitlePress={NOOP} titleHint={w.openItem} testID="f10b2.m04.link" />
+    </>
+  );
+}
+
+/** m04's last two states, their own item (D352-9): below the fold at 2.0 in m04. */
+function M04b({ script }: BatchBodyProps) {
+  const w = B2_WORDS[script];
+  return (
+    <>
       <StateLabel>full · unknown (the fallback)</StateLabel>
-      <TrackMeta variant="full" title={null} artist={null} fallback={fallback(script)} script={script} testID="f10b2.m04.unknown" />
+      <TrackMeta variant="full" title={null} artist={null} fallback={fallback(script)} script={script} testID="f10b2.m04b.unknown" />
       <StateLabel>full · a title in the other script (isolated)</StateLabel>
-      <TrackMeta variant="full" title={CROSS[script]} artist={w.artist} fallback={fallback(script)} script={script} testID="f10b2.m04.cross" />
+      <TrackMeta variant="full" title={CROSS[script]} artist={w.artist} fallback={fallback(script)} script={script} testID="f10b2.m04b.cross" />
     </>
   );
 }
@@ -322,6 +331,15 @@ function O04({ script, tier }: BatchBodyProps) {
         title={w.emptyTitle} body={w.emptyBody} script={script} tier={tier}
         reserved={<ReservedSlot kind="reservedPlace" id="f10b2.o04.place" tag={w.held} minHeight={BASE.spacing['10']} />}
       />
+    </>
+  );
+}
+
+/** o04's "body alone", its own item (D352-9): below the fold at 2.0 in o04. */
+function O04b({ script, tier }: BatchBodyProps) {
+  const w = B2_WORDS[script];
+  return (
+    <>
       <StateLabel>the body alone</StateLabel>
       <EmptyState body={w.emptyBody} script={script} tier={tier} />
     </>
@@ -372,8 +390,8 @@ function O07({ script }: BatchBodyProps) {
 }
 
 export const F10B2_BODIES: Readonly<Record<F10B2Item, (p: BatchBodyProps) => React.ReactNode>> = {
-  m01: M01, m02: M02, m03: M03, m04: M04, m05: M05, m06: M06, m07: M07, m08: M08, m09: M09, m10: M10, m11: M11,
-  o01: O01, o02: O02, o03: O03, o04: O04, o05: O05, o06: O06, o07: O07,
+  m01: M01, m02: M02, m03: M03, m04: M04, m04b: M04b, m05: M05, m06: M06, m07: M07, m08: M08, m09: M09, m10: M10, m11: M11,
+  o01: O01, o02: O02, o03: O03, o04: O04, o04b: O04b, o05: O05, o06: O06, o07: O07,
 };
 
 const styles = StyleSheet.create({

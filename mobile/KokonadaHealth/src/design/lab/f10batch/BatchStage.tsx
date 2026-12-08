@@ -28,13 +28,23 @@ export type BatchBodyProps = {
   readonly insets: BatchInsets;
   /** The column's width in dp as the stage laid it out (onLayout), for a body that measures it; undefined otherwise. */
   readonly column?: number;
+  /** For a body that holds READY (`holdsReady`): it calls this once it shows the state it is captured in. */
+  readonly release?: () => void;
 };
 /**
  * A scene's body. One that sets `measuresColumn` is drawn only once the stage has measured the column it lays the body
  * out in, and READY waits for that measurement (#352 RA-1): no frame shows a body at an assumed width, and a READY
  * never goes out over an empty body.
  */
-export type BatchBody = ((p: BatchBodyProps) => ReactNode) & { readonly measuresColumn?: boolean };
+export type BatchBody = ((p: BatchBodyProps) => ReactNode) & {
+  readonly measuresColumn?: boolean;
+  /**
+   * A body whose captured state comes after its first (k11b: a Dialog opened not busy, then busy, D352-3) holds READY
+   * until it calls release(); past BATCH_INSET_DEADLINE_MS the stage says it never got there (an ERROR), through the
+   * same one facts call.
+   */
+  readonly holdsReady?: boolean;
+};
 
 /** How long the stage waits for the window's insets before it says they cannot be known (well inside the harness's 30 s). */
 export const BATCH_INSET_DEADLINE_MS = 5000;
@@ -62,6 +72,16 @@ export function BatchStage({ sceneId, body: Body }: { readonly sceneId: string; 
     setColumn((prev) => (prev === w ? prev : w));
   }, []);
   const waitingColumn = measures && known && column === null;
+  const holds = Body.holdsReady === true;
+  const [released, setReleased] = useState(false);
+  const [holdLate, setHoldLate] = useState(false);
+  const release = useCallback(() => setReleased(true), []);
+  const waitingBody = holds && known && !waitingColumn && !released;
+  useEffect(() => {
+    if (!waitingBody) return undefined;
+    const handle = setTimeout(() => setHoldLate(true), BATCH_INSET_DEADLINE_MS);
+    return () => clearTimeout(handle);
+  }, [waitingBody]);
   useEffect(() => {
     if (!waitingColumn) return undefined;
     const handle = setTimeout(() => setColumnLate(true), BATCH_INSET_DEADLINE_MS);
@@ -70,11 +90,12 @@ export function BatchStage({ sceneId, body: Body }: { readonly sceneId: string; 
   useLayoutEffect(() => {
     if (unreadable !== null) facts?.({ tier: null, unreadable });
     else if (waitingColumn) facts?.(columnLate ? { tier: null, unreadable: `the column width never arrived within ${BATCH_INSET_DEADLINE_MS} ms (#352 RA-1)` } : { tier: null });
+    else if (waitingBody) facts?.(holdLate ? { tier: null, unreadable: `the scene never reached the state it holds READY for within ${BATCH_INSET_DEADLINE_MS} ms (#352 D352-3)` } : { tier: null });
     // RA-2: the top inset the column was laid out with, in px as READY carries it (stageTopPx, as the F10 stage's), 0
     // included, so the harness can hold it to the window's mode.
     else if (insets !== null) facts?.({ tier: observed, stageTopPx: insets.top * PixelRatio.get() });
     else facts?.(late ? { tier: null, unreadable: `the window insets never arrived within ${BATCH_INSET_DEADLINE_MS} ms (UI-522)` } : { tier: null });
-  }, [facts, observed, unreadable, insets, late, waitingColumn, columnLate]);
+  }, [facts, observed, unreadable, insets, late, waitingColumn, columnLate, waitingBody, holdLate]);
   const direction = DIRECTIONS.abyss;
   const pad = { paddingTop: (insets?.top ?? BASE.spacing['0']) + BASE.spacing['5'], paddingHorizontal: direction.layout.gutter };
   return (
@@ -84,9 +105,9 @@ export function BatchStage({ sceneId, body: Body }: { readonly sceneId: string; 
           <View testID={`${group}.${item}.column`} style={[styles.stage, pad]}>
             <Text role="caption" script="latin" tone="tertiary" testID={`${group}.${item}.title`}>{`${item.toUpperCase()} · ${batchComponent(group, item)}`}</Text>
             <View style={styles.gap} />
-            {insets === null ? null : !measures ? <Body face={face} script={script} tier={tier} insets={insets} /> : (
+            {insets === null ? null : !measures ? <Body face={face} script={script} tier={tier} insets={insets} release={holds ? release : undefined} /> : (
               <View testID={`${group}.${item}.measure`} onLayout={onColumn} style={styles.measure}>
-                {column === null ? null : <Body face={face} script={script} tier={tier} insets={insets} column={column} />}
+                {column === null ? null : <Body face={face} script={script} tier={tier} insets={insets} column={column} release={holds ? release : undefined} />}
               </View>
             )}
           </View>

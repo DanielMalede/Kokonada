@@ -20,8 +20,8 @@ type Shot = { id: string; scene: string; args: Record<string, string>; device: {
 const DIR = path.resolve(__dirname, '../../../../scripts/lab/capture-plans');
 const load = (f: string) => JSON.parse(fs.readFileSync(path.join(DIR, f), 'utf8'));
 const shotsOf = (f: string) => (load(f) as { shots: Shot[] }).shots;
-const SCENE = /^f10b3\.abyss\.(dark|light)\.(k\d\d)\.(latin|hebrew)$/;
-const ID = /^(k\d\d)-([dl])-(en|he)-(\d(?:p\d)?)x(-db|-lm|-n320|-ls|-a30|-a34|-a36)?$/;
+const SCENE = /^f10b3\.abyss\.(dark|light)\.(k\d\d[a-z]?)\.(latin|hebrew)$/;
+const ID = /^(k\d\d[a-z]?)-([dl])-(en|he)-(\d(?:p\d)?)x(-db|-lm|-n320|-ls|-a30|-a34|-a36)?$/;
 const ITEMS = F10B3_ITEMS.map((i) => i.id);
 const each = (items: readonly string[], scale: string, suffix = '', faces = ['d', 'l'], scripts = ['en', 'he']) =>
   items.flatMap((i) => faces.flatMap((f) => scripts.map((sc) => `${i}-${f}-${sc}-${scale}x${suffix}`))).sort();
@@ -32,10 +32,13 @@ describe('capture-plans/f10-b3.json (UI-516), the main phone AVD', () => {
   const shots = shotsOf('f10-b3.json');
   const ids = (pred: (s: Shot) => boolean) => shots.filter(pred).map((s) => s.id).sort();
 
-  it('holds 148 shots: 120 at 1.0 and 2.0, 12 at 1.3 and 12 at 1.5 for the pair, and 4 at the other tiers', () => {
-    expect(shots).toHaveLength(148);
-    expect(ids((s) => s.device.fontScale === 1.3)).toEqual(each(['k01', 'k02', 'k03'], '1p3'));
-    expect(ids((s) => s.device.fontScale === 1.5)).toEqual(each(['k01', 'k02', 'k03'], '1p5'));
+  // UI-661 and D352-9: k01's Decline-long pair is its own item, k01b, at 1.0, 1.3, 1.5 and 2.0; D352-3: k11b opens the
+  // Dialog not busy and then goes busy, at 1.0 and 2.0.
+  it('holds 172 shots: 136 at 1.0 and 2.0 (k01b and k11b among them), 16 at 1.3 and 16 at 1.5 for the pair, and 4 at the other tiers', () => {
+    expect(ITEMS).toEqual(expect.arrayContaining(['k01b', 'k11b']));
+    expect(shots).toHaveLength(172);
+    expect(ids((s) => s.device.fontScale === 1.3)).toEqual(each(['k01', 'k01b', 'k02', 'k03'], '1p3'));
+    expect(ids((s) => s.device.fontScale === 1.5)).toEqual(each(['k01', 'k01b', 'k02', 'k03'], '1p5'));
     expect(ids((s) => s.device.fontScale === 2)).toEqual(each(ITEMS, '2'));
   });
 
