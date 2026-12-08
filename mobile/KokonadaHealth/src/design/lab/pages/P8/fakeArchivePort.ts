@@ -33,8 +33,8 @@ export interface FakeArchivePort extends ArchivePort {
   switchAccount(rows: FakeWireRow[]): void;
 }
 
-/** A manual row made of the allowlist, its time `minutesAgo` before `now`. */
-export function fakeRow(id: string, at: number, over: Partial<ArchiveWireRow> = {}): FakeWireRow {
+/** A manual row made of the allowlist, created at `at` (epoch ms). */
+export function fakeRow(id: string, at: number, over: Partial<FakeWireRow> = {}): FakeWireRow {
   return { id, createdAt: new Date(at).toISOString(), source: 'manual', taps: [{ x: 0.4, y: 0.3 }], erased: false, ...over };
 }
 

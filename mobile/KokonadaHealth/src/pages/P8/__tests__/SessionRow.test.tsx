@@ -2,6 +2,7 @@ import React from 'react';
 import { I18nManager, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../design/v2/tokens/DirectionProvider.tsx';
+import { BASE } from '../../../design/v2/tokens/tokens.generated.ts';
 import { SessionRow, type SessionRowProps } from '../SessionRow.tsx';
 import type { ArchiveRowView } from '../archiveParse.ts';
 
@@ -62,7 +63,8 @@ describe('SessionRow', () => {
   it('min 72 tall with 12 vertical padding; the mark is 40 then 16', () => {
     const { find } = mount({});
     const style = StyleSheet.flatten(find('sessionRow.body')[0].props.style);
-    expect(style).toMatchObject({ minHeight: 72, paddingVertical: 12 });
+    expect(style).toMatchObject({ minHeight: BASE.row.twoLine, paddingVertical: BASE.spacing['4'] });
+    expect([BASE.row.twoLine, BASE.spacing['4']]).toEqual([72, 12]);
     expect(StyleSheet.flatten(find('sessionRow.mark')[0].props.style)).toMatchObject({ width: 40, height: 40 });
   });
 
