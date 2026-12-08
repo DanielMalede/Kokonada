@@ -8,10 +8,12 @@
 //     the indicator shown, and taps reach a field while the keyboard is up.
 //   · The insets are the page's: the composition root measures them (safe area, and the IME's bottom inset under
 //     edge-to-edge), as the reader's are passed in. None given is zero, never a guess.
+//   · onScroll and scrollRef (scroll only): the page observes its own ScrollView (a ScrollCue, a TopBar hairline once
+//     scrolled) at one event per frame (16 ms), and drives it (to the top, to a field). Without them, nothing changes.
 //   · It mirrors with the page: no side is named and no direction set.
 
-import React, { type ReactNode } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import React, { type ReactNode, type Ref } from 'react';
+import { ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 
 export interface FrameInsets {
@@ -26,12 +28,19 @@ export interface ScreenFrameProps {
   readonly insets?: FrameInsets;
   readonly footer?: ReactNode;
   readonly scroll?: boolean;
+  /** Each scroll event of the frame's ScrollView, one per frame (scroll only). */
+  readonly onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  /** The frame's ScrollView, for a page that scrolls it (scroll only). */
+  readonly scrollRef?: Ref<React.ComponentRef<typeof ScrollView>>;
   readonly testID?: string;
 }
 
+/** One scroll event per frame: 1000 ms / 60. */
+const SCROLL_THROTTLE_MS = 16;
+
 const NONE: FrameInsets = { top: 0, bottom: 0 };
 
-export function ScreenFrame({ children, insets = NONE, footer, scroll = false, testID = 'screenFrame' }: ScreenFrameProps) {
+export function ScreenFrame({ children, insets = NONE, footer, scroll = false, onScroll, scrollRef, testID = 'screenFrame' }: ScreenFrameProps) {
   const tokens = useTokens();
   const column = { maxWidth: tokens.base.content.maxWidth, paddingHorizontal: tokens.direction.layout.gutter };
   const bottom = Math.max(insets.bottom, insets.keyboard ?? 0);
@@ -43,7 +52,15 @@ export function ScreenFrame({ children, insets = NONE, footer, scroll = false, t
   return (
     <View testID={testID} style={[styles.fill, { backgroundColor: tokens.color.ground.hex, paddingTop: insets.top }]}>
       {scroll ? (
-        <ScrollView testID={`${testID}.scroll`} contentContainerStyle={styles.grow} showsVerticalScrollIndicator keyboardShouldPersistTaps="handled">
+        <ScrollView
+          ref={scrollRef}
+          testID={`${testID}.scroll`}
+          onScroll={onScroll}
+          scrollEventThrottle={onScroll === undefined ? undefined : SCROLL_THROTTLE_MS}
+          contentContainerStyle={styles.grow}
+          showsVerticalScrollIndicator
+          keyboardShouldPersistTaps="handled"
+        >
           {content}
         </ScrollView>
       ) : (

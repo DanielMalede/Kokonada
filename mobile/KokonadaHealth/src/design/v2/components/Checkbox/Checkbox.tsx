@@ -13,8 +13,9 @@
 //   · Ink only, never tinted: a legal surface. No haptic (haptics.consent is empty in Abyss).
 //   · The label is the caller's string, drawn verbatim and never capped (P1 A.5: it is in the consent hash).
 //   · Keyboard or D-pad focus draws the focus ring around the whole row. It mirrors with the page.
+//   · ref reaches the pressable target's host view, so a page can chain nextFocusForward through it.
 
-import React, { useEffect, useRef } from 'react';
+import React, { type Ref, useEffect, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import type { MotionTier } from '../../motion/useMotionPolicy.ts';
@@ -35,10 +36,12 @@ export interface CheckboxProps {
   readonly tier: MotionTier;
   /** P11's latch: toggles ignored, TalkBack hears busy, nothing looks different. */
   readonly busy?: boolean;
+  /** The pressable target's host view (a page's nextFocusForward chain). */
+  readonly ref?: Ref<React.ComponentRef<typeof View>>;
   readonly testID?: string;
 }
 
-export function Checkbox({ checked, onChange, label, script, tier, busy = false, testID = 'checkbox' }: CheckboxProps) {
+export function Checkbox({ checked, onChange, label, script, tier, busy = false, ref, testID = 'checkbox' }: CheckboxProps) {
   const tokens = useTokens();
   const { base, direction, color } = tokens;
   const { focused, onFocus, onBlur } = useFocused();
@@ -61,6 +64,7 @@ export function Checkbox({ checked, onChange, label, script, tier, busy = false,
 
   return (
     <Pressable
+      ref={ref}
       testID={testID}
       onPress={() => {
         if (!busy) onChange(!checked);

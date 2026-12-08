@@ -3,7 +3,7 @@
 // sources disagree; TOKENS_SOURCE holds the sha256 of each source file it was built from.
 
 export const TOKENS_SOURCE = {
-  base: '4dde10a697049a7da1ce3bb6622b0b5d0246c64e528e1eb504528c2c1b0bcb7a',
+  base: '73818b9d5cb7e99ce7246c2580898a1d6fb2fc221b3def4cfb5e6eaa592d812d',
   'direction.abyss': '41a13d9c56527984511353555b2d3f934bf5bd72f5665f2b6582f76e6d1b0a46',
 };
 
@@ -141,6 +141,8 @@ export const BASE = {
   nav: { height: 64, iconSize: 24, iconStroke: 1.5 },
   target: { min: 48 },
   row: { min: 56, twoLine: 72 },
+  strip: { minHeight: 112 },
+  cover: { strip: 48, receipt: 64, min: 200, max: 360 },
   icon: { xs: 16, s: 20, m: 24, stroke: 1.5 },
   glyph: { infoDot: 1.5, infoBar: 0.35, closeBar: 0.75 },
   focus: { width: 2, offset: 2 },
@@ -182,6 +184,10 @@ export const BASE = {
         hebrew: { size: 13, lineHeight: 20, weight: 500, tracking: 0, weightActive: 600 },
       },
       caption: {
+        latin: { size: 13, lineHeight: 18, weight: 400, tracking: 0 },
+        hebrew: { size: 13, lineHeight: 20, weight: 400, tracking: 0 },
+      },
+      meta: {
         latin: { size: 13, lineHeight: 18, weight: 400, tracking: 0 },
         hebrew: { size: 13, lineHeight: 20, weight: 400, tracking: 0 },
       },

@@ -151,4 +151,20 @@ describe('ReservedSlot: heldCopy', () => {
     expect(flat(lab.byId('reservedSlot.age.notice.tag'))).toMatchObject({ fontSize: BASE.type.ui.caption.latin.size, color: T.color.light.text.tertiary.hex });
     lab.unmount();
   });
+
+  // A held voice line (P10's step line, P11's tagline, P2's voice line under R): the budget is lines of the voice face,
+  // laid out by the platform like every other strut (D352-1).
+  it.each([
+    ['voice', 'latin', BASE.type.voice.m.latin.lineHeight],
+    ['voice', 'hebrew', BASE.type.voice.m.hebrew.lineHeight],
+    ['voice.l', 'latin', T.type.voice.l.latin.lineHeight],
+  ] as const)('heldCopy with the %s role (%s): a strut of voice lines in the voice face at its line height', (role, script, lineHeight) => {
+    const view = mount({ kind: 'heldCopy', id: 'voice.line', role, script, lines: 2, lines2x: 2 }, undefined);
+    const strut = view.byId('reservedSlot.voice.line.strut');
+    expect(String(strut.props.children).split('\n')).toHaveLength(2);
+    expect(flat(strut)).toMatchObject({ lineHeight, opacity: 0 });
+    expect(String(flat(strut).fontFamily)).toMatch(/Bellefair/i);
+    inert(view.hosts());
+    view.unmount();
+  });
 });

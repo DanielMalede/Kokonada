@@ -12,10 +12,11 @@
 //   · busy (the port-module latch, RA-33) changes nothing that shows: presses are ignored and TalkBack hears busy. No
 //     spinner (R5; P11 §I "no ActivityIndicator").
 //   · Its accessible name is the caller's signIn.google.a11y, the words on the image; the image is hidden. Keyboard or
-//     D-pad focus draws the focus ring around the target.
+//     D-pad focus draws the focus ring around the target. ref reaches the pressable target's host view, so a page can
+//     chain nextFocusForward through it.
 
-import React from 'react';
-import { Image, Pressable, StyleSheet, type ImageSourcePropType } from 'react-native';
+import React, { type Ref } from 'react';
+import { Image, Pressable, StyleSheet, type ImageSourcePropType, type View } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { FocusRing, useFocused } from '../Button/FocusRing.tsx';
 
@@ -32,6 +33,8 @@ export interface GoogleSignInButtonProps {
   readonly onPress: () => void;
   /** The port's latch: presses ignored, TalkBack hears busy, nothing looks different. */
   readonly busy?: boolean;
+  /** The pressable target's host view (a page's nextFocusForward chain). */
+  readonly ref?: Ref<React.ComponentRef<typeof View>>;
   readonly testID?: string;
 }
 
@@ -44,7 +47,7 @@ function imageSize(source: ImageSourcePropType): { readonly width: number; reado
   return { width: resolved.width, height: resolved.height };
 }
 
-export function GoogleSignInButton({ images, label, onPress, busy = false, testID = 'googleSignIn' }: GoogleSignInButtonProps) {
+export function GoogleSignInButton({ images, label, onPress, busy = false, ref, testID = 'googleSignIn' }: GoogleSignInButtonProps) {
   const tokens = useTokens();
   const { focused, onFocus, onBlur } = useFocused();
   const source = images[tokens.face];
@@ -52,6 +55,7 @@ export function GoogleSignInButton({ images, label, onPress, busy = false, testI
   const target = tokens.base.target.min;
   return (
     <Pressable
+      ref={ref}
       testID={testID}
       onPress={() => {
         if (!busy) onPress();

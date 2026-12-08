@@ -104,4 +104,43 @@ describe('MedicalDisclaimer: the held budgets (the designer’s ruling of 2026-1
       jest.restoreAllMocks();
     }
   });
+
+  // A page whose content IS the medical statement (P14's statements, P5 §0.2: "Where legal text is the page's content,
+  // it is ui.body") sets it as content, not as a legal footnote.
+  it('variant content: each approved line in ui.body, text.primary, never capped; legal stays the default', () => {
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      r = ReactTestRenderer.create(
+        <DirectionProvider direction="abyss" face="dark">
+          <MedicalDisclaimer copy={(k) => (k === MEDICAL_DISCLAIMER_KEY ? 'D words' : 'C words')} script="hebrew" variant="content" />
+        </DirectionProvider>,
+      );
+    });
+    for (const id of ['medical.disclaimer', 'medical.consult']) {
+      const line = r.root.find((n) => isHost(n) && n.props.testID === id);
+      expect(flat(line)).toMatchObject({ fontSize: BASE.type.ui.body.hebrew.size, lineHeight: BASE.type.ui.body.hebrew.lineHeight, color: DIRECTIONS.abyss.color.dark.text.primary.hex });
+      expect(line.props.numberOfLines).toBeUndefined();
+    }
+    act(() => r.unmount());
+    const legal = mount(() => 'words');
+    expect(flat(legal.byId('.disclaimer'))).toMatchObject({ fontSize: BASE.type.ui.legal.latin.size, color: DIRECTIONS.abyss.color.dark.text.secondary.hex });
+    legal.unmount();
+  });
+
+  it('variant content while held: each slot holds its budget in ui.body lines, so the page never moves when the text lands', () => {
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      r = ReactTestRenderer.create(
+        <DirectionProvider direction="abyss" face="dark">
+          <MedicalDisclaimer copy={() => null} script="latin" variant="content" />
+        </DirectionProvider>,
+      );
+    });
+    const slots = r.root.findAll((n) => n.type === ReservedSlot);
+    expect(slots.map((s) => [s.props.id, s.props.role, s.props.lines, s.props.lines2x])).toEqual([
+      [MEDICAL_DISCLAIMER_KEY, 'body', MEDICAL_LINES[MEDICAL_DISCLAIMER_KEY].latin, MEDICAL_LINES_2X[MEDICAL_DISCLAIMER_KEY].latin],
+      [MEDICAL_CONSULT_KEY, 'body', MEDICAL_LINES[MEDICAL_CONSULT_KEY].latin, MEDICAL_LINES_2X[MEDICAL_CONSULT_KEY].latin],
+    ]);
+    act(() => r.unmount());
+  });
 });

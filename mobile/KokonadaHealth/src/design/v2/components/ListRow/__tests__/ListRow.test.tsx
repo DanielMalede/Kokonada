@@ -83,4 +83,49 @@ describe('ListRow', () => {
     expect(view.pressables()).toHaveLength(0);
     view.unmount();
   });
+
+  // P5 §0.3 (B3's ListRow): the two-line row and the trailing slot, additive to the B2 row above.
+  it('supporting: a second line at ui.legal metrics in text.secondary under the label, row.twoLine tall, both never capped', () => {
+    const view = mount({ supporting: 'Last session 2 days ago', leading: <View testID="the.mark" /> });
+    expect(flat(view.byId(''))).toMatchObject({ minHeight: BASE.row.twoLine });
+    expect((view.byId('.row').children as Node[]).map((n) => n.props.testID)).toEqual(['listRow.leading', 'listRow.text']);
+    expect(flat(view.byId('.text'))).toMatchObject({ flex: 1, marginStart: BASE.spacing['5'] });
+    expect((view.byId('.text').children as Node[]).map((n) => n.props.testID)).toEqual(['listRow.label', 'listRow.supporting']);
+    const sup = view.byId('.supporting');
+    expect(flat(sup)).toMatchObject({ fontSize: BASE.type.ui.legal.latin.size, lineHeight: BASE.type.ui.legal.latin.lineHeight, color: DIRECTIONS.abyss.color.dark.text.secondary.hex });
+    expect(sup.props.numberOfLines).toBeUndefined();
+    expect(sup.props.children).toBe('Last session 2 days ago');
+    view.unmount();
+  });
+
+  it('supporting on a pressable row: the name reads both lines, label first', () => {
+    const view = mount({ supporting: 'Spotify', onPress: jest.fn(), accessibilityRole: 'button' });
+    expect(view.pressables()[0].props.accessibilityLabel).toBe('Walking, Spotify');
+    view.unmount();
+  });
+
+  it('trailing: the caller’s node at the end, spacing.5 after the text, centred on the row', () => {
+    const view = mount({ trailing: <View testID="the.chevron" /> });
+    expect((view.byId('.row').children as Node[]).map((n) => n.props.testID)).toEqual(['listRow.label', 'listRow.trailing']);
+    const t = view.byId('.trailing');
+    expect(flat(t)).toMatchObject({ marginStart: BASE.spacing['5'], alignSelf: 'center' });
+    expect(t.findAll((n) => isHost(n) && n.props.testID === 'the.chevron')).toHaveLength(1);
+    view.unmount();
+  });
+
+  it('trailingPlacement below (P5 §0.3: a long action, or font ≥ 1.3): the trailing node moves under the text, start-aligned', () => {
+    const view = mount({ trailing: <View testID="the.action" />, trailingPlacement: 'below', supporting: 'More' });
+    expect((view.byId('.row').children as Node[]).map((n) => n.props.testID)).toEqual(['listRow.text']);
+    const kids = (view.byId('.text').children as Node[]).map((n) => n.props.testID);
+    expect(kids).toEqual(['listRow.label', 'listRow.supporting', 'listRow.trailing']);
+    expect(flat(view.byId('.trailing'))).toMatchObject({ alignSelf: 'flex-start', marginTop: BASE.spacing['3'] });
+    view.unmount();
+  });
+
+  it('a one-line row keeps row.min and the B2 shape exactly (no text wrapper, no trailing box)', () => {
+    const view = mount({});
+    expect(flat(view.byId('')).minHeight).toBe(BASE.row.min);
+    expect(view.r.root.findAll((n) => isHost(n) && (n.props.testID === 'listRow.text' || n.props.testID === 'listRow.trailing'))).toHaveLength(0);
+    view.unmount();
+  });
 });

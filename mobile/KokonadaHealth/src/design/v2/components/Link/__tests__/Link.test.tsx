@@ -1,5 +1,5 @@
 import React from 'react';
-import { I18nManager, StyleSheet } from 'react-native';
+import { I18nManager, StyleSheet, View } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -95,5 +95,25 @@ describe('Link', () => {
       view.unmount();
       jest.restoreAllMocks();
     }
+  });
+});
+
+// Page lanes build a nextFocusForward chain (P1 A.1, P11 S.1): the ref reaches the focusable target itself, the pressable
+// host view that carries the role and the name, so a page can read its native tag. Absent, nothing changes.
+describe('Link ref', () => {
+  it('forwards a ref to the pressable target’s host node', () => {
+    const ref = React.createRef<React.ComponentRef<typeof View>>();
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      r = ReactTestRenderer.create(
+        <DirectionProvider direction="abyss" face="dark">
+          <Link label="L" script="latin" onPress={() => undefined} ref={ref} />
+        </DirectionProvider>,
+      );
+    });
+    // the jest preset's View is a class mock: the ref is that View, with the Pressable's props
+    expect((ref.current as unknown as { props: { testID: string } } | null)?.props.testID).toBe('link');
+    act(() => r.unmount());
+    expect(ref.current).toBeNull();
   });
 });
