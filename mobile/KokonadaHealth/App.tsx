@@ -1,30 +1,13 @@
 /**
- * KokonadaHealth → the unified Kokonada app (RN migration).
- * Redux (cold lane) + SafeArea + gesture root + the 4-state boot/route machine (AppFlow).
- * The window is edge to edge on every API (UI-528): SafeAreaProvider starts from the native
- * initialWindowMetrics, so the first frame has its insets, and SystemInsetsRoot measures them once for
- * the v2 inset port.
- * AppFlow runs the full ignition sequence (startApp) behind the native BootSplash, reveals
- * the JS splash, then routes: Splash → Onboarding (first run) / SignIn / the tab shell.
+ * Kokonada (design v2, the full test build): the app boots into v2's composition root. AppRoot holds the
+ * provider stack (gestures, Redux, the safe area with its initial metrics, the one SystemInsetsRoot, the
+ * Abyss tokens, the typefaces, the copy port), starts the local-first ignition and draws P1's shell over
+ * the route table. The integrator passes the pages' composition as `compose` (src/app/composition.ts).
+ * v1's AppFlow is no longer reached from here.
  */
 import React from 'react';
-import { Provider } from 'react-redux';
-import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-context';
-import { store } from './src/state/store';
-import { AppFlow } from './src/navigation/AppFlow';
-import { SystemInsetsRoot } from './src/app/SystemInsetsRoot';
+import { AppRoot } from './src/app/AppRoot';
 
 export default function App() {
-  return (
-    <GestureHandlerRootView style={{ flex: 1 }}>
-      <Provider store={store}>
-        <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-          <SystemInsetsRoot>
-            <AppFlow />
-          </SystemInsetsRoot>
-        </SafeAreaProvider>
-      </Provider>
-    </GestureHandlerRootView>
-  );
+  return <AppRoot />;
 }
