@@ -38,9 +38,18 @@ export const LOCKED = { open: 'OPEN SPOTIFY', get: 'GET SPOTIFY FREE', provider:
 
 export type P3Key = (typeof N_KEYS)[number] | keyof typeof INTERIM;
 
-/** The words for a P3 key: the catalog's for an N key, the interim words for a key no catalog holds yet. */
-export function p3Text(copy: Pick<CopyPort, 'text'>, key: string, args?: Readonly<Record<string, string | number>>): string {
+/**
+ * The words for a P3 key: the catalog's for an N key. An interim key reads the port first, so the day the port carries
+ * it (the test build's draft overlay, then the catalogs) its words win; only a key the port does not know (strict:
+ * missing-key; release: reserved) falls back to the interim words.
+ */
+export function p3Text(copy: Pick<CopyPort, 'text' | 'resolve'>, key: string, args?: Readonly<Record<string, string | number>>): string {
   const interim = Object.prototype.hasOwnProperty.call(INTERIM, key) ? INTERIM[key] : undefined;
-  if (interim !== undefined) return interim;
-  return copy.text(key as never, args);
+  if (interim === undefined) return copy.text(key as never, args);
+  try {
+    const r = copy.resolve(key as never, args);
+    return r.kind === 'text' ? r.text : interim;
+  } catch {
+    return interim;
+  }
 }

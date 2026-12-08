@@ -17,6 +17,7 @@
 import { createMoreLikeThis, type MoreLikeThisDeps, type NowPlaying } from '../../experience/playback/playbackOrchestrator.ts';
 import type { QueueTrack } from '../../experience/playback/playbackQueue.ts';
 import type { NowPlayingStore } from '../../experience/playback/nowPlayingStore.ts';
+import type { SetAimsStore } from '../../experience/playback/setAimsStore.ts';
 import type { PlayerStatusStore } from '../../experience/player/playerStatusStore.ts';
 import type { PlayerUnavailableReason } from '../../experience/player/spotifyController.ts';
 import { parseSpotifyContentUri } from '../../experience/player/spotifyContentLink.ts';
@@ -59,6 +60,8 @@ export interface SpotifyPlaybackDeps {
   retryCover?: () => void;
   /** Whether the account has Spotify linked; false makes the port noProvider. Absent: linked. */
   providerLinked?: () => boolean | null;
+  /** The loaded set's aims (C-P4-2): a non-null liveSource marks a Live set. Absent: never live. */
+  setAims?: SetAimsStore;
   /** Calls back when the app returns to the foreground (re-probe the install, MB-070). */
   onForeground?: (cb: () => void) => Unsubscribe;
   /** SessionPort's commit and the cold lane's byte-equal intent check. Absent: More like this is never offered. */
@@ -127,7 +130,7 @@ export function createSpotifyPlaybackCore(deps: SpotifyPlaybackDeps): SpotifyPla
     if (foreign || !track) {
       return {
         provider: 'spotify', title: null, artist: null, isPlaying: false, restrictions: NO_RESTRICTIONS, cover: 'none',
-        coverFailed: null, position: null, itemWebUrl: null, foreign: true, trackId: null, endOfSet: false,
+        coverFailed: null, position: null, itemWebUrl: null, foreign: true, trackId: null, endOfSet: false, live: false,
       };
     }
     const uri = track.uri;
@@ -151,6 +154,7 @@ export function createSpotifyPlaybackCore(deps: SpotifyPlaybackDeps): SpotifyPla
       foreign: false,
       trackId: track.id,
       endOfSet: endOfSet(),
+      live: (deps.setAims?.getState().aims?.liveSource ?? null) !== null,
     };
   };
 
@@ -168,6 +172,7 @@ export function createSpotifyPlaybackCore(deps: SpotifyPlaybackDeps): SpotifyPla
 
   const offStore = deps.nowPlaying.subscribe(() => { decidePause(); notify(); });
   const offStatus = deps.playerStatus.subscribe(() => notify());
+  const offAims = deps.setAims?.subscribe(() => notify());
   const offForeground = deps.onForeground?.(probe);
   probe();
 
@@ -229,6 +234,7 @@ export function createSpotifyPlaybackCore(deps: SpotifyPlaybackDeps): SpotifyPla
       disposed = true;
       offStore();
       offStatus();
+      offAims?.();
       offForeground?.();
       listeners.clear();
     },
@@ -249,6 +255,7 @@ export function createSpotifyPlaybackAdapter(options: SpotifyPlaybackOptions = {
   const linkBack = require('../../experience/player/spotifyLinkBack.ts') as typeof import('../../experience/player/spotifyLinkBack.ts');
   const { AppState } = require('react-native') as typeof import('react-native');
   const { nowPlayingStore } = require('../../experience/playback/nowPlayingStore.ts') as typeof import('../../experience/playback/nowPlayingStore.ts');
+  const { setAimsStore } = require('../../experience/playback/setAimsStore.ts') as typeof import('../../experience/playback/setAimsStore.ts');
   const { playerStatusStore } = require('../../experience/player/playerStatusStore.ts') as typeof import('../../experience/player/playerStatusStore.ts');
   return createSpotifyPlaybackCore({
     nowPlaying: nowPlayingStore,
@@ -269,6 +276,7 @@ export function createSpotifyPlaybackAdapter(options: SpotifyPlaybackOptions = {
     // playbackServices keeps its cover resolver private: Retry stays inert until it exports a retry (see the report).
     retryCover: undefined,
     providerLinked: options.providerLinked,
+    setAims: setAimsStore,
     onForeground: (cb) => {
       const sub = AppState.addEventListener('change', (s) => { if (s === 'active') cb(); });
       return () => sub.remove();

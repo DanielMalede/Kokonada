@@ -40,6 +40,8 @@ export interface NowPlayingView {
   readonly trackId?: string | null;
   /** (P3 lane, additive) The item on screen is the last playable item of the set (P3 §3 end of set). */
   readonly endOfSet?: boolean;
+  /** (P3 lane, additive) The set on screen came from Live (P3 §3: a Live arrival is announced once, rate-limited). */
+  readonly live?: boolean;
 }
 
 /** (P3 lane, additive; RA-77) One Up Next row: only items the provider can link back to are listed. */
