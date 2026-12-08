@@ -352,6 +352,34 @@ describe('OPS-152 · ledger — byte-stable edits', () => {
   test('an unknown slot is an error, not a silent no-op', () => {
     expect(() => setSlot(ledgerText(), 'M13', claim())).toThrow(/M13/);
   });
+
+  // OPS-155 · a branch's own ledger structure that cannot take the write is said in one line a human
+  // can act on, with a code the engine turns into "cannot verify" instead of a stack trace.
+  const structureError = (text, slotId) => {
+    try {
+      setSlot(text, slotId, claim());
+    } catch (err) {
+      return err;
+    }
+    throw new Error('setSlot did not throw');
+  };
+
+  test('OPS-155 · a slot heading under a section its own People table no longer names is a coded one-line error', () => {
+    const renamed = ledgerText().replace('| Malede | owner |', '| Malede Daniel | owner |');
+    const err = structureError(renamed, 'M02');
+    expect(err.code).toBe('LEDGER_STRUCTURE');
+    expect(err.message).not.toMatch(/\n/);
+    expect(err.message).toMatch(/^WORK_LEDGER\.md /);
+    expect(err.message).toMatch(/"### M02"/);
+    expect(err.message).toMatch(/People table names \(Malede Daniel, Bedrack\)/);
+  });
+
+  test('OPS-155 · a missing slot heading is a coded one-line error naming the heading', () => {
+    const err = structureError(ledgerText(), 'M13');
+    expect(err.code).toBe('LEDGER_STRUCTURE');
+    expect(err.message).not.toMatch(/\n/);
+    expect(err.message).toMatch(/^WORK_LEDGER\.md has no "### M13" slot heading/);
+  });
 });
 
 describe('OPS-152 · ledger — picking a slot', () => {

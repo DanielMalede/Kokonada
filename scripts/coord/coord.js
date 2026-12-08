@@ -466,6 +466,18 @@ function pushIfAhead(dir, branch, setUpstream, again) {
   return true;
 }
 
+// A branch whose own ledger structure (its People table or its "## " headings) no longer holds the
+// slot stops with one line naming the file and what is broken, never a stack trace; nothing is
+// written into it.
+function setSlotIn(dir, branch, text, slotId, claim) {
+  try {
+    return L.setSlot(text, slotId, claim);
+  } catch (err) {
+    if (err.code !== 'LEDGER_STRUCTURE') throw err;
+    throw cannotVerify(`cannot verify: ${err.message} — the ledger on ${branch} in ${dir} cannot take the write; make its People table and "## " headings match origin/main's, then run it again; nothing was written to it`);
+  }
+}
+
 // The write guard: a claim is written only when the ledger would read it back as the same claim.
 function assertRoundTrip(claim) {
   if (!L.claimRoundTrips(claim)) {
@@ -584,7 +596,7 @@ function startLocked(ctx, flags) {
 
   const ledgerText = git.readWorktreeFile(dir, L.LEDGER_PATH);
   if (ledgerText === null) throw cannotVerify(`cannot verify: no ${L.LEDGER_PATH} in ${dir}`);
-  const nextLedger = L.setSlot(ledgerText, slotId, claim);
+  const nextLedger = setSlotIn(dir, b, ledgerText, slotId, claim);
   if (nextLedger !== ledgerText) git.writeWorktreeFile(dir, L.LEDGER_PATH, nextLedger);
   const files = [L.LEDGER_PATH];
   if (taskKind === 'TASKS') {
@@ -724,7 +736,7 @@ function cmdShip(cwd, flags) {
     out([`${verdict} — dry run: would mark ${slot.id} (${slot.claim.task}) in review as PR #${n}; nothing was changed`, ...driftLines].join('\n'));
     return drift.length ? 3 : 0;
   }
-  const next = L.setSlot(text, slot.id, shipped);
+  const next = setSlotIn(ctx.root, b, text, slot.id, shipped);
   if (next !== text) git.writeWorktreeFile(ctx.root, L.LEDGER_PATH, next);
   commitFiles(ctx.root, [L.LEDGER_PATH], `chore: ${slot.claim.task} in review`);
   pushIfAhead(ctx.root, b, false, 'run ship again');
@@ -753,7 +765,7 @@ function cmdRescope(cwd, flags) {
     out(`${result.verdict} — dry run: would make ${slot.id} (${slot.claim.task}) claim ${listed}; nothing was changed`);
     return C.exitCodeOf(result.verdict);
   }
-  const next = L.setSlot(text, slot.id, rescoped);
+  const next = setSlotIn(ctx.root, b, text, slot.id, rescoped);
   if (next !== text) git.writeWorktreeFile(ctx.root, L.LEDGER_PATH, next);
   commitFiles(ctx.root, [L.LEDGER_PATH], `chore: rescope ${slot.claim.task}`);
   pushIfAhead(ctx.root, b, false, 'run rescope again');

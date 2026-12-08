@@ -1597,6 +1597,37 @@ describe('OPS-155 · coordinator hardening end to end', () => {
     release('docs/a4-m');
   });
 
+  test('OPS-155 · ship, rescope and a resumed start on a branch whose own People table no longer names its section say so in one line → exit 2, no stack trace', () => {
+    const args = ['start', '--task', 'own:struct', '--title', 'Broken structure', '--paths', 'docs/struct/x.md', '--branch', 'docs/struct-m'];
+    expect(run('malede', args).code).toBe(0);
+    const dir = wt('malede', 'docs/struct-m');
+    const file = path.join(dir, 'WORK_LEDGER.md');
+    const text = fs.readFileSync(file, 'utf8');
+    expect(text).toMatch(/\| Malede \| owner \|/);
+    // main's People table still finds the slot under "## Malede"; the branch's own one no longer does
+    fs.writeFileSync(file, text.replace('| Malede | owner |', '| Malede Daniel | owner |'));
+    commitAll(dir, ['WORK_LEDGER.md'], 'docs: rename my People row');
+    const before = git(dir, ['rev-parse', 'HEAD']).trim();
+    const stderrOf = (res) => res.out.slice(res.stdout.length).trim();
+    const oneLineStop = (label, res) => {
+      expect({ label, code: res.code }).toEqual({ label, code: 2 });
+      const err = stderrOf(res);
+      expect({ label, lines: err.split('\n').length }).toEqual({ label, lines: 1 });
+      expect(err).not.toMatch(/\bat \S+ \(/);
+      expect(err).toMatch(/^cannot verify: WORK_LEDGER\.md /);
+      expect(err).toMatch(/"### M\d\d"/);
+      expect(err).toMatch(/People table/);
+      expect(err).toMatch(/docs\/struct-m/);
+    };
+    oneLineStop('ship', run('malede', ['ship', '--pr', String(prOf('docs/struct-m').number)], { cwd: dir }));
+    oneLineStop('rescope', run('malede', ['rescope', '--paths', 'docs/struct/x.md,docs/struct/y.md'], { cwd: dir }));
+    expect(git(dir, ['rev-parse', 'HEAD']).trim()).toBe(before);
+    git(dir, ['push', 'origin', 'HEAD']);
+    oneLineStop('resumed start', run('malede', args));
+    expect(git(dir, ['rev-parse', 'HEAD']).trim()).toBe(before);
+    release('docs/struct-m');
+  });
+
   test('N7 · ship, rescope and a resumed start refuse while TASKS.md or WORK_LEDGER.md has uncommitted changes; the commit holds only the coordinator\'s lines', () => {
     const args = ['start', '--task', 'own:dirty', '--title', 'Dirty files', '--paths', 'docs/dirty/x.md', '--branch', 'docs/dirty-m'];
     expect(run('malede', args).code).toBe(0);
