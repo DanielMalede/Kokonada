@@ -19,7 +19,9 @@ import React, { type ReactNode } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { LineStrut, type StrutRole } from '../LineStrut/LineStrut.tsx';
-import { textAlignStyles, textStyle, type TextScript } from '../Text/Text.tsx';
+import { Text as DraftText, textAlignStyles, textStyle, type TextScript } from '../Text/Text.tsx';
+import { VoiceText } from '../VoiceText/VoiceText.tsx';
+import { useHeldText } from './heldText.tsx';
 import { useLabMode } from './labMode.tsx';
 
 interface SlotBase {
@@ -61,8 +63,19 @@ function heldLines(lines: number, lines2x: number, scale: number): number {
 
 export function ReservedSlot(props: ReservedSlotProps) {
   const lab = useLabMode();
+  const heldText = useHeldText();
   // Decided before any token is read: a place that renders nothing needs no direction above it.
   if (props.kind === 'reservedPlace' && !lab) return null;
+  // TEST BUILD ONLY (heldText.tsx): the draft overlay's words for this key, when a provider is mounted.
+  const words = props.kind === 'heldCopy' ? heldText(props.id) : null;
+  if (props.kind === 'heldCopy' && words !== null && words.trim() !== '') {
+    const testID = props.testID ?? `reservedSlot.${props.id}`;
+    return props.role === 'voice' || props.role === 'voice.l' ? (
+      <VoiceText script={props.script} size={props.role === 'voice.l' ? 'l' : 'm'} align="start" testID={testID}>{words}</VoiceText>
+    ) : (
+      <DraftText role={props.role} script={props.script} testID={testID}>{words}</DraftText>
+    );
+  }
   return <Slot {...props} lab={lab} />;
 }
 
