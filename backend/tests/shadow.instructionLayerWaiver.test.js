@@ -192,7 +192,9 @@ describe('RA-13 · the allow-list names the root CLAUDE.md and fences every fron
 // `.claude/settings.json`, in `env` or inside an allowed command; M25 an agent file in a sub-directory, a copy of one
 // of the ten, an agents directory elsewhere in the tree, one of the ten gone; M26 maximum depth asked for in a
 // command; M27 a version in a spelling the first detector missed. From the owner's ruling 6 (2026-11-28): M28 a model
-// family named in CLAUDE.md § Models, which the owner picks with /model.
+// family named in CLAUDE.md § Models, which the owner picks with /model. From DEC-205 (2026-12-08), which lets a
+// dispatch name `sonnet`: M28 any other family, `sonnet` unquoted or named twice; M29 a version beside `sonnet`
+// (a backtick between the family and its number); M30 § Models without DEC-205.
 describe('DEC-199 · the shadow: every agent file inherits the session\'s model at effort medium, and the layer names no version', () => {
   const walk = (rel) => fs.readdirSync(path.join(REPO_ROOT, rel), { withFileTypes: true }).flatMap((e) => {
     const child = `${rel}/${e.name}`;
@@ -215,8 +217,8 @@ describe('DEC-199 · the shadow: every agent file inherits the session\'s model 
   const KEYWORD = ['ultra', 'think'].join('');
   const BAN = `No dispatch prompt carries \`${KEYWORD}\`.`;
   // A model family, then up to three of whitespace (a no-break space too), a hyphen or dash of any kind, `_`, `.`
-  // or `(`, then optionally `v` or `version` with the same run after it, then a digit.
-  const GAP = '[\\s\\u00a0\\u00ad\\u2010-\\u2015\\u2212\\ufe58\\ufe63\\uff0d_.(-]{0,3}';
+  // `(` or a backtick, then optionally `v` or `version` with the same run after it, then a digit.
+  const GAP = '[\\s\\u00a0\\u00ad\\u2010-\\u2015\\u2212\\ufe58\\ufe63\\uff0d_.(`-]{0,3}';
   const VERSION = new RegExp(`(opus|fable|sonnet|haiku)${GAP}(?:v(?:ersion)?${GAP})?\\d`, 'i');
   const MODEL_ID = /claude-[a-z]+-\d/i;
   const MODEL_VARS = ['ANTHROPIC_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL', 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE'];
@@ -236,11 +238,13 @@ describe('DEC-199 · the shadow: every agent file inherits the session\'s model 
       if (new RegExp(KEYWORD, 'i').test(scanned)) out.push(`${file}: the dispatch keyword`);
       if (VERSION.test(text) || MODEL_ID.test(text)) out.push(`${file}: a model version`);
       if (file === 'CLAUDE.md') {
-        // § Models: from its heading to the next `## ` heading; it names no family, since the owner picks it.
+        // § Models: from its heading to the next `## ` heading. The owner picks the session's family with /model; the
+        // one family it may name is the dispatch value `sonnet`, once, in backticks (DEC-205), and it cites DEC-205.
         const at = text.indexOf('\n## Models\n');
         const end = at < 0 ? -1 : text.indexOf('\n## ', at + 1);
         const models = at < 0 ? '' : text.slice(at, end < 0 ? text.length : end);
-        if (models === '' || /\b(opus|fable|sonnet|haiku)\b/i.test(models)) out.push(`${file}: a model family in § Models`);
+        if (models === '' || /\b(opus|fable|sonnet|haiku)\b/i.test(models.replace('`sonnet`', ''))) out.push(`${file}: a model family in § Models`);
+        if (models !== '' && !models.includes('DEC-205')) out.push(`${file}: § Models without DEC-205`);
       }
       if (isSettings(file)) {
         // Parsed, and read as text too: a variable set inside an allowed command sits in no `env` object.
@@ -284,7 +288,7 @@ describe('DEC-199 · the shadow: every agent file inherits the session\'s model 
   const SETTINGS = '.claude/settings.json';
   // A family with its number, in the spellings the first detector missed: `v`, `version`, a bracket, an underscore,
   // two spaces, a no-break space, a non-breaking hyphen, an en dash, a dot.
-  const VERSIONED = ['Fable v5', 'Fable version 5', 'Fable (5.1)', 'fable_5', 'Opus  5', 'Fable\u00a05', 'Fable\u20115', 'Opus\u20135', 'sonnet.4', 'Fable - v5', 'Haiku V4'];
+  const VERSIONED = ['Fable v5', 'Fable version 5', 'Fable (5.1)', 'fable_5', 'Opus  5', 'Fable\u00a05', 'Fable\u20115', 'Opus\u20135', 'sonnet.4', 'Fable - v5', 'Haiku V4', '`sonnet` 4'];
   const mutated = (file, change) => { const files = layer(); const before = files[file]; files[file] = change(before); expect(files[file]).not.toBe(before); return files; };
 
   test('the real layer is clean, over ten agent files and every other file of the layer', () => {
@@ -318,9 +322,14 @@ describe('DEC-199 · the shadow: every agent file inherits the session\'s model 
     ['M24 settings.json setting the sub-agent effort variable', SETTINGS, (t) => t.replace(/^\{/, '{"env":{"CLAUDE_CODE_SUBAGENT_EFFORT":"max"},'), `${SETTINGS}: effort`],
     ['M24 settings.json allowing a command that sets the session model variable', SETTINGS, (t) => t.replace('"allow": [', '"allow": ["Bash(ANTHROPIC_MODEL=opus claude *)",'), `${SETTINGS}: model`],
     ['M26 maximum depth asked for in a command', COMMAND, (t) => `${t}\nOperate at maximum reasoning depth.\n`, `${COMMAND}: maximum depth`],
-    ['M28 a model family named in § Models', 'CLAUDE.md', (t) => t.replace('runs on the session\'s model', 'runs on Opus'), 'CLAUDE.md: a model family in § Models'],
-    ['M28 a family named beside the session\'s model', 'CLAUDE.md', (t) => t.replace('switches it himself', 'switches it himself, to fable'), 'CLAUDE.md: a model family in § Models'],
+    ['M28 a model family named in § Models', 'CLAUDE.md', (t) => t.replace('review run on the session\'s model', 'review run on Opus'), 'CLAUDE.md: a model family in § Models'],
+    ['M28 a family named beside the session\'s model', 'CLAUDE.md', (t) => t.replace('switches himself', 'switches himself, to fable'), 'CLAUDE.md: a model family in § Models'],
+    ['M28 another family as the dispatch value', 'CLAUDE.md', (t) => t.replace('name `sonnet`', 'name `haiku`'), 'CLAUDE.md: a model family in § Models'],
+    ['M28 the dispatch value unquoted', 'CLAUDE.md', (t) => t.replace('name `sonnet`', 'name sonnet'), 'CLAUDE.md: a model family in § Models'],
+    ['M28 the dispatch value named twice', 'CLAUDE.md', (t) => t.replace('or effort `high`', 'or `sonnet` at effort `high`'), 'CLAUDE.md: a model family in § Models'],
     ['M28 § Models gone', 'CLAUDE.md', (t) => t.replace('\n## Models\n', '\n## Model choice\n'), 'CLAUDE.md: a model family in § Models'],
+    ['M29 a version beside the dispatch value', 'CLAUDE.md', (t) => t.replace('name `sonnet`', 'name `sonnet` 4.6'), 'CLAUDE.md: a model version'],
+    ['M30 § Models without DEC-205', 'CLAUDE.md', (t) => t.replace('(DEC-205, which refines DEC-199)', '(DEC-199)'), 'CLAUDE.md: § Models without DEC-205'],
     ...VERSIONED.map((s) => [`M27 the version written as "${s}" in CLAUDE.md`, 'CLAUDE.md', (t) => `${t}\nEvery agent runs on ${s}.\n`, 'CLAUDE.md: a model version']),
   ])('%s is caught', (_name, file, change, fault) => {
     expect(faults(mutated(file, change))).toEqual([fault]);
@@ -355,11 +364,13 @@ describe('DEC-199 · the shadow: every agent file inherits the session\'s model 
     expect(FILES.filter(isAgent)).toEqual(TEN.map((name) => `.claude/agents/${name}.md`));
     expect(STRAY_AGENTS).toEqual([]);
   });
-  test('§ Models says what the files hold, and names the ruling', () => {
+  test('§ Models says who chooses each dispatch\'s model and effort, what the files hold, and names the ruling', () => {
     const models = sectionText(ROOT_MD, 'Models');
-    ['Every sub-agent runs on the session\'s model at effort medium.', 'The owner chooses the session\'s model and switches it himself',
-      'every agent file says `model: inherit` and `effort: medium`', 'no dispatch names a model',
-      BAN, 'No model version number appears anywhere in the layer (DEC-155 ruling 6, DEC-199).'].forEach((s) => expect(models).toContain(s));
-    expect(models).not.toMatch(/Opus|Fable|`effort: max`/i);
+    ['The orchestrator chooses each dispatch\'s model and effort by the task', '(DEC-205, which refines DEC-199)',
+      'The default is the agent file\'s front matter, `model: inherit` and `effort: medium`: the session\'s model, which the owner chooses and switches himself.',
+      'every `security-auditor` and `resilience-auditor` review run on the session\'s model.',
+      'The orchestrator tells the owner each dispatch\'s model and effort.',
+      BAN, 'No model version number appears anywhere in the layer (DEC-155 ruling 6).'].forEach((s) => expect(models).toContain(s));
+    expect(models).not.toMatch(/Opus|Fable|Haiku|`effort: max`/i);
   });
 });
