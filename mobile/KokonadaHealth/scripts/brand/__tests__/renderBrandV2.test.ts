@@ -10,7 +10,7 @@ import {
   resourceSet,
   splashVectorXml,
 } from '../renderBrandV2.mjs';
-import { ADAPTIVE_LENS_DP, ADAPTIVE_VIEWPORT_DP, SPLASH_VIEWPORT_DP, markDiscs } from '../../../src/design/v2/brand/markGeometry';
+import { ADAPTIVE_LENS_DP, ADAPTIVE_VIEWPORT_DP, markDiscs } from '../../../src/design/v2/brand/markGeometry';
 import { BASE, DIRECTIONS } from '../../../src/design/v2/tokens/tokens.generated';
 
 // renderBrandV2 (P12 spec §1-§3; DEC-195 P12-H A, P12-I A): the splash vectors (one per face), the splash grounds, the
@@ -43,6 +43,8 @@ const FAKE = { lens: '#112233', bead: '#445566' };
 
 describe('renderBrandV2 — splash vectors', () => {
   it('a 288 dp vector with the 128 lens centred and the bead in the lower right, in the colours given', () => {
+    const SPLASH_VIEWPORT_DP = BASE.brand.mark.splashCanvas;
+    expect(SPLASH_VIEWPORT_DP).toBe(288);
     const xml = splashVectorXml(FAKE);
     expect(xml).toMatch(/^<\?xml version="1.0" encoding="utf-8"\?>\n<vector\b/);
     for (const k of ['width', 'height']) expect(attr(xml, k)).toBe(`${SPLASH_VIEWPORT_DP}dp`);
@@ -118,7 +120,6 @@ describe('renderBrandV2 — launcher', () => {
 describe('renderBrandV2 — the resource set from the tokens', () => {
   const fakeFace = (ground: string, lens: string, bead: string) => ({
     ground: { hex: ground },
-    brand: { mark: { splashCanvas: { hex: ground } } },
     field: { restGlow: { hex: lens } },
     text: { primary: { hex: bead } },
     plate: { rim: { base: { hex: lens } } },
@@ -141,8 +142,8 @@ describe('renderBrandV2 — the resource set from the tokens', () => {
   });
 
   it('fails loudly, naming the role, when the tokens hold no splash ground', () => {
-    const bare = { dark: { ...COLORS.dark, brand: {} }, light: COLORS.light };
-    expect(() => resourceSet(bare)).toThrow(/brand\.mark\.splashCanvas/);
+    const { ground: _g, ...bareDark } = COLORS.dark;
+    expect(() => resourceSet({ dark: bareDark, light: COLORS.light })).toThrow(/no colour token at ground/);
   });
 
   it('the files on disk are exactly what the tokens generate (run `node scripts/brand/renderBrandV2.mjs`)', () => {

@@ -29,7 +29,7 @@ describe('bootsplash — the splash ground and mark per qualifier', () => {
     expect(definers).toEqual(['values', 'values-notnight']);
     expect(colourIn('values', 'bootsplash_background')).toBe(T.dark.ground.hex);
     expect(colourIn('values-notnight', 'bootsplash_background')).toBe(T.light.ground.hex);
-    expect(SPLASH_GROUND_ROLE).toBe('brand.mark.splashCanvas');
+    expect(SPLASH_GROUND_ROLE).toBe('ground');
   });
 
   it('B1-RA-29: exactly drawable/ and drawable-notnight/ hold the logo, each one vector, and no density bitmap remains', () => {

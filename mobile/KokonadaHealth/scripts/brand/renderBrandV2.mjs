@@ -17,7 +17,6 @@ import {
   ADAPTIVE_LENS_DP,
   ADAPTIVE_VIEWPORT_DP,
   SPLASH_GROUND_ROLE,
-  SPLASH_VIEWPORT_DP,
   markColors,
   markDiscs,
   tokenHex,
@@ -45,9 +44,10 @@ function vector(viewport, body) {
 
 const discPaths = (discs, fill) => discs.map((d) => `    <path android:pathData="${circlePath(d)}" android:fillColor="${fill[d.role]}"/>\n`).join('');
 
-/** A splash logo: the 128 lens centred in the 288 viewport, in one face's colours. */
+/** A splash logo: the 128 lens (brand.mark.splash) centred on the 288 canvas (brand.mark.splashCanvas), in one face's colours. */
 export function splashVectorXml(colors) {
-  return vector(SPLASH_VIEWPORT_DP, discPaths(markDiscs(BASE.brand.mark.splash, SPLASH_VIEWPORT_DP), colors));
+  const canvas = BASE.brand.mark.splashCanvas;
+  return vector(canvas, discPaths(markDiscs(BASE.brand.mark.splash, canvas), colors));
 }
 
 /** A colors.xml holding the named colours in the order given. */

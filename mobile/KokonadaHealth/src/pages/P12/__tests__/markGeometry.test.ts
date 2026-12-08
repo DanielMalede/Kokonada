@@ -6,7 +6,6 @@ import {
   MARK_COLOR_ROLES,
   MARK_INTERIM,
   SPLASH_GROUND_ROLE,
-  SPLASH_VIEWPORT_DP,
   markColors,
   markDiscs,
   tokenHex,
@@ -46,12 +45,11 @@ describe('markGeometry (P12 spec §1)', () => {
     expect(() => tokenHex(T.color.dark, 'field')).toThrow(/field/);
   });
 
-  it('the splash ground is the brand.mark.splashCanvas role (LB owes the token)', () => {
-    expect(SPLASH_GROUND_ROLE).toBe('brand.mark.splashCanvas');
+  it('the splash ground is the face’s own ground token', () => {
+    expect(SPLASH_GROUND_ROLE).toBe('ground');
   });
 
-  it('the platform canvases: a 288 splash viewport (CMP-116), a 60 lens on the 108 adaptive layer inside its 66 safe circle', () => {
-    expect(SPLASH_VIEWPORT_DP).toBe(288);
+  it('the adaptive canvas: a 60 lens on the 108 layer, inside its 66 safe circle', () => {
     expect(ADAPTIVE_VIEWPORT_DP).toBe(108);
     expect(ADAPTIVE_LENS_DP).toBe(60);
     expect(ADAPTIVE_LENS_DP).toBeLessThanOrEqual(66);

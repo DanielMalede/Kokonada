@@ -19,11 +19,9 @@ export const MARK_COLOR_ROLES = {
   light: { lens: 'plate.rim.base', bead: 'bead.setting' },
 } as const;
 
-/** The splash ground's role per face (owed by LB at C0: dark #030C15, light #EFF7F8). */
-export const SPLASH_GROUND_ROLE = 'brand.mark.splashCanvas';
-
-/** Android 12's splash icon without an icon background: a 288 dp box, the mark inside its 192 dp circle (CMP-116). */
-export const SPLASH_VIEWPORT_DP = 288;
+/** The splash ground's role per face: the face's own ground (P12 charter §3: #030C15 dark, #EFF7F8 light). The splash
+ * vector's canvas is the size token brand.mark.splashCanvas (288, CMP-116), read where the vector is written. */
+export const SPLASH_GROUND_ROLE = 'ground';
 /** An adaptive icon layer is 108 dp; its logo stays inside the 66 dp safe circle. */
 export const ADAPTIVE_VIEWPORT_DP = 108;
 export const ADAPTIVE_LENS_DP = 60;
