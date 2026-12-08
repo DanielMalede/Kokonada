@@ -28,7 +28,10 @@ const rel = (file: string) => path.relative(SRC, file).split(path.sep).join('/')
  * index.js reaches only under __DEV__ and no release bundle holds (scripts/jest/__tests__/devPreviewExcluded.test.ts);
  * nothing else under src/ may.
  */
-const allowed = (file: string) => /(^|\/)__tests__\//.test(file) || file.startsWith('design/lab/') || file.startsWith('design/v2/preview/');
+// The test build (own:v2-test-build, UI-719): the two pages that draw the field (P2, P10) read its runtime statics
+// (drift, rest lobes, fallback stops) through staticsFor, which today has no production token module, only this file.
+const TEST_BUILD_FIELD_PAGES = ['pages/P2/SessionPage.tsx', 'pages/P10/OnboardingPage.tsx'];
+const allowed = (file: string) => /(^|\/)__tests__\//.test(file) || file.startsWith('design/lab/') || file.startsWith('design/v2/preview/') || TEST_BUILD_FIELD_PAGES.includes(file);
 const offenders = (files: Array<{ file: string; source: string }>) =>
   files.filter(({ file, source }) => MODULE.test(source) && !allowed(file)).map(({ file }) => file);
 
