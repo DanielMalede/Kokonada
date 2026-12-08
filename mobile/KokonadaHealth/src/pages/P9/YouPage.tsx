@@ -41,6 +41,8 @@ export interface YouNav {
   openAbout(): void;
   /** The session ended from this page: P1's LOGGED_OUT or ACCOUNT_DELETED. */
   ended(reason: EndedReason): void;
+  /** TEST BUILD ONLY: opens P5's draft in preview (no network write). Absent everywhere else: no row is drawn. */
+  previewConsent?(): void;
 }
 
 /** Every port P9 reads; the composition root builds it once (src/app/adapters/*). */
@@ -297,6 +299,12 @@ export function YouPage({ ports, focused }: YouPageProps) {
         {hcGranted && (
           <View style={{ marginTop: spacing['3'] }}>
             <Link label={t('you.manageAccess')} script={script} onPress={() => { void ports.integrations.healthConnect.openSettings(); }} testID="you.manageAccess" />
+          </View>
+        )}
+        {ports.nav.previewConsent !== undefined && (
+          <View style={{ marginTop: spacing['3'] }}>
+            {/* TEST BUILD ONLY: its words come from the draft overlay (testBuildDraft.*.ts), never the catalogs. */}
+            <Link label={copy.text('you.testBuild.previewConsent' as never)} script={script} onPress={ports.nav.previewConsent} testID="you.previewConsent" />
           </View>
         )}
         {rights.withdrawNotice !== null && (

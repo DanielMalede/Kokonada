@@ -280,3 +280,39 @@ describe('P9 · order, preferences and links', () => {
     expect(w.calls.filter((c) => c === 'account.identity')).toHaveLength(2);
   });
 });
+
+// TEST BUILD ONLY: the owner's way into P5's draft (preview_only, no network write). Absent unless the composition root
+// passes nav.previewConsent, so main and the lab draw no such row.
+describe('P9 · the test build consent preview entry', () => {
+  async function renderWith(w: P9World, nav: Partial<Parameters<typeof fakeYouPorts>[1]>) {
+    const { createDraftCopyPort } = require('../../../../../app/testBuildCopy') as typeof import('../../../../../app/testBuildCopy');
+    const copy = createDraftCopyPort(COPY as never, { 'you.testBuild.previewConsent': 'Preview the consent screen' }, { mode: 'strict' });
+    const ports = fakeYouPorts(w, nav);
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    await act(async () => {
+      r = ReactTestRenderer.create(
+        <CopyProvider port={copy}>
+          <DirectionProvider direction="abyss" face="dark">
+            <YouPage ports={ports} focused />
+          </DirectionProvider>
+        </CopyProvider>,
+      );
+    });
+    return r;
+  }
+
+  it('without nav.previewConsent there is no entry', async () => {
+    const p = await render(p9World());
+    expect(p.has('you.previewConsent')).toBe(false);
+  });
+
+  it('with it, the entry shows its words and pressing it previews, with nothing destructive', async () => {
+    const w = p9World();
+    const r = await renderWith(w, { previewConsent: () => { w.calls.push('nav.previewConsent'); } });
+    const [link] = r.root.findAll((n: Node) => n.props.testID === 'you.previewConsent' && typeof n.props.onPress === 'function');
+    expect(link.props.label).toBe('Preview the consent screen');
+    await act(async () => { link.props.onPress(); });
+    expect(w.calls).toContain('nav.previewConsent');
+    expect(destructive(w)).toEqual([]);
+  });
+});
