@@ -134,7 +134,7 @@ describe('spotifyPlaybackAdapter · the view', () => {
   });
 
   it('Up Next lists only linkable tracks, the current one marked; endOfSet on the last', async () => {
-    const { core, load, orchestrator, nowPlaying } = rig();
+    const { core, load, orchestrator } = rig();
     await load();
     expect(core.port.upNext!()).toEqual([
       { id: 't1', title: 'One', artist: 'First', current: true },
@@ -195,7 +195,7 @@ describe('spotifyPlaybackAdapter · commands', () => {
   });
 
   it('More like this commits through SessionPort only at the end of the set', async () => {
-    const { core, load, commands, orchestrator, nowPlaying } = rig({ commit: true });
+    const { core, load, commands, orchestrator } = rig({ commit: true });
     await load();
     expect(core.port.moreLikeThis.available).toBe(false);
     orchestrator.syncToRemote(B, false);

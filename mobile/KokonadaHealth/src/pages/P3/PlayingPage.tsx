@@ -166,7 +166,7 @@ export function PlayingView({ port, nav, tier, focused, active, logos = SPOTIFY_
   return (
     <View testID="p3" style={[styles.fill, { backgroundColor: tokens.color.ground.hex }]}>
       {topBar}
-      <ScrollView contentContainerStyle={{ paddingHorizontal: gutter, paddingBottom: insets.bottom + tokens.base.spacing['5'], alignItems: 'stretch' }}>
+      <ScrollView contentContainerStyle={[styles.scroll, { paddingHorizontal: gutter, paddingBottom: insets.bottom + tokens.base.spacing['5'] }]}>
         <View style={[wide ? styles.row : null, { marginTop: tokens.base.spacing['5'] }]}>
           <View style={styles.center}>
             <CoverArt
@@ -370,6 +370,7 @@ export function PlayingScreen() {
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  scroll: { alignItems: 'stretch' },
   row: { flexDirection: 'row', alignItems: 'flex-start' },
   center: { alignItems: 'center' },
   pane: { flex: 1, maxWidth: 400 },

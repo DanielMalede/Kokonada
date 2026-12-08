@@ -72,6 +72,8 @@ export interface SpotifyPlaybackCore {
   dispose(): void;
 }
 
+/** Every command is best-effort: a rejected one never escapes into the UI. */
+const ignore = (): undefined => undefined;
 const NO_RESTRICTIONS = { next: false, previous: false, toggle: false } as const;
 const isTrack = (uri: string | null | undefined): uri is string => parseSpotifyContentUri(uri)?.type === 'track';
 
@@ -161,7 +163,7 @@ export function createSpotifyPlaybackCore(deps: SpotifyPlaybackDeps): SpotifyPla
       isPlaying: s.isPlaying,
       inQueue: (uri) => queue().some((t) => t.uri === uri),
     });
-    if (command) void deps.orchestrator.togglePlayPause();
+    if (command) deps.orchestrator.togglePlayPause().catch(ignore);
   };
 
   const offStore = deps.nowPlaying.subscribe(() => { decidePause(); notify(); });
@@ -198,12 +200,12 @@ export function createSpotifyPlaybackCore(deps: SpotifyPlaybackDeps): SpotifyPla
       listeners.add(onChange);
       return () => { listeners.delete(onChange); };
     },
-    toggle: () => { void deps.orchestrator.togglePlayPause(); },
+    toggle: () => { deps.orchestrator.togglePlayPause().catch(ignore); },
     next: () => deps.orchestrator.skipNext(),
     previous: () => deps.orchestrator.skipPrev(),
     retryCover: () => deps.retryCover?.(),
-    reconnect: () => { void deps.player.connect(); },
-    signIn: () => { void deps.player.signIn(); },
+    reconnect: () => { deps.player.connect().catch(ignore); },
+    signIn: () => { deps.player.signIn().catch(ignore); },
     openStoreListing: () => deps.links.openStoreAlone(),
     openInProvider: () => openItem(itemUri()),
     installed: () => installed,
@@ -243,13 +245,11 @@ export interface SpotifyPlaybackOptions {
  * The graph is required here, at bind time, so a page or a test that imports only the port types loads none of it.
  */
 export function createSpotifyPlaybackAdapter(options: SpotifyPlaybackOptions = {}): SpotifyPlaybackCore {
-  /* eslint-disable @typescript-eslint/no-require-imports */
   const services = require('../../experience/playback/playbackServices.ts') as typeof import('../../experience/playback/playbackServices.ts');
   const linkBack = require('../../experience/player/spotifyLinkBack.ts') as typeof import('../../experience/player/spotifyLinkBack.ts');
   const { AppState } = require('react-native') as typeof import('react-native');
   const { nowPlayingStore } = require('../../experience/playback/nowPlayingStore.ts') as typeof import('../../experience/playback/nowPlayingStore.ts');
   const { playerStatusStore } = require('../../experience/player/playerStatusStore.ts') as typeof import('../../experience/player/playerStatusStore.ts');
-  /* eslint-enable @typescript-eslint/no-require-imports */
   return createSpotifyPlaybackCore({
     nowPlaying: nowPlayingStore,
     playerStatus: playerStatusStore,
@@ -261,10 +261,10 @@ export function createSpotifyPlaybackAdapter(options: SpotifyPlaybackOptions = {
     orchestrator: services.orchestrator,
     links: {
       isInstalled: () => linkBack.isSpotifyInstalled(),
-      openInApp: (uri) => { void linkBack.foregroundSpotify(uri); },
-      openWebPage: (uri) => { void linkBack.openSpotifyWebPage(uri); },
-      openStoreForItem: (uri) => { void linkBack.openSpotifyStoreListing(uri); },
-      openStoreAlone: () => { void linkBack.openSpotifyStoreListingAlone(); },
+      openInApp: (uri) => { linkBack.foregroundSpotify(uri).catch(ignore); },
+      openWebPage: (uri) => { linkBack.openSpotifyWebPage(uri).catch(ignore); },
+      openStoreForItem: (uri) => { linkBack.openSpotifyStoreListing(uri).catch(ignore); },
+      openStoreAlone: () => { linkBack.openSpotifyStoreListingAlone().catch(ignore); },
     },
     // playbackServices keeps its cover resolver private: Retry stays inert until it exports a retry (see the report).
     retryCover: undefined,
