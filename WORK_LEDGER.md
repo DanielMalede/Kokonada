@@ -76,12 +76,12 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `OPS-621` (TASKS)
-- title: CMP-018 HALT lifted for the stored taste profile after the OPS-587 purge; CMP-008 re-verified; owed TASKS rows
-- branch: `docs/cmp018-lift`
-- paths: `TASKS.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/registry/CMP-008.md`
+- task: `own:ops155-coord-low` (own)
+- title: OPS-155 coordinator engine LOW items: setSlot clear error, recency note in start/rescope, post-push re-check gh failure message, Windows trailing-backslash folder path, partly broken claim warning, help text, check --merge rename source path
+- branch: `fix/ops155-coord-low`
+- paths: `scripts/coord/coord.js`, `scripts/coord/lib/**`, `backend/tests/coord.*.test.js`, `backend/tests/shadow.coord.*.test.js`, `TASKS.md`
 - resources: none
-- state: in-review · PR #357
+- state: claimed
 - started: 2026-12-08
 
 ### M03
