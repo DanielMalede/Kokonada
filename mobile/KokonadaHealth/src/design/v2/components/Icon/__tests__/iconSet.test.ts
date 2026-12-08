@@ -1,5 +1,5 @@
 import { BASE } from '../../../tokens/tokens.generated.ts';
-import { ICONS } from '../iconSet.ts';
+import { ICONS, type IconShape } from '../iconSet.ts';
 import { parseIconSvg, readIconSources } from './__fixtures__/svgSubset.ts';
 
 // DT-10's source of truth is one SVG set on a 24 grid with a 1.5 stroke, under design-tokens/icons/ (the designer's F10
@@ -12,7 +12,7 @@ describe('the DT-10 icon set', () => {
   const sources = readIconSources();
 
   it('reads the real folder: one source per icon the B1 specs name (P1 §2 person, §3 the notice glyph, A.1 check; the TopBar back and close; the three nav glyphs, charter §3 "Nav labels and icons") the B2 media glyphs (P3 §2: Transport’s previous, play, pause and next; LinkBack’s link-out; the cover’s media.note placeholder) and the B3 status and confirm glyphs (P5 §0.4, §0.10: StatusMark’s check-circle, circle and circle-dash; the destructive confirm’s erase)', () => {
-    expect(Object.keys(sources).sort()).toEqual(['archive', 'back', 'body', 'check', 'check-circle', 'circle', 'circle-dash', 'close', 'erase', 'info', 'link-out', 'next', 'note', 'pause', 'person', 'play', 'previous', 'session']);
+    expect(Object.keys(sources).sort()).toEqual(['archive', 'back', 'body', 'check', 'check-circle', 'chevron', 'circle', 'circle-dash', 'close', 'document', 'download', 'erase', 'info', 'link-out', 'mail', 'next', 'note', 'options', 'pause', 'person', 'play', 'previous', 'session', 'strap']);
   });
 
   it('iconSet.ts is the sources, shape for shape, name for name', () => {
@@ -25,8 +25,23 @@ describe('the DT-10 icon set', () => {
     }
   });
 
-  it('only the back chevron mirrors in RTL; check, close, info, person, the nav glyphs and the media glyphs never do (the nav order mirrors, not its glyphs; P3 §4: Transport stays LTR and its glyphs are never mirrored)', () => {
-    expect(Object.entries(ICONS).filter(([, s]) => s.mirrorInRtl).map(([k]) => k)).toEqual(['back']);
+  it('only the back and forward chevrons mirror in RTL; check, close, info, person, the nav glyphs, the media glyphs and the strap never do (the nav order mirrors, not its glyphs; P3 §4: Transport stays LTR and its glyphs are never mirrored; P6 §5: the strap glyph never mirrors)', () => {
+    expect(Object.entries(ICONS).filter(([, s]) => s.mirrorInRtl).map(([k]) => k).sort()).toEqual(['back', 'chevron']);
+  });
+
+  it('the row chevron (P5 §0.3, P8, P14) points forward: back reflected across the grid’s vertical axis, so in RTL each points where the other does in LTR', () => {
+    const back = ICONS.back.shapes[0];
+    if (back.kind !== 'polyline') throw new Error('back: one polyline');
+    expect(ICONS.chevron.shapes).toEqual([{ kind: 'polyline', points: back.points.map(([x, y]) => [24 - x, y]) }]);
+  });
+
+  it('the P9 rights glyphs and the P2 options glyph are strokes and dots only, never an arc (download, mail, document; options is three even dots on the centre line)', () => {
+    for (const name of ['download', 'mail', 'document', 'options', 'strap'] as const) {
+      expect([name, (ICONS[name].shapes as readonly IconShape[]).every((s) => s.kind !== 'arc')]).toEqual([name, true]);
+    }
+    const dots = ICONS.options.shapes;
+    expect(dots.map((d) => d.kind)).toEqual(['dot', 'dot', 'dot']);
+    expect(dots.map((d) => (d.kind === 'dot' ? d.centre[1] : NaN))).toEqual([12, 12, 12]);
   });
 
   it('every shape sits inside the grid, its stroke included', () => {
