@@ -68,6 +68,25 @@ jest.mock('../f10batch/B3Scenes', () => {
   return { F10B3_BODIES: Object.fromEntries(F10B3_ITEMS.map(({ id }: { id: string }) => [id, () => null])) };
 });
 jest.mock('../f10batch/windowInsets', () => require('./__fixtures__/windowInsets').windowInsetsFixture());
+// The page scenes' bodies (test build, own:v2-test-build): each page lays itself out with its own components, which mirror
+// with the page by design, and each page's own suite pins its layout. They are stubbed to nothing here, as the F10 bodies
+// are; the stage each page scene sits on (its probe, its providers) is laid out by this model under both directions.
+const stubPage = (file: string, ...names: string[]) => ({ ...jest.requireActual(file), ...Object.fromEntries(names.map((n) => [n, () => null])) });
+jest.mock('../../../pages/P2/SessionPage', () => stubPage('../../../pages/P2/SessionPage', 'SessionPage'));
+jest.mock('../../../pages/P3/PlayingPage', () => stubPage('../../../pages/P3/PlayingPage', 'PlayingView'));
+jest.mock('../../../pages/P4/ReceiptPage', () => stubPage('../../../pages/P4/ReceiptPage', 'ReceiptPage'));
+jest.mock('../../../pages/P5/ConsentPage', () => stubPage('../../../pages/P5/ConsentPage', 'ConsentPage'));
+jest.mock('../../../pages/P6/ConnectPage', () => stubPage('../../../pages/P6/ConnectPage', 'ConnectPage'));
+jest.mock('../../../pages/P7/BodyPage', () => stubPage('../../../pages/P7/BodyPage', 'BodyPage'));
+jest.mock('../../../pages/P8/ArchivePage', () => stubPage('../../../pages/P8/ArchivePage', 'ArchivePage'));
+jest.mock('../../../pages/P9/YouPage', () => stubPage('../../../pages/P9/YouPage', 'YouPage'));
+jest.mock('../../../pages/P10/OnboardingPage', () => stubPage('../../../pages/P10/OnboardingPage', 'OnboardingPage'));
+jest.mock('../../../pages/P11/SignInPage', () => stubPage('../../../pages/P11/SignInPage', 'SignInPage'));
+jest.mock('../../../pages/P14/AboutPage', () => stubPage('../../../pages/P14/AboutPage', 'AboutPage'));
+jest.mock('../../../pages/P14/licences/LicencesView', () => stubPage('../../../pages/P14/licences/LicencesView', 'LicencesView'));
+// P12's BrandMark is the app's too, and never mirrors by design (its root is ltr and its bead is placed by `left`):
+// BrandMark.test.tsx pins it under isRTL, so it is stubbed like the Well and only P12's stage is laid out here.
+jest.mock('../../v2/components/BrandMark/BrandMark', () => ({ ...jest.requireActual('../../v2/components/BrandMark/BrandMark'), BrandMark: () => null }));
 
 import { FONT_PROBES_TEST_ID } from '../FontProbes';
 import { LabRoot } from '../LabRoot';
@@ -169,7 +188,9 @@ afterEach(() => {
 });
 
 it('has cases: every scene component of the catalogue', () => {
-  expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'F10B2Scene', 'F10B3Scene', 'F10Scene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene']);
+  expect([...BY_COMPONENT.keys()].sort()).toEqual(['CostScene', 'F10B2Scene', 'F10B3Scene', 'F10Scene', 'FallbackScene', 'FieldScene', 'FontsScene', 'GrainScene', 'HeroScene', 'NoticeScene', 'ReaderScene', 'SmokeScene', 'StormScene', 'WellHintScene', 'WitnessScene',
+    // The page scenes (test build): one component per page scene file.
+    'AboutScene', 'LicencesScene', 'P10Scene', 'P11Scene', 'P12BrandMarkScene', 'P2Scene', 'P3SceneComponent', 'P4Scene', 'P5Scene', 'P6Scene', 'P7Scene', 'P8Scene', 'P9Scene'].sort());
 });
 
 describe.each([...BY_COMPONENT.entries()])('%s (%s)', (_name, scene) => {
