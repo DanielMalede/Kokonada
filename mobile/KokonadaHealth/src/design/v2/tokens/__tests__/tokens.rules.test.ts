@@ -406,3 +406,23 @@ describe('the brand mark sizes (P12 spec §1, charter §3)', () => {
     expect(BASE.brand.mark.splash).toBeLessThan(BASE.brand.mark.splashCanvas);
   });
 });
+
+describe('the B2 planned tokens the page lanes use (P2 §2, §8; P3 §2; P4 §2; P7 §2)', () => {
+  // type.ui.meta: the metadata line (P7 §2 "source and age in type.ui.meta under each row"; P2's explain lines; P3's
+  // SourceTag). It takes the caption's metrics (13 on 18, Hebrew 13 on 20, regular), so P2's explain band reads
+  // "8 + two ui.meta lines" as 8 + 2 × 18 = 44 at 1.0, beside the brief's [≈40].
+  it('type.ui.meta: a regular role with the caption’s metrics in both scripts, and a text role the Text component takes', () => {
+    expect(BASE.type.ui.meta).toEqual(BASE.type.ui.caption);
+    expect([BASE.type.ui.meta.latin.weight, BASE.type.ui.meta.hebrew.weight]).toEqual([400, 400]);
+  });
+
+  it('strip.minHeight is P2’s always-reserved strip band, 112: row 1 (row.min 56) + row 2 (target.min 48) + the 8 padding', () => {
+    expect(BASE.strip).toEqual({ minHeight: 112 });
+    expect(BASE.strip.minHeight).toBe(BASE.row.min + BASE.target.min + BASE.spacing['3']);
+  });
+
+  it('the cover sizes: cover.strip 48 (P2 §8 row 1), cover.receipt 64 (P4 §2), the stage clamp cover.min 200 to cover.max 360 (P3 §2)', () => {
+    expect(BASE.cover).toEqual({ strip: 48, receipt: 64, min: 200, max: 360 });
+    expect(BASE.cover.min).toBeLessThan(BASE.cover.max);
+  });
+});

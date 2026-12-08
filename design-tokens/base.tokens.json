@@ -240,6 +240,17 @@
     "min": {"$type":"dimension","$value":{"value":56,"unit":"px"}},
     "twoLine": {"$type":"dimension","$value":{"value":72,"unit":"px"}}
   },
+  "strip": {
+    "$extensions": {"com.kokonada":{"lock":"designer"}},
+    "minHeight": {"$type":"dimension","$value":{"value":112,"unit":"px"}}
+  },
+  "cover": {
+    "$extensions": {"com.kokonada":{"lock":"designer"}},
+    "strip": {"$type":"dimension","$value":{"value":48,"unit":"px"}},
+    "receipt": {"$type":"dimension","$value":{"value":64,"unit":"px"}},
+    "min": {"$type":"dimension","$value":{"value":200,"unit":"px"}},
+    "max": {"$type":"dimension","$value":{"value":360,"unit":"px"}}
+  },
   "icon": {
     "$extensions": {"com.kokonada":{"lock":"designer"}},
     "xs": {"$type":"dimension","$value":{"value":16,"unit":"px"}},
@@ -391,6 +402,20 @@
         }
       },
       "caption": {
+        "latin": {
+          "size": {"$type":"dimension","$value":{"value":13,"unit":"px"}},
+          "lineHeight": {"$type":"dimension","$value":{"value":18,"unit":"px"}},
+          "weight": {"$type":"fontWeight","$value":400},
+          "tracking": {"$type":"number","$value":0}
+        },
+        "hebrew": {
+          "size": {"$type":"dimension","$value":{"value":13,"unit":"px"}},
+          "lineHeight": {"$type":"dimension","$value":{"value":20,"unit":"px"}},
+          "weight": {"$type":"fontWeight","$value":400},
+          "tracking": {"$type":"number","$value":0}
+        }
+      },
+      "meta": {
         "latin": {
           "size": {"$type":"dimension","$value":{"value":13,"unit":"px"}},
           "lineHeight": {"$type":"dimension","$value":{"value":18,"unit":"px"}},
