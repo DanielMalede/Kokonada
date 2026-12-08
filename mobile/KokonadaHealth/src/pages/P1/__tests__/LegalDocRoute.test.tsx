@@ -1,7 +1,7 @@
 import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { LegalDocRoute, toReaderDocument } from '../navigation/LegalDocRoute';
-import { fakeShell, ShellHarness } from './harness';
+import { fakeShell, ShellHarness } from './__fixtures__/harness';
 import { moduleSpecifiers, readSource } from '../../../testing/guards/sourceFiles';
 import * as path from 'path';
 import { APP_ROOT } from '../../../testing/guards/productionImports';

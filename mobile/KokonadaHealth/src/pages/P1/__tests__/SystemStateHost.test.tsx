@@ -2,7 +2,7 @@ import React from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { slotNotice } from '../system/ingestNotice';
 import { SystemStateHost } from '../system/SystemStateHost';
-import { fakeShell, ShellHarness } from './harness';
+import { fakeShell, ShellHarness } from './__fixtures__/harness';
 import type { ConnectionView } from '../navigation/contract';
 
 // The shell's notice slot (spec §2, §3, §3.1): precedence banner > link > policy > readings; the policy

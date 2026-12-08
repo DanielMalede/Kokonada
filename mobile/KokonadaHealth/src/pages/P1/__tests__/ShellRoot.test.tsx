@@ -5,7 +5,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ShellRoot } from '../ShellRoot';
 import { createBootStore } from '../boot/useBoot';
 import { ROUTES } from '../route';
-import { fakeShell } from './harness';
+import { fakeShell } from './__fixtures__/harness';
 import { DirectionProvider } from '../../../design/v2/tokens/DirectionProvider';
 import { CopyProvider } from '../../../design/v2/copy/useCopy';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';

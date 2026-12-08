@@ -3,7 +3,7 @@ import { BackHandler } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { AgePage, AGE_FOCUS_ORDER } from '../age/AgePage';
 import { AgeBlockedPage, AGE_BLOCKED_FOCUS_ORDER } from '../age/AgeBlockedPage';
-import { fakeShell, focusSource, ShellHarness, type FakeShell } from './harness';
+import { fakeShell, focusSource, ShellHarness, type FakeShell } from './__fixtures__/harness';
 import type { AgeNotice } from '../navigation/contract';
 
 // P1·AGE (spec §A): the ask and the blocked state. Driven through the page's own controls; the shell's
@@ -32,13 +32,18 @@ beforeEach(() => {
     return { remove: () => { backHandlers = backHandlers.filter((h) => h !== handler); } };
   });
 });
-afterEach(() => jest.restoreAllMocks());
+const trees: ReactTestRenderer.ReactTestRenderer[] = [];
+afterEach(async () => {
+  await act(async () => { for (const t of trees.splice(0)) t.unmount(); });
+  jest.restoreAllMocks();
+});
 
 async function mount(element: React.ReactElement, shell: FakeShell, focused = focusSource()) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await act(async () => {
     tree = ReactTestRenderer.create(<ShellHarness shell={shell} focused={focused}>{element}</ShellHarness>);
   });
+  trees.push(tree);
   return tree;
 }
 

@@ -3,14 +3,14 @@
 // stubs that answer nothing: each fake port keeps state and notifies its subscribers.
 
 import React from 'react';
-import { DirectionProvider } from '../../../design/v2/tokens/DirectionProvider';
-import { CopyProvider } from '../../../design/v2/copy/useCopy';
-import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
-import { ScreenFocusContext } from '../navigation/useScreenFocus';
-import { ShellContext, type ShellContextValue } from '../navigation/shellContext';
-import { BootStoreContext, type BootStore } from '../boot/useBoot';
-import { createAppCopyPort } from '../copy/appCopy';
-import type { ExitCause, ShellPorts } from '../navigation/contract';
+import { DirectionProvider } from '../../../../design/v2/tokens/DirectionProvider';
+import { CopyProvider } from '../../../../design/v2/copy/useCopy';
+import { SystemInsetsContext } from '../../../../design/v2/insets/systemInsets';
+import { ScreenFocusContext } from '../../navigation/useScreenFocus';
+import { ShellContext, type ShellContextValue } from '../../navigation/shellContext';
+import { BootStoreContext, type BootStore } from '../../boot/useBoot';
+import { createAppCopyPort } from '../../copy/appCopy';
+import type { ExitCause, ShellPorts } from '../../navigation/contract';
 
 export interface FakeShell {
   readonly ports: ShellPorts;
