@@ -20,8 +20,8 @@ describe('P7 copy keys', () => {
     }
   });
 
-  it('the pending keys are still missing from the catalogs (move each to P7_N_KEYS once the copy owner adds it)', () => {
-    for (const k of P7_PENDING_KEYS) expect({ k, inCatalog: k in CATALOG_EN }).toEqual({ k, inCatalog: false });
+  it('the pending keys are still missing from the catalogs, and are declared held so the port can serve them (the draft overlay, then the copy owner)', () => {
+    for (const k of P7_PENDING_KEYS) expect({ k, inCatalog: k in CATALOG_EN, cls: P7_COPY_SPEC[k]?.class }).toEqual({ k, inCatalog: false, cls: 'R' });
   });
 
   it('never declares a dropped or banned key', () => {

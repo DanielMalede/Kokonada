@@ -3,8 +3,9 @@
 //     owner words them "as v1" (TASKS UI-361).
 //   · R: held. No text in this tree; each renders as a ReservedSlot at its budget (F3-B).
 //   · Pending: N keys the spec names by wildcard (`body.empty.*`, `body.source.*`, the units) that no catalog
-//     carries yet. They are NOT declared, so a strict port still builds; the page resolves them defensively and
-//     draws nothing (or a held slot) where they are missing.
+//     carries yet. They are declared held (R) until the copy owner adds them as N, so a strict port still builds and
+//     whatever serves held keys (the test build's draft overlay) lights them up; the page resolves every key through
+//     the port and draws the words as soon as it answers with text.
 
 import type { CopyBudget, CopySpec } from '../../../design/v2/copy/CopyPort.ts';
 import { CATALOG_EN } from '../../../i18n/catalog.en.ts';
@@ -72,9 +73,13 @@ export const P7_PENDING_KEYS = [
   'body.source.healthConnectFrom',
 ] as const;
 
+/** A pending key's held budget: one short phrase (an empty sentence, a unit, a source), two lines for the no-source body. */
+const pendingBudget = (k: string): CopyBudget => (k === 'body.empty.noSource.body' ? { chars: 90, lines: 3 } : { chars: 40, lines: 2 });
+
 export const P7_COPY_SPEC: CopySpec = {
   ...Object.fromEntries(P7_N_KEYS.map((k) => [k, { class: 'N' as const }])),
   ...Object.fromEntries(Object.entries(R_BUDGETS).map(([k, budget]) => [k, { class: 'R' as const, budget }])),
+  ...Object.fromEntries(P7_PENDING_KEYS.map((k) => [k, { class: 'R' as const, budget: pendingBudget(k) }])),
 };
 
 /** The en catalog's slice for P7's N keys (tests and the lab build a port from it). */
