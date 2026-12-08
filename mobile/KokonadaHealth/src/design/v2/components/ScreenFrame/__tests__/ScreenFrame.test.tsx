@@ -1,5 +1,5 @@
 import React from 'react';
-import { I18nManager, StyleSheet, Text } from 'react-native';
+import { I18nManager, ScrollView, StyleSheet, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -95,5 +95,33 @@ describe('ScreenFrame', () => {
       view.unmount();
       jest.restoreAllMocks();
     }
+  });
+
+  // Page lanes (P5's ScrollCue, P7's TopBar hairline once scrolled): the frame's ScrollView is the page's to observe.
+  it('scroll with onScroll: each scroll event reaches the caller, throttled to one per frame (16 ms)', () => {
+    const onScroll = jest.fn();
+    const view = mount({ scroll: true, onScroll });
+    const scroller = view.r.root.find((n) => !isHost(n) && n.props.testID === 'screenFrame.scroll');
+    expect(scroller.props.scrollEventThrottle).toBe(16);
+    const event = { nativeEvent: { contentOffset: { x: 0, y: 40 } } };
+    act(() => scroller.props.onScroll(event));
+    expect(onScroll).toHaveBeenCalledWith(event);
+    view.unmount();
+  });
+
+  it('scroll with scrollRef: the ref holds the frame’s ScrollView, so a page can scroll it (to the top, to a field)', () => {
+    const ref = React.createRef<React.ComponentRef<typeof ScrollView>>();
+    const view = mount({ scroll: true, scrollRef: ref });
+    expect(ref.current).not.toBeNull();
+    expect(ref.current).toBe(view.r.root.find((n) => !isHost(n) && n.props.testID === 'screenFrame.scroll' && n.type === ScrollView).instance);
+    view.unmount();
+    expect(ref.current).toBeNull();
+  });
+
+  it('without onScroll: no handler and no throttle, as before', () => {
+    const view = mount({ scroll: true });
+    const scroller = view.r.root.find((n) => !isHost(n) && n.props.testID === 'screenFrame.scroll');
+    expect([scroller.props.onScroll, scroller.props.scrollEventThrottle]).toEqual([undefined, undefined]);
+    view.unmount();
   });
 });
