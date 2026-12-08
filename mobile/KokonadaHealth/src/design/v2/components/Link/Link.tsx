@@ -6,9 +6,10 @@
 //   · Its hint is the caller's true one (legal.reader.hint; PRIVACY_POLICY_HINT on the policy notice), or none.
 //   · Never capped or scaled down; at font 2.0 the label wraps and the row grows. Its target is its label's width.
 //   · Keyboard or D-pad focus draws the focus ring. It mirrors with the page.
+//   · ref reaches the pressable target's host view, so a page can chain nextFocusForward through it.
 
-import React from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import React, { type Ref } from 'react';
+import { Pressable, StyleSheet, Text, type View } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { FocusRing, useFocused } from '../Button/FocusRing.tsx';
 import { textAlignStyles, textStyle, type TextScript } from '../Text/Text.tsx';
@@ -18,14 +19,17 @@ export interface LinkProps {
   readonly script: TextScript;
   readonly onPress: () => void;
   readonly accessibilityHint?: string;
+  /** The pressable target's host view (a page's nextFocusForward chain). */
+  readonly ref?: Ref<React.ComponentRef<typeof View>>;
   readonly testID?: string;
 }
 
-export function Link({ label, script, onPress, accessibilityHint, testID = 'link' }: LinkProps) {
+export function Link({ label, script, onPress, accessibilityHint, ref, testID = 'link' }: LinkProps) {
   const tokens = useTokens();
   const { focused, onFocus, onBlur } = useFocused();
   return (
     <Pressable
+      ref={ref}
       testID={testID}
       onPress={() => onPress()}
       onFocus={onFocus}
