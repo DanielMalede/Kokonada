@@ -4,5 +4,8 @@
 // scenes.ts's composeScenes holds them to. It starts empty: the first page lane adds the first scene.
 
 import type { Scene } from '../scenes';
+import { P2_SCENES } from '../pages/P2/scenes';
 
-export const PAGES_SCENES: Readonly<Record<string, Scene>> = {};
+export const PAGES_SCENES: Readonly<Record<string, Scene>> = {
+  ...P2_SCENES,
+};
