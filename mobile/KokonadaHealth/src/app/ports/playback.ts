@@ -36,6 +36,19 @@ export interface NowPlayingView {
   readonly itemWebUrl: string | null;
   /** A track this app did not start: no transport, no metadata, never paused (QA-104). */
   readonly foreign: boolean;
+  /** (P3 lane, additive) The set's own id for the item on screen: `Why this music` opens P4.receipt{trackId}. */
+  readonly trackId?: string | null;
+  /** (P3 lane, additive) The item on screen is the last playable item of the set (P3 §3 end of set). */
+  readonly endOfSet?: boolean;
+}
+
+/** (P3 lane, additive; RA-77) One Up Next row: only items the provider can link back to are listed. */
+export interface UpNextEntry {
+  readonly id: string;
+  readonly title: string | null;
+  readonly artist: string | null;
+  /** The item on screen now. */
+  readonly current: boolean;
 }
 
 export type MoreLikeThisOutcome =
@@ -59,6 +72,19 @@ export interface PlaybackPort {
   openStoreListing(): void;
   /** (DEC-193) Foregrounds the exact item in the provider's app. */
   openInProvider(): void;
+  /**
+   * (P3 lane, additive) The install probe's answer: true installed, false not installed, null not probed yet.
+   * The LinkBack renders only once it is known (MB-070); the adapter re-probes on foreground.
+   */
+  installed?(): boolean | null;
+  /** (P3 lane, additive; DEC-193) The title and cover link: opens `itemWebUrl`, item-bound, no query. */
+  openItemPage?(): void;
+  /** (P3 lane, additive) The set, in order, for the Up Next sheet; empty when there is none. */
+  upNext?(): readonly UpNextEntry[];
+  /** (P3 lane, additive) Jump to a playable Up Next row. */
+  jumpTo?(id: string): void;
+  /** (P3 lane, additive) A row's own LinkBack: the exact item in the provider's app, or the store listing. */
+  openUpNextItem?(id: string): void;
   /** (r3, E-P3-3) Offered only while `available` (the adapter's byte-equal intent check, single-flight, RA-78). */
   readonly moreLikeThis: { readonly available: boolean; request(): Promise<MoreLikeThisOutcome> };
 }
