@@ -81,7 +81,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `docs/cmp018-lift`
 - paths: `TASKS.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/registry/CMP-008.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #357
 - started: 2026-12-08
 
 ### M03
