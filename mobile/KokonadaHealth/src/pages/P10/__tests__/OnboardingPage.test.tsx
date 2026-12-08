@@ -56,23 +56,8 @@ jest.mock('react-native-reanimated', () => {
   };
 });
 const reanimated = require('react-native-reanimated') as { __frame(dt: number): void; __active(): number };
-// Skia's headless stub, widened for FieldFallback's drawing (a path builder, a paint): every member it lacks is an
-// inert callable that answers itself, so the fallback's JS ledger runs and draws nothing.
-jest.mock('@shopify/react-native-skia', () => {
-  const base = require('../../../design/lab/__tests__/__fixtures__/skiaHeadless').skiaHeadless();
-  const inert: unknown = new Proxy(function inertFn() {}, {
-    get: (_t, key) => (key === 'then' || typeof key === 'symbol' ? undefined : inert),
-    apply: () => inert,
-  });
-  const widen = (o: Record<string | symbol, unknown>): unknown => new Proxy(o, {
-    get: (t, key) => {
-      if (!(key in t)) return inert;
-      const v = t[key];
-      return v !== null && typeof v === 'object' ? widen(v as Record<string | symbol, unknown>) : v;
-    },
-  });
-  return widen(base);
-});
+// The page's own headless Skia (__fixtures__/skia.ts): nothing draws, FieldFallback's JS ledger runs.
+jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skia').skiaInert());
 jest.mock('../../../design/v2/field/effect.ts', () => ({
   fieldEffect: () => (mockUi.effect === 'ready'
     ? { status: 'ready', effect: { name: 'effect' }, blueNoise: {}, blueNoiseShader: { name: 'noise' } }

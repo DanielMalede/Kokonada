@@ -1,4 +1,4 @@
-jest.mock('@shopify/react-native-skia', () => require('../../../design/lab/__tests__/__fixtures__/skiaHeadless').skiaHeadless());
+jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skia').skiaInert());
 
 import { CATALOG_EN, HELD_EN } from '../../../i18n/catalog.en';
 import { CATALOG_HE, HELD_HE } from '../../../i18n/catalog.he';
