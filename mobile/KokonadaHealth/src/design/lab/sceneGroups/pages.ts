@@ -10,6 +10,7 @@ import { P4_SCENES } from '../pages/P4/scenes';
 import { P6_SCENES } from '../pages/P6/scenes';
 import { P8_SCENES } from '../pages/P8/scenes';
 import { P9_SCENES } from '../pages/P9/scenes';
+import { P10_SCENES } from '../pages/P10/scenes';
 
 export const PAGES_SCENES: Readonly<Record<string, Scene>> = {
   ...P2_SCENES,
@@ -18,4 +19,5 @@ export const PAGES_SCENES: Readonly<Record<string, Scene>> = {
   ...P6_SCENES,
   ...P8_SCENES,
   ...P9_SCENES,
+  ...P10_SCENES,
 };

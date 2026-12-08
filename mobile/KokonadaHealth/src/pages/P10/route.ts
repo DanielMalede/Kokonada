@@ -1,7 +1,25 @@
-// P10's route entry: a stub from C0 of the full test build, so src/app/routeTable.ts lists every page from the
-// first commit. The P10 lane replaces it: it declares its routes into PageRoutes (contract.ts) and exports them
-// here, each with its regulatedKeys derived from its copy/keys.ts. Planned: `P10.onboarding` (boot, onboarding).
+// P10's route entry (C0 contract; B1 P1 charter §5): `P10.onboarding`, the boot machine's onboarding route, drawing a
+// field. Its regulatedKeys are derived from copy/keys.ts (RA-158), never hand-listed. The page reads its ports from
+// OnboardingPortsContext, which the composition root provides above it.
 
+import type { ComponentType } from 'react';
 import type { PageRoute } from '../P1/navigation/contract.ts';
+import { P10_REGULATED_KEYS } from './copy/keys.ts';
+import { OnboardingPage } from './OnboardingPage.tsx';
 
-export const ROUTES: readonly PageRoute[] = [];
+declare module '../P1/navigation/contract.ts' {
+  interface PageRoutes {
+    'P10.onboarding': undefined;
+  }
+}
+
+export const ROUTES: readonly PageRoute[] = [
+  {
+    name: 'P10.onboarding',
+    group: 'boot',
+    boot: 'onboarding',
+    field: true,
+    component: OnboardingPage as ComponentType<object>,
+    regulatedKeys: P10_REGULATED_KEYS,
+  },
+];
