@@ -11,7 +11,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { I18nManager } from 'react-native';
-import { NavigationContainer, DarkTheme, DefaultTheme, createNavigationContainerRef, type NavigationContainerRefWithCurrent } from '@react-navigation/native';
+import { NavigationContainer, DarkTheme, DefaultTheme, StackActions, createNavigationContainerRef, type NavigationContainerRefWithCurrent } from '@react-navigation/native';
 import type { CatalogLanguage } from '../../app/ports/common.ts';
 import type { TextScript } from '../../design/v2/components/Text/Text.tsx';
 import { useMotionPolicy } from '../../design/v2/motion/useMotionPolicy.ts';
@@ -114,9 +114,22 @@ function Shell({
   }), [base, tokens]);
   const dismissLink = useCallback(() => setLinkNotice(false), []);
 
+  // A tab is not a navigator route (MainTabs draws the tabs), so a page's navigate to a tab route (P3's Session, P8's
+  // hand-offs) is unhandled: it pops back to main and selects that tab. Each request carries a fresh nonce, so asking
+  // for the same tab again selects it again.
+  const tabNonce = useRef(0);
+  const onUnhandledAction = useCallback((action: Readonly<{ type: string; payload?: object }>) => {
+    if (action.type !== 'NAVIGATE' && action.type !== 'PUSH') return;
+    const name = (action.payload as { name?: unknown } | undefined)?.name;
+    const target = routes.find((r) => r.group === 'tabs' && r.name === name);
+    if (!target?.tab || !ownRef.isReady()) return;
+    tabNonce.current += 1;
+    ownRef.dispatch(StackActions.popTo('P1.main', { tab: target.tab, nonce: tabNonce.current }));
+  }, [routes, ownRef]);
+
   return (
     <ShellContext.Provider value={shell}>
-      <NavigationContainer ref={ownRef} theme={theme} direction={I18nManager.isRTL ? 'rtl' : 'ltr'}>
+      <NavigationContainer ref={ownRef} theme={theme} direction={I18nManager.isRTL ? 'rtl' : 'ltr'} onUnhandledAction={onUnhandledAction}>
         <RootStack
           route={route.name}
           ending={state.facts.session === 'ending'}

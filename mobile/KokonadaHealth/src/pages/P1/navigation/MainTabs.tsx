@@ -7,7 +7,7 @@
 // the shell's own and must overlay a field tab, which the bottom-tabs bar cannot, and the tab state is
 // three keys.
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTokens } from '../../../design/v2/tokens/useTokens.ts';
 import type { PageRoute, ScreenFocusSource, TabName } from './contract.ts';
@@ -24,10 +24,15 @@ export interface MainTabsProps {
   readonly onLinkDismiss: () => void;
   readonly rects: ReturnType<typeof createChromeRectsSource>;
   readonly initialTab?: TabName;
+  /** A tab asked for from outside (ShellRoot's tab navigate); each new nonce selects it. */
+  readonly request?: { readonly tab: TabName; readonly nonce: number };
 }
 
-export function MainTabs({ tabs, focus, onAvatar, linkNotice, onLinkDismiss, rects, initialTab = 'session' }: MainTabsProps) {
+export function MainTabs({ tabs, focus, onAvatar, linkNotice, onLinkDismiss, rects, initialTab = 'session', request }: MainTabsProps) {
   const [active, setActive] = useState<TabName>(initialTab);
+  const asked = request?.tab;
+  const nonce = request?.nonce;
+  useEffect(() => { if (asked !== undefined) setActive(asked); }, [asked, nonce]);
   const visited = useRef(new Set<TabName>([initialTab]));
   visited.current.add(active);
   const field = tabs[active]?.route.field === true;

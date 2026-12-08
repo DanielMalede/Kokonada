@@ -108,12 +108,14 @@ export function RootStack({ route, ending, ageEpoch, routes, fallbacks, navigati
   }, [routes]);
 
   const MainScreen = useMemo(() => {
-    const Main = () => {
+    const Main = ({ route: own }: { route?: { params?: { tab?: TabName; nonce?: number } } }) => {
       const isFocused = useIsFocused();
       const focus = useRef(createFocusSource(isFocused)).current;
       focus.set(isFocused);
       const chrome = useContext(RootChromeContext);
-      return <MainTabs tabs={tabs} focus={focus} onAvatar={chrome.onAvatar} linkNotice={chrome.linkNotice} onLinkDismiss={chrome.onLinkDismiss} rects={mainRects} />;
+      const tab = own?.params?.tab;
+      const request = tab !== undefined ? { tab, nonce: own?.params?.nonce ?? 0 } : undefined;
+      return <MainTabs tabs={tabs} focus={focus} onAvatar={chrome.onAvatar} linkNotice={chrome.linkNotice} onLinkDismiss={chrome.onLinkDismiss} rects={mainRects} request={request} />;
     };
     return Main;
   }, [tabs, mainRects]);

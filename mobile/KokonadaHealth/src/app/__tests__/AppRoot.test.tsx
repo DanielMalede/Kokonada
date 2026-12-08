@@ -125,6 +125,31 @@ describe('AppRoot · the composition root', () => {
     expect(has(tree, 'page.pushed')).toBe(true);
   });
 
+  it('a navigate to a tab route (a page leaving for the Session tab) closes the pushed screens and selects that tab', async () => {
+    const Body = () => <View testID="page.body" />;
+    const routes: PageRoute[] = [
+      ...P1_ROUTES,
+      { name: 'P90.session' as never, group: 'tabs', tab: 'session', component: Tab, regulatedKeys: [] },
+      { name: 'P90.body' as never, group: 'tabs', tab: 'body', component: Body, regulatedKeys: [] },
+      { name: 'P90.pushed' as never, group: 'pushed', component: Pushed, regulatedKeys: [] },
+    ];
+    let nav!: ShellNavigation;
+    const { tree, store } = await render((s) => { nav = s.navigation; return { routes }; });
+    mounted = tree;
+    await act(async () => { store.dispatch({ type: 'LOCAL_READ', session: 'active', uid: UID, flags: { uid: UID, onboardingSeen: true, connectResolved: true }, epoch: 1 }); });
+    const activeTab = () => tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('tab.') && n.props.pointerEvents === 'auto').map((n) => n.props.testID);
+    expect(activeTab()).toEqual(['tab.session']);
+    await act(async () => { nav.push('P90.pushed'); });
+    expect(has(tree, 'page.pushed')).toBe(true);
+    await act(async () => { nav.push('P90.body'); });
+    expect(activeTab()).toEqual(['tab.body']);
+    expect(has(tree, 'page.pushed')).toBe(false);
+    await act(async () => { nav.push('P90.session'); });
+    expect(activeTab()).toEqual(['tab.session']);
+    await act(async () => { nav.push('P90.body'); });
+    expect(activeTab()).toEqual(['tab.body']); // a repeated request selects again
+  });
+
   it('applyScreens keeps every other route as it is', () => {
     const out = applyScreens(P1_ROUTES, { 'P1.age': Tab });
     expect(out[0].component).toBe(Tab);
