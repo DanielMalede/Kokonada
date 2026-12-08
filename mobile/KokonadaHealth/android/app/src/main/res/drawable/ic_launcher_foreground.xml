@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M24,54a30,30 0 1,0 60,0a30,30 0 1,0 -60,0" android:fillColor="@color/launcher_lens"/>
+    <path android:pathData="M58.02,64.62a6.6,6.6 0 1,0 13.2,0a6.6,6.6 0 1,0 -13.2,0" android:fillColor="@color/launcher_bead"/>
+</vector>
