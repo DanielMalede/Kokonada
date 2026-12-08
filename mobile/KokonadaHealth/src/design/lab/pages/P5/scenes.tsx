@@ -1,5 +1,5 @@
 // P5's lab scenes (spec §11 G11e, `consent: fake`; X1-B: lab files live here, never under src/pages). Minimal: each scene
-// draws the real ConsentPage over the real consent adapter and the stateful fake server (fakeConsentPort.ts), in one
+// draws the real ConsentPage over the stateful port-level fake (fakeConsentPort.ts; the lab cannot reach the adapters), in one
 // state a still launch can reach, under the face its id names, in the lab mode (held slots show their outlines).
 //
 //   · preview: capture off, no grant, the TEST BUILD ONLY draft words (what the owner sees in the test build);
@@ -24,8 +24,7 @@ import { LabMotionPortsContext, SceneFactsContext, usePolicyTier } from '../../s
 import type { Scene, SceneProps } from '../../scenes';
 import { useWindowInsets, WindowInsetsProvider } from '../../f10batch/windowInsets';
 import { F10_SCENE_FONTS, F10_SCENE_PROBES } from '../../sceneGroups/f10';
-import { createFakeConsentAdapter, createFakeConsentServer } from './fakeConsentPort';
-import type { ConsentAdapter } from '../../../../app/adapters/consentAdapter';
+import { createFakeConsentPort, type FakeConsentPort } from './fakeConsentPort';
 
 type P5LabState = 'preview' | 'held' | 'required' | 'checkError';
 
@@ -58,14 +57,13 @@ function P5Stage({ sceneId }: { readonly sceneId: string }) {
   const motion = useContext(LabMotionPortsContext)!;
   const facts = useContext(SceneFactsContext);
   const insets = useWindowInsets();
-  const [adapter, setAdapter] = useState<ConsentAdapter | null>(null);
+  const [fake, setFake] = useState<FakeConsentPort | null>(null);
   const [shown, setShown] = useState(false);
   useEffect(() => {
-    const server = createFakeConsentServer();
-    server.state.down = cfg.down;
-    const a = createFakeConsentAdapter({ server, captureApproved: cfg.captureApproved, present: () => setShown(true) });
-    setAdapter(a);
-    void a.port.request({ intent: 'connectHealth', origin: 'person' });
+    const f = createFakeConsentPort({ captureApproved: cfg.captureApproved });
+    f.state.down = cfg.down;
+    setFake(f);
+    void f.open('connectHealth').then(setShown);
   }, [cfg.captureApproved, cfg.down]);
   useLayoutEffect(() => {
     if (unreadable !== null) facts?.({ tier: null, unreadable });
@@ -77,9 +75,9 @@ function P5Stage({ sceneId }: { readonly sceneId: string }) {
       <DirectionProvider direction="abyss" face={face}>
         <LabModeProvider value>
           <CopyProvider port={COPY}>
-            {adapter !== null && shown && insets !== null && (
+            {fake !== null && shown && insets !== null && (
               <ConsentPage
-                modal={adapter.modal}
+                modal={fake.modal}
                 lifecycle={ALWAYS_ACTIVE}
                 links={NO_DOC}
                 motion={motion}
@@ -105,9 +103,13 @@ function P5Scene({ params }: SceneProps) {
 
 const scene = (): Scene => ({ periodMs: BASE.field.clock.T, probes: F10_SCENE_PROBES, fonts: F10_SCENE_FONTS, Component: P5Scene });
 
-export const P5_SCENE_PREVIEW = scene();
-export const P5_SCENE_HELD = scene();
-export const P5_SCENE_REQUIRED = scene();
-export const P5_SCENE_CHECK_ERROR = scene();
+/**
+ * The scenes by id, both faces. Not yet in sceneGroups/pages.ts: the harness has no surface rule for `pages.*` ids
+ * (scripts/lab/capture.mjs SURFACES, capturePlans.test.ts FIELDLESS), so registering them reds capturePlans.test.ts.
+ * The integrator adds `...P5_LAB_SCENES` to PAGES_SCENES with that rule (P5 draws without the field).
+ */
+export const P5_LAB_SCENES: Readonly<Record<string, Scene>> = Object.fromEntries(
+  (['dark', 'light'] as const).flatMap((face) => (Object.keys(STATES) as P5LabState[]).map((st) => [p5SceneId(face, st), scene()])),
+);
 
 const styles = StyleSheet.create({ stage: { flex: 1 } });

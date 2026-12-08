@@ -9,7 +9,7 @@ import { createCopyPort, type CopySpec } from '../../../design/v2/copy/CopyPort'
 import { CopyProvider } from '../../../design/v2/copy/useCopy';
 import { DirectionProvider } from '../../../design/v2/tokens/DirectionProvider';
 import { CATALOG_EN } from '../../../i18n/catalog.en';
-import { createFakeConsentAdapter, createFakeConsentServer, type FakeRecord } from '../../../design/lab/pages/P5/fakeConsentPort';
+import { createFakeConsentAdapter, createFakeConsentServer, type FakeRecord } from './__fixtures__/fakeConsentServer';
 import type { ConsentOutcome } from '../../../app/ports/consent';
 import { ConsentPage, type ConsentPageDeps } from '../ConsentPage';
 import { N_KEYS } from '../copy/keys';
