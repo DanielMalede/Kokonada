@@ -9,7 +9,8 @@
 //   · A row hands its point to the caller's onPlace: the same callback, under the same 3-point cap, as a tap (RA-128). The
 //     sheet sends, keeps and emits nothing (RA-39), and stays open until the caller closes it.
 //   · Close, back and a tap on the scrim call onClose. Back closes the sheet before anything else (RA-153, the Sheet's
-//     handler). Focus back to the plate node on close is the page's (P10 §5).
+//     handler). Focus back to the plate node on close is the page's (P10 §5): onClosed is the Sheet's, once its fade-out
+//     has unmounted the window, so the page moves focus only when nothing covers the plate.
 //   · Every word and every point is the caller's (P2's list.* keys). No haptic (P10 §4).
 
 import React from 'react';
@@ -38,6 +39,8 @@ export interface EmotionListSheetProps {
   readonly items: readonly EmotionListItem[];
   readonly onPlace: (point: PlatePoint) => void;
   readonly onClose: () => void;
+  /** The Sheet's onClosed: once, after a finished fade-out has unmounted its window (P10 §5: focus back to the plate). */
+  readonly onClosed?: () => void;
   readonly script: TextScript;
   readonly tier: MotionTier;
   readonly topInset?: number;
@@ -45,14 +48,14 @@ export interface EmotionListSheetProps {
   readonly testID?: string;
 }
 
-export function EmotionListSheet({ visible, title, closeLabel, items, onPlace, onClose, script, tier, topInset, bottomInset, testID = 'emotionList' }: EmotionListSheetProps) {
+export function EmotionListSheet({ visible, title, closeLabel, items, onPlace, onClose, onClosed, script, tier, topInset, bottomInset, testID = 'emotionList' }: EmotionListSheetProps) {
   const tokens = useTokens();
   const { base } = tokens;
   // Room for a row's focus ring (D329-1): the list reaches out by the ring's size and pads its content back by the same,
   // so the ring is never clipped and the labels stay on the column.
   const out = base.focus.offset + base.focus.width;
   return (
-    <Sheet visible={visible} onClose={onClose} tier={tier} topInset={topInset} bottomInset={bottomInset} testID={`${testID}.sheet`}>
+    <Sheet visible={visible} onClose={onClose} onClosed={onClosed} tier={tier} topInset={topInset} bottomInset={bottomInset} testID={`${testID}.sheet`}>
       <Heading script={script} level="title" focusOnMount testID={`${testID}.title`}>
         {title}
       </Heading>
