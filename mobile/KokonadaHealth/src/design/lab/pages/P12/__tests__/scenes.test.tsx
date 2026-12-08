@@ -1,12 +1,12 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
-import { P12_SCENES, p12SceneId } from '../../../design/lab/pages/P12/scenes';
-import { ProbeRegistry } from '../../../design/lab/probe/Probe';
-import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../../../design/lab/scenes/FieldScene';
-import { BASE, DIRECTIONS } from '../../../design/v2/tokens/tokens.generated';
+import { P12_SCENES, p12SceneId } from '../scenes';
+import { ProbeRegistry } from '../../../probe/Probe';
+import { LabMotionPortsContext, SceneFactsContext, type SceneFacts } from '../../../scenes/FieldScene';
+import { BASE, DIRECTIONS } from '../../../../v2/tokens/tokens.generated';
 // FieldScene's module reaches the field, whose image module reads Skia's FilterMode on load (the lab's headless stub).
-jest.mock('@shopify/react-native-skia', () => require('../../../design/lab/__tests__/__fixtures__/skiaHeadless').skiaHeadless());
+jest.mock('@shopify/react-native-skia', () => require('../../../__tests__/__fixtures__/skiaHeadless').skiaHeadless());
 
 // P12's lab scene (spec §12 P12-06; charter §9 "from the lab: BrandMark"): BrandMark only, on the face's ground, alone
 // (labelled) and beside nothing else, under an LTR and an RTL parent (X-LTR: the two must be pixel-identical; the mark's
