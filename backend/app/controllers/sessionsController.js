@@ -20,6 +20,24 @@ function clampLimit(raw) {
   return Math.min(MAX_LIMIT, Math.max(1, n));
 }
 
+// C-P8-1 (P8 charter §2): the row's own emotion taps, only for a manual row that holds real ones.
+// biometricHandler stores the single placeholder {x:0,y:0} for a heart-rate run and for a mood run with
+// no tap (the schema requires one entry), so that fingerprint is no tap and reads []. A real lone tap at
+// the exact centre is stored identically and reads [] too. Each tap is re-projected to finite numbers in
+// the schema's [-1, 1]; a malformed entry is dropped, and no stored key but x and y reaches the wire.
+const MAX_TAPS = 3;
+const isCoord = (v) => typeof v === 'number' && Number.isFinite(v) && v >= -1 && v <= 1;
+
+function tapsOf(stored, source) {
+  if (source !== 'manual' || !Array.isArray(stored)) return [];
+  const taps = [];
+  for (const t of stored) {
+    if (t && isCoord(t.x) && isCoord(t.y)) taps.push({ x: t.x, y: t.y });
+  }
+  const placeholder = taps.length === 1 && taps[0].x === 0 && taps[0].y === 0;
+  return placeholder ? [] : taps.slice(0, MAX_TAPS);
+}
+
 // The owner-facing shape. contextPrompt is the owner's own words (decrypted by the
 // model getter on a real doc) — intended. heartRate / trackKeys / llmCacheKey are not.
 //
@@ -55,6 +73,10 @@ function toSessionDTO(doc, cutoff = providerContentCutoff()) {
     tracks: withinWindow && Array.isArray(doc.trackSummary)
       ? doc.trackSummary.map((t) => ({ id: t.id, title: t.title, artist: t.artist }))
       : [],
+    // C-P8-1: an explicit erased flag (the BE-016 mark) and the row's own taps (never on an erased row,
+    // which is a heart row: source live).
+    erased: erasedLive,
+    taps: erasedLive ? [] : tapsOf(doc.emotionTaps, source),
   };
 }
 
