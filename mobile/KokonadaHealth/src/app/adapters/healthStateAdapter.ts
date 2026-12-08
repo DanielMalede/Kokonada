@@ -110,7 +110,7 @@ export function createHealthStateAdapter(src: HealthStateSources): HealthStateAd
     ];
     detach = () => offs.forEach((off) => { try { off(); } catch { /* best effort */ } });
     changed();
-    if (!fetchedOnce) void refreshGrant();
+    if (!fetchedOnce) refreshGrant().catch(() => undefined);
   };
 
   return {

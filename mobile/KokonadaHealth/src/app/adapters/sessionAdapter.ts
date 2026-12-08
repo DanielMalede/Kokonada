@@ -146,7 +146,7 @@ export function createSessionAdapter(deps: SessionAdapterDeps): SessionAdapter {
     // v1 settles the status first and sets the error right after, in the same call: decide after it.
     const mine = own.token;
     const startedAt = own.startedAt;
-    void Promise.resolve().then(() => {
+    Promise.resolve().then(() => {
       if (own?.token !== mine) return;
       if (deps.playbackError.getState().message != null) finish({ phase: 'failed', failure: { source: 'server', reason: 'GENERIC' } });
       else if (now() - startedAt >= settleMs - SETTLE_SLACK_MS) finish({ phase: 'failed', failure: { source: 'client', kind: 'abandoned' } });
@@ -286,9 +286,9 @@ export function createSessionAdapter(deps: SessionAdapterDeps): SessionAdapter {
         deps.liveMode.getState().setLiveMode(true);
         return;
       }
-      void settleOwedBounded().then((r) => {
+      settleOwedBounded().then((r) => {
         if (r === 'clear') deps.liveMode.getState().setLiveMode(true);
-      });
+      }).catch(() => undefined);
     },
 
     note() {
@@ -352,7 +352,6 @@ export interface ProdSessionAdapterOptions {
  * page's closure, or a test of the pure adapter, never loads the native graph.
  */
 export function createProdSessionAdapter(o: ProdSessionAdapterOptions): SessionAdapter {
-  /* eslint-disable @typescript-eslint/no-require-imports -- the native-heavy v1 graph loads only when the app binds it */
   const { store, warmStore } = require('../../state/store') as typeof import('../../state/store');
   const services = require('../../experience/playback/playbackServices') as typeof import('../../experience/playback/playbackServices');
   const { generationStatusStore } = require('../../experience/generate/generationStatusStore') as typeof import('../../experience/generate/generationStatusStore');
@@ -360,7 +359,6 @@ export function createProdSessionAdapter(o: ProdSessionAdapterOptions): SessionA
   const { liveModeStore } = require('../../experience/generate/liveModeStore') as typeof import('../../experience/generate/liveModeStore');
   const { healthLane } = require('../../health/healthLaneServices') as typeof import('../../health/healthLaneServices');
   const { fireHaptic } = require('../../design/haptics') as typeof import('../../design/haptics');
-  /* eslint-enable @typescript-eslint/no-require-imports */
   return createSessionAdapter({
     cold: store,
     socket: services.playbackSocket,
@@ -379,4 +377,60 @@ export function createProdSessionAdapter(o: ProdSessionAdapterOptions): SessionA
     haptics: { fire: () => fireHaptic('selection'), commit: () => fireHaptic('commit') },
     onEffectiveLive: o.onEffectiveLive,
   });
+}
+
+/** A plain stateful fake for tests and the lab: the cold lane's ring of three, a recorded wire, a settable generation. */
+export interface FakeSessionPort extends SessionPort {
+  /** What a real commit or heart start would have sent, in order. */
+  readonly wire: Array<{ readonly event: string; readonly payload: unknown }>;
+  setGeneration(view: GenerationView): void;
+  /** Replace the taps (a restored mount, a lab scene). */
+  setTaps(taps: readonly PlatePoint[]): void;
+}
+
+export function createFakeSessionPort(initial: { taps?: readonly PlatePoint[]; generation?: GenerationView; live?: boolean } = {}): FakeSessionPort {
+  let taps: readonly PlatePoint[] = initial.taps ?? [];
+  let generation: GenerationView = initial.generation ?? { phase: 'idle' };
+  let live = initial.live ?? false;
+  let note = '';
+  let activity: string | null = null;
+  let reqId = 0;
+  const wire: Array<{ event: string; payload: unknown }> = [];
+  const listeners = new Set<OnChange>();
+  const tell = () => { for (const l of [...listeners]) l(); };
+  return {
+    wire,
+    taps: () => taps,
+    place(point) { taps = [...taps, { x: point.x, y: point.y }].slice(-3); tell(); },
+    removeLatest() { taps = taps.slice(0, -1); tell(); },
+    clear() { taps = []; tell(); },
+    haptics: { fire: () => undefined },
+    async commit() {
+      if (generation.phase === 'pending' || taps.length === 0) return { kind: 'latched' };
+      reqId += 1;
+      wire.push({ event: 'emotion_update', payload: { taps, textPrompt: note, activity } });
+      wire.push({ event: 'request_playlist', payload: { reqId } });
+      generation = { phase: 'pending', progress: null };
+      tell();
+      return { kind: 'started', reqId };
+    },
+    async startHeart() {
+      if (generation.phase === 'pending' || taps.length > 0) return { kind: 'latched' };
+      reqId += 1;
+      wire.push({ event: 'request_heart_playlist', payload: { reqId, heartRate: null } });
+      generation = { phase: 'pending', progress: null };
+      tell();
+      return { kind: 'started', reqId };
+    },
+    generation: () => generation,
+    live: () => live,
+    setLive(on) { live = on; tell(); },
+    note: () => note,
+    setNote(text) { note = text; tell(); return 'accepted'; },
+    activity: () => activity,
+    setActivity(id) { activity = id; tell(); },
+    subscribe(onChange) { listeners.add(onChange); return () => { listeners.delete(onChange); }; },
+    setGeneration(view) { generation = view; tell(); },
+    setTaps(next) { taps = next; tell(); },
+  };
 }
