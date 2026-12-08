@@ -199,7 +199,7 @@ export function createAccountAdapter(deps: AccountAdapterDeps): AccountPort {
  * the native clients.
  */
 export function createAppAccountAdapter(links: { openLegalDoc(doc: LegalDocName): void }): AccountPort {
-  /* eslint-disable @typescript-eslint/no-require-imports */
+  /* eslint-disable @typescript-eslint/no-require-imports -- required lazily, so a test of the pure factory loads no native client */
   const { Linking, NativeModules } = require('react-native') as typeof import('react-native');
   const { apiGet } = require('../../net/apiClient') as typeof import('../../net/apiClient');
   const { BACKEND_URL } = require('../../health/config') as typeof import('../../health/config');

@@ -76,7 +76,7 @@ export function createPreferencesAdapter(deps: PreferencesAdapterDeps): AppPrefe
 
 /** The production adapter, over the boot's encrypted store and the current account. Required lazily. */
 export function createAppPreferencesAdapter(): AppPreferencesPort {
-  /* eslint-disable @typescript-eslint/no-require-imports */
+  /* eslint-disable @typescript-eslint/no-require-imports -- required lazily, so a test of the pure factory loads no native client */
   const { bootSecureStore } = require('../../prodBootstrap') as typeof import('../../prodBootstrap');
   const { getCurrentUserId } = require('../../auth/currentUser') as typeof import('../../auth/currentUser');
   /* eslint-enable @typescript-eslint/no-require-imports */
