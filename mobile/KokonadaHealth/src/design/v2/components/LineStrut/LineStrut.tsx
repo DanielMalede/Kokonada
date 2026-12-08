@@ -8,18 +8,24 @@
 //     onLineHeight reports the line it was laid out at (its height ÷ its lines), for a rule that needs the number.
 //   · FirstLineSlot: a row of the one-line strut and a glyph, both centred, so the glyph sits on the centre of the first
 //     line of the words beside it at any scale. A glyph taller than the line sets the row's height and starts at its top.
+//   · A strut's role is a ui type role, or the voice ('voice' is voice.m, 'voice.l' the direction's large voice), laid
+//     out in the voice face exactly as VoiceText sets it (a held voice line, ReservedSlot).
 //   · Both are out of TalkBack, touch and selection, and draw nothing.
 
 import React, { type ReactNode, useCallback } from 'react';
 import { type LayoutChangeEvent, StyleSheet, Text as RNText, View } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { textStyle, type TextScript, type TypeRole } from '../Text/Text.tsx';
+import { voiceStyle } from '../VoiceText/VoiceText.tsx';
+
+/** A strut's role: a ui type role, or the voice at voice.m ('voice') or voice.l ('voice.l'). */
+export type StrutRole = TypeRole | 'voice' | 'voice.l';
 
 /** One strut line: a zero-width space, so the line has the role's height and no width. */
 export const STRUT_CHAR = '\u200B';
 
 export interface LineStrutProps {
-  readonly role: TypeRole;
+  readonly role: StrutRole;
   readonly script: TextScript;
   /** How many lines it holds (a whole number from 1). */
   readonly lines?: number;
@@ -48,7 +54,11 @@ export function LineStrut({ role, script, lines = 1, onLineHeight, overlay = fal
       selectable={false}
       pointerEvents="none"
       onLayout={onLineHeight === undefined ? undefined : onLayout}
-      style={[textStyle(tokens, role, script, 'primary'), styles.hidden, overlay ? styles.overlay : null]}
+      style={[
+        role === 'voice' ? voiceStyle(tokens, 'm', script, 'primary') : role === 'voice.l' ? voiceStyle(tokens, 'l', script, 'primary') : textStyle(tokens, role, script, 'primary'),
+        styles.hidden,
+        overlay ? styles.overlay : null,
+      ]}
     >
       {Array.from({ length: lines }, () => STRUT_CHAR).join('\n')}
     </RNText>

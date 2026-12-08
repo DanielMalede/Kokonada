@@ -18,8 +18,8 @@
 import React, { type ReactNode } from 'react';
 import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
-import { LineStrut } from '../LineStrut/LineStrut.tsx';
-import { textAlignStyles, textStyle, type TextScript, type TypeRole } from '../Text/Text.tsx';
+import { LineStrut, type StrutRole } from '../LineStrut/LineStrut.tsx';
+import { textAlignStyles, textStyle, type TextScript } from '../Text/Text.tsx';
 import { useLabMode } from './labMode.tsx';
 
 interface SlotBase {
@@ -38,8 +38,8 @@ export interface ReservedPlaceProps extends SlotBase {
 }
 export interface HeldCopyProps extends SlotBase {
   readonly kind: 'heldCopy';
-  /** The type role the approved text will be set in. */
-  readonly role: TypeRole;
+  /** The type role the approved text will be set in: a ui role, or the voice ('voice' = voice.m, 'voice.l'). */
+  readonly role: StrutRole;
   readonly script: TextScript;
   /** The budget's line count at 1.0, from the key's row in the spec. */
   readonly lines: number;
