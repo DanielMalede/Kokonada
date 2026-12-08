@@ -1597,6 +1597,88 @@ describe('OPS-155 · coordinator hardening end to end', () => {
     release('docs/a4-m');
   });
 
+  test('OPS-155 · ship, rescope and a resumed start on a branch whose own People table no longer names its section say so in one line → exit 2, no stack trace', () => {
+    const args = ['start', '--task', 'own:struct', '--title', 'Broken structure', '--paths', 'docs/struct/x.md', '--branch', 'docs/struct-m'];
+    expect(run('malede', args).code).toBe(0);
+    const dir = wt('malede', 'docs/struct-m');
+    const file = path.join(dir, 'WORK_LEDGER.md');
+    const text = fs.readFileSync(file, 'utf8');
+    expect(text).toMatch(/\| Malede \| owner \|/);
+    // main's People table still finds the slot under "## Malede"; the branch's own one no longer does
+    fs.writeFileSync(file, text.replace('| Malede | owner |', '| Malede Daniel | owner |'));
+    commitAll(dir, ['WORK_LEDGER.md'], 'docs: rename my People row');
+    const before = git(dir, ['rev-parse', 'HEAD']).trim();
+    const stderrOf = (res) => res.out.slice(res.stdout.length).trim();
+    const oneLineStop = (label, res) => {
+      expect({ label, code: res.code }).toEqual({ label, code: 2 });
+      const err = stderrOf(res);
+      expect({ label, lines: err.split('\n').length }).toEqual({ label, lines: 1 });
+      expect(err).not.toMatch(/\bat \S+ \(/);
+      expect(err).toMatch(/^cannot verify: WORK_LEDGER\.md /);
+      expect(err).toMatch(/"### M\d\d"/);
+      expect(err).toMatch(/People table/);
+      expect(err).toMatch(/docs\/struct-m/);
+    };
+    oneLineStop('ship', run('malede', ['ship', '--pr', String(prOf('docs/struct-m').number)], { cwd: dir }));
+    oneLineStop('rescope', run('malede', ['rescope', '--paths', 'docs/struct/x.md,docs/struct/y.md'], { cwd: dir }));
+    expect(git(dir, ['rev-parse', 'HEAD']).trim()).toBe(before);
+    git(dir, ['push', 'origin', 'HEAD']);
+    oneLineStop('resumed start', run('malede', args));
+    expect(git(dir, ['rev-parse', 'HEAD']).trim()).toBe(before);
+    release('docs/struct-m');
+  });
+
+  test('OPS-155 · a resumed start with no local worktree stops on a broken branch ledger before it creates anything', () => {
+    const args = ['start', '--task', 'own:struct2', '--title', 'Broken structure, no worktree', '--paths', 'docs/struct2/x.md', '--branch', 'docs/struct2-m'];
+    expect(run('malede', args).code).toBe(0);
+    const clone = W.clones.malede;
+    const dir = wt('malede', 'docs/struct2-m');
+    const file = path.join(dir, 'WORK_LEDGER.md');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('| Malede | owner |', '| Malede Daniel | owner |'));
+    commitAll(dir, ['WORK_LEDGER.md'], 'docs: rename my People row');
+    git(dir, ['push', 'origin', 'HEAD']);
+    // only origin carries the branch now: no worktree, no local branch
+    git(clone, ['worktree', 'remove', '--force', dir]);
+    git(clone, ['branch', '-D', 'docs/struct2-m']);
+    expect(fs.existsSync(dir)).toBe(false);
+
+    const res = run('malede', args);
+    expect(res.code).toBe(2);
+    const err = res.out.slice(res.stdout.length).trim();
+    expect(err.split('\n')).toHaveLength(1);
+    expect(err).toMatch(/^cannot verify: WORK_LEDGER\.md /);
+    expect(err).toMatch(/"### M\d\d"/);
+    expect(err).toMatch(/docs\/struct2-m/);
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(git(clone, ['worktree', 'list', '--porcelain'])).not.toMatch(/struct2/);
+    expect(git(clone, ['for-each-ref', '--format=%(refname)', 'refs/heads/']).split('\n')).not.toContain('refs/heads/docs/struct2-m');
+    release('docs/struct2-m');
+  });
+
+  test('OPS-155 · a resumed start from a local branch with no worktree stops on its broken ledger before it creates anything', () => {
+    const args = ['start', '--task', 'own:struct3', '--title', 'Broken structure, local branch only', '--paths', 'docs/struct3/x.md', '--branch', 'docs/struct3-m'];
+    expect(run('malede', args).code).toBe(0);
+    const clone = W.clones.malede;
+    const dir = wt('malede', 'docs/struct3-m');
+    const file = path.join(dir, 'WORK_LEDGER.md');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('| Malede | owner |', '| Malede Daniel | owner |'));
+    commitAll(dir, ['WORK_LEDGER.md'], 'docs: rename my People row');
+    // not pushed: origin keeps the intact ledger, the local branch carries the broken one
+    git(clone, ['worktree', 'remove', '--force', dir]);
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(git(clone, ['for-each-ref', '--format=%(refname)', 'refs/heads/']).split('\n')).toContain('refs/heads/docs/struct3-m');
+
+    const res = run('malede', args);
+    expect(res.code).toBe(2);
+    const err = res.out.slice(res.stdout.length).trim();
+    expect(err.split('\n')).toHaveLength(1);
+    expect(err).toMatch(/^cannot verify: WORK_LEDGER\.md /);
+    expect(err).toMatch(/the local branch docs\/struct3-m/);
+    expect(fs.existsSync(dir)).toBe(false);
+    expect(git(clone, ['worktree', 'list', '--porcelain'])).not.toMatch(/struct3/);
+    release('docs/struct3-m');
+  });
+
   test('N7 · ship, rescope and a resumed start refuse while TASKS.md or WORK_LEDGER.md has uncommitted changes; the commit holds only the coordinator\'s lines', () => {
     const args = ['start', '--task', 'own:dirty', '--title', 'Dirty files', '--paths', 'docs/dirty/x.md', '--branch', 'docs/dirty-m'];
     expect(run('malede', args).code).toBe(0);

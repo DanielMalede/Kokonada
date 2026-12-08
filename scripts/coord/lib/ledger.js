@@ -266,11 +266,24 @@ function serializeLedger(ledger) {
   return ledger.lines.join('\n');
 }
 
+// Why a ledger read with its own People table has no slot `slotId` to write: one line, coded
+// LEDGER_STRUCTURE, so the engine says it instead of printing a stack trace.
+function structureError(ledger, slotId) {
+  const names = ledger.people.map((p) => p.name).filter(Boolean);
+  const why = ledger.rawSlotIds.includes(slotId)
+    ? `has a "### ${slotId}" heading, but not under a "## " section its own People table names (${names.length ? names.join(', ') : 'none'})`
+    : `has no "### ${slotId}" slot heading`;
+  const header = ledger.errors.length ? `; its header: ${ledger.errors.join('; ')}` : '';
+  const err = new Error(oneLine(`${LEDGER_PATH} ${why}${header}`));
+  err.code = 'LEDGER_STRUCTURE';
+  return err;
+}
+
 // → new text with one slot's body replaced; `claim === null` frees it.
 function setSlot(text, slotId, claim) {
   const ledger = parseLedger(text);
   const slot = ledger.slots.find((s) => s.id === slotId);
-  if (!slot) throw new Error(`no slot ${slotId} in ${LEDGER_PATH}`);
+  if (!slot) throw structureError(ledger, slotId);
   const body = claim ? renderSlotBody(claim) : [FREE];
   const lines = ledger.lines.slice();
   lines.splice(slot.bodyStart, slot.bodyEnd - slot.bodyStart, ...body);
