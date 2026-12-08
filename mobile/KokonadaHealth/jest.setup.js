@@ -67,6 +67,8 @@ const StubView = ({ children }) => children ?? null;
 jest.mock('@shopify/react-native-skia', () => ({
   Canvas: StubView, Group: StubView, Circle: StubView, Blur: StubView, Path: StubView,
   RadialGradient: StubView, LinearGradient: StubView, Fill: StubView, Rect: StubView, RoundedRect: StubView,
+  // fieldImage.tsx reads these enums at module load (FIELD_SAMPLING); a page with a field reaches it (test build).
+  FilterMode: { Nearest: 0, Linear: 1 }, MipmapMode: { None: 0, Nearest: 1, Linear: 2 },
   vec: (x, y) => ({ x, y }),
   useClock: () => ({ value: 0 }),
   Skia: { Path: { Make: () => ({ moveTo() {}, lineTo() {}, addCircle() {}, close() {} }) } },
@@ -127,7 +129,8 @@ jest.mock('react-native-haptic-feedback', () => ({ trigger: jest.fn() }));
 
 jest.mock('react-native-bootsplash', () => ({
   hide: jest.fn().mockResolvedValue(undefined),
-  isVisible: jest.fn().mockResolvedValue(false),
+  // v7: isVisible() is synchronous (react-native-bootsplash 7), not a promise.
+  isVisible: jest.fn(() => false),
 }));
 
 // Sign in with Apple is a native module (iOS ASAuthorization). Stub it so headless renders
