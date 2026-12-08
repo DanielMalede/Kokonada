@@ -186,7 +186,8 @@ describe('receiptModel · the set aims (RA-56, RA-81)', () => {
     expect(v.aims).toEqual({ mode: 'readings', tempoBandKey: 'receipt.aim.tempoBand.moderate', cadence: false });
   });
   it('a set that does not say it was music-only is read as readings-shaped', () => {
-    const { shapedByReadings: _s, ...rest } = MUSIC_AIMS;
+    const rest: Record<string, unknown> = { ...MUSIC_AIMS };
+    delete rest.shapedByReadings;
     expect(receipt(input({}, { aims: rest })).aims.mode).toBe('readings');
   });
   it('the cadence line shows only for a chip activity with cadence locked', () => {
