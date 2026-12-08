@@ -4,5 +4,8 @@
 // scenes.ts's composeScenes holds them to. It starts empty: the first page lane adds the first scene.
 
 import type { Scene } from '../scenes';
+import { P3_SCENES } from '../pages/P3/scenes';
 
-export const PAGES_SCENES: Readonly<Record<string, Scene>> = {};
+export const PAGES_SCENES: Readonly<Record<string, Scene>> = {
+  ...P3_SCENES, // P3: pages.abyss.<face>.P3.<state>, one per face and state (pages/P3/scenes.tsx)
+};
