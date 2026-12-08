@@ -108,7 +108,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `feat/c-p8-1-sessions-taps`
 - paths: `backend/app/controllers/sessionsController.js`, `backend/app/routes/sessions.js`, `backend/tests/sessionsDtoTaps.test.js`, `backend/tests/sessions.test.js`, `backend/tests/shadow.a11.test.js`, `backend/tests/sessions.retentionGuard.integration.test.js`, `backend/tests/consentWithdrawalSessionHealth.integration.test.js`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #361
 - started: 2026-12-08
 
 ### M06
