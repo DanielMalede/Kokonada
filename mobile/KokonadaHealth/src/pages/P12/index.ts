@@ -30,3 +30,14 @@ export const frameScheduler: HandoffScheduler = {
 export function createAppSplashHandoff(tier: () => MotionTier): SplashHandoff {
   return createSplashHandoff({ port: bootSplashPort, scheduler: frameScheduler, tier });
 }
+
+/**
+ * The shell's `hideSplash` (P1's ShellRoot calls it once its route leaves boot, and at its boot deadline): the handoff
+ * with the root mounted now, and each call read as the first routed layout. So the shell's hide gets P12's one frame,
+ * the tier's fade (none at still), one hide per showing, the retry and P12's own deadline.
+ */
+export function createSplashHide(tier: () => MotionTier): () => void {
+  const handoff = createAppSplashHandoff(tier);
+  handoff.rootMounted();
+  return () => handoff.firstRoutedLayout();
+}

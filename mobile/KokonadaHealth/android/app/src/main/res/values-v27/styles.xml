@@ -3,6 +3,8 @@
          before JS runs. The base items repeat values/styles.xml's AppTheme. -->
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <!-- RA-31: the window is the face ground (values/ dark, values-notnight/ light), the splash ground, so no flash at the handoff. -->
+        <item name="android:windowBackground">@color/bootsplash_background</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
     </style>
