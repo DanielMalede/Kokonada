@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `own:records-172` (own)
-- title: Design v2 records: RR347-10 ruling, #350 RA-2/UI-624 acceptance, DEC-194 items, owed TASKS rows from #347/#349/#350/#351 reviews, TASKS header cleanup, DEC-202/DEC-203 DEC-074 status (OPS-679)
-- branch: `docs/records-172`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/decisions/DEC-202.md`, `docs/design-v2/decisions/DEC-203.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `OPS-621` (TASKS)
+- title: CMP-018 HALT lifted for the stored taste profile after the OPS-587 purge; CMP-008 re-verified; owed TASKS rows
+- branch: `docs/cmp018-lift`
+- paths: `TASKS.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/registry/CMP-008.md`
 - resources: none
-- state: claimed
-- started: 2026-12-04
+- state: in-review · PR #357
+- started: 2026-12-08
 
 ### M03
 - task: `own:rn-text-rtl-wrap` (own)
