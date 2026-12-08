@@ -27,7 +27,7 @@ export interface RightsState {
 }
 
 export interface RightsDeps {
-  readonly account: Pick<AccountPort, 'withdrawConsent' | 'exportData' | 'deleteAccount' | 'logout'>;
+  readonly account: Pick<AccountPort, 'revokeHealthConsent' | 'exportData' | 'deleteAccount' | 'logout'>;
   /** This uid's owed marker stands (ConsentStatus.owed, the last read). */
   owed(): boolean;
   /** ConsentPort.settleOwed (DEC-202: the only owed-withdrawal operation). */
@@ -102,7 +102,7 @@ export function createRightsMachine(deps: RightsDeps): RightsMachine {
 
   function withdraw() {
     set({ dialog: null, running: 'withdraw', withdrawNotice: null });
-    run('withdraw', () => deps.account.withdrawConsent(), (o: WithdrawOutcome) => {
+    run('withdraw', () => deps.account.revokeHealthConsent(), (o: WithdrawOutcome) => {
       if (o.kind === 'abandoned') {
         set({ running: null });
         return;

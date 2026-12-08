@@ -41,8 +41,12 @@ export type DeleteOutcome = { readonly kind: 'deleted' } | { readonly kind: 'fai
 
 export interface AccountPort {
   identity(): Promise<IdentityRead>;
-  /** (MB-049) The local feed stops first; then `POST /api/consent/withdraw`; a lost answer re-reads the status. */
-  withdrawConsent(): Promise<WithdrawOutcome>;
+  /**
+   * (MB-049) The person's own withdrawal from P9's confirm: the local feed stops first; then `POST
+   * /api/consent/withdraw`; a lost answer re-reads the status. Never an owed send: ConsentPort.settleOwed stays
+   * the only owed-withdrawal operation (DEC-202).
+   */
+  revokeHealthConsent(): Promise<WithdrawOutcome>;
   /** (C-P9-2) `GET /api/auth/account/export` with the Bearer header only, streamed to a file the person picks. */
   exportData(): Promise<ExportOutcome>;
   /** `DELETE /api/auth/account`, server-first; the deletion teardown runs only on a confirmed or re-read end. */

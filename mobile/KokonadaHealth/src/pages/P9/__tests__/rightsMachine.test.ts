@@ -24,7 +24,7 @@ function fakeWorld() {
   let consentChanged = 0;
   const deps: RightsDeps = {
     account: {
-      withdrawConsent: () => { calls.push('withdraw'); return pending.withdraw.promise; },
+      revokeHealthConsent: () => { calls.push('withdraw'); return pending.withdraw.promise; },
       exportData: () => { calls.push('export'); return pending.export.promise; },
       deleteAccount: () => { calls.push('delete'); return pending.delete.promise; },
       logout: async () => { calls.push('logout'); },
