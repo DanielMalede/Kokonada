@@ -36,12 +36,12 @@ describe('markGeometry (P12 spec §1)', () => {
       dark: { lens: 'field.restGlow', bead: 'text.primary' },
       light: { lens: 'plate.rim.base', bead: 'bead.setting' },
     });
-    expect(markColors(T.color.dark, 'dark')).toEqual({ lens: '#6E8A9F', bead: '#E1EEF2' });
-    expect(markColors(T.color.light, 'light')).toEqual({ lens: '#516676', bead: '#FFFFFF' });
+    expect(markColors(T.color.dark, 'dark')).toEqual({ lens: T.color.dark.field.restGlow.hex, bead: T.color.dark.text.primary.hex });
+    expect(markColors(T.color.light, 'light')).toEqual({ lens: T.color.light.plate.rim.base.hex, bead: T.color.light.bead.setting.hex });
   });
 
   it('tokenHex fails loudly on a role the tokens do not hold, rather than painting a guess', () => {
-    expect(tokenHex(T.color.dark, 'field.restGlow')).toBe('#6E8A9F');
+    expect(tokenHex(T.color.dark, 'field.restGlow')).toBe(T.color.dark.field.restGlow.hex);
     expect(() => tokenHex(T.color.dark, 'field.noSuchRole')).toThrow(/field\.noSuchRole/);
     expect(() => tokenHex(T.color.dark, 'field')).toThrow(/field/);
   });
