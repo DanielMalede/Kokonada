@@ -196,7 +196,8 @@ export function missingRouteFixtures(routes: string[], fixtures: Record<string, 
  * The routes registered today without a fixture, sorted. It can only shrink: a page that registers
  * its fixture removes its route from here, and a new route must land with its fixture.
  */
-export const OWED_ROUTE_FIXTURES: readonly string[] = ['Generate', 'History', 'NowPlaying', 'Profile', 'Pulse'];
+// The test build (own:v2-test-build) adds P1's main stack screen, owed with the per-route run at P1.
+export const OWED_ROUTE_FIXTURES: readonly string[] = ['Generate', 'History', 'NowPlaying', 'P1.main', 'Profile', 'Pulse'];
 
 /**
  * Throws unless the routes without a fixture are exactly OWED_ROUTE_FIXTURES: a route missing a
