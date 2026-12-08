@@ -35,9 +35,11 @@ const listeners = () => {
 export function fakeShell(overrides: Partial<ShellPorts> = {}): FakeShell {
   const calls: FakeShell['calls'] = { submits: [], exits: [], legalDocs: [], openURL: [], reconnects: 0, policyDismissed: 0 };
   const never = listeners();
+  const UP = { status: 'up' } as const;
   const ports: ShellPorts = {
     auth: { profile: () => null, subscribe: never.subscribe },
-    connection: { view: () => ({ status: 'up' }), subscribe: never.subscribe, reconnect: () => { calls.reconnects += 1; } },
+    // a stable snapshot, as the real adapter's (useSyncExternalStore readers)
+    connection: { view: () => UP, subscribe: never.subscribe, reconnect: () => { calls.reconnects += 1; } },
     ingest: { pending: () => false, subscribe: never.subscribe, dismiss: () => {} },
     lifecycle: { active: () => true, subscribe: never.subscribe },
     links: { openLegalDoc: (doc) => { calls.legalDocs.push(doc); }, resolveLegalDoc: () => null },

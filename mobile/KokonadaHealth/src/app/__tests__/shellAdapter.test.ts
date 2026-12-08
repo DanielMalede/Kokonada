@@ -60,6 +60,23 @@ describe('shellAdapter · connection', () => {
     expect(r.adapter.ports.connection.view()).toEqual({ status: 'up' });
   });
 
+  it('view() is a stable snapshot: the same object while nothing changed, a new one on each change (useSyncExternalStore readers, P6, P8, P9)', () => {
+    const r = rig();
+    const down = r.adapter.ports.connection.view();
+    expect(r.adapter.ports.connection.view()).toBe(down);
+    r.setHold(5000);
+    const held = r.adapter.ports.connection.view();
+    expect(held).not.toBe(down);
+    expect(r.adapter.ports.connection.view()).toBe(held);
+    r.socket.set({ status: 'connected', cause: null });
+    const up = r.adapter.ports.connection.view();
+    expect(up).toEqual({ status: 'up' });
+    expect(r.adapter.ports.connection.view()).toBe(up);
+    r.socket.set({ status: 'connecting', cause: null });
+    expect(r.adapter.ports.connection.view()).toEqual({ status: 'connecting' });
+    expect(r.adapter.ports.connection.view()).toBe(r.adapter.ports.connection.view());
+  });
+
   it('Try again inside the hold makes no request (RA-136); outside it reconnects', () => {
     const r = rig();
     r.setHold(1000);

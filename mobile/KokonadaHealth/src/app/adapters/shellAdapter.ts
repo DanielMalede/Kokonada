@@ -101,11 +101,20 @@ export function createShellAdapter(deps: ShellAdapterDeps): ShellAdapter {
     return s.facts.session === 'active' ? s.facts.uid : null;
   };
 
+  // A stable snapshot: the pages read it through useSyncExternalStore, which needs the same object while nothing
+  // changed (a fresh object on every read is an endless re-render). A new one only when a field moved.
+  let lastView: ConnectionView | null = null;
+  const sameView = (a: ConnectionView, b: ConnectionView): boolean =>
+    a.status === b.status && (a.status !== 'down' || (b.status === 'down' && a.cause === b.cause && a.retryAfterMs === b.retryAfterMs));
   const connectionView = (): ConnectionView => {
     const { status, cause } = deps.socket.get();
-    if (status === 'connected') return { status: 'up' };
-    if (status === 'connecting') return { status: 'connecting' };
-    return { status: 'down', cause: cause ?? 'network', retryAfterMs: deps.session.refreshHold() };
+    const next: ConnectionView = status === 'connected'
+      ? { status: 'up' }
+      : status === 'connecting'
+        ? { status: 'connecting' }
+        : { status: 'down', cause: cause ?? 'network', retryAfterMs: deps.session.refreshHold() };
+    if (lastView === null || !sameView(lastView, next)) lastView = next;
+    return lastView;
   };
 
   const ports: ShellPorts = {
