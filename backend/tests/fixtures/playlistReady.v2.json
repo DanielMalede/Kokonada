@@ -1,0 +1,202 @@
+{
+  "trigger": "emotion",
+  "mode": "live",
+  "reqId": 12,
+  "params": {
+    "target_bpm": 118,
+    "target_energy": 0.6,
+    "target_valence": 0.5,
+    "target_acousticness": 0.2,
+    "seed_genres": [],
+    "seed_artists": []
+  },
+  "tracks": [
+    {
+      "id": "sp0",
+      "uri": "spotify:track:sp0",
+      "recordingKey": null,
+      "title": "Library Song 0",
+      "artist": "Library Artist 0",
+      "receipt": {
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": null,
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "disc1",
+      "uri": "spotify:track:disc1",
+      "recordingKey": null,
+      "title": "Discovery One",
+      "artist": "New Artist 1",
+      "receipt": {
+        "label": "New discovery",
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": "discovery",
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "disc2",
+      "uri": "spotify:track:disc2",
+      "recordingKey": null,
+      "title": "Discovery Two",
+      "artist": "New Artist 2",
+      "receipt": {
+        "label": "New discovery",
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": "discovery",
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "sp1",
+      "uri": "spotify:track:sp1",
+      "recordingKey": null,
+      "title": "Library Song 1",
+      "artist": "Library Artist 1",
+      "receipt": {
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": null,
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "sp2",
+      "uri": "spotify:track:sp2",
+      "recordingKey": null,
+      "title": "Library Song 2",
+      "artist": "Library Artist 2",
+      "receipt": {
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": null,
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "sp3",
+      "uri": "spotify:track:sp3",
+      "recordingKey": null,
+      "title": "Library Song 3",
+      "artist": "Library Artist 3",
+      "receipt": {
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": null,
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "sp4",
+      "uri": "spotify:track:sp4",
+      "recordingKey": null,
+      "title": "Library Song 4",
+      "artist": "Library Artist 4",
+      "receipt": {
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": null,
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "sp5",
+      "uri": "spotify:track:sp5",
+      "recordingKey": null,
+      "title": "Library Song 5",
+      "artist": "Library Artist 5",
+      "receipt": {
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": null,
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "sp6",
+      "uri": "spotify:track:sp6",
+      "recordingKey": null,
+      "title": "Library Song 6",
+      "artist": "Library Artist 6",
+      "receipt": {
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": null,
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    },
+    {
+      "id": "sp7",
+      "uri": "spotify:track:sp7",
+      "recordingKey": null,
+      "title": "Library Song 7",
+      "artist": "Library Artist 7",
+      "receipt": {
+        "detail": "Matched to your mood · 118 BPM",
+        "codes": {
+          "kind": null,
+          "basis": "mood",
+          "targetBpm": 118,
+          "whyKey": null,
+          "activitySource": "chip"
+        }
+      }
+    }
+  ],
+  "familiar": 8,
+  "discovery": 2,
+  "aims": {
+    "tempoBand": "active",
+    "cadenceLocked": false,
+    "activityDriven": true,
+    "confidenceWord": null,
+    "shapedByReadings": false,
+    "liveSource": null,
+    "energyCeiling": 0.71,
+    "energyFloor": 0.25,
+    "acousticnessBias": 0,
+    "instrumentalBias": 0,
+    "valenceTarget": 0.58
+  }
+}

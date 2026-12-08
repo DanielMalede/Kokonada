@@ -11,7 +11,7 @@ const spotify        = require('../services/spotify');
 const youtube        = require('../services/youtube');
 const { buildEmotionPlaylist, adjustBiometricPlaylist } = require('../services/geminiEngine');
 const { personalizeWhitelist } = require('../services/playlistMixer');
-const { buildMoodParams, resolveMoodKey, syntheticBioMoodKey, bandFromHeartRate, BAND_LOWER_CUT } = require('../services/moodDescriptors');
+const { buildMoodParams, resolveMoodKey, syntheticBioMoodKey, bandFromHeartRate, BAND_LOWER_CUT, extractIntent } = require('../services/moodDescriptors');
 const serveLedger = require('../services/ledger/serveLedger');
 const orchestrator = require('../services/generation/orchestrator');
 const { buildDeterministicFallback } = require('../services/generation/deterministicFallback');
@@ -195,7 +195,76 @@ function buildReceipt(t, context = {}) {
   if (source !== 'fallback' && typeof targets?.explain === 'string' && targets.explain.trim()) {
     receipt.why = targets.explain.trim();
   }
+  // C-P4-1: the same facts as closed codes, which the v2 app reads (P4) instead of the text above.
+  receipt.codes = receiptCodes(t, context);
   return receipt;
+}
+
+// ── C-P4-1 (B2 P4 charter §2): the v2 receipt codes and the set's aims ─────────────────────────
+// Additive over the v1 receipt: every field above stays as it was. Every value below is a closed
+// code, a bounded integer or null; nothing free-form, no state id, no coverage confidence.
+const WIRE_TEMPO_BANDS = new Set(['resting', 'active', 'peak']);
+const WIRE_CONFIDENCE_WORDS = new Set(['low', 'medium', 'high']);
+const WIRE_ACTIVITY_SOURCES = new Set(['chip', 'watch', 'note']);
+// Both app parsers keep this form (playbackQueue.ts CODE_KEY and playlistReady.ts token, intersected).
+const WIRE_WHY_KEY = /^[a-z][a-z0-9]{0,47}$/;
+const TARGET_BPM_MIN = 40;
+const TARGET_BPM_MAX = 220;
+
+/**
+ * Per track: {kind, basis, targetBpm, whyKey, activitySource}. `basis` follows the v1 detail's rule
+ * exactly (the two can never disagree). `targetBpm` is null on a heart basis and on any set readings
+ * shaped (RA-56: there it tracks the heart rate), and fails closed when the caller did not say the set
+ * was reading-free. The unfeatured fallback claims nothing at all.
+ */
+function receiptCodes(t, context = {}) {
+  const { trigger, params, source, hrDriven, shapedByReadings, whyKey, activitySource } = context || {};
+  const kind = t?.isDiscovery ? 'discovery' : null;
+  if (source === 'fallback') return { kind, basis: null, targetBpm: null, whyKey: null, activitySource: null };
+  let basis = null;
+  if (trigger === 'emotion') basis = 'mood';
+  else if (trigger && hrDriven !== false) basis = 'heart';
+  const bpm = Math.round(Number(params?.target_bpm));
+  const targetBpm = basis !== 'heart' && shapedByReadings === false
+    && Number.isFinite(bpm) && bpm >= TARGET_BPM_MIN && bpm <= TARGET_BPM_MAX ? bpm : null;
+  return {
+    kind,
+    basis,
+    targetBpm,
+    whyKey: typeof whyKey === 'string' && WIRE_WHY_KEY.test(whyKey) ? whyKey : null,
+    activitySource: WIRE_ACTIVITY_SOURCES.has(activitySource) ? activitySource : null,
+  };
+}
+
+const unitScalar = (v) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : undefined);
+
+/**
+ * Per set: the coarse codes always; the scalar aims only on a set no reading shaped AND whose targets
+ * say no health input moved their numbers (`healthShaped === false`, targetsBuilder; absent counts as
+ * moved), because a scalar the baselines or a held heart rate moved is a vital by another name (RA-56). `valenceTarget`
+ * only on a set taps shaped. `liveSource` stays null: the server cannot tell a strap from Health
+ * Connect (neither /watch/hr nor biometric_push says which), and a source it cannot prove is not sent.
+ * Excluded by construction: the state, the coverage confidence, the hour, the version, explain text.
+ */
+function buildSetAims({ targets, shapedByReadings, confidenceWord = null, tapsShaped = false }) {
+  if (!targets || typeof targets !== 'object') return null;
+  const aims = {
+    tempoBand:        WIRE_TEMPO_BANDS.has(targets.tempoBand) ? targets.tempoBand : null,
+    cadenceLocked:    targets.cadenceLocked === true,
+    activityDriven:   targets.activityDriven === true,
+    confidenceWord:   WIRE_CONFIDENCE_WORDS.has(confidenceWord) ? confidenceWord : null,
+    shapedByReadings: shapedByReadings !== false,
+    liveSource:       null,
+  };
+  if (!aims.shapedByReadings && targets.healthShaped === false) {
+    for (const k of ['energyCeiling', 'energyFloor', 'acousticnessBias', 'instrumentalBias']) {
+      const v = unitScalar(targets[k]);
+      if (v !== undefined) aims[k] = v;
+    }
+    const valence = unitScalar(targets.valenceTarget);
+    if (tapsShaped && valence !== undefined) aims.valenceTarget = valence;
+  }
+  return aims;
 }
 
 function toClientTrack(t, provider, context) {
@@ -247,8 +316,17 @@ function emptyPlaylistError(user, reqId, genericMessage) {
   if (!resolvePlaybackProvider(user)) {
     return { reqId, reason: 'NO_PLAYABLE_PROVIDER', message: NO_PLAYABLE_PROVIDER_MESSAGE };
   }
-  return { reqId, message: genericMessage };
+  return { reqId, reason: 'EMPTY', message: genericMessage };
 }
+
+// C-P2-2 (B2 P2 charter §2): the closed vocabularies. Every playlist_error carries one `reason` and
+// every progress signal (playlist_building, live_assembling) one `code`; the app renders from these
+// alone (RA-64), and `message` stays for v1 clients. No message interpolates an exception's text.
+const PLAYLIST_ERROR_REASONS = Object.freeze([
+  'TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE',
+]);
+const PROGRESS_CODES = Object.freeze(['IN_FLIGHT', 'WARMING_UP', 'LIBRARY_BUILDING', 'ASSEMBLING']);
+const EMPTY_MESSAGE = 'Could not build a playlist from the current sources — try again';
 
 // A corpus discovery candidate is playable on the YouTube path only when it already carries a
 // native youtube: URI. The mbid corpus resolves rows to SPOTIFY URIs (or leaves them uri:null)
@@ -873,18 +951,26 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // for this one was not earned by anybody.
     _releaseServeClaim(state, serveClaim);
     log(`[generate] skipped — already in-flight trigger=${trigger}`);
-    // D-6 heartbeat: the caller already adopted the newest reqId into state.lastReqId, and
-    // the running generation replies to it (see the emit wrapper). Answer the retry with a
-    // building signal so the client's loader stays alive — never a silent drop.
     if (trigger === 'emotion' || trigger === 'heart') {
+      // C-P2-2 (RA-66): a request whose intent differs from the running run's would otherwise be
+      // answered by that run, built from the older intent. It waits in ONE slot instead (latest
+      // wins) and runs when the current run ends; the running run keeps its own reqId (the emit
+      // wrapper), which the client's gate drops. The same intent still collapses (D-6, below).
+      if (state.runningIntent != null && _intentOf(trigger, state) !== state.runningIntent) {
+        state.waitingRun = { trigger };
+      }
+      // D-6 heartbeat: the caller already adopted the newest reqId into state.lastReqId; whichever run
+      // answers it, the retry gets a building signal so the client's loader stays alive.
       emitToUser(socket, 'playlist_building', {
         message: 'Still working on your playlist…',
         reqId: state.lastReqId,
+        code: 'IN_FLIGHT',
       });
     }
     return;
   }
   state.generating = true;
+  state.runningIntent = _intentOf(trigger, state);
   // Generation epoch: every generation claims a monotonically-increasing token. A run that
   // is superseded (it timed out, or a newer generation started) no longer "owns" the socket,
   // so its late emits and its lock-release become no-ops — this stops a stale playlist from
@@ -908,7 +994,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
   let bioServeKey = null;
   const emit = (event, payload) => {
     if (state.genSeq !== myGen) return;
-    if (payload && 'reqId' in payload) payload = { ...payload, reqId: state.lastReqId ?? payload.reqId };
+    if (payload && 'reqId' in payload) payload = { ...payload, reqId: _replyReqId(state, payload.reqId) };
     if (event === 'playlist_ready') {
       // W4-D34: the latch answers "is this key's buffer what is playing", so a playlist that is
       // NOT a bio serve (the emotion branch, bioServeKey null) clears it rather than leaving a
@@ -965,7 +1051,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       if (userInitiated) {
         emitToUser(socket, 'playlist_building', {
           message: 'Warming up your library — your first playlist is on its way…',
-          reqId: state.lastReqId ?? reqId,
+          reqId: _replyReqId(state, reqId),
+          code: 'WARMING_UP',
         });
       }
       timer = setTimeout(onWallClock, GENERATION_TIMEOUT_MS);
@@ -977,9 +1064,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // so nothing downstream could ever hand the claim back.
     _releaseServeClaim(state, serveClaim);
     state.genSeq += 1;                     // supersede: void the in-flight run's emits + its release
-    state.generating = false;              // free the lock now so the next request can generate
     console.warn(`[generate] TIMEOUT after ${Date.now() - startedAt}ms trigger=${trigger} reqId=${reqId} — released lock`);
-    if (userInitiated) emitToUser(socket, 'playlist_error', { message: 'Generation timed out — please try again', reqId: state.lastReqId ?? reqId });
+    if (userInitiated) emitToUser(socket, 'playlist_error', { message: 'Generation timed out — please try again', reqId: _replyReqId(state, reqId), reason: 'TIMEOUT' });
+    _endRun(socket, state);                // free the lock now, and start a waiting request (RA-66)
   };
   timer = setTimeout(onWallClock, GENERATION_TIMEOUT_MS);
   timer.unref?.();
@@ -989,7 +1076,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
 
     const user = await User.findById(userId);
     if (!user) {
-      emit('playlist_error', { message: 'User not found', reqId });
+      emit('playlist_error', { message: 'User not found', reqId, reason: 'USER_NOT_FOUND' });
       return;
     }
 
@@ -1012,7 +1099,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // Onboarding (D-6): a brand-new account's profile build takes >10s, so this is an
       // EXPECTED transient state, not a failure. Emit a distinct building signal — the
       // client keeps its loader alive and auto-retries — never a hard playlist_error.
-      emit('playlist_building', { message: 'Setting up your library — your first playlist is moments away…', reqId });
+      emit('playlist_building', { message: 'Setting up your library — your first playlist is moments away…', reqId, code: 'LIBRARY_BUILDING' });
       return;
     }
     // D-6: a just-built profile marks this generation as warmup — the wall-clock above
@@ -1032,7 +1119,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const playbackProvider = resolvePlaybackProvider(user);
     const provider = playbackProvider || resolveMusicProvider(user);
     if (!provider) {
-      emit('playlist_error', { message: 'No music provider connected', reqId });
+      emit('playlist_error', { message: 'No music provider connected', reqId, reason: 'NO_PROVIDER' });
       return;
     }
 
@@ -1084,6 +1171,18 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const effectiveActivity = useEmotion
       ? (state.lastActivity || state.latestActivity)
       : state.latestActivity;
+    // C-P4-1 (RB2-P4-1): where this set's activity came from — the chip the person chose, the watch's
+    // (a reading), or the note's (only under a current grant, item 108: keepNote read it). 'unknown'
+    // is no activity. Snapshotted with the rest of the run's facts so every ready path agrees.
+    const watchActivity = state.latestActivity && state.latestActivity !== 'unknown' ? state.latestActivity : null;
+    let activitySource = null;
+    if (useEmotion && state.lastActivity) activitySource = 'chip';
+    else if (watchActivity) activitySource = 'watch';
+    else if (useEmotion && keepNote && extractIntent(note).promptActivity) activitySource = 'note';
+    // (regulatory §0.2, RB2-P4-1) readings shaped this set: a heart rate drove it, the stored health
+    // profile shaped its targets, or the watch's activity did. Read at emit time: profileShaped is
+    // only known once the mood branch has read the stored context.
+    const shapedByReadings = () => hrDriven || profileShaped || activitySource === 'watch';
     // Band-aware discovery: compute the biosonic band ONCE, up front, so vector discovery and
     // the pipeline key off the SAME object (no double translate). OFF → stays null and every
     // downstream call behaves exactly as today (generateV2's default targets is null → recompute).
@@ -1126,8 +1225,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           return playable;
         };
       }
-    } catch (err) {
-      emit('playlist_error', { message: `Token refresh failed: ${err.message}`, reqId });
+    } catch {
+      // C-P2-2: the exception's own text (a provider's error body, an internal URL) is never sent.
+      emit('playlist_error', { message: 'Token refresh failed', reqId, reason: 'TOKEN_REFRESH_FAILED' });
       return;
     }
 
@@ -1252,7 +1352,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         } catch { /* keep raw; native-Spotify entries still resolve at toClientTracks */ }
       }
       const context = featured > 0
-        ? { trigger, params: useEmotion ? buildMoodParams(state.lastEmotionTaps, musicProfile) : {}, hrDriven }
+        ? {
+          trigger, params: useEmotion ? buildMoodParams(state.lastEmotionTaps, musicProfile) : {}, hrDriven,
+          shapedByReadings: shapedByReadings(), activitySource,
+        }
         : { source: 'fallback' };
       // Carry the SERVED (post-translate) canonical identity onto each surviving client track so the
       // fallback's serve ledger records EXACTLY what was served (LOW-1) — not a raw candidate dropped
@@ -1292,6 +1395,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           discovery:    0,
           fallback:     true,
           fallbackTier: fb.fallbackTier,
+          aims:         null, // C-P4-1: a fallback path sends no aims
         });
         recordServeSideEffects(fb.built, fb.tracks, fb.params);
         return;
@@ -1327,7 +1431,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           targets: bandTargets,
           crossPlatform: false, // no Spotify sink to translate onto
         });
-        familiarTracks = toClientTracks(familiarPlaylist?.merged, provider, { trigger, params: {}, hrDriven });
+        familiarTracks = toClientTracks(familiarPlaylist?.merged, provider, {
+          trigger, params: {}, hrDriven, shapedByReadings: shapedByReadings(), activitySource,
+        });
       } catch (e) {
         // Observability parity with the LLM path (this file's standard): a systemic generateV2
         // failure for no-playback users must NOT masquerade as a plain empty playlist. Always-on
@@ -1344,13 +1450,14 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           familiar:  familiarTracks.length,
           discovery: 0,
           fallback:  true,
+          aims:      null, // C-P4-1: a fallback path sends no aims
         });
         // Side-effect parity: a delivered playlist_ready records the SAME session/ledger/hydration/
         // buffer side effects as the normal path (a legacy Spotify library row can survive here).
         recordServeSideEffects(familiarPlaylist, familiarTracks, {});
       } else {
         console.warn(`[generate] no playback provider + no playable familiar → NO_PLAYABLE_PROVIDER (skipped LLM+vector) reqId=${reqId}`);
-        emit('playlist_error', emptyPlaylistError(user, reqId, 'Could not build a playlist from the current sources — try again'));
+        emit('playlist_error', emptyPlaylistError(user, reqId, EMPTY_MESSAGE));
       }
       return;
     }
@@ -1439,7 +1546,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // terminal — and, critically, records serve side-effects so anti-repetition/history hold for a
       // served fallback (the old terminal silently dropped them). The heart path is honored via the
       // synthetic bio:* moodKey targets (no more moodKey=null → emotion-blind dump).
-      await emitDeterministicFallback(err.message);
+      // C-P2-2: the generic line, never err.message (it can carry an LLM's or a provider's text).
+      await emitDeterministicFallback(EMPTY_MESSAGE);
       return;
     }
 
@@ -1541,7 +1649,17 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // Normalize to the client contract (and reconstruct/validate uris). Guard on
     // the PLAYABLE result: never push an empty/unplayable playlist — it would blank
     // the queue and spin the overlay forever. Surface a recoverable error instead.
-    const clientTracks = toClientTracks(playlist?.merged, provider, { trigger, params: aiResult.params, targets: playlist?.targets, hrDriven });
+    // C-P4-1 (DEC-201, item 108, BE-264): the estimate's word and the why key reach the wire only with
+    // a current grant, read now; a set the estimate did not shape carries neither and reads nothing.
+    // Fails closed: an unreadable consent store is no grant.
+    const targetWord = playlist?.targets?.confidenceWord;
+    const confidenceWord = typeof targetWord === 'string' && await admitHealthProcessing(userId) ? targetWord : null;
+    const whyKey = confidenceWord ? (playlist?.targets?.explainKey ?? null) : null;
+    const readingsShaped = shapedByReadings();
+    const clientTracks = toClientTracks(playlist?.merged, provider, {
+      trigger, params: aiResult.params, targets: playlist?.targets, hrDriven,
+      shapedByReadings: readingsShaped, whyKey, activitySource,
+    });
     if (clientTracks.length === 0) {
       // Always-on diagnostic: show WHY the playlist is empty (library size, discovery
       // candidates, post-mix bucket sizes, and the mood filters) so prod logs pinpoint
@@ -1554,7 +1672,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // translation/provider — the downstream loop generateV2's L4 can't see). Try the deterministic
       // personal fallback (never random, library-only) BEFORE erroring; a user with ANY history is
       // never left empty. Zero history → the fallback returns empty and this emits the soft error.
-      await emitDeterministicFallback('Could not build a playlist from the current sources — try again');
+      await emitDeterministicFallback(EMPTY_MESSAGE);
       return;
     }
 
@@ -1566,6 +1684,12 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       tracks:    clientTracks,
       familiar:  playlist.familiar.length,
       discovery: playlist.discovery.length,
+      aims:      buildSetAims({
+        targets: playlist?.targets,
+        shapedByReadings: readingsShaped,
+        confidenceWord,
+        tapsShaped: useEmotion && state.lastEmotionTaps.length > 0,
+      }),
     });
     log(`[generate] done trigger=${trigger} tracks=${clientTracks.length} familiar=${playlist.familiar.length} discovery=${playlist.discovery.length} reqId=${reqId}`);
 
@@ -1582,20 +1706,46 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // function therefore never rejects; its callers' `.catch` are a second layer, not the first.
     // Scoped by trigger, as the heart door's own catch labelled it (BE-026).
     captureException(err, { scope: `generate.${trigger}`, reqId });
-    if (userInitiated) emit('playlist_error', { message: 'Generation failed — please try again', reqId });
+    if (userInitiated) emit('playlist_error', { message: 'Generation failed — please try again', reqId, reason: 'GENERIC' });
   } finally {
     await readyEmitSettled; // the context-attach ready emit must land before the lock frees
     clearTimeout(timer);
     // Release only if we still own the lock: a timed-out run (epoch bumped) must not clear a
     // newer generation's in-flight flag when its abandoned body finally settles.
     if (state.genSeq === myGen) {
-      state.generating = false;
       // W4-D41: the catch-all for every exit that returned without a playlist — `!user`,
       // `!provider`, `!musicProfile` (a `playlist_building`, not even an error, so no release
       // path could have fired), and any throw on the way out. A no-op once the run has served.
       _releaseServeClaim(state, serveClaim);
+      const next = _endRun(socket, state);
+      if (next) await next;
     }
   }
+}
+
+// C-P2-2 (RA-66): what a run was asked for. A user request carries its trigger and, for a mood run,
+// the taps, the note and the chip it will read; two requests with the same intent are one run (D-6).
+// Compared in memory only, never logged.
+function _intentOf(trigger, state) {
+  if (trigger !== 'emotion') return JSON.stringify([trigger]);
+  return JSON.stringify([trigger, state.lastEmotionTaps ?? [], state.lastTextPrompt ?? '', state.lastActivity ?? null]);
+}
+
+// The reqId a run answers under: the newest one it adopted (D-6), unless a request with another
+// intent is waiting, which owns the newest reqId; then the run keeps its own.
+function _replyReqId(state, ownReqId) {
+  return state.waitingRun ? ownReqId : (state.lastReqId ?? ownReqId);
+}
+
+// End the current run: free the lock and start the waiting request, if any. Returns its promise.
+function _endRun(socket, state) {
+  state.generating = false;
+  state.runningIntent = null;
+  const waiting = state.waitingRun;
+  state.waitingRun = null;
+  if (!waiting || waiting.dropped) return null;
+  return generateAndEmitPlaylist(socket, waiting.trigger, state)
+    .catch((err) => captureException(err, { scope: `generate.${waiting.trigger}`, reqId: state.lastReqId }));
 }
 
 // ── Live-mode band recalibration (Part 2b / Part 3, §3.4) ─────────────────────
@@ -1666,7 +1816,7 @@ async function _serveForBand(socket, state, userId, bioMoodKey, claim = null) {
   const tracks = Array.isArray(buffer?.tracks) ? buffer.tracks : [];
   if (tracks.length === 0) {
     // COLD: no buffer for this band yet. Show the loader, then fall back to one live gen.
-    emitToUser(socket, 'live_assembling', { message: 'assembling your live biometric soundscape' });
+    emitToUser(socket, 'live_assembling', { message: 'assembling your live biometric soundscape', code: 'ASSEMBLING' });
     // W4-D41: hand the claim down. This generation is the only thing that can earn it, and it is
     // also where every unreleased exit lives.
     await generateAndEmitPlaylist(socket, 'biometric', state, { serveClaim: claim });
@@ -1687,6 +1837,9 @@ async function _serveForBand(socket, state, userId, bioMoodKey, claim = null) {
     familiar:  buffer.familiar ?? 0,
     discovery: buffer.discovery ?? 0,
     buffered:  true,
+    // C-P4-1: a Live buffer is heart-shaped by construction, so only its coarse codes. No word: the
+    // grant is not re-read on this lane, and a word without a current grant is never sent (fails closed).
+    aims:      buildSetAims({ targets: buffer.targets, shapedByReadings: true }),
   });
   emitToUser(socket, 'playlist_ready', readyPayload);
   if (claim) claim.served = true; // W4-D41: the buffer is playing — the claim is earned.
@@ -2309,7 +2462,7 @@ function registerBiometricHandler(socket) {
 
     const ctx = await resolveHeartContext(socket, state, _payloadOf(payload).heartRate);
     if (!ctx) {
-      emitToUser(socket, 'playlist_error', { message: 'No heart-rate data yet — connect your watch or wait for a reading', reqId });
+      emitToUser(socket, 'playlist_error', { message: 'No heart-rate data yet — connect your watch or wait for a reading', reqId, reason: 'NO_HEART_RATE' });
       return;
     }
     state.stableHR       = ctx.heartRate;
@@ -2368,6 +2521,9 @@ function registerBiometricHandler(socket) {
     const state = debounceMap.get(socketId);
     if (state) {
       clearTimer(state);
+      // C-P2-2 (RA-66): a request waiting on a gone socket never starts. Marked, not cleared, so the
+      // running run still answers under its own reqId rather than adopting the dropped one's.
+      if (state.waitingRun) state.waitingRun.dropped = true;
       debounceMap.delete(socketId);
     }
   });
@@ -2397,6 +2553,9 @@ module.exports = {
   LIVE_PERSIST_MIN_INTERVAL_MS,
   toClientTrack,
   toClientTracks,
+  buildSetAims,
+  PLAYLIST_ERROR_REASONS,
+  PROGRESS_CODES,
   resolveBiometricContext,
   formatGenTargetsLog,
 };
