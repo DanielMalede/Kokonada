@@ -32,3 +32,20 @@ export function parseYear(text: string, bounds: { readonly min: number; readonly
   const year = Number(digits);
   return year >= bounds.min && year <= bounds.max ? year : null;
 }
+
+export type AnswerCheck = 'ok' | 'invalidMonth' | 'invalidYear' | 'future';
+
+/**
+ * The page's own check of an answer (FY-2: one result per invalid line), with "today" from the port's
+ * trusted year bounds: the trusted year is bounds.max, and the month is the device's within that year
+ * (December when the device runs past the cap, January when it runs before it). The pass or block itself
+ * is the adapter's (ageGate.ts): the page never decides it.
+ */
+export function checkAnswer(month: number, year: number, bounds: { readonly min: number; readonly max: number }, device: Date): AnswerCheck {
+  if (!Number.isInteger(month) || month < 1 || month > 12) return 'invalidMonth';
+  if (!Number.isInteger(year) || year < bounds.min || year > bounds.max) return 'invalidYear';
+  const deviceYear = device.getFullYear();
+  const todayMonth = deviceYear > bounds.max ? 12 : deviceYear < bounds.max ? 1 : device.getMonth() + 1;
+  if (year === bounds.max && month > todayMonth) return 'future';
+  return 'ok';
+}

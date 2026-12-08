@@ -23,12 +23,11 @@ import { Well } from '../../../design/v2/components/Well/index.ts';
 import { useCopy } from '../../../design/v2/copy/useCopy.ts';
 import { useSystemInsets } from '../../../design/v2/insets/systemInsets.ts';
 import { useTokens } from '../../../design/v2/tokens/useTokens.ts';
-import { ageGate } from '../../../auth/ageGate.ts';
 import type { AgeNotice } from '../navigation/contract.ts';
 import { useShell } from '../navigation/shellContext.ts';
 import { useScreenFocus } from '../navigation/useScreenFocus.ts';
 import { RegulatedText, useHeldText } from '../copy/RegulatedText.tsx';
-import { normaliseDigits } from './ageInput.ts';
+import { checkAnswer, normaliseDigits } from './ageInput.ts';
 
 /** The pinned focus order (spec §6 "Age ask order"; D345-8): the view order TalkBack walks. */
 export const AGE_FOCUS_ORDER = [
@@ -77,9 +76,8 @@ export function AgePage({ notice }: AgePageProps) {
   }, [focused, ports.age]);
 
   const bounds = ports.age.yearBounds();
-  const today = ageGate.trustedToday(new Date());
   const birth = { month: month === '' ? Number.NaN : Number(month), year: year === '' ? Number.NaN : Number(year) };
-  const check = ageGate.checkBirth(birth, today);
+  const check = checkAnswer(birth.month, birth.year, bounds, new Date());
   const valid = month !== '' && year.length === 4 && check === 'ok';
 
   let invalid: Invalid = null;

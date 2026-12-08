@@ -1,4 +1,4 @@
-import { normaliseDigits, parseMonth, parseYear } from '../age/ageInput';
+import { checkAnswer, normaliseDigits, parseMonth, parseYear } from '../age/ageInput';
 import { monogram } from '../system/monogram';
 import { shouldShowPolicyNotice } from '../system/policyNotice';
 import { createConnectionDisplay, BANNER_GRACE_MS, BANNER_HOLD_MS } from '../system/connectionDisplay';
@@ -27,6 +27,19 @@ describe('P1 · ageInput (RA-44 table)', () => {
     expect(parseYear('1905', { min: 1906, max: 2026 })).toBeNull();
     expect(parseYear('2027', { min: 1906, max: 2026 })).toBeNull();
     expect(parseYear('1990', { min: 1906, max: 2026 })).toBe(1990);
+  });
+});
+
+describe('P1 · checkAnswer (FY-2)', () => {
+  const b = { min: 1906, max: 2026 };
+  it('one result per line, "today" from the trusted bounds', () => {
+    const dec = new Date(2026, 11, 8);
+    expect(checkAnswer(13, 1990, b, dec)).toBe('invalidMonth');
+    expect(checkAnswer(5, 1800, b, dec)).toBe('invalidYear');
+    expect(checkAnswer(12, 2026, b, dec)).toBe('ok');
+    expect(checkAnswer(6, 2026, b, new Date(2026, 4, 1))).toBe('future');
+    expect(checkAnswer(12, 2026, b, new Date(2031, 0, 1))).toBe('ok'); // past the cap: December
+    expect(checkAnswer(2, 2026, b, new Date(2020, 0, 1))).toBe('future'); // before the floor: January
   });
 });
 
