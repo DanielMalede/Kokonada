@@ -259,4 +259,26 @@ describe('shadow · C9 every per-account key family is on the deletion list (PR 
     // No prefix reaches another account's keys.
     for (const p of prefixes) expect(p.endsWith(`${UID_A}.`)).toBe(true);
   });
+
+  it("covers C8: koko.onboarding.<uid>.seen falls under the deleted account's prefixes (#337 RA-2, MB-312)", () => {
+    const w = load();
+    const key = `koko.onboarding.${UID_A}.seen`;
+    expect(w.accountKeyPrefixes(UID_A).some((p) => key.startsWith(p))).toBe(true);
+  });
+
+  it("C8's real key is the one the deletion removes: markSeen, then a removal by every prefix, leaves it unseen (MB-312)", () => {
+    const w = load();
+    const map = new Map<string, string>();
+    const kv = {
+      getItem: (k: string) => map.get(k) ?? null,
+      setItem: (k: string, v: string) => { map.set(k, v); return true; },
+      removeItem: (k: string) => { map.delete(k); },
+    };
+    const { createAccountOnboarding } = require('../onboarding/accountOnboarding') as typeof import('../onboarding/accountOnboarding');
+    createAccountOnboarding(kv).markSeen(UID_A);
+    createAccountOnboarding(kv).markSeen(UID_B);
+    for (const p of w.accountKeyPrefixes(UID_A)) for (const k of [...map.keys()]) if (k.startsWith(p)) map.delete(k);
+    expect(createAccountOnboarding(kv).isSeen(UID_A)).toBe(false);
+    expect(createAccountOnboarding(kv).isSeen(UID_B)).toBe(true); // another account's flag survives
+  });
 });

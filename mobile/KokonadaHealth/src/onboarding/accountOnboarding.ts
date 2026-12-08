@@ -10,7 +10,7 @@
 // - A value other than '1', or a store that cannot be read, reads as unseen: it fails toward showing.
 //
 // The key builder stays private to this module: C9 owns which per-account prefixes an account deletion
-// removes (profileServices.accountKeyPrefixes, PR-TD).
+// removes (profileServices.accountKeyPrefixes, PR-TD; MB-312: ONBOARDING_KEY_PREFIX is on it).
 
 import type { WriteResult } from '../app/ports/common';
 import type { SecureStore } from '../storage/secureStore';
@@ -33,7 +33,9 @@ const FAILED: WriteResult = { ok: false };
 // a removal by that prefix could reach another account's key; one past 64 characters is no account id
 // (they are 24 hex). Such a uid is refused, never read or written (#337 RA-3).
 const UID = /^[A-Za-z0-9_-]{1,64}$/;
-const seenKey = (uid: string): string => `koko.onboarding.${uid}.seen`;
+/** C8's family prefix: C9 removes `${ONBOARDING_KEY_PREFIX}.<uid>.` on an account deletion (MB-312). */
+export const ONBOARDING_KEY_PREFIX = 'koko.onboarding';
+const seenKey = (uid: string): string => `${ONBOARDING_KEY_PREFIX}.${uid}.seen`;
 
 export function createAccountOnboarding(kv: OnboardingKV): AccountOnboarding {
   // What this process decided per account, so a failed write cannot undo a completed onboarding.

@@ -13,6 +13,7 @@ import { clearWatchToken } from '../../health/liveHrClient';
 import { healthLane, stopLaneThenClearToken } from '../../health/healthLaneServices';
 import { OWED_WITHDRAW_KEY_PREFIX, HEALTH_PREFS_KEY_PREFIX } from '../../health/healthReadGate';
 import { HEALTH_SYNC_KEY_PREFIX } from '../../health/healthSync';
+import { ONBOARDING_KEY_PREFIX } from '../../onboarding/accountOnboarding';
 import { warmStore } from '../../state/store';
 import { player, kokoSocket, orchestrator } from '../playback/playbackServices';
 import { playerStatusStore } from '../player/playerStatusStore';
@@ -45,6 +46,8 @@ export const accountKeyPrefixes = (uid: string): string[] => [
   `${OWED_WITHDRAW_KEY_PREFIX}.${uid}.`,
   `${HEALTH_PREFS_KEY_PREFIX}.${uid}.`,
   `${HEALTH_SYNC_KEY_PREFIX}.${uid}.`,
+  // MB-312: C8's per-account onboarding flag goes with the account (a logout keeps it).
+  `${ONBOARDING_KEY_PREFIX}.${uid}.`,
 ];
 
 // C9: the Google SDK refuses signOut and revokeAccess until configure() ran in this process
