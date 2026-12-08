@@ -140,28 +140,6 @@ export function createHealthStateAdapter(src: HealthStateSources): HealthStateAd
   };
 }
 
-/** A plain fake for tests and the lab: a view you set. */
-export interface FakeHealthState extends HealthStateAdapter {
-  set(next: Partial<HealthStateView>): void;
-}
-
-export function createFakeHealthState(initial: Partial<HealthStateView> = {}): FakeHealthState {
-  let view: HealthStateView = { verdict: 'unknown', closedReason: null, reading: 'absent', grant: 'unknown', owedWithdrawal: false, ...initial };
-  const listeners = new Set<OnChange>();
-  return {
-    view: () => view,
-    subscribe(onChange) {
-      listeners.add(onChange);
-      return () => { listeners.delete(onChange); };
-    },
-    openHcPermissions: async () => true,
-    refreshGrant: async () => undefined,
-    set(next) {
-      view = { ...view, ...next };
-      for (const l of [...listeners]) l();
-    },
-  };
-}
 
 /**
  * The warm lane's reading as presence: present while within LIVE_HR_MAX_AGE_MS (RA-62). A timer re-reads it at the

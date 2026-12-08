@@ -5,7 +5,7 @@ import { createGenerationStatusStore } from '../../experience/generate/generatio
 import { createLiveModeStore } from '../../experience/generate/liveModeStore';
 import type { PlaybackErrorState } from '../../experience/playback/playbackErrorStore';
 import { createSessionAdapter, type SessionAdapterDeps } from '../adapters/sessionAdapter';
-import { createFakeHealthState } from '../adapters/healthStateAdapter';
+import { createFakeHealthState } from '../../design/lab/pages/P2/fakeAdapters';
 import type { PlaybackAvailability } from '../ports/playback';
 
 // SessionPort over the v1 cold lane and the v1 generation wiring (B2 P2 charter §2 C-P2-3, §4). Stateful fakes with

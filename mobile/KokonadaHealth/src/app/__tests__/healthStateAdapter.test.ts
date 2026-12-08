@@ -1,4 +1,5 @@
-import { createFakeHealthState, createHealthStateAdapter, type HealthStateSources, type SourceLaneVerdict } from '../adapters/healthStateAdapter';
+import { createHealthStateAdapter, type HealthStateSources, type SourceLaneVerdict } from '../adapters/healthStateAdapter';
+import { createFakeHealthState } from '../../design/lab/pages/P2/fakeAdapters';
 
 // HealthStatePort over the v1 health lane (B2 P2 charter §1, §2 C-P2-3/C-P2-4, §3; RA-84). Presence and grant, never a
 // number. Stateful fakes with the real sources' behaviour: a lane that publishes verdicts, a reading that goes stale,

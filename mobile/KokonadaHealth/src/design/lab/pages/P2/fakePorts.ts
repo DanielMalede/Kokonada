@@ -1,8 +1,7 @@
 // P2's lab ports (X1-B, DEC-195): every grant and lane state comes from a fake port (ruling 114, RA-103), never a
 // tapped Agree. Synthetic only; nothing here reaches the network or a device API.
 
-import { createFakeHealthState } from '../../../../app/adapters/healthStateAdapter.ts';
-import { createFakeSessionPort } from '../../../../app/adapters/sessionAdapter.ts';
+import { createFakeHealthState, createFakeSessionPort } from './fakeAdapters.ts';
 import type { HealthStateView } from '../../../../app/ports/healthState.ts';
 import type { PlaybackAvailability, PlaybackPort } from '../../../../app/ports/playback.ts';
 import type { GenerationView } from '../../../../app/ports/session.ts';
