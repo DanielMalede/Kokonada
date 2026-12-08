@@ -1872,3 +1872,23 @@ describe('#352: the F10 batch stages (B2 and B3) are held to their top inset as 
     expect(insetChecked(scene)).toBe(want);
   });
 });
+
+// RA-10 (#352's delta audit at 74d42ec, PR352_resilience_delta_74d42ec), a mutation guard: the run itself, not only the
+// insetChecked predicate, refuses a B2 or B3 READY that carries no stage top inset, so removing the call site goes red.
+describe('#352 RA-10: the run itself refuses a B2 or B3 READY that carries no stage top inset', () => {
+  it.each(['f10b2.abyss.dark.m01.latin', 'f10b3.abyss.dark.k06.latin'])('%s', async (scene) => {
+    const w = world();
+    readyAs(w, { tier: 'full' }); // READY without stageTopPx
+    await refusedRun(
+      w,
+      planOf(fieldShot('b23', scene, { expect: { direction: 'abyss', face: 'dark', hero: null, tier: 'full' } })),
+      /no stage top inset \(stageTopPx\)/,
+    );
+  });
+
+  it('a scene outside F10 with the same READY is not held to it', async () => {
+    const w = world();
+    const { manifest } = await w.run();
+    expect(manifest.rows[0].stageTopPx).toBeNull();
+  });
+});
