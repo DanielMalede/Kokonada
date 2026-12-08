@@ -81,7 +81,9 @@ describe('AppRoot · the composition root', () => {
   afterEach(async () => { await act(async () => { mounted?.unmount(); }); mounted = null; });
 
   it('signed out: the age ask; after a pass the sign-in stand-in starts the real port with the rendered language', async () => {
-    const { tree, store, services } = await render();
+    // P1's routes alone: with P11 merged (test build) the real table's P11.signIn wins the boot route over the stand-in,
+    // and needs the P11PortsContext the phase-B composition provides; this case pins the stand-in.
+    const { tree, store, services } = await render(() => ({ routes: P1_ROUTES }));
     mounted = tree;
     await act(async () => { store.dispatch({ type: 'LOCAL_READ', session: 'none', uid: null, flags: null }); });
     expect(has(tree, 'age.frame')).toBe(true);
