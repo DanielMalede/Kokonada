@@ -22,7 +22,10 @@ const TEST = 'src/__tests__/plantedQa116.test.ts';
 const DEFAULT_ONLY = 'src/plantedQa116Default.ts';
 const ORPHAN = 'src/plantedQa116Orphan.ts';
 const LAB = 'src/design/lab/plantedQa116Lab.tsx';
-const BIOAURA = 'src/experience/aura/BioAura.tsx';
+// The removal control's caller (the test build: v1's BioAura left the release closure when App.tsx moved to AppRoot,
+// so the control is P1's shell bindings and auth.ts's exchangeGoogle).
+const CONTROL_CALLER = 'src/app/shellBindings.ts';
+const CONTROL = 'src/auth/auth.ts#exchangeGoogle';
 const APP = 'App.tsx';
 
 const planted: Record<string, string> = {
@@ -111,13 +114,13 @@ const find = (scan: PinScan, key: string) => scan.pinned.find((p) => p.key === k
 
 beforeAll(() => {
   real = scanPinnedExports(parsed);
-  const bioAura = ts.sys.readFile(at(BIOAURA))!;
-  const withoutCaller = bioAura.replace(
-    "import { breathMsForArousal, arousalFromHr, hrGlowColor } from './auraBreath';",
-    "import { breathMsForArousal, arousalFromHr } from './auraBreath';",
+  const callerSource = ts.sys.readFile(at(CONTROL_CALLER))!;
+  const withoutCaller = callerSource.replace(
+    "import { exchangeGoogle, googleStep } from '../auth/auth.ts';",
+    "import { googleStep } from '../auth/auth.ts';",
   );
-  expect(withoutCaller).not.toBe(bioAura); // the planted removal really removes something
-  plantedScan = scanPinnedExports(parsed, { ...planted, [at(BIOAURA)]: withoutCaller });
+  expect(withoutCaller).not.toBe(callerSource); // the planted removal really removes something
+  plantedScan = scanPinnedExports(parsed, { ...planted, [at(CONTROL_CALLER)]: withoutCaller });
 }, 2 * TIMEOUT);
 
 describe('QA-116 · which files are production', () => {
@@ -178,11 +181,11 @@ describe('QA-116 · the real tree', () => {
     expect(delta!.callers).toEqual([]);
   }, TIMEOUT);
 
-  it('hrGlowColor is pinned and its only production caller is BioAura.tsx (the precondition of the removal control)', () => {
-    const glow = find(real, 'src/experience/aura/auraBreath.ts#hrGlowColor');
+  it('exchangeGoogle is pinned and its only production caller is shellBindings.ts (the precondition of the removal control)', () => {
+    const glow = find(real, CONTROL);
     expect(glow).toBeDefined();
     expect(glow!.tests.length).toBeGreaterThan(0);
-    expect(glow!.callers).toEqual([BIOAURA]);
+    expect(glow!.callers).toEqual([CONTROL_CALLER]);
   });
 });
 
@@ -194,9 +197,9 @@ describe('QA-116 · planted controls (in memory)', () => {
   });
 
   it("removing a real caller's import in memory turns that export red", () => {
-    const glow = find(plantedScan, 'src/experience/aura/auraBreath.ts#hrGlowColor');
+    const glow = find(plantedScan, CONTROL);
     expect(glow!.callers).toEqual([]);
-    expect(pinFailures(plantedScan, [])).toContainEqual(expect.stringContaining('src/experience/aura/auraBreath.ts#hrGlowColor'));
+    expect(pinFailures(plantedScan, [])).toContainEqual(expect.stringContaining(CONTROL));
   });
 
   it('a barrel re-export is followed to the declaring module, under its declared name, on both sides', () => {
