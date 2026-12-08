@@ -65,6 +65,15 @@ export class FakeDevice {
   private listeners = new Set<(line: string) => void>();
   /** Called with the command line before it runs, so a test can see the order of events. */
   onCommand: (line: string) => void = () => {};
+  // The window manager's focus, as `dumpsys window` prints it (#345 round 2, A7): the launcher until `am start -n`
+  // launches a component, then that activity; focusOverlay is a system window over it (an "isn't responding" dialog).
+  focusedComponent = 'com.google.android.apps.nexuslauncher/.NexusLauncherActivity';
+  focusOverlay: string | null = null;
+  focusLines(): string {
+    const [pkg, cls] = this.focusedComponent.split('/');
+    const full = cls.startsWith('.') ? `${pkg}/${pkg}${cls}` : this.focusedComponent;
+    return [`  mCurrentFocus=Window{b0d1c2e u0 ${this.focusOverlay ?? full}}`, `  mFocusedApp=ActivityRecord{6f2a1b u0 ${this.focusedComponent} t42}`].join('\n');
+  }
 
   emit(line: string) {
     for (const fn of [...this.listeners]) fn(line);
@@ -102,7 +111,7 @@ export class FakeDevice {
       this.batteryUnplugged = rest[1] === 'unplug';
       return '';
     }
-    if (cmd === 'dumpsys' && rest[0] === 'window') return DUMPSYS_WINDOW;
+    if (cmd === 'dumpsys' && rest[0] === 'window') return `${DUMPSYS_WINDOW}\n${this.focusLines()}`;
     if (cmd === 'dumpsys' && rest[0] === 'display') return '  mActiveSfDisplayMode=DisplayMode{id=1, width=1080, height=2340, renderFrameRate=120.0, vsyncRate=120.0}\n';
     if (cmd === 'dumpsys' && rest[0] === 'gfxinfo') {
       if (rest[2] === 'reset') { this.gfxFrames = 0; return ''; }
@@ -117,6 +126,8 @@ export class FakeDevice {
     if (cmd === 'am' && rest[0] === 'start') {
       const extras: Extras = {};
       for (let i = 0; i < rest.length; i += 1) if (rest[i] === '--es') { extras[rest[i + 1]] = rest[i + 2]; i += 2; }
+      const n = rest.indexOf('-n');
+      if (n >= 0) this.focusedComponent = rest[n + 1];
       setImmediate(() => this.scenario(extras, this));
       return 'Starting: Intent { cmp=x }\nStatus: ok\n';
     }

@@ -35,7 +35,7 @@ import { spawnSync } from 'node:child_process';
 import { findMarkers, readSentinel } from './assertLabExcluded.mjs';
 import { createAdb } from './lib/adb.mjs';
 import {
-  applySession, applyShot, parseGfxFrames, parseJank, parseSystemBars, readDeviceFacts, readDisplayMode, readPowerSave, readRenderFacts, restoreDevice, snapshotDevice,
+  applySession, applyShot, focusProblem, parseGfxFrames, parseJank, parseSystemBars, readDeviceFacts, readDisplayMode, readPowerSave, readRenderFacts, restoreDevice, snapshotDevice,
 } from './lib/device.mjs';
 import { androidDensity, buildManifest, buildRow, PIXEL_RATIO_AGREEMENT, readSkiaVersion, validateManifest, validateRow } from './lib/manifest.mjs';
 import { appRegion, cropRegion, encodePng, parseRawScreencap, regionHash, requireSrgb } from './lib/png.mjs';
@@ -777,6 +777,10 @@ async function captureShot({ plan, shot, repeat, adb, build, facts, render, tier
     }
     const captured = now();
     if ((await readPowerSave(adb)) !== powerSaveAtReady) throw new Error(`${shot.id}: power save changed while the screen was being read`);
+    // #345 round 2 (A7): the window manager's focus after the settle pair, before the frame is accepted: a system dialog
+    // ("System UI isn't responding") or any other window over the scene makes the pair a picture of something else.
+    const focus = focusProblem(await adb.shell(['dumpsys', 'window']), plan.app);
+    if (focus) throw new Error(`${shot.id}: ${focus}`);
     const appRegionHash = regionHash(first, region);
     if (motion) out.moving.push({ shot: shot.id, repeat, reason: motion });
     else if (regionHash(second, region) !== appRegionHash) {
