@@ -125,7 +125,10 @@ export const LAB_SHARED_MODULES = [
  * control in labExclusion.test.ts.
  */
 export const LAB_B1_MODULES = Object.freeze({
-  exact: Object.freeze(['src/i18n/catalog.en.ts', 'src/i18n/catalog.he.ts', 'src/legal/legalLinks.ts', 'src/auth/authErrors.ts']),
+  // The test build (own:v2-test-build): P3's page reaches three pure playback models (types, the availability keys and the
+  // position clock); each closure stays inside the ports. coverFailure.ts, which reaches the cover-art resolver, stays out.
+  exact: Object.freeze(['src/i18n/catalog.en.ts', 'src/i18n/catalog.he.ts', 'src/legal/legalLinks.ts', 'src/auth/authErrors.ts',
+    'src/playback/model/types.ts', 'src/playback/model/availabilityKeys.ts', 'src/playback/model/positionClock.ts']),
   classes: Object.freeze([
     /^src\/pages\/(?:[^/]+\/)+[^/]+\.(?:ts|tsx)$/,
     /^src\/app\/ports\/[^/]+\.ts$/,

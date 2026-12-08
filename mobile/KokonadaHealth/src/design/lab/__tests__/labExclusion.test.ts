@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-  barePackages, importClosure, labClosureViolations, labImporters, labModules, labPackageViolations, LAB_SHARED_MODULES, LAB_B1_MODULES, LAB_PACKAGES,
+  barePackages, importClosure, labClosureViolations, labImporters, labModules, labPackageViolations, LAB_SHARED_MODULES, LAB_B1_MODULES, LAB_NEVER, LAB_PACKAGES,
   moduleSpecifiers, packageViolationsInSource,
 } from '../../../../scripts/lab/importGraph.mjs';
 
@@ -42,7 +42,10 @@ describe('the release entry never reaches the Design Lab (MB-084)', () => {
 
   it('the closure follows the real app (a scan that finds nothing must fail, not pass)', () => {
     expect(closure).toContain('App.tsx');
-    expect(closure).toContain('src/navigation/AppFlow.tsx');
+    // The design-v2 test build: App.tsx renders the composition root, which reaches the batch pages by design.
+    expect(closure).toContain('src/app/AppRoot.tsx');
+    expect(closure).toContain('src/app/routeTable.ts');
+    expect(closure.some((f) => f.startsWith('src/pages/'))).toBe(true);
     expect(closure.length).toBeGreaterThan(100);
   });
 
@@ -138,6 +141,8 @@ describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
     ['the legal links', 'src/legal/legalLinks.ts', 'src/legal/legalCopy.ts'],
     ['the legal links, never the bundled documents', 'src/legal/legalLinks.ts', 'src/legal/documents/privacy.en.ts'],
     ['the auth error codes', 'src/auth/authErrors.ts', 'src/auth/authSession.ts'],
+    // The test build: P3's pure playback models, never the cover-failure model that reaches the resolver.
+    ['a pure playback model', 'src/playback/model/positionClock.ts', 'src/playback/model/coverFailure.ts'],
     ['a type-only app port', 'src/app/ports/shell.ts', 'src/app/adapters/shellAdapter.ts'],
     // RA-2 (#335 audit at 958c8fb): never a test, a mock or a fixture beside a page or a port.
     ['a page, never a test beside it', 'src/pages/P1/navigation/contract.ts', 'src/pages/P1/navigation/contract.test.ts'],
@@ -161,7 +166,8 @@ describe('F-4 for B1: each allowed class, each beside a planted denial', () => {
 
   it('the exact B1 modules are the files that exist, so a rename fails here, not silently', () => {
     for (const f of LAB_B1_MODULES.exact) expect(fs.existsSync(path.join(APP, f))).toBe(true);
-    expect([...LAB_B1_MODULES.exact].sort()).toEqual(['src/auth/authErrors.ts', 'src/i18n/catalog.en.ts', 'src/i18n/catalog.he.ts', 'src/legal/legalLinks.ts']);
+    expect([...LAB_B1_MODULES.exact].sort()).toEqual(['src/auth/authErrors.ts', 'src/i18n/catalog.en.ts', 'src/i18n/catalog.he.ts', 'src/legal/legalLinks.ts',
+      'src/playback/model/availabilityKeys.ts', 'src/playback/model/positionClock.ts', 'src/playback/model/types.ts']);
   });
 
   it('each exact module reaches nothing outside v2 and the allowed classes (its closure is clean)', () => {
@@ -202,11 +208,21 @@ describe('nothing outside the lab imports it', () => {
   // The lab may be reached only from inside itself, from its own entry, and from its own tooling
   // (scripts/lab, which holds the planted fixture above). v2 is "outside" like every other folder:
   // the foundations never depend on the lab that exercises them.
-  const ALLOWED = (f: string) => f.startsWith('src/design/lab/') || f === 'index.lab.js' || f.startsWith('scripts/lab/');
+  // The test build (own:v2-test-build): a test (or a test's fixture or mock) may import the lab's fakes and fixtures, as
+  // the page lanes' suites do; a test never ships, and no production file may import the lab.
+  const IS_TEST = (f: string) => LAB_NEVER.some((re: RegExp) => re.test(f));
+  const ALLOWED = (f: string) => f.startsWith('src/design/lab/') || f === 'index.lab.js' || f.startsWith('scripts/lab/') || IS_TEST(f);
 
-  it('every import edge into the lab starts inside the lab, its entry or its tooling', () => {
+  it('every import edge into the lab starts inside the lab, its entry, its tooling or a test', () => {
     const edges = labImporters(APP).map(({ from, to }: { from: string; to: string }) => ({ from: rel(from), to: rel(to) }));
     expect(edges.filter((e: { from: string }) => !ALLOWED(e.from))).toEqual([]);
+  });
+
+  it('a production importer of the lab is still refused, beside a test importer that is admitted', () => {
+    expect(ALLOWED('src/pages/P2/SessionPage.tsx')).toBe(false);
+    expect(ALLOWED('src/app/adapters/sessionAdapter.ts')).toBe(false);
+    expect(ALLOWED('src/pages/P2/__tests__/SessionPage.test.tsx')).toBe(true);
+    expect(ALLOWED('src/app/__tests__/sessionAdapter.test.ts')).toBe(true);
   });
 
   it('the edge scan sees the planted importer (an edge scan that finds nothing must fail, not pass)', () => {
