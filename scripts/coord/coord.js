@@ -468,13 +468,13 @@ function pushIfAhead(dir, branch, setUpstream, again) {
 
 // A branch whose own ledger structure (its People table or its "## " headings) no longer holds the
 // slot stops with one line naming the file and what is broken, never a stack trace; nothing is
-// written into it.
-function setSlotIn(dir, branch, text, slotId, claim) {
+// written into it. `where` says whose copy was read: a worktree, or the commit a resume starts from.
+function setSlotIn(where, branch, text, slotId, claim) {
   try {
     return L.setSlot(text, slotId, claim);
   } catch (err) {
     if (err.code !== 'LEDGER_STRUCTURE') throw err;
-    throw cannotVerify(`cannot verify: ${err.message} — the ledger on ${branch} in ${dir} cannot take the write; make its People table and "## " headings match origin/main's, then run it again; nothing was written to it`);
+    throw cannotVerify(`cannot verify: ${err.message} — the ledger on ${branch} in ${where} cannot take the write; make its People table and "## " headings match origin/main's, then run it again; nothing was written to it`);
   }
 }
 
@@ -548,6 +548,13 @@ function startLocked(ctx, flags) {
     slotId = slot.id;
     existing = slot.claim;
     if (wt) refuseDirty(wt.path, 'a resumed start');
+    // With no worktree, the one start makes holds the local branch, else origin's: its ledger must
+    // take the write before that worktree and its local branch are created, never after.
+    if (!wt) {
+      const from = local ? `refs/heads/${b}` : remoteRef(b);
+      const seed = local ? git.showFile(root, from, L.LEDGER_PATH) : text;
+      if (seed !== null) setSlotIn(local ? `the local branch ${b}` : `origin/${b}`, b, seed, slotId, existing);
+    }
   }
   const already = () => [
     onOrigin ? `origin/${b} with your claim in ${slotId}` : `your claim in ${slotId} on the local branch ${b}, not yet on origin`,
