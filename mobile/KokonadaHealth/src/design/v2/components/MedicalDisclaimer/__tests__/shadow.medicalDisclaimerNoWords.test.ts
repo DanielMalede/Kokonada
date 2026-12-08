@@ -38,5 +38,11 @@ it('with the text: the only strings rendered are the two the lookup returned', (
 });
 
 it('held: nothing rendered carries a word of its own', () => {
-  expect(render(() => null).filter((s) => /\s/.test(s.trim()) || /[A-Za-z֐-׿]{2,}/.test(s))).toEqual([]);
+  // D352-1: a held slot renders a LineStrut, lines of zero-width spaces that draw nothing; they are not words, and nothing
+  // else is rendered.
+  const strut = (s: string) => /^[\u200B\n]+$/.test(s);
+  const all = render(() => null);
+  expect(all.length).toBeGreaterThan(0);
+  expect(all.filter((s) => !strut(s)).filter((s) => /\s/.test(s.trim()) || /[A-Za-z֐-׿]{2,}/.test(s))).toEqual([]);
+  expect(all.every(strut)).toBe(true);
 });

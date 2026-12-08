@@ -88,7 +88,7 @@ describe('Checkbox: the row', () => {
   it('the box at the start, then spacing 4 (12), then the label at flex 1, never capped, verbatim', () => {
     const view = mount(props({ script: 'hebrew' }));
     expect(flat(view.byId('.row'))).toMatchObject({ flexDirection: 'row', alignItems: 'flex-start' });
-    expect((view.byId('.row').children as Node[]).map((n) => n.props.testID)).toEqual(['checkbox.box', 'checkbox.label']);
+    expect((view.byId('.row').children as Node[]).map((n) => n.props.testID)).toEqual(['checkbox.boxLine', 'checkbox.label']);
     const label = view.byId('.label');
     const t = BASE.type.ui.body.hebrew;
     expect(label.props.children).toBe(LABEL);
@@ -97,13 +97,15 @@ describe('Checkbox: the row', () => {
     view.unmount();
   });
 
-  it('the box sits on the label’s first line: (line height × font scale − 24) ÷ 2, from the type token, at 1.0 and 2.0', () => {
+  it('D352-1: the box is centred on the label’s first line by the platform’s own line (a ui.body strut beside it), never a margin from token × font scale, at 1.0 and 2.0', () => {
     const window = Dimensions.get('window');
     for (const [scale, script] of [[1, 'latin'], [2, 'latin'], [1, 'hebrew'], [2, 'hebrew']] as const) {
       jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
       const view = mount(props({ script }));
-      const want = (BASE.type.ui.body[script].lineHeight * scale - BASE.icon.m) / 2;
-      expect([scale, script, flat(view.byId('.box')).marginTop]).toEqual([scale, script, want]);
+      const line = view.byId('.boxLine');
+      expect([scale, script, flat(line).flexDirection, flat(line).alignItems, flat(view.byId('.box')).marginTop]).toEqual([scale, script, 'row', 'center', undefined]);
+      expect(line.findAll((n) => isHost(n) && /\.box$/.test(String(n.props.testID))).length).toBeGreaterThan(0);
+      expect([flat(view.byId('.boxLine.strut')).lineHeight, view.byId('.boxLine.strut').props.children]).toEqual([BASE.type.ui.body[script].lineHeight, '\u200B']);
       view.unmount();
       jest.restoreAllMocks();
     }
@@ -189,7 +191,7 @@ describe('Checkbox: behaviour', () => {
       jest.replaceProperty(I18nManager, 'isRTL', rtl);
       const view = mount(props({ script: 'hebrew', checked: true }));
       view.call('onFocus');
-      expect((view.byId('.row').children as Node[])[0].props.testID).toBe('checkbox.box');
+      expect((view.byId('.row').children as Node[])[0].props.testID).toBe('checkbox.boxLine');
       for (const n of view.r.root.findAll((x) => isHost(x) && !/\.check(\.|$)/.test(String(x.props.testID)))) {
         const s = flat(n);
         expect([n.props.testID, s.direction, s.marginLeft, s.marginRight, s.left === s.right]).toEqual([n.props.testID, undefined, undefined, undefined, true]);

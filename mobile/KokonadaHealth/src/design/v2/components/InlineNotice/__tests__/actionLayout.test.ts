@@ -1,4 +1,4 @@
-import { glyphOffset, noticeActionLayout } from '../actionLayout.ts';
+import { noticeActionLayout } from '../actionLayout.ts';
 
 // Build note E (the architect's round-3 G4 co-sign, DEC-198): the two actions stack when they do not fit one row, decided
 // from the widths React Native measured, never from a font-scale literal. The link sits first in both layouts.
@@ -44,20 +44,8 @@ describe('noticeActionLayout: one row, or stacked, from the measured widths', ()
   });
 });
 
-describe('glyphOffset: the glyph top-aligned to the first line, from the type token and the font scale', () => {
-  it('at 1.0, ui.body latin (24) and icon.s (20): 2', () => {
-    expect(glyphOffset(24, 1, 20)).toBe(2);
-  });
-
-  it('at 2.0 the line is 48, so the glyph sits 14 down', () => {
-    expect(glyphOffset(24, 2, 20)).toBe(14);
-  });
-
-  it('Hebrew (26) at 1.3: (33.8 − 20) ÷ 2', () => {
-    expect(glyphOffset(26, 1.3, 20)).toBeCloseTo(6.9, 10);
-  });
-
-  it('never negative: a glyph taller than the line starts at the line’s top', () => {
-    expect(glyphOffset(16, 1, 20)).toBe(0);
+describe('glyphOffset is gone (D352-1)', () => {
+  it('no helper derives a line from token × font scale: Android 14 and later scale text non-linearly', () => {
+    expect((require('../actionLayout.ts') as Record<string, unknown>).glyphOffset).toBeUndefined();
   });
 });
