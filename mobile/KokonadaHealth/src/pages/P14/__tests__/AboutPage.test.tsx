@@ -34,6 +34,22 @@ describe('AboutPage', () => {
     view.unmount();
   });
 
+  it('draws the injected mark at brand.mark.page (80), hidden from TalkBack; without one, the wordmark alone', () => {
+    const sizes: number[] = [];
+    const Mark = ({ size }: { readonly size: number }) => {
+      sizes.push(size);
+      return null;
+    };
+    const view = mountP14(<AboutPage navigation={fakeNavigation()} />, { Mark });
+    expect(sizes[0]).toBe(80);
+    expect(view.byId('about.mark').props.importantForAccessibility).toBe('no-hide-descendants');
+    view.unmount();
+    const bare = mountP14(<AboutPage navigation={fakeNavigation()} />);
+    expect(bare.allById('about.mark')).toHaveLength(0);
+    expect(bare.texts()).toContain('Kokonada');
+    bare.unmount();
+  });
+
   it('holds every R slot at its budget (never collapsed) and the medical lines, with no regulated words anywhere', () => {
     const view = mountP14(<AboutPage navigation={fakeNavigation()} />);
     for (const key of ['about.whatItIs', 'about.contact.line', 'about.accessibility.statement', 'about.controller']) {
@@ -86,7 +102,7 @@ describe('AboutPage', () => {
 
     const port = createAboutPortFake({ bundled: ['privacy', 'terms'] });
     const view = mountP14(<AboutPage navigation={fakeNavigation()} />, { port });
-    const privacy = view.byId('about.legal.privacy');
+    expect(view.byId('about.legal.privacy').props.accessibilityRole).toBe('link');
     expect(view.texts()).toContain(PRIVACY_POLICY_LABEL);
     act(() => view.press('about.legal.privacy'));
     expect(port.docs).toEqual(['privacy']);
@@ -123,7 +139,7 @@ describe('AboutPage', () => {
     port.failOpens(true);
     const view = mountP14(<AboutPage navigation={fakeNavigation()} />, { port, lab: true });
     await act(async () => view.press('about.contact.mail'));
-    const texts = view.r.root.findAll((n) => n.type === 'Text');
+    const texts = view.r.root.findAll((n) => (n.type as unknown) === 'Text');
     expect(texts.length).toBeGreaterThan(5);
     for (const t of texts) expect([t.props.numberOfLines, t.props.adjustsFontSizeToFit, t.props.maxFontSizeMultiplier]).toEqual([undefined, undefined, undefined]);
     view.unmount();

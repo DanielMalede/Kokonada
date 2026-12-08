@@ -8,6 +8,7 @@
 //   · The page never holds an address of its own: the contact is the bound privacy contact, and the mailto carries it
 //     exactly, with nothing appended (compliance P14 Must 5).
 
+import type { ComponentType } from 'react';
 import type { MotionPorts } from '../../design/v2/motion/ports.ts';
 import type { LegalDocName } from './shell.ts';
 
@@ -44,4 +45,6 @@ export interface AboutPort {
 export interface AboutPorts {
   readonly about: AboutPort;
   readonly motion: MotionPorts;
+  /** P12's BrandMark, drawn at the size given (brand.mark.page); absent, the header shows the wordmark alone. */
+  readonly Mark?: ComponentType<{ readonly size: number }>;
 }

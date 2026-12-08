@@ -184,6 +184,8 @@ function inSources(key, sources) {
 /**
  * The notices of a root's production closure, sorted by name then version. Throws one Error listing every package
  * that has no licence text, or is listed but not installed.
+ *
+ * @param {{ root: string, sources?: readonly string[] | null, curated?: Readonly<Record<string, { holder: string, why: string, licence?: string }>> }} options
  */
 export function collectNotices({ root, sources = null, curated = CURATED }) {
   const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));

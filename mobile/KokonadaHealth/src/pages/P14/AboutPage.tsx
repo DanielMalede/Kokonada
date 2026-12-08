@@ -12,7 +12,7 @@
 //   · The licence list is the pushed route P14.licences (P14-D), loaded only when it opens (RA-123).
 //   · Legal text is never capped: no numberOfLines, adjustsFontSizeToFit or maxFontSizeMultiplier (DSN-037).
 
-import React, { createContext, useCallback, useContext, useReducer, type ComponentType, type ReactNode } from 'react';
+import React, { createContext, useCallback, useContext, useReducer, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { AboutPorts } from '../../app/ports/about.ts';
 import { Announcer } from '../../design/v2/components/Announcer/Announcer.tsx';
@@ -54,8 +54,6 @@ export interface AboutNavigation {
 
 export interface AboutPageProps {
   readonly navigation?: AboutNavigation;
-  /** P12's BrandMark, injected by the composition root; absent, the header shows the wordmark alone. */
-  readonly Mark?: ComponentType<{ readonly size: number }>;
 }
 
 /** An R key: its approved text, or its held slot at the §6 budget. */
@@ -74,8 +72,8 @@ function Regulated({ k, role, script, tone = 'primary' }: { readonly k: P14Regul
   return <ReservedSlot kind="heldCopy" id={k} role={role} script={script} lines={b.lines[script]} lines2x={b.lines2x[script]} tag={lab ? `${k} · held` : undefined} testID={`${k}.held`} />;
 }
 
-export function AboutPage({ navigation, Mark }: AboutPageProps) {
-  const { about } = useAboutPorts();
+export function AboutPage({ navigation }: AboutPageProps) {
+  const { about, Mark } = useAboutPorts();
   const copy = useCopy();
   const tokens = useTokens();
   const insets = useSystemInsets();
@@ -161,7 +159,7 @@ export function AboutPage({ navigation, Mark }: AboutPageProps) {
       <ScreenFrame scroll insets={{ top: 0, bottom: insets.bottom }} testID="about.frame">
         <View testID="about.header" style={[styles.centre, { marginTop: sp['8'] }]}>
           {Mark !== undefined && (
-            <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ marginBottom: sp['5'] }}>
+            <View testID="about.mark" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ marginBottom: sp['5'] }}>
               <Mark size={tokens.base.brand.mark.page} />
             </View>
           )}

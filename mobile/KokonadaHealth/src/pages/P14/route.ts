@@ -18,7 +18,7 @@ declare module '../P1/navigation/contract.ts' {
 }
 
 function LicencesRoute(props: LicencesViewProps) {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports -- the lazy load RA-123 asks for
+  // the lazy load RA-123 asks for: required on the first render, never at import
   const { LicencesView } = require('./licences/LicencesView.tsx') as typeof import('./licences/LicencesView.tsx');
   return React.createElement(LicencesView, props);
 }

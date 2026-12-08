@@ -1,7 +1,7 @@
 // P14's test harness (not a test): the providers P1's AppRoot gives a P14 route — the direction, the copy port over
 // P14's spec and the real catalog, the system insets, the lab mode and P14's ports — with stateful fakes behind them.
 
-import React, { type ReactElement } from 'react';
+import React, { type ComponentType, type ReactElement } from 'react';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { createAboutPortFake, type AboutPortFake } from '../../../../app/adapters/aboutAdapter';
 import type { MotionPorts } from '../../../../design/v2/motion/ports';
@@ -39,6 +39,8 @@ export function fakeNavigation() {
 export interface MountOptions {
   readonly port?: AboutPortFake;
   readonly lab?: boolean;
+  /** P12's mark, as the composition root injects it. */
+  readonly Mark?: ComponentType<{ readonly size: number }>;
 }
 
 export function mountP14(element: ReactElement, options: MountOptions = {}) {
@@ -51,7 +53,7 @@ export function mountP14(element: ReactElement, options: MountOptions = {}) {
         <LabModeProvider value={options.lab ?? false}>
           <CopyProvider port={copy}>
             <SystemInsetsContext.Provider value={INSETS}>
-              <AboutPortsProvider ports={{ about: port, motion: MOTION }}>{element}</AboutPortsProvider>
+              <AboutPortsProvider ports={{ about: port, motion: MOTION, Mark: options.Mark }}>{element}</AboutPortsProvider>
             </SystemInsetsContext.Provider>
           </CopyProvider>
         </LabModeProvider>
@@ -61,7 +63,7 @@ export function mountP14(element: ReactElement, options: MountOptions = {}) {
   const isHost = (n: ReactTestRenderer.ReactTestInstance) => typeof n.type === 'string';
   const byId = (id: string) => r.root.find((n) => isHost(n) && n.props.testID === id);
   const allById = (id: string) => r.root.findAll((n) => isHost(n) && n.props.testID === id);
-  const texts = () => r.root.findAll((n) => n.type === 'Text').map((n) => n.props.children).flat().filter((c) => typeof c === 'string') as string[];
+  const texts = () => r.root.findAll((n) => (n.type as unknown) === 'Text').map((n) => n.props.children).flat().filter((c) => typeof c === 'string') as string[];
   /** The pressable a testID names (its composite, which holds onPress), pressed. */
   const press = (id: string) => {
     const found = r.root.findAll((n) => n.props.testID === id && typeof n.props.onPress === 'function');
