@@ -1,7 +1,17 @@
-// P7's route entry: a stub from C0 of the full test build, so src/app/routeTable.ts lists every page from the
-// first commit. The P7 lane replaces it: it declares its routes into PageRoutes (contract.ts) and exports them
-// here, each with its regulatedKeys derived from its copy/keys.ts. Planned: `P7.body` (tabs, body).
+// P7's route entry (charter §1: `P7.body`, a main tab, in flow, not a field tab). The route component reads its
+// BodyPort from BodyRouteContext, which the composition root (P1's AppRoot) provides; its regulated keys are
+// derived from copy/keys.ts, never hand-listed.
 
 import type { PageRoute } from '../P1/navigation/contract.ts';
+import { BodyRoute } from './BodyPage.tsx';
+import { P7_REGULATED_KEYS } from './copy/keys.ts';
 
-export const ROUTES: readonly PageRoute[] = [];
+declare module '../P1/navigation/contract.ts' {
+  interface PageRoutes {
+    'P7.body': undefined;
+  }
+}
+
+export const ROUTES: readonly PageRoute[] = [
+  { name: 'P7.body', group: 'tabs', tab: 'body', component: BodyRoute, regulatedKeys: P7_REGULATED_KEYS },
+];
