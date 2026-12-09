@@ -106,7 +106,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:be-vector-discovery-timeout` (own)
 - title: fix: vector discovery retries a timed-out cold $vectorSearch within the generation budget and warms the index at boot (BE-381)
 - branch: `fix/be-vector-discovery-timeout`
-- paths: `backend/app/services/discovery/discoveryVectorService.js`, `backend/app/services/discovery/withVectorBudget.js`, `backend/app/services/vector/vectorIndex.js`, `backend/app/services/vector/mongoAtlasVectorAdapter.js`, `backend/app/workers/index.js`, `backend/tests/discoveryVectorTimeoutRetry.test.js`, `backend/tests/discoveryVectorService.test.js`, `backend/tests/withVectorBudget.test.js`, `backend/tests/mongoAtlasVectorAdapter.test.js`, `backend/tests/inProcessWorkers.test.js`, `TASKS.md`, `backend/tests/shadow.be381RetryBudget.test.js`
+- paths: `backend/app/services/discovery/discoveryVectorService.js`, `backend/app/services/discovery/withVectorBudget.js`, `backend/app/services/vector/vectorIndex.js`, `backend/app/services/vector/mongoAtlasVectorAdapter.js`, `backend/app/workers/index.js`, `backend/tests/discoveryVectorTimeoutRetry.test.js`, `backend/tests/discoveryVectorService.test.js`, `backend/tests/withVectorBudget.test.js`, `backend/tests/mongoAtlasVectorAdapter.test.js`, `backend/tests/inProcessWorkers.test.js`, `TASKS.md`, `backend/tests/shadow.be381RetryBudget.test.js`, `backend/tests/spotifyRevocation.pacing.test.js`
 - resources: none
 - state: in-review · PR #367
 - started: 2026-12-09
