@@ -110,10 +110,13 @@ const LINKED = Object.freeze({ 'spotifyToken.blob': { $exists: true, $ne: null }
 // RA-3 / RA-10: Spotify's rate limit. Every 429 waits for its Retry-After (capped; tests shorten the cap)
 // plus a little jitter before the next request, and the same account is retried once. Five 429s in a row
 // stop the GENERAL pass only (`ratelimited=` counts the 429 answers). The marked phase never stops on a
-// streak and keeps every wait up to its total budget (BE-378: SPOTIFY_REVOCATION_MARKED_WAIT_MIN; then one
-// request per account, no wait, no retry), so a rate limit can delay a mark's re-check by one retry but
-// never stretch its erasure past the bound, nor the run past the grace. Tests shorten the cap, and the
-// marked phase's budget (`markedBudgetMs`), through this seam.
+// streak while its total wait budget lasts (BE-378: SPOTIFY_REVOCATION_MARKED_WAIT_MIN) and keeps every
+// wait. Once the budget is spent: no wait and no retry, and a streak of RATE_LIMIT_STOP_AFTER 429s stops
+// the phase's requests (RA-3 at c0a5882) — the rest go to the confirm with no answer: held inside their
+// bound, forced past it. So a rate limit can delay a mark's re-check but never stretch its erasure past the
+// bound, nor make the run hammer Spotify. The budget bounds the WAITS only, not the run's length (each
+// refresh can still take its timeout); a run longer than the grace says so with graceExceeded=1 (RA-7).
+// Tests shorten the cap, and the marked phase's budget (`markedBudgetMs`), through this seam.
 const DEFAULT_RATE_LIMIT_WAIT = Object.freeze({ capMs: 60_000, jitterMs: 250 });
 let rateLimitWait = DEFAULT_RATE_LIMIT_WAIT;
 function _setRateLimitWait(opts = DEFAULT_RATE_LIMIT_WAIT) { rateLimitWait = { ...DEFAULT_RATE_LIMIT_WAIT, ...opts }; }
@@ -281,15 +284,16 @@ async function generalPass({ cfg, counts, markAt, seen }) {
 }
 
 // OPS-703 (SEC365-2; the owner's ruling of 2026-12-09): a run whose line needs a person sends ONE Sentry
-// event, titled RUN_ALERT_TITLE — on breaker=held or breaker=open, forced above 0, graceExceeded=1 or
-// config=clamped. Level error when an erasure was forced while the breaker held or was open (a possible
+// event, titled RUN_ALERT_TITLE — on breaker=held or breaker=open, forced above 0, graceExceeded=1,
+// config=clamped, purgeFailures above 0 (RA-9 at c0a5882), or a run aborted by a throw (RA-1). Level error when an erasure was forced while the breaker held or was open (a possible
 // mass wipe: a wrong-app credential answers invalid_grant for everyone), warning otherwise. Counts, flags
 // and the duration only (T1). A no-op when Sentry is not configured.
 const RUN_ALERT_TITLE = '[spotifyRevocation] run needs attention';
-function reportRun(counts, { durationMs, graceExceeded, clamped, waitBudgetSpent }) {
+function reportRun(counts, { durationMs, graceExceeded, clamped, waitBudgetSpent, aborted, markedUnasked }) {
   const breakerEngaged = counts.breaker === 'held' || counts.breaker === 'open';
   const forced = counts.forced > 0;
-  if (!breakerEngaged && !forced && !graceExceeded && !clamped) return;
+  const purgeFailed = counts.purgeFailures > 0;
+  if (!breakerEngaged && !forced && !graceExceeded && !clamped && !purgeFailed && !aborted) return;
   const level = forced && breakerEngaged ? 'error' : 'warning';
   const yes = (b) => (b ? 'yes' : 'no');
   captureMessage(RUN_ALERT_TITLE, {
@@ -303,8 +307,10 @@ function reportRun(counts, { durationMs, graceExceeded, clamped, waitBudgetSpent
       graceExceeded: yes(graceExceeded),
       configClamped: yes(clamped),
       waitBudgetSpent: yes(waitBudgetSpent),
+      purgeFailures: yes(purgeFailed),
+      aborted: yes(aborted),
     },
-    extra: { ...counts, durationMs },
+    extra: { ...counts, durationMs, markedUnasked },
   });
 }
 
@@ -326,8 +332,14 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   const pending = []; // { user, outcome } still marked after its re-check
   const markedStreak = { n: 0 };
   const budget = { leftMs: rateLimitWait.markedBudgetMs ?? cfg.markedWaitBudgetMs, spent: false };
+  let markedUnasked = 0; // RA-3: not asked once the budget is spent and Spotify keeps answering 429
   for (const user of markedUsers) {
     if (counts.breaker === 'open') { pending.push({ user, outcome: undefined }); continue; }
+    if (budget.spent && markedStreak.n >= RATE_LIMIT_STOP_AFTER) {
+      markedUnasked += 1;
+      pending.push({ user, outcome: undefined }); // no answer: held inside the bound, forced past it
+      continue;
+    }
     counts.checked += 1;
     let r;
     try {
@@ -379,18 +391,28 @@ async function runTokenHealth({ now = Date.now() } = {}) {
 
   // 4. The general pass: every other linked account, in batches. It only marks (never due today).
   //    BE-376: it resumes after the last account the previous run got an answer for, and wraps around.
-  if (counts.breaker !== 'open') await generalPass({ cfg, counts, markAt, seen: new Set(markedUsers.map((u) => String(u._id))) });
-
-  const fields = Object.entries(counts).map(([k, v]) => `${k}=${v}`);
-  const durationMs = _clock.now() - startedAt;
-  fields.push(`durationMs=${durationMs}`);
-  // RA-11: a run longer than the grace breaks the grace's assumption for in-app marks; say so.
-  const graceExceeded = durationMs > REVOCATION_DAY_GRACE_MS;
-  if (graceExceeded) fields.push('graceExceeded=1');
-  if (budget.spent) fields.push('waitBudget=spent'); // BE-378: the marked phase ran out of wait budget
-  if (cfg.clamped) fields.push('config=clamped');
-  console.log(`[spotifyRevocation] ${fields.join(' ')}`);
-  reportRun(counts, { durationMs, graceExceeded, clamped: cfg.clamped, waitBudgetSpent: budget.spent });
+  //    RA-1 (c0a5882): the line and the event are sent even when the pass throws — erasures may already
+  //    have been forced in step 3 — and the error is then rethrown (aborted=1).
+  let aborted = false;
+  try {
+    if (counts.breaker !== 'open') await generalPass({ cfg, counts, markAt, seen: new Set(markedUsers.map((u) => String(u._id))) });
+  } catch (err) {
+    aborted = true;
+    throw err;
+  } finally {
+    const fields = Object.entries(counts).map(([k, v]) => `${k}=${v}`);
+    const durationMs = _clock.now() - startedAt;
+    fields.push(`durationMs=${durationMs}`);
+    // RA-11: a run longer than the grace breaks the grace's assumption for in-app marks; say so.
+    const graceExceeded = durationMs > REVOCATION_DAY_GRACE_MS;
+    if (graceExceeded) fields.push('graceExceeded=1');
+    if (budget.spent) fields.push('waitBudget=spent'); // BE-378: the marked phase ran out of wait budget
+    if (markedUnasked > 0) fields.push(`markedUnasked=${markedUnasked}`); // RA-3
+    if (cfg.clamped) fields.push('config=clamped');
+    if (aborted) fields.push('aborted=1'); // RA-1: the general pass threw; the error is rethrown
+    console.log(`[spotifyRevocation] ${fields.join(' ')}`);
+    reportRun(counts, { durationMs, graceExceeded, clamped: cfg.clamped, waitBudgetSpent: budget.spent, aborted, markedUnasked });
+  }
   return counts;
 }
 

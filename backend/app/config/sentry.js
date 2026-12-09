@@ -197,14 +197,21 @@ function captureException(err, context) {
 /**
  * Send a message event (OPS-703: a scheduled run whose counts need a person). A NO-OP when Sentry isn't
  * configured, and never throws. The event goes through the same beforeSend scrubbing as every error;
- * callers pass counts and flags only (T1: no user id, email, token or provider answer).
+ * callers pass counts and flags only (T1: no user id, email, token or provider answer). It carries NO
+ * breadcrumbs (RA-2 on #366 at c0a5882): a scheduled job runs outside any request scope, so the global and
+ * isolation scopes hold what other code recorded — an outgoing-HTTP breadcrumb keeps its path (a playlist
+ * id), which scrubEvent does not remove. The event is captured on a forked scope whose own event processor
+ * empties event.breadcrumbs after the scopes are merged into it; other events are untouched.
  * @param {string} message a fixed title (the alert rule matches it)
  * @param {{ level?: string, tags?: Record<string, string>, extra?: Record<string, unknown>, fingerprint?: string[] }} [context]
  */
 function captureMessage(message, { level = 'warning', tags, extra, fingerprint } = {}) {
   if (!Sentry) return;
   try {
-    Sentry.captureMessage(String(message), { level, tags, extra, fingerprint });
+    Sentry.withScope((scope) => {
+      scope.addEventProcessor((event) => { event.breadcrumbs = []; return event; });
+      Sentry.captureMessage(String(message), { level, tags, extra, fingerprint });
+    });
   } catch {
     /* swallow — a failing monitor must not cascade */
   }
