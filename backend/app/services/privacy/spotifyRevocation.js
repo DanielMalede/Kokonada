@@ -5,16 +5,19 @@
 // ending the link, wherever they end it. The in-app Disconnect does it at once (spotifyErasure.js);
 // this daily run does it for a grant the user revoked in Spotify's own settings.
 //
-// One run, daily (workers/spotifyTokenHealth.worker.js):
-//   1. The health pass forces a token refresh for every linked, non-deleted user, in batches. The
-//      outcome is alive (a marker, if any, is cleared in the same write), marked (a 400 invalid_grant
-//      over the token the refresh started from: spotify.js sets spotifyRevocationSuspectedAt, first
-//      date kept), or transient (Spotify's side, the network, or an unreadable 4xx: no marker).
-//   2. The confirm: a marker at least CONFIRM_DAYS (≤ 3) old, less REVOCATION_DAY_GRACE_MS (2 h,
-//      see below), whose re-check in this run got
-//      invalid_grant again is confirmed — the Disconnect's own unlink write (compare-and-set on the
-//      token the re-check used, so a reconnect in between is skipped), then the Disconnect's purge.
+// One run, daily (workers/spotifyTokenHealth.worker.js), in this order (RA-2: the 5-day bound never
+// waits on the length of the pass):
+//   1. The marked set: every marked, linked account is re-checked (a forced token refresh). Alive clears
+//      the mark in the same write; invalid_grant keeps the first date; anything else leaves it.
+//   2. The breaker is judged on the marks still open after that re-check.
+//   3. The confirm: a mark at least CONFIRM_DAYS ([1, 3]) old, less REVOCATION_DAY_GRACE_MS (2 h, see
+//      below), whose re-check in this run got invalid_grant again is confirmed — the Disconnect's own
+//      unlink write (compare-and-set on the token the re-check used, so a reconnect in between is
+//      skipped; stamped with the time of that write), then the Disconnect's purge, retried once inline.
 //      Every confirmed invalid_grant is purged, whatever the token's age (the owner, 2026-12-09, F0).
+//   4. The general pass: every other linked, non-deleted account, in batches. It can only mark (a new
+//      mark is never due the same day). A 429 waits for Retry-After and retries once (RA-3); five 429s
+//      in a row stop the pass.
 //
 // Safeguards against mass deletion (DEC-100):
 //   • `client` class (invalid_client, unauthorized_client, invalid_request: OUR credentials or
@@ -22,9 +25,9 @@
 //   • when open markers exceed max(BREAKER_MIN, ceil(BREAKER_RATIO × linked)), every confirm in the
 //     run is held (breaker=held) — a Spotify-side incident looks like a wave of invalid_grant.
 // The hold is BOUNDED (the owner, 2026-12-09, "until day 5, then delete"): a marker HOLD_MAX_DAYS
-// (≤ 4) or more old, less the same grace, is confirmed in the run even when a breaker holds, the run
-// halted before its re-check, or its re-check failed transiently (`forced=`). Only a re-check that
-// SUCCEEDS in the run saves it (the marker is cleared). With daily runs at a fixed clock time, a mark
+// ([CONFIRM_DAYS + 1, 4]) or more old, less the same grace, is confirmed in the run even when a breaker
+// holds, the run halted before its re-check, or its re-check failed transiently, a 429 after its one
+// retry included (`forced=`). Only a re-check that SUCCEEDS in the run saves it (the marker is cleared). With daily runs at a fixed clock time, a mark
 // is confirmed on the 3rd run after it and, if held, erased on the 4th at the latest: under 5 days
 // after the mark.
 //
