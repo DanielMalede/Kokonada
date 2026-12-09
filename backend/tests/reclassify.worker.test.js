@@ -7,7 +7,18 @@ jest.mock('../app/repositories/unclassifiedRepo', () => ({
 }));
 jest.mock('../app/services/musicClassifier', () => ({ classifyTracks: jest.fn() }));
 jest.mock('../app/models/MusicProfile', () => ({ findOne: jest.fn(), updateOne: jest.fn().mockResolvedValue({}) }));
-jest.mock('../app/models/User', () => ({ findById: jest.fn().mockResolvedValue(null) }));
+// BE-377: a stateful mark store. `exists` answers the worker's fresh mark read for the ids in `__marked`.
+jest.mock('../app/models/User', () => {
+  const marked = new Set();
+  return {
+    __marked: marked,
+    findById: jest.fn().mockResolvedValue(null),
+    exists: jest.fn(async (filter = {}) => {
+      const wantsMarked = filter.spotifyRevocationSuspectedAt && filter.spotifyRevocationSuspectedAt.$ne === null;
+      return wantsMarked && marked.has(String(filter._id)) ? { _id: filter._id } : null;
+    }),
+  };
+});
 jest.mock('../app/services/musicProfileService', () => ({
   recomputeFootprint: jest.fn(() => ({ topGenres: [], topArtists: [], genreSet: [] })),
 }));
@@ -15,6 +26,7 @@ jest.mock('../app/services/musicProfileService', () => ({
 const unclassifiedRepo = require('../app/repositories/unclassifiedRepo');
 const musicClassifier = require('../app/services/musicClassifier');
 const MusicProfile = require('../app/models/MusicProfile');
+const User = require('../app/models/User');
 const { process: reclassify } = require('../app/workers/reclassify.worker');
 
 describe('reclassify.worker', () => {
@@ -80,6 +92,62 @@ describe('reclassify.worker', () => {
     const setArg = MusicProfile.updateOne.mock.calls[0][1].$set;
     expect({ topGenres: setArg.topGenres, topArtists: setArg.topArtists, genreSet: setArg.genreSet })
       .toEqual({ topGenres: ['pop'], topArtists: ['YT Artist'], genreSet: ['pop'] });
+  });
+
+  // BE-377 R15 (CMP-139, Terms App. A §5 ¶3): an account marked as a suspected revocation is treated as
+  // disconnected from Spotify, so its Spotify pool rows are neither classified (no LLM sees them) nor
+  // promoted into its music profile. They stay in the pool, attempts unchanged, for the re-check to
+  // settle: used again once the mark clears, erased with the rest at the confirm. YouTube rows unchanged.
+  describe('BE-377: a marked account', () => {
+    const spRow = () => ({ _id: 'rs', userId: 'u1', attempts: 2, track: { id: 's1', provider: 'spotify', name: 'Sp', artist: 'A', canonicalKey: 'at:a|sp' } });
+    const ytRow = () => ({ _id: 'ry', userId: 'u1', attempts: 0, track: { id: 'v1', provider: 'youtube_music', name: 'Yt', artist: 'B', canonicalKey: 'at:b|yt' } });
+    beforeEach(() => {
+      User.__marked.clear();
+      musicClassifier.classifyTracks.mockImplementation(async (tracks) => ({ music: tracks, nonMusic: [], unclassified: [] }));
+    });
+
+    it('its Spotify rows are not classified or promoted and stay in the pool; its YouTube rows are promoted', async () => {
+      User.__marked.add('u1');
+      unclassifiedRepo.dueBatch.mockResolvedValue([spRow(), ytRow()]);
+
+      const res = await reclassify({});
+
+      expect(User.exists).toHaveBeenCalledWith({ _id: 'u1', spotifyRevocationSuspectedAt: { $ne: null } });
+      const classified = musicClassifier.classifyTracks.mock.calls.flatMap(([tracks]) => tracks.map((t) => t.id));
+      expect(classified).toEqual(['v1']);
+      const library = MusicProfile.updateOne.mock.calls[0][1].$set.library.map((t) => t.id);
+      expect(library).toEqual(['v1']);
+      expect(unclassifiedRepo.remove).toHaveBeenCalledWith('ry');
+      expect(unclassifiedRepo.remove).not.toHaveBeenCalledWith('rs');
+      expect(unclassifiedRepo.reschedule).toHaveBeenCalledWith('rs', 2, expect.any(Date));
+      expect(res).toEqual({ promoted: 1, deleted: 0, deferred: 1 });
+    });
+
+    it('an unmarked account promotes its Spotify rows as before (control)', async () => {
+      unclassifiedRepo.dueBatch.mockResolvedValue([spRow(), ytRow()]);
+      const res = await reclassify({});
+      const library = MusicProfile.updateOne.mock.calls[0][1].$set.library.map((t) => t.id).sort();
+      expect(library).toEqual(['s1', 'v1']);
+      expect(res).toEqual({ promoted: 2, deleted: 0, deferred: 0 });
+    });
+
+    it('fails closed: an unreadable mark holds the Spotify rows, the YouTube rows still promote', async () => {
+      User.exists.mockRejectedValueOnce(new Error('mongo down'));
+      unclassifiedRepo.dueBatch.mockResolvedValue([spRow(), ytRow()]);
+      await reclassify({});
+      const library = MusicProfile.updateOne.mock.calls[0][1].$set.library.map((t) => t.id);
+      expect(library).toEqual(['v1']);
+      expect(unclassifiedRepo.remove).not.toHaveBeenCalledWith('rs');
+    });
+
+    it('a user with only Spotify rows, marked: nothing is classified and the profile is untouched', async () => {
+      User.__marked.add('u1');
+      unclassifiedRepo.dueBatch.mockResolvedValue([spRow()]);
+      const res = await reclassify({});
+      expect(musicClassifier.classifyTracks).not.toHaveBeenCalled();
+      expect(MusicProfile.updateOne).not.toHaveBeenCalled();
+      expect(res).toEqual({ promoted: 0, deleted: 0, deferred: 1 });
+    });
   });
 
   it('registers a reclassify queue + processor', () => {

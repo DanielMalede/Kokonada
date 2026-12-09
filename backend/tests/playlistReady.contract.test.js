@@ -23,7 +23,34 @@ process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.JWT_SECRET     = 'test-jwt-secret-for-tests-only';
 
 jest.mock('../app/config/redis', () => ({ getRedis: jest.fn(() => null), createConnection: jest.fn(), connectRedis: jest.fn() }));
-jest.mock('../app/models/User', () => ({ findById: jest.fn() }));
+// BE-377: `exists` answers the filter against the fixture user `findById` returns (its current default
+// implementation, read without recording a call or taking a queued once-value), so the handler's fresh
+// link and mark reads (stillLinkedToSpotify, spotifyMarkedNow) are exercised, never bypassed: a marked or
+// unlinked fixture answers null. `__fixtureExists` lets a test put it back after overriding it.
+jest.mock('../app/models/User', () => {
+  const at = (doc, p) => p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), doc);
+  const holds = (v, cond) => {
+    if (cond === null) return v == null;
+    if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
+      if ('$ne' in cond) return cond.$ne === null ? v != null : v !== cond.$ne;
+      if ('$type' in cond) return cond.$type === 'string' && typeof v === 'string';
+      if ('$exists' in cond) return (v !== undefined) === cond.$exists;
+    }
+    return v === cond;
+  };
+  const User = { findById: jest.fn() };
+  User.__fixtureExists = async (filter = {}) => {
+    const impl = User.findById.getMockImplementation();
+    const user = impl ? await impl(filter._id) : null;
+    if (!user) return null;
+    const ok = Object.entries(filter).every(([p, cond]) => (p === '_id'
+      ? user._id == null || String(user._id) === String(cond)
+      : holds(at(user, p), cond)));
+    return ok ? { _id: user._id ?? filter._id } : null;
+  };
+  User.exists = jest.fn(User.__fixtureExists);
+  return User;
+});
 jest.mock('../app/models/MusicProfile', () => ({ findOne: jest.fn() }));
 jest.mock('../app/models/BiometricLog', () => ({ find: jest.fn() }));
 jest.mock('../app/models/PlaylistSession', () => ({

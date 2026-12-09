@@ -91,8 +91,9 @@ const { generate } = require('../sim/generator');
 const { PERSONAS } = require('../sim/personas');
 const {
   createReplaySocket, closeReplaySocket, peekState,
-  replaySocketLane, replayBatchLane, replayRun,
+  replaySocketLane: replaySocketLaneUnsettled, replayBatchLane, replayRun,
 } = require('../sim/replay');
+const User = require('../app/models/User');
 
 const BiometricLog   = require('../app/models/BiometricLog');
 const MedicalProfile = require('../app/models/MedicalProfile');
@@ -117,6 +118,38 @@ const FIXTURE_WALL_CLOCK = T0 + LONGEST_FIXTURE_DAYS * DAY_MS;
 
 let mem;
 let userId;
+
+// BE-377 R9: a warm Live serve now reads the account's Spotify mark fresh from MongoDB (the real
+// User.exists, spotifyMarkedNow) before it emits. That is I/O, which the harness's microtask flush does
+// not wait for, so each socket-lane event here first settles every User.exists the handler started,
+// and each serve lands in the order the lane drives it, as before. The read itself is real: the replay
+// user has no User document, so it is not marked and its buffer is served.
+const pendingUserReads = new Set();
+function trackUserReads() {
+  const realExists = User.exists.bind(User);
+  jest.spyOn(User, 'exists').mockImplementation((...args) => {
+    const read = Promise.resolve(realExists(...args));
+    pendingUserReads.add(read);
+    read.finally(() => pendingUserReads.delete(read)).catch(() => {});
+    return read;
+  });
+}
+async function settleUserReads() {
+  while (pendingUserReads.size) {
+    await Promise.allSettled([...pendingUserReads]);
+    for (let i = 0; i < 16; i += 1) await Promise.resolve();
+  }
+}
+function replaySocketLane(opts) {
+  const onEvent = opts.onEvent;
+  return replaySocketLaneUnsettled({
+    ...opts,
+    onEvent: async (ev, delivered) => {
+      await settleUserReads();
+      if (onEvent) await onEvent(ev, delivered);
+    },
+  });
+}
 
 async function grantConsent(uid, status = 'granted') {
   await ConsentRecord.create({
@@ -147,7 +180,7 @@ function captureSessionHealthLines() {
 }
 
 beforeAll(async () => {
-  mem = await MongoMemoryServer.create();
+  mem = await MongoMemoryServer.create({ instance: { launchTimeout: 90000 } }); // a loaded machine starts mongod slowly
   await mongoose.connect(mem.getUri(), { dbName: 'kokonada_wave4_sim_replay' });
   captureSessionHealthLines();
 });
@@ -168,10 +201,12 @@ beforeEach(async () => {
   userId = new mongoose.Types.ObjectId();
   jest.clearAllMocks();
   pinWallClock(FIXTURE_WALL_CLOCK);
+  trackUserReads();
 });
 
 afterEach(() => {
   jest.useRealTimers();
+  User.exists.mockRestore?.();
   // Belt and braces on top of every test's own closeReplaySocket: no armed debounce timer
   // may outlive a test (W4-D06 — a leaked 60 s timer fires inside a LATER suite).
   const { _resetDebounceState } = require('../app/sockets/biometricHandler');
@@ -533,6 +568,14 @@ describe('replay — virtual time drives the streaming debounce', () => {
       sampleIntervalSec: 300, artifacts: false,
     });
     const socket = createReplaySocket({ userId });
+    // BE-377 R9: a Live serve now awaits a fresh read of the account's Spotify mark before it emits, and
+    // a driver round-trip cannot complete on a faked clock (the comment above). So the same filters are
+    // answered from the real collection, read once now on the real clock: this user has no User
+    // document, so the snapshot is "no such account", and every read answers null, as MongoDB would.
+    const userDocs = await User.find({ _id: userId }).lean();
+    User.exists.mockImplementation(async (filter = {}) => (
+      userDocs.some((d) => String(d._id) === String(filter._id)) ? { _id: filter._id } : null));
+    expect(userDocs).toEqual([]);
 
     // Virtual time starts at the first reading and `onAdvance` moves it with every delta, so each
     // reading is delivered at its own timestamp. Without an explicit `now` jest starts this clock

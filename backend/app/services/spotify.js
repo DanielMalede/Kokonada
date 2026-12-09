@@ -3,6 +3,8 @@ const { URLSearchParams } = require('url');
 const { withRetry } = require('../utils/retry');
 const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
 const User = require('../models/User');
+const crypto = require('crypto');
+const { getRedis } = require('../config/redis');
 
 const BASE_AUTH = 'https://accounts.spotify.com';
 const BASE_API  = 'https://api.spotify.com/v1';
@@ -267,10 +269,70 @@ async function refreshStoredToken(user, { markAt } = {}) {
   return persistRefreshedToken(user, priorBlob, refreshed);
 }
 
-// Get a valid access token — refreshes automatically if within 5 min of expiry
+// compliance-auditor C1 at d7b2f30 (Spotify: a refresh after invalid_grant "won't help"; Terms IV.2.4(b):
+// no excessive service calls). When a marked account's forced refresh is REFUSED (invalid_grant), the
+// refusal is remembered for MARKED_REFRESH_COOLDOWN_S, and inside it getValidToken answers
+// reconnect_required without calling Spotify. The key holds a digest of the token it was refused for,
+// so a cooldown never outlives that token (a reconnect is checked at once). Only a refusal is
+// remembered, never a transient failure. Redis missing or failing: it calls as before (fails open
+// toward the check; nothing is read before a successful refresh either way). The daily re-check calls
+// refreshStoredToken directly and never reads it.
+const MARKED_REFRESH_COOLDOWN_S = 15 * 60;
+const refusalKey = (userId) => `spotify:refusal:${userId}`;
+const blobDigest = (blob) => crypto.createHash('sha256').update(String(blob)).digest('hex').slice(0, 16);
+
+async function refusalCooling(user) {
+  try {
+    const redis = getRedis();
+    if (!redis) return false;
+    return (await redis.get(refusalKey(user._id))) === blobDigest(user.spotifyToken?.blob);
+  } catch {
+    return false;
+  }
+}
+async function rememberRefusal(user, blob) {
+  try {
+    const redis = getRedis();
+    if (redis) await redis.set(refusalKey(user._id), blobDigest(blob), 'EX', MARKED_REFRESH_COOLDOWN_S);
+  } catch { /* fails open: the next request calls Spotify again */ }
+}
+async function forgetRefusal(user) {
+  try {
+    const redis = getRedis();
+    if (redis) await redis.del(refusalKey(user._id));
+  } catch { /* the key expires on its own */ }
+}
+const refusedRecently = () => Object.assign(
+  new Error('Spotify session expired — reconnect Spotify'),
+  { statusCode: 401, code: 'reconnect_required', reason: 'revoked' },
+);
+
+// Get a valid access token — refreshes automatically if within 5 min of expiry.
+// BE-377 (CMP-139, Terms App. A §5 ¶3): an account marked as a suspected revocation is treated as
+// disconnected, so its stored access token is never handed out, however fresh. One refresh is forced
+// instead: if Spotify accepts it, the grant is alive and the token write has cleared the mark in the
+// database (persistRefreshedToken), so it is cleared on this doc too and the call goes on; if Spotify
+// refuses, or the refresh fails, it throws and nothing reaches the Web API. The daily re-check calls
+// refreshStoredToken directly, never this.
 async function getValidToken(user) {
   const stored = user.getToken('spotifyToken');
   if (!stored) throw notConnected();
+
+  if (user.spotifyRevocationSuspectedAt) {
+    if (await refusalCooling(user)) throw refusedRecently();
+    const refusedBlob = user.spotifyToken?.blob;
+    let accessToken;
+    try {
+      accessToken = await refreshStoredToken(user);
+    } catch (err) {
+      if (err.code === 'reconnect_required' && err.reason === 'revoked') await rememberRefusal(user, refusedBlob);
+      throw err;
+    }
+    user.spotifyRevocationSuspectedAt = null;
+    user.unmarkModified?.('spotifyRevocationSuspectedAt');
+    await forgetRefusal(user);
+    return accessToken;
+  }
 
   const bufferMs = 5 * 60 * 1000;
   if (Date.now() < stored.expiresAt - bufferMs) {
@@ -857,7 +919,7 @@ async function areTracksSaved(accessToken, ids) {
 
 module.exports = {
   getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, classifyRefreshError,
-  refreshStoredToken, _setTokenWriteBackoff,
+  refreshStoredToken, _setTokenWriteBackoff, MARKED_REFRESH_COOLDOWN_S,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
   artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,

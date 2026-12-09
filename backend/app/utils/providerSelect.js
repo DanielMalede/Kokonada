@@ -1,5 +1,14 @@
 'use strict';
 
+// BE-377 (CMP-139, Spotify Terms App. A §5 ¶3): a Spotify account counts as connected only when a
+// token is stored AND it is not marked as a suspected revocation (User.spotifyRevocationSuspectedAt).
+// From the mark on, every reader that resolves a provider here treats the account as disconnected;
+// the token stays stored only for the re-check (services/privacy/spotifyRevocation.js), which reads it
+// directly. The mark is a plain field, so it is present on req.user too (the token blob is not).
+function spotifyUsable(user) {
+  return !!user?.spotifyToken?.blob && !user.spotifyRevocationSuspectedAt;
+}
+
 /**
  * Resolves the music provider the app should actually drive for a user, based
  * on which provider has a stored (connected) token — never a stale
@@ -26,7 +35,7 @@
 function resolveMusicProvider(user) {
   if (!user) return null;
 
-  const hasSpotify = !!user.spotifyToken?.blob;
+  const hasSpotify = spotifyUsable(user);
   const hasYoutube = !!user.youtubeMusicToken?.blob;
 
   // Honor an explicit choice only if its token is actually present.
@@ -50,7 +59,7 @@ function resolveMusicProvider(user) {
  * @returns {'spotify'|null}
  */
 function resolvePlaybackProvider(user) {
-  return user && user.spotifyToken?.blob ? 'spotify' : null;
+  return spotifyUsable(user) ? 'spotify' : null;
 }
 
 /**
@@ -63,9 +72,9 @@ function resolvePlaybackProvider(user) {
 function resolveDataProviders(user) {
   if (!user) return [];
   const providers = [];
-  if (user.spotifyToken?.blob) providers.push('spotify');
+  if (spotifyUsable(user)) providers.push('spotify');
   if (user.youtubeMusicToken?.blob) providers.push('youtube');
   return providers;
 }
 
-module.exports = { resolveMusicProvider, resolvePlaybackProvider, resolveDataProviders };
+module.exports = { resolveMusicProvider, resolvePlaybackProvider, resolveDataProviders, spotifyUsable };

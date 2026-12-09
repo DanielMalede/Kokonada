@@ -48,11 +48,16 @@ function tapsOf(stored, source) {
 // stored with the mark `bio:`. It reads "A moment" / Live, and all five fields are FORCED, whatever
 // else survived in storage, so a watch activity can never sit beside "A moment". This only DISPLAYS:
 // the erasure is the stored strip (services/privacy/sessionHealthErasure.js), never this override.
-function toSessionDTO(doc, cutoff = providerContentCutoff()) {
+//
+// BE-377 (CMP-139, Terms App. A §5 ¶3): while the account is marked as a suspected revocation
+// (`spotifyMarked`), a Spotify row serves no track details either. This only HIDES: the rows stay
+// stored for the re-check, and are erased at its confirm or served again once the mark clears.
+function toSessionDTO(doc, cutoff = providerContentCutoff(), { spotifyMarked = false } = {}) {
   const erasedLive = doc.moodKey === ERASED_LIVE_MARK;
   const activity = erasedLive ? null : ((doc.biometricSnapshot && doc.biometricSnapshot.activity) || null);
   const created = doc.createdAt ? new Date(doc.createdAt) : null;
-  const withinWindow = !!created && created >= cutoff;
+  const withinWindow = !!created && created >= cutoff
+    && !(spotifyMarked && doc.musicProvider === 'spotify');
   // Friendly title + Manual/Live source so History never shows a raw moodKey (D-3).
   const { title, source, activityLabel } = erasedLive
     ? { title: GENERAL_SESSION_TITLE, source: 'live', activityLabel: null }
@@ -114,7 +119,10 @@ exports.listSessions = async (req, res, next) => {
       : null;
 
     const cutoff = providerContentCutoff();
-    res.json({ items: page.map((doc) => toSessionDTO(doc, cutoff)), nextCursor });
+    // BE-377: the mark is a plain field the auth middleware keeps on req.user (predicate M; the token
+    // blobs are what it strips, so the link itself is never tested here).
+    const spotifyMarked = !!req.user.spotifyRevocationSuspectedAt;
+    res.json({ items: page.map((doc) => toSessionDTO(doc, cutoff, { spotifyMarked })), nextCursor });
   } catch (err) {
     next(err);
   }
