@@ -225,7 +225,10 @@ async function persistRefreshedToken(user, priorBlob, refreshed) {
 // marked. Nothing is deleted here: the re-check and the purge live in services/privacy/
 // spotifyRevocation.js (kept out of this module, which many tests mock around). Returns the adopted
 // access token, or null when the caller should throw its reconnect_required error.
-async function markRevocationSuspected(user, priorBlob) {
+// `markAt` (RA-11): the daily token-health run stamps its marks with the run's start, the clock its
+// cutoffs use, so a mark made hours into a long pass never counts a day late. An in-app refresh passes
+// none and keeps the real clock, which REVOCATION_DAY_GRACE_MS covers.
+async function markRevocationSuspected(user, priorBlob, markAt) {
   const current = await User.findById(user._id).select('spotifyToken').lean();
   const storedBlob = current?.spotifyToken?.blob ?? null;
   if (!storedBlob) return null; // disconnected meanwhile: nothing to mark
@@ -237,7 +240,7 @@ async function markRevocationSuspected(user, priorBlob) {
   try {
     await User.updateOne(
       { _id: user._id, 'spotifyToken.blob': priorBlob, spotifyRevocationSuspectedAt: null },
-      { $set: { spotifyRevocationSuspectedAt: new Date() } },
+      { $set: { spotifyRevocationSuspectedAt: markAt || new Date() } },
     );
   } catch (err) {
     // The marker is best-effort: the next failed refresh (or the daily token-health run) sets it.
@@ -247,7 +250,7 @@ async function markRevocationSuspected(user, priorBlob) {
 }
 
 // Refresh the stored token and persist it; on a suspected revocation, mark (or adopt a racing token).
-async function refreshStoredToken(user) {
+async function refreshStoredToken(user, { markAt } = {}) {
   const stored = user.getToken('spotifyToken');
   if (!stored) throw notConnected();
   const priorBlob = user.spotifyToken?.blob;
@@ -256,7 +259,7 @@ async function refreshStoredToken(user) {
     refreshed = await refreshAccessToken(stored.refreshToken);
   } catch (err) {
     if (err.code === 'reconnect_required' && err.reason === 'revoked') {
-      const adopted = await markRevocationSuspected(user, priorBlob);
+      const adopted = await markRevocationSuspected(user, priorBlob, markAt);
       if (adopted) return adopted;
     }
     throw err;

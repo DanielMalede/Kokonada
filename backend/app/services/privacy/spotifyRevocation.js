@@ -43,14 +43,17 @@ const { purgeSpotifyData, spotifyUnlinkFields } = require('./spotifyErasure');
 
 const DAY_MS = 24 * 3600 * 1000;
 
-// Why a grace: a mark is stamped partway through a run (spotify.js, `new Date()` at the refresh), but a
-// run's `now` is fixed at its start, and the daily runs start at the same clock time. Without it, a
-// mark set by run 0 would first count as CONFIRM_DAYS old on run CONFIRM_DAYS + 1 and as HOLD_MAX_DAYS
-// old on run HOLD_MAX_DAYS + 1 — each erasure a day later than the bound it is meant to keep. Both
-// cutoffs move by this grace. It must be longer than any
-// health pass (so a mark from the same clock time a day earlier always counts as a full day) and much
-// shorter than a day (so a mark made just before a run never gains a day): 2 hours.
+// Why a grace: a run's cutoffs use its start (`now`), and the daily runs start at about the same clock
+// time. A mark the daily run makes is stamped with that same start (RA-11), whatever its place in the
+// pass. Two things still drift against it: a mark made by in-app use (the real clock, any time of day)
+// and a run whose job starts a little late. Without a grace, either could make a mark count a day late —
+// each erasure a day later than the bound it is meant to keep. Both cutoffs move by this grace. It must
+// be longer than that drift and much shorter than a day (so a mark made just before a run never gains a
+// day): 2 hours. A run that lasts longer than the grace says so in its line (`graceExceeded=1`).
 const REVOCATION_DAY_GRACE_MS = 2 * 3600 * 1000;
+
+// The run's own wall clock, for `durationMs` (a seam: tests stand in a long run).
+const _clock = { now: () => Date.now() };
 
 // RA-1, and the owner's ruling of 2026-12-09 ("shorten by a day"; compliance F1): the day settings can
 // never switch a safeguard off nor stretch the erasure. The confirm window is [1, 2] days (below 1 a mark
@@ -115,9 +118,9 @@ function retryAfterMs(err) {
 }
 
 // One refresh; its outcome class. `client` halts the run; nothing here deletes.
-async function refreshOnce(user) {
+async function refreshOnce(user, markAt) {
   try {
-    await spotify.refreshStoredToken(user);
+    await spotify.refreshStoredToken(user, { markAt });
     return { outcome: 'alive' };
   } catch (err) {
     if (err?.code === 'spotify_not_connected') return { outcome: 'gone' };
@@ -134,15 +137,15 @@ async function refreshOnce(user) {
 
 // A re-check with the one paced retry after a 429. `streak` counts 429 answers in a row.
 // `stopOnStreak` (the general pass only): at the fifth 429 in a row, return at once — the pass stops.
-async function recheck(user, counts, streak, { stopOnStreak }) {
+async function recheck(user, counts, streak, { stopOnStreak, markAt }) {
   const stopping = () => stopOnStreak && streak.n >= RATE_LIMIT_STOP_AFTER;
-  let r = await refreshOnce(user);
+  let r = await refreshOnce(user, markAt);
   if (r.waitMs === undefined) { streak.n = 0; return r; }
   counts.ratelimited += 1;
   streak.n += 1;
   if (stopping()) return r;
   await sleep(r.waitMs);
-  r = await refreshOnce(user);
+  r = await refreshOnce(user, markAt);
   if (r.waitMs === undefined) { streak.n = 0; return r; }
   counts.ratelimited += 1;
   streak.n += 1;
@@ -189,7 +192,9 @@ async function confirm(userId, blob) {
 }
 
 async function runTokenHealth({ now = Date.now() } = {}) {
-  const startedAt = Date.now();
+  const startedAt = _clock.now();
+  // RA-11: a mark this run makes is stamped with the run's start, the clock both cutoffs use.
+  const markAt = new Date(now);
   const cfg = _config();
   const counts = {
     checked: 0, alive: 0, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0,
@@ -208,7 +213,7 @@ async function runTokenHealth({ now = Date.now() } = {}) {
     counts.checked += 1;
     let r;
     try {
-      r = await recheck(user, counts, markedStreak, { stopOnStreak: false });
+      r = await recheck(user, counts, markedStreak, { stopOnStreak: false, markAt });
     } catch {
       counts.recheckErrors += 1; // RA-7: our side failed mid-refresh; nothing was erased
       pending.push({ user, outcome: 'error' });
@@ -269,7 +274,7 @@ async function runTokenHealth({ now = Date.now() } = {}) {
       counts.checked += 1;
       let r;
       try {
-        r = await recheck(user, counts, streak, { stopOnStreak: true });
+        r = await recheck(user, counts, streak, { stopOnStreak: true, markAt });
       } catch {
         counts.recheckErrors += 1;
         continue;
@@ -283,10 +288,13 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   }
 
   const fields = Object.entries(counts).map(([k, v]) => `${k}=${v}`);
-  fields.push(`durationMs=${Date.now() - startedAt}`);
+  const durationMs = _clock.now() - startedAt;
+  fields.push(`durationMs=${durationMs}`);
+  // RA-11: a run longer than the grace breaks the grace's assumption for in-app marks; say so.
+  if (durationMs > REVOCATION_DAY_GRACE_MS) fields.push('graceExceeded=1');
   if (cfg.clamped) fields.push('config=clamped');
   console.log(`[spotifyRevocation] ${fields.join(' ')}`);
   return counts;
 }
 
-module.exports = { runTokenHealth, _config, REVOCATION_DAY_GRACE_MS, _setRateLimitWait };
+module.exports = { runTokenHealth, _config, REVOCATION_DAY_GRACE_MS, _setRateLimitWait, _clock };
