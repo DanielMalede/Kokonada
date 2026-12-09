@@ -192,11 +192,15 @@ describe('SessionPage', () => {
     expect(p.opened).toEqual(['P6.integrations']);
   });
 
-  it('notInstalled: the store action is the playback port\'s, labelled in locked English', async () => {
+  it('notInstalled: the store action is a link-back (underlined link role, link-out glyph, 48 dp), the playback port\'s, in the locked label (B2 designer)', async () => {
     const p = await mount({ taps: [{ x: 0.5, y: 0.5 }], availability: 'notInstalled' });
-    expect(p.texts()).toContain('GET SPOTIFY FREE');
-    const action = p.r.root.findAll((n) => n.props.accessibilityRole === 'button' && typeof n.props.onPress === 'function' && String(n.props.testID ?? '').startsWith('hero.notice.provider'));
-    act(() => action[0].props.onPress());
+    const link = p.byId('hero.notice.provider.linkBack').find((n) => n.props.accessibilityRole === 'link' && typeof n.props.onPress === 'function');
+    expect(link).toBeDefined();
+    expect(link!.props.accessibilityLabel).toBe('GET SPOTIFY FREE');
+    expect(link!.props.style[1].minHeight).toBeGreaterThanOrEqual(48);
+    expect(p.byId('hero.notice.provider.linkBack.glyph').length).toBeGreaterThan(0);
+    expect(p.r.root.findAll((n) => n.props.accessibilityRole === 'button' && String(n.props.testID ?? '').startsWith('hero.notice.provider'))).toHaveLength(0);
+    act(() => link!.props.onPress());
     expect(p.playback.calls).toEqual(['openStoreListing']);
   });
 

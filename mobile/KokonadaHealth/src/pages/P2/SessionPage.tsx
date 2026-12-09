@@ -27,6 +27,7 @@ import { useBeadPresence } from '../../design/v2/components/Bead/useBeadPresence
 import { Button } from '../../design/v2/components/Button/Button.tsx';
 import { CommitCTA, useCtaMachine } from '../../design/v2/components/CommitCTA/CommitCTA.tsx';
 import { EmotionListSheet, type EmotionListItem } from '../../design/v2/components/EmotionListSheet/EmotionListSheet.tsx';
+import { LinkBack } from '../../design/v2/components/LinkBack/LinkBack.tsx';
 import { InlineNotice, type NoticeActions } from '../../design/v2/components/InlineNotice/InlineNotice.tsx';
 import { plateGeometry } from '../../design/v2/components/Plate/geometry.ts';
 import { Plate } from '../../design/v2/components/Plate/Plate.tsx';
@@ -337,7 +338,16 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
           </View>
         ) : null}
         {view.well === 'providerNotice' ? (
-          <InlineNotice body={providerBody(availability, copy.text)} script={script} actions={providerActions(availability, copy.text, playback, ports.openIntegrations)} testID="hero.notice.provider" />
+          <View testID="hero.notice.provider.box">
+            <InlineNotice body={providerBody(availability, copy.text)} script={script} actions={providerActions(availability, copy.text, playback, ports.openIntegrations)} testID="hero.notice.provider" />
+            {availability === 'notInstalled' ? (
+              // The store link is the provider's locked label, drawn as the link-back it is (underline, link-out glyph, 48 dp),
+              // not a bare uppercase button (B2 designer: the notice read dead).
+              <View style={{ paddingHorizontal: tokens.direction.notice.padding.horizontal }}>
+                <LinkBack label={LOCKED_GET_SPOTIFY_FREE} script={script} onPress={() => playback.openStoreListing()} testID="hero.notice.provider.linkBack" />
+              </View>
+            ) : null}
+          </View>
         ) : null}
       </View>
 
@@ -424,7 +434,7 @@ function providerActions(
   playback: PlaybackPort,
   openIntegrations: (() => void) | undefined,
 ): NoticeActions {
-  if (availability === 'notInstalled') return [{ kind: 'button', label: LOCKED_GET_SPOTIFY_FREE, onPress: () => playback.openStoreListing() }];
+  if (availability === 'notInstalled') return []; // the store link is the link-back drawn under the notice
   if (availability === 'needsSignIn') return [{ kind: 'button', label: text('provider.needsSignIn.action'), onPress: () => playback.signIn() }];
   if (availability === 'noProvider') return [{ kind: 'button', label: text('provider.none.action'), onPress: () => openIntegrations?.() }];
   return [];
