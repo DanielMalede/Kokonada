@@ -131,3 +131,38 @@ export const LIST_PLACES: readonly ListPlace[] = [
   { key: 'list.item.unpleasant', point: { x: -D, y: 0 } },
   { key: 'list.item.tense', point: { x: -DD, y: DD } },
 ];
+
+/**
+ * The face's floor above font 1, in dp (E2E #87): below it the plate stops being a place to put a finger (3 × target.min).
+ * At 1.0 the plate law's own minimum (plate.minDiameter) is the floor.
+ */
+export const PLATE_FACE_FLOOR = 144;
+
+/** The room a plate may take in the scroll viewport: what is left after the padding, the step line and the two gaps. */
+export function plateRoom(viewportHeight: number, stepLineHeight: number, gap: { readonly aiToVoice: number; readonly voiceToPlate: number; readonly plateToWell: number }): number {
+  return viewportHeight - gap.aiToVoice - stepLineHeight - gap.voiceToPlate - gap.plateToWell;
+}
+
+/**
+ * The plate's diameter sized to the room left (E2E #87, S1): the law's size (plateDiameter, which at 2.0 grows with the
+ * rim band to 56 dp) cut down to `room`, never below the floor. `fits` is false when even the floor is taller than the
+ * room, which is when the page scrolls (the Well stays pinned either way, so Continue is always on screen).
+ */
+export function plateDiameterFit(shortSide: number, fontScale: number, room: number): { readonly diameter: number; readonly fits: boolean } {
+  const cap = plateDiameter(shortSide, fontScale);
+  const scale = Number.isFinite(fontScale) && fontScale > 0 ? fontScale : 1;
+  const band = Math.max(BASE.plate.labelBand.min, BASE.plate.labelBand.min * scale);
+  const floor = Math.min(cap, scale <= 1 ? BASE.plate.minDiameter : 2 * band + PLATE_FACE_FLOOR);
+  const space = Number.isFinite(room) ? room : 0;
+  const diameter = Math.max(floor, Math.min(cap, space));
+  return { diameter, fits: diameter <= space };
+}
+
+/** The platform's touch slop in dp (Android ViewConfiguration): a touch that travels further is a drag, not a tap. */
+export const TOUCH_SLOP = 8;
+
+/** Did a touch that began at `from` travel past the slop to `to`? A point that is not a number is no tap. */
+export function exceedsSlop(from: { readonly x: number; readonly y: number }, to: { readonly x: number; readonly y: number }): boolean {
+  const d = Math.hypot(to.x - from.x, to.y - from.y);
+  return !(d <= TOUCH_SLOP);
+}

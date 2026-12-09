@@ -8,7 +8,12 @@ import {
   hapticForPlacement,
   onboardingInitial,
   onboardingReduce,
+  PLATE_FACE_FLOOR,
+  TOUCH_SLOP,
+  exceedsSlop,
   plateDiameter,
+  plateDiameterFit,
+  plateRoom,
   stepLineKey,
   type OnboardingState,
 } from '../onboardingModel';
@@ -121,5 +126,87 @@ describe('P10 onboarding model: steps, points, sheet, back and exits', () => {
     // At 2.0 the band is 56: the plate grows by 2 × (56 − 28), capped at the short side less 2 × 16.
     expect(plateDiameter(411, 2)).toBe(379);
     expect(plateDiameter(320, 2)).toBe(288);
+  });
+});
+
+// E2E #87 (S1): at font 2.0 the plate's outer size grew with the rim band and the layout never sized it to the room that
+// was left, so Continue fell off the screen. The page now measures its scroll viewport and sizes the plate to it.
+describe('P10 layout model: the plate is sized to the room left (E2E #87)', () => {
+  const GAP = { aiToVoice: 24, voiceToPlate: 24, plateToWell: 32, wellToNav: 16 };
+  // A 360 x 800 dp phone: the frame's fixed parts at font scale s (the AI line and the step line wrap to more lines, the
+  // pinned Well grows with its label, the top row and the pager do not).
+  const frame = (s: number) => {
+    const inset = 24;
+    const topRow = 56;
+    const ai = s >= 2 ? 204 : 90;
+    const step = s >= 2 ? 152 : 76;
+    const well = s >= 2 ? 80 : 56;
+    const pager = 24;
+    const viewport = 800 - 2 * inset - topRow - ai - well - GAP.wellToNav - pager;
+    return { viewport, step, well, room: plateRoom(viewport, step, GAP) };
+  };
+
+  it('the room is the viewport less the padding, the step line and the two gaps around the plate', () => {
+    expect(plateRoom(500, 76, GAP)).toBe(500 - 24 - 76 - 24 - 32);
+  });
+
+  it('1.0 on 360 x 800: the plate takes its normal size and fits', () => {
+    const f = frame(1);
+    const fit = plateDiameterFit(360, 1, f.room);
+    expect(fit).toEqual({ diameter: plateDiameter(360, 1), fits: true });
+    expect(fit.diameter).toBeLessThanOrEqual(f.room);
+  });
+
+  it('2.0 on 360 x 800: the plate is never below its floor and never past its law size; when the floor does not fit the page scrolls', () => {
+    const f = frame(2);
+    const fit = plateDiameterFit(360, 2, f.room);
+    // The band is 56 each side at 2.0: the floor keeps a face of PLATE_FACE_FLOOR dp.
+    expect(fit.diameter).toBe(2 * 56 + PLATE_FACE_FLOOR);
+    expect(fit.diameter).toBeLessThan(plateDiameter(360, 2));
+    expect(fit.fits).toBe(f.room >= fit.diameter);
+  });
+
+  it('2.0 on the 411 x 914 phone the E2E ran on: the plate now fits the room that was left', () => {
+    const inset = 24;
+    const viewport = 914 - 2 * inset - 56 - 190 - 80 - 16 - 24;
+    const room = plateRoom(viewport, 152, GAP);
+    const fit = plateDiameterFit(411, 2, room);
+    expect(fit.fits).toBe(true);
+    expect(fit.diameter).toBeLessThanOrEqual(room);
+    expect(fit.diameter).toBeLessThan(plateDiameter(411, 2));
+  });
+
+  it('a roomy viewport leaves the plate at its law size; a short one shrinks it down to the floor and no further', () => {
+    for (const s of [1, 1.3, 1.5, 2]) {
+      const cap = plateDiameter(411, s);
+      expect(plateDiameterFit(411, s, 5000).diameter).toBe(cap);
+      const floor = plateDiameterFit(411, s, 0).diameter;
+      expect(floor).toBeLessThanOrEqual(cap);
+      expect(plateDiameterFit(411, s, cap - 10).diameter).toBe(Math.max(floor, cap - 10));
+    }
+    // At 1.0 the floor is the plate law's own minimum.
+    expect(plateDiameterFit(411, 1, 0).diameter).toBe(264);
+  });
+
+  it('a room that is not a number gives the floor, never NaN', () => {
+    expect(plateDiameterFit(411, 2, Number.NaN).diameter).toBe(plateDiameterFit(411, 2, 0).diameter);
+    expect(plateDiameterFit(411, 2, -50).fits).toBe(false);
+  });
+});
+
+describe('P10 touch slop (E2E #87: a swipe on the plate placed a point)', () => {
+  it('uses the platform touch slop, 8 dp', () => {
+    expect(TOUCH_SLOP).toBe(8);
+  });
+  it('a touch that stays inside the slop is a tap; one that goes past it is a drag', () => {
+    expect(exceedsSlop({ x: 100, y: 100 }, { x: 100, y: 100 })).toBe(false);
+    expect(exceedsSlop({ x: 100, y: 100 }, { x: 105, y: 106 })).toBe(false);
+    expect(exceedsSlop({ x: 100, y: 100 }, { x: 108, y: 100 })).toBe(false);
+    expect(exceedsSlop({ x: 100, y: 100 }, { x: 108.5, y: 100 })).toBe(true);
+    expect(exceedsSlop({ x: 100, y: 100 }, { x: 106, y: 106 })).toBe(true);
+    expect(exceedsSlop({ x: 100, y: 100 }, { x: 100, y: 40 })).toBe(true);
+  });
+  it('a point that is not a number is no tap', () => {
+    expect(exceedsSlop({ x: 0, y: 0 }, { x: Number.NaN, y: 0 })).toBe(true);
   });
 });
