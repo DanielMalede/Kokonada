@@ -94,13 +94,31 @@ async function exchangeCode(code) {
   };
 }
 
+// BE-053 (CMP-139) — what a failed token refresh means. Only `revoked` (a 400 `invalid_grant`: the
+// user revoked the grant on Spotify's side, or Spotify expired it) can ever lead to a purge, and only
+// after the re-check in services/privacy/spotifyRevocation.js. `client` is OUR credentials or request
+// (one bad deploy would fail every user at once — it must never touch anyone's data); `transient` is
+// Spotify's side or the network; `unknown` is a 400/401 we cannot read. Spotify answers
+// `invalid_grant` with a 400 (RFC 6749 §5.2), so a 401 carrying it is not trusted as a revocation.
+const CLIENT_ERRORS = new Set(['invalid_client', 'unauthorized_client', 'invalid_request']);
+
+function classifyRefreshError(err) {
+  const status = err?.response?.status;
+  if (!status || status === 429 || status >= 500) return 'transient';
+  const code = typeof err.response.data?.error === 'string' ? err.response.data.error : null;
+  if (status === 400 && code === 'invalid_grant') return 'revoked';
+  if (code && CLIENT_ERRORS.has(code)) return 'client';
+  return 'unknown';
+}
+
 // Refresh an expired access token using the stored refresh token.
 // A 400/401 from Spotify's token endpoint is not a transient error: the refresh
 // token has been revoked/expired, or SPOTIFY_CLIENT_ID/SECRET are wrong. There
 // is no automatic recovery — the user must reconnect Spotify. We log Spotify's
 // real status + error body (e.g. `invalid_grant` vs `invalid_client`) so the
 // true cause is visible, and surface a typed `reconnect_required` error instead
-// of an opaque 400 the frontend can't act on.
+// of an opaque 400 the frontend can't act on. The error carries `reason` (the
+// class above) for the server; errorHandler never puts it on the wire.
 async function refreshAccessToken(refreshToken) {
   let data;
   try {
@@ -128,7 +146,7 @@ async function refreshAccessToken(refreshToken) {
     if (status === 400 || status === 401) {
       throw Object.assign(
         new Error('Spotify session expired — reconnect Spotify'),
-        { statusCode: 401, code: 'reconnect_required' },
+        { statusCode: 401, code: 'reconnect_required', reason: classifyRefreshError(err) },
       );
     }
     throw err; // network / 5xx — surface as a server error, not a reconnect prompt
@@ -772,7 +790,7 @@ async function areTracksSaved(accessToken, ids) {
 }
 
 module.exports = {
-  getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile,
+  getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, classifyRefreshError,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
   artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
