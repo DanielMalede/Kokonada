@@ -163,7 +163,7 @@ function faceMismatch(file: string, b: Buffer): string | null {
 // The upstream file each font in the app is, byte for byte (CMP-118: an unmodified file is not a Modified Version, so no
 // Reserved Font Name question arises; CMP-124). A font added to the app is pinned here with where it came from; a font
 // changed in any way (subset, converted, instanced) no longer matches, and must be named as a Modified Version first.
-const HEEBO_UPSTREAM = 'https://github.com/OdedEzer/heebo/blob/76c7d538568d3e6d7f052a12c5675c84430df25f/fonts/ttf';
+const HEEBO_UPSTREAM = 'https://github.com/googlefonts/heebo/blob/76c7d538568d3e6d7f052a12c5675c84430df25f/fonts/ttf';
 const GOOGLE_FONTS = 'https://github.com/google/fonts/blob/3f24ccf123f3c50f72b96d3e15704fe629d2df5d/ofl';
 const UPSTREAM_FONTS: Readonly<Record<string, { readonly sha256: string; readonly from: string }>> = {
   [`${APP}assets/fonts/Heebo-Light.ttf`]: { sha256: '4766c9d727f9a4fe0c6bdc4032a82eaa2480ca8f3e516095ed8ba14dc6c0aaf7', from: `${HEEBO_UPSTREAM}/Heebo-Light.ttf` },

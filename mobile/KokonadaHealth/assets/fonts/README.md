@@ -21,7 +21,7 @@ iOS looks a font up by. The Design Lab's faces are this list (`src/design/lab/fo
 Each file is its authors' own, byte for byte. Nothing is subset, converted or instanced, so none is a
 Modified Version under the OFL, and no Reserved Font Name question arises (CMP-118).
 
-- **Heebo 3.100.** The static cuts in `fonts/ttf/` of [OdedEzer/heebo](https://github.com/OdedEzer/heebo)
+- **Heebo 3.100.** The static cuts in `fonts/ttf/` of [googlefonts/heebo](https://github.com/googlefonts/heebo)
   at commit `76c7d538568d3e6d7f052a12c5675c84430df25f`, the commit google/fonts records as the source of
   `ofl/heebo` (its `METADATA.pb`). google/fonts ships Heebo only as the variable `Heebo[wght].ttf`, and
   React Native on Android draws a variable file at its default instance whatever weight is asked for, so
@@ -72,12 +72,23 @@ voice face.
 To add a font, put the file and its family's `OFL-<family>.txt` here, pin both to their upstream in
 `fontLicence.test.ts`, and name the face in `src/design/lab/fonts.ts` if the lab draws it.
 
-## Not linked into the app
+## Linked into the test APK only
 
-`react-native.config.js` lists this folder for `npx react-native-asset`, and it has not been run.
-Running it would copy the fonts into `android/app/src/main/assets/fonts/`, so every release APK would
-carry them before the P14 licences page exists (CMP-117), and it would edit the Xcode project and
-`Info.plist` (iOS is frozen). The production route is F6's to decide.
+Until 2026-12-09 nothing copied these files into the app: `react-native.config.js` lists the folder for
+`npx react-native-asset`, which was never run, so every Heebo and Bellefair request fell back to Roboto on a
+device. Under the compliance-auditor's ruling of 2026-12-09 (GO-WITH-CONDITIONS, CMP-117 re-verify) the files are now
+linked into the TEST APK only (branch `test/v2-full`, the owner's own phone), Android only:
+
+- `android/app/build.gradle` has a Gradle `copyKokonadaFonts` task. It copies the `*.ttf` files and the two
+  `OFL-*.txt` texts of this folder, byte for byte, into `<build>/generated/assets/kokonadaFonts/fonts`; that folder
+  is a main-source-set assets directory, so the APK holds them at `assets/fonts/<File>.ttf`, where React Native's
+  `ReactFontManager` looks them up (`fonts/<fontFamily>.ttf`), and every variant's asset merge waits for the copy.
+- `npx react-native-asset` is never run: it would edit the Xcode project and `Info.plist` (iOS is frozen).
+- `node scripts/fonts/assertApkFonts.mjs <apk>` checks a built APK: exactly the five `.ttf` files of this folder
+  (the faces `FONT_NOTICES` names, Heebo and Bellefair), byte for byte, with each family's OFL text.
+
+`main` stays unlinked: it needs a fresh CMP-117 G5/G12 with the P14 licences page in navigation first. This section
+and the Gradle step do not go to `main` as they are.
 
 The Design Lab's font check (`src/design/lab/fonts.ts`) finds a face only when its file is in the lab
 APK's `assets/fonts/`. Until the lab build copies the files there, a lab scene that declares a face is

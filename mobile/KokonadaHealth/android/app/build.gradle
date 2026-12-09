@@ -156,6 +156,27 @@ android {
     }
 }
 
+// The v2 faces (Heebo, Bellefair) in the APK. React Native on Android loads fonts/<fontFamily>.ttf from the APK's
+// assets, and a family it cannot find is drawn in Roboto without a word; assets/fonts and react-native.config.js alone
+// put nothing there. This copies the .ttf files and their OFL texts, byte for byte, into a generated folder whose
+// fonts/ directory the main source set merges as assets/fonts/<File>.ttf. It is a Gradle step, never
+// `react-native-asset`, which would edit the Xcode project and Info.plist (iOS is frozen).
+// TEST BUILD ONLY (compliance ruling 2026-12-09, CMP-117 re-verify): linked on test/v2-full for the owner's own phone.
+// main still needs a fresh CMP-117 G5/G12 with the P14 licences page in navigation before this reaches a build
+// anyone else installs. scripts/fonts/assertApkFonts.mjs checks the built APK.
+def kokonadaFontsRoot = layout.buildDirectory.dir("generated/assets/kokonadaFonts").get().asFile
+tasks.register('copyKokonadaFonts', Copy) {
+    from("$projectDir/../../assets/fonts") {
+        include '*.ttf', 'OFL-*.txt'
+    }
+    into("$kokonadaFontsRoot/fonts")
+}
+android.sourceSets.main.assets.srcDir(kokonadaFontsRoot)
+// Variant-agnostic: whichever variant is built, its asset merge (and the tasks that read the source set) wait for the copy.
+tasks.matching { it.name ==~ /^(?:merge\w*Assets|preBuild|lint\w*)$/ }.configureEach { t ->
+    t.dependsOn 'copyKokonadaFonts'
+}
+
 // Two refusals for the Design Lab (MB-084), decided from the task graph so they hold on every run,
 // a dry run included, whatever Gradle considers up to date:
 //   · an App Bundle is the format Play Console takes, and the lab is never uploaded, so it is never one;
