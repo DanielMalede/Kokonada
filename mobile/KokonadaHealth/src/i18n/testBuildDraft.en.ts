@@ -283,4 +283,16 @@ export const TEST_BUILD_DRAFT_EN: Readonly<Record<string, string>> = {
   'state.word.rhythm.peak': 'In full rhythm',
   // The test build's own entry into P5's draft (P9, nav.previewConsent); no catalog key, never shipped.
   'you.testBuild.previewConsent': 'Preview the health data consent screen (test build)',
+  // p7: the age families (hours, days, the date), "Checked" for when the app looked, and the sleep heading when the night is not last night.
+  'body.age.hours': '{hours, plural, one {# hour ago} other {# hours ago}}',
+  'body.age.days': '{days, plural, one {# day ago} other {# days ago}}',
+  'body.age.date': 'on {date}',
+  'body.lastUpdated.hours': '{hours, plural, one {Last updated # hour ago} other {Last updated # hours ago}}',
+  'body.lastUpdated.days': '{days, plural, one {Last updated # day ago} other {Last updated # days ago}}',
+  'body.lastUpdated.date': 'Last updated on {date}',
+  'body.checked': '{minutes, plural, =0 {Checked just now} one {Checked # minute ago} other {Checked # minutes ago}}',
+  'body.checked.hours': '{hours, plural, one {Checked # hour ago} other {Checked # hours ago}}',
+  'body.checked.days': '{days, plural, one {Checked # day ago} other {Checked # days ago}}',
+  'body.checked.date': 'Checked on {date}',
+  'body.section.sleep.latest': 'Latest sleep',
 };
