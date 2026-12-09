@@ -79,102 +79,138 @@ function _config() {
 
 const LINKED = Object.freeze({ 'spotifyToken.blob': { $exists: true, $ne: null }, deletedAt: null });
 
+// RA-3: Spotify's rate limit. A 429 waits for its Retry-After (capped; tests shorten the cap) plus a little
+// jitter, then the same account is retried once. Five 429s in a row stop the general pass (`ratelimited=`
+// counts the 429 answers); the marked phase never stops, so a rate limit can delay a mark's re-check by
+// one retry but never stretch its erasure past the bound.
+const DEFAULT_RATE_LIMIT_WAIT = Object.freeze({ capMs: 60_000, jitterMs: 250 });
+let rateLimitWait = DEFAULT_RATE_LIMIT_WAIT;
+function _setRateLimitWait(opts = DEFAULT_RATE_LIMIT_WAIT) { rateLimitWait = { ...DEFAULT_RATE_LIMIT_WAIT, ...opts }; }
+const RATE_LIMIT_STOP_AFTER = 5;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function retryAfterMs(err) {
+  const secs = Number(err?.response?.headers?.['retry-after']);
+  const base = Number.isFinite(secs) && secs >= 0 ? secs * 1000 : 1000;
+  return Math.min(base, rateLimitWait.capMs) + Math.floor(Math.random() * (rateLimitWait.jitterMs + 1));
+}
+
 // One refresh; its outcome class. `client` halts the run; nothing here deletes.
-async function recheck(user) {
+async function refreshOnce(user) {
   try {
     await spotify.refreshStoredToken(user);
-    return 'alive';
+    return { outcome: 'alive' };
   } catch (err) {
-    if (err?.code === 'spotify_not_connected') return 'gone';
+    if (err?.code === 'spotify_not_connected') return { outcome: 'gone' };
     if (err?.code === 'reconnect_required') {
-      if (err.reason === 'revoked') return 'revoked';
-      if (err.reason === 'client') return 'client';
-      return 'transient'; // `unknown`: an unreadable 400/401 is never a revocation
+      if (err.reason === 'revoked') return { outcome: 'revoked' };
+      if (err.reason === 'client') return { outcome: 'client' };
+      return { outcome: 'transient' }; // `unknown`: an unreadable 400/401 is never a revocation
     }
-    if (err?.response || err?.isAxiosError || err?.code === 'ECONNRESET' || err?.code === 'ECONNABORTED') return 'transient';
-    throw err; // our own fault (a database error): counted as a failure by the caller
+    if (err?.response?.status === 429) return { outcome: 'transient', waitMs: retryAfterMs(err) };
+    if (err?.response || err?.isAxiosError || err?.code === 'ECONNRESET' || err?.code === 'ECONNABORTED') return { outcome: 'transient' };
+    throw err; // our own fault (a database error): a recheckError
   }
 }
 
-// The confirm: the Disconnect's unlink write over the token the re-check saw, then its purge.
-// Returns 'confirmed' | 'skipped' (a reconnect won) | 'failed' (unlinked; the erasure stays owed and
-// the daily sessionTrim sweep finishes it).
-async function confirm(userId, blob, now) {
+// A re-check with the one paced retry after a 429. `streak` counts 429 answers in a row.
+async function recheck(user, counts, streak) {
+  let r = await refreshOnce(user);
+  if (r.waitMs === undefined) { streak.n = 0; return r; }
+  counts.ratelimited += 1;
+  streak.n += 1;
+  if (streak.n >= RATE_LIMIT_STOP_AFTER) return r;
+  await sleep(r.waitMs);
+  r = await refreshOnce(user);
+  if (r.waitMs === undefined) streak.n = 0;
+  else { counts.ratelimited += 1; streak.n += 1; }
+  return r;
+}
+
+// Purge, retried once inline (RA-2) before the erasure is left owed to the daily sessionTrim sweep.
+async function purgeWithRetry(userId) {
+  try {
+    await purgeSpotifyData(userId);
+  } catch {
+    await purgeSpotifyData(userId); // purgeSpotifyData logged which steps failed, by name
+  }
+}
+
+// The confirm: the Disconnect's unlink write over the token the re-check saw, then its purge. Stamped
+// with the time of the write itself, never the run's start (RA-2). Returns 'confirmed' | 'skipped' (a
+// reconnect won) | 'failed' (unlinked; the erasure stays owed and the daily sessionTrim sweep finishes it).
+async function confirm(userId, blob) {
+  const at = new Date();
   const res = await User.updateOne(
     { _id: userId, 'spotifyToken.blob': blob, spotifyRevocationSuspectedAt: { $ne: null } },
     // MB-373: the one write that records "erased after Spotify refused access".
-    { $set: { ...spotifyUnlinkFields(new Date(now)), spotifyRevocationErasedAt: new Date(now) } },
+    { $set: { ...spotifyUnlinkFields(at), spotifyRevocationErasedAt: at } },
   );
   if (res?.matchedCount !== 1) return 'skipped';
   try {
-    await purgeSpotifyData(userId);
+    await purgeWithRetry(userId);
     return 'confirmed';
   } catch {
-    return 'failed'; // purgeSpotifyData logged which steps failed, by name
+    return 'failed';
   }
 }
 
 async function runTokenHealth({ now = Date.now() } = {}) {
+  const startedAt = Date.now();
   const cfg = _config();
-  const counts = { checked: 0, alive: 0, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0, breaker: 'closed', recheckErrors: 0, purgeFailures: 0 };
-  const recheckedAs = new Map(); // id → outcome in this run
-
-  // 1. The health pass.
-  let lastId = null;
-  let more = true;
-  while (more && counts.breaker !== 'open') {
-    const page = await User.find(lastId ? { ...LINKED, _id: { $gt: lastId } } : LINKED).sort({ _id: 1 }).limit(cfg.batch);
-    more = page.length === cfg.batch;
-    for (const user of page) {
-      lastId = user._id;
-      const hadMarker = user.spotifyRevocationSuspectedAt;
-      counts.checked += 1;
-      let outcome;
-      try {
-        outcome = await recheck(user);
-      } catch {
-        counts.recheckErrors += 1; // RA-7: our side failed mid-refresh; nothing was erased
-        continue;
-      }
-      recheckedAs.set(String(user._id), outcome);
-      if (outcome === 'client') {
-        counts.breaker = 'open'; // our credentials: stop every refresh and ordinary confirm in this run
-        break;
-      }
-      if (outcome === 'alive') {
-        counts.alive += 1;
-        if (hadMarker) counts.cleared += 1;
-      } else if (outcome === 'transient') {
-        counts.transient += 1;
-      }
-    }
-  }
-
-  // 2. The confirm, over every marker old enough, as the store has them now.
+  const counts = {
+    checked: 0, alive: 0, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0,
+    ratelimited: 0, breaker: 'closed', recheckErrors: 0, purgeFailures: 0,
+  };
   const confirmCutoff = new Date(now - cfg.confirmDays * DAY_MS + REVOCATION_DAY_GRACE_MS);
   const holdCutoff = new Date(now - cfg.holdMaxDays * DAY_MS + REVOCATION_DAY_GRACE_MS);
-  const linked = await User.countDocuments(LINKED);
-  const open = await User.countDocuments({ ...LINKED, spotifyRevocationSuspectedAt: { $ne: null } });
-  if (counts.breaker !== 'open' && open > Math.max(cfg.breakerMin, Math.ceil(cfg.breakerRatio * linked))) counts.breaker = 'held';
 
-  const markedNow = await User.find({ ...LINKED, spotifyRevocationSuspectedAt: { $ne: null } })
-    .select('_id spotifyToken.blob spotifyRevocationSuspectedAt').lean();
-  for (const m of markedNow) {
-    const id = String(m._id);
-    const outcome = recheckedAs.get(id);
-    const due = m.spotifyRevocationSuspectedAt <= confirmCutoff;
-    if (!due) {
+  // 1. The marked set first (RA-2): re-check every marked account, so an erasure owed today never waits
+  //    behind the general pass. After a `client` answer the rest are not re-checked (the run is halted).
+  const markedUsers = await User.find({ ...LINKED, spotifyRevocationSuspectedAt: { $ne: null } }).sort({ _id: 1 });
+  const pending = []; // { user, outcome } still marked after its re-check
+  const markedStreak = { n: 0 };
+  for (const user of markedUsers) {
+    if (counts.breaker === 'open') { pending.push({ user, outcome: undefined }); continue; }
+    counts.checked += 1;
+    let r;
+    try {
+      r = await recheck(user, counts, markedStreak);
+    } catch {
+      counts.recheckErrors += 1; // RA-7: our side failed mid-refresh; nothing was erased
+      pending.push({ user, outcome: 'error' });
+      continue;
+    }
+    if (r.outcome === 'gone') continue;
+    if (r.outcome === 'alive') { counts.alive += 1; counts.cleared += 1; continue; }
+    if (r.outcome === 'client') counts.breaker = 'open'; // our credentials: no more refreshes in this run
+    if (r.outcome === 'transient') counts.transient += 1;
+    pending.push({ user, outcome: r.outcome });
+  }
+
+  // 2. The breaker, on the marks still open after their re-check — before any confirm, and before the
+  //    general pass adds today's new marks (never due today).
+  if (counts.breaker !== 'open') {
+    const linked = await User.countDocuments(LINKED);
+    const open = await User.countDocuments({ ...LINKED, spotifyRevocationSuspectedAt: { $ne: null } });
+    if (open > Math.max(cfg.breakerMin, Math.ceil(cfg.breakerRatio * linked))) counts.breaker = 'held';
+  }
+
+  // 3. The confirm.
+  for (const { user, outcome } of pending) {
+    const markedAt = user.spotifyRevocationSuspectedAt;
+    if (!(markedAt <= confirmCutoff)) {
       if (outcome === 'revoked') counts.marked += 1;
       continue;
     }
-    const pastBound = m.spotifyRevocationSuspectedAt <= holdCutoff;
+    const pastBound = markedAt <= holdCutoff;
     const ordinary = outcome === 'revoked' && counts.breaker === 'closed';
     if (!ordinary && !pastBound) {
-      if (outcome === 'revoked' || outcome === undefined) counts.held += 1;
+      counts.held += 1; // RA-4: held by a breaker, a halt, or a re-check that could not reach Spotify
       counts.overdue += 1;
       continue;
     }
-    const result = await confirm(m._id, m.spotifyToken.blob, now).catch(() => 'failed');
+    const result = await confirm(user._id, user.spotifyToken?.blob).catch(() => 'failed');
     if (result === 'confirmed') {
       counts.confirmed += 1;
       if (!ordinary) counts.forced += 1;
@@ -183,10 +219,39 @@ async function runTokenHealth({ now = Date.now() } = {}) {
     }
   }
 
+  // 4. The general pass: every other linked account, in batches. It only marks (never due today).
+  const seen = new Set(markedUsers.map((u) => String(u._id)));
+  const streak = { n: 0 };
+  let lastId = null;
+  let more = counts.breaker !== 'open';
+  while (more) {
+    const filter = { ...LINKED, spotifyRevocationSuspectedAt: null, ...(lastId ? { _id: { $gt: lastId } } : {}) };
+    const page = await User.find(filter).sort({ _id: 1 }).limit(cfg.batch);
+    more = page.length === cfg.batch;
+    for (const user of page) {
+      lastId = user._id;
+      if (seen.has(String(user._id))) continue;
+      counts.checked += 1;
+      let r;
+      try {
+        r = await recheck(user, counts, streak);
+      } catch {
+        counts.recheckErrors += 1;
+        continue;
+      }
+      if (r.outcome === 'client') { counts.breaker = 'open'; more = false; break; }
+      if (r.outcome === 'alive') counts.alive += 1;
+      else if (r.outcome === 'revoked') counts.marked += 1;
+      else if (r.outcome === 'transient') counts.transient += 1;
+      if (streak.n >= RATE_LIMIT_STOP_AFTER) { more = false; break; } // RA-3: Spotify is rate-limiting us
+    }
+  }
+
   const fields = Object.entries(counts).map(([k, v]) => `${k}=${v}`);
+  fields.push(`durationMs=${Date.now() - startedAt}`);
   if (cfg.clamped) fields.push('config=clamped');
   console.log(`[spotifyRevocation] ${fields.join(' ')}`);
   return counts;
 }
 
-module.exports = { runTokenHealth, _config, REVOCATION_DAY_GRACE_MS };
+module.exports = { runTokenHealth, _config, REVOCATION_DAY_GRACE_MS, _setRateLimitWait };

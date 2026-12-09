@@ -175,7 +175,7 @@ describe('the daily token-health pass', () => {
 
     const r = await revocation.runTokenHealth();
 
-    expect(r).toMatchObject({ checked: 2, transient: 2, marked: 0, confirmed: 0, overdue: 1 });
+    expect(r).toMatchObject({ checked: 2, transient: 2, marked: 0, confirmed: 0, overdue: 1, held: 1 }); // RA-4: a due mark held by a transient re-check is held
     expect((await userOf(fresh.userId)).spotifyRevocationSuspectedAt).toBeNull();
     expect((await userOf(due.userId)).spotifyRevocationSuspectedAt).toBeInstanceOf(Date);
     expect(await spotifyRowsOf(due.userId)).toEqual(HELD);
@@ -253,20 +253,38 @@ describe('the confirm after SPOTIFY_REVOCATION_CONFIRM_DAYS', () => {
   it('a purge that fails leaves the erasure owed (unlinked), and the next sweepOwedSpotifyErasures finishes it', async () => {
     const u = await seedUser({ markedDaysAgo: 3 });
     behaviour.set(u.rt, 'grant');
-    jest.spyOn(ServeEvent, 'deleteMany').mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'MongoNetworkError' }));
+    const fail = () => Object.assign(new Error('x'), { name: 'MongoNetworkError' });
+    jest.spyOn(ServeEvent, 'deleteMany').mockRejectedValueOnce(fail()).mockRejectedValueOnce(fail()); // the inline retry fails too
+    const startedAt = Date.now();
 
-    const r = await revocation.runTokenHealth();
+    const r = await revocation.runTokenHealth({ now: startedAt - 3600e3 }); // a run that started an hour ago
 
     expect(r).toMatchObject({ confirmed: 0, purgeFailures: 1, recheckErrors: 0 });
     const owed = await userOf(u.userId);
     expect(owed.spotifyToken).toBeNull();
     expect(owed.spotifyErasurePendingAt).toBeInstanceOf(Date);
+    // RA-2: stamped when the unlink happened, not with the run's start time.
+    expect(owed.spotifyErasurePendingAt.getTime()).toBeGreaterThanOrEqual(startedAt);
+    expect(owed.spotifyRevocationErasedAt.getTime()).toBeGreaterThanOrEqual(startedAt);
     expect((await spotifyRowsOf(u.userId)).serveEvents).toBe(1);
 
     await expect(sweepOwedSpotifyErasures()).resolves.toMatchObject({ count: 1, failed: 0 });
     expect((await userOf(u.userId)).spotifyErasurePendingAt).toBeNull();
     expect(await spotifyRowsOf(u.userId)).toEqual(ERASED);
   });
+});
+
+// RA-2: a purge that fails once is retried in the same confirm before it is left to sessionTrim.
+it('a purge that fails once is retried inline and completes', async () => {
+  const u = await seedUser({ markedDaysAgo: 3 });
+  behaviour.set(u.rt, 'grant');
+  jest.spyOn(ServeEvent, 'deleteMany').mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'MongoNetworkError' }));
+
+  const r = await revocation.runTokenHealth();
+
+  expect(r).toMatchObject({ confirmed: 1, purgeFailures: 0 });
+  expect(await isPurged(u.userId)).toBe(true);
+  expect((await userOf(u.userId)).spotifyErasurePendingAt).toBeNull();
 });
 
 // RA-7: a re-check that errors on our side (the token write keeps failing) is a recheckError, never a
@@ -365,7 +383,8 @@ describe('the hold is bounded at SPOTIFY_REVOCATION_HOLD_MAX_DAYS', () => {
   });
 
   it('(c) the run halts on invalid_client: a 4-day marker is purged without a re-check; a 3-day one is held', async () => {
-    const first = await seedUser();
+    // The marked set is re-checked first (RA-2), in _id order: the halting account is the first marked one.
+    const first = await seedUser({ markedDaysAgo: 1 });
     const old = await seedUser({ markedDaysAgo: 4 });
     const young = await seedUser({ markedDaysAgo: 3 });
     behaviour.set(first.rt, 'client');
@@ -410,12 +429,16 @@ describe('the hold is bounded at SPOTIFY_REVOCATION_HOLD_MAX_DAYS', () => {
 // as 4 days old on run 5 — an erasure about 5 days plus the pass after the mark. REVOCATION_DAY_GRACE_MS
 // moves both cutoffs by less than a day, so the confirm lands on run 3 and the forced erasure on run 4.
 describe('the clock across daily runs', () => {
-  const RUN0 = Date.UTC(2026, 11, 1, 3, 15); // 03:15 UTC, the default SPOTIFY_TOKEN_HEALTH_CRON
+  // Run starts at one clock time, placed so the run under test is the real present: the erasure is
+  // stamped with the real time of the unlink (RA-2), the runs' `now` with their (simulated) start.
+  let RUN0;
   const runAt = (k) => RUN0 + k * DAY;
+  const placeDecisiveRun = (k) => { RUN0 = Date.now() - k * DAY; };
   const setMark = (userId, at) => User.updateOne({ _id: userId }, { $set: { spotifyRevocationSuspectedAt: new Date(at) } });
   const erasedAt = async (userId) => (await userOf(userId)).spotifyRevocationErasedAt;
 
   it('(a)+(c) a mark made 30 minutes into run 0 is confirmed on run 3, under 5 days after the mark', async () => {
+    placeDecisiveRun(3);
     const u = await seedUser();
     const mark = runAt(0) + 30 * 60 * 1000;
     await setMark(u.userId, mark);
@@ -431,10 +454,14 @@ describe('the clock across daily runs', () => {
   });
 
   it('(b)+(c) under an open breaker the same mark is force-erased on run 4, under 5 days after the mark', async () => {
-    const halts = await seedUser(); // the first refreshed in every run: invalid_client halts the run
+    placeDecisiveRun(4);
+    // The first marked account re-checked in every run (RA-2: marked set first, _id order); its answer,
+    // invalid_client, halts the run. Its own mark is a day younger, so it is still held on run 4.
+    const halts = await seedUser();
     behaviour.set(halts.rt, 'client');
     const u = await seedUser();
     const mark = runAt(0) + 30 * 60 * 1000;
+    await setMark(halts.userId, runAt(1) + 30 * 60 * 1000);
     await setMark(u.userId, mark);
     behaviour.set(u.rt, 'grant');
 
@@ -448,6 +475,7 @@ describe('the clock across daily runs', () => {
   });
 
   it('(d) a mark made in-app at 02:00, just before a run, is never confirmed less than 3 days minus the grace after it', async () => {
+    placeDecisiveRun(3);
     const u = await seedUser();
     const mark = runAt(0) - 75 * 60 * 1000; // 02:00, before run 0 at 03:15
     await setMark(u.userId, mark);
@@ -516,7 +544,7 @@ describe('the run log', () => {
 
     const lines = logs.filter((l) => l.includes('[spotifyRevocation]'));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^\[spotifyRevocation\] checked=\d+ alive=\d+ marked=\d+ cleared=\d+ confirmed=\d+ forced=\d+ held=\d+ overdue=\d+ transient=\d+ breaker=(closed|held|open) recheckErrors=\d+ purgeFailures=\d+$/);
+    expect(lines[0]).toMatch(/^\[spotifyRevocation\] checked=\d+ alive=\d+ marked=\d+ cleared=\d+ confirmed=\d+ forced=\d+ held=\d+ overdue=\d+ transient=\d+ ratelimited=\d+ breaker=(closed|held|open) recheckErrors=\d+ purgeFailures=\d+ durationMs=\d+$/);
     const all = logs.join('\n');
     expect(all).not.toMatch(/[0-9a-f]{24}/i);
     expect(all).not.toMatch(/@example\.test/);
