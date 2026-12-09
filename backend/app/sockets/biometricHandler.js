@@ -446,11 +446,25 @@ function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets }
 // `disc:bio:` while a fetch is out must not be undone by the write that follows it. So the write is
 // made only if the account still exists and still holds a Spotify token, read again just before it
 // (one _id lookup). Any failure answers false: a write skipped is a cache miss, never a leak.
+// BE-377 (CMP-139, Terms App. A §5 ¶3): an account marked as a suspected revocation counts as not
+// linked (predicate Q), so the same fresh read also gates a Spotify serve before it is emitted (R10).
 async function stillLinkedToSpotify(userId) {
   try {
-    return !!(await User.exists({ _id: userId, 'spotifyToken.blob': { $type: 'string' } }));
+    return !!(await User.exists({
+      _id: userId, 'spotifyToken.blob': { $type: 'string' }, spotifyRevocationSuspectedAt: null,
+    }));
   } catch {
     return false;
+  }
+}
+
+// BE-377 R9: is the account marked as a suspected revocation right now? Read fresh from the database,
+// never from socket.data.user (a handshake snapshot). Fails closed: an unreadable answer counts as marked.
+async function spotifyMarkedNow(userId) {
+  try {
+    return !!(await User.exists({ _id: userId, spotifyRevocationSuspectedAt: { $ne: null } }));
+  } catch {
+    return true;
   }
 }
 
@@ -1093,6 +1107,19 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       emit('playlist_error', { message: 'User not found', reqId, reason: 'USER_NOT_FOUND' });
       return;
     }
+    // BE-377 R5 (CMP-139, Terms App. A §5 ¶3): a marked account is treated as disconnected from Spotify,
+    // so nothing below may read its Spotify-derived data. One forced refresh settles it here: if Spotify
+    // accepts it the mark is cleared (spotify.getValidToken) and the run goes on as before; if not, the
+    // run answers the closed reason the token step already uses, and the account is never silently
+    // switched to another provider.
+    if (user.spotifyToken?.blob && user.spotifyRevocationSuspectedAt) {
+      try {
+        await spotify.getValidToken(user);
+      } catch {
+        emit('playlist_error', { message: 'Token refresh failed', reqId, reason: 'TOKEN_REFRESH_FAILED' });
+        return;
+      }
+    }
 
     // .lean(): generation only READS the profile (library/genreSet/topGenres/baselines).
     // Hydrated Mongoose subdocuments here get JSON.stringify'd in candidatePool with
@@ -1250,6 +1277,15 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
 
     log(`[generate] start trigger=${trigger} band=${_hrBand(state.stableHR)} activity=${state.latestActivity} mode=${mode} reqId=${reqId}`);
 
+    // BE-377 R10: a mark (or a disconnect) that landed while this Spotify run was out is read again,
+    // fresh, before playlist_ready and its side effects; the run then serves and records nothing and
+    // answers TOKEN_REFRESH_FAILED. Fails closed. A run on another provider is not gated.
+    const spotifyServeHeld = async () => {
+      if (provider !== 'spotify' || await stillLinkedToSpotify(userId)) return false;
+      emit('playlist_error', { message: 'Token refresh failed', reqId, reason: 'TOKEN_REFRESH_FAILED' });
+      return true;
+    };
+
     // Serve-time side effects, recorded by EVERY playlist_ready (the normal LLM/discovery path AND
     // the no-playback familiar-only short-circuit): warm the live-biometric buffer, persist the
     // session (History + anti-repetition), queue feature hydration, and record serves in the
@@ -1405,6 +1441,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       console.warn(`[selection.v2] fallback fallbackTier=${fb.fallbackTier} featured=${fb.featured} tracks=${fb.tracks.length} reason=${fb.reason ?? ''} reqId=${reqId}`);
       if (fb.tracks.length > 0) {
         if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
+        if (await spotifyServeHeld()) return;   // BE-377 R10
         emit('playlist_ready', {
           trigger, mode, reqId,
           params:       fb.params,
@@ -1696,6 +1733,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     }
 
     if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
+    if (await spotifyServeHeld()) return;   // BE-377 R10
     emit('playlist_ready', {
       trigger,
       mode,
@@ -1862,7 +1900,10 @@ async function _serveForBand(socket, state, userId, bioMoodKey, claim = null) {
     catch { buffer = null; } // a down/erroring buffer store degrades to a cold miss → live gen
   }
 
-  const tracks = Array.isArray(buffer?.tracks) ? buffer.tracks : [];
+  let tracks = Array.isArray(buffer?.tracks) ? buffer.tracks : [];
+  // BE-377 R9: a buffer holds the account's Spotify tracks, so a marked account is not served it: the
+  // serve takes the cold path, whose generation settles the mark (R5).
+  if (tracks.length > 0 && await spotifyMarkedNow(userId)) tracks = [];
   if (tracks.length === 0) {
     // COLD: no buffer for this band yet. Show the loader, then fall back to one live gen.
     emitToUser(socket, 'live_assembling', { message: 'assembling your live biometric soundscape', code: 'ASSEMBLING' });
