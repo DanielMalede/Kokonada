@@ -23,4 +23,19 @@ function withVectorBudget(promise, ms, fallback) {
   return withVectorBudgetTimed(promise, ms, fallback).then(r => r.value);
 }
 
-module.exports = { withVectorBudget, withVectorBudgetTimed };
+// BE-381: race several in-flight queries and resolve with the first NON-EMPTY array. A rejection
+// or an empty/non-array result of one racer never wins while another can still answer; once every
+// racer has settled without a non-empty result, resolve `fallback`. Never rejects. The racers'
+// rejections are always handled here, so an abandoned one can never become an unhandled rejection.
+function firstNonEmpty(promises, fallback) {
+  return new Promise(resolve => {
+    let pending = promises.length;
+    if (!pending) { resolve(fallback); return; }
+    const settle = () => { pending -= 1; if (pending === 0) resolve(fallback); };
+    for (const p of promises) {
+      Promise.resolve(p).then(v => { if (Array.isArray(v) && v.length) resolve(v); else settle(); }, settle);
+    }
+  });
+}
+
+module.exports = { withVectorBudget, withVectorBudgetTimed, firstNonEmpty };
