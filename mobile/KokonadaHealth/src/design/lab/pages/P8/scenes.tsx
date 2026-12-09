@@ -10,7 +10,8 @@ import type { ArchivePorts } from '../../../../app/ports/archive.ts';
 import type { ConnectionView } from '../../../../app/ports/shell.ts';
 import { CATALOG_EN } from '../../../../i18n/catalog.en.ts';
 import { ArchivePage } from '../../../../pages/P8/ArchivePage.tsx';
-import { ARCHIVE_COPY } from '../../../../pages/P8/copy/keys.ts';
+import { ARCHIVE_COPY, ARCHIVE_DRAFT_COPY } from '../../../../pages/P8/copy/keys.ts';
+import { TEST_BUILD_DRAFT_EN } from '../../../../i18n/testBuildDraft.en.ts';
 import { createCopyPort, type Catalog } from '../../../v2/copy/CopyPort.ts';
 import { CopyProvider } from '../../../v2/copy/useCopy.ts';
 import { DirectionProvider } from '../../../v2/tokens/DirectionProvider.tsx';
@@ -39,8 +40,12 @@ const SAMPLE: FakeWireRow[] = [
   fakeRow('lab07', NOW - 400 * DAY, { taps: [{ x: 0.7, y: -0.4 }] }),
 ];
 
-const EN: Catalog = Object.fromEntries(Object.keys(ARCHIVE_COPY).map(k => [k, CATALOG_EN[k]]));
-const LAB_COPY = createCopyPort({ spec: ARCHIVE_COPY, catalogs: { en: EN }, mode: 'release' });
+const EN: Catalog = {
+  ...Object.fromEntries(Object.keys(ARCHIVE_COPY).map(k => [k, CATALOG_EN[k]])),
+  // TEST BUILD draft key (the end marker); the catalogs do not carry it yet.
+  ...Object.fromEntries(Object.keys(ARCHIVE_DRAFT_COPY).map(k => [k, TEST_BUILD_DRAFT_EN[k]])),
+};
+const LAB_COPY = createCopyPort({ spec: { ...ARCHIVE_COPY, ...ARCHIVE_DRAFT_COPY }, catalogs: { en: EN }, mode: 'release' });
 const UP: ConnectionView = { status: 'up' };
 const NOOP = () => {};
 

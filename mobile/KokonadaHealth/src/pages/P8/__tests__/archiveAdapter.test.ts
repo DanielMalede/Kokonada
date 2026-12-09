@@ -23,11 +23,17 @@ function make(fetchPage: Fetch, over: Partial<ArchiveAdapterDeps> = {}) {
 }
 
 describe('archiveAdapter', () => {
-  it('the taps switch is OFF by default: rows carry no taps until the server change lands', async () => {
-    expect(ARCHIVE_TAPS_ENABLED).toBe(false);
+  it('the taps switch is ON by default (C-P8-1 is deployed): rows carry the real taps', async () => {
+    expect(ARCHIVE_TAPS_ENABLED).toBe(true);
     const { adapter } = make(async () => ok([item()]));
     const answer = await adapter.page(null);
-    expect(answer).toEqual({ ok: true, rows: [{ id: 'a', createdAt: '2026-12-08T10:00:00.000Z', source: 'manual', taps: [], erased: false }], next: null });
+    expect(answer).toEqual({ ok: true, rows: [{ id: 'a', createdAt: '2026-12-08T10:00:00.000Z', source: 'manual', taps: [{ x: 0.1, y: 0.2 }], erased: false }], next: null });
+  });
+
+  it('with the switch forced off, every row arrives with no taps', async () => {
+    const { adapter } = make(async () => ok([item()]), { tapsEnabled: false });
+    const answer = await adapter.page(null);
+    expect(answer.ok && answer.rows.map(r => r.taps)).toEqual([[]]);
   });
 
   it('with the switch on, taps pass through; a non-array taps is no taps', async () => {

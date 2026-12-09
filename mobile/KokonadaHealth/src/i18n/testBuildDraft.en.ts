@@ -283,4 +283,6 @@ export const TEST_BUILD_DRAFT_EN: Readonly<Record<string, string>> = {
   'state.word.rhythm.peak': 'In full rhythm',
   // The test build's own entry into P5's draft (P9, nav.previewConsent); no catalog key, never shipped.
   'you.testBuild.previewConsent': 'Preview the health data consent screen (test build)',
+  // v2r-small (P8, P9, P5, P14)
+  'archive.end': "That's everything.",
 };
