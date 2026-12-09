@@ -412,8 +412,8 @@ describe('P10 OnboardingPage: the frame at a large font (E2E #87)', () => {
     h.layout();
     act(() => h.r.root.findByType(ScrollView).props.onScroll({ nativeEvent: { contentOffset: { y: 10 } } }));
     const rects = h.props(FieldView).layout.quietRects;
-    expect(rects[3]).toEqual({ x: 24, y: 160 + 24 - 10, width: 363, height: 64 });
-    expect(rects[4]).toEqual({ x: 24, y: 750, width: 363, height: 56 });
+    expect(rects?.[3]).toEqual({ x: 24, y: 160 + 24 - 10, width: 363, height: 64 });
+    expect(rects?.[4]).toEqual({ x: 24, y: 750, width: 363, height: 56 });
   });
 });
 
