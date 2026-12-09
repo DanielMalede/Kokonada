@@ -100,6 +100,14 @@ describe('queues/queue seam', () => {
     expect(DEFAULT_PROCESSORS[QUEUES.HEALTH_SAMPLE_RECONCILE]).toEqual(expect.any(Function));
   });
 
+  it('registers the Spotify token-health processor (BE-053)', () => {
+    const { QUEUES } = require('../app/queues/definitions');
+    const { DEFAULT_PROCESSORS } = require('../app/workers');
+
+    expect(QUEUES.SPOTIFY_TOKEN_HEALTH).toBe('spotify-token-health');
+    expect(DEFAULT_PROCESSORS[QUEUES.SPOTIFY_TOKEN_HEALTH]).toBe(require('../app/workers/spotifyTokenHealth.worker').process);
+  });
+
   it('scheduleRepeatable degrades to a no-op without REDIS_URL', async () => {
     const { scheduleRepeatable } = require('../app/queues/queue');
 
