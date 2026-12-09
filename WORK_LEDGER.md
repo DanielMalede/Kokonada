@@ -103,13 +103,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M05
-- task: `own:c-p8-1-sessions-taps` (own)
-- title: Server: GET /api/sessions DTO carries the session's real manual taps (C-P8-1, design-v2 P8 begin-again) and an explicit erased flag
-- branch: `feat/c-p8-1-sessions-taps`
-- paths: `backend/app/controllers/sessionsController.js`, `backend/app/routes/sessions.js`, `backend/tests/sessionsDtoTaps.test.js`, `backend/tests/sessions.test.js`, `backend/tests/shadow.a11.test.js`, `backend/tests/sessions.retentionGuard.integration.test.js`, `backend/tests/consentWithdrawalSessionHealth.integration.test.js`, `TASKS.md`
+- task: `own:be-vector-discovery-timeout` (own)
+- title: fix: vector discovery retries a timed-out cold $vectorSearch within the generation budget and warms the index at boot (BE-381)
+- branch: `fix/be-vector-discovery-timeout`
+- paths: `backend/app/services/discovery/discoveryVectorService.js`, `backend/app/services/discovery/withVectorBudget.js`, `backend/app/services/vector/vectorIndex.js`, `backend/app/services/vector/mongoAtlasVectorAdapter.js`, `backend/app/workers/index.js`, `backend/tests/discoveryVectorTimeoutRetry.test.js`, `backend/tests/discoveryVectorService.test.js`, `backend/tests/withVectorBudget.test.js`, `backend/tests/mongoAtlasVectorAdapter.test.js`, `backend/tests/inProcessWorkers.test.js`, `TASKS.md`
 - resources: none
-- state: in-review · PR #361
-- started: 2026-12-08
+- state: claimed
+- started: 2026-12-09
 
 ### M06
 - task: `own:c-p2-2-c-p4-1-playlist-wire` (own)
