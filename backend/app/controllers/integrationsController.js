@@ -200,12 +200,11 @@ exports.spotifyCallback = async (req, res) => {
     // Land the user back where they started: the native app (mobile) or the website.
     oauthRedirect(res, target, 'music=spotify');
   } catch (err) {
-    console.error('[Spotify Callback Catch]', {
-      status:  err?.response?.status,
-      data:    err?.response?.data,
-      message: err?.message,
-      stack:   err?.stack,
-    });
+    // BE-375: the HTTP status and the error's name only. Spotify's answer body, the message (axios
+    // quotes the request in it) and the stack never reach the logs.
+    const status = Number.isInteger(err?.response?.status) ? err.response.status : '-';
+    const name = typeof err?.name === 'string' ? err.name.replace(/[^\w.-]/g, '').slice(0, 64) || 'unknown' : 'unknown';
+    console.error(`[Spotify Callback Catch] status=${status} name=${name}`);
     return failTo(res, target, 'spotify_failed');
   }
 };
