@@ -80,6 +80,11 @@ async function runWorker({
     return onFatal(1);
   }
 
+  // SEC366-1: error monitoring on the standalone worker too (app/index.js initialises it for the web
+  // process). Without it every worker-side captureException and the token-health run event (OPS-703) are
+  // no-ops. No Express app here; a no-op when SENTRY_DSN is not set.
+  require('./config/sentry').initSentry(null);
+
   await connect();
   // J2 (round 1, L3): the app's cache client too, as app/index.js connects it. The daily sweep of deleted
   // accounts' data reads Redis through it, and without it would refuse every night on a standalone worker.

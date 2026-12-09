@@ -34,7 +34,9 @@
 // 2nd run after it and, if held, erased on the 3rd at the latest. Counted from the revocation (the
 // compliance-auditor's F1 on #365): the daily pass may find it only on the next run, so the worst case
 // is about 3 days for an ordinary erasure and about 4 for a held one — under 5, with a day's margin
-// for a late run.
+// for a late run. That worst case assumes the general pass completes its lap every day: a pass cut short
+// (a rate limit, a halt) leaves the rest of its lap unchecked until a later run reaches them, which the
+// line says (generalStopped=1) and the run event raises — an error once a lap is open a day (CMP366-2).
 //
 // The log is one counts-only line (T1): no user id, email, token or Spotify content.
 
@@ -100,7 +102,7 @@ function _config() {
   const breakerRatio = setting(process.env.SPOTIFY_REVOCATION_BREAKER_RATIO, (n) => n > 0 && n <= 0.1, 0.1);
   // BE-378: the marked phase's total Retry-After wait, in minutes, [1, 60] (default 45), so the run stays
   // well inside the 2-hour grace however many marked accounts a rate limit meets.
-  const markedWaitMin = setting(process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MIN, (n) => n >= 1 && n <= 60, 45);
+  const markedWaitMin = setting(process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES, (n) => n >= 1 && n <= 60, 45);
   const batch = Math.max(1, Math.floor(Number(process.env.SPOTIFY_TOKEN_HEALTH_BATCH) || 100));
   return { confirmDays, holdMaxDays, breakerMin, breakerRatio, markedWaitBudgetMs: markedWaitMin * 60_000, batch, clamped };
 }
@@ -110,10 +112,10 @@ const LINKED = Object.freeze({ 'spotifyToken.blob': { $exists: true, $ne: null }
 // RA-3 / RA-10: Spotify's rate limit. Every 429 waits for its Retry-After (capped; tests shorten the cap)
 // plus a little jitter before the next request, and the same account is retried once. Five 429s in a row
 // stop the GENERAL pass only (`ratelimited=` counts the 429 answers). The marked phase never stops on a
-// streak while its total wait budget lasts (BE-378: SPOTIFY_REVOCATION_MARKED_WAIT_MIN) and keeps every
-// wait. Once the budget is spent: no wait and no retry, and a streak of RATE_LIMIT_STOP_AFTER 429s stops
-// the phase's requests (RA-3 at c0a5882) — the rest go to the confirm with no answer: held inside their
-// bound, forced past it. So a rate limit can delay a mark's re-check but never stretch its erasure past the
+// streak while its total wait budget lasts (BE-378: SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES) and keeps every
+// wait. Once the budget is spent the marked phase asks no one else (CMP366-1 at d8e8805, which supersedes
+// RA-3's streak stop): the account whose 429 spent it keeps its transient answer, and every remaining
+// marked account goes to the confirm with no answer — held inside its bound, forced past it. So a rate limit can delay a mark's re-check but never stretch its erasure past the
 // bound, nor make the run hammer Spotify. The budget bounds the WAITS only, not the run's length (each
 // refresh can still take its timeout); a run longer than the grace says so with graceExceeded=1 (RA-7).
 // Tests shorten the cap, and the marked phase's budget (`markedBudgetMs`), through this seam.
@@ -159,9 +161,9 @@ function takeWait(budget, ms) {
 
 // A re-check with the one paced retry after a 429. `streak` counts 429 answers in a row.
 // `stopOnStreak` (the general pass only): at the fifth 429 in a row, return at once — the pass stops.
-// `budget` (the marked phase only, BE-378): once spent, a 429 is answered with neither its wait nor the
-// retry — the outcome stays `transient`, so what the confirm decides (held inside the bound, forced past
-// it) is exactly what a 429 after its retry gets. Only the wait is skipped, never the decision.
+// `budget` (the marked phase only, BE-378): a 429 whose wait the budget cannot cover gets neither the wait
+// nor the retry — the outcome stays `transient`, so the confirm decides exactly as for a 429 after its retry
+// (held inside the bound, forced past it) — and the budget is spent: the marked phase then ends (CMP366-1).
 async function recheck(user, counts, streak, { stopOnStreak, markAt, budget }) {
   const stopping = () => stopOnStreak && streak.n >= RATE_LIMIT_STOP_AFTER;
   let r = await refreshOnce(user, markAt);
@@ -244,11 +246,44 @@ async function writeCursor(id) {
   }
 }
 
-async function generalPass({ cfg, counts, markAt, seen }) {
+// CMP366-2 (the compliance-auditor at d8e8805): the start of the lap in progress (ms), kept beside the
+// cursor with the same TTL until a run completes the lap. A lap still open LAP_OVERDUE_MS after it began —
+// a day, less the grace, so the next daily run sees it — makes the run event an error (lapOverdue=yes).
+const LAP_KEY = 'spotifyTokenHealth:lapStartedAt';
+const LAP_OVERDUE_MS = DAY_MS - REVOCATION_DAY_GRACE_MS;
+
+async function readLapStart() {
+  try {
+    const n = Number(await getRedis()?.get(LAP_KEY));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeLap(lapStart) {
+  try {
+    const redis = getRedis();
+    if (lapStart === null) await redis?.del(LAP_KEY);
+    else await redis?.set(LAP_KEY, String(lapStart), 'EX', CURSOR_TTL_S);
+  } catch {
+    /* an unknown lap start reads as a lap begun now: later, never earlier, alarms */
+  }
+}
+
+// The general pass did not run (the breaker opened before it): the lap stays as it was, still open.
+async function lapLeftOpen(now) {
+  const lapStart = await readLapStart();
+  return { stopped: true, overdue: lapStart !== null && now - lapStart >= LAP_OVERDUE_MS };
+}
+
+async function generalPass({ cfg, counts, markAt, now, seen }) {
   const start = await readCursor();
+  const lapStart = (await readLapStart()) ?? now;
   const segments = start ? [{ $gt: start }, { $lte: start }] : [{}];
   const streak = { n: 0 };
   let answered = null;
+  let unanswered = 0; // CMP366-3: accounts with no answer since the last one that answered
   let stop = false;
   for (const segment of segments) {
     let lastId = null;
@@ -260,18 +295,20 @@ async function generalPass({ cfg, counts, markAt, seen }) {
       more = page.length === cfg.batch;
       for (const user of page) {
         lastId = user._id;
-        if (seen.has(String(user._id))) { answered = user._id; continue; }
+        const answer = () => { answered = user._id; counts.skippedUnanswered += unanswered; unanswered = 0; };
+        if (seen.has(String(user._id))) { answer(); continue; }
         counts.checked += 1;
         let r;
         try {
           r = await recheck(user, counts, streak, { stopOnStreak: true, markAt });
         } catch {
-          counts.recheckErrors += 1;
-          answered = user._id;
+          counts.recheckErrors += 1; // CMP366-3: our side failed — not an answer from Spotify
+          unanswered += 1;
           continue;
         }
         if (r.outcome === 'client') { counts.breaker = 'open'; stop = true; break; }
-        if (r.waitMs === undefined) answered = user._id; // a 429 after its retry is not an answer
+        if (r.waitMs === undefined) answer(); // a 429 after its retry is not an answer
+        else unanswered += 1;
         if (r.outcome === 'alive') counts.alive += 1;
         else if (r.outcome === 'revoked') counts.marked += 1;
         else if (r.outcome === 'transient') counts.transient += 1;
@@ -281,20 +318,27 @@ async function generalPass({ cfg, counts, markAt, seen }) {
     if (stop) break;
   }
   if (answered) await writeCursor(answered);
+  // A completed lap closes (the next run starts a new one); a lap cut short keeps its start.
+  await writeLap(stop ? lapStart : null);
+  return { stopped: stop, overdue: stop && now - lapStart >= LAP_OVERDUE_MS };
 }
 
 // OPS-703 (SEC365-2; the owner's ruling of 2026-12-09): a run whose line needs a person sends ONE Sentry
 // event, titled RUN_ALERT_TITLE — on breaker=held or breaker=open, forced above 0, graceExceeded=1,
-// config=clamped, purgeFailures above 0 (RA-9 at c0a5882), or a run aborted by a throw (RA-1). Level error when an erasure was forced while the breaker held or was open (a possible
+// config=clamped, purgeFailures above 0 (RA-9 at c0a5882), a run aborted by a throw (RA-1), or a general
+// pass that stopped before finishing its lap (generalStopped, CMP366-2). Level error when an erasure was forced while the breaker held or was open (a possible
 // mass wipe: a wrong-app credential answers invalid_grant for everyone), warning otherwise. Counts, flags
 // and the duration only (T1). A no-op when Sentry is not configured.
 const RUN_ALERT_TITLE = '[spotifyRevocation] run needs attention';
-function reportRun(counts, { durationMs, graceExceeded, clamped, waitBudgetSpent, aborted, markedUnasked }) {
+function reportRun(counts, { durationMs, graceExceeded, clamped, waitBudgetSpent, aborted, markedUnasked, generalStopped, lapOverdue }) {
   const breakerEngaged = counts.breaker === 'held' || counts.breaker === 'open';
   const forced = counts.forced > 0;
+  const forcedWhileBreaker = counts.forcedWhileBreaker > 0;
   const purgeFailed = counts.purgeFailures > 0;
-  if (!breakerEngaged && !forced && !graceExceeded && !clamped && !purgeFailed && !aborted) return;
-  const level = forced && breakerEngaged ? 'error' : 'warning';
+  if (!breakerEngaged && !forced && !graceExceeded && !clamped && !purgeFailed && !aborted && !generalStopped) return;
+  // Error: an erasure forced while the breaker held or was open at that moment (a possible mass wipe), or a
+  // general-pass lap open for a day (CMP366-2: accounts left unchecked past the bound's assumption).
+  const level = forcedWhileBreaker || lapOverdue ? 'error' : 'warning';
   const yes = (b) => (b ? 'yes' : 'no');
   captureMessage(RUN_ALERT_TITLE, {
     level,
@@ -303,12 +347,14 @@ function reportRun(counts, { durationMs, graceExceeded, clamped, waitBudgetSpent
       job: 'spotify-token-health',
       breaker: counts.breaker,
       forced: yes(forced),
-      forcedWhileBreaker: yes(level === 'error'),
+      forcedWhileBreaker: yes(forcedWhileBreaker),
       graceExceeded: yes(graceExceeded),
       configClamped: yes(clamped),
       waitBudgetSpent: yes(waitBudgetSpent),
       purgeFailures: yes(purgeFailed),
       aborted: yes(aborted),
+      generalStopped: yes(generalStopped),
+      lapOverdue: yes(lapOverdue),
     },
     extra: { ...counts, durationMs, markedUnasked },
   });
@@ -321,7 +367,7 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   const cfg = _config();
   const counts = {
     checked: 0, alive: 0, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0,
-    ratelimited: 0, breaker: 'closed', recheckErrors: 0, purgeFailures: 0,
+    ratelimited: 0, breaker: 'closed', recheckErrors: 0, purgeFailures: 0, forcedWhileBreaker: 0, skippedUnanswered: 0,
   };
   const confirmCutoff = new Date(now - cfg.confirmDays * DAY_MS + REVOCATION_DAY_GRACE_MS);
   const holdCutoff = new Date(now - cfg.holdMaxDays * DAY_MS + REVOCATION_DAY_GRACE_MS);
@@ -335,7 +381,7 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   let markedUnasked = 0; // RA-3: not asked once the budget is spent and Spotify keeps answering 429
   for (const user of markedUsers) {
     if (counts.breaker === 'open') { pending.push({ user, outcome: undefined }); continue; }
-    if (budget.spent && markedStreak.n >= RATE_LIMIT_STOP_AFTER) {
+    if (budget.spent) { // CMP366-1: the budget is spent, the marked phase asks no one else
       markedUnasked += 1;
       pending.push({ user, outcome: undefined }); // no answer: held inside the bound, forced past it
       continue;
@@ -379,11 +425,17 @@ async function runTokenHealth({ now = Date.now() } = {}) {
       continue;
     }
     const result = await confirm(user._id, user.spotifyToken?.blob).catch(() => 'failed');
-    if (result === 'confirmed') {
+    if (result === 'confirmed' || result === 'failed') {
+      // The unlink is made either way (`failed` is an unlink whose purge failed twice and stays owed): it
+      // counts as confirmed and, when not ordinary, forced; the owed purge counts on its own (the
+      // regulatory-researcher's brief at d8e8805, gap a). forcedWhileBreaker is the breaker AT THIS erasure,
+      // not at the end of the run, which the general pass can still open (gap b).
       counts.confirmed += 1;
-      if (!ordinary) counts.forced += 1;
-    } else if (result === 'failed') {
-      counts.purgeFailures += 1;
+      if (!ordinary) {
+        counts.forced += 1;
+        if (counts.breaker !== 'closed') counts.forcedWhileBreaker += 1;
+      }
+      if (result === 'failed') counts.purgeFailures += 1;
     } else if (result === 'unlinkError') {
       counts.recheckErrors += 1;
     }
@@ -394,8 +446,11 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   //    RA-1 (c0a5882): the line and the event are sent even when the pass throws — erasures may already
   //    have been forced in step 3 — and the error is then rethrown (aborted=1).
   let aborted = false;
+  let lap = { stopped: false, overdue: false };
   try {
-    if (counts.breaker !== 'open') await generalPass({ cfg, counts, markAt, seen: new Set(markedUsers.map((u) => String(u._id))) });
+    lap = counts.breaker !== 'open'
+      ? await generalPass({ cfg, counts, markAt, now, seen: new Set(markedUsers.map((u) => String(u._id))) })
+      : await lapLeftOpen(now); // halted before the pass: the lap stays open (CMP366-2)
   } catch (err) {
     aborted = true;
     throw err;
@@ -410,8 +465,13 @@ async function runTokenHealth({ now = Date.now() } = {}) {
     if (markedUnasked > 0) fields.push(`markedUnasked=${markedUnasked}`); // RA-3
     if (cfg.clamped) fields.push('config=clamped');
     if (aborted) fields.push('aborted=1'); // RA-1: the general pass threw; the error is rethrown
+    if (lap.stopped) fields.push('generalStopped=1'); // CMP366-2: the lap did not finish in this run
+    if (lap.overdue) fields.push('lapOverdue=1'); // CMP366-2: the lap has been open a day
     console.log(`[spotifyRevocation] ${fields.join(' ')}`);
-    reportRun(counts, { durationMs, graceExceeded, clamped: cfg.clamped, waitBudgetSpent: budget.spent, aborted, markedUnasked });
+    reportRun(counts, {
+      durationMs, graceExceeded, clamped: cfg.clamped, waitBudgetSpent: budget.spent, aborted, markedUnasked,
+      generalStopped: lap.stopped, lapOverdue: lap.overdue,
+    });
   }
   return counts;
 }

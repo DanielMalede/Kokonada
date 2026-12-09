@@ -70,7 +70,7 @@ beforeEach(async () => {
 afterEach(() => {
   jest.restoreAllMocks();
   revocation._setRateLimitWait();
-  delete process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MIN;
+  delete process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES;
 });
 
 async function seed(rt, { markedDaysAgo = null } = {}) {
@@ -84,8 +84,10 @@ async function seed(rt, { markedDaysAgo = null } = {}) {
 const lean = (id) => User.findById(id).lean();
 const runLine = () => console.log.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('[spotifyRevocation]'));
 
-describe('RA-3: after the budget, a sustained 429 stops the marked phase requests', () => {
-  it('RA-3: once the budget is spent, a sustained 429 stops the requests — the decisions are unchanged', async () => {
+describe('CMP366-1: once the budget is spent, the marked phase stops asking at once', () => {
+  // CMP366-1 (the compliance-auditor on #366 at d8e8805, S2) supersedes RA-3's streak stop: after the budget
+  // is spent there is no further request in the marked phase at all.
+  it('CMP366-1: after the budget is spent, zero further refreshes — past-bound forced, due held', async () => {
     revocation._setRateLimitWait({ capMs: 60, jitterMs: 0, markedBudgetMs: 60 });
     // Seeded in _id order. m1–m5 are marked, not due; m6 is past its hold bound; m7 is due, inside the bound.
     for (const rt of ['rt-m1', 'rt-m2', 'rt-m3', 'rt-m4', 'rt-m5']) {
@@ -93,27 +95,27 @@ describe('RA-3: after the budget, a sustained 429 stops the marked phase request
       script.set(rt, [429]);
     }
     const past = await seed('rt-m6-past', { markedDaysAgo: 4 });
-    script.set('rt-m6-past', [429]);
+    script.set('rt-m6-past', ['ok']); // would answer: it is never asked
     const due = await seed('rt-m7-due', { markedDaysAgo: 2.5 });
-    script.set('rt-m7-due', [429]);
+    script.set('rt-m7-due', ['grant']); // would confirm: it is never asked
 
     const r = await revocation.runTokenHealth();
 
-    // m1: 429, wait 60 (budget 0 left), retry 429: the budget is spent (streak 2). m2, m3, m4: one 429 each
-    // (streak 5): the marked phase stops asking. m5, m6 and m7 are never asked.
+    // m1: 429, wait 60 (budget 0 left), retry 429: the next wait does not fit, the budget is spent. Nothing
+    // else in the marked phase is asked.
     const asked = events.filter((x) => x.e.startsWith('refresh:rt-m')).map((x) => x.e.replace('refresh:', ''));
-    expect(asked).toEqual(['rt-m1', 'rt-m1', 'rt-m2', 'rt-m3', 'rt-m4']);
-    expect(r).toMatchObject({ ratelimited: 5, confirmed: 1, forced: 1, held: 1 });
+    expect(asked).toEqual(['rt-m1', 'rt-m1']);
+    expect(r).toMatchObject({ ratelimited: 2, confirmed: 1, forced: 1, held: 1 });
 
     const pastDoc = await lean(past);
-    expect(pastDoc.spotifyToken).toBeNull(); // past the bound: forced, as before
+    expect(pastDoc.spotifyToken).toBeNull(); // past the bound, no answer: forced
     expect(await ServeEvent.countDocuments({ userId: past })).toBe(0);
     const dueDoc = await lean(due);
     expect(dueDoc.spotifyToken).not.toBeNull(); // inside the bound, no answer: held, never confirmed
     expect(dueDoc.spotifyRevocationSuspectedAt).toBeInstanceOf(Date);
     expect(await ServeEvent.countDocuments({ userId: due })).toBe(1);
     expect(runLine()).toMatch(/ waitBudget=spent( |$)/);
-    expect(runLine()).toMatch(/ markedUnasked=3( |$)/);
+    expect(runLine()).toMatch(/ markedUnasked=6( |$)/);
   });
 
   it('before the budget is spent, the marked phase never stops on a streak (RA-10 unchanged)', async () => {
@@ -128,14 +130,16 @@ describe('RA-3: after the budget, a sustained 429 stops the marked phase request
     expect(runLine()).not.toMatch(/markedUnasked/);
   });
 
-  it('after the budget, an answer breaks the streak and the phase keeps asking', async () => {
+  it('the general pass still runs after the marked phase stopped', async () => {
     revocation._setRateLimitWait({ capMs: 60, jitterMs: 0, markedBudgetMs: 60 });
-    for (const [rt, a] of [['rt-m1', 429], ['rt-m2', 429], ['rt-m3', 'ok'], ['rt-m4', 429], ['rt-m5', 429], ['rt-m6', 'ok']]) {
+    for (const rt of ['rt-m1', 'rt-m2']) {
       await seed(rt, { markedDaysAgo: 1 });
-      script.set(rt, [a]);
+      script.set(rt, [429]);
     }
+    await seed('rt-z-general');
     const r = await revocation.runTokenHealth();
-    expect(events.filter((x) => x.e.startsWith('refresh:rt-m'))).toHaveLength(7);
-    expect(r).toMatchObject({ cleared: 2 });
+    expect(events.filter((x) => x.e === 'refresh:rt-m2')).toHaveLength(0);
+    expect(events.filter((x) => x.e === 'refresh:rt-z-general')).toHaveLength(1);
+    expect(r).toMatchObject({ alive: 1 });
   });
 });

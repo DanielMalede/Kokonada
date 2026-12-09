@@ -67,7 +67,7 @@ describe('the settings are documented in backend/.env.example (names and default
     ['SPOTIFY_REVOCATION_HOLD_MAX_DAYS', '3'],
     ['SPOTIFY_REVOCATION_BREAKER_MIN', '3'],
     ['SPOTIFY_REVOCATION_BREAKER_RATIO', '0.10'],
-    ['SPOTIFY_REVOCATION_MARKED_WAIT_MIN', '45'],
+    ['SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES', '45'],
   ])('%s=%s', (name, value) => {
     expect(example.split(/\r?\n/)).toContain(`${name}=${value}`);
   });

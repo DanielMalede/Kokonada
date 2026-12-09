@@ -259,7 +259,9 @@ describe('the confirm after SPOTIFY_REVOCATION_CONFIRM_DAYS', () => {
 
     const r = await revocation.runTokenHealth({ now: startedAt - 3600e3 }); // a run that started an hour ago
 
-    expect(r).toMatchObject({ confirmed: 0, purgeFailures: 1, recheckErrors: 0 });
+    // The unlink was made, so it counts as confirmed; the owed purge counts on its own (the regulatory-
+    // researcher's brief on #366 at d8e8805, gap a).
+    expect(r).toMatchObject({ confirmed: 1, purgeFailures: 1, recheckErrors: 0 });
     const owed = await userOf(u.userId);
     expect(owed.spotifyToken).toBeNull();
     expect(owed.spotifyErasurePendingAt).toBeInstanceOf(Date);
@@ -596,7 +598,7 @@ describe('the run log', () => {
 
     const lines = logs.filter((l) => l.includes('[spotifyRevocation]'));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^\[spotifyRevocation\] checked=\d+ alive=\d+ marked=\d+ cleared=\d+ confirmed=\d+ forced=\d+ held=\d+ overdue=\d+ transient=\d+ ratelimited=\d+ breaker=(closed|held|open) recheckErrors=\d+ purgeFailures=\d+ durationMs=\d+$/);
+    expect(lines[0]).toMatch(/^\[spotifyRevocation\] checked=\d+ alive=\d+ marked=\d+ cleared=\d+ confirmed=\d+ forced=\d+ held=\d+ overdue=\d+ transient=\d+ ratelimited=\d+ breaker=(closed|held|open) recheckErrors=\d+ purgeFailures=\d+ forcedWhileBreaker=\d+ skippedUnanswered=\d+ durationMs=\d+$/);
     const all = logs.join('\n');
     expect(all).not.toMatch(/[0-9a-f]{24}/i);
     expect(all).not.toMatch(/@example\.test/);

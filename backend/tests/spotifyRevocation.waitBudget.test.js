@@ -3,7 +3,7 @@
 // BE-378 (the architect on #365 at dcb0063, finding 9): nothing bounded how long the marked phase can take.
 // Under a sustained rate limit each marked account can wait about 2 × 60 s (RA-10's pacing), so a large
 // marked set could stretch the run past the 2-hour grace. The marked phase now has a total wait budget
-// (SPOTIFY_REVOCATION_MARKED_WAIT_MIN, default 45 minutes, [1, 60], clamped like its siblings). Once it is
+// (SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES, default 45 minutes, [1, 60], clamped like its siblings). Once it is
 // spent there are no more Retry-After waits in the marked phase: each remaining account gets one request
 // and no paced retry.
 //
@@ -76,7 +76,7 @@ beforeEach(async () => {
 afterEach(() => {
   jest.restoreAllMocks();
   revocation._setRateLimitWait();
-  delete process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MIN;
+  delete process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES;
 });
 
 async function seed(rt, { markedDaysAgo = null } = {}) {
@@ -92,7 +92,8 @@ const refreshes = (rt) => events.filter((x) => x.e === `refresh:${rt}`);
 const runLine = () => console.log.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('[spotifyRevocation]'));
 
 describe('BE-378: the marked phase has a total wait budget', () => {
-  it('once the budget is spent, no more Retry-After waits: each remaining marked account gets one request', async () => {
+  // CMP366-1 (compliance on #366 at d8e8805): once the budget is spent, the marked phase asks no one else.
+  it('once the budget is spent, no more Retry-After waits and no more requests in the marked phase', async () => {
     revocation._setRateLimitWait({ capMs: 60, jitterMs: 0, markedBudgetMs: 150 });
     for (const rt of ['rt-m1', 'rt-m2', 'rt-m3', 'rt-m4']) {
       await seed(rt, { markedDaysAgo: 1 }); // marked, not due
@@ -104,14 +105,15 @@ describe('BE-378: the marked phase has a total wait budget', () => {
     const took = Date.now() - started;
 
     // m1: 429, wait 60 (90 left), retry 429, wait 60 (30 left); m2: 429, 60 > 30: the budget is spent, no wait,
-    // no retry; m3 and m4: one request each, no wait.
+    // no retry; m3 and m4: never asked.
     expect(refreshes('rt-m1')).toHaveLength(2);
-    for (const rt of ['rt-m2', 'rt-m3', 'rt-m4']) expect(refreshes(rt)).toHaveLength(1);
+    expect(refreshes('rt-m2')).toHaveLength(1);
+    for (const rt of ['rt-m3', 'rt-m4']) expect(refreshes(rt)).toHaveLength(0);
     const m = events.filter((x) => x.e.startsWith('refresh:rt-m'));
     expect(m[1].t - m[0].t).toBeGreaterThanOrEqual(55);
     expect(m[2].t - m[1].t).toBeGreaterThanOrEqual(55);
     expect(took).toBeLessThan(2000);
-    expect(r).toMatchObject({ confirmed: 0, forced: 0, ratelimited: 5 });
+    expect(r).toMatchObject({ confirmed: 0, forced: 0, ratelimited: 3 });
     expect(runLine()).toMatch(/ waitBudget=spent( |$)/);
   });
 
@@ -123,7 +125,7 @@ describe('BE-378: the marked phase has a total wait budget', () => {
     expect(runLine()).not.toMatch(/waitBudget/);
   });
 
-  describe('the invariant: the budget skips only the wait, never the bound decision', () => {
+  describe('the invariant: the budget stops requests, never the bound decision', () => {
     // m-spend uses the whole budget first, so every account after it meets a spent budget.
     async function spendFirst() {
       revocation._setRateLimitWait({ capMs: 60, jitterMs: 0, markedBudgetMs: 60 });
@@ -131,14 +133,14 @@ describe('BE-378: the marked phase has a total wait budget', () => {
       script.set('rt-a-spend', [429]);
     }
 
-    it('a mark past its hold bound answered 429 after the budget is spent is still force-erased', async () => {
+    it('a mark past its hold bound met after the budget is spent is still force-erased', async () => {
       await spendFirst();
       const gone = await seed('rt-b-past', { markedDaysAgo: 4 });
       script.set('rt-b-past', [429]);
 
       const r = await revocation.runTokenHealth();
 
-      expect(refreshes('rt-b-past')).toHaveLength(1); // no paced retry: the budget is spent
+      expect(refreshes('rt-b-past')).toHaveLength(0); // not asked: the budget is spent (CMP366-1)
       expect(r).toMatchObject({ confirmed: 1, forced: 1 });
       const doc = await lean(gone);
       expect(doc.spotifyToken).toBeNull();
@@ -146,7 +148,7 @@ describe('BE-378: the marked phase has a total wait budget', () => {
       expect(await ServeEvent.countDocuments({ userId: gone })).toBe(0);
     });
 
-    it('a due mark answered 429 after the budget is spent is held, never confirmed', async () => {
+    it('a due mark met after the budget is spent is held, never confirmed', async () => {
       await spendFirst();
       const kept = await seed('rt-b-due', { markedDaysAgo: 2.5 }); // past the confirm, inside the bound
       script.set('rt-b-due', [429]);
@@ -160,26 +162,30 @@ describe('BE-378: the marked phase has a total wait budget', () => {
       expect(await ServeEvent.countDocuments({ userId: kept })).toBe(1);
     });
 
-    it('a due mark answered invalid_grant after the budget is spent is confirmed as usual', async () => {
+    it('a due mark that would answer invalid_grant is not asked after the budget is spent: held, never confirmed', async () => {
       await spendFirst();
-      const gone = await seed('rt-b-due', { markedDaysAgo: 2.5 });
+      const kept = await seed('rt-b-due', { markedDaysAgo: 2.5 });
       script.set('rt-b-due', ['grant']);
 
       const r = await revocation.runTokenHealth();
 
-      expect(r).toMatchObject({ confirmed: 1, forced: 0 });
-      expect((await lean(gone)).spotifyToken).toBeNull();
+      expect(refreshes('rt-b-due')).toHaveLength(0);
+      expect(r).toMatchObject({ confirmed: 0, forced: 0, held: 1 });
+      expect((await lean(kept)).spotifyToken).not.toBeNull();
     });
 
-    it('a mark past its bound that answers after the budget is spent is saved, not erased', async () => {
+    // SEC366-3: past its bound with no fresh answer, the mark is forced — the run errs toward erasure, never
+    // past the bound.
+    it('a mark past its bound that would answer is not asked after the budget is spent: forced', async () => {
       await spendFirst();
-      const kept = await seed('rt-b-past', { markedDaysAgo: 4 });
+      const gone = await seed('rt-b-past', { markedDaysAgo: 4 });
       script.set('rt-b-past', ['ok']);
 
       const r = await revocation.runTokenHealth();
 
-      expect(r).toMatchObject({ confirmed: 0, forced: 0, cleared: 1 });
-      expect((await lean(kept)).spotifyToken).not.toBeNull();
+      expect(refreshes('rt-b-past')).toHaveLength(0);
+      expect(r).toMatchObject({ confirmed: 1, forced: 1, cleared: 0 });
+      expect((await lean(gone)).spotifyToken).toBeNull();
     });
   });
 
@@ -201,18 +207,18 @@ describe('BE-378: the marked phase has a total wait budget', () => {
   });
 });
 
-describe('SPOTIFY_REVOCATION_MARKED_WAIT_MIN: default 45 minutes, [1, 60], clamped like its siblings', () => {
+describe('SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES: default 45 minutes, [1, 60], clamped like its siblings', () => {
   it('defaults to 45 minutes', () => {
     expect(revocation._config()).toMatchObject({ markedWaitBudgetMs: 45 * 60_000, clamped: false });
   });
 
   it.each([['1', 1], ['30', 30], ['60', 60]])('%s is kept', (v, min) => {
-    process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MIN = v;
+    process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES = v;
     expect(revocation._config()).toMatchObject({ markedWaitBudgetMs: min * 60_000, clamped: false });
   });
 
   it.each([['0'], ['-5'], ['61'], ['1000'], ['junk']])('%s falls back to 45, clamped', (v) => {
-    process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MIN = v;
+    process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES = v;
     expect(revocation._config()).toMatchObject({ markedWaitBudgetMs: 45 * 60_000, clamped: true });
   });
 });

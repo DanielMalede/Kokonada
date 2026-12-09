@@ -171,3 +171,75 @@ describe('BE-376: the general pass resumes where the last run stopped', () => {
     expect(cursorValue()).toBe(String(ids[1]));
   });
 });
+
+// CMP366-2 (the compliance-auditor on #366 at d8e8805, S2): a general pass cut short was silent. The line now
+// says generalStopped=1 when the pass stops before finishing its lap, and the lap's start time is kept in
+// Redis beside the cursor (same TTL) until a run completes the lap, so a lap open for a day can be told.
+describe('CMP366-2: a lap cut short is said, and its start is kept', () => {
+  const LAP_KEY = 'spotifyTokenHealth:lapStartedAt';
+  const line = () => console.log.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('[spotifyRevocation]'));
+
+  it('a pass stopped by five 429s in a row says generalStopped=1; a full lap does not', async () => {
+    await seed(8);
+    for (const n of [3, 4]) script.set(`rt-${n}`, [429, 429, 'ok']);
+    script.set('rt-5', [429, 'ok']);
+    await revocation.runTokenHealth();
+    expect(line()).toMatch(/ generalStopped=1( |$)/);
+
+    console.log.mockClear();
+    await revocation.runTokenHealth();
+    expect(line()).not.toMatch(/generalStopped/);
+  });
+
+  it('the lap start is stored with the cursor\'s TTL while the lap is open, and cleared when a run completes it', async () => {
+    await seed(8);
+    for (const n of [3, 4]) script.set(`rt-${n}`, [429, 429, 'ok']);
+    script.set('rt-5', [429, 'ok']);
+    const now = Date.now();
+    await revocation.runTokenHealth({ now });
+    expect(Number(redis.__keys.get(LAP_KEY))).toBe(now);
+    expect(redis.__ttls.get(LAP_KEY)).toBe(redis.__ttls.get('spotifyTokenHealth:cursor'));
+
+    // The next run continues the same lap: its start does not move.
+    script.set('rt-6', [429]); script.set('rt-7', [429]); script.set('rt-8', [429]);
+    await revocation.runTokenHealth({ now: now + 24 * 3600e3 });
+    expect(Number(redis.__keys.get(LAP_KEY))).toBe(now);
+
+    // A run that goes all the way round closes the lap.
+    script.clear();
+    await revocation.runTokenHealth({ now: now + 2 * 24 * 3600e3 });
+    expect(redis.__keys.has(LAP_KEY)).toBe(false);
+  });
+});
+
+// CMP366-3 (S3): an account whose re-check threw on our side (a database error) got no answer from Spotify,
+// so the cursor must not move past it on its account; skippedUnanswered counts the accounts a run passed over
+// without an answer (the cursor moved past them because a later account answered).
+describe('CMP366-3: a re-check error is not an answer', () => {
+  const spotifyService = require('../app/services/spotify');
+  const line = () => console.log.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('[spotifyRevocation]'));
+  function failFor(ids) {
+    const real = spotifyService.refreshStoredToken;
+    jest.spyOn(spotifyService, 'refreshStoredToken').mockImplementation((user, ...rest) => {
+      if (ids.some((id) => String(id) === String(user._id))) return Promise.reject(new Error('db write failed'));
+      return real(user, ...rest);
+    });
+  }
+
+  it('errors at the end of the pass leave the cursor on the last account that answered', async () => {
+    const ids = await seed(5);
+    failFor([ids[3], ids[4]]);
+    const r = await revocation.runTokenHealth();
+    expect(r).toMatchObject({ recheckErrors: 2, skippedUnanswered: 0 });
+    expect(cursorValue()).toBe(String(ids[2]));
+  });
+
+  it('an error passed over by a later answer is counted in skippedUnanswered', async () => {
+    const ids = await seed(5);
+    failFor([ids[1]]);
+    const r = await revocation.runTokenHealth();
+    expect(r).toMatchObject({ recheckErrors: 1, skippedUnanswered: 1 });
+    expect(cursorValue()).toBe(String(ids[4]));
+    expect(line()).toMatch(/ skippedUnanswered=1( |$)/);
+  });
+});

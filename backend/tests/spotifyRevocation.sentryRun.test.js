@@ -83,6 +83,8 @@ beforeEach(async () => {
     const a = script.get(rt) || 'ok';
     if (a === 'grant') throw Object.assign(new Error('400'), { response: { status: 400, data: { error: 'invalid_grant', error_description: 'Refresh token revoked' } } });
     if (a === 'client') throw Object.assign(new Error('400'), { response: { status: 400, data: { error: 'invalid_client', error_description: 'Invalid client secret' } } });
+    if (a === 429) throw Object.assign(new Error('429'), { response: { status: 429, headers: { 'retry-after': '0' }, data: {} } });
+    if (a === 'reset') throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
     return { data: { access_token: `at-${rt}`, expires_in: 3600 } };
   });
   for (const m of ['log', 'info', 'warn', 'error']) jest.spyOn(console, m).mockImplementation(() => {});
@@ -213,5 +215,83 @@ describe('RA-9: a purge failure sends the event', () => {
     expect(events[0].tags).toMatchObject({ purgeFailures: 'yes' });
     expect(events[0].extra).toMatchObject({ purgeFailures: 1 });
     expectNoPersonalData(events);
+  });
+});
+
+// CMP366-2 (the compliance-auditor on #366 at d8e8805, S2): a general pass cut short sends the event
+// (generalStopped=yes); a lap still open a day after it began is an error (lapOverdue=yes).
+describe('CMP366-2: a general pass cut short is not silent', () => {
+  const LAP_KEY = 'spotifyTokenHealth:lapStartedAt';
+  async function rateLimitedPass() {
+    for (const n of [1, 2, 3, 4, 5]) {
+      await seed(`rt-g${n}`);
+      script.set(`rt-g${n}`, 429);
+    }
+  }
+
+  it('a pass stopped short on its first day is a warning, generalStopped=yes, lapOverdue=no', async () => {
+    await rateLimitedPass();
+    await revocation.runTokenHealth();
+    const events = await sentEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].level).toBe('warning');
+    expect(events[0].tags).toMatchObject({ generalStopped: 'yes', lapOverdue: 'no', breaker: 'closed' });
+    expectNoPersonalData(events);
+  });
+
+  it('a lap still open a day after it began is an error, lapOverdue=yes', async () => {
+    await rateLimitedPass();
+    const now = Date.now();
+    redis.__keys.set(LAP_KEY, String(now - DAY));
+    await revocation.runTokenHealth({ now });
+    const events = await sentEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].level).toBe('error');
+    expect(events[0].tags).toMatchObject({ generalStopped: 'yes', lapOverdue: 'yes', forcedWhileBreaker: 'no' });
+    expect(events[0].fingerprint).toEqual(['spotify-token-health', 'error']);
+  });
+
+  it('a completed lap is quiet, whatever its start', async () => {
+    await seed('rt-g1');
+    redis.__keys.set(LAP_KEY, String(Date.now() - 3 * DAY));
+    await revocation.runTokenHealth();
+    expect(await sentEvents()).toEqual([]);
+  });
+});
+
+// The regulatory-researcher's brief on #366 at d8e8805.
+describe('forcedWhileBreaker counts what happened when each erasure was forced', () => {
+  // Gap a: an unlink made while the breaker held whose purge then failed twice is still a forced, confirmed
+  // unlink (the token is gone); purgeFailures counts the owed purge on its own.
+  it('gap a: a forced unlink while the breaker held whose purge failed is an error, forcedWhileBreaker=yes', async () => {
+    await holdBreaker({ withPastBound: true });
+    jest.spyOn(ServeEvent, 'deleteMany').mockRejectedValue(new Error('purge write failed'));
+
+    const r = await revocation.runTokenHealth();
+
+    expect(r).toMatchObject({ breaker: 'held', forced: 1, confirmed: 1, purgeFailures: 1, forcedWhileBreaker: 1 });
+    const events = await sentEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].level).toBe('error');
+    expect(events[0].tags).toMatchObject({ forcedWhileBreaker: 'yes', purgeFailures: 'yes' });
+    expectNoPersonalData(events);
+  });
+
+  // Gap b: the breaker can open in the general pass after step 3 forced an erasure with it closed; that
+  // erasure was not made while the breaker held.
+  it('gap b: an erasure forced with the breaker closed stays forcedWhileBreaker=no when the breaker opens later', async () => {
+    await seed('rt-a-past', { markedDaysAgo: 4 });
+    script.set('rt-a-past', 'reset'); // a transient answer past the bound: forced, breaker closed
+    await seed('rt-b-general');
+    script.set('rt-b-general', 'client'); // the general pass then opens the breaker
+
+    const r = await revocation.runTokenHealth();
+
+    expect(r).toMatchObject({ breaker: 'open', forced: 1, forcedWhileBreaker: 0 });
+    const events = await sentEvents();
+    expect(events).toHaveLength(1);
+    expect(events[0].level).toBe('warning');
+    expect(events[0].tags).toMatchObject({ breaker: 'open', forced: 'yes', forcedWhileBreaker: 'no' });
+    expect(events[0].extra).toMatchObject({ forcedWhileBreaker: 0 });
   });
 });
