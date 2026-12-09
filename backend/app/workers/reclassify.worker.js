@@ -27,6 +27,16 @@ async function _youtubeToken(userId) {
   } catch { return null; }
 }
 
+// BE-377 R15 (CMP-139, Terms App. A §5 ¶3): an account marked as a suspected revocation is treated as
+// disconnected from Spotify, so its Spotify pool rows are neither classified nor promoted into its music
+// profile. Read fresh per run; fails closed (an unreadable mark counts as marked). The rows stay in the
+// pool for the re-check: used again once the mark clears, erased with the rest at its confirm.
+async function _spotifyMarked(userId) {
+  try {
+    return !!(await User.exists({ _id: userId, spotifyRevocationSuspectedAt: { $ne: null } }));
+  } catch { return true; }
+}
+
 // Append newly-confirmed music tracks to the user's library (dedup by canonicalKey) and
 // recompute the taste footprint from the merged set.
 async function _promote(userId, tracks) {
@@ -56,7 +66,18 @@ async function processJob(job) {
   }
 
   let promoted = 0, deleted = 0, deferred = 0;
-  for (const [userId, userRows] of byUser) {
+  for (const [userId, allRows] of byUser) {
+    let userRows = allRows;
+    if (allRows.some((r) => r.track?.provider === 'spotify') && await _spotifyMarked(userId)) {
+      userRows = allRows.filter((r) => r.track?.provider !== 'spotify');
+      for (const r of allRows) {
+        if (r.track?.provider !== 'spotify') continue;
+        // Held, not judged: attempts unchanged, so the hold never counts toward the row's backoff.
+        await unclassifiedRepo.reschedule(r._id, r.attempts ?? 0, new Date(Date.now() + BASE_BACKOFF_MS));
+        deferred++;
+      }
+      if (!userRows.length) continue;
+    }
     const youtubeToken = await _youtubeToken(userId);
     const { music, nonMusic } = await musicClassifier.classifyTracks(
       userRows.map((r) => r.track),
