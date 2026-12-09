@@ -32,6 +32,7 @@ jest.mock('../../../design/v2/field/effect.ts', () => ({
 
 import { Plate } from '../../../design/v2/components/Plate/Plate';
 import { RimLabels } from '../../../design/v2/components/RimLabels/RimLabels';
+import { PlateTouch } from '../../../design/v2/components/PlateTouch/PlateTouch';
 import { CommitCTA } from '../../../design/v2/components/CommitCTA/CommitCTA';
 import { createCopyPort } from '../../../design/v2/copy/CopyPort';
 import { CopyProvider } from '../../../design/v2/copy/useCopy';
@@ -256,6 +257,41 @@ describe('SessionPage', () => {
       act(() => { p.byId('hero.aiLine.box').find((n) => typeof n.props.onLayout === 'function')!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 312, height: ceiling + 500 } } }); });
       expect(p.field().layout.quietRects[1].height).toBe(ceiling);
     });
+  });
+
+  describe('a swipe over the plate is no tap (shared PlateTouch places a drag at its release; P10 E2E #87)', () => {
+    const at = (x: number, y: number) => ({ nativeEvent: { pageX: x, pageY: y } });
+    const watcher = (p: Awaited<ReturnType<typeof mount>>) => p.byId('p2.plateBox').flatMap((n) => n.findAll((m) => typeof m.props.onStartShouldSetResponderCapture === 'function'))[0];
+    const place = (p: Awaited<ReturnType<typeof mount>>) => act(() => p.r.root.findByType(PlateTouch).props.onPlace({ x: 0.2, y: 0.2 }));
+
+    it('a touch that stays inside the slop places, and the watcher never takes the touch', async () => {
+      const p = await mount();
+      const w = watcher(p);
+      expect(w.props.onStartShouldSetResponderCapture(at(100, 100))).toBe(false);
+      expect(w.props.onMoveShouldSetResponderCapture(at(103, 104))).toBe(false);
+      place(p);
+      expect(p.session.taps()).toHaveLength(1);
+    });
+
+    it('a touch that travelled past the slop places nothing; the next touch places again', async () => {
+      const p = await mount();
+      const w = watcher(p);
+      w.props.onStartShouldSetResponderCapture(at(100, 300));
+      expect(w.props.onMoveShouldSetResponderCapture(at(100, 200))).toBe(false);
+      place(p);
+      expect(p.session.taps()).toHaveLength(0);
+      w.props.onStartShouldSetResponderCapture(at(100, 300));
+      place(p);
+      expect(p.session.taps()).toHaveLength(1);
+    });
+  });
+
+  it('the Well grows with the label at large type: its box has a minHeight, never a fixed height (P10 lane finding)', async () => {
+    const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
+    const style = p.byId('hero.well').find((n) => typeof n.type === 'string')!.props.style as Array<Record<string, unknown>>;
+    const flat = Object.assign({}, ...style);
+    expect(flat.minHeight).toBeGreaterThan(0);
+    expect(flat.height).toBeUndefined();
   });
 
   it('declares its route: P2.session, a field tab, with its regulated keys derived', () => {

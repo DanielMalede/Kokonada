@@ -12,7 +12,7 @@
 // `active = focused ∧ appActive`, passed explicitly (RA-59). CommitCTA is bound with onStart={cta.start} (DEC-195).
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { PixelRatio, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import { PixelRatio, ScrollView, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import { screenToCircumplex } from '../../experience/wheel/wheelGeometry';
 import type { LifecyclePort } from '../P1/navigation/contract.ts';
 import { useChromeRects } from '../P1/navigation/useChromeRects.ts';
@@ -53,6 +53,7 @@ import { LOCKED_GET_SPOTIFY_FREE, type P2CopySpec, type P2Key } from './copy/key
 import { useSessionLayout } from './layout/useSessionLayout.ts';
 import { sessionView } from './model/sessionMachine.ts';
 import { quietZones } from './model/quietZones.ts';
+import { exceedsSlop } from './model/touchSlop.ts';
 import { VOICE_LINE_KEYS, type VoiceLineKey } from './model/voiceLine.ts';
 import { OptionsSheet } from './OptionsSheet.tsx';
 
@@ -237,6 +238,23 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
     return label === null ? [] : [{ key, label, point: LIST_POINTS[key] }];
   });
 
+  // A touch is a tap only while it stays inside the platform slop: PlateTouch places a drag at its release, so a swipe over the
+  // plate that scrolls nothing placed a point (E2E #87 on P10). The plate's box watches the touches without ever taking one.
+  const touch = useRef<{ from: { x: number; y: number }; dragged: boolean } | null>(null);
+  const onTouchStart = useCallback((e: GestureResponderEvent) => {
+    touch.current = { from: { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }, dragged: false };
+    return false;
+  }, []);
+  const onTouchMove = useCallback((e: GestureResponderEvent) => {
+    const t = touch.current;
+    if (t !== null && !t.dragged && exceedsSlop(t.from, { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })) t.dragged = true;
+    return false;
+  }, []);
+  const onPlace = useCallback((point: { x: number; y: number }) => {
+    if (touch.current?.dragged === true) return;
+    session.place(point);
+  }, [session]);
+
   const onCommit = useCallback(() => { session.commit().catch(() => undefined); }, [session]);
   const onHeart = useCallback(() => { session.startHeart().catch(() => undefined); }, [session]);
   const box = { left: layout.centre[0] - diameter / 2, top: layout.centre[1] - diameter / 2, width: diameter, height: diameter };
@@ -277,7 +295,7 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
       </View>
 
       <View testID="p2.plateBox" style={styles.ltrFill} pointerEvents="box-none">
-        <View style={[styles.plate, box]}>
+        <View style={[styles.plate, box]} collapsable={false} onStartShouldSetResponderCapture={onTouchStart} onMoveShouldSetResponderCapture={onTouchMove}>
           <Plate diameter={diameter} fontScale={layout.fontScale}>
             <PlateEntry ref={entry} plate={plate} label={copy.held('plate.a11y.label') ?? ''} hint={copy.held('plate.a11y.hint') ?? ''} onOpenList={() => setListOpen(true)} onFocusChange={() => undefined} inert={false} />
             <RimLabels diameter={diameter} fontScale={layout.fontScale} words={rimWords} a11y={rimA11y} script={script} beads={presence.beads} looks={presence.looks} />
@@ -286,7 +304,7 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
               plate={plate}
               taps={taps}
               toPoint={screenToCircumplex}
-              onPlace={(p) => session.place(p)}
+              onPlace={onPlace}
               onRemoveLatest={() => session.removeLatest()}
               haptics={session.haptics}
               inert={false}
