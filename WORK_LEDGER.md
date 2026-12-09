@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `own:arch011-halt-reissue` (own)
-- title: ARCH-011 records: re-issue CMP-021, CMP-038, CMP-046 and CMP-138 on merged fixes and recorded evidence; correct the 2026-12-08 Spotify effective-date lines in CMP-018 and CMP-008 (Terms V11 and Policy effective 2027-01-07); INDEX HALT table cross-references; owed TASKS rows
-- branch: `docs/arch011-halt-reissue`
-- paths: `docs/design-v2/registry/CMP-008.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/registry/CMP-021.md`, `docs/design-v2/registry/CMP-022.md`, `docs/design-v2/registry/CMP-038.md`, `docs/design-v2/registry/CMP-046.md`, `docs/design-v2/registry/CMP-138.md`, `docs/design-v2/registry/INDEX.md`, `TASKS.md`
+- task: `own:be053-spotify-revocation` (own)
+- title: BE-053 (CMP-139): purge Spotify data on a revocation made on Spotify's side: invalid_grant marker with a re-read, day-3 re-check sweep in a daily spotify-token-health job, circuit breaker, purge-before-link on reconnect (BE-064 server half), PRIVACY_DECLARATIONS sentence
+- branch: `fix/be053-spotify-revocation`
+- paths: `backend/app/services/spotify.js`, `backend/app/models/User.js`, `backend/app/services/privacy/spotifyErasure.js`, `backend/app/services/privacy/spotifyRevocation.js`, `backend/app/controllers/integrationsController.js`, `backend/app/queues/definitions.js`, `backend/app/workers/index.js`, `backend/app/workers/spotifyTokenHealth.worker.js`, `backend/app/index.js`, `backend/.env.example`, `docs/PRIVACY_DECLARATIONS.md`, `backend/tests/spotifyRevocation*.test.js`, `backend/tests/spotifyTokenHealth.worker.test.js`, `backend/tests/spotifyReconnectSettle.integration.test.js`, `backend/tests/spotifyRefreshNoPurge.integration.test.js`, `backend/tests/spotifyService.test.js`, `backend/tests/queues.test.js`, `TASKS.md`
 - resources: none
-- state: in-review · PR #360
-- started: 2026-12-08
+- state: claimed
+- started: 2026-12-09
 
 ### M03
 - task: `own:rn-text-rtl-wrap` (own)
