@@ -1,6 +1,5 @@
 'use strict';
 
-const path = require('path');
 const { runTokenHealth } = require('../services/privacy/spotifyRevocation');
 
 // BE-053 (CMP-139): the daily Spotify token-health run — a forced refresh for every linked user, and
@@ -28,10 +27,13 @@ const DAY_MS = 24 * 3600 * 1000;
 const CHECK_FROM = Date.UTC(2027, 11, 1);
 const CHECK_SPAN_MS = 400 * DAY_MS;
 
-// The same cron parser BullMQ schedules the repeatable with (bullmq → cron-parser), resolved from
-// bullmq's own location so the check reads the pattern exactly as the scheduler will.
+// The same cron parser BullMQ schedules the repeatable with: bullmq depends on cron-parser (4.x, its
+// `parseExpression`), so the check reads the pattern exactly as the scheduler will. It is not a direct
+// dependency of ours and bullmq stays reached only through app/queues/ (tests/userJobPurge.guards.test.js):
+// a static require of the parser alone. Should it ever be missing or change its API, firesDaily throws and
+// every set pattern falls back to the daily default — the check fails toward daily, never away from it.
 function cronParser() {
-  return require(require.resolve('cron-parser', { paths: [path.dirname(require.resolve('bullmq'))] }));
+  return require('cron-parser');
 }
 
 // True when no gap between two consecutive fires is longer than a day, over CHECK_SPAN_MS. Walks a day
