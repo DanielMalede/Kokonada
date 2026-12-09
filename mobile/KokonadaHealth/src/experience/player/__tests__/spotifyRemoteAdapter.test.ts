@@ -33,6 +33,7 @@ jest.mock('@kokonada/spotify-remote', () => ({
 
 import { SpotifyRemote } from '@kokonada/spotify-remote';
 import { spotifyRemoteAdapter, getSpotifyReadiness } from '../spotifyRemoteAdapter';
+import { NEEDS_SIGN_IN } from '../spotifyController';
 
 // jest.mocked() gives back the same runtime object with each method's static type
 // widened to include the jest.Mock matchers (e.g. mockResolvedValueOnce) used below.
@@ -74,6 +75,58 @@ test('AUTHORIZE-ONCE: any other connect failure propagates without launching aut
   mockMod.connect.mockRejectedValueOnce(Object.assign(new Error('ipc'), { code: 'CONNECTION_FAILED' }));
   await expect(spotifyRemoteAdapter.connect('x')).rejects.toThrow('ipc');
   expect(mockMod.authorize).not.toHaveBeenCalled();
+});
+
+// Row #104: a fresh install signed with a NEW debug key has no on-device grant; the SDK raises
+// AuthenticationFailedException ("AUTHENTICATION_SERVICE_UNAVAILABLE"). It must drive the one-time
+// authorize() exactly like NOT_LOGGED_IN — and never loop. The fake holds a real grant flag:
+// connect() rejects until authorize() has created the grant, as the native pair does.
+function installGrantFake(failure: { code?: string; message: string }, grantedByAuthorize = true) {
+  let granted = false;
+  mockMod.authorize.mockImplementation(async () => { if (grantedByAuthorize) granted = true; return 'token'; });
+  mockMod.connect.mockImplementation(async () => {
+    if (!granted) throw Object.assign(new Error(failure.message), failure.code ? { code: failure.code } : {});
+  });
+}
+describe('AUTH_FAILED (AuthenticationFailedException) drives authorize once', () => {
+  afterEach(() => {
+    mockMod.connect.mockReset().mockResolvedValue(undefined);
+    mockMod.authorize.mockReset().mockResolvedValue('token');
+  });
+
+  test('first connect AUTH_FAILED -> authorize once -> second connect resolves', async () => {
+    installGrantFake({ code: 'AUTH_FAILED', message: 'AUTHENTICATION_SERVICE_UNAVAILABLE' });
+    await expect(spotifyRemoteAdapter.connect('x')).resolves.toBeUndefined();
+    expect(mockMod.authorize).toHaveBeenCalledTimes(1);
+    expect(mockMod.connect).toHaveBeenCalledTimes(2);
+  });
+
+  test('interactive:false -> NEEDS_SIGN_IN and the login Activity is never opened', async () => {
+    installGrantFake({ code: 'AUTH_FAILED', message: 'AUTHENTICATION_SERVICE_UNAVAILABLE' });
+    await expect(spotifyRemoteAdapter.connect('x', { interactive: false })).rejects.toMatchObject({ code: NEEDS_SIGN_IN });
+    expect(mockMod.authorize).not.toHaveBeenCalled();
+    expect(mockMod.connect).toHaveBeenCalledTimes(1);
+  });
+
+  test('AUTH_FAILED twice -> rejects AUTH_FAILED after exactly one authorize (no loop)', async () => {
+    installGrantFake({ code: 'AUTH_FAILED', message: 'AUTHENTICATION_SERVICE_UNAVAILABLE' }, false);
+    await expect(spotifyRemoteAdapter.connect('x')).rejects.toMatchObject({ code: 'AUTH_FAILED' });
+    expect(mockMod.authorize).toHaveBeenCalledTimes(1);
+    expect(mockMod.connect).toHaveBeenCalledTimes(2);
+  });
+
+  test('a stale native build (message only, code CONNECTION_FAILED) also triggers authorize', async () => {
+    installGrantFake({ code: 'CONNECTION_FAILED', message: 'AUTHENTICATION_SERVICE_UNAVAILABLE' });
+    await expect(spotifyRemoteAdapter.connect('x')).resolves.toBeUndefined();
+    expect(mockMod.authorize).toHaveBeenCalledTimes(1);
+    expect(mockMod.connect).toHaveBeenCalledTimes(2);
+  });
+
+  test('stale native build whose second connect still fails surfaces AUTH_FAILED, not the raw code', async () => {
+    installGrantFake({ code: 'CONNECTION_FAILED', message: 'AUTHENTICATION_SERVICE_UNAVAILABLE' }, false);
+    await expect(spotifyRemoteAdapter.connect('x')).rejects.toMatchObject({ code: 'AUTH_FAILED' });
+    expect(mockMod.authorize).toHaveBeenCalledTimes(1);
+  });
 });
 
 test('playContext plays the context uri, jumps to the row (when > 0), and pins shuffle/repeat off', async () => {

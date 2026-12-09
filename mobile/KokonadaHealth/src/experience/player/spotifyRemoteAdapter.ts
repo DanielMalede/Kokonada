@@ -24,6 +24,9 @@ if (missingSpotifyConfig.length === 0) {
   );
 }
 
+// Native code for the SDK's AuthenticationFailedException (no usable grant for this signing key).
+export const AUTH_FAILED = 'AUTH_FAILED';
+
 // Track event unsubscribers so removeAllListeners can detach them.
 let offDisconnect: (() => void) | null = null;
 let offPlayerState: (() => void) | null = null;
@@ -40,12 +43,19 @@ export const spotifyRemoteAdapter: SpotifyRemoteLike = {
     //   • UserNotAuthorizedException → "Explicit user authorization is required…" (device QA
     //     hit this; the native layer now also maps it to NOT_LOGGED_IN, but we match the code
     //     AND the message so a stale native build still recovers instead of dead-ending).
+    //   • AuthenticationFailedException → code AUTH_FAILED, message "AUTHENTICATION_SERVICE_UNAVAILABLE"
+    //     (row #104): a fresh install signed with a NEW key has no grant either. A stale native build
+    //     reports it as CONNECTION_FAILED, so the message is matched too. If the connect STILL fails
+    //     with it after the one authorize(), it surfaces as code AUTH_FAILED (open Spotify, sign in) —
+    //     never a loop.
     try {
       await SpotifyRemote.connect();
     } catch (err: any) {
       const code = String(err?.code ?? '');
       const msg = String(err?.message ?? '');
+      const authFailed = code === AUTH_FAILED || /AUTHENTICATION_SERVICE_UNAVAILABLE/i.test(msg);
       const needsAuth =
+        authFailed ||
         code === 'NOT_LOGGED_IN' ||
         code === 'USER_NOT_AUTHORIZED' ||
         /NOT_LOGGED_IN|authorization is required|not logged in/i.test(`${code} ${msg}`);
@@ -56,7 +66,15 @@ export const spotifyRemoteAdapter: SpotifyRemoteLike = {
       }
       if (needsAuth) {
         await SpotifyRemote.authorize();
-        await SpotifyRemote.connect();
+        try {
+          await SpotifyRemote.connect();
+        } catch (second: any) {
+          const secondMsg = String(second?.message ?? '');
+          if (authFailed && (second?.code === AUTH_FAILED || /AUTHENTICATION_SERVICE_UNAVAILABLE/i.test(secondMsg))) {
+            throw Object.assign(new Error('Spotify did not authorize this app — open Spotify and sign in'), { code: AUTH_FAILED });
+          }
+          throw second;
+        }
       } else {
         throw err;
       }
