@@ -120,19 +120,24 @@ export function screenView(state: ConsentState, source: RegulatedSource): Screen
       return { ...EMPTY, status: 'checking', latched: true };
     case 'check_error':
       return { ...EMPTY, checkError: true, footer: { kind: 'close' } };
-    case 'preview_only':
+    case 'preview_only': {
+      // TEST BUILD (draft): the page cannot grant anything here, so it is a review of proposed text and not a step the person
+      // chose ("You chose to set up Health Connect" is false when it was opened from P9); and the proposed version's number
+      // is open until M4, so its line is left out rather than showing ⟦N⟧. Held source (the batch) keeps both slots as specified.
+      const draft = source === 'draft';
       return {
         ...EMPTY,
         title: r('consent.title.first'),
         aiLine: r('legal.aiDisclosure.short'),
-        subtitle: r(subtitleKey(state.intent)),
+        subtitle: draft ? null : r(subtitleKey(state.intent)),
         notice: r('consent.notice.unavailable'),
         document: true,
         marker: r('consent.preview.marker'),
-        version: r('consent.version.proposed', { version: PROPOSED_VERSION_LABEL }),
+        version: draft ? null : r('consent.version.proposed', { version: PROPOSED_VERSION_LABEL }),
         privacyLink: true,
         footer: { kind: 'close' },
       };
+    }
     case 'consent_required':
     case 'consent_stale':
       return { ...question(), status: state.pending !== null && state.pending.cause !== 'foreground' ? 'checking' : null, footer: pair };

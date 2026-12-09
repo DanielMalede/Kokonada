@@ -61,7 +61,8 @@ export const TEST_BUILD_DRAFT_EN: TestBuildDraft = {
   document: [
     {
       heading: 'Who is asking',
-      paragraphs: ['Kokonada, operated by ⟦controller⟧, asks for this permission. You can write to privacy@kokonada.com.'],
+      // The controller's name is the owner's at M4: the clause is left out of the test build, never guessed.
+      paragraphs: ['Kokonada asks for this permission. You can write to privacy@kokonada.com.'],
     },
     {
       heading: 'What Kokonada does with it',
@@ -86,14 +87,12 @@ export const TEST_BUILD_DRAFT_EN: TestBuildDraft = {
         'This is voluntary. If you don\'t agree, mood only keeps working in full, from the points you mark, the activity you choose and the time of day. Without this permission, Kokonada computes no estimate and doesn\'t use your note.',
       ],
     },
-    {
-      heading: 'Who else receives it',
-      paragraphs: ['⟦Recipients and transfers abroad: owner, M4⟧'],
-    },
+    // 'Who else receives it' (recipients and transfers abroad) is the owner's at M4: no draft exists, so the section is left out.
     {
       heading: 'Your rights',
       paragraphs: [
-        'You can see and correct your data. You can withdraw any time on your profile, with one button and one confirmation. Withdrawing erases ⟦what withdrawal erases and what stays: owner, M4⟧.',
+        'You can see and correct your data. You can withdraw any time on your profile, with one button and one confirmation.',
+        // The sentence on what withdrawal erases is the owner's at M4: no draft exists, so it is left out.
       ],
     },
   ],

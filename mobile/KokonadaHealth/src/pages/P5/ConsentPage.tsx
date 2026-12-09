@@ -187,7 +187,9 @@ function ConsentSurface({ deps, state, dispatch }: { readonly deps: ConsentPageD
   const view = screenView(state, deps.regulatedSource);
   const { width } = useWindowDimensions();
   const [column, setColumn] = useState(Math.min(width - 2 * direction.layout.gutter, base.content.maxWidth));
-  const [cue, setCue] = useState(false);
+  // The cue says "more below" from what the scroll measures at rest (viewport, content, offset), not only after a first scroll event.
+  const [measure, setMeasure] = useState<{ readonly viewport: number | null; readonly content: number | null; readonly offset: number }>({ viewport: null, content: null, offset: 0 });
+  const cue = measure.viewport !== null && measure.content !== null && moreBelow({ contentOffset: { x: 0, y: measure.offset }, layoutMeasurement: { width: 0, height: measure.viewport }, contentSize: { width: 0, height: measure.content } });
   const [topShown, setTopShown] = useState(state.phase !== 'checking');
   const scroll = useRef<ScrollViewInstance>(null);
   const noticeY = useRef(0);
@@ -206,7 +208,10 @@ function ConsentSurface({ deps, state, dispatch }: { readonly deps: ConsentPageD
   }, [errorEntered, state.offer, tier]);
 
   const latch = view.latched;
-  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => setCue(moreBelow(e.nativeEvent));
+  const onScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+    setMeasure({ viewport: layoutMeasurement.height, content: contentSize.height, offset: contentOffset.y });
+  };
   const onColumn = (e: LayoutChangeEvent) => setColumn(e.nativeEvent.layout.width);
   const close = () => dispatch({ type: 'close' });
   const retry = () => dispatch({ type: 'retry' });
@@ -353,7 +358,20 @@ function ConsentSurface({ deps, state, dispatch }: { readonly deps: ConsentPageD
           <IconButton name="close" label={n('shell.modal.close')} onPress={close} testID="p5.topClose" />
         </View>
       )}
-      <ScrollView ref={scroll} style={styles.fill} onScroll={onScroll} scrollEventThrottle={16} showsVerticalScrollIndicator persistentScrollbar testID="p5.scroll">
+      {/* Full-bleed: the ScrollView reaches the screen edges (the frame's column is padded by the gutter), so its scrollbar sits on the
+          edge and never over the text; the text is padded by contentContainerStyle. */}
+      <ScrollView
+        ref={scroll}
+        style={[styles.fill, { marginHorizontal: -direction.layout.gutter }]}
+        contentContainerStyle={{ paddingHorizontal: direction.layout.gutter }}
+        onScroll={onScroll}
+        onLayout={(e) => { const viewport = e.nativeEvent.layout.height; setMeasure((m) => (m.viewport === viewport ? m : { ...m, viewport })); }}
+        onContentSizeChange={(_w, content) => setMeasure((m) => (m.content === content ? m : { ...m, content }))}
+        scrollEventThrottle={16}
+        showsVerticalScrollIndicator
+        persistentScrollbar
+        testID="p5.scroll"
+      >
         {content}
       </ScrollView>
     </ScreenFrame>
