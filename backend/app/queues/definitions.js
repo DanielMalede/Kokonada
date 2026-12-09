@@ -22,6 +22,10 @@ const QUEUES = Object.freeze({
   // Enforces the YouTube 30-day data-retention ToS: refreshes connected users' library rows,
   // purges disconnected/stale youtube_music rows (Spotify + mbid corpus untouched). (T3.5)
   YOUTUBE_RETENTION: 'youtube-retention',
+  // BE-053 (CMP-139): the daily Spotify token-health run — refreshes linked users' tokens, marks a
+  // suspected revocation, and confirms (unlinks and purges) one Spotify still refuses after the
+  // re-check. The payload is `{}`: no user id rides on the job.
+  SPOTIFY_TOKEN_HEALTH: 'spotify-token-health',
   // Nightly per-user consolidation (W4-012, A6): baseline refresh, cosinor snapshot, sleep-debt
   // update, CUSUM change-point detection — persisted to MorningState.
   DAILY_ANALYSIS: 'daily-analysis',

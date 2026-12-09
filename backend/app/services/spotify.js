@@ -94,13 +94,31 @@ async function exchangeCode(code) {
   };
 }
 
+// BE-053 (CMP-139) — what a failed token refresh means. Only `revoked` (a 400 `invalid_grant`: the
+// user revoked the grant on Spotify's side, or Spotify expired it) can ever lead to a purge, and only
+// after the re-check in services/privacy/spotifyRevocation.js. `client` is OUR credentials or request
+// (one bad deploy would fail every user at once — it must never touch anyone's data); `transient` is
+// Spotify's side or the network; `unknown` is a 400/401 we cannot read. Spotify answers
+// `invalid_grant` with a 400 (RFC 6749 §5.2), so a 401 carrying it is not trusted as a revocation.
+const CLIENT_ERRORS = new Set(['invalid_client', 'unauthorized_client', 'invalid_request']);
+
+function classifyRefreshError(err) {
+  const status = err?.response?.status;
+  if (!status || status === 429 || status >= 500) return 'transient';
+  const code = typeof err.response.data?.error === 'string' ? err.response.data.error : null;
+  if (status === 400 && code === 'invalid_grant') return 'revoked';
+  if (code && CLIENT_ERRORS.has(code)) return 'client';
+  return 'unknown';
+}
+
 // Refresh an expired access token using the stored refresh token.
 // A 400/401 from Spotify's token endpoint is not a transient error: the refresh
 // token has been revoked/expired, or SPOTIFY_CLIENT_ID/SECRET are wrong. There
 // is no automatic recovery — the user must reconnect Spotify. We log Spotify's
 // real status + error body (e.g. `invalid_grant` vs `invalid_client`) so the
 // true cause is visible, and surface a typed `reconnect_required` error instead
-// of an opaque 400 the frontend can't act on.
+// of an opaque 400 the frontend can't act on. The error carries `reason` (the
+// class above) for the server; errorHandler never puts it on the wire.
 async function refreshAccessToken(refreshToken) {
   let data;
   try {
@@ -128,7 +146,7 @@ async function refreshAccessToken(refreshToken) {
     if (status === 400 || status === 401) {
       throw Object.assign(
         new Error('Spotify session expired — reconnect Spotify'),
-        { statusCode: 401, code: 'reconnect_required' },
+        { statusCode: 401, code: 'reconnect_required', reason: classifyRefreshError(err) },
       );
     }
     throw err; // network / 5xx — surface as a server error, not a reconnect prompt
@@ -142,6 +160,14 @@ async function refreshAccessToken(refreshToken) {
 
 const notConnected = () => Object.assign(new Error('Spotify not connected'), { statusCode: 400, code: 'spotify_not_connected' });
 
+// BE-053 F6: the backoff before each retry of a token write that threw (two retries). Spotify may
+// rotate the refresh token on every refresh and retire the old one, so dropping the token it has just
+// issued over ONE failed write turns the next refresh into an invalid_grant — a false revocation marker.
+const DEFAULT_TOKEN_WRITE_BACKOFF_MS = Object.freeze([100, 400]);
+let tokenWriteBackoffMs = DEFAULT_TOKEN_WRITE_BACKOFF_MS;
+function _setTokenWriteBackoff(ms = DEFAULT_TOKEN_WRITE_BACKOFF_MS) { tokenWriteBackoffMs = ms; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 // HX-2 H1/N3 — store a refreshed token ONLY over the token the refresh started from. The user doc
 // a caller holds may have been read before a disconnect (a generation in flight); saving it would
 // write the token back after the disconnect deleted it, and the daily sweep would then take the
@@ -153,18 +179,32 @@ const notConnected = () => Object.assign(new Error('Spotify not connected'), { s
 async function persistRefreshedToken(user, priorBlob, refreshed) {
   if (!priorBlob) throw notConnected();
   user.setToken('spotifyToken', refreshed);
+  // BE-053: a refresh that worked proves the grant is alive, so it clears a revocation marker in
+  // the same write. The write is the same on every try: the refreshed token, over the prior blob.
+  const write = () => User.updateOne(
+    { _id: user._id, 'spotifyToken.blob': priorBlob },
+    { $set: { spotifyToken: { blob: user.spotifyToken.blob }, spotifyRevocationSuspectedAt: null } },
+  );
   let res;
-  try {
-    res = await User.updateOne(
-      { _id: user._id, 'spotifyToken.blob': priorBlob },
-      { $set: { spotifyToken: { blob: user.spotifyToken.blob } } },
-    );
-  } catch (err) {
-    // The write failed: put the doc back as it was read, so a later save cannot store this token.
-    user.spotifyToken = { blob: priorBlob };
-    user.unmarkModified?.('spotifyToken');
-    throw err;
+  let attempts = 0;
+  for (;;) {
+    attempts += 1;
+    try {
+      res = await write();
+      break;
+    } catch (err) {
+      if (attempts <= tokenWriteBackoffMs.length) {
+        await sleep(tokenWriteBackoffMs[attempts - 1]);
+        continue;
+      }
+      console.warn(`[spotify] token write retried: attempts=${attempts} stored=false`);
+      // Every try failed: put the doc back as it was read, so a later save cannot store this token.
+      user.spotifyToken = { blob: priorBlob };
+      user.unmarkModified?.('spotifyToken');
+      throw err;
+    }
   }
+  if (attempts > 1) console.warn(`[spotify] token write retried: attempts=${attempts} stored=true`);
   if (res?.matchedCount === 1) {
     user.unmarkModified?.('spotifyToken');
     return refreshed.accessToken;
@@ -177,6 +217,56 @@ async function persistRefreshedToken(user, priorBlob, refreshed) {
   return adopted.accessToken;
 }
 
+// BE-053 (CMP-139) — a 400 `invalid_grant` is only a SUSPECTED revocation. The stored blob is read
+// again first: if it is no longer the one this refresh started from, another refresh (which rotated
+// the refresh token Spotify then retired) or a reconnect won the race, and its token is adopted — no
+// marker. Otherwise spotifyRevocationSuspectedAt is set by compare-and-set over that same blob and a
+// null marker, so a second failure keeps the first date and a reconnect landing in between is never
+// marked. Nothing is deleted here: the re-check and the purge live in services/privacy/
+// spotifyRevocation.js (kept out of this module, which many tests mock around). Returns the adopted
+// access token, or null when the caller should throw its reconnect_required error.
+// `markAt` (RA-11): the daily token-health run stamps its marks with the run's start, the clock its
+// cutoffs use, so a mark made hours into a long pass never counts a day late. An in-app refresh passes
+// none and keeps the real clock, which REVOCATION_DAY_GRACE_MS covers.
+async function markRevocationSuspected(user, priorBlob, markAt) {
+  const current = await User.findById(user._id).select('spotifyToken').lean();
+  const storedBlob = current?.spotifyToken?.blob ?? null;
+  if (!storedBlob) return null; // disconnected meanwhile: nothing to mark
+  if (storedBlob !== priorBlob) {
+    user.spotifyToken = { blob: storedBlob };
+    user.unmarkModified?.('spotifyToken');
+    return user.getToken('spotifyToken')?.accessToken ?? null;
+  }
+  try {
+    await User.updateOne(
+      { _id: user._id, 'spotifyToken.blob': priorBlob, spotifyRevocationSuspectedAt: null },
+      { $set: { spotifyRevocationSuspectedAt: markAt || new Date() } },
+    );
+  } catch (err) {
+    // The marker is best-effort: the next failed refresh (or the daily token-health run) sets it.
+    console.error('[spotify] revocation marker write failed', { name: err?.name });
+  }
+  return null;
+}
+
+// Refresh the stored token and persist it; on a suspected revocation, mark (or adopt a racing token).
+async function refreshStoredToken(user, { markAt } = {}) {
+  const stored = user.getToken('spotifyToken');
+  if (!stored) throw notConnected();
+  const priorBlob = user.spotifyToken?.blob;
+  let refreshed;
+  try {
+    refreshed = await refreshAccessToken(stored.refreshToken);
+  } catch (err) {
+    if (err.code === 'reconnect_required' && err.reason === 'revoked') {
+      const adopted = await markRevocationSuspected(user, priorBlob, markAt);
+      if (adopted) return adopted;
+    }
+    throw err;
+  }
+  return persistRefreshedToken(user, priorBlob, refreshed);
+}
+
 // Get a valid access token — refreshes automatically if within 5 min of expiry
 async function getValidToken(user) {
   const stored = user.getToken('spotifyToken');
@@ -187,9 +277,7 @@ async function getValidToken(user) {
     return stored.accessToken;
   }
 
-  const priorBlob = user.spotifyToken?.blob;
-  const refreshed = await refreshAccessToken(stored.refreshToken);
-  return persistRefreshedToken(user, priorBlob, refreshed);
+  return refreshStoredToken(user);
 }
 
 // Run a Spotify API call with the user's valid token. On a 401 (Spotify rejected
@@ -205,11 +293,7 @@ async function withFreshToken(user, fn) {
   } catch (err) {
     const status = err.response?.status;
     if (status === 401) {
-      const stored = user.getToken('spotifyToken');
-      if (!stored) throw notConnected();
-      const priorBlob = user.spotifyToken?.blob;
-      const refreshed = await refreshAccessToken(stored.refreshToken);
-      return await fn(await persistRefreshedToken(user, priorBlob, refreshed));
+      return await fn(await refreshStoredToken(user));
     }
     if (status === 403) {
       // Preserve Spotify's OWN reason — a generic "permission missing" made a real 403 (e.g.
@@ -772,7 +856,8 @@ async function areTracksSaved(accessToken, ids) {
 }
 
 module.exports = {
-  getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile,
+  getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, classifyRefreshError,
+  refreshStoredToken, _setTokenWriteBackoff,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
   artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,

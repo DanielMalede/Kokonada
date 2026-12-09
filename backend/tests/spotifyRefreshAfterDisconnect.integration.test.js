@@ -185,13 +185,15 @@ describe('a Spotify token refresh held across a disconnect never writes the toke
     expect((await User.findById(userId).lean()).spotifyToken).toBeNull();
   });
 
-  it('a compare-and-set write that throws leaves the doc as it was read, so a later save cannot store the token', async () => {
+  // BE-053 F6: a thrown write is retried twice in memory; only a write that KEEPS failing reaches this path.
+  it('a compare-and-set write that keeps throwing leaves the doc as it was read, so a later save cannot store the token', async () => {
     const userId = await connectedUser({ expired: true });
     const doc = await User.findById(userId);
     axios.post.mockResolvedValueOnce(tokenAnswer);
-    jest.spyOn(User, 'updateOne').mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'MongoNetworkError' }));
+    jest.spyOn(User, 'updateOne').mockRejectedValue(Object.assign(new Error('x'), { name: 'MongoNetworkError' }));
 
     await expect(spotify.getValidToken(doc)).rejects.toMatchObject({ name: 'MongoNetworkError' });
+    User.updateOne.mockRestore();
     await disconnect(userId);
     doc.displayName = 'renamed';
     await doc.save();
