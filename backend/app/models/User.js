@@ -37,7 +37,7 @@ const userSchema = new mongoose.Schema({
   // re-checks it on the 3rd daily run after the mark (SPOTIFY_REVOCATION_CONFIRM_DAYS) and, if Spotify
   // still refuses, unlinks and purges; a held one is erased by the 4th run at the latest.
   spotifyRevocationSuspectedAt: { type: Date, default: null },
-  // MB-373: set ONLY by a confirmed revocation (spotifyRevocation.js), never by the in-app Disconnect;
+  // MB-375: set ONLY by a confirmed revocation (spotifyRevocation.js), never by the in-app Disconnect;
   // cleared when a new link is stored. GET /spotify/status exposes it as `erasedAfterRefusal`, so the
   // Profile row can say Spotify refused access and the Spotify data was erased.
   spotifyRevocationErasedAt: { type: Date, default: null },

@@ -146,7 +146,7 @@ async function confirm(userId, blob) {
   const at = new Date();
   const res = await User.updateOne(
     { _id: userId, 'spotifyToken.blob': blob, spotifyRevocationSuspectedAt: { $ne: null } },
-    // MB-373: the one write that records "erased after Spotify refused access".
+    // MB-375: the one write that records "erased after Spotify refused access".
     { $set: { ...spotifyUnlinkFields(at), spotifyRevocationErasedAt: at } },
   );
   if (res?.matchedCount !== 1) return 'skipped';

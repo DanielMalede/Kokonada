@@ -163,7 +163,7 @@ exports.spotifyCallback = async (req, res) => {
     user.musicProvider = 'spotify';
     user.setToken('spotifyToken', tokens);
     user.spotifyRevocationSuspectedAt = null; // a fresh grant: nothing left to suspect
-    user.spotifyRevocationErasedAt = null; // MB-373: the Profile notice ends with the new link
+    user.spotifyRevocationErasedAt = null; // MB-375: the Profile notice ends with the new link
     // RA-5: written even when the doc already reads null. The daily run can mark the OLD grant while the
     // code exchange is in flight; null over an in-memory null is no modification, and the marker would
     // otherwise stay on the new link.
@@ -236,7 +236,7 @@ exports.spotifyStatus = (req, res) => {
   const connected = !!req.user.spotifyToken?.blob;
   const scopes    = req.user.spotifyScopes || '';
   const hasLibraryWrite = scopes.includes('user-library-modify');
-  // MB-373: `erasedAfterRefusal` — the Spotify data was erased because Spotify refused access
+  // MB-375: `erasedAfterRefusal` — the Spotify data was erased because Spotify refused access
   // (a confirmed revocation, BE-053), as opposed to never connected or disconnected in the app.
   const erasedAfterRefusal = !!req.user.spotifyRevocationErasedAt;
   res.json({ connected, hasLibraryWrite, canSave: hasLibraryWrite, erasedAfterRefusal });

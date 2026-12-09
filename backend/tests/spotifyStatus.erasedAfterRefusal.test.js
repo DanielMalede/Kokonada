@@ -1,10 +1,10 @@
 'use strict';
 
-// MB-373 (server half) — GET /api/integrations/spotify/status tells "erased after Spotify refused
+// MB-375 (server half) — GET /api/integrations/spotify/status tells "erased after Spotify refused
 // access" apart from "never connected" and "disconnected in the app": `erasedAfterRefusal`, read from
 // User.spotifyRevocationErasedAt. Set ONLY by a confirmed revocation (services/privacy/
 // spotifyRevocation.js), cleared when a new link is stored (the OAuth callback). The Profile notice
-// that reads it is mobile work, MB-373.
+// that reads it is mobile work, MB-375.
 //
 // Real MongoDB, the real controller handlers, the real revocation run. req.user is loaded the way the
 // auth middleware loads it (token blobs stripped). Faked: Spotify's endpoints (axios) and Redis.
