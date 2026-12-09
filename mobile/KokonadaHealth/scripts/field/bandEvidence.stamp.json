@@ -1,8 +1,8 @@
 {
   "ruling": "UI-160",
   "inputs": {
-    "sha256": "1f24fc02092b2bdb91193f78996a03ca22d03ba45e9242bc7ff77a422531e823",
-    "valuesSha256": "15c64aed8a026b692443180777c179b07e0374c0292ac126d60a6d4be87ae90d",
+    "sha256": "3f56b524768443ec558b24ff9adf08c960ad57b8f88c0eb3a59b32a5f8087f8c",
+    "valuesSha256": "a620cdbb25b43d98a9476c3d7eebea0a1b1266a457d0dac69ed22b98b78beaaa",
     "files": {
       "scripts/field/bandEvidence.mts": "3bf614b696f2b12c9cbbc51d06c15a109d93bb32a2c920e25adc9e7a24ea6f42",
       "src/design/v2/color/blendSpace.ts": "176eaa8fdae0bb884b5301e52cdc9645bedbf81bb4f024d0d0f0a9d682ae849c",
@@ -17,10 +17,10 @@
       "src/design/v2/tokens/neverRedSweeps.ts": "cb4975d270ded6a04e91266719142fc6ce163e4c11921dfd1094974030ff4e6a"
     }
   },
-  "commit": "1af4058971081ae05f36349e16ccbceba2abfc93",
-  "pass": "PASS: 0 failures; 2118.3 s in all",
+  "commit": "f9820c6a511439fbfbd4c93300e05fa90a18bfe7",
+  "pass": "PASS: 0 failures; 1885.6 s in all",
   "runFile": {
-    "name": "v2f10fix-evidence-band-1af4058-r2.txt",
-    "sha256": "7f9cfbe13d4a83edc727b2fb452ceedcafa4cbcc5a3792e3ca08d409d5921e50"
+    "name": "bandEvidence-f9820c6.run.txt",
+    "sha256": "d42d12332f157991521310d7abfb0de61238ee5bfef6dfd77ed042b7561bf729"
   }
 }
