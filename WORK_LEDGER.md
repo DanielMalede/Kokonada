@@ -79,7 +79,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:spotify-revocation-hardening` (own)
 - title: Spotify revocation hardening: Sentry alerts on breaker/forced/graceExceeded/config=clamped (OPS-703), daily token-health cron floor (BE-373), callback catch log reduced (BE-375), general-pass resume cursor (BE-376), marked-phase wait budget (BE-378)
 - branch: `fix/spotify-revocation-hardening`
-- paths: `backend/app/services/privacy/spotifyRevocation.js`, `backend/app/workers/spotifyTokenHealth.worker.js`, `backend/app/index.js`, `backend/app/controllers/integrationsController.js`, `backend/app/config/sentry.js`, `backend/.env.example`, `backend/tests/spotifyRevocation*.test.js`, `backend/tests/spotifyTokenHealth*.test.js`, `backend/tests/spotifyCallbackLog*.test.js`, `backend/tests/integrationsController.test.js`, `TASKS.md`
+- paths: `backend/app/services/privacy/spotifyRevocation.js`, `backend/app/workers/spotifyTokenHealth.worker.js`, `backend/app/index.js`, `backend/app/controllers/integrationsController.js`, `backend/app/config/sentry.js`, `backend/.env.example`, `backend/tests/spotifyRevocation*.test.js`, `backend/tests/spotifyTokenHealth*.test.js`, `backend/tests/spotifyCallbackLog*.test.js`, `backend/tests/integrationsController.test.js`, `TASKS.md`, `backend/app/worker.js`, `backend/tests/workerSentryInit*.test.js`
 - resources: none
 - state: in-review · PR #366
 - started: 2026-12-09
