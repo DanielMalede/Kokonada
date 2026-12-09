@@ -56,7 +56,8 @@ describe('withFreshToken', () => {
     // Persisted over the token the refresh started from (HX-2 H1), not by saving a possibly stale doc.
     expect(User.updateOne).toHaveBeenCalledWith(
       { _id: 'u1', 'spotifyToken.blob': 'blob-0' },
-      { $set: { spotifyToken: { blob: 'blob-fresh' } } },
+      // BE-053: a successful refresh clears a revocation marker in the same compare-and-set write.
+      { $set: { spotifyToken: { blob: 'blob-fresh' }, spotifyRevocationSuspectedAt: null } },
     );
     expect(user.save).not.toHaveBeenCalled();
     expect(result).toBe('ok-after-refresh');
@@ -92,6 +93,89 @@ describe('withFreshToken', () => {
     const fn = jest.fn().mockRejectedValue(err);
 
     await expect(spotify.withFreshToken(user, fn)).rejects.toBe(err);
+  });
+});
+
+// BE-053 (CMP-139) S2 — a 400 invalid_grant marks the account (never purges), after a re-read of the
+// stored blob: a refresh that lost a race to another refresh (or a reconnect) adopts the stored token.
+describe('revocation marker on a refresh failure', () => {
+  const PAST = () => Date.now() - 1000;
+  const httpErr = (status, data) => Object.assign(new Error(`status ${status}`), { response: { status, data } });
+  const leanRead = (blob) => ({ select: () => ({ lean: () => Promise.resolve(blob === undefined ? null : { spotifyToken: blob ? { blob } : null }) }) });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    User.updateOne.mockResolvedValue({ matchedCount: 1 });
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('invalid_grant over the same stored blob sets the marker by compare-and-set, then throws reconnect_required(revoked)', async () => {
+    const user = makeUser({ accessToken: 'old', refreshToken: 'ref', expiresAt: PAST() });
+    axios.post.mockRejectedValueOnce(httpErr(400, { error: 'invalid_grant' }));
+    User.findById.mockReturnValueOnce(leanRead('blob-0'));
+
+    await expect(spotify.getValidToken(user)).rejects.toMatchObject({ code: 'reconnect_required', reason: 'revoked' });
+
+    expect(User.updateOne).toHaveBeenCalledTimes(1);
+    const [filter, update] = User.updateOne.mock.calls[0];
+    expect(filter).toEqual({ _id: 'u1', 'spotifyToken.blob': 'blob-0', spotifyRevocationSuspectedAt: null });
+    expect(Object.keys(update)).toEqual(['$set']);
+    expect(Object.keys(update.$set)).toEqual(['spotifyRevocationSuspectedAt']);
+    expect(update.$set.spotifyRevocationSuspectedAt).toBeInstanceOf(Date);
+  });
+
+  it('racing refresh: invalid_grant while another refresh already stored a new blob adopts it and marks nothing', async () => {
+    const user = makeUser({ accessToken: 'old', refreshToken: 'ref', expiresAt: PAST() });
+    axios.post.mockRejectedValueOnce(httpErr(400, { error: 'invalid_grant' }));
+    User.findById.mockReturnValueOnce(leanRead('blob-winner'));
+    user.getToken.mockImplementation(function () {
+      return this.spotifyToken?.blob === 'blob-winner' ? { accessToken: 'winner', refreshToken: 'ref2', expiresAt: Date.now() + 3600e3 } : this._tok;
+    });
+
+    await expect(spotify.getValidToken(user)).resolves.toBe('winner');
+    expect(User.updateOne).not.toHaveBeenCalled();
+    expect(user.spotifyToken).toEqual({ blob: 'blob-winner' });
+  });
+
+  it('invalid_grant after a disconnect (no stored token) marks nothing and still throws reconnect_required', async () => {
+    const user = makeUser({ accessToken: 'old', refreshToken: 'ref', expiresAt: PAST() });
+    axios.post.mockRejectedValueOnce(httpErr(400, { error: 'invalid_grant' }));
+    User.findById.mockReturnValueOnce(leanRead(null));
+
+    await expect(spotify.getValidToken(user)).rejects.toMatchObject({ code: 'reconnect_required', reason: 'revoked' });
+    expect(User.updateOne).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['client', httpErr(401, { error: 'invalid_client' })],
+    ['unknown', httpErr(400, undefined)],
+    ['transient', httpErr(503, undefined)],
+  ])('a %s failure sets no marker and reads nothing', async (_c, err) => {
+    const user = makeUser({ accessToken: 'old', refreshToken: 'ref', expiresAt: PAST() });
+    axios.post.mockRejectedValueOnce(err);
+    await expect(spotify.getValidToken(user)).rejects.toBeTruthy();
+    expect(User.updateOne).not.toHaveBeenCalled();
+    expect(User.findById).not.toHaveBeenCalled();
+  });
+
+  it('withFreshToken: a 401 then invalid_grant on the forced refresh marks the account too', async () => {
+    const user = makeUser({ accessToken: 'stale', refreshToken: 'ref', expiresAt: Date.now() + 3600e3 });
+    axios.post.mockRejectedValueOnce(httpErr(400, { error: 'invalid_grant' }));
+    User.findById.mockReturnValueOnce(leanRead('blob-0'));
+    const fn = jest.fn().mockRejectedValueOnce(httpErr(401, undefined));
+
+    await expect(spotify.withFreshToken(user, fn)).rejects.toMatchObject({ code: 'reconnect_required', reason: 'revoked' });
+    expect(User.updateOne.mock.calls[0][0]).toEqual({ _id: 'u1', 'spotifyToken.blob': 'blob-0', spotifyRevocationSuspectedAt: null });
+  });
+
+  it('a marker write that throws does not mask the reconnect_required error', async () => {
+    const user = makeUser({ accessToken: 'old', refreshToken: 'ref', expiresAt: PAST() });
+    axios.post.mockRejectedValueOnce(httpErr(400, { error: 'invalid_grant' }));
+    User.findById.mockReturnValueOnce(leanRead('blob-0'));
+    User.updateOne.mockRejectedValueOnce(Object.assign(new Error('x'), { name: 'MongoNetworkError' }));
+
+    await expect(spotify.getValidToken(user)).rejects.toMatchObject({ code: 'reconnect_required', reason: 'revoked' });
   });
 });
 

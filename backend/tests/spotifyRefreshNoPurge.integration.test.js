@@ -60,7 +60,10 @@ async function userWithExpiredGrant() {
   return user._id;
 }
 
-describe.each([[400, 'invalid_grant'], [401, 'invalid_client']])('Spotify refresh answers %i (%s)', (status, error) => {
+// BE-053 (CMP-139): a 400 invalid_grant now MARKS the account (spotifyRevocationSuspectedAt) for the
+// re-check in services/privacy/spotifyRevocation.js; the refresh itself still deletes nothing and owes
+// no erasure. invalid_client is ours, never the user's: no marker.
+describe.each([[400, 'invalid_grant', true], [401, 'invalid_client', false]])('Spotify refresh answers %i (%s)', (status, error, marks) => {
   it('asks for a reconnect and deletes nothing', async () => {
     const userId = await userWithExpiredGrant();
     axios.post.mockRejectedValueOnce(Object.assign(new Error(`Request failed with status code ${status}`), {
@@ -76,6 +79,7 @@ describe.each([[400, 'invalid_grant'], [401, 'invalid_client']])('Spotify refres
     const user = await User.findById(userId);
     expect(user.spotifyToken?.blob).toBeTruthy();
     expect(user.spotifyErasurePendingAt).toBeNull();
+    expect(user.spotifyRevocationSuspectedAt instanceof Date).toBe(marks);
     expect(await PlaylistSession.countDocuments({ userId, 'trackIds.0': { $exists: true } })).toBe(1);
     expect(await ServeEvent.countDocuments({ userId })).toBe(1);
     expect(await MusicProfile.countDocuments({ userId })).toBe(1);
