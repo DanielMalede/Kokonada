@@ -10,7 +10,6 @@ import { CopyProvider } from '../../../v2/copy/useCopy.ts';
 import { DirectionProvider } from '../../../v2/tokens/DirectionProvider.tsx';
 import { BASE, type Face } from '../../../v2/tokens/tokens.generated.ts';
 import { CATALOG_EN } from '../../../../i18n/catalog.en.ts';
-import { TEST_BUILD_DRAFT_EN } from '../../../../i18n/testBuildDraft.en.ts';
 import { ConnectPage, type ConnectMode } from '../../../../pages/P6/ConnectPage.tsx';
 import { P6_COPY_SPEC, P6_NEUTRAL_KEYS } from '../../../../pages/P6/copy/keys.ts';
 import { Probe } from '../../probe/Probe';
@@ -18,11 +17,11 @@ import type { Scene, SceneProps } from '../../scenes';
 import { F10_SCENE_FONTS } from '../../sceneGroups/f10';
 import { createFakeConnect, type FakeConnectOptions } from './fakes.ts';
 
-// "Last signal {time}": the age words are the test build's draft key body.age (testBuildDraft.{en,he}.ts).
+// "Last signal {time}": the age words mirror the test build's draft key body.age (testBuildDraft.en.ts); a lab fixture, so the lab never reaches the overlay (F-4).
 const TIME_KEYS = ['body.age'] as const;
 const P6_EN = {
   ...Object.fromEntries(P6_NEUTRAL_KEYS.map((k) => [k, CATALOG_EN[k]])),
-  ...Object.fromEntries(TIME_KEYS.map((k) => [k, TEST_BUILD_DRAFT_EN[k]])),
+  'body.age': '{minutes, plural, =0 {just now} one {# minute ago} other {# minutes ago}}',
 };
 const PORT = createCopyPort({
   spec: { ...P6_COPY_SPEC, ...Object.fromEntries(TIME_KEYS.map((k) => [k, { class: 'N' as const }])) },

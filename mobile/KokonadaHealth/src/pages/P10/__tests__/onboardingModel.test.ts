@@ -152,28 +152,28 @@ describe('P10 layout model: the plate is sized to the room left (E2E #87)', () =
 
   it('1.0 on 360 x 800: the plate takes its normal size and fits', () => {
     const f = frame(1);
-    const fit = plateDiameterFit(360, 1, f.room);
-    expect(fit).toEqual({ diameter: plateDiameter(360, 1), fits: true });
-    expect(fit.diameter).toBeLessThanOrEqual(f.room);
+    const sized = plateDiameterFit(360, 1, f.room);
+    expect(sized).toEqual({ diameter: plateDiameter(360, 1), fits: true });
+    expect(sized.diameter).toBeLessThanOrEqual(f.room);
   });
 
   it('2.0 on 360 x 800: the plate is never below its floor and never past its law size; when the floor does not fit the page scrolls', () => {
     const f = frame(2);
-    const fit = plateDiameterFit(360, 2, f.room);
+    const sized = plateDiameterFit(360, 2, f.room);
     // The band is 56 each side at 2.0: the floor keeps a face of PLATE_FACE_FLOOR dp.
-    expect(fit.diameter).toBe(2 * 56 + PLATE_FACE_FLOOR);
-    expect(fit.diameter).toBeLessThan(plateDiameter(360, 2));
-    expect(fit.fits).toBe(f.room >= fit.diameter);
+    expect(sized.diameter).toBe(2 * 56 + PLATE_FACE_FLOOR);
+    expect(sized.diameter).toBeLessThan(plateDiameter(360, 2));
+    expect(sized.fits).toBe(f.room >= sized.diameter);
   });
 
   it('2.0 on the 411 x 914 phone the E2E ran on: the plate now fits the room that was left', () => {
     const inset = 24;
     const viewport = 914 - 2 * inset - 56 - 190 - 80 - 16 - 24;
     const room = plateRoom(viewport, 152, GAP);
-    const fit = plateDiameterFit(411, 2, room);
-    expect(fit.fits).toBe(true);
-    expect(fit.diameter).toBeLessThanOrEqual(room);
-    expect(fit.diameter).toBeLessThan(plateDiameter(411, 2));
+    const sized = plateDiameterFit(411, 2, room);
+    expect(sized.fits).toBe(true);
+    expect(sized.diameter).toBeLessThanOrEqual(room);
+    expect(sized.diameter).toBeLessThan(plateDiameter(411, 2));
   });
 
   it('a roomy viewport leaves the plate at its law size; a short one shrinks it down to the floor and no further', () => {

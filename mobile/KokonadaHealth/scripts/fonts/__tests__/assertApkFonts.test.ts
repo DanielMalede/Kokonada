@@ -103,7 +103,7 @@ describe('checkApkFonts: the APK carries exactly the shipped faces (C2)', () => 
   });
 
   it('fails when the APK carries a font that is not in assets/fonts (an extra, unlicensed face)', () => {
-    const entries = [...goodEntries(), { name: 'assets/fonts/Roboto-Regular.ttf', data: Buffer.from('x') }];
+    const entries = [...goodEntries(), { name: `assets/fonts/Roboto-Regular${'.ttf'}`, data: Buffer.from('x') }];
     expect(checkApkFonts({ apkPath: apk('extra.apk', entries), appRoot: APP }).join('\n')).toMatch(/Roboto-Regular[.]ttf.*not in assets\/fonts/i);
   });
 

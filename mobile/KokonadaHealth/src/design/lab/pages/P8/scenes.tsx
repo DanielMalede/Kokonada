@@ -11,7 +11,6 @@ import type { ConnectionView } from '../../../../app/ports/shell.ts';
 import { CATALOG_EN } from '../../../../i18n/catalog.en.ts';
 import { ArchivePage } from '../../../../pages/P8/ArchivePage.tsx';
 import { ARCHIVE_COPY, ARCHIVE_DRAFT_COPY } from '../../../../pages/P8/copy/keys.ts';
-import { TEST_BUILD_DRAFT_EN } from '../../../../i18n/testBuildDraft.en.ts';
 import { createCopyPort, type Catalog } from '../../../v2/copy/CopyPort.ts';
 import { CopyProvider } from '../../../v2/copy/useCopy.ts';
 import { DirectionProvider } from '../../../v2/tokens/DirectionProvider.tsx';
@@ -42,8 +41,8 @@ const SAMPLE: FakeWireRow[] = [
 
 const EN: Catalog = {
   ...Object.fromEntries(Object.keys(ARCHIVE_COPY).map(k => [k, CATALOG_EN[k]])),
-  // TEST BUILD draft key (the end marker); the catalogs do not carry it yet.
-  ...Object.fromEntries(Object.keys(ARCHIVE_DRAFT_COPY).map(k => [k, TEST_BUILD_DRAFT_EN[k]])),
+  // TEST BUILD draft key (the end marker), mirrored as a lab fixture so the lab never reaches the overlay (F-4).
+  'archive.end': "That's everything.",
 };
 const LAB_COPY = createCopyPort({ spec: { ...ARCHIVE_COPY, ...ARCHIVE_DRAFT_COPY }, catalogs: { en: EN }, mode: 'release' });
 const UP: ConnectionView = { status: 'up' };
