@@ -267,10 +267,23 @@ async function refreshStoredToken(user, { markAt } = {}) {
   return persistRefreshedToken(user, priorBlob, refreshed);
 }
 
-// Get a valid access token — refreshes automatically if within 5 min of expiry
+// Get a valid access token — refreshes automatically if within 5 min of expiry.
+// BE-377 (CMP-139, Terms App. A §5 ¶3): an account marked as a suspected revocation is treated as
+// disconnected, so its stored access token is never handed out, however fresh. One refresh is forced
+// instead: if Spotify accepts it, the grant is alive and the token write has cleared the mark in the
+// database (persistRefreshedToken), so it is cleared on this doc too and the call goes on; if Spotify
+// refuses, or the refresh fails, it throws and nothing reaches the Web API. The daily re-check calls
+// refreshStoredToken directly, never this.
 async function getValidToken(user) {
   const stored = user.getToken('spotifyToken');
   if (!stored) throw notConnected();
+
+  if (user.spotifyRevocationSuspectedAt) {
+    const accessToken = await refreshStoredToken(user);
+    user.spotifyRevocationSuspectedAt = null;
+    user.unmarkModified?.('spotifyRevocationSuspectedAt');
+    return accessToken;
+  }
 
   const bufferMs = 5 * 60 * 1000;
   if (Date.now() < stored.expiresAt - bufferMs) {
