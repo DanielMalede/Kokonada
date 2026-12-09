@@ -135,7 +135,10 @@ describe('RA-3: a 429 is paced, never a reason to force', () => {
 
     const calls = events.filter((x) => x.e === 'refresh:rt-a');
     expect(calls).toHaveLength(2);
-    expect(calls[1].t - calls[0].t).toBeGreaterThanOrEqual(1000);
+    // Node's timers run on a monotonic clock and Date.now() is the wall clock, rounded to the millisecond:
+    // a 1000 ms timer can read 999 ms between two Date.now() stamps (seen on CI at bc51c1a). 990 still
+    // proves the Retry-After wait.
+    expect(calls[1].t - calls[0].t).toBeGreaterThanOrEqual(990);
     expect(r).toMatchObject({ alive: 1, ratelimited: 1, transient: 0 });
   });
 

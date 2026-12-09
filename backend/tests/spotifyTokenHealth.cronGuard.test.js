@@ -12,6 +12,7 @@
 jest.mock('../app/services/privacy/spotifyRevocation', () => ({ runTokenHealth: jest.fn() }));
 
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const ORIGINAL_TZ = process.env.TZ;
 let lines;
@@ -43,18 +44,35 @@ describe('RA-4: the guard reads the pattern in the scheduler\'s zone', () => {
     }
   });
 
+  // The zone is a process's, set before it starts: jest's process.env is a copy, so setting TZ inside a test
+  // reaches nothing on Linux. Each zone runs the real guard in a fresh Node process with TZ set.
+  function guardIn(tz, patterns) {
+    const script = [
+      "const off = (m) => new Date(Date.UTC(2028, m, 15)).getTimezoneOffset();",
+      "const { tokenHealthCron } = require('./app/workers/spotifyTokenHealth.worker');",
+      "const lines = []; console.warn = (...a) => lines.push(a.join(' '));",
+      `const out = ${JSON.stringify(patterns)}.map((p) => tokenHealthCron(p));`,
+      "process.stdout.write(JSON.stringify({ dst: off(0) !== off(6), out, lines }));",
+    ].join('\n');
+    const stdout = execFileSync(process.execPath, ['-e', script], {
+      cwd: path.join(__dirname, '..'),
+      env: { ...process.env, TZ: tz, NODE_ENV: 'test', ENCRYPTION_KEY: 'a'.repeat(64) },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    return JSON.parse(stdout);
+  }
+
   it.each([['America/New_York'], ['Asia/Jerusalem'], ['Europe/London']])(
     'in %s (daylight saving within the checked year) a daily pattern is kept, a two-day one still falls back',
     (tz) => {
-      process.env.TZ = tz;
-      // Precondition: the zone really changes its offset during the year.
-      expect(new Date(Date.UTC(2028, 0, 15)).getTimezoneOffset()).not.toBe(new Date(Date.UTC(2028, 6, 15)).getTimezoneOffset());
-      const { tokenHealthCron } = require('../app/workers/spotifyTokenHealth.worker');
-      expect(tokenHealthCron('15 3 * * *')).toBe('15 3 * * *');
-      expect(tokenHealthCron('0 */6 * * *')).toBe('0 */6 * * *');
-      expect(lines).toEqual([]);
-      expect(tokenHealthCron('0 3 */2 * *')).toBe('15 3 * * *');
+      const r = guardIn(tz, ['15 3 * * *', '0 */6 * * *', '0 3 */2 * *']);
+      expect(r.dst).toBe(true); // precondition: the zone really changes its offset during the year
+      expect(r.out).toEqual(['15 3 * * *', '0 */6 * * *', '15 3 * * *']);
+      expect(r.lines).toHaveLength(1); // only the two-day pattern's fallback
+      expect(r.lines[0]).toContain('"0 3 */2 * *"');
     },
+    60_000,
   );
 });
 
