@@ -10,7 +10,7 @@
 //   · The R slots (title, notice, controller line, consent label) render held until M4 (§0.3).
 
 import React, { useEffect, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, View } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '../../../design/v2/components/Button/Button.tsx';
 import { Checkbox } from '../../../design/v2/components/Checkbox/Checkbox.tsx';
 import { Icon } from '../../../design/v2/components/Icon/Icon.tsx';
@@ -43,6 +43,9 @@ export const AGE_FOCUS_ORDER = [
   'age.well',
 ] as const;
 
+/** The frame lays the viewport out again after the keyboard opens: scroll after that. */
+const KEYBOARD_SETTLE_MS = 150;
+
 type Invalid = 'month' | 'year' | 'future' | null;
 
 export interface AgePageProps {
@@ -63,7 +66,17 @@ export function AgePage({ notice }: AgePageProps) {
   const [monthJudged, setMonthJudged] = useState(false);
   const [yearJudged, setYearJudged] = useState(false);
   const [ticked, setTicked] = useState(false);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const keyboard = insets.keyboard ?? 0;
   const yearRef = useRef<React.ComponentRef<typeof import('react-native').TextInput>>(null);
+
+  // The keyboard opening shrinks the viewport to the strip above the Well: once the frame has settled, show the end of the
+  // ask (the consent row is its last line) so it never hides behind the keyboard (B1 designer 003).
+  useEffect(() => {
+    if (keyboard <= 0) return undefined;
+    const timer = setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), KEYBOARD_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [keyboard]);
 
   // Unmount clears page memory by construction (state dies with the page); the reset remount does the same.
   useEffect(() => {
@@ -120,7 +133,7 @@ export function AgePage({ notice }: AgePageProps) {
   );
 
   return (
-    <ScreenFrame scroll insets={{ top: insets.top, bottom: insets.bottom, keyboard: insets.keyboard }} footer={footer} testID="age.frame">
+    <ScreenFrame scroll insets={{ top: insets.top, bottom: insets.bottom, keyboard: insets.keyboard }} footer={footer} scrollRef={scrollRef} testID="age.frame">
       <View style={{ height: tokens.base.topBar.height }} />
       {hasNotice && (
         <View testID="age.notice" style={{ marginBottom: space['7'] }}>
@@ -134,7 +147,7 @@ export function AgePage({ notice }: AgePageProps) {
       <View style={{ height: space['5'] }} />
       <RegulatedText k="age.notice" role="legal" script={script} tone="secondary" />
       <View style={{ height: space['3'] }} />
-      <RegulatedText k="age.controller" role="legal" script={script} tone="secondary" selectable />
+      <RegulatedText k="age.controller" role="legal" script={script} tone="secondary" selectable noBreakAddresses />
       <View style={{ height: space['3'] }} />
       <View testID="age.privacy">
         <LegalLinks
@@ -204,6 +217,8 @@ export function AgePage({ notice }: AgePageProps) {
         <Checkbox checked={ticked} onChange={setTicked} label={held('age.consent.label')} script={script} tier={tier} testID="age.consent" />
         {held('age.consent.label') === '' && <RegulatedText k="age.consent.label" role="body" script={script} testID="age.consent.held" />}
       </View>
+      {/* The Well is the frame's own footer, below the scroll; this keeps the last line clear of it at large type. */}
+      <View testID="age.endSpacer" style={{ height: space['7'] }} />
     </ScreenFrame>
   );
 }

@@ -12,7 +12,7 @@
 // `active = focused ∧ appActive`, passed explicitly (RA-59). CommitCTA is bound with onStart={cta.start} (DEC-195).
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { PixelRatio, StyleSheet, View } from 'react-native';
+import { PixelRatio, ScrollView, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent } from 'react-native';
 import { screenToCircumplex } from '../../experience/wheel/wheelGeometry';
 import type { LifecyclePort } from '../P1/navigation/contract.ts';
 import { useChromeRects } from '../P1/navigation/useChromeRects.ts';
@@ -27,6 +27,7 @@ import { useBeadPresence } from '../../design/v2/components/Bead/useBeadPresence
 import { Button } from '../../design/v2/components/Button/Button.tsx';
 import { CommitCTA, useCtaMachine } from '../../design/v2/components/CommitCTA/CommitCTA.tsx';
 import { EmotionListSheet, type EmotionListItem } from '../../design/v2/components/EmotionListSheet/EmotionListSheet.tsx';
+import { LinkBack } from '../../design/v2/components/LinkBack/LinkBack.tsx';
 import { InlineNotice, type NoticeActions } from '../../design/v2/components/InlineNotice/InlineNotice.tsx';
 import { plateGeometry } from '../../design/v2/components/Plate/geometry.ts';
 import { Plate } from '../../design/v2/components/Plate/Plate.tsx';
@@ -52,6 +53,7 @@ import { LOCKED_GET_SPOTIFY_FREE, type P2CopySpec, type P2Key } from './copy/key
 import { useSessionLayout } from './layout/useSessionLayout.ts';
 import { sessionView } from './model/sessionMachine.ts';
 import { quietZones } from './model/quietZones.ts';
+import { exceedsSlop } from './model/touchSlop.ts';
 import { VOICE_LINE_KEYS, type VoiceLineKey } from './model/voiceLine.ts';
 import { OptionsSheet } from './OptionsSheet.tsx';
 
@@ -104,6 +106,16 @@ function useP2Copy() {
         return r.kind === 'text' ? r.text : '…';
       } catch {
         return '…';
+      }
+    },
+    /** A key P2's spec does not declare (the test build's draft port or a later catalog answers it, as P10 reads
+     *  bead.latest.label): its text, or null while it is missing or held. */
+    heldAny(key: string): string | null {
+      try {
+        const r = (port as unknown as { resolve(k: string): { kind: string; text?: string } }).resolve(key);
+        return r.kind === 'text' && typeof r.text === 'string' && r.text.trim() !== '' ? r.text : null;
+      } catch {
+        return null;
       }
     },
     held(key: P2Key): string | null {
@@ -188,10 +200,18 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
   const paint = useMemo(() => ({ id: tokens.id, face: tokens.face }), [tokens.id, tokens.face]);
   const cta = useCtaMachine(paint, tier, taps);
   const presence = useBeadPresence(taps, tier);
+  // The header's quiet rect is its laid-out height (it grows past the 1.0 reserve at large type, up to its ceiling),
+  // never the 1.0 reserve (B2 designer: the AI line sat on live field glow at 2.0).
+  const [aiHeight, setAiHeight] = useState<number | null>(null);
+  const onAiLayout = useCallback((e: LayoutChangeEvent) => setAiHeight(e.nativeEvent.layout.height), []);
+  const aiRect = useMemo(
+    () => (aiHeight === null ? layout.aiLine : { ...layout.aiLine, height: Math.min(layout.aiMaxHeight, Math.max(layout.aiLine.height, aiHeight)) }),
+    [layout.aiLine, layout.aiMaxHeight, aiHeight],
+  );
   const quiet = quietZones({
     chrome,
     origin: { x: 0, y: 0 },
-    aiLine: layout.aiLine,
+    aiLine: aiRect,
     voiceBox: view.voiceBox.kind === 'none' ? null : layout.voiceBox,
     well: view.well === 'none' ? null : layout.well,
     stripBand: layout.stripBand,
@@ -201,12 +221,12 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
     height: layout.height,
     centre: layout.centre,
     radius: layout.diameter / 2,
-    fontScale: 1,
+    fontScale: layout.fontScale,
     quietRects: quiet.rects,
   }), [layout, quiet.rects]);
 
   const diameter = layout.diameter;
-  const plate = useMemo(() => plateGeometry(tokens, diameter, 1), [tokens, diameter]);
+  const plate = useMemo(() => plateGeometry(tokens, diameter, layout.fontScale), [tokens, diameter]);
   const entry = useRef<PlateEntryHandle>(null);
   const [listOpen, setListOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -217,6 +237,23 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
     const label = copy.held(key);
     return label === null ? [] : [{ key, label, point: LIST_POINTS[key] }];
   });
+
+  // A touch is a tap only while it stays inside the platform slop: PlateTouch places a drag at its release, so a swipe over the
+  // plate that scrolls nothing placed a point (E2E #87 on P10). The plate's box watches the touches without ever taking one.
+  const touch = useRef<{ from: { x: number; y: number }; dragged: boolean } | null>(null);
+  const onTouchStart = useCallback((e: GestureResponderEvent) => {
+    touch.current = { from: { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }, dragged: false };
+    return false;
+  }, []);
+  const onTouchMove = useCallback((e: GestureResponderEvent) => {
+    const t = touch.current;
+    if (t !== null && !t.dragged && exceedsSlop(t.from, { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })) t.dragged = true;
+    return false;
+  }, []);
+  const onPlace = useCallback((point: { x: number; y: number }) => {
+    if (touch.current?.dragged === true) return;
+    session.place(point);
+  }, [session]);
 
   const onCommit = useCallback(() => { session.commit().catch(() => undefined); }, [session]);
   const onHeart = useCallback(() => { session.startHeart().catch(() => undefined); }, [session]);
@@ -246,8 +283,11 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
         active={active}
       />
 
-      <View style={[styles.abs, rect(layout.aiLine)]} testID="hero.aiLine.box">
-        <AiDisclosure copy={(key) => copy.held(key)} script={script} testID="hero.aiLine" />
+      <View style={[styles.abs, rect(layout.aiLine)]} testID="hero.aiLine.box" onLayout={onAiLayout}>
+        {/* Past its ceiling the line scrolls inside its box, so it never reaches the plate (never capped in words). */}
+        <ScrollView testID="hero.aiLine.scroll" style={{ maxHeight: layout.aiMaxHeight }} showsVerticalScrollIndicator={false}>
+          <AiDisclosure copy={(key) => copy.held(key)} script={script} testID="hero.aiLine" />
+        </ScrollView>
       </View>
 
       <View style={[styles.abs, rect(layout.voiceBox), styles.voiceBox]} testID="hero.voiceLine" pointerEvents="none">
@@ -255,21 +295,21 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
       </View>
 
       <View testID="p2.plateBox" style={styles.ltrFill} pointerEvents="box-none">
-        <View style={[styles.plate, box]}>
-          <Plate diameter={diameter} fontScale={1}>
+        <View style={[styles.plate, box]} collapsable={false} onStartShouldSetResponderCapture={onTouchStart} onMoveShouldSetResponderCapture={onTouchMove}>
+          <Plate diameter={diameter} fontScale={layout.fontScale}>
             <PlateEntry ref={entry} plate={plate} label={copy.held('plate.a11y.label') ?? ''} hint={copy.held('plate.a11y.hint') ?? ''} onOpenList={() => setListOpen(true)} onFocusChange={() => undefined} inert={false} />
-            <RimLabels diameter={diameter} fontScale={1} words={rimWords} a11y={rimA11y} script={script} beads={presence.beads} looks={presence.looks} />
+            <RimLabels diameter={diameter} fontScale={layout.fontScale} words={rimWords} a11y={rimA11y} script={script} beads={presence.beads} looks={presence.looks} />
             <BeadLayer beads={presence.beads} plate={plate} looks={presence.looks} />
             <PlateTouch
               plate={plate}
               taps={taps}
               toPoint={screenToCircumplex}
-              onPlace={(p) => session.place(p)}
+              onPlace={onPlace}
               onRemoveLatest={() => session.removeLatest()}
               haptics={session.haptics}
               inert={false}
               entry={entry}
-              latestLabel=""
+              latestLabel={copy.heldAny('bead.latest.label') ?? ''}
               removeLabel={copy.text('list.removeLatest')}
             />
           </Plate>
@@ -316,7 +356,16 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
           </View>
         ) : null}
         {view.well === 'providerNotice' ? (
-          <InlineNotice body={providerBody(availability, copy.text)} script={script} actions={providerActions(availability, copy.text, playback, ports.openIntegrations)} testID="hero.notice.provider" />
+          <View testID="hero.notice.provider.box">
+            <InlineNotice body={providerBody(availability, copy.text)} script={script} actions={providerActions(availability, copy.text, playback, ports.openIntegrations)} testID="hero.notice.provider" />
+            {availability === 'notInstalled' ? (
+              // The store link is the provider's locked label, drawn as the link-back it is (underline, link-out glyph, 48 dp),
+              // not a bare uppercase button (B2 designer: the notice read dead).
+              <View style={{ paddingHorizontal: tokens.direction.notice.padding.horizontal }}>
+                <LinkBack label={LOCKED_GET_SPOTIFY_FREE} script={script} onPress={() => playback.openStoreListing()} testID="hero.notice.provider.linkBack" />
+              </View>
+            ) : null}
+          </View>
         ) : null}
       </View>
 
@@ -403,7 +452,7 @@ function providerActions(
   playback: PlaybackPort,
   openIntegrations: (() => void) | undefined,
 ): NoticeActions {
-  if (availability === 'notInstalled') return [{ kind: 'button', label: LOCKED_GET_SPOTIFY_FREE, onPress: () => playback.openStoreListing() }];
+  if (availability === 'notInstalled') return []; // the store link is the link-back drawn under the notice
   if (availability === 'needsSignIn') return [{ kind: 'button', label: text('provider.needsSignIn.action'), onPress: () => playback.signIn() }];
   if (availability === 'noProvider') return [{ kind: 'button', label: text('provider.none.action'), onPress: () => openIntegrations?.() }];
   return [];

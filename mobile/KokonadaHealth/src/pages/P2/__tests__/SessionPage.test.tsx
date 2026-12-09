@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import React from 'react';
+import { Dimensions } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
 // P2's page over fake ports (charter §3-§5, spec §2-§3). The real FieldView, Plate, PlateTouch, Well and CommitCTA
@@ -29,6 +30,9 @@ jest.mock('../../../design/v2/field/effect.ts', () => ({
   fieldEffect: () => ({ status: 'ready', effect: { name: 'effect' }, blueNoise: {}, blueNoiseShader: { name: 'noise' } }),
 }));
 
+import { Plate } from '../../../design/v2/components/Plate/Plate';
+import { RimLabels } from '../../../design/v2/components/RimLabels/RimLabels';
+import { PlateTouch } from '../../../design/v2/components/PlateTouch/PlateTouch';
 import { CommitCTA } from '../../../design/v2/components/CommitCTA/CommitCTA';
 import { createCopyPort } from '../../../design/v2/copy/CopyPort';
 import { CopyProvider } from '../../../design/v2/copy/useCopy';
@@ -45,9 +49,10 @@ import { P2_COPY_SPEC, P2_NEUTRAL_KEYS } from '../copy/keys';
 import { SessionPage, type SessionPagePorts } from '../SessionPage';
 import { ROUTES } from '../route';
 
+// P10 reads 'bead.latest.label' off its spec; the test build's draft port answers it for P2 too (E2E #95).
 const PORT = createCopyPort({
-  spec: P2_COPY_SPEC,
-  catalogs: { en: Object.fromEntries(P2_NEUTRAL_KEYS.map((k) => [k, CATALOG_EN[k]])) },
+  spec: { ...P2_COPY_SPEC, 'bead.latest.label': { class: 'N' } },
+  catalogs: { en: { ...Object.fromEntries(P2_NEUTRAL_KEYS.map((k) => [k, CATALOG_EN[k]])), 'bead.latest.label': 'Latest point' } },
   mode: 'strict',
 });
 const answered = (on: boolean) => ({ read: () => Promise.resolve(on), subscribe: () => () => {} });
@@ -188,11 +193,15 @@ describe('SessionPage', () => {
     expect(p.opened).toEqual(['P6.integrations']);
   });
 
-  it('notInstalled: the store action is the playback port\'s, labelled in locked English', async () => {
+  it('notInstalled: the store action is a link-back (underlined link role, link-out glyph, 48 dp), the playback port\'s, in the locked label (B2 designer)', async () => {
     const p = await mount({ taps: [{ x: 0.5, y: 0.5 }], availability: 'notInstalled' });
-    expect(p.texts()).toContain('GET SPOTIFY FREE');
-    const action = p.r.root.findAll((n) => n.props.accessibilityRole === 'button' && typeof n.props.onPress === 'function' && String(n.props.testID ?? '').startsWith('hero.notice.provider'));
-    act(() => action[0].props.onPress());
+    const link = p.byId('hero.notice.provider.linkBack').find((n) => n.props.accessibilityRole === 'link' && typeof n.props.onPress === 'function');
+    expect(link).toBeDefined();
+    expect(link!.props.accessibilityLabel).toBe('GET SPOTIFY FREE');
+    expect(link!.props.style[1].minHeight).toBeGreaterThanOrEqual(48);
+    expect(p.byId('hero.notice.provider.linkBack.glyph').length).toBeGreaterThan(0);
+    expect(p.r.root.findAll((n) => n.props.accessibilityRole === 'button' && String(n.props.testID ?? '').startsWith('hero.notice.provider'))).toHaveLength(0);
+    act(() => link!.props.onPress());
     expect(p.playback.calls).toEqual(['openStoreListing']);
   });
 
@@ -208,6 +217,81 @@ describe('SessionPage', () => {
     const p = await mount({ taps: [{ x: 0.5, y: 0.5 }], grant: 'current' });
     act(() => p.r.root.findAll((n) => n.props.testID === 'hero.options' && typeof n.props.onPress === 'function')[0].props.onPress());
     expect(p.byId('p2.options.note').length).toBeGreaterThan(0);
+  });
+
+  it('the latest point node is labelled (E2E #95: it was empty on P2, P10 labels it)', async () => {
+    const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
+    const node = p.byId('hero.plate.bead.latest.a11y').find((n) => typeof n.type === 'string');
+    expect(node?.props.accessibilityLabel).toBe('Latest point');
+  });
+
+  describe('large type (B2 designer 078/088)', () => {
+    const setScale = (fontScale: number) => Dimensions.set({ window: { width: 360, height: 800, scale: 3, fontScale }, screen: { width: 360, height: 800, scale: 3, fontScale } });
+    afterEach(() => { act(() => setScale(1)); });
+
+    it('the field, the plate and the rim take the real font scale, not 1', async () => {
+      setScale(2);
+      const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
+      expect(p.field().layout.fontScale).toBe(2);
+      expect(p.r.root.findByType(Plate).props.fontScale).toBe(2);
+      expect(p.r.root.findByType(RimLabels).props.fontScale).toBe(2);
+    });
+
+    it('at 1.0 they still take 1', async () => {
+      setScale(1);
+      const p = await mount();
+      expect(p.field().layout.fontScale).toBe(1);
+      expect(p.r.root.findByType(Plate).props.fontScale).toBe(1);
+    });
+
+    it('the AI line scrolls inside a ceiling, and the quiet rect is its laid-out height', async () => {
+      setScale(2);
+      const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
+      const scroll = p.byId('hero.aiLine.scroll').find((n) => typeof (n.props.style as { maxHeight?: number } | undefined)?.maxHeight === 'number');
+      const ceiling = (scroll!.props.style as { maxHeight: number }).maxHeight;
+      expect(ceiling).toBeGreaterThanOrEqual(80);
+      const before = p.field().layout.quietRects[1].height;
+      act(() => { p.byId('hero.aiLine.box').find((n) => typeof n.props.onLayout === 'function')!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 312, height: ceiling - 4 } } }); });
+      expect(p.field().layout.quietRects[1].height).toBe(ceiling - 4);
+      expect(p.field().layout.quietRects[1].height).not.toBe(before);
+      act(() => { p.byId('hero.aiLine.box').find((n) => typeof n.props.onLayout === 'function')!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 312, height: ceiling + 500 } } }); });
+      expect(p.field().layout.quietRects[1].height).toBe(ceiling);
+    });
+  });
+
+  describe('a swipe over the plate is no tap (shared PlateTouch places a drag at its release; P10 E2E #87)', () => {
+    const at = (x: number, y: number) => ({ nativeEvent: { pageX: x, pageY: y } });
+    const watcher = (p: Awaited<ReturnType<typeof mount>>) => p.byId('p2.plateBox').flatMap((n) => n.findAll((m) => typeof m.props.onStartShouldSetResponderCapture === 'function'))[0];
+    const place = (p: Awaited<ReturnType<typeof mount>>) => act(() => p.r.root.findByType(PlateTouch).props.onPlace({ x: 0.2, y: 0.2 }));
+
+    it('a touch that stays inside the slop places, and the watcher never takes the touch', async () => {
+      const p = await mount();
+      const w = watcher(p);
+      expect(w.props.onStartShouldSetResponderCapture(at(100, 100))).toBe(false);
+      expect(w.props.onMoveShouldSetResponderCapture(at(103, 104))).toBe(false);
+      place(p);
+      expect(p.session.taps()).toHaveLength(1);
+    });
+
+    it('a touch that travelled past the slop places nothing; the next touch places again', async () => {
+      const p = await mount();
+      const w = watcher(p);
+      w.props.onStartShouldSetResponderCapture(at(100, 300));
+      expect(w.props.onMoveShouldSetResponderCapture(at(100, 200))).toBe(false);
+      place(p);
+      expect(p.session.taps()).toHaveLength(0);
+      w.props.onStartShouldSetResponderCapture(at(100, 300));
+      place(p);
+      expect(p.session.taps()).toHaveLength(1);
+    });
+  });
+
+  it('the Well grows with the label at large type: its box has a minHeight, never a fixed height (P10 lane finding)', async () => {
+    const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
+    const style = p.byId('hero.well').find((n) => typeof n.type === 'string')!.props.style as Array<Record<string, unknown>>;
+    const flat = Object.assign({}, ...style);
+    expect(flat.minHeight).toBeGreaterThan(0);
+    expect(flat.height).toBeUndefined();
   });
 
   it('declares its route: P2.session, a field tab, with its regulated keys derived', () => {

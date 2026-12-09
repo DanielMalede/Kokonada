@@ -73,7 +73,11 @@ describe('P1 · SystemStateHost', () => {
     const listeners = new Set<() => void>();
     const shell = fakeShell({ connection: { view: () => view, subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); }, reconnect: () => { shell.calls.reconnects += 1; } } });
     const tree = await mount(shell, { now: () => t });
+    // E2E #92: past the grace (1.4 s) but inside the first-connect window, a cold start shows nothing.
     t = 2000;
+    await act(async () => { for (const fn of listeners) fn(); });
+    expect(texts(tree)).not.toContain("Kokonada can't be reached right now.");
+    t = 9000;
     await act(async () => { for (const fn of listeners) fn(); });
     expect(texts(tree)).toContain('Kokonada can\'t be reached right now.');
     const retry = tree.root.find((n) => typeof n.props.onPress === 'function' && n.props.label === 'Try again');

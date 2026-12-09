@@ -1,6 +1,8 @@
 // MainTabs (B1 P1 charter §5): Session, Body and Archive. Lazy (a tab mounts on its first visit) and kept
 // mounted (a visited tab never unmounts, as v1's MB-032); back from a tab root exits (backBehavior none:
-// the root stack's default). Each tab's screen focus is "this tab is active and main itself is focused",
+// the root stack's default) — except that back on Body or Archive goes to Session first (the home tab), so a
+// back press never drops a person out of the app from a tab they only reached by tapping (test build E2E #93).
+// Each tab's screen focus is "this tab is active and main itself is focused",
 // so a running field stops on blur (§5 "Focus") and under a pushed screen.
 //
 // The tabs are drawn here rather than through @react-navigation/bottom-tabs: the chrome (ChromeHost) is
@@ -8,11 +10,14 @@
 // three keys.
 
 import React, { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
 import { useTokens } from '../../../design/v2/tokens/useTokens.ts';
 import type { PageRoute, ScreenFocusSource, TabName } from './contract.ts';
 import { ChromeHost, TAB_ORDER, createChromeRectsSource } from './ChromeHost.tsx';
 import { ScreenLayout, useDerivedFocus, type AnyScreen } from './screenLayout.tsx';
+
+/** Back from any other tab returns here; back from here exits (the root stack's default). */
+export const HOME_TAB: TabName = 'session';
 
 export interface MainTabsProps {
   /** The tabs routes, by tab. A tab with none shows the plain ground. */
@@ -33,6 +38,19 @@ export function MainTabs({ tabs, focus, onAvatar, linkNotice, onLinkDismiss, rec
   const asked = request?.tab;
   const nonce = request?.nonce;
   useEffect(() => { if (asked !== undefined) setActive(asked); }, [asked, nonce]);
+  // Hardware back. The handler is registered after the navigator's, so it is asked first; it takes the press only
+  // while main itself is focused (a pushed screen or a modal over main lets the navigator pop it) and only off the
+  // home tab. A sheet or a page's own handler registered later is asked before this one.
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  useEffect(() => {
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!focus.get() || activeRef.current === HOME_TAB) return false;
+      setActive(HOME_TAB);
+      return true;
+    });
+    return () => sub.remove();
+  }, [focus]);
   const visited = useRef(new Set<TabName>([initialTab]));
   visited.current.add(active);
   const field = tabs[active]?.route.field === true;

@@ -1,7 +1,7 @@
 import { checkAnswer, normaliseDigits, parseMonth, parseYear } from '../age/ageInput';
 import { monogram } from '../system/monogram';
 import { shouldShowPolicyNotice } from '../system/policyNotice';
-import { createConnectionDisplay, BANNER_GRACE_MS, BANNER_HOLD_MS } from '../system/connectionDisplay';
+import { createConnectionDisplay, BANNER_GRACE_MS, BANNER_HOLD_MS, INITIAL_CONNECT_GRACE_MS } from '../system/connectionDisplay';
 
 // P1's pure helpers: ageInput.ts (RA-44), monogram.ts (RA-23), policyNotice.ts (C10, RA-168) and
 // connectionDisplay.ts (§3 banner: grace 1400 ms, hold 1600 ms, DEC-087 values of §16).
@@ -96,6 +96,7 @@ describe('P1 · connectionDisplay (§3, P1-N A)', () => {
   it('a drop past the grace shows down, announced once; back up shows backOnline for the hold, then hides', () => {
     const c = clock();
     const d = createConnectionDisplay({ now: c.now });
+    d.next({ status: 'up' });
     d.next({ status: 'down', cause: 'refused', retryAfterMs: null });
     c.advance(BANNER_GRACE_MS);
     expect(d.next({ status: 'down', cause: 'refused', retryAfterMs: null })).toEqual({ banner: 'down', announce: 'down' });
@@ -109,6 +110,7 @@ describe('P1 · connectionDisplay (§3, P1-N A)', () => {
   it('connecting after a visible down shows reconnecting; backOnline only after a visible banner', () => {
     const c = clock();
     const d = createConnectionDisplay({ now: c.now });
+    d.next({ status: 'up' });
     d.next({ status: 'connecting' });
     c.advance(BANNER_GRACE_MS);
     expect(d.next({ status: 'connecting' }).banner).toBe('reconnecting');
@@ -121,6 +123,7 @@ describe('P1 · connectionDisplay (§3, P1-N A)', () => {
   it('the banner changes state at most once per hold', () => {
     const c = clock();
     const d = createConnectionDisplay({ now: c.now });
+    d.next({ status: 'up' });
     d.next({ status: 'down', cause: 'network', retryAfterMs: null });
     c.advance(BANNER_GRACE_MS);
     expect(d.next({ status: 'down', cause: 'network', retryAfterMs: null }).banner).toBe('down');
@@ -133,11 +136,51 @@ describe('P1 · connectionDisplay (§3, P1-N A)', () => {
   it('a failed retry goes back to down and is told as retryFailed', () => {
     const c = clock();
     const d = createConnectionDisplay({ now: c.now });
+    d.next({ status: 'up' });
     d.next({ status: 'down', cause: 'network', retryAfterMs: null });
     c.advance(BANNER_GRACE_MS);
     d.next({ status: 'down', cause: 'network', retryAfterMs: null });
     d.retried();
     c.advance(BANNER_HOLD_MS);
     expect(d.next({ status: 'down', cause: 'network', retryAfterMs: null })).toEqual({ banner: 'retryFailed', announce: 'retryFailed' });
+  });
+
+  // E2E #92: the socket is not connected for the first seconds of every cold start (production round trip), and the
+  // warm store starts 'disconnected'; the banner must not tell a connection that never had a chance.
+  it('the first connect gets its own grace: down and connecting show nothing until the window ends', () => {
+    const c = clock();
+    const d = createConnectionDisplay({ now: c.now });
+    expect(d.next({ status: 'down', cause: 'network', retryAfterMs: null }).banner).toBe('hidden');
+    c.advance(BANNER_GRACE_MS + 100);
+    expect(d.next({ status: 'down', cause: 'network', retryAfterMs: null })).toEqual({ banner: 'hidden', announce: null });
+    c.advance(INITIAL_CONNECT_GRACE_MS - BANNER_GRACE_MS - 200);
+    expect(d.next({ status: 'connecting' }).banner).toBe('hidden');
+    expect(d.next({ status: 'down', cause: 'network', retryAfterMs: null }).banner).toBe('hidden');
+  });
+
+  it('a first connect that fails past the window shows down once', () => {
+    const c = clock();
+    const d = createConnectionDisplay({ now: c.now });
+    d.next({ status: 'down', cause: 'network', retryAfterMs: null });
+    c.advance(INITIAL_CONNECT_GRACE_MS);
+    expect(d.next({ status: 'down', cause: 'network', retryAfterMs: null })).toEqual({ banner: 'down', announce: 'down' });
+  });
+
+  it('a first connect inside the window shows nothing at all, then up stays hidden (no "Connected again")', () => {
+    const c = clock();
+    const d = createConnectionDisplay({ now: c.now });
+    d.next({ status: 'down', cause: 'network', retryAfterMs: null });
+    c.advance(INITIAL_CONNECT_GRACE_MS - 1000);
+    expect(d.next({ status: 'up' })).toEqual({ banner: 'hidden', announce: null });
+  });
+
+  it('after the first connection a real drop uses the short grace, not the first-connect window', () => {
+    const c = clock();
+    const d = createConnectionDisplay({ now: c.now });
+    d.next({ status: 'up' });
+    c.advance(100);
+    d.next({ status: 'down', cause: 'network', retryAfterMs: null });
+    c.advance(BANNER_GRACE_MS);
+    expect(d.next({ status: 'down', cause: 'network', retryAfterMs: null }).banner).toBe('down');
   });
 });
