@@ -1,0 +1,160 @@
+'use strict';
+
+// BE-053 (CMP-139) — a revocation made on Spotify's side, found and erased. Spotify Developer Terms V.8
+// and Appendix A §5.c: what was derived from a Spotify account is deleted within 5 days of the user
+// ending the link, wherever they end it. The in-app Disconnect does it at once (spotifyErasure.js);
+// this daily run does it for a grant the user revoked in Spotify's own settings.
+//
+// One run, daily (workers/spotifyTokenHealth.worker.js):
+//   1. The health pass forces a token refresh for every linked, non-deleted user, in batches. The
+//      outcome is alive (a marker, if any, is cleared in the same write), marked (a 400 invalid_grant
+//      over the token the refresh started from: spotify.js sets spotifyRevocationSuspectedAt, first
+//      date kept), or transient (Spotify's side, the network, or an unreadable 4xx: no marker).
+//   2. The confirm: a marker at least CONFIRM_DAYS (≤ 3) old whose re-check in this run got
+//      invalid_grant again is confirmed — the Disconnect's own unlink write (compare-and-set on the
+//      token the re-check used, so a reconnect in between is skipped), then the Disconnect's purge.
+//      Every confirmed invalid_grant is purged, whatever the token's age (the owner, 2026-12-09, F0).
+//
+// Safeguards against mass deletion (DEC-100):
+//   • `client` class (invalid_client, unauthorized_client, invalid_request: OUR credentials or
+//     request) halts the run at the first one — no more refreshes, no ordinary confirm (breaker=open);
+//   • when open markers exceed max(BREAKER_MIN, ceil(BREAKER_RATIO × linked)), every confirm in the
+//     run is held (breaker=held) — a Spotify-side incident looks like a wave of invalid_grant.
+// The hold is BOUNDED (the owner, 2026-12-09, "until day 5, then delete"): a marker HOLD_MAX_DAYS
+// (≤ 4) or more old is confirmed in the run even when a breaker holds, the run halted before its
+// re-check, or its re-check failed transiently (`forced=`). Only a re-check that SUCCEEDS in the run
+// saves it (the marker is cleared). With a daily run, every erasure lands within 5 days of the mark.
+//
+// The log is one counts-only line (T1): no user id, email, token or Spotify content.
+
+const User = require('../../models/User');
+const spotify = require('../spotify');
+const { purgeSpotifyData, spotifyUnlinkFields } = require('./spotifyErasure');
+
+const DAY_MS = 24 * 3600 * 1000;
+
+function boundedDays(raw, fallback, max) {
+  const n = Number(raw);
+  if (raw === undefined || raw === '' || !Number.isFinite(n) || n < 0) return fallback;
+  return Math.min(n, max);
+}
+
+function _config() {
+  const confirmDays = boundedDays(process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS, 3, 3);
+  const holdMaxDays = Math.max(confirmDays, boundedDays(process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS, 4, 4));
+  const breakerMin = Number(process.env.SPOTIFY_REVOCATION_BREAKER_MIN) || 3;
+  const breakerRatio = Number(process.env.SPOTIFY_REVOCATION_BREAKER_RATIO) || 0.1;
+  const batch = Math.max(1, Math.floor(Number(process.env.SPOTIFY_TOKEN_HEALTH_BATCH) || 100));
+  return { confirmDays, holdMaxDays, breakerMin, breakerRatio, batch };
+}
+
+const LINKED = Object.freeze({ 'spotifyToken.blob': { $exists: true, $ne: null }, deletedAt: null });
+
+// One refresh; its outcome class. `client` halts the run; nothing here deletes.
+async function recheck(user) {
+  try {
+    await spotify.refreshStoredToken(user);
+    return 'alive';
+  } catch (err) {
+    if (err?.code === 'spotify_not_connected') return 'gone';
+    if (err?.code === 'reconnect_required') {
+      if (err.reason === 'revoked') return 'revoked';
+      if (err.reason === 'client') return 'client';
+      return 'transient'; // `unknown`: an unreadable 400/401 is never a revocation
+    }
+    if (err?.response || err?.isAxiosError || err?.code === 'ECONNRESET' || err?.code === 'ECONNABORTED') return 'transient';
+    throw err; // our own fault (a database error): counted as a failure by the caller
+  }
+}
+
+// The confirm: the Disconnect's unlink write over the token the re-check saw, then its purge.
+// Returns 'confirmed' | 'skipped' (a reconnect won) | 'failed' (unlinked; the erasure stays owed and
+// the daily sessionTrim sweep finishes it).
+async function confirm(userId, blob, now) {
+  const res = await User.updateOne(
+    { _id: userId, 'spotifyToken.blob': blob, spotifyRevocationSuspectedAt: { $ne: null } },
+    { $set: spotifyUnlinkFields(new Date(now)) },
+  );
+  if (res?.matchedCount !== 1) return 'skipped';
+  try {
+    await purgeSpotifyData(userId);
+    return 'confirmed';
+  } catch {
+    return 'failed'; // purgeSpotifyData logged which steps failed, by name
+  }
+}
+
+async function runTokenHealth({ now = Date.now() } = {}) {
+  const cfg = _config();
+  const counts = { checked: 0, alive: 0, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0, breaker: 'closed', failures: 0 };
+  const recheckedAs = new Map(); // id → outcome in this run
+
+  // 1. The health pass.
+  let lastId = null;
+  let more = true;
+  while (more && counts.breaker !== 'open') {
+    const page = await User.find(lastId ? { ...LINKED, _id: { $gt: lastId } } : LINKED).sort({ _id: 1 }).limit(cfg.batch);
+    more = page.length === cfg.batch;
+    for (const user of page) {
+      lastId = user._id;
+      const hadMarker = user.spotifyRevocationSuspectedAt;
+      counts.checked += 1;
+      let outcome;
+      try {
+        outcome = await recheck(user);
+      } catch {
+        counts.failures += 1;
+        continue;
+      }
+      recheckedAs.set(String(user._id), outcome);
+      if (outcome === 'client') {
+        counts.breaker = 'open'; // our credentials: stop every refresh and ordinary confirm in this run
+        break;
+      }
+      if (outcome === 'alive') {
+        counts.alive += 1;
+        if (hadMarker) counts.cleared += 1;
+      } else if (outcome === 'transient') {
+        counts.transient += 1;
+      }
+    }
+  }
+
+  // 2. The confirm, over every marker old enough, as the store has them now.
+  const confirmCutoff = new Date(now - cfg.confirmDays * DAY_MS);
+  const holdCutoff = new Date(now - cfg.holdMaxDays * DAY_MS);
+  const linked = await User.countDocuments(LINKED);
+  const open = await User.countDocuments({ ...LINKED, spotifyRevocationSuspectedAt: { $ne: null } });
+  if (counts.breaker !== 'open' && open > Math.max(cfg.breakerMin, Math.ceil(cfg.breakerRatio * linked))) counts.breaker = 'held';
+
+  const markedNow = await User.find({ ...LINKED, spotifyRevocationSuspectedAt: { $ne: null } })
+    .select('_id spotifyToken.blob spotifyRevocationSuspectedAt').lean();
+  for (const m of markedNow) {
+    const id = String(m._id);
+    const outcome = recheckedAs.get(id);
+    const due = m.spotifyRevocationSuspectedAt <= confirmCutoff;
+    if (!due) {
+      if (outcome === 'revoked') counts.marked += 1;
+      continue;
+    }
+    const pastBound = m.spotifyRevocationSuspectedAt <= holdCutoff;
+    const ordinary = outcome === 'revoked' && counts.breaker === 'closed';
+    if (!ordinary && !pastBound) {
+      if (outcome === 'revoked' || outcome === undefined) counts.held += 1;
+      counts.overdue += 1;
+      continue;
+    }
+    const result = await confirm(m._id, m.spotifyToken.blob, now).catch(() => 'failed');
+    if (result === 'confirmed') {
+      counts.confirmed += 1;
+      if (!ordinary) counts.forced += 1;
+    } else if (result === 'failed') {
+      counts.failures += 1;
+    }
+  }
+
+  console.log(`[spotifyRevocation] ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  return counts;
+}
+
+module.exports = { runTokenHealth, _config };

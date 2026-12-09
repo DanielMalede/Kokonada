@@ -33,7 +33,7 @@ const { isCurrentGrant, denialReason } = require('../services/privacy/healthCons
 // Per-provider GDPR erasure — the LIVE disconnect route reuses this (clears credentials AND
 // purges the provider's biometric/medical footprint AND best-effort deregisters). (T3.2)
 const { eraseWearableProvider } = require('../services/privacy/wearableErasure');
-const { purgeSpotifyData } = require('../services/privacy/spotifyErasure');
+const { purgeSpotifyData, spotifyUnlinkFields } = require('../services/privacy/spotifyErasure');
 const { getRedis } = require('../config/redis');
 const { YOUTUBE_CONNECT_ENABLED } = require('../config/youtubeSeal');
 
@@ -196,11 +196,8 @@ exports.spotifyCallback = async (req, res) => {
 exports.spotifyDisconnect = async (req, res, next) => {
   try {
     const userId = req.user._id;
-    req.user.musicProvider = null;
-    req.user.spotifyToken = null;
-    req.user.spotifyScopes = '';
-    req.user.spotifySessionPlaylistId = null;
-    req.user.spotifyErasurePendingAt = new Date();
+    // The same unlink write a confirmed revocation makes (BE-053), so both end in the same state.
+    Object.assign(req.user, spotifyUnlinkFields());
     await req.user.save();
     await purgeSpotifyData(userId);
     res.json({ message: 'Spotify disconnected' });

@@ -34,6 +34,21 @@ const SWEEP_BATCH = () => Number(process.env.SPOTIFY_ERASURE_SWEEP_BATCH) || 200
 // artist IDs.
 const SPOTIFY_DERIVED_PROFILE = Object.freeze({ $or: [{ 'library.provider': 'spotify' }, { 'knownArtistIds.0': { $exists: true } }] });
 
+// The unlink write, shared by the in-app Disconnect (integrationsController.spotifyDisconnect) and a
+// confirmed revocation (services/privacy/spotifyRevocation.js), so both end in the same User state: the
+// token, scopes, provider and session playlist go, the owed erasure is recorded in the same write, and
+// a revocation marker has nothing left to watch.
+function spotifyUnlinkFields(now = new Date()) {
+  return {
+    musicProvider: null,
+    spotifyToken: null,
+    spotifyScopes: '',
+    spotifySessionPlaylistId: null,
+    spotifyErasurePendingAt: now,
+    spotifyRevocationSuspectedAt: null,
+  };
+}
+
 async function purgeSpotifyData(userId, { profile = 'whole' } = {}) {
   const profileFilter = profile === 'spotify-derived' ? { userId, ...SPOTIFY_DERIVED_PROFILE } : { userId };
   const steps = [
@@ -105,4 +120,4 @@ async function sweepOwedSpotifyErasures() {
   return { count: erased, failed };
 }
 
-module.exports = { purgeSpotifyData, sweepOwedSpotifyErasures };
+module.exports = { purgeSpotifyData, sweepOwedSpotifyErasures, spotifyUnlinkFields };
