@@ -120,3 +120,47 @@ it.each([
   await expect(spotify.getValidToken(await User.findById(id))).rejects.toBeTruthy();
   expect((await User.findById(id).lean()).spotifyRevocationSuspectedAt).toBeNull();
 });
+
+// BE-053 F6 — a compare-and-set write that throws is retried in memory with the token Spotify just
+// issued (two more tries, short backoff), so a rotated refresh token is not lost to one failed write
+// (losing it turns the next refresh into an invalid_grant, a false revocation marker).
+describe('a token write that throws is retried', () => {
+  beforeEach(() => spotify._setTokenWriteBackoff([1, 1]));
+  afterEach(() => spotify._setTokenWriteBackoff());
+
+  const networkErr = () => Object.assign(new Error('x'), { name: 'MongoNetworkError' });
+
+  it('a thrown write followed by a success stores the rotated token, and logs the retry as a count only', async () => {
+    const id = await linkedUser();
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    axios.post.mockResolvedValueOnce(tokenAnswer('at-rot', 'rt-rot'));
+    const spy = jest.spyOn(User, 'updateOne').mockRejectedValueOnce(networkErr());
+
+    await expect(spotify.getValidToken(await User.findById(id))).resolves.toBe('at-rot');
+
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1]).toEqual(spy.mock.calls[0]); // the same write, with the same refreshed token
+    spy.mockRestore();
+    const stored = await User.findById(id);
+    expect(stored.getToken('spotifyToken')).toMatchObject({ accessToken: 'at-rot', refreshToken: 'rt-rot' });
+    const lines = warn.mock.calls.map((c) => c.map((a) => (typeof a === 'string' ? a : JSON.stringify(a))).join(' '));
+    expect(lines).toEqual([expect.stringMatching(/^\[spotify\] token write retried: attempts=2 stored=true$/)]);
+    expect(lines.join('\n')).not.toMatch(/[0-9a-f]{24}|rt-rot|at-rot/);
+  });
+
+  it('a write that keeps failing rethrows after the retries and leaves the stored token as it was', async () => {
+    const id = await linkedUser();
+    const before = (await User.findById(id).lean()).spotifyToken.blob;
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    axios.post.mockResolvedValueOnce(tokenAnswer('at-rot', 'rt-rot'));
+    const spy = jest.spyOn(User, 'updateOne').mockRejectedValue(networkErr());
+    const doc = await User.findById(id);
+
+    await expect(spotify.getValidToken(doc)).rejects.toMatchObject({ name: 'MongoNetworkError' });
+
+    expect(spy).toHaveBeenCalledTimes(3);
+    spy.mockRestore();
+    expect(doc.spotifyToken.blob).toBe(before);
+    expect((await User.findById(id).lean()).spotifyToken.blob).toBe(before);
+  });
+});

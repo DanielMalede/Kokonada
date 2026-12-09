@@ -160,6 +160,14 @@ async function refreshAccessToken(refreshToken) {
 
 const notConnected = () => Object.assign(new Error('Spotify not connected'), { statusCode: 400, code: 'spotify_not_connected' });
 
+// BE-053 F6: the backoff before each retry of a token write that threw (two retries). Spotify may
+// rotate the refresh token on every refresh and retire the old one, so dropping the token it has just
+// issued over ONE failed write turns the next refresh into an invalid_grant — a false revocation marker.
+const DEFAULT_TOKEN_WRITE_BACKOFF_MS = Object.freeze([100, 400]);
+let tokenWriteBackoffMs = DEFAULT_TOKEN_WRITE_BACKOFF_MS;
+function _setTokenWriteBackoff(ms = DEFAULT_TOKEN_WRITE_BACKOFF_MS) { tokenWriteBackoffMs = ms; }
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
 // HX-2 H1/N3 — store a refreshed token ONLY over the token the refresh started from. The user doc
 // a caller holds may have been read before a disconnect (a generation in flight); saving it would
 // write the token back after the disconnect deleted it, and the daily sweep would then take the
@@ -171,20 +179,32 @@ const notConnected = () => Object.assign(new Error('Spotify not connected'), { s
 async function persistRefreshedToken(user, priorBlob, refreshed) {
   if (!priorBlob) throw notConnected();
   user.setToken('spotifyToken', refreshed);
+  // BE-053: a refresh that worked proves the grant is alive, so it clears a revocation marker in
+  // the same write. The write is the same on every try: the refreshed token, over the prior blob.
+  const write = () => User.updateOne(
+    { _id: user._id, 'spotifyToken.blob': priorBlob },
+    { $set: { spotifyToken: { blob: user.spotifyToken.blob }, spotifyRevocationSuspectedAt: null } },
+  );
   let res;
-  try {
-    // BE-053: a refresh that worked proves the grant is alive, so it clears a revocation marker in
-    // the same write.
-    res = await User.updateOne(
-      { _id: user._id, 'spotifyToken.blob': priorBlob },
-      { $set: { spotifyToken: { blob: user.spotifyToken.blob }, spotifyRevocationSuspectedAt: null } },
-    );
-  } catch (err) {
-    // The write failed: put the doc back as it was read, so a later save cannot store this token.
-    user.spotifyToken = { blob: priorBlob };
-    user.unmarkModified?.('spotifyToken');
-    throw err;
+  let attempts = 0;
+  for (;;) {
+    attempts += 1;
+    try {
+      res = await write();
+      break;
+    } catch (err) {
+      if (attempts <= tokenWriteBackoffMs.length) {
+        await sleep(tokenWriteBackoffMs[attempts - 1]);
+        continue;
+      }
+      console.warn(`[spotify] token write retried: attempts=${attempts} stored=false`);
+      // Every try failed: put the doc back as it was read, so a later save cannot store this token.
+      user.spotifyToken = { blob: priorBlob };
+      user.unmarkModified?.('spotifyToken');
+      throw err;
+    }
   }
+  if (attempts > 1) console.warn(`[spotify] token write retried: attempts=${attempts} stored=true`);
   if (res?.matchedCount === 1) {
     user.unmarkModified?.('spotifyToken');
     return refreshed.accessToken;
@@ -834,7 +854,7 @@ async function areTracksSaved(accessToken, ids) {
 
 module.exports = {
   getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, classifyRefreshError,
-  refreshStoredToken,
+  refreshStoredToken, _setTokenWriteBackoff,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
   artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
