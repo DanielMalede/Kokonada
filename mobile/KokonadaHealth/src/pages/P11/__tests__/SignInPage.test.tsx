@@ -497,12 +497,12 @@ describe('P11 · the identity block and the first layer (screens 156-158)', () =
     const v = mount(createFakeSignInPort({ now }), {}, DRAFT);
     const contact = v.r.root.findByProps({ testID: 'p11.who.contact' });
     expect(contact.type).toBe(View);
-    const inner = contact.findAll((n) => typeof n.type === 'string' && n.type === 'Text' && n.props.selectable === true);
+    const inner = contact.findAll((n) => (n.type as unknown) === 'Text' && n.props.selectable === true);
     expect(inner.length).toBeGreaterThan(0);
     expect(contact.findByProps({ selectable: true }).props.children).toBe('privacy@kokonada.com');
     // the address is not left in the running text
     const who = v.r.root.findByProps({ testID: 'p11.signIn.notice.firstLayer.who' });
-    const running = who.findAll((n) => typeof n.type === 'string' && n.type === 'Text').flatMap((n) => [n.props.children].flat()).filter((c) => typeof c === 'string');
+    const running = who.findAll((n) => (n.type as unknown) === 'Text').flatMap((n) => [n.props.children].flat()).filter((c) => typeof c === 'string');
     expect(running.some((c) => (c as string).includes('privacy@kokonada.com') && (c as string).length > 'privacy@kokonada.com'.length)).toBe(false);
     v.unmount();
   });
