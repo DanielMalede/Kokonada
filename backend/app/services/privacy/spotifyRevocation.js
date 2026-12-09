@@ -42,6 +42,7 @@ const mongoose = require('mongoose');
 const User = require('../../models/User');
 const spotify = require('../spotify');
 const { getRedis } = require('../../config/redis');
+const { captureMessage } = require('../../config/sentry');
 const { purgeSpotifyData, spotifyUnlinkFields } = require('./spotifyErasure');
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -97,8 +98,11 @@ function _config() {
   };
   const breakerMin = setting(process.env.SPOTIFY_REVOCATION_BREAKER_MIN, (n) => n >= 1 && n <= 3, 3);
   const breakerRatio = setting(process.env.SPOTIFY_REVOCATION_BREAKER_RATIO, (n) => n > 0 && n <= 0.1, 0.1);
+  // BE-378: the marked phase's total Retry-After wait, in minutes, [1, 60] (default 45), so the run stays
+  // well inside the 2-hour grace however many marked accounts a rate limit meets.
+  const markedWaitMin = setting(process.env.SPOTIFY_REVOCATION_MARKED_WAIT_MIN, (n) => n >= 1 && n <= 60, 45);
   const batch = Math.max(1, Math.floor(Number(process.env.SPOTIFY_TOKEN_HEALTH_BATCH) || 100));
-  return { confirmDays, holdMaxDays, breakerMin, breakerRatio, batch, clamped };
+  return { confirmDays, holdMaxDays, breakerMin, breakerRatio, markedWaitBudgetMs: markedWaitMin * 60_000, batch, clamped };
 }
 
 const LINKED = Object.freeze({ 'spotifyToken.blob': { $exists: true, $ne: null }, deletedAt: null });
@@ -106,8 +110,10 @@ const LINKED = Object.freeze({ 'spotifyToken.blob': { $exists: true, $ne: null }
 // RA-3 / RA-10: Spotify's rate limit. Every 429 waits for its Retry-After (capped; tests shorten the cap)
 // plus a little jitter before the next request, and the same account is retried once. Five 429s in a row
 // stop the GENERAL pass only (`ratelimited=` counts the 429 answers). The marked phase never stops on a
-// streak and keeps every wait, so a rate limit can delay a mark's re-check by one retry but never stretch
-// its erasure past the bound, nor make the run hammer Spotify.
+// streak and keeps every wait up to its total budget (BE-378: SPOTIFY_REVOCATION_MARKED_WAIT_MIN; then one
+// request per account, no wait, no retry), so a rate limit can delay a mark's re-check by one retry but
+// never stretch its erasure past the bound, nor the run past the grace. Tests shorten the cap, and the
+// marked phase's budget (`markedBudgetMs`), through this seam.
 const DEFAULT_RATE_LIMIT_WAIT = Object.freeze({ capMs: 60_000, jitterMs: 250 });
 let rateLimitWait = DEFAULT_RATE_LIMIT_WAIT;
 function _setRateLimitWait(opts = DEFAULT_RATE_LIMIT_WAIT) { rateLimitWait = { ...DEFAULT_RATE_LIMIT_WAIT, ...opts }; }
@@ -138,21 +144,35 @@ async function refreshOnce(user, markAt) {
   }
 }
 
+// BE-378: a wait is taken from the marked phase's budget (`budget`; the general pass has none). A wait
+// the budget can no longer cover is not taken, and the budget is spent for the rest of the phase.
+function takeWait(budget, ms) {
+  if (!budget) return true;
+  if (!budget.spent && ms <= budget.leftMs) { budget.leftMs -= ms; return true; }
+  budget.spent = true;
+  budget.leftMs = 0;
+  return false;
+}
+
 // A re-check with the one paced retry after a 429. `streak` counts 429 answers in a row.
 // `stopOnStreak` (the general pass only): at the fifth 429 in a row, return at once — the pass stops.
-async function recheck(user, counts, streak, { stopOnStreak, markAt }) {
+// `budget` (the marked phase only, BE-378): once spent, a 429 is answered with neither its wait nor the
+// retry — the outcome stays `transient`, so what the confirm decides (held inside the bound, forced past
+// it) is exactly what a 429 after its retry gets. Only the wait is skipped, never the decision.
+async function recheck(user, counts, streak, { stopOnStreak, markAt, budget }) {
   const stopping = () => stopOnStreak && streak.n >= RATE_LIMIT_STOP_AFTER;
   let r = await refreshOnce(user, markAt);
   if (r.waitMs === undefined) { streak.n = 0; return r; }
   counts.ratelimited += 1;
   streak.n += 1;
   if (stopping()) return r;
+  if (!takeWait(budget, r.waitMs)) return r;
   await sleep(r.waitMs);
   r = await refreshOnce(user, markAt);
   if (r.waitMs === undefined) { streak.n = 0; return r; }
   counts.ratelimited += 1;
   streak.n += 1;
-  if (!stopping()) await sleep(r.waitMs); // every 429 is paced before the next request
+  if (!stopping() && takeWait(budget, r.waitMs)) await sleep(r.waitMs); // every 429 is paced before the next request
   return r;
 }
 
@@ -260,6 +280,34 @@ async function generalPass({ cfg, counts, markAt, seen }) {
   if (answered) await writeCursor(answered);
 }
 
+// OPS-703 (SEC365-2; the owner's ruling of 2026-12-09): a run whose line needs a person sends ONE Sentry
+// event, titled RUN_ALERT_TITLE — on breaker=held or breaker=open, forced above 0, graceExceeded=1 or
+// config=clamped. Level error when an erasure was forced while the breaker held or was open (a possible
+// mass wipe: a wrong-app credential answers invalid_grant for everyone), warning otherwise. Counts, flags
+// and the duration only (T1). A no-op when Sentry is not configured.
+const RUN_ALERT_TITLE = '[spotifyRevocation] run needs attention';
+function reportRun(counts, { durationMs, graceExceeded, clamped, waitBudgetSpent }) {
+  const breakerEngaged = counts.breaker === 'held' || counts.breaker === 'open';
+  const forced = counts.forced > 0;
+  if (!breakerEngaged && !forced && !graceExceeded && !clamped) return;
+  const level = forced && breakerEngaged ? 'error' : 'warning';
+  const yes = (b) => (b ? 'yes' : 'no');
+  captureMessage(RUN_ALERT_TITLE, {
+    level,
+    fingerprint: ['spotify-token-health', level],
+    tags: {
+      job: 'spotify-token-health',
+      breaker: counts.breaker,
+      forced: yes(forced),
+      forcedWhileBreaker: yes(level === 'error'),
+      graceExceeded: yes(graceExceeded),
+      configClamped: yes(clamped),
+      waitBudgetSpent: yes(waitBudgetSpent),
+    },
+    extra: { ...counts, durationMs },
+  });
+}
+
 async function runTokenHealth({ now = Date.now() } = {}) {
   const startedAt = _clock.now();
   // RA-11: a mark this run makes is stamped with the run's start, the clock both cutoffs use.
@@ -277,12 +325,13 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   const markedUsers = await User.find({ ...LINKED, spotifyRevocationSuspectedAt: { $ne: null } }).sort({ _id: 1 });
   const pending = []; // { user, outcome } still marked after its re-check
   const markedStreak = { n: 0 };
+  const budget = { leftMs: rateLimitWait.markedBudgetMs ?? cfg.markedWaitBudgetMs, spent: false };
   for (const user of markedUsers) {
     if (counts.breaker === 'open') { pending.push({ user, outcome: undefined }); continue; }
     counts.checked += 1;
     let r;
     try {
-      r = await recheck(user, counts, markedStreak, { stopOnStreak: false, markAt });
+      r = await recheck(user, counts, markedStreak, { stopOnStreak: false, markAt, budget });
     } catch {
       counts.recheckErrors += 1; // RA-7: our side failed mid-refresh; nothing was erased
       pending.push({ user, outcome: 'error' });
@@ -336,10 +385,13 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   const durationMs = _clock.now() - startedAt;
   fields.push(`durationMs=${durationMs}`);
   // RA-11: a run longer than the grace breaks the grace's assumption for in-app marks; say so.
-  if (durationMs > REVOCATION_DAY_GRACE_MS) fields.push('graceExceeded=1');
+  const graceExceeded = durationMs > REVOCATION_DAY_GRACE_MS;
+  if (graceExceeded) fields.push('graceExceeded=1');
+  if (budget.spent) fields.push('waitBudget=spent'); // BE-378: the marked phase ran out of wait budget
   if (cfg.clamped) fields.push('config=clamped');
   console.log(`[spotifyRevocation] ${fields.join(' ')}`);
+  reportRun(counts, { durationMs, graceExceeded, clamped: cfg.clamped, waitBudgetSpent: budget.spent });
   return counts;
 }
 
-module.exports = { runTokenHealth, _config, REVOCATION_DAY_GRACE_MS, _setRateLimitWait, _clock };
+module.exports = { runTokenHealth, RUN_ALERT_TITLE, _config, REVOCATION_DAY_GRACE_MS, _setRateLimitWait, _clock };

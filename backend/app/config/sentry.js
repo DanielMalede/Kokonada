@@ -194,4 +194,20 @@ function captureException(err, context) {
   }
 }
 
-module.exports = { initSentry, getSentry, captureException, scrubEvent, dropConsoleBreadcrumb };
+/**
+ * Send a message event (OPS-703: a scheduled run whose counts need a person). A NO-OP when Sentry isn't
+ * configured, and never throws. The event goes through the same beforeSend scrubbing as every error;
+ * callers pass counts and flags only (T1: no user id, email, token or provider answer).
+ * @param {string} message a fixed title (the alert rule matches it)
+ * @param {{ level?: string, tags?: Record<string, string>, extra?: Record<string, unknown>, fingerprint?: string[] }} [context]
+ */
+function captureMessage(message, { level = 'warning', tags, extra, fingerprint } = {}) {
+  if (!Sentry) return;
+  try {
+    Sentry.captureMessage(String(message), { level, tags, extra, fingerprint });
+  } catch {
+    /* swallow — a failing monitor must not cascade */
+  }
+}
+
+module.exports = { initSentry, getSentry, captureException, captureMessage, scrubEvent, dropConsoleBreadcrumb };
