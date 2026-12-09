@@ -135,7 +135,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `fix/be053-spotify-revocation-v2`
 - paths: `backend/app/services/spotify.js`, `backend/app/models/User.js`, `backend/app/services/privacy/spotifyErasure.js`, `backend/app/services/privacy/spotifyRevocation.js`, `backend/app/controllers/integrationsController.js`, `backend/app/queues/definitions.js`, `backend/app/workers/index.js`, `backend/app/workers/spotifyTokenHealth.worker.js`, `backend/app/index.js`, `backend/.env.example`, `docs/PRIVACY_DECLARATIONS.md`, `backend/tests/spotifyRevocation*.test.js`, `backend/tests/spotifyTokenHealth.worker.test.js`, `backend/tests/spotifyReconnectSettle.integration.test.js`, `backend/tests/spotifyRefreshNoPurge.integration.test.js`, `backend/tests/spotifyService.test.js`, `backend/tests/queues.test.js`, `backend/tests/spotifyRefreshAfterDisconnect.integration.test.js`, `backend/tests/spotifyStatus*.test.js`, `backend/tests/integrationsController.test.js`, `backend/tests/youtubeDeclarations.test.js`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #365
 - started: 2026-12-09
 
 ### M09
