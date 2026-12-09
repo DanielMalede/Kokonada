@@ -81,7 +81,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `fix/spotify-revocation-hardening`
 - paths: `backend/app/services/privacy/spotifyRevocation.js`, `backend/app/workers/spotifyTokenHealth.worker.js`, `backend/app/index.js`, `backend/app/controllers/integrationsController.js`, `backend/app/config/sentry.js`, `backend/.env.example`, `backend/tests/spotifyRevocation*.test.js`, `backend/tests/spotifyTokenHealth*.test.js`, `backend/tests/spotifyCallbackLog*.test.js`, `backend/tests/integrationsController.test.js`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #366
 - started: 2026-12-09
 
 ### M03
