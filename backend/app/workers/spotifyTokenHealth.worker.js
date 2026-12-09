@@ -37,23 +37,35 @@ function cronParser() {
 }
 
 // True when no gap between two consecutive fires is longer than a day, over CHECK_SPAN_MS. Walks a day
-// at a time: from a fire f, the LAST fire at or before f + 1 day must come after f. Read in UTC (no
-// daylight-saving hour). Throws on an unreadable pattern.
+// at a time: from a fire f, the LAST fire at or before f + MAX_GAP_MS must come after f. Read in the
+// PROCESS zone, as BullMQ reads the repeatable (app/queues/queue.js passes no `utc` or `tz`; the audit's
+// RA-4 at c0a5882): a daylight-saving change there moves a daily fire by an hour, so the longest gap
+// allowed is a day and an hour. Throws on an unreadable pattern.
+const MAX_GAP_MS = DAY_MS + 3600 * 1000;
 function firesDaily(pattern) {
   const { parseExpression } = cronParser();
-  const at = (date, step) => parseExpression(pattern, { utc: true, currentDate: new Date(date) })[step]().getTime();
+  const at = (date, step) => parseExpression(pattern, { currentDate: new Date(date) })[step]().getTime();
   let fire = at(CHECK_FROM - 1, 'next');
-  if (fire - CHECK_FROM > DAY_MS) return false;
+  if (fire - CHECK_FROM > MAX_GAP_MS) return false;
   while (fire < CHECK_FROM + CHECK_SPAN_MS) {
-    const last = at(fire + DAY_MS + 1, 'prev');
+    const last = at(fire + MAX_GAP_MS + 1, 'prev');
     if (last <= fire) return false;
     fire = last;
   }
   return true;
 }
 
-// Only a value shaped like a cron pattern is quoted in the line; anything else is never echoed.
-const CRON_SHAPE = /^[0-9*/,\-? A-Za-z#]{1,64}$/;
+// Only a value shaped like a cron pattern is quoted in the line: 5 or 6 whitespace-separated fields, each
+// made of numbers, `*`, `?`, `L`/`W`, three-letter month or day names and the separators `, - / #`
+// (RA-5 at c0a5882). Anything else — a credential pasted into the variable — is never echoed.
+const NAME = '(?:JAN|FEB|MAR|APR|MAY|JUN|JUL|AUG|SEP|OCT|NOV|DEC|SUN|MON|TUE|WED|THU|FRI|SAT)';
+const ATOM = `(?:\\*|\\?|L|LW|\\d{1,2}[LW]?|${NAME})`;
+const PART = `${ATOM}(?:[-/#](?:\\d{1,2}|${NAME}))?`;
+const CRON_FIELD = new RegExp(`^${PART}(?:,${PART})*$`, 'i');
+function cronShaped(pattern) {
+  const fields = pattern.split(/\s+/);
+  return pattern.length <= 100 && (fields.length === 5 || fields.length === 6) && fields.every((f) => CRON_FIELD.test(f));
+}
 
 function tokenHealthCron(raw) {
   if (raw === undefined || raw === null || String(raw).trim() === '') return DEFAULT_TOKEN_HEALTH_CRON;
@@ -65,7 +77,7 @@ function tokenHealthCron(raw) {
     daily = false;
   }
   if (daily) return pattern;
-  const shown = CRON_SHAPE.test(pattern) ? `"${pattern}"` : '(a value not shaped like a cron pattern)';
+  const shown = cronShaped(pattern) ? `"${pattern}"` : '(a value not shaped like a cron pattern)';
   console.warn(`[spotifyTokenHealth] SPOTIFY_TOKEN_HEALTH_CRON ${shown} fires less often than once a day or cannot be read; using "${DEFAULT_TOKEN_HEALTH_CRON}"`);
   return DEFAULT_TOKEN_HEALTH_CRON;
 }
