@@ -21,7 +21,7 @@ import { useSystemInsets } from '../../../design/v2/insets/systemInsets.ts';
 import { useMotionPolicy } from '../../../design/v2/motion/useMotionPolicy.ts';
 import { useTokens } from '../../../design/v2/tokens/useTokens.ts';
 import { useAboutPorts, type AboutNavigation } from '../AboutPage.tsx';
-import { buildLicenceSections, scriptOf, type LicenceRow } from '../aboutModel.ts';
+import { buildLicenceSections, licenceParagraphs, scriptOf, type LicenceRow } from '../aboutModel.ts';
 import { NATIVE_NOTICES } from './nativeNotices.ts';
 import { FONT_NOTICES, LICENCE_TEMPLATES, NOTICE_TEXTS, PACKAGE_NOTICES } from './notices.generated.ts';
 
@@ -108,7 +108,7 @@ export function LicencesView({ navigation }: LicencesViewProps) {
       />
       <Sheet visible={visible} onClose={() => setVisible(false)} onClosed={() => setOpen(null)} tier={tier} topInset={insets.top} bottomInset={insets.bottom} testID="licences.sheet">
         {open !== null && (
-          <ScrollView testID="licences.sheet.scroll" contentContainerStyle={{ padding: gutter }}>
+          <ScrollView testID="licences.sheet.scroll">
             <View style={styles.sheetHead}>
               <View style={styles.fill}>
                 <Heading script="latin" focusOnMount testID="licences.sheet.title">
@@ -123,11 +123,13 @@ export function LicencesView({ navigation }: LicencesViewProps) {
                   {line}
                 </Text>
               ))}
-              <View style={{ marginTop: sp['5'] }}>
-                <Text role="legal" script="latin" selectable testID="licences.sheet.text">
-                  {open.text}
-                </Text>
-              </View>
+              {licenceParagraphs(open.text, open.copyright).map((paragraph, i) => (
+                <View key={i} style={{ marginTop: i === 0 ? sp['5'] : sp['4'] }}>
+                  <Text role="legal" script="latin" selectable testID={`licences.sheet.text.${i}`}>
+                    {paragraph}
+                  </Text>
+                </View>
+              ))}
             </View>
           </ScrollView>
         )}

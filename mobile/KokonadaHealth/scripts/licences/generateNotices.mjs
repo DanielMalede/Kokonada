@@ -3,7 +3,7 @@
 //   node scripts/licences/generateNotices.mjs                      write src/pages/P14/licences/notices.generated.ts
 //   node scripts/licences/generateNotices.mjs --check              exit 1 when the committed file is not the output
 //   node scripts/licences/generateNotices.mjs --sources <map.json> narrow to the packages a release bundle's source
-//                                                                  map lists in its `sources` (the cutover's input)
+//                                                                  map lists (`sources`, or Metro's indexed `sections`)
 //   node scripts/licences/generateNotices.mjs --root <dir>         another app root
 //
 // What it reads: package-lock.json's production closure (every `node_modules/…` entry that is not dev, not a linked
@@ -172,6 +172,25 @@ function fromTemplate(licence, holder) {
   return licence === 'Apache-2.0' ? `Copyright ${holder}\n\n${template}` : template.replace('{holder}', holder);
 }
 
+/**
+ * The source paths a bundle's source map lists. A plain map carries a top-level `sources`; Metro writes an indexed map
+ * (`sections`, each with its own `map.sources`). A map with neither, or one that lists nothing, is refused: reading an
+ * absent list as "no narrowing" silently kept every package (ROWS_OWED #81).
+ *
+ * @param {unknown} map
+ * @returns {string[]}
+ */
+export function sourcesOfMap(map) {
+  const m = map !== null && typeof map === 'object' ? /** @type {Record<string, any>} */ (map) : {};
+  let sources;
+  if (Array.isArray(m.sources)) sources = m.sources;
+  else if (Array.isArray(m.sections)) sources = m.sections.flatMap((s) => (s && s.map && Array.isArray(s.map.sources) ? s.map.sources : []));
+  else throw new Error('generateNotices: the source map has neither a `sources` list nor indexed `sections`');
+  sources = sources.filter((x) => typeof x === 'string');
+  if (sources.length === 0) throw new Error('generateNotices: the source map lists no sources');
+  return sources;
+}
+
 /** True when the lock key's package directory appears in a source path of the bundle's source map. */
 function inSources(key, sources) {
   const needle = `${key}/`;
@@ -330,7 +349,13 @@ function main(argv) {
   };
   const root = path.resolve(arg('--root') ?? path.join(path.dirname(process.argv[1]), '../..'));
   const mapPath = arg('--sources');
-  const sources = mapPath === null ? null : JSON.parse(fs.readFileSync(mapPath, 'utf8')).sources;
+  let sources = null;
+  try {
+    if (mapPath !== null) sources = sourcesOfMap(JSON.parse(fs.readFileSync(mapPath, 'utf8')));
+  } catch (e) {
+    process.stderr.write(`${e.message}\n`);
+    return 2;
+  }
   let out;
   try {
     out = generateNotices({ root, sources });

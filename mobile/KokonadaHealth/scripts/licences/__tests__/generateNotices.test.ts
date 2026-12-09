@@ -2,7 +2,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { collectFonts, collectNotices, generateNotices, LICENCE_TEMPLATES, renderNotices } from '../generateNotices.mjs';
+import { collectFonts, collectNotices, generateNotices, LICENCE_TEMPLATES, renderNotices, sourcesOfMap } from '../generateNotices.mjs';
 
 // C-P14-1 (B3 P14 charter §2, §8; RA-122, QA-163): the open-source notices, generated from the lockfile's production
 // closure and the licence files the installed packages ship, sorted and byte-identical on every run. A package with no
@@ -108,6 +108,36 @@ describe('collectNotices over a planted tree', () => {
     const root = plant(BASE);
     const sources = ['/app/index.js', '/app/node_modules/alpha/index.js', 'webpack:///node_modules/@scope/beta/lib/x.js'];
     expect(collectNotices({ root, sources }).map((n) => n.name)).toEqual(['@scope/beta', 'alpha']);
+  });
+});
+
+describe('sourcesOfMap: Metro writes an indexed source map (ROWS_OWED #81)', () => {
+  const alphaSources = ['/app/index.js', '/app/node_modules/alpha/index.js'];
+  const betaSources = ['webpack:///node_modules/@scope/beta/lib/x.js'];
+
+  it('reads the top-level `sources` of a plain map', () => {
+    expect(sourcesOfMap({ version: 3, sources: alphaSources })).toEqual(alphaSources);
+  });
+
+  it('reads every section\'s `sources` of an indexed map (`sections`), in order', () => {
+    const indexed = { version: 3, sections: [{ offset: { line: 0, column: 0 }, map: { sources: alphaSources } }, { offset: { line: 9, column: 0 }, map: { sources: betaSources } }] };
+    expect(sourcesOfMap(indexed)).toEqual([...alphaSources, ...betaSources]);
+  });
+
+  it('narrows the notices to the packages an indexed map lists (not silently all of them)', () => {
+    const root = plant(BASE);
+    const indexed = { sections: [{ offset: { line: 0, column: 0 }, map: { sources: alphaSources } }, { offset: { line: 5, column: 0 }, map: { sources: betaSources } }] };
+    const all = collectNotices({ root }).map((n) => n.name);
+    const narrowed = collectNotices({ root, sources: sourcesOfMap(indexed) }).map((n) => n.name);
+    expect(all.length).toBeGreaterThan(narrowed.length);
+    expect(narrowed).toEqual(['@scope/beta', 'alpha']);
+  });
+
+  it('refuses a map with neither `sources` nor `sections`, or one that lists nothing, instead of keeping every package', () => {
+    expect(() => sourcesOfMap({ version: 3 })).toThrow(/sources/);
+    expect(() => sourcesOfMap({ sections: [] })).toThrow(/lists no sources/);
+    expect(() => sourcesOfMap({ sources: [] })).toThrow(/lists no sources/);
+    expect(() => sourcesOfMap(null)).toThrow(/sources/);
   });
 });
 

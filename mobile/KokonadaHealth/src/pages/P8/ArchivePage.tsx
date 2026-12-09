@@ -3,9 +3,9 @@
 // as a fact. A main tab, laid out between P1's chrome rects.
 //
 //   · States (spec §3): first load (nothing for progressDelay, then a static skeleton); populated; empty (a wired
-//     action to the Session tab, QA-002); first-load error (ErrorState, never empty, QA-003); a refresh that fails
+//     action to the Session tab, QA-002); first-load error (inline under the heading with a secondary retry, never empty, QA-003); a refresh that fails
 //     while rows exist (the rows stay, a quiet line, suppressed while P1's down banner shows, RA-113); loading more,
-//     its error and the end (nothing).
+//     its error and the end (a quiet marker, archive.end).
 //   · Refresh on focus through archiveFeed (epoch, de-duplication, replace, kept objects); an account switch discards
 //     the list; no device cache.
 //   · Begin again (P8-A B): a row with real points is one single-flight button that hands P2 exactly its taps through
@@ -18,7 +18,6 @@ import { FlatList, StyleSheet, View, type ListRenderItemInfo } from 'react-nativ
 import type { ArchivePorts } from '../../app/ports/archive.ts';
 import { Announcer } from '../../design/v2/components/Announcer/Announcer.tsx';
 import { Button } from '../../design/v2/components/Button/Button.tsx';
-import { ErrorState } from '../../design/v2/components/ErrorState/ErrorState.tsx';
 import { Heading } from '../../design/v2/components/Heading/Heading.tsx';
 import { ProgressText } from '../../design/v2/components/ProgressText/ProgressText.tsx';
 import { Skeleton } from '../../design/v2/components/Skeleton/Skeleton.tsx';
@@ -100,8 +99,18 @@ export function ArchivePage({ ports, focused }: ArchivePageProps) {
   const canBegin = state.rows.some(r => r.source === 'points');
 
   const text = useCallback((key: string, args?: { readonly [name: string]: string | number }) => copy.text(key as never, args), [copy]);
+  // Line 2 is the source the row can truthfully name. A row with no points and no heart rate draws only its time:
+  // archive.row.noStart is TalkBack's words (rowLabel), never a visible line (B3 designer review, P8 P1).
   const sourceOf = useCallback((row: ArchiveRowView) =>
-    row.source === 'points' ? copy.text('archive.source.points') : row.source === 'heartRate' ? copy.text('archive.source.heartRate') : copy.text('archive.row.noStart'), [copy]);
+    row.source === 'points' ? copy.text('archive.source.points') : row.source === 'heartRate' ? copy.text('archive.source.heartRate') : null, [copy]);
+  // TEST BUILD: archive.end is a draft key the catalogs do not carry (src/i18n/testBuildDraft.en.ts); a port without it draws no marker.
+  const endText = useMemo(() => {
+    try {
+      return copy.text('archive.end' as never);
+    } catch {
+      return null;
+    }
+  }, [copy]);
 
   const renderItem = useCallback(({ item }: ListRenderItemInfo<ListItem>) => {
     if (item.kind === 'day') {
@@ -164,14 +173,11 @@ export function ArchivePage({ ports, focused }: ArchivePageProps) {
     body = (
       <View testID="archive.error">
         {heading}
-        <View style={{ marginTop: spacing['8'] }}>
-          <ErrorState
-            testID="archive.errorState"
-            title={copy.text('archive.error.title')}
-            retry={{ label: copy.text('archive.error.retry'), onPress: retry }}
-            script={script}
-            tier={tier}
-          />
+        <View style={{ marginTop: spacing['7'] }}>
+          <Text testID="archive.error.title" role="body" script={script} tone="secondary">{copy.text('archive.error.title')}</Text>
+          <View style={{ marginTop: spacing['5'], alignItems: 'flex-start' }}>
+            <Button testID="archive.error.retry" variant="secondary" label={copy.text('archive.error.retry')} script={script} tier={tier} onPress={retry} />
+          </View>
         </View>
       </View>
     );
@@ -221,6 +227,11 @@ export function ArchivePage({ ports, focused }: ArchivePageProps) {
             <Button testID="archive.more.retry" variant="text" label={copy.text('archive.more.retry')} script={script} tier={tier} onPress={retry} />
           </View>
         ) : null}
+        {state.more === 'end' && endText !== null ? (
+          <View style={{ marginTop: spacing['7'] }}>
+            <Text testID="archive.end" role="legal" script={script} tone="secondary" align="center">{endText}</Text>
+          </View>
+        ) : null}
       </View>
     );
     body = (
@@ -242,7 +253,7 @@ export function ArchivePage({ ports, focused }: ArchivePageProps) {
   }
 
   return (
-    <View testID="archive" style={[styles.fill, { paddingHorizontal: spacing['5'] }]}>
+    <View testID="archive" style={[styles.fill, { paddingHorizontal: tokens.direction.layout.gutter }]}>
       <View style={[styles.fill, styles.column]}>{body}</View>
       <Announcer message={announce} />
     </View>

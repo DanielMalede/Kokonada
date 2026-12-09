@@ -295,4 +295,6 @@ export const TEST_BUILD_DRAFT_HE: Readonly<Record<string, string>> = {
   'body.checked.days': '{days, plural, one {נבדק לפני יום} two {נבדק לפני יומיים} other {נבדק לפני # ימים}}',
   'body.checked.date': 'נבדק ב־{date}',
   'body.section.sleep.latest': 'השינה האחרונה',
+  // v2r-small (P8, P9, P5, P14)
+  'archive.end': 'זה הכול.',
 };

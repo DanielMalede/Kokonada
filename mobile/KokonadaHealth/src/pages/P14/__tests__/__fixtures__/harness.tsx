@@ -7,6 +7,7 @@ import { createAboutPortFake, type AboutPortFake } from '../../../../app/adapter
 import type { MotionPorts } from '../../../../design/v2/motion/ports';
 import { LabModeProvider } from '../../../../design/v2/components/ReservedSlot/labMode';
 import { createCopyPort } from '../../../../design/v2/copy/CopyPort';
+import { createDraftCopyPort } from '../../../../app/testBuildCopy';
 import { CopyProvider } from '../../../../design/v2/copy/useCopy';
 import { SystemInsetsContext } from '../../../../design/v2/insets/systemInsets';
 import { DirectionProvider } from '../../../../design/v2/tokens/DirectionProvider';
@@ -41,11 +42,13 @@ export interface MountOptions {
   readonly lab?: boolean;
   /** P12's mark, as the composition root injects it. */
   readonly Mark?: ComponentType<{ readonly size: number }>;
+  /** Draft words laid over the held keys, as the test build's overlay does. */
+  readonly draft?: Readonly<Record<string, string>>;
 }
 
 export function mountP14(element: ReactElement, options: MountOptions = {}) {
   const port = options.port ?? createAboutPortFake();
-  const copy = copyPort();
+  const copy = options.draft === undefined ? copyPort() : createDraftCopyPort(copyPort(), options.draft);
   let r!: ReactTestRenderer.ReactTestRenderer;
   act(() => {
     r = ReactTestRenderer.create(

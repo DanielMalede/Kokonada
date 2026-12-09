@@ -4,9 +4,8 @@
 //
 //   · The strip is an allowlist: each row is built from exactly {id, createdAt, source, taps, erased}. The note,
 //     tracks, provider, activity, skip count and any field the DTO gains later are never copied.
-//   · C-P8-1 (the DTO's `taps`) is not on main. ARCHIVE_TAPS_ENABLED stays false until the server sends real taps
-//     (manual rows only, placeholders as []); while it is off every row arrives with no taps, so P8 shows no
-//     begin-again and the page works against today's server.
+//   · C-P8-1 (the DTO's `taps`, manual rows only, placeholders as []) is on main and deployed (#361):
+//     ARCHIVE_TAPS_ENABLED is true. Forced off, every row arrives with no taps and P8 shows no begin-again.
 //   · Today's server marks an erased heart row by moodKey null with source live (sessionsController's erased-live
 //     DTO); a later server may send `erased` itself, which wins.
 //   · An answer that lands after the session moved (a sign-out, another account) is dropped (adapterEpoch).
@@ -17,8 +16,8 @@ import type { ApiResult } from '../../net/apiClient';
 import { fetchSessions, type SessionsCursor, type SessionsPage } from '../../experience/history/sessionsApi';
 import { authSession } from '../../auth/session';
 
-/** C-P8-1's client switch. OFF until GET /api/sessions sends `taps` (see the P8 lane report). */
-export const ARCHIVE_TAPS_ENABLED = false;
+/** C-P8-1's client switch. ON: GET /api/sessions sends `taps` and `erased` (server #361, deployed). */
+export const ARCHIVE_TAPS_ENABLED = true;
 
 const PAGE_SIZE = 20;
 

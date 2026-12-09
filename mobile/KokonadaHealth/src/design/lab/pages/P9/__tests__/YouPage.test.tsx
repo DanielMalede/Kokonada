@@ -7,6 +7,7 @@ import { CATALOG_EN } from '../../../../../i18n/catalog.en';
 import { fakeYouPorts, p9World, type P9World } from '../fakes';
 import { AGE_DIALOG_BODY, DELETE_DIALOG_BODY, N_KEYS, P9_COPY_SPEC } from '../../../../../pages/P9/copy/keys';
 import { YouPage } from '../../../../../pages/P9/YouPage';
+import { Icon } from '../../../../v2/components/Icon/Icon';
 
 // P9 · You and Vault (B3 P9 spec §2–§5) on the stateful fakes: the page reads on focus and runs a right only from its
 // confirm. Every destructive port call is counted; mount, focus and opening a Dialog must leave the count at zero.
@@ -49,6 +50,7 @@ async function render(w: P9World, focused = true) {
       </CopyProvider>,
     );
   });
+  const glyphs = (id: string) => r.root.findAll((n: Node) => n.props.testID === id && typeof n.type !== 'string')[0].findAllByType(Icon).map((i: Node) => i.props.name);
   const rerender = async (f: boolean) => {
     await act(async () => {
       r.update(
@@ -70,7 +72,7 @@ async function render(w: P9World, focused = true) {
   const dialog = () => r.root.findAll((n: Node) => n.props.testID === 'you.dialog' && n.props.title !== undefined)[0];
   const dialogConfirm = async () => { await act(async () => { dialog().props.confirm.onPress(); }); };
   const dialogDismiss = async () => { await act(async () => { dialog().props.dismiss.onPress(); }); };
-  return { r, byId, has, press, dialog, dialogConfirm, dialogDismiss, rerender };
+  return { r, byId, has, press, glyphs, dialog, dialogConfirm, dialogDismiss, rerender };
 }
 
 beforeEach(() => jest.useFakeTimers());
@@ -258,6 +260,24 @@ describe('P9 · order, preferences and links', () => {
     await p.press('you.connections');
     await p.press('you.about');
     expect(w.calls).toEqual(expect.arrayContaining(['account.openLegalDoc privacy', 'nav.openIntegrations', 'nav.openAbout']));
+  });
+
+  it('(B3 designer P9) every glyph says what its row does: download, mail, document, a chevron for Connections and for About', async () => {
+    const p = await render(p9World());
+    expect(p.glyphs('you.rights.export')).toEqual(['download']);
+    expect(p.glyphs('you.rights.contact')).toEqual(['mail']);
+    expect(p.glyphs('you.rights.ageConsent')).toEqual(['document']);
+    expect(p.glyphs('you.rights.delete')).toEqual(['erase']);
+    expect(p.glyphs('you.connections')).toEqual(['chevron']);
+    expect(p.glyphs('you.about')).toEqual(['chevron']);
+  });
+
+  it('(B3 designer P9) the group labels are quiet ui.label text, not titles', async () => {
+    const p = await render(p9World());
+    for (const k of ['health', 'yourData', 'settings', 'about']) {
+      const [label] = p.byId(`you.section.${k}.heading`);
+      expect({ k, role: label.props.role, tone: label.props.tone }).toEqual({ k, role: 'label', tone: 'secondary' });
+    }
   });
 
   it('Log out ends as LOGGED_OUT', async () => {

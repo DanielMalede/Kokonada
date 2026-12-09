@@ -1,5 +1,5 @@
 import { createAboutPortFake } from '../../../app/adapters/aboutAdapter';
-import { buildLicenceSections, copyrightLines, initialOpenState, legalRows, nativeText, openReducer, scriptOf, showsGarmin } from '../aboutModel';
+import { buildLicenceSections, copyrightLines, initialOpenState, licenceParagraphs, operatorLine, legalRows, nativeText, openReducer, scriptOf, showsGarmin } from '../aboutModel';
 import { FONT_NOTICES, LICENCE_TEMPLATES, NOTICE_TEXTS, PACKAGE_NOTICES } from '../licences/notices.generated';
 import { NATIVE_NOTICES } from '../licences/nativeNotices';
 
@@ -107,5 +107,47 @@ describe('the licence sections over the real notices', () => {
     const text = nativeText(skia, LICENCE_TEMPLATES);
     expect(text).toContain('Copyright (c) 2011 Google Inc. All rights reserved.');
     expect(text).not.toContain('{holder}');
+  });
+});
+
+describe('licenceParagraphs (the Sheet reflows hard-wrapped text)', () => {
+  it('joins single newlines into one flowing paragraph and keeps blank-line paragraphs', () => {
+    expect(licenceParagraphs('one two\nthree four\n\nfive\nsix')).toEqual(['one two three four', 'five six']);
+    expect(licenceParagraphs('a\r\nb\r\n\r\n\r\nc')).toEqual(['a b', 'c']);
+  });
+
+  it('keeps a rule line and a short all-caps heading on their own', () => {
+    const text = 'Intro line\nwrapped\n------------\nSIL OPEN FONT LICENSE Version 1.1\n------------\n\nPREAMBLE\nThe goals\nof the OFL.';
+    expect(licenceParagraphs(text)).toEqual(['Intro line wrapped', '------------', 'SIL OPEN FONT LICENSE Version 1.1', '------------', 'PREAMBLE', 'The goals of the OFL.']);
+    // the last short line of a wrapped capitals paragraph is not a heading
+    expect(licenceParagraphs('THE SOFTWARE IS PROVIDED AS IS, WITHOUT WARRANTY OF ANY KIND\nSOFTWARE.')).toEqual(['THE SOFTWARE IS PROVIDED AS IS, WITHOUT WARRANTY OF ANY KIND SOFTWARE.']);
+  });
+
+  it('drops the copyright lines the Sheet already shows above, once each', () => {
+    const text = 'Copyright 2014 The Heebo Project Authors\n\nThis Font Software is licensed.';
+    expect(licenceParagraphs(text, ['Copyright 2014 The Heebo Project Authors'])).toEqual(['This Font Software is licensed.']);
+    // a line that is not in the shown set stays
+    expect(licenceParagraphs(text, [])).toEqual(['Copyright 2014 The Heebo Project Authors', 'This Font Software is licensed.']);
+  });
+
+  it('loses no word of any real notice (only layout and the duplicated copyright lines)', () => {
+    const words = (t: string) => t.split(/\s+/).filter(Boolean);
+    for (const n of [...FONT_NOTICES, ...PACKAGE_NOTICES.slice(0, 40)]) {
+      const text = NOTICE_TEXTS[n.text];
+      const shown = copyrightLines(text);
+      const joined = words(licenceParagraphs(text, shown).join(' '));
+      const lost = words(text.split('\n').filter((l) => !shown.includes(l.trim())).join(' '));
+      expect({ n: n.name, joined }).toEqual({ n: n.name, joined: lost });
+    }
+  });
+});
+
+describe('operatorLine', () => {
+  it('is null when the operator is the product itself, the line otherwise', () => {
+    expect(operatorLine('Kokonada, operated by Kokonada.')).toBeNull();
+    expect(operatorLine('kokonada, operated by Kokonada')).toBeNull();
+    expect(operatorLine('Kokonada, operated by Example Ltd.')).toBe('Kokonada, operated by Example Ltd.');
+    expect(operatorLine('Kokonada, בהפעלת Kokonada.')).toBeNull();
+    expect(operatorLine('Some other statement.')).toBe('Some other statement.');
   });
 });

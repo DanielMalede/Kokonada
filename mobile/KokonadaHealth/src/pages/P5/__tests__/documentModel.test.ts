@@ -27,6 +27,18 @@ describe('regulated()', () => {
   });
 });
 
+describe('documentView() draft carries no open placeholder', () => {
+  it('no block of the draft document holds a bracketed ⟦…⟧ placeholder, and no section is left empty', () => {
+    const view = documentView('draft', ['heart_rate', 'sleep']);
+    if (view.kind !== 'blocks') throw new Error('expected blocks');
+    const text = view.blocks.map((b) => ('text' in b ? b.text : b.items.map((i) => i.text).join(' '))).join('\n');
+    expect(text).not.toMatch(/[⟦⟧]/);
+    for (let i = 0; i < view.blocks.length; i += 1) {
+      if (view.blocks[i].kind === 'heading') expect(view.blocks[i + 1]?.kind).not.toBe('heading');
+    }
+  });
+});
+
 describe('documentView()', () => {
   it('draft: the sections, with the category list exactly the categories sent, in order', () => {
     const view = documentView('draft', ['heart_rate', 'sleep']);
@@ -53,14 +65,14 @@ describe('screenView()', () => {
     expect(v.footer.kind).toBe('none');
   });
 
-  it('preview_only: title.first, the AI line, the notice, the marker and the proposed version; Close, no pair', () => {
+  it('preview_only (draft): title.first, the AI line, the notice and the marker; no "You chose" framing and no proposed-version line (its number is open until M4); Close, no pair', () => {
     const v = screenView(at({ initial: none, captureApproved: false }), 'draft');
     expect(keyOf(v.title)).toBe('consent.title.first');
     expect(keyOf(v.aiLine)).toBe('legal.aiDisclosure.short');
-    expect(keyOf(v.subtitle)).toBe('consent.subtitle.connectHealth');
+    expect(v.subtitle).toBeNull();
     expect(v.notice).toMatchObject({ key: 'consent.notice.unavailable' });
     expect(keyOf(v.marker)).toBe('consent.preview.marker');
-    expect(keyOf(v.version)).toBe('consent.version.proposed');
+    expect(v.version).toBeNull();
     expect(v.document).toBe(true);
     expect(v.footer.kind).toBe('close');
   });

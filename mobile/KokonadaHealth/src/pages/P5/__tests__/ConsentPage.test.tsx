@@ -3,7 +3,7 @@
 // approved as the lab runs it.
 
 import React from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { createCopyPort, type CopySpec } from '../../../design/v2/copy/CopyPort';
 import { CopyProvider } from '../../../design/v2/copy/useCopy';
@@ -78,6 +78,36 @@ describe('ConsentPage: the test build (capture not approved)', () => {
     expect(all.some((t) => t.startsWith('You can\'t give this permission'))).toBe(true);
     expect(byId(r, 'consentPair')).toHaveLength(0);
     expect(all).not.toContain('Agree');
+  });
+
+  it('the preview never draws a placeholder bracket or the "You chose to set up" framing (opened from P9 or P6 alike)', async () => {
+    const { r } = await open({ captureApproved: false });
+    const all = texts(r).join('\n');
+    expect(all).not.toMatch(/[⟦⟧]/);
+    expect(all).not.toContain('You chose to set up Health Connect');
+  });
+
+  it('the ScrollView is full-bleed: the scrollbar sits on the screen edge, the text padded by contentContainerStyle', async () => {
+    const { r } = await open({ captureApproved: false });
+    const scroll = r.root.findAll((n: Node) => n.props.testID === 'p5.scroll' && n.props.contentContainerStyle !== undefined)[0];
+    const style = StyleSheet.flatten(scroll.props.style);
+    const content = StyleSheet.flatten(scroll.props.contentContainerStyle);
+    expect(style.marginHorizontal).toBe(-24);
+    expect(content.paddingHorizontal).toBe(24);
+  });
+
+  it('the ScrollCue shows at rest when the content continues below the fold, and hides when it fits', async () => {
+    const { r } = await open({ captureApproved: false });
+    const cue = () => r.root.findAll((n: Node) => n.props.testID === 'p5.scrollCue' && typeof n.props.visible === 'boolean')[0].props.visible as boolean;
+    const scroll = r.root.findAll((n: Node) => n.props.testID === 'p5.scroll' && typeof n.props.onContentSizeChange === 'function')[0];
+    expect(cue()).toBe(false);
+    act(() => { scroll.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 360, height: 500 } } }); });
+    act(() => { scroll.props.onContentSizeChange(360, 1400); });
+    expect(cue()).toBe(true);
+    act(() => { scroll.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 900 }, layoutMeasurement: { width: 360, height: 500 }, contentSize: { width: 360, height: 1400 } } }); });
+    expect(cue()).toBe(false);
+    act(() => { scroll.props.onContentSizeChange(360, 400); });
+    expect(cue()).toBe(false);
   });
 
   it('Close settles unavailable with 0 grant POSTs', async () => {

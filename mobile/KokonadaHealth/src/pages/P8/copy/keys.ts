@@ -29,6 +29,11 @@ export const ARCHIVE_COPY = {
   'time.yesterday': N,
 } as const satisfies CopySpec;
 
+/** TEST BUILD ONLY: keys the catalogs do not carry yet; their words live in src/i18n/testBuildDraft.en.ts (archive.end, the end marker, DT-B3 designer review). */
+export const ARCHIVE_DRAFT_COPY = {
+  'archive.end': N,
+} as const satisfies CopySpec;
+
 export type ArchiveCopySpec = typeof ARCHIVE_COPY;
 export type ArchiveKey = keyof ArchiveCopySpec;
 
