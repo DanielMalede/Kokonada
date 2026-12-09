@@ -33,7 +33,7 @@ const { isCurrentGrant, denialReason } = require('../services/privacy/healthCons
 // Per-provider GDPR erasure — the LIVE disconnect route reuses this (clears credentials AND
 // purges the provider's biometric/medical footprint AND best-effort deregisters). (T3.2)
 const { eraseWearableProvider } = require('../services/privacy/wearableErasure');
-const { purgeSpotifyData, spotifyUnlinkFields } = require('../services/privacy/spotifyErasure');
+const { purgeSpotifyData, spotifyUnlinkFields, settleSpotifyBeforeLink } = require('../services/privacy/spotifyErasure');
 const { getRedis } = require('../config/redis');
 const { YOUTUBE_CONNECT_ENABLED } = require('../config/youtubeSeal');
 
@@ -142,14 +142,27 @@ exports.spotifyCallback = async (req, res) => {
 
     const recovered = await userFromOauthState(state, 'spotify');
     if (!recovered) return failTo(res, target, 'spotify_state');
-    const { user, payload } = recovered;
+    const { payload } = recovered;
+    let { user } = recovered;
 
     const tokens = await spotify.exchangeCode(code);
     await spotify.getProfile(tokens.accessToken); // verify token works before persisting
 
+    // BE-053 / BE-064 — purge before link: a revocation marker or an owed erasure is finished BEFORE
+    // the new token is stored. A purge that throws lands in the catch below: no token, spotify_failed.
+    // Gated on the doc just loaded from the store, so a clean user costs no extra read. The settle
+    // writes the store directly, so the doc is read again: a stale copy would not write back the
+    // fields the unlink cleared (assigning musicProvider its old value is not a modification).
+    if (user.spotifyRevocationSuspectedAt || user.spotifyErasurePendingAt) {
+      await settleSpotifyBeforeLink(user._id);
+      user = await User.findById(user._id);
+      if (!user) return failTo(res, target, 'spotify_failed');
+    }
+
     // Encrypt and persist tokens — never store plain text
     user.musicProvider = 'spotify';
     user.setToken('spotifyToken', tokens);
+    user.spotifyRevocationSuspectedAt = null; // a fresh grant: nothing left to suspect
     // Record the GRANTED scopes so /status can tell the client whether Like/Export
     // will work. Log them so a missing-scope reconnect is diagnosable (audit #5).
     user.spotifyScopes = tokens.scope || '';
