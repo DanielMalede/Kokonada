@@ -447,23 +447,39 @@ describe('the clock across daily runs', () => {
 
 // ── Configuration ──────────────────────────────────────────────────────────────────────────────────
 describe('configuration clamps', () => {
-  it('the confirm window never exceeds 3 days and the hold bound never exceeds 4', () => {
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, breakerMin: 3, breakerRatio: 0.1, batch: 100 });
+  it('the confirm window is clamped to [1, 3] days and the hold bound to [confirm + 1, 4]', () => {
+    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, breakerMin: 3, breakerRatio: 0.1, batch: 100, clamped: false });
     process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '10';
     process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '30';
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4 });
+    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, clamped: true });
     process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = 'junk';
     process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '-1';
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4 });
+    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, clamped: true });
     process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '1';
     process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '2';
-    expect(revocation._config()).toMatchObject({ confirmDays: 1, holdMaxDays: 2 });
+    expect(revocation._config()).toMatchObject({ confirmDays: 1, holdMaxDays: 2, clamped: false });
   });
 
-  it('the hold bound is never below the confirm window', () => {
+  // RA-1: a confirm window below 1 day would confirm a mark in the run that made it, and a hold bound at
+  // or below the window would leave no held day for the breaker.
+  it('a confirm window below 1 day falls back to 3; a hold bound at or below it is raised to confirm + 1', () => {
+    process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '0.5';
+    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, clamped: true });
     process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '3';
     process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '1';
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 3 });
+    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, clamped: true });
+    process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '2';
+    process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '2';
+    expect(revocation._config()).toMatchObject({ confirmDays: 2, holdMaxDays: 3, clamped: true });
+  });
+
+  it('a clamped value is named in the run line (config=clamped), and only then', async () => {
+    await revocation.runTokenHealth();
+    expect(logs.find((l) => l.startsWith('[spotifyRevocation]'))).not.toMatch(/config=/);
+    logs.length = 0;
+    process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '0';
+    await revocation.runTokenHealth();
+    expect(logs.find((l) => l.startsWith('[spotifyRevocation]'))).toMatch(/ config=clamped( |$)/);
   });
 });
 

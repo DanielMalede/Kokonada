@@ -45,19 +45,36 @@ const DAY_MS = 24 * 3600 * 1000;
 // shorter than a day (so a mark made just before a run never gains a day): 2 hours.
 const REVOCATION_DAY_GRACE_MS = 2 * 3600 * 1000;
 
-function boundedDays(raw, fallback, max) {
+// RA-1: the day settings can never switch a safeguard off. The confirm window is [1, 3] days (below 1 a
+// mark could be confirmed in the very run that made it, with no re-check on a later day; anything
+// unreadable or below 1 falls back to 3); the hold bound is [confirm + 1, 4] days, so the breaker always
+// has at least one day to hold. A value changed here is named in the run line (`config=clamped`).
+function readDays(raw) {
+  if (raw === undefined || raw === '') return null;
   const n = Number(raw);
-  if (raw === undefined || raw === '' || !Number.isFinite(n) || n < 0) return fallback;
-  return Math.min(n, max);
+  return Number.isFinite(n) ? n : NaN;
 }
 
 function _config() {
-  const confirmDays = boundedDays(process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS, 3, 3);
-  const holdMaxDays = Math.max(confirmDays, boundedDays(process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS, 4, 4));
+  let clamped = false;
+  const rawConfirm = readDays(process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS);
+  let confirmDays = 3;
+  if (rawConfirm !== null) {
+    confirmDays = Number.isNaN(rawConfirm) || rawConfirm < 1 ? 3 : Math.min(rawConfirm, 3);
+    if (confirmDays !== rawConfirm) clamped = true;
+  }
+  const rawHold = readDays(process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS);
+  let holdMaxDays = 4;
+  if (rawHold !== null) {
+    holdMaxDays = Number.isNaN(rawHold) ? 4 : Math.min(Math.max(rawHold, confirmDays + 1), 4);
+    if (holdMaxDays !== rawHold) clamped = true;
+  } else if (holdMaxDays < confirmDays + 1) {
+    holdMaxDays = confirmDays + 1;
+  }
   const breakerMin = Number(process.env.SPOTIFY_REVOCATION_BREAKER_MIN) || 3;
   const breakerRatio = Number(process.env.SPOTIFY_REVOCATION_BREAKER_RATIO) || 0.1;
   const batch = Math.max(1, Math.floor(Number(process.env.SPOTIFY_TOKEN_HEALTH_BATCH) || 100));
-  return { confirmDays, holdMaxDays, breakerMin, breakerRatio, batch };
+  return { confirmDays, holdMaxDays, breakerMin, breakerRatio, batch, clamped };
 }
 
 const LINKED = Object.freeze({ 'spotifyToken.blob': { $exists: true, $ne: null }, deletedAt: null });
@@ -166,7 +183,9 @@ async function runTokenHealth({ now = Date.now() } = {}) {
     }
   }
 
-  console.log(`[spotifyRevocation] ${Object.entries(counts).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  const fields = Object.entries(counts).map(([k, v]) => `${k}=${v}`);
+  if (cfg.clamped) fields.push('config=clamped');
+  console.log(`[spotifyRevocation] ${fields.join(' ')}`);
   return counts;
 }
 
