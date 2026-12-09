@@ -130,13 +130,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-01
 
 ### M08
-- task: `own:spotify-taste-off` (own)
-- title: The Spotify taste model off (DEC-194 item 137, Spotify Developer Policy §III.13): no Spotify input builds the profile, no reader uses Spotify-derived fields, scopes trimmed, receipt.basis.favorites and receipt.kind.familiar not emitted (OPS-587)
-- branch: `feat/spotify-taste-off`
-- paths: `backend/app/services/musicProfileService.js`, `backend/app/models/MusicProfile.js`, `backend/app/workers/youtubeRetention.worker.js`, `backend/app/services/discovery/discoveryQuery.js`, `backend/app/services/moodDescriptors.js`, `backend/app/services/spotify.js`, `backend/app/sockets/biometricHandler.js`, `backend/app/services/playlistMixer.js`, `backend/app/workers/reclassify.worker.js`, `backend/tests/spotifyTasteOff.test.js`, `backend/tests/musicProfile.test.js`, `backend/tests/spotifyService.test.js`, `backend/tests/discoveryQuery.test.js`, `backend/tests/moodDescriptors.test.js`, `backend/tests/wave4.tasteProfileV2.test.js`, `backend/tests/biometricHandler.pipeline.test.js`, `backend/tests/youtubeEgressSeam.integration.test.js`, `backend/tests/reclassify.worker.test.js`, `backend/tests/youtubeRetention.worker.test.js`, `backend/tests/profileBackfillYoutube.test.js`, `TASKS.md`, `backend/app/workers/biometricBuffer.worker.js`, `backend/tests/biometricBufferWorker.test.js`, `backend/tests/buildProfileDisconnectRace.integration.test.js`, `backend/tests/discoveryHealthEgress.test.js`, `backend/tests/shadow.discoveryRefreshStorm.test.js`, `backend/tests/captionPipeline.test.js`, `backend/app/utils/spotifyContent.js`, `backend/app/services/musicProfileView.js`, `backend/tests/withoutSpotifyTaste.test.js`, `backend/app/services/selection/candidatePool.js`, `backend/tests/shadow.poolCacheSpotifyTaste.test.js`, `backend/tests/candidatePool.test.js`, `backend/tests/shadow.selection.test.js`, `backend/tests/playlistReady.contract.test.js`, `backend/app/repositories/shadowBufferRepo.js`, `backend/tests/shadowBufferRepo.test.js`, `backend/app/services/generation/deterministicFallback.js`, `backend/tests/deterministicFallback.test.js`, `backend/tests/wave4.explainReceipt.test.js`, `backend/tests/sessionHealthRace.integration.test.js`
+- task: `own:be053-spotify-revocation-v2` (own)
+- title: BE-053 (CMP-139): erase Spotify data after a refusal on Spotify's side (marker, day-3 re-check, breaker bounded at day 4, daily spotify-token-health job), settle before relink (BE-064 server half), erasedAfterRefusal status field, privacy declarations. Replaces #364.
+- branch: `fix/be053-spotify-revocation-v2`
+- paths: `backend/app/services/spotify.js`, `backend/app/models/User.js`, `backend/app/services/privacy/spotifyErasure.js`, `backend/app/services/privacy/spotifyRevocation.js`, `backend/app/controllers/integrationsController.js`, `backend/app/queues/definitions.js`, `backend/app/workers/index.js`, `backend/app/workers/spotifyTokenHealth.worker.js`, `backend/app/index.js`, `backend/.env.example`, `docs/PRIVACY_DECLARATIONS.md`, `backend/tests/spotifyRevocation*.test.js`, `backend/tests/spotifyTokenHealth.worker.test.js`, `backend/tests/spotifyReconnectSettle.integration.test.js`, `backend/tests/spotifyRefreshNoPurge.integration.test.js`, `backend/tests/spotifyService.test.js`, `backend/tests/queues.test.js`, `backend/tests/spotifyRefreshAfterDisconnect.integration.test.js`, `backend/tests/spotifyStatus*.test.js`, `backend/tests/integrationsController.test.js`, `backend/tests/youtubeDeclarations.test.js`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-28
+- started: 2026-12-09
 
 ### M09
 - task: `own:v2-boot-contract` (own)
