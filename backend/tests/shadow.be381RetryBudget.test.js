@@ -96,6 +96,73 @@ describe('BE-381 a late first answer (RA-4, RED at eb6e041)', () => {
     const out = await svc.find({ ...FIND, budgetMs: 50 });
     expect(out.map((t) => t.canonicalKey).sort()).toEqual(['c1', 'c2']);
   });
+
+  it('RA-4: the retry is still issued (retried=1) when the late first answer is the one used', async () => {
+    const idx = scriptedIndex([{ delayMs: 150, result: HITS }, { delayMs: 5000, result: [] }]);
+    vectorIndex.use(idx);
+    await svc.find({ ...FIND, budgetMs: 50 });
+    expect(idx.calls).toHaveLength(2);
+    const line = spy.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith('[discovery]'));
+    expect(line).toMatch(/retried=1/);
+    expect(line).toMatch(/indexReady=true/);
+  });
+
+  it('RA-4: an empty retry does not beat a non-empty first answer that lands inside the retry budget', async () => {
+    const idx = scriptedIndex([{ delayMs: 200, result: HITS }, { delayMs: 1, result: [] }]);
+    vectorIndex.use(idx);
+    const out = await svc.find({ ...FIND, budgetMs: 50 });
+    expect(out.map((t) => t.canonicalKey).sort()).toEqual(['c1', 'c2']);
+  });
+
+  it('RA-4: a rejecting first query after its budget does not poison a good retry', async () => {
+    const calls = [];
+    vectorIndex.use({
+      queryNear: () => {
+        calls.push(1);
+        if (calls.length === 1) return new Promise((_, reject) => setTimeout(() => reject(new Error('late boom')), 150));
+        return new Promise((resolve) => setTimeout(() => resolve(HITS), 250));
+      },
+    });
+    const out = await svc.find({ ...FIND, budgetMs: 50 });
+    expect(out.map((t) => t.canonicalKey).sort()).toEqual(['c1', 'c2']);
+  });
+
+  it('RA-4: both racers rejecting resolves [] and never throws or leaves an unhandled rejection', async () => {
+    const unhandled = [];
+    const on = (r) => unhandled.push(r);
+    process.on('unhandledRejection', on);
+    try {
+      vectorIndex.use({ queryNear: () => new Promise((_, reject) => setTimeout(() => reject(new Error('x')), 120)) });
+      const out = await svc.find({ ...FIND, budgetMs: 50 });
+      await flush();
+      expect(out).toEqual([]);
+    } finally { process.off('unhandledRejection', on); }
+    expect(unhandled).toEqual([]);
+  });
+});
+
+describe('BE-381 the first-query budget (RA-8)', () => {
+  it('the parsed DISCOVERY_QUERY_BUDGET_MS is always finite and inside [1, 8000], whatever the env holds', () => {
+    fc.assert(fc.property(
+      fc.oneof(fc.string(), fc.double().map(String), fc.integer().map(String), fc.constant(undefined)),
+      (raw) => {
+        const n = svc._queryBudgetMs(raw === undefined ? {} : { DISCOVERY_QUERY_BUDGET_MS: raw });
+        return Number.isFinite(n) && n >= 1 && n <= 8000;
+      },
+    ));
+  });
+
+  it('blank, garbage, zero and negative fall back to 2500; a sane value is kept; a huge one is capped', () => {
+    const b = (v) => svc._queryBudgetMs({ DISCOVERY_QUERY_BUDGET_MS: v });
+    expect(svc._queryBudgetMs({})).toBe(2500);
+    expect(b('')).toBe(2500);
+    expect(b('  ')).toBe(2500);
+    expect(b('abc')).toBe(2500);
+    expect(b('0')).toBe(2500);
+    expect(b('-5')).toBe(2500);
+    expect(b('1800')).toBe(1800);
+    expect(b('99999999999')).toBe(8000);
+  });
 });
 
 describe('BE-381 boot wiring', () => {
@@ -111,13 +178,36 @@ describe('BE-381 boot wiring', () => {
     vectorIndex.use(null);
   });
 
-  it('RA-2: the default warm-up reaches the live vector index once, k=1', async () => {
+  it('RA-2: the default warm-up reaches the live vector index once, with discovery\'s k * overfetch (RA-5)', async () => {
     const calls = [];
     vectorIndex.use({ queryNear: async (v, o) => { calls.push(o); return []; }, upsertMany: jest.fn() });
     startInProcessWorkers({ enabled: true, start: jest.fn().mockReturnValue([]), logger: logger() });
     await flush();
     expect(calls).toHaveLength(1);
-    expect(calls[0]).toMatchObject({ k: 1 });
+    expect(calls[0]).toMatchObject({ k: 180 });
+  });
+
+  it('RA-5: the warm-up probes with exactly the k discovery serves with, default and overridden env', async () => {
+    const saved2 = { k: process.env.DISCOVERY_K, o: process.env.DISCOVERY_OVERFETCH };
+    const seen = [];
+    vectorIndex.use({ queryNear: async (v, o) => { seen.push(o.k); return []; } });
+    const { k: _drop, ...NOK } = FIND; // no explicit k: discovery reads its env defaults
+    try {
+      for (const env of [{}, { DISCOVERY_K: '20', DISCOVERY_OVERFETCH: '4' }]) {
+        delete process.env.DISCOVERY_K; delete process.env.DISCOVERY_OVERFETCH;
+        Object.assign(process.env, env);
+        seen.length = 0;
+        await vectorIndex.warmUp();
+        await svc.find({ ...NOK, budgetMs: 200 });
+        expect(seen).toHaveLength(2);
+        expect(seen[0]).toBe(seen[1]);
+      }
+      expect(seen[0]).toBe(80);
+    } finally {
+      for (const [key, v] of [['DISCOVERY_K', saved2.k], ['DISCOVERY_OVERFETCH', saved2.o]]) {
+        if (v === undefined) delete process.env[key]; else process.env[key] = v;
+      }
+    }
   });
 
   it('RA-3: a rejecting warm-up never becomes an unhandledRejection at boot', async () => {
