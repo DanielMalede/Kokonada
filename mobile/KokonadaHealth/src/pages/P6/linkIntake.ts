@@ -9,6 +9,12 @@
 
 export type LinkLane = 'garmin' | 'spotify';
 
+/** The provider's name as the person knows it, for the announcement of a confirmed link (never translated). */
+export const LINK_LANE_NAME: Readonly<Record<LinkLane, string>> = {
+  garmin: 'Garmin Connect',
+  spotify: 'Spotify',
+};
+
 export type LinkSignal =
   | { readonly kind: 'none' }
   | { readonly kind: 'garminLinked' }
