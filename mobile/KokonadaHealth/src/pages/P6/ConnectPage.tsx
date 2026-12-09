@@ -6,6 +6,12 @@
 // The order of asks (§4): a tap, then ConsentPort, acted on only on `proceed` and only once; then the OS ask. Every
 // lane action is single-flight; every hold and late answer is dropped when the epoch moves (RA-94). R keys render held.
 // A link triggers only a re-pull; a notice shows only for this account's own attempt (linkIntake.ts, RA-106).
+//
+// R2 (test build 3941e95): the three connect choices are one identical two-line ListRow each (REG-068, QA-144): name,
+// description, one chevron; no status, no mark and no action button until a choice has an outcome. Integrations rows put the
+// description under the name; each lane's action is its real state from the adapter, one button per action, with room
+// between. The bottom clears the system gesture bar. The Toggle mirrors with the page: on = the thumb at the end, and the
+// end is the left in RTL (Toggle.tsx). "Last signal {time}" is read live (relativeTime.ts).
 
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -27,6 +33,7 @@ import { InlineNotice } from '../../design/v2/components/InlineNotice/InlineNoti
 import { Link } from '../../design/v2/components/Link/Link.tsx';
 import { ListRow } from '../../design/v2/components/ListRow/ListRow.tsx';
 import { ProgressText } from '../../design/v2/components/ProgressText/ProgressText.tsx';
+import { useHeldText } from '../../design/v2/components/ReservedSlot/heldText.tsx';
 import { ReservedSlot } from '../../design/v2/components/ReservedSlot/ReservedSlot.tsx';
 import { ScreenFrame, type FrameInsets } from '../../design/v2/components/ScreenFrame/ScreenFrame.tsx';
 import { StatusMark } from '../../design/v2/components/StatusMark/StatusMark.tsx';
@@ -41,10 +48,25 @@ import {
   hcRow, spotifyRow, strapOutcomeFromCode, strapRow, youtubeRow,
   type HcOutcome, type LaneAction, type LaneRow, type RowLine, type StrapOutcome,
 } from './laneOutcomes.ts';
-import { createLinkIntake, type LinkNotice } from './linkIntake.ts';
+import { createLinkIntake, LINK_LANE_NAME, type LinkNotice } from './linkIntake.ts';
+import { relativeAgo, RELATIVE_TICK_MS } from './relativeTime.ts';
 
 export type ConnectMode = 'connect' | 'integrations';
 export type ConnectChoice = 'moodOnly' | 'source';
+
+/**
+ * The floor of the bottom clearance, dp: the height of Android's gesture-navigation bar. The measured safe-area inset can
+ * read 0 under edge-to-edge with gesture navigation, which left the Privacy link under the bar (E2E #89); the page never
+ * clears less than this, and a larger measured inset (a three-button bar) is kept.
+ */
+export const GESTURE_BAR_CLEARANCE = 24;
+
+const monotonicNow = (): number => {
+  const p = (globalThis as { performance?: { now?: () => number } }).performance;
+  return typeof p?.now === 'function' ? p.now() : Date.now();
+};
+const LRI = String.fromCharCode(0x2066);
+const PDI = String.fromCharCode(0x2069);
 
 /** What P6 needs beyond IntegrationsPort in this test build (integrationsAdapter's `extras`, structurally). */
 export interface ConnectExtras {
@@ -78,11 +100,14 @@ export interface ConnectPageProps {
   readonly script?: TextScript;
   readonly insets?: FrameInsets;
   readonly screenReader?: () => boolean;
+  /** The monotonic clock the strap's last signal is on (default: performance.now). */
+  readonly now?: () => number;
   /** The test-build switches (connectModel.P6_TEST_BUILD by default). */
   readonly testBuild?: { readonly spotifyConnect: boolean; readonly garminBlock: boolean };
 }
 
 type Notice = { readonly key: P6NeutralKey; readonly args?: CopyArgs };
+type ChoiceLane = 'hc' | 'strap';
 type DialogId = 'strapDisclosure' | 'disconnectStrap' | 'disconnectSpotify';
 
 interface PageState {
@@ -132,9 +157,14 @@ const ACTION_KEY: Readonly<Record<LaneAction, P6NeutralKey>> = {
 export function ConnectPage(props: ConnectPageProps) {
   const {
     mode, integrations, extras, consent, connection, links, motion, lifecycle, incoming, onResolve, onBack,
-    script = 'latin', insets, screenReader, testBuild = P6_TEST_BUILD,
+    script = 'latin', insets, screenReader, now = monotonicNow, testBuild = P6_TEST_BUILD,
   } = props;
   const copy = useCopy();
+  const heldWords = useHeldText();
+  const frameInsets = useMemo(
+    () => ({ top: insets?.top ?? 0, bottom: Math.max(insets?.bottom ?? 0, GESTURE_BAR_CLEARANCE), ...(insets?.keyboard ? { keyboard: insets.keyboard } : {}) }),
+    [insets],
+  );
   const tokens = useTokens();
   const tier = useMotionPolicy(motion);
   const [s, patch] = useReducer(reduce, INITIAL);
@@ -145,6 +175,9 @@ export function ConnectPage(props: ConnectPageProps) {
   const mounted = useRef(true);
   const chosen = useRef<'hc' | 'strap' | null>(null);
   const [epochSeen, setEpochSeen] = useState(() => extras.epoch());
+  /** The connect choices a person has tried: only these show an outcome (QA-144). */
+  const [tried, setTried] = useState<readonly ChoiceLane[]>([]);
+  const [, tick] = useReducer((n: number) => n + 1, 0);
 
   const conn = useSyncExternalStore(connection.subscribe, connection.view);
   const reachable = conn.status !== 'down';
@@ -188,6 +221,7 @@ export function ConnectPage(props: ConnectPageProps) {
       intake.reset();
       hold.cancel();
       chosen.current = null;
+      setTried([]);
       patch({ ...INITIAL });
       setEpochSeen(now);
       void refresh();
@@ -217,7 +251,8 @@ export function ConnectPage(props: ConnectPageProps) {
         if (!decision.confirm || status === null) return;
         const linked = decision.confirm === 'spotify' ? status.spotifyConnected : status.garmin.linked;
         const n = intake.confirm(decision.confirm, linked, e);
-        if (n) guarded(e, { notice: toNotice(n), announce: text('connect.announce.connected', { name: 'Spotify' }) });
+        // The announcement names the lane that was confirmed, never a fixed provider (ROWS_OWED #36).
+        if (n) guarded(e, { notice: toNotice(n), announce: text('connect.announce.connected', { name: LINK_LANE_NAME[decision.confirm] }) });
       });
     });
   }, [extras, guarded, incoming, intake, refresh, text]);
@@ -233,6 +268,14 @@ export function ConnectPage(props: ConnectPageProps) {
     status: s.status, loadFailed: s.statusFailed, reachable, connectEnabled: testBuild.spotifyConnect,
     busy: flight.busy('spotify') || flight.busy('disconnect'),
   });
+
+  // "Last signal {time}" is read live: re-read twice a minute while a time is shown.
+  const lastAt = strap.lastAt ?? null;
+  useEffect(() => {
+    if (mode !== 'integrations' || lastAt === null) return undefined;
+    const id = setInterval(tick, RELATIVE_TICK_MS);
+    return () => clearInterval(id);
+  }, [lastAt, mode]);
 
   // Connect mode: a lane the person chose that reaches connected resolves after the hold.
   useEffect(() => {
@@ -381,21 +424,47 @@ export function ConnectPage(props: ConnectPageProps) {
   const actions = (row: LaneRow, id: string, on: (a: LaneAction) => void, busy: boolean, skip: readonly LaneAction[] = []) => (
     <View style={styles.actions}>
       {row.actions.filter((a) => !skip.includes(a)).map((a) => (
-        <Button
-          key={a}
-          label={text(ACTION_KEY[a])}
-          variant="text"
-          script={script}
-          tier={tier}
-          busy={busy}
-          onPress={() => on(a)}
-          testID={`p6.${id}.action.${a}`}
-        />
+        // One button per action, each in its own slot with room after it: two actions never run together.
+        <View key={a} testID={`p6.${id}.actionSlot.${a}`} style={{ marginEnd: tokens.base.spacing['5'] }}>
+          <Button
+            label={text(ACTION_KEY[a])}
+            variant="text"
+            script={script}
+            tier={tier}
+            busy={busy}
+            onPress={() => on(a)}
+            testID={`p6.${id}.action.${a}`}
+          />
+        </View>
       ))}
     </View>
   );
 
   const leading = (name: IconName) => <Icon name={name} size="m" tone="secondary" />;
+
+  /** "Last signal {time}", read now; null when there is no reading, or the time's words are not in this copy. */
+  const lastSignal = (row: LaneRow) => {
+    if (row.lastAt === null || row.lastAt === undefined) return null;
+    const ago = relativeAgo(now() - row.lastAt);
+    let words: string;
+    try {
+      words = text(ago.key as never, { minutes: ago.minutes });
+    } catch {
+      return null;
+    }
+    return (
+      <Text role="body" script={script} tone="secondary" testID="p6.strap.lastSignal">
+        {text('connect.status.lastSignal', { time: `${LRI}${words}${PDI}` })}
+      </Text>
+    );
+  };
+
+  /** A row's description: under its name as the ListRow's second line; held (no words yet), the slot holds it under the row. */
+  const describedBy = (desc: P6RegulatedKey | undefined) => {
+    const words = desc === undefined ? null : heldWords(desc);
+    const supporting = words !== null && words.trim() !== '' ? words : undefined;
+    return { supporting, slot: desc !== undefined && supporting === undefined ? held(desc) : null };
+  };
 
   const privacy = (
     <Link label={PRIVACY_POLICY_LABEL} script={script} onPress={() => links.openLegalDoc('privacy')} testID="p6.privacy" />
@@ -449,35 +518,50 @@ export function ConnectPage(props: ConnectPageProps) {
 
   if (mode === 'connect') {
     const resolveAfterHold = () => hold.start(holdMs(screenReader?.() ?? false), () => onResolve('source'));
-    const chooseRow = (id: string, name: string, icon: IconName, desc: P6RegulatedKey, row: LaneRow | null, primary: LaneAction | null, on: () => void) => (
-      <View testID={`p6.row.${id}`} style={{ minHeight: tokens.base.row.twoLine }}>
-        <ListRow label={name} script={script} leading={leading(icon)} onPress={on} accessibilityRole="button" testID={`p6.${id}.row`} />
-        {held(desc)}
-        {row ? statusLine(row, id) : null}
-        <View style={styles.actions}>
-          {primary ? <Button label={text(ACTION_KEY[primary])} variant="text" script={script} tier={tier} onPress={on} testID={`p6.${id}.action`} /> : null}
+    // One identical row per choice (REG-068, QA-144): the same ListRow, name, description and chevron. Nothing else sits in
+    // it: a status, its mark and an action show only under a choice a person has tried, or that has a real state to say.
+    const chooseRow = (id: string, name: string, icon: IconName, desc: P6RegulatedKey, row: LaneRow | null, lane: ChoiceLane | null, on: () => void) => {
+      const { supporting, slot } = describedBy(desc);
+      const showOutcome = row !== null && row.status !== null && ((lane !== null && tried.includes(lane)) || row.mark === 'notice' || row.mark === 'done');
+      return (
+        <View testID={`p6.row.${id}`}>
+          <ListRow
+            label={name}
+            script={script}
+            leading={leading(icon)}
+            {...(supporting !== undefined ? { supporting } : {})}
+            trailing={<Icon name="chevron" size="s" tone="secondary" />}
+            onPress={on}
+            accessibilityRole="button"
+            testID={`p6.${id}.row`}
+          />
+          {slot}
+          {showOutcome ? (
+            <View style={{ marginStart: tokens.base.spacing['9'] + tokens.base.spacing['5'] }}>{statusLine(row, id)}</View>
+          ) : null}
         </View>
-      </View>
-    );
+      );
+    };
     // A connected lane resolves after the hold; otherwise its first way forward; with none (unavailable), nothing.
-    const laneTap = (row: LaneRow, run: (a: LaneAction) => void) => () => {
+    const laneTap = (lane: ChoiceLane, row: LaneRow, run: (a: LaneAction) => void) => () => {
+      setTried((t) => (t.includes(lane) ? t : [...t, lane]));
       if (row.connected) resolveAfterHold();
       else if (row.actions[0]) run(row.actions[0]);
     };
     return (
-      <ScreenFrame insets={insets} scroll testID="p6.connect">
+      <ScreenFrame insets={frameInsets} scroll testID="p6.connect">
         <View style={{ height: tokens.base.topBar.height }} />
         {gap('8')}
         <Heading level="display" script={script} testID="p6.title">{text('connect.title')}</Heading>
         {gap('5')}
         {held('connect.lead', 'body')}
         {gap('8')}
-        {chooseRow('moodOnly', text('connect.moodOnly.name'), 'session', 'connect.moodOnly.desc', null, 'start', () => onResolve('moodOnly'))}
+        {chooseRow('moodOnly', text('connect.moodOnly.name'), 'session', 'connect.moodOnly.desc', null, null, () => onResolve('moodOnly'))}
         {gap('7')}
         <Text role="label" script={script} tone="secondary">{text('connect.section.withHeartRate')}</Text>
         {gap('3')}
-        {chooseRow('hc', 'Health Connect', 'body', 'connect.hc.desc', hc, hc.actions[0] ?? null, laneTap(hc, onHc))}
-        {chooseRow('strap', text('connect.name.strap'), 'body', 'connect.strap.desc', strap, strap.actions[0] ?? null, laneTap(strap, onStrap))}
+        {chooseRow('hc', 'Health Connect', 'body', 'connect.hc.desc', hc, 'hc', laneTap('hc', hc, onHc))}
+        {chooseRow('strap', text('connect.name.strap'), 'strap', 'connect.strap.desc', strap, 'strap', laneTap('strap', strap, onStrap))}
         {gap('8')}
         {privacy}
         {gap('5')}
@@ -487,16 +571,21 @@ export function ConnectPage(props: ConnectPageProps) {
     );
   }
 
-  const block = (id: string, name: string, icon: IconName | null, row: LaneRow, on: (a: LaneAction) => void, busy: boolean, extra?: React.ReactNode) => (
-    <View testID={`p6.block.${id}`}>
-      <ListRow label={name} script={script} leading={icon ? leading(icon) : undefined} testID={`p6.${id}.row`} />
-      {statusLine(row, id)}
-      {row.label ? <Text role="body" script={script} tone="secondary" testID={`p6.${id}.device`}>{isolateName(row.label)}</Text> : null}
-      {line(row.note, `p6.${id}.note`)}
-      {extra}
-      {actions(row, id, on, busy)}
-    </View>
-  );
+  const block = (id: string, name: string, icon: IconName | null, row: LaneRow, on: (a: LaneAction) => void, busy: boolean, extra?: React.ReactNode, desc?: P6RegulatedKey) => {
+    const { supporting, slot } = describedBy(desc);
+    return (
+      <View testID={`p6.block.${id}`}>
+        <ListRow label={name} script={script} leading={icon ? leading(icon) : undefined} {...(supporting !== undefined ? { supporting } : {})} testID={`p6.${id}.row`} />
+        {slot}
+        {statusLine(row, id)}
+        {row.label ? <Text role="body" script={script} tone="secondary" testID={`p6.${id}.device`}>{isolateName(row.label)}</Text> : null}
+        {id === 'strap' ? lastSignal(row) : null}
+        {line(row.note, `p6.${id}.note`)}
+        {extra}
+        {actions(row, id, on, busy)}
+      </View>
+    );
+  };
 
   const hcExtra = (
     <>
@@ -513,7 +602,7 @@ export function ConnectPage(props: ConnectPageProps) {
   );
 
   return (
-    <ScreenFrame insets={insets} scroll testID="p6.integrations">
+    <ScreenFrame insets={frameInsets} scroll testID="p6.integrations">
       <TopBar variant="pushed" back={{ label: text('shell.back'), onPress: onBack }} title={text('connect.integrations.title')} script={script} />
       {notice ? <>{gap('5')}{notice}</> : null}
       {s.statusFailed && reachable ? (
@@ -529,11 +618,9 @@ export function ConnectPage(props: ConnectPageProps) {
       ) : null}
       {gap('7')}
       <Text role="label" script={script} tone="secondary">{text('connect.section.heartRate')}</Text>
-      {held('connect.hc.desc')}
-      {block('hc', 'Health Connect', 'body', hc, onHc, flight.busy('hc'), hcExtra)}
+      {block('hc', 'Health Connect', 'body', hc, onHc, flight.busy('hc'), hcExtra, 'connect.hc.desc')}
       {gap('5')}
-      {held('connect.strap.desc')}
-      {block('strap', text('connect.name.strap'), 'body', strap, onStrap, flight.busy('strap') || flight.busy('disconnect'))}
+      {block('strap', text('connect.name.strap'), 'strap', strap, onStrap, flight.busy('strap') || flight.busy('disconnect'), undefined, 'connect.strap.desc')}
       {gap('7')}
       <Text role="label" script={script} tone="secondary">{text('connect.section.music')}</Text>
       {block('spotify', 'Spotify', null, spotify, onSpotify, flight.busy('spotify') || flight.busy('disconnect'))}
