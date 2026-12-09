@@ -18,7 +18,7 @@ import type { IntegrationsPort, IntegrationsStatus } from '../../app/ports/integ
 import type { PreferencesPort } from '../../app/ports/preferences.ts';
 import type { ConnectionPort } from '../../app/ports/shell.ts';
 import {
-  Avatar, Button, Dialog, Heading, Icon, Link, ListRow, ProgressText, ReservedSlot, ScreenFrame, Skeleton, StatusMark, Text, Toggle, TopBar,
+  Avatar, Button, Dialog, Icon, Link, ListRow, ProgressText, ReservedSlot, ScreenFrame, Skeleton, StatusMark, Text, Toggle, TopBar,
   type FrameInsets, type IconName, type TextScript,
 } from '../../design/v2/components/index.ts';
 import { InlineNotice } from '../../design/v2/components/InlineNotice/index.ts';
@@ -210,7 +210,7 @@ export function YouPage({ ports, focused }: YouPageProps) {
 
   const section = (key: YouNKey) => (
     <View style={{ marginTop: spacing['8'], marginBottom: spacing['3'] }}>
-      <Heading script={script} level="title" testID={`${key}.heading`}>{t(key)}</Heading>
+      <Text role="label" script={script} tone="secondary" testID={`${key}.heading`}>{t(key)}</Text>
     </View>
   );
 
@@ -326,9 +326,9 @@ export function YouPage({ ports, focused }: YouPageProps) {
 
         {/* Your data: the rights group (RightsActionGroup is not in F10 yet: page-local rows over its spec) */}
         {section('you.section.yourData')}
-        <RightsRow glyph="note" label="you.export.label" desc="you.export.desc" reason={reasonFor('export')} line={rights.running === 'export' ? 'you.export.preparing' : null} onPress={onExport} held={held} t={t} script={script} tier={tier} testID="you.rights.export" />
-        <RightsRow glyph="link-out" label="you.rights.label" desc="you.rights.desc" reason={null} line={null} onPress={onContact} held={held} t={t} script={script} tier={tier} testID="you.rights.contact" />
-        <RightsRow glyph="info" label="you.ageConsent.label" desc="you.ageConsent.desc" reason={reasonFor('ageConsent')} line={null} onPress={() => openRight('ageConsent', 'ageConsent')} held={held} t={t} script={script} tier={tier} testID="you.rights.ageConsent" />
+        <RightsRow glyph="download" label="you.export.label" desc="you.export.desc" reason={reasonFor('export')} line={rights.running === 'export' ? 'you.export.preparing' : null} onPress={onExport} held={held} t={t} script={script} tier={tier} testID="you.rights.export" />
+        <RightsRow glyph="mail" label="you.rights.label" desc="you.rights.desc" reason={null} line={null} onPress={onContact} held={held} t={t} script={script} tier={tier} testID="you.rights.contact" />
+        <RightsRow glyph="document" label="you.ageConsent.label" desc="you.ageConsent.desc" reason={reasonFor('ageConsent')} line={null} onPress={() => openRight('ageConsent', 'ageConsent')} held={held} t={t} script={script} tier={tier} testID="you.rights.ageConsent" />
         <RightsRow glyph="erase" label="you.delete.label" desc="you.delete.desc" reason={reasonFor('delete')} line={null} onPress={() => openRight('delete', 'delete')} held={held} t={t} script={script} tier={tier} testID="you.rights.delete" />
         {rights.exportNotice !== null && (
           <View style={{ marginTop: spacing['3'] }}>
@@ -371,7 +371,7 @@ export function YouPage({ ports, focused }: YouPageProps) {
               </Text>
             )}
           </View>
-          <Icon name="next" size="m" tone="secondary" />
+          <Icon name="chevron" size="s" tone="secondary" />
         </Pressable>
         <Toggle
           value={livingBackground}
@@ -385,7 +385,7 @@ export function YouPage({ ports, focused }: YouPageProps) {
 
         {/* About */}
         {section('you.section.about')}
-        <ListRow label={t('you.about.label')} script={script} onPress={() => ports.nav.openAbout()} accessibilityRole="button" testID="you.about" />
+        <ListRow label={t('you.about.label')} script={script} trailing={<Icon name="chevron" size="s" tone="secondary" />} onPress={() => ports.nav.openAbout()} accessibilityRole="button" testID="you.about" />
         <Link label={PRIVACY_POLICY_LABEL} script={script} onPress={() => ports.account.openLegalDoc('privacy')} testID="you.privacyPolicy" />
 
         {/* End */}
