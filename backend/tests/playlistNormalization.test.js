@@ -97,11 +97,18 @@ describe('toClientTracks — filtering', () => {
 describe('buildReceipt — discovery receipt shape', () => {
   const disc = (over = {}) => ({ id: 'x', uri: REAL_SPOTIFY_URI, name: 'Disc', artist: 'A', isDiscovery: true, ...over });
 
-  it('a discovery track yields exactly { label, detail? } — no other fields when there is no caption', () => {
+  // C-P4-1 (B2 P4 charter §2) adds the v2 `codes` beside the v1 fields; the v1 fields are unchanged.
+  it('a discovery track yields exactly { label, detail?, codes } — no other fields when there is no caption', () => {
     const withDetail = toClientTrack(disc(), 'spotify', { trigger: 'emotion' });
-    expect(withDetail.receipt).toEqual({ label: 'New discovery', detail: 'Matched to your mood' });
+    expect(withDetail.receipt).toEqual({
+      label: 'New discovery', detail: 'Matched to your mood',
+      codes: { kind: 'discovery', basis: 'mood', targetBpm: null, whyKey: null, activitySource: null },
+    });
 
     const noDetail = toClientTrack(disc(), 'spotify', {});
-    expect(noDetail.receipt).toEqual({ label: 'New discovery' });
+    expect(noDetail.receipt).toEqual({
+      label: 'New discovery',
+      codes: { kind: 'discovery', basis: null, targetBpm: null, whyKey: null, activitySource: null },
+    });
   });
 });

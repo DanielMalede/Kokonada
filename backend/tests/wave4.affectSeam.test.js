@@ -472,7 +472,8 @@ describe('hour-of-day comes from the user\'s habitual timezone when it is known 
     // translate-owned key is still byte-identical AND the published hour is proven to be the
     // server's on the no-tz-data path. BE-227 (#279) publishes one more additive key, the same way:
     // `healthInputs`, true here because a baseline, a profile and a live heart rate were all read.
-    expect(t).toEqual({ ...expected, hourOfDay: new Date(NOW).getHours(), healthInputs: true });
+    // C-P4-1 (B2 P4 charter §2) publishes `healthShaped` the same way: true for the same reads.
+    expect(t).toEqual({ ...expected, hourOfDay: new Date(NOW).getHours(), healthInputs: true, healthShaped: true });
   });
 });
 
@@ -650,9 +651,18 @@ describe('the seam hands the regulator a real AffectState, not a stub', () => {
     // The seam is the regulator PLUS S13's explain line, and nothing else. Written out rather
     // than loosened to `objectContaining`, so a future field appearing on the serving path
     // without a decision behind it fails here instead of shipping.
-    const { explainFor } = require('../app/agents/runtime/knowledge/explain');
+    // C-P4-1 (B2 P4 charter §2) adds three decided fields on a decorated target: `healthShaped`, the
+    // estimate's `confidenceWord` (never its number) and the explain line's opaque `explainKey`.
+    const { explainFor, explainKeyFor } = require('../app/agents/runtime/knowledge/explain');
+    const { confidenceWordOf } = require('../app/services/generation/targetsBuilder');
     const decorated = regulator.apply(plain, affect, {});
     const explain = explainFor(affect);
-    expect(seam).toEqual(explain ? { ...decorated, explain } : decorated);
+    const word = confidenceWordOf(affect.confidence);
+    expect(seam).toEqual({
+      ...decorated,
+      healthShaped: true,
+      ...(word ? { confidenceWord: word } : {}),
+      ...(explain ? { explain, explainKey: explainKeyFor(affect) } : {}),
+    });
   });
 });

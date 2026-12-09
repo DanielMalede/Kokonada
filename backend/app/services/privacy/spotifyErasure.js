@@ -34,6 +34,22 @@ const SWEEP_BATCH = () => Number(process.env.SPOTIFY_ERASURE_SWEEP_BATCH) || 200
 // artist IDs.
 const SPOTIFY_DERIVED_PROFILE = Object.freeze({ $or: [{ 'library.provider': 'spotify' }, { 'knownArtistIds.0': { $exists: true } }] });
 
+// The unlink write, shared by the in-app Disconnect (integrationsController.spotifyDisconnect) and a
+// confirmed revocation (services/privacy/spotifyRevocation.js), so both end in the same User state: the
+// token, scopes, provider and session playlist go, the owed erasure is recorded in the same write, and
+// a revocation marker has nothing left to watch.
+function spotifyUnlinkFields(now = new Date()) {
+  return {
+    musicProvider: null,
+    spotifyToken: null,
+    spotifyScopes: '',
+    spotifySessionPlaylistId: null,
+    spotifyErasurePendingAt: now,
+    spotifyRevocationSuspectedAt: null,
+    spotifyRevocationErasedAt: null, // only a confirmed revocation sets it (spotifyRevocation.js)
+  };
+}
+
 async function purgeSpotifyData(userId, { profile = 'whole' } = {}) {
   const profileFilter = profile === 'spotify-derived' ? { userId, ...SPOTIFY_DERIVED_PROFILE } : { userId };
   const steps = [
@@ -82,9 +98,11 @@ async function _usersOwingErasure(limit) {
 }
 
 // The M6 retry, run daily by sessionTrim: every owed erasure is finished within days, with no user
-// action. A user who RECONNECTED before the run keeps the new link's data — only the stale record
-// is cleared (anything left from before is still bounded by the 29-day clocks). One user's failure
-// never stops the rest; it stays owed and is retried on the next run.
+// action. A reconnect finishes an owed erasure before it stores its token (settleSpotifyBeforeLink,
+// BE-064), so a linked user who still carries an owed record is not expected here. If one is found
+// (the record was set while the link stood), only the record is cleared, the current link's data is
+// kept, and anything older is still bounded by the 29-day clocks. One user's failure never stops the
+// rest; it stays owed and is retried on the next run.
 async function sweepOwedSpotifyErasures() {
   let erased = 0;
   let failed = 0;
@@ -105,4 +123,18 @@ async function sweepOwedSpotifyErasures() {
   return { count: erased, failed };
 }
 
-module.exports = { purgeSpotifyData, sweepOwedSpotifyErasures };
+// BE-053 S5 / BE-064 — purge before link (the owner, 2026-12-09, F5). Called by the OAuth callback
+// before it stores a new Spotify token. A user with a revocation marker or an owed erasure is unlinked
+// (the Disconnect's own write; for an owed erasure the token is already gone) and purged in full, so
+// nothing derived from the old grant survives into the new link, and the sweep can no longer mistake
+// the new link for a cancelled erasure. A purge that throws propagates: the caller stores no token,
+// and the erasure stays owed (spotifyErasurePendingAt) for the daily sweep. A clean user is untouched.
+async function settleSpotifyBeforeLink(userId) {
+  const user = await User.findById(userId).select('spotifyErasurePendingAt spotifyRevocationSuspectedAt').lean();
+  if (!user || (!user.spotifyErasurePendingAt && !user.spotifyRevocationSuspectedAt)) return { settled: false };
+  await User.updateOne({ _id: userId }, { $set: spotifyUnlinkFields(user.spotifyErasurePendingAt || new Date()) });
+  const counts = await purgeSpotifyData(userId);
+  return { settled: true, counts };
+}
+
+module.exports = { purgeSpotifyData, sweepOwedSpotifyErasures, spotifyUnlinkFields, settleSpotifyBeforeLink };

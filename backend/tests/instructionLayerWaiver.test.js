@@ -1745,12 +1745,12 @@ describe('#307 round 5 · every finding of the review at c10abaa that #307 does 
   });
 });
 
-// DEC-199 (own:agent-models-fable): every sub-agent runs on the session's model at effort medium; the owner picks the
-// family with /model, so the layer names none (ruling 6, 2026-11-28, moved it with no file naming it). A dispatch can
-// name a model family only, never a version, and a dispatch without one falls to the agent file's `model:` line; so
-// every agent file says `model: inherit` and a sub-agent runs on the model the owner set for the session. DEC-155
-// ruling 6's second sentence stands: no model version number anywhere in the layer.
-describe('DEC-199 · every sub-agent on the session\'s model at effort medium: the agent files inherit it', () => {
+// DEC-205 (own:models-per-dispatch), which refines DEC-199: the orchestrator chooses each dispatch's model and effort
+// by the task. The default is the agent file's front matter, `model: inherit` and `effort: medium`: the session's
+// model, which the owner picks with /model. A bounded, fully specified dispatch may name `sonnet`, effort `high`, or
+// both; every `security-auditor` and `resilience-auditor` review, delta re-reviews included, stays on the session's
+// model. A dispatch names a family only, never a version: DEC-155 ruling 6's second sentence stands.
+describe('DEC-205 · each dispatch\'s model and effort by the task: the agent files hold the defaults, inherit and medium, and the layer names no version', () => {
   // Every `.md` under a directory, at any depth: a file in a sub-directory of `.claude/agents` is an agent file too.
   const mdUnder = (rel) => fs.readdirSync(path.join(REPO_ROOT, rel), { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? mdUnder(`${rel}/${e.name}`) : (e.name.endsWith('.md') ? [`${rel}/${e.name}`] : []))).sort();
@@ -1773,11 +1773,14 @@ describe('DEC-199 · every sub-agent on the session\'s model at effort medium: t
   const linesMatching = (files, re) => files.flatMap((file) => read(file).split('\n')
     .map((l, i) => (re.test(l) ? `${file}:${i + 1}` : null)).filter(Boolean));
   // A model family followed by a number, or a model id. Between the family and the digit: up to three of whitespace
-  // (a no-break space too), a hyphen or dash of any kind, `_`, `.` or `(`, then optionally `v` or `version` with the
-  // same run after it ("<family> 5", "<family>-5", "<family>5", "<family> v5", "<family> version 5", "<family> (5").
-  const GAP = '[\\s\\u00a0\\u00ad\\u2010-\\u2015\\u2212\\ufe58\\ufe63\\uff0d_.(-]{0,3}';
+  // (a no-break space too), a hyphen or dash of any kind, `_`, `.`, `(` or a backtick (DEC-205 names a family in
+  // backticks), then optionally `v` or `version` with the same run after it ("<family> 5", "<family>-5",
+  // "<family>5", "<family> v5", "<family> version 5", "<family> (5", "`<family>` 5").
+  const GAP = '[\\s\\u00a0\\u00ad\\u2010-\\u2015\\u2212\\ufe58\\ufe63\\uff0d_.(`-]{0,3}';
   const VERSION = new RegExp(`(opus|fable|sonnet|haiku)${GAP}(?:v(?:ersion)?${GAP})?\\d`, 'i');
   const MODEL_ID = /claude-[a-z]+-\d/i;
+  // DEC-205: § Models, word for word.
+  const MODELS_PARAGRAPH = 'The orchestrator chooses each dispatch\'s model and effort by the task, to spend the usage quota where it buys accuracy (DEC-205, which refines DEC-199). The default is the agent file\'s front matter, `model: inherit` and `effort: medium`: the session\'s model, which the owner chooses and switches himself. A dispatch may instead name `sonnet`, effort `high`, or both, when the task is bounded and fully specified: a page or copy lane, a claim, a mechanical fix, a docs-only change, a delta re-review by another agent. Integration across lanes, architecture, and every `security-auditor` and `resilience-auditor` review, delta re-reviews included, run on the session\'s model. The orchestrator tells the owner each dispatch\'s model and effort. No dispatch prompt carries `ultrathink`. No model version number appears anywhere in the layer (DEC-155 ruling 6).';
 
   test('the corpus is the ten agent files and the seventeen command files, so an empty read cannot pass', () => {
     // RA313-1c, SA313-3: found at any depth, so a file in a sub-directory is one more than the ten; each of the ten
@@ -1825,30 +1828,31 @@ describe('DEC-199 · every sub-agent on the session\'s model at effort medium: t
     // The detector itself, on samples: each must be caught. The scan below reads `CLAUDE.md`, the agent files and
     // the command files; this test file is outside that corpus, so the samples it spells cannot trip it.
     ['opus 5', 'Fable-5', 'sonnet4', 'HAIKU 4.5', 'Fable v5', 'Fable version 5', 'Fable (5.1)', 'fable_5', 'Opus  5',
-      'Fable\u00a05', 'Fable\u20115', 'Opus\u20135', 'sonnet.4'].forEach((s) => expect([s, VERSION.test(s)]).toEqual([s, true]));
+      'Fable\u00a05', 'Fable\u20115', 'Opus\u20135', 'sonnet.4', '`sonnet` 4', '`sonnet`-4.6'].forEach((s) => expect([s, VERSION.test(s)]).toEqual([s, true]));
     expect(MODEL_ID.test(['claude', 'fable', '5', '2'].join('-'))).toBe(true);
     ['docs/ORCHESTRATOR_FABLE.md', 'every sub-agent runs on Fable.', 'DEC-155 ruling 6'].forEach((s) => expect([s, VERSION.test(s) || MODEL_ID.test(s)]).toEqual([s, false]));
     expect(linesMatching(LAYER, VERSION)).toEqual([]);
     expect(linesMatching(LAYER, MODEL_ID)).toEqual([]);
   });
 
-  test('CLAUDE.md § Models is the one paragraph: the session\'s model, `model: inherit`, `effort: medium`, no dispatch keyword, no version, DEC-199', () => {
+  test('CLAUDE.md § Models is the one paragraph: the orchestrator picks each dispatch\'s model and effort, the files hold the defaults, no dispatch keyword, no version, DEC-205', () => {
     const models = section(ROOT_MD, 'Models').filter((l) => l.trim() !== '');
-    expect(models).toEqual(['Every sub-agent runs on the session\'s model at effort medium. The owner chooses the session\'s model and switches it himself; every agent file says `model: inherit` and `effort: medium`, so no dispatch names a model. No dispatch prompt carries `ultrathink`. No model version number appears anywhere in the layer (DEC-155 ruling 6, DEC-199).']);
-    has(models.join('\n'), '`model: inherit`', '`effort: medium`', 'DEC-199');
+    expect(models).toEqual([MODELS_PARAGRAPH]);
+    has(models.join('\n'), '`model: inherit`', '`effort: medium`', 'DEC-205', 'DEC-199');
     expect(ROOT_MD).not.toMatch(/Opus executes|`model: opus`|`effort: max`/);
   });
 
-  test('CLAUDE.md § Models names no model family: the owner picks it with /model, and the files follow (DEC-199 ruling 6)', () => {
+  test('CLAUDE.md § Models names one model family, once, as the dispatch value `sonnet`, and no other (DEC-205)', () => {
     const models = section(ROOT_MD, 'Models').join('\n');
     expect(models.trim()).not.toBe('');
-    expect(models.match(/\b(opus|fable|sonnet|haiku)\b/gi)).toBeNull();
+    expect(models.match(/\b(opus|fable|sonnet|haiku)\b/gi)).toEqual(['sonnet']);
+    expect(models.match(/`sonnet`/g)).toEqual(['`sonnet`']);
   });
 
-  test('ORCHESTRATOR_FABLE.md `<model_economy>` points at § Models, names no model family and splits no work between models', () => {
+  test('ORCHESTRATOR_FABLE.md `<model_economy>` points at § Models and names no model family', () => {
     const doc = read('docs/ORCHESTRATOR_FABLE.md');
     const economy = doc.slice(doc.indexOf('<model_economy>'), doc.indexOf('</model_economy>'));
-    has(economy, '`CLAUDE.md` § Models says what model and effort every sub-agent runs on',
+    has(economy, '`CLAUDE.md` § Models says how the orchestrator chooses each dispatch\'s model and effort',
       '- Persist every plan and every ground-truth brief under `docs/`',
       '- Batch the owner\'s decisions into one question round', '- Do not re-read large documents every turn');
     expect(economy).not.toMatch(/\b(opus|fable|sonnet|haiku)\b|scarce|ultrathink/i);
@@ -1883,6 +1887,57 @@ describe('DEC-199 · every sub-agent on the session\'s model at effort medium: t
       '"תכין את ה־PR לתיקון מודל הסוכנים"', '"inherit (מומלץ)"', '"תפעיל את כל הסוכנים על Opus במצב medium ואני אעביר אותך גם למצב הזה"');
     expect(DECISIONS.split('\n').filter((l) => l.startsWith('| the owner\'s messages of 2026-10-27, 2026-11-26, 2026-11-27 and 2026-11-28 |')
       && l.endsWith('| DEC-199 |'))).toHaveLength(1);
+  });
+
+  // DEC-205 (own:models-per-dispatch): the orchestrator chooses each dispatch's model and effort by the task; the
+  // agent files' `model: inherit` and `effort: medium` stay the defaults, and DEC-199's bans stand.
+  const DEC205_QUOTES = [
+    '"אם אתה חושב שיספיק לוסכן מוסיים להיות במצב sonnet במצב גבוהה המקום opus במצב גבוהה תשנה את המוד שלו וככה תעשה לכל סוכן \nבכל עבודה חדשה אתה חייב לנהל נכון את השליטה ואת החילוף בין מצב עבודה ועל איזה מצב וכמה הוא מתאמץ \nתעשה את זה עכשיו אם opus גבוהה מידי אז תבדוק אם זה נכון וחכם להחליף מצב \nאתה חייב לזכור את זה בכל הסשן הזה קדימה צא […]"',
+    '"להכין שינוי לכלל (מומלץ)"',
+    '"כן זה בעדיפות ראשונה כי ניהול לא נכון של הסוכנים מבזבז טוקנים ואז המכסה ה5 שעות מתמלאה ואי אפשר להמשיך לעבוד והכל נעצר"',
+    '"שני התיקונים (מומלץ)"',
+  ];
+  test('DEC-205 records the owner\'s four rulings verbatim, refines DEC-199, and the index carries it', () => {
+    const dec = read('docs/design-v2/decisions/DEC-205.md');
+    has(dec, 'status: DECIDED', 'ruled: 2026-12-08', ...DEC205_QUOTES,
+      '## The owner\'s rulings, verbatim', '## The scribe\'s notes', '**What it does not settle.**');
+    has(dec.split('\n').find((l) => l.startsWith('- refines:')) || '', 'DEC-199');
+    has(read('docs/design-v2/decisions/DEC-199.md'), '- refined by: DEC-205 (2026-12-08):');
+    has(decRow('DEC-205'), 'DECIDED (ruled 2026-12-08)');
+    has(decRow('DEC-199'), 'DEC-205');
+    const FAMILY = /\b(opus|fable|sonnet|haiku)\b/i;
+    const title = dec.split('\n').find((l) => l.startsWith('# DEC-205 ·')) || '';
+    expect([title !== '', FAMILY.test(title), FAMILY.test(decRow('DEC-205').split('|')[2] || 'opus')]).toEqual([true, false, false]);
+    // What stays: the agent files' front matter, no model or effort in settings.json, no version, no keyword.
+    has(dec, '`model: inherit`', '`effort: medium`', '`.claude/settings.json`', 'No dispatch prompt carries the keyword');
+    // The last word of ruling 1 names the assistant: the repository elides it (§ Working rules) and says so.
+    expect([dec, DECISIONS].map((text) => text.includes(['קלו', 'די'].join('')))).toEqual([false, false]);
+    has(dec, 'The last word of ruling 1, a vocative naming the assistant, is elided in the repository under CLAUDE.md § Working rules; the full text is kept outside the repository.');
+    has(DECISIONS.split('\n').find((l) => l.startsWith('- **DEC-205**')) || '', ...DEC205_QUOTES.map((q) => q.replace(/ \n/g, ' / ')));
+    expect(DECISIONS.split('\n').filter((l) => l.startsWith('| the owner\'s messages of 2026-12-08 |') && l.endsWith('| DEC-205 |'))).toHaveLength(1);
+  });
+});
+
+// OPS-700 (#363's custodian review, C363-1): the index's "The next free DEC is DEC-<n>" is the highest DEC file plus one,
+// so a branch that writes a DEC cannot leave the index naming an ID it already used.
+describe('OPS-700 · DECISIONS.md names the next free DEC as the highest DEC file plus one', () => {
+  const DEC_NUMBERS = fs.readdirSync(path.join(REPO_ROOT, 'docs/design-v2/decisions'))
+    .map((f) => /^DEC-(\d+)\.md$/.exec(f)).filter(Boolean).map((m) => Number(m[1]));
+  const nextFree = (text) => {
+    const found = text.match(/The next free DEC is DEC-(\d+)\./g) || [];
+    return found.length === 1 ? Number(/(\d+)/.exec(found[0])[1]) : null;
+  };
+  test('the index names it once, and it is the highest DEC file plus one', () => {
+    expect(DEC_NUMBERS.length).toBeGreaterThan(100);
+    expect(nextFree(DECISIONS)).toBe(Math.max(...DEC_NUMBERS) + 1);
+  });
+  test('a planted stale value fails, and so does a second or a missing statement', () => {
+    const top = Math.max(...DEC_NUMBERS);
+    const stale = DECISIONS.replace(/The next free DEC is DEC-\d+\./, `The next free DEC is DEC-${top}.`);
+    expect(stale).not.toBe(DECISIONS);
+    expect(nextFree(stale)).not.toBe(top + 1);
+    expect(nextFree(`${DECISIONS}\nThe next free DEC is DEC-${top + 1}.\n`)).toBeNull();
+    expect(nextFree(DECISIONS.replace(/The next free DEC is DEC-\d+\./, ''))).toBeNull();
   });
 });
 

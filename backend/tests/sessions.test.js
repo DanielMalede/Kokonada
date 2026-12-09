@@ -113,6 +113,15 @@ describe('GET /api/sessions — a session whose health data was erased (BE-016)'
     expect(res.body.items[0]).toMatchObject({ title: 'A moment', source: 'live', moodKey: null, activity: null, activityLabel: null });
   });
 
+  it('C-P8-1: an erased heart-rate session says so explicitly (erased: true) and sends no taps', async () => {
+    mockFind([erased({ emotionTaps: [{ x: 0, y: 0 }] }), sessionDoc({ emotionTaps: [{ x: 0.3, y: 0.4 }] })]);
+    const res = buildRes();
+    await ctrl.listSessions({ user: { _id: 'u1' }, query: {} }, res, jest.fn());
+
+    expect(res.body.items[0]).toMatchObject({ erased: true, taps: [] });
+    expect(res.body.items[1]).toMatchObject({ erased: false, taps: [{ x: 0.3, y: 0.4 }] });
+  });
+
   it('A3: the five fields are forced even if an activity survived in storage — never a watch word beside "A moment"', async () => {
     mockFind([erased({ biometricSnapshot: { heartRate: null, activity: 'running' } })]);
     const res = buildRes();

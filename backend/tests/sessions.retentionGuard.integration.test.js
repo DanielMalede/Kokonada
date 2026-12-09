@@ -110,6 +110,18 @@ describe('GET /api/sessions — provider track data is never served past 29 days
     expect(item.trackCount).toBe(0);
   });
 
+  it('C-P8-1: taps are not provider content — a real row past the window still sends its own taps as plain {x, y}', async () => {
+    const old = await session(40 * DAY, { emotionTaps: [{ x: 0.1, y: 0.1 }, { x: -0.5, y: 0.25 }] });
+    const young = await session(HOUR, { emotionTaps: [{ x: 0, y: 0 }] }); // the stored placeholder
+
+    const items = await history();
+
+    expect(items.get(String(old)).taps).toEqual([{ x: 0.1, y: 0.1 }, { x: -0.5, y: 0.25 }]);
+    expect(JSON.parse(JSON.stringify(items.get(String(old)).taps))).toEqual([{ x: 0.1, y: 0.1 }, { x: -0.5, y: 0.25 }]);
+    expect(items.get(String(young)).taps).toEqual([]);
+    expect(items.get(String(old)).erased).toBe(false);
+  });
+
   it('the guard only hides: the stored row is unchanged until the job runs (never counted as deletion)', async () => {
     const old = await session(40 * DAY);
 

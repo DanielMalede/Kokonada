@@ -6,7 +6,7 @@ const { peekBaselines } = require('../biosonic/baselines');
 const { translate } = require('../biosonic/translate');
 const { resolveAffect, resolveHourContext } = require('../biosonic/affectService');
 const wellbeingRegulator = require('../../agents/runtime/translation/wellbeingRegulator');
-const { explainFor } = require('../../agents/runtime/knowledge/explain');
+const { explainFor, explainKeyFor } = require('../../agents/runtime/knowledge/explain');
 const { disabled } = require('../../utils/envFlag');
 const { isPhysiologicalHR } = require('../wearable/hrRange');
 
@@ -146,6 +146,19 @@ async function buildTargets({ userId, live = {}, moodKey = null, taps = null, no
   // rather than duplicated in code.
   const decorated = wellbeingRegulator.apply(targets, affect, { disabled: trajectoryDisabled() });
 
+  // C-P4-1 (RA-56): did a health input move these NUMBERS? Narrower than `healthInputs`, which also
+  // counts an affect state that only the clock and the taps produced (it never changes a number
+  // unless the regulator acts on it). translate() reads the baselines, the stored profile, the nights
+  // and the live heart rate; the regulator reads the estimate. Any of them → the scalar aims are a
+  // vital by another name and never reach the wire. Published on every return path.
+  // A baseline blob counts only when it carries a median or spread translate() can read: a cold blob
+  // (no samples, null medians) moves no number (coldBaselineParity.integration.test.js).
+  const baselineShaped = ['rhrMedian', 'rhrMAD', 'hrvMedian', 'hrvMAD']
+    .some((k) => typeof baselines?.[k] === 'number' && Number.isFinite(baselines[k]));
+  const healthShaped = baselineShaped || profileFound || nights > 0
+    || isPhysiologicalHR(live?.heartRate) || decorated !== targets;
+  targets.healthShaped = healthShaped;
+
   // S13: the "why this mix" line is resolved HERE, where the axes are, and travels onward as a
   // vetted string. `explainFor` withholds it whenever the sentence would claim an axis that
   // abstained, so the socket layer cannot render something the evidence does not support — it has
@@ -155,10 +168,34 @@ async function buildTargets({ userId, live = {}, moodKey = null, taps = null, no
   // too low to act on), the mix was not shaped by a state and a line explaining one would be
   // describing something that never happened.
   if (decorated === targets) return targets;
+  // C-P4-1 (B2 P4 charter §2, DEC-201): a target the estimate shaped says so with a confidence WORD,
+  // never a number (DEC-059), and carries the line's opaque key beside the text. Both are only ever
+  // present here, on a decorated target, so "estimate-shaped" is `confidenceWord !== null` downstream.
+  // The socket still withholds both from the wire without a current grant.
+  const confidenceWord = confidenceWordOf(affect?.confidence);
   const explain = explainFor(affect);
-  return explain ? { ...decorated, explain } : decorated;
+  const explainKey = explain ? explainKeyFor(affect) : null;
+  return {
+    ...decorated,
+    healthShaped,
+    ...(confidenceWord ? { confidenceWord } : {}),
+    ...(explain ? { explain } : {}),
+    ...(explainKey ? { explainKey } : {}),
+  };
+}
+
+/**
+ * The estimate's confidence as a word (low | medium | high), or null for a value that is not a
+ * finite number in [0, 1]. The regulator's floor (0.25) means a decorated target is never below
+ * 'low'. Cut points: below 0.5 low, below 0.75 medium, else high.
+ */
+function confidenceWordOf(confidence) {
+  if (typeof confidence !== 'number' || !Number.isFinite(confidence) || confidence < 0 || confidence > 1) return null;
+  if (confidence < 0.5) return 'low';
+  if (confidence < 0.75) return 'medium';
+  return 'high';
 }
 
 // `resolveHourContext` is re-exported (it lives in affectService, next to the engine that
 // shares its clock rule) so callers and tests have one import for the generation seam.
-module.exports = { buildTargets, resolveHourContext };
+module.exports = { buildTargets, resolveHourContext, confidenceWordOf };

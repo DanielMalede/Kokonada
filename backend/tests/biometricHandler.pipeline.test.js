@@ -1146,7 +1146,7 @@ describe('YouTube-only user — no playable provider surfaces a clear, actionabl
 
     const errCall = socket.emit.mock.calls.find(c => c[0] === 'playlist_error');
     expect(errCall).toBeTruthy();
-    expect(errCall[1].reason).toBeUndefined();
+    expect(errCall[1].reason).toBe('EMPTY'); // C-P2-2: the generic empty case has its own closed reason
     expect(errCall[1].reqId).toBe(103);                       // the generic path must still carry reqId
     expect(errCall[1].message).toEqual(expect.any(String));
   });
@@ -1248,7 +1248,7 @@ describe('generateAndEmitPlaylist — no-playback short-circuit (skip wasted LLM
     // …and the empty result keeps the EXISTING generic handling (no NO_PLAYABLE_PROVIDER reason).
     const errCall = socket.emit.mock.calls.find(c => c[0] === 'playlist_error');
     expect(errCall).toBeTruthy();
-    expect(errCall[1].reason).toBeUndefined();
+    expect(errCall[1].reason).toBe('EMPTY'); // C-P2-2: the generic empty case has its own closed reason
     expect(errCall[1].reqId).toBe(203);
   });
 
@@ -1474,7 +1474,7 @@ describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
     const errCall = socket.emit.mock.calls.find(c => c[0] === 'playlist_error');
     expect(errCall).toBeTruthy();
     expect(errCall[1].reqId).toBe(303);
-    expect(errCall[1].reason).toBeUndefined(); // Spotify user → generic soft error, NOT NO_PLAYABLE_PROVIDER
+    expect(errCall[1].reason).toBe('EMPTY'); // Spotify user → the generic soft error (C-P2-2: EMPTY), NOT NO_PLAYABLE_PROVIDER
     expect(socket.emit).not.toHaveBeenCalledWith('playlist_ready', expect.anything());
   });
 
