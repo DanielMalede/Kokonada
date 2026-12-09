@@ -1,14 +1,18 @@
 import React from 'react';
-import { Animated } from 'react-native';
+import { Animated, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../design/v2/tokens/DirectionProvider.tsx';
 import { createCopyPort } from '../../../design/v2/copy/CopyPort.ts';
 import { CopyProvider } from '../../../design/v2/copy/useCopy.ts';
 import { DIALOG_GUARD_MS } from '../../../design/v2/components/Dialog/Dialog.tsx';
 import { CATALOG_EN } from '../../../i18n/catalog.en.ts';
+import { TEST_BUILD_DRAFT_EN } from '../../../i18n/testBuildDraft.en.ts';
+import { draftHeldText } from '../../../app/testBuildCopy.ts';
+import { HeldTextProvider } from '../../../design/v2/components/ReservedSlot/heldText.tsx';
 import { createFakeConnect, type FakeConnect, type FakeConnectOptions } from '../../../design/lab/pages/P6/fakes.ts';
 import { P6_COPY_SPEC, P6_NEUTRAL_KEYS } from '../copy/keys.ts';
-import { ConnectPage, type ConnectMode } from '../ConnectPage.tsx';
+import { ConnectPage, GESTURE_BAR_CLEARANCE, type ConnectMode } from '../ConnectPage.tsx';
+import { RELATIVE_TICK_MS } from '../relativeTime.ts';
 
 // ProgressText fades through reanimated; the shared mock has no Easing, so this file carries the stateful fake the
 // Dialog's own test carries: a shared value that holds what is written to it.
@@ -44,8 +48,16 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-const P6_EN = Object.fromEntries(P6_NEUTRAL_KEYS.map((k) => [k, CATALOG_EN[k]]));
-const PORT = createCopyPort({ spec: P6_COPY_SPEC, catalogs: { en: P6_EN } });
+const P6_TIME_KEYS = ['body.age'] as const;
+const P6_EN = {
+  ...Object.fromEntries(P6_NEUTRAL_KEYS.map((k) => [k, CATALOG_EN[k]])),
+  ...Object.fromEntries(P6_TIME_KEYS.map((k) => [k, TEST_BUILD_DRAFT_EN[k]])),
+};
+const PORT = createCopyPort({
+  spec: { ...P6_COPY_SPEC, ...Object.fromEntries(P6_TIME_KEYS.map((k) => [k, { class: 'N' as const }])) },
+  catalogs: { en: P6_EN },
+});
+const HELD = draftHeldText(TEST_BUILD_DRAFT_EN);
 
 type Node = ReactTestRenderer.ReactTestInstance;
 const settle = async (ms = 0) => {
@@ -54,7 +66,14 @@ const settle = async (ms = 0) => {
   });
 };
 
-async function mount(mode: ConnectMode, o: FakeConnectOptions = {}) {
+interface MountExtra {
+  /** Mount the test build's HeldTextProvider (the draft words fill the held slots). */
+  readonly held?: boolean;
+  readonly insets?: { top: number; bottom: number };
+  readonly now?: () => number;
+}
+
+async function mount(mode: ConnectMode, o: FakeConnectOptions = {}, extra: MountExtra = {}) {
   const fake: FakeConnect = createFakeConnect(o);
   const onResolve = jest.fn();
   const onBack = jest.fn();
@@ -63,7 +82,10 @@ async function mount(mode: ConnectMode, o: FakeConnectOptions = {}) {
     tree = ReactTestRenderer.create(
       <DirectionProvider direction="abyss" face="dark">
         <CopyProvider port={PORT}>
+          <HeldTextProvider lookup={extra.held ? HELD : () => null}>
           <ConnectPage
+            {...(extra.insets ? { insets: extra.insets } : {})}
+            {...(extra.now ? { now: extra.now } : {})}
             mode={mode}
             integrations={fake.integrations}
             extras={fake.extras}
@@ -76,6 +98,7 @@ async function mount(mode: ConnectMode, o: FakeConnectOptions = {}) {
             onResolve={onResolve}
             onBack={onBack}
           />
+          </HeldTextProvider>
         </CopyProvider>
       </DirectionProvider>,
     );
@@ -101,14 +124,6 @@ describe('connect mode', () => {
     expect(p.onResolve).toHaveBeenCalledWith('moodOnly');
     expect(p.onResolve).toHaveBeenCalledTimes(1);
     expect(p.fake.log.filter((l) => l.startsWith('consent') || l === 'hc.sheet')).toEqual([]);
-  });
-
-  it('the three choices are geometrically identical, and none is preselected (QA-144)', async () => {
-    const p = await mount('connect');
-    const rows = ['moodOnly', 'hc', 'strap'].map((id) => p.byId(`p6.row.${id}`)[0]);
-    const heights = rows.map((r) => [r.props.style].flat().find((x) => x && 'minHeight' in x)?.minHeight);
-    expect(new Set(heights).size).toBe(1);
-    for (const id of ['moodOnly', 'hc', 'strap']) expect(p.byId(`p6.${id}.row`)[0].props.accessibilityState).toBeUndefined();
   });
 
   it('Health Connect: the consent ask first, then exactly one sheet; connected resolves after the hold', async () => {
@@ -193,8 +208,9 @@ describe('connect mode', () => {
 
   it('with no pairing path bound, the strap row says Not yet available and a tap asks nothing', async () => {
     const p = await mount('connect', { strapAvailable: false });
-    expect(p.texts()).toContain('Not yet available');
+    expect(p.texts()).not.toContain('Not yet available'); // no status before an outcome exists (QA-144)
     await p.press('p6.strap.row');
+    expect(p.texts()).toContain('Not yet available');
     expect(p.fake.log.filter((l) => l !== 'status')).toEqual([]);
     expect(p.byId('p6.dialog.strapDisclosure')[0].props.visible).toBe(false);
   });
@@ -322,5 +338,165 @@ describe('integrations mode', () => {
     const p = await mount('integrations');
     await p.press('p6.privacy');
     expect(p.fake.log).toContain('legal.privacy');
+  });
+});
+
+
+// ---- Round 2 (test build 3941e95): equal choices, one action per row, the real state, live time -----------------------
+
+const flat = (n: Node): Record<string, unknown> => StyleSheet.flatten(n.props.style) as Record<string, unknown>;
+const host = (tree: ReactTestRenderer.ReactTestRenderer, id: string): Node =>
+  tree.root.findAll((n) => typeof n.type === 'string' && n.props.testID === id)[0]!;
+const hostIds = (tree: ReactTestRenderer.ReactTestRenderer): string[] =>
+  tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string').map((n) => n.props.testID as string);
+
+describe('connect mode: equal choices (REG-068, REG-036, QA-144)', () => {
+  const IDS = ['moodOnly', 'hc', 'strap'] as const;
+
+  it('each choice is one identical two-line ListRow of 72 dp: name line, description line, one trailing mark', async () => {
+    const p = await mount('connect', {}, { held: true });
+    const heights = IDS.map((id) => flat(host(p.tree, `p6.${id}.row`)).minHeight);
+    expect(heights).toEqual([72, 72, 72]);
+    // The same parts in the same order, each id swapped out: nothing one choice has that another lacks.
+    const parts = (id: string) => hostIds(p.tree).filter((t) => t.startsWith(`p6.${id}.row`)).map((t) => t.replace(`p6.${id}.`, ''));
+    expect(parts('hc')).toEqual(parts('moodOnly'));
+    expect(parts('strap')).toEqual(parts('moodOnly'));
+    for (const id of IDS) {
+      expect(hostIds(p.tree)).toContain(`p6.${id}.row.supporting`);
+      expect(hostIds(p.tree)).toContain(`p6.${id}.row.trailing`);
+    }
+  });
+
+  it('Mood only comes first, then Health Connect, then the strap', async () => {
+    const p = await mount('connect', {}, { held: true });
+    const order = hostIds(p.tree).filter((t) => /^p6\.(moodOnly|hc|strap)\.row$/.test(t));
+    expect(order).toEqual(['p6.moodOnly.row', 'p6.hc.row', 'p6.strap.row']);
+  });
+
+  it('no status, no StatusMark and no action button before any outcome exists; none is preselected', async () => {
+    const p = await mount('connect', {}, { held: true });
+    const ids = hostIds(p.tree);
+    expect(ids.filter((t) => t.includes('.status') || t.includes('statusMark') || t.includes('.action'))).toEqual([]);
+    for (const id of IDS) expect(p.byId(`p6.${id}.row`)[0].props.accessibilityState).toBeUndefined();
+    // The unavailable strap and the not-connected Health Connect say nothing until a person chooses them.
+    expect(p.texts()).not.toContain('Not connected');
+    expect(p.texts()).not.toContain('Not yet available');
+  });
+
+  it('no idle motion on any one choice: nothing animates until a tap', async () => {
+    const p = await mount('connect', {}, { held: true });
+    const animating = p.tree.root.findAll((n) => typeof n.props.testID === 'string' && /progress|pulse|breath/i.test(n.props.testID));
+    expect(animating).toEqual([]);
+  });
+
+  it('after a choice is tried its outcome shows under it, with a StatusMark', async () => {
+    const p = await mount('connect', { consentOutcome: 'declined' }, { held: true });
+    await p.press('p6.hc.row');
+    expect(hostIds(p.tree)).toContain('p6.hc.status');
+    expect(p.texts()).toContain('Not connected');
+    // The other two stay bare.
+    expect(hostIds(p.tree)).not.toContain('p6.strap.status');
+    expect(hostIds(p.tree)).not.toContain('p6.moodOnly.status');
+  });
+
+  it('the page clears the system gesture bar: the bottom is never below the gesture clearance, even with a zero inset', async () => {
+    const p = await mount('connect', {}, { held: true, insets: { top: 0, bottom: 0 } });
+    const [column] = p.tree.root.findAll((n) => n.props.testID === 'p6.connect.column' && typeof n.type === 'string');
+    expect(flat(column).paddingBottom as number).toBeGreaterThanOrEqual(GESTURE_BAR_CLEARANCE);
+    const q = await mount('integrations', {}, { held: true, insets: { top: 0, bottom: 0 } });
+    const [column2] = q.tree.root.findAll((n) => n.props.testID === 'p6.integrations.column' && typeof n.type === 'string');
+    expect(flat(column2).paddingBottom as number).toBeGreaterThanOrEqual(GESTURE_BAR_CLEARANCE);
+  });
+
+  it('a larger measured inset is kept, never lowered to the floor', async () => {
+    const p = await mount('connect', {}, { held: true, insets: { top: 0, bottom: 48 } });
+    const [column] = p.tree.root.findAll((n) => n.props.testID === 'p6.connect.column' && typeof n.type === 'string');
+    expect(flat(column).paddingBottom).toBe(48);
+  });
+});
+
+describe('integrations mode: one action per row, the real state, the description under the name', () => {
+  it('connected Spotify offers Disconnect only, never Connect beside it (E2E #89)', async () => {
+    const p = await mount('integrations', { status: { garmin: { linked: false }, spotifyConnected: true, youtubeConnected: false } });
+    expect(p.byId('p6.spotify.action.disconnect')).toHaveLength(1);
+    expect(p.byId('p6.spotify.action.connect')).toHaveLength(0);
+  });
+
+  it('not-connected Spotify offers Connect only', async () => {
+    const p = await mount('integrations');
+    expect(p.byId('p6.spotify.action.connect')).toHaveLength(1);
+    expect(p.byId('p6.spotify.action.disconnect')).toHaveLength(0);
+  });
+
+  it('after a disconnect the action follows the adapter: Connect appears, Disconnect goes', async () => {
+    const p = await mount('integrations', { status: { garmin: { linked: false }, spotifyConnected: true, youtubeConnected: false } });
+    await p.press('p6.spotify.action.disconnect');
+    const [dialog] = p.byId('p6.dialog.disconnectSpotify');
+    await act(async () => { dialog.props.confirm.onPress(); });
+    await settle();
+    expect(p.byId('p6.spotify.action.disconnect')).toHaveLength(0);
+    expect(p.byId('p6.spotify.action.connect')).toHaveLength(1);
+  });
+
+  it('two actions on one row are two separate buttons with room between them, never one run of text', async () => {
+    const p = await mount('integrations', { strap: { state: 'lost', label: 'Polar H10', lastSignalAt: 1 } });
+    const retry = p.byId('p6.strap.action.retry');
+    const disconnect = p.byId('p6.strap.action.disconnect');
+    expect(retry).toHaveLength(1);
+    expect(disconnect).toHaveLength(1);
+    const slots = p.tree.root.findAll((n) => typeof n.type === 'string' && typeof n.props.testID === 'string' && n.props.testID.startsWith('p6.strap.actionSlot.'));
+    expect(slots).toHaveLength(2);
+    for (const slot of slots) expect(flat(slot).marginEnd as number).toBeGreaterThan(0);
+  });
+
+  it('the description sits under the name: the row carries it as its second line, with no slot above the row', async () => {
+    const p = await mount('integrations', {}, { held: true });
+    const ids = hostIds(p.tree);
+    expect(ids.indexOf('p6.hc.row.label')).toBeGreaterThan(-1);
+    expect(ids.indexOf('p6.hc.row.supporting')).toBeGreaterThan(ids.indexOf('p6.hc.row.label'));
+    expect(ids.indexOf('p6.strap.row.supporting')).toBeGreaterThan(ids.indexOf('p6.strap.row.label'));
+    expect(ids).not.toContain('p6.held.connect.hc.desc');
+    expect(ids).not.toContain('p6.held.connect.strap.desc');
+  });
+
+  it('without the draft words, the held slot still holds the description, under the row, not above it', async () => {
+    const p = await mount('integrations');
+    const ids = hostIds(p.tree);
+    expect(ids.indexOf('p6.held.connect.hc.desc')).toBeGreaterThan(ids.indexOf('p6.hc.row.label'));
+  });
+});
+
+describe('Last signal, live', () => {
+  const MIN = 60_000;
+  it('the strap shows how long ago the last reading was, in the page-local formatter', async () => {
+    let clock = 10 * MIN;
+    const p = await mount('integrations', { strap: { state: 'receiving', label: 'Polar H10', lastSignalAt: 7 * MIN } }, { held: true, now: () => clock });
+    expect(p.texts()).toContain('Last signal');
+    expect(p.texts()).toMatch(/3\W*minutes ago/);
+    expect(clock).toBe(10 * MIN);
+  });
+
+  it('it moves with the clock, without a reload', async () => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'nextTick', 'setImmediate', 'queueMicrotask'] });
+    try {
+      let clock = 10 * MIN;
+      const p = await mount('integrations', { strap: { state: 'receiving', label: 'Polar H10', lastSignalAt: 7 * MIN } }, { held: true, now: () => clock });
+      expect(p.texts()).toMatch(/3\W*minutes ago/);
+      clock = 12 * MIN;
+      await act(async () => { jest.advanceTimersByTime(RELATIVE_TICK_MS); });
+      expect(p.texts()).toMatch(/5\W*minutes ago/);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('no reading yet: no time line at all', async () => {
+    const p = await mount('integrations', { strap: { state: 'lost', label: 'Polar H10', lastSignalAt: null } }, { held: true, now: () => MIN });
+    expect(p.texts()).not.toContain('Last signal');
+  });
+
+  it('a Health Connect row shows no "Last read": the port has no such time to tell', async () => {
+    const p = await mount('integrations', { grant: 'all' }, { held: true });
+    expect(p.texts()).not.toContain('Last read');
   });
 });

@@ -94,3 +94,13 @@ describe('createLinkIntake', () => {
     expect(intake.confirm('spotify', true, 1)).toBeNull();
   });
 });
+
+import { LINK_LANE_NAME } from '../linkIntake.ts';
+
+// ROWS_OWED #36: the link-confirm announcement named Spotify for every lane.
+describe('LINK_LANE_NAME', () => {
+  it('names the lane that was confirmed, never a fixed provider', () => {
+    expect(LINK_LANE_NAME.spotify).toBe('Spotify');
+    expect(LINK_LANE_NAME.garmin).toBe('Garmin Connect');
+  });
+});

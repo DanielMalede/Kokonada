@@ -186,7 +186,8 @@ export function spotifyRow(f: SpotifyFacts): LaneRow {
     return {
       status: text('connect.status.connected'),
       mark: 'done',
-      actions: f.connectEnabled ? ['disconnect', 'connect'] : ['disconnect'],
+      // Connected is the real state, from the adapter: one action, Disconnect. Connect is for a lane that is not connected.
+      actions: ['disconnect'],
       connected: true,
     };
   }
