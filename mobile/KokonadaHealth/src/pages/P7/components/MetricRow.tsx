@@ -40,7 +40,10 @@ export function MetricRow({ label, value, unit, emptyText, meta, script, labTag,
         </View>
         <View style={styles.value}>
           {value !== null ? (
-            <NumberText value={value} unit={unit} script={script} testID={`${testID}.value`} />
+            // direction ltr: the value and its unit read "51 bpm" in a right-to-left page too; the row never mirrors them.
+            <View testID={`${testID}.ltr`} style={styles.ltr}>
+              <NumberText value={value} unit={unit} script={script} testID={`${testID}.value`} />
+            </View>
           ) : emptyText !== null ? (
             <Text role="body" script={script} tone="secondary" testID={`${testID}.empty`}>{emptyText}</Text>
           ) : (
@@ -66,5 +69,6 @@ const styles = StyleSheet.create({
   line: { flexDirection: 'row', alignItems: 'baseline', flexWrap: 'wrap' },
   label: { flexGrow: 1, flexShrink: 1 },
   value: { flexShrink: 1, alignItems: 'flex-end' },
+  ltr: { direction: 'ltr' },
   meta: { flexDirection: 'row', flexWrap: 'wrap' },
 });

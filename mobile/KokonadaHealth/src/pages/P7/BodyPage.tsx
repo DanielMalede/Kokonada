@@ -6,10 +6,14 @@
 //     nothing under src/health (charter §1 "Never"). The model (model/bodyModel.ts) fails closed: no number without
 //     a current grant.
 //   · Refresh on focus (the port keeps it to once per window) and from the text Button. No RefreshControl.
+//   · The AI line is pinned (AI Act Art. 50): it sits above the ScrollView, never inside it, so no scroll position or
+//     font scale can take it off screen; the scroll view takes the height that is left.
+//   · Ages are drawn by model/relativeTime.ts (minutes, hours, days, then the date) and re-read each minute while the
+//     page is focused. "Last night" is said only of a night that is today's or yesterday's.
 //   · R keys stay held (ReservedSlot); the N keys the catalogs do not carry yet (copy/keys.ts P7_PENDING_KEYS)
 //     resolve to nothing and hold their line.
 
-import React, { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import type { BodyPort } from '../../app/ports/body.ts';
 import {
@@ -32,9 +36,12 @@ import { useScreenFocus } from '../P1/navigation/useScreenFocus.ts';
 import { MetricRow } from './components/MetricRow.tsx';
 import { StateHeadline } from './components/StateHeadline.tsx';
 import { deriveBodyModel, type RowModel, type RowUnit } from './model/bodyModel.ts';
+import { formatDay, formatInstant, relativeAge, relativeKey } from './model/relativeTime.ts';
 
-/** How often the ages re-render while the page is focused. */
-const AGE_TICK_MS = 30_000;
+/** How often the ages re-render while the page is focused: the smallest unit an age is drawn in is a minute. */
+export const AGE_TICK_MS = 60_000;
+/** A pressed Refresh shows its progress at least this long, so a fast answer is still seen to have happened. */
+export const REFRESH_FEEDBACK_MS = 700;
 
 export interface BodyPageProps {
   readonly port: BodyPort;
@@ -60,34 +67,52 @@ function useLookup() {
       }
     };
     const script: TextScript = (copy.locale as string) === 'he' ? 'hebrew' : 'latin';
-    return { maybe, script };
+    return { maybe, script, locale: copy.locale as string };
   }, [copy]);
 }
 
-const minutes = (ms: number) => Math.floor(ms / 60_000);
 const UNIT_KEY: Readonly<Record<RowUnit, string>> = { bpm: 'body.unit.bpm', ms: 'body.unit.ms', min: 'body.unit.min' };
-const SOURCE_KEY = { sensor: 'body.source.sensor', healthConnect: 'body.source.healthConnect' } as const;
+const SOURCE_KEY = { sensor: 'body.source.sensor', healthConnect: 'body.source.healthConnectFrom' } as const;
 
 export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPageProps) {
   const tokens = useTokens();
-  const { maybe, script } = useLookup();
+  const { maybe, script, locale } = useLookup();
   const view = useSyncExternalStore(port.subscribe, port.view);
   const [tick, setTick] = useState(0);
+  const [pressed, setPressed] = useState(false);
+  const pressTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     if (focused) port.refresh('focus');
   }, [focused, port]);
   useEffect(() => {
     if (!focused) return undefined;
+    // The ages moved while the page was away: re-read them on focus, then each minute for as long as it stays focused.
+    setTick((n) => n + 1);
     const id = setInterval(() => setTick((n) => n + 1), AGE_TICK_MS);
     return () => clearInterval(id);
   }, [focused]);
+  useEffect(() => () => clearTimeout(pressTimer.current), []);
 
+  // One reading of the clock per render pass, so the model and the words agree.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const m = useMemo(() => deriveBodyModel(view, now()), [view, now, tick]);
+  const t = useMemo(() => now(), [view, now, tick]);
+  const m = useMemo(() => deriveBodyModel(view, t), [view, t]);
   const s = tokens.base.spacing;
-  const age = (ms: number | null, stale = false): string | null =>
-    ms === null ? null : maybe(stale ? 'body.lastUpdated' : 'body.age', { minutes: minutes(ms) });
+  /** An age in words: the largest fitting unit, or the date. The families are body.age, body.lastUpdated and body.checked. */
+  const ageIn = (family: string, ms: number): string | null => {
+    const r = relativeAge(ms, t);
+    if (r.unit === 'date') return maybe(relativeKey(family, 'date'), { date: formatInstant(r.at, locale) });
+    return maybe(relativeKey(family, r.unit), { [r.unit]: r.count });
+  };
+  const age = (ms: number | null, stale = false): string | null => (ms === null ? null : ageIn(stale ? 'body.lastUpdated' : 'body.age', ms));
+  const onRefresh = useCallback(() => {
+    setPressed(true);
+    clearTimeout(pressTimer.current);
+    pressTimer.current = setTimeout(() => setPressed(false), REFRESH_FEEDBACK_MS);
+    port.refresh('button');
+  }, [port]);
+  const refreshing = m.refreshing || pressed;
   const copyLookup = (key: string) => maybe(key);
 
   const rowOf = (r: RowModel) => (
@@ -114,7 +139,7 @@ export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPa
         testID="body.notice"
         body={maybe(m.notice.key) ?? ''}
         script={script}
-        actions={m.notice.retry ? [{ kind: 'button', label: maybe('body.error.retry') ?? '', onPress: () => port.refresh('button') }] : []}
+        actions={m.notice.retry ? [{ kind: 'button', label: maybe('body.error.retry') ?? '', onPress: onRefresh }] : []}
       />
     </View>
   );
@@ -122,16 +147,16 @@ export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPa
   const refreshRow = (
     <View testID="body.refreshRow" style={[styles.refreshRow, { marginTop: s['7'], minHeight: tokens.base.target.min }]}>
       <View style={styles.grow}>
-        {m.refreshing ? (
+        {refreshing ? (
           <ProgressText label={maybe('body.refreshing') ?? ''} script={script} tier={tier} align="start" testID="body.refreshing" />
         ) : m.updatedAgeMs === null ? null : (
           <Text role="caption" script={script} tone="secondary" testID="body.updated">
-            {maybe(m.updatedStale ? 'body.lastUpdated' : 'body.updated', { minutes: minutes(m.updatedAgeMs) }) ?? ''}
+            {ageIn('body.checked', m.updatedAgeMs) ?? ''}
           </Text>
         )}
       </View>
-      {m.refreshing ? null : (
-        <Button label={maybe('body.refresh') ?? ''} variant="text" script={script} tier={tier} onPress={() => port.refresh('button')} testID="body.refresh" />
+      {refreshing ? null : (
+        <Button label={maybe('body.refresh') ?? ''} variant="text" script={script} tier={tier} onPress={onRefresh} testID="body.refresh" />
       )}
     </View>
   );
@@ -159,7 +184,7 @@ export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPa
   } else if (m.mode === 'loading') {
     body = (
       <View style={{ marginTop: s['7'] }}>
-        {m.refreshing ? <ProgressText label={maybe('body.refreshing') ?? ''} script={script} tier={tier} align="start" testID="body.loading" /> : null}
+        {refreshing ? <ProgressText label={maybe('body.refreshing') ?? ''} script={script} tier={tier} align="start" testID="body.loading" /> : null}
         {notice}
       </View>
     );
@@ -190,6 +215,8 @@ export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPa
           <View style={{ marginTop: s['7'] }}>
             <StateHeadline
               readAs={(() => {
+                // An off-list read has no word to read as: the neutral line stands alone, never "Read as <fallback>".
+                if (m.headline.wordKey === 'state.fallback') return maybe('state.fallback');
                 const word = maybe(m.headline.wordKey);
                 return word === null ? null : maybe('body.state.readAs', { word });
               })()}
@@ -214,9 +241,9 @@ export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPa
           {m.heart.map(rowOf)}
         </View>
         <View testID="body.section.sleep" style={{ marginTop: s['8'] }}>
-          <Text role="label" script={script} tone="secondary">{maybe('body.section.sleep') ?? ''}</Text>
-          {m.sleep.night === null ? null : (
-            <Text role="caption" script={script} tone="secondary" testID="body.sleep.night">{maybe('body.sleep.night', { date: m.sleep.night }) ?? ''}</Text>
+          <Text role="label" script={script} tone="secondary" testID="body.sleep.title">{maybe(m.sleep.lastNight ? 'body.section.sleep' : 'body.section.sleep.latest') ?? ''}</Text>
+          {m.sleep.nightDay === null ? null : (
+            <Text role="caption" script={script} tone="secondary" testID="body.sleep.night">{maybe('body.sleep.night', { date: formatDay(m.sleep.nightDay, locale) }) ?? ''}</Text>
           )}
           {m.sleep.rows.map(rowOf)}
         </View>
@@ -244,13 +271,15 @@ export function BodyPage({ port, tier, focused, now = Date.now, labTag }: BodyPa
   }
 
   return (
-    <ScrollView testID="body.page" contentContainerStyle={{ paddingHorizontal: tokens.direction.layout.gutter, paddingBottom: s['7'] }}>
-      <View style={{ marginTop: s['7'] }}>
+    <View testID="body.page" style={styles.page}>
+      <View testID="body.ai.pinned" style={{ paddingHorizontal: tokens.direction.layout.gutter, paddingTop: s['7'], paddingBottom: s['3'] }}>
         <AiDisclosure copy={copyLookup} script={script} labTag={labTag} testID="body.ai" />
       </View>
-      {body}
-      {legal}
-    </ScrollView>
+      <ScrollView testID="body.scroll" style={styles.page} contentContainerStyle={{ paddingHorizontal: tokens.direction.layout.gutter, paddingBottom: s['7'] }}>
+        {body}
+        {legal}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -271,6 +300,7 @@ export function BodyRoute() {
 }
 
 const styles = StyleSheet.create({
+  page: { flex: 1 },
   grow: { flexGrow: 1, flexShrink: 1 },
   refreshRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   garminHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline' },
