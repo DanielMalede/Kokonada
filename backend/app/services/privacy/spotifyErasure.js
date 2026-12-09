@@ -98,9 +98,11 @@ async function _usersOwingErasure(limit) {
 }
 
 // The M6 retry, run daily by sessionTrim: every owed erasure is finished within days, with no user
-// action. A user who RECONNECTED before the run keeps the new link's data — only the stale record
-// is cleared (anything left from before is still bounded by the 29-day clocks). One user's failure
-// never stops the rest; it stays owed and is retried on the next run.
+// action. A reconnect finishes an owed erasure before it stores its token (settleSpotifyBeforeLink,
+// BE-064), so a linked user who still carries an owed record is not expected here. If one is found
+// (the record was set while the link stood), only the record is cleared, the current link's data is
+// kept, and anything older is still bounded by the 29-day clocks. One user's failure never stops the
+// rest; it stays owed and is retried on the next run.
 async function sweepOwedSpotifyErasures() {
   let erased = 0;
   let failed = 0;

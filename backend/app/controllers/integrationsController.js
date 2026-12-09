@@ -204,7 +204,10 @@ exports.spotifyCallback = async (req, res) => {
 // synchronously, before answering (HX-2 M5; the purge lives in services/privacy/spotifyErasure).
 // The intent is recorded FIRST and in one write — the token goes and the owed purge is marked — so a
 // purge that fails still completes within 5 days: the response errors, and the daily sessionTrim
-// run finishes it (M6). Never on a Spotify 400/401: an expired grant is not a disconnect.
+// run finishes it (M6). This handler runs only on the user's own Disconnect, never on a Spotify
+// 400/401. A grant revoked on Spotify's side is erased by another path: a 400 invalid_grant marks the
+// account, and the daily token-health run confirms it on a re-check and then makes this same unlink
+// write and purge (BE-053, services/privacy/spotifyRevocation.js).
 // Global cross-user corpus/embedding/feature caches are eliminated separately by the one-time
 // Spotify purge (scripts/purgeSpotifyCorpus.js), not per-user erasure.
 exports.spotifyDisconnect = async (req, res, next) => {
