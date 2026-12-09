@@ -116,7 +116,7 @@ async function confirm(userId, blob, now) {
 
 async function runTokenHealth({ now = Date.now() } = {}) {
   const cfg = _config();
-  const counts = { checked: 0, alive: 0, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0, breaker: 'closed', failures: 0 };
+  const counts = { checked: 0, alive: 0, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0, breaker: 'closed', recheckErrors: 0, purgeFailures: 0 };
   const recheckedAs = new Map(); // id → outcome in this run
 
   // 1. The health pass.
@@ -133,7 +133,7 @@ async function runTokenHealth({ now = Date.now() } = {}) {
       try {
         outcome = await recheck(user);
       } catch {
-        counts.failures += 1;
+        counts.recheckErrors += 1; // RA-7: our side failed mid-refresh; nothing was erased
         continue;
       }
       recheckedAs.set(String(user._id), outcome);
@@ -179,7 +179,7 @@ async function runTokenHealth({ now = Date.now() } = {}) {
       counts.confirmed += 1;
       if (!ordinary) counts.forced += 1;
     } else if (result === 'failed') {
-      counts.failures += 1;
+      counts.purgeFailures += 1;
     }
   }
 

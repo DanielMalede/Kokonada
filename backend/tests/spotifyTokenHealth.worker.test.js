@@ -9,7 +9,7 @@ const path = require('path');
 const { runTokenHealth } = require('../app/services/privacy/spotifyRevocation');
 const worker = require('../app/workers/spotifyTokenHealth.worker');
 
-const RESULT = { checked: 3, alive: 2, marked: 1, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0, breaker: 'closed', failures: 0 };
+const RESULT = { checked: 3, alive: 2, marked: 1, cleared: 0, confirmed: 0, forced: 0, held: 0, overdue: 0, transient: 0, breaker: 'closed', recheckErrors: 0, purgeFailures: 0 };
 
 describe('spotifyTokenHealth.worker', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -21,13 +21,20 @@ describe('spotifyTokenHealth.worker', () => {
     expect(runTokenHealth).toHaveBeenCalledWith();
   });
 
-  it('fails the job when any confirm failed, so the worker logs it and the run is visible', async () => {
-    runTokenHealth.mockResolvedValueOnce({ ...RESULT, failures: 2 });
-    await expect(worker.process({ data: {} })).rejects.toThrow(/spotify token health: 2 failure/);
+  it('fails the job when any purge failed, so the worker logs it and the run is visible', async () => {
+    runTokenHealth.mockResolvedValueOnce({ ...RESULT, purgeFailures: 2 });
+    await expect(worker.process({ data: {} })).rejects.toThrow(/spotify token health: 2 purge failure/);
+  });
+
+  // RA-7: a re-check that errored (our database, mid-refresh) erased nothing and is retried tomorrow; it
+  // is counted in the line but does not fail the job.
+  it('does not fail the job on re-check errors alone', async () => {
+    runTokenHealth.mockResolvedValueOnce({ ...RESULT, recheckErrors: 3 });
+    await expect(worker.process({ data: {} })).resolves.toMatchObject({ recheckErrors: 3 });
   });
 
   it('the failure message carries counts only', async () => {
-    runTokenHealth.mockResolvedValueOnce({ ...RESULT, failures: 1 });
+    runTokenHealth.mockResolvedValueOnce({ ...RESULT, purgeFailures: 1 });
     const err = await worker.process({ data: {} }).catch((e) => e);
     expect(err.message).not.toMatch(/[0-9a-f]{24}|@/i);
   });

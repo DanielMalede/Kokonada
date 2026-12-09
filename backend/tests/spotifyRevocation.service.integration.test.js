@@ -139,7 +139,7 @@ describe('the daily token-health pass', () => {
 
     const r = await revocation.runTokenHealth();
 
-    expect(r).toMatchObject({ checked: 5, alive: 5, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, transient: 0, breaker: 'closed', failures: 0 });
+    expect(r).toMatchObject({ checked: 5, alive: 5, marked: 0, cleared: 0, confirmed: 0, forced: 0, held: 0, transient: 0, breaker: 'closed', recheckErrors: 0, purgeFailures: 0 });
     expect(refreshCalls().sort()).toEqual(linked.map((u) => u.rt).sort());
     expect(refreshCalls()).not.toContain(deleted.rt);
     for (const u of [...linked, unlinked, deleted]) expect(await spotifyRowsOf(u.userId)).toEqual(HELD);
@@ -190,7 +190,7 @@ describe('the confirm after SPOTIFY_REVOCATION_CONFIRM_DAYS', () => {
 
     const r = await revocation.runTokenHealth();
 
-    expect(r).toMatchObject({ checked: 1, confirmed: 1, forced: 0, failures: 0, breaker: 'closed' });
+    expect(r).toMatchObject({ checked: 1, confirmed: 1, forced: 0, purgeFailures: 0, breaker: 'closed' });
     const doc = await userOf(u.userId);
     expect(doc).toMatchObject({
       spotifyToken: null, musicProvider: null, spotifyScopes: '', spotifySessionPlaylistId: null,
@@ -223,7 +223,7 @@ describe('the confirm after SPOTIFY_REVOCATION_CONFIRM_DAYS', () => {
 
     const r = await revocation.runTokenHealth();
 
-    expect(r).toMatchObject({ confirmed: 0, failures: 0 });
+    expect(r).toMatchObject({ confirmed: 0, purgeFailures: 0 });
     const doc = await User.findById(u.userId);
     expect(doc.getToken('spotifyToken').refreshToken).toBe('rt-new');
     expect(await spotifyRowsOf(u.userId)).toEqual(HELD);
@@ -246,7 +246,7 @@ describe('the confirm after SPOTIFY_REVOCATION_CONFIRM_DAYS', () => {
     const before = await snapshot();
     const second = await revocation.runTokenHealth();
 
-    expect(second).toMatchObject({ confirmed: 0, forced: 0, failures: 0 });
+    expect(second).toMatchObject({ confirmed: 0, forced: 0, purgeFailures: 0 });
     expect(await snapshot()).toBe(before);
   });
 
@@ -257,7 +257,7 @@ describe('the confirm after SPOTIFY_REVOCATION_CONFIRM_DAYS', () => {
 
     const r = await revocation.runTokenHealth();
 
-    expect(r).toMatchObject({ confirmed: 0, failures: 1 });
+    expect(r).toMatchObject({ confirmed: 0, purgeFailures: 1, recheckErrors: 0 });
     const owed = await userOf(u.userId);
     expect(owed.spotifyToken).toBeNull();
     expect(owed.spotifyErasurePendingAt).toBeInstanceOf(Date);
@@ -267,6 +267,25 @@ describe('the confirm after SPOTIFY_REVOCATION_CONFIRM_DAYS', () => {
     expect((await userOf(u.userId)).spotifyErasurePendingAt).toBeNull();
     expect(await spotifyRowsOf(u.userId)).toEqual(ERASED);
   });
+});
+
+// RA-7: a re-check that errors on our side (the token write keeps failing) is a recheckError, never a
+// purge failure, and erases nothing.
+it('a re-check that errors on our side counts recheckErrors and erases nothing', async () => {
+  const spotify = require('../app/services/spotify');
+  spotify._setTokenWriteBackoff([1, 1]);
+  const u = await seedUser({ markedDaysAgo: 1 });
+  const realUpdateOne = User.updateOne.bind(User);
+  jest.spyOn(User, 'updateOne').mockImplementation((filter, update, ...rest) => (
+    update?.$set?.spotifyToken ? Promise.reject(Object.assign(new Error('x'), { name: 'MongoNetworkError' })) : realUpdateOne(filter, update, ...rest)
+  ));
+  try {
+    const r = await revocation.runTokenHealth();
+    expect(r).toMatchObject({ checked: 1, recheckErrors: 1, purgeFailures: 0, confirmed: 0 });
+  } finally {
+    spotify._setTokenWriteBackoff();
+  }
+  expect(await spotifyRowsOf(u.userId)).toEqual(HELD);
 });
 
 // ── Parity with the in-app disconnect ──────────────────────────────────────────────────────────────
@@ -497,7 +516,7 @@ describe('the run log', () => {
 
     const lines = logs.filter((l) => l.includes('[spotifyRevocation]'));
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(/^\[spotifyRevocation\] checked=\d+ alive=\d+ marked=\d+ cleared=\d+ confirmed=\d+ forced=\d+ held=\d+ overdue=\d+ transient=\d+ breaker=(closed|held|open) failures=\d+$/);
+    expect(lines[0]).toMatch(/^\[spotifyRevocation\] checked=\d+ alive=\d+ marked=\d+ cleared=\d+ confirmed=\d+ forced=\d+ held=\d+ overdue=\d+ transient=\d+ breaker=(closed|held|open) recheckErrors=\d+ purgeFailures=\d+$/);
     const all = logs.join('\n');
     expect(all).not.toMatch(/[0-9a-f]{24}/i);
     expect(all).not.toMatch(/@example\.test/);
