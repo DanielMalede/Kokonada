@@ -101,7 +101,7 @@ describe('vectorIndex.warmUp (BE-381)', () => {
   const embeddingSpace = require('../app/services/vector/embeddingSpace');
   afterEach(() => { vectorIndex.use(null); delete process.env.EMBEDDING_V2_READ; delete process.env.EMBEDDING_V2_WRITE; });
 
-  it('issues ONE read-only query with a fixed unit vector of the live space dim and k=1', async () => {
+  it('issues ONE read-only query with a fixed unit vector of the live space dim and discovery\'s default k (30 x 6)', async () => {
     const calls = [];
     vectorIndex.use({ queryNear: async (v, o) => { calls.push({ v, o }); return []; }, upsertMany: jest.fn() });
     await vectorIndex.warmUp();
@@ -109,7 +109,7 @@ describe('vectorIndex.warmUp (BE-381)', () => {
     const { dim } = embeddingSpace.spaceFor(embeddingSpace.readVersion());
     expect(calls[0].v).toHaveLength(dim);
     expect(Math.hypot(...calls[0].v)).toBeCloseTo(1, 10);
-    expect(calls[0].o).toMatchObject({ k: 1, version: embeddingSpace.readVersion() });
+    expect(calls[0].o).toMatchObject({ k: 180, version: embeddingSpace.readVersion() });
   });
 
   it('follows the live space (v2 flag -> 135-dim)', async () => {
