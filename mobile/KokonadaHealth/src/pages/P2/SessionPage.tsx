@@ -106,6 +106,16 @@ function useP2Copy() {
         return '…';
       }
     },
+    /** A key P2's spec does not declare (the test build's draft port or a later catalog answers it, as P10 reads
+     *  bead.latest.label): its text, or null while it is missing or held. */
+    heldAny(key: string): string | null {
+      try {
+        const r = (port as unknown as { resolve(k: string): { kind: string; text?: string } }).resolve(key);
+        return r.kind === 'text' && typeof r.text === 'string' && r.text.trim() !== '' ? r.text : null;
+      } catch {
+        return null;
+      }
+    },
     held(key: P2Key): string | null {
       try {
         const r = port.resolve(key);
@@ -269,7 +279,7 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
               haptics={session.haptics}
               inert={false}
               entry={entry}
-              latestLabel=""
+              latestLabel={copy.heldAny('bead.latest.label') ?? ''}
               removeLabel={copy.text('list.removeLatest')}
             />
           </Plate>

@@ -45,9 +45,10 @@ import { P2_COPY_SPEC, P2_NEUTRAL_KEYS } from '../copy/keys';
 import { SessionPage, type SessionPagePorts } from '../SessionPage';
 import { ROUTES } from '../route';
 
+// P10 reads 'bead.latest.label' off its spec; the test build's draft port answers it for P2 too (E2E #95).
 const PORT = createCopyPort({
-  spec: P2_COPY_SPEC,
-  catalogs: { en: Object.fromEntries(P2_NEUTRAL_KEYS.map((k) => [k, CATALOG_EN[k]])) },
+  spec: { ...P2_COPY_SPEC, 'bead.latest.label': { class: 'N' } },
+  catalogs: { en: { ...Object.fromEntries(P2_NEUTRAL_KEYS.map((k) => [k, CATALOG_EN[k]])), 'bead.latest.label': 'Latest point' } },
   mode: 'strict',
 });
 const answered = (on: boolean) => ({ read: () => Promise.resolve(on), subscribe: () => () => {} });
@@ -208,6 +209,12 @@ describe('SessionPage', () => {
     const p = await mount({ taps: [{ x: 0.5, y: 0.5 }], grant: 'current' });
     act(() => p.r.root.findAll((n) => n.props.testID === 'hero.options' && typeof n.props.onPress === 'function')[0].props.onPress());
     expect(p.byId('p2.options.note').length).toBeGreaterThan(0);
+  });
+
+  it('the latest point node is labelled (E2E #95: it was empty on P2, P10 labels it)', async () => {
+    const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
+    const node = p.byId('hero.plate.bead.latest.a11y').find((n) => typeof n.type === 'string');
+    expect(node?.props.accessibilityLabel).toBe('Latest point');
   });
 
   it('declares its route: P2.session, a field tab, with its regulated keys derived', () => {
