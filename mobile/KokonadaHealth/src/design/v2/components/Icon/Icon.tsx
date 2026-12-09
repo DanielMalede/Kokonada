@@ -12,7 +12,7 @@
 //   · Decorative only: hidden from TalkBack and from touch. The control around it (IconButton, Checkbox) carries the
 //     name, role and state.
 //   · Direction: its parts are laid out left to right whatever the page's direction, so a glyph is never redrawn by the
-//     RTL swap of left and right. Only a directional glyph (mirrorInRtl: the back chevron) is mirrored, and only in RTL.
+//     RTL swap of left and right. Only a directional glyph (mirrorInRtl: the back and forward chevrons) is mirrored, and only in RTL.
 
 import React from 'react';
 import { I18nManager, StyleSheet, View } from 'react-native';

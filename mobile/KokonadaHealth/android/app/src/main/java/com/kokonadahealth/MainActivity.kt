@@ -1,5 +1,6 @@
 package com.kokonadahealth
 
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
@@ -22,6 +23,10 @@ class MainActivity : ReactActivity() {
   override fun getMainComponentName(): String = "KokonadaHealth"
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // LA (B1 P1 charter §2 Native): a launch from Recents re-delivers the intent the task was started with,
+    // deep link included, so an old OAuth return (kokonada://integrations?...) would replay. Its data is
+    // dropped before React Native reads it (super.onCreate, then Linking.getInitialURL).
+    clearHistoryLaunchData(intent)
     supportFragmentManager.fragmentFactory = RNScreensFragmentFactory()
     RNBootSplash.init(this, R.style.BootTheme)
     super.onCreate(savedInstanceState)
@@ -59,7 +64,18 @@ class MainActivity : ReactActivity() {
   override fun createReactActivityDelegate(): ReactActivityDelegate =
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
+  /** Drops a launch-from-history intent's data (its deep link); the launch itself goes on. */
+  private fun clearHistoryLaunchData(launch: Intent?) {
+    if (launch != null && launch.data != null && isHistoryLaunch(launch.flags)) {
+      launch.data = null
+      setIntent(launch)
+    }
+  }
+
   private companion object {
+    /** The activity was started from Recents, not by a fresh intent. */
+    fun isHistoryLaunch(flags: Int): Boolean = (flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+
     // React Native's own pre-API-29 navigation-bar scrims (WindowUtil.kt LightNavigationBarColor and
     // DarkNavigationBarColor), which are internal to it.
     val LIGHT_NAV_SCRIM: Int = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)

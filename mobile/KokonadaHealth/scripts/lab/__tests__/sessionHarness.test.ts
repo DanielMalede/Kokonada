@@ -70,6 +70,7 @@ class Phone extends FakeDevice {
         'WINDOW MANAGER WINDOWS (dumpsys window windows)',
         `      InsetsSource id=3e4e0000 type=statusBars frame=[0,0][${W},${BAR}] visible=true mFlags=[]`,
         `      InsetsSource id=3e4e0005 type=navigationBars frame=[0,${H - BAR}][${W},${H}] visible=true mFlags=[]`,
+        this.focusLines(),
       ].join('\n'));
     }
     if (line === 'dumpsys SurfaceFlinger') return mine(SURFACE_FLINGER);

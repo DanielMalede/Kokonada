@@ -14,18 +14,23 @@
 //     busy. Release always returns the scale to 1 (at once at the still tier), so a press that began before the tier went
 //     still or before the latch never leaves it shrunk (UI-430). No haptic: haptics.press is empty in Abyss (P1 §5).
 //   · Keyboard or D-pad focus draws the focus ring around its shape. It mirrors with the page.
+//   · The text variant takes align (UI-new3, UI-new4): at start (the default) it sits at its column's start and so does its
+//     label, on the column's text edge; at center it and its label are centred (ErrorState's Close). A parent's
+//     alignItems cannot do it: the button sets its own alignSelf. ink and secondary fill their column and ignore it.
 //   · Its label and hint are the caller's.
 
 import React, { useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text } from 'react-native';
 import type { MotionTier } from '../../motion/useMotionPolicy.ts';
 import { useTokens } from '../../tokens/useTokens.ts';
-import { textStyle, type TextScript } from '../Text/Text.tsx';
+import { textAlignStyles, textStyle, type TextScript } from '../Text/Text.tsx';
 import { FocusRing, useFocused } from './FocusRing.tsx';
 
 export type ButtonVariant = 'ink' | 'secondary' | 'text';
 /** The text variant's minimum height: target.min (48), or cta.height (56) beside a CTA (ruling 4). */
 export type ButtonHeight = 'target' | 'cta';
+/** Where the text variant sits in its column, with its label: at the start (default) or centred (UI-new3). */
+export type ButtonAlign = 'start' | 'center';
 
 export interface ButtonProps {
   readonly label: string;
@@ -39,11 +44,13 @@ export interface ButtonProps {
   readonly busy?: boolean;
   /** The text variant's height (default 'target'); ink and secondary are always cta.height. */
   readonly height?: ButtonHeight;
+  /** The text variant's place in its column (default 'start'); ink and secondary ignore it. */
+  readonly align?: ButtonAlign;
   readonly accessibilityHint?: string;
   readonly testID?: string;
 }
 
-export function Button({ label, variant, script, onPress, tier, busy = false, height = 'target', accessibilityHint, testID = 'button' }: ButtonProps) {
+export function Button({ label, variant, script, onPress, tier, busy = false, height = 'target', align = 'start', accessibilityHint, testID = 'button' }: ButtonProps) {
   const tokens = useTokens();
   const { base, direction, color } = tokens;
   const { focused, onFocus, onBlur } = useFocused();
@@ -69,9 +76,10 @@ export function Button({ label, variant, script, onPress, tier, busy = false, he
     }
     : { minHeight: height === 'cta' ? base.cta.height : base.target.min, minWidth: base.target.min, borderRadius: direction.radius.xs };
   const label$ = textStyle(tokens, filled ? 'cta' : 'label', script, variant === 'ink' ? 'onInk' : 'primary');
+  const centred = filled || align === 'center';
 
   return (
-    <Animated.View style={[filled ? styles.wide : styles.own, { transform: [{ scale }] }]}>
+    <Animated.View testID={`${testID}.box`} style={[filled ? styles.wide : align === 'center' ? styles.middle : styles.own, { transform: [{ scale }] }]}>
       <Pressable
         testID={testID}
         onPress={() => {
@@ -85,9 +93,9 @@ export function Button({ label, variant, script, onPress, tier, busy = false, he
         accessibilityLabel={label}
         accessibilityHint={accessibilityHint}
         accessibilityState={busy ? { busy: true } : undefined}
-        style={[filled ? styles.wide : styles.own, styles.centre, shape]}
+        style={[filled ? styles.wide : styles.own, centred ? styles.centre : styles.start, shape]}
       >
-        <Text testID={`${testID}.label`} style={[styles.label, label$]}>
+        <Text testID={`${testID}.label`} style={[centred ? styles.label : textAlignStyles.start, label$]}>
           {label}
         </Text>
         <FocusRing visible={focused} radius={shape.borderRadius} testID={`${testID}.focusRing`} />
@@ -99,6 +107,8 @@ export function Button({ label, variant, script, onPress, tier, busy = false, he
 const styles = StyleSheet.create({
   wide: { alignSelf: 'stretch' },
   own: { alignSelf: 'flex-start' },
+  middle: { alignSelf: 'center' },
   centre: { alignItems: 'center', justifyContent: 'center' },
+  start: { alignItems: 'flex-start', justifyContent: 'center' },
   label: { textAlign: 'center' },
 });

@@ -6,7 +6,7 @@
 // STATICS_SOURCE holds the sha256 of each source file it was built from.
 
 export const STATICS_SOURCE = {
-  base: 'db566233a1a1945d994176202b76ee12c4c45d6ad0798d99aa59e4a131130a46',
+  base: '73818b9d5cb7e99ce7246c2580898a1d6fb2fc221b3def4cfb5e6eaa592d812d',
   'direction.abyss': '41a13d9c56527984511353555b2d3f934bf5bd72f5665f2b6582f76e6d1b0a46',
 };
 

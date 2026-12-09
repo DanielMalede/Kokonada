@@ -447,4 +447,51 @@ describe('Dialog', () => {
     expect(flat(view.byId('.panel')).transform).toBeUndefined();
     view.unmount();
   });
+
+  // D352-2 (the designer's G8 round 1 on #352 at 74d42ec): the always-on scrollbar draws on the body's end edge, so the
+  // body's content keeps an 8 dp gutter on that side (paddingEnd mirrors with the page, as the bar does).
+  it('D352-2: the body keeps a spacing.3 gutter at its end edge for the always-on scrollbar', () => {
+    const view = mount(PROPS());
+    const scroll = view.r.root.findByType(ScrollView);
+    expect(StyleSheet.flatten(scroll.props.contentContainerStyle)).toMatchObject({ paddingEnd: BASE.spacing['3'] });
+    view.unmount();
+  });
+
+  // D352-3: busy swaps the content "in place" (P5 §0.4): the panel keeps the height it had before it went busy, so the
+  // centred panel neither shrinks nor moves its title.
+  describe('D352-3: a busy Dialog holds the height it had while not busy', () => {
+    const layOutPanel = (view: ReturnType<typeof mount>, height: number) =>
+      act(() => view.byId('.panel').props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 312, height } } }));
+
+    it('opened not busy then switched to busy: the panel keeps its last height as minHeight', () => {
+      const view = mount(PROPS());
+      layOutPanel(view, 420);
+      expect(flat(view.byId('.panel')).minHeight).toBeUndefined();
+      view.update(PROPS({ busy: 'D-WORKING' }));
+      expect(flat(view.byId('.panel')).minHeight).toBe(420);
+      // A layout while busy (the shorter busy content) never replaces the held height.
+      layOutPanel(view, 420);
+      expect(flat(view.byId('.panel')).minHeight).toBe(420);
+      view.unmount();
+    });
+
+    it('busy ends: the hold is released, and the next busy holds the newest not-busy height', () => {
+      const view = mount(PROPS());
+      layOutPanel(view, 420);
+      view.update(PROPS({ busy: 'D-WORKING' }));
+      view.update(PROPS());
+      expect(flat(view.byId('.panel')).minHeight).toBeUndefined();
+      layOutPanel(view, 380);
+      view.update(PROPS({ busy: 'D-WORKING' }));
+      expect(flat(view.byId('.panel')).minHeight).toBe(380);
+      view.unmount();
+    });
+
+    it('opened busy, with no height laid out yet: nothing is held', () => {
+      const view = mount(PROPS({ busy: 'D-WORKING' }));
+      layOutPanel(view, 160);
+      expect(flat(view.byId('.panel')).minHeight).toBeUndefined();
+      view.unmount();
+    });
+  });
 });

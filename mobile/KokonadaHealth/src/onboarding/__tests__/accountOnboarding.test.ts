@@ -154,8 +154,9 @@ describe('C8 · accountOnboarding: the seen flag per account', () => {
     expect([...b.map.keys()]).toEqual([]);
   });
 
-  it('keeps no key builder of the (uid: string): string shape exported (C9 prefix guard stays with PR-TD)', () => {
+  it('exports its family prefix for C9 (MB-312) and still no key builder of the (uid: string): string shape', () => {
     const mod = require('../accountOnboarding');
-    expect(Object.keys(mod).sort()).toEqual(['createAccountOnboarding']);
+    expect(Object.keys(mod).sort()).toEqual(['ONBOARDING_KEY_PREFIX', 'createAccountOnboarding']);
+    expect(mod.ONBOARDING_KEY_PREFIX).toBe('koko.onboarding');
   });
 });

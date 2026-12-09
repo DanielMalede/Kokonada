@@ -43,7 +43,14 @@ describe('TrackMeta, full (P3, P4)', () => {
     const t = BASE.type.ui.title[script];
     const title = view.byId('.title');
     expect(title.props.children).toBe(`${FSI}שיר ארוך מאוד${PDI}`);
-    expect(flat(title)).toMatchObject({ fontSize: t.size, lineHeight: t.lineHeight, color: T.color.dark.text.primary.hex, minHeight: 2 * t.lineHeight * 2 });
+    expect(flat(title)).toMatchObject({ fontSize: t.size, lineHeight: t.lineHeight, color: T.color.dark.text.primary.hex, flex: 1 });
+    // D352-1: the two-line reserve is two ui.title lines laid out by the platform (a strut beside the title), never
+    // 2 × token × font scale, which over-reserves by about a line at 2.0 on Android 14 and later.
+    expect(flat(title).minHeight).toBeUndefined();
+    const line = view.byId('.titleLine');
+    expect([flat(line).flexDirection, flat(line).alignItems]).toEqual(['row', 'flex-start']);
+    const strut = view.byId('.titleLine.strut');
+    expect([strut.props.children, flat(strut).lineHeight, flat(strut).fontSize, flat(strut).opacity]).toEqual(['\u200B\n\u200B', t.lineHeight, t.size, 0]);
     for (const prop of ['numberOfLines', 'ellipsizeMode', 'adjustsFontSizeToFit', 'maxFontSizeMultiplier']) expect([prop, title.props[prop]]).toEqual([prop, undefined]);
     view.unmount();
   });

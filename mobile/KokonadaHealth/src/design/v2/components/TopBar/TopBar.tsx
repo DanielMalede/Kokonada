@@ -4,7 +4,9 @@
 //     (avatar.size) sits on the end gutter, so its avatar.target overhangs the disc by half the difference (6).
 //   · pushed: a back IconButton at the start (the back chevron mirrors in RTL through the icon set), then the title in
 //     ui.title, start-aligned, a header.
-//   · modal: the title at the start, on the gutter, and a close IconButton at the end.
+//   · modal: the title at the start, on the gutter, and a close IconButton at the end. With no title (absent, empty or
+//     blank: a modal whose page carries its own heading) no header node exists at all, so TalkBack never announces an
+//     empty header; an inert spacer holds the start and the close stays at the end, the bar its full height.
 //   · An IconButton's icon sits on the gutter: its target.min target overhangs the icon.m icon by half the difference.
 //   · Every variant is at least topBar.height plus the top inset, which it pads above the row. The title is never capped:
 //     at font 2.0 it wraps and the bar grows (P1 §3). The row sits in the content.maxWidth column (P1 §3 large).
@@ -43,7 +45,8 @@ export interface TopBarPushed extends TopBarBase {
 }
 export interface TopBarModal extends TopBarBase {
   readonly variant: 'modal';
-  readonly title: string;
+  /** Absent, empty or blank: no header at all (the page's own heading names the modal). */
+  readonly title?: string;
   readonly close: TopBarAction;
   readonly script: TextScript;
   readonly hairline?: boolean;
@@ -85,7 +88,11 @@ export function TopBar(props: TopBarProps) {
         )}
         {props.variant === 'modal' && (
           <>
-            {title(props.title, props.script)}
+            {props.title !== undefined && props.title.trim() !== '' ? (
+              title(props.title, props.script)
+            ) : (
+              <View testID={`${testID}.spacer`} style={styles.title} accessibilityElementsHidden importantForAccessibility="no-hide-descendants" />
+            )}
             <IconButton name="close" label={props.close.label} onPress={props.close.onPress} testID={`${testID}.close`} />
           </>
         )}

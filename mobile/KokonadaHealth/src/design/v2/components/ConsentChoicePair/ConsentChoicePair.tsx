@@ -5,7 +5,7 @@
 //
 //   · Decline first, then Agree; in submit_error the page passes Try again in the second slot, with the same geometry.
 //   · Identical geometry, type and fill: both take the secondary look (a button.keyline keyline in its colour, no fill, the
-//     label in ui.cta, text.primary, centred), at least cta.height, at cta.radius. There is no primary, nothing is
+//     label in ui.cta, text.primary, centred), at least cta.height, at cta.radius capped at cta.height / 2 (D352-5). There is no primary, nothing is
 //     preselected or focused first by the pair, and nothing nudges: neither carries a state the other does not.
 //   · Equal height by construction (RA-103): each button lays out both labels in one clipped row at its own width (each
 //     cell the row's full width, never shrunk), its own label shown and the other invisible and out of the accessibility
@@ -117,6 +117,9 @@ function Choice({ own, other, onPress, script, tier, busy, side, testID }: Choic
   };
   const slot = side ? styles.half : styles.full;
   const label = [styles.centre, textStyle(tokens, 'cta', script, 'primary')];
+  // D352-5 (UI-662): cta.radius (a full pill) capped at half of cta.height, so a half that wraps at large text is a
+  // rounded rectangle, not a balloon; one line stays a full pill. Both halves share it.
+  const radius = Math.min(base.cta.radius, base.cta.height / 2);
   return (
     <Animated.View style={[slot, { transform: [{ scale }] }]}>
       <Pressable
@@ -135,7 +138,7 @@ function Choice({ own, other, onPress, script, tier, busy, side, testID }: Choic
           styles.box,
           {
             minHeight: base.cta.height,
-            borderRadius: base.cta.radius,
+            borderRadius: radius,
             borderWidth: direction.button.keyline,
             borderColor: color.button.keyline.hex,
             paddingHorizontal: base.spacing['7'],
@@ -155,7 +158,7 @@ function Choice({ own, other, onPress, script, tier, busy, side, testID }: Choic
             </Text>
           </View>
         </View>
-        <FocusRing visible={focused} radius={base.cta.radius} testID={`${testID}.focusRing`} />
+        <FocusRing visible={focused} radius={radius} testID={`${testID}.focusRing`} />
       </Pressable>
     </Animated.View>
   );

@@ -59,6 +59,14 @@ export const LAB_PROPS = { args: 'labArgs', nonStringKeys: 'nonStringKeys', powe
 /** The device events DesignLabActivity sends: a command from onNewIntent, and a power-save change. */
 export const LAB_EVENTS = { command: 'labCommand', powerSave: 'labPowerSave' } as const;
 
+/**
+ * What READY adds from the scene's facts besides its tier (RA-2): the stage's top inset in px, when the scene reports one
+ * (the F10 stage), so the harness can hold it to the window the stage laid out in. A scene that reports none adds nothing.
+ */
+export function readyStageFacts(facts: SceneFacts | null): { stageTopPx?: number } {
+  return facts?.stageTopPx === undefined ? {} : { stageTopPx: facts.stageTopPx };
+}
+
 /** One frame from now; returns a cancel. */
 export type FrameSource = { next(callback: () => void): () => void };
 export type LabEventSource = { addListener(name: string, listener: (event: unknown) => void): { remove(): void } };
@@ -301,6 +309,7 @@ function LabSession({ params, scene, initialPowerSave, deps }: {
           shaderStatus: shader.current?.status ?? null, shaderReason: clip(shader.current?.reason ?? null),
           tier: facts.current?.tier ?? null,
           skiaBackend,
+          ...readyStageFacts(facts.current),
         });
       } catch (e) {
         fail((e as Error).message);

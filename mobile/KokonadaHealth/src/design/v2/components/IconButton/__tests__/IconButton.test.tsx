@@ -89,3 +89,13 @@ describe('IconButton', () => {
     view.unmount();
   });
 });
+
+// UI-new7, part (the designer's G8 round 1 of #345, C03 and H03): the target is round, so Android's default focus
+// highlight, drawn on the target's shape, is round behind the round ring instead of square.
+describe('IconButton: a round target (UI-new7)', () => {
+  it('the target\'s corner radius is half of target.min', () => {
+    const view = mount({ name: 'close', label: 'Close', onPress: () => undefined });
+    expect(flat(view.byId('')).borderRadius).toBe(BASE.target.min / 2);
+    view.unmount();
+  });
+});

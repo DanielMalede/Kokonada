@@ -15,11 +15,3 @@ export function noticeActionLayout(column: number | null, widths: readonly (numb
   const needed = (widths as readonly number[]).reduce((sum, w) => sum + w, 0) + gap * (widths.length - 1);
   return needed <= column ? 'row' : 'stack';
 }
-
-/**
- * How far down the glyph sits so it is centred on the text's first line: (the line height at this font scale − the glyph)
- * ÷ 2, from the type token and the window's font scale, and never above the line's top.
- */
-export function glyphOffset(lineHeight: number, fontScale: number, glyph: number): number {
-  return Math.max(0, (lineHeight * fontScale - glyph) / 2);
-}

@@ -5,7 +5,7 @@ import { Platform, StyleSheet, Text } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { loadMutant } from '../../../testing/mutant';
 import type { InlineNoticeProps } from '../../v2/components/InlineNotice/InlineNotice';
-import { glyphOffset, noticeActionLayout } from '../../v2/components/InlineNotice/actionLayout';
+import { noticeActionLayout } from '../../v2/components/InlineNotice/actionLayout';
 import { blockGaps, isolateAddresses, LRI, PDI, type LegalBlock } from '../../v2/components/LegalReader/legalDocument';
 import type { LegalReaderProps } from '../../v2/components/LegalReader/LegalReader';
 import { readerSpace } from '../../v2/components/LegalReader/readerSpace';
@@ -67,7 +67,7 @@ afterEach(() => {
 
 describe('actionLayout.ts', () => {
   type Layout = typeof noticeActionLayout;
-  const mutant = (find: string, replace: string) => loadMutant<{ noticeActionLayout: Layout; glyphOffset: typeof glyphOffset }>(path.join(NOTICE, 'actionLayout.ts'), [{ find, replace }], require);
+  const mutant = (find: string, replace: string) => loadMutant<{ noticeActionLayout: Layout }>(path.join(NOTICE, 'actionLayout.ts'), [{ find, replace }], require);
 
   it('the real rule: the boundary fits, the gap counts, unmeasured stacks', () => {
     expect([noticeActionLayout(216, [120, 80], 16), noticeActionLayout(205, [120, 80], 16), noticeActionLayout(null, [120, 80], 16)]).toEqual(['row', 'stack', 'stack']);
@@ -83,11 +83,6 @@ describe('actionLayout.ts', () => {
 
   it('planted: a pair laid out on one row before it is measured', () => {
     expect(mutant("if (column === null || widths.some((w) => w === null)) return 'stack';", "if (column === null || widths.some((w) => w === null)) return 'row';").noticeActionLayout(null, [120, 80], 16)).toBe('row');
-  });
-
-  it('planted: a glyph offset that ignores the font scale sits 2 down at 2.0, not 14', () => {
-    expect(glyphOffset(24, 2, 20)).toBe(14);
-    expect(mutant('(lineHeight * fontScale - glyph) / 2', '(lineHeight - glyph) / 2').glyphOffset(24, 2, 20)).toBe(2);
   });
 });
 

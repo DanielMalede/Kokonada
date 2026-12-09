@@ -68,7 +68,7 @@ class Phone extends FakeDevice {
     const line = args.join(' ');
     if (line === 'wm size') { this.commands.push(line); return `Physical size: ${W}x${H}\n`; }
     if (line === 'wm density') { this.commands.push(line); return `Physical density: ${DPI}\n`; }
-    if (line === 'dumpsys window') { this.commands.push(line); return DUMPSYS_WINDOW; }
+    if (line === 'dumpsys window') { this.commands.push(line); return `${DUMPSYS_WINDOW}\n${this.focusLines()}`; }
     if (line === 'dumpsys SurfaceFlinger') { this.commands.push(line); return SURFACE_FLINGER; }
     if (args[0] === 'log' && args[1] === '-t' && args[2] === 'ReactNativeJS') {
       this.commands.push(line);
@@ -479,6 +479,7 @@ class GeoPhone extends FakeDevice {
         'WINDOW MANAGER WINDOWS (dumpsys window windows)',
         `      InsetsSource id=3e4e0000 type=statusBars frame=[0,0][${width},${status}] visible=true mFlags=[]`,
         `      InsetsSource id=3e4e0005 type=navigationBars frame=[0,${height - nav}][${width},${height}] visible=true mFlags=[]`,
+        this.focusLines(),
       ].join('\n'));
     }
     if (line === 'dumpsys SurfaceFlinger') return mine(SURFACE_FLINGER);

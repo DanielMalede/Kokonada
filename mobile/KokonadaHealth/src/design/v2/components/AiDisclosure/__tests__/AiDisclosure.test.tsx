@@ -15,7 +15,6 @@ type Node = ReactTestRenderer.ReactTestInstance;
 const flat = (n: Node) => StyleSheet.flatten(n.props.style) ?? {};
 const isHost = (n: Node) => typeof n.type === 'string';
 const T = DIRECTIONS.abyss;
-const { fontScale } = Dimensions.get('window');
 
 function mount(props: AiDisclosureProps, { face = 'dark' as Face, lab = false } = {}) {
   let r!: ReactTestRenderer.ReactTestRenderer;
@@ -31,7 +30,8 @@ function mount(props: AiDisclosureProps, { face = 'dark' as Face, lab = false } 
   const id = props.testID ?? 'aiDisclosure';
   const all = (sub: string) => r.root.findAll((n) => isHost(n) && n.props.testID === `${id}${sub}`);
   const byId = (sub: string) => r.root.find((n) => isHost(n) && n.props.testID === `${id}${sub}`);
-  const texts = () => r.root.findAllByType(Text).map((n) => n.props.children);
+  // the words drawn: a strut (D352-1) is zero-width lines and draws nothing
+  const texts = () => r.root.findAllByType(Text).map((n) => n.props.children).filter((c) => !/^[\u200B\n]+$/.test(String(c)));
   return { r, all, byId, texts, unmount: () => act(() => r.unmount()) };
 }
 
@@ -43,17 +43,18 @@ describe('AiDisclosure', () => {
   });
 
   it.each([
-    ['latin', 1, 80],
-    ['latin', 1.5, 180],
-    ['latin', 2, 320],
-    ['hebrew', 1, 110],
-    ['hebrew', 1.5, 231],
-    ['hebrew', 2, 396],
-  ] as const)('UI-433, held (%s) at font %s: the slot holds %d dp (lines at the scale × ui.legal’s line height × the scale)', (script, scale, dp) => {
+    ['latin', 1, 4],
+    ['latin', 1.5, 6],
+    ['latin', 2, 8],
+    ['hebrew', 1, 5],
+    ['hebrew', 1.5, 7],
+    ['hebrew', 2, 9],
+  ] as const)('UI-433, held (%s) at font %s: the slot holds %d ui.legal lines, each laid out by the platform (D352-1: a strut of them, never token × font scale)', (script, scale, lines) => {
     const window = Dimensions.get('window');
     jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
     const view = mount({ copy: () => null, script });
-    expect(flat(view.byId('.held')).minHeight).toBeCloseTo(dp, 10);
+    const strut = view.byId('.held.strut');
+    expect([String(strut.props.children).split('\n').length, flat(strut).lineHeight, flat(view.byId('.held')).minHeight]).toEqual([lines, BASE.type.ui.legal[script].lineHeight, undefined]);
     view.unmount();
     jest.restoreAllMocks();
   });
@@ -68,7 +69,8 @@ describe('AiDisclosure', () => {
   it.each(['latin', 'hebrew'] as const)('held (%s): a heldCopy slot at the key’s budget, never collapsed, and no words drawn', (script) => {
     const view = mount({ copy: () => null, script });
     const slot = view.byId('.held');
-    expect(flat(slot).minHeight).toBeGreaterThanOrEqual(AI_DISCLOSURE_LINES[script] * BASE.type.ui.legal[script].lineHeight * fontScale);
+    expect(slot).toBeDefined();
+    expect(String(view.byId('.held.strut').props.children).split('\n').length).toBeGreaterThanOrEqual(AI_DISCLOSURE_LINES[script]);
     expect(view.all('.text')).toEqual([]);
     expect(view.texts()).toEqual([]);
     view.unmount();
@@ -93,7 +95,8 @@ describe('AiDisclosure', () => {
   it('the glyph: the info mark at icon.xs (16) in text.secondary, at the start, aligned to the first ui.legal line', () => {
     const view = mount({ copy: () => null, script: 'hebrew' });
     expect(flat(view.byId('.glyph.icon'))).toMatchObject({ width: BASE.icon.xs, height: BASE.icon.xs });
-    expect(flat(view.byId('.glyph')).marginTop).toBe(Math.max(0, (BASE.type.ui.legal.hebrew.lineHeight * fontScale - BASE.icon.xs) / 2));
+    // D352-1: centred on the first ui.legal line by the platform's own line (StatusMark's strut), never token × font scale
+    expect([flat(view.byId('.glyph')).marginTop, flat(view.byId('.glyph.strut')).lineHeight]).toEqual([undefined, BASE.type.ui.legal.hebrew.lineHeight]);
     expect(flat(view.byId('')).flexDirection).toBe('row');
     view.unmount();
   });

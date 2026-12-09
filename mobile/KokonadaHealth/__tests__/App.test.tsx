@@ -4,40 +4,52 @@
 
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
+import * as fs from 'fs';
+import * as path from 'path';
 
-// App's job is now pure COMPOSITION: it wraps the provider stack (gesture root, Redux,
-// SafeArea, the system-insets root) around the AppFlow route machine. The boot/route behaviour it used to
-// own (startApp + BootSplash hand-off + the auth gate) moved into AppFlow and is pinned in
-// src/navigation/__tests__/AppFlow.test.tsx. Here we assert App mounts AppFlow inside the providers.
+// The design-v2 test build (own:v2-test-build): App is the composition root's host and nothing else. AppRoot
+// owns the provider stack, the ignition and P1's shell (pinned in src/app/__tests__/AppRoot.test.tsx); here
+// App must mount exactly one AppRoot, and v1's AppFlow must no longer be reached from the release entry.
 
-// AppFlow's stand-in reads the v2 inset port, so it proves SystemInsetsRoot sits above it.
-jest.mock('../src/navigation/AppFlow', () => {
-  const { useSystemInsets: read } = jest.requireActual('../src/design/v2/insets/systemInsets');
+const mounts: unknown[] = [];
+jest.mock('../src/app/AppRoot', () => {
   const { createElement } = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
   return {
-    AppFlow: () => {
-      const insets = read();
-      return createElement(MockView, { testID: 'app-flow', insets });
+    AppRoot: (props: unknown) => {
+      mounts.push(props);
+      return createElement(MockView, { testID: 'app-root' });
     },
   };
 });
-// The REAL safe-area-context (RA-7, PR349_resilience_ship_90a2acb): only the native module's constant
-// initialWindowMetrics is replaced, with values nothing else in this render could produce. The real
-// SafeAreaProvider gates its children until a native layout event, which never fires headless, so AppFlow
-// renders on the first act only if App hands it these initial metrics.
-jest.mock('react-native-safe-area-context', () => ({
-  ...jest.requireActual('react-native-safe-area-context'),
-  initialWindowMetrics: { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 31, left: 3, right: 5, bottom: 17 } },
-}));
+
+jest.mock('../src/app/testBuildComposition', () => ({ composeTestBuild: function composeTestBuild() { return {}; } }));
 
 import App from '../App';
+import { TEST_BUILD } from '../src/app/testBuild';
+import { composeTestBuild } from '../src/app/testBuildComposition';
 
-test('AppFlow renders on the first act with the initial window metrics, through the one SystemInsetsRoot', async () => {
+test('App mounts exactly one AppRoot', async () => {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<App />); });
-  const flows = tree.root.findAll((n) => n.props?.testID === 'app-flow');
-  expect(flows.length).toBeGreaterThan(0);
-  expect(flows[0].props.insets).toEqual({ top: 31, bottom: 17, start: 3, end: 5, keyboard: 0 });
+  expect(tree.root.findAll((n) => n.props?.testID === 'app-root' && typeof n.type === 'string')).toHaveLength(1);
+  expect(mounts.length).toBeGreaterThan(0);
   await ReactTestRenderer.act(async () => { tree.unmount(); });
+});
+
+test('App.tsx imports the composition root, never v1 AppFlow', () => {
+  const src = fs.readFileSync(path.join(__dirname, '..', 'App.tsx'), 'utf8');
+  expect(src).toMatch(/from '\.\/src\/app\/AppRoot'/);
+  expect(src).not.toMatch(/AppFlow'/);
+});
+
+test('under TEST_BUILD (on, on this branch only) App composes the test build; off, AppRoot gets no compose', async () => {
+  expect(TEST_BUILD).toBe(true);
+  mounts.length = 0;
+  let tree!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => { tree = ReactTestRenderer.create(<App />); });
+  await ReactTestRenderer.act(async () => { tree.unmount(); });
+  expect((mounts[0] as { compose?: unknown }).compose).toBe(composeTestBuild);
+  const src = fs.readFileSync(path.join(__dirname, '..', 'App.tsx'), 'utf8');
+  expect(src).toMatch(/compose=\{TEST_BUILD \? composeTestBuild : undefined\}/);
 });

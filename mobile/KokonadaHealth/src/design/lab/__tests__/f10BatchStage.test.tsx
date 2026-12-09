@@ -1,5 +1,5 @@
 import React from 'react';
-import { StatusBar, StyleSheet } from 'react-native';
+import { PixelRatio, StatusBar, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { BASE, DIRECTIONS } from '../../v2/tokens/tokens.generated';
 import { BatchStage, BATCH_INSET_DEADLINE_MS, type BatchBodyProps } from '../f10batch/BatchStage';
@@ -68,7 +68,7 @@ describe('the batch stage\'s insets', () => {
     await report(tree, 48.76, 24);
     expect(column(tree).paddingTop).toBe(48.76 + BASE.spacing['5']);
     expect(column(tree).paddingHorizontal).toBe(DIRECTIONS.abyss.layout.gutter);
-    expect(facts[facts.length - 1]).toEqual({ tier: 'full', stageTopDp: 48.76 });
+    expect(facts[facts.length - 1]).toEqual({ tier: 'full', stageTopPx: 48.76 * PixelRatio.get() });
     const last = seen[seen.length - 1];
     expect([last.face, last.script, last.tier, last.insets]).toEqual(['dark', 'hebrew', 'full', { top: 48.76, bottom: 24 }]);
     act(() => tree.unmount());
@@ -90,7 +90,7 @@ describe('the batch stage\'s insets', () => {
     expect(facts.every((f) => f.tier === null && f.unreadable === undefined)).toBe(true);
     expect(seen).toEqual([]);
     await report(tree, 48.76, 24);
-    expect(facts[facts.length - 1]).toEqual({ tier: 'full', stageTopDp: 48.76 });
+    expect(facts[facts.length - 1]).toEqual({ tier: 'full', stageTopPx: 48.76 * PixelRatio.get() });
     expect(seen.length).toBeGreaterThan(0);
     act(() => tree.unmount());
   });
@@ -100,7 +100,7 @@ describe('the batch stage\'s insets', () => {
     const facts: SceneFacts[] = [];
     const tree = await mount(facts);
     await report(tree, 0, 0);
-    expect(facts[facts.length - 1]).toEqual({ tier: 'full', stageTopDp: 0 });
+    expect(facts[facts.length - 1]).toEqual({ tier: 'full', stageTopPx: 0 * PixelRatio.get() });
     expect(column(tree).paddingTop).toBe(BASE.spacing['5']);
     act(() => tree.unmount());
   });
@@ -110,7 +110,7 @@ describe('the batch stage\'s insets', () => {
     const tree = await mount(facts);
     await report(tree, 48.76, 24);
     await report(tree, 24, 0);
-    expect(facts[facts.length - 1]).toEqual({ tier: 'full', stageTopDp: 24 });
+    expect(facts[facts.length - 1]).toEqual({ tier: 'full', stageTopPx: 24 * PixelRatio.get() });
     expect(column(tree).paddingTop).toBe(24 + BASE.spacing['5']);
     act(() => tree.unmount());
   });

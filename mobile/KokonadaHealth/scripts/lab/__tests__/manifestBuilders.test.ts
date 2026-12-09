@@ -50,7 +50,7 @@ describe('buildRow: one row from the sources the harness holds', () => {
   it('maps every source to its field, and the row is one validateRow accepts', () => {
     const row = buildRow(sources());
     expect(row).toEqual({
-      schemaVersion: 2,
+      schemaVersion: 3,
       shot: 'dark-three', repeat: 2, file: 'dark-three.2.png', sha256: H('1'), appRegionHash: H('2'),
       commit: { sha: SHA, porcelainEmpty: true },
       stamp: { bundleSha256: H('3'), tokens: {} },
@@ -80,6 +80,8 @@ describe('buildRow: one row from the sources the harness holds', () => {
       shaderReason: null,
       stage: STAGE_PX,
       pixelRatio: 2.625,
+      window: 'edgeToEdge',
+      stageTopPx: null,
     });
     expect(validateRow(row)).toEqual([]);
   });
@@ -89,7 +91,14 @@ describe('buildRow: one row from the sources the harness holds', () => {
       'schemaVersion', 'shot', 'repeat', 'file', 'sha256', 'appRegionHash', 'commit', 'stamp', 'device', 'app', 'scene', 'direction', 'face', 'fontScale',
       'motion', 'locale', 'isRTL', 'clock', 'shaderStatus', 'uimode', 'animatorScales', 'forceDark', 'colorSpace', 'region', 'probes',
       'timestamps', 'expect', 'renderScale', 'sampling', 'gl', 'display', 'skiaVersion', 'skiaBackend', 'shaderReason', 'stage', 'pixelRatio',
+      'window', 'stageTopPx',
     ]);
+  });
+
+  it('RA-2, RA-3: names the window the harness found and READY\'s stage top inset, when READY carries one', () => {
+    const r = buildRow({ ...sources(), window: 'fitted', ready: { ...sources().ready, stageTopPx: 128 } });
+    expect([r.window, r.stageTopPx]).toEqual(['fitted', 128]);
+    expect(validateRow(r)).toEqual([]);
   });
 
   it.each([

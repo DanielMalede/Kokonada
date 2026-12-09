@@ -48,8 +48,8 @@ const PX = { x: number(-Infinity), y: number(-Infinity), width: number(-Infinity
 /** UI-276: the Skia backends a row may name (src/design/lab/skiaBackend.ts SKIA_BACKENDS, pinned equal by jest). */
 export const SKIA_BACKENDS = Object.freeze(['ganesh-gl', 'graphite']);
 /** UI-276: the row schema the harness writes, and every version a row may name (none is version 1). */
-export const ROW_SCHEMA_VERSION = 2;
-export const ROW_SCHEMA_VERSIONS = Object.freeze([1, 2]);
+export const ROW_SCHEMA_VERSION = 3;
+export const ROW_SCHEMA_VERSIONS = Object.freeze([1, 2, 3]);
 
 // The schema of the version the harness writes (ROW_SCHEMA_VERSION).
 const SCHEMA = {
@@ -97,6 +97,10 @@ const SCHEMA = {
   stage: PX,
   // UI-240: READY's pixel ratio (PixelRatio.get(), Android's DisplayMetrics.density): the px per dp every report reads.
   pixelRatio: positive,
+  // RA-3 (version 3): which window the stage filled; a fitted window's probes are recorded moved to screen coordinates.
+  window: oneOf(['edgeToEdge', 'fitted']),
+  // RA-2 (version 3): READY's stage top inset in px, for a scene that reports one (the F10 stage); null for any other.
+  stageTopPx: nullableNumber(0),
 };
 
 // A fact object whose facts may be null: then, and only then, its reason says why. The run's render facts are the first
@@ -110,14 +114,18 @@ const REASONED = [...RENDER_REASONED, 'skiaBackend'];
 // stays valid as written and is never rewritten, and a reader names its backend SKIA_BACKEND_UNRECORDED. The harness
 // writes version 2.
 export const SKIA_BACKEND_UNRECORDED = 'recorded before UI-276';
-const SCHEMA_V1 = Object.fromEntries(Object.entries(SCHEMA).filter(([key]) => key !== 'schemaVersion' && key !== 'skiaBackend'));
+// RA-2, RA-3: window and stageTopPx came with version 3; a version-2 row (every G8 run before them) is held to what it was
+// written with.
+const SCHEMA_V2 = Object.fromEntries(Object.entries(SCHEMA).filter(([key]) => key !== 'window' && key !== 'stageTopPx'));
+const SCHEMA_V1 = Object.fromEntries(Object.entries(SCHEMA_V2).filter(([key]) => key !== 'schemaVersion' && key !== 'skiaBackend'));
 const SCHEMA_V1_NAMED = { schemaVersion: literal(1), ...SCHEMA_V1 };
 
 /** The schema a row is held to, by the version it names: none, or 1, is version 1; anything else is held to the current one. */
 const rowSchema = (row) => {
   const version = isObject(row) ? row.schemaVersion : undefined;
   if (version === undefined) return SCHEMA_V1;
-  return version === 1 ? SCHEMA_V1_NAMED : SCHEMA;
+  if (version === 1) return SCHEMA_V1_NAMED;
+  return version === 2 ? SCHEMA_V2 : SCHEMA;
 };
 
 /** A row written before UI-276, as it was written: version 1 (named or not), and no skiaBackend. */
@@ -218,9 +226,9 @@ export function rowSkiaBackend(row) {
   const version = row.schemaVersion;
   if (version !== undefined && !ROW_SCHEMA_VERSIONS.includes(version)) return none(`the row's schema version ${JSON.stringify(version)} is not one the harness writes (validateRow refuses it)`);
   const fact = row.skiaBackend;
-  if (fact === undefined) return none(`the row has no skiaBackend, though its schema version ${ROW_SCHEMA_VERSION} requires one (validateRow refuses it)`);
+  if (fact === undefined) return none(`the row has no skiaBackend, though its schema version ${version ?? ROW_SCHEMA_VERSION} requires one (validateRow refuses it)`);
   const malformed = none('the row\'s skiaBackend is not one the harness writes (validateRow refuses it)');
-  if (version !== ROW_SCHEMA_VERSION) return malformed;
+  if (version !== 2 && version !== ROW_SCHEMA_VERSION) return malformed;
   const errors = [];
   walk(SCHEMA.skiaBackend, fact, 'skiaBackend', errors);
   errors.push(...reasonErrors(fact, 'skiaBackend', 'skiaBackend'));
@@ -253,12 +261,13 @@ export function skiaBackendProblem(row, validatedOn, { acceptRecordedBefore = fa
  * One manifest row from the sources the harness holds for a shot. Pure: it assembles, it does not judge (validateRow does).
  * @param {{ shot: any, repeat: number, file: string, sha256: string, appRegionHash: string, build: any, app: { package: string },
  *           facts: any, frame: { width: number, height: number, colorSpace: string }, observed: any, ready: any,
- *           region: any, probes: any, timestamps: { launched: Date, ready: Date, captured: Date },
+ *           region: any, probes: any, window?: 'edgeToEdge' | 'fitted', timestamps: { launched: Date, ready: Date, captured: Date },
  *           renderFacts: { renderScale: number|null, sampling: any }, render: { gl: any, display: any } }} s
  *   shot: the plan's shot; build: what checkBuild verified, with skiaVersion; facts: readDeviceFacts; frame: the first grab;
- *   observed: applyShot's settings; ready: READY's payload; probes: classifyProbes; renderFacts: capture.mjs renderFacts.
+ *   observed: applyShot's settings; ready: READY's payload; probes: classifyProbes; renderFacts: capture.mjs renderFacts;
+ *   window: which window the stage filled (capture.mjs stageWindow; RA-3).
  */
-export function buildRow({ shot, repeat, file, sha256, appRegionHash, build, app, facts, frame, observed, ready, region, probes, timestamps, renderFacts, render }) {
+export function buildRow({ shot, repeat, file, sha256, appRegionHash, build, app, facts, frame, observed, ready, region, probes, window = 'edgeToEdge', timestamps, renderFacts, render }) {
   const stage = ready.probes.stage.px;
   return {
     schemaVersion: ROW_SCHEMA_VERSION,
@@ -292,6 +301,8 @@ export function buildRow({ shot, repeat, file, sha256, appRegionHash, build, app
     shaderReason: typeof ready.shaderReason === 'string' && ready.shaderReason.length > 0 ? ready.shaderReason : null,
     stage: { x: stage.x, y: stage.y, width: stage.width, height: stage.height },
     pixelRatio: ready.pixelRatio,
+    window,
+    stageTopPx: typeof ready.stageTopPx === 'number' ? ready.stageTopPx : null,
   };
 }
 

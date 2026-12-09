@@ -120,14 +120,14 @@ describe('Icon: the glyph', () => {
     view.unmount();
   });
 
-  it('lays its parts out left to right whatever the page’s direction; only the back chevron mirrors, and only in RTL', () => {
+  it('lays its parts out left to right whatever the page’s direction; only the back and forward chevrons mirror, and only in RTL', () => {
     for (const rtl of [false, true]) {
       jest.replaceProperty(I18nManager, 'isRTL', rtl);
       for (const name of Object.keys(ICONS) as (keyof typeof ICONS)[]) {
         const view = mount({ name });
         const s = flat(view.root);
         expect([rtl, name, s.direction]).toEqual([rtl, name, 'ltr']);
-        expect([rtl, name, s.transform]).toEqual([rtl, name, rtl && name === 'back' ? [{ scaleX: -1 }] : undefined]);
+        expect([rtl, name, s.transform]).toEqual([rtl, name, rtl && (name === 'back' || name === 'chevron') ? [{ scaleX: -1 }] : undefined]);
         view.unmount();
       }
     }

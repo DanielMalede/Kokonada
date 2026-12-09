@@ -13,4 +13,11 @@ export interface RetireEntry {
   reason: string;
 }
 
-export const RETIRE: readonly RetireEntry[] = [];
+export const RETIRE: readonly RetireEntry[] = [
+  {
+    kind: 'pin',
+    target: 'bootsplash-one-face',
+    dec: 'DEC-195',
+    reason: 'P12-I A: one splash vector per face (drawable/ and drawable-notnight/), each on its face ground; the one #060B11 face is gone (scripts/brand/__tests__/bootsplash.test.ts B1-RA-28/29)',
+  },
+];

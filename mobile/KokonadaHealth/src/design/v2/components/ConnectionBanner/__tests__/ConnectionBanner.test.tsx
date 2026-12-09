@@ -41,7 +41,6 @@ type Node = ReactTestRenderer.ReactTestInstance;
 const flat = (n: Node) => StyleSheet.flatten(n.props.style) ?? {};
 const isHost = (n: Node) => typeof n.type === 'string';
 const T = DIRECTIONS.abyss;
-const { fontScale } = Dimensions.get('window');
 
 function mount(props: ConnectionBannerProps, face: Face = 'dark') {
   let r!: ReactTestRenderer.ReactTestRenderer;
@@ -77,7 +76,7 @@ describe('ConnectionBanner', () => {
       borderWidth: T.notice.border,
       borderRadius: T.notice.radius,
       paddingHorizontal: T.notice.padding.horizontal,
-      paddingVertical: T.notice.padding.vertical,
+      paddingTop: T.notice.padding.vertical, // RA-9: the bottom is the down state's own (the UI-new11 block)
     });
     view.unmount();
   });
@@ -86,7 +85,8 @@ describe('ConnectionBanner', () => {
     const onPress = jest.fn();
     const view = mount(DOWN(onPress));
     expect(flat(view.byId('.glyph.icon'))).toMatchObject({ width: BASE.icon.s, height: BASE.icon.s });
-    expect(flat(view.byId('.glyph')).marginTop).toBe(Math.max(0, (BASE.type.ui.body.latin.lineHeight * fontScale - BASE.icon.s) / 2));
+    // D352-1: centred on the first line by the platform's own ui.body line (StatusMark's strut), never token × font scale
+    expect([flat(view.byId('.glyph')).marginTop, flat(view.byId('.glyph.strut')).lineHeight]).toEqual([undefined, BASE.type.ui.body.latin.lineHeight]);
     expect([view.byId('.title').props.children, view.byId('.body').props.children]).toEqual(['TITLE', 'BODY']);
     expect(flat(view.byId('.title')).color).toBe(T.color.dark.text.primary.hex);
     expect(view.byId('.retry').props.accessibilityRole).toBe('button');
@@ -109,7 +109,7 @@ describe('ConnectionBanner', () => {
     expect(kids('.column')).toEqual(['connectionBanner.title', 'connectionBanner.body', 'connectionBanner.actions']);
     expect(flat(view.byId('.actions'))).toMatchObject({ marginTop: BASE.spacing['3'], flexDirection: 'row', justifyContent: 'flex-end' });
     expect(view.byId('.actions').findAll((n) => isHost(n) && n.props.testID === 'connectionBanner.retry')).toHaveLength(1);
-    expect(flat(view.byId('.glyph')).marginTop).toBe(Math.max(0, (BASE.type.ui.body.hebrew.lineHeight * scale - BASE.icon.s) / 2));
+    expect([flat(view.byId('.glyph')).marginTop, flat(view.byId('.glyph.strut')).lineHeight]).toEqual([undefined, BASE.type.ui.body.hebrew.lineHeight]);
     view.unmount();
   });
 
@@ -146,5 +146,38 @@ describe('ConnectionBanner', () => {
       expect(found).toEqual([]);
       view.unmount();
     }
+  });
+});
+
+// UI-new11 (the designer's G8 round 1 of #345, H05): the down state's Try-again target is target.min tall while its label's
+// line is shorter, so the space under the glyphs was about 14 dp more than the padding above. RA-9 (#345's delta audit at
+// f3b3705): the slack is taken from the box's own bottom padding, never by a negative margin on a child, so the 48 dp
+// target stays inside its row, its column and the banner (where Android delivers a touch).
+describe('ConnectionBanner: the down state balanced, its target inside its parents (UI-new11, RA-9)', () => {
+  // D352-1: the slack is target.min less the label's line as the platform laid it out (a ui.label strut's own height),
+  // never token × font scale: Android 14 and later scale the line non-linearly (about 30 at 2.0, not 40).
+  it.each([
+    ['latin', 20],
+    ['latin', 30],
+    ['hebrew', 22],
+    ['hebrew', 33],
+  ] as const)('%s, the label line laid out at %s: the box\'s bottom padding is max(0, padding.vertical - (target.min - line)/2), and no child has a margin below', (script, line) => {
+    const view = mount({ ...DOWN(), script });
+    const pad = DIRECTIONS.abyss.notice.padding.vertical;
+    const strut = view.byId('.labelLine');
+    expect([strut.props.children, flat(strut).lineHeight, flat(strut).position, flat(strut).opacity]).toEqual(['\u200B', BASE.type.ui.label[script].lineHeight, 'absolute', 0]);
+    // before the line is laid out nothing is taken away
+    expect(flat(view.byId('')).paddingBottom).toBe(pad);
+    act(() => strut.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 0, height: line } } }));
+    expect(flat(view.byId('')).paddingBottom).toBe(Math.max(0, pad - Math.max(0, BASE.target.min - line) / 2));
+    expect(flat(view.byId('')).paddingTop).toBe(pad);
+    expect(flat(view.byId('.actions')).marginBottom ?? 0).toBe(0);
+    view.unmount();
+  });
+  it('the words states keep the symmetric padding', () => {
+    const view = mount({ state: 'backOnline', label: 'BACK', script: 'latin', tier: 'full' });
+    const pad = DIRECTIONS.abyss.notice.padding.vertical;
+    expect([flat(view.byId('')).paddingTop, flat(view.byId('')).paddingBottom]).toEqual([pad, pad]);
+    view.unmount();
   });
 });

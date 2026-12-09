@@ -250,7 +250,10 @@ describe('buildTokenModel: the F1 gaps', () => {
     expect(model.base.focus).toEqual({ width: 2, offset: 2 });
     expect(model.base.content).toEqual({ maxWidth: 560 });
     expect(model.base.pager).toEqual({ row: 48 });
-    expect(model.base.brand).toEqual({ mark: { splash: 128, page: 80 } });
+    expect(model.base.brand).toEqual({ mark: { splash: 128, page: 80, splashCanvas: 288 } });
+    expect(model.base.strip).toEqual({ minHeight: 112 });
+    expect(model.base.cover).toEqual({ strip: 48, receipt: 64, min: 200, max: 360 });
+    expect(model.base.type.ui.meta).toEqual(model.base.type.ui.caption);
     expect(model.base.input).toEqual({ field: { minHeight: 56 } });
     expect(model.base.toggle).toEqual({ width: 52, height: 32, thumb: 24 });
     expect(model.base.slider).toEqual({ track: 4, thumb: 24, hit: 48 });

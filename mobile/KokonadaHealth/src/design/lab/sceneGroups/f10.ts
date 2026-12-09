@@ -9,6 +9,7 @@ import { BASE } from '../../v2/tokens/tokens.generated';
 import { f10Scene, F10_ITEMS, F10_SCRIPTS, f10SceneId } from '../f10/f10Ids';
 import { F10_BODIES } from '../f10/F10Scenes';
 import { F10Stage } from '../f10/F10Stage';
+import { StageInsetsProvider } from '../f10/stageInsets';
 import { FIELD_FACES } from '../fieldScenes';
 import { LAB_FACES, type LabFaceId } from '../fonts';
 import type { Scene, SceneProps } from '../scenes';
@@ -16,9 +17,10 @@ import type { Scene, SceneProps } from '../scenes';
 export const F10_SCENE_PROBES: readonly string[] = ['stage'];
 export const F10_SCENE_FONTS = Object.keys(LAB_FACES) as readonly LabFaceId[];
 
-/** One component for every F10 scene: the stage, with the body the id's item names. */
+/** One component for every F10 scene: the stage, with the body the id's item names, under the window's insets (UI-522). */
 function F10Scene({ params }: SceneProps) {
-  return React.createElement(F10Stage, { sceneId: params.scene, body: F10_BODIES[f10Scene(params.scene).item] });
+  return React.createElement(StageInsetsProvider, null,
+    React.createElement(F10Stage, { sceneId: params.scene, body: F10_BODIES[f10Scene(params.scene).item] }));
 }
 
 export const F10_SCENES: Readonly<Record<string, Scene>> = Object.fromEntries(

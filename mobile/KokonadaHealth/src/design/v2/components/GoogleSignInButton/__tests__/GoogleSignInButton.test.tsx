@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, I18nManager, StyleSheet } from 'react-native';
+import { ActivityIndicator, I18nManager, StyleSheet, View } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -102,5 +102,25 @@ describe('GoogleSignInButton', () => {
     view.call('onBlur');
     expect(view.all('.focusRing')).toEqual([]);
     view.unmount();
+  });
+});
+
+// Page lanes build a nextFocusForward chain (P1 A.1, P11 S.1): the ref reaches the focusable target itself, the pressable
+// host view that carries the role and the name, so a page can read its native tag. Absent, nothing changes.
+describe('GoogleSignInButton ref', () => {
+  it('forwards a ref to the pressable target’s host node', () => {
+    const ref = React.createRef<React.ComponentRef<typeof View>>();
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      r = ReactTestRenderer.create(
+        <DirectionProvider direction="abyss" face="dark">
+          <GoogleSignInButton images={IMAGES} label="L" onPress={() => undefined} ref={ref} />
+        </DirectionProvider>,
+      );
+    });
+    // the jest preset's View is a class mock: the ref is that View, with the Pressable's props
+    expect((ref.current as unknown as { props: { testID: string } } | null)?.props.testID).toBe('googleSignIn');
+    act(() => r.unmount());
+    expect(ref.current).toBeNull();
   });
 });

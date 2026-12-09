@@ -7,4 +7,4 @@ export {
   type NoticeLinkAction,
   type NoticeScript,
 } from './InlineNotice.tsx';
-export { glyphOffset, noticeActionLayout, type NoticeActionLayout } from './actionLayout.ts';
+export { noticeActionLayout, type NoticeActionLayout } from './actionLayout.ts';

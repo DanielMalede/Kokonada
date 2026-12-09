@@ -36,7 +36,7 @@ export function IconButton({ name, label, onPress, hint, tone = 'primary', size 
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
-      style={[styles.target, { width: target, height: target }]}
+      style={[styles.target, { width: target, height: target, borderRadius: target / 2 }]}
     >
       <Icon name={name} size={size} tone={tone} testID={`${testID}.icon`} />
       <FocusRing visible={focused} radius={target / 2} testID={`${testID}.focusRing`} />

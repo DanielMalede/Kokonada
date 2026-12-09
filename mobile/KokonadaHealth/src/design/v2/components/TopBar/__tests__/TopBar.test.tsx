@@ -105,4 +105,30 @@ describe('TopBar', () => {
     for (const p of ['numberOfLines', 'adjustsFontSizeToFit', 'maxFontSizeMultiplier']) expect([p, view.byId('.title').props[p]]).toEqual([p, undefined]);
     view.unmount();
   });
+
+  it.each([['no title', undefined], ['an empty title', ''], ['a blank title', '  ']] as const)('modal with %s: no header node at all (nothing empty announced), the close still at the end, the bar its full height', (_n, title) => {
+    const onPress = jest.fn();
+    const view = mount({ variant: 'modal', title, close: { label: 'CLOSE', onPress }, script: 'latin', topInset: INSET });
+    expect(view.all('.title').map((n) => n.props.testID)).toEqual([]);
+    expect(view.r.root.findAll((n) => isHost(n) && n.props.accessibilityRole === 'header').map((n) => n.props.testID)).toEqual([]);
+    const spacers = view.all('.spacer');
+    expect(spacers).toHaveLength(1);
+    const spacer = spacers[0];
+    expect(flat(spacer).flex).toBe(1);
+    expect([spacer.props.importantForAccessibility, spacer.props.accessibilityElementsHidden]).toEqual(['no-hide-descendants', true]);
+    const children = view.byId('.row').children as Node[];
+    expect(children.map((c) => c.props.testID)).toEqual(['topBar.spacer', 'topBar.close']);
+    expect(flat(view.byId('.row'))).toMatchObject({ minHeight: BASE.topBar.height, paddingStart: T.layout.gutter, paddingEnd: iconInset });
+    expect(flat(view.byId('')).paddingTop).toBe(INSET);
+    view.press('.close');
+    expect(onPress).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it('modal with a title keeps its header (the titled modal is unchanged)', () => {
+    const view = mount({ variant: 'modal', title: 'TITLE', close: { label: 'C', onPress: () => undefined }, script: 'latin' });
+    expect(view.byId('.title').props.accessibilityRole).toBe('header');
+    expect(view.all('.spacer').map((n) => n.props.testID)).toEqual([]);
+    view.unmount();
+  });
 });

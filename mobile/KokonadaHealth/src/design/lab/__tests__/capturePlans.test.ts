@@ -18,6 +18,8 @@ import { WITNESS_SCENE_FACTS } from '../witness/witnessFrames';
 // SCENES reaches FieldView, whose fieldImage.tsx reads Skia's FilterMode on load: the setup stub lacks it (__fixtures__/skiaHeadless.ts).
 jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaHeadless').skiaHeadless());
 jest.mock('../f10/googleImages', () => require('./__fixtures__/googleImages').googleImagesFixture());
+// The native insets provider never reports under Jest: a pass-through provider and a fixed top inset (UI-522).
+jest.mock('../f10/stageInsets', () => require('./__fixtures__/stageInsets').stageInsetsFixture());
 
 // B8-5b (the architect's B8 plan, F4 and "Contracts fixed now"): every capture plan in scripts/lab/capture-plans/, whichever
 // exist, is a valid plan whose every shot launches a lab scene with exactly that scene's probes, in arguments the lab
@@ -221,7 +223,9 @@ describe('the plans and the harness, against the lab', () => {
   });
 
   // F10 G8: the fonts scenes draw no field, as smoke does; nor do the F10 parts scenes (LF3).
-  const FIELDLESS = (id: string) => id === 'smoke' || id.startsWith('fonts.') || id.startsWith('parts.') || id.startsWith('f10.') || /^f10b[23]\./.test(id);
+  // The page scenes (test build) draw no field, except the pages whose route draws one (P2, P10).
+  const FIELDED_PAGE = /^pages\.abyss\.(dark|light)\.(P2|P10)\./;
+  const FIELDLESS = (id: string) => id === 'smoke' || id.startsWith('fonts.') || id.startsWith('parts.') || id.startsWith('f10.') || /^f10b[23]\./.test(id) || (id.startsWith('pages.') && !FIELDED_PAGE.test(id));
 
   it('every lab scene has a surface rule: a field scene is the field shader\'s, a fallback scene the fallback\'s, smoke, the fonts and the parts scenes nobody\'s', () => {
     for (const id of Object.keys(SCENES)) {

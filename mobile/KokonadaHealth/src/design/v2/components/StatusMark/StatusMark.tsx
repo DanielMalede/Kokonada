@@ -10,15 +10,14 @@
 //   · The notice kind is the info glyph of the icon set (DT-10) at an icon.* size, in a text ink: text.secondary by default, text.primary on
 //     the invalid line. Never a state colour (R8): the words beside it carry the state.
 //   · Decorative: hidden from TalkBack and from touch.
-//   · Given the line beside it (a ui.* role and script), it is top-aligned to that line's first line by the type token and
-//     the window's font scale, as InlineNotice's glyph is (actionLayout.ts glyphOffset).
+//   · Given the line beside it (a ui.* role and script), it is centred on that line's first line as the platform lays the
+//     line out (FirstLineSlot's strut, D352-1), never by token × font scale, which Android 14 and later do not draw.
 //   · It mirrors with the page: it sits at the start of the row its caller lays out.
 
 import React from 'react';
-import { View, useWindowDimensions } from 'react-native';
-import { useTokens } from '../../tokens/useTokens.ts';
+import { View } from 'react-native';
 import { Icon, type IconName, type IconSize } from '../Icon/Icon.tsx';
-import { glyphOffset } from '../InlineNotice/actionLayout.ts';
+import { FirstLineSlot } from '../LineStrut/LineStrut.tsx';
 import type { TextScript, TypeRole } from '../Text/Text.tsx';
 
 /**
@@ -39,25 +38,22 @@ export interface StatusMarkProps {
 }
 
 export function StatusMark({ kind, size, tone = 'secondary', line, testID = 'statusMark' }: StatusMarkProps) {
-  // The hooks run first, so a kind that changes between renders never changes the hook order.
-  const tokens = useTokens();
-  const { fontScale } = useWindowDimensions();
   const glyph = Object.prototype.hasOwnProperty.call(GLYPH, kind) ? GLYPH[kind] : undefined;
   if (glyph === undefined) {
     if (__DEV__) throw new Error(`StatusMark: unknown kind ${String(kind)}`);
     return null;
   }
-  const side = tokens.base.icon[size];
-  const marginTop = line === undefined ? undefined : glyphOffset(tokens.base.type.ui[line.role][line.script].lineHeight, fontScale, side);
+  const icon = <Icon name={glyph} size={size} tone={tone} testID={`${testID}.icon`} />;
+  if (line !== undefined) {
+    return (
+      <FirstLineSlot role={line.role} script={line.script} testID={testID}>
+        {icon}
+      </FirstLineSlot>
+    );
+  }
   return (
-    <View
-      testID={testID}
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={marginTop === undefined ? undefined : { marginTop }}
-    >
-      <Icon name={glyph} size={size} tone={tone} testID={`${testID}.icon`} />
+    <View testID={testID} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {icon}
     </View>
   );
 }

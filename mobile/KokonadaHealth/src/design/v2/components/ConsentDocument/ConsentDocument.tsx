@@ -18,12 +18,12 @@
 //     own lands (UI-511). It mirrors with the page: no side is named.
 
 import React from 'react';
-import { Text, View, useWindowDimensions, type NativeScrollEvent, type TextStyle } from 'react-native';
+import { Text, View, type NativeScrollEvent, type TextStyle } from 'react-native';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { Icon } from '../Icon/Icon.tsx';
-import { glyphOffset } from '../InlineNotice/actionLayout.ts';
 import { blockGaps, listMarker } from '../LegalReader/legalDocument.ts';
 import { readerSpace } from '../LegalReader/readerSpace.ts';
+import { FirstLineSlot } from '../LineStrut/LineStrut.tsx';
 import { textStyle, type TextScript } from '../Text/Text.tsx';
 
 export interface ConsentListItem {
@@ -116,20 +116,14 @@ export interface PreviewMarkerProps {
 
 export function PreviewMarker({ label, script, testID = 'previewMarker' }: PreviewMarkerProps) {
   const tokens = useTokens();
-  const { fontScale } = useWindowDimensions();
   const { base, color } = tokens;
-  const glyph = base.icon.xs;
   return (
     <View testID={testID} style={{ marginBottom: base.spacing['5'] }}>
       <View style={[ROW, { gap: base.spacing['3'] }]}>
-        <View
-          testID={`${testID}.glyph`}
-          style={{ marginTop: glyphOffset(base.type.ui.label[script].lineHeight, fontScale, glyph) }}
-          importantForAccessibility="no-hide-descendants"
-          accessibilityElementsHidden
-        >
+        {/* D352-1: centred on the label's first line as the platform lays it out, never token × font scale. */}
+        <FirstLineSlot role="label" script={script} testID={`${testID}.glyph`}>
           <Icon name="info" size="xs" tone="primary" />
-        </View>
+        </FirstLineSlot>
         <Text testID={`${testID}.label`} style={[START, FILL, textStyle(tokens, 'label', script, 'primary')]}>
           {label}
         </Text>

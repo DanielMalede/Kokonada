@@ -86,7 +86,8 @@ describe('MedicalDisclaimer: the held budgets (the designer’s ruling of 2026-1
     expect(MEDICAL_LINES_2X).toEqual({ [MEDICAL_DISCLAIMER_KEY]: { latin: 6, hebrew: 8 }, [MEDICAL_CONSULT_KEY]: { latin: 5, hebrew: 6 } });
   });
 
-  // lines(s) per the ruling: [key, script, at 1.0, at 1.5, at 2.0]; height = lines(s) × ui.legal lineHeight × s.
+  // lines(s) per the ruling: [key, script, at 1.0, at 1.5, at 2.0]; each a ui.legal line the platform lays out (D352-1: a
+  // strut of lines(s) lines, never lines × token × font scale, which Android 14 and later do not draw).
   it.each([
     ['disclaimer', 'latin', 3, 5, 6],
     ['disclaimer', 'hebrew', 4, 6, 8],
@@ -97,9 +98,49 @@ describe('MedicalDisclaimer: the held budgets (the designer’s ruling of 2026-1
     for (const [scale, lines] of [[1, at1], [1.5, at15], [2, at2]] as const) {
       jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
       const view = mount(() => null, script);
-      expect([name, scale, flat(view.byId(`.${name}.held`)).minHeight]).toEqual([name, scale, lines * BASE.type.ui.legal[script].lineHeight * scale]);
+      const strut = view.byId(`.${name}.held.strut`);
+      expect([name, scale, String(strut.props.children).split('\n').length, flat(strut).lineHeight]).toEqual([name, scale, lines, BASE.type.ui.legal[script].lineHeight]);
       view.unmount();
       jest.restoreAllMocks();
     }
+  });
+
+  // A page whose content IS the medical statement (P14's statements, P5 §0.2: "Where legal text is the page's content,
+  // it is ui.body") sets it as content, not as a legal footnote.
+  it('variant content: each approved line in ui.body, text.primary, never capped; legal stays the default', () => {
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      r = ReactTestRenderer.create(
+        <DirectionProvider direction="abyss" face="dark">
+          <MedicalDisclaimer copy={(k) => (k === MEDICAL_DISCLAIMER_KEY ? 'D words' : 'C words')} script="hebrew" variant="content" />
+        </DirectionProvider>,
+      );
+    });
+    for (const id of ['medical.disclaimer', 'medical.consult']) {
+      const line = r.root.find((n) => isHost(n) && n.props.testID === id);
+      expect(flat(line)).toMatchObject({ fontSize: BASE.type.ui.body.hebrew.size, lineHeight: BASE.type.ui.body.hebrew.lineHeight, color: DIRECTIONS.abyss.color.dark.text.primary.hex });
+      expect(line.props.numberOfLines).toBeUndefined();
+    }
+    act(() => r.unmount());
+    const legal = mount(() => 'words');
+    expect(flat(legal.byId('.disclaimer'))).toMatchObject({ fontSize: BASE.type.ui.legal.latin.size, color: DIRECTIONS.abyss.color.dark.text.secondary.hex });
+    legal.unmount();
+  });
+
+  it('variant content while held: each slot holds its budget in ui.body lines, so the page never moves when the text lands', () => {
+    let r!: ReactTestRenderer.ReactTestRenderer;
+    act(() => {
+      r = ReactTestRenderer.create(
+        <DirectionProvider direction="abyss" face="dark">
+          <MedicalDisclaimer copy={() => null} script="latin" variant="content" />
+        </DirectionProvider>,
+      );
+    });
+    const slots = r.root.findAll((n) => n.type === ReservedSlot);
+    expect(slots.map((s) => [s.props.id, s.props.role, s.props.lines, s.props.lines2x])).toEqual([
+      [MEDICAL_DISCLAIMER_KEY, 'body', MEDICAL_LINES[MEDICAL_DISCLAIMER_KEY].latin, MEDICAL_LINES_2X[MEDICAL_DISCLAIMER_KEY].latin],
+      [MEDICAL_CONSULT_KEY, 'body', MEDICAL_LINES[MEDICAL_CONSULT_KEY].latin, MEDICAL_LINES_2X[MEDICAL_CONSULT_KEY].latin],
+    ]);
+    act(() => r.unmount());
   });
 });

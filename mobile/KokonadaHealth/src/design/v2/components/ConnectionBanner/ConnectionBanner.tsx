@@ -16,11 +16,12 @@
 //   · Presentational only: which state shows, the hold, the 5 s announcement cap and the storm cap are the page's
 //     (system/connectionDisplay.ts). Every word is the caller's.
 
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import type { MotionTier } from '../../motion/useMotionPolicy.ts';
 import { useTokens } from '../../tokens/useTokens.ts';
 import { Button } from '../Button/Button.tsx';
+import { LineStrut } from '../LineStrut/LineStrut.tsx';
 import { ProgressText } from '../ProgressText/ProgressText.tsx';
 import { StatusMark } from '../StatusMark/StatusMark.tsx';
 import { Text, type TextScript } from '../Text/Text.tsx';
@@ -48,6 +49,14 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
   const tokens = useTokens();
   const { script, tier, testID = 'connectionBanner' } = props;
   const notice = tokens.direction.notice;
+  // UI-new11: the Try-again target is target.min tall while its label's line is shorter; half the difference is given
+  // back under it, so the space below the glyphs matches the padding above. Never more: at font 2.0 the line fills it.
+  // RA-9: it is taken from the box's own bottom padding, never by a negative margin on a child, so the 48 dp target stays
+  // inside its row, its column and the banner, where Android delivers a touch.
+  // D352-1: the label's line is the platform's, read from a ui.label strut laid over the actions (it takes no room), never
+  // token × font scale, which Android 14 and later do not draw. Until it is laid out nothing is given back.
+  const [labelLine, setLabelLine] = useState<number | null>(null);
+  const actionSlack = labelLine === null ? 0 : Math.max(0, tokens.base.target.min - labelLine);
   return (
     <View
       testID={testID}
@@ -60,7 +69,8 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
           borderWidth: notice.border,
           borderRadius: notice.radius,
           paddingHorizontal: notice.padding.horizontal,
-          paddingVertical: notice.padding.vertical,
+          paddingTop: notice.padding.vertical,
+          paddingBottom: props.state === 'down' ? Math.max(tokens.base.spacing['0'], notice.padding.vertical - actionSlack / 2) : notice.padding.vertical,
         },
       ]}
     >
@@ -80,6 +90,7 @@ export function ConnectionBanner(props: ConnectionBannerProps) {
             )}
             {props.state === 'down' && (
               <View testID={`${testID}.actions`} style={[styles.actions, { marginTop: tokens.base.spacing['3'] }]}>
+                <LineStrut role="label" script={script} overlay onLineHeight={setLabelLine} testID={`${testID}.labelLine`} />
                 <Button variant="text" label={props.retry.label} onPress={props.retry.onPress} script={script} tier={tier} testID={`${testID}.retry`} />
               </View>
             )}

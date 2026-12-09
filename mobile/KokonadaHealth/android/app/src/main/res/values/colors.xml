@@ -1,3 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bootsplash_background">#060b11</color>
+    <color name="bootsplash_background">#030C15</color>
+    <color name="launcher_background">#030C15</color>
+    <color name="launcher_lens">#6E8A9F</color>
+    <color name="launcher_bead">#E1EEF2</color>
 </resources>

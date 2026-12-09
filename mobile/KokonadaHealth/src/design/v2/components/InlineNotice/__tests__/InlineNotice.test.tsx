@@ -62,7 +62,7 @@ describe('InlineNotice: the box', () => {
   it('the glyph first, then notice.iconGap (12), then the text column at flex 1', () => {
     const view = mount({ body: BODY, script: 'latin' });
     const kids = view.byId('inlineNotice').children as Node[];
-    expect(kids.map((k) => k.props.testID)).toEqual(['inlineNotice.glyph', 'inlineNotice.column']);
+    expect(kids.map((k) => k.props.testID)).toEqual(['inlineNotice.glyphLine', 'inlineNotice.column']);
     expect(flat(view.byId('inlineNotice.column'))).toMatchObject({ flex: 1, marginStart: T.notice.iconGap });
     view.unmount();
   });
@@ -97,12 +97,14 @@ describe('InlineNotice: the glyph', () => {
     view.unmount();
   });
 
-  it('top-aligned to the first line from the type token and the window’s font scale: 2 at 1.0, 14 at 2.0 in Latin, 16 at 2.0 in Hebrew', () => {
+  it('D352-1: the glyph is centred on the body’s first line by the platform’s own line (a ui.body strut beside it), never a margin from token × font scale', () => {
     const window = Dimensions.get('window');
-    for (const [scale, script, want] of [[1, 'latin', 2], [2, 'latin', 14], [2, 'hebrew', 16]] as const) {
+    for (const [scale, script] of [[1, 'latin'], [2, 'latin'], [2, 'hebrew']] as const) {
       jest.spyOn(Dimensions, 'get').mockReturnValue({ ...window, fontScale: scale });
       const view = mount({ body: BODY, script });
-      expect([scale, script, flat(view.byId('inlineNotice.glyph')).marginTop]).toEqual([scale, script, want]);
+      const line = view.byId('inlineNotice.glyphLine');
+      expect([scale, script, flat(line).flexDirection, flat(line).alignItems, flat(view.byId('inlineNotice.glyph')).marginTop]).toEqual([scale, script, 'row', 'center', undefined]);
+      expect([flat(view.byId('inlineNotice.glyphLine.strut')).lineHeight, view.byId('inlineNotice.glyphLine.strut').props.children]).toEqual([BASE.type.ui.body[script].lineHeight, '\u200B']);
       view.unmount();
       jest.restoreAllMocks();
     }

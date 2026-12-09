@@ -220,8 +220,9 @@ function checkClosure(appRoot, entry) {
   const closure = importClosure(path.resolve(appRoot, entry));
   const leaked = labModules(appRoot, closure);
   if (leaked.length) return { ok: false, lines: [`the import closure of ${entry} reaches the Design Lab:`, ...leaked.map((f) => `  ${f}`)] };
-  if (entry === 'index.js' && !closure.some((f) => relTo(appRoot, f) === 'src/navigation/AppFlow.tsx')) {
-    throw new Error('the closure of index.js no longer reaches src/navigation/AppFlow.tsx; the scan is not seeing the app');
+  // The design-v2 test build: the app is P1's composition root (App.tsx renders AppRoot), so that is the floor.
+  if (entry === 'index.js' && !closure.some((f) => relTo(appRoot, f) === 'src/app/AppRoot.tsx')) {
+    throw new Error('the closure of index.js no longer reaches src/app/AppRoot.tsx; the scan is not seeing the app');
   }
   return { ok: true, lines: [`closure of ${entry}: ${closure.length} modules, none in the Design Lab`] };
 }

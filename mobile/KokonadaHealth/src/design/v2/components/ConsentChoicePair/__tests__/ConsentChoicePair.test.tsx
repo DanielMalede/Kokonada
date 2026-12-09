@@ -62,18 +62,24 @@ const GEOMETRY = ['minHeight', 'borderRadius', 'borderWidth', 'borderColor', 'ba
 const pick = (s: Record<string, unknown>) => Object.fromEntries(GEOMETRY.map((k) => [k, s[k]]));
 
 describe('ConsentChoicePair', () => {
-  it.each(['dark', 'light'] as const)('%s: both are the secondary look, keyline in button.keyline, no fill, at least cta.height at cta.radius', (face) => {
+  // D352-5 (the designer's G8 round 1 on #352; UI-662): cta.radius is 9999, which turns a wrapped half into a balloon at
+  // 2.0; the radius is capped at half of cta.height (28), so one line stays a full pill and a taller half a rounded
+  // rectangle. Padding is unchanged, and both halves keep identical geometry.
+  it.each(['dark', 'light'] as const)('%s: both are the secondary look, keyline in button.keyline, no fill, at least cta.height at a radius of cta.radius capped at cta.height / 2', (face) => {
     const view = mount(PROPS(), face);
     for (const which of ['decline', 'agree'] as const) {
       expect(flat(view.byId(`.${which}`))).toMatchObject({
         minHeight: BASE.cta.height,
-        borderRadius: BASE.cta.radius,
+        borderRadius: Math.min(BASE.cta.radius, BASE.cta.height / 2),
         borderWidth: T.button.keyline,
         borderColor: T.color[face].button.keyline.hex,
       });
       expect(flat(view.byId(`.${which}`)).backgroundColor).toBeUndefined();
       expect(flat(view.byId(`.${which}.label`))).toMatchObject({ fontSize: BASE.type.ui.cta.latin.size, color: T.color[face].text.primary.hex, textAlign: 'center' });
     }
+    // The focus ring follows the shape it rings.
+    const rings = view.r.root.findAll((n) => !isHost(n) && typeof n.props.testID === 'string' && /\.(decline|agree)\.focusRing$/.test(n.props.testID) && 'radius' in n.props);
+    expect(rings.map((n) => n.props.radius)).toEqual([Math.min(BASE.cta.radius, BASE.cta.height / 2), Math.min(BASE.cta.radius, BASE.cta.height / 2)]);
     view.unmount();
   });
 

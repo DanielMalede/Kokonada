@@ -19,7 +19,7 @@ export type IconShape =
 export interface IconSource {
   /** The side of the source's square viewBox. */
   readonly grid: number;
-  /** A directional glyph (the back chevron) is drawn mirrored in RTL; every other glyph keeps its drawing. */
+  /** A directional glyph (the back and forward chevrons) is drawn mirrored in RTL; every other glyph keeps its drawing. */
   readonly mirrorInRtl: boolean;
   readonly shapes: readonly IconShape[];
 }
@@ -52,6 +52,9 @@ export const ICONS = {
       { kind: 'polyline', points: [[8, 12.5], [11, 15.5], [16.5, 9.5]] },
     ],
   },
+  // The row's forward chevron (P5 §0.3 ListRow trailing, P8, P9, P14: a row that opens a page): back reflected across the
+  // grid's vertical axis, so it points to the end and mirrors in RTL. Proposed by the shared-components lane of the test build; the designer locks its geometry at G8 (UI-371).
+  chevron: { grid: 24, mirrorInRtl: true, shapes: [{ kind: 'polyline', points: [[9, 5], [16, 12], [9, 19]] }] },
   // circle: off, nothing yet (an empty status).
   circle: { grid: 24, mirrorInRtl: false, shapes: [{ kind: 'ring', centre: [12, 12], r: 9 }] },
   // circle-dash: not available (P6 §3, YouTube and Garmin unconfigured): the ring broken into eight even dashes.
@@ -76,6 +79,28 @@ export const ICONS = {
     shapes: [
       { kind: 'line', from: [6, 6], to: [18, 18] },
       { kind: 'line', from: [18, 6], to: [6, 18] },
+    ],
+  },
+  // P9's "Withdraw age-check consent" row (P9 §1 RightsActionGroup): a page with its corner folded and two lines of text.
+  // Proposed by the shared-components lane of the test build; the designer locks its geometry at G8 (UI-371).
+  document: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'polyline', points: [[14, 3.5], [6, 3.5], [6, 20.5], [18, 20.5], [18, 7.5], [14, 3.5]] },
+      { kind: 'polyline', points: [[14, 3.5], [14, 7.5], [18, 7.5]] },
+      { kind: 'line', from: [9, 12], to: [15, 12] },
+      { kind: 'line', from: [9, 16], to: [15, 16] },
+    ],
+  },
+  // P9's "Download your data" row (P9 §1): an arrow down onto a base line. Proposed by the shared-components lane of the test build; the designer locks its geometry at G8 (UI-371).
+  download: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'line', from: [12, 4], to: [12, 15] },
+      { kind: 'polyline', points: [[7.5, 10.5], [12, 15], [16.5, 10.5]] },
+      { kind: 'line', from: [5, 19.5], to: [19, 19.5] },
     ],
   },
   // A destructive confirm's glyph (P5 §0.4; P9 §5: Delete account): an eraser on its line, strokes only, never red (R4).
@@ -110,6 +135,15 @@ export const ICONS = {
       { kind: 'line', from: [19, 5], to: [11, 13] },
     ],
   },
+  // P9's "Other requests about your data" row (P9 §1, the mailto): an envelope and its flap. Proposed by the shared-components lane of the test build; the designer locks its geometry at G8 (UI-371).
+  mail: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'polyline', points: [[3.5, 6], [20.5, 6], [20.5, 18], [3.5, 18], [3.5, 6]] },
+      { kind: 'polyline', points: [[3.5, 6.5], [12, 12.5], [20.5, 6.5]] },
+    ],
+  },
   // Transport's next (P3 §2 item 13): always LTR, never mirrored (P3 §4). Proposed by the B2 lane; the designer locks it at G8.
   next: {
     grid: 24,
@@ -128,6 +162,17 @@ export const ICONS = {
       { kind: 'dot', centre: [8.5, 17], r: 2.75 },
       { kind: 'line', from: [11.25, 17], to: [11.25, 5] },
       { kind: 'line', from: [11.25, 5], to: [16.5, 7.5] },
+    ],
+  },
+  // P2's Options IconButton (P2 §2 "Options IconButton": the options glyph, icon.m): three even dots on the centre line.
+  // Proposed by the shared-components lane of the test build; the designer locks its geometry at G8 (UI-371).
+  options: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'dot', centre: [5.5, 12], r: 1.5 },
+      { kind: 'dot', centre: [12, 12], r: 1.5 },
+      { kind: 'dot', centre: [18.5, 12], r: 1.5 },
     ],
   },
   // Transport's pause, on the ink disc (P3 §2 item 13). Proposed by the B2 lane; the designer locks it at G8.
@@ -169,6 +214,20 @@ export const ICONS = {
     shapes: [
       { kind: 'ring', centre: [12, 12], r: 9 },
       { kind: 'dot', centre: [15.5, 15.5], r: 1.5 },
+    ],
+  },
+  // The heart-rate strap (P6 §3 the Strap block, P9's Connections summary): the sensor pod on its band; never mirrored
+  // (P6 §5). Proposed by the shared-components lane of the test build; the designer locks its geometry at G8 (UI-371).
+  strap: {
+    grid: 24,
+    mirrorInRtl: false,
+    shapes: [
+      { kind: 'line', from: [2.5, 10], to: [8, 10] },
+      { kind: 'line', from: [2.5, 14], to: [8, 14] },
+      { kind: 'line', from: [16, 10], to: [21.5, 10] },
+      { kind: 'line', from: [16, 14], to: [21.5, 14] },
+      { kind: 'ring', centre: [12, 12], r: 4 },
+      { kind: 'dot', centre: [12, 12], r: 1.25 },
     ],
   },
 } as const satisfies Record<string, IconSource>;

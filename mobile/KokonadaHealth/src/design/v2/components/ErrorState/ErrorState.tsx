@@ -64,7 +64,7 @@ export function ErrorState({ title, retry, close, script, tier, testID = 'errorS
         <Button variant="ink" label={retry.label} onPress={retry.onPress} script={script} tier={tier} testID={`${testID}.retry`} />
         {close !== undefined && (
           <View style={styles.centre}>
-            <Button variant="text" height="cta" label={close.label} onPress={close.onPress} script={script} tier={tier} testID={`${testID}.close`} />
+            <Button variant="text" height="cta" align="center" label={close.label} onPress={close.onPress} script={script} tier={tier} testID={`${testID}.close`} />
           </View>
         )}
       </View>

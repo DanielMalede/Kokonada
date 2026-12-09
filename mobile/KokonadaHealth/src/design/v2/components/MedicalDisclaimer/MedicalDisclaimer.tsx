@@ -9,6 +9,9 @@
 //     at that key's budget, so the page never moves when the text lands. The budgets are the designer's ruling of
 //     2026-12-02 (UI-455): 105/120 characters for the disclaimer and 80/90 for the consult line, on the 312 dp column at
 //     the AiDisclosure line yields, held at lines at 1.0 and lines2x at 2.0 (UI-433); G11e measures them (P4-06, P7-13).
+//   · variant: 'legal' (the default) is the footnote above. 'content' is for a page whose content IS the statement (P14
+//     "What Kokonada is", P5 §0.2: legal text that is the page's content is ui.body): each line in ui.body, text.primary,
+//     and each held slot holds the same line budget in ui.body lines (the designer re-measures it at G8, B3D-24).
 //   · Plain text: no role, no live region, no alert. Ink only.
 
 import React from 'react';
@@ -36,19 +39,23 @@ export interface MedicalDisclaimerProps {
   /** The caller's copy lookup for the held keys: the approved sentence, or null while it is held. */
   readonly copy: (key: MedicalKey) => string | null;
   readonly script: TextScript;
+  /** 'legal' (default): ui.legal, text.secondary. 'content': ui.body, text.primary (P14's statement). */
+  readonly variant?: 'legal' | 'content';
   /** The lab's marker on a held slot, drawn only in the lab. */
   readonly labTag?: string;
   readonly testID?: string;
 }
 
-export function MedicalDisclaimer({ copy, script, labTag, testID = 'medical' }: MedicalDisclaimerProps) {
+export function MedicalDisclaimer({ copy, script, variant = 'legal', labTag, testID = 'medical' }: MedicalDisclaimerProps) {
   const tokens = useTokens();
+  const role = variant === 'content' ? 'body' : 'legal';
+  const tone = variant === 'content' ? 'primary' : 'secondary';
   const line = (key: MedicalKey, name: string) => {
     const words = copy(key);
     return words == null || words.trim() === '' ? (
-      <ReservedSlot kind="heldCopy" id={key} role="legal" script={script} lines={MEDICAL_LINES[key][script]} lines2x={MEDICAL_LINES_2X[key][script]} tag={labTag} testID={`${testID}.${name}.held`} />
+      <ReservedSlot kind="heldCopy" id={key} role={role} script={script} lines={MEDICAL_LINES[key][script]} lines2x={MEDICAL_LINES_2X[key][script]} tag={labTag} testID={`${testID}.${name}.held`} />
     ) : (
-      <Text role="legal" script={script} tone="secondary" testID={`${testID}.${name}`}>
+      <Text role={role} script={script} tone={tone} testID={`${testID}.${name}`}>
         {words}
       </Text>
     );

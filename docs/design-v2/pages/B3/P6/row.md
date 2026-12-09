@@ -1,0 +1,1 @@
+| דף `P6` | חיבור שירותים | סטטוס, הסכמה, `Health Connect`, `syncMedicalProfile` ו-`profile_progress`. **כל בקשות ההרשאה של המערכת** | כפתור בלי מבוי סתום, "YouTube" ולא "YouTube Music", `Bluetooth` רק אחרי הסכמה, ומסלול "רק מצב רוח" שווה באמת |

@@ -15,6 +15,7 @@ import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.spotify.android.appremote.api.ConnectionParams
 import com.spotify.android.appremote.api.Connector
 import com.spotify.android.appremote.api.SpotifyAppRemote
+import com.spotify.android.appremote.api.error.AuthenticationFailedException
 import com.spotify.android.appremote.api.error.CouldNotFindSpotifyApp
 import com.spotify.android.appremote.api.error.NotLoggedInException
 import com.spotify.android.appremote.api.error.UserNotAuthorizedException
@@ -208,11 +209,14 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
           // prompts on its own — it surfaces one of these and the adapter drives authorize().
           is NotLoggedInException -> "NOT_LOGGED_IN"
           is UserNotAuthorizedException -> "NOT_LOGGED_IN"
+          // "AUTHENTICATION_SERVICE_UNAVAILABLE": no usable grant for this app's signing key (a fresh
+          // install under a new key). Deterministic — never retried; the JS adapter runs authorize() once.
+          is AuthenticationFailedException -> "AUTH_FAILED"
           else -> "CONNECTION_FAILED"
         }
         // A generic CONNECTION_FAILED ("Result was not delivered on time") is a transient
         // IPC/bindService timeout against a cold Spotify service — retry with backoff. Never
-        // retry a deterministic failure (Spotify not installed / not logged in / not authorized).
+        // retry a deterministic failure (Spotify not installed / not logged in / not authorized / auth failed).
         if (code == "CONNECTION_FAILED" && attempt < MAX_CONNECT_RETRIES) {
           mainHandler.postDelayed(
             { attemptConnect(promise, attempt + 1, settled, watchdog) },

@@ -63,10 +63,11 @@ describe('StatusMark', () => {
     for (const kind of ['notice', 'done', 'off', 'unavailable'] as const) {
       const view = mount({ kind, size: 'm', line: { role: 'body', script: 'latin' } });
       const box = view.byId('');
-      expect([box.props.importantForAccessibility, box.props.pointerEvents, flat(box).marginTop]).toEqual([
+      expect([box.props.importantForAccessibility, box.props.pointerEvents, flat(box).marginTop, flat(view.byId('.strut')).lineHeight]).toEqual([
         'no-hide-descendants',
         'none',
-        Math.max(0, (BASE.type.ui.body.latin.lineHeight * Dimensions.get('window').fontScale - BASE.icon.m) / 2),
+        undefined,
+        BASE.type.ui.body.latin.lineHeight,
       ]);
       view.unmount();
     }
@@ -97,17 +98,19 @@ describe('StatusMark', () => {
     view.unmount();
   });
 
-  it('top-aligned to the first line beside it: half the line height (× the font scale) less the glyph, never below 0', () => {
-    const { fontScale } = Dimensions.get('window');
-    const line = BASE.type.ui.body.latin.lineHeight;
-    const view = mount({ kind: 'notice', size: 's', line: { role: 'body', script: 'latin' } });
-    expect(flat(view.byId('')).marginTop).toBe((line * fontScale - BASE.icon.s) / 2);
-    view.unmount();
-    const big = mount({ kind: 'notice', size: 'm', line: { role: 'legal', script: 'latin' } });
-    expect(flat(big.byId('')).marginTop).toBe(Math.max(0, (BASE.type.ui.legal.latin.lineHeight * fontScale - BASE.icon.m) / 2));
-    big.unmount();
+  it.each([1, 2])('D352-1: centred on the first line beside it by the platform’s own line, at font %s: a row of that role’s one-line strut and the glyph, both centred, never a margin from token × font scale', (scale) => {
+    jest.spyOn(Dimensions, 'get').mockReturnValue({ ...Dimensions.get('window'), fontScale: scale });
+    for (const [role, script, size] of [['body', 'latin', 's'], ['legal', 'hebrew', 'm']] as const) {
+      const view = mount({ kind: 'notice', size, line: { role, script } });
+      const root = view.byId('');
+      expect([flat(root).flexDirection, flat(root).alignItems, flat(root).marginTop]).toEqual(['row', 'center', undefined]);
+      const strut = view.byId('.strut');
+      expect([strut.props.children, flat(strut).lineHeight, flat(strut).fontSize]).toEqual(['\u200B', BASE.type.ui[role][script].lineHeight, BASE.type.ui[role][script].size]);
+      view.unmount();
+    }
     const none = mount({ kind: 'notice', size: 's' });
     expect(flat(none.byId('')).marginTop).toBeUndefined();
+    expect(none.r.root.findAll((n) => isHost(n) && n.props.testID === 'statusMark.strut')).toHaveLength(0);
     none.unmount();
   });
 });

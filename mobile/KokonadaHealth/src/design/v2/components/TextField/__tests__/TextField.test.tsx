@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
+import { I18nManager, StyleSheet } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { DirectionProvider } from '../../../tokens/DirectionProvider.tsx';
 import { BASE, DIRECTIONS, type Face } from '../../../tokens/tokens.generated.ts';
@@ -116,6 +116,19 @@ describe('TextField: input', () => {
   it('its selection highlight is the selection token and its cursor text.primary', () => {
     const view = mount(props(), 'light');
     expect([view.input().props.selectionColor, view.input().props.cursorColor]).toEqual([T.color.light.selection.hex, T.color.light.text.primary.hex]);
+    view.unmount();
+  });
+});
+
+// UI-new2 (the designer's G8 round 1 of #345, C07; P1 spec §A.2 "start-aligned"): an Android TextInput does not flip
+// textAlign 'left' under RTL as Text does, so the field names the start side itself: left in LTR, right in RTL.
+describe('TextField: the digits at the start in both directions (UI-new2)', () => {
+  const base = (): TextFieldProps => ({ value: '1990', onChangeText: () => undefined, label: 'Year', script: 'latin', maxLength: 4 });
+  afterEach(() => jest.restoreAllMocks());
+  it.each([[false, 'left'], [true, 'right']] as const)('isRTL %s: textAlign %s', (rtl, side) => {
+    jest.replaceProperty(I18nManager, 'isRTL', rtl);
+    const view = mount(base());
+    expect(flat(view.input()).textAlign).toBe(side);
     view.unmount();
   });
 });

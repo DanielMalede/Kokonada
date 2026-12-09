@@ -61,6 +61,9 @@ const earlier = (): Row => {
   const r = row();
   delete r.schemaVersion;
   delete r.skiaBackend;
+  // RA-2, RA-3: window and stageTopPx came with version 3, after the rows an earlier session wrote.
+  delete r.window;
+  delete r.stageTopPx;
   return r;
 };
 
@@ -83,12 +86,13 @@ describe('the lab and the harness name the same backends', () => {
 });
 
 describe('buildRow: the row is of the current version and states READY\'s backend', () => {
-  it('schemaVersion 2 first; READY\'s three facts, as a copy, after skiaVersion', () => {
+  it('schemaVersion 3 first; READY\'s three facts, as a copy, after skiaVersion; window and stageTopPx last (RA-2, RA-3)', () => {
     const s = sources();
     const r = buildRow(s) as Row;
-    expect([ROW_SCHEMA_VERSION, [...ROW_SCHEMA_VERSIONS]]).toEqual([2, [1, 2]]);
+    expect([ROW_SCHEMA_VERSION, [...ROW_SCHEMA_VERSIONS]]).toEqual([3, [1, 2, 3]]);
     expect(Object.keys(r)[0]).toBe('schemaVersion');
-    expect(r.schemaVersion).toBe(2);
+    expect(r.schemaVersion).toBe(3);
+    expect(Object.keys(r).slice(-2)).toEqual(['window', 'stageTopPx']);
     expect(r.skiaBackend).toEqual(GANESH_GL);
     expect(r.skiaBackend).not.toBe(s.ready.skiaBackend);
     const keys = Object.keys(r);
@@ -142,12 +146,12 @@ describe('validateRow: a row of the current version carries skiaBackend', () => 
   });
 
   it.each([
-    ['3', 3],
+    ['4', 4],
     ['a string', '2'],
     ['null', null],
     ['0', 0],
   ])('refuses a schema version the harness never wrote (%s)', (_label, version) => {
-    expect(validateRow({ ...row(), schemaVersion: version })).toEqual(['schemaVersion must be one of 1, 2']);
+    expect(validateRow({ ...row(), schemaVersion: version })).toEqual(['schemaVersion must be one of 1, 2, 3']);
   });
 });
 
@@ -195,10 +199,11 @@ describe('rowSkiaBackend: the backend a report reads from a row', () => {
     expect(rowSkiaBackend(withBackend({ backend: null, readBy: null, reason: 'READY names no Skia backend' }))).toEqual({ backend: null, readBy: null, reason: 'READY names no Skia backend' });
   });
 
-  it('never calls a row "recorded before UI-276" unless it is one: a version-2 row without the field is named missing', () => {
+  it('never calls a row "recorded before UI-276" unless it is one: a version-2 or version-3 row without the field is named missing, by its own version', () => {
     const r = row();
     delete r.skiaBackend;
-    expect(rowSkiaBackend(r)).toEqual({ backend: null, readBy: null, reason: 'the row has no skiaBackend, though its schema version 2 requires one (validateRow refuses it)' });
+    expect(rowSkiaBackend(r)).toEqual({ backend: null, readBy: null, reason: 'the row has no skiaBackend, though its schema version 3 requires one (validateRow refuses it)' });
+    expect(rowSkiaBackend({ ...r, schemaVersion: 2 })).toEqual({ backend: null, readBy: null, reason: 'the row has no skiaBackend, though its schema version 2 requires one (validateRow refuses it)' });
   });
 
   it('a malformed fact, or one on a row whose version has none, is no backend: null, naming it, never a guess', () => {
@@ -207,7 +212,7 @@ describe('rowSkiaBackend: the backend a report reads from a row', () => {
     expect(rowSkiaBackend(withBackend('ganesh-gl'))).toEqual(malformed);
     expect(rowSkiaBackend(withBackend({ backend: 'ganesh-gl', readBy: null, reason: 'x' }))).toEqual(malformed);
     expect(rowSkiaBackend({ ...real(), skiaBackend: GANESH_GL })).toEqual(malformed);
-    expect(rowSkiaBackend({ ...row(), schemaVersion: 3 })).toEqual({ backend: null, readBy: null, reason: 'the row\'s schema version 3 is not one the harness writes (validateRow refuses it)' });
+    expect(rowSkiaBackend({ ...row(), schemaVersion: 4 })).toEqual({ backend: null, readBy: null, reason: 'the row\'s schema version 4 is not one the harness writes (validateRow refuses it)' });
     expect(rowSkiaBackend(null)).toEqual({ backend: null, readBy: null, reason: 'not a row' });
   });
 });
@@ -240,7 +245,7 @@ describe('skiaBackendProblem: a model refuses a backend it was not validated on'
     expect(skiaBackendProblem(row(readSkiaBackend(fakeSkia('graphite').skia)), VALIDATED, accept)).toMatch(/^the row was drawn by graphite/);
     const missing = row();
     delete missing.skiaBackend;
-    expect(skiaBackendProblem(missing, VALIDATED, accept)).toMatch(/^the row names no Skia backend \(the row has no skiaBackend, though its schema version 2 requires one/);
+    expect(skiaBackendProblem(missing, VALIDATED, accept)).toMatch(/^the row names no Skia backend \(the row has no skiaBackend, though its schema version 3 requires one/);
     expect(skiaBackendProblem({ ...real(), skiaBackend: GANESH_GL }, VALIDATED, accept)).toMatch(/^the row names no Skia backend \(the row's skiaBackend is not one the harness writes/);
     // A row of the current version that writes the sentence itself is not a row written before UI-276.
     expect(skiaBackendProblem(withBackend({ backend: null, readBy: null, reason: 'recorded before UI-276' }), VALIDATED, accept)).toMatch(/^the row names no Skia backend \(recorded before UI-276\)/);

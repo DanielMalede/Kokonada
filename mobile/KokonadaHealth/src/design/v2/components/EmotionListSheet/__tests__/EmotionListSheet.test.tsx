@@ -145,4 +145,32 @@ describe('EmotionListSheet', () => {
     expect(StyleSheet.flatten(list.props.contentContainerStyle)).toMatchObject({ paddingHorizontal: out, paddingVertical: out });
     view.unmount();
   });
+
+  // P10 §5: focus back to the plate node once the sheet no longer covers it, so the page needs the Sheet's onClosed.
+  it('onClosed: fires once after the close fade has unmounted the sheet’s window, never while it is open', () => {
+    jest.useFakeTimers();
+    try {
+      const onClosed = jest.fn();
+      const tree = (visible: boolean) => (
+        <DirectionProvider direction="abyss" face="dark">
+          <EmotionListSheet {...OPEN({ visible, onClosed })} />
+        </DirectionProvider>
+      );
+      let r!: ReactTestRenderer.ReactTestRenderer;
+      act(() => {
+        r = ReactTestRenderer.create(tree(true));
+      });
+      act(() => jest.advanceTimersByTime(BASE.motion.respond.duration + 50));
+      expect(onClosed).not.toHaveBeenCalled();
+      act(() => r.update(tree(false)));
+      act(() => jest.advanceTimersByTime(BASE.motion.respond.duration + 50));
+      expect(r.root.findAllByType(Modal)).toEqual([]);
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      act(() => jest.advanceTimersByTime(5000));
+      expect(onClosed).toHaveBeenCalledTimes(1);
+      act(() => r.unmount());
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

@@ -142,6 +142,36 @@ export function parseSystemBars(text) {
   return bars;
 }
 
+/**
+ * Whether the frame is the lab's, from `dumpsys window` (#345 round 2: A7's frames showed "System UI isn't responding"
+ * over the scene and passed): null when every display's focused window is the lab's (its activity's, or a window of the
+ * lab itself such as a Modal's dialog) and the focused app is the lab activity; otherwise why not. A dump that names no
+ * focus cannot prove the frame, so it is refused too.
+ * @param {string} text the output of `dumpsys window`
+ * @param {{ package: string, activity: string }} app
+ * @returns {string | null}
+ */
+export function focusProblem(text, app) {
+  const full = `${app.package}/${app.activity}`;
+  const expand = (c) => (c.startsWith(`${app.package}/.`) ? `${app.package}/${app.package}${c.slice(app.package.length + 1)}` : c);
+  const focus = [...text.matchAll(/mCurrentFocus=(null|Window\{\S+ u\d+ ([^}]*)\})/g)];
+  if (focus.length === 0) return "no focused window in dumpsys window: the frame cannot be shown to be the lab's";
+  for (const m of focus) {
+    if (m[1] === 'null') return "no window has focus: the frame cannot be shown to be the lab's";
+    const title = m[2].trim();
+    if (!(title === app.package || expand(title) === full || title.startsWith(`${app.package}/`))) {
+      return `the focused window is ${title}, not the lab: something drew over the scene`;
+    }
+  }
+  const apps = [...text.matchAll(/mFocusedApp=(null|ActivityRecord\{\S+ u\d+ (\S+))/g)];
+  if (apps.length === 0 || apps.every((m) => m[1] === 'null')) return "no focused app in dumpsys window: the frame cannot be shown to be the lab's";
+  for (const m of apps) {
+    if (m[1] === 'null') continue;
+    if (expand(m[2]) !== full) return `the focused app is ${m[2]}, not the lab activity ${full}`;
+  }
+  return null;
+}
+
 export function parseGfxFrames(text) {
   const m = /Total frames rendered: (\d+)/.exec(text);
   if (!m) throw new Error(`cannot read the frames gfxinfo rendered from: ${text.trim().slice(0, 200)}`);
