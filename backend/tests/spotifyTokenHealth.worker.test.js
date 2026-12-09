@@ -61,8 +61,8 @@ describe('the settings are documented in backend/.env.example (names and default
   it.each([
     ['SPOTIFY_TOKEN_HEALTH_CRON', '15 3 * * *'],
     ['SPOTIFY_TOKEN_HEALTH_BATCH', '100'],
-    ['SPOTIFY_REVOCATION_CONFIRM_DAYS', '3'],
-    ['SPOTIFY_REVOCATION_HOLD_MAX_DAYS', '4'],
+    ['SPOTIFY_REVOCATION_CONFIRM_DAYS', '2'],
+    ['SPOTIFY_REVOCATION_HOLD_MAX_DAYS', '3'],
     ['SPOTIFY_REVOCATION_BREAKER_MIN', '3'],
     ['SPOTIFY_REVOCATION_BREAKER_RATIO', '0.10'],
   ])('%s=%s', (name, value) => {

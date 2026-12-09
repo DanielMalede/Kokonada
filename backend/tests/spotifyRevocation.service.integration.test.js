@@ -169,7 +169,7 @@ describe('the daily token-health pass', () => {
 
   it('a transient failure marks nothing and holds a due marker', async () => {
     const fresh = await seedUser();
-    const due = await seedUser({ markedDaysAgo: 3 });
+    const due = await seedUser({ markedDaysAgo: 2 });
     behaviour.set(fresh.rt, 'transient');
     behaviour.set(due.rt, 'transient');
 
@@ -200,7 +200,7 @@ describe('the confirm after SPOTIFY_REVOCATION_CONFIRM_DAYS', () => {
   });
 
   it('a marker younger than the confirm window is not confirmed', async () => {
-    const u = await seedUser({ markedDaysAgo: 2 });
+    const u = await seedUser({ markedDaysAgo: 1 });
     behaviour.set(u.rt, 'grant');
     const r = await revocation.runTokenHealth();
     expect(r).toMatchObject({ marked: 1, confirmed: 0 });
@@ -359,7 +359,7 @@ describe('parity: a confirmed revocation erases exactly what an in-app disconnec
 describe('the breakers', () => {
   it('a burst of 20 invalid_client marks nothing, purges nothing, and halts at the first one', async () => {
     const users = [];
-    for (let i = 0; i < 20; i += 1) users.push(await seedUser({ markedDaysAgo: i < 5 ? 3 : null }));
+    for (let i = 0; i < 20; i += 1) users.push(await seedUser({ markedDaysAgo: i < 5 ? 2 : null }));
     for (const u of users) behaviour.set(u.rt, 'client');
 
     const r = await revocation.runTokenHealth();
@@ -371,9 +371,9 @@ describe('the breakers', () => {
     expect(await User.countDocuments({ spotifyToken: null })).toBe(0);
   });
 
-  it('10 invalid_grant over 3 days among 20 linked are held; once 7 recover, the other 3 are purged', async () => {
+  it('10 invalid_grant over 2 days among 20 linked are held; once 7 recover, the other 3 are purged', async () => {
     const users = [];
-    for (let i = 0; i < 20; i += 1) users.push(await seedUser({ markedDaysAgo: i < 10 ? 3 : null }));
+    for (let i = 0; i < 20; i += 1) users.push(await seedUser({ markedDaysAgo: i < 10 ? 2 : null }));
     const marked = users.slice(0, 10);
     for (const u of marked) behaviour.set(u.rt, 'grant');
 
@@ -392,9 +392,9 @@ describe('the breakers', () => {
 
 // ── The hold bound (owner, 2026-12-09: "until day 5, then delete") ─────────────────────────────────
 describe('the hold is bounded at SPOTIFY_REVOCATION_HOLD_MAX_DAYS', () => {
-  it('(a)+(b) the breaker holds: a 4-day marker is confirmed and purged (forced), the 3-day ones are held', async () => {
+  it('(a)+(b) the breaker holds: a 4-day marker is confirmed and purged (forced), the 2-day ones are held', async () => {
     const users = [];
-    for (let i = 0; i < 20; i += 1) users.push(await seedUser({ markedDaysAgo: i === 0 ? 4 : (i < 10 ? 3 : null) }));
+    for (let i = 0; i < 20; i += 1) users.push(await seedUser({ markedDaysAgo: i === 0 ? 4 : (i < 10 ? 2 : null) }));
     for (const u of users.slice(0, 10)) behaviour.set(u.rt, 'grant');
 
     const r = await revocation.runTokenHealth();
@@ -404,11 +404,11 @@ describe('the hold is bounded at SPOTIFY_REVOCATION_HOLD_MAX_DAYS', () => {
     for (const u of users.slice(1, 10)) expect(await spotifyRowsOf(u.userId)).toEqual(HELD);
   });
 
-  it('(c) the run halts on invalid_client: a 4-day marker is purged without a re-check; a 3-day one is held', async () => {
+  it('(c) the run halts on invalid_client: a 4-day marker is purged without a re-check; a 2-day one is held', async () => {
     // The marked set is re-checked first (RA-2), in _id order: the halting account is the first marked one.
     const first = await seedUser({ markedDaysAgo: 1 });
     const old = await seedUser({ markedDaysAgo: 4 });
-    const young = await seedUser({ markedDaysAgo: 3 });
+    const young = await seedUser({ markedDaysAgo: 2 });
     behaviour.set(first.rt, 'client');
 
     const r = await revocation.runTokenHealth();
@@ -445,68 +445,97 @@ describe('the hold is bounded at SPOTIFY_REVOCATION_HOLD_MAX_DAYS', () => {
   });
 });
 
-// ── Daily runs at the same clock time (the regulatory review at f741384) ─────────────────────────────
-// A mark is stamped partway through a run, but a run's `now` is fixed at its start, and every run starts
-// at the same clock time. Without a grace, a mark made by run 0 first counts as 3 days old on run 4 and
-// as 4 days old on run 5 — an erasure about 5 days plus the pass after the mark. REVOCATION_DAY_GRACE_MS
-// moves both cutoffs by less than a day, so the confirm lands on run 3 and the forced erasure on run 4.
-describe('the clock across daily runs', () => {
-  // Run starts at one clock time, placed so the run under test is the real present: the erasure is
-  // stamped with the real time of the unlink (RA-2), the runs' `now` with their (simulated) start.
+// Measured from the REVOCATION, as Spotify Terms V11 count it (V.8; Appendix A §5 ¶3: 5 days from the
+// user's revocation; compliance-auditor F1 on #365 at 4df7b53), not from our mark. Daily runs start at one
+// clock time. The worst case for a revocation that the daily pass finds: it lands just after the previous
+// run checked the account, so the mark comes one run later, on the general pass. A mark made by in-app use
+// just before a run is the other case. Erasure time = the start of the run that confirms (the marked set
+// goes first, RA-2). The owner's ruling of 2026-12-09 ("shorten by a day"): confirm on day 2, hold to day 3.
+describe('the clock across daily runs, measured from the revocation', () => {
   let RUN0;
   const runAt = (k) => RUN0 + k * DAY;
-  const placeDecisiveRun = (k) => { RUN0 = Date.now() - k * DAY; };
+  const MIN = 60 * 1000;
   const setMark = (userId, at) => User.updateOne({ _id: userId }, { $set: { spotifyRevocationSuspectedAt: new Date(at) } });
-  const erasedAt = async (userId) => (await userOf(userId)).spotifyRevocationErasedAt;
+  // Runs k = from..to; returns { k, run } of the first run that erased the account, or null.
+  async function runDays(u, from, to, before = async () => {}) {
+    for (let k = from; k <= to; k += 1) {
+      await before(k);
+      const r = await revocation.runTokenHealth({ now: runAt(k) });
+      if (await isPurged(u.userId)) return { k, run: r };
+    }
+    return null;
+  }
 
-  it('(a)+(c) a mark made 30 minutes into run 0 is confirmed on run 3, under 5 days after the mark', async () => {
-    placeDecisiveRun(3);
+  it('found by the daily pass, ordinary: erased on run 3, under 4 days after the revocation', async () => {
+    RUN0 = Date.now() - DAY; // run 1 (the one that marks, with the real clock) is the present
     const u = await seedUser();
-    const mark = runAt(0) + 30 * 60 * 1000;
-    await setMark(u.userId, mark);
+    await revocation.runTokenHealth({ now: runAt(0) }); // run 0 checks the account: alive
+    expect((await userOf(u.userId)).spotifyRevocationSuspectedAt).toBeNull();
+    const revokedAt = runAt(0) + MIN; // the user revokes just after run 0 checked the account
     behaviour.set(u.rt, 'grant');
 
-    for (const k of [1, 2]) {
-      expect(await revocation.runTokenHealth({ now: runAt(k) })).toMatchObject({ confirmed: 0 });
-      expect(await spotifyRowsOf(u.userId)).toEqual(HELD);
-    }
-    expect(await revocation.runTokenHealth({ now: runAt(3) })).toMatchObject({ confirmed: 1, forced: 0 });
-    expect(await isPurged(u.userId)).toBe(true);
-    expect((await erasedAt(u.userId)).getTime() - mark).toBeLessThan(5 * DAY);
+    expect(await revocation.runTokenHealth({ now: runAt(1) })).toMatchObject({ marked: 1, confirmed: 0 });
+    const erased = await runDays(u, 2, 6);
+
+    expect(erased).toMatchObject({ k: 3, run: { confirmed: 1, forced: 0 } });
+    const fromRevocation = runAt(erased.k) - revokedAt;
+    expect(fromRevocation).toBeLessThan(4 * DAY);
+    expect(fromRevocation).toBe(3 * DAY - MIN); // the worst case: 2 days 23 h 59 min
   });
 
-  it('(b)+(c) under an open breaker the same mark is force-erased on run 4, under 5 days after the mark', async () => {
-    placeDecisiveRun(4);
-    // The first marked account re-checked in every run (RA-2: marked set first, _id order); its answer,
-    // invalid_client, halts the run. Its own mark is a day younger, so it is still held on run 4.
-    const halts = await seedUser();
-    behaviour.set(halts.rt, 'client');
+  it('found by the daily pass, held by the breaker: force-erased on run 4, under 4.5 days after the revocation', async () => {
+    RUN0 = Date.now() - DAY;
     const u = await seedUser();
-    const mark = runAt(0) + 30 * 60 * 1000;
-    await setMark(halts.userId, runAt(1) + 30 * 60 * 1000);
-    await setMark(u.userId, mark);
+    // Ten other marked accounts keep the breaker held every run (their marks are renewed before each run,
+    // so they are never due themselves).
+    const crowd = [];
+    for (let i = 0; i < 10; i += 1) crowd.push(await seedUser());
+    for (const c of crowd) behaviour.set(c.rt, 'grant');
+    const renewCrowd = async (k) => { for (const c of crowd) await setMark(c.userId, runAt(k) - 60 * MIN); };
+    await revocation.runTokenHealth({ now: runAt(0) });
+    const revokedAt = runAt(0) + MIN;
     behaviour.set(u.rt, 'grant');
 
-    for (const k of [1, 2, 3]) {
-      expect(await revocation.runTokenHealth({ now: runAt(k) })).toMatchObject({ breaker: 'open', confirmed: 0 });
-      expect(await spotifyRowsOf(u.userId)).toEqual(HELD);
-    }
-    expect(await revocation.runTokenHealth({ now: runAt(4) })).toMatchObject({ breaker: 'open', confirmed: 1, forced: 1 });
-    expect(await isPurged(u.userId)).toBe(true);
-    expect((await erasedAt(u.userId)).getTime() - mark).toBeLessThan(5 * DAY);
+    await renewCrowd(1);
+    expect(await revocation.runTokenHealth({ now: runAt(1) })).toMatchObject({ breaker: 'held' });
+    expect((await userOf(u.userId)).spotifyRevocationSuspectedAt).toBeInstanceOf(Date);
+    const erased = await runDays(u, 2, 7, renewCrowd);
+
+    expect(erased).toMatchObject({ k: 4, run: { breaker: 'held', confirmed: 1, forced: 1 } });
+    const fromRevocation = runAt(erased.k) - revokedAt;
+    expect(fromRevocation).toBeLessThan(4.5 * DAY);
+    expect(fromRevocation).toBe(4 * DAY - MIN); // the worst case: 3 days 23 h 59 min
   });
 
-  it('(d) a mark made in-app at 02:00, just before a run, is never confirmed less than 3 days minus the grace after it', async () => {
-    placeDecisiveRun(3);
+  it('a mark made by in-app use just before a run: erased on run 2, never on run 1, under 4 days after the revocation', async () => {
+    RUN0 = Date.now();
     const u = await seedUser();
-    const mark = runAt(0) - 75 * 60 * 1000; // 02:00, before run 0 at 03:15
-    await setMark(u.userId, mark);
     behaviour.set(u.rt, 'grant');
+    const revokedAt = runAt(0) - 5 * MIN; // revoked, then the app is used at once: marked just before run 0
+    const markedAt = revokedAt + MIN;
+    await setMark(u.userId, markedAt);
 
-    expect(await revocation.runTokenHealth({ now: runAt(2) })).toMatchObject({ confirmed: 0 }); // 2d 1h15m after
-    expect(await spotifyRowsOf(u.userId)).toEqual(HELD);
-    expect(await revocation.runTokenHealth({ now: runAt(3) })).toMatchObject({ confirmed: 1 }); // 3d 1h15m after
-    expect((await erasedAt(u.userId)).getTime() - mark).toBeGreaterThanOrEqual(3 * DAY - revocation.REVOCATION_DAY_GRACE_MS);
+    const erased = await runDays(u, 1, 6);
+
+    expect(erased).toMatchObject({ k: 2, run: { confirmed: 1, forced: 0 } }); // run 1 is 1 day after: not due
+    expect(runAt(erased.k) - revokedAt).toBeLessThan(4 * DAY);
+    expect(runAt(erased.k) - markedAt).toBeGreaterThanOrEqual(2 * DAY - revocation.REVOCATION_DAY_GRACE_MS);
+  });
+
+  it('a mark made by in-app use just before a run, held by the breaker: force-erased under 4.5 days after the revocation', async () => {
+    RUN0 = Date.now();
+    const u = await seedUser();
+    const crowd = [];
+    for (let i = 0; i < 10; i += 1) crowd.push(await seedUser());
+    for (const c of [u, ...crowd]) behaviour.set(c.rt, 'grant');
+    const renewCrowd = async (k) => { for (const c of crowd) await setMark(c.userId, runAt(k) - 60 * MIN); };
+    const revokedAt = runAt(0) - 5 * MIN;
+    await setMark(u.userId, revokedAt + MIN);
+
+    const erased = await runDays(u, 1, 6, renewCrowd);
+
+    expect(erased).toMatchObject({ k: 3, run: { breaker: 'held', forced: 1 } });
+    expect(runAt(erased.k) - revokedAt).toBeLessThan(4.5 * DAY);
   });
 
   it('the grace is longer than a health pass and much shorter than a day', () => {
@@ -516,14 +545,15 @@ describe('the clock across daily runs', () => {
 
 // ── Configuration ──────────────────────────────────────────────────────────────────────────────────
 describe('configuration clamps', () => {
-  it('the confirm window is clamped to [1, 3] days and the hold bound to [confirm + 1, 4]', () => {
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, breakerMin: 3, breakerRatio: 0.1, batch: 100, clamped: false });
+  // The owner's ruling of 2026-12-09 ("shorten by a day"; compliance F1): confirm [1, 2], hold [confirm + 1, 3].
+  it('the confirm window is clamped to [1, 2] days and the hold bound to [confirm + 1, 3]', () => {
+    expect(revocation._config()).toMatchObject({ confirmDays: 2, holdMaxDays: 3, breakerMin: 3, breakerRatio: 0.1, batch: 100, clamped: false });
     process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '10';
     process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '30';
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, clamped: true });
+    expect(revocation._config()).toMatchObject({ confirmDays: 2, holdMaxDays: 3, clamped: true });
     process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = 'junk';
     process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '-1';
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, clamped: true });
+    expect(revocation._config()).toMatchObject({ confirmDays: 2, holdMaxDays: 3, clamped: true });
     process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '1';
     process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '2';
     expect(revocation._config()).toMatchObject({ confirmDays: 1, holdMaxDays: 2, clamped: false });
@@ -531,15 +561,15 @@ describe('configuration clamps', () => {
 
   // RA-1: a confirm window below 1 day would confirm a mark in the run that made it, and a hold bound at
   // or below the window would leave no held day for the breaker.
-  it('a confirm window below 1 day falls back to 3; a hold bound at or below it is raised to confirm + 1', () => {
+  it('a confirm window below 1 day falls back to 2; a hold bound at or below it is raised to confirm + 1', () => {
     process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '0.5';
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, clamped: true });
-    process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '3';
-    process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '1';
-    expect(revocation._config()).toMatchObject({ confirmDays: 3, holdMaxDays: 4, clamped: true });
-    process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '2';
-    process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '2';
     expect(revocation._config()).toMatchObject({ confirmDays: 2, holdMaxDays: 3, clamped: true });
+    process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '2';
+    process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '1';
+    expect(revocation._config()).toMatchObject({ confirmDays: 2, holdMaxDays: 3, clamped: true });
+    process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS = '1';
+    process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS = '1';
+    expect(revocation._config()).toMatchObject({ confirmDays: 1, holdMaxDays: 2, clamped: true });
   });
 
   it('a clamped value is named in the run line (config=clamped), and only then', async () => {

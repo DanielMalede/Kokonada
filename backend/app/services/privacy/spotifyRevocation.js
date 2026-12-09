@@ -1,8 +1,8 @@
 'use strict';
 
 // BE-053 (CMP-139) — a revocation made on Spotify's side, found and erased. Spotify Developer Terms V.8
-// and Appendix A §5.c: what was derived from a Spotify account is deleted within 5 days of the user
-// ending the link, wherever they end it. The in-app Disconnect does it at once (spotifyErasure.js);
+// and Appendix A §5 ¶3 (Version 11): what was derived from a Spotify account is deleted within 5 days of
+// the user's revocation, counted from the revocation itself, not from our mark, wherever they end it. The in-app Disconnect does it at once (spotifyErasure.js);
 // this daily run does it for a grant the user revoked in Spotify's own settings.
 //
 // One run, daily (workers/spotifyTokenHealth.worker.js), in this order (RA-2: the 5-day bound never
@@ -10,7 +10,7 @@
 //   1. The marked set: every marked, linked account is re-checked (a forced token refresh). Alive clears
 //      the mark in the same write; invalid_grant keeps the first date; anything else leaves it.
 //   2. The breaker is judged on the marks still open after that re-check.
-//   3. The confirm: a mark at least CONFIRM_DAYS ([1, 3]) old, less REVOCATION_DAY_GRACE_MS (2 h, see
+//   3. The confirm: a mark at least CONFIRM_DAYS ([1, 2]; default 2) old, less REVOCATION_DAY_GRACE_MS (2 h, see
 //      below), whose re-check in this run got invalid_grant again is confirmed — the Disconnect's own
 //      unlink write (compare-and-set on the token the re-check used, so a reconnect in between is
 //      skipped; stamped with the time of that write), then the Disconnect's purge, retried once inline.
@@ -25,12 +25,15 @@
 //     request) halts the run at the first one — no more refreshes, no ordinary confirm (breaker=open);
 //   • when open markers exceed max(BREAKER_MIN, ceil(BREAKER_RATIO × linked)), every confirm in the
 //     run is held (breaker=held) — a Spotify-side incident looks like a wave of invalid_grant.
-// The hold is BOUNDED (the owner, 2026-12-09, "until day 5, then delete"): a marker HOLD_MAX_DAYS
-// ([CONFIRM_DAYS + 1, 4]) or more old, less the same grace, is confirmed in the run even when a breaker
-// holds, the run halted before its re-check, or its re-check failed transiently, a 429 after its one
-// retry included (`forced=`). Only a re-check that SUCCEEDS in the run saves it (the marker is cleared). With daily runs at a fixed clock time, a mark
-// is confirmed on the 3rd run after it and, if held, erased on the 4th at the latest: under 5 days
-// after the mark.
+// The hold is BOUNDED (the owner, 2026-12-09, "until day 5, then delete", then "shorten by a day"): a
+// marker HOLD_MAX_DAYS ([CONFIRM_DAYS + 1, 3]; default 3) or more old, less the same grace, is confirmed
+// in the run even when a breaker holds, the run halted before its re-check, or its re-check failed
+// transiently, a 429 after its one retry included (`forced=`). Only a re-check that SUCCEEDS in the run
+// saves it (the marker is cleared). With daily runs at a fixed clock time, a mark is confirmed on the
+// 2nd run after it and, if held, erased on the 3rd at the latest. Counted from the revocation (the
+// compliance-auditor's F1 on #365): the daily pass may find it only on the next run, so the worst case
+// is about 3 days for an ordinary erasure and about 4 for a held one — under 5, with a day's margin
+// for a late run.
 //
 // The log is one counts-only line (T1): no user id, email, token or Spotify content.
 
@@ -43,16 +46,17 @@ const DAY_MS = 24 * 3600 * 1000;
 // Why a grace: a mark is stamped partway through a run (spotify.js, `new Date()` at the refresh), but a
 // run's `now` is fixed at its start, and the daily runs start at the same clock time. Without it, a
 // mark set by run 0 would first count as CONFIRM_DAYS old on run CONFIRM_DAYS + 1 and as HOLD_MAX_DAYS
-// old on run HOLD_MAX_DAYS + 1 — a held erasure about 5 days plus the pass after the mark, past the
-// owner's "within 5 days of the mark". Both cutoffs move by this grace. It must be longer than any
+// old on run HOLD_MAX_DAYS + 1 — each erasure a day later than the bound it is meant to keep. Both
+// cutoffs move by this grace. It must be longer than any
 // health pass (so a mark from the same clock time a day earlier always counts as a full day) and much
 // shorter than a day (so a mark made just before a run never gains a day): 2 hours.
 const REVOCATION_DAY_GRACE_MS = 2 * 3600 * 1000;
 
-// RA-1: the day settings can never switch a safeguard off. The confirm window is [1, 3] days (below 1 a
-// mark could be confirmed in the very run that made it, with no re-check on a later day; anything
-// unreadable or below 1 falls back to 3); the hold bound is [confirm + 1, 4] days, so the breaker always
-// has at least one day to hold. A value changed here is named in the run line (`config=clamped`).
+// RA-1, and the owner's ruling of 2026-12-09 ("shorten by a day"; compliance F1): the day settings can
+// never switch a safeguard off nor stretch the erasure. The confirm window is [1, 2] days (below 1 a mark
+// could be confirmed in the very run that made it, with no re-check on a later day; anything unreadable
+// or below 1 falls back to 2); the hold bound is [confirm + 1, 3] days, so the breaker always has at
+// least one day to hold. A value changed here is named in the run line (`config=clamped`).
 function readDays(raw) {
   if (raw === undefined || raw === '') return null;
   const n = Number(raw);
@@ -62,15 +66,15 @@ function readDays(raw) {
 function _config() {
   let clamped = false;
   const rawConfirm = readDays(process.env.SPOTIFY_REVOCATION_CONFIRM_DAYS);
-  let confirmDays = 3;
+  let confirmDays = 2;
   if (rawConfirm !== null) {
-    confirmDays = Number.isNaN(rawConfirm) || rawConfirm < 1 ? 3 : Math.min(rawConfirm, 3);
+    confirmDays = Number.isNaN(rawConfirm) || rawConfirm < 1 ? 2 : Math.min(rawConfirm, 2);
     if (confirmDays !== rawConfirm) clamped = true;
   }
   const rawHold = readDays(process.env.SPOTIFY_REVOCATION_HOLD_MAX_DAYS);
-  let holdMaxDays = 4;
+  let holdMaxDays = 3;
   if (rawHold !== null) {
-    holdMaxDays = Number.isNaN(rawHold) ? 4 : Math.min(Math.max(rawHold, confirmDays + 1), 4);
+    holdMaxDays = Number.isNaN(rawHold) ? 3 : Math.min(Math.max(rawHold, confirmDays + 1), 3);
     if (holdMaxDays !== rawHold) clamped = true;
   } else if (holdMaxDays < confirmDays + 1) {
     holdMaxDays = confirmDays + 1;

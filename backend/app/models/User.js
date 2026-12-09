@@ -34,8 +34,8 @@ const userSchema = new mongoose.Schema({
   // BE-053 (CMP-139): set (compare-and-set, first date kept) when a token refresh gets a 400
   // `invalid_grant` over the token it started from; cleared by the next successful refresh. A
   // non-null value is a revocation SUSPECTED on Spotify's side; services/privacy/spotifyRevocation.js
-  // re-checks it on the 3rd daily run after the mark (SPOTIFY_REVOCATION_CONFIRM_DAYS) and, if Spotify
-  // still refuses, unlinks and purges; a held one is erased by the 4th run at the latest.
+  // re-checks it on the 2nd daily run after the mark (SPOTIFY_REVOCATION_CONFIRM_DAYS) and, if Spotify
+  // still refuses, unlinks and purges; a held one is erased by the 3rd run at the latest.
   spotifyRevocationSuspectedAt: { type: Date, default: null },
   // MB-375: set ONLY by a confirmed revocation (spotifyRevocation.js), never by the in-app Disconnect;
   // cleared when a new link is stored. GET /api/integrations/status exposes it as
