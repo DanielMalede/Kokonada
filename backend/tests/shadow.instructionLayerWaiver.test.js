@@ -194,8 +194,10 @@ describe('RA-13 · the allow-list names the root CLAUDE.md and fences every fron
 // command; M27 a version in a spelling the first detector missed. From the owner's ruling 6 (2026-11-28): M28 a model
 // family named in CLAUDE.md § Models, which the owner picks with /model. From DEC-205 (2026-12-08), which lets a
 // dispatch name `sonnet`: M28 any other family, `sonnet` unquoted or named twice; M29 a version beside `sonnet`
-// (a backtick between the family and its number); M30 § Models without DEC-205.
-describe('DEC-199 · the shadow: every agent file inherits the session\'s model at effort medium, and the layer names no version', () => {
+// (a backtick between the family and its number); M30 § Models without DEC-205. From the owner's ruling 4 of DEC-205
+// (2026-12-09): M31 § Models that lets a `security-auditor` or `resilience-auditor` delta re-review leave the session's
+// model.
+describe('DEC-205 · the shadow: the agent files hold the defaults, inherit and medium; § Models names `sonnet` alone; the layer names no version', () => {
   const walk = (rel) => fs.readdirSync(path.join(REPO_ROOT, rel), { withFileTypes: true }).flatMap((e) => {
     const child = `${rel}/${e.name}`;
     if (e.isDirectory()) return e.name === 'worktrees' ? [] : walk(child);
@@ -245,6 +247,9 @@ describe('DEC-199 · the shadow: every agent file inherits the session\'s model 
         const models = at < 0 ? '' : text.slice(at, end < 0 ? text.length : end);
         if (models === '' || /\b(opus|fable|sonnet|haiku)\b/i.test(models.replace('`sonnet`', ''))) out.push(`${file}: a model family in § Models`);
         if (models !== '' && !models.includes('DEC-205')) out.push(`${file}: § Models without DEC-205`);
+        // DEC-205 ruling 4: the delta re-review a dispatch may move is another agent's; the two auditors' stay.
+        if (models !== '' && !(models.includes('a delta re-review by another agent.')
+          && models.includes('`resilience-auditor` review, delta re-reviews included, run on the session\'s model.'))) out.push(`${file}: § Models lets an auditor's delta re-review move`);
       }
       if (isSettings(file)) {
         // Parsed, and read as text too: a variable set inside an allowed command sits in no `env` object.
@@ -322,14 +327,16 @@ describe('DEC-199 · the shadow: every agent file inherits the session\'s model 
     ['M24 settings.json setting the sub-agent effort variable', SETTINGS, (t) => t.replace(/^\{/, '{"env":{"CLAUDE_CODE_SUBAGENT_EFFORT":"max"},'), `${SETTINGS}: effort`],
     ['M24 settings.json allowing a command that sets the session model variable', SETTINGS, (t) => t.replace('"allow": [', '"allow": ["Bash(ANTHROPIC_MODEL=opus claude *)",'), `${SETTINGS}: model`],
     ['M26 maximum depth asked for in a command', COMMAND, (t) => `${t}\nOperate at maximum reasoning depth.\n`, `${COMMAND}: maximum depth`],
-    ['M28 a model family named in § Models', 'CLAUDE.md', (t) => t.replace('review run on the session\'s model', 'review run on Opus'), 'CLAUDE.md: a model family in § Models'],
+    ['M28 a model family named in § Models', 'CLAUDE.md', (t) => t.replace('Integration across lanes, architecture,', 'Integration across lanes, architecture on Opus,'), 'CLAUDE.md: a model family in § Models'],
     ['M28 a family named beside the session\'s model', 'CLAUDE.md', (t) => t.replace('switches himself', 'switches himself, to fable'), 'CLAUDE.md: a model family in § Models'],
     ['M28 another family as the dispatch value', 'CLAUDE.md', (t) => t.replace('name `sonnet`', 'name `haiku`'), 'CLAUDE.md: a model family in § Models'],
     ['M28 the dispatch value unquoted', 'CLAUDE.md', (t) => t.replace('name `sonnet`', 'name sonnet'), 'CLAUDE.md: a model family in § Models'],
-    ['M28 the dispatch value named twice', 'CLAUDE.md', (t) => t.replace('or effort `high`', 'or `sonnet` at effort `high`'), 'CLAUDE.md: a model family in § Models'],
+    ['M28 the dispatch value named twice', 'CLAUDE.md', (t) => t.replace('effort `high`, or both', '`sonnet` at effort `high`, or both'), 'CLAUDE.md: a model family in § Models'],
     ['M28 § Models gone', 'CLAUDE.md', (t) => t.replace('\n## Models\n', '\n## Model choice\n'), 'CLAUDE.md: a model family in § Models'],
     ['M29 a version beside the dispatch value', 'CLAUDE.md', (t) => t.replace('name `sonnet`', 'name `sonnet` 4.6'), 'CLAUDE.md: a model version'],
     ['M30 § Models without DEC-205', 'CLAUDE.md', (t) => t.replace('(DEC-205, which refines DEC-199)', '(DEC-199)'), 'CLAUDE.md: § Models without DEC-205'],
+    ['M31 an auditor\'s delta re-review moved off the session\'s model', 'CLAUDE.md', (t) => t.replace(', delta re-reviews included, run', ' run'), 'CLAUDE.md: § Models lets an auditor\'s delta re-review move'],
+    ['M31 any delta re-review allowed to move', 'CLAUDE.md', (t) => t.replace('a delta re-review by another agent.', 'a delta re-review.'), 'CLAUDE.md: § Models lets an auditor\'s delta re-review move'],
     ...VERSIONED.map((s) => [`M27 the version written as "${s}" in CLAUDE.md`, 'CLAUDE.md', (t) => `${t}\nEvery agent runs on ${s}.\n`, 'CLAUDE.md: a model version']),
   ])('%s is caught', (_name, file, change, fault) => {
     expect(faults(mutated(file, change))).toEqual([fault]);
@@ -368,7 +375,7 @@ describe('DEC-199 · the shadow: every agent file inherits the session\'s model 
     const models = sectionText(ROOT_MD, 'Models');
     ['The orchestrator chooses each dispatch\'s model and effort by the task', '(DEC-205, which refines DEC-199)',
       'The default is the agent file\'s front matter, `model: inherit` and `effort: medium`: the session\'s model, which the owner chooses and switches himself.',
-      'every `security-auditor` and `resilience-auditor` review run on the session\'s model.',
+      'a delta re-review by another agent.', 'every `security-auditor` and `resilience-auditor` review, delta re-reviews included, run on the session\'s model.',
       'The orchestrator tells the owner each dispatch\'s model and effort.',
       BAN, 'No model version number appears anywhere in the layer (DEC-155 ruling 6).'].forEach((s) => expect(models).toContain(s));
     expect(models).not.toMatch(/Opus|Fable|Haiku|`effort: max`/i);

@@ -17,7 +17,7 @@ Sub-agents and the sentinel routine skip this section.
 
 ## Models
 
-The orchestrator chooses each dispatch's model and effort by the task, to spend the usage quota where it buys accuracy (DEC-205, which refines DEC-199). The default is the agent file's front matter, `model: inherit` and `effort: medium`: the session's model, which the owner chooses and switches himself. A dispatch may instead name `sonnet`, or effort `high`, when the task is bounded and fully specified: a page or copy lane, a claim, a mechanical fix, a docs-only change, a delta re-review. Integration across lanes, architecture, and every `security-auditor` and `resilience-auditor` review run on the session's model. The orchestrator tells the owner each dispatch's model and effort. No dispatch prompt carries `ultrathink`. No model version number appears anywhere in the layer (DEC-155 ruling 6).
+The orchestrator chooses each dispatch's model and effort by the task, to spend the usage quota where it buys accuracy (DEC-205, which refines DEC-199). The default is the agent file's front matter, `model: inherit` and `effort: medium`: the session's model, which the owner chooses and switches himself. A dispatch may instead name `sonnet`, effort `high`, or both, when the task is bounded and fully specified: a page or copy lane, a claim, a mechanical fix, a docs-only change, a delta re-review by another agent. Integration across lanes, architecture, and every `security-auditor` and `resilience-auditor` review, delta re-reviews included, run on the session's model. The orchestrator tells the owner each dispatch's model and effort. No dispatch prompt carries `ultrathink`. No model version number appears anywhere in the layer (DEC-155 ruling 6).
 
 ## Every task
 
