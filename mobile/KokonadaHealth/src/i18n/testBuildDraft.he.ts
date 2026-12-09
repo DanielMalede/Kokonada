@@ -286,14 +286,14 @@ export const TEST_BUILD_DRAFT_HE: Readonly<Record<string, string>> = {
   // p7: the age families (hours, days, the date), "Checked" for when the app looked, and the sleep heading when the night is not last night.
   'body.age.hours': '{hours, plural, one {לפני שעה} two {לפני שעתיים} other {לפני # שעות}}',
   'body.age.days': '{days, plural, one {לפני יום} two {לפני יומיים} other {לפני # ימים}}',
-  'body.age.date': 'ב־{date}',
+  'body.age.date': 'בתאריך {date}',
   'body.lastUpdated.hours': '{hours, plural, one {עודכן לפני שעה} two {עודכן לפני שעתיים} other {עודכן לפני # שעות}}',
   'body.lastUpdated.days': '{days, plural, one {עודכן לפני יום} two {עודכן לפני יומיים} other {עודכן לפני # ימים}}',
-  'body.lastUpdated.date': 'עודכן ב־{date}',
+  'body.lastUpdated.date': 'עודכן בתאריך {date}',
   'body.checked': '{minutes, plural, =0 {נבדק עכשיו} one {נבדק לפני דקה} two {נבדק לפני שתי דקות} other {נבדק לפני # דקות}}',
   'body.checked.hours': '{hours, plural, one {נבדק לפני שעה} two {נבדק לפני שעתיים} other {נבדק לפני # שעות}}',
   'body.checked.days': '{days, plural, one {נבדק לפני יום} two {נבדק לפני יומיים} other {נבדק לפני # ימים}}',
-  'body.checked.date': 'נבדק ב־{date}',
+  'body.checked.date': 'נבדק בתאריך {date}',
   'body.section.sleep.latest': 'השינה האחרונה',
   // v2r-small (P8, P9, P5, P14)
   'archive.end': 'זה הכול.',

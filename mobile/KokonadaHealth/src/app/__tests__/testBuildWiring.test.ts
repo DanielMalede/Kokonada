@@ -182,3 +182,20 @@ describe('endSession · the machine holds no epoch (a boot restored the session:
     expect(store.getState().endingEpoch).toBe(9);
   });
 });
+
+describe('draftLegalDoc (ROWS_OWED #134: the reader never opens empty in the test build)', () => {
+  const { draftLegalDoc } = require('../testBuildWiring.ts') as typeof import('../testBuildWiring.ts');
+  it.each(['privacy', 'terms'] as const)('%s: a DRAFT-marked document with a heading and one paragraph, no document prose', (doc) => {
+    const d = draftLegalDoc(doc, 'en');
+    expect(d.doc).toBe(doc);
+    expect(d.language).toBe('en');
+    expect(d.title).toMatch(/DRAFT/);
+    expect(d.dateLabel).toMatch(/DRAFT/);
+    expect(d.sections).toHaveLength(1);
+    expect(d.sections[0]!.heading.length).toBeGreaterThan(0);
+    expect(d.sections[0]!.paragraphs.join(' ')).toMatch(/not (in|bundled)/i);
+  });
+  it('keeps the requested language', () => {
+    expect(draftLegalDoc('privacy', 'he').language).toBe('he');
+  });
+});

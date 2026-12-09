@@ -14,6 +14,8 @@
 import type { ConsentApi, ConsentModal } from './adapters/consentAdapter.ts';
 import type { IntegrationsPort } from './ports/integrations.ts';
 import type { BootStore } from '../pages/P1/boot/useBoot.ts';
+import type { LegalDoc, LegalDocName } from './ports/shell.ts';
+import type { CatalogLanguage } from './ports/common.ts';
 
 export interface ProviderLinkCache {
   /** true or false once a read answered; null before. */
@@ -120,4 +122,33 @@ export function endSession(store: BootStore, reason: 'loggedOut' | 'accountDelet
   if (state.facts.session !== 'active') return;
   const epoch = state.epoch ?? currentEpoch();
   store.dispatch(reason === 'loggedOut' ? { type: 'LOGGED_OUT', epoch } : { type: 'ACCOUNT_DELETED', epoch });
+}
+
+// ROWS_OWED #134: no legal document is bundled yet (the held branch), so P1's reader opened an EMPTY frame from P9, P14
+// and P11's privacy link. In the test build it opens this marker instead: a DRAFT title and one line saying the document
+// is not in this build. It carries no privacy-policy or terms prose (that text is the owner's class (c) decision).
+const DRAFT_LEGAL: Record<LegalDocName, { en: string; he: string }> = {
+  privacy: { en: 'Privacy policy — DRAFT', he: 'מדיניות פרטיות — טיוטה' },
+  terms: { en: 'Terms of use — DRAFT', he: 'תנאי שימוש — טיוטה' },
+};
+
+export function draftLegalDoc(doc: LegalDocName, language: CatalogLanguage): LegalDoc {
+  const he = language === 'he';
+  return {
+    doc,
+    language,
+    version: 0,
+    dateLabel: he ? 'טיוטה' : 'DRAFT',
+    title: he ? DRAFT_LEGAL[doc].he : DRAFT_LEGAL[doc].en,
+    sections: [
+      {
+        heading: he ? 'גרסת בדיקה' : 'Test build',
+        paragraphs: [
+          he
+            ? 'המסמך הסופי לא כלול בגרסת הבדיקה הזו. הוא יתווסף לפני השחרור.'
+            : 'The final document is not bundled in this test build. It is added before release.',
+        ],
+      },
+    ],
+  };
 }

@@ -28,6 +28,8 @@ import { createShellAdapter, type Source } from './adapters/shellAdapter.ts';
 import { createSignInAdapter } from './adapters/signInAdapter.ts';
 import { createOnboardingPort } from './adapters/onboardingAdapter.ts';
 import { runFirstBoot } from './firstBoot.ts';
+import { TEST_BUILD } from './testBuild.ts';
+import { draftLegalDoc } from './testBuildWiring.ts';
 import type { ShellNavigation, ShellServices } from './composition.ts';
 
 /** No battery-saver signal outside the lab yet (motion/ports.ts: a native module at F3): the full tier. */
@@ -79,7 +81,8 @@ export function bindShellServices(store: BootStore, navigation: ShellNavigation)
     onboarding,
     // The bundled documents (src/legal/documents/**) arrive with the held branch; none yet.
     bundledPolicyVersion: () => null,
-    resolveLegalDoc: () => null,
+    // ROWS_OWED #134: the test build opens a DRAFT marker instead of an empty reader; off the test build, still none.
+    resolveLegalDoc: (doc, language) => (TEST_BUILD ? draftLegalDoc(doc, language) : null),
     openLegalDoc: (doc) => navigation.openLegalDoc(doc),
     motion: SHELL_MOTION,
     // C9's teardown is profileServices' (one per epoch). A dead session or a /me mismatch runs it through
