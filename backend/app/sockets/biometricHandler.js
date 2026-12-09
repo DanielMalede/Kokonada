@@ -757,6 +757,7 @@ function withholdSocketBiometrics(socketId) {
   if (!held) return false;
   _withholdBiometrics(held);
   held.lastTextPrompt = '';
+  _dropNoteFromRunningIntent(held);
   return true;
 }
 
@@ -956,8 +957,18 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // answered by that run, built from the older intent. It waits in ONE slot instead (latest
       // wins) and runs when the current run ends; the running run keeps its own reqId (the emit
       // wrapper), which the client's gate drops. The same intent still collapses (D-6, below).
-      if (state.runningIntent != null && _intentOf(trigger, state) !== state.runningIntent) {
-        state.waitingRun = { trigger };
+      // RA-1 (#362): the client's building retry re-sends the RUNNING reqId with no emotion_update;
+      // after the run dropped a note it did not admit, its intent reads differently, yet it is the same
+      // request: it joins before any intent compare. RA-3: a request back to the running intent clears
+      // the slot, so A, B, A is one run answering the newest reqId.
+      const retriesRunningReq = state.lastReqId !== undefined && state.lastReqId === state.runningReqId;
+      if (state.runningIntent != null && !retriesRunningReq) {
+        if (_intentOf(trigger, state) !== state.runningIntent) {
+          state.waitingRun = { trigger };
+        } else {
+          if (state.waitingRun && !state.waitingRun.dropped) state.waitingRun = null;
+          state.runningReqId = state.lastReqId; // D-6: the run now answers the adopted reqId
+        }
       }
       // D-6 heartbeat: the caller already adopted the newest reqId into state.lastReqId; whichever run
       // answers it, the retry gets a building signal so the client's loader stays alive.
@@ -971,6 +982,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
   }
   state.generating = true;
   state.runningIntent = _intentOf(trigger, state);
+  state.runningReqId = state.lastReqId;
+  // What the running intent was built from, so a cleared note can be taken out of it (RA-1, #362).
+  state.runningIntentInputs = { trigger, taps: state.lastEmotionTaps, activity: state.lastActivity };
   // Generation epoch: every generation claims a monotonically-increasing token. A run that
   // is superseded (it timed out, or a newer generation started) no longer "owns" the socket,
   // so its late emits and its lock-release become no-ops — this stops a stale playlist from
@@ -1141,7 +1155,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // request_playlist without a fresh emotion_update, so that retried mood run must still find it.
     // Only the note THIS run took: a newer emotion_update that landed during the read is its own
     // run's to decide.
-    if (useEmotion && note && !keepNote && state.lastTextPrompt === note) state.lastTextPrompt = '';
+    if (useEmotion && note && !keepNote && state.lastTextPrompt === note) {
+      state.lastTextPrompt = '';
+      if (state.genSeq === myGen) _dropNoteFromRunningIntent(state);
+    }
     // The mood the critic, strict personalization and the serve ledger key off.
     // The heart-rate branch now gets a SYNTHETIC, deterministic bio:* moodKey
     // (bio:<band>:<activity>) — closing the old moodKey=null blacklist bypass.
@@ -1279,7 +1296,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           tracks:    clientTracks,
           familiar:  builtPlaylist.familiar.length,
           discovery: builtPlaylist.discovery.length,
-          targets:   builtPlaylist.targets,
+          targets:   _bufferTargets(builtPlaylist.targets),
           builtAt:   Date.now(),
         }).catch(() => {}));
       }
@@ -1387,6 +1404,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       });
       console.warn(`[selection.v2] fallback fallbackTier=${fb.fallbackTier} featured=${fb.featured} tracks=${fb.tracks.length} reason=${fb.reason ?? ''} reqId=${reqId}`);
       if (fb.tracks.length > 0) {
+        if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
         emit('playlist_ready', {
           trigger, mode, reqId,
           params:       fb.params,
@@ -1444,6 +1462,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       }
       if (familiarTracks.length > 0) {
         log(`[generate] no playback provider → familiar-only tracks=${familiarTracks.length} reqId=${reqId}`);
+        if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
         emit('playlist_ready', {
           trigger, mode, reqId,
           tracks:    familiarTracks,
@@ -1676,6 +1695,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       return;
     }
 
+    if (_supersededByWaiting(state)) return; // RA-2 (#362): the waiting run answers instead
     emit('playlist_ready', {
       trigger,
       mode,
@@ -1717,8 +1737,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // `!provider`, `!musicProfile` (a `playlist_building`, not even an error, so no release
       // path could have fired), and any throw on the way out. A no-op once the run has served.
       _releaseServeClaim(state, serveClaim);
-      const next = _endRun(socket, state);
-      if (next) await next;
+      // RA-4 (#362): the waiting run starts, and is not awaited: a hung waiting run must not keep
+      // this run unsettled and its frame retained. _endRun reports the waiting run's own faults.
+      _endRun(socket, state);
     }
   }
 }
@@ -1727,8 +1748,34 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
 // the taps, the note and the chip it will read; two requests with the same intent are one run (D-6).
 // Compared in memory only, never logged.
 function _intentOf(trigger, state) {
+  return _intentKey(trigger, state.lastEmotionTaps, state.lastTextPrompt, state.lastActivity);
+}
+function _intentKey(trigger, taps, note, activity) {
   if (trigger !== 'emotion') return JSON.stringify([trigger]);
-  return JSON.stringify([trigger, state.lastEmotionTaps ?? [], state.lastTextPrompt ?? '', state.lastActivity ?? null]);
+  return JSON.stringify([trigger, taps ?? [], note ?? '', activity ?? null]);
+}
+
+// RA-1 (#362): the held note was cleared (the run did not admit it, or a withdrawal). The running
+// intent is recomputed without it, from the taps and chip the run started with, so a retry that
+// now carries no note still reads as the running run's intent.
+function _dropNoteFromRunningIntent(state) {
+  const inputs = state.runningIntentInputs;
+  if (state.runningIntent == null || !inputs) return;
+  state.runningIntent = _intentKey(inputs.trigger, inputs.taps, '', inputs.activity);
+}
+
+// RA-7 (#362): the Live buffer persists in Redis; the estimate's wire-only fields (the confidence
+// word, the line's opaque key, the health-shaped flag) are decided per serve and never stored.
+function _bufferTargets(targets) {
+  if (!targets || typeof targets !== 'object') return targets;
+  const { confidenceWord, explainKey, healthShaped, ...stored } = targets; // eslint-disable-line no-unused-vars
+  return stored;
+}
+
+// RA-2 (#362): a live waiting run owns the newest request, so a set this run built is one the
+// client drops. Such a run neither emits its ready nor records the serve's side effects.
+function _supersededByWaiting(state) {
+  return !!(state.waitingRun && !state.waitingRun.dropped);
 }
 
 // The reqId a run answers under: the newest one it adopted (D-6), unless a request with another
@@ -1741,6 +1788,8 @@ function _replyReqId(state, ownReqId) {
 function _endRun(socket, state) {
   state.generating = false;
   state.runningIntent = null;
+  state.runningReqId = undefined;
+  state.runningIntentInputs = null;
   const waiting = state.waitingRun;
   state.waitingRun = null;
   if (!waiting || waiting.dropped) return null;

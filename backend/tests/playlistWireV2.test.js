@@ -206,6 +206,17 @@ const events = (socket, name) => socket.emit.mock.calls.filter(([e]) => e === na
 const ready  = (socket) => events(socket, 'playlist_ready');
 const errors = (socket) => events(socket, 'playlist_error');
 const flush  = () => new Promise((r) => setImmediate(r));
+// RA-8 (#362): a deterministic settle signal in place of fixed waits. The socket's runs are over when
+// no run holds the lock and no run waits in the slot: a run frees the lock only after its ready emit
+// landed, and a waiting run takes the lock synchronously when it starts, so the state is terminal.
+// The cap is a failsafe against a wedge, never a wait an assertion depends on.
+async function settled(state) {
+  for (let i = 0; i < 2000 && (state.generating || state.waitingRun); i += 1) {
+    await new Promise((r) => setTimeout(r, 1));
+  }
+  expect(state.generating).toBe(false);
+  expect(state.waitingRun ?? null).toBeNull();
+}
 
 const grant   = () => consent.getConsentStatus.mockResolvedValue({ granted: true, currentVersion: 1, staleVersion: false });
 const noGrant = () => consent.getConsentStatus.mockResolvedValue({ granted: false });
@@ -407,6 +418,7 @@ describe('C-P2-2 (RA-66): a request with a different intent waits for the runnin
 
     socket._trigger('emotion_update', { taps: [TAP_A] });
     socket._trigger('request_playlist', { reqId: 1 });
+    const state = _debounceMap.get(socket.id);
     await flush();
     socket._trigger('emotion_update', { taps: [TAP_B] });
     socket._trigger('request_playlist', { reqId: 2 });
@@ -416,10 +428,11 @@ describe('C-P2-2 (RA-66): a request with a different intent waits for the runnin
     expect(events(socket, 'playlist_building')).toEqual([{ reqId: 2, code: 'IN_FLIGHT', message: expect.any(String) }]);
 
     releaseUser(SPOTIFY_USER);
-    for (let i = 0; i < 50 && ready(socket).length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
+    await settled(state);
 
     const payloads = ready(socket);
-    expect(payloads.map((p) => p.reqId)).toEqual([1, 2]); // run 1 answers under its own reqId; the client's gate drops it
+    // RA-2 (#362): run 1, superseded by the waiting run, sends no ready (the client would drop it).
+    expect(payloads.map((p) => p.reqId)).toEqual([2]);
     const calls = geminiEngine.buildEmotionPlaylist.mock.calls.map(([a]) => a.emotionTaps);
     expect(calls).toHaveLength(2);
     expect(calls[1]).toEqual([TAP_B]);
@@ -434,6 +447,7 @@ describe('C-P2-2 (RA-66): a request with a different intent waits for the runnin
 
     socket._trigger('emotion_update', { taps: [TAP_A] });
     socket._trigger('request_playlist', { reqId: 1 });
+    const state = _debounceMap.get(socket.id);
     await flush();
     socket._trigger('emotion_update', { taps: [TAP_B] });
     socket._trigger('request_playlist', { reqId: 2 });
@@ -442,10 +456,9 @@ describe('C-P2-2 (RA-66): a request with a different intent waits for the runnin
     await flush();
 
     releaseUser(SPOTIFY_USER);
-    for (let i = 0; i < 50 && ready(socket).length < 2; i += 1) await new Promise((r) => setTimeout(r, 5));
-    await new Promise((r) => setTimeout(r, 20));
+    await settled(state);
 
-    expect(ready(socket).map((p) => p.reqId)).toEqual([1, 3]);
+    expect(ready(socket).map((p) => p.reqId)).toEqual([3]); // RA-2: the superseded run 1 sends none
     expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(2);
     expect(geminiEngine.buildEmotionPlaylist.mock.calls[1][0].emotionTaps).toEqual([{ x: 0.1, y: 0.9 }]);
   });
@@ -458,13 +471,13 @@ describe('C-P2-2 (RA-66): a request with a different intent waits for the runnin
 
     socket._trigger('emotion_update', { taps: [TAP_A] });
     socket._trigger('request_playlist', { reqId: 1 });
+    const state = _debounceMap.get(socket.id);
     await flush();
     socket._trigger('request_playlist', { reqId: 2 });
     await flush();
 
     releaseUser(SPOTIFY_USER);
-    for (let i = 0; i < 50 && ready(socket).length < 1; i += 1) await new Promise((r) => setTimeout(r, 5));
-    await new Promise((r) => setTimeout(r, 20));
+    await settled(state);
 
     expect(ready(socket).map((p) => p.reqId)).toEqual([2]);
     expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
@@ -478,6 +491,7 @@ describe('C-P2-2 (RA-66): a request with a different intent waits for the runnin
 
     socket._trigger('emotion_update', { taps: [TAP_A] });
     socket._trigger('request_playlist', { reqId: 1 });
+    const state = _debounceMap.get(socket.id); // held past the disconnect, which drops it from the map
     await flush();
     socket._trigger('emotion_update', { taps: [TAP_B] });
     socket._trigger('request_playlist', { reqId: 2 });
@@ -485,8 +499,7 @@ describe('C-P2-2 (RA-66): a request with a different intent waits for the runnin
     socket._trigger('disconnect');
 
     releaseUser(SPOTIFY_USER);
-    for (let i = 0; i < 50 && ready(socket).length < 1; i += 1) await new Promise((r) => setTimeout(r, 5));
-    await new Promise((r) => setTimeout(r, 30));
+    await settled(state);
 
     expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
     expect(ready(socket).map((p) => p.reqId)).toEqual([1]);
