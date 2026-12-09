@@ -10,7 +10,8 @@
 //      outcome is alive (a marker, if any, is cleared in the same write), marked (a 400 invalid_grant
 //      over the token the refresh started from: spotify.js sets spotifyRevocationSuspectedAt, first
 //      date kept), or transient (Spotify's side, the network, or an unreadable 4xx: no marker).
-//   2. The confirm: a marker at least CONFIRM_DAYS (≤ 3) old whose re-check in this run got
+//   2. The confirm: a marker at least CONFIRM_DAYS (≤ 3) old, less REVOCATION_DAY_GRACE_MS (2 h,
+//      see below), whose re-check in this run got
 //      invalid_grant again is confirmed — the Disconnect's own unlink write (compare-and-set on the
 //      token the re-check used, so a reconnect in between is skipped), then the Disconnect's purge.
 //      Every confirmed invalid_grant is purged, whatever the token's age (the owner, 2026-12-09, F0).
@@ -21,9 +22,11 @@
 //   • when open markers exceed max(BREAKER_MIN, ceil(BREAKER_RATIO × linked)), every confirm in the
 //     run is held (breaker=held) — a Spotify-side incident looks like a wave of invalid_grant.
 // The hold is BOUNDED (the owner, 2026-12-09, "until day 5, then delete"): a marker HOLD_MAX_DAYS
-// (≤ 4) or more old is confirmed in the run even when a breaker holds, the run halted before its
-// re-check, or its re-check failed transiently (`forced=`). Only a re-check that SUCCEEDS in the run
-// saves it (the marker is cleared). With a daily run, every erasure lands within 5 days of the mark.
+// (≤ 4) or more old, less the same grace, is confirmed in the run even when a breaker holds, the run
+// halted before its re-check, or its re-check failed transiently (`forced=`). Only a re-check that
+// SUCCEEDS in the run saves it (the marker is cleared). With daily runs at a fixed clock time, a mark
+// is confirmed on the 3rd run after it and, if held, erased on the 4th at the latest: under 5 days
+// after the mark.
 //
 // The log is one counts-only line (T1): no user id, email, token or Spotify content.
 
@@ -32,6 +35,15 @@ const spotify = require('../spotify');
 const { purgeSpotifyData, spotifyUnlinkFields } = require('./spotifyErasure');
 
 const DAY_MS = 24 * 3600 * 1000;
+
+// Why a grace: a mark is stamped partway through a run (spotify.js, `new Date()` at the refresh), but a
+// run's `now` is fixed at its start, and the daily runs start at the same clock time. Without it, a
+// mark set by run 0 would first count as CONFIRM_DAYS old on run CONFIRM_DAYS + 1 and as HOLD_MAX_DAYS
+// old on run HOLD_MAX_DAYS + 1 — a held erasure about 5 days plus the pass after the mark, past the
+// owner's "within 5 days of the mark". Both cutoffs move by this grace. It must be longer than any
+// health pass (so a mark from the same clock time a day earlier always counts as a full day) and much
+// shorter than a day (so a mark made just before a run never gains a day): 2 hours.
+const REVOCATION_DAY_GRACE_MS = 2 * 3600 * 1000;
 
 function boundedDays(raw, fallback, max) {
   const n = Number(raw);
@@ -122,8 +134,8 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   }
 
   // 2. The confirm, over every marker old enough, as the store has them now.
-  const confirmCutoff = new Date(now - cfg.confirmDays * DAY_MS);
-  const holdCutoff = new Date(now - cfg.holdMaxDays * DAY_MS);
+  const confirmCutoff = new Date(now - cfg.confirmDays * DAY_MS + REVOCATION_DAY_GRACE_MS);
+  const holdCutoff = new Date(now - cfg.holdMaxDays * DAY_MS + REVOCATION_DAY_GRACE_MS);
   const linked = await User.countDocuments(LINKED);
   const open = await User.countDocuments({ ...LINKED, spotifyRevocationSuspectedAt: { $ne: null } });
   if (counts.breaker !== 'open' && open > Math.max(cfg.breakerMin, Math.ceil(cfg.breakerRatio * linked))) counts.breaker = 'held';
@@ -158,4 +170,4 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   return counts;
 }
 
-module.exports = { runTokenHealth, _config };
+module.exports = { runTokenHealth, _config, REVOCATION_DAY_GRACE_MS };
