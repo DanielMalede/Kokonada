@@ -236,10 +236,7 @@ exports.spotifyStatus = (req, res) => {
   const connected = !!req.user.spotifyToken?.blob;
   const scopes    = req.user.spotifyScopes || '';
   const hasLibraryWrite = scopes.includes('user-library-modify');
-  // MB-375: `erasedAfterRefusal` — the Spotify data was erased because Spotify refused access
-  // (a confirmed revocation, BE-053), as opposed to never connected or disconnected in the app.
-  const erasedAfterRefusal = !!req.user.spotifyRevocationErasedAt;
-  res.json({ connected, hasLibraryWrite, canSave: hasLibraryWrite, erasedAfterRefusal });
+  res.json({ connected, hasLibraryWrite, canSave: hasLibraryWrite });
 };
 
 // The auth middleware loads req.user with the encrypted token blobs stripped
@@ -908,6 +905,9 @@ exports.getIntegrationsStatus = async (req, res, next) => {
       youtubeConnected:  dataProviders.includes('youtube'),
       biometricProvider: user.wearableProvider ?? null,
       spotifyCanSave:    scopes.includes('user-library-modify'),
+      // MB-375: the Spotify data was erased because Spotify refused access (a confirmed revocation,
+      // BE-053), as opposed to never connected or disconnected in the app. Cleared by the next link.
+      spotifyErasedAfterRefusal: !!user.spotifyRevocationErasedAt,
     });
   } catch (err) {
     next(err);

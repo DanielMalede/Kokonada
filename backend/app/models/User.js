@@ -38,8 +38,9 @@ const userSchema = new mongoose.Schema({
   // still refuses, unlinks and purges; a held one is erased by the 4th run at the latest.
   spotifyRevocationSuspectedAt: { type: Date, default: null },
   // MB-375: set ONLY by a confirmed revocation (spotifyRevocation.js), never by the in-app Disconnect;
-  // cleared when a new link is stored. GET /spotify/status exposes it as `erasedAfterRefusal`, so the
-  // Profile row can say Spotify refused access and the Spotify data was erased.
+  // cleared when a new link is stored. GET /api/integrations/status exposes it as
+  // `spotifyErasedAfterRefusal`, so the Profile row can say Spotify refused access and the Spotify data
+  // was erased.
   spotifyRevocationErasedAt: { type: Date, default: null },
   // BE-016 (F1): set when a withdrawal's session-health erasure starts, cleared (compare-and-set) once
   // every step has run. A non-null value is an erasure still owed; the daily sessionTrim job finishes

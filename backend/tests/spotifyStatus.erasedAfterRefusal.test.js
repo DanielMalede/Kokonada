@@ -1,13 +1,14 @@
 'use strict';
 
-// MB-375 (server half) — GET /api/integrations/spotify/status tells "erased after Spotify refused
-// access" apart from "never connected" and "disconnected in the app": `erasedAfterRefusal`, read from
-// User.spotifyRevocationErasedAt. Set ONLY by a confirmed revocation (services/privacy/
+// MB-375 (server half) — GET /api/integrations/status (getIntegrationsStatus, the route the app reads)
+// tells "erased after Spotify refused access" apart from "never connected" and "disconnected in the app":
+// `spotifyErasedAfterRefusal`, read from User.spotifyRevocationErasedAt. The dead per-provider route
+// (GET /api/integrations/spotify/status, BE-081) does not carry it (the architect at 4df7b53). Set ONLY by a confirmed revocation (services/privacy/
 // spotifyRevocation.js), cleared when a new link is stored (the OAuth callback). The Profile notice
 // that reads it is mobile work, MB-375.
 //
 // Real MongoDB, the real controller handlers, the real revocation run. req.user is loaded the way the
-// auth middleware loads it (token blobs stripped). Faked: Spotify's endpoints (axios) and Redis.
+// auth middleware loads it (token blobs stripped); getIntegrationsStatus re-loads the full doc itself. Faked: Spotify's endpoints (axios) and Redis.
 
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.NODE_ENV = 'test';
@@ -39,7 +40,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 const User = require('../app/models/User');
 const { signOauthState } = require('../app/utils/jwt');
-const { spotifyStatus, spotifyDisconnect, spotifyCallback } = require('../app/controllers/integrationsController');
+const { getIntegrationsStatus, spotifyStatus, spotifyDisconnect, spotifyCallback } = require('../app/controllers/integrationsController');
 const { runTokenHealth } = require('../app/services/privacy/spotifyRevocation');
 const { sweepOwedSpotifyErasures, settleSpotifyBeforeLink } = require('../app/services/privacy/spotifyErasure');
 
@@ -86,7 +87,9 @@ async function linkedUser({ markedDaysAgo = null } = {}) {
 const authUser = (id) => User.findById(id).select('-spotifyToken -youtubeMusicToken -wearableToken');
 async function status(id) {
   const res = { json: jest.fn() };
-  spotifyStatus({ user: await authUser(id) }, res);
+  const next = jest.fn();
+  await getIntegrationsStatus({ user: await authUser(id) }, res, next);
+  expect(next).not.toHaveBeenCalled();
   return res.json.mock.calls[0][0];
 }
 async function confirmRevocation() {
@@ -98,24 +101,39 @@ async function confirmRevocation() {
   return id;
 }
 
-it('a confirmed revocation, then a status call: erasedAfterRefusal is true, the other fields unchanged', async () => {
+it('a confirmed revocation, then a status call: spotifyErasedAfterRefusal is true, the other fields unchanged', async () => {
   const id = await confirmRevocation();
   const body = await status(id);
-  expect(Object.keys(body).sort()).toEqual(['canSave', 'connected', 'erasedAfterRefusal', 'hasLibraryWrite']);
-  expect(body).toEqual({ connected: false, hasLibraryWrite: false, canSave: false, erasedAfterRefusal: true });
+  expect(Object.keys(body).sort()).toEqual([
+    'biometricProvider', 'dataProviders', 'musicProvider', 'playbackProvider',
+    'spotifyCanSave', 'spotifyConnected', 'spotifyErasedAfterRefusal', 'youtubeConnected',
+  ]);
+  expect(body).toMatchObject({ spotifyConnected: false, musicProvider: null, spotifyErasedAfterRefusal: true });
   expect((await User.findById(id).lean()).spotifyRevocationErasedAt).toBeInstanceOf(Date);
 });
 
-it('an in-app disconnect: erasedAfterRefusal is false', async () => {
+it('the dead per-provider route (GET /spotify/status, BE-081) does not carry the field', async () => {
+  const id = await confirmRevocation();
+  const res = { json: jest.fn() };
+  spotifyStatus({ user: await authUser(id) }, res);
+  expect(Object.keys(res.json.mock.calls[0][0]).sort()).toEqual(['canSave', 'connected', 'hasLibraryWrite']);
+});
+
+it('a linked user: spotifyErasedAfterRefusal is false', async () => {
+  const id = await linkedUser();
+  expect(await status(id)).toMatchObject({ spotifyConnected: true, spotifyErasedAfterRefusal: false });
+});
+
+it('an in-app disconnect: spotifyErasedAfterRefusal is false', async () => {
   const id = await linkedUser();
   await spotifyDisconnect({ user: await authUser(id) }, { json: jest.fn() }, jest.fn());
-  expect((await status(id)).erasedAfterRefusal).toBe(false);
+  expect((await status(id)).spotifyErasedAfterRefusal).toBe(false);
   expect((await User.findById(id).lean()).spotifyRevocationErasedAt).toBeNull();
 });
 
-it('a never-connected user: erasedAfterRefusal is false', async () => {
+it('a never-connected user: spotifyErasedAfterRefusal is false', async () => {
   const user = await User.create({ ssoProvider: 'google', ssoId: `sso-${Math.random()}`, email: 'n@example.test' });
-  expect((await status(user._id)).erasedAfterRefusal).toBe(false);
+  expect((await status(user._id)).spotifyErasedAfterRefusal).toBe(false);
 });
 
 it('a reconnect after the erasure clears it', async () => {
@@ -123,7 +141,7 @@ it('a reconnect after the erasure clears it', async () => {
   const res = { redirect: jest.fn(), status: jest.fn().mockReturnThis(), json: jest.fn() };
   await spotifyCallback({ query: { code: 'c', state: signOauthState(String(id), 'spotify', { returnTo: 'app' }) } }, res);
   expect(res.redirect).toHaveBeenCalledWith('kokonada://integrations?music=spotify');
-  expect((await status(id)).erasedAfterRefusal).toBe(false);
+  expect((await status(id)).spotifyErasedAfterRefusal).toBe(false);
   expect((await User.findById(id).lean()).spotifyRevocationErasedAt).toBeNull();
 });
 
