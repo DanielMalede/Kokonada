@@ -129,6 +129,78 @@ describe('AUTH_FAILED (AuthenticationFailedException) drives authorize once', ()
   });
 });
 
+// Device evidence (owner's phone, 3941e95): connect -> UserNotAuthorized -> authorize() -> the Auth SDK
+// rejects AUTH_ERROR "AUTHENTICATION_SERVICE_UNAVAILABLE" in ~0.6 s (this app/signing key is not
+// registered on Spotify's side), and every play reopened the login Activity. The adapter latches a
+// terminal SPOTIFY_APP_NOT_REGISTERED for the process: one authorize per app run, later connects fail
+// fast with no native call, and only an explicit interactive reconnect clears it.
+describe('SPOTIFY_APP_NOT_REGISTERED latch (authorize rejected by the Auth SDK)', () => {
+  const notAuthorized = () => Object.assign(new Error('Explicit user authorization is required to use Spotify.'), { code: 'NOT_LOGGED_IN' });
+  const authRejected = () => Object.assign(new Error('AUTHENTICATION_SERVICE_UNAVAILABLE'), { code: 'AUTH_ERROR' });
+
+  // A fresh adapter + fresh native fake per case (the latch is module state). The fake is stateful: connect
+  // rejects NOT_LOGGED_IN until a grant exists; authorize rejects unless `registered`.
+  function freshAdapter(initially: { registered: boolean }) {
+    jest.resetModules();
+    const { SpotifyRemote: native } = require('@kokonada/spotify-remote');
+    const state = { ...initially, granted: false };
+    native.connect.mockImplementation(async () => { if (!state.granted) throw notAuthorized(); });
+    native.authorize.mockImplementation(async () => {
+      if (!state.registered) throw authRejected();
+      state.granted = true;
+      return 'token';
+    });
+    const { spotifyRemoteAdapter: adapter } = require('../spotifyRemoteAdapter');
+    return { adapter, native, state };
+  }
+  afterEach(() => { jest.resetModules(); });
+
+  test('authorize rejected -> SPOTIFY_APP_NOT_REGISTERED, exactly one authorize, no second connect', async () => {
+    const { adapter, native } = freshAdapter({ registered: false });
+    await expect(adapter.connect('x')).rejects.toMatchObject({ code: 'SPOTIFY_APP_NOT_REGISTERED' });
+    expect(native.authorize).toHaveBeenCalledTimes(1);
+    expect(native.connect).toHaveBeenCalledTimes(1);
+  });
+
+  test('later connects in the same run fail fast: no authorize, no native connect', async () => {
+    const { adapter, native } = freshAdapter({ registered: false });
+    await expect(adapter.connect('x')).rejects.toMatchObject({ code: 'SPOTIFY_APP_NOT_REGISTERED' });
+    native.connect.mockClear(); native.authorize.mockClear();
+    for (const opts of [undefined, { interactive: false }]) {
+      await expect(adapter.connect('x', opts)).rejects.toMatchObject({ code: 'SPOTIFY_APP_NOT_REGISTERED' });
+    }
+    expect(native.authorize).not.toHaveBeenCalled();
+    expect(native.connect).not.toHaveBeenCalled();
+  });
+
+  test('an explicit interactive reconnect clears the latch and may succeed once registered', async () => {
+    const { adapter, native, state } = freshAdapter({ registered: false });
+    await expect(adapter.connect('x')).rejects.toMatchObject({ code: 'SPOTIFY_APP_NOT_REGISTERED' });
+    state.registered = true; // the owner fixed the dashboard registration
+    await expect(adapter.connect('x', { interactive: true })).resolves.toBeUndefined();
+    expect(native.authorize).toHaveBeenCalledTimes(2);
+    // latch is cleared: a silent connect now succeeds against the grant
+    await expect(adapter.connect('x', { interactive: false })).resolves.toBeUndefined();
+  });
+
+  test('an explicit interactive reconnect that is rejected again re-latches', async () => {
+    const { adapter, native } = freshAdapter({ registered: false });
+    await expect(adapter.connect('x')).rejects.toMatchObject({ code: 'SPOTIFY_APP_NOT_REGISTERED' });
+    await expect(adapter.connect('x', { interactive: true })).rejects.toMatchObject({ code: 'SPOTIFY_APP_NOT_REGISTERED' });
+    expect(native.authorize).toHaveBeenCalledTimes(2);
+    native.authorize.mockClear();
+    await expect(adapter.connect('x')).rejects.toMatchObject({ code: 'SPOTIFY_APP_NOT_REGISTERED' });
+    expect(native.authorize).not.toHaveBeenCalled();
+  });
+
+  test('other authorize failures (cancelled) do not latch: the next play may ask again', async () => {
+    const { adapter, native } = freshAdapter({ registered: true });
+    native.authorize.mockRejectedValueOnce(Object.assign(new Error('authorization cancelled'), { code: 'AUTH_CANCELLED' }));
+    await expect(adapter.connect('x')).rejects.toMatchObject({ code: 'AUTH_CANCELLED' });
+    await expect(adapter.connect('x')).resolves.toBeUndefined();
+  });
+});
+
 test('playContext plays the context uri, jumps to the row (when > 0), and pins shuffle/repeat off', async () => {
   await spotifyRemoteAdapter.playContext!('spotify:playlist:pl1', 3);
   expect(mockMod.playUri).toHaveBeenCalledWith('spotify:playlist:pl1');

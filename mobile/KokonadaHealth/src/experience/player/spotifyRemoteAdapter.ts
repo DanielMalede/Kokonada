@@ -27,12 +27,27 @@ if (missingSpotifyConfig.length === 0) {
 // Native code for the SDK's AuthenticationFailedException (no usable grant for this signing key).
 export const AUTH_FAILED = 'AUTH_FAILED';
 
+// Terminal for the process: the Auth SDK's authorize() was rejected with AUTHENTICATION_SERVICE_UNAVAILABLE,
+// i.e. Spotify does not recognise this app + signing key (a dashboard registration matter, not something a
+// retry or another login screen can fix). Device evidence: every play reopened the login Activity and failed
+// in ~0.6 s. Latched until an explicit interactive reconnect (signIn).
+export const SPOTIFY_APP_NOT_REGISTERED = 'SPOTIFY_APP_NOT_REGISTERED';
+let appNotRegistered = false;
+const notRegisteredError = () =>
+  Object.assign(new Error('Spotify does not recognise this app — playback is unavailable'), { code: SPOTIFY_APP_NOT_REGISTERED });
+
 // Track event unsubscribers so removeAllListeners can detach them.
 let offDisconnect: (() => void) | null = null;
 let offPlayerState: (() => void) | null = null;
 
 export const spotifyRemoteAdapter: SpotifyRemoteLike = {
   connect: async (_token: string, options?: RemoteConnectOptions) => {
+    // Latch: fail fast, touching neither the native connect nor the login Activity. Only an explicit
+    // interactive request (the sign-in action) lifts it and tries once more.
+    if (appNotRegistered) {
+      if (options?.interactive !== true) throw notRegisteredError();
+      appNotRegistered = false;
+    }
     // AUTHORIZE-ONCE (D-1): a silent connect first — the native handshake authenticates
     // against Spotify's cached grant with NO UI. Only an authorization-required failure runs
     // the one-time authorize() Activity. The old unconditional authorize() launched Spotify's
@@ -65,7 +80,15 @@ export const spotifyRemoteAdapter: SpotifyRemoteLike = {
         throw Object.assign(new Error('Spotify sign-in is required'), { code: NEEDS_SIGN_IN });
       }
       if (needsAuth) {
-        await SpotifyRemote.authorize();
+        try {
+          await SpotifyRemote.authorize();
+        } catch (authErr: any) {
+          if (/AUTHENTICATION_SERVICE_UNAVAILABLE/i.test(String(authErr?.message ?? ''))) {
+            appNotRegistered = true;
+            throw notRegisteredError();
+          }
+          throw authErr;
+        }
         try {
           await SpotifyRemote.connect();
         } catch (second: any) {
