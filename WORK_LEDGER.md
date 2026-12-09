@@ -108,7 +108,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `fix/be-vector-discovery-timeout`
 - paths: `backend/app/services/discovery/discoveryVectorService.js`, `backend/app/services/discovery/withVectorBudget.js`, `backend/app/services/vector/vectorIndex.js`, `backend/app/services/vector/mongoAtlasVectorAdapter.js`, `backend/app/workers/index.js`, `backend/tests/discoveryVectorTimeoutRetry.test.js`, `backend/tests/discoveryVectorService.test.js`, `backend/tests/withVectorBudget.test.js`, `backend/tests/mongoAtlasVectorAdapter.test.js`, `backend/tests/inProcessWorkers.test.js`, `TASKS.md`
 - resources: none
-- state: claimed
+- state: in-review · PR #367
 - started: 2026-12-09
 
 ### M06
