@@ -155,6 +155,24 @@ it('a clean user is unaffected: no purge, the token is stored', async () => {
   expect((await User.findById(userId)).getToken('spotifyToken').refreshToken).toBe('new-rt');
 });
 
+// RA-5 (the resilience-auditor at d2ee81a): the callback loaded the user with no marker, then the daily
+// run marked the old grant while the code exchange was in flight. Assigning null over the in-memory null
+// is not a modification, so a plain save would leave that marker on the NEW link.
+it('a marker written during the code exchange is cleared by the relink', async () => {
+  const userId = await seed({ linked: true });
+  axios.post.mockImplementationOnce(async () => {
+    await User.updateOne({ _id: userId }, { $set: { spotifyRevocationSuspectedAt: new Date() } });
+    return { data: { access_token: 'new-at', refresh_token: 'new-rt', expires_in: 3600, scope: 'streaming' } };
+  });
+
+  const res = await callback(userId);
+
+  expect(res.redirect).toHaveBeenCalledWith('kokonada://integrations?music=spotify');
+  const user = await User.findById(userId);
+  expect(user.getToken('spotifyToken').refreshToken).toBe('new-rt');
+  expect(user.spotifyRevocationSuspectedAt).toBeNull();
+});
+
 describe('settleSpotifyBeforeLink', () => {
   it('does nothing for a clean user', async () => {
     const userId = await seed({ linked: true });

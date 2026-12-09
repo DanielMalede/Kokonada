@@ -164,6 +164,11 @@ exports.spotifyCallback = async (req, res) => {
     user.setToken('spotifyToken', tokens);
     user.spotifyRevocationSuspectedAt = null; // a fresh grant: nothing left to suspect
     user.spotifyRevocationErasedAt = null; // MB-373: the Profile notice ends with the new link
+    // RA-5: written even when the doc already reads null. The daily run can mark the OLD grant while the
+    // code exchange is in flight; null over an in-memory null is no modification, and the marker would
+    // otherwise stay on the new link.
+    user.markModified?.('spotifyRevocationSuspectedAt');
+    user.markModified?.('spotifyRevocationErasedAt');
     // Record the GRANTED scopes so /status can tell the client whether Like/Export
     // will work. Log them so a missing-scope reconnect is diagnosable (audit #5).
     user.spotifyScopes = tokens.scope || '';
