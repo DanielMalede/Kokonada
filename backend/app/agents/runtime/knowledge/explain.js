@@ -53,6 +53,24 @@ const massOf = (axes, name) => {
  * @returns {string|null}
  */
 function explainFor(affect) {
+  const template = evidencedTemplate(affect);
+  return template ? template.text.trim() : null;
+}
+
+/**
+ * C-P4-1: the same line's OPAQUE key (`explainTemplate.key`), under exactly the same evidence gate,
+ * or null. The key names no state (H6); the app maps it to its own music-only copy.
+ *
+ * @param {object|null} affect
+ * @returns {string|null}
+ */
+function explainKeyFor(affect) {
+  const template = evidencedTemplate(affect);
+  return template && typeof template.key === 'string' && template.key ? template.key : null;
+}
+
+// The template whose sentence the evidence supports, or null: ONE gate for the text and the key.
+function evidencedTemplate(affect) {
   const label = typeof affect?.label === 'string' ? affect.label : null;
   const state = label ? byId(label) : null;
   if (!state) return null;
@@ -64,7 +82,7 @@ function explainFor(affect) {
   for (const axis of template.claims) {
     if (massOf(affect?.axes, axis) <= EXPLAIN_MIN_MASS) return null;
   }
-  return text;
+  return template;
 }
 
-module.exports = { explainFor, EXPLAIN_MIN_MASS };
+module.exports = { explainFor, explainKeyFor, EXPLAIN_MIN_MASS };
