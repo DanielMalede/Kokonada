@@ -1,5 +1,6 @@
 /// <reference types="node" />
 import React from 'react';
+import { Dimensions } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 
 // P2's page over fake ports (charter §3-§5, spec §2-§3). The real FieldView, Plate, PlateTouch, Well and CommitCTA
@@ -29,6 +30,8 @@ jest.mock('../../../design/v2/field/effect.ts', () => ({
   fieldEffect: () => ({ status: 'ready', effect: { name: 'effect' }, blueNoise: {}, blueNoiseShader: { name: 'noise' } }),
 }));
 
+import { Plate } from '../../../design/v2/components/Plate/Plate';
+import { RimLabels } from '../../../design/v2/components/RimLabels/RimLabels';
 import { CommitCTA } from '../../../design/v2/components/CommitCTA/CommitCTA';
 import { createCopyPort } from '../../../design/v2/copy/CopyPort';
 import { CopyProvider } from '../../../design/v2/copy/useCopy';
@@ -215,6 +218,40 @@ describe('SessionPage', () => {
     const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
     const node = p.byId('hero.plate.bead.latest.a11y').find((n) => typeof n.type === 'string');
     expect(node?.props.accessibilityLabel).toBe('Latest point');
+  });
+
+  describe('large type (B2 designer 078/088)', () => {
+    const setScale = (fontScale: number) => Dimensions.set({ window: { width: 360, height: 800, scale: 3, fontScale }, screen: { width: 360, height: 800, scale: 3, fontScale } });
+    afterEach(() => { act(() => setScale(1)); });
+
+    it('the field, the plate and the rim take the real font scale, not 1', async () => {
+      setScale(2);
+      const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
+      expect(p.field().layout.fontScale).toBe(2);
+      expect(p.r.root.findByType(Plate).props.fontScale).toBe(2);
+      expect(p.r.root.findByType(RimLabels).props.fontScale).toBe(2);
+    });
+
+    it('at 1.0 they still take 1', async () => {
+      setScale(1);
+      const p = await mount();
+      expect(p.field().layout.fontScale).toBe(1);
+      expect(p.r.root.findByType(Plate).props.fontScale).toBe(1);
+    });
+
+    it('the AI line scrolls inside a ceiling, and the quiet rect is its laid-out height', async () => {
+      setScale(2);
+      const p = await mount({ taps: [{ x: 0.5, y: 0.5 }] });
+      const scroll = p.byId('hero.aiLine.scroll').find((n) => typeof (n.props.style as { maxHeight?: number } | undefined)?.maxHeight === 'number');
+      const ceiling = (scroll!.props.style as { maxHeight: number }).maxHeight;
+      expect(ceiling).toBeGreaterThanOrEqual(80);
+      const before = p.field().layout.quietRects[1].height;
+      act(() => { p.byId('hero.aiLine.box').find((n) => typeof n.props.onLayout === 'function')!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 312, height: ceiling - 4 } } }); });
+      expect(p.field().layout.quietRects[1].height).toBe(ceiling - 4);
+      expect(p.field().layout.quietRects[1].height).not.toBe(before);
+      act(() => { p.byId('hero.aiLine.box').find((n) => typeof n.props.onLayout === 'function')!.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 312, height: ceiling + 500 } } }); });
+      expect(p.field().layout.quietRects[1].height).toBe(ceiling);
+    });
   });
 
   it('declares its route: P2.session, a field tab, with its regulated keys derived', () => {

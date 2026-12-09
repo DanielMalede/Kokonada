@@ -38,7 +38,12 @@ export interface SessionLayout {
   readonly centre: readonly [number, number];
   readonly scrolls: boolean;
   readonly gutter: number;
+  /** The OS font scale this layout was laid out for (the field, the plate and the rim take the same one). */
+  readonly fontScale: number;
   readonly aiLine: Rect;
+  /** The tallest the AI line's box may grow: past it the line scrolls inside its box, spacing.3 clear of the plate
+   *  (or of the voice box when that sits above it). Never under the 1.0 reserve. */
+  readonly aiMaxHeight: number;
   readonly voiceBox: Rect;
   readonly well: Rect;
   readonly stripBand: Rect;
@@ -79,9 +84,15 @@ export function sessionLayout({ width, height, insets, fontScale, script }: Sess
     // One line reserved; a longer line grows upward into the free space above the block.
     : { x: gutter, y: blockTop + s3 + voiceLine - voiceHeight, width: content, height: voiceHeight };
 
+  const plateTop = centreY - diameter / 2;
+  const aiCeiling = (below ? plateTop : voiceBox.y) - s3;
+  const aiMaxHeight = Math.max(aiLine.height, aiCeiling - aiLine.y);
+
   return {
     width,
     height,
+    fontScale,
+    aiMaxHeight,
     diameter,
     centre: [width / 2, centreY],
     scrolls,

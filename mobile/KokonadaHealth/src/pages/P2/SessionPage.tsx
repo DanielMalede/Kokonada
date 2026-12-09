@@ -12,7 +12,7 @@
 // `active = focused ∧ appActive`, passed explicitly (RA-59). CommitCTA is bound with onStart={cta.start} (DEC-195).
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { PixelRatio, StyleSheet, View } from 'react-native';
+import { PixelRatio, ScrollView, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import { screenToCircumplex } from '../../experience/wheel/wheelGeometry';
 import type { LifecyclePort } from '../P1/navigation/contract.ts';
 import { useChromeRects } from '../P1/navigation/useChromeRects.ts';
@@ -198,10 +198,18 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
   const paint = useMemo(() => ({ id: tokens.id, face: tokens.face }), [tokens.id, tokens.face]);
   const cta = useCtaMachine(paint, tier, taps);
   const presence = useBeadPresence(taps, tier);
+  // The header's quiet rect is its laid-out height (it grows past the 1.0 reserve at large type, up to its ceiling),
+  // never the 1.0 reserve (B2 designer: the AI line sat on live field glow at 2.0).
+  const [aiHeight, setAiHeight] = useState<number | null>(null);
+  const onAiLayout = useCallback((e: LayoutChangeEvent) => setAiHeight(e.nativeEvent.layout.height), []);
+  const aiRect = useMemo(
+    () => (aiHeight === null ? layout.aiLine : { ...layout.aiLine, height: Math.min(layout.aiMaxHeight, Math.max(layout.aiLine.height, aiHeight)) }),
+    [layout.aiLine, layout.aiMaxHeight, aiHeight],
+  );
   const quiet = quietZones({
     chrome,
     origin: { x: 0, y: 0 },
-    aiLine: layout.aiLine,
+    aiLine: aiRect,
     voiceBox: view.voiceBox.kind === 'none' ? null : layout.voiceBox,
     well: view.well === 'none' ? null : layout.well,
     stripBand: layout.stripBand,
@@ -211,12 +219,12 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
     height: layout.height,
     centre: layout.centre,
     radius: layout.diameter / 2,
-    fontScale: 1,
+    fontScale: layout.fontScale,
     quietRects: quiet.rects,
   }), [layout, quiet.rects]);
 
   const diameter = layout.diameter;
-  const plate = useMemo(() => plateGeometry(tokens, diameter, 1), [tokens, diameter]);
+  const plate = useMemo(() => plateGeometry(tokens, diameter, layout.fontScale), [tokens, diameter]);
   const entry = useRef<PlateEntryHandle>(null);
   const [listOpen, setListOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -256,8 +264,11 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
         active={active}
       />
 
-      <View style={[styles.abs, rect(layout.aiLine)]} testID="hero.aiLine.box">
-        <AiDisclosure copy={(key) => copy.held(key)} script={script} testID="hero.aiLine" />
+      <View style={[styles.abs, rect(layout.aiLine)]} testID="hero.aiLine.box" onLayout={onAiLayout}>
+        {/* Past its ceiling the line scrolls inside its box, so it never reaches the plate (never capped in words). */}
+        <ScrollView testID="hero.aiLine.scroll" style={{ maxHeight: layout.aiMaxHeight }} showsVerticalScrollIndicator={false}>
+          <AiDisclosure copy={(key) => copy.held(key)} script={script} testID="hero.aiLine" />
+        </ScrollView>
       </View>
 
       <View style={[styles.abs, rect(layout.voiceBox), styles.voiceBox]} testID="hero.voiceLine" pointerEvents="none">
@@ -266,9 +277,9 @@ function SessionBody({ ports }: { readonly ports: SessionPagePorts }) {
 
       <View testID="p2.plateBox" style={styles.ltrFill} pointerEvents="box-none">
         <View style={[styles.plate, box]}>
-          <Plate diameter={diameter} fontScale={1}>
+          <Plate diameter={diameter} fontScale={layout.fontScale}>
             <PlateEntry ref={entry} plate={plate} label={copy.held('plate.a11y.label') ?? ''} hint={copy.held('plate.a11y.hint') ?? ''} onOpenList={() => setListOpen(true)} onFocusChange={() => undefined} inert={false} />
-            <RimLabels diameter={diameter} fontScale={1} words={rimWords} a11y={rimA11y} script={script} beads={presence.beads} looks={presence.looks} />
+            <RimLabels diameter={diameter} fontScale={layout.fontScale} words={rimWords} a11y={rimA11y} script={script} beads={presence.beads} looks={presence.looks} />
             <BeadLayer beads={presence.beads} plate={plate} looks={presence.looks} />
             <PlateTouch
               plate={plate}

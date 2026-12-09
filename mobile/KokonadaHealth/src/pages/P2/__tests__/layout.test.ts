@@ -37,6 +37,23 @@ describe('sessionLayout', () => {
     expect(l.aiLine.y + l.aiLine.height).toBeLessThanOrEqual(l.voiceBox.y);
   });
 
+  // E2E (B2 designer, 078/088): at 2.0 the AI line grew past its 1.0 reserve into the plate. It now has a ceiling: the
+  // reserve at least, at most up to spacing.3 above the plate (or the voice box when it sits above), then it scrolls.
+  it('the AI line ceiling keeps spacing.3 clear of the plate (or the voice box above it) at every font scale', () => {
+    for (const fontScale of [1, 1.5, 2]) {
+      const l = sessionLayout(at({ fontScale }));
+      const plateTop = l.centre[1] - l.diameter / 2;
+      const below = fontScale >= 1.5;
+      const next = below ? plateTop : l.voiceBox.y;
+      expect(l.aiLine.y + l.aiMaxHeight).toBeLessThanOrEqual(next - 8 + 0.001);
+      expect(l.aiMaxHeight).toBeGreaterThanOrEqual(l.aiLine.height);
+    }
+  });
+
+  it('the layout carries the font scale it laid out for', () => {
+    expect(sessionLayout(at({ fontScale: 2 })).fontScale).toBe(2);
+  });
+
   it('Hebrew reserves five AI lines', () => {
     expect(sessionLayout(at({ script: 'hebrew' })).aiLine.height).toBeGreaterThan(sessionLayout(at()).aiLine.height);
   });
