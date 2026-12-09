@@ -283,4 +283,6 @@ export const TEST_BUILD_DRAFT_EN: Readonly<Record<string, string>> = {
   'state.word.rhythm.peak': 'In full rhythm',
   // The test build's own entry into P5's draft (P9, nav.previewConsent); no catalog key, never shipped.
   'you.testBuild.previewConsent': 'Preview the health data consent screen (test build)',
+  // p11: the sheet the terms link opens while no terms document is bundled (a marker, never terms prose; no catalog key).
+  'signIn.terms.draft.title': 'DRAFT — placeholder, not the terms',
 };

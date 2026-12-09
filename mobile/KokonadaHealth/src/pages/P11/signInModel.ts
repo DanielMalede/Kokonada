@@ -98,3 +98,27 @@ export function scriptFor(language: CatalogLanguage): 'latin' | 'hebrew' {
  * once TERMS_OF_USE_LABEL is bound (the held branch); `status` only while it shows.
  */
 export const P11_FOCUS_ORDER = ['legalLinks.privacy', 'legalLinks.terms', 'termsBox', 'status', 'googleSignIn'] as const;
+
+export interface ContactSegment {
+  readonly text: string;
+  /** True for an e-mail address, which the page draws as one unbreakable unit (screen 156: it broke at ".com"). */
+  readonly contact: boolean;
+}
+
+const CONTACT = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+
+/** Splits a line at its e-mail addresses; the text is kept whole and in order (no character added or removed). */
+export function splitContacts(text: string): readonly ContactSegment[] {
+  const out: ContactSegment[] = [];
+  let at = 0;
+  for (const m of text.matchAll(CONTACT)) {
+    // a sentence's full stop after the address is not part of it
+    const found = m[0].replace(/\.+$/, '');
+    const index = m.index ?? 0;
+    if (index > at) out.push({ text: text.slice(at, index), contact: false });
+    out.push({ text: found, contact: true });
+    at = index + found.length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), contact: false });
+  return out;
+}

@@ -4,12 +4,15 @@
 // stub stands in for it, decorative and hidden as its spec says, so this lane is green alone.
 
 import React from 'react';
-import { AccessibilityInfo, BackHandler, Linking, View } from 'react-native';
+import { AccessibilityInfo, BackHandler, Linking, StyleSheet, View } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
 import { CopyProvider } from '../../../design/v2/copy/useCopy.ts';
-import { createCopyPort } from '../../../design/v2/copy/CopyPort.ts';
+import { createCopyPort, type CopyPort } from '../../../design/v2/copy/CopyPort.ts';
+import { createDraftCopyPort } from '../../../app/testBuildCopy.ts';
+import { TEST_BUILD_DRAFT_EN } from '../../../i18n/testBuildDraft.en.ts';
 import { DirectionProvider } from '../../../design/v2/tokens/DirectionProvider.tsx';
-import { Checkbox, GoogleSignInButton, LegalLinks, ProgressText, ReservedSlot } from '../../../design/v2/components';
+import { Checkbox, GoogleSignInButton, LegalLinks, ProgressText, ReservedSlot, ScreenFrame } from '../../../design/v2/components';
+import { Sheet } from '../../../design/v2/components/Sheet/Sheet.tsx';
 import { InlineNotice } from '../../../design/v2/components/InlineNotice';
 import { Well } from '../../../design/v2/components/Well';
 import { CATALOG_EN } from '../../../i18n/catalog.en.ts';
@@ -61,6 +64,12 @@ const COPY = createCopyPort({
   mode: 'strict',
 });
 
+const HELD = COPY as unknown as CopyPort;
+// The test build's port: the draft overlay over the same spec (the composition's wrapCopy), so the terms label resolves.
+const DRAFT = createDraftCopyPort(HELD, { ...TEST_BUILD_DRAFT_EN, 'legal.reader.close': 'Close' }, { mode: 'strict' });
+// Only the label drafted: the terms link and its reader stay held.
+const LABEL_ONLY = createDraftCopyPort(HELD, { 'signIn.terms.label': TEST_BUILD_DRAFT_EN['signIn.terms.label']! }, { mode: 'strict' });
+
 let clock = 0;
 const now = () => clock;
 
@@ -77,7 +86,7 @@ async function flush() {
   });
 }
 
-function mount(port: FakeSignInPort, overrides: Partial<SignInPageProps> = {}) {
+function mount(port: FakeSignInPort, overrides: Partial<SignInPageProps> = {}, copy: CopyPort = LABEL_ONLY) {
   const openLegalDoc = jest.fn();
   const exit = jest.fn();
   const props: SignInPageProps = {
@@ -94,7 +103,7 @@ function mount(port: FakeSignInPort, overrides: Partial<SignInPageProps> = {}) {
   let r!: ReactTestRenderer.ReactTestRenderer;
   act(() => {
     r = ReactTestRenderer.create(
-      <CopyProvider port={COPY}>
+      <CopyProvider port={copy}>
         <DirectionProvider direction="abyss" face="dark">
           <SignInPage {...props} />
         </DirectionProvider>
@@ -137,7 +146,7 @@ describe('P11 · idle', () => {
   });
 
   it('every R key renders held (no regulated text), at its budget', () => {
-    const v = mount(createFakeSignInPort({ now }));
+    const v = mount(createFakeSignInPort({ now }), {}, HELD);
     const held = v.r.root.findAllByType(ReservedSlot).map((s) => s.props.id as string);
     for (const k of ['signIn.tagline', 'signIn.notice.firstLayer.who', 'signIn.notice.firstLayer.recipients', 'signIn.notice.firstLayer.choice', 'signIn.parental', 'signIn.terms.label']) {
       expect(held).toContain(k);
@@ -360,6 +369,141 @@ describe('P11 · links, back and focus', () => {
       .findAll((n) => n.type === View && typeof n.props.testID === 'string' && n.props.testID.startsWith('p11.stop.'))
       .map((n) => n.props.testID as string);
     expect(stops).toEqual(['p11.stop.legalLinks.privacy', 'p11.stop.termsBox', 'p11.stop.googleSignIn']);
+    v.unmount();
+  });
+});
+
+
+// ── Round 2 (test build 3941e95): the terms statement, the terms link, the anchored button, the identity gap ──
+
+const flat = (style: unknown): Record<string, unknown> => StyleSheet.flatten(style as never) as Record<string, unknown>;
+
+describe('P11 · the terms checkbox always says what it accepts (legal, P0)', () => {
+  it('resolved: the checkbox is named by the label, never empty', () => {
+    const v = mount(createFakeSignInPort({ now }), {}, DRAFT);
+    const name = v.r.root.findAll((n) => n.props.testID === 'p11.termsBox' && n.props.accessibilityRole === 'checkbox')[0]!.props.accessibilityLabel as string;
+    expect(name).toBe(TEST_BUILD_DRAFT_EN['signIn.terms.label']);
+    expect(name.trim()).not.toBe('');
+    expect(v.box().props.label).toBe(name);
+    v.unmount();
+  });
+
+  it('the checkbox sits in a column cell, never as the child of a row: a row gives its flex:1 label a content-sized width of 0 (the 1600 px row of E2E #88)', () => {
+    const v = mount(createFakeSignInPort({ now }), {}, DRAFT);
+    const cell = v.r.root.findByProps({ testID: 'p11.stop.termsBox' });
+    expect(flat(cell.props.style).flexDirection ?? 'column').not.toBe('row');
+    expect(flat(cell.props.style).alignSelf).toBe('stretch');
+    v.unmount();
+  });
+
+  it('held: no checkbox at all, sign-in cannot start, and the reason (the hint) is shown', () => {
+    const port = createFakeSignInPort({ now });
+    const v = mount(port, {}, HELD);
+    expect(v.r.root.findAllByType(Checkbox)).toHaveLength(0);
+    expect(v.r.root.findAllByProps({ testID: 'p11.termsBox' })).toHaveLength(0);
+    expect(v.well().props).toMatchObject({ actionShown: false, hint: CATALOG_EN['signIn.terms.hint'] });
+    v.press();
+    expect(port.googleCalls).toHaveLength(0);
+    v.unmount();
+  });
+});
+
+describe('P11 · the terms link and its draft reader (test build)', () => {
+  const items = (v: ReturnType<typeof mount>) => v.r.root.findByType(LegalLinks).props.items as { doc: string; label: string }[];
+
+  it('no label bound (held): the privacy link alone, as before', () => {
+    const v = mount(createFakeSignInPort({ now }), {}, HELD);
+    expect(items(v).map((i) => i.doc)).toEqual(['privacy']);
+    v.unmount();
+  });
+
+  it('bound by the overlay: privacy then terms, the label "Terms of use"', () => {
+    const v = mount(createFakeSignInPort({ now }), {}, DRAFT);
+    expect(items(v)).toEqual([
+      { doc: 'privacy', label: 'Privacy policy' },
+      { doc: 'terms', label: 'Terms of use' },
+    ]);
+    v.unmount();
+  });
+
+  it('no bundled terms: the link opens a sheet marked DRAFT with no terms prose; the reader route is not asked', () => {
+    const v = mount(createFakeSignInPort({ now }), { resolveLegalDoc: () => null }, DRAFT);
+    expect(v.r.root.findByType(Sheet).props.visible).toBe(false);
+    act(() => v.r.root.findByType(LegalLinks).props.onOpen('terms'));
+    expect(v.openLegalDoc).not.toHaveBeenCalled();
+    expect(v.r.root.findByType(Sheet).props.visible).toBe(true);
+    const title = v.r.root.findByProps({ testID: 'p11.termsDraft.title' }).props.children;
+    expect(title).toBe('DRAFT — placeholder, not the terms');
+    v.unmount();
+  });
+
+  it('the sheet closes with its close button', () => {
+    const v = mount(createFakeSignInPort({ now }), { resolveLegalDoc: () => null }, DRAFT);
+    act(() => v.r.root.findByType(LegalLinks).props.onOpen('terms'));
+    act(() => v.r.root.findByProps({ testID: 'p11.termsDraft.close' }).props.onPress());
+    expect(v.r.root.findByType(Sheet).props.visible).toBe(false);
+    v.unmount();
+  });
+
+  it('a bundled terms document opens P1\'s reader as before; privacy always does', () => {
+    const v = mount(createFakeSignInPort({ now }), { resolveLegalDoc: () => ({}) as never }, DRAFT);
+    act(() => v.r.root.findByType(LegalLinks).props.onOpen('terms'));
+    expect(v.openLegalDoc).toHaveBeenCalledWith('terms');
+    act(() => v.r.root.findByType(LegalLinks).props.onOpen('privacy'));
+    expect(v.openLegalDoc).toHaveBeenLastCalledWith('privacy');
+    v.unmount();
+  });
+});
+
+describe('P11 · the button is anchored and the notice sits above it (screen 009)', () => {
+  const footerOf = (v: ReturnType<typeof mount>) => v.r.root.findByProps({ testID: 'p11.footer' });
+
+  it('the Well with the Google button and the status live in the frame\'s fixed footer, never in the scrolled content', () => {
+    const v = mount(createFakeSignInPort({ now }), {}, DRAFT);
+    expect(v.r.root.findByType(ScreenFrame).props.footer).toBeDefined();
+    const footer = footerOf(v);
+    expect(footer.findAllByType(GoogleSignInButton)).toHaveLength(1);
+    const scroll = v.r.root.findByProps({ testID: 'p11.scroll' });
+    expect(scroll.findAllByType(GoogleSignInButton)).toHaveLength(0);
+    v.unmount();
+  });
+
+  it('a notice draws in the footer above the Well; the button stays in the footer', async () => {
+    const port = createFakeSignInPort({ now });
+    const v = mount(port, {}, DRAFT);
+    v.tick();
+    v.press();
+    act(() => port.settle({ type: 'failed', stage: 'exchange', kind: 'network' }));
+    await flush();
+    const footer = footerOf(v);
+    expect(footer.findAllByType(InlineNotice)).toHaveLength(1);
+    expect(footer.findAllByType(GoogleSignInButton)).toHaveLength(1);
+    const order = footer.findAll((n) => n.type === View && typeof n.props.testID === 'string' && n.props.testID.startsWith('p11.stop.')).map((n) => n.props.testID as string);
+    expect(order).toEqual(['p11.stop.status', 'p11.stop.googleSignIn']);
+    v.unmount();
+  });
+});
+
+describe('P11 · the identity block and the first layer (screens 156-158)', () => {
+  it('at least 32 dp between the identity block and the first layer', () => {
+    const v = mount(createFakeSignInPort({ now }), {}, DRAFT);
+    const identity = flat(v.r.root.findByProps({ testID: 'p11.identity' }).props.style);
+    const gap = Number(identity.marginBottom ?? identity.paddingBottom ?? 0);
+    expect(gap).toBeGreaterThanOrEqual(32);
+    v.unmount();
+  });
+
+  it('the contact address in `who` is one unbreakable unit, still selectable text', () => {
+    const v = mount(createFakeSignInPort({ now }), {}, DRAFT);
+    const contact = v.r.root.findByProps({ testID: 'p11.who.contact' });
+    expect(contact.type).toBe(View);
+    const inner = contact.findAll((n) => typeof n.type === 'string' && n.type === 'Text' && n.props.selectable === true);
+    expect(inner.length).toBeGreaterThan(0);
+    expect(contact.findByProps({ selectable: true }).props.children).toBe('privacy@kokonada.com');
+    // the address is not left in the running text
+    const who = v.r.root.findByProps({ testID: 'p11.signIn.notice.firstLayer.who' });
+    const running = who.findAll((n) => typeof n.type === 'string' && n.type === 'Text').flatMap((n) => [n.props.children].flat()).filter((c) => typeof c === 'string');
+    expect(running.some((c) => (c as string).includes('privacy@kokonada.com') && (c as string).length > 'privacy@kokonada.com'.length)).toBe(false);
     v.unmount();
   });
 });
