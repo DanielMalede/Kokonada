@@ -749,5 +749,10 @@ describe('GET /api/sessions over the real rows after a withdrawal (T8, DEC-118 H
     expect(byId[String(rows.moodNoHr)]).toMatchObject({ title: 'Calm', source: 'manual', activity: 'walking' });
     expect(byId[String(rows.textWithHr)]).toMatchObject({ title: 'A moment', source: 'manual', contextPrompt: 'long day at work' });
     expect(JSON.stringify(res.body)).not.toMatch(/Peak Energy|bio:|heartRate/);
+    // C-P8-1: the erased heart row says so and has no taps; a withdrawal keeps every manual row's taps
+    expect(byId[String(rows.heart)]).toMatchObject({ erased: true, taps: [] });
+    for (const name of ['moodWithHr', 'moodNoHr', 'textWithHr', 'trimmedShared', 'trimmedChip']) {
+      expect(byId[String(rows[name])]).toMatchObject({ erased: false, taps: [{ x: 0.3, y: 0.4 }] });
+    }
   });
 });
