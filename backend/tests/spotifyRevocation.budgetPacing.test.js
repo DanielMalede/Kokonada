@@ -82,7 +82,6 @@ async function seed(rt, { markedDaysAgo = null } = {}) {
   return user._id;
 }
 const lean = (id) => User.findById(id).lean();
-const refreshes = (rt) => events.filter((x) => x.e === `refresh:${rt}`);
 const runLine = () => console.log.mock.calls.map((c) => c.join(' ')).find((l) => l.startsWith('[spotifyRevocation]'));
 
 describe('RA-3: after the budget, a sustained 429 stops the marked phase requests', () => {
