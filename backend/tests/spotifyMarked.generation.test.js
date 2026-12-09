@@ -9,6 +9,7 @@
 //   R10  a mark that lands DURING a Spotify run (the daily re-check, or another refresh) is read again,
 //        fresh from the database, before playlist_ready and its side effects (the session row, the serve
 //        ledger, the Live buffer): the run answers TOKEN_REFRESH_FAILED and records nothing. Fails closed.
+//        The gate is the mark only: a mid-run disconnect still serves (RA-2, discoveryHealthEgress.test.js).
 //
 // Real MongoDB for the User and the real token door (spotify.getValidToken); the real handler, view and
 // selection core. Faked: Spotify's endpoints (axios), the LLM, and the leaf stores as elsewhere.
@@ -324,18 +325,18 @@ describe('R10: a mark that lands during the run', () => {
     nothingRecorded();
   });
 
-  it('a Spotify disconnect that lands during the run is treated the same (the fresh read needs a token too)', async () => {
+  it('a Spotify disconnect (no mark) that lands during the run still serves, as RA-2 pins: the gate is the mark', async () => {
     const userId = await linkedUser({ marked: false });
     geminiEngine.buildEmotionPlaylist.mockImplementation(async () => {
       await User.updateOne({ _id: userId }, { $unset: { spotifyToken: 1 } });
       return { params: AI_PARAMS, tracks: DISCOVERY };
     });
     const socket = await moodRun(userId);
-    expect(ready(socket)).toEqual([]);
-    nothingRecorded();
+    expect(errors(socket)).toEqual([]);
+    expect(ready(socket)).toHaveLength(1);
   });
 
-  it('fails closed: an unreadable link state serves nothing', async () => {
+  it('fails closed: an unreadable mark serves nothing', async () => {
     const userId = await linkedUser({ marked: false });
     geminiEngine.buildEmotionPlaylist.mockImplementation(async () => {
       jest.spyOn(User, 'exists').mockRejectedValue(new Error('mongo down'));

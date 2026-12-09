@@ -447,7 +447,7 @@ function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets }
 // made only if the account still exists and still holds a Spotify token, read again just before it
 // (one _id lookup). Any failure answers false: a write skipped is a cache miss, never a leak.
 // BE-377 (CMP-139, Terms App. A §5 ¶3): an account marked as a suspected revocation counts as not
-// linked (predicate Q), so the same fresh read also gates a Spotify serve before it is emitted (R10).
+// linked (predicate Q), so nothing is written into its disc:bio: cache (R8).
 async function stillLinkedToSpotify(userId) {
   try {
     return !!(await User.exists({
@@ -458,7 +458,7 @@ async function stillLinkedToSpotify(userId) {
   }
 }
 
-// BE-377 R9: is the account marked as a suspected revocation right now? Read fresh from the database,
+// BE-377 R9/R10: is the account marked as a suspected revocation right now? Read fresh from the database,
 // never from socket.data.user (a handshake snapshot). Fails closed: an unreadable answer counts as marked.
 async function spotifyMarkedNow(userId) {
   try {
@@ -1277,11 +1277,13 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
 
     log(`[generate] start trigger=${trigger} band=${_hrBand(state.stableHR)} activity=${state.latestActivity} mode=${mode} reqId=${reqId}`);
 
-    // BE-377 R10: a mark (or a disconnect) that landed while this Spotify run was out is read again,
-    // fresh, before playlist_ready and its side effects; the run then serves and records nothing and
-    // answers TOKEN_REFRESH_FAILED. Fails closed. A run on another provider is not gated.
+    // BE-377 R10: a mark that landed while this Spotify run was out is read again, fresh, before
+    // playlist_ready and its side effects; the run then serves and records nothing and answers
+    // TOKEN_REFRESH_FAILED. Fails closed. The gate is the mark only: a Spotify disconnect that lands
+    // mid-run still serves, as RA-2 (round 2) pins (discoveryHealthEgress.test.js), and only its cache
+    // write is skipped (stillLinkedToSpotify). A run on another provider is not gated.
     const spotifyServeHeld = async () => {
-      if (provider !== 'spotify' || await stillLinkedToSpotify(userId)) return false;
+      if (provider !== 'spotify' || !(await spotifyMarkedNow(userId))) return false;
       emit('playlist_error', { message: 'Token refresh failed', reqId, reason: 'TOKEN_REFRESH_FAILED' });
       return true;
     };
