@@ -15,7 +15,8 @@
 //      unlink write (compare-and-set on the token the re-check used, so a reconnect in between is
 //      skipped; stamped with the time of that write), then the Disconnect's purge, retried once inline.
 //      Every confirmed invalid_grant is purged, whatever the token's age (the owner, 2026-12-09, F0).
-//   4. The general pass: every other linked, non-deleted account, in batches. It can only mark (a new
+//   4. The general pass: every other linked, non-deleted account, in batches, resuming after the last
+//      account the previous run got an answer for and wrapping around (BE-376). It can only mark (a new
 //      mark is never due the same day). Five 429s in a row stop this pass (RA-3); in both phases every
 //      429 waits for its capped Retry-After and the account is retried once (RA-10: the marked phase
 //      never stops on a streak).
@@ -37,8 +38,10 @@
 //
 // The log is one counts-only line (T1): no user id, email, token or Spotify content.
 
+const mongoose = require('mongoose');
 const User = require('../../models/User');
 const spotify = require('../spotify');
+const { getRedis } = require('../../config/redis');
 const { purgeSpotifyData, spotifyUnlinkFields } = require('./spotifyErasure');
 
 const DAY_MS = 24 * 3600 * 1000;
@@ -191,6 +194,72 @@ async function confirm(userId, blob) {
   }
 }
 
+// BE-376 (the regulatory-researcher's F1 at 4df7b53): the general pass resumes where the previous run
+// stopped. The cursor is the `_id` of the last account that got an answer from Spotify (not a 429 that
+// ended its retry, not a `client` halt), kept in Redis for CURSOR_TTL_S. The next run starts after it, runs
+// to the end of the set and wraps around to the start, up to the cursor itself — so a pass cut short by a
+// rate limit is picked up the next day, and every linked account is checked within as many runs as it
+// takes the passes to go round once. A missing, expired or unreadable cursor, or no Redis, starts from the
+// lowest `_id`. A Redis key, not a collection: nothing in Mongo changes.
+const CURSOR_KEY = 'spotifyTokenHealth:cursor';
+const CURSOR_TTL_S = 4 * 24 * 3600;
+
+async function readCursor() {
+  try {
+    const v = await getRedis()?.get(CURSOR_KEY);
+    return typeof v === 'string' && /^[0-9a-f]{24}$/.test(v) ? new mongoose.Types.ObjectId(v) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeCursor(id) {
+  try {
+    await getRedis()?.set(CURSOR_KEY, String(id), 'EX', CURSOR_TTL_S);
+  } catch {
+    /* the next run starts from the lowest _id: slower coverage, never a missed erasure */
+  }
+}
+
+async function generalPass({ cfg, counts, markAt, seen }) {
+  const start = await readCursor();
+  const segments = start ? [{ $gt: start }, { $lte: start }] : [{}];
+  const streak = { n: 0 };
+  let answered = null;
+  let stop = false;
+  for (const segment of segments) {
+    let lastId = null;
+    let more = true;
+    while (more && !stop) {
+      const idRange = { ...segment, ...(lastId ? { $gt: lastId } : {}) };
+      const filter = { ...LINKED, spotifyRevocationSuspectedAt: null, ...(Object.keys(idRange).length ? { _id: idRange } : {}) };
+      const page = await User.find(filter).sort({ _id: 1 }).limit(cfg.batch);
+      more = page.length === cfg.batch;
+      for (const user of page) {
+        lastId = user._id;
+        if (seen.has(String(user._id))) { answered = user._id; continue; }
+        counts.checked += 1;
+        let r;
+        try {
+          r = await recheck(user, counts, streak, { stopOnStreak: true, markAt });
+        } catch {
+          counts.recheckErrors += 1;
+          answered = user._id;
+          continue;
+        }
+        if (r.outcome === 'client') { counts.breaker = 'open'; stop = true; break; }
+        if (r.waitMs === undefined) answered = user._id; // a 429 after its retry is not an answer
+        if (r.outcome === 'alive') counts.alive += 1;
+        else if (r.outcome === 'revoked') counts.marked += 1;
+        else if (r.outcome === 'transient') counts.transient += 1;
+        if (streak.n >= RATE_LIMIT_STOP_AFTER) { stop = true; break; } // RA-3: Spotify is rate-limiting us
+      }
+    }
+    if (stop) break;
+  }
+  if (answered) await writeCursor(answered);
+}
+
 async function runTokenHealth({ now = Date.now() } = {}) {
   const startedAt = _clock.now();
   // RA-11: a mark this run makes is stamped with the run's start, the clock both cutoffs use.
@@ -260,32 +329,8 @@ async function runTokenHealth({ now = Date.now() } = {}) {
   }
 
   // 4. The general pass: every other linked account, in batches. It only marks (never due today).
-  const seen = new Set(markedUsers.map((u) => String(u._id)));
-  const streak = { n: 0 };
-  let lastId = null;
-  let more = counts.breaker !== 'open';
-  while (more) {
-    const filter = { ...LINKED, spotifyRevocationSuspectedAt: null, ...(lastId ? { _id: { $gt: lastId } } : {}) };
-    const page = await User.find(filter).sort({ _id: 1 }).limit(cfg.batch);
-    more = page.length === cfg.batch;
-    for (const user of page) {
-      lastId = user._id;
-      if (seen.has(String(user._id))) continue;
-      counts.checked += 1;
-      let r;
-      try {
-        r = await recheck(user, counts, streak, { stopOnStreak: true, markAt });
-      } catch {
-        counts.recheckErrors += 1;
-        continue;
-      }
-      if (r.outcome === 'client') { counts.breaker = 'open'; more = false; break; }
-      if (r.outcome === 'alive') counts.alive += 1;
-      else if (r.outcome === 'revoked') counts.marked += 1;
-      else if (r.outcome === 'transient') counts.transient += 1;
-      if (streak.n >= RATE_LIMIT_STOP_AFTER) { more = false; break; } // RA-3: Spotify is rate-limiting us
-    }
-  }
+  //    BE-376: it resumes after the last account the previous run got an answer for, and wraps around.
+  if (counts.breaker !== 'open') await generalPass({ cfg, counts, markAt, seen: new Set(markedUsers.map((u) => String(u._id))) });
 
   const fields = Object.entries(counts).map(([k, v]) => `${k}=${v}`);
   const durationMs = _clock.now() - startedAt;
