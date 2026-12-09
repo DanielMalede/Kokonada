@@ -186,6 +186,12 @@ async function start() {
       .then((r) => console.log(`[sessionTrim] repeatable scheduled: ${JSON.stringify(r)}`))
       .catch((e) => console.error('[sessionTrim] schedule failed:', e.message));
 
+    // BE-053 (CMP-139): daily Spotify token health — find a revocation made on Spotify's side and
+    // erase within 5 days of the mark (services/privacy/spotifyRevocation.js).
+    scheduleRepeatable(QUEUES.SPOTIFY_TOKEN_HEALTH, process.env.SPOTIFY_TOKEN_HEALTH_CRON || '15 3 * * *', {})
+      .then((r) => console.log(`[spotifyTokenHealth] repeatable scheduled: ${JSON.stringify(r)}`))
+      .catch((e) => console.error('[spotifyTokenHealth] schedule failed:', e.message));
+
     // YouTube 30-day ToS retention: refresh connected / purge stale youtube_music data (T3.5).
     scheduleRepeatable(QUEUES.YOUTUBE_RETENTION, process.env.YOUTUBE_RETENTION_CRON || '0 4 * * *', {})
       .then((r) => console.log(`[youtubeRetention] repeatable scheduled: ${JSON.stringify(r)}`))

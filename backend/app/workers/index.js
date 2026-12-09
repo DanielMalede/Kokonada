@@ -17,6 +17,7 @@ const DEFAULT_PROCESSORS = {
   [QUEUES.GLOBAL_SEED_INGEST]: require('./globalSeedIngest.worker').process,
   [QUEUES.SESSION_TRIM]: require('./sessionTrim.worker').process,
   [QUEUES.YOUTUBE_RETENTION]: require('./youtubeRetention.worker').process,
+  [QUEUES.SPOTIFY_TOKEN_HEALTH]: require('./spotifyTokenHealth.worker').process,
   [QUEUES.DAILY_ANALYSIS]: require('./dailyAnalysis.worker').process,
   [QUEUES.REWARD_INGEST]: require('./rewardIngest.worker').process,
 };

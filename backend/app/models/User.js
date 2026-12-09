@@ -31,6 +31,16 @@ const userSchema = new mongoose.Schema({
   // purge has fully run. A non-null value is a purge still owed; the daily sessionTrim job finishes
   // it. It is the only way to find a stranded ServeEvent set — a serve row names no provider.
   spotifyErasurePendingAt: { type: Date, default: null },
+  // BE-053 (CMP-139): set (compare-and-set, first date kept) when a token refresh gets a 400
+  // `invalid_grant` over the token it started from; cleared by the next successful refresh. A
+  // non-null value is a revocation SUSPECTED on Spotify's side; services/privacy/spotifyRevocation.js
+  // re-checks it on the 3rd daily run after the mark (SPOTIFY_REVOCATION_CONFIRM_DAYS) and, if Spotify
+  // still refuses, unlinks and purges; a held one is erased by the 4th run at the latest.
+  spotifyRevocationSuspectedAt: { type: Date, default: null },
+  // MB-373: set ONLY by a confirmed revocation (spotifyRevocation.js), never by the in-app Disconnect;
+  // cleared when a new link is stored. GET /spotify/status exposes it as `erasedAfterRefusal`, so the
+  // Profile row can say Spotify refused access and the Spotify data was erased.
+  spotifyRevocationErasedAt: { type: Date, default: null },
   // BE-016 (F1): set when a withdrawal's session-health erasure starts, cleared (compare-and-set) once
   // every step has run. A non-null value is an erasure still owed; the daily sessionTrim job finishes
   // it, including the user-scoped Redis purge, whose failure leaves no other trace.

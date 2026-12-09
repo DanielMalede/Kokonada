@@ -33,7 +33,7 @@ const { isCurrentGrant, denialReason } = require('../services/privacy/healthCons
 // Per-provider GDPR erasure — the LIVE disconnect route reuses this (clears credentials AND
 // purges the provider's biometric/medical footprint AND best-effort deregisters). (T3.2)
 const { eraseWearableProvider } = require('../services/privacy/wearableErasure');
-const { purgeSpotifyData } = require('../services/privacy/spotifyErasure');
+const { purgeSpotifyData, spotifyUnlinkFields, settleSpotifyBeforeLink } = require('../services/privacy/spotifyErasure');
 const { getRedis } = require('../config/redis');
 const { YOUTUBE_CONNECT_ENABLED } = require('../config/youtubeSeal');
 
@@ -142,14 +142,28 @@ exports.spotifyCallback = async (req, res) => {
 
     const recovered = await userFromOauthState(state, 'spotify');
     if (!recovered) return failTo(res, target, 'spotify_state');
-    const { user, payload } = recovered;
+    const { payload } = recovered;
+    let { user } = recovered;
 
     const tokens = await spotify.exchangeCode(code);
     await spotify.getProfile(tokens.accessToken); // verify token works before persisting
 
+    // BE-053 / BE-064 — purge before link: a revocation marker or an owed erasure is finished BEFORE
+    // the new token is stored. A purge that throws lands in the catch below: no token, spotify_failed.
+    // Gated on the doc just loaded from the store, so a clean user costs no extra read. The settle
+    // writes the store directly, so the doc is read again: a stale copy would not write back the
+    // fields the unlink cleared (assigning musicProvider its old value is not a modification).
+    if (user.spotifyRevocationSuspectedAt || user.spotifyErasurePendingAt) {
+      await settleSpotifyBeforeLink(user._id);
+      user = await User.findById(user._id);
+      if (!user) return failTo(res, target, 'spotify_failed');
+    }
+
     // Encrypt and persist tokens — never store plain text
     user.musicProvider = 'spotify';
     user.setToken('spotifyToken', tokens);
+    user.spotifyRevocationSuspectedAt = null; // a fresh grant: nothing left to suspect
+    user.spotifyRevocationErasedAt = null; // MB-373: the Profile notice ends with the new link
     // Record the GRANTED scopes so /status can tell the client whether Like/Export
     // will work. Log them so a missing-scope reconnect is diagnosable (audit #5).
     user.spotifyScopes = tokens.scope || '';
@@ -190,17 +204,17 @@ exports.spotifyCallback = async (req, res) => {
 // synchronously, before answering (HX-2 M5; the purge lives in services/privacy/spotifyErasure).
 // The intent is recorded FIRST and in one write — the token goes and the owed purge is marked — so a
 // purge that fails still completes within 5 days: the response errors, and the daily sessionTrim
-// run finishes it (M6). Never on a Spotify 400/401: an expired grant is not a disconnect.
+// run finishes it (M6). This handler runs only on the user's own Disconnect, never on a Spotify
+// 400/401. A grant revoked on Spotify's side is erased by another path: a 400 invalid_grant marks the
+// account, and the daily token-health run confirms it on a re-check and then makes this same unlink
+// write and purge (BE-053, services/privacy/spotifyRevocation.js).
 // Global cross-user corpus/embedding/feature caches are eliminated separately by the one-time
 // Spotify purge (scripts/purgeSpotifyCorpus.js), not per-user erasure.
 exports.spotifyDisconnect = async (req, res, next) => {
   try {
     const userId = req.user._id;
-    req.user.musicProvider = null;
-    req.user.spotifyToken = null;
-    req.user.spotifyScopes = '';
-    req.user.spotifySessionPlaylistId = null;
-    req.user.spotifyErasurePendingAt = new Date();
+    // The same unlink write a confirmed revocation makes (BE-053), so both end in the same state.
+    Object.assign(req.user, spotifyUnlinkFields());
     await req.user.save();
     await purgeSpotifyData(userId);
     res.json({ message: 'Spotify disconnected' });
@@ -217,7 +231,10 @@ exports.spotifyStatus = (req, res) => {
   const connected = !!req.user.spotifyToken?.blob;
   const scopes    = req.user.spotifyScopes || '';
   const hasLibraryWrite = scopes.includes('user-library-modify');
-  res.json({ connected, hasLibraryWrite, canSave: hasLibraryWrite });
+  // MB-373: `erasedAfterRefusal` — the Spotify data was erased because Spotify refused access
+  // (a confirmed revocation, BE-053), as opposed to never connected or disconnected in the app.
+  const erasedAfterRefusal = !!req.user.spotifyRevocationErasedAt;
+  res.json({ connected, hasLibraryWrite, canSave: hasLibraryWrite, erasedAfterRefusal });
 };
 
 // The auth middleware loads req.user with the encrypted token blobs stripped
