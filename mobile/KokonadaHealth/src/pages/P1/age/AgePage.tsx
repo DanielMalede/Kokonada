@@ -66,7 +66,7 @@ export function AgePage({ notice }: AgePageProps) {
   const [monthJudged, setMonthJudged] = useState(false);
   const [yearJudged, setYearJudged] = useState(false);
   const [ticked, setTicked] = useState(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const keyboard = insets.keyboard ?? 0;
   const yearRef = useRef<React.ComponentRef<typeof import('react-native').TextInput>>(null);
 
