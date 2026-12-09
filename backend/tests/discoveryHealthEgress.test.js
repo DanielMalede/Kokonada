@@ -33,7 +33,34 @@ delete process.env.GEMINI_API_KEY;
 jest.mock('axios');
 
 // ── The handler's data layer and non-Spotify upstreams (spotify.js itself stays REAL) ─────────
-jest.mock('../app/models/User', () => ({ findById: jest.fn(), exists: jest.fn() }));
+// BE-377: `exists` answers the filter against the fixture user `findById` returns (its current default
+// implementation, read without recording a call or taking a queued once-value), so the handler's fresh
+// link and mark reads (stillLinkedToSpotify, spotifyMarkedNow) are exercised, never bypassed: a marked or
+// unlinked fixture answers null. `__fixtureExists` lets a test put it back after overriding it.
+jest.mock('../app/models/User', () => {
+  const at = (doc, p) => p.split('.').reduce((o, k) => (o == null ? undefined : o[k]), doc);
+  const holds = (v, cond) => {
+    if (cond === null) return v == null;
+    if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
+      if ('$ne' in cond) return cond.$ne === null ? v != null : v !== cond.$ne;
+      if ('$type' in cond) return cond.$type === 'string' && typeof v === 'string';
+      if ('$exists' in cond) return (v !== undefined) === cond.$exists;
+    }
+    return v === cond;
+  };
+  const User = { findById: jest.fn() };
+  User.__fixtureExists = async (filter = {}) => {
+    const impl = User.findById.getMockImplementation();
+    const user = impl ? await impl(filter._id) : null;
+    if (!user) return null;
+    const ok = Object.entries(filter).every(([p, cond]) => (p === '_id'
+      ? user._id == null || String(user._id) === String(cond)
+      : holds(at(user, p), cond)));
+    return ok ? { _id: user._id ?? filter._id } : null;
+  };
+  User.exists = jest.fn(User.__fixtureExists);
+  return User;
+});
 jest.mock('../app/models/MusicProfile', () => ({ findOne: jest.fn() }));
 jest.mock('../app/models/BiometricLog', () => ({ find: jest.fn() }));
 jest.mock('../app/models/MedicalProfile', () => ({ findOne: jest.fn() }));
@@ -240,8 +267,9 @@ function arrange(m) {
   m.spotify._resetArtistGenresCache();
   jest.spyOn(m.spotify, 'getValidToken').mockResolvedValue('spotify-access-token');
   m.User.findById.mockResolvedValue(SPOTIFY_USER);
-  // RA-2 (round 2): the cache write re-checks that the account still holds a Spotify token
-  m.User.exists.mockResolvedValue({ _id: 'user-123' });
+  // RA-2 (round 2): the cache write re-checks that the account still holds a Spotify token; BE-377: the
+  // serve gate re-reads the mark. Both answer from the fixture user (a test overriding it is put back here).
+  m.User.exists.mockImplementation(m.User.__fixtureExists);
   m.MusicProfile.findOne.mockReturnValue(musicProfileQuery({
     userId: 'user-123', library: LIBRARY, lastAnalyzed: new Date('2026-07-01'),
     topGenres: TOP_GENRES, genreSet: ['pop'], knownArtistIds: [],
