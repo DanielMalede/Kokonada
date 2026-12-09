@@ -16,7 +16,8 @@ const TTFS = fs.readdirSync(FONTS_DIR).filter((f) => f.endsWith('.ttf'));
 const gradle = fs.readFileSync(path.join(APP, 'android/app/build.gradle'), 'utf8').replace(/\/\/[^\n]*/g, '');
 
 describe('the v2 faces a text style requests resolve to a shipped file', () => {
-  const ui = BASE.type.ui as Record<string, { latin: { weight: number; weightActive?: number }; hebrew: { weight?: number; weightActive?: number } }>;
+  type Script = { weight?: number; weightActive?: number };
+  const ui = BASE.type.ui as unknown as Record<string, { latin: Script; hebrew: Script }>;
   const uiWeights = new Set<number>();
   for (const role of Object.values(ui)) {
     for (const script of [role.latin, role.hebrew]) {
