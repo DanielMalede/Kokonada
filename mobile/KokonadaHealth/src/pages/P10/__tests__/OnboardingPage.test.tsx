@@ -74,6 +74,7 @@ import { PlateEntry } from '../../../design/v2/components/PlateTouch/PlateEntry'
 import { PlateTouch } from '../../../design/v2/components/PlateTouch/PlateTouch';
 import { RimLabels } from '../../../design/v2/components/RimLabels/RimLabels';
 import { Well } from '../../../design/v2/components/Well/Well';
+import { AccessibilityInfo, ScrollView, StyleSheet } from 'react-native';
 import { createCopyPort } from '../../../design/v2/copy/CopyPort';
 import { CopyProvider } from '../../../design/v2/copy/useCopy';
 import { FieldFallback } from '../../../design/v2/field/FieldFallback';
@@ -123,7 +124,7 @@ afterEach(() => {
 const pressBack = () => act(() => { for (const h of [...back].reverse()) if (h()) return; });
 const backTaken = () => { let taken = false; act(() => { for (const h of [...back].reverse()) if (h()) { taken = true; return; } }); return taken; };
 
-async function mount(opts: { ports?: FakeOnboardingPorts; focused?: boolean } = {}) {
+async function mount(opts: { ports?: FakeOnboardingPorts; focused?: boolean; port?: typeof PORT; nodes?: boolean } = {}) {
   const ports = opts.ports ?? fakeOnboardingPorts();
   const focus = focusSource(opts.focused ?? true);
   let r!: ReactTestRenderer.ReactTestRenderer;
@@ -131,7 +132,7 @@ async function mount(opts: { ports?: FakeOnboardingPorts; focused?: boolean } = 
     r = ReactTestRenderer.create(
       <SystemInsetsContext.Provider value={INSETS}>
         <DirectionProvider direction="abyss" face="dark">
-          <CopyProvider port={PORT}>
+          <CopyProvider port={opts.port ?? PORT}>
             <ScreenFocusContext.Provider value={focus}>
               <OnboardingPortsContext.Provider value={ports}>
                 <OnboardingPage />
@@ -140,6 +141,7 @@ async function mount(opts: { ports?: FakeOnboardingPorts; focused?: boolean } = 
           </CopyProvider>
         </DirectionProvider>
       </SystemInsetsContext.Provider>,
+      opts.nodes ? { createNodeMock: () => ({}) } : undefined,
     );
   });
   mounted.push(r);
@@ -147,19 +149,21 @@ async function mount(opts: { ports?: FakeOnboardingPorts; focused?: boolean } = 
   // The page's measured boxes, in the coordinates of their parents, as Android would report them.
   const at = (id: string, x: number, y: number, width: number, height: number) =>
     byId(id).props.onLayout({ nativeEvent: { layout: { x, y, width, height } } });
-  const layout = () => {
+  // The frame's boxes in the parents' coordinates (the Well is pinned under the scroll viewport, E2E #87): the viewport
+  // is 590 dp tall by default, the step line 64 dp; a test narrows them to model a large font.
+  const layout = (o: { viewport?: number; stepLine?: number; plate?: number } = {}) => {
     act(() => { at('P10.root', 0, 0, 411, 914); });
-    layoutInner();
+    layoutInner(o);
   };
-  const layoutInner = () => act(() => {
+  const layoutInner = ({ viewport = 590, stepLine = 64, plate = 331 }: { viewport?: number; stepLine?: number; plate?: number } = {}) => act(() => {
     at('P10.column', 0, 0, 411, 914);
     at('P10.topRow', 0, 24, 411, 56);
     at('P10.aiLine', 24, 80, 363, 80);
-    at('P10.middle', 0, 160, 411, 690);
-    at('P10.stepLine', 24, 40, 363, 64);
-    at('P10.plateBox', 40, 128, 331, 331);
-    at('P10.well', 24, 491, 363, 56);
-    at('P10.pager', 0, 850, 411, 48);
+    at('P10.middle', 0, 160, 411, viewport);
+    at('P10.stepLine', 24, 24, 363, stepLine);
+    at('P10.plateBox', 40, 24 + stepLine + 24, plate, plate);
+    at('P10.well', 24, 160 + viewport, 363, 56);
+    at('P10.pager', 0, 160 + viewport + 72, 411, 48);
   });
   const props = <P,>(type: React.ComponentType<P>) => r.root.findByType(type as never).props as P;
   const frames = (n: number) => { for (let i = 0; i < n; i++) act(() => reanimated.__frame(16)); };
@@ -185,17 +189,17 @@ describe('P10 OnboardingPage: the frame (spec §1)', () => {
     h.layout();
     const field = h.props(FieldView);
     expect(field).toMatchObject({ direction: 'abyss', face: 'dark', stress: 0, confidence: null, genesis: false, active: true, tier: 'full', taps: [] });
-    // The plate box at (40, 160 + 128) in the column: its centre is the field's.
-    expect(field.layout.centre).toEqual([40 + 331 / 2, 160 + 128 + 331 / 2]);
+    // The plate box at (40, 160 + 112) in the column: its centre is the field's.
+    expect(field.layout.centre).toEqual([40 + 331 / 2, 160 + 112 + 331 / 2]);
     expect(field.layout.radius).toBe(331 / 2);
     expect(h.props(Plate).diameter).toBe(331);
     // The quiet rects in QUIET_ZONE's slot order: top row, AI line, pager, step line, Well.
     expect(field.layout.quietRects).toEqual([
       { x: 0, y: 24, width: 411, height: 56 },
       { x: 24, y: 80, width: 363, height: 80 },
-      { x: 0, y: 850, width: 411, height: 48 },
-      { x: 24, y: 200, width: 363, height: 64 },
-      { x: 24, y: 651, width: 363, height: 56 },
+      { x: 0, y: 822, width: 411, height: 48 },
+      { x: 24, y: 184, width: 363, height: 64 },
+      { x: 24, y: 750, width: 363, height: 56 },
     ]);
   });
 
@@ -351,5 +355,175 @@ describe('P10 OnboardingPage: the AI line (RA-126)', () => {
       }
     }
     expect(new Set(rendered).size).toBe(1);
+  });
+});
+
+// E2E #87 (S1): at font 2.0 the plate overflowed, Continue was off-screen and the step line slid under the AI line.
+describe('P10 OnboardingPage: the frame at a large font (E2E #87)', () => {
+  const inside = (root: ReactTestRenderer.ReactTestInstance, id: string) => root.findAll((n) => n.props.testID === id).length > 0;
+
+  it('the Well is pinned under the scroll viewport, never inside it, so Continue is always on screen; its height is a minimum', async () => {
+    const h = await mount();
+    h.layout();
+    const viewport = h.r.root.findByType(ScrollView);
+    expect(viewport.props.testID).toBe('P10.middle');
+    expect(inside(viewport, 'P10.stepLine')).toBe(true);
+    expect(inside(viewport, 'P10.plateBox')).toBe(true);
+    expect(inside(viewport, 'P10.well')).toBe(false);
+    expect(inside(viewport, 'P10.pager')).toBe(false);
+    const well = StyleSheet.flatten(h.r.root.find((n) => n.props.testID === 'P10.well' && typeof n.type === 'string').props.style);
+    // A fixed height clipped the 2.0 label ("Begin" cut at its baseline); the Well's contract is a minimum.
+    expect(well.height).toBeUndefined();
+    expect(well.minHeight).toBe(56);
+  });
+
+  it('1.0: the plate takes its normal size when the viewport has room', async () => {
+    const h = await mount();
+    h.layout();
+    expect(h.props(Plate).diameter).toBe(331);
+  });
+
+  it('2.0 on a short viewport: the plate is cut to the room left, down to its floor, and the page scrolls past that', async () => {
+    jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(2);
+    const roomy = await mount();
+    roomy.layout({ viewport: 800, stepLine: 152 });
+    // Room: 800 - 24 - 152 - 24 - 32 = 568 >= the law's 379 at 2.0 (411 dp wide).
+    expect(roomy.props(Plate).diameter).toBe(379);
+    const tight = await mount();
+    tight.layout({ viewport: 480, stepLine: 152 });
+    // Room: 480 - 232 = 248: between the floor (2 x 56 + 144 = 256) and nothing: the floor holds.
+    expect(tight.props(Plate).diameter).toBe(256);
+    const mid = await mount();
+    mid.layout({ viewport: 560, stepLine: 152 });
+    expect(mid.props(Plate).diameter).toBe(560 - 24 - 152 - 24 - 32);
+  });
+
+  it('the scroll content pads for the gap above the Well, and the viewport does not bounce past it', async () => {
+    const h = await mount();
+    h.layout();
+    const content = StyleSheet.flatten(h.r.root.findByType(ScrollView).props.contentContainerStyle);
+    expect(content.paddingTop).toBe(24);
+    expect(content.paddingBottom).toBe(32);
+    expect(h.r.root.findByType(ScrollView).props.overScrollMode).toBe('never');
+  });
+
+  it('the field\'s quiet rects follow the pinned Well and the scrolled step line', async () => {
+    const h = await mount();
+    h.layout();
+    act(() => h.r.root.findByType(ScrollView).props.onScroll({ nativeEvent: { contentOffset: { y: 10 } } }));
+    const rects = h.props(FieldView).layout.quietRects;
+    expect(rects?.[3]).toEqual({ x: 24, y: 160 + 24 - 10, width: 363, height: 64 });
+    expect(rects?.[4]).toEqual({ x: 24, y: 750, width: 363, height: 56 });
+  });
+});
+
+// E2E #94: P10 drew no rim words while P2 showed them. P10 never resolved the plate.rim.* keys (a hard-coded empty set).
+describe('P10 OnboardingPage: the rim words (E2E #94)', () => {
+  const RIM = {
+    'plate.rim.top': 'Energy', 'plate.rim.bottom': 'Calm', 'plate.rim.right': 'Pleasant', 'plate.rim.left': 'Unpleasant',
+    'plate.rim.a11y.top': 'Top edge: more energy', 'plate.rim.a11y.bottom': 'Bottom edge: calmer',
+    'plate.rim.a11y.right': 'Right edge: more pleasant', 'plate.rim.a11y.left': 'Left edge: less pleasant',
+  } as Record<string, string>;
+  // The test build's draft overlay, as a stateful port: its words first, every other key as the real port answers it.
+  const overlaid = ((): typeof PORT => ({
+    locale: PORT.locale,
+    resolve: (key: string, args?: never) => (key in RIM ? { kind: 'text', text: RIM[key] } : (PORT as never as { resolve(k: string, a?: never): unknown }).resolve(key, args)),
+    text: (key: string, args?: never) => (key in RIM ? RIM[key] : (PORT as never as { text(k: string, a?: never): string }).text(key, args)),
+  }) as never)();
+
+  it('draws the four words and their screen-reader names when the port has them', async () => {
+    const h = await mount({ port: overlaid });
+    h.layout();
+    expect(h.props(RimLabels).words).toEqual({ top: 'Energy', right: 'Pleasant', bottom: 'Calm', left: 'Unpleasant' });
+    expect(h.props(RimLabels).a11y).toEqual({ top: 'Top edge: more energy', right: 'Right edge: more pleasant', bottom: 'Bottom edge: calmer', left: 'Left edge: less pleasant' });
+  });
+
+  it('while the port has no words the ring is plain (held), never a guess and never a crash', async () => {
+    const h = await mount();
+    h.layout();
+    expect(h.props(RimLabels).words).toEqual({ top: '', right: '', bottom: '', left: '' });
+  });
+});
+
+// E2E #87: a swipe on the plate placed a point (PlateTouch places at a drag's release; no scroll took the touch over
+// because the content fitted). The page now places only a touch that stayed inside the platform slop.
+describe('P10 OnboardingPage: a drag is not a placement (E2E #87)', () => {
+  const ev = (x: number, y: number) => ({ nativeEvent: { pageX: x, pageY: y } }) as never;
+  const gesture = (h: Awaited<ReturnType<typeof mount>>) => h.byId('P10.plateBox').props;
+
+  it('a tap that stays inside the slop places; a drag past it places nothing; the next tap places again', async () => {
+    const h = await mount();
+    h.layout();
+    const g = gesture(h);
+    const place = (x: number, y: number) => act(() => h.props(PlateTouch).onPlace({ x, y }));
+    // A tap: down, a wobble of 5 dp, release.
+    expect(g.onStartShouldSetResponderCapture(ev(100, 300))).toBe(false);
+    expect(g.onMoveShouldSetResponderCapture(ev(103, 304))).toBe(false);
+    place(0.1, 0.1);
+    expect(h.props(FieldView).taps).toEqual([{ x: 0.1, y: 0.1 }]);
+    // A swipe: down, a move of 60 dp, release where it ended.
+    g.onStartShouldSetResponderCapture(ev(100, 300));
+    g.onMoveShouldSetResponderCapture(ev(100, 240));
+    place(0.2, 0.2);
+    expect(h.props(FieldView).taps).toEqual([{ x: 0.1, y: 0.1 }]);
+    // A swipe that came back to where it began is still a drag (it travelled): nothing places.
+    g.onStartShouldSetResponderCapture(ev(100, 300));
+    g.onMoveShouldSetResponderCapture(ev(100, 240));
+    g.onMoveShouldSetResponderCapture(ev(100, 301));
+    place(0.25, 0.25);
+    expect(h.props(FieldView).taps).toEqual([{ x: 0.1, y: 0.1 }]);
+    // A new touch is judged on its own.
+    g.onStartShouldSetResponderCapture(ev(120, 320));
+    place(0.3, 0.3);
+    expect(h.props(FieldView).taps).toEqual([{ x: 0.1, y: 0.1 }, { x: 0.3, y: 0.3 }]);
+  });
+
+  it('never takes a touch itself: all four capture hooks answer false, so PlateTouch and the scroll view keep their gestures', async () => {
+    const h = await mount();
+    h.layout();
+    const g = gesture(h);
+    expect(g.onStartShouldSetResponderCapture(ev(1, 1))).toBe(false);
+    expect(g.onMoveShouldSetResponderCapture(ev(50, 50))).toBe(false);
+  });
+
+  it('the list path is not a gesture: a list choice places whatever the last touch did', async () => {
+    const h = await mount();
+    h.layout();
+    const g = gesture(h);
+    g.onStartShouldSetResponderCapture(ev(100, 300));
+    g.onMoveShouldSetResponderCapture(ev(100, 100));
+    act(() => h.props(PlateEntry).onOpenList());
+    const item = h.props(EmotionListSheet).items[0];
+    act(() => h.props(EmotionListSheet).onPlace(item.point));
+    expect(h.props(FieldView).taps).toEqual([item.point]);
+  });
+});
+
+// Designer B1 P10: focus goes back to the plate node when the list closes.
+describe('P10 OnboardingPage: focus returns to the plate node when the list sheet closes', () => {
+  it('moves the screen reader to the plate node once the sheet has closed, and only then', async () => {
+    const send = AccessibilityInfo.sendAccessibilityEvent as unknown as jest.Mock;
+    send.mockClear();
+    const h = await mount({ nodes: true });
+    h.layout();
+    act(() => h.props(PlateEntry).onOpenList());
+    expect(send).not.toHaveBeenCalled();
+    act(() => h.props(EmotionListSheet).onClose());
+    // Closing starts the fade-out; the window still covers the plate, so nothing moves yet.
+    expect(send).not.toHaveBeenCalled();
+    act(() => h.props(EmotionListSheet).onClosed!());
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0][1]).toBe('focus');
+  });
+
+  it('does not move focus once the page is exiting (Begin or Skip)', async () => {
+    const send = AccessibilityInfo.sendAccessibilityEvent as unknown as jest.Mock;
+    send.mockClear();
+    const h = await mount({ nodes: true });
+    h.layout();
+    act(() => h.props(PlateEntry).onOpenList());
+    act(() => h.byId('onboarding.skip').props.onPress());
+    act(() => h.props(EmotionListSheet).onClosed!());
+    expect(send).not.toHaveBeenCalled();
   });
 });

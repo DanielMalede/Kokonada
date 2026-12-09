@@ -6,8 +6,10 @@
 //     (src/app/AppRoot.tsx over src/app/adapters/onboardingAdapter.ts and the shell's motion and lifecycle ports); the
 //     lab and the tests provide fakes. It imports no adapter, no auth, no storage and no legalCopy.ts.
 //   · The frame, top to bottom (spec §1): the top row (Skip at the end), the AI line (held R slot, read before the
-//     plate, never a live region), then the block [step line, plate, Well] centred between the AI line and the pager,
-//     then the pager. The column is at most content.maxWidth wide; the block scrolls when it does not fit (font 2.0).
+//     plate, never a live region), then the viewport holding [step line, plate] centred, then the Well, then the
+//     pager. The column is at most content.maxWidth wide. The Well is pinned under the viewport and never scrolls, so
+//     Continue is always on screen; the plate is sized to the viewport's room at the current font scale (E2E #87), and
+//     only a viewport shorter than the plate's floor scrolls (font 2.0 on a short phone).
 //   · The field (charter §3): FieldView under everything, abyss, the face, stress 0, confidence null, genesis false, the
 //     page's taps; the plate's centre and radius and the quiet rects are the measured boxes (slot order: top row, AI
 //     line, pager, step line, Well). `active = focused && appActive` (RA-151): blurred or backgrounded draws nothing.
@@ -22,7 +24,7 @@
 //     and render held while the port has no text for them.
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { BackHandler, PixelRatio, ScrollView, StyleSheet, View, type LayoutChangeEvent, type LayoutRectangle, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { BackHandler, PixelRatio, ScrollView, StyleSheet, View, type GestureResponderEvent, type LayoutChangeEvent, type LayoutRectangle, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
 import { screenToCircumplex } from '../../experience/wheel/wheelGeometry.ts';
 import type { OnboardingPort } from '../../app/ports/onboarding.ts';
@@ -64,10 +66,12 @@ import {
   STILL_TIME_MS,
   ctaKey,
   fieldActive,
+  exceedsSlop,
   hapticForPlacement,
   onboardingInitial,
   onboardingReduce,
-  plateDiameter,
+  plateDiameterFit,
+  plateRoom,
   stepLineKey,
   type OnboardingAction,
   type OnboardingState,
@@ -93,8 +97,9 @@ function useOnboardingPorts(): OnboardingPagePorts {
 const STATICS = staticsFor('abyss', EXTENSIONS as never);
 /** The scene key FieldView mounts its ledger under. */
 const FIELD_SCENE = 'P10.onboarding';
-/** The rim words are R (plate.rim.*, P2's family): held, so the ring carries no words until the held branch fills them. */
-const HELD_RIM: RimWords = { top: '', right: '', bottom: '', left: '' };
+/** The rim words and their screen-reader names are P2's plate.rim.* family (R): resolved as P2 does, plain while held. */
+const RIM_KEYS = { top: 'plate.rim.top', right: 'plate.rim.right', bottom: 'plate.rim.bottom', left: 'plate.rim.left' } as const;
+const RIM_A11Y_KEYS = { top: 'plate.rim.a11y.top', right: 'plate.rim.a11y.right', bottom: 'plate.rim.a11y.bottom', left: 'plate.rim.a11y.left' } as const;
 const NO_INSETS = { top: 0, bottom: 0, start: 0, end: 0, keyboard: 0 };
 
 /**
@@ -131,8 +136,9 @@ function fieldLayoutOf(b: Boxes, scrollY: number, diameter: number, fontScale: n
     centre: [plate.x + plate.width / 2, plate.y + plate.height / 2],
     radius: diameter / 2,
     fontScale,
-    // QUIET_ZONE's slot order: 0 the top row, 1 the AI line, 2 the pager, 3 the step line, 4 the Well.
-    quietRects: [rect(topRow, column.x, column.y), rect(aiLine, column.x, column.y), rect(pager, column.x, column.y), rect(stepLine, mx, my), rect(well, mx, my)],
+    // QUIET_ZONE's slot order: 0 the top row, 1 the AI line, 2 the pager, 3 the step line, 4 the Well. The Well is pinned
+    // under the viewport: its box is in the column's coordinates, the step line's in the scrolled content's.
+    quietRects: [rect(topRow, column.x, column.y), rect(aiLine, column.x, column.y), rect(pager, column.x, column.y), rect(stepLine, mx, my), rect(well, column.x, column.y)],
   };
 }
 
@@ -203,7 +209,11 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
 
   const fontScale = PixelRatio.getFontScale();
   const root = boxes.root;
-  const diameter = root ? plateDiameter(Math.min(root.width, root.height), fontScale) : null;
+  // The plate is sized to the room the viewport leaves after the step line and the gaps (E2E #87); until both are
+  // measured it takes the law's size, hidden, so the first frame never shows a plate that is about to shrink.
+  const gap = tokens.direction.layout.gap;
+  const room = boxes.middle && boxes.stepLine ? plateRoom(boxes.middle.height, boxes.stepLine.height, gap) : null;
+  const diameter = root ? plateDiameterFit(Math.min(root.width, root.height), fontScale, room ?? Number.POSITIVE_INFINITY).diameter : null;
   const layout = diameter === null ? null : fieldLayoutOf(boxes, scrollY, diameter, fontScale);
 
   // The CTA (DEC-174): its machine hears the taps, and FieldView's starts reach it directly.
@@ -215,7 +225,22 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
   const entry = useRef<PlateEntryHandle>(null);
   const haptics = ports.onboarding.haptics;
 
-  const onPlace = useCallback((point: PlatePoint) => dispatch({ kind: 'place', point }), [dispatch]);
+  // A touch is a tap only while it stays inside the platform slop (E2E #87: a swipe read as a tap placed a point, since
+  // PlateTouch places a drag at its release). The plate's box watches the touches without ever taking one.
+  const touch = useRef<{ from: { x: number; y: number }; dragged: boolean } | null>(null);
+  const onTouchStart = useCallback((e: GestureResponderEvent) => {
+    touch.current = { from: { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY }, dragged: false };
+    return false;
+  }, []);
+  const onTouchMove = useCallback((e: GestureResponderEvent) => {
+    const t = touch.current;
+    if (t !== null && !t.dragged && exceedsSlop(t.from, { x: e.nativeEvent.pageX, y: e.nativeEvent.pageY })) t.dragged = true;
+    return false;
+  }, []);
+  const onPlace = useCallback((point: PlatePoint) => {
+    if (touch.current?.dragged === true) return;
+    dispatch({ kind: 'place', point });
+  }, [dispatch]);
   const onRemoveLatest = useCallback(() => dispatch({ kind: 'removeLatest' }), [dispatch]);
   const onListPlace = useCallback((point: PlatePoint) => {
     if (latest.current.exit !== null) return;
@@ -224,6 +249,11 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
   }, [dispatch, haptics]);
   const onOpenList = useCallback(() => dispatch({ kind: 'openSheet' }), [dispatch]);
   const onCloseList = useCallback(() => dispatch({ kind: 'closeSheet' }), [dispatch]);
+  // Once the sheet's fade-out has unmounted its window, the plate node takes the focus back (designer B1 P10), unless
+  // the page is leaving.
+  const onListClosed = useCallback(() => {
+    if (latest.current.exit === null) entry.current?.focus();
+  }, []);
   const onCommit = useCallback(() => dispatch({ kind: 'commit' }), [dispatch]);
   const onSkip = useCallback(() => dispatch({ kind: 'skip' }), [dispatch]);
   const onEntryFocus = useCallback(() => undefined, []);
@@ -234,10 +264,16 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
     [copy],
   );
 
+  const rimWords = useMemo<RimWords>(() => ({
+    top: heldText(copy, RIM_KEYS.top) ?? '', right: heldText(copy, RIM_KEYS.right) ?? '', bottom: heldText(copy, RIM_KEYS.bottom) ?? '', left: heldText(copy, RIM_KEYS.left) ?? '',
+  }), [copy]);
+  const rimA11y = useMemo<RimWords>(() => ({
+    top: heldText(copy, RIM_A11Y_KEYS.top) ?? '', right: heldText(copy, RIM_A11Y_KEYS.right) ?? '', bottom: heldText(copy, RIM_A11Y_KEYS.bottom) ?? '', left: heldText(copy, RIM_A11Y_KEYS.left) ?? '',
+  }), [copy]);
+
   const consentShown = lab && labConsentPlace && state.step === 1;
   const step = state.step;
   const plate = diameter === null ? null : plateGeometry(tokens, diameter, fontScale);
-  const gap = tokens.direction.layout.gap;
 
   return (
     <View testID="P10.root" style={[styles.fill, { backgroundColor: tokens.color.ground.hex }]} onLayout={measure.root}>
@@ -278,8 +314,9 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
             onLayout={measure.middle}
             onScroll={onScroll}
             scrollEventThrottle={16}
+            overScrollMode="never"
             style={styles.fill}
-            contentContainerStyle={[styles.middle, { paddingTop: gap.aiToVoice, paddingBottom: gap.wellToNav }]}
+            contentContainerStyle={[styles.middle, { paddingTop: gap.aiToVoice, paddingBottom: gap.plateToWell }]}
           >
             <View testID="P10.stepLine" onLayout={measure.stepLine} style={{ paddingHorizontal: tokens.direction.layout.gutter }}>
               <OnboardingPanel step={step} line={heldText(copy, stepLineKey(step))} script={script} tier={tier} />
@@ -288,7 +325,9 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
               testID="P10.plateBox"
               onLayout={measure.plateBox}
               collapsable={false}
-              style={[styles.plateBox, { width: diameter, height: diameter, marginTop: gap.voiceToPlate }]}
+              onStartShouldSetResponderCapture={onTouchStart}
+              onMoveShouldSetResponderCapture={onTouchMove}
+              style={[styles.plateBox, { width: diameter, height: diameter, marginTop: gap.voiceToPlate, opacity: room === null ? 0 : 1 }]}
             >
               <Plate diameter={diameter} fontScale={fontScale}>
                 <PlateEntry
@@ -300,7 +339,7 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
                   onFocusChange={onEntryFocus}
                   inert={consentShown}
                 />
-                <RimLabels diameter={diameter} fontScale={fontScale} words={HELD_RIM} a11y={HELD_RIM} script={script} beads={presence.beads} looks={presence.looks} />
+                <RimLabels diameter={diameter} fontScale={fontScale} words={rimWords} a11y={rimA11y} script={script} beads={presence.beads} looks={presence.looks} />
                 <BeadLayer beads={presence.beads} plate={plate} looks={presence.looks} />
                 <PlateTouch
                   plate={plate}
@@ -316,28 +355,28 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
                 />
               </Plate>
             </View>
-            <View
-              testID="P10.well"
-              onLayout={measure.well}
-              style={[styles.well, { height: consentShown ? tokens.base.well.consentSlotHeight : tokens.base.well.height, marginTop: gap.plateToWell, paddingHorizontal: tokens.direction.layout.gutter }]}
-            >
-              {consentShown ? (
-                <ReservedSlot kind="reservedPlace" id="onboarding.consentPlace" tag="RESERVED · not final" minHeight={tokens.base.well.consentSlotHeight} />
-              ) : (
-                <Well
-                  actionShown={actionShown}
-                  hint={copy.text('onboarding.plate.hint')}
-                  hintAccessibilityLabel={copy.text('onboarding.plate.hint.a11y')}
-                  script={script}
-                  tier={tier}
-                  host="commit"
-                  hintAlign="center"
-                >
-                  <CommitCTA machine={cta.machine} label={copy.text(ctaKey(step))} script={script} onCommit={onCommit} tier={tier} />
-                </Well>
-              )}
-            </View>
           </ScrollView>
+          <View
+            testID="P10.well"
+            onLayout={measure.well}
+            style={[styles.well, { minHeight: consentShown ? tokens.base.well.consentSlotHeight : tokens.base.well.height, marginBottom: gap.wellToNav, paddingHorizontal: tokens.direction.layout.gutter }]}
+          >
+            {consentShown ? (
+              <ReservedSlot kind="reservedPlace" id="onboarding.consentPlace" tag="RESERVED · not final" minHeight={tokens.base.well.consentSlotHeight} />
+            ) : (
+              <Well
+                actionShown={actionShown}
+                hint={copy.text('onboarding.plate.hint')}
+                hintAccessibilityLabel={copy.text('onboarding.plate.hint.a11y')}
+                script={script}
+                tier={tier}
+                host="commit"
+                hintAlign="center"
+              >
+                <CommitCTA machine={cta.machine} label={copy.text(ctaKey(step))} script={script} onCommit={onCommit} tier={tier} />
+              </Well>
+            )}
+          </View>
           <View testID="P10.pager" onLayout={measure.pager}>
             <PagerDots testID="onboarding.pager" count={STEP_COUNT} index={step - 1} label={copy.text('onboarding.pager.a11y', { n: step, m: STEP_COUNT })} tier={tier} />
           </View>
@@ -350,6 +389,7 @@ export function OnboardingPage({ labConsentPlace = false }: OnboardingPageProps 
         items={items}
         onPlace={onListPlace}
         onClose={onCloseList}
+        onClosed={onListClosed}
         script={script}
         tier={tier}
         topInset={insets.top}
