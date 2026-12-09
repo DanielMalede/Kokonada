@@ -59,8 +59,8 @@ describe('LicencesView', () => {
     act(() => view.press('licences.row.font:Heebo@3.100'));
     const all = view.texts().join('\n');
     expect(all.split('Copyright 2014 The Heebo Project Authors').length - 1).toBe(1);
-    const scroll = view.r.root.findAll((n) => n.props.testID === 'licences.sheet.scroll' && n.props.contentContainerStyle !== undefined)[0];
-    const pad = StyleSheet.flatten(scroll.props.contentContainerStyle) ?? {};
+    const scroll = view.r.root.findAll((n) => n.props.testID === 'licences.sheet.scroll')[0];
+    const pad = (StyleSheet.flatten(scroll.props.contentContainerStyle) ?? {}) as { padding?: number; paddingHorizontal?: number };
     expect(pad.padding ?? pad.paddingHorizontal ?? 0).toBe(0);
     view.unmount();
   });

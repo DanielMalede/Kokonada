@@ -108,7 +108,7 @@ export function LicencesView({ navigation }: LicencesViewProps) {
       />
       <Sheet visible={visible} onClose={() => setVisible(false)} onClosed={() => setOpen(null)} tier={tier} topInset={insets.top} bottomInset={insets.bottom} testID="licences.sheet">
         {open !== null && (
-          <ScrollView testID="licences.sheet.scroll" contentContainerStyle={styles.sheetContent}>
+          <ScrollView testID="licences.sheet.scroll">
             <View style={styles.sheetHead}>
               <View style={styles.fill}>
                 <Heading script="latin" focusOnMount testID="licences.sheet.title">
@@ -144,8 +144,6 @@ const styles = StyleSheet.create({
   row: { justifyContent: 'center' },
   rowText: { direction: 'ltr' },
   sheetHead: { flexDirection: 'row', alignItems: 'center' },
-  // the Sheet's panel already insets its content by the gutter: no second padding here (the close sits at the column's end)
-  sheetContent: { paddingBottom: 0 },
   // licence texts are LTR blocks, left-aligned in both directions (spec §4)
   ltr: { direction: 'ltr', alignItems: 'flex-start' },
 });
