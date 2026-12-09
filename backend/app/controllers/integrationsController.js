@@ -129,6 +129,9 @@ exports.spotifyConnect = (req, res) => {
   res.redirect(spotify.getAuthUrl(state));
 };
 
+// The fields the callback reads, fresh, to decide the purge before link (BE-053 / BE-064).
+const SETTLE_MARKERS = 'spotifyRevocationSuspectedAt spotifyErasurePendingAt';
+
 // GET /api/integrations/spotify/callback  (PUBLIC — no auth middleware)
 // Spotify redirects the browser here as a top-level navigation with no usable
 // credential; the user is recovered from the signed `state`.
@@ -150,10 +153,13 @@ exports.spotifyCallback = async (req, res) => {
 
     // BE-053 / BE-064 — purge before link: a revocation marker or an owed erasure is finished BEFORE
     // the new token is stored. A purge that throws lands in the catch below: no token, spotify_failed.
-    // Gated on the doc just loaded from the store, so a clean user costs no extra read. The settle
-    // writes the store directly, so the doc is read again: a stale copy would not write back the
-    // fields the unlink cleared (assigning musicProvider its old value is not a modification).
-    if (user.spotifyRevocationSuspectedAt || user.spotifyErasurePendingAt) {
+    // Decided on a FRESH read of the markers, made here — after the code exchange and getProfile,
+    // right before the token is stored — so a mark the daily run sets during the exchange is settled
+    // too (the architect and SEC365-3 at 4df7b53). The settle writes the store directly, so the doc is
+    // then read again: a stale copy would not write back the fields the unlink cleared (assigning
+    // musicProvider its old value is not a modification).
+    const markers = await User.findById(user._id, SETTLE_MARKERS);
+    if (markers?.spotifyRevocationSuspectedAt || markers?.spotifyErasurePendingAt) {
       await settleSpotifyBeforeLink(user._id);
       user = await User.findById(user._id);
       if (!user) return failTo(res, target, 'spotify_failed');

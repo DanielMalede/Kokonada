@@ -155,19 +155,47 @@ it('a clean user is unaffected: no purge, the token is stored', async () => {
   expect((await User.findById(userId)).getToken('spotifyToken').refreshToken).toBe('new-rt');
 });
 
-// RA-5 (the resilience-auditor at d2ee81a): the callback loaded the user with no marker, then the daily
-// run marked the old grant while the code exchange was in flight. Assigning null over the in-memory null
-// is not a modification, so a plain save would leave that marker on the NEW link.
-it('a marker written during the code exchange is cleared by the relink', async () => {
+// Architect 2 / SEC365-3 (at 4df7b53): the callback loaded the user clean, then the daily run marked the
+// OLD grant while the code exchange was in flight. The settle is decided on a fresh read made after
+// getProfile and right before the token is stored, so the old grant's data is still purged first.
+it('a mark that lands during the code exchange is settled: purge first, then the new token', async () => {
   const userId = await seed({ linked: true });
-  axios.post.mockImplementationOnce(async () => {
+  axios.get.mockImplementationOnce(async () => {
     await User.updateOne({ _id: userId }, { $set: { spotifyRevocationSuspectedAt: new Date() } });
-    return { data: { access_token: 'new-at', refresh_token: 'new-rt', expires_in: 3600, scope: 'streaming' } };
+    return { data: { id: 'sp-user', display_name: 'X' } };
+  });
+  const seen = tokenAtPurge(userId);
+
+  const res = await callback(userId);
+
+  expect(res.redirect).toHaveBeenCalledWith('kokonada://integrations?music=spotify');
+  expect(seen).toEqual([null]); // the purge ran once, before the new token was stored
+  expect(await rowsOf(userId)).toEqual({ sessions: 0, serveEvents: 0, profiles: 0 });
+  const user = await User.findById(userId);
+  expect(user.getToken('spotifyToken').refreshToken).toBe('new-rt');
+  expect(user.spotifyRevocationSuspectedAt).toBeNull();
+  expect(user.spotifyErasurePendingAt).toBeNull();
+});
+
+// RA-5 (the resilience-auditor at d2ee81a): a mark that lands after that fresh read, before the save.
+// Assigning null over the in-memory null is not a modification, so a plain save would leave that marker
+// on the NEW link.
+it('a marker written after the settle read is still cleared by the relink', async () => {
+  const userId = await seed({ linked: true });
+  const realFindById = User.findById.bind(User);
+  jest.spyOn(User, 'findById').mockImplementation((id, projection, ...rest) => {
+    const q = realFindById(id, projection, ...rest);
+    if (projection === undefined) return q;
+    return q.then(async (doc) => {
+      await User.updateOne({ _id: userId }, { $set: { spotifyRevocationSuspectedAt: new Date() } });
+      return doc;
+    });
   });
 
   const res = await callback(userId);
 
   expect(res.redirect).toHaveBeenCalledWith('kokonada://integrations?music=spotify');
+  User.findById.mockRestore();
   const user = await User.findById(userId);
   expect(user.getToken('spotifyToken').refreshToken).toBe('new-rt');
   expect(user.spotifyRevocationSuspectedAt).toBeNull();
