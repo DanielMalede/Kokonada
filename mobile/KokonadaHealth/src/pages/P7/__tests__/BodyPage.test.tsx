@@ -115,7 +115,7 @@ describe('BodyPage', () => {
 describe('BodyPage with every key worded', () => {
   const ARGS: Readonly<Record<string, string>> = {
     'body.age': '{minutes} min ago',
-    'body.updated': 'Updated {minutes} min ago',
+    'body.checked': 'Checked {minutes} min ago',
     'body.lastUpdated': 'Last updated {minutes} min ago',
     'body.state.readAs': 'Read as {word}',
     'body.headline.meta': '{confidence} · {age}',
@@ -147,10 +147,11 @@ describe('BodyPage with every key worded', () => {
   it('full: units, sources, the live mark, the headline word and its confidence, ages', () => {
     const v = mountWorded(createFakeBodyPort(fullBodyView(NOW)));
     const t = v.texts().map(strip);
-    for (const want of ['[body.unit.bpm]', '[body.unit.ms]', '[body.unit.min]', '[body.source.sensor]', '[body.source.healthConnect]', '[body.live]',
-      'Read as [state.word.rest.mid]', '[body.confidence.high] · 5 min ago', 'Night of 2026-12-07', 'Updated 1 min ago']) {
+    for (const want of ['[body.unit.bpm]', '[body.unit.ms]', '[body.unit.min]', '[body.source.sensor]', '[body.source.healthConnectFrom]', '[body.live]',
+      'Read as [state.word.rest.mid]', '[body.confidence.high] · 5 min ago', 'Checked 1 min ago']) {
       expect({ want, shown: t.includes(want) }).toEqual({ want, shown: true });
     }
+    expect(t.some((x) => /^Night of .*2026/.test(x) && !/T\d|Z$/.test(x))).toBe(true);
     expect([v.has('body.headline.held'), v.has('body.headline.confidence.held')]).toEqual([false, false]);
     v.unmount();
   });
@@ -183,7 +184,10 @@ describe('BodyPage with every key worded', () => {
 
   it('the headline fallback for an off-list read', () => {
     const v = mountWorded(createFakeBodyPort({ ...fullBodyView(NOW), affect: { domain: 'emotional', band: 'mid', confidence: 0.5 } }));
-    expect(v.texts().map(strip)).toContain('Read as [state.fallback]');
+    // The neutral line stands alone: "Read as Current state" read as a claim about a state nobody named.
+    const t = v.texts().map(strip);
+    expect(t).toContain('[state.fallback]');
+    expect(t.filter((x) => x.includes('state.fallback') && x !== '[state.fallback]')).toEqual([]);
     v.unmount();
   });
 });

@@ -4,6 +4,7 @@
 
 import type { BodyError, BodyView, LiveHrSource } from '../../../app/ports/body.ts';
 import { labelKeyFor, type StateWordKey } from './labelKeys.ts';
+import { isLastNight, nightDay } from './relativeTime.ts';
 
 /**
  * Past this age a reading shows `body.lastUpdated` (spec §2 MetricRow, "stale past DEC-087"). DEC-087 is OPEN, so
@@ -67,7 +68,15 @@ export interface BodyModel {
   readonly mode: BodyMode;
   readonly headline: { readonly wordKey: StateWordKey | 'state.fallback'; readonly confidenceKey: ConfidenceKey | null; readonly ageMs: number | null } | null;
   readonly heart: readonly RowModel[];
-  readonly sleep: { readonly rows: readonly RowModel[]; readonly night: string | null; readonly ageMs: number | null };
+  readonly sleep: {
+    readonly rows: readonly RowModel[];
+    readonly night: string | null;
+    /** The night as a calendar day (UTC midnight), or null when the server's date is absent or unreadable. */
+    readonly nightDay: number | null;
+    /** True only when the night is today's or yesterday's: the only time the section may say "Last night". */
+    readonly lastNight: boolean;
+    readonly ageMs: number | null;
+  };
   readonly garmin: { readonly model: string | null; readonly bodyBattery: number | null } | null;
   readonly manageHc: boolean;
   readonly accessPartial: boolean;
@@ -98,7 +107,7 @@ export function deriveBodyModel(v: BodyView, now: number): BodyModel {
     mode,
     headline: null,
     heart: [],
-    sleep: { rows: [], night: null, ageMs: null },
+    sleep: { rows: [], night: null, nightDay: null, lastNight: false, ageMs: null },
     garmin: null,
     manageHc: false,
     accessPartial: false,
@@ -138,6 +147,7 @@ export function deriveBodyModel(v: BodyView, now: number): BodyModel {
     row('hrv', hrv, 'ms', 'body.empty.hrv', vitalsSource, vitalsAge),
   ];
   const sleepAge = ageMs(now, v.sleep.at);
+  const sleepNight = nightDay(v.sleep.night);
   const sleepRows = [
     row('deep', deep, 'min', 'body.empty.sleep', vitalsSource, sleepAge),
     row('light', light, 'min', 'body.empty.sleep', vitalsSource, sleepAge),
@@ -148,7 +158,7 @@ export function deriveBodyModel(v: BodyView, now: number): BodyModel {
     mode: 'readings',
     headline,
     heart,
-    sleep: { rows: sleepRows, night: v.sleep.night, ageMs: sleepAge },
+    sleep: { rows: sleepRows, night: v.sleep.night, nightDay: sleepNight, lastNight: isLastNight(sleepNight, now), ageMs: sleepAge },
     garmin: v.garmin.linked ? { model: v.garmin.model, bodyBattery: plausible('bodyBattery', v.garmin.bodyBattery) } : null,
     manageHc: v.hcLinked,
     accessPartial: v.access === 'partial',

@@ -71,6 +71,19 @@ export const P7_PENDING_KEYS = [
   'body.source.sensor',
   'body.source.healthConnect',
   'body.source.healthConnectFrom',
+  // The age families (model/relativeTime.ts): minutes keep body.age / body.lastUpdated; hours, days and the date step up.
+  // body.checked is when the app last looked, not when the data is from (E2E #90).
+  'body.age.hours',
+  'body.age.days',
+  'body.age.date',
+  'body.lastUpdated.hours',
+  'body.lastUpdated.days',
+  'body.lastUpdated.date',
+  'body.checked',
+  'body.checked.hours',
+  'body.checked.days',
+  'body.checked.date',
+  'body.section.sleep.latest',
 ] as const;
 
 /** A pending key's held budget: one short phrase (an empty sentence, a unit, a source), two lines for the no-source body. */
