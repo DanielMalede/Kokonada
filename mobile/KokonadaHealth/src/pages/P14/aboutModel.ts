@@ -60,6 +60,61 @@ export function copyrightLines(text: string): readonly string[] {
     .filter((l) => COPYRIGHT_LINE.test(l) && STATEMENT.test(l));
 }
 
+const RULE_LINE = /^[\s\-=_*~.]{3,}$/;
+/** A short heading in capitals ("PREAMBLE"): letters, digits and a little punctuation, no lowercase. */
+const CAPS_HEADING = /^(?=.*[A-Z])[A-Z0-9][A-Z0-9 .,:;'&()/-]{0,38}$/;
+
+/**
+ * The Sheet's licence text as flowing paragraphs (B3 P14 review: the texts are hard-wrapped at ~70 columns, which reflows
+ * raggedly at phone width). A blank line ends a paragraph; a single newline joins into a space; a rule line (----) and a
+ * short capitals heading stand alone. The copyright lines the Sheet already shows above are dropped from the text, once each,
+ * so a statement is not said twice. Words are never changed.
+ */
+export function licenceParagraphs(text: string, shownCopyright: readonly string[] = []): readonly string[] {
+  const pending = [...shownCopyright];
+  const lines = text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .filter((line) => {
+      const at = pending.indexOf(line.trim());
+      if (at < 0) return true;
+      pending.splice(at, 1);
+      return false;
+    });
+  const out: string[] = [];
+  let current: string[] = [];
+  const flush = () => {
+    if (current.length > 0) out.push(current.join(' '));
+    current = [];
+  };
+  lines.forEach((raw, i) => {
+    const line = raw.trim();
+    const standsAlone = line !== '' && (RULE_LINE.test(line) || (CAPS_HEADING.test(line) && current.length === 0 && /[a-z]/.test((lines[i + 1] ?? '').trim()) && (i === 0 || lines[i - 1].trim() === '' || RULE_LINE.test(lines[i - 1].trim()))));
+    if (line === '') {
+      flush();
+    } else if (standsAlone) {
+      flush();
+      out.push(line);
+    } else {
+      current.push(line);
+    }
+  });
+  flush();
+  return out;
+}
+
+const OPERATED_BY = /^(.+?),\s*(?:operated by|בהפעלת)\s+(.+?)\.?$/i;
+
+/**
+ * The operator line, or null when it only says the product runs itself ("Kokonada, operated by Kokonada."): the line is shown
+ * only when a distinct operator name exists.
+ */
+export function operatorLine(text: string): string | null {
+  const m = OPERATED_BY.exec(text.trim());
+  if (m !== null && m[1].trim().toLowerCase() === m[2].trim().toLowerCase()) return null;
+  return text;
+}
+
 /** One generated notice (notices.generated.ts's PackageNotice), as this module reads it. */
 export interface GeneratedNotice {
   readonly name: string;

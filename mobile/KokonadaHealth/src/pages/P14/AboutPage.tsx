@@ -29,7 +29,7 @@ import { useCopy } from '../../design/v2/copy/useCopy.ts';
 import { useSystemInsets } from '../../design/v2/insets/systemInsets.ts';
 import { useTokens } from '../../design/v2/tokens/useTokens.ts';
 import { PRIVACY_POLICY_LABEL } from '../../legal/legalLinks.ts';
-import { initialOpenState, legalRows, openReducer, scriptOf, showsGarmin } from './aboutModel.ts';
+import { initialOpenState, legalRows, openReducer, operatorLine, scriptOf, showsGarmin } from './aboutModel.ts';
 import { P14_R_BUDGETS, type P14RegulatedKey } from './copy/keys.ts';
 
 const AboutPortsContext = createContext<AboutPorts | null>(null);
@@ -124,15 +124,19 @@ export function AboutPage({ navigation }: AboutPageProps) {
     <ReservedSlot kind="heldCopy" id={id} role="body" script={script} lines={2} lines2x={3} tag={lab ? `${id} · held` : undefined} testID={`${id}.held`} />
   );
 
+  // A row whose document or words are not here yet reserves its place only in the lab (the page-stability capture); on the phone it
+  // is left out rather than drawn as a blank gap. The policy row is the one fixed link (PRIVACY_POLICY_LABEL, as P9's).
+  const heldRow = (key: string, id: string) => (lab ? <View key={key}>{rowHeld(id)}</View> : null);
   const legal = legalRows(about).map((row) => {
     const id = `about.legal.${row.id}`;
-    if (row.state === 'held') return <View key={row.id}>{rowHeld(id)}</View>;
+    if (row.id !== 'privacy' && row.state === 'held') return heldRow(row.id, id);
     if (row.id === 'privacy') {
+      if (row.state === 'held' && lab) return heldRow(row.id, id);
       return <Link key={row.id} label={PRIVACY_POLICY_LABEL} script={script} onPress={() => about.openLegalDoc('privacy')} accessibilityHint={readerHint} testID={id} />;
     }
     const labelKey = row.id === 'terms' ? 'about.terms.label' : 'about.webDeletion.label';
     const label = copy.resolve(labelKey);
-    if (label.kind !== 'text') return <View key={row.id}>{rowHeld(id)}</View>;
+    if (label.kind !== 'text') return heldRow(row.id, id);
     if (row.id === 'terms') {
       return <Link key={row.id} label={label.text} script={script} onPress={() => about.openLegalDoc('terms')} accessibilityHint={readerHint} testID={id} />;
     }
@@ -143,6 +147,11 @@ export function AboutPage({ navigation }: AboutPageProps) {
       </View>
     );
   });
+
+  // The operator line only when a distinct operator is named ("Kokonada, operated by Kokonada." says nothing).
+  const operatorResolved = copy.resolve('about.controller');
+  const operator: { readonly kind: 'held' } | { readonly kind: 'text'; readonly text: string } | null =
+    operatorResolved.kind !== 'text' ? { kind: 'held' } : operatorLine(operatorResolved.text) === null ? null : { kind: 'text', text: operatorResolved.text };
 
   const announcement = opens.mail ? copy.text('about.mail.none') : opens.webDeletion ? copy.text('about.link.openFailed') : null;
 
@@ -163,9 +172,12 @@ export function AboutPage({ navigation }: AboutPageProps) {
               <Mark size={tokens.base.brand.mark.page} />
             </View>
           )}
-          <Text role="title" script="latin" align="center" testID="about.wordmark">
-            {copy.text('brand.wordmark')}
-          </Text>
+          {/* The mark is the page's identity: a second "Kokonada" title under it says it twice. Without a mark, the wordmark stands in. */}
+          {Mark === undefined && (
+            <Text role="title" script="latin" align="center" testID="about.wordmark">
+              {copy.text('brand.wordmark')}
+            </Text>
+          )}
           <View testID="about.version" accessible accessibilityLabel={versionA11y} style={[styles.ltr, { marginTop: sp['5'] }]}>
             <Text role="body" script={script} tone="secondary" align="center" selectable testID="about.version.line">
               {versionLine}
@@ -186,7 +198,7 @@ export function AboutPage({ navigation }: AboutPageProps) {
           <>
             <Regulated k="about.whatItIs" role="body" script={script} />
             <View style={{ marginTop: sp['4'] }}>
-              <MedicalDisclaimer copy={medical} script={script} labTag={lab ? 'legal.medical · held' : undefined} testID="about.medical" />
+              <MedicalDisclaimer copy={medical} script={script} variant="content" labTag={lab ? 'legal.medical · held' : undefined} testID="about.medical" />
             </View>
           </>,
         )}
@@ -210,9 +222,11 @@ export function AboutPage({ navigation }: AboutPageProps) {
           'about.section.legal',
           <>
             {legal}
-            <View style={{ marginTop: sp['3'] }}>
-              <Regulated k="about.controller" role="legal" script={script} tone="secondary" />
-            </View>
+            {operator !== null && (
+              <View style={{ marginTop: sp['3'] }}>
+                {operator.kind === 'held' ? <Regulated k="about.controller" role="legal" script={script} tone="secondary" /> : <Text role="legal" script={script} tone="secondary" testID="about.controller">{operator.text}</Text>}
+              </View>
+            )}
           </>,
         )}
 

@@ -39,12 +39,29 @@ describe('LicencesView', () => {
     act(() => view.press('licences.row.font:Heebo@3.100'));
     expect(view.byId('licences.sheet.title').props.children).toBe('Heebo');
     expect(view.byId('licences.sheet.copyright.0').props.children).toBe('Copyright 2014 The Heebo Project Authors (https://github.com/OdedEzer/heebo)');
-    const body = view.byId('licences.sheet.text');
     const heebo = NOTICE_TEXTS[FONT_NOTICES.find((f) => f.name === 'Heebo')!.text];
-    expect(body.props.children).toBe(heebo);
+    const paragraphs = view.r.root.findAll((n) => typeof n.type === 'string' && /^licences\.sheet\.text\.\d+$/.test(n.props.testID ?? ''));
+    expect(paragraphs.length).toBeGreaterThan(3);
+    const shown = paragraphs.map((p) => p.props.children as string);
+    // reflowed: no paragraph holds a hard line break, and every word of the licence is still there
+    expect(shown.every((t) => !t.includes('\n'))).toBe(true);
+    const words = (t: string) => t.split(/\s+/).filter(Boolean);
+    expect(words(shown.join(' '))).toEqual(words(heebo.split('\n').filter((l) => !l.startsWith('Copyright 2014 The Heebo')).join(' ')));
+    const body = paragraphs[0];
     expect(body.props.selectable).toBe(true);
     expect([body.props.numberOfLines, body.props.adjustsFontSizeToFit, body.props.maxFontSizeMultiplier]).toEqual([undefined, undefined, undefined]);
     expect(StyleSheet.flatten(view.byId('licences.sheet.block').props.style)).toMatchObject({ direction: 'ltr' });
+    view.unmount();
+  });
+
+  it('the copyright line shows once (above the text), and the Sheet adds no padding of its own over the panel\'s gutter', () => {
+    const view = mountP14(<LicencesView navigation={fakeNavigation()} />);
+    act(() => view.press('licences.row.font:Heebo@3.100'));
+    const all = view.texts().join('\n');
+    expect(all.split('Copyright 2014 The Heebo Project Authors').length - 1).toBe(1);
+    const scroll = view.r.root.findAll((n) => n.props.testID === 'licences.sheet.scroll' && n.props.contentContainerStyle !== undefined)[0];
+    const pad = StyleSheet.flatten(scroll.props.contentContainerStyle) ?? {};
+    expect(pad.padding ?? pad.paddingHorizontal ?? 0).toBe(0);
     view.unmount();
   });
 

@@ -43,6 +43,8 @@ describe('AboutPage', () => {
     const view = mountP14(<AboutPage navigation={fakeNavigation()} />, { Mark });
     expect(sizes[0]).toBe(80);
     expect(view.byId('about.mark').props.importantForAccessibility).toBe('no-hide-descendants');
+    // with the mark there is no second "Kokonada" title under it
+    expect(view.allById('about.wordmark')).toHaveLength(0);
     view.unmount();
     const bare = mountP14(<AboutPage navigation={fakeNavigation()} />);
     expect(bare.allById('about.mark')).toHaveLength(0);
@@ -93,8 +95,14 @@ describe('AboutPage', () => {
     view.unmount();
   });
 
-  it('legal: before the documents are bundled each row is held; once bundled, the policy row opens P1\'s reader', () => {
-    const held = mountP14(<AboutPage navigation={fakeNavigation()} />);
+  it('legal: the policy row is always a link (never a blank slot); an unbundled terms or web-deletion row is held only in the lab, never a blank gap on the phone; once bundled, the policy row opens P1\'s reader', () => {
+    const phone = mountP14(<AboutPage navigation={fakeNavigation()} />);
+    expect(phone.allById('about.legal.privacy.held')).toHaveLength(0);
+    expect(phone.byId('about.legal.privacy').props.accessibilityRole).toBe('link');
+    expect(phone.allById('about.legal.terms.held')).toHaveLength(0);
+    expect(phone.allById('about.legal.webDeletion.held')).toHaveLength(0);
+    phone.unmount();
+    const held = mountP14(<AboutPage navigation={fakeNavigation()} />, { lab: true });
     expect(held.allById('about.legal.privacy.held')).toHaveLength(1);
     expect(held.allById('about.legal.terms.held')).toHaveLength(1);
     expect(held.allById('about.legal.webDeletion.held')).toHaveLength(1);
@@ -106,8 +114,24 @@ describe('AboutPage', () => {
     expect(view.texts()).toContain(PRIVACY_POLICY_LABEL);
     act(() => view.press('about.legal.privacy'));
     expect(port.docs).toEqual(['privacy']);
-    // the terms label is an R key: held, so the row keeps its place without a word
-    expect(view.allById('about.legal.terms.held')).toHaveLength(1);
+    // the terms label is an R key: held, so on the phone the row is left out until the owner's words land
+    expect(view.allById('about.legal.terms.held')).toHaveLength(0);
+    view.unmount();
+  });
+
+  it('the operator line shows only when a distinct operator is named', () => {
+    const own = mountP14(<AboutPage navigation={fakeNavigation()} />, { draft: { 'about.controller': 'Kokonada, operated by Kokonada.' } });
+    expect(own.allById('about.controller')).toHaveLength(0);
+    expect(own.allById('about.controller.held')).toHaveLength(0);
+    own.unmount();
+    const other = mountP14(<AboutPage navigation={fakeNavigation()} />, { draft: { 'about.controller': 'Kokonada, operated by Example Ltd.' } });
+    expect(other.texts()).toContain('Kokonada, operated by Example Ltd.');
+    other.unmount();
+  });
+
+  it('the medical statement is the page\'s content: ui.body, not a footnote', () => {
+    const view = mountP14(<AboutPage navigation={fakeNavigation()} />);
+    expect(view.r.root.findAll((n) => n.props.testID === 'about.medical' && n.props.variant === 'content').length).toBeGreaterThan(0);
     view.unmount();
   });
 
