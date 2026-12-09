@@ -1,6 +1,7 @@
 import React from 'react';
-import { BackHandler } from 'react-native';
+import { BackHandler, ScrollView } from 'react-native';
 import ReactTestRenderer, { act } from 'react-test-renderer';
+import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { AgePage, AGE_FOCUS_ORDER } from '../age/AgePage';
 import { AgeBlockedPage, AGE_BLOCKED_FOCUS_ORDER } from '../age/AgeBlockedPage';
 import { fakeShell, focusSource, ShellHarness, type FakeShell } from './__fixtures__/harness';
@@ -59,6 +60,40 @@ const press = async (tree: ReactTestRenderer.ReactTestRenderer, id: string) => {
   await act(async () => { node.props.onPress(); });
 };
 const plain = (s: string) => s.replace(/[⁦-⁩]/g, '');
+
+describe('P1 · AGE · keyboard (B1 designer 003)', () => {
+  // With the keyboard up the scroll viewport is the strip above the Well; the consent row, the last thing on the page, sat
+  // below it. Opening the keyboard now scrolls to the end, once the frame has settled, so the row stays reachable.
+  const withKeyboard = (keyboard: number) => (
+    <SystemInsetsContext.Provider value={{ top: 24, bottom: 16, start: 0, end: 0, keyboard }}>
+      <AgePage notice="none" />
+    </SystemInsetsContext.Provider>
+  );
+
+  it('opening the keyboard scrolls the age ask to its end (the consent row), once; closing it does not', async () => {
+    jest.useFakeTimers();
+    try {
+      const shell = fakeShell();
+      const tree = await mount(withKeyboard(0), shell);
+      const scroll = tree.root.findByType(ScrollView).instance as { scrollToEnd: jest.Mock };
+      await act(async () => { jest.advanceTimersByTime(500); });
+      expect(scroll.scrollToEnd).not.toHaveBeenCalled();
+      await act(async () => { tree.update(<ShellHarness shell={shell} focused={focusSource()}>{withKeyboard(300)}</ShellHarness>); });
+      await act(async () => { jest.advanceTimersByTime(500); });
+      expect(scroll.scrollToEnd).toHaveBeenCalledTimes(1);
+      await act(async () => { tree.update(<ShellHarness shell={shell} focused={focusSource()}>{withKeyboard(0)}</ShellHarness>); });
+      await act(async () => { jest.advanceTimersByTime(500); });
+      expect(scroll.scrollToEnd).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  }, 30_000);
+
+  it('the page ends in a spacer so scrolled content clears the Well', async () => {
+    const tree = await mount(<AgePage notice="none" />, fakeShell());
+    expect(tree.root.findAll((n) => n.props.testID === 'age.endSpacer' && typeof n.type === 'string')).toHaveLength(1);
+  });
+});
 
 describe('P1·AGE · the ask', () => {
   it('the box gates Continue: a valid date alone shows the hint, ticking shows Continue, and a press submits once', async () => {
