@@ -295,4 +295,6 @@ export const TEST_BUILD_DRAFT_EN: Readonly<Record<string, string>> = {
   'body.checked.days': '{days, plural, one {Checked # day ago} other {Checked # days ago}}',
   'body.checked.date': 'Checked on {date}',
   'body.section.sleep.latest': 'Latest sleep',
+  // p11: the sheet the terms link opens while no terms document is bundled (a marker, never terms prose; no catalog key).
+  'signIn.terms.draft.title': 'DRAFT — placeholder, not the terms',
 };

@@ -10,6 +10,7 @@ import {
   scriptFor,
   wellView,
   P11_FOCUS_ORDER,
+  splitContacts,
 } from '../signInModel.ts';
 
 const failed = (kind: Extract<SignInOutcome, { type: 'failed' }>['kind'], retryAfterSec?: number): SignInOutcome => ({
@@ -104,5 +105,18 @@ describe('P11 signInModel · language and script', () => {
 describe('P11 signInModel · the focus order (spec X "Order"; D345-8)', () => {
   it('is pinned: the links, the terms box, then the status and the Google button', () => {
     expect(P11_FOCUS_ORDER).toEqual(['legalLinks.privacy', 'legalLinks.terms', 'termsBox', 'status', 'googleSignIn']);
+  });
+});
+
+describe('P11 signInModel · splitContacts (the address never breaks mid-token, screen 156)', () => {
+  it('cuts the address out of the running text and loses no character', () => {
+    const text = 'Responsible: Kokonada · privacy@kokonada.com. When you sign in, it keeps a name.';
+    const parts = splitContacts(text);
+    expect(parts.filter((p) => p.contact).map((p) => p.text)).toEqual(['privacy@kokonada.com']);
+    expect(parts.map((p) => p.text).join('')).toBe(text);
+  });
+  it('text with no address is one plain segment; an address alone is one contact', () => {
+    expect(splitContacts('Hello there.')).toEqual([{ text: 'Hello there.', contact: false }]);
+    expect(splitContacts('a.b@c.d.org')).toEqual([{ text: 'a.b@c.d.org', contact: true }]);
   });
 });
