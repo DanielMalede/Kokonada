@@ -16,8 +16,9 @@
 //      skipped; stamped with the time of that write), then the Disconnect's purge, retried once inline.
 //      Every confirmed invalid_grant is purged, whatever the token's age (the owner, 2026-12-09, F0).
 //   4. The general pass: every other linked, non-deleted account, in batches. It can only mark (a new
-//      mark is never due the same day). A 429 waits for Retry-After and retries once (RA-3); five 429s
-//      in a row stop the pass.
+//      mark is never due the same day). Five 429s in a row stop this pass (RA-3); in both phases every
+//      429 waits for its capped Retry-After and the account is retried once (RA-10: the marked phase
+//      never stops on a streak).
 //
 // Safeguards against mass deletion (DEC-100):
 //   • `client` class (invalid_client, unauthorized_client, invalid_request: OUR credentials or
@@ -74,18 +75,29 @@ function _config() {
   } else if (holdMaxDays < confirmDays + 1) {
     holdMaxDays = confirmDays + 1;
   }
-  const breakerMin = Number(process.env.SPOTIFY_REVOCATION_BREAKER_MIN) || 3;
-  const breakerRatio = Number(process.env.SPOTIFY_REVOCATION_BREAKER_RATIO) || 0.1;
+  // Architect 4 / SEC365-1: the breaker can never be switched off by a setting. BREAKER_MIN is [1, 3] and
+  // BREAKER_RATIO (0, 0.1]; out of range or unreadable falls back to the default and is named
+  // (`config=clamped`).
+  const setting = (raw, inRange, fallback) => {
+    if (raw === undefined || raw === '') return fallback;
+    const n = Number(raw);
+    if (Number.isFinite(n) && inRange(n)) return n;
+    clamped = true;
+    return fallback;
+  };
+  const breakerMin = setting(process.env.SPOTIFY_REVOCATION_BREAKER_MIN, (n) => n >= 1 && n <= 3, 3);
+  const breakerRatio = setting(process.env.SPOTIFY_REVOCATION_BREAKER_RATIO, (n) => n > 0 && n <= 0.1, 0.1);
   const batch = Math.max(1, Math.floor(Number(process.env.SPOTIFY_TOKEN_HEALTH_BATCH) || 100));
   return { confirmDays, holdMaxDays, breakerMin, breakerRatio, batch, clamped };
 }
 
 const LINKED = Object.freeze({ 'spotifyToken.blob': { $exists: true, $ne: null }, deletedAt: null });
 
-// RA-3: Spotify's rate limit. A 429 waits for its Retry-After (capped; tests shorten the cap) plus a little
-// jitter, then the same account is retried once. Five 429s in a row stop the general pass (`ratelimited=`
-// counts the 429 answers); the marked phase never stops, so a rate limit can delay a mark's re-check by
-// one retry but never stretch its erasure past the bound.
+// RA-3 / RA-10: Spotify's rate limit. Every 429 waits for its Retry-After (capped; tests shorten the cap)
+// plus a little jitter before the next request, and the same account is retried once. Five 429s in a row
+// stop the GENERAL pass only (`ratelimited=` counts the 429 answers). The marked phase never stops on a
+// streak and keeps every wait, so a rate limit can delay a mark's re-check by one retry but never stretch
+// its erasure past the bound, nor make the run hammer Spotify.
 const DEFAULT_RATE_LIMIT_WAIT = Object.freeze({ capMs: 60_000, jitterMs: 250 });
 let rateLimitWait = DEFAULT_RATE_LIMIT_WAIT;
 function _setRateLimitWait(opts = DEFAULT_RATE_LIMIT_WAIT) { rateLimitWait = { ...DEFAULT_RATE_LIMIT_WAIT, ...opts }; }
@@ -117,16 +129,20 @@ async function refreshOnce(user) {
 }
 
 // A re-check with the one paced retry after a 429. `streak` counts 429 answers in a row.
-async function recheck(user, counts, streak) {
+// `stopOnStreak` (the general pass only): at the fifth 429 in a row, return at once — the pass stops.
+async function recheck(user, counts, streak, { stopOnStreak }) {
+  const stopping = () => stopOnStreak && streak.n >= RATE_LIMIT_STOP_AFTER;
   let r = await refreshOnce(user);
   if (r.waitMs === undefined) { streak.n = 0; return r; }
   counts.ratelimited += 1;
   streak.n += 1;
-  if (streak.n >= RATE_LIMIT_STOP_AFTER) return r;
+  if (stopping()) return r;
   await sleep(r.waitMs);
   r = await refreshOnce(user);
-  if (r.waitMs === undefined) streak.n = 0;
-  else { counts.ratelimited += 1; streak.n += 1; }
+  if (r.waitMs === undefined) { streak.n = 0; return r; }
+  counts.ratelimited += 1;
+  streak.n += 1;
+  if (!stopping()) await sleep(r.waitMs); // every 429 is paced before the next request
   return r;
 }
 
@@ -140,15 +156,25 @@ async function purgeWithRetry(userId) {
 }
 
 // The confirm: the Disconnect's unlink write over the token the re-check saw, then its purge. Stamped
-// with the time of the write itself, never the run's start (RA-2). Returns 'confirmed' | 'skipped' (a
-// reconnect won) | 'failed' (unlinked; the erasure stays owed and the daily sessionTrim sweep finishes it).
+// with the time of the write itself, never the run's start (RA-2). Returns:
+//   'confirmed'   — unlinked and purged;
+//   'skipped'     — a reconnect won the compare-and-set: nothing written;
+//   'unlinkError' — the unlink write itself threw: nothing unlinked and nothing owed, the mark stays for
+//                   the next run (a recheckError, the architect at 4df7b53);
+//   'failed'      — unlinked, but the purge failed twice: the erasure stays owed and the daily sessionTrim
+//                   sweep finishes it (a purgeFailure).
 async function confirm(userId, blob) {
   const at = new Date();
-  const res = await User.updateOne(
-    { _id: userId, 'spotifyToken.blob': blob, spotifyRevocationSuspectedAt: { $ne: null } },
-    // MB-375: the one write that records "erased after Spotify refused access".
-    { $set: { ...spotifyUnlinkFields(at), spotifyRevocationErasedAt: at } },
-  );
+  let res;
+  try {
+    res = await User.updateOne(
+      { _id: userId, 'spotifyToken.blob': blob, spotifyRevocationSuspectedAt: { $ne: null } },
+      // MB-375: the one write that records "erased after Spotify refused access".
+      { $set: { ...spotifyUnlinkFields(at), spotifyRevocationErasedAt: at } },
+    );
+  } catch {
+    return 'unlinkError';
+  }
   if (res?.matchedCount !== 1) return 'skipped';
   try {
     await purgeWithRetry(userId);
@@ -178,7 +204,7 @@ async function runTokenHealth({ now = Date.now() } = {}) {
     counts.checked += 1;
     let r;
     try {
-      r = await recheck(user, counts, markedStreak);
+      r = await recheck(user, counts, markedStreak, { stopOnStreak: false });
     } catch {
       counts.recheckErrors += 1; // RA-7: our side failed mid-refresh; nothing was erased
       pending.push({ user, outcome: 'error' });
@@ -219,6 +245,8 @@ async function runTokenHealth({ now = Date.now() } = {}) {
       if (!ordinary) counts.forced += 1;
     } else if (result === 'failed') {
       counts.purgeFailures += 1;
+    } else if (result === 'unlinkError') {
+      counts.recheckErrors += 1;
     }
   }
 
@@ -237,7 +265,7 @@ async function runTokenHealth({ now = Date.now() } = {}) {
       counts.checked += 1;
       let r;
       try {
-        r = await recheck(user, counts, streak);
+        r = await recheck(user, counts, streak, { stopOnStreak: true });
       } catch {
         counts.recheckErrors += 1;
         continue;

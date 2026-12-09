@@ -164,6 +164,23 @@ describe('RA-3: a 429 is paced, never a reason to force', () => {
     expect(line).toMatch(/ ratelimited=5 /);
   });
 
+  // RA-10 (the resilience-auditor at 4df7b53): only the general pass stops on a streak. The marked phase
+  // re-checks every marked account, and every 429 there still waits for its (capped) Retry-After.
+  it('in the marked phase, every 429 after a streak of five still waits for Retry-After', async () => {
+    revocation._setRateLimitWait({ capMs: 40, jitterMs: 0 });
+    for (const rt of ['rt-m1', 'rt-m2', 'rt-m3', 'rt-m4']) {
+      await seed(rt, { markedDaysAgo: 1 }); // marked, not due: re-checked, never erased
+      script.set(rt, [{ status: 429, retryAfter: '1' }]);
+    }
+
+    const r = await revocation.runTokenHealth();
+
+    const calls = events.filter((x) => x.e.startsWith('refresh:'));
+    expect(calls.map((x) => x.e)).toEqual(['rt-m1', 'rt-m1', 'rt-m2', 'rt-m2', 'rt-m3', 'rt-m3', 'rt-m4', 'rt-m4'].map((rt) => `refresh:${rt}`));
+    for (let i = 1; i < calls.length; i += 1) expect(calls[i].t - calls[i - 1].t).toBeGreaterThanOrEqual(38);
+    expect(r).toMatchObject({ ratelimited: 8, confirmed: 0, forced: 0 });
+  });
+
   it('a past-bound mark answered 429 is retried once after Retry-After, then forced', async () => {
     revocation._setRateLimitWait({ capMs: 5, jitterMs: 0 });
     const gone = await seed('rt-gone', { markedDaysAgo: 4 });

@@ -287,6 +287,28 @@ it('a purge that fails once is retried inline and completes', async () => {
   expect((await userOf(u.userId)).spotifyErasurePendingAt).toBeNull();
 });
 
+// Architect 3 (at 4df7b53): an unlink write that throws unlinked nothing and owes nothing — a
+// recheckError, not a purge failure; the mark stays for the next run.
+it('an unlink write that throws counts recheckErrors, owes nothing, and keeps the mark', async () => {
+  const u = await seedUser({ markedDaysAgo: 3 });
+  behaviour.set(u.rt, 'grant');
+  const realUpdateOne = User.updateOne.bind(User);
+  jest.spyOn(User, 'updateOne').mockImplementation((filter, update, ...rest) => (
+    update?.$set && 'spotifyToken' in update.$set && update.$set.spotifyToken === null
+      ? Promise.reject(Object.assign(new Error('x'), { name: 'MongoNetworkError' }))
+      : realUpdateOne(filter, update, ...rest)
+  ));
+
+  const r = await revocation.runTokenHealth();
+
+  expect(r).toMatchObject({ confirmed: 0, recheckErrors: 1, purgeFailures: 0 });
+  const doc = await userOf(u.userId);
+  expect(doc.spotifyToken).not.toBeNull();
+  expect(doc.spotifyErasurePendingAt).toBeNull();
+  expect(doc.spotifyRevocationSuspectedAt).toBeInstanceOf(Date);
+  expect(await spotifyRowsOf(u.userId)).toEqual(HELD);
+});
+
 // RA-7: a re-check that errors on our side (the token write keeps failing) is a recheckError, never a
 // purge failure, and erases nothing.
 it('a re-check that errors on our side counts recheckErrors and erases nothing', async () => {
