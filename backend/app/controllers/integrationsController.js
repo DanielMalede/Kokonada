@@ -163,6 +163,7 @@ exports.spotifyCallback = async (req, res) => {
     user.musicProvider = 'spotify';
     user.setToken('spotifyToken', tokens);
     user.spotifyRevocationSuspectedAt = null; // a fresh grant: nothing left to suspect
+    user.spotifyRevocationErasedAt = null; // MB-373: the Profile notice ends with the new link
     // Record the GRANTED scopes so /status can tell the client whether Like/Export
     // will work. Log them so a missing-scope reconnect is diagnosable (audit #5).
     user.spotifyScopes = tokens.scope || '';
@@ -227,7 +228,10 @@ exports.spotifyStatus = (req, res) => {
   const connected = !!req.user.spotifyToken?.blob;
   const scopes    = req.user.spotifyScopes || '';
   const hasLibraryWrite = scopes.includes('user-library-modify');
-  res.json({ connected, hasLibraryWrite, canSave: hasLibraryWrite });
+  // MB-373: `erasedAfterRefusal` — the Spotify data was erased because Spotify refused access
+  // (a confirmed revocation, BE-053), as opposed to never connected or disconnected in the app.
+  const erasedAfterRefusal = !!req.user.spotifyRevocationErasedAt;
+  res.json({ connected, hasLibraryWrite, canSave: hasLibraryWrite, erasedAfterRefusal });
 };
 
 // The auth middleware loads req.user with the encrypted token blobs stripped

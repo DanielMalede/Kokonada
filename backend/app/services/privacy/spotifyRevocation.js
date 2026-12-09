@@ -73,7 +73,8 @@ async function recheck(user) {
 async function confirm(userId, blob, now) {
   const res = await User.updateOne(
     { _id: userId, 'spotifyToken.blob': blob, spotifyRevocationSuspectedAt: { $ne: null } },
-    { $set: spotifyUnlinkFields(new Date(now)) },
+    // MB-373: the one write that records "erased after Spotify refused access".
+    { $set: { ...spotifyUnlinkFields(new Date(now)), spotifyRevocationErasedAt: new Date(now) } },
   );
   if (res?.matchedCount !== 1) return 'skipped';
   try {

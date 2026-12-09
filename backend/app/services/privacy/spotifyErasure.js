@@ -46,6 +46,7 @@ function spotifyUnlinkFields(now = new Date()) {
     spotifySessionPlaylistId: null,
     spotifyErasurePendingAt: now,
     spotifyRevocationSuspectedAt: null,
+    spotifyRevocationErasedAt: null, // only a confirmed revocation sets it (spotifyRevocation.js)
   };
 }
 
