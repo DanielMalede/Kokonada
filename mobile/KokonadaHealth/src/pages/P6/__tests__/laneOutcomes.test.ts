@@ -132,9 +132,10 @@ describe('spotifyRow', () => {
     expect(row.actions).toEqual([]);
   });
 
-  it('the test build switch on: Connect when not linked, and Connect again beside Disconnect when linked', () => {
+  it('the test build switch on: Connect when not linked, and only Disconnect when linked', () => {
     expect(spotifyRow({ ...base, connectEnabled: true }).actions).toEqual(['connect']);
-    expect(spotifyRow({ ...base, connectEnabled: true, status: { ...base.status, spotifyConnected: true } }).actions).toEqual(['disconnect', 'connect']);
+    // Connected is the real state: Disconnect only. Connect is offered only while not connected (E2E #89).
+    expect(spotifyRow({ ...base, connectEnabled: true, status: { ...base.status, spotifyConnected: true } }).actions).toEqual(['disconnect']);
   });
 
   it('unreachable: Status unavailable and the needs-reach line, network actions hidden', () => {
