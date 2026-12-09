@@ -15,12 +15,43 @@ process.env.SPOTIFY_CLIENT_ID = 'sp_id';
 process.env.SPOTIFY_CLIENT_SECRET = 'sp_secret';
 
 jest.mock('axios');
+// A stateful Redis fake with real TTL semantics: `set(k, v, 'EX', s)` expires s seconds later on the
+// fake's own clock, which a test moves with `advance(ms)` (the app's and the driver's clocks are untouched).
+jest.mock('../app/config/redis', () => {
+  const store = new Map();
+  let skewMs = 0;
+  const now = () => Date.now() + skewMs;
+  const live = (k) => {
+    const e = store.get(k);
+    if (e && e.expiresAt != null && e.expiresAt <= now()) store.delete(k);
+    return store.get(k);
+  };
+  const fake = {
+    get: jest.fn(async (k) => live(k)?.value ?? null),
+    set: jest.fn(async (k, v, mode, ttl) => {
+      store.set(k, { value: String(v), expiresAt: mode === 'EX' ? now() + ttl * 1000 : null });
+      return 'OK';
+    }),
+    del: jest.fn(async (...keys) => keys.reduce((n, k) => n + (store.delete(k) ? 1 : 0), 0)),
+    ttl: jest.fn(async (k) => { const e = live(k); return e ? Math.ceil((e.expiresAt - now()) / 1000) : -2; }),
+  };
+  let enabled = true;
+  return {
+    getRedis: jest.fn(() => (enabled ? fake : null)),
+    __fake: fake,
+    __store: store,
+    __advance: (ms) => { skewMs += ms; },
+    __reset: () => { store.clear(); skewMs = 0; enabled = true; },
+    __disable: () => { enabled = false; },
+  };
+});
 
 const axios = require('axios');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 const User = require('../app/models/User');
 const spotify = require('../app/services/spotify');
+const redis = require('../app/config/redis');
 
 jest.setTimeout(120000);
 
@@ -36,6 +67,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await User.deleteMany({});
   axios.post.mockReset();
+  redis.__reset();
   jest.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => jest.restoreAllMocks());
@@ -120,5 +152,112 @@ describe('withFreshToken on a marked account', () => {
 
     await expect(spotify.withFreshToken(user, call)).resolves.toBe('ok');
     expect(call).toHaveBeenCalledWith('fresh-at');
+  });
+});
+
+// compliance-auditor C1 at d7b2f30 (Spotify: a refresh after invalid_grant "won't help"; Terms IV.2.4(b):
+// no excessive calls). A marked account's forced refresh that Spotify REFUSES is remembered for a
+// cooldown (MARKED_REFRESH_COOLDOWN_S, at least 15 min), and inside it getValidToken answers
+// reconnect_required without calling Spotify. Only a refusal is remembered, never a transient failure.
+// Without Redis it calls as before. The daily re-check (refreshStoredToken) ignores the cooldown.
+describe('C1: the forced refresh of a marked account is bounded by a cooldown after a refusal', () => {
+  const tokenCalls = () => axios.post.mock.calls.length;
+
+  it('is at least 15 minutes', () => {
+    expect(spotify.MARKED_REFRESH_COOLDOWN_S).toBeGreaterThanOrEqual(15 * 60);
+  });
+
+  it('N requests inside the cooldown make exactly one token-endpoint call, each answering reconnect_required', async () => {
+    const user = await linkedUser({ marked: true });
+    axios.post.mockRejectedValue(invalidGrant());
+
+    for (let i = 0; i < 5; i += 1) {
+      const fresh = await User.findById(user._id);
+      await expect(spotify.getValidToken(fresh)).rejects.toMatchObject({ code: 'reconnect_required' });
+    }
+    expect(tokenCalls()).toBe(1);
+    // C3: the first mark date never moves.
+    expect((await User.findById(user._id).lean()).spotifyRevocationSuspectedAt).toEqual(MARKED_AT);
+  });
+
+  it('after the cooldown, one more call', async () => {
+    const user = await linkedUser({ marked: true });
+    axios.post.mockRejectedValue(invalidGrant());
+    await expect(spotify.getValidToken(user)).rejects.toMatchObject({ code: 'reconnect_required' });
+
+    redis.__advance(spotify.MARKED_REFRESH_COOLDOWN_S * 1000 - 1000);
+    await expect(spotify.getValidToken(await User.findById(user._id))).rejects.toMatchObject({ code: 'reconnect_required' });
+    expect(tokenCalls()).toBe(1);
+
+    redis.__advance(2000);
+    await expect(spotify.getValidToken(await User.findById(user._id))).rejects.toMatchObject({ code: 'reconnect_required' });
+    expect(tokenCalls()).toBe(2);
+  });
+
+  it('a success clears the mark and the cooldown', async () => {
+    const user = await linkedUser({ marked: true });
+    axios.post.mockRejectedValueOnce(invalidGrant());
+    await expect(spotify.getValidToken(user)).rejects.toMatchObject({ code: 'reconnect_required' });
+    expect(redis.__store.size).toBe(1);
+
+    // The daily re-check (below) is what reaches Spotify inside the cooldown; here Spotify accepts.
+    axios.post.mockResolvedValueOnce(tokenAnswer('fresh-at', 'rt-2'));
+    redis.__advance(spotify.MARKED_REFRESH_COOLDOWN_S * 1000 + 1000);
+    await expect(spotify.getValidToken(await User.findById(user._id))).resolves.toBe('fresh-at');
+
+    expect((await User.findById(user._id).lean()).spotifyRevocationSuspectedAt).toBeNull();
+    expect(redis.__store.size).toBe(0);
+  });
+
+  it('a cooldown left by an earlier token never holds a new one (a reconnect, then a new mark)', async () => {
+    const user = await linkedUser({ marked: true });
+    axios.post.mockRejectedValueOnce(invalidGrant());
+    await expect(spotify.getValidToken(user)).rejects.toMatchObject({ code: 'reconnect_required' });
+    const relinked = await User.findById(user._id);
+    relinked.setToken('spotifyToken', { accessToken: 'new-at', refreshToken: 'rt-new', expiresAt: Date.now() + 3600e3 });
+    await relinked.save();
+
+    axios.post.mockResolvedValueOnce(tokenAnswer('fresh-at', 'rt-2'));
+    await expect(spotify.getValidToken(await User.findById(user._id))).resolves.toBe('fresh-at');
+    expect(tokenCalls()).toBe(2);
+  });
+
+  it('a transient failure is not remembered: the next request calls again', async () => {
+    const user = await linkedUser({ marked: true });
+    axios.post.mockRejectedValueOnce(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
+    await expect(spotify.getValidToken(user)).rejects.toThrow();
+    expect(redis.__store.size).toBe(0);
+
+    axios.post.mockRejectedValueOnce(invalidGrant());
+    await expect(spotify.getValidToken(await User.findById(user._id))).rejects.toMatchObject({ code: 'reconnect_required' });
+    expect(tokenCalls()).toBe(2);
+  });
+
+  it('the daily re-check (refreshStoredToken) still calls inside the cooldown', async () => {
+    const user = await linkedUser({ marked: true });
+    axios.post.mockRejectedValue(invalidGrant());
+    await expect(spotify.getValidToken(user)).rejects.toMatchObject({ code: 'reconnect_required' });
+
+    await expect(spotify.refreshStoredToken(await User.findById(user._id))).rejects.toMatchObject({ code: 'reconnect_required' });
+    expect(tokenCalls()).toBe(2);
+  });
+
+  it('without Redis it calls as before (fails open toward the check)', async () => {
+    redis.__disable();
+    const user = await linkedUser({ marked: true });
+    axios.post.mockRejectedValue(invalidGrant());
+    for (let i = 0; i < 3; i += 1) {
+      await expect(spotify.getValidToken(await User.findById(user._id))).rejects.toMatchObject({ code: 'reconnect_required' });
+    }
+    expect(tokenCalls()).toBe(3);
+  });
+
+  it('an unreadable Redis also calls as before, and a refusal there still throws', async () => {
+    const user = await linkedUser({ marked: true });
+    redis.__fake.get.mockRejectedValueOnce(new Error('redis down'));
+    redis.__fake.set.mockRejectedValueOnce(new Error('redis down'));
+    axios.post.mockRejectedValue(invalidGrant());
+    await expect(spotify.getValidToken(user)).rejects.toMatchObject({ code: 'reconnect_required' });
+    expect(tokenCalls()).toBe(1);
   });
 });

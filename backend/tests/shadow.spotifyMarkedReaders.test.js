@@ -29,9 +29,10 @@ const ALLOWED = Object.freeze({
     why: 'spotifyUsable: the one definition of "connected" (a token AND no mark), R1',
   },
   'services/spotify.js': {
-    counts: { blob: 7, getToken: 4 },
-    why: 'the token door: getValidToken forces a refresh for a marked account (R3); refreshStoredToken, '
-      + 'persistRefreshedToken and markRevocationSuspected are the compare-and-set writes and the re-check\'s refresh',
+    counts: { blob: 9, getToken: 4 },
+    why: 'the token door: getValidToken forces a refresh for a marked account (R3) and digests the refused '
+      + 'token for its cooldown (C1); refreshStoredToken, persistRefreshedToken and markRevocationSuspected '
+      + 'are the compare-and-set writes and the re-check\'s refresh',
   },
   'sockets/biometricHandler.js': {
     counts: { blob: 2, readDisc: 1, getBuffer: 1 },
