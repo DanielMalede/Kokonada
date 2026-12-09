@@ -17,7 +17,8 @@ const SECRET = 'TOP-SECRET-LEAK-CANARY';
 
 describe('A11 shadow — sessions DTO is a hard whitelist (no leak, fixed shape)', () => {
   // D-3 added derived, non-sensitive display fields: title, source, activityLabel.
-  const ALLOWED = ['activity', 'activityLabel', 'contextPrompt', 'createdAt', 'id', 'isFallback', 'moodKey', 'provider', 'skipCount', 'source', 'title', 'trackCount', 'tracks'];
+  // C-P8-1 widens it by exactly two: `erased` (a boolean) and `taps` (the row's own {x, y} points).
+  const ALLOWED = ['activity', 'activityLabel', 'contextPrompt', 'createdAt', 'erased', 'id', 'isFallback', 'moodKey', 'provider', 'skipCount', 'source', 'taps', 'title', 'trackCount', 'tracks'];
 
   function hostileSession(i) {
     return {
@@ -35,6 +36,7 @@ describe('A11 shadow — sessions DTO is a hard whitelist (no leak, fixed shape)
       targetBpm: 128,
       __proto__: { injected: SECRET },
       trackSummary: [{ id: 't1', title: 'A', artist: 'B', secretExtra: SECRET }],
+      emotionTaps: [{ x: 0.5, y: -0.5, _id: SECRET, label: SECRET }, { x: SECRET, y: 0 }, { x: 1e308 * 10, y: 0 }],
     };
   }
 
@@ -44,6 +46,9 @@ describe('A11 shadow — sessions DTO is a hard whitelist (no leak, fixed shape)
       expect(Object.keys(dto).sort()).toEqual(ALLOWED);
       // track summaries are re-projected to {id,title,artist} — no smuggled extras
       for (const t of dto.tracks) expect(Object.keys(t).sort()).toEqual(['artist', 'id', 'title']);
+      // taps are re-projected to finite {x, y} numbers — no smuggled extras, no hostile values
+      expect(dto.taps).toEqual([{ x: 0.5, y: -0.5 }]);
+      expect(dto.erased).toBe(false);
       const blob = JSON.stringify(dto);
       expect(blob).not.toContain(SECRET);
       expect(blob).not.toMatch(/heartRate|trackKeys|llmCacheKey|externalPlaylistId|targetBpm|isrc:/);
