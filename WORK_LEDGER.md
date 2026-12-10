@@ -108,7 +108,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - branch: `chore/ask-list-trim-v2`
 - paths: `.claude/settings.json`, `CLAUDE.md`, `TASKS.md`, `backend/tests/claudeSettings.policy.test.js`, `backend/tests/shadow.claudeSettings.policy.test.js`
 - resources: none
-- state: claimed
+- state: in-review · PR #369
 - started: 2026-12-10
 
 ### M06
