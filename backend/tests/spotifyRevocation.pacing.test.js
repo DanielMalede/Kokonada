@@ -135,7 +135,9 @@ describe('RA-3: a 429 is paced, never a reason to force', () => {
 
     const calls = events.filter((x) => x.e === 'refresh:rt-a');
     expect(calls).toHaveLength(2);
-    expect(calls[1].t - calls[0].t).toBeGreaterThanOrEqual(1000);
+    // A 1000 ms timer is scheduled from the event loop's cached clock (uv_now), which can trail
+    // Date.now() at the call by up to 1 ms, so the wall-clock gap may read 999 (CI run 48396988781).
+    expect(calls[1].t - calls[0].t).toBeGreaterThanOrEqual(1000 - 1);
     expect(r).toMatchObject({ alive: 1, ratelimited: 1, transient: 0 });
   });
 

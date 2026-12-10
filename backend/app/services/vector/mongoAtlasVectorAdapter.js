@@ -24,6 +24,12 @@ function rawCosineFromAtlasScore(s) { return 2 * Number(s) - 1; }
 let _warnedVectorSearch = false;
 function _resetWarnings() { _warnedVectorSearch = false; }
 
+// BE-381: a server-side cap on every $vectorSearch. Discovery abandons a query that misses its
+// budget (it cannot cancel it), so without a cap the abandoned aggregate keeps a pool connection
+// until Atlas answers. 10 s = discovery's longest retry budget (8 s ceiling) plus 2 s margin, so the
+// cap never cuts off a query the retry is still waiting for.
+const VECTOR_QUERY_MAX_TIME_MS = 10000;
+
 const isVector = (v) => Array.isArray(v) && v.length > 0;
 
 async function upsertMany(docs = []) {
@@ -93,7 +99,7 @@ async function queryNear(vector, { k = 50, filter = {}, version } = {}) {
         },
       },
       { $project: { recordingKey: 1, canonicalKey: 1, score: { $meta: 'vectorSearchScore' } } },
-    ]);
+    ], { maxTimeMS: VECTOR_QUERY_MAX_TIME_MS });
     return rows.map(r => ({ recordingKey: r.recordingKey, canonicalKey: r.canonicalKey, score: rawCosineFromAtlasScore(r.score) }));
   } catch (e) {
     // $vectorSearch unavailable (local Mongo, jest) or index missing → enhancement off.

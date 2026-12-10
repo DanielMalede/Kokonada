@@ -7,7 +7,7 @@ const idfStats = require('../vector/idfStats');
 const trackCatalogRepo = require('../../repositories/trackCatalogRepo');
 const audioFeatureRepo = require('../../repositories/audioFeatureRepo');
 const { buildTargetVector } = require('./targetVector');
-const { withVectorBudget } = require('./withVectorBudget');
+const { withVectorBudget, withVectorBudgetTimed, firstNonEmpty } = require('./withVectorBudget');
 const { withinBand } = require('../selection/biosonicBand');
 const { featuresOf } = require('../features/featureProvider');
 const mmr = require('../selection/mmr');
@@ -41,6 +41,41 @@ function minCosineDefault(d = 0.3) {
   if (raw === undefined || String(raw).trim() === '') return d;
   const n = Number(raw);
   return Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : d;
+}
+
+// BE-381: a COLD first $vectorSearch can miss DISCOVERY_QUERY_BUDGET_MS (prod 2026-12-09: 2502 ms,
+// indexReady=false, then the same request 2.5 h later answered in 1.8 s). Since OPS-587 the taste
+// library is empty, so vector discovery is the ONLY candidate source and one missed budget means no
+// playlist. A TIMEOUT (not an empty result, not a rejection) is retried once with a longer budget,
+// and the abandoned first query keeps racing it (first non-empty answer wins), so a first answer at
+// 2.6 s is used, not thrown away. The retry's own worst case is 2500 + 8000 ms of discovery, but it
+// SHARES the generation's 18 s AI budget (GENERATION_AI_BUDGET_MS) with the LLM call that runs
+// before it (geminiEngine: 5 s per attempt, up to 3 retries on 429). So the margin is real only when
+// the LLM answers first time (~5 s + 10.5 s < 18 s); one 429 retry plus a cold double miss can pass
+// 18 s, and then the generation falls to gen_budget / the deterministic fallback, as it did before
+// this retry existed (never worse). 0 = retry off.
+const RETRY_BUDGET_DEFAULT_MS = 6000;
+const RETRY_BUDGET_MAX_MS = 8000;
+function retryBudgetMs(env = process.env) {
+  const raw = env.DISCOVERY_QUERY_RETRY_BUDGET_MS;
+  if (raw === undefined || String(raw).trim() === '') return RETRY_BUDGET_DEFAULT_MS;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return RETRY_BUDGET_DEFAULT_MS;
+  return Math.min(RETRY_BUDGET_MAX_MS, Math.max(0, n));
+}
+
+// DISCOVERY_QUERY_BUDGET_MS clamp (BE-381 RA-8, same footgun class as the retry budget): num() alone
+// turned a blank value into 0 and a value above 2^31-1 into a 1 ms timer, so EVERY first query timed
+// out. Blank, garbage, < 1 (a sub-millisecond budget is a typo, not a choice) -> the default 2500;
+// otherwise capped at 8000, the retry ceiling (a first budget above it would make the retry moot).
+const QUERY_BUDGET_DEFAULT_MS = 2500;
+const QUERY_BUDGET_MAX_MS = 8000;
+function queryBudgetMs(env = process.env) {
+  const raw = env.DISCOVERY_QUERY_BUDGET_MS;
+  if (raw === undefined || String(raw).trim() === '') return QUERY_BUDGET_DEFAULT_MS;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return QUERY_BUDGET_DEFAULT_MS;
+  return Math.min(QUERY_BUDGET_MAX_MS, n);
 }
 
 // Band-aware only fires when the flag is ON at call time AND the targets object carries
@@ -102,7 +137,7 @@ async function find(opts = {}) {
     // un-relaxable biosonic band (withinBand) + MMR + exclude-library are the real quality gates.
     // Lowered 0.5 → 0.3 purely to remove a stale genre-era floor; band-aware carries mood.
     minCosine = minCosineDefault(),
-    budgetMs = num(process.env.DISCOVERY_QUERY_BUDGET_MS, 2500),
+    budgetMs = queryBudgetMs(),
   } = opts || {};
   const t0 = Date.now();
   // Band-aware post-filter: when ON, over-fetch more (the band drops candidates) and align
@@ -114,9 +149,10 @@ async function find(opts = {}) {
   // bandKept = in-band survivors (band-aware path); -1 when the band filter did not run.
   // NAMED bandKept (not banded) so it never conflates with the pipeline's [selection.v2]
   // banded= (pool tracks passing the band) — two different numbers on two different lines.
+  let retried = 0; // 1 once the cold-start retry ran (BE-381); a count, never user data
   const emit = (candidates, hits, kept, bandKept = -1) => {
     try {
-      console.log(`[discovery] candidates=${candidates?.length ?? 0} hits=${hits?.length ?? 0} kept=${kept?.length ?? 0} bandKept=${bandKept} latencyMs=${Date.now() - t0} indexReady=${(hits?.length ?? 0) > 0}`);
+      console.log(`[discovery] candidates=${candidates?.length ?? 0} hits=${hits?.length ?? 0} kept=${kept?.length ?? 0} bandKept=${bandKept} latencyMs=${Date.now() - t0} indexReady=${(hits?.length ?? 0) > 0} retried=${retried}`);
     } catch { /* metric must never affect delivery */ }
   };
   try {
@@ -138,9 +174,20 @@ async function find(opts = {}) {
     // v2 abstains (null) on a target with no evidence at all. Searching with a zero/absent
     // vector would rank the corpus arbitrarily rather than not at all.
     if (!Array.isArray(target) || !target.length) { emit([], [], []); return []; }
-    const hits = await withVectorBudget(
-      vectorIndex.queryNear(target, { k: Math.max(1, k * effOverfetch), version }), budgetMs, []
-    );
+    const queryOpts = { k: Math.max(1, k * effOverfetch), version };
+    const firstP = Promise.resolve(vectorIndex.queryNear(target, queryOpts));
+    let { value: hits, timedOut } = await withVectorBudgetTimed(firstP, budgetMs, []);
+    if (timedOut) {
+      const retryMs = retryBudgetMs();
+      if (retryMs > 0) {
+        retried = 1;
+        // The abandoned first query is still in flight (it cannot be cancelled; the adapter caps it
+        // with maxTimeMS). Race it against the retry under the retry budget: the first NON-EMPTY
+        // answer wins, so a late first answer is used and an empty/failed retry cannot beat it.
+        const retryP = Promise.resolve(vectorIndex.queryNear(target, queryOpts));
+        ({ value: hits } = await withVectorBudgetTimed(firstNonEmpty([firstP, retryP], []), retryMs, []));
+      }
+    }
     // Threshold + exclude familiar (by canonicalKey).
     const kept = (hits || []).filter(h =>
       h && num(h.score, 0) >= minCosine && !excludeCanonicalKeys.has(h.canonicalKey));
@@ -188,4 +235,4 @@ async function find(opts = {}) {
   }
 }
 
-module.exports = { find, _scoreTotal };
+module.exports = { find, _scoreTotal, _retryBudgetMs: retryBudgetMs, _queryBudgetMs: queryBudgetMs };
