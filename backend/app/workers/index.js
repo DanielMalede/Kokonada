@@ -3,6 +3,7 @@
 const { Worker } = require('bullmq');
 const { QUEUES, QUEUE_NAMES } = require('../queues/definitions');
 const { createConnection } = require('../config/redis');
+const vectorIndex = require('../services/vector/vectorIndex');
 
 // Processor registry — grown phase by phase (embeddings and state-vector
 // recompute land later). Injectable so tests and the worker entrypoint can
@@ -68,6 +69,7 @@ function startInProcessWorkers({
   logger = console,
   enabled = process.env.RUN_WORKERS_IN_PROCESS === 'true',
   start = startWorkers,
+  warmup = () => vectorIndex.warmUp(),
 } = {}) {
   if (!enabled) return [];
   if (!process.env.REDIS_URL) {
@@ -77,6 +79,11 @@ function startInProcessWorkers({
   const workers = start();
   attachWorkerHandlers(workers, logger);
   logger.log(`[worker] in-process mode: consuming ${workers.length} queue(s): ${Object.values(QUEUES).join(', ')}`);
+  // BE-381: warm the vector index once at boot so the first user's generation is not the cold query.
+  // Fire-and-forget, read-only, no user data; skippable with DISCOVERY_WARMUP_DISABLED=true.
+  if (process.env.DISCOVERY_WARMUP_DISABLED !== 'true') {
+    try { Promise.resolve(warmup()).catch(() => {}); } catch { /* never blocks or fails boot */ }
+  }
   return workers;
 }
 
