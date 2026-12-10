@@ -14,7 +14,8 @@
 // The owner's rulings of 2026-11-22 and 2026-12-10 (own:ask-list-trim, #301 and #369): his
 // user-level settings allow `Bash` and `PowerShell`, and an ask beats any allow, so the ask list
 // holds the security stops only: the `git diff` reads outside the repository, `gh gist|secret|
-// release|repo`, and the write forms of `gh api` (`-X`, `--method`, `-f`, `-F`, `--field`,
+// release|repo`, the account-level and code-running verbs `gh auth|extension|alias|ssh-key|gpg-key|
+// variable|codespace` (OPS-704), and the write forms of `gh api` (`-X`, `--method`, `-f`, `-F`, `--field`,
 // `--raw-field`, `--input`, `-i`, `graphql`). The routine commands no longer ask: `gh pr create|
 // comment|edit|review|close`, a read of `gh api`, and every force delete of a local branch
 // (`git branch -D`, `-d -f`, `-d --force`, `--delete --force`) — a local branch is not a security
@@ -626,6 +627,17 @@ describe('OPS-171 settings policy — exfiltration and destructive commands are 
     'gh secret set X',
     'gh release create v1 x',
     'gh repo delete x',
+    // OPS-704 (#369): the token, third-party code, an alias that hides an api write, account keys,
+    // repository variables and codespaces (account-level machines that carry the user's secrets).
+    'gh auth token',
+    'gh auth login --with-token',
+    'gh auth setup-git',
+    'gh extension install o/gh-x',
+    'gh alias set x "api -X POST repos/o/r/issues"',
+    'gh ssh-key add k.pub',
+    'gh gpg-key add k.asc',
+    'gh variable set X --body y',
+    'gh codespace ssh',
     // The write forms of `gh api`, spaced and glued, before and after the endpoint (2026-11-22).
     'gh api repos/DanielMalede/Kokonada/issues -f title=x',
     'gh api -f title=x repos/o/r/issues',
@@ -673,6 +685,12 @@ describe('OPS-171 settings policy — exfiltration and destructive commands are 
     'gh pr review 1 --approve',
     'gh pr close 1',
     'gh pr close 1 --delete-branch',
+    // OPS-704 (#369): repository work that is not a security stop stays unprompted.
+    'gh workflow run ci.yml',
+    'gh run rerun 1',
+    'gh cache delete x',
+    'gh issue create --title x',
+    'gh label create x',
     'git branch -D x',
     'git -C /x branch -D y',
     'git -c a=b branch -D y',
@@ -725,6 +743,8 @@ describe('OPS-171 settings policy — exfiltration and destructive commands are 
     'git diff /*', 'git *diff /*', 'git diff * /*', 'git *diff * /*',
     'git diff ~*', 'git *diff ~*', 'git diff * ~*', 'git *diff * ~*',
     'gh gist *', 'gh secret *', 'gh release *', 'gh repo *',
+    // The owner's ruling of 2026-12-10 (#369, OPS-704): the account-level and code-running gh verbs.
+    'gh auth *', 'gh extension *', 'gh alias *', 'gh ssh-key *', 'gh gpg-key *', 'gh variable *', 'gh codespace *',
     'gh api -X*', 'gh api * -X*', 'gh api --method*', 'gh api * --method*',
     'gh api -f*', 'gh api * -f*', 'gh api -F*', 'gh api * -F*',
     'gh api --field*', 'gh api * --field*', 'gh api --raw-field*', 'gh api * --raw-field*',

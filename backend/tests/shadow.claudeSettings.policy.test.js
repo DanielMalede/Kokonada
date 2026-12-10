@@ -16,7 +16,8 @@
 // either — his user-level settings allow `Bash` and `PowerShell`, and an ask beats any allow — so
 // from this file alone `git branch -D` prompts, under both readings, and in Bash a force option
 // after the allowed `git branch -d` is allowed. `gh pr create|comment|edit|review|close` and a read
-// of `gh api` prompt the same way; every write form of `gh api` and `gh gist|secret|release|repo` ask.
+// of `gh api` prompt the same way; every write form of `gh api` and `gh gist|secret|release|repo` ask,
+// and so do `gh auth|extension|alias|ssh-key|gpg-key|variable|codespace` (OPS-704).
 // A model only: the runtime's own reading is settled by the `claude -p --setting-sources ""
 // --settings` capture named in the audit (RA-1), never by this file. This model and the one in
 // `backend/tests/claudeSettings.policy.test.js` differ on one rule (RA-6): there a trailing ` *`
@@ -247,6 +248,9 @@ describe('shadow: the flows the policy test does not pin (green at 1f88913; red 
   for (const cmd of [
     'gh pr close 270',
     'gh pr close 270 --delete-branch',
+    'gh workflow run ci.yml',
+    'gh run cancel 1',
+    'gh issue comment 1 --body x',
     'git branch -D x',
     'git -C /x branch --delete --force y',
     'gh pr comment 270 --body-file x',
@@ -280,6 +284,13 @@ describe('shadow: the flows the policy test does not pin (green at 1f88913; red 
     'gh repo delete o/r',
     'gh release create v1 x',
     'gh gist create x',
+    'gh auth token',
+    'gh extension install o/gh-x',
+    'gh alias set x "api -X POST repos/o/r/issues"',
+    'gh ssh-key add k.pub',
+    'gh gpg-key add k.asc',
+    'gh variable set X --body y',
+    'gh codespace ssh',
     'git diff /dev/null backend/.env',
     'git diff -M --text a b',
     'git diff ~/x y',
