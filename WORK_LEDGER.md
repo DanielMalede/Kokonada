@@ -106,7 +106,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:ask-list-trim` (own)
 - title: Trim the .claude/settings.json ask list: no prompt on gh pr create/comment/edit/review/close, git branch -D (forced delete) or read-only gh api; gh secret, gh api writes and graphql, gh repo, gh release, gh gist and the git diff /dev/null guards keep asking (owner ruling 2026-12-10)
 - branch: `chore/ask-list-trim-v2`
-- paths: `.claude/settings.json`, `CLAUDE.md`, `TASKS.md`, `backend/tests/claudeSettings.policy.test.js`, `backend/tests/shadow.claudeSettings.policy.test.js`
+- paths: `.claude/settings.json`, `CLAUDE.md`, `TASKS.md`, `backend/tests/claudeSettings.policy.test.js`, `backend/tests/shadow.claudeSettings.policy.test.js`, `backend/tests/shadow.askListSpellings.test.js`
 - resources: none
 - state: in-review · PR #369
 - started: 2026-12-10
