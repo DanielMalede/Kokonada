@@ -7,7 +7,13 @@
 //    `gh -R o/r secret set X`), so a `gh <verb> *` entry never sees it. `gh -*` asks on every gh
 //    command that starts with a flag; `gh --version` and `gh --help` prompting is accepted.
 //  - RA-3: `git credential fill` prints the credential `gh auth git-credential` prints, with or
-//    without a leading `-C <dir>` or `-c <k>=<v>`.
+//    without a leading `-C <dir>` or `-c <k>=<v>`. The entries name the actions, never the bare word:
+//    `git credential*` is anchored at the start, `git *credential fill|approve|reject` and the helpers'
+//    `git *credential-manager|store|cache get|store|erase` reach past a leading option. A starred entry
+//    reads free text too, so a bare `git *credential*` would stop every commit whose message names a
+//    credential, which this repository writes often; the helper forms carry their action for the same
+//    reason, since a helper's name alone can sit in a message. Each has a twin without the trailing
+//    `*`, for the strict reading.
 // What the ask list still does not see — a wrapper (`bash -c`, `env gh`, `gh.exe`, PowerShell `& gh`)
 // or a quoted verb (`gh 'auth' token`) — is OPS-706; how the runtime reads a mid-string `*` is OPS-707.
 // `gh auth status` asks on `-t` alone or first in a cluster (`-t`, `-th`, `-ta`), on `-at`, and on
@@ -140,6 +146,17 @@ describe('RA-3 · git credential asks, with or without a leading -C or -c', () =
     'git -C /x credential fill',
     'git -c x=y credential fill',
     'git credential-manager get',
+    'git -C /x credential approve',
+    'git -c a=b credential reject',
+    'git -C /x credential-manager get',
+    'git -C /x credential-manager store',
+    'git -C /x credential-manager erase',
+    'git -C /x credential-store get',
+    'git -c a=b credential-store store',
+    'git -C /x credential-store erase',
+    'git -C /x credential-cache get',
+    'git -C /x credential-cache store',
+    'git -C /x credential-cache erase',
   ];
   for (const tool of TOOLS) {
     for (const [name, strict] of READINGS) {
@@ -158,6 +175,10 @@ describe('RA-3 · git credential asks, with or without a leading -C or -c', () =
     'git diff --stat origin/main...HEAD',
     'git log --oneline -5',
     'git worktree list',
+    // A commit or a search that names a credential in free text is not the action (2026-12-10).
+    'git commit -m "fix: rotate the Spotify credential on refusal"',
+    'git -C /x commit -m "credentials doc"',
+    'git log --grep credential',
   ];
   for (const tool of TOOLS) {
     for (const [name, strict] of READINGS) {

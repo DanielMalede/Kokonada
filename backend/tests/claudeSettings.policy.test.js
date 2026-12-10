@@ -15,8 +15,8 @@
 // user-level settings allow `Bash` and `PowerShell`, and an ask beats any allow, so the ask list
 // holds the security stops only: the `git diff` reads outside the repository, `gh gist|secret|
 // release|repo`, the account-level and code-running verbs `gh extension|alias|ssh-key|gpg-key|
-// variable|codespace` (OPS-704), any gh command that starts with a flag (`gh -*`, RA-2), `git
-// credential` (RA-3), the `gh auth` actions that print, store, move or change a credential
+// variable|codespace` (OPS-704), any gh command that starts with a flag (`gh -*`, RA-2), the `git
+// credential` actions and helpers, never the bare word a commit message carries (RA-3), the `gh auth` actions that print, store, move or change a credential
 // (`token|login|logout|refresh|setup-git|switch|git-credential`, and `status` with `-t` alone or
 // first in a cluster, `-at` or `--show-token`; a bare `gh auth status`, which /merge runs, does not ask: OPS-705), and the write forms of `gh api` (`-X`, `--method`, `-f`, `-F`, `--field`,
 // `--raw-field`, `--input`, `-i`, `graphql`). The routine commands no longer ask: `gh pr create|
@@ -786,7 +786,20 @@ describe('OPS-171 settings policy — exfiltration and destructive commands are 
     'gh auth status*-at*', 'gh auth status*-at',
     // RA-2 (#369): a gh flag before the subcommand's name; RA-3: git credential, any leading option.
     'gh -*',
-    'git credential*', 'git *credential*',
+    // The actions only, never the bare word, which commit messages carry (shadow.askListSpellings.test.js).
+    'git credential*',
+    'git *credential fill*', 'git *credential fill',
+    'git *credential approve*', 'git *credential approve',
+    'git *credential reject*', 'git *credential reject',
+    'git *credential-manager get*', 'git *credential-manager get',
+    'git *credential-manager store*', 'git *credential-manager store',
+    'git *credential-manager erase*', 'git *credential-manager erase',
+    'git *credential-store get*', 'git *credential-store get',
+    'git *credential-store store*', 'git *credential-store store',
+    'git *credential-store erase*', 'git *credential-store erase',
+    'git *credential-cache get*', 'git *credential-cache get',
+    'git *credential-cache store*', 'git *credential-cache store',
+    'git *credential-cache erase*', 'git *credential-cache erase',
     'gh extension *', 'gh alias *', 'gh ssh-key *', 'gh gpg-key *', 'gh variable *', 'gh codespace *',
     'gh api -X*', 'gh api * -X*', 'gh api --method*', 'gh api * --method*',
     'gh api -f*', 'gh api * -f*', 'gh api -F*', 'gh api * -F*',
