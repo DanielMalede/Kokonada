@@ -43,8 +43,10 @@ describe('spotifyTokenHealth.worker', () => {
 describe('the schedule (backend/app/index.js)', () => {
   const src = fs.readFileSync(path.join(__dirname, '../app/index.js'), 'utf8');
 
-  it('registers the repeatable at SPOTIFY_TOKEN_HEALTH_CRON, default 03:15 daily, with an empty payload', () => {
-    expect(src).toMatch(/scheduleRepeatable\(\s*QUEUES\.SPOTIFY_TOKEN_HEALTH,\s*process\.env\.SPOTIFY_TOKEN_HEALTH_CRON \|\| '15 3 \* \* \*',\s*\{\}\s*\)/);
+  // BE-373: the pattern goes through tokenHealthCron (default 03:15 daily; less than daily falls back).
+  it('registers the repeatable at SPOTIFY_TOKEN_HEALTH_CRON through the daily guard, with an empty payload', () => {
+    expect(src).toMatch(/scheduleRepeatable\(\s*QUEUES\.SPOTIFY_TOKEN_HEALTH,\s*tokenHealthCron\(process\.env\.SPOTIFY_TOKEN_HEALTH_CRON\),\s*\{\}\s*\)/);
+    expect(src).toMatch(/const \{ tokenHealthCron \} = require\('\.\/workers\/spotifyTokenHealth\.worker'\)/);
   });
 
   it('registers it inside the in-process worker block, like sessionTrim', () => {
@@ -65,6 +67,7 @@ describe('the settings are documented in backend/.env.example (names and default
     ['SPOTIFY_REVOCATION_HOLD_MAX_DAYS', '3'],
     ['SPOTIFY_REVOCATION_BREAKER_MIN', '3'],
     ['SPOTIFY_REVOCATION_BREAKER_RATIO', '0.10'],
+    ['SPOTIFY_REVOCATION_MARKED_WAIT_MINUTES', '45'],
   ])('%s=%s', (name, value) => {
     expect(example.split(/\r?\n/)).toContain(`${name}=${value}`);
   });

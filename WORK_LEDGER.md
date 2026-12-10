@@ -76,13 +76,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M02
-- task: `own:arch011-halt-reissue` (own)
-- title: ARCH-011 records: re-issue CMP-021, CMP-038, CMP-046 and CMP-138 on merged fixes and recorded evidence; correct the 2026-12-08 Spotify effective-date lines in CMP-018 and CMP-008 (Terms V11 and Policy effective 2027-01-07); INDEX HALT table cross-references; owed TASKS rows
-- branch: `docs/arch011-halt-reissue`
-- paths: `docs/design-v2/registry/CMP-008.md`, `docs/design-v2/registry/CMP-018.md`, `docs/design-v2/registry/CMP-021.md`, `docs/design-v2/registry/CMP-022.md`, `docs/design-v2/registry/CMP-038.md`, `docs/design-v2/registry/CMP-046.md`, `docs/design-v2/registry/CMP-138.md`, `docs/design-v2/registry/INDEX.md`, `TASKS.md`
+- task: `own:spotify-revocation-hardening` (own)
+- title: Spotify revocation hardening: Sentry alerts on breaker/forced/graceExceeded/config=clamped (OPS-703), daily token-health cron floor (BE-373), callback catch log reduced (BE-375), general-pass resume cursor (BE-376), marked-phase wait budget (BE-378)
+- branch: `fix/spotify-revocation-hardening`
+- paths: `backend/app/services/privacy/spotifyRevocation.js`, `backend/app/workers/spotifyTokenHealth.worker.js`, `backend/app/index.js`, `backend/app/controllers/integrationsController.js`, `backend/app/config/sentry.js`, `backend/.env.example`, `backend/tests/spotifyRevocation*.test.js`, `backend/tests/spotifyTokenHealth*.test.js`, `backend/tests/spotifyCallbackLog*.test.js`, `backend/tests/integrationsController.test.js`, `TASKS.md`, `backend/app/worker.js`, `backend/tests/workerSentryInit*.test.js`
 - resources: none
-- state: in-review · PR #360
-- started: 2026-12-08
+- state: in-review · PR #366
+- started: 2026-12-09
 
 ### M03
 - task: `own:rn-text-rtl-wrap` (own)
