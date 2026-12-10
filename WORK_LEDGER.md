@@ -103,13 +103,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M05
-- task: `own:be-vector-discovery-timeout` (own)
-- title: fix: vector discovery retries a timed-out cold $vectorSearch within the generation budget and warms the index at boot (BE-381)
-- branch: `fix/be-vector-discovery-timeout`
-- paths: `backend/app/services/discovery/discoveryVectorService.js`, `backend/app/services/discovery/withVectorBudget.js`, `backend/app/services/vector/vectorIndex.js`, `backend/app/services/vector/mongoAtlasVectorAdapter.js`, `backend/app/workers/index.js`, `backend/tests/discoveryVectorTimeoutRetry.test.js`, `backend/tests/discoveryVectorService.test.js`, `backend/tests/withVectorBudget.test.js`, `backend/tests/mongoAtlasVectorAdapter.test.js`, `backend/tests/inProcessWorkers.test.js`, `TASKS.md`, `backend/tests/shadow.be381RetryBudget.test.js`, `backend/tests/spotifyRevocation.pacing.test.js`
+- task: `own:ask-list-trim` (own)
+- title: Trim the .claude/settings.json ask list: no prompt on gh pr create/comment/edit/review/close, git branch -D (forced delete) or read-only gh api; gh secret, gh api writes and graphql, gh repo, gh release, gh gist and the git diff /dev/null guards keep asking (owner ruling 2026-12-10)
+- branch: `chore/ask-list-trim-v2`
+- paths: `.claude/settings.json`, `CLAUDE.md`, `TASKS.md`, `backend/tests/claudeSettings.policy.test.js`, `backend/tests/shadow.claudeSettings.policy.test.js`, `backend/tests/shadow.askListSpellings.test.js`
 - resources: none
-- state: in-review · PR #367
-- started: 2026-12-09
+- state: in-review · PR #369
+- started: 2026-12-10
 
 ### M06
 - task: `own:c-p2-2-c-p4-1-playlist-wire` (own)

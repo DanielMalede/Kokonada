@@ -10,8 +10,15 @@
 // Green pins: attribution is the empty string, the whole DEC-145 list, no `*` as a `-c`/`-C` value,
 // no wrapper, file reader or uploader among the allows, an Edit twin for every Read deny, and the
 // flow strings of CLAUDE.md step 3 (sentinel.md § FILING), /ship, /merge and its § Checks.
-// `git branch -D x` expects `ask`, not `deny`: the custodian's CU270-02 on #270 moved the force
-// delete to the ask tier so that CLAUDE.md step 5's cleanup (`git branch -d`) stays possible.
+// `git branch -D x` is never `deny`: the custodian's CU270-02 on #270 kept the force delete out of
+// the deny tier so that CLAUDE.md § Every task step 5's cleanup stays possible. Since the owner's
+// rulings of 2026-11-22 and 2026-12-10 (own:ask-list-trim, #301 and #369) no force delete asks
+// either — his user-level settings allow `Bash` and `PowerShell`, and an ask beats any allow — so
+// from this file alone `git branch -D` prompts, under both readings, and in Bash a force option
+// after the allowed `git branch -d` is allowed. `gh pr create|comment|edit|review|close` and a read
+// of `gh api` prompt the same way; every write form of `gh api` and `gh gist|secret|release|repo` ask,
+// and so do `gh extension|alias|ssh-key|gpg-key|variable|codespace` (OPS-704) and the credential
+// actions of `gh auth` (OPS-705); a bare `gh auth status` prompts, as /merge runs it.
 // A model only: the runtime's own reading is settled by the `claude -p --setting-sources ""
 // --settings` capture named in the audit (RA-1), never by this file. This model and the one in
 // `backend/tests/claudeSettings.policy.test.js` differ on one rule (RA-6): there a trailing ` *`
@@ -80,8 +87,19 @@ describe('shadow: denies that must not depend on `*` matching nothing (RED at 1f
     }
   }
   for (const tool of ['Bash', 'PowerShell']) {
-    it(`${tool}: asks under the strict reading (CU270-02): git branch -D x`, () => {
-      expect(decide('git branch -D x', tool, true)).toBe('ask');
+    it(`${tool}: prompts under both readings, never allowed or denied: git branch -D x`, () => {
+      expect(decide('git branch -D x', tool, true)).toBe('prompt');
+      expect(decide('git branch -D x', tool, false)).toBe('prompt');
+    });
+  }
+  // The owner's ruling of 2026-12-10 (#369): a force form under the allowed `Bash(git branch -d *)`
+  // no longer asks; it is allowed under both readings in Bash, and never denied in either shell.
+  for (const cmd of ['git branch -d -f x', 'git branch -d x -f', 'git branch -d --force x', 'git branch -d -D x']) {
+    it(`Bash: allowed under both readings, never denied: ${cmd}`, () => {
+      expect(decide(cmd, 'Bash', true)).toBe('allow');
+      expect(decide(cmd, 'Bash', false)).toBe('allow');
+      expect(decide(cmd, 'PowerShell', true)).not.toBe('deny');
+      expect(decide(cmd, 'PowerShell', true)).not.toBe('ask');
     });
   }
   // Green already: text stands between `git ` and the token, so no empty `*` is needed.
@@ -139,9 +157,10 @@ describe('shadow: allowed commands with an escape hatch (RED at 1f88913)', () =>
 describe('shadow: structure pins the policy test leaves loose', () => {
   const shell = [...specs(allow, 'Bash'), ...specs(allow, 'PowerShell')];
 
-  it('attribution.commit and attribution.pr are the empty string (CLAUDE.md § Working rules)', () => {
+  it('attribution.commit and attribution.pr are the empty string, sessionUrl false (CLAUDE.md § Working rules)', () => {
     expect(SETTINGS.attribution.commit).toBe('');
     expect(SETTINGS.attribution.pr).toBe('');
+    expect(SETTINGS.attribution.sessionUrl).toBe(false);
   });
 
   it('every DEC-145 rule (docs/design-v2/decisions/DEC-145.md:63) is denied for Bash and PowerShell', () => {
@@ -228,14 +247,82 @@ describe('shadow: the flows the policy test does not pin (green at 1f88913; red 
   }
 
   for (const cmd of [
+    'gh pr close 270',
+    'gh pr close 270 --delete-branch',
+    'gh auth status',
+    'gh auth status --hostname github.com',
+    'gh workflow run ci.yml',
+    'gh run cancel 1',
+    'gh issue comment 1 --body x',
+    'git branch -D x',
+    'git -C /x branch --delete --force y',
     'gh pr comment 270 --body-file x',
     'gh pr edit 270 --body-file x',
     'gh pr create --fill',
-    'gh pr close 270',
     'gh pr review 270 --approve',
+    `gh api "repos/{owner}/{repo}/commits/\$H/check-runs?per_page=100" --jq '.check_runs[].conclusion'`,
+    'gh api repos/o/r/pulls/1',
   ]) {
-    it(`asks: never unprompted, never hard-denied: ${cmd}`, () => {
-      expect(decide(cmd)).toBe('ask');
-    });
+    for (const tool of ['Bash', 'PowerShell']) {
+      it(`${tool}: no longer asks, and prompts under both readings: ${cmd}`, () => {
+        expect(decide(cmd, tool)).toBe('prompt');
+        expect(decide(cmd, tool, true)).toBe('prompt');
+      });
+    }
+  }
+
+  for (const cmd of [
+    'gh api repos/o/r/issues -f title=x',
+    'gh api -X DELETE repos/o/r/rulesets/1',
+    'gh api repos/o/r/issues -XPOST',
+    'gh api --method=PUT repos/o/r/x',
+    'gh api repos/o/r/issues -F n=1',
+    'gh api repos/o/r/issues --field title=x',
+    'gh api --raw-field title=x repos/o/r/issues',
+    'gh api repos/o/r/issues --input body.json',
+    'gh api graphql -f query=x',
+    'gh api -H "Accept: x" graphql --input q.json',
+    'gh api -iXPOST repos/o/r/issues',
+    'gh secret set X',
+    'gh repo delete o/r',
+    'gh release create v1 x',
+    'gh gist create x',
+    'gh auth token',
+    'gh auth token --hostname github.com',
+    'gh auth login',
+    'gh auth login --with-token',
+    'gh auth logout -h github.com',
+    'gh auth refresh -s delete_repo',
+    'gh auth setup-git',
+    'gh auth switch --user x',
+    'gh auth git-credential get',
+    'gh auth status -t',
+    'gh auth status -t --hostname github.com',
+    'gh auth status --hostname github.com -t',
+    'gh auth status --show-token',
+    'gh auth status --show-token --hostname github.com',
+    'gh auth status --hostname github.com --show-token',
+    'gh auth status -at',
+    'gh auth status --hostname github.com -ath github.com',
+    'gh -X POST api repos/o/r/issues',
+    'gh -R o/r secret set X',
+    'git credential fill',
+    'git -C /x credential fill',
+    'gh extension install o/gh-x',
+    'gh alias set x "api -X POST repos/o/r/issues"',
+    'gh ssh-key add k.pub',
+    'gh gpg-key add k.asc',
+    'gh variable set X --body y',
+    'gh codespace ssh',
+    'git diff /dev/null backend/.env',
+    'git diff -M --text a b',
+    'git diff ~/x y',
+  ]) {
+    for (const tool of ['Bash', 'PowerShell']) {
+      it(`${tool}: a security stop asks under both readings: ${cmd}`, () => {
+        expect(decide(cmd, tool)).toBe('ask');
+        expect(decide(cmd, tool, true)).toBe('ask');
+      });
+    }
   }
 });
