@@ -17,7 +17,8 @@
 // from this file alone `git branch -D` prompts, under both readings, and in Bash a force option
 // after the allowed `git branch -d` is allowed. `gh pr create|comment|edit|review|close` and a read
 // of `gh api` prompt the same way; every write form of `gh api` and `gh gist|secret|release|repo` ask,
-// and so do `gh auth|extension|alias|ssh-key|gpg-key|variable|codespace` (OPS-704).
+// and so do `gh extension|alias|ssh-key|gpg-key|variable|codespace` (OPS-704) and the credential
+// actions of `gh auth` (OPS-705); a bare `gh auth status` prompts, as /merge runs it.
 // A model only: the runtime's own reading is settled by the `claude -p --setting-sources ""
 // --settings` capture named in the audit (RA-1), never by this file. This model and the one in
 // `backend/tests/claudeSettings.policy.test.js` differ on one rule (RA-6): there a trailing ` *`
@@ -248,6 +249,8 @@ describe('shadow: the flows the policy test does not pin (green at 1f88913; red 
   for (const cmd of [
     'gh pr close 270',
     'gh pr close 270 --delete-branch',
+    'gh auth status',
+    'gh auth status --hostname github.com',
     'gh workflow run ci.yml',
     'gh run cancel 1',
     'gh issue comment 1 --body x',
@@ -285,6 +288,20 @@ describe('shadow: the flows the policy test does not pin (green at 1f88913; red 
     'gh release create v1 x',
     'gh gist create x',
     'gh auth token',
+    'gh auth token --hostname github.com',
+    'gh auth login',
+    'gh auth login --with-token',
+    'gh auth logout -h github.com',
+    'gh auth refresh -s delete_repo',
+    'gh auth setup-git',
+    'gh auth switch --user x',
+    'gh auth git-credential get',
+    'gh auth status -t',
+    'gh auth status -t --hostname github.com',
+    'gh auth status --hostname github.com -t',
+    'gh auth status --show-token',
+    'gh auth status --show-token --hostname github.com',
+    'gh auth status --hostname github.com --show-token',
     'gh extension install o/gh-x',
     'gh alias set x "api -X POST repos/o/r/issues"',
     'gh ssh-key add k.pub',
