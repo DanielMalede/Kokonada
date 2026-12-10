@@ -415,7 +415,7 @@ function markDiscoveryUnavailable(ttlMs = 3_600_000) { _artistGenres403Until = D
 
 const MAX_ARTIST_LOOKUPS = 20;
 const ARTIST_LOOKUP_CONCURRENCY = 4;
-const SPOTIFY_ID_RE = /^[A-Za-z0-9]{1,64}$/;
+const SPOTIFY_ID_RE = /^[A-Za-z0-9_-]{1,64}$/; // base62 in production; '_' and '-' are URI-safe
 
 async function getArtistsGenres(accessToken, ids) {
   const unique = [...new Set((ids || []).filter((id) => typeof id === 'string' && SPOTIFY_ID_RE.test(id)))]

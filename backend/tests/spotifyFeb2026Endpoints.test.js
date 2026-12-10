@@ -83,7 +83,7 @@ describe('Liked Songs moved to /me/library', () => {
 
   it('drops anything that is not a plain Spotify id before a URI is built', async () => {
     axios.put.mockResolvedValue({ data: '' });
-    await spotify.saveTracks('tok', ['spotify:album:x', 'a,b', '../me', '', null, ID(3)]);
+    await spotify.saveTracks('tok', ['spotify:album:x', 'a,b', '../me', 'a b', '', null, ID(3)]);
     expect(axios.put).toHaveBeenCalledTimes(1);
     expect(axios.put.mock.calls[0][2].params.uris).toBe(`spotify:track:${ID(3)}`);
   });

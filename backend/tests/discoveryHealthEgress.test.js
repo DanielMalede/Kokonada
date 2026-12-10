@@ -121,7 +121,7 @@ jest.mock('../app/services/privacy/consent', () => ({
 const crypto = require('crypto');
 
 const SPOTIFY_API = 'https://api.spotify.com/v1';
-const DISCOVERY_PATH = /^\/(recommendations|search|artists|playlists\/[^/]+\/tracks)$/;
+const DISCOVERY_PATH = /^\/(recommendations|search|artists(\/[^/]+)?|playlists\/[^/]+\/(tracks|items))$/;
 
 // The modules a world is made of. The main world is the real module graph; the isolated world of the
 // fail-closed test swaps the generation core for one that forgets the query.
@@ -184,6 +184,8 @@ function installFakeSpotify(axios) {
     const pl = route.match(/^\/playlists\/([^/]+)\/tracks$/);
     if (pl) return { data: { items: [1, 2].map((i) => ({ track: track(`p-${pl[1]}-${i}`) })) } };
     if (route === '/artists') return { data: { artists: String(p.ids).split(',').map((id) => ({ id, genres: ['pop'] })) } };
+    // February 2026: one artist per request (GET /artists/{id}).
+    if (route.startsWith('/artists/')) return { data: { id: decodeURIComponent(route.slice('/artists/'.length)), genres: ['pop'] } };
     throw httpError(404);
   });
   axios.put.mockImplementation(async (url) => { throw new Error(`unexpected PUT ${url}`); });

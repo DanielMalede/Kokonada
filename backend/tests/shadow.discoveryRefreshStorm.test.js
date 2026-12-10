@@ -62,7 +62,7 @@ function useRealView() {
 jest.setTimeout(120000);
 
 const SPOTIFY_API = 'https://api.spotify.com/v1';
-const DISCOVERY_PATH = /^\/(recommendations|search|artists|playlists\/[^/]+\/tracks)$/;
+const DISCOVERY_PATH = /^\/(recommendations|search|artists(\/[^/]+)?|playlists\/[^/]+\/(tracks|items))$/;
 const MINUTE = 60 * 1000;
 
 // ── The fake Spotify: records every request; /recommendations can be held open ────────────────────
@@ -83,6 +83,8 @@ function installFakeSpotify() {
     }
     if (route === '/search') return { data: { tracks: { items: [] }, playlists: { items: [] } } };
     if (route === '/artists') return { data: { artists: String(p.ids).split(',').map((id) => ({ id, genres: ['pop'] })) } };
+    // February 2026: one artist per request (GET /artists/{id}).
+    if (route.startsWith('/artists/')) return { data: { id: decodeURIComponent(route.slice('/artists/'.length)), genres: ['pop'] } };
     throw Object.assign(new Error('404'), { response: { status: 404, headers: {} } });
   });
   axios.post.mockImplementation(async (url) => { throw new Error(`unexpected POST ${url}`); });
