@@ -15,9 +15,10 @@
 // user-level settings allow `Bash` and `PowerShell`, and an ask beats any allow, so the ask list
 // holds the security stops only: the `git diff` reads outside the repository, `gh gist|secret|
 // release|repo`, the account-level and code-running verbs `gh extension|alias|ssh-key|gpg-key|
-// variable|codespace` (OPS-704), the `gh auth` actions that print, store, move or change a credential
-// (`token|login|logout|refresh|setup-git|switch|git-credential`, and `status` with `-t` or
-// `--show-token`; a bare `gh auth status`, which /merge runs, does not ask: OPS-705), and the write forms of `gh api` (`-X`, `--method`, `-f`, `-F`, `--field`,
+// variable|codespace` (OPS-704), any gh command that starts with a flag (`gh -*`, RA-2), `git
+// credential` (RA-3), the `gh auth` actions that print, store, move or change a credential
+// (`token|login|logout|refresh|setup-git|switch|git-credential`, and `status` with `-t` alone or
+// first in a cluster, `-at` or `--show-token`; a bare `gh auth status`, which /merge runs, does not ask: OPS-705), and the write forms of `gh api` (`-X`, `--method`, `-f`, `-F`, `--field`,
 // `--raw-field`, `--input`, `-i`, `graphql`). The routine commands no longer ask: `gh pr create|
 // comment|edit|review|close`, a read of `gh api`, and every force delete of a local branch
 // (`git branch -D`, `-d -f`, `-d --force`, `--delete --force`) — a local branch is not a security
@@ -763,7 +764,8 @@ describe('OPS-171 settings policy — exfiltration and destructive commands are 
     'gh gist *', 'gh secret *', 'gh release *', 'gh repo *',
     // The owner's ruling of 2026-12-10 (#369, OPS-704): the account-level and code-running gh verbs.
     // OPS-705 (#369): the auth actions that print, store, move or change a credential, each bare and
-    // with arguments; `gh auth status` asks only with `-t` or `--show-token`, in any position.
+    // with arguments; `gh auth status` asks only on `-t` alone or first in a cluster, on `-at` (RA-1)
+    // and on `--show-token`, before or after other flags (shadow.askListSpellings.test.js).
     'gh auth token',
     'gh auth token*',
     'gh auth login',
@@ -781,6 +783,10 @@ describe('OPS-171 settings policy — exfiltration and destructive commands are 
     'gh auth status*-t',
     'gh auth status*--show-token*',
     'gh auth status*--show-token',
+    'gh auth status*-at*', 'gh auth status*-at',
+    // RA-2 (#369): a gh flag before the subcommand's name; RA-3: git credential, any leading option.
+    'gh -*',
+    'git credential*', 'git *credential*',
     'gh extension *', 'gh alias *', 'gh ssh-key *', 'gh gpg-key *', 'gh variable *', 'gh codespace *',
     'gh api -X*', 'gh api * -X*', 'gh api --method*', 'gh api * --method*',
     'gh api -f*', 'gh api * -f*', 'gh api -F*', 'gh api * -F*',
