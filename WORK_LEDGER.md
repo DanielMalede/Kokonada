@@ -124,7 +124,7 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - task: `own:spotify-feb2026-endpoints` (own)
 - title: Spotify Web API February 2026 endpoints: playlist items, /me/library, single-artist reads, search limit 10 (Business tier readiness)
 - branch: `fix/spotify-feb2026-endpoints`
-- paths: `backend/app/services/spotify.js`, `backend/app/services/spotifySessionPlaylist.js`, `backend/tests/spotifyFeb2026Endpoints.test.js`, `backend/tests/sessionPlaylist.test.js`, `backend/tests/musicProfile.test.js`, `backend/tests/spotifyService.test.js`, `backend/tests/spotifyTasteOff.test.js`, `backend/tests/shadow.discoveryRefreshStorm.test.js`, `backend/tests/discoveryHealthEgress.test.js`, `TASKS.md`
+- paths: `backend/app/services/spotify.js`, `backend/app/services/spotifySessionPlaylist.js`, `backend/app/utils/spotifyFlags.js`, `backend/app/sockets/biometricHandler.js`, `backend/.env.example`, `backend/tests/spotifyFeb2026Endpoints.test.js`, `backend/tests/sessionPlaylist.test.js`, `backend/tests/musicProfile.test.js`, `backend/tests/spotifyService.test.js`, `backend/tests/spotifyTasteOff.test.js`, `backend/tests/shadow.discoveryRefreshStorm.test.js`, `backend/tests/discoveryHealthEgress.test.js`, `backend/tests/biometricHandler.pipeline.test.js`, `TASKS.md`
 - resources: none
 - state: claimed
 - started: 2026-12-10
