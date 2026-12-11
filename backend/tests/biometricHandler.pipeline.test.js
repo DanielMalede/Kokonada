@@ -1943,7 +1943,10 @@ describe('mood-aware fallback when the LLM fails (zero-tolerance holds without A
 // ── Layer 1: vibe sourcing + personalization (the critic left the hot path) ───
 
 describe('vibe pipeline wiring (Spotify)', () => {
+  afterEach(() => { delete process.env.SPOTIFY_ARTIST_GENRES; });
+
   it('Spotify fetchTracks closure sources from vibe playlists and personalizes — the critic NEVER runs in the hot path', async () => {
+    process.env.SPOTIFY_ARTIST_GENRES = 'true'; // the artist-genre read is off by default (Policy III.13)
     spotify.fetchVibeDiscovery.mockResolvedValue([{ id: 'r1', artists: [{ id: 'a1' }] }]);
     spotify.getArtistsGenres.mockResolvedValue({ a1: ['afrobeat'] });
 
@@ -1970,6 +1973,25 @@ describe('vibe pipeline wiring (Spotify)', () => {
     // Phase 7: vibe judgment is worker-side enrichment now — zero LLM in the closure.
     expect(geminiEngine.critiqueTrackVibe).not.toHaveBeenCalled();
     expect(result).toEqual([{ id: 'r1', artists: [{ id: 'a1' }], provider: 'spotify', artistIds: ['a1'], genres: ['afrobeat'] }]);
+  });
+
+  it('Policy III.13: with the artist-genre read off (the default), no Spotify genre is read and the candidates pass unfiltered', async () => {
+    spotify.fetchVibeDiscovery.mockResolvedValue([{ id: 'r1', artists: [{ id: 'a1' }] }, null]);
+    let captured;
+    geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => {
+      captured = fetchTracks;
+      return { params: AI_PARAMS, tracks: [] };
+    });
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }] }));
+    spotify.getArtistsGenres.mockClear();
+    playlistMixer.personalizeWhitelist.mockClear();
+
+    const query = Object.freeze({ seed_genres: ['afrobeat'], mood_keywords: [], playlist_queries: [] });
+    const result = await captured({ ...AI_PARAMS }, query);
+
+    expect(spotify.getArtistsGenres).not.toHaveBeenCalled();
+    expect(playlistMixer.personalizeWhitelist).not.toHaveBeenCalled();
+    expect(result).toEqual([{ id: 'r1', artists: [{ id: 'a1' }], provider: 'spotify', artistIds: ['a1'], genres: [] }]);
   });
 
   it('BE-231: the Spotify closure called without a query sends nothing and returns [] (fails closed)', async () => {

@@ -440,6 +440,9 @@ describe('getTopTracks', () => {
 });
 
 describe('getArtistsGenres — 403 caching (latency cut)', () => {
+  beforeEach(() => { process.env.SPOTIFY_ARTIST_GENRES = 'true'; }); // off by default (Policy III.13)
+  afterEach(() => { delete process.env.SPOTIFY_ARTIST_GENRES; });
+
   beforeEach(() => { jest.clearAllMocks(); spotify._resetArtistGenresCache(); });
 
   it('caches a 403 and short-circuits later calls (skips the wasted /artists request)', async () => {
@@ -492,6 +495,9 @@ describe('getRecentlyPlayed', () => {
 });
 
 describe('getArtistsGenres', () => {
+  beforeEach(() => { process.env.SPOTIFY_ARTIST_GENRES = 'true'; }); // off by default (Policy III.13)
+  afterEach(() => { delete process.env.SPOTIFY_ARTIST_GENRES; });
+
   beforeEach(() => jest.clearAllMocks());
 
   it('returns an id→genres map and makes no call for empty ids', async () => {

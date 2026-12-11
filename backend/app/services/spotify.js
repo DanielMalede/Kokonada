@@ -3,13 +3,15 @@ const { URLSearchParams } = require('url');
 const { withRetry } = require('../utils/retry');
 const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
 const User = require('../models/User');
+const { enabled } = require('../utils/envFlag');
+const { artistGenreTaggingEnabled } = require('../utils/spotifyFlags');
 
 const BASE_AUTH = 'https://accounts.spotify.com';
 const BASE_API  = 'https://api.spotify.com/v1';
 
 // Spotify Web API limits since the February 2026 change (developer.spotify.com, "Web API
-// Changelog - February 2026"): GET /search takes `limit` 1-10 (was 1-50); GET /playlists/{id}/items
-// pages at most 50 entries.
+// Changelog - February 2026"): GET /search takes `limit` 1-10 (was 1-50). GET /playlists/{id}/items
+// allows up to 100 entries a page; 50 is used here.
 const SEARCH_LIMIT_MAX = 10;
 const PLAYLIST_ITEMS_PAGE_MAX = 50;
 function clampSearchLimit(n) {
@@ -413,11 +415,15 @@ function _resetArtistGenresCache() { _artistGenres403Until = 0; } // test hook
 // Survives only in-process; resets on restart, which is correct (the rate window recovers).
 function markDiscoveryUnavailable(ttlMs = 3_600_000) { _artistGenres403Until = Date.now() + ttlMs; }
 
-const MAX_ARTIST_LOOKUPS = 20;
+// One read per artist since February 2026. The cap covers a whole discovery fetch (the handler's
+// DISCOVERY_FETCH_LIMIT is 60 tracks), so no candidate goes untagged because of the cap; callers
+// put each track's primary artist first.
+const MAX_ARTIST_LOOKUPS = 60;
 const ARTIST_LOOKUP_CONCURRENCY = 4;
 const SPOTIFY_ID_RE = /^[A-Za-z0-9_-]{1,64}$/; // base62 in production; '_' and '-' are URI-safe
 
 async function getArtistsGenres(accessToken, ids) {
+  if (!artistGenreTaggingEnabled()) return {}; // III.13: off unless the owner's switch is set
   const unique = [...new Set((ids || []).filter((id) => typeof id === 'string' && SPOTIFY_ID_RE.test(id)))]
     .slice(0, MAX_ARTIST_LOOKUPS);
   if (!unique.length) return {};
@@ -425,32 +431,37 @@ async function getArtistsGenres(accessToken, ids) {
 
   const map = {};
   let forbidden = false;
+  let failed = 0;
   const readOne = async (id) => {
     if (forbidden) return;
-    try {
-      const { data } = await withRetry(() =>
-        axios.get(`${BASE_API}/artists/${encodeURIComponent(id)}`, {
-          headers: authHeader(accessToken),
-          timeout: 10_000,
-        })
-      );
-      if (data?.id) map[data.id] = Array.isArray(data.genres) ? data.genres : [];
-    } catch (err) {
-      const status = err.response?.status;
-      if (status === 403) { forbidden = true; return; }
-      if (status === 404 || status === 400) return; // one unknown artist leaves just that one untagged
-      throw err;
-    }
+    const { data } = await withRetry(() =>
+      axios.get(`${BASE_API}/artists/${encodeURIComponent(id)}`, {
+        headers: authHeader(accessToken),
+        timeout: 10_000,
+      })
+    );
+    if (data?.id) map[data.id] = Array.isArray(data.genres) ? data.genres : [];
   };
 
-  for (let i = 0; i < unique.length; i += ARTIST_LOOKUP_CONCURRENCY) {
-    await Promise.all(unique.slice(i, i + ARTIST_LOOKUP_CONCURRENCY).map(readOne));
-    if (forbidden) break;
+  // allSettled: one artist's failure (a 5xx, a timeout, a 404) leaves only that artist untagged;
+  // a 403 anywhere marks the read unavailable for an hour, whatever else settled in its chunk.
+  let lastError = null;
+  for (let i = 0; i < unique.length && !forbidden; i += ARTIST_LOOKUP_CONCURRENCY) {
+    const results = await Promise.allSettled(unique.slice(i, i + ARTIST_LOOKUP_CONCURRENCY).map(readOne));
+    for (const r of results) {
+      if (r.status !== 'rejected') continue;
+      const status = r.reason?.response?.status;
+      if (status === 403) forbidden = true;
+      else if (status !== 404 && status !== 400) { failed += 1; lastError = r.reason; }
+    }
   }
   if (forbidden) {
     _artistGenres403Until = Date.now() + 3_600_000; // cache unavailability for 1h
     return {};
   }
+  // Every read failed for a reason other than a missing artist: surface it, as the batch read did.
+  if (failed > 0 && Object.keys(map).length === 0 && failed === unique.length) throw lastError;
+  if (failed > 0) console.warn(`[spotify] artist genre reads failed=${failed} of ${unique.length}`);
   return map;
 }
 
@@ -463,8 +474,13 @@ function authHeader(accessToken) {
 // February 2026: a playlist's entries moved from /playlists/{id}/tracks to /playlists/{id}/items,
 // and each entry's object from `track` to `item`. `track` is still read as a fallback, so a
 // response in the older shape keeps working.
+// Only tracks: an `/items` entry can also be an episode, which must never reach playback.
 function playlistEntryTrack(entry) {
-  return entry?.item ?? entry?.track ?? null;
+  const t = entry?.item ?? entry?.track ?? null;
+  if (!t) return null;
+  if (t.type && t.type !== 'track') return null;
+  if (t.uri && !String(t.uri).startsWith('spotify:track:')) return null;
+  return t;
 }
 
 /**
@@ -728,8 +744,9 @@ async function searchVibePlaylists(accessToken, queries = [], { perQuery = VIBE_
  * @returns {Promise<SpotifyTrack[]>}
  */
 // Since February 2026 Spotify returns a playlist's entries only for the user's OWN playlists;
-// another owner's playlist comes back as metadata only, so this pool is often empty and the
-// genre search below tops it up.
+// another owner's playlist comes back as metadata only (and the read lists playlist-read-private,
+// which this app does not ask for). So sourcing from searched public playlists yields nothing:
+// it is OFF unless VIBE_PLAYLIST_SOURCING=true, and the genre search fills the set.
 async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50 } = {}) {
   const per  = Math.min(PLAYLIST_ITEMS_PAGE_MAX, Math.max(1, limit));
   const seen = new Set();
@@ -757,7 +774,7 @@ async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50
 }
 
 /**
- * Layer-1 discovery orchestrator. When VIBE_PLAYLIST_SOURCING is on (default) and a
+ * Layer-1 discovery orchestrator. When VIBE_PLAYLIST_SOURCING is on (off by default) and a
  * mood attached `playlist_queries`, sources candidates from curated vibe playlists,
  * topping up with the genre search if they under-fill the limit. Otherwise (flag off,
  * or the HR branch with no mood) it degrades to the existing genre path — so any
@@ -772,7 +789,7 @@ async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50
 async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10 } = {}) {
   const query       = toDiscoveryQuery(discoveryQuery);
   const queries     = query.playlist_queries;
-  const sourcingOn  = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
+  const sourcingOn  = enabled(process.env.VIBE_PLAYLIST_SOURCING); // off by default since Feb 2026
   const genreSearch = (n) => getRecommendations(accessToken, { seed_genres: query.seed_genres, mood_keywords: query.mood_keywords, limit: n });
 
   if (!sourcingOn || queries.length === 0) return genreSearch(limit);
@@ -903,7 +920,7 @@ module.exports = {
   getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, classifyRefreshError,
   refreshStoredToken, _setTokenWriteBackoff,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
-  artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
+  artistGenresAvailable, artistGenreTaggingEnabled, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
   searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri,
   playTracks, getActiveDevice,

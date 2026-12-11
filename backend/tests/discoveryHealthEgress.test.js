@@ -233,7 +233,7 @@ const state = (overrides = {}) => ({
 });
 const readyOf = (s) => s.emit.mock.calls.find((c) => c[0] === 'playlist_ready')?.[1];
 
-const ENV_KEYS = ['VECTOR_DISCOVERY', 'DISCOVERY_BAND_AWARE', 'WAVE4_LLM_BAND_FROM_STATE_DISABLED', 'DISCOVERY_CAPTION_LLM', 'VIBE_PLAYLIST_SOURCING'];
+const ENV_KEYS = ['VECTOR_DISCOVERY', 'DISCOVERY_BAND_AWARE', 'WAVE4_LLM_BAND_FROM_STATE_DISABLED', 'DISCOVERY_CAPTION_LLM', 'VIBE_PLAYLIST_SOURCING', 'SPOTIFY_ARTIST_GENRES'];
 
 function arrange(m) {
   jest.clearAllMocks();
@@ -257,6 +257,11 @@ function arrange(m) {
   m.sleepHistory.readNightHistory.mockResolvedValue([]);
   m.affectService.resolveAffect.mockResolvedValue(null);
   for (const k of ENV_KEYS) delete process.env[k];
+  // The widest Spotify surface: both off-by-default layers on (vibe-playlist sourcing, off since
+  // February 2026, and the artist genre read, off under Policy III.13), so every request they could
+  // send is checked.
+  process.env.VIBE_PLAYLIST_SOURCING = 'true';
+  process.env.SPOTIFY_ARTIST_GENRES = 'true';
 }
 
 // One generate run through the real handler. Returns the Spotify discovery request log, the full

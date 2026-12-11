@@ -23,6 +23,7 @@ const { withoutSpotifyTaste } = require('../services/musicProfileView');
 const { canonicalKey } = require('../services/identity/trackIdentity');
 const { logBiometricAccess } = require('../utils/biometricAudit');
 const { disabled } = require('../utils/envFlag');
+const { artistGenreTaggingEnabled } = require('../utils/spotifyFlags');
 const { createFilterState, filterReading } = require('../agents/runtime/ingestion/anomalyFilter');
 const { onlineUpdate: liveStateOnlineUpdate } = require('../agents/runtime/physiology/liveStateAdapter');
 // W4-011 (wiring half): the feedback loop's three socket-side jobs — bound the payload, hold the
@@ -380,7 +381,8 @@ function emitToUser(socket, event, payload) {
 async function tagSpotifyDiscovery(accessToken, tracks) {
   const list = Array.isArray(tracks) ? tracks : [];
   const idsByTrack = list.map((t) => (t.artists || []).map((a) => a.id).filter(Boolean));
-  const allIds = [...new Set(idsByTrack.flat())];
+  // Each track's primary artist first, then the featured ones, so a capped read tags every track.
+  const allIds = [...new Set([...idsByTrack.map((ids) => ids[0]).filter(Boolean), ...idsByTrack.flat()])];
 
   let genreMap = {};
   if (allIds.length) {
@@ -409,6 +411,13 @@ async function tagSpotifyDiscovery(accessToken, tracks) {
 // tags and the taste filter, so what comes back is the list the mixer reads.
 async function fetchSpotifyDiscovery(accessToken, musicProfile, query) {
   const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT });
+  // Policy III.13: with the artist-genre read off (the default), no Spotify genre is read, so there
+  // is nothing to judge the candidates by; the query already carries the taste's genres, and the
+  // candidates pass on, marked as Spotify's, to the selection pipeline.
+  if (!artistGenreTaggingEnabled()) {
+    return (Array.isArray(raw) ? raw : []).filter(Boolean)
+      .map((t) => ({ ...t, provider: t.provider ?? 'spotify', artistIds: (t.artists || []).map((a) => a.id).filter(Boolean), genres: [] }));
+  }
   const tagged = await tagSpotifyDiscovery(accessToken, raw);
   return personalizeWhitelist(tagged, {
     genreSet:       musicProfile.genreSet,
