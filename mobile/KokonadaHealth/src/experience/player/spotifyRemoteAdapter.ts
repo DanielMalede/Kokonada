@@ -84,6 +84,11 @@ export const spotifyRemoteAdapter: SpotifyRemoteLike = {
   // Resolve the current track's cover art client-side (App Remote imagesApi → local
   // file:// path) — mirrors how the web read art off the Playback SDK, no Web API 403.
   getTrackImage: async (imageUri: string) => SpotifyRemote.getTrackImage(imageUri),
+  // (CMP-033) App Remote's own Premium signal: false on Spotify Free.
+  getCapabilities: async () => {
+    const c = await SpotifyRemote.getCapabilities();
+    return { canPlayOnDemand: c?.canPlayOnDemand === true };
+  },
   addListener: (event: string, cb: (...args: any[]) => void) => {
     if (event === 'remoteDisconnected') offDisconnect = SpotifyRemote.onRemoteDisconnected(cb);
     // D-1: native PlayerState stream (auto-advance / pause / in-Spotify jumps).

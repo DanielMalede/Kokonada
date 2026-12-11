@@ -309,6 +309,21 @@ class SpotifyRemoteModule(private val reactContext: ReactApplicationContext) :
       .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
   }
 
+  // (CMP-033, Spotify Developer Policy IV.1: streaming for Premium only) App Remote's UserApi capabilities.
+  // canPlayOnDemand is false on Spotify Free. The Web API's /me no longer returns `product` (February 2026),
+  // so this is the one Premium signal the app has.
+  override fun getCapabilities(promise: Promise) {
+    val remote = appRemote?.takeIf { it.isConnected }
+      ?: return promise.reject("CONNECTION_FAILED", "not connected")
+    remote.userApi.capabilities
+      .setResultCallback { caps ->
+        val map = Arguments.createMap()
+        map.putBoolean("canPlayOnDemand", caps.canPlayOnDemand)
+        promise.resolve(map)
+      }
+      .setErrorCallback { promise.reject("CONNECTION_FAILED", it.message, it) }
+  }
+
   // Resolve the current track's album art CLIENT-SIDE via App Remote's imagesApi (the same
   // channel the web read cover art from off the Playback SDK) and hand RN a local file path —
   // never base64 over the bridge (image bloat). The backend /v1/tracks art call 403s in Dev
