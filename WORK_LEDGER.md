@@ -148,13 +148,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-01
 
 ### M10
-- task: `own:v2-f10-b1-chrome` (own)
-- title: Design v2 F10 for B1, chrome and legal lane: NavBar, NavItem, TopBar, Avatar, ConnectionBanner, StatusMark, ErrorState, LegalLinks, VoiceText, AiDisclosure, PagerDots, Sheet, EmotionListSheet, GoogleSignInButton, AppleSignInSlot (PR-F10-B1b)
-- branch: `feat/v2-f10-b1-chrome`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/NavBar/**`, `mobile/KokonadaHealth/src/design/v2/components/NavItem/**`, `mobile/KokonadaHealth/src/design/v2/components/TopBar/**`, `mobile/KokonadaHealth/src/design/v2/components/Avatar/**`, `mobile/KokonadaHealth/src/design/v2/components/ConnectionBanner/**`, `mobile/KokonadaHealth/src/design/v2/components/StatusMark/**`, `mobile/KokonadaHealth/src/design/v2/components/ErrorState/**`, `mobile/KokonadaHealth/src/design/v2/components/LegalLinks/**`, `mobile/KokonadaHealth/src/design/v2/components/VoiceText/**`, `mobile/KokonadaHealth/src/design/v2/components/AiDisclosure/**`, `mobile/KokonadaHealth/src/design/v2/components/PagerDots/**`, `mobile/KokonadaHealth/src/design/v2/components/Sheet/**`, `mobile/KokonadaHealth/src/design/v2/components/EmotionListSheet/**`, `mobile/KokonadaHealth/src/design/v2/components/GoogleSignInButton/**`, `mobile/KokonadaHealth/src/design/v2/components/AppleSignInSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `mobile/KokonadaHealth/assets/brand/google/**`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/freshness.test.ts`, `mobile/KokonadaHealth/scripts/tokens/__tests__/generate.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__tests__/shadow.chromeSheet.test.ts`, `mobile/KokonadaHealth/src/design/v2/components/__tests__/__fixtures__/importClosure.ts`
+- task: `own:spotify-premium-only` (own)
+- title: Spotify playback only for Premium: App Remote capabilities check (CMP-033)
+- branch: `feat/spotify-premium-only`
+- paths: `mobile/KokonadaHealth/modules/spotify-remote/src/NativeSpotifyRemote.ts`, `mobile/KokonadaHealth/modules/spotify-remote/src/index.ts`, `mobile/KokonadaHealth/modules/spotify-remote/android/src/main/java/com/kokonada/spotifyremote/SpotifyRemoteModule.kt`, `mobile/KokonadaHealth/modules/spotify-remote/ios/SpotifyRemote.swift`, `mobile/KokonadaHealth/jest.setup.js`, `mobile/KokonadaHealth/src/testing/spotify.ts`, `mobile/KokonadaHealth/src/testing/__tests__/spotify.test.ts`, `mobile/KokonadaHealth/src/experience/player/spotifyController.ts`, `mobile/KokonadaHealth/src/experience/player/spotifyRemoteAdapter.ts`, `mobile/KokonadaHealth/src/experience/player/__tests__/shadow.p3PremiumOnly.test.ts`, `mobile/KokonadaHealth/src/app/ports/playback.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-11-29
+- started: 2026-12-11
 
 ### M11
 - task: `own:records-items-152-157` (own)
