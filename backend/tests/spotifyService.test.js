@@ -389,7 +389,7 @@ describe('OAuth scopes', () => {
   it('requests the scopes the live features use, and none of the four only the taste build read (OPS-587, BE-310)', () => {
     const url = spotify.getAuthUrl('state123');
     const scope = decodeURIComponent(new URL(url).searchParams.get('scope')).split(' ');
-    // The Like path: GET /me/tracks/contains reads, PUT/DELETE /me/tracks write.
+    // The Like path: GET /me/library/contains reads, PUT/DELETE /me/library write.
     expect(scope).toContain('user-library-read');
     expect(scope).toContain('user-library-modify');
     // The server builds no taste profile from Spotify data (DEC-194 item 137), and the build was
@@ -440,6 +440,9 @@ describe('getTopTracks', () => {
 });
 
 describe('getArtistsGenres — 403 caching (latency cut)', () => {
+  beforeEach(() => { process.env.SPOTIFY_ARTIST_GENRES = 'true'; }); // off by default (Policy III.13)
+  afterEach(() => { delete process.env.SPOTIFY_ARTIST_GENRES; });
+
   beforeEach(() => { jest.clearAllMocks(); spotify._resetArtistGenresCache(); });
 
   it('caches a 403 and short-circuits later calls (skips the wasted /artists request)', async () => {
@@ -452,8 +455,8 @@ describe('getArtistsGenres — 403 caching (latency cut)', () => {
     expect(axios.get.mock.calls.length).toBe(callsSoFar); // no new network call
   });
 
-  it('returns genres and stays available when /artists works', async () => {
-    axios.get.mockResolvedValue({ data: { artists: [{ id: 'a1', genres: ['indie'] }] } });
+  it('returns genres and stays available when /artists/{id} works', async () => {
+    axios.get.mockResolvedValue({ data: { id: 'a1', genres: ['indie'] } });
     expect(await spotify.getArtistsGenres('tok', ['a1'])).toEqual({ a1: ['indie'] });
     expect(spotify.artistGenresAvailable()).toBe(true);
   });
@@ -492,6 +495,9 @@ describe('getRecentlyPlayed', () => {
 });
 
 describe('getArtistsGenres', () => {
+  beforeEach(() => { process.env.SPOTIFY_ARTIST_GENRES = 'true'; }); // off by default (Policy III.13)
+  afterEach(() => { delete process.env.SPOTIFY_ARTIST_GENRES; });
+
   beforeEach(() => jest.clearAllMocks());
 
   it('returns an id→genres map and makes no call for empty ids', async () => {
@@ -499,17 +505,17 @@ describe('getArtistsGenres', () => {
     expect(axios.get).not.toHaveBeenCalled();
   });
 
-  it('batches ids in groups of 50 and merges genres', async () => {
+  it('reads one artist per request (GET /artists/{id}, February 2026), capped per call, and merges genres', async () => {
     const ids = Array.from({ length: 120 }, (_, i) => `a${i}`);
-    axios.get.mockImplementation((_url, cfg) => {
-      const batch = cfg.params.ids.split(',');
-      return Promise.resolve({ data: { artists: batch.map(id => ({ id, genres: [`g-${id}`] })) } });
+    axios.get.mockImplementation((url) => {
+      const id = url.split('/').pop();
+      return Promise.resolve({ data: { id, genres: [`g-${id}`] } });
     });
     const map = await spotify.getArtistsGenres('tok', ids);
-    expect(axios.get).toHaveBeenCalledTimes(3); // 50 + 50 + 20
+    expect(axios.get).toHaveBeenCalledTimes(spotify.MAX_ARTIST_LOOKUPS);
+    expect(axios.get.mock.calls[0][0]).toBe('https://api.spotify.com/v1/artists/a0');
     expect(map['a0']).toEqual(['g-a0']);
-    expect(map['a119']).toEqual(['g-a119']);
-    expect(Object.keys(map)).toHaveLength(120);
+    expect(Object.keys(map)).toHaveLength(spotify.MAX_ARTIST_LOOKUPS);
   });
 });
 
@@ -518,13 +524,13 @@ describe('getArtistsGenres', () => {
 describe('saveTracks / removeSavedTracks / areTracksSaved', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('saveTracks PUTs ids to /me/tracks, batched in groups of 50', async () => {
+  it('saveTracks PUTs track URIs to /me/library, batched in groups of 40', async () => {
     axios.put.mockResolvedValue({ data: '' });
     const ids = Array.from({ length: 120 }, (_, i) => `id${i}`);
     await spotify.saveTracks('tok', ids);
-    expect(axios.put).toHaveBeenCalledTimes(3); // 50 + 50 + 20
-    expect(axios.put.mock.calls[0][0]).toContain('/me/tracks');
-    expect(axios.put.mock.calls[0][1]).toEqual({ ids: ids.slice(0, 50) });
+    expect(axios.put).toHaveBeenCalledTimes(3); // 40 + 40 + 40
+    expect(axios.put.mock.calls[0][0]).toBe('https://api.spotify.com/v1/me/library');
+    expect(axios.put.mock.calls[0][2].params.uris).toBe(ids.slice(0, 40).map((id) => `spotify:track:${id}`).join(','));
   });
 
   it('saveTracks no-ops on an empty id list', async () => {
@@ -532,20 +538,20 @@ describe('saveTracks / removeSavedTracks / areTracksSaved', () => {
     expect(axios.put).not.toHaveBeenCalled();
   });
 
-  it('removeSavedTracks DELETEs ids from /me/tracks (ids in the request body), batched by 50', async () => {
+  it('removeSavedTracks DELETEs track URIs from /me/library (in the uris parameter), batched by 40', async () => {
     axios.delete.mockResolvedValue({ data: '' });
     const ids = Array.from({ length: 60 }, (_, i) => `id${i}`);
     await spotify.removeSavedTracks('tok', ids);
     expect(axios.delete).toHaveBeenCalledTimes(2);
-    expect(axios.delete.mock.calls[0][0]).toContain('/me/tracks');
-    expect(axios.delete.mock.calls[0][1]).toEqual(expect.objectContaining({ data: { ids: ids.slice(0, 50) } }));
+    expect(axios.delete.mock.calls[0][0]).toBe('https://api.spotify.com/v1/me/library');
+    expect(axios.delete.mock.calls[0][1].params.uris.split(',')).toHaveLength(40);
   });
 
-  it('areTracksSaved GETs /me/tracks/contains and returns an id→bool map', async () => {
+  it('areTracksSaved GETs /me/library/contains and returns an id→bool map', async () => {
     axios.get.mockResolvedValue({ data: [true, false] });
     const out = await spotify.areTracksSaved('tok', ['a', 'b']);
-    expect(axios.get.mock.calls[0][0]).toContain('/me/tracks/contains');
-    expect(axios.get.mock.calls[0][1].params.ids).toBe('a,b');
+    expect(axios.get.mock.calls[0][0]).toBe('https://api.spotify.com/v1/me/library/contains');
+    expect(axios.get.mock.calls[0][1].params.uris).toBe('spotify:track:a,spotify:track:b');
     expect(out).toEqual({ a: true, b: false });
   });
 

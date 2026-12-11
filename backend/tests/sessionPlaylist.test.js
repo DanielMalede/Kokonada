@@ -41,7 +41,7 @@ describe('writeSessionPlaylist (D-1 Option A transport)', () => {
     expect(user.spotifySessionPlaylistId).toBe('pl-123');
     expect(user.save).toHaveBeenCalled();
     expect(axios.put).toHaveBeenCalledWith(
-      expect.stringContaining('/playlists/pl-123/tracks'),
+      expect.stringContaining('/playlists/pl-123/items'),
       { uris: URIS },
       expect.anything(),
     );

@@ -121,13 +121,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-08
 
 ### M07
-- task: `own:models-per-dispatch` (own)
-- title: CLAUDE.md § Models: the orchestrator chooses each dispatch's model and effort by task (owner ruling 2026-12-08), class (a)
-- branch: `chore/models-per-dispatch`
-- paths: `CLAUDE.md`, `AGENTS.md`, `docs/ORCHESTRATOR_FABLE.md`, `docs/design-v2/decisions/DEC-205.md`, `docs/design-v2/decisions/DEC-199.md`, `docs/design-v2/DECISIONS.md`, `backend/tests/instructionLayerWaiver.test.js`, `backend/tests/shadow.instructionLayerWaiver.test.js`, `backend/tests/claudeSettings.policy.test.js`, `TASKS.md`, `.claude/agents/architect.md`, `.claude/agents/compliance-auditor.md`, `.claude/agents/coordinator.md`, `.claude/agents/custodian.md`, `.claude/agents/designer.md`, `.claude/agents/developer.md`, `.claude/agents/regulatory-researcher.md`, `.claude/agents/resilience-auditor.md`, `.claude/agents/security-auditor.md`, `.claude/agents/sentinel.md`, `backend/tests/shadow.dispatchModelPins.test.js`
+- task: `own:spotify-feb2026-endpoints` (own)
+- title: Spotify Web API February 2026 endpoints: playlist items, /me/library, single-artist reads, search limit 10 (Business tier readiness)
+- branch: `fix/spotify-feb2026-endpoints`
+- paths: `backend/app/services/spotify.js`, `backend/app/services/spotifySessionPlaylist.js`, `backend/app/utils/spotifyFlags.js`, `backend/app/sockets/biometricHandler.js`, `backend/.env.example`, `backend/tests/spotifyFeb2026Endpoints.test.js`, `backend/tests/sessionPlaylist.test.js`, `backend/tests/musicProfile.test.js`, `backend/tests/spotifyService.test.js`, `backend/tests/spotifyTasteOff.test.js`, `backend/tests/shadow.discoveryRefreshStorm.test.js`, `backend/tests/discoveryHealthEgress.test.js`, `backend/tests/biometricHandler.pipeline.test.js`, `TASKS.md`
 - resources: none
-- state: in-review · PR #363
-- started: 2026-12-08
+- state: claimed
+- started: 2026-12-10
 
 ### M08
 - task: `own:be053-spotify-revocation-v2` (own)

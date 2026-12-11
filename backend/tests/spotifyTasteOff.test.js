@@ -102,7 +102,7 @@ describe('the requested Spotify scopes (OPS-587 d)', () => {
     expect(scopes()).not.toContain('user-top-read');
     expect(scopes()).not.toContain('user-read-recently-played');
   });
-  it('keeps user-library-read for the Like path (GET /me/tracks/contains)', () => {
+  it('keeps user-library-read for the Like path (GET /me/library/contains)', () => {
     expect(scopes()).toContain('user-library-read');
     expect(scopes()).toContain('user-library-modify');
   });
