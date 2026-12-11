@@ -22,7 +22,7 @@ const { withoutYoutube } = require('../services/musicProfileService');
 const { withoutSpotifyTaste } = require('../services/musicProfileView');
 const { canonicalKey } = require('../services/identity/trackIdentity');
 const { logBiometricAccess } = require('../utils/biometricAudit');
-const { disabled } = require('../utils/envFlag');
+const { disabled, enabled } = require('../utils/envFlag');
 const { createFilterState, filterReading } = require('../agents/runtime/ingestion/anomalyFilter');
 const { onlineUpdate: liveStateOnlineUpdate } = require('../agents/runtime/physiology/liveStateAdapter');
 // W4-011 (wiring half): the feedback loop's three socket-side jobs — bound the payload, hold the
@@ -91,6 +91,16 @@ const _anomalyFilterDisabled = () => disabled(process.env[ANOMALY_FILTER_FLAG]);
 // disabling the latch to debug a missing serve must not also disable the band hysteresis.
 const SERVE_LATCH_FLAG = 'WAVE4_SERVE_LATCH_DISABLED';
 const _serveLatchDisabled = () => disabled(process.env[SERVE_LATCH_FLAG]);
+// Spotify Developer Policy III.3 (in force 2027-01-07): an app must not let a user "control
+// Spotify with their voice, eyes, haptics, or any other gesture or biological output". The owner
+// ruled on 2026-12-11 that a heart-rate band shift only OFFERS a new mix (`mix_offer`), and the
+// music changes only when the listener taps it: the client then sends `request_heart_playlist`,
+// the existing user-initiated heart event. The automatic serve below is kept, unchanged, behind
+// this switch, OFF unless it is set, so it can come back if Spotify confirms in writing that it is
+// allowed. While it is off a band shift makes no Spotify call, writes no session playlist, records
+// no serve and plays nothing.
+const AUTO_SWAP_FLAG = 'BIOMETRIC_AUTO_SWAP';
+const _autoSwapEnabled = () => enabled(process.env[AUTO_SWAP_FLAG]);
 // D10 (W4-003): the live socket lane finally persists what it sees. Capped at one row per
 // minute per socket — a live stream can push every few seconds, and BiometricLog is a
 // history/baseline input, not a raw firehose; the batch lane already owns high-density
@@ -683,6 +693,9 @@ function getState(socketId) {
       // by the `live_mode` event; also gates the watch HR-ingest, which drives this same
       // socket (integrationsController.watchHrIngest → handleBiometricReading).
       liveMode:         false,
+      // Tap-to-change (III.3): the bio key last offered with `mix_offer`, so the same band does not
+      // offer twice. Cleared when the listener asks for music.
+      offeredBioMoodKey: null,
     });
   }
   return debounceMap.get(socketId);
@@ -1815,6 +1828,12 @@ async function recalibrateForBand(socket, state) {
   const userId     = socket.data.user._id.toString();
   const bioMoodKey = syntheticBioMoodKey(state.stableHR, state.latestActivity);
 
+  // III.3: offer, never swap, unless the owner's switch restores the automatic serve.
+  if (!_autoSwapEnabled()) {
+    _offerMixForBand(socket, state, bioMoodKey);
+    return;
+  }
+
   // W4-D34 duplicate-serve latch. A recalibration is now triggered by two independent things:
   // an HR-band/activity crossing (which always moves this key) and a CONFIRMED taxonomy-state
   // transition (W4-009, which usually does not — 20 of the 34 states are `band: resting`, so
@@ -1850,6 +1869,19 @@ async function recalibrateForBand(socket, state) {
     _releaseServeClaim(state, claim);
     throw err;
   }
+}
+
+// Tap-to-change (III.3): tell the client a better-fitting mix is ready to start, and nothing else.
+// One offer per key: the same band and activity re-confirmed does not offer again, and the key the
+// listener is already hearing (the serve latch's key) is not offered. A null key (no usable heart
+// rate) offers nothing: there is no band to fit. The payload carries no heart rate, band or
+// activity, only a code and the client's last request id. The offer is answered (cleared) when the
+// listener asks for music.
+function _offerMixForBand(socket, state, bioMoodKey) {
+  if (bioMoodKey === null) return;
+  if (state.offeredBioMoodKey === bioMoodKey || state.servedBioMoodKey === bioMoodKey) return;
+  state.offeredBioMoodKey = bioMoodKey;
+  emitToUser(socket, 'mix_offer', { code: 'MIX_OFFER', reqId: state.lastReqId });
 }
 
 // The serve itself, split out of `recalibrateForBand` only so the latch above reads as one
@@ -2444,7 +2476,8 @@ function registerBiometricHandler(socket) {
 
   // Dual-path mode toggle (Part 2b). The client echoes its persisted Live/Manual choice
   // here on connect + on every toggle. Live mode is the ONLY state in which a band
-  // transition auto-recalibrates (serves the buffer); Manual users are never auto-driven.
+  // transition reacts: it offers a new mix (`mix_offer`), and serves the buffer itself only
+  // when BIOMETRIC_AUTO_SWAP is on (III.3). Manual users are never offered or driven.
   socket.on('live_mode', (payload) => {
     const { enabled } = _payloadOf(payload);
     const state = getState(socketId);
@@ -2473,6 +2506,7 @@ function registerBiometricHandler(socket) {
   socket.on('request_playlist', (payload) => {
     const { mode, reqId } = _admitRequest(payload);
     const state = getState(socketId);
+    state.offeredBioMoodKey = null; // the listener chose music: any open offer is answered
     if (mode) state.lastMode = mode;
     if (reqId !== undefined) state.lastReqId = reqId;
     // Always-on: confirms the app's Generate request actually reached the server (vs an
@@ -2497,6 +2531,7 @@ function registerBiometricHandler(socket) {
   socket.on('request_heart_playlist', async (payload) => {
     const { mode, reqId } = _admitRequest(payload);
     const state = getState(socketId);
+    state.offeredBioMoodKey = null; // a tap on a `mix_offer` lands here: the offer is answered
     if (mode) state.lastMode = mode;
     if (reqId !== undefined) state.lastReqId = reqId;
 

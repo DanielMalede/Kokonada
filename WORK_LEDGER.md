@@ -139,13 +139,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-09
 
 ### M09
-- task: `own:v2-boot-contract` (own)
-- title: Design v2 B1 G7 boot contract C2: the local-first ignition in prodBootstrap (PR-BOOT)
-- branch: `feat/v2-boot-contract`
-- paths: `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/prodBootstrap.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.sessionEndBridge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthLane.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__tests__/shadow.completeSignInOwnership.test.ts`
+- task: `own:biometric-tap-to-change` (own)
+- title: Biometric mode offers a new mix on a heart-rate band shift and changes music only on the user's tap (Spotify Developer Policy III.3, owner ruling 2026-12-11); auto-swap kept behind BIOMETRIC_AUTO_SWAP, off
+- branch: `fix/biometric-tap-to-change`
+- paths: `backend/app/sockets/biometricHandler.js`, `backend/tests/biometricTapToChange.test.js`, `backend/tests/biometricHandler.pipeline.test.js`, `backend/tests/playlistWireV2.test.js`, `backend/tests/sessionHealthRace.integration.test.js`, `backend/tests/watchIntegration.test.js`, `backend/tests/wave4.bandHysteresis.test.js`, `backend/tests/shadow.generationFaultReply.test.js`, `backend/tests/sim.replay.integration.test.js`, `backend/.env.example`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-11
 
 ### M10
 - task: `own:v2-f10-b1-chrome` (own)

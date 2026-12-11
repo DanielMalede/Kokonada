@@ -22,6 +22,9 @@ process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
 process.env.JWT_EXPIRES_IN = '1h';
 delete process.env.REDIS_URL;
+// Tap-to-change (Policy III.3): a band shift only offers a mix by default. The live-lane case below pins
+// the restorable automatic serve, so this file turns it on.
+process.env.BIOMETRIC_AUTO_SWAP = 'true';
 
 jest.mock('../app/config/redis', () => ({ getRedis: () => null, connectRedis: jest.fn(), createConnection: jest.fn() }));
 jest.mock('../app/models/MusicProfile', () => ({

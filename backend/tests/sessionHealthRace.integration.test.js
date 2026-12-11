@@ -16,6 +16,9 @@
 // generation's outside dependencies (the LLM, Spotify, the selection engine), as in the HX-1 suites.
 
 process.env.NODE_ENV = 'test';
+// These tests pin the automatic Live serve, which BIOMETRIC_AUTO_SWAP keeps restorable (off by default
+// since the owner's III.3 ruling of 2026-12-11); tests/biometricTapToChange.test.js pins the default.
+process.env.BIOMETRIC_AUTO_SWAP = 'true';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
 delete process.env.REDIS_URL;
