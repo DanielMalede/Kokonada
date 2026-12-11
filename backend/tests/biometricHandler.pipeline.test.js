@@ -1,6 +1,9 @@
 'use strict';
 
 process.env.NODE_ENV       = 'test';
+// These tests pin the automatic Live serve, which BIOMETRIC_AUTO_SWAP keeps restorable (off by default
+// since the owner's III.3 ruling of 2026-12-11); tests/biometricTapToChange.test.js pins the default.
+process.env.BIOMETRIC_AUTO_SWAP = 'true';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.JWT_SECRET     = 'test-jwt-secret-for-tests-only';
 
@@ -3872,5 +3875,91 @@ describe('withholdSocketBiometrics (H3b)', () => {
 
     expect(withholdSocketBiometrics('socket-that-never-connected')).toBe(false);
     expect(_debounceMap.has('socket-that-never-connected')).toBe(false);
+  });
+});
+
+// ── Tap-to-change (Spotify Developer Policy III.3, the owner's ruling of 2026-12-11) ──────────────
+// With BIOMETRIC_AUTO_SWAP off (its default), a Live band shift OFFERS a mix and changes nothing:
+// no buffer read, no generation, no serve, no session-playlist write, no playlist_ready. The tap on
+// the offer is the client's request_heart_playlist, the existing user-initiated heart event.
+
+describe('tap-to-change: a heart-rate band shift only offers a mix (III.3)', () => {
+  const orchestrator = require('../app/services/generation/orchestrator');
+  const serveLedger = require('../app/services/ledger/serveLedger');
+  beforeEach(() => { delete process.env.BIOMETRIC_AUTO_SWAP; });
+  afterEach(() => { process.env.BIOMETRIC_AUTO_SWAP = 'true'; }); // this file's default (top of file)
+
+  const nothingChanged = (socket) => {
+    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
+    expect(orchestrator.generateV2).not.toHaveBeenCalled();
+    expect(serveLedger.recordServes).not.toHaveBeenCalled();
+    expect(User.findById).not.toHaveBeenCalled(); // attachSessionContext never ran: no session-playlist write
+    const events = socket.emit.mock.calls.map((c) => c[0]);
+    expect(events).not.toContain('playlist_ready');
+    expect(events).not.toContain('live_assembling');
+  };
+
+  it('a Live band shift emits mix_offer with only a code and the last request id, and changes nothing', async () => {
+    const socket = makeSocket();
+    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 150, latestActivity: 'running', lastReqId: 7 }));
+    const offers = socket.emit.mock.calls.filter((c) => c[0] === 'mix_offer');
+    expect(offers).toHaveLength(1);
+    expect(offers[0][1]).toEqual({ code: 'MIX_OFFER', reqId: 7 }); // no heart rate, band or activity
+    nothingChanged(socket);
+  });
+
+  it('the same band re-confirmed offers once; a new band offers again', async () => {
+    const socket = makeSocket();
+    const state = makeState({ liveMode: true, stableHR: 150, latestActivity: 'running' });
+    await recalibrateForBand(socket, state);
+    await recalibrateForBand(socket, state);
+    expect(socket.emit.mock.calls.filter((c) => c[0] === 'mix_offer')).toHaveLength(1);
+    state.stableHR = 62;
+    await recalibrateForBand(socket, state);
+    expect(socket.emit.mock.calls.filter((c) => c[0] === 'mix_offer')).toHaveLength(2);
+    nothingChanged(socket);
+  });
+
+  it('Manual mode, no usable heart rate, or the key already playing: no offer', async () => {
+    const socket = makeSocket();
+    await recalibrateForBand(socket, makeState({ liveMode: false, stableHR: 150, latestActivity: 'running' }));
+    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: null, latestActivity: 'running' }));
+    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 150, latestActivity: 'running', servedBioMoodKey: 'bio:peak:running' }));
+    expect(socket.emit.mock.calls.filter((c) => c[0] === 'mix_offer')).toHaveLength(0);
+    nothingChanged(socket);
+  });
+
+  it('a warm buffer is not served either: only the offer goes out', async () => {
+    shadowBufferRepo.getBuffer.mockResolvedValue({ tracks: [{ id: 'b1', uri: 'spotify:track:b1' }], familiar: 1, discovery: 0, builtAt: Date.now() });
+    const socket = makeSocket();
+    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 150, latestActivity: 'running' }));
+    expect(socket.emit.mock.calls.map((c) => c[0])).toEqual(['mix_offer']);
+    nothingChanged(socket);
+  });
+
+  it('the tap (request_heart_playlist) answers the offer: it is cleared and the user-initiated heart mix runs', async () => {
+    const socket = makeSocket();
+    registerBiometricHandler(socket);
+    socket._trigger('emotion_update', { taps: [{ x: 0.5, y: 0.5 }], textPrompt: '', activity: 'running' }); // creates the socket's state
+    const state = _debounceMap.get(socket.id);
+    Object.assign(state, { liveMode: true, stableHR: 150, latestActivity: 'running' });
+    await recalibrateForBand(socket, state);
+    expect(state.offeredBioMoodKey).toBe('bio:peak:running');
+
+    socket._trigger('request_heart_playlist', { mode: 'live', reqId: 8 });
+    expect(state.offeredBioMoodKey).toBeNull();
+    await new Promise((r) => setTimeout(r, 50));
+    const ready = socket.emit.mock.calls.find((c) => c[0] === 'playlist_ready');
+    expect(ready?.[1]).toMatchObject({ trigger: 'heart', reqId: 8 });
+  });
+
+  it('BIOMETRIC_AUTO_SWAP=true restores the automatic serve (no offer)', async () => {
+    process.env.BIOMETRIC_AUTO_SWAP = 'true';
+    shadowBufferRepo.getBuffer.mockResolvedValue({ tracks: [{ id: 'b1', uri: 'spotify:track:b1' }, { id: 'b2', uri: 'spotify:track:b2' }], familiar: 1, discovery: 1, builtAt: Date.now() });
+    const socket = makeSocket();
+    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 150, latestActivity: 'running' }));
+    const events = socket.emit.mock.calls.map((c) => c[0]);
+    expect(events).toContain('playlist_ready');
+    expect(events).not.toContain('mix_offer');
   });
 });
