@@ -26,6 +26,10 @@ process.env.JWT_SECRET     = 'test-jwt-secret-for-tests-only';
 // that is not there — an open handle the W4-D06 teardown guard would (correctly) fail the
 // whole run on. Without it, enqueue is a documented graceful no-op.
 delete process.env.REDIS_URL;
+// Tap-to-change (Spotify Policy III.3): a Live band shift only offers a mix by default. These replays
+// measure the restorable automatic serve (BIOMETRIC_AUTO_SWAP=true); the offer is pinned in
+// biometricHandler.pipeline.test.js § tap-to-change.
+process.env.BIOMETRIC_AUTO_SWAP = 'true';
 
 // ── Outbound generation boundary only ────────────────────────────────────────
 jest.mock('../app/services/spotify', () => ({
