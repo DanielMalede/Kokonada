@@ -10,11 +10,12 @@
 import type { OnChange, Unsubscribe } from './common.ts';
 
 /**
- * Whether playback can run (P3 brief §1: disconnected, notInstalled, needsSignIn, noProvider). P2 bars
+ * Whether playback can run (P3 brief §1: disconnected, notInstalled, needsSignIn, noProvider; CMP-033:
+ * needsPremium, a Spotify Free account, since Policy IV.1 allows streaming for Premium only). P2 bars
  * commit, heart and Live on anything but `ready` (RA-57); on anything but ready or disconnected it shows the
  * provider notice.
  */
-export type PlaybackAvailability = 'ready' | 'connecting' | 'disconnected' | 'notInstalled' | 'needsSignIn' | 'noProvider';
+export type PlaybackAvailability = 'ready' | 'connecting' | 'disconnected' | 'notInstalled' | 'needsSignIn' | 'needsPremium' | 'noProvider';
 
 /** (RA-71, RA-98) The cover: a uri, a bounded retry in progress, or none. */
 export type CoverView = { readonly uri: string } | 'retrying' | 'none';

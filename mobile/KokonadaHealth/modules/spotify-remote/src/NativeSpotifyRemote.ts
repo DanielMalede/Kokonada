@@ -22,6 +22,9 @@ export interface Spec extends TurboModule {
   // Resolve the current track's album art (from the App Remote imagesApi, client-side —
   // no Web API) to a local file:// cache path. Rejects when not connected / fetch fails.
   getTrackImage(imageUri: string): Promise<string>;
+  // (CMP-033, Spotify Developer Policy IV.1) App Remote's UserApi capabilities. `canPlayOnDemand` is false
+  // for a Spotify Free account; since February 2026 the Web API's /me no longer says which product a user has.
+  getCapabilities(): Promise<{ canPlayOnDemand: boolean }>;
   addListener(eventName: string): void;
   removeListeners(count: number): void;
 }

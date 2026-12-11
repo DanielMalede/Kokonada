@@ -28,6 +28,8 @@ export interface SpotifyRemoteLike {
   getPlayerState?(): Promise<{ isPaused: boolean; track?: { uri: string } }>;
   // Client-side cover art for the current track (App Remote imagesApi → file:// path).
   getTrackImage?(imageUri: string): Promise<string>;
+  // (CMP-033) App Remote's UserApi capabilities; optional so a legacy fake without it connects as before.
+  getCapabilities?(): Promise<{ canPlayOnDemand: boolean }>;
   addListener(event: string, cb: (...args: any[]) => void): void;
   removeAllListeners?(): void;
 }
@@ -35,8 +37,9 @@ export interface SpotifyRemoteLike {
 export type PlayerState = 'connected' | 'connecting' | 'disconnected';
 // (C-P3-1, RA-72) Why the player cannot connect, beside its state: `notInstalled` from the install probe
 // (the readiness check answered null), `needsSignIn` when only a login would connect it. null otherwise,
-// a plain connection failure included (that is a disconnect).
-export type PlayerUnavailableReason = 'notInstalled' | 'needsSignIn';
+// a plain connection failure included (that is a disconnect). (CMP-033) `needsPremium` when the connected
+// account cannot play on demand (Spotify Free): Policy IV.1 allows streaming for Premium only.
+export type PlayerUnavailableReason = 'notInstalled' | 'needsSignIn' | 'needsPremium';
 export interface PlaybackSnapshot { isPlaying: boolean; uri?: string; }
 // A failed command carries WHY it failed so the caller can tell a severed remote
 // ('disconnected' — the link is gone, degrade in place) apart from a track Spotify
@@ -195,6 +198,20 @@ export class SpotifyPlayerController {
         this.markDisconnected();
         return false;
       }
+      // (CMP-033, Policy IV.1) Premium only: a connected account that cannot play on demand is closed again.
+      if (await this.cannotPlayOnDemand()) {
+        console.warn('[koko] AppRemote.connect: the account cannot play on demand (not Premium) — closing');
+        try { await this.deps.remote.disconnect(); } catch { /* best-effort */ }
+        this.setReason('needsPremium');
+        this.markDisconnected();
+        return false;
+      }
+      if (generation !== this.generation) {
+        // dispose() ran while the capabilities were read: close the link the connect opened.
+        try { await this.deps.remote.disconnect(); } catch { /* best-effort */ }
+        this.markDisconnected();
+        return false;
+      }
       console.log('[koko] AppRemote.connect SUCCEEDED');
       this.reconnectBudget = this.deps.maxReconnects ?? DEFAULT_MAX_RECONNECTS; // reset on success
       this.attachListeners(); // after a dispose(): hear the native severance + PlayerState again (M3)
@@ -211,6 +228,19 @@ export class SpotifyPlayerController {
     }
   }
 
+  // (CMP-033) True only on a definite "no": a read that fails, or a remote without the read, never blocks
+  // playback, since the Spotify app itself refuses on-demand play to a Free account.
+  private async cannotPlayOnDemand(): Promise<boolean> {
+    if (!this.deps.remote.getCapabilities) return false;
+    try {
+      const caps = await this.deps.remote.getCapabilities();
+      return caps?.canPlayOnDemand === false;
+    } catch (err) {
+      console.warn('[koko] AppRemote.getCapabilities failed:', (err as any)?.message ?? String(err));
+      return false;
+    }
+  }
+
   // Ensure a live connection, spending from the capped reconnect budget so a
   // permanently-dead remote can't spin forever.
   private async ensureConnected(): Promise<boolean> {
@@ -220,6 +250,8 @@ export class SpotifyPlayerController {
     // starting a second native connect and burning another unit of the reconnect budget.
     if (this.connectInFlight) return this.connectInFlight;
     if (this.reconnectBudget <= 0) return false;
+    // (CMP-033) A Free account is not reopened by a command: only an explicit connect() or signIn() re-checks.
+    if (this.reason === 'needsPremium') return false;
     this.reconnectBudget -= 1;
     return this.connect();
   }

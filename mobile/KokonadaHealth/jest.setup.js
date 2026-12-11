@@ -111,6 +111,7 @@ jest.mock('@kokonada/spotify-remote', () => ({
     setShuffle: jest.fn().mockResolvedValue(undefined),
     setRepeat: jest.fn().mockResolvedValue(undefined),
     getPlayerState: jest.fn().mockResolvedValue({ isPaused: true, trackUri: null }),
+    getCapabilities: jest.fn().mockResolvedValue({ canPlayOnDemand: true }),
     onRemoteDisconnected: jest.fn(() => () => {}),
     onPlayerStateChanged: jest.fn(() => () => {}),
   },

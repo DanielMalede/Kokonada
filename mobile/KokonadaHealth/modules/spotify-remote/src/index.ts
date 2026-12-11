@@ -39,6 +39,8 @@ export const SpotifyRemote = {
   // Client-side album art for the CURRENT track (App Remote imagesApi → local file path),
   // exactly like the web read cover art off the Playback SDK — no Web API / no 403.
   getTrackImage: (imageUri: string): Promise<string> => Native.getTrackImage(imageUri),
+  // (CMP-033) Whether this account can play on demand: false on Spotify Free (Policy IV.1: Premium only).
+  getCapabilities: (): Promise<{ canPlayOnDemand: boolean }> => Native.getCapabilities(),
   onRemoteDisconnected: (cb: () => void): (() => void) => {
     const sub = getEmitter().addListener(REMOTE_DISCONNECTED, cb);
     return () => sub.remove();
