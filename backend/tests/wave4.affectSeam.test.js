@@ -41,7 +41,9 @@ const MedicalProfile = require('../app/models/MedicalProfile');
 const { peekBaselines } = require('../app/services/biosonic/baselines');
 const affectCache = require('../app/services/biosonic/affectCache');
 const { computeBaselineBlob } = require('../app/agents/runtime/physiology/baselineEngine');
-const { STATES } = require('../app/agents/runtime/knowledge/stateTaxonomy');
+// R-07 (OPEN-05): the HR path resolves over the rest and movement states only, with the stress axis withheld;
+// this suite used to reconstruct the seam over the whole taxonomy.
+const { HR_PATH_STATES: STATES, HR_PATH_WITHHELD_AXES } = require('../app/agents/runtime/knowledge/stateTaxonomy');
 const regulator = require('../app/agents/runtime/translation/wellbeingRegulator');
 const { buildTargets } = require('../app/services/generation/targetsBuilder');
 
@@ -646,6 +648,7 @@ describe('the seam hands the regulator a real AffectState, not a stub', () => {
       sleep: { lastNight: { deep: 45, light: 200, rem: 70 } },
       taps: null,
       tzOffsetMinutes: resolveHourContext(NOW, blob).tzOffsetMinutes,
+      withhold: HR_PATH_WITHHELD_AXES,
     }, { now: NOW, states: STATES });
 
     // The seam is the regulator PLUS S13's explain line, and nothing else. Written out rather
