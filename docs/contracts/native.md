@@ -40,8 +40,11 @@ notificationsState(): Promise<{ enabled: boolean; channelBlocked: boolean }>;
 
 Guarantees:
 - **Start only while the app is visible** (set start, or connecting the strap from the app): Android 12+ forbids a
-  background start. Requires a CompanionDeviceManager association (N-05) or `BLUETOOTH_CONNECT`, the runtime
-  prerequisite of type `connectedDevice` on Android 14.
+  background start. Requires `BLUETOOTH_CONNECT` granted at runtime (API 31+), the runtime prerequisite of type
+  `connectedDevice` on Android 14, and a CompanionDeviceManager association (N-05) that binds the strap; the
+  association grants no runtime permission and is not itself the prerequisite (compliance review of #381, C1).
+- **Runs only while needed** (Play FGS policy): the service stops when the strap disconnects and when the set
+  pauses or ends; `connectedDevice` is justified by the strap's heart-rate stream only, never by music control.
 - **Ongoing notification only with a strap** and while the set plays (spec r19). Channel `kokonada.bg_tuning`:
   `IMPORTANCE_DEFAULT`, `setSound(null)`, vibration off, `setOnlyAlertOnce(true)`, category `SERVICE`,
   visibility `PUBLIC` (OPEN-19). Three more channels exist (`kokonada.reminder`, `kokonada.set_ready`,
