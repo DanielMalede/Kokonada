@@ -131,6 +131,14 @@ test('identical taps and context → identical prompt, generation inputs, target
   expect(hearty.ready.aims).toEqual(plain.ready.aims);
   expect(hearty.ready.tracks.map((t) => t.codes?.basis ?? null)).not.toContain('heart');
   expect(hearty.prompt).not.toMatch(/hospital|heart|racing/i);
+  // R-24: the legacy session row stores no note, even under a current grant, and no heart rate.
+  await new Promise((r) => setTimeout(r, 30));
+  const rows = require('../app/models/PlaylistSession').create.mock.calls.map(([doc]) => doc);
+  expect(rows.length).toBeGreaterThan(0);
+  for (const row of rows) {
+    expect(row.contextPrompt).toBe('');
+    expect(row.biometricSnapshot).not.toHaveProperty('heartRate');
+  }
 });
 
 test('band crossings, a regime change and an activity change start nothing (R-02)', async () => {
