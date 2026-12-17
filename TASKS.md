@@ -146,6 +146,22 @@ _(put anything you are unsure about here rather than losing it)_
   - where: `mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:36-38,93-96` · src: compliance review of #381 at `35f7e2d`, C2 · added: 2026-12-17
 - [ ] `OPS-715` `P2` **Device QA notes for the tester build: CompanionDeviceManager pairing needs Location Services on, and POST_NOTIFICATIONS must be granted by hand until the in-context ask (N-08) ships; without it the set service runs with no visible notification and offers never show.** `#build-plan`
   - where: `docs/build-plan/progress/` · src: compliance review of #381 at `35f7e2d`, C5 · added: 2026-12-17
+- [ ] `BE-429` `P2` **Signup enumeration: an existing address always answers 202, a new or unverified one answers 429 SENDS_LIMITED after 5 signups an hour; count existing-account branches against the same send limit. `requestEmailChange` has the same oracle behind the password.** `#build-plan`
+  - where: `backend/app/services/auth/emailAccounts.js:71-79,88,103` · `backend/app/services/auth/accountChanges.js:82-84` · src: security review of #382 at `5680ebb`, SEC-382-6 · added: 2026-12-17
+- [ ] `BE-430` `P2` **The email-change undo restores the address and signs everyone out but leaves the hijacker's known password valid; disable password login until a reset completes.** `#build-plan`
+  - where: `backend/app/services/auth/accountChanges.js:143-168` · src: security review of #382 at `5680ebb`, SEC-382-8 · added: 2026-12-17
+- [ ] `BE-431` `P3` **Single use of the installation nonce and the step-up token rests on the fail-open denylist (bounded to 2 and 5 minutes); fail closed when Redis is down.** `#build-plan`
+  - where: `backend/app/services/auth/devices.js:33-48` · `backend/app/services/auth/stepUp.js:52-54` · src: security review of #382 at `5680ebb`, S3 · added: 2026-12-17
+- [ ] `BE-432` `P3` **A failed erasure in `deleteAccount` leaves the deletion receipt `pending` for 30 days; record failure and retry.** `#build-plan`
+  - where: `backend/app/controllers/authController.js` (deleteAccount) · src: security review of #382 at `5680ebb`, S3 · added: 2026-12-17
+- [ ] `BE-433` `P3` **One user can spend another user's `email_change` code for the same new address (denial of service); bind the code to the requesting user.** `#build-plan`
+  - where: `backend/app/services/auth/accountChanges.js` (confirmEmailChange) · src: security review of #382 at `5680ebb`, S3 · added: 2026-12-17
+- [ ] `BE-434` `P2` **Unverified User and Identity rows created for any typed address are never purged; build the 24 h purge (route the retention question to `regulatory-researcher`).** `#build-plan`
+  - where: `backend/app/services/auth/emailAccounts.js:94` · src: security review of #382 at `5680ebb`, S3 · added: 2026-12-17
+- [ ] `BE-435` `P2` **Flip `LEGACY_UNTYPED_ACCESS` to false 7 days after track 6 deploys: nothing issues untyped tokens any more (closes BE-419).** `#build-plan`
+  - where: `backend/app/services/auth/typedTokens.js:24` · src: security review of #382 at `5680ebb`, lead · added: 2026-12-17
+- [ ] `BE-436` `P3` **The deletion-status poll (H-48) shares authLimiter's sign-in budget, and the 60 s epoch sweep costs one MongoDB read per socket per minute; give H-48 its own limiter and measure the sweep (resilience).** `#build-plan`
+  - where: `backend/app/routes/auth.js` · `backend/app/sockets/index.js` · src: security review of #382 at `5680ebb`, lead · added: 2026-12-17
 
 - [ ] `MB-045` `P3` **Possible boot race: if `startApp` runs past the 8 s splash deadline, the route drops to SignIn while bootstrap carries on; a late `/me` success plus a manual sign-in can then run both `bootstrapApp` and `onSignedIn` — two live-HR streams (until the single-session health lane lands) and two cold-persistence writers.** `#verify` — the code path exists; the timing was not reproduced.
   - where: `mobile/KokonadaHealth/src/navigation/AppFlow.tsx:30,51-53` · `prodBootstrap.ts:54-79,90-104` · src: mobile sweep 2026-09-24 ("noted, not filed") · added: 2026-09-24
