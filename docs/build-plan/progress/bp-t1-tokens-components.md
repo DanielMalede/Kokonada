@@ -22,16 +22,14 @@ Branch `feat/bp-t1-tokens-components`, draft PR #377, ledger slot M01. Contract:
 - Lint: `kokonada/no-hit-slop` rule (T-06), enforced in `src/design/pg/**` as a scoped gate rule (`eslint.design-system.js` `scopedRules`, `scripts/lint/collect.mjs` `scoped`), policy tests in `designSystemConfig.test.ts` and `gate.integration.test.ts`.
 - Lab: `src/design/lab/sceneGroups/pg.ts` + `scenes/PGGalleryScene.tsx` (`pg.abyss.<dark|light>.gallery.<he|en>`), tested standalone (`__tests__/pgGalleryScenes.test.tsx`).
 
-## Blocked / not done (need a decision or a path outside the claim)
-- Token file location: the contract names `design-tokens/pebble.tokens.json`, but `scripts/tokens/lib/sources.mjs` reads EVERY top-level `.json` there as an Abyss source, so a third file fails scripts/tokens (schema, freshness, generate, secretScanShape) and scripts/lab/labStampTokens (5 suites green on main). `scripts/tokens/**` is outside the claim, so the file lives in `scripts/brand/`. To move it: teach `scripts/tokens` to skip it (or read it), then `git mv` and change the three paths named in `src/design/pg/tokens/__tests__/contract.test.ts`.
-- QA-116 dead list: `src/__contracts__/__tests__/pinnedCallers.test.ts` fails (77 `src/design/pg` exports pinned by tests, no shipped production caller yet). The fix is entries in `src/__contracts__/deadList.ts` (outside the claim) citing a TASKS row, removed as the screens (track 2) start using the components. TASKS rows owed (IDs to be taken by the orchestrator, the header is contended by every build-plan track): (1) the dead-list entries for `src/design/pg`; (2) the token-file move above; (3) the lab registration below.
-- Lab registration of the gallery: `scripts/lab/importGraph.mjs` (LAB_SHARED_MODULES, deny-by-default closure of `index.lab.js`) does not admit `src/design/pg/**`, and `labExclusion.test.ts` fails if `scenes.ts` imports the group. To finish: rescope to `scripts/lab/importGraph.mjs`, admit non-test files of `src/design/pg/`, then in `src/design/lab/scenes.ts` add `pg: ['dark','light']` to `SCENE_GROUP_FACES`, `pg: PG_SCENES` to `SCENE_GROUPS`, update `sceneGroups.test.ts`, add `id.startsWith('pg.')` to FIELDLESS in `capturePlans.test.ts`, and give the scenes an RTL case or exemption in `labScenesRtl.test.tsx` (its frame model needs the gallery's views to have sizes).
-- Removing the `react-native-haptic-feedback` dependency: `jest.setup.js` mocks it (outside the claim) and `package.json`/`package-lock.json` need a lockfile run; the shim makes it unused already.
-- Full T-25: 49 other-track files still import Abyss/Aurora (their tracks migrate them; the baseline shrinks).
-- Android splash colour is still Abyss #060B11 (`scripts/brand/__tests__/bootsplash.test.ts` pins it); OPEN-7 recommends #F3F6FA.
-- Not implemented: OPEN-14, OPEN-26, OPEN-27.
-- Unverified on a device: the Skia blur (BackdropFilter + saturate) and the pebble drawing (needs an emulator capture with its manifest).
-- Pre-existing failure on origin/main: `src/design/lab/__tests__/labTypefaceGate.test.tsx` ("Cannot read properties of undefined (reading 'registerAsset')").
+## Follow-up done (coordinator's four blockers; rescoped four times: deadList.ts, importGraph.mjs, sources.mjs and its test, labStampTokens.test.ts, pinnedCallers.test.ts, capture.mjs)
+- Token file is back at `design-tokens/pebble.tokens.json`. `scripts/tokens/lib/sources.mjs` skips it (`PEBBLE_FILE`), proved by `scripts/tokens/__tests__/sources.test.ts`. `labStampTokens.test.ts` compares the Abyss sources to TOKENS_SOURCE and the Pebble file to `PEBBLE_SOURCE_SHA256` (the lab stamp hashes both).
+- QA-116: 68 `src/design/pg` exports on the dead list under `UI-700` (row added to the TASKS Inbox, naming each in backticks); `DEAD_LIST_CEILING` 293 -> 361 (+68). Test helpers moved from `pg/testing/` to `pg/__tests__/__fixtures__/` so they are not production exports.
+- Lab: `LAB_PG_MODULES` in `scripts/lab/importGraph.mjs` admits only `.ts`/`.tsx` under `src/design/pg/` that are not tests/mocks/fixtures; planted denials and the barrel's closure are pinned in `labExclusion.test.ts`. `pg` registered in `scenes.ts`; `sceneGroups.test.ts`, `FIELDLESS` and the `pg.` surface rule in `scripts/lab/capture.mjs` updated. `labScenesRtl.test.tsx` frames the gallery's stage with the gallery body stubbed (the Yoga model refuses text, padding and gaps); `pgGalleryRtl.test.tsx` holds the real body to the device direction, its one by-the-edge node and its words, in both faces and languages.
 
-## Next step
-- Rescope for the lab registration above, then an emulator capture of the four gallery looks.
+## Still open
+- Skia blur and pebble unverified on a device (needs an emulator capture with a manifest); gallery scene is in the catalogue but has no capture plan yet.
+- `react-native-haptic-feedback` dependency not removed (`jest.setup.js` mocks it, outside the claim).
+- T-25: 49 other-track files still import the old layer (baseline shrinks as tracks migrate).
+- Android splash colour still Abyss `#060B11` (OPEN-7 recommends `#F3F6FA`); OPEN-14, OPEN-26, OPEN-27 not implemented.
+- Pre-existing failures on origin/main: labTypefaceGate, TypefaceProvider, nativeTextUnderline, fullTscRatchet, ConnectServices x2, UpNextSheet x2, LiveHeartRateCard.
