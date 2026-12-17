@@ -271,7 +271,9 @@ describe('H-35…H-37 · password reset', () => {
     expect(jwt.decode(resetToken)).toMatchObject({ typ: 'reset' });
     expect((await request(app).get('/api/auth/me').set(bearer(resetToken))).status).toBe(401);
     expect((await request(app).post('/api/auth/logout').set(bearer(resetToken))).status).toBe(401);
-    expect((await request(app).delete('/api/auth/account').set(bearer(resetToken))).status).toBe(401);
+    expect((await request(app).delete('/api/auth/account').set(bearer(resetToken))).body).toEqual({ code: 'WRONG_TOKEN_TYPE' });
+    expect((await request(app).get('/api/auth/account/export').set(bearer(resetToken))).body).toEqual({ code: 'WRONG_TOKEN_TYPE' });
+    expect((await request(app).post('/api/auth/erase-token').set(bearer(resetToken))).body).toEqual({ code: 'WRONG_TOKEN_TYPE' });
     expect((await request(app).post('/api/auth/sessions/revoke-others').set(bearer(resetToken)).send({ reason: 'user' })).status).toBe(403);
     expect((await request(app).post('/api/auth/refresh').send({ refreshToken: resetToken })).status).toBe(401);
   });

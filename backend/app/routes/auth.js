@@ -6,6 +6,7 @@ const { authLimiter, refreshLimiter: defaultRefreshLimiter } = require('../middl
 const auth = require('../middleware/auth');
 const requireToken = require('../middleware/requireToken');
 const { emailAccountsEnabled } = require('../config/features');
+const { requireStepUp } = require('../services/auth/stepUp');
 
 // P-31: the email-account routes answer 404 NOT_FOUND while the flag is off (read per request).
 const emailOnly = (req, res, next) => (emailAccountsEnabled() ? next() : res.status(404).json({ code: 'NOT_FOUND' }));
@@ -33,14 +34,23 @@ function createAuthRouter({ publicLimiter = authLimiter, refreshLimiter = defaul
 
   // Protected routes
   router.post('/logout', auth, ctl.logout);
-  // GDPR hard-delete of the account + all associated data (irreversible)
-  router.delete('/account', auth, ctl.deleteAccount);
-  // GDPR data export (Art. 15/20): the caller downloads their own data as JSON
-  router.get('/account/export', auth, exportAccountData);
+  // H-47: GDPR hard-delete of the account + all associated data (irreversible). Access (+ step-up on a phone not
+  // yet known), or the outbox's erase token from the active, known phone (R-32).
+  router.delete('/account', requireToken('access', 'erase'), requireToken.eraseDeviceGate({ known: true }),
+    requireStepUp('delete'), ctl.deleteAccount);
+  // H-48: the deletion receipt's state.
+  router.get('/account/deletion-status', publicLimiter, ctl.deletionStatus);
+  // H-49: GDPR data export (Art. 15/20), access (+ step-up on a phone not yet known); every export mails the owner.
+  router.get('/account/export', requireToken('access'), requireStepUp('export'), ctl.exportMail, exportAccountData);
   router.get('/me', auth, ctl.me);
 
   // H-34: the installation nonce.
   router.post('/nonce', publicLimiter, ctl.nonce);
+
+  // H-43…H-45: step-up and the erase token.
+  router.post('/step-up/code', requireToken('access'), ctl.stepUpCode);
+  router.post('/step-up/verify', requireToken('access'), ctl.stepUpVerify);
+  router.post('/erase-token', requireToken('access'), ctl.eraseToken);
 
   // H-42: sign out every other phone.
   router.post('/sessions/revoke-others', requireToken('access'), ctl.revokeOthers);

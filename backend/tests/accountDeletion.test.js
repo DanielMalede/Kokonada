@@ -34,6 +34,19 @@ const mockDisconnectSockets = jest.fn();
 jest.mock('../app/sockets/index', () => ({
   getIo: jest.fn(() => ({ in: jest.fn(() => ({ disconnectSockets: mockDisconnectSockets })) })),
 }));
+// Track 6 (H-47, D-14): the deletion receipt, a stateful fake: created pending, marked done after the erasure.
+jest.mock('../app/models/DeletionReceipt', () => {
+  const rows = [];
+  return {
+    __rows: rows,
+    create: jest.fn(async (doc) => { rows.push({ ...doc }); return doc; }),
+    updateOne: jest.fn(async (filter, update) => {
+      const row = rows.find((r) => r.receiptHash === filter.receiptHash);
+      if (row) Object.assign(row, update.$set);
+      return { matchedCount: row ? 1 : 0 };
+    }),
+  };
+});
 jest.mock('../app/utils/tokenDenylist',    () => ({ revoke: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../app/utils/jwt', () => ({
   signToken: jest.fn(), // the cookie setter and clearer are both gone (BE-009)

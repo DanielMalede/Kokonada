@@ -10,6 +10,15 @@ const { resolveEntitlements } = require('../services/entitlements/entitlements')
 const { currentEpoch, bumpEpoch } = require('../services/auth/epoch');
 const devices = require('../services/auth/devices');
 const sessions = require('../services/auth/sessions');
+const stepUp = require('../services/auth/stepUp');
+const authChannel = require('../services/auth/authChannel');
+const authParams = require('../services/auth/params');
+const mail = require('../services/mail');
+const Device = require('../models/Device');
+const DeletionReceipt = require('../models/DeletionReceipt');
+const crypto = require('crypto');
+
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const { eraseUserChildData } = require('../services/privacy/erasure');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
@@ -189,15 +198,19 @@ exports.logout = async (req, res) => {
   res.json({ message: 'Logged out successfully' });
 };
 
-// DELETE /api/auth/account  (auth required)
-// GDPR right-to-erasure: PERMANENTLY hard-deletes the user and every piece of data
-// keyed to them. This is a true delete (not the soft-delete `deletedAt` flag) — once
-// it completes, nothing about the user remains in the database. All encrypted OAuth
-// token blobs (Spotify/YouTube/wearable) live on the User doc, so removing it also
-// destroys those. The presented JWT is revoked so it can't be replayed post-deletion.
+// DELETE /api/auth/account — H-47: access (+ a delete step-up on a phone not yet known), or the outbox's erase
+// token from the active, known phone. GDPR right-to-erasure: PERMANENTLY hard-deletes the user and every piece of
+// data keyed to them (not the soft-delete `deletedAt` flag). All encrypted OAuth token blobs live on the User
+// doc, so removing it also destroys those. Answers 202 with a receipt (D-14) whose status is all H-48 tells.
 exports.deleteAccount = async (req, res, next) => {
   try {
     const userId = req.user._id;
+    const receipt = `kdr_${crypto.randomBytes(32).toString('base64url')}`;
+    const now = new Date();
+    await DeletionReceipt.create({
+      receiptHash: sha256(receipt), state: 'pending', createdAt: now,
+      expiresAt: new Date(now.getTime() + authParams.DELETION_RECEIPT_DAYS * 86400000),
+    });
 
     // Purge every user-owned collection + user-scoped Redis state first, then the
     // User doc LAST. If a child delete throws, the account still exists and the
@@ -206,9 +219,11 @@ exports.deleteAccount = async (req, res, next) => {
     await eraseUserChildData(userId);
     await User.deleteOne({ _id: userId });
 
-    // Kill any live sockets — the handshake only checks deletedAt once, so an open
-    // connection would otherwise keep serving a user who no longer exists. Lazy
-    // require: the socket module drags the whole handler chain in. (audit S8-3)
+    // Every socket of the account, on every instance, is told why and closed (S-17 account_deleted), best effort:
+    // the account is already gone. Then this instance's sockets are closed whatever that did — the handshake only
+    // checks deletedAt once, so an open connection would otherwise keep serving a user who no longer exists.
+    // Lazy require: the socket module drags the whole handler chain in. (audit S8-3)
+    await authChannel.publish({ userId, ep: null, reason: 'account_deleted' }).catch(() => {});
     require('../sockets/index').getIo()?.in(`user:${userId}`).disconnectSockets(true);
 
     // Revoke the caller's JWT (self-expiring denylist entry) so the now-deleted
@@ -217,8 +232,36 @@ exports.deleteAccount = async (req, res, next) => {
       const ttl = req.auth.exp ? req.auth.exp - Math.floor(Date.now() / 1000) : 7 * 24 * 3600;
       await revoke(req.auth.jti, Math.max(ttl, 1));
     }
-    res.json({ message: 'Account and all associated data permanently deleted' });
+    await DeletionReceipt.updateOne({ receiptHash: sha256(receipt) }, { $set: { state: 'done' } });
+    res.status(202).json({ receipt, message: 'Account and all associated data permanently deleted' });
   } catch (err) { next(err); }
+};
+
+// H-48 GET /api/auth/account/deletion-status (Bearer = the receipt): { state } and nothing else.
+exports.deletionStatus = async (req, res, next) => {
+  try {
+    const header = req.headers.authorization;
+    const receipt = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : '';
+    if (!/^kdr_[A-Za-z0-9_-]{20,100}$/.test(receipt)) return res.status(404).json({ code: 'NOT_FOUND' });
+    const row = await DeletionReceipt.findOne({ receiptHash: sha256(receipt) }).select('state').lean();
+    if (!row) return res.status(404).json({ code: 'NOT_FOUND' });
+    return res.status(200).json({ state: row.state });
+  } catch (err) { next(err); }
+};
+
+// H-49: mail 10 "a copy of your data was prepared" after every export that answered 200 (security F8): the
+// device model and the time, no health word, no link.
+exports.exportMail = (req, res, next) => {
+  const to = req.user?.email;
+  const did = stepUp.didOf(req);
+  res.on('finish', () => {
+    if (res.statusCode !== 200 || !to) return;
+    (async () => {
+      const row = did ? await Device.findOne({ userId: req.user._id, installationId: did }).select('model').lean() : null;
+      await mail.send('export_prepared', { to, vars: { at: new Date().toISOString(), model: row?.model || '' } });
+    })().catch(() => {});
+  });
+  next();
 };
 
 // ── Track 6 routes (docs/contracts/http.md H-30…H-53): errors are { code } ─────────────────────────────────
@@ -244,4 +287,27 @@ exports.revokeOthers = async (req, res, next) => {
 // H-34 POST /api/auth/nonce (public): a single-use nonce for the installation signature, 2 minutes.
 exports.nonce = async (req, res, next) => {
   try { return res.status(200).json(await devices.issueNonce()); } catch (err) { next(err); }
+};
+
+// H-43 POST /api/auth/step-up/code (access) · H-44 POST /api/auth/step-up/verify (access).
+exports.stepUpCode = async (req, res, next) => {
+  try {
+    const { status, body } = await stepUp.requestCode(req.user, stepUp.didOf(req), req.body?.action, req.body?.lang);
+    return res.status(status).json(body);
+  } catch (err) { next(err); }
+};
+exports.stepUpVerify = async (req, res, next) => {
+  try {
+    const { status, body } = await stepUp.verifyCode(req.user, stepUp.didOf(req), req.body?.action, req.body?.code);
+    return res.status(status).json(body);
+  } catch (err) { next(err); }
+};
+
+// H-45 POST /api/auth/erase-token (access): a fresh erase token for this phone; the previous one stops working.
+exports.eraseToken = async (req, res, next) => {
+  try {
+    const minted = await devices.mintEraseToken(req.user._id, stepUp.didOf(req));
+    if (!minted) return bad(res, 409, 'CONFLICT');
+    return res.status(200).json(minted);
+  } catch (err) { next(err); }
 };
