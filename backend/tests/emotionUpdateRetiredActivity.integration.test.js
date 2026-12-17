@@ -40,7 +40,6 @@ jest.mock('../app/services/spotify', () => ({
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn() }));
 jest.mock('../app/services/geminiEngine', () => ({
   buildEmotionPlaylist: jest.fn(async () => ({ params: { target_bpm: 100 }, tracks: [] })),
-  adjustBiometricPlaylist: jest.fn(async () => ({ params: { target_bpm: 100 }, tracks: [] })),
 }));
 jest.mock('../app/services/playlistMixer', () => ({ personalizeWhitelist: jest.fn((t) => t) }));
 jest.mock('../app/services/features/featureService', () => ({ enqueueHydration: jest.fn(async () => ({})) }));
@@ -76,7 +75,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 const User = require('../app/models/User');
 const PlaylistSession = require('../app/models/PlaylistSession');
-const { buildEmotionPlaylist, adjustBiometricPlaylist } = require('../app/services/geminiEngine');
+const { buildEmotionPlaylist } = require('../app/services/geminiEngine');
 const { registerBiometricHandler, _resetDebounceState, _debounceMap } = require('../app/sockets/biometricHandler');
 
 jest.setTimeout(120000);
@@ -182,19 +181,18 @@ describe('emotion_update drops the retired work and study chips from any client 
     expect(session.biometricSnapshot.activity).toBeNull();
   });
 
-  // Resilience round 1 (LOW): the mood branch is chosen by ANY intent: taps, text OR a chip
-  // (biometricHandler.js generateAndEmitPlaylist, the useEmotion test). With the retired chip dropped at
-  // the door, an older build that sends only that chip now has no mood intent and takes the heart-rate
-  // branch. Pinned, so the routing change is deliberate and visible.
-  it.each(['working', 'focus'])('a request with only the retired %j chip takes the heart-rate branch', async (activity) => {
+  // DEC-208 / R-01: there is no heart-rate branch any more; every request is built from the user's choices. An
+  // older build that sends only a retired chip gets the mood pipeline with no activity and no taps.
+  it.each(['working', 'focus', 'winding down'])('a request with only the retired %j chip builds from choices with no activity', async (activity) => {
     const user = await listener(`chip-only-${activity}`);
     const socket = openSocket(user);
     socket._trigger('emotion_update', { taps: [], textPrompt: '', activity, mode: 'manual' });
     socket._trigger('request_playlist', { mode: 'manual', reqId: 8 });
     await until(() => socket.emit.mock.calls.find(([e]) => e === 'playlist_ready'), 'playlist_ready');
     const session = await until(() => PlaylistSession.findOne({ userId: user._id }), 'the PlaylistSession write');
-    expect(buildEmotionPlaylist).not.toHaveBeenCalled();
-    expect(adjustBiometricPlaylist).toHaveBeenCalledTimes(1);
+    expect(buildEmotionPlaylist).toHaveBeenCalledTimes(1);
+    expect(buildEmotionPlaylist.mock.calls[0][0].activity).toBeNull();
+    expect(buildEmotionPlaylist.mock.calls[0][0].emotionTaps).toEqual([]);
     expect(session.emotionTaps.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }]); // the no-mood placeholder
     expect(session.biometricSnapshot.activity).toBeNull();
   });
@@ -208,7 +206,7 @@ describe('emotion_update drops the retired work and study chips from any client 
     const session = await until(() => PlaylistSession.findOne({ userId: user._id }), 'the PlaylistSession write');
     expect(buildEmotionPlaylist).toHaveBeenCalledTimes(1);
     expect(buildEmotionPlaylist.mock.calls[0][0].activity).toBe('running');
-    expect(adjustBiometricPlaylist).not.toHaveBeenCalled();
+    expect(jest.requireActual('../app/services/geminiEngine')).not.toHaveProperty('adjustBiometricPlaylist');
     expect(session.biometricSnapshot.activity).toBe('running');
   });
 
@@ -229,7 +227,6 @@ describe('emotion_update drops the retired work and study chips from any client 
   it.each([
     [' Running ', 'running'],
     ['running​', 'running'],
-    ['WINDING DOWN', 'winding down'],
   ])('%j is an offered chip: held, prompted and stored as %j', async (activity, key) => {
     const { held, session, prompt } = await moodGenerationWith(activity, `canonical-${key}-${activity.length}`);
     expect(held).toBe(key);
@@ -237,10 +234,11 @@ describe('emotion_update drops the retired work and study chips from any client 
     expect(session.biometricSnapshot.activity).toBe(key);
   });
 
-  it('control: a multi-word chip still offered is held, prompted and stored as sent', async () => {
-    const { held, session, prompt } = await moodGenerationWith('winding down', 'current-winding');
-    expect(held).toBe('winding down');
-    expect(prompt.activity).toBe('winding down');
-    expect(session.biometricSnapshot.activity).toBe('winding down');
+  // R-25 (spec r20, OPEN-25): the multi-word "winding down" left the list, whatever case it arrives in.
+  it.each([['winding down', 'retired-winding'], ['WINDING DOWN', 'retired-winding-caps']])('the retired %j is held, prompted and stored as null', async (activity, tag) => {
+    const { held, session, prompt } = await moodGenerationWith(activity, tag);
+    expect(held).toBeNull();
+    expect(prompt.activity).toBeNull();
+    expect(session.biometricSnapshot.activity).toBeNull();
   });
 });
