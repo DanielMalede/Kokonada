@@ -236,49 +236,11 @@ const RANGES = {
   // sentinels on the SAME series; the range is what keeps those out of the data. (D16)
   stressLevel:      [0, 100],
   steps:            [0, 200000],
-  sleepDeep:        [0, 960],
-  sleepLight:       [0, 960],
-  sleepRem:         [0, 960],
 };
 
 function inRange(metric, value) {
   const r = RANGES[metric];
   return !r || (value >= r[0] && value <= r[1]);
-}
-
-// A night, or a night's HRV window, ends at start + durationInSeconds. A duration that is
-// missing, not a positive number, or longer than a day is not the end of a night.
-const MAX_WINDOW_SECONDS = 24 * 60 * 60;
-
-function windowEndSec(startSec, durationSec) {
-  const d = Number(durationSec);
-  return Number.isFinite(d) && d > 0 && d <= MAX_WINDOW_SECONDS ? startSec + d : null;
-}
-
-// Where the duration is silent, the night's own timeline says where it ends: the latest segment
-// end in Garmin's sleepLevelsMap ({ deep|light|rem|awake: [{ startTimeInSeconds, endTimeInSeconds }] }),
-// within a day of the start.
-function lastSleepLevelEndSec(startSec, levels) {
-  let last = null;
-  for (const segments of Object.values(levels || {})) {
-    if (!Array.isArray(segments)) continue;
-    for (const segment of segments) {
-      const end = Number(segment?.endTimeInSeconds);
-      if (end > startSec && end <= startSec + MAX_WINDOW_SECONDS && (last === null || end > last)) last = end;
-    }
-  }
-  return last;
-}
-
-// Where a night-type summary ends, or null when it carries no end: a sleeps summary by its duration, else
-// by its sleep timeline; an hrv summary by its duration. The normaliser below stamps a night there, and at
-// its start when this is null (the webhook lane's fallback, BE-217).
-function garminNightEndSec(type, s) {
-  const start = s?.startTimeInSeconds;
-  if (!Number.isFinite(start)) return null;
-  if (type === 'sleeps') return windowEndSec(start, s.durationInSeconds) ?? lastSleepLevelEndSec(start, s.sleepLevelsMap);
-  if (type === 'hrv') return windowEndSec(start, s.durationInSeconds);
-  return null;
 }
 
 /**
@@ -332,8 +294,6 @@ module.exports = {
   // shared with metricStore so the capability gate has ONE definition, not two that drift; the offset band
   // also sets how far the store reads around a Garmin night (RA-1 of #275)
   consentV2Enabled, sanitizeTzOffset, TZ_MIN_MINUTES, TZ_MAX_MINUTES,
-  // where a Garmin night ends, the one definition the normaliser stamps a night by
-  garminNightEndSec,
   // shared with the Health Connect contract and the store's future cap
   MAX_FUTURE_SKEW_MS,
 };
