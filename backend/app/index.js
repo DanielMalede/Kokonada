@@ -116,7 +116,7 @@ app.use('/api/discovery',    discoveryRouter);
 app.use('/api/consent',      consentRouter);
 app.use('/api/webhooks',     require('./routes/webhooks'));
 
-// Seam SM-1: each routes/mounts.d/*.js exports { path, router } and is mounted under /api in filename order,
+// Seam SM-1: each .js module in routes/mounts.d exports { path, router } and is mounted under /api in filename order,
 // after the routers above and ahead of the error handler. A track adds routes there, never here.
 // `_name.js`, dotfiles and non-.js files (the .gitkeep placeholder) are skipped. A bad module stops the boot.
 const MOUNT_PATH = /^(\/[a-z0-9][a-z0-9_-]*)+$/;

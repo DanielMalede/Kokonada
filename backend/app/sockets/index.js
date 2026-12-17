@@ -13,7 +13,7 @@ const { captureException } = require('../config/sentry');
 // (e.g. the watch HR ingest controller) can look up a user's browser socket.
 let _io = null;
 
-// Seam SM-2: each handlers.d/*.js exports register(socket, deps) and is registered on every connection, in
+// Seam SM-2: each .js module in handlers.d exports register(socket, deps) and is registered on every connection, in
 // filename order, after the biometric handler. `_name.js`, dotfiles and non-.js files (the .gitkeep
 // placeholder) are skipped. A module without a register function stops the server from starting.
 const HANDLERS_DIR = path.join(__dirname, 'handlers.d');
