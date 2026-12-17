@@ -42,3 +42,28 @@ export function createBackendSocket(token: string): SocketLike {
     disconnect: () => { socket.disconnect(); },
   };
 }
+
+/**
+ * The v3 socket (socket.md: `io(url, { auth: { token, wire: 3 } })`) behind the AckSocket port the v3 clients
+ * use. Acks go through socket.io's own `timeout(ms).emitWithAck`, which rejects when the server never answers;
+ * sendAcked turns that into CLIENT_TIMEOUT. The caller owns connect().
+ */
+export function createV3Socket(token: string): import('./setClient').AckSocket & { connect(): void; disconnect(): void } {
+  const socket = io(BACKEND_URL, {
+    transports: ['polling', 'websocket'],
+    auth: { token, wire: 3 },
+    autoConnect: false,
+    reconnection: true,
+    reconnectionAttempts: 5,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 8000,
+  });
+  return {
+    on: (event, cb) => { socket.on(event, cb as any); },
+    off: (event, cb) => { socket.off(event, cb as any); },
+    emit: (event, payload) => { socket.emit(event, payload); },
+    emitWithAck: (event, payload, timeoutMs) => socket.timeout(timeoutMs).emitWithAck(event, payload),
+    connect: () => { socket.connect(); },
+    disconnect: () => { socket.disconnect(); },
+  };
+}
