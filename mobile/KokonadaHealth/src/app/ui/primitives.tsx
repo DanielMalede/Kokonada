@@ -2,7 +2,7 @@
 // (ADR-0017 pending). They carry the token contract's rules so a screen cannot break them by accident:
 // R-02 one primary, never mood-tinted; R-04 erasure dialog; R-05 48dp on the view bounds; R-06 no vibration.
 import React, { createContext, useContext } from 'react';
-import { Pressable, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { layout, radius, rgba, spacing, themes, type as typeScale, type ThemeName } from '../theme/pebble';
 import type { Lang } from '../../net/wire';
 
@@ -151,6 +151,17 @@ export function Sheet({ onClose, children, testID }: { onClose: () => void; chil
         <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 3, backgroundColor: rgba(c.text3) }} />
         {children}
       </View>
+    </View>
+  );
+}
+
+/** A screen's frame: the ground colour and the screen padding (layout.screenPadding). */
+export function ScreenFrame({ children, testID, scroll = true }: { children: React.ReactNode; testID?: string; scroll?: boolean }) {
+  const { c } = useUi();
+  const inner = <View style={{ paddingTop: layout.screenTop, paddingHorizontal: layout.screenX, paddingBottom: 120, gap: layout.gap }}>{children}</View>;
+  return (
+    <View testID={testID} style={{ flex: 1, backgroundColor: c.ground }}>
+      {scroll ? <ScrollView keyboardShouldPersistTaps="handled">{inner}</ScrollView> : inner}
     </View>
   );
 }
