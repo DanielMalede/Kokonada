@@ -39,7 +39,8 @@ describe('composeServices', () => {
 
   it('the next-set draft cannot be saved until the REST client sends If-Match (track 6): the edit reports an error', async () => {
     const srv = new FakeServer();
-    const rest = { get: async () => ({ ok: true as const, data: srv.nextPlan }), post: async () => ({ ok: false as const, error: 'x' }), delete: async () => ({ ok: false as const, error: 'x' }) };
+    const fail = async <T,>(): Promise<{ ok: true; data: T } | { ok: false; error: string }> => ({ ok: false, error: 'x' });
+    const rest = { get: async <T,>() => ({ ok: true as const, data: srv.nextPlan as unknown as T }), post: fail, delete: fail };
     const store = createAppStore(composeServices({ socket: srv.socket, rest, remote: new Remote(), deviceId: () => 'd1', grant: async () => null }));
     await store.getState().boot();
     expect(await store.getState().editPlan((p) => ({ ...p, persistent: { ...p.persistent, setLenMin: 20 } }))).toBe('error');

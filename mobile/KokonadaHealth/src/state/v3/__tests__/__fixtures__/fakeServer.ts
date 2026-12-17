@@ -90,14 +90,15 @@ export class FakeServer {
     let taps: Tap[];
     if (p.from.kind === 'next') {
       if (p.from.planVersion !== this.nextPlan.planVersion) return { ok: false, code: 'PLAN_VERSION_CONFLICT' };
-      if (!p.taps.length || p.taps.length > 3) return { ok: false, code: 'BAD_PAYLOAD' };
+      const given = p.taps ?? [];
+      if (!given.length || given.length > 3) return { ok: false, code: 'BAD_PAYLOAD' };
       const np = this.nextPlan;
       plan = {
         v: 1, setLenMin: np.persistent.setLenMin, dir: np.persistent.dir, line: { start: 0.4, end: 0.4, shape: 'auto' },
         styles: (np.oneShot.styles ?? np.persistent.styles) as StyleKey[], excludeStyles: np.persistent.excludeStyles,
         noLearn: np.oneShot.noLearn, fitAskDrawn: !!this.opts.fitAskDrawn, lang: p.lang,
       };
-      taps = p.taps;
+      taps = given;
     } else {
       const from = this.moments.find((m) => m.momentId === (p.from as { momentId: string }).momentId);
       if (!from || !from.plan) return { ok: false, code: 'SET_NOT_FOUND' };
