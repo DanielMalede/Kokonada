@@ -1,7 +1,8 @@
 'use strict';
 
 const { Server } = require('socket.io');
-const { verifyToken } = require('../utils/jwt');
+const { verifyTyped } = require('../services/auth/typedTokens');
+const { epochHolds, tokenEpoch } = require('../services/auth/epoch');
 const { isRevoked } = require('../utils/tokenDenylist');
 const User = require('../models/User');
 const { registerBiometricHandler } = require('./biometricHandler');
@@ -69,7 +70,9 @@ function createSocketServer(httpServer, { handlerGroups = HANDLER_GROUPS } = {})
 
       if (!token) return next(new Error('unauthorized'));
 
-      const payload = verifyToken(token);
+      // Handshake (socket.md, BE-124): an access token only. An offer, erase, stepup, reset or connect token
+      // opens no socket.
+      const { claims: payload } = verifyTyped(token, ['access']);
 
       // A logged-out (revoked-jti) token must not open a socket either — the
       // HTTP middleware already refuses it; this door has to match. (audit S8-1)
@@ -82,6 +85,8 @@ function createSocketServer(httpServer, { handlerGroups = HANDLER_GROUPS } = {})
       );
 
       if (!user || user.deletedAt) return next(new Error('unauthorized'));
+      // ...issued under the account's current epoch: a phone signed out elsewhere opens nothing.
+      if (!epochHolds(payload, user)) return next(new Error('unauthorized'));
 
       socket.data.user = user;
       // Sockets outlive JWTs. Remember the expiry so in-session packets can be
@@ -90,12 +95,15 @@ function createSocketServer(httpServer, { handlerGroups = HANDLER_GROUPS } = {})
       socket.data.tokenExp = payload.exp || null;
       socket.data.jti = payload.jti || null;
       socket.data.wire = parseWire(socket.handshake.auth?.wire);
+      socket.data.ep = tokenEpoch(payload);
+      socket.data.did = payload.did ?? null;
       next();
     } catch (err) {
       // Bad/expired tokens are routine and expected — don't report those. Anything
       // else caught here (e.g. a DB error while loading the user) is a real fault that
       // was previously swallowed silently; surface it.
-      const expected = err && (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError');
+      const expected = err && (err.name === 'JsonWebTokenError' || err.name === 'TokenExpiredError'
+        || err.name === 'TypedTokenError');
       if (!expected) captureException(err, { scope: 'socket.auth' });
       next(new Error('unauthorized'));
     }

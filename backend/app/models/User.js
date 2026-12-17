@@ -92,6 +92,15 @@ const userSchema = new mongoose.Schema({
     updatedAt:        { type: Date, default: null },
   },
 
+  // D-10 (track 6, BE-124): carried as `ep` in access, offer and stepup tokens. Every "sign out elsewhere" (a new
+  // active phone, revoke-others, a password reset or change, an email change or its undo) bumps it, and every
+  // route and socket refuses a token whose `ep` is not the current value (services/auth/session.js).
+  authEpoch:       { type: Number, default: 0, min: 0 },
+  emailVerified:   { type: Boolean, default: false },
+  emailVerifiedAt: { type: Date, default: null },
+  // The one active phone: Device.installationId of the account's active device (D-11), or null.
+  activeDeviceId:  { type: String, default: null },
+
   deletedAt: { type: Date, default: null }, // GDPR soft-delete
 }, {
   timestamps: true,

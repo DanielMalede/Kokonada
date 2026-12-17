@@ -6,12 +6,17 @@
 // user; 403 { code: 'WRONG_TOKEN_TYPE' } for a valid token of a type this route does not accept. Any other
 // failure (a database error) goes to next(err) and becomes a 5xx, never a 401 (RA-1).
 // On success: req.user (without its token blobs) and req.auth = { typ, jti, exp, claims }.
-// The `ep` / authEpoch and device checks are track 6's; this seam does not add them.
+// Track 6: access, offer and stepup tokens must carry the account's current epoch (401 SESSION_REVOKED).
 
 const { verifyTyped, TypedTokenError, TOKEN_TYPS } = require('../services/auth/typedTokens');
 const { isRevoked } = require('../utils/tokenDenylist');
 const User = require('../models/User');
 const { USER_PROJECTION } = require('./auth');
+const { epochHolds } = require('../services/auth/epoch');
+
+// The types bound to the account epoch (http.md § Tokens: access, offer and stepup carry `ep`). An erase token
+// carries none: it survives a remote sign-out (OPEN-06), and its own rule is the device's current eraseJti.
+const EPOCH_BOUND = new Set(['access', 'offer', 'stepup']);
 
 const deny = (res, status, code) => res.status(status).json({ code });
 
@@ -51,6 +56,7 @@ function requireToken(...typs) {
         throw err;
       }
       if (!user || user.deletedAt) return deny(res, 401, 'UNAUTHENTICATED');
+      if (EPOCH_BOUND.has(typ) && !epochHolds(claims, user)) return deny(res, 401, 'SESSION_REVOKED');
 
       req.user = user;
       req.auth = { typ, jti: claims.jti, exp: claims.exp, claims };
