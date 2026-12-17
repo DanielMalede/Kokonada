@@ -88,4 +88,40 @@ Tests (all `backend/tests/`): `offer.hrTrigger`, `offer.store` (+ the Redis lane
 - The Redis lane of `offer.store` (6 tests) skips without Redis here; CI's Redis job must run it.
 - `momentRepo` is track 3's; until it lands HR rows are not written (`appendRow` refuses; the engine reports and
   continues) and the HR-row erase is a no-op. Integration once track 3 merges.
-- Undeclared suites pinning removed behaviour were updated after a rescope (see the PR's commits).
+- `metricStore.js` still carries the Garmin-HRV night identity (`isGarminNightlyHrv`); no Garmin HRV reaches it
+  since R-11, so it is dead but harmless; left for a hygiene pass.
+
+## Rescope and the suites that pinned removed behaviour
+
+One `coord.js rescope` (CLEAR; it pushed the branch, as rescope always does) added `services/body/restingDisplay.js`,
+`agents/runtime/_shared/dto/telemetry.js`, `sim/generator.js` and the suites below. Each failing case pinned a
+behaviour a ruling removed; each was turned into a pin of the new behaviour, never skipped or loosened:
+
+- R-10/R-11 (Garmin resting HR only): `garminAdapter` (rewritten), `garminBackfill`, `garminIngest`,
+  `garminConsentVersionGate`, `garminFutureCap.integration`, `garminRetentionFilter.integration`,
+  `garminIngestConsentGate.integration`, `garminLocationExclusion`, `garminWebhook.integration`,
+  `shadow.garminWebhookSeam.integration`, `garminVitalSample.integration`, `shadow.garminHrvIdentity.integration`,
+  `garminMusicFence.integration`, `wave4.vitalIngest` (D16). **Deleted** with the code they pinned:
+  `shadow.garminNightEndBounds.test.js` and `shadow.garminHrvNightIdentity.integration.test.js` (the Garmin
+  night-end helpers and the Garmin HRV night identity; `garminNightEndSec` and friends removed from `adapter.js`).
+- R-16 (no sleep): `healthStore`, `healthStoreAdapter`, `metricStore`, `sleepSemantics`, `dailyAnalysis.worker`,
+  `sim.generator` (the simulator no longer emits sleep), `sim.replay.integration`,
+  `medicalProfileEncryptionRoundTrip.integration`, `morningState.integration`.
+- H-26/R-07 (pulse wire): `pulse` (rewritten), `shadow.a11`, `wave4.stateSeam`, `wave4.aadUpdateBinding`,
+  `wave4.affectSeam`. **Deleted:** `wave4.pulseSuperset.test.js` (every case pinned the removed affect and
+  morning blocks; `hrPath.noEmotion`, `pulse` and `shadow.a11` pin the new shape).
+- Seams and consent: `seams.handlers`, `seams.mounts` (the track files are filled now; **conflict risk with
+  track 3**, which also needs these two), `consentController`, `consentGrantBuildLocale.integration`,
+  `wearableErasure` (five providers), `garminMusicFence.structural` (allow-list entry for the display-only
+  resting reader; the body word's resting read is now fenced).
+
+Defects found and fixed on the way (each with a failing test first):
+- `pulseController` checked the body word against the band thresholds' keys, so every word was nulled; the
+  first H-26 test accepted `null` and passed falsely. Now the wire vocabulary; the test pins each word.
+- The body word's resting read was an unfenced VitalSample reader (`garminMusicFence.structural` R1); it now
+  applies `generationVitalQuery()`, and the display-only tile reads in its own file.
+- `consentChannel` required the offer runtime, which reaches the socket layer, so the Garmin ingest closure held
+  `sockets/` (R4). The runtime now binds itself into the channel.
+- `telemetry.js` SOURCES lacked `ble_strap` (drift guard in `anomalyFilter`).
+- On a degraded run a movement state claiming exertion spoke its explain line from an activity prior alone;
+  `explain.js` now withholds any line claiming a heart-rate axis on a degraded run (`hrPath.explainDegraded`).
