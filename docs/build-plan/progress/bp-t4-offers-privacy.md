@@ -1,0 +1,91 @@
+# Track 4 · offers and privacy (backend) — progress
+
+Branch `feat/bp-t4-offers-privacy` · draft PR #380 · slot M05. Everything new is behind `HR_OFFERS_ENABLED`
+(`config/features.js` `hrOffersEnabled`, default **off**): with the flag off no offer is issued, no offer or
+body-match door answers anything but `FEATURE_OFF`, and `GET /api/features` reports `{ hrOffers: false }`.
+
+## Done
+
+- **Offers (ADR-0021, DEC-210, S-09…S-13, H-20…H-22, D-07).** `services/offers/`: `params.js` (P-01…P-10 as
+  named constants), `hrTrigger.js` (one-sided CUSUM on the rolling median, P-10), `gate.js` (the server half of
+  the one gate, one reason per ADR-0021 row), `offerStore.js` (D-07 `offer:set:<setId>` with a per-set lock;
+  Redis and in-memory with the same contract), `instanceBus.js`, `offerEngine.js`, `wiring.js` (setBus, one
+  ordered chain per user), `index.js` (runtime: Redis ports when Redis is up, wire-3 local delivery),
+  `momentPort.js` (track 3's `momentRepo`, absent-port until it lands), `restingHr.js`, `consentChannel.js`.
+  - At most 2 offers per set, counted only on SHOWN (the server counts; a duplicate shown is idempotent).
+  - No repeat of a declined (or unanswered) direction; a declined slower rise also blocks softer.
+  - One gate: consent current and equal to the plan's grant, a live source (strap ≤ 10 s, Health Connect ≤ 120 s,
+    any Bluetooth HR device is `ble_strap`), the set playing and the player playing, server up; the phone owns
+    "notifications allowed for screen-off" (H-20 refuses a `notif`/`lock` shown it could not have shown).
+  - First answer wins across the card, the notification and the lock screen; `offer_answered` reaches every
+    other surface; a late answer after a boundary is `OFFER_EXPIRED`.
+  - The source loss sweep withdraws a pending offer (`offer_withdrawn {reason:'source_lost'}`).
+- **Body word (DEC-207, S-15, OPEN-05).** `services/body/bodyState.js`: five closed words from live HR against the
+  personal resting HR (Health Connect only, never Garmin) and the context; always `estimate: true`; no number.
+- **"Match my body now" (BE-414, owner decision 2026-12-17).** Engine `matchBodyNow`, socket `body_match` and
+  `POST /api/sets/:setId/body-match` (addenda below). Reads the current sample, maps the body word to a
+  direction and applies it through the same `line_shift` an accepted offer uses (`src:'hr'`, `kind:'body_match'`).
+  Does not count toward the cap; heart rate never changes the set without this tap; no crossfade field exists on
+  the path; nothing reaches Groq (`groqEgress.guard`).
+- **Withdrawal (DEC-213, DEC-214, H-23…H-25, D-08, S-16, R-18).** `grantId` on grant and status; withdrawal
+  bound to `grantId`, accepted with an access or an erase token, idempotent by the unique `withdrawsGrantId`
+  (and `Idempotency-Key`), returns `{status:'withdrawn', grantId, newerGrantKept, erasure}`. A withdrawal of an
+  older grant while a newer one stands erases body data before the newer grant's `grantedAt` and keeps the
+  newer grant (OPEN-07). Every instance drops its held vitals and live offers at once (`kokonada:consent`);
+  every `src:'hr'` row in every moment is erased; the learning ledger is never touched; the legacy
+  `RewardEvent`/`PersonalWeights` purge stays until OPEN-04's plan.
+- **Garmin (DEC-211, R-10, R-11).** Backfill asks `dailies` only, 30 days; the normaliser keeps only the
+  resting heart rate; sleep, HRV, stress and per-minute HR are dropped. **R-12:** `ble_strap` is a BiometricLog
+  source and is erased with every other source.
+- **R-07, H-26.** The HR path resolves only `rest` and `movement` states (`HR_PATH_STATES`) and withholds the
+  stress axis (`affectEngine` `withhold`, `HR_PATH_WITHHELD_AXES`); `GET /api/pulse/state` is now exactly
+  `{ body: {bodyState, estimate, source, sampleAt}, restingHr: {bpm, source: garmin_connect|health_connect, at} | null }`.
+- **R-16.** Sleep stages are dropped at the adapter and at the store; the nightly worker writes no MorningState.
+
+Tests (all `backend/tests/`): `offer.hrTrigger`, `offer.store` (+ the Redis lane, skipped here), `offer.engine`,
+`offer.wiring`, `offer.runtime`, `offer.socketHandlers`, `offer.http`, `gate.server`, `bodyState.word`,
+`bodyState.restingSource`, `withdraw.grantBinding`, `withdraw.keepsLedger`, `withdraw.otherPhone`,
+`biometricLog.bleStrapSource`, `garminScope.restingOnly`, `hrPath.noEmotion`, `hrPath.noSleep`, `groqEgress.guard`.
+
+## Contract addenda (track 4 defines; track 2 and track 5 build against them)
+
+- **S-19 `body_match`** (phone → server, acked, wire 3): `{ v:3, setId, surface:'card'|'notif'|'lock', idemKey, msToTrackEnd? }`
+  → `{ ok:true, applied, dir:'softer'|'livelier'|null, bodyState, appliesFrom:'next'|'after_next'|null, duplicate }`
+  or `{ ok:false, code }` with `BAD_PAYLOAD`, `UNSUPPORTED_VERSION`, `FEATURE_OFF`, `SET_NOT_FOUND`, `NOT_OWNER`,
+  `SET_NOT_PLAYING`, `NOT_PLAYING`, `CONSENT_WITHDRAWN`, `NO_LIVE_SOURCE`, `SERVER_ERROR`. `steady` → `applied:false`. An applied match withdraws a pending offer (`offer_withdrawn {reason:'steer'}`).
+- **H-27 `POST /api/sets/:setId/body-match`** (offer token scoped to the set, or access): body as S-19 without `v`;
+  200 with the S-19 result; 400 `BAD_REQUEST`, 403 `WRONG_TOKEN_TYPE`, 404 `SET_NOT_FOUND`/`FEATURE_OFF`,
+  409 `SET_NOT_PLAYING`/`NOT_PLAYING`/`CONSENT_WITHDRAWN`/`NO_LIVE_SOURCE`.
+- **S-20 `body_matched`** (server → every wire-3 socket of the user, on every instance): `{ v:3, setId, dir, appliesFrom }`.
+- **H-21/H-20 refusal map:** `OFFER_EXPIRED` → 410; `OFFER_UNKNOWN` → 404; an offer token whose `sid` is another set → 403.
+- **H-25:** an unknown or foreign `grantId` → 404 `{ code:'GRANT_NOT_FOUND' }`.
+- **D-07 additions:** `offer:user:<userId>` (the user's live set), `offer:hr:<setId>` (latest live sample, TTL = the
+  source's freshness window); channel `kokonada:offers` (fan-out of offer events across instances).
+- **`kokonada:consent` message** carries `scope: 'current'|'older'`; `older` only tells the sockets.
+- **D-08 addition:** `ConsentRecord.supersededTarget` (a withdrawal of a grant that a newer grant superseded is not
+  the latest state); `latestFor` skips such rows.
+- **D-03 row kind for a body match:** written as `offer_accepted` (`BODY_MATCH_ROW_KIND`) because `contracts/wire.js`
+  has no `body_match` kind; the line shift carries `kind:'body_match'`. A wire bump adding the kind is track 3's.
+- **OPEN-T4-1, direction mapping (placeholder, designer and owner to confirm):** CUSUM rise → `livelier`, fall →
+  `softer`; body match quiet/slowed → `softer`, brisk/active → `livelier`, steady → none. OPEN-19 suggests the
+  designers may read "HR rose" as softer; one constant each (`TRIGGER_DIR`, `BODY_MATCH_DIR`).
+
+## Owner (b) items
+
+- New unique partial index `ConsentRecord { withdrawsGrantId: 1 }` (T5): built by Mongoose on production at deploy.
+- New production deletions (T6): `eraseBefore` in `services/privacy/consent.js` (BiometricLog, VitalSample,
+  HealthSample by time, before the newer grant) and the `src:'hr'` moment-row erase on every withdrawal.
+- OPEN-13 retention: the 90-day BiometricLog/VitalSample TTL is **unchanged**. Moving it to 30 days needs a
+  `collMod` on the existing TTL indexes (Mongoose cannot change an existing index's options), a runbook step.
+- R-16: existing MorningState rows and MedicalProfile `sleepStages`/`lastNightSleep` values stay until a plan
+  erases them and drops the collection; no writer remains.
+
+## Not finished (all behind the disabled flag or recorded as rows)
+
+- R-07 store half: `medicalProfileService.upsertStateVector` still stores the nine-rule legacy label
+  (`stateVector.status`, e.g. a stress label) and the state id, encrypted; not on any wire any more. Outside this
+  claim's paths (`TASKS.md` row).
+- The Redis lane of `offer.store` (6 tests) skips without Redis here; CI's Redis job must run it.
+- `momentRepo` is track 3's; until it lands HR rows are not written (`appendRow` refuses; the engine reports and
+  continues) and the HR-row erase is a no-op. Integration once track 3 merges.
+- Undeclared suites pinning removed behaviour were updated after a rescope (see the PR's commits).
