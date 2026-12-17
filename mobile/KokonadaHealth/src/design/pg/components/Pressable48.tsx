@@ -16,6 +16,8 @@ export type Pressable48Props = {
   accessibilityValue?: { text?: string; min?: number; max?: number; now?: number };
   disabled?: boolean;
   testID?: string;
+  /** testID of the drawn shape (a test measures it; the 48dp view carries testID). */
+  visualTestID?: string;
   /** The drawn shape, inside the 48dp view. */
   visualStyle?: StyleProp<ViewStyle>;
   /** Styles the 48dp view (alignment, a stretch to the column). Its minimum size cannot be lowered. */
@@ -29,7 +31,7 @@ const MIN = PEBBLE.layout.touchTargetMin;
 
 export function Pressable48(props: Pressable48Props) {
   if ('hitSlop' in props) throw new Error('hitSlop is not a way to reach 48dp: draw the control inside a 48dp Pressable');
-  const { onPress, accessibilityLabel, accessibilityRole = 'button', accessibilityState, accessibilityHint, accessibilityValue, disabled, testID, visualStyle, style, scaleOnPress = true, children } = props;
+  const { onPress, accessibilityLabel, accessibilityRole = 'button', accessibilityState, accessibilityHint, accessibilityValue, disabled, testID, visualTestID, visualStyle, style, scaleOnPress = true, children } = props;
   const { motion } = usePG();
   const scale = useRef(new Animated.Value(1)).current;
 
@@ -52,7 +54,7 @@ export function Pressable48(props: Pressable48Props) {
       accessibilityState={{ ...accessibilityState, ...(disabled ? { disabled: true } : null) }}
       style={[styles.hit, style]}
     >
-      <Animated.View style={[visualStyle, { transform: [{ scale }] }]}>{children}</Animated.View>
+      <Animated.View testID={visualTestID} style={[visualStyle, { transform: [{ scale }] }]}>{children}</Animated.View>
     </Pressable>
   );
 }
