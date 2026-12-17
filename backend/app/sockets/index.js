@@ -1,5 +1,7 @@
 'use strict';
 
+const fs = require('fs');
+const path = require('path');
 const { Server } = require('socket.io');
 const { verifyToken } = require('../utils/jwt');
 const { isRevoked } = require('../utils/tokenDenylist');
@@ -11,7 +13,29 @@ const { captureException } = require('../config/sentry');
 // (e.g. the watch HR ingest controller) can look up a user's browser socket.
 let _io = null;
 
-function createSocketServer(httpServer) {
+// Seam SM-2: each handlers.d/*.js exports register(socket, deps) and is registered on every connection, in
+// filename order, after the biometric handler. `_name.js`, dotfiles and non-.js files (the .gitkeep
+// placeholder) are skipped. A module without a register function stops the server from starting.
+const HANDLERS_DIR = path.join(__dirname, 'handlers.d');
+function loadHandlers(dir) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  return names.filter((n) => n.endsWith('.js') && !/^[_.]/.test(n)).sort().map((file) => {
+    const mod = require(path.join(dir, file));
+    if (typeof mod?.register !== 'function') throw new Error(`handlers.d/${file} must export register(socket, deps)`);
+    return { file, register: mod.register };
+  });
+}
+
+// The wire version the client declared in handshake.auth.wire (socket.md § Versioning). A client that declares
+// none, or anything but a small positive integer, is a wire v2 client: what every shipping client is today.
+const LEGACY_WIRE = 2;
+function parseWire(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 1000 ? value : LEGACY_WIRE;
+}
+
+function createSocketServer(httpServer, { handlersDir = HANDLERS_DIR } = {}) {
+  const handlers = loadHandlers(handlersDir);
   // No `cors` option at all. Engine.IO only builds a CORS middleware when `opts.cors` is truthy,
   // so omitting it emits no Access-Control-Allow-Origin and no browser page can open this socket.
   // It was never a real gate anyway — Engine.IO wires the same `cors` npm middleware, which sets
@@ -61,6 +85,7 @@ function createSocketServer(httpServer) {
       // and the jti so logout can kill exactly this token's socket. (audit S8-4)
       socket.data.tokenExp = payload.exp || null;
       socket.data.jti = payload.jti || null;
+      socket.data.wire = parseWire(socket.handshake.auth?.wire);
       next();
     } catch (err) {
       // Bad/expired tokens are routine and expected — don't report those. Anything
@@ -104,6 +129,16 @@ function createSocketServer(httpServer) {
       captureException(err, { scope: 'socket', userId: String(socket.data.user?._id) });
     });
     registerBiometricHandler(socket);
+    const deps = Object.freeze({ io });
+    for (const { file, register } of handlers) {
+      const report = (err) => captureException(err, { scope: 'socket.handlers', file });
+      try {
+        const out = register(socket, deps);
+        if (out && typeof out.then === 'function') out.then(undefined, report);
+      } catch (err) {
+        report(err);
+      }
+    }
   });
 
   _io = io;
@@ -114,4 +149,4 @@ function getIo() {
   return _io;
 }
 
-module.exports = { createSocketServer, getIo };
+module.exports = { createSocketServer, getIo, loadHandlers, parseWire };
