@@ -20,6 +20,11 @@ const Identity = require('../../models/Identity');
 const RefreshToken = require('../../models/RefreshToken');
 const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
 const ConsentRecord = require('../../models/ConsentRecord');
+const Moment = require('../../models/Moment');
+const MomentRow = require('../../models/MomentRow');
+const MomentTracks = require('../../models/MomentTracks');
+const LearningRow = require('../../models/LearningRow');
+const NextPlan = require('../../models/NextPlan');
 const { purgeUserKeys } = require('../../utils/userRedisPurge');
 const { purgeUserJobs } = require('../../queues/userJobPurge');
 const { revokeHealthConsentForDeletion } = require('./consent');
@@ -88,6 +93,12 @@ async function eraseUserChildData(userId) {
     Identity.deleteMany({ userId }),
     RefreshToken.deleteMany({ userId }),
     UnclassifiedTrack.deleteMany({ userId }),
+    // Track 3 (DEC-209, ADR-0019): the moments with their rows and tracks, the learning ledger, the next-set draft.
+    Moment.deleteMany({ userId }),
+    MomentRow.deleteMany({ userId }),
+    MomentTracks.deleteMany({ userId }),
+    LearningRow.deleteMany({ userId }),
+    NextPlan.deleteMany({ userId }),
   ]);
   // Art.9 consent history is fully erased with the account (audit H-9, decision 3: no
   // anonymized retention ledger). Its lockstep with userDataExport.js's COLLECTIONS and

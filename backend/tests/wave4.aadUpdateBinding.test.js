@@ -752,9 +752,10 @@ describe('W4-D76 · every schema with ANY encrypted leaf installs the refusal', 
   it('covers the models that carry ONLY top-level leaves (the guard is not vacuous)', () => {
     const withLeaves = modelFiles
       .filter((f) => { const s = schemaOf(f); return s && encryptedLeafPaths(s).length > 0; });
-    // If this list ever shrinks, a model stopped encrypting — that is a finding, not a fix.
+    // If this list ever shrinks, a model stopped encrypting — that is a finding, not a fix. Moment.js (track 3, D-01)
+    // encrypts its taps and its "how now" answer.
     expect(withLeaves.sort()).toEqual([
-      'BiometricLog.js', 'HealthSample.js', 'MedicalProfile.js', 'MorningState.js',
+      'BiometricLog.js', 'HealthSample.js', 'MedicalProfile.js', 'Moment.js', 'MorningState.js',
       'PlaylistSession.js', 'User.js', 'VitalSample.js',
     ]);
   });

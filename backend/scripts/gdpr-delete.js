@@ -26,6 +26,12 @@ const Identity        = require('../app/models/Identity');
 const RefreshToken    = require('../app/models/RefreshToken');
 const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
 const ConsentRecord   = require('../app/models/ConsentRecord');
+// Track 3 (DEC-209, ADR-0019): the moments, their rows and tracks, the learning ledger and the next-set draft.
+const Moment         = require('../app/models/Moment');
+const MomentRow      = require('../app/models/MomentRow');
+const MomentTracks   = require('../app/models/MomentTracks');
+const LearningRow    = require('../app/models/LearningRow');
+const NextPlan       = require('../app/models/NextPlan');
 const User            = require('../app/models/User');
 const { connectRedis, getRedis } = require('../app/config/redis');
 const { purgeUserKeys } = require('../app/utils/userRedisPurge');
@@ -123,6 +129,11 @@ async function main() {
       const refreshCount      = await RefreshToken.countDocuments({ userId });
       const unclassifiedCount = await UnclassifiedTrack.countDocuments({ userId });
       const consentCount      = await ConsentRecord.countDocuments({ userId });
+      const countMoment       = await Moment.countDocuments({ userId });
+      const countMomentRow    = await MomentRow.countDocuments({ userId });
+      const countMomentTracks = await MomentTracks.countDocuments({ userId });
+      const countLearningRow  = await LearningRow.countDocuments({ userId });
+      const countNextPlan     = await NextPlan.countDocuments({ userId });
       const latestConsent     = await ConsentRecord.latestFor(userId, HEALTH_CONSENT_PURPOSE);
       const userExists        = await User.findById(userId).lean();
 
@@ -139,6 +150,11 @@ async function main() {
       console.log(`  Identity: ${identityCount} document(s) would be deleted`);
       console.log(`  RefreshToken: ${refreshCount} document(s) would be deleted`);
       console.log(`  UnclassifiedTrack: ${unclassifiedCount} document(s) would be deleted`);
+      console.log(`  Moment: ${countMoment} document(s) would be deleted`);
+      console.log(`  MomentRow: ${countMomentRow} document(s) would be deleted`);
+      console.log(`  MomentTracks: ${countMomentTracks} document(s) would be deleted`);
+      console.log(`  LearningRow: ${countLearningRow} document(s) would be deleted`);
+      console.log(`  NextPlan: ${countNextPlan} document(s) would be deleted`);
       console.log(`  ConsentRecord: ${latestConsent?.status === 'granted' ? 'a withdrawal of health-data consent would be recorded first; ' : ''}${consentCount} document(s) would be deleted`);
       console.log(`  User: ${userExists ? '1 document would be deleted' : 'not found (nothing to delete)'}`);
       console.log('  Redis: user-scoped ledger/pool/baseline keys would be purged');
@@ -235,6 +251,21 @@ async function main() {
       const unclassifiedResult = await UnclassifiedTrack.deleteMany({ userId });
       console.log(`  UnclassifiedTrack: deleted ${unclassifiedResult.deletedCount} document(s)`);
 
+      const resultMoment = await Moment.deleteMany({ userId });
+      console.log(`  Moment: deleted ${resultMoment.deletedCount} document(s)`);
+
+      const resultMomentRow = await MomentRow.deleteMany({ userId });
+      console.log(`  MomentRow: deleted ${resultMomentRow.deletedCount} document(s)`);
+
+      const resultMomentTracks = await MomentTracks.deleteMany({ userId });
+      console.log(`  MomentTracks: deleted ${resultMomentTracks.deletedCount} document(s)`);
+
+      const resultLearningRow = await LearningRow.deleteMany({ userId });
+      console.log(`  LearningRow: deleted ${resultLearningRow.deletedCount} document(s)`);
+
+      const resultNextPlan = await NextPlan.deleteMany({ userId });
+      console.log(`  NextPlan: deleted ${resultNextPlan.deletedCount} document(s)`);
+
       const consentResult = await ConsentRecord.deleteMany({ userId });
       console.log(`  ConsentRecord: deleted ${consentResult.deletedCount} document(s)`);
 
@@ -266,6 +297,11 @@ async function main() {
           identities:       identityResult.deletedCount,
           refreshTokens:    refreshResult.deletedCount,
           unclassifiedTracks: unclassifiedResult.deletedCount,
+          moments:          resultMoment.deletedCount,
+          momentRows:       resultMomentRow.deletedCount,
+          momentTracks:     resultMomentTracks.deletedCount,
+          learningRows:     resultLearningRow.deletedCount,
+          nextPlans:        resultNextPlan.deletedCount,
           consentRecords:   consentResult.deletedCount,
           redisKeys,
           user:             user ? 1 : 0,
