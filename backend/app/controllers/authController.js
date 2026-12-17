@@ -4,7 +4,7 @@ const User = require('../models/User');
 const Identity = require('../models/Identity');
 const { signToken } = require('../utils/jwt');
 const { revoke } = require('../utils/tokenDenylist');
-const passwordAuth = require('../services/auth/passwordAuth');
+const emailAccounts = require('../services/auth/emailAccounts');
 const tokenService = require('../services/auth/tokenService');
 const { resolveEntitlements } = require('../services/entitlements/entitlements');
 const { currentEpoch, bumpEpoch } = require('../services/auth/epoch');
@@ -127,47 +127,23 @@ exports.appleAuth = async (req, res, next) => {
   } catch (err) { next(err); }
 };
 
-// ── Email/password flow (Identity collection, argon2id) ──────────────────────
+// ── Email/password flow (H-30…H-37; services/auth/emailAccounts.js), behind EMAIL_ACCOUNTS_ENABLED ─────────
 
-const SIGNUP_ERRORS = {
-  'invalid-email':    [400, 'A valid email address is required'],
-  'invalid-password': [400, 'Password must be 10-128 characters'],
-  'email-taken':      [409, 'An account with this email already exists'],
-};
-
-async function respondWithSession(res, status, user) {
-  const session = await tokenService.issueSession(user._id);
-  // BE-009 — no cookie is issued. See handleSso above.
-  return res.status(status).json({
-    token: session.token,
-    refreshToken: session.refreshToken,
-    user: publicUser(user),
-  });
-}
-
-exports.signup = async (req, res, next) => {
+// Runs one emailAccounts flow and answers its { status, body }.
+const flow = (fn, pick = (req) => [req.body || {}]) => async (req, res, next) => {
   try {
-    const { email, password } = req.body || {};
-    const result = await passwordAuth.signup({ email, password });
-    if (!result.ok) {
-      const [status, message] = SIGNUP_ERRORS[result.reason] || [400, 'Invalid signup request'];
-      return res.status(status).json({ error: message });
-    }
-    return respondWithSession(res, 201, result.user);
+    const { status, body } = await fn(...pick(req));
+    return res.status(status).json(body);
   } catch (err) { next(err); }
 };
 
-exports.login = async (req, res, next) => {
-  try {
-    const { email, password } = req.body || {};
-    const result = await passwordAuth.login({ email, password });
-    if (!result.ok) {
-      // One generic body for every failure mode — no account enumeration.
-      return res.status(401).json({ error: 'Invalid email or password' });
-    }
-    return respondWithSession(res, 200, result.user);
-  } catch (err) { next(err); }
-};
+exports.signup = flow(emailAccounts.signup);
+exports.verify = flow(emailAccounts.verify);
+exports.resendCode = flow(emailAccounts.resend);
+exports.login = flow(emailAccounts.login, (req) => [req.body || {}, { ip: req.ip }]);
+exports.resetRequest = flow(emailAccounts.resetRequest);
+exports.resetVerify = flow(emailAccounts.resetVerify);
+exports.resetConfirm = flow(emailAccounts.resetConfirm, (req) => [{ user: req.user, auth: req.auth }, req.body || {}]);
 
 exports.refresh = async (req, res, next) => {
   try {

@@ -1,0 +1,211 @@
+'use strict';
+
+// Email and password accounts (docs/contracts/http.md H-30…H-37; dev-spec "חשבון עם מייל וסיסמה (2026-12-10)").
+// Each flow answers { status, body } for the controller. The rules:
+// - signup always answers 202 {} and does the same work on both paths (an argon2 hash, one mail call); no token
+//   before the code is verified. An email with an account gets the "already has an account" mail instead.
+// - a verified signup or a reset replaces an unverified password identity (pre-account hijack, security F12).
+// - login refuses an unverified account only after the password checked out (403 UNVERIFIED), and sends a code.
+// - a reset token is single use and never a session: it carries the epoch it was issued at, and the confirm
+//   moves the epoch, so a second use finds a stale epoch.
+// Nothing here logs an email, a code, a token or a password.
+
+const argon2 = require('argon2');
+const User = require('../../models/User');
+const Identity = require('../../models/Identity');
+const passwordAuth = require('./passwordAuth');
+const { checkPassword } = require('./passwordPolicy');
+const codes = require('./codes');
+const devices = require('./devices');
+const sessions = require('./sessions');
+const loginThrottle = require('./loginThrottle');
+const { bumpEpoch, userEpoch } = require('./epoch');
+const { signTyped } = require('./typedTokens');
+const { revoke } = require('../../utils/tokenDenylist');
+const mail = require('../mail');
+const P = require('./params');
+
+const out = (status, body = {}) => ({ status, body });
+const err = (status, code, extra = {}) => out(status, { code, ...extra });
+const LANGS = ['he', 'en'];
+const langOf = (l) => (LANGS.includes(l) ? l : 'he');
+
+const hashPassword = (pw) => argon2.hash(pw, passwordAuth.hashOptions());
+const passwordIdentity = (email) => Identity.findOne({ provider: 'password', providerUserId: email });
+
+async function mailCode(to, purpose, code, lang) {
+  await mail.send('code', { to, lang: langOf(lang), vars: { purpose, code } });
+}
+
+// The answer to a code send: 202 when made or held back by the 30 s cooldown, 429 when the hour's sends are spent.
+function sendAnswer(issued) {
+  if (!issued.issued && issued.reason === 'SENDS_LIMITED') return err(429, 'SENDS_LIMITED', { retryAfterSec: issued.retryAfterSec });
+  return out(202, {});
+}
+
+// Issues a code and mails it when `to` is given; with no recipient the row and the limits are the same.
+async function issueAndMail({ email, purpose, userId = null, to = null, lang }) {
+  const issued = await codes.issue({ emailHash: codes.emailHash(email), purpose, userId });
+  if (issued.issued && to) await mailCode(to, purpose, issued.code, lang);
+  return issued;
+}
+
+// Installation (H-31): optional while the native installation key does not exist (track 5 has no N- item for it);
+// when present it must verify. → { did, ep } after activation, { did: null } with none, or null when it fails.
+async function bindInstallation(user, installation) {
+  if (installation === undefined || installation === null) return { did: null, ep: undefined };
+  const verified = await devices.verifyInstallation(user, installation);
+  if (!verified.ok) return null;
+  return devices.activate(user, verified);
+}
+
+// ── H-30 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+async function signup({ email: raw, password, lang } = {}) {
+  const email = passwordAuth.normalizeEmail(raw);
+  if (!email) return err(400, 'INVALID_EMAIL');
+  if (checkPassword(password, email)) return err(400, 'WEAK_PASSWORD');
+  const passwordHash = await hashPassword(password); // the same cost on every path
+
+  const identity = await passwordIdentity(email);
+  if (identity && identity.emailVerified) {
+    await mail.send('account_exists', { to: email, lang: langOf(lang), vars: { provider: 'password' } });
+    return out(202, {});
+  }
+  const other = await User.findOne({ email, ssoProvider: { $ne: 'password' }, deletedAt: null }).select('ssoProvider').lean();
+  if (other) {
+    await mail.send('account_exists', { to: email, lang: langOf(lang), vars: { provider: other.ssoProvider === 'google' ? 'google' : 'other' } });
+    return out(202, {});
+  }
+
+  let userId;
+  if (identity) {
+    userId = identity.userId;
+    // Inside the 30 s resend cooldown a new signup changes nothing; after it, the newest signup's password is the
+    // one the newest code verifies. (An open pre-verification substitution risk is listed for security review:
+    // H-31 carries no password, so the address owner verifies whichever password was set last.)
+    const issued = await codes.issue({ emailHash: codes.emailHash(email), purpose: 'signup', userId });
+    if (!issued.issued) return sendAnswer(issued);
+    await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash } });
+    await mailCode(email, 'signup', issued.code, lang);
+    return out(202, {});
+  }
+
+  const user = await User.create({ ssoProvider: 'password', ssoId: email, email, emailVerified: false });
+  try {
+    await Identity.create({ userId: user._id, provider: 'password', providerUserId: email, email, passwordHash, emailVerified: false });
+  } catch (e) {
+    await User.deleteOne({ _id: user._id });
+    if (e && e.code === 11000) return out(202, {}); // a concurrent signup of the same email won
+    throw e;
+  }
+  userId = user._id;
+  return sendAnswer(await issueAndMail({ email, purpose: 'signup', userId, to: email, lang }));
+}
+
+// ── H-31 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+async function verify({ email: raw, code, purpose, installation } = {}) {
+  if (purpose !== 'signup') return err(400, 'BAD_REQUEST');
+  const email = passwordAuth.normalizeEmail(raw);
+  if (!email) return err(400, 'CODE_EXPIRED');
+  const identity = await passwordIdentity(email);
+  const user = identity ? await User.findById(identity.userId) : null;
+  const r = await codes.verify({ emailHash: codes.emailHash(email), purpose: 'signup', code });
+  if (!r.ok) return err(400, r.code, r.triesLeft !== undefined ? { triesLeft: r.triesLeft } : {});
+  if (!identity || !user || user.deletedAt) return err(400, 'CODE_EXPIRED');
+  const now = new Date();
+  await Identity.updateOne({ _id: identity._id }, { $set: { emailVerified: true } });
+  await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: now } });
+  const bound = await bindInstallation(user, installation);
+  if (!bound) return err(400, 'BAD_REQUEST');
+  const fresh = await User.findById(user._id);
+  return out(200, await sessions.issueFor(fresh, { did: bound.did, ep: bound.ep ?? userEpoch(fresh) }));
+}
+
+// ── H-32 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+async function resend({ email: raw, purpose, lang } = {}) {
+  if (purpose !== 'signup' && purpose !== 'reset') return err(400, 'BAD_REQUEST');
+  if (purpose === 'reset') return resetRequest({ email: raw, lang });
+  const email = passwordAuth.normalizeEmail(raw);
+  if (!email) return out(202, {});
+  const identity = await passwordIdentity(email);
+  const pending = identity && !identity.emailVerified;
+  const issued = await issueAndMail({ email, purpose: 'signup', userId: pending ? identity.userId : null, to: pending ? email : null, lang });
+  return sendAnswer(issued);
+}
+
+// ── H-33 ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+async function login({ email: raw, password, installation } = {}, { ip } = {}) {
+  const email = passwordAuth.normalizeEmail(raw);
+  const eh = codes.emailHash(email || '');
+  const gate = await loginThrottle.check({ emailHash: eh, ip });
+  if (!gate.ok) return err(429, 'RATE_LIMITED', { retryAfterSec: gate.retryAfterSec });
+
+  const result = await passwordAuth.login({ email: raw, password });
+  if (!result.ok) {
+    await loginThrottle.fail({ emailHash: eh, ip });
+    return err(401, 'INVALID_CREDENTIALS');
+  }
+  const user = result.user;
+  const identity = await passwordIdentity(email);
+  if (!identity?.emailVerified) {
+    await issueAndMail({ email, purpose: 'signup', userId: user._id, to: email });
+    return err(403, 'UNVERIFIED');
+  }
+  const bound = await bindInstallation(user, installation);
+  if (!bound) return err(400, 'BAD_REQUEST');
+  await loginThrottle.succeed({ emailHash: eh, ip });
+  const fresh = await User.findById(user._id);
+  return out(200, await sessions.issueFor(fresh, { did: bound.did, ep: bound.ep ?? userEpoch(fresh) }));
+}
+
+// ── H-35…H-37 ────────────────────────────────────────────────────────────────────────────────────────────────
+
+async function resetRequest({ email: raw, lang } = {}) {
+  const email = passwordAuth.normalizeEmail(raw);
+  if (!email) return out(202, {});
+  const identity = await passwordIdentity(email);
+  const issued = await issueAndMail({
+    email, purpose: 'reset', userId: identity ? identity.userId : null, to: identity ? email : null, lang,
+  });
+  return sendAnswer(issued);
+}
+
+async function resetVerify({ email: raw, code } = {}) {
+  const email = passwordAuth.normalizeEmail(raw);
+  if (!email) return err(400, 'CODE_EXPIRED');
+  const r = await codes.verify({ emailHash: codes.emailHash(email), purpose: 'reset', code });
+  if (!r.ok) return err(400, r.code, r.triesLeft !== undefined ? { triesLeft: r.triesLeft } : {});
+  const user = r.userId ? await User.findById(r.userId).select('authEpoch deletedAt').lean() : null;
+  if (!user || user.deletedAt) return err(400, 'CODE_EXPIRED');
+  const resetToken = signTyped('reset', { userId: String(user._id), ep: userEpoch(user) }, P.RESET_TOKEN_TTL_S);
+  return out(200, { resetToken });
+}
+
+// req.user / req.auth from requireToken('reset').
+async function resetConfirm({ user, auth }, { newPassword, installation } = {}) {
+  if (userEpoch(user) !== (Number.isInteger(auth.claims?.ep) ? auth.claims.ep : -1)) return err(401, 'UNAUTHENTICATED');
+  if (checkPassword(newPassword, user.email)) return err(400, 'WEAK_PASSWORD');
+  const identity = await Identity.findOne({ provider: 'password', userId: user._id });
+  if (!identity) return err(401, 'UNAUTHENTICATED');
+  const passwordHash = await hashPassword(newPassword);
+  const now = new Date();
+  // Spend the token first: the epoch bump below is what makes it single use, the denylist is the fast path.
+  if (auth.jti) await revoke(auth.jti, Math.max(1, (auth.exp || 0) - Math.floor(Date.now() / 1000)));
+  await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash, emailVerified: true } });
+  await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: user.emailVerifiedAt || now } });
+  const ep = await bumpEpoch(user._id, 'password_reset');
+  if (ep === null) return err(401, 'UNAUTHENTICATED');
+  await devices.revokeOthers(user._id, null, now);
+  await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: null } });
+  await codes.cancelAll({ emailHash: codes.emailHash(user.email), userId: user._id, now });
+  await mail.send('password_changed', { to: user.email, vars: {} });
+  const bound = await bindInstallation(user, installation);
+  const fresh = await User.findById(user._id);
+  return out(200, await sessions.issueFor(fresh, { did: bound ? bound.did : null, ep: bound?.ep ?? userEpoch(fresh) }));
+}
+
+module.exports = { signup, verify, resend, login, resetRequest, resetVerify, resetConfirm, hashPassword, bindInstallation };

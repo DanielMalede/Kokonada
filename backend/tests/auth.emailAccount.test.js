@@ -1,0 +1,315 @@
+'use strict';
+
+process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
+process.env.NODE_ENV = 'test';
+process.env.AUTH_ARGON_MEMORY_KIB = '1024';
+process.env.AUTH_ARGON_TIME = '1';
+
+// H-30…H-37 and P-31: email and password accounts, behind EMAIL_ACCOUNTS_ENABLED (off until a mail provider
+// exists, OPEN-17). Signup always answers 202 and issues no token before the code is verified; login refuses an
+// unverified account only after the password checked out; a reset gives a single-use reset token that is never
+// a session; a reset signs every phone out and cancels every open code. Real: MongoDB in memory, argon2, the
+// auth router, the memory mail transport (never wired in production).
+
+const crypto = require('crypto');
+const express = require('express');
+const request = require('supertest');
+const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
+const { MongoMemoryServer } = require('mongodb-memory-server');
+
+const mockStore = new Map();
+const mockRedis = {
+  async set(k, v) { mockStore.set(k, v); return 'OK'; },
+  async get(k) { return mockStore.has(k) ? mockStore.get(k) : null; },
+  async publish() { return 0; },
+};
+jest.mock('../app/config/redis', () => ({ getRedis: () => mockRedis, connectRedis: async () => {}, createConnection: () => null }));
+jest.mock('../app/config/sentry', () => ({ captureException: jest.fn() }));
+jest.mock('google-auth-library', () => ({ OAuth2Client: jest.fn().mockImplementation(() => ({ verifyIdToken: jest.fn() })) }));
+
+const User = require('../app/models/User');
+const Identity = require('../app/models/Identity');
+const AuthCode = require('../app/models/AuthCode');
+const RefreshToken = require('../app/models/RefreshToken');
+const Device = require('../app/models/Device');
+const mail = require('../app/services/mail');
+const devices = require('../app/services/auth/devices');
+const { createAuthRouter } = require('../app/routes/auth');
+
+jest.setTimeout(180000);
+
+let mem;
+let box;
+beforeAll(async () => {
+  mem = await MongoMemoryServer.create();
+  await mongoose.connect(mem.getUri(), { dbName: 'kokonada_auth_email_account' });
+});
+afterAll(async () => {
+  await mongoose.disconnect();
+  await mem.stop();
+});
+beforeEach(async () => {
+  mockStore.clear();
+  process.env.EMAIL_ACCOUNTS_ENABLED = 'true';
+  box = mail.createMemoryTransport();
+  mail.setTransportForTests(box);
+  await Promise.all([User, Identity, AuthCode, RefreshToken, Device].map((m) => m.deleteMany({})));
+});
+afterEach(() => {
+  delete process.env.EMAIL_ACCOUNTS_ENABLED;
+  mail.resetTransportForTests();
+});
+
+const pass = (req, res, next) => next();
+const app = express();
+app.use(express.json());
+app.use('/api/auth', createAuthRouter({ publicLimiter: pass, refreshLimiter: pass }));
+
+const EMAIL = 'dana@example.test';
+const PW = 'violet-harbor-trains';
+const lastCode = (purpose) => box.sent.filter((m) => m.kind === 'code' && m.vars.purpose === purpose).pop()?.vars.code;
+const bearer = (t) => ({ Authorization: `Bearer ${t}` });
+
+function newPhone() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  return { installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), privateKey };
+}
+async function installation(phone, model = 'Pixel 8') {
+  const { nonce } = await devices.issueNonce();
+  return { installationId: phone.installationId, publicKey: phone.publicKey, model, nonce, sig: crypto.sign('sha256', Buffer.from(nonce), phone.privateKey).toString('base64') };
+}
+
+async function verifiedAccount(email = EMAIL, password = PW) {
+  expect((await request(app).post('/api/auth/signup').send({ email, password, lang: 'he' })).status).toBe(202);
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup'), purpose: 'signup', installation: await installation(newPhone()) });
+  expect(res.status).toBe(200);
+  return res.body;
+}
+
+describe('P-31 · EMAIL_ACCOUNTS_ENABLED off', () => {
+  it.each([
+    ['post', '/api/auth/signup', { email: EMAIL, password: PW, lang: 'he' }],
+    ['post', '/api/auth/login', { email: EMAIL, password: PW }],
+    ['post', '/api/auth/verify', { email: EMAIL, code: '123456', purpose: 'signup' }],
+    ['post', '/api/auth/code/resend', { email: EMAIL, purpose: 'signup' }],
+    ['post', '/api/auth/password/reset/request', { email: EMAIL }],
+    ['post', '/api/auth/password/reset/verify', { email: EMAIL, code: '123456' }],
+  ])('%s %s answers 404 NOT_FOUND and sends nothing', async (method, path, body) => {
+    delete process.env.EMAIL_ACCOUNTS_ENABLED;
+    const res = await request(app)[method](path).send(body);
+    expect(res.status).toBe(404);
+    expect(res.body).toEqual({ code: 'NOT_FOUND' });
+    expect(box.sent).toHaveLength(0);
+    expect(await User.countDocuments()).toBe(0);
+  });
+});
+
+describe('H-30 · signup', () => {
+  it('always 202 {}, no token, a signup code to the address, an unverified account', async () => {
+    const res = await request(app).post('/api/auth/signup').send({ email: ' Dana@Example.TEST ', password: PW, lang: 'he' });
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({});
+    expect(box.sent).toEqual([expect.objectContaining({ kind: 'code', to: EMAIL, lang: 'he', vars: expect.objectContaining({ purpose: 'signup' }) })]);
+    const u = await User.findOne({ email: EMAIL }).lean();
+    expect(u.emailVerified).toBe(false);
+    expect(await RefreshToken.countDocuments()).toBe(0);
+  });
+
+  it('an email that already has an account answers the same 202 {} and mails "already has an account" instead', async () => {
+    await verifiedAccount();
+    box.sent.length = 0;
+    const res = await request(app).post('/api/auth/signup').send({ email: EMAIL, password: 'another-long-secret', lang: 'en' });
+    expect(res.status).toBe(202);
+    expect(res.body).toEqual({});
+    expect(box.sent).toEqual([expect.objectContaining({ kind: 'account_exists', to: EMAIL, vars: { provider: 'password' } })]);
+  });
+
+  it('a Google account\'s email gets the "already has an account" mail naming Google', async () => {
+    await User.create({ ssoProvider: 'google', ssoId: 'g-1', email: EMAIL, emailVerified: true });
+    const res = await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    expect(res.status).toBe(202);
+    expect(box.sent).toEqual([expect.objectContaining({ kind: 'account_exists', vars: { provider: 'google' } })]);
+  });
+
+  it.each([
+    ['short', 'short-pw', 'WEAK_PASSWORD'],
+    ['too long', 'x'.repeat(129), 'WEAK_PASSWORD'],
+    ['common', '1234567890', 'WEAK_PASSWORD'],
+    ['containing the local part', 'my-dana-password', 'WEAK_PASSWORD'],
+  ])('a %s password is 400 %s', async (_label, password, code) => {
+    const res = await request(app).post('/api/auth/signup').send({ email: EMAIL, password, lang: 'he' });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ code });
+    expect(box.sent).toHaveLength(0);
+  });
+
+  it('a malformed email is 400 INVALID_EMAIL', async () => {
+    const res = await request(app).post('/api/auth/signup').send({ email: 'not-an-email', password: PW, lang: 'he' });
+    expect(res.body).toEqual({ code: 'INVALID_EMAIL' });
+  });
+});
+
+describe('H-31 · verify', () => {
+  it('the right code answers a Session: a typed access token, a refresh token, an erase token for the installation', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    const phone = newPhone();
+    const res = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup', installation: await installation(phone) });
+    expect(res.status).toBe(200);
+    expect(jwt.decode(res.body.token)).toMatchObject({ typ: 'access', did: phone.installationId });
+    expect(res.body.refreshToken).toMatch(/^krt_/);
+    expect(jwt.decode(res.body.eraseToken)).toMatchObject({ typ: 'erase', did: phone.installationId });
+    expect(res.body.user).toEqual(expect.objectContaining({ email: EMAIL }));
+    expect(res.headers['set-cookie']).toBeUndefined(); // BE-009: no cookie plane
+    const u = await User.findOne({ email: EMAIL }).lean();
+    expect(u.emailVerified).toBe(true);
+    expect(u.activeDeviceId).toBe(phone.installationId);
+    expect((await request(app).get('/api/auth/me').set(bearer(res.body.token))).status).toBe(200);
+  });
+
+  it('a wrong code is 400 CODE_WRONG with the tries left, and no session', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    const wrong = String((Number(lastCode('signup')) + 1) % 1000000).padStart(6, '0');
+    const res = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: wrong, purpose: 'signup' });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ code: 'CODE_WRONG', triesLeft: 4 });
+  });
+
+  it('a later signup before verification replaces the unverified password: the verified account takes the newest', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: 'first-long-secret', lang: 'he' });
+    await AuthCode.updateMany({}, { $set: { createdAt: new Date(Date.now() - 11 * 60 * 1000) } });
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    expect(await Identity.countDocuments({ provider: 'password' })).toBe(1);
+    expect(await User.countDocuments()).toBe(1);
+    await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup' });
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW })).status).toBe(200);
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: 'first-long-secret' })).status).toBe(401);
+  });
+});
+
+describe('H-33 · login', () => {
+  it('an unverified account: 403 UNVERIFIED only after the password checked out, and a code is sent', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    await AuthCode.updateMany({}, { $set: { createdAt: new Date(Date.now() - 60 * 1000) } });
+    box.sent.length = 0;
+    const wrong = await request(app).post('/api/auth/login').send({ email: EMAIL, password: 'not-the-password' });
+    expect(wrong.status).toBe(401);
+    expect(wrong.body).toEqual({ code: 'INVALID_CREDENTIALS' });
+    const right = await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW });
+    expect(right.status).toBe(403);
+    expect(right.body).toEqual({ code: 'UNVERIFIED' });
+    expect(box.sent.map((m) => m.kind)).toEqual(['code']);
+  });
+
+  it('an unknown email and a wrong password answer the same 401 INVALID_CREDENTIALS', async () => {
+    await verifiedAccount();
+    const a = await request(app).post('/api/auth/login').send({ email: 'nobody@example.test', password: PW });
+    const b = await request(app).post('/api/auth/login').send({ email: EMAIL, password: 'wrong-long-password' });
+    expect([a.status, b.status]).toEqual([401, 401]);
+    expect(a.body).toEqual(b.body);
+  });
+
+  it('a verified account signs in to a Session; a new installation becomes the active phone', async () => {
+    const first = await verifiedAccount();
+    const phone = newPhone();
+    const res = await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW, installation: await installation(phone) });
+    expect(res.status).toBe(200);
+    expect(jwt.decode(res.body.token)).toMatchObject({ typ: 'access', did: phone.installationId });
+    expect((await User.findOne({ email: EMAIL }).lean()).activeDeviceId).toBe(phone.installationId);
+    // The phone of the first session is signed out (one active phone).
+    const old = await request(app).post('/api/auth/refresh').send({ refreshToken: first.refreshToken });
+    expect(old.body.code).toBe('SESSION_REVOKED');
+  });
+
+  it('an installation that does not verify is 400 BAD_REQUEST, after the password', async () => {
+    await verifiedAccount();
+    const inst = await installation(newPhone());
+    inst.sig = Buffer.from('nope').toString('base64');
+    const res = await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW, installation: inst });
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ code: 'BAD_REQUEST' });
+  });
+});
+
+describe('H-32 · resend', () => {
+  it('202 always; the sixth send in an hour is 429 SENDS_LIMITED and the last code still verifies', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    for (let i = 0; i < 4; i += 1) {
+      await AuthCode.collection.updateMany({}, [{ $set: { createdAt: { $subtract: ['$createdAt', 31000] } } }]);
+      expect((await request(app).post('/api/auth/code/resend').send({ email: EMAIL, purpose: 'signup' })).status).toBe(202);
+    }
+    await AuthCode.collection.updateMany({}, [{ $set: { createdAt: { $subtract: ['$createdAt', 31000] } } }]);
+    const limited = await request(app).post('/api/auth/code/resend').send({ email: EMAIL, purpose: 'signup' });
+    expect(limited.status).toBe(429);
+    expect(limited.body).toEqual({ code: 'SENDS_LIMITED', retryAfterSec: expect.any(Number) });
+    const ok = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup' });
+    expect(ok.status).toBe(200);
+  });
+
+  it('an unknown email answers the same 202 and sends nothing', async () => {
+    const res = await request(app).post('/api/auth/code/resend').send({ email: 'nobody@example.test', purpose: 'signup' });
+    expect(res.status).toBe(202);
+    expect(box.sent).toHaveLength(0);
+  });
+});
+
+describe('H-35…H-37 · password reset', () => {
+  it('an unknown email: 202, nothing mailed, the same code row and limits', async () => {
+    const res = await request(app).post('/api/auth/password/reset/request').send({ email: 'nobody@example.test' });
+    expect(res.status).toBe(202);
+    expect(box.sent).toHaveLength(0);
+    expect(await AuthCode.countDocuments({ purpose: 'reset' })).toBe(1);
+  });
+
+  it('a reset token is never a login token: every access route and the refresh path refuse it', async () => {
+    await verifiedAccount();
+    await request(app).post('/api/auth/password/reset/request').send({ email: EMAIL });
+    const v = await request(app).post('/api/auth/password/reset/verify').send({ email: EMAIL, code: lastCode('reset') });
+    expect(v.status).toBe(200);
+    const resetToken = v.body.resetToken;
+    expect(jwt.decode(resetToken)).toMatchObject({ typ: 'reset' });
+    expect((await request(app).get('/api/auth/me').set(bearer(resetToken))).status).toBe(401);
+    expect((await request(app).post('/api/auth/logout').set(bearer(resetToken))).status).toBe(401);
+    expect((await request(app).delete('/api/auth/account').set(bearer(resetToken))).status).toBe(401);
+    expect((await request(app).post('/api/auth/sessions/revoke-others').set(bearer(resetToken)).send({ reason: 'user' })).status).toBe(403);
+    expect((await request(app).post('/api/auth/refresh').send({ refreshToken: resetToken })).status).toBe(401);
+  });
+
+  it('confirm sets the new password, signs every phone out, cancels open codes, mails "password changed"; single use', async () => {
+    const first = await verifiedAccount();
+    await request(app).post('/api/auth/password/reset/request').send({ email: EMAIL });
+    const { body: { resetToken } } = await request(app).post('/api/auth/password/reset/verify').send({ email: EMAIL, code: lastCode('reset') });
+    // An open signup code of the same email, to be cancelled.
+    const NEW_PW = 'quiet-meadow-lanterns';
+    const phone = newPhone();
+    const res = await request(app).post('/api/auth/password/reset/confirm').set(bearer(resetToken)).send({ newPassword: NEW_PW, installation: await installation(phone) });
+    expect(res.status).toBe(200);
+    expect(jwt.decode(res.body.token)).toMatchObject({ typ: 'access', did: phone.installationId });
+    expect(box.sent.map((m) => m.kind)).toContain('password_changed');
+    expect((await request(app).post('/api/auth/refresh').send({ refreshToken: first.refreshToken })).body.code).toBe('SESSION_REVOKED');
+    expect((await request(app).get('/api/auth/me').set(bearer(first.token))).status).toBe(401);
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW })).status).toBe(401);
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: NEW_PW })).status).toBe(200);
+    expect(await AuthCode.countDocuments({ consumedAt: null, cancelledAt: null })).toBe(0);
+    const again = await request(app).post('/api/auth/password/reset/confirm').set(bearer(resetToken)).send({ newPassword: 'another-long-secret' });
+    expect(again.status).toBe(401);
+  });
+
+  it('confirm refuses a weak password and an access token', async () => {
+    const s = await verifiedAccount();
+    await request(app).post('/api/auth/password/reset/request').send({ email: EMAIL });
+    const { body: { resetToken } } = await request(app).post('/api/auth/password/reset/verify').send({ email: EMAIL, code: lastCode('reset') });
+    expect((await request(app).post('/api/auth/password/reset/confirm').set(bearer(resetToken)).send({ newPassword: 'short' })).body).toEqual({ code: 'WEAK_PASSWORD' });
+    expect((await request(app).post('/api/auth/password/reset/confirm').set(bearer(s.token)).send({ newPassword: 'quiet-meadow-lanterns' })).status).toBe(403);
+  });
+
+  it('a reset verifies an unverified password account (the email is proven)', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    await request(app).post('/api/auth/password/reset/request').send({ email: EMAIL });
+    const { body: { resetToken } } = await request(app).post('/api/auth/password/reset/verify').send({ email: EMAIL, code: lastCode('reset') });
+    const res = await request(app).post('/api/auth/password/reset/confirm').set(bearer(resetToken)).send({ newPassword: 'quiet-meadow-lanterns' });
+    expect(res.status).toBe(200);
+    expect((await User.findOne({ email: EMAIL }).lean()).emailVerified).toBe(true);
+  });
+});

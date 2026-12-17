@@ -43,7 +43,16 @@ jest.mock('../app/models/User', () => {
       return row;
     }),
     findOne: jest.fn(async (filter) => store.find((d) => matches(d, filter)) || null),
-    findById: jest.fn(async (id) => store.find((d) => String(d._id) === String(id)) || null),
+    // A Mongoose query: awaitable as is, or through .select() / .lean(), as the epoch check reads it.
+    findById: jest.fn((id) => {
+      const found = () => store.find((d) => String(d._id) === String(id)) || null;
+      const query = {
+        select: () => query,
+        lean: () => query,
+        then: (ok, ko) => Promise.resolve(found()).then(ok, ko),
+      };
+      return query;
+    }),
     deleteOne: jest.fn(async (filter) => {
       const i = store.findIndex((d) => String(d._id) === String(filter._id));
       if (i >= 0) store.splice(i, 1);
@@ -114,7 +123,6 @@ const RefreshToken = require('../app/models/RefreshToken');
 const ctrl = require('../app/controllers/authController');
 
 const EMAIL = 'daniel@example.com';
-const PASSWORD = 'correct horse battery';
 
 function buildRes() {
   return {
@@ -137,76 +145,22 @@ beforeEach(() => {
   jest.clearAllMocks();
 });
 
-describe('POST /auth/signup', () => {
-  // BE-009 — INVERTED. Signup used to SET the session cookie; it now touches no cookie at
-  // all (the interim clear-on-auth lapsed with the last 7-day cookie in 2026-09).
-  it('creates the account and returns an access/refresh session pair, and issues NO cookie', async () => {
-    const res = buildRes();
-    await ctrl.signup({ body: { email: EMAIL, password: PASSWORD } }, res, next);
-
-    expect(res.status).toHaveBeenCalledWith(201);
-    const body = lastJson(res);
-    expect(jwt.verify(body.token, process.env.JWT_SECRET).userId).toBeTruthy();
-    expect(body.refreshToken).toMatch(/^krt_/);
-    expect(body.user.email).toBe(EMAIL);
-    // the cookie plane is gone entirely: nothing is set and nothing is cleared
-    expect(res.cookie).not.toHaveBeenCalled();
-    expect(res.clearCookie).not.toHaveBeenCalled();
-  });
-
-  it('maps email-taken to 409 and validation failures to 400', async () => {
-    const res1 = buildRes();
-    await ctrl.signup({ body: { email: EMAIL, password: PASSWORD } }, res1, next);
-
-    const dup = buildRes();
-    await ctrl.signup({ body: { email: EMAIL, password: 'another password 1' } }, dup, next);
-    expect(dup.status).toHaveBeenCalledWith(409);
-
-    const badEmail = buildRes();
-    await ctrl.signup({ body: { email: 'nope', password: PASSWORD } }, badEmail, next);
-    expect(badEmail.status).toHaveBeenCalledWith(400);
-
-    const badPass = buildRes();
-    await ctrl.signup({ body: { email: 'ok@example.com', password: 'short' } }, badPass, next);
-    expect(badPass.status).toHaveBeenCalledWith(400);
-  });
-});
-
-describe('POST /auth/login', () => {
-  beforeEach(async () => {
-    await ctrl.signup({ body: { email: EMAIL, password: PASSWORD } }, buildRes(), next);
-  });
-
-  it('returns a fresh session pair for valid credentials', async () => {
-    const res = buildRes();
-    await ctrl.login({ body: { email: EMAIL, password: PASSWORD } }, res, next);
-    expect(res.status).toHaveBeenCalledWith(200);
-    const body = lastJson(res);
-    expect(body.token).toBeTruthy();
-    expect(body.refreshToken).toMatch(/^krt_/);
-    expect(body.user.id).toBeTruthy();
-  });
-
-  it('returns a generic 401 for wrong password AND unknown email', async () => {
-    const wrong = buildRes();
-    await ctrl.login({ body: { email: EMAIL, password: 'wrong password 99' } }, wrong, next);
-    const ghost = buildRes();
-    await ctrl.login({ body: { email: 'ghost@example.com', password: PASSWORD } }, ghost, next);
-
-    expect(wrong.status).toHaveBeenCalledWith(401);
-    expect(ghost.status).toHaveBeenCalledWith(401);
-    expect(lastJson(wrong)).toEqual(lastJson(ghost)); // byte-identical bodies
-  });
-});
+// POST /auth/signup and /auth/login changed contract in track 6 (H-30 always 202 with no token, H-33 behind
+// EMAIL_ACCOUNTS_ENABLED): their cases, the no-cookie and byte-identical-401 ones included, are in
+// auth.emailAccount.test.js against real MongoDB. The session routes below get their session from the token
+// service directly.
+async function newSession() {
+  const user = await User.create({ ssoProvider: 'google', ssoId: `g-${User.__store.length + 1}`, email: EMAIL });
+  const s = await require('../app/services/auth/tokenService').issueSession(user._id, { ep: 0, did: null });
+  return { token: s.token, refreshToken: s.refreshToken };
+}
 
 describe('POST /auth/refresh', () => {
   // BE-009 — INVERTED. Refresh was the worst offender: it set the cookie on EVERY rotation
   // with no client check, so the mobile app re-acquired one on a schedule despite never
   // asking for it and despite sending a Bearer header.
   it('rotates a valid refresh token and issues NO cookie', async () => {
-    const login = buildRes();
-    await ctrl.signup({ body: { email: EMAIL, password: PASSWORD } }, login, next);
-    const { refreshToken } = lastJson(login);
+    const { refreshToken } = await newSession();
 
     const res = buildRes();
     await ctrl.refresh({ body: { refreshToken } }, res, next);
@@ -220,9 +174,7 @@ describe('POST /auth/refresh', () => {
   });
 
   it('rejects replayed, unknown and missing tokens with 401', async () => {
-    const login = buildRes();
-    await ctrl.signup({ body: { email: EMAIL, password: PASSWORD } }, login, next);
-    const { refreshToken } = lastJson(login);
+    const { refreshToken } = await newSession();
     await ctrl.refresh({ body: { refreshToken } }, buildRes(), next); // legit rotation
 
     const replay = buildRes();
@@ -241,9 +193,7 @@ describe('POST /auth/refresh', () => {
 
 describe('POST /auth/logout', () => {
   it('revokes the presented refresh token family alongside the JWT jti', async () => {
-    const login = buildRes();
-    await ctrl.signup({ body: { email: EMAIL, password: PASSWORD } }, login, next);
-    const { refreshToken } = lastJson(login);
+    const { refreshToken } = await newSession();
 
     const res = buildRes();
     await ctrl.logout({ body: { refreshToken }, auth: { jti: 'jti-1', exp: Math.floor(Date.now() / 1000) + 60 } }, res, next);
