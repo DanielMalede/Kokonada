@@ -30,7 +30,15 @@ export type NotifTexts = {
 };
 
 export type SetServiceConfig = { setId: string; offerToken: string | null; apiBase: string; texts: NotifTexts; appLockOn: boolean };
+/**
+ * `playing: false` stops the service (Play: a foreground service runs only while needed; compliance review of
+ * #381, C2) and fires `serviceStopped` with reason 'user'; on resume, call startSetService again from the visible app.
+ */
 export type SetServiceUpdate = { playing?: boolean; appLockOn?: boolean; texts?: NotifTexts; offerToken?: string };
+/**
+ * 'started' only once the service is really in the foreground. 'not_allowed': the app is not visible, Bluetooth
+ * (BLUETOOTH_CONNECT, API 31+) is not granted, or Android refused the start. 'no_strap': no associated strap (N-05).
+ */
 export type StartResult = 'started' | 'not_allowed' | 'no_strap';
 export type NativeSurface = 'notif' | 'lock';
 
@@ -39,6 +47,7 @@ export type BackgroundEvents = {
   offerShown: { offerId: string; surface: NativeSurface };
   offerAnswered: { offerId: string; accept: boolean; surface: NativeSurface; result: 'ok' | 'expired' | 'consent' | 'error' };
   offersStopped: { setId: string };
+  /** 'user': a pause or stop; 'system': the strap's link stayed down past the grace; 'not_allowed': refused or too late. */
   serviceStopped: { reason: 'user' | 'system' | 'not_allowed' };
   /** BE-414: the user tapped "match my body now" on the notification (never fired under Kokonada lock). */
   matchBodyRequested: { setId: string };
