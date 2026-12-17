@@ -4,6 +4,8 @@
 // deployments there is no .env file, so platform env vars still win.
 require('dotenv').config({ override: true });
 const http = require('http');
+const fs = require('fs');
+const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const { initSentry } = require('./config/sentry');
@@ -113,6 +115,26 @@ app.use('/api/pulse',        pulseRouter);
 app.use('/api/discovery',    discoveryRouter);
 app.use('/api/consent',      consentRouter);
 app.use('/api/webhooks',     require('./routes/webhooks'));
+
+// Seam SM-1: each routes/mounts.d/*.js exports { path, router } and is mounted under /api in filename order,
+// after the routers above and ahead of the error handler. A track adds routes there, never here.
+// `_name.js`, dotfiles and non-.js files (the .gitkeep placeholder) are skipped. A bad module stops the boot.
+const MOUNT_PATH = /^(\/[a-z0-9][a-z0-9_-]*)+$/;
+function loadMounts(target, dir) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+  const mounted = [];
+  for (const file of names.filter((n) => n.endsWith('.js') && !/^[_.]/.test(n)).sort()) {
+    const mod = require(path.join(dir, file));
+    if (typeof mod?.path !== 'string' || !MOUNT_PATH.test(mod.path) || typeof mod.router !== 'function') {
+      throw new Error(`mounts.d/${file} must export { path: '/segment[/segment]', router }`);
+    }
+    target.use(`/api${mod.path}`, mod.router);
+    mounted.push({ file, path: mod.path });
+  }
+  return mounted;
+}
+const mounted = loadMounts(app, path.join(__dirname, 'routes', 'mounts.d'));
 
 app.get('/health', (req, res) => res.json({ status: 'ok', ts: Date.now() }));
 
@@ -241,7 +263,7 @@ async function start() {
 //
 // `require.main === module` is true for `node app/index.js` (npm start, the Dockerfile) and
 // false when a test requires it, so production behaviour is byte-identical.
-module.exports = { app, start };
+module.exports = { app, start, loadMounts, mounted };
 
 if (require.main === module) {
   start().catch(err => {
