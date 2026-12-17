@@ -640,7 +640,6 @@ function getState(socketId) {
       stableActivity:   null,
       pendingActivity:  null,
       timer:            null,
-      consecutiveSkips: 0,
       lastEmotionTaps:  [],
       lastTextPrompt:   '',
       // User-selected activity preset key (lib/activities.ts), e.g. 'running'.
