@@ -1,0 +1,60 @@
+# Track 5 · Android native (Kotlin, health lane) — progress
+
+Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `docs/contracts/native.md` N-01…N-08,
+`removals.md` R-08, R-09, R-13…R-15, R-27; ADR-0022.
+
+## Done
+
+- R-13 · `HISTORY_DAYS = 30` in `mobile/KokonadaHealth/src/health/config.ts` and `mobile/src/health/config.ts`
+  (`src/health/__tests__/historyDays.test.ts`).
+- R-14, R-15 · Health Connect is heart rate only: `HeartRate` + `RestingHeartRate` (OPEN-11). No sleep, no HRV, no
+  `ReadHealthDataHistory`, in both trees, the manifest, the snippet and the lab manifest. `toBackendSamples` sends
+  no sleep or HRV; `mapSleep`, `mapHrv`, `summarizeSleep` removed. The upload gate refuses the three removed
+  permissions by name (`removed by DEC-212`).
+- R-09 · Garmin Connect records (`metadata.dataOrigin === com.garmin.android.apps.connectmobile`) are display-only:
+  never uploaded, never pushed live by the Health Connect fallback.
+- R-08 · the BLE feed connects only to a CompanionDeviceManager-associated address; with none it never scans
+  (status `no_strap`).
+- N-01 · `SetService` (foreground, `connectedDevice`), `OfferActionReceiver` (unexported, no filter), four silent
+  channels (no sound, no vibration), the notification plan (Kokonada lock → `texts.locked` + stop only, no offer
+  posted), actions accept / keep / stop with immutable PendingIntents (setId + offerId only, no
+  `setAuthenticationRequired`), H-20 "shown" decided natively (screen-off offers reported when the screen turns on),
+  H-21 answers over HTTP with the offer token, "match my body now" (BE-414) only when JS sends its label.
+- N-02 · outbox: AES-256-GCM files per account under `noBackupFilesDir` (key in AndroidKeyStore), erase token
+  stored natively, WorkManager unique work `outbox-<accountId>` (network, exponential backoff 30 s), withdrawal
+  first, 2xx / 404-on-deletion done, 401 → `needs_sign_in`, account deletion refused on a < 24 h install or with no
+  erase token.
+- N-03 · FLAG_SECURE / recents screenshot (`SecurePolicy`), re-applied in `MainActivity.onCreate`.
+- N-04 · BiometricPrompt (`BIOMETRIC_STRONG | DEVICE_CREDENTIAL` on 30+, `WEAK | DEVICE_CREDENTIAL` or the keyguard
+  intent on 26–29), `elapsedRealtime`, `deviceLockRemoved`.
+- N-05 · CompanionDeviceManager picker on service 0x180D; stable ids below API 33.
+- N-06 / R-27 · manifest: `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CONNECTED_DEVICE`,
+  `USE_BIOMETRIC`, the service and receiver, `dataExtractionRules` (everything excluded), `localeConfig` (he, en),
+  `configChanges` + `locale|layoutDirection`, `companion_device_setup` not required. `assertManifests.mjs` checks the
+  service and receiver on every uploadable merged manifest; fixture `merged-release-manifest-t5.xml` is Gradle's.
+- The five TS facades call their Kotlin modules on Android and keep the JS fallbacks (never throw).
+
+## Blocked
+
+- Device evidence (emulator logcat / Maestro: screen off, offer answered from the lock screen, 30-minute screen-off
+  check, MB-097) — not this round.
+
+## Next
+
+- Track 2 wires the UI: the POST_NOTIFICATIONS sheet (N-08), the strap picker, the lock screen, `Secure` per screen.
+- "match my body now" needs its contract item (OPS-712, BE-414) before the server side exists.
+
+## Owner (b) at deploy
+
+- None. (Play: the connectedDevice foreground-service declaration and the Health Connect declaration are owner
+  work after the build day, ADR-0022.)
+
+## Deviations from the contract
+
+- `NotifTexts.matchBody?` and the `matchBodyRequested` event are additive (BE-414 has no contract item yet).
+- `Outbox` native module has one more method, `configure(apiBase)`, called by the facade before the first write
+  (BACKEND_URL), so the worker can send without JS. Public facade signatures are unchanged.
+- `startSetService` answers `no_strap` without a CompanionDeviceManager association, even with `BLUETOOTH_CONNECT`
+  (R-08 makes the association the only way the feed connects).
+- With `DEVICE_CREDENTIAL` allowed, BiometricPrompt shows no negative button, so `texts.cancel` is not shown.
+- Signed-out detection for `account_delete`: natively "no erase token for the account"; JS checks sign-in first.
