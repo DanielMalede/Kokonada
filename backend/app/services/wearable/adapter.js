@@ -162,10 +162,7 @@ const HEALTH_METRIC_MAP = {
   heart_rate:         { metric: 'heartRate',        unit: 'bpm' },
   resting_heart_rate: { metric: 'restingHeartRate', unit: 'bpm' },
   hrv:                { metric: 'hrv',              unit: 'ms' },
-  // Sleep stage durations (minutes per session) → MedicalProfile.sleepStages.*
-  sleep_deep:         { metric: 'sleepDeep',        unit: 'min' },
-  sleep_light:        { metric: 'sleepLight',       unit: 'min' },
-  sleep_rem:          { metric: 'sleepRem',         unit: 'min' },
+  // R-16 (DEC-212): sleep stages are no longer read; a sleep sample is an unrecognised type and is dropped.
 };
 
 const HEALTH_PLATFORM_SOURCE = {
@@ -243,11 +240,6 @@ const RANGES = {
   sleepLight:       [0, 960],
   sleepRem:         [0, 960],
 };
-
-// Metrics where 0 is a genuine reading rather than a missing one. `isPos` is the right default
-// for a heart rate (0 bpm is not a measurement), and exactly wrong for a stress index or a step
-// count on a rest day.
-const ZERO_IS_VALID = new Set(['stressLevel', 'steps']);
 
 function inRange(metric, value) {
   const r = RANGES[metric];

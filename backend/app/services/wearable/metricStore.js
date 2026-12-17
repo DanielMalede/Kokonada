@@ -9,7 +9,7 @@
 const BiometricLog   = require('../../models/BiometricLog');
 const VitalSample    = require('../../models/VitalSample');
 const MedicalProfile = require('../../models/MedicalProfile');
-const { aggregateProfileMetrics, computeLastNightSleep } = require('../medicalProfileService');
+const { aggregateProfileMetrics } = require('../medicalProfileService');
 const { enqueue } = require('../../queues/queue');
 const { insertManyAccounted, NO_REJECTS } = require('./insertAccounted');
 const {
@@ -36,12 +36,9 @@ const VITAL_METRICS_PERSISTED = Object.freeze(['hrv', 'restingHeartRate']);
 const isVitalMetricWritable = (metric) =>
   VITAL_METRICS_PERSISTED.includes(metric) || consentV2Enabled(metric);
 
-// Aggregated metric keys that live on a NESTED MedicalProfile path; others map 1:1.
-const METRIC_FIELD_PATHS = {
-  sleepDeep:  'sleepStages.deep',
-  sleepLight: 'sleepStages.light',
-  sleepRem:   'sleepStages.rem',
-};
+// R-16 (DEC-212): no sleep is stored. A sleep metric from any caller is dropped before anything is written,
+// so neither MedicalProfile.sleepStages nor lastNightSleep has a writer any more.
+const SLEEP_METRICS = new Set(['sleepDeep', 'sleepLight', 'sleepRem']);
 
 // A Garmin HRV is one value a night, stamped where its window ends (adapter.js). Garmin can revise a
 // window's length on a later sync or pull, which moves that end, so for this one series the time is not
@@ -207,7 +204,7 @@ async function persistMetrics(userId, metrics, { dropOutsideRetention = false, d
   let inserted = 0;
   let rejected = NO_REJECTS;
 
-  let batch = metrics || [];
+  let batch = (metrics || []).filter((m) => !SLEEP_METRICS.has(m?.metric));
   let droppedOutsideRetention = 0;
   let droppedInFuture = 0;
   if (dropOutsideRetention) ({ kept: batch, dropped: droppedOutsideRetention } = withinRetention(batch, now.getTime()));
@@ -258,28 +255,7 @@ async function persistMetrics(userId, metrics, { dropOutsideRetention = false, d
   const profileMetrics = aggregateProfileMetrics(batch);
   const $set = {};
   for (const [field, value] of Object.entries(profileMetrics)) {
-    $set[METRIC_FIELD_PATHS[field] || field] = value;
-  }
-
-  // Latest-night sums (the sleep-DEBT input) alongside the median baseline.
-  // Night-date guard: a 6-month backfill's "latest" night must never overwrite
-  // a fresher night already stored. Guard read is best-effort — an unreadable
-  // profile counts as no-existing-night (ingestion never blocks on it).
-  const lastNight = computeLastNightSleep(batch);
-  if (lastNight) {
-    const nightDate = new Date(lastNight.date);
-    let existingDate = null;
-    try {
-      const existing = await MedicalProfile.findOne({ userId }).select('lastNightSleep.date').lean();
-      existingDate = existing?.lastNightSleep?.date ? new Date(existing.lastNightSleep.date) : null;
-    } catch { /* treat as no existing night */ }
-    if (!existingDate || existingDate <= nightDate) {
-      $set['lastNightSleep.deep']  = lastNight.deep;   // raw — the Mongoose 9 setter encrypts once
-      $set['lastNightSleep.light'] = lastNight.light;
-      $set['lastNightSleep.rem']   = lastNight.rem;
-      $set['lastNightSleep.date']  = nightDate;
-      $set.sleepUpdatedAt = new Date();
-    }
+    $set[field] = value;
   }
 
   if (Object.keys($set).length) {

@@ -2,14 +2,11 @@
 
 const MedicalProfile = require('../models/MedicalProfile');
 const VitalSample = require('../models/VitalSample');
-const MorningState = require('../models/MorningState');
 const baselinesService = require('../services/biosonic/baselines');
 const { logBiometricAccess } = require('../utils/biometricAudit');
 const {
   consolidate, REFERENCE_DAYS, RECENT_DAYS,
 } = require('../agents/runtime/physiology/dailyAnalysis');
-const { localDayIndex } = require('../agents/runtime/physiology/baselineEngine');
-const { readNightHistory } = require('../repositories/sleepHistoryRepo');
 const { existingAccountIds } = require('../services/privacy/accountExistence');
 const { generationVitalQuery } = require('../services/wearable/garminMusicFence');
 
@@ -19,9 +16,9 @@ const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$
 // A6 — daily analysis, WIRING half (W4-012). Nightly per-user consolidation: refresh baselines
 // (reuse, not a second decrypt-and-fuse path — the stateVector.worker precedent), page the
 // VitalSample window the CUSUM detector needs, fold in this collection's OWN recent history for
-// the multi-night sleep-debt accumulator (the mission's "persist nightly values into
-// VitalSample-adjacent storage or MorningState later" — this is that "later"), and upsert ONE
-// MorningState row for today's local day.
+// nothing else. R-16 (DEC-212): no sleep is stored, so the MorningState row this worker used to upsert
+// (readiness, sleep debt, the night, cosinor, CUSUM) has no writer any more; the existing rows age out on
+// their TTL, and dropping the collection is an approved-plan step (owner (b)).
 //
 // ZERO-KNOWLEDGE BOUNDARY: all decryption happens HERE, worker-scope, on paged mongoose
 // documents. The returned job summary is bookkeeping only — no vitals (§0.2.2).
@@ -34,7 +31,6 @@ const BATCH = Number(process.env.DAILY_ANALYSIS_BATCH) || 500;
 const CUSUM_WINDOW_DAYS = REFERENCE_DAYS + RECENT_DAYS;
 const PAGE_SIZE = 2000;
 const MAX_PAGES = 10; // 20k rows — VitalSample writes at most a handful of rows/day/metric/user
-const HISTORY_NIGHTS = 14; // prior MorningState rows read back for sleep-debt continuity
 const DAY_MS = 86400000;
 
 // Page this user's VitalSample window, decrypted (getters run on a non-.lean() find). Mirrors
@@ -74,10 +70,6 @@ async function _pageVitals(userId, since) {
 // through a DOCUMENT instead (a backfill, a migration, a future `.save()`) is AAD-bound, and the
 // narrow projection would read every stage as null — silently zeroing this accumulator's history
 // while logging a crypto alarm per field. See the repository header for the side-by-side.
-async function _priorNights(userId, beforeDate) {
-  return readNightHistory(userId, { before: beforeDate, limit: HISTORY_NIGHTS });
-}
-
 // J2 (BE-094, S1): only profiles whose account still exists. A profile under an id with no User doc is a
 // deleted account's leftover (a recompute or a health-data sync that wrote it after the deletion); left in,
 // it would have its baseline re-written, a MorningState row added and a [biometric-access] line logged
@@ -105,20 +97,8 @@ async function _processUser(userId, now) {
   const profileDoc = await MedicalProfile.findOne({ userId }); // getters decrypt here only
   const profile = profileDoc ? profileDoc.toObject() : {};
 
-  const dayIndex = localDayIndex(now, tzOffsetMinutes);
-  const date = new Date(dayIndex * DAY_MS);
-
-  // Only treat MedicalProfile's `lastNightSleep` as TODAY's new night if its own bucket date
-  // lands on yesterday (or today, for an early-morning run) — otherwise it is a night a prior
-  // run already folded in, and re-pushing it would double-count one night's debt.
-  const sleepAt = profile?.lastNightSleep?.date ? new Date(profile.lastNightSleep.date).getTime() : null;
-  const sleepDayIndex = sleepAt != null ? localDayIndex(sleepAt, tzOffsetMinutes) : null;
-  const lastNightIsNew = sleepDayIndex != null && sleepDayIndex >= dayIndex - 1 && sleepDayIndex <= dayIndex;
-  const lastNight = lastNightIsNew
-    ? { deep: profile.lastNightSleep.deep, light: profile.lastNightSleep.light, rem: profile.lastNightSleep.rem }
-    : null;
-
-  const priorNights = await _priorNights(userId, date);
+  // R-16 (DEC-212): no sleep is stored or read back. The night, the prior nights and the stage baseline
+  // no longer enter the consolidation, and its result is not persisted: MorningState has no writer.
 
   // ONE audit line for the whole bulk decryption (userId + purpose + count), never a reading.
   const decryptedTotal = decryptedCount + (profileDoc ? 1 : 0);
@@ -126,10 +106,9 @@ async function _processUser(userId, now) {
 
   const out = consolidate({
     vitalSamples,
-    priorNights,
+    priorNights: [],
     profile: {
-      lastNightSleep: lastNight,
-      sleepStages: profile?.sleepStages,
+      lastNightSleep: null,
       hrv: profile?.hrv,
       bodyBattery: profile?.bodyBattery,
       dailyReadiness: profile?.dailyReadiness,
@@ -137,24 +116,6 @@ async function _processUser(userId, now) {
     baselines,
     tzOffsetMinutes,
   });
-
-  await MorningState.findOneAndUpdate(
-    { userId, date },
-    {
-      $set: {
-        readiness: out.readiness.value,
-        readinessConfidence: out.readiness.confidence,
-        sleepDebt: out.sleepDebt,
-        night: lastNight,
-        cosinor: out.cosinor ? {
-          M: out.cosinor.M, A: out.cosinor.A, phi: out.cosinor.phi,
-          confidence: out.cosinor.confidence, source: out.cosinor.source,
-        } : null,
-        cusum: out.cusum,
-      },
-    },
-    { upsert: true, new: true },
-  );
 
   return { flagged: Boolean(out.cusum.rhr.flagged || out.cusum.hrv.flagged) };
 }
