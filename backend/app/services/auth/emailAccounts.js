@@ -31,6 +31,8 @@ const LANGS = ['he', 'en'];
 const langOf = (l) => (LANGS.includes(l) ? l : 'he');
 
 const hashPassword = (pw) => argon2.hash(pw, passwordAuth.hashOptions());
+const { isVerified } = require('./verifiedFlag');
+
 const passwordIdentity = (email) => Identity.findOne({ provider: 'password', providerUserId: email });
 
 async function mailCode(to, purpose, code, lang) {
@@ -68,7 +70,7 @@ async function signup({ email: raw, password, lang } = {}) {
   const passwordHash = await hashPassword(password); // the same cost on every path
 
   const identity = await passwordIdentity(email);
-  if (identity && identity.emailVerified) {
+  if (identity && isVerified(identity)) {
     await mail.send('account_exists', { to: email, lang: langOf(lang), vars: { provider: 'password' } });
     return out(202, {});
   }
@@ -81,14 +83,10 @@ async function signup({ email: raw, password, lang } = {}) {
   let userId;
   if (identity) {
     userId = identity.userId;
-    // Inside the 30 s resend cooldown a new signup changes nothing; after it, the newest signup's password is the
-    // one the newest code verifies. (An open pre-verification substitution risk is listed for security review:
-    // H-31 carries no password, so the address owner verifies whichever password was set last.)
-    const issued = await codes.issue({ emailHash: codes.emailHash(email), purpose: 'signup', userId });
-    if (!issued.issued) return sendAnswer(issued);
-    await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash } });
-    await mailCode(email, 'signup', issued.code, lang);
-    return out(202, {});
+    // SEC-382-2: a re-signup NEVER changes the password of an unverified identity (H-31 carries no password, so a
+    // replaced one would belong to whoever signed up last). It only sends a code again, under the same limits;
+    // the owner who forgot the password resets it.
+    return sendAnswer(await issueAndMail({ email, purpose: 'signup', userId, to: email, lang }));
   }
 
   const user = await User.create({ ssoProvider: 'password', ssoId: email, email, emailVerified: false });
@@ -131,7 +129,7 @@ async function resend({ email: raw, purpose, lang } = {}) {
   const email = passwordAuth.normalizeEmail(raw);
   if (!email) return out(202, {});
   const identity = await passwordIdentity(email);
-  const pending = identity && !identity.emailVerified;
+  const pending = identity && !isVerified(identity);
   const issued = await issueAndMail({ email, purpose: 'signup', userId: pending ? identity.userId : null, to: pending ? email : null, lang });
   return sendAnswer(issued);
 }
@@ -151,7 +149,7 @@ async function login({ email: raw, password, installation } = {}, { ip } = {}) {
   }
   const user = result.user;
   const identity = await passwordIdentity(email);
-  if (!identity?.emailVerified) {
+  if (!isVerified(identity)) {
     await issueAndMail({ email, purpose: 'signup', userId: user._id, to: email });
     return err(403, 'UNVERIFIED');
   }

@@ -176,15 +176,41 @@ describe('H-31 · verify', () => {
     expect(res.body).toEqual({ code: 'CODE_WRONG', triesLeft: 4 });
   });
 
-  it('a later signup before verification replaces the unverified password: the verified account takes the newest', async () => {
+  // SEC-382-2: H-31 carries no password, so a re-signup that replaced the password would let whoever signed up last
+  // own the address once its owner verifies. A re-signup never changes it: it only sends a code again, under the
+  // same limits; the owner who forgot resets.
+  it('SEC-382-2: a later signup before verification never replaces the password; it only re-sends a code', async () => {
     await request(app).post('/api/auth/signup').send({ email: EMAIL, password: 'first-long-secret', lang: 'he' });
     await AuthCode.updateMany({}, { $set: { createdAt: new Date(Date.now() - 11 * 60 * 1000) } });
-    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    box.sent.length = 0;
+    expect((await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' })).status).toBe(202);
+    expect(box.sent.map((m) => m.kind)).toEqual(['code']);
     expect(await Identity.countDocuments({ provider: 'password' })).toBe(1);
     expect(await User.countDocuments()).toBe(1);
-    await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup' });
+    expect((await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup' })).status).toBe(200);
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW })).status).toBe(401);
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: 'first-long-secret' })).status).toBe(200);
+  });
+
+  it('SEC-382-2: inside the cooldown a re-signup sends nothing and changes nothing', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: 'first-long-secret', lang: 'he' });
+    const before = (await Identity.findOne({ provider: 'password' }).lean()).passwordHash;
+    box.sent.length = 0;
+    expect((await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' })).status).toBe(202);
+    expect(box.sent).toEqual([]);
+    expect((await Identity.findOne({ provider: 'password' }).lean()).passwordHash).toBe(before);
+  });
+
+  it('SEC-382-1: a legacy password account (no emailVerified stored) is verified: login works, signup mails "already has an account"', async () => {
+    const id = new mongoose.Types.ObjectId();
+    const passwordHash = await require('../app/services/auth/emailAccounts').hashPassword(PW);
+    await User.collection.insertOne({ _id: id, ssoProvider: 'password', ssoId: EMAIL, email: EMAIL });
+    await Identity.collection.insertOne({ userId: id, provider: 'password', providerUserId: EMAIL, email: EMAIL, passwordHash });
     expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW })).status).toBe(200);
-    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: 'first-long-secret' })).status).toBe(401);
+    box.sent.length = 0;
+    expect((await request(app).post('/api/auth/signup').send({ email: EMAIL, password: 'other-long-secret', lang: 'he' })).status).toBe(202);
+    expect(box.sent.map((m) => m.kind)).toEqual(['account_exists']);
+    expect((await Identity.collection.findOne({ userId: id })).passwordHash).toBe(passwordHash);
   });
 });
 
