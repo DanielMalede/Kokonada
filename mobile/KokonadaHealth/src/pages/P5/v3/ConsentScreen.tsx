@@ -42,6 +42,7 @@ export function ConsentScreen() {
   return (
     <View style={{ flex: 1 }}>
       <ScreenFrame testID="consent">
+        {grantId ? <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View> : null}
         <Pebble face={{ kind: 'empty' }} size={64} legal />
         <Txt v="voiceM">{tr('consent.title')}</Txt>
         <Txt v="body" tone={2}>{tr('consent.sub')}</Txt>

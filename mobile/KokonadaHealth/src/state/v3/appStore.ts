@@ -119,6 +119,7 @@ export type AppState = {
   loadMoments(): Promise<void>;
   openMoment(momentId: string): Promise<void>;
   showToast(key: StrKey, vars?: Toast['vars']): void;
+  clearToast(id: number): void;
   setGrant(grantId: string): void;
   giveConsent(): Promise<GrantResult>;
   withdrawConsent(): Promise<WithdrawResult>;
@@ -135,6 +136,9 @@ const BUILD_FAILURE: Record<string, BuildFailure> = {
   NO_PROVIDER: 'no_provider', SPOTIFY_NOT_PREMIUM: 'not_premium', SET_ALREADY_PLAYING: 'already_playing',
   PLAN_VERSION_CONFLICT: 'plan_conflict',
 };
+/** Where "חזרה" leads from each screen (the prototype's back:* targets). */
+const PARENT: Partial<Record<Screen, Screen>> = { learned: 'you', consent: 'you', about: 'you', you: 'session', archive: 'session', playing: 'session' };
+
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
 
 export function createAppStore(svc: AppServices): AppStore {
@@ -290,7 +294,7 @@ export function createAppStore(svc: AppServices): AppStore {
         }
         if (s.screen === 'genesis') { get().backToBoard(); return; }
         cancelAfter();
-        setS({ screen: 'session' });
+        setS({ screen: PARENT[s.screen] ?? 'session' });
       },
 
       openSheet(sheet) { setS({ sheet }); },
@@ -522,6 +526,7 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       showToast(key, vars) { toast(key, vars); },
+      clearToast(id) { if (get().toast?.id === id) setS({ toast: null }); },
 
       setGrant(grantId) { setS({ grantId }); },
 

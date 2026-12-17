@@ -343,6 +343,12 @@ export const STRINGS = {
   'wd.go': { he: 'לבטל את ההסכמה', en: 'Withdraw consent' },
 
   // ── what Kokonada learned (V.learned, SH.lrnreset; H-09…H-11) ──────────────────────────────────────────────
+  'nav.label': { he: 'ניווט', en: 'Navigation' },
+  'nav.you': { he: 'אישי', en: 'You' },
+  'you.vault': { he: 'נתוני בריאות וחשבון', en: 'Health data and account' },
+  'you.learnedSub': { he: 'לראות, לשכוח שורה או לאפס הכול', en: 'See it, forget a row or reset everything' },
+  'you.withdraw': { he: 'ביטול ההסכמה לנתוני בריאות', en: 'Withdraw health data consent' },
+  'you.lang': { he: 'שפה', en: 'Language' },
   'learned.title': { he: 'מה Kokonada למדה', en: 'What Kokonada has learned' },
   'learned.intro': { he: 'Kokonada לומדת רק ממה שעשית בעצמך: הנקודות, ההקשר, התשובות ל"התאים?", הכפתורים "רך יותר" ו"חי יותר" והסיבות שבחרת, חוץ מ"לא הסגנון", שנשמרת רק עם הרגע. דילוג על שיר משנה רק את הסט שמתנגן, ולא נשמר. היא לא לומדת מניתוח של השירים, ולא מהנקודה של "ואיך עכשיו?", שנשמרת רק עם הרגע. כשהתשובות שלך יציבות, השאלה "התאים?" מופיעה רק בחלק מהסטים, באקראי.', en: 'Kokonada learns only from what you did yourself: your points, the context, your "Did it fit?" answers, the "Softer" and "Livelier" buttons and the reasons you picked, except "Not the style", which is kept only with the moment. Skipping a track changes only the set that is playing, and is not kept. It never learns from analysing the tracks, or from the "How is it now?" point, which is kept only with the moment. When your answers are stable, "Did it fit?" appears only in some sets, at random.' },
   'learned.keep': { he: 'נשמר 365 יום מהשימוש האחרון.', en: 'Kept 365 days from last use.' },

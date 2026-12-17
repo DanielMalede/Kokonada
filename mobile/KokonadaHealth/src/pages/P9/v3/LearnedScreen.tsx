@@ -28,6 +28,7 @@ export function LearnedScreen() {
   return (
     <View style={{ flex: 1 }}>
       <ScreenFrame testID="learned">
+        <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
         <Txt v="voiceM">{tr('learned.title')}</Txt>
         <Txt v="body" tone={2}>{tr('learned.intro')}</Txt>
         <Txt v="caption" tone={3}>{tr('learned.keep')}</Txt>

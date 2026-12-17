@@ -12,9 +12,18 @@ export const warmed = [RN.View, RN.Text, RN.Pressable, RN.ScrollView, RN.StyleSh
 export type R = ReactTestRenderer.ReactTestRenderer;
 export type Node = ReactTestRenderer.ReactTestInstance;
 
+const mounted: R[] = [];
+
+/** Every tree is unmounted after its test, so effect cleanups (timers, subscriptions) run inside the test. */
+afterEach(async () => {
+  const all = mounted.splice(0);
+  await ReactTestRenderer.act(async () => { all.forEach((r) => r.unmount()); });
+});
+
 export async function render(el: React.ReactElement): Promise<R> {
   let r!: R;
   await ReactTestRenderer.act(async () => { r = ReactTestRenderer.create(el); });
+  mounted.push(r);
   return r;
 }
 
