@@ -1,0 +1,72 @@
+package com.kokonadahealth.outbox
+
+import java.net.URLEncoder
+import java.time.Instant
+import org.json.JSONObject
+
+enum class RunResult { DONE, RETRY, NEEDS_SIGN_IN }
+
+/**
+ * Sends one account's queue (N-02) with that account's erase token (H-45): H-25 for a withdrawal (bound to the
+ * grant it carries, D-08), H-08 for a moment, H-47 for the account. The withdrawal goes first and, until the
+ * server confirmed it, nothing else of the account is sent. 2xx is done; 404 on a deletion is done
+ * (`not_found`); 401 or 403 means the token no longer works: every item of the account waits as needs_sign_in
+ * and the run stops without a retry (a new token re-arms it). No answer, a 5xx or a 429 is a retry, with
+ * WorkManager's backoff. Any other 4xx is kept as needs_sign_in too: nothing queued is ever dropped silently.
+ */
+class OutboxRunner(
+  private val store: OutboxStore,
+  private val http: HttpExecutor,
+  private val apiBase: () -> String?,
+  private val nowMs: () -> Long,
+  private val onSent: (id: String, kind: String, result: String) -> Unit,
+) {
+  fun run(accountId: String): RunResult {
+    val token = store.token(accountId)
+    if (token == null || expired(token.expiresAt)) {
+      store.setAllStates(accountId, OutboxState.NEEDS_SIGN_IN)
+      return if (store.items(accountId).isEmpty()) RunResult.DONE else RunResult.NEEDS_SIGN_IN
+    }
+    val base = apiBase() ?: return RunResult.RETRY
+    while (true) {
+      val item = OutboxPolicy.next(store.items(accountId)) ?: return RunResult.DONE
+      store.setState(accountId, item.id, OutboxState.SENDING)
+      val r = http.execute(request(base, item, token.token))
+      val deletion = item.kind != OutboxKind.CONSENT_WITHDRAW
+      when {
+        r.status in 200..299 -> { store.remove(accountId, item.id); onSent(item.id, item.kind.wire, "done") }
+        r.status == 404 && deletion -> { store.remove(accountId, item.id); onSent(item.id, item.kind.wire, "not_found") }
+        r.status == -1 || r.status >= 500 || r.status == 429 -> {
+          store.setState(accountId, item.id, OutboxState.QUEUED)
+          return RunResult.RETRY
+        }
+        else -> {
+          store.setAllStates(accountId, OutboxState.NEEDS_SIGN_IN)
+          onSent(item.id, item.kind.wire, "needs_sign_in")
+          return RunResult.NEEDS_SIGN_IN
+        }
+      }
+    }
+  }
+
+  private fun expired(iso: String): Boolean =
+    runCatching { Instant.parse(iso).toEpochMilli() <= nowMs() }.getOrDefault(false)
+
+  companion object {
+    fun request(base: String, item: OutboxItem, token: String): HttpSpec {
+      val root = base.trimEnd('/')
+      val h = mapOf("Authorization" to "Bearer $token", "Idempotency-Key" to item.id, "Content-Type" to "application/json")
+      return when (item.kind) {
+        OutboxKind.CONSENT_WITHDRAW -> HttpSpec(
+          "POST", "$root/api/consent/withdraw", h,
+          JSONObject().put("grantId", item.grantId).put("clientAt", item.clientAt).put("deviceId", item.deviceId).toString(),
+        )
+        OutboxKind.MOMENT_DELETE -> HttpSpec(
+          "DELETE", "$root/api/moments/" + URLEncoder.encode(item.momentId, "UTF-8").replace("+", "%20") + "?forget=" + (item.forget == true),
+          h, null,
+        )
+        OutboxKind.ACCOUNT_DELETE -> HttpSpec("DELETE", "$root/api/auth/account", h, JSONObject().put("clientAt", item.clientAt).toString())
+      }
+    }
+  }
+}
