@@ -13,6 +13,7 @@ import type { MomentsApi } from '../../net/momentsApi';
 import type { LearnedApi } from '../../net/learnedApi';
 import type { PlayerPort, PlayerState } from '../../app/ports/player';
 import { newId } from '../../app/ports/http';
+import { PAUSE_END_MIN } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';
 import { addTap, clearTaps, toggleTap, undoTap } from './plate';
@@ -145,6 +146,9 @@ export function createAppStore(svc: AppServices): AppStore {
   const now = svc.now ?? (() => new Date());
   let toastSeq = 0;
   let playingSentFor: string | null = null;
+  /** S-04: a pause longer than PAUSE_END_MIN ends the set (pause_timeout). */
+  let pauseTimer: ReturnType<typeof setTimeout> | null = null;
+  const clearPause = () => { if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; } };
 
   const store = createStore<AppState>()((setS, get) => {
     const dispatch = (e: SetEvent) => setS((s) => ({ set: setReducer(s.set, e) }));
@@ -412,10 +416,17 @@ export function createAppStore(svc: AppServices): AppStore {
       async pause() {
         const id = get().set.setId;
         await svc.player.pause();
-        if (id && get().set.phase === 'playing') svc.set.playback(id, 'paused', now().toISOString());
+        if (!id || get().set.phase !== 'playing') return;
+        svc.set.playback(id, 'paused', now().toISOString());
+        clearPause();
+        pauseTimer = setTimeout(() => {
+          pauseTimer = null;
+          if (get().set.setId === id && get().set.phase === 'playing') void get().endSet('pause_timeout');
+        }, PAUSE_END_MIN * 60_000);
       },
       async resume() {
         const id = get().set.setId;
+        clearPause();
         await svc.player.resume();
         if (id && get().set.phase === 'playing') svc.set.playback(id, 'playing', now().toISOString());
       },
@@ -432,6 +443,7 @@ export function createAppStore(svc: AppServices): AppStore {
       async endSet(reason) {
         const s = get();
         if ((s.set.phase !== 'playing' && s.set.phase !== 'ready') || !s.set.setId) return;
+        clearPause();
         const ack = await svc.set.end(s.set.setId, reason);
         dispatch({ type: 'ended', fitAsk: ack.ok ? ack.fitAsk : false });
         if (reason !== 'completed') await svc.player.stop();
