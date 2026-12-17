@@ -1,0 +1,114 @@
+'use strict';
+
+process.env.NODE_ENV = 'test';
+process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
+
+// The interface track 3 ships for track 4 (docs/contracts/README.md): momentRepo.appendRow, eraseHrRows and
+// mirrorOffers, against a real Mongo and the real consent service. An HR row needs a current grant, re-read at
+// write; a withdrawal erases the HR rows in EVERY moment and keeps every user row, answer and learning row
+// (DEC-213, ADR-0020).
+
+jest.mock('../app/config/redis', () => ({ getRedis: () => null, connectRedis: async () => {} }));
+jest.mock('../app/config/sentry', () => ({ captureException: jest.fn(), initSentry: jest.fn() }));
+
+const { startMongo, makeUser } = require('./helpers/setTrackHarness');
+const momentRepo = require('../app/repositories/momentRepo');
+const Moment = require('../app/models/Moment');
+const MomentRow = require('../app/models/MomentRow');
+const LearningRow = require('../app/models/LearningRow');
+const ConsentRecord = require('../app/models/ConsentRecord');
+const ledger = require('../app/services/learning/ledger');
+const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consent');
+
+jest.setTimeout(120000);
+
+let stop;
+beforeAll(async () => { stop = await startMongo('kokonada_moment_repo'); });
+afterAll(async () => stop());
+
+const plan = {
+  v: 1, setLenMin: 40, dir: 'down', line: { start: 0.5, end: 0.2, shape: 'ease_down' }, styles: [], excludeStyles: [],
+  noLearn: false, fitAskDrawn: true, consentGrantId: null, lang: 'he', source: { kind: 'next', fromMomentId: null },
+  builtAt: new Date().toISOString(),
+};
+
+const grant = (userId) => ConsentRecord.create({
+  userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date(), dataCategories: ['heart_rate'],
+});
+const withdraw = (userId) => ConsentRecord.create({
+  userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'withdrawn', withdrawnAt: new Date(),
+});
+
+async function setMoment(userId) {
+  const setId = new (require('mongoose').Types.ObjectId)().toString();
+  const { moment } = await momentRepo.createSetMoment({ setId, userId, plan, taps: [{ x: 0.1, y: 0.2 }], contextKey: 'walking', provider: 'spotify' });
+  return moment;
+}
+
+describe('momentRepo for track 4', () => {
+  test('an HR row needs a current grant, re-read at write; a user row does not', async () => {
+    const { userId } = await makeUser();
+    const m = await setMoment(userId);
+    expect(await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_accepted', d: -1, atTrack: 2 }))
+      .toEqual({ ok: false, code: 'CONSENT_WITHDRAWN' });
+    await grant(userId);
+    expect((await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_accepted', d: -1, atTrack: 2 })).ok).toBe(true);
+    await new Promise((r) => setTimeout(r, 5));
+    await withdraw(userId);
+    expect(await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_declined', d: 1, atTrack: 3 }))
+      .toEqual({ ok: false, code: 'CONSENT_WITHDRAWN' });
+    expect((await momentRepo.appendRow({ userId, momentId: m._id, src: 'user', kind: 'steer', d: 1, atTrack: 3 })).ok).toBe(true);
+    const other = await makeUser();
+    expect(await momentRepo.appendRow({ userId: other.userId, momentId: m._id, src: 'user', kind: 'steer', d: 1, atTrack: 3 }))
+      .toEqual({ ok: false, code: 'NOT_FOUND' });
+  });
+
+  test('a withdrawal erases HR rows in every moment and keeps steer rows, answers and learning', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const a = await setMoment(userId);
+    const b = await setMoment(userId);
+    for (const m of [a, b]) {
+      await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'body_state', bodyState: 'quiet', atTrack: 0 });
+      await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_accepted', d: -1, atTrack: 1 });
+      await momentRepo.appendRow({ userId, momentId: m._id, src: 'user', kind: 'steer', d: -1, atTrack: 2 });
+    }
+    await momentRepo.setAnswers(userId, a._id, { fit: 'yes', reasons: [], howNow: { x: 0.1, y: 0.1 }, mode: 'asked' });
+    await ledger.writeSetEnd({ moment: a, rows: await momentRepo.rowsOf(userId, a._id) });
+    const learningBefore = await LearningRow.countDocuments({ userId });
+    expect(learningBefore).toBeGreaterThan(0);
+
+    const other = await makeUser();
+    await grant(other.userId);
+    const o = await setMoment(other.userId);
+    await momentRepo.appendRow({ userId: other.userId, momentId: o._id, src: 'hr', kind: 'source_lost', atTrack: 1 });
+
+    expect(await momentRepo.eraseHrRows({ userId })).toEqual({ deleted: 4 });
+    expect(await MomentRow.countDocuments({ userId, src: 'hr' })).toBe(0);
+    expect(await MomentRow.countDocuments({ userId, src: 'user' })).toBe(2);
+    expect(await MomentRow.countDocuments({ userId: other.userId, src: 'hr' })).toBe(1);
+    expect(await LearningRow.countDocuments({ userId })).toBe(learningBefore);
+    expect((await Moment.findById(a._id)).answers.fit).toBe('yes');
+  });
+
+  test('eraseHrRows bounded by `before` keeps rows recorded after it', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const m = await setMoment(userId);
+    await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_unanswered', d: 1, atTrack: 1, at: new Date('2026-12-01T00:00:00Z') });
+    await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_unanswered', d: 1, atTrack: 2, at: new Date('2026-12-10T00:00:00Z') });
+    expect(await momentRepo.eraseHrRows({ userId, before: new Date('2026-12-05T00:00:00Z') })).toEqual({ deleted: 1 });
+    expect(await MomentRow.countDocuments({ userId, src: 'hr' })).toBe(1);
+  });
+
+  test('mirrorOffers writes the counters durably and refuses values outside the contract', async () => {
+    const { userId } = await makeUser();
+    const m = await setMoment(userId);
+    expect(await momentRepo.mirrorOffers(m._id, { shownCount: 1, declinedDirs: ['softer'], lastShownAtTrack: 3 })).toEqual({ matched: 1 });
+    const back = await Moment.findById(m._id).lean();
+    expect(back.offers).toEqual({ shownCount: 1, declinedDirs: ['softer'], lastShownAtTrack: 3 });
+    await expect(momentRepo.mirrorOffers(m._id, { shownCount: 3 })).rejects.toThrow();
+    await expect(momentRepo.mirrorOffers(m._id, { declinedDirs: ['sideways'] })).rejects.toThrow();
+  });
+});
