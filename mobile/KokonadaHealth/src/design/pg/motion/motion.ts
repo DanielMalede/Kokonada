@@ -59,7 +59,7 @@ export function motionPlan(reducedMotion: boolean): MotionPlan {
 
 /**
  * The pebble's scale at `tMs`: a 6 s breath of plus or minus 2% (a slow inhale over 40% of the period, then out). It has
- * one input, time. It is never tied to the heart rate (DEC-207); reduced motion stops it at 1.
+ * one input, time, and no body signal reaches it (DEC-207); reduced motion stops it at 1.
  */
 export function breathScale(tMs: number, reducedMotion: boolean): number {
   if (reducedMotion) return 1;
