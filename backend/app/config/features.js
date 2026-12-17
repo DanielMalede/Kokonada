@@ -1,0 +1,17 @@
+'use strict';
+
+// Server feature flags (seam SM-5; docs/contracts/parameters.md P-30, P-31). Both default OFF: a flag is on only
+// when its env var is exactly "true". Read at call time so a redeploy with a changed variable takes effect
+// without a code change, and a test can flip one.
+
+const FLAG_NAMES = Object.freeze(['HR_OFFERS_ENABLED', 'EMAIL_ACCOUNTS_ENABLED']);
+
+const isOn = (name) => process.env[name] === 'true';
+
+// P-30: HR offers exist only when on (DEC-210). H-22 reports it; S-03 mints an offer token only when on.
+const hrOffersEnabled = () => isOn('HR_OFFERS_ENABLED');
+
+// P-31: email signup and login only when on; off until a mail provider exists (OPEN-17).
+const emailAccountsEnabled = () => isOn('EMAIL_ACCOUNTS_ENABLED');
+
+module.exports = Object.freeze({ FLAG_NAMES, hrOffersEnabled, emailAccountsEnabled });

@@ -11,7 +11,35 @@ const { captureException } = require('../config/sentry');
 // (e.g. the watch HR ingest controller) can look up a user's browser socket.
 let _io = null;
 
-function createSocketServer(httpServer) {
+// Seam SM-2: one handlers file per track (set = track 3, offers = track 4, account = track 6), each an array of
+// register(socket, deps) functions, required by literal path so the source guards can follow every module.
+// Registered on every connection in that order, after the biometric handler. A malformed entry stops the server.
+const HANDLER_GROUPS = Object.freeze([
+  { file: 'set', handlers: require('./handlers.d/set') },
+  { file: 'offers', handlers: require('./handlers.d/offers') },
+  { file: 'account', handlers: require('./handlers.d/account') },
+]);
+function loadHandlers(groups) {
+  const out = [];
+  for (const { file, handlers } of groups) {
+    if (!Array.isArray(handlers)) throw new Error(`handlers.d/${file}.js must export an array of register(socket, deps)`);
+    handlers.forEach((register, i) => {
+      if (typeof register !== 'function') throw new Error(`handlers.d/${file}.js[${i}] must be a register(socket, deps) function`);
+      out.push({ file, register });
+    });
+  }
+  return out;
+}
+
+// The wire version the client declared in handshake.auth.wire (socket.md § Versioning). A client that declares
+// none, or anything but a small positive integer, is a wire v2 client: what every shipping client is today.
+const LEGACY_WIRE = 2;
+function parseWire(value) {
+  return Number.isInteger(value) && value >= 1 && value <= 1000 ? value : LEGACY_WIRE;
+}
+
+function createSocketServer(httpServer, { handlerGroups = HANDLER_GROUPS } = {}) {
+  const handlers = loadHandlers(handlerGroups);
   // No `cors` option at all. Engine.IO only builds a CORS middleware when `opts.cors` is truthy,
   // so omitting it emits no Access-Control-Allow-Origin and no browser page can open this socket.
   // It was never a real gate anyway — Engine.IO wires the same `cors` npm middleware, which sets
@@ -61,6 +89,7 @@ function createSocketServer(httpServer) {
       // and the jti so logout can kill exactly this token's socket. (audit S8-4)
       socket.data.tokenExp = payload.exp || null;
       socket.data.jti = payload.jti || null;
+      socket.data.wire = parseWire(socket.handshake.auth?.wire);
       next();
     } catch (err) {
       // Bad/expired tokens are routine and expected — don't report those. Anything
@@ -104,6 +133,16 @@ function createSocketServer(httpServer) {
       captureException(err, { scope: 'socket', userId: String(socket.data.user?._id) });
     });
     registerBiometricHandler(socket);
+    const deps = Object.freeze({ io });
+    for (const { file, register } of handlers) {
+      const report = (err) => captureException(err, { scope: 'socket.handlers', file });
+      try {
+        const out = register(socket, deps);
+        if (out && typeof out.then === 'function') out.then(undefined, report);
+      } catch (err) {
+        report(err);
+      }
+    }
   });
 
   _io = io;
@@ -114,4 +153,4 @@ function getIo() {
   return _io;
 }
 
-module.exports = { createSocketServer, getIo };
+module.exports = { createSocketServer, getIo, loadHandlers, parseWire, HANDLER_GROUPS };
