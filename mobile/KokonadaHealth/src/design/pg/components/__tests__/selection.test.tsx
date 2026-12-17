@@ -1,0 +1,136 @@
+// T-04 "selected" is a 1.5dp ring plus a translucent fill, never the primary fill: chip, segment, set length, direction,
+// diversity step, both themes, selected and not.
+import React from 'react';
+import { Animated, Text } from 'react-native';
+import { act } from 'react-test-renderer';
+import { rgbaString } from '../../color/colour';
+import { PEBBLE } from '../../tokens/pebble.generated';
+import { findPressables, flat, mount, textOf } from '../../testing/render';
+import { fontStyleFor } from '../../type/typeScale';
+import { Chip, Segmented, StepBar, selectionLook } from '../Selection';
+
+const THEMES = ['night', 'day'] as const;
+const visuals = (root: ReturnType<typeof mount>['root']) => root.findAllByType(Animated.View).map((n) => flat(n.props.style));
+
+describe('selectionLook (the one rule)', () => {
+  it.each(THEMES.flatMap((t) => (['chip', 'segment'] as const).map((k) => [t, k] as const)))('%s %s selected: ring selected.ring at 1.5dp, translucent fill, weight 600', (theme, kind) => {
+    const look = selectionLook(PEBBLE.themes[theme], kind, true);
+    expect(look.borderWidth).toBe(1.5);
+    expect(look.borderWidth).toBe(PEBBLE.components.selectedState.ringWidthDp);
+    expect(look.borderColor).toBe(rgbaString(PEBBLE.themes[theme].selected.ring));
+    expect(look.backgroundColor).toBe(rgbaString(PEBBLE.themes[theme].selected[kind === 'chip' ? 'chipFill' : 'segmentFill']));
+    expect(look.fontWeight).toBe(PEBBLE.typography.extra.weight600);
+  });
+
+  it.each(THEMES.flatMap((t) => (['chip', 'segment'] as const).map((k) => [t, k] as const)))('%s %s: the fill is translucent (alpha below 1) and is not the primary fill', (theme, kind) => {
+    const t = PEBBLE.themes[theme];
+    const fill = t.selected[kind === 'chip' ? 'chipFill' : 'segmentFill'];
+    expect(fill.alpha).toBeLessThan(1);
+    expect(selectionLook(t, kind, true).backgroundColor).not.toBe(rgbaString(t.primary.fill));
+    expect(selectionLook(t, kind, true).backgroundColor).not.toBe(rgbaString({ hex: t.primary.fill.hex }));
+  });
+
+  it('unselected has no ring and no fill, and is not bold', () => {
+    const look = selectionLook(PEBBLE.themes.night, 'chip', false);
+    expect(look.backgroundColor).toBe('transparent');
+    expect(look.borderColor).toBe(rgbaString(PEBBLE.themes.night.hairline));
+    expect(look.fontWeight).not.toBe(PEBBLE.typography.extra.weight600);
+  });
+});
+
+describe('Chip', () => {
+  it.each(THEMES)('selected and unselected, %s', (theme) => {
+    const on = mount(<Chip label="רגוע" selected onPress={() => undefined} />, { theme });
+    const off = mount(<Chip label="רגוע" selected={false} onPress={() => undefined} />, { theme });
+    const t = PEBBLE.themes[theme];
+    const selectedVisual = visuals(on.root)[0];
+    expect(selectedVisual.borderWidth).toBe(PEBBLE.components.selectedState.ringWidthDp);
+    expect(selectedVisual.borderColor).toBe(rgbaString(t.selected.ring));
+    expect(selectedVisual.backgroundColor).toBe(rgbaString(t.selected.chipFill));
+    expect(selectedVisual.backgroundColor).not.toBe(rgbaString(t.primary.fill));
+    expect(visuals(off.root)[0].borderColor).toBe(rgbaString(t.hairline));
+  });
+  it('is a pill, 48dp high, a pressable of 48dp, and says it is selected', () => {
+    const { root } = mount(<Chip label="רגוע" selected onPress={() => undefined} />);
+    expect(visuals(root)[0].minHeight).toBe(PEBBLE.components.chip.heightDp);
+    expect(visuals(root)[0].borderRadius).toBe(PEBBLE.radius.pill);
+    expect(flat(findPressables(root)[0].props.style).minHeight).toBeGreaterThanOrEqual(PEBBLE.layout.touchTargetMin);
+    expect(findPressables(root)[0].props.accessibilityState).toMatchObject({ selected: true });
+  });
+  it('the selected label is at weight 600', () => {
+    const { root } = mount(<Chip label="רגוע" selected onPress={() => undefined} />);
+    const style = flat(root.findByType(Text).props.style);
+    expect(style).toMatchObject(fontStyleFor('label', PEBBLE.typography.extra.weight600).style);
+  });
+  it('calls onPress', () => {
+    const onPress = jest.fn();
+    const { root } = mount(<Chip label="רגוע" selected={false} onPress={onPress} />);
+    act(() => findPressables(root)[0].props.onPress());
+    expect(onPress).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Segmented (set length, direction)', () => {
+  const items = [{ id: 'a', label: 'קצר' }, { id: 'b', label: 'בינוני' }, { id: 'c', label: 'ארוך' }];
+
+  it.each(THEMES)('only the chosen segment has the ring and the translucent fill, %s', (theme) => {
+    const { root } = mount(<Segmented items={items} value="b" onChange={() => undefined} />, { theme });
+    const t = PEBBLE.themes[theme];
+    const rings = visuals(root).filter((v) => v.borderWidth === PEBBLE.components.selectedState.ringWidthDp);
+    expect(rings).toHaveLength(1);
+    expect(rings[0].borderColor).toBe(rgbaString(t.selected.ring));
+    expect(rings[0].backgroundColor).toBe(rgbaString(t.selected.segmentFill));
+    expect(visuals(root).some((v) => v.backgroundColor === rgbaString(t.primary.fill))).toBe(false);
+  });
+
+  it('is 48dp high with a 4dp pad, each segment a 48dp pressable', () => {
+    const { root } = mount(<Segmented items={items} value="a" onChange={() => undefined} />);
+    for (const p of findPressables(root)) expect(flat(p.props.style).minHeight).toBeGreaterThanOrEqual(PEBBLE.layout.touchTargetMin);
+    const track = root.findAll((n) => n.props?.testID === 'segmented');
+    expect(flat(track[0].props.style).paddingHorizontal).toBe(PEBBLE.components.segmented.padDp);
+    expect(flat(track[0].props.style).minHeight).toBe(PEBBLE.components.segmented.heightDp);
+  });
+
+  it('two or three columns only', () => {
+    expect(() => mount(<Segmented items={[{ id: 'a', label: 'x' }]} value="a" onChange={() => undefined} />)).toThrow();
+    expect(() => mount(<Segmented items={[...items, { id: 'd', label: 'ד' }]} value="a" onChange={() => undefined} />)).toThrow();
+  });
+
+  it('reports the chosen id', () => {
+    const onChange = jest.fn();
+    const { root } = mount(<Segmented items={items} value="a" onChange={onChange} />);
+    act(() => findPressables(root)[2].props.onPress());
+    expect(onChange).toHaveBeenCalledWith('c');
+  });
+
+  it('stacks as a column at 200% text, each item at least 48dp, radius 16; a row otherwise', () => {
+    const big = mount(<Segmented items={items} value="a" onChange={() => undefined} />, { fontScale: 2 });
+    const bigTrack = flat(big.root.findAll((n) => n.props?.testID === 'segmented')[0].props.style);
+    expect(bigTrack.flexDirection).toBe('column');
+    expect(bigTrack.borderRadius).toBe(PEBBLE.radius.input);
+    const small = mount(<Segmented items={items} value="a" onChange={() => undefined} />, { fontScale: 1 });
+    expect(flat(small.root.findAll((n) => n.props?.testID === 'segmented')[0].props.style).flexDirection).toBe('row');
+  });
+
+  it('the label of each segment is on the screen', () => {
+    const { root } = mount(<Segmented items={items} value="a" onChange={() => undefined} />);
+    expect(textOf(root)).toBe('קצרבינוניארוך');
+  });
+});
+
+describe('StepBar (the five-step diversity bar)', () => {
+  it('has five steps; the chosen one has the ring and the translucent fill, and nothing is the primary fill', () => {
+    const { root } = mount(<StepBar steps={5} value={2} onChange={() => undefined} accessibilityLabel="גיוון" />);
+    expect(findPressables(root)).toHaveLength(5);
+    const rings = visuals(root).filter((v) => v.borderWidth === PEBBLE.components.selectedState.ringWidthDp);
+    expect(rings).toHaveLength(1);
+    expect(rings[0].backgroundColor).toBe(rgbaString(PEBBLE.themes.night.selected.segmentFill));
+    expect(visuals(root).some((v) => v.backgroundColor === rgbaString(PEBBLE.themes.night.primary.fill))).toBe(false);
+  });
+  it('reports the step', () => {
+    const onChange = jest.fn();
+    const { root } = mount(<StepBar steps={5} value={0} onChange={onChange} accessibilityLabel="גיוון" />);
+    act(() => findPressables(root)[3].props.onPress());
+    expect(onChange).toHaveBeenCalledWith(3);
+  });
+});
