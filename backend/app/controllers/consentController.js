@@ -7,6 +7,7 @@
 const {
   recordConsent, withdrawConsent, getConsentStatus, HEALTH_CONSENT_PURPOSE,
 } = require('../services/privacy/consent');
+const { getConsentStatusWithGrant } = require('../services/privacy/consentState');
 
 // H3b (DT-S6 W-A) — a withdrawal must also reach the user's OPEN sockets. Each one holds the last
 // heart rate, the play window's samples and the baseline blob in memory, and without this they were
@@ -41,8 +42,9 @@ exports.grantConsent = async (req, res, next) => {
     if (!purpose) return res.status(400).json({ error: 'purpose is required' });
     const result = await recordConsent(req.user._id, { purpose, dataCategories, clientVersion, appVersion, locale });
     if (!result.ok) return res.status(409).json({ error: result.reason, currentVersion: result.currentVersion });
-    // Echo the fresh, canonical status so the client confirms the new state in one round trip.
-    res.status(201).json(await getConsentStatus(req.user._id, purpose));
+    // Echo the fresh, canonical status so the client confirms the new state in one round trip, with the new
+    // grant's id (H-23): the id a later withdrawal names (DEC-214).
+    res.status(201).json({ ...(await getConsentStatus(req.user._id, purpose)), grantId: String(result.record._id) });
   } catch (err) { next(err); }
 };
 
@@ -51,18 +53,35 @@ exports.getStatus = async (req, res, next) => {
   try {
     const purpose = req.query?.purpose;
     if (!purpose) return res.status(400).json({ error: 'purpose is required' });
-    res.json(await getConsentStatus(req.user._id, purpose));
+    // H-24: the status plus the current grant's id, or null.
+    res.json(await getConsentStatusWithGrant(req.user._id, purpose));
   } catch (err) { next(err); }
 };
 
 // POST /api/consent/withdraw  — body { purpose }
 // The service also erases the wearable footprint on withdrawal (data-minimization).
+// H-25 (DEC-214): body { purpose, grantId, clientAt, deviceId } + Idempotency-Key, with an access or an erase
+// token. A body that names its grant withdraws that grant only; the answer adds { status, grantId (the
+// withdrawn one), newerGrantKept, erasure: 'done' | 'pending' }. A legacy body without grantId withdraws the
+// latest grant and answers exactly as before.
 exports.withdraw = async (req, res, next) => {
   try {
-    const { purpose } = req.body || {};
+    const { purpose, grantId, clientAt, deviceId } = req.body || {};
     if (!purpose) return res.status(400).json({ error: 'purpose is required' });
-    await withdrawConsent(req.user._id, purpose);
+    const bound = grantId !== undefined;
+    const result = bound
+      ? await withdrawConsent(req.user._id, purpose, { grantId, clientAt, deviceId, idemKey: req.get('Idempotency-Key') })
+      : await withdrawConsent(req.user._id, purpose);
+    if (result?.notFound) return res.status(404).json({ code: 'GRANT_NOT_FOUND' });
     if (purpose === HEALTH_CONSENT_PURPOSE) await withholdLiveSockets(req.user._id);
-    res.json(await getConsentStatus(req.user._id, purpose));
+    const status = await getConsentStatus(req.user._id, purpose);
+    if (!bound) return res.json(status);
+    return res.json({
+      ...status,
+      status: 'withdrawn',
+      grantId: result.grantId,
+      newerGrantKept: result.newerGrantKept,
+      erasure: result.erasureFailures.length ? 'pending' : 'done',
+    });
   } catch (err) { next(err); }
 };

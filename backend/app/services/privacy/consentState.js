@@ -63,7 +63,15 @@ function verdictOf(status) {
     : { admitted: false, reason: 'consent_not_current' };
 }
 
+// H-23 / H-24 (DEC-214): the status plus the id of the CURRENT grant (the latest row, when it is a current
+// grant), or null. The id a later withdrawal names; offers in a set require it still current (D-02).
+async function getConsentStatusWithGrant(userId, purpose) {
+  const { status, latest } = await getConsentState(userId, purpose);
+  return { ...status, grantId: isCurrentGrant(status) && latest?._id ? String(latest._id) : null };
+}
+
 module.exports = {
+  getConsentStatusWithGrant,
   CURRENT_CONSENT_VERSION,
   HEALTH_CONSENT_PURPOSE,
   statusOf,

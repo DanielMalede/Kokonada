@@ -69,6 +69,11 @@ function getOfferEngine() {
   return engine;
 }
 
+/** The engine if this process built one, else null (never builds it). */
+function peekOfferEngine() {
+  return engine;
+}
+
 /** Test seam: run the handlers and routes on an engine built on fakes. */
 function useOfferEngine(custom) {
   shutdownOfferRuntime();
@@ -82,4 +87,4 @@ function shutdownOfferRuntime() {
   engine = null; wired = null; sweep = null; subscriber = null;
 }
 
-module.exports = { getOfferEngine, useOfferEngine, shutdownOfferRuntime, currentGrantId, hrOffersEnabled, deliverLocal };
+module.exports = { getOfferEngine, peekOfferEngine, useOfferEngine, shutdownOfferRuntime, currentGrantId, hrOffersEnabled, deliverLocal };
