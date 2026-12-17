@@ -160,6 +160,20 @@ jest.mock('../app/models/PersonalWeights', () => {
   };
 });
 
+// Track 6 (H-47, D-14): the deletion receipt holds no user id; a stateful fake, created pending and marked done.
+jest.mock('../app/models/DeletionReceipt', () => {
+  const rows = [];
+  return {
+    __rows: rows,
+    create: jest.fn(async (doc) => { rows.push({ ...doc }); return doc; }),
+    updateOne: jest.fn(async (filter, update) => {
+      const row = rows.find((r) => r.receiptHash === filter.receiptHash);
+      if (row) Object.assign(row, update.$set);
+      return { matchedCount: row ? 1 : 0 };
+    }),
+  };
+});
+
 // Child collections for the GDPR sweep — arrays with real userId filtering.
 for (const model of ['BiometricLog', 'HealthSample', 'VitalSample', 'MedicalProfile', 'MorningState', 'MusicProfile', 'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'ConsentRecord']) {
   jest.mock(`../app/models/${model}`, () => {

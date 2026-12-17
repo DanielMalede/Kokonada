@@ -2,7 +2,6 @@ const { OAuth2Client } = require('google-auth-library');
 const appleSignin = require('apple-signin-auth');
 const User = require('../models/User');
 const Identity = require('../models/Identity');
-const { signToken } = require('../utils/jwt');
 const { revoke } = require('../utils/tokenDenylist');
 const emailAccounts = require('../services/auth/emailAccounts');
 const tokenService = require('../services/auth/tokenService');
@@ -26,13 +25,16 @@ const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 // ── Provider token verifiers ──────────────────────────────────────────────────
 
+// H-51: Google's own verdict on the address (`email_verified`) travels with the profile; an unverified address
+// never makes or reaches an account (security F12).
 async function verifyGoogleToken(idToken) {
   const ticket = await googleClient.verifyIdToken({
     idToken,
     audience: process.env.GOOGLE_CLIENT_ID,
   });
   const p = ticket.getPayload();
-  return { ssoId: p.sub, email: p.email, displayName: p.name }; // `picture` is never read (BE-276)
+  // `picture` is never read (BE-276)
+  return { ssoId: p.sub, email: p.email, displayName: p.name, emailVerified: p.email_verified === true };
 }
 
 async function verifyAppleToken(identityToken) {
@@ -40,28 +42,32 @@ async function verifyAppleToken(identityToken) {
     audience: process.env.APPLE_CLIENT_ID,
     ignoreExpiration: false,
   });
-  // Apple only sends name on first sign-in; email may be a relay address
-  return { ssoId: p.sub, email: p.email || '', displayName: '' };
+  // Apple only sends name on first sign-in; email may be a relay address. Apple sends email_verified as a
+  // boolean or the string "true".
+  return { ssoId: p.sub, email: p.email || '', displayName: '', emailVerified: p.email_verified === true || p.email_verified === 'true' };
 }
 
-function publicUser(user) {
-  return {
-    id: user._id,
-    displayName: user.displayName,
-    avatarUrl: user.avatarUrl,
-    email: user.email,
-    wearableProvider: user.wearableProvider,
-  };
-}
+const { publicUser } = sessions;
 
 // ── Shared SSO handler ────────────────────────────────────────────────────────
 
-async function handleSso(provider, profile, { deviceToken, platform, client } = {}, res) {
+// A password identity of this email that was never verified, and its never-verified account, give way to a
+// provider sign-in that proves the address (pre-account hijack, security F12). The account never had a session:
+// login and verify both refuse it until the code is verified.
+async function replaceUnverifiedPassword(identity) {
+  await Identity.deleteOne({ _id: identity._id, emailVerified: false });
+  await User.deleteOne({ _id: identity.userId, emailVerified: { $ne: true }, ssoProvider: 'password' });
+}
+
+async function handleSso(provider, profile, { installation } = {}, res) {
+  if (!profile.emailVerified) {
+    return res.status(401).json({ error: 'The provider did not verify this email address' });
+  }
   // Deliberate: accounts are keyed by (provider, ssoId) and are NOT auto-linked by
   // email across providers. Auto-linking on email is an account-takeover footgun
   // here — Apple may return a private relay address, so a matching email is not
-  // proof of the same human. The cost is a possible duplicate account per provider;
-  // the benefit is no silent cross-provider takeover. (audit F15)
+  // proof of the same human. (audit F15) A verified password account of the same email is answered, never
+  // duplicated (H-51).
   let user = await User.findOne({ ssoProvider: provider, ssoId: profile.ssoId });
 
   if (!user) {
@@ -72,68 +78,61 @@ async function handleSso(provider, profile, { deviceToken, platform, client } = 
         error: 'Your account did not share an email address, which is required to sign up.',
       });
     }
+    const pw = await Identity.findOne({ provider: 'password', providerUserId: String(profile.email).trim().toLowerCase() });
+    if (pw && pw.emailVerified) return res.status(409).json({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
+    if (pw) await replaceUnverifiedPassword(pw);
     user = await User.create({
       ssoProvider: provider,
       ssoId: profile.ssoId,
       email: profile.email,
       displayName: profile.displayName,
+      emailVerified: true,
+      emailVerifiedAt: new Date(),
       // no avatarUrl: it keeps its schema default, no provider's picture is stored (BE-276)
     });
+  } else if (!user.emailVerified) {
+    await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: new Date() } });
   }
 
-  // Register device push token if provided (mobile native only)
-  if (deviceToken && platform) {
-    const already = user.pushTokens.some(t => t.token === deviceToken);
-    if (!already) {
-      user.pushTokens.push({ token: deviceToken, platform });
-      await user.save();
-    }
-  }
+  // R-31: no push token is stored (no FCM); a device token in the body is ignored.
 
   // Keep the provider-agnostic Identity ledger current (auth source of truth
   // going forward; legacy User.ssoProvider/ssoId fields stay mirrored).
   await Identity.updateOne(
     { provider, providerUserId: profile.ssoId },
-    { $set: { userId: user._id, email: user.email, lastLoginAt: new Date() } },
+    { $set: { userId: user._id, email: user.email, lastLoginAt: new Date(), emailVerified: true } },
     { upsert: true },
   );
 
-  // New clients opt into the short-lived access + rotating refresh session;
-  // everything else keeps the legacy 7d cookie token untouched.
-  if (client === 'mobile') {
-    const session = await tokenService.issueSession(user._id);
-    return res.status(200).json({
-      token: session.token,
-      refreshToken: session.refreshToken,
-      user: publicUser(user),
-    });
-  }
+  // H-51: the installation (when sent) makes this phone the account's one active phone.
+  const bound = await emailAccounts.bindInstallation(user, installation);
+  if (!bound) return res.status(400).json({ code: 'BAD_REQUEST' });
 
-  const jwt = signToken({ userId: user._id });
-
-  // BE-009 — no auth cookie is issued. It existed for the web/PWA client, which is gone.
-
-  // The token travels in the body; clients store it themselves and send it as a Bearer.
-  return res.status(200).json({ token: jwt, user: publicUser(user) });
+  // R-30: every caller gets the short-lived typed access token and a rotating refresh family; the legacy 7-day
+  // token for callers without client:'mobile' is gone. BE-009: no cookie.
+  const fresh = await User.findById(user._id);
+  const session = await sessions.issueFor(fresh, { did: bound.did, ...(bound.ep !== undefined ? { ep: bound.ep } : {}) });
+  return res.status(200).json(session);
 }
 
 // ── Route handlers ────────────────────────────────────────────────────────────
 
 exports.googleAuth = async (req, res, next) => {
   try {
-    const { idToken, deviceToken, platform, client } = req.body;
+    const { idToken, installation } = req.body || {};
     if (!idToken) return res.status(400).json({ error: 'idToken is required' });
     const profile = await verifyGoogleToken(idToken);
-    await handleSso('google', profile, { deviceToken, platform, client }, res);
+    await handleSso('google', profile, { installation }, res);
   } catch (err) { next(err); }
 };
 
+// H-52: removed once the DEC exists (R-34, OPEN-18); until then it keeps working, under the same rules.
 exports.appleAuth = async (req, res, next) => {
   try {
-    const { identityToken, deviceToken, platform, client } = req.body;
+    const { identityToken, installation } = req.body || {};
     if (!identityToken) return res.status(400).json({ error: 'identityToken is required' });
     const profile = await verifyAppleToken(identityToken);
-    await handleSso('apple', profile, { deviceToken, platform, client }, res);
+    await handleSso('apple', profile, { installation }, res);
   } catch (err) { next(err); }
 };
 

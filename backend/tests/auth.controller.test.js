@@ -43,6 +43,11 @@ jest.mock('../app/models/User', () => {
       return row;
     }),
     findOne: jest.fn(async (filter) => store.find((d) => matches(d, filter)) || null),
+    updateOne: jest.fn(async (filter, update) => {
+      const doc = store.find((d) => String(d._id) === String(filter._id));
+      if (doc) Object.assign(doc, update.$set || {});
+      return { matchedCount: doc ? 1 : 0 };
+    }),
     // A Mongoose query: awaitable as is, or through .select() / .lean(), as the epoch check reads it.
     findById: jest.fn((id) => {
       const found = () => store.find((d) => String(d._id) === String(id)) || null;
@@ -217,7 +222,7 @@ describe('GET /auth/me', () => {
 describe('SSO → Identity upsert', () => {
   it('google sign-in creates/updates a provider-agnostic Identity row', async () => {
     mockVerifyIdToken.mockResolvedValue({
-      getPayload: () => ({ sub: 'g-123', email: 'sso@example.com', name: 'Dan', picture: '' }),
+      getPayload: () => ({ sub: 'g-123', email: 'sso@example.com', email_verified: true, name: 'Dan', picture: '' }),
     });
 
     const res = buildRes();
@@ -229,14 +234,18 @@ describe('SSO → Identity upsert', () => {
     expect(String(row.userId)).toBe(String(User.__store[0]._id));
   });
 
-  it('mobile clients (client: "mobile") get a refresh token from SSO; legacy clients do not', async () => {
+  // R-30 — INVERTED. A caller without client:'mobile' used to get a 7-day, non-rotating JWT and no refresh
+  // token; that path is gone, and every caller gets the short access token with a rotating refresh family.
+  it('every SSO caller gets a refresh token and a 15-minute access token; there is no legacy 7-day token', async () => {
     mockVerifyIdToken.mockResolvedValue({
-      getPayload: () => ({ sub: 'g-123', email: 'sso@example.com', name: 'Dan', picture: '' }),
+      getPayload: () => ({ sub: 'g-123', email: 'sso@example.com', email_verified: true, name: 'Dan', picture: '' }),
     });
 
     const legacy = buildRes();
     await ctrl.googleAuth({ body: { idToken: 't' } }, legacy, next);
-    expect(lastJson(legacy).refreshToken).toBeUndefined();
+    expect(lastJson(legacy).refreshToken).toMatch(/^krt_/);
+    const legacyClaims = jwt.decode(lastJson(legacy).token);
+    expect(legacyClaims.exp - legacyClaims.iat).toBe(15 * 60);
 
     const mobile = buildRes();
     await ctrl.googleAuth({ body: { idToken: 't', client: 'mobile' } }, mobile, next);
@@ -260,7 +269,7 @@ describe('SSO sign-in stores no profile picture URL (BE-276)', () => {
     let pictureReads = 0;
     mockVerifyIdToken.mockResolvedValue({
       getPayload: () => ({
-        sub: 'g-pic', email: 'pic@example.com', name: 'Dan',
+        sub: 'g-pic', email: 'pic@example.com', email_verified: true, name: 'Dan',
         get picture() { pictureReads += 1; return PICTURE; },
       }),
     });
@@ -283,10 +292,11 @@ describe('SSO sign-in stores no profile picture URL (BE-276)', () => {
     await User.create({ ssoProvider: 'google', ssoId: 'g-back', email: 'back@example.com', avatarUrl: STORED });
     User.create.mockClear();
     mockVerifyIdToken.mockResolvedValue({
-      getPayload: () => ({ sub: 'g-back', email: 'back@example.com', name: 'Dan', picture: PICTURE }),
+      getPayload: () => ({ sub: 'g-back', email: 'back@example.com', email_verified: true, name: 'Dan', picture: PICTURE }),
     });
 
-    // A device token makes the returning path save the row, the one write that path makes.
+    // A device token used to make the returning path save the row; since R-31 nothing stores it, so the
+    // returning path saves nothing at all.
     const res = buildRes();
     await ctrl.googleAuth({
       body: { idToken: 'valid-google-token', deviceToken: 'fcm-device-1', platform: 'android', client: 'mobile' },
@@ -296,14 +306,15 @@ describe('SSO sign-in stores no profile picture URL (BE-276)', () => {
     expect(User.create).not.toHaveBeenCalled();
     expect(User.__store).toHaveLength(1);
     const row = User.__store[0];
-    expect(row.save).toHaveBeenCalled();
+    expect(row.save).not.toHaveBeenCalled();
+    expect(row.pushTokens).toEqual([]);
     expect(row.avatarUrl).toBe(STORED);
     expect(JSON.stringify(row)).not.toContain(PICTURE);
     expect(lastJson(res).user.avatarUrl).toBe(STORED);
   });
 
   it('an Apple sign-in writes no avatarUrl either: no provider sets the field', async () => {
-    appleSignin.verifyIdToken.mockResolvedValue({ sub: 'a-new', email: 'relay@example.com' });
+    appleSignin.verifyIdToken.mockResolvedValue({ sub: 'a-new', email: 'relay@example.com', email_verified: 'true' });
 
     const res = buildRes();
     await ctrl.appleAuth({ body: { identityToken: 'valid-apple-token', client: 'mobile' } }, res, next);
