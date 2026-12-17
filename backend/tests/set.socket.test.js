@@ -1,0 +1,102 @@
+'use strict';
+
+process.env.NODE_ENV = 'test';
+process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
+
+// S-01…S-07 at the socket door (sockets/handlers.d/set.js, seam SM-2), with a real Mongo and the real engine.
+// Every v3 request is acked with { ok, … } or { ok:false, code } from the closed list; a payload without v:3 is
+// UNSUPPORTED_VERSION; an exception's text never reaches a payload. set_start answers with the setId and hands
+// the pending set to the generation, which reports on the v2 events; set_playback has no ack and answers a
+// refusal with wire_error.
+
+jest.mock('../app/config/redis', () => ({ getRedis: () => null, connectRedis: async () => {} }));
+jest.mock('../app/config/sentry', () => ({ captureException: jest.fn(), initSentry: jest.fn() }));
+
+const { startMongo, makeUser } = require('./helpers/setTrackHarness');
+const registers = require('../app/sockets/handlers.d/set');
+const biometric = require('../app/sockets/biometricHandler');
+const engine = require('../app/services/set/setEngine');
+const live = require('../app/services/set/liveStore');
+const Moment = require('../app/models/Moment');
+
+jest.setTimeout(120000);
+
+let stop;
+beforeAll(async () => { stop = await startMongo('kokonada_set_socket'); });
+afterAll(async () => stop());
+beforeEach(() => live._resetMemory());
+
+function connect(userId, { provider = 'spotify', wire = 3 } = {}) {
+  const handlers = new Map();
+  const emitted = [];
+  const socket = { id: `s-${Math.random()}`, data: { user: { _id: userId }, wire }, on: (e, f) => handlers.set(e, f), emit: (e, p) => emitted.push([e, p]) };
+  const deps = Object.freeze({ io: null, resolveProvider: async () => provider });
+  for (const register of registers) register(socket, deps);
+  const call = (event, payload) => new Promise((resolve) => handlers.get(event)(payload, resolve));
+  return { socket, handlers, emitted, call };
+}
+
+test('the set file registers the six v3 set events', async () => {
+  const { userId } = await makeUser();
+  const { handlers } = connect(userId);
+  for (const ev of ['set_start', 'set_playing', 'set_playback', 'set_boundary', 'steer_set', 'set_end']) expect(handlers.has(ev)).toBe(true);
+});
+
+test('set_start acks the setId and starts the generation for that pending set; the whole set runs over the socket', async () => {
+  const { userId } = await makeUser();
+  const gen = jest.spyOn(biometric, 'startSetGeneration').mockImplementation(async () => {});
+  try {
+    const c = connect(userId);
+    const ack = await c.call('set_start', { v: 3, reqId: 3, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: 'commuting', lang: 'he' });
+    expect(ack).toEqual({ ok: true, setId: expect.any(String) });
+    expect(gen).toHaveBeenCalledTimes(1);
+    expect(gen).toHaveBeenCalledWith(c.socket, { setId: ack.setId, reqId: 3 });
+    const again = await c.call('set_start', { v: 3, reqId: 3, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: 'commuting', lang: 'he' });
+    expect(again).toEqual({ ok: true, setId: ack.setId, duplicate: true });
+    expect(gen).toHaveBeenCalledTimes(1); // a repeat does not build twice
+
+    const playing = await c.call('set_playing', { v: 3, setId: ack.setId, startedAt: new Date().toISOString() });
+    expect(playing).toMatchObject({ ok: true, momentId: ack.setId, offerToken: null });
+    expect(await c.call('steer_set', { v: 3, setId: ack.setId, dir: 'softer', reqId: 'r1', msToTrackEnd: 30000 })).toEqual({ ok: true, appliesFrom: 'next', shift: -1 });
+    expect(await c.call('set_boundary', { v: 3, setId: ack.setId, toIndex: 1, cause: 'natural' })).toEqual({ ok: true, appliedShifts: 1 });
+    c.handlers.get('set_playback')({ v: 3, setId: ack.setId, state: 'paused', at: new Date().toISOString() });
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await live.get(`set:live:${ack.setId}`)).playback).toBe('paused');
+    expect(await c.call('set_end', { v: 3, setId: ack.setId, reason: 'user_stopped' })).toEqual({ ok: true, momentId: ack.setId, fitAsk: expect.any(Boolean) });
+    expect((await Moment.findById(ack.setId)).status).toBe('ended');
+  } finally {
+    gen.mockRestore();
+  }
+});
+
+test('refusals: version, provider, bad payloads; nothing is built', async () => {
+  const { userId } = await makeUser();
+  const gen = jest.spyOn(biometric, 'startSetGeneration').mockImplementation(async () => {});
+  try {
+    const c = connect(userId, { provider: null });
+    expect(await c.call('set_start', { v: 2, reqId: 1, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0, y: 0 }] })).toEqual({ ok: false, code: 'UNSUPPORTED_VERSION' });
+    expect(await c.call('set_start', { v: 3, reqId: 1, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0, y: 0 }] })).toEqual({ ok: false, code: 'NO_PROVIDER' });
+    expect(await c.call('set_start', null)).toEqual({ ok: false, code: 'BAD_PAYLOAD' });
+    expect(await c.call('steer_set', { v: 3, setId: 'nope', dir: 'softer', reqId: 'x' })).toEqual({ ok: false, code: 'BAD_PAYLOAD' });
+    expect(gen).not.toHaveBeenCalled();
+    c.handlers.get('set_playback')({ v: 3, setId: 'nope', state: 'paused' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(c.emitted).toContainEqual(['wire_error', { v: 3, event: 'set_playback', code: 'BAD_PAYLOAD' }]);
+  } finally {
+    gen.mockRestore();
+  }
+});
+
+test('an internal fault answers SERVER_ERROR and never its text; an event without an ack function is dropped', async () => {
+  const { userId } = await makeUser();
+  const boom = jest.spyOn(engine, 'steer').mockRejectedValue(new Error('secret internal detail'));
+  try {
+    const c = connect(userId);
+    const ack = await c.call('steer_set', { v: 3, setId: '64b000000000000000000001', dir: 'softer', reqId: 'x' });
+    expect(ack).toEqual({ ok: false, code: 'SERVER_ERROR' });
+    expect(() => c.handlers.get('steer_set')({ v: 3 })).not.toThrow();
+  } finally {
+    boom.mockRestore();
+  }
+});

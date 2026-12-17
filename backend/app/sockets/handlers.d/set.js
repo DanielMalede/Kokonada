@@ -1,5 +1,78 @@
 'use strict';
 
-// Seam SM-2 — track 3's socket handlers: the set events (S-01…S-08, S-14). An array of register(socket, deps) functions, registered by
-// app/sockets/index.js on every connection in the order set, offers, account. Only track 3 edits this file.
-module.exports = [];
+// Seam SM-2 - track 3's socket handlers: the set events (S-01 to S-08, S-14). An array of register(socket, deps)
+// functions, registered by app/sockets/index.js on every connection in the order set, offers, account. Only track 3
+// edits this file.
+//
+// Every acked v3 request answers { ok, ... } or { ok:false, code } from the closed list (socket.md, Acks). An
+// exception's text never reaches a payload or a log line: it is reported under the event's name only (T1).
+// set_playback has no ack, so a refusal answers wire_error (S-18). biometric_push (S-14) stays on the legacy handler,
+// which routes a v3 sample to setBus only.
+
+const engine = require('../../services/set/setEngine');
+const biometric = require('../biometricHandler');
+const { captureException } = require('../../config/sentry');
+
+// The user's playback provider, read the way the generation reads it. Null when none is connected (NO_PROVIDER).
+async function defaultResolveProvider(userId) {
+  // Lazy: the user model and the provider rule load only when a set starts.
+  // eslint-disable-next-line global-require
+  const User = require('../../models/User');
+  // eslint-disable-next-line global-require
+  const { resolveMusicProvider, resolvePlaybackProvider } = require('../../utils/providerSelect');
+  const user = await User.findById(userId);
+  if (!user) return null;
+  return resolvePlaybackProvider(user) || resolveMusicProvider(user) || null;
+}
+
+const SERVER_ERROR = Object.freeze({ ok: false, code: 'SERVER_ERROR' });
+
+// One acked door: the handler's answer, or SERVER_ERROR. An event sent without an ack function is dropped: the
+// contract makes every one of these requests acked, and a reply nobody can read is work nobody asked for.
+function acked(event, run) {
+  return async (payload, ack) => {
+    if (typeof ack !== 'function') return;
+    let answer;
+    try {
+      answer = await run(payload);
+    } catch (err) {
+      captureException(err, { scope: `set.${event}` });
+      answer = SERVER_ERROR;
+    }
+    try { ack(answer); } catch { /* a client that hung up */ }
+  };
+}
+
+function registerSet(socket, deps = {}) {
+  const userId = () => socket?.data?.user?._id;
+  const resolveProvider = deps.resolveProvider || defaultResolveProvider;
+
+  socket.on('set_start', acked('set_start', async (payload) => {
+    const res = await engine.start({ userId: userId(), payload, deps: { resolveProvider } });
+    if (!res || !res.ok) return res;
+    if (res.duplicate) return { ok: true, setId: res.setId, duplicate: true };
+    // The build reports on the v2 events under reqId; the ack does not wait for it.
+    biometric.startSetGeneration(socket, { setId: res.setId, reqId: payload.reqId })
+      .catch((err) => captureException(err, { scope: 'set.generate' }));
+    return { ok: true, setId: res.setId };
+  }));
+
+  socket.on('set_playing', acked('set_playing', (payload) => engine.playing({ userId: userId(), payload })));
+  socket.on('set_boundary', acked('set_boundary', (payload) => engine.boundary({ userId: userId(), payload })));
+  socket.on('steer_set', acked('steer_set', (payload) => engine.steer({ userId: userId(), payload })));
+  socket.on('set_end', acked('set_end', (payload) => engine.end({ userId: userId(), payload })));
+
+  // S-05: no ack. A refusal answers wire_error with the closed code.
+  socket.on('set_playback', async (payload) => {
+    let res;
+    try {
+      res = await engine.playback({ userId: userId(), payload });
+    } catch (err) {
+      captureException(err, { scope: 'set.set_playback' });
+      res = SERVER_ERROR;
+    }
+    if (res && res.ok === false) socket.emit('wire_error', { v: 3, event: 'set_playback', code: res.code });
+  });
+}
+
+module.exports = [registerSet];
