@@ -386,6 +386,19 @@ describe('offer engine', () => {
     expect(w.lineShifts).toEqual([]);
   });
 
+  test('a queued withdrawal of an OLDER grant (newer grant kept) tells the sockets but keeps the live offer', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const sa = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(sa);
+    await a.engine.publishConsentWithdrawn({ userId: U, grantId: 'g-old', at: iso(w.now()), scope: 'older' });
+    expect(events(sa, 'consent_withdrawn')).toEqual([{ v: 3, grantId: 'g-old', at: iso(w.now()) }]);
+    expect((await w.store.get(SET)).pending.offerId).toBe(offerId);
+    expect(a.engine.heldVitals(U)).toBe(true);
+  });
+
   test('set end drops the pending offer; a later answer is OFFER_EXPIRED', async () => {
     const w = makeWorld();
     const a = w.instance('A');

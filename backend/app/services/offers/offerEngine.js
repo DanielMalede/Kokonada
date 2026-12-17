@@ -435,20 +435,27 @@ function createOfferEngine({
 
   // Every instance: drop this user's held vitals and cached grant, tell this instance's sockets (S-16), close the
   // pending offer and erase the live sample. The HR rows themselves are erased by the consent service.
-  async function onConsentMessage({ userId, grantId, at }) {
+  // scope 'older': a queued withdrawal of a grant a newer grant already replaced (OPEN-07) — the sockets are told
+  // (the phone drops that grant's rows from the screen) but the live set, which runs under the newer grant, stays.
+  async function onConsentMessage({ userId, grantId, at, scope }) {
     if (!userId) return;
     const k = String(userId);
-    local.delete(k);
-    grantCache.delete(k);
+    if (scope !== 'older') {
+      local.delete(k);
+      grantCache.delete(k);
+    }
     await deliverLocal(k, 'consent_withdrawn', v3({ grantId: grantId ?? null, at: at ?? null }));
+    if (scope === 'older') return;
     const setId = await store.getUserSet(k);
     if (!setId) return;
     await store.delSample(setId);
     await withdrawPending(k, setId, 'consent');
   }
 
-  function publishConsentWithdrawn({ userId, grantId, at }) {
-    return bus.publish(CONSENT_CHANNEL, { userId: String(userId), grantId: grantId ? String(grantId) : null, at });
+  function publishConsentWithdrawn({ userId, grantId, at, scope = 'current' }) {
+    return bus.publish(CONSENT_CHANNEL, {
+      userId: String(userId), grantId: grantId ? String(grantId) : null, at, scope: scope === 'older' ? 'older' : 'current',
+    });
   }
 
   /** True while this process holds any heart-rate state for the user (test and audit seam). */
