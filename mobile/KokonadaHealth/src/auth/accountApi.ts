@@ -31,14 +31,14 @@ function base64UrlText(part: string): string | null {
   let bits = 0;
   let value = 0;
   let out = '';
-  for (const ch of part.replace(/=+$/, '')) {
+  for (const ch of part.replace(/[=]+$/, '')) {
     const i = ALPHABET.indexOf(ch === '+' ? '-' : ch === '/' ? '_' : ch);
     if (i < 0) return null;
-    value = (value << 6) | i;
+    value = (value % 256) * 64 + i; // only the low bits still unread matter
     bits += 6;
     if (bits >= 8) {
       bits -= 8;
-      out += String.fromCharCode((value >> bits) & 0xff);
+      out += String.fromCharCode(Math.floor(value / 2 ** bits) % 256);
     }
   }
   return out; // the claims read here (exp) are ASCII

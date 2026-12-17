@@ -8,7 +8,7 @@ import { AuthSession } from '../authSession';
 import { createAccountApi } from '../accountApi';
 
 const UID = 'b'.repeat(24);
-const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
+const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64').replace(/[=]+$/, '').replace(/\+/g, '-').replace(/\//g, '_');
 const ERASE = `${b64({ alg: 'HS256' })}.${b64({ typ: 'erase', exp: 1_800_000_000 })}.sig`;
 const SESSION = { token: 'acc-1', refreshToken: 'krt_1', eraseToken: ERASE, user: { id: UID, displayName: 'A', email: 'a@x.io' } };
 const INST = { installationId: 'i-1', model: 'Pixel', nonce: 'n', sig: 's' };
@@ -28,7 +28,7 @@ function harness(routes: Record<string, { status: number; body?: unknown }>) {
     clearTokens: async () => { store.value = null; },
     refreshEndpoint: async () => ({ kind: 'dead' }),
   });
-  const api = new ApiClient({ baseUrl: 'https://k.test', getAccessToken: () => session.getAccessToken(), refresh: () => session.refresh(), session, fetchImpl });
+  const api = new ApiClient({ baseUrl: 'https://k.test', getAccessToken: () => session.getAccessToken(), refresh: () => session.refresh(), session, fetchImpl: fetchImpl as unknown as typeof fetch });
   const erase: Array<[string, string, string]> = [];
   const outbox = { setEraseToken: async (a: string, t: string, e: string) => { erase.push([a, t, e]); } };
   return { account: createAccountApi({ api, session, outbox }), seen, store, session, erase };
