@@ -4,7 +4,7 @@
 // Prototype: the S object and A.* actions (docs/build-plan/prototype.html); digest/state.md, actions.md.
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
-  BodyState, ContextKey, Features, Fit, Lang, MomentDetail, MomentSummary, NextPlan, PutAnswersBody, Reason,
+  BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, NextPlan, PutAnswersBody, Reason,
   SetEndReasonPhone, Tap,
 } from '../../net/wire';
 import type { SetClient, PlanApi, SetSourceWire } from '../../net/setClient';
@@ -39,6 +39,9 @@ export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: n
 export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null };
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };
 export type EditResult = 'ok' | 'conflict' | 'error';
+export type WithdrawResult = 'done' | 'pending' | 'erasure_pending';
+export type DeleteResult = 'done' | 'queued' | 'failed';
+export type LearnedView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; facets: LearnedFacet[]; resetAt: string | null };
 
 export type AppState = {
   ready: boolean;
@@ -65,6 +68,10 @@ export type AppState = {
   moments: MomentsView;
   momentDetail: MomentDetail | null;
   pendingMoments: PendingMoment[];
+  pendingDeletes: Array<{ momentId: string; forget: boolean }>;
+  /** A withdrawn grant the server has not confirmed yet: readings stopped on the phone already (DEC-214). */
+  withdrawPending: string | null;
+  learned: LearnedView;
 
   boot(): Promise<void>;
   go(screen: Screen): void;
@@ -109,6 +116,12 @@ export type AppState = {
   loadMoments(): Promise<void>;
   openMoment(momentId: string): Promise<void>;
   showToast(key: StrKey, vars?: Toast['vars']): void;
+  setGrant(grantId: string): void;
+  withdrawConsent(): Promise<WithdrawResult>;
+  loadLearned(): Promise<void>;
+  forgetFacet(facetKey: string): Promise<void>;
+  resetLearned(): Promise<void>;
+  deleteMoment(momentId: string, opts?: { forget?: boolean }): Promise<DeleteResult>;
 };
 
 export type AppStore = StoreApi<AppState>;
@@ -242,6 +255,9 @@ export function createAppStore(svc: AppServices): AppStore {
       moments: { state: 'idle', items: [] },
       momentDetail: null,
       pendingMoments: [],
+      pendingDeletes: [],
+      withdrawPending: null,
+      learned: { state: 'idle', facets: [], resetAt: null },
 
       async boot() {
         const [plan, features, consent] = await Promise.all([svc.plan.get(), svc.offers.features(), svc.consent.status()]);
@@ -343,6 +359,18 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       async flushPending() {
+        if (!reachable()) return;
+        // Pending moments upload only after a pending withdrawal was answered (H-25, spec r20).
+        const g = get().withdrawPending;
+        if (g) {
+          const r = await svc.consent.withdraw(g);
+          if (!r.ok) return;
+          setS({ withdrawPending: null });
+        }
+        for (const d of get().pendingDeletes) {
+          const r = await svc.moments.remove(d.momentId, { forget: d.forget });
+          if (r.ok) setS((st) => ({ pendingDeletes: st.pendingDeletes.filter((x) => x.momentId !== d.momentId) }));
+        }
         for (const item of get().pendingMoments) {
           const r = await svc.moments.saveNote(item);
           if (r.ok) setS((st) => ({ pendingMoments: st.pendingMoments.filter((x) => x.clientId !== item.clientId) }));
@@ -490,6 +518,79 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       showToast(key, vars) { toast(key, vars); },
+
+      setGrant(grantId) { setS({ grantId }); },
+
+      async withdrawConsent() {
+        const g = get().grantId ?? get().withdrawPending;
+        // Readings stop on the phone at once, whatever the network says (prototype A.wdnext, PURGEHR).
+        dispatch({ type: 'consent_withdrawn' });
+        setS({ grantId: null, bodyState: null, withdrawPending: g });
+        if (!g) return 'done';
+        if (!reachable()) { toast('wd.offlineDone'); return 'pending'; }
+        const r = await svc.consent.withdraw(g);
+        if (!r.ok) { toast(get().online ? 'wd.retryServer' : 'wd.retryOffline'); return 'pending'; }
+        setS({ withdrawPending: null });
+        // An erasure step that failed is owed by the server's sweep; it is never reported as done (spec r15).
+        if (r.data.erasure !== 'done') { toast('wd.retryServer'); return 'erasure_pending'; }
+        toast('wd.done');
+        return 'done';
+      },
+
+      async loadLearned() {
+        setS((st) => ({ learned: { ...st.learned, state: 'loading' } }));
+        const r = await svc.learned.get();
+        if (!r.ok) { setS((st) => ({ learned: { ...st.learned, state: 'error' } })); return; }
+        setS({ learned: { state: r.data.facets.length ? 'list' : 'empty', facets: r.data.facets, resetAt: r.data.resetAt } });
+      },
+
+      async forgetFacet(facetKey) {
+        if (!reachable()) { toast('learned.offline'); return; }
+        const r = await svc.learned.forget(facetKey);
+        if (!r.ok) return;
+        setS((st) => {
+          const facets = st.learned.facets.filter((f) => f.facetKey !== facetKey);
+          return { learned: { ...st.learned, facets, state: facets.length ? 'list' : 'empty' } };
+        });
+        toast('learned.forgotten');
+      },
+
+      async resetLearned() {
+        if (!reachable()) { toast('learned.offline'); return; }
+        const r = await svc.learned.reset();
+        if (!r.ok) return;
+        setS({ learned: { state: 'empty', facets: [], resetAt: now().toISOString() }, sheet: null });
+        toast('lrnreset.done');
+      },
+
+      async deleteMoment(momentId, opts) {
+        const forget = opts?.forget ?? true;
+        const finish = async () => {
+          const st = get();
+          setS({
+            moments: { ...st.moments, items: st.moments.items.filter((m) => m.momentId !== momentId) },
+            sheet: st.sheet?.kind === 'moment' && st.sheet.momentId === momentId ? null : st.sheet,
+            lastSetMomentId: st.lastSetMomentId === momentId ? null : st.lastSetMomentId,
+          });
+          // The set playing from this moment stops (prototype A.mdelgo, mdel.stopsSet).
+          if (st.set.momentId === momentId) {
+            dispatch({ type: 'reset' });
+            setS({ taps: [] });
+            await svc.player.stop();
+          }
+        };
+        if (!reachable()) {
+          setS((st) => ({ pendingDeletes: st.pendingDeletes.concat({ momentId, forget }) }));
+          await finish();
+          toast('mdel.offline');
+          return 'queued';
+        }
+        const r = await svc.moments.remove(momentId, { forget });
+        if (!r.ok) return 'failed';
+        await finish();
+        toast(forget ? 'mdel.doneForgot' : 'mdel.done');
+        return 'done';
+      },
     };
   });
   return store;

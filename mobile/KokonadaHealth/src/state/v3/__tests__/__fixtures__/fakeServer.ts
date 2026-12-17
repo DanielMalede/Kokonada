@@ -29,6 +29,10 @@ export class FakeServer {
   learned: Learned = { facets: [], resetAt: null };
   consent: { grantId: string | null } = { grantId: null };
   online = true;
+  /** H-25 answers erasure:'pending' (a step failed; the sweep owes it). */
+  erasurePending = false;
+  /** H-08 fails with a 500. */
+  failDelete = false;
   opts: FakeOptions;
   log: Array<{ event: string; payload: any }> = [];
   private startAcks = new Map<number, ClientAcksV3['set_start']>();
@@ -259,6 +263,7 @@ export class FakeServer {
         return ok({ momentId: m.momentId, answers: m.answers });
       }
       if (method === 'DELETE') {
+        if (this.failDelete) return fail(500, 'INTERNAL');
         this.moments = this.moments.filter((x) => x.momentId !== mm[1]);
         return ok(null, 204);
       }
@@ -288,7 +293,7 @@ export class FakeServer {
       this.consent.grantId = null;
       for (const m of this.moments) m.trail = m.trail.filter((r) => r.src === 'user');
       queueMicrotask(() => this.push('consent_withdrawn', { v: 3, grantId: body.grantId, at: body.clientAt }));
-      return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: false, erasure: 'done' });
+      return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: false, erasure: this.erasurePending ? 'pending' : 'done' });
     }
     return fail(404, 'NOT_FOUND');
   }

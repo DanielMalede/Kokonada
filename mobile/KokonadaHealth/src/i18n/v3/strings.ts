@@ -293,6 +293,9 @@ export const STRINGS = {
   'mdel.failed': { he: 'המחיקה לא הושלמה.', en: "The deletion didn't finish.", enStatus: 'drafted' },
   'mdel.failedSub': { he: 'הרגע לא נמחק, והוא עדיין בארכיון. אפשר לנסות שוב עכשיו או אחר כך.', en: "The moment wasn't deleted, and it's still in the archive. You can try again now or later.", enStatus: 'drafted' },
   'mdel.busy': { he: 'מוחקים…', en: 'Deleting…', enStatus: 'drafted' },
+  'mdel.done': { he: 'הרגע נמחק.', en: 'The moment was deleted.' },
+  'mdel.doneForgot': { he: 'הרגע נמחק, ומה שנלמד ממנו נשכח.', en: 'The moment was deleted, and what was learned from it is forgotten.' },
+  'mdel.offline': { he: 'הרגע נמחק מהמכשיר. המחיקה תישלח לשרת כשהחיבור יחזור.', en: 'The moment was deleted from the device. The deletion is sent to the server when the connection is back.' },
   'mdel.go': { he: 'למחוק', en: 'Delete' },
 
   // ── consent (P5, V.consent; CONSENT; MINC) — legal copy, owner (c) ─────────────────────────────────────────
@@ -329,6 +332,11 @@ export const STRINGS = {
   'wd.offline': { he: 'אין חיבור כרגע. הקריאות ממקורות הגוף ייעצרו עכשיו במכשיר. הביטול יישלח ברקע כשהחיבור יחזור, גם אם האפליקציה סגורה. זה עלול להתעכב כשהטלפון חוסך סוללה, ופתיחת האפליקציה עם חיבור שולחת אותו מיד. כשהביטול יגיע לשרת, נתוני הגוף יימחקו. אי אפשר לשחזר אותם. אם האפליקציה תימחק לפני כן, הביטול לא יישלח.', en: 'No connection right now. Reading from your body-data sources stops on the device now. The withdrawal is sent in the background when the connection returns, even if the app is closed. It may be delayed while the phone saves battery; opening the app with a connection sends it at once. When the withdrawal reaches the server, your body data is deleted. They can\'t be restored. If the app is deleted before then, the withdrawal is not sent.' },
   'wd.cannotRestore': { he: 'אי אפשר לשחזר אותם.', en: "They can't be restored." },
   'wd.again': { he: 'אפשר לתת הסכמה מחדש בכל רגע, והקריאה תתחיל מההתחלה.', en: 'You can give consent again at any time; reading then starts from scratch.' },
+  'wd.done': { he: 'ההסכמה בוטלה. המוזיקה ממשיכה לפי מה שמסמנים.', en: 'Consent withdrawn. Music keeps following what you mark.' },
+  'wd.doneHc': { he: 'ההסכמה בוטלה, וביקשנו מ־Health Connect לסגור את ההרשאות. ייתכן שזה יופיע שם רק אחרי שהאפליקציה תיפתח מחדש.', en: 'Consent was withdrawn, and we asked Health Connect to close the permissions. This may show there only after the app is reopened.' },
+  'wd.offlineDone': { he: 'הקריאות נעצרו במכשיר. הביטול יישלח כשהחיבור יחזור. המוזיקה ממשיכה לפי מה שמסמנים.', en: 'Readings stopped on the device. The withdrawal will be sent when the connection is back. Music keeps following what you mark.' },
+  'wd.retryOffline': { he: 'אין חיבור כרגע. ננסה שוב כשהחיבור יחזור.', en: "No connection right now. We'll try again when the connection is back." },
+  'wd.retryServer': { he: 'ביטול ההסכמה עוד לא התקבל בשרת. ננסה שוב לבד.', en: "The server hasn't received the withdrawal yet. We'll try again on our own." },
   'wd.keep': { he: 'להשאיר', en: 'Keep' },
   'wd.go': { he: 'לבטל את ההסכמה', en: 'Withdraw consent' },
 
