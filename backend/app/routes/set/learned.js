@@ -1,6 +1,6 @@
 'use strict';
 
-// H-09…H-11 · /api/learned (mounted through mounts.d/set.js).
+// H-09…H-11 · /api/learned (mounted through routes/mounts.d/set.js).
 
 const express = require('express');
 const requireToken = require('../../middleware/requireToken');

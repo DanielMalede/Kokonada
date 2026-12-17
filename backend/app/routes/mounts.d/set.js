@@ -5,8 +5,8 @@
 // only (the YouTube seal guard follows every module).
 
 module.exports = [
-  { path: '/plan', router: require('./plan') },
-  { path: '/sets', router: require('./sets') },
-  { path: '/moments', router: require('./moments') },
-  { path: '/learned', router: require('./learned') },
+  { path: '/plan', router: require('../set/plan') },
+  { path: '/sets', router: require('../set/sets') },
+  { path: '/moments', router: require('../set/moments') },
+  { path: '/learned', router: require('../set/learned') },
 ];

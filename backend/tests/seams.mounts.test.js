@@ -38,10 +38,17 @@ const pingRouter = (reply) => {
 };
 
 describe('SM-1 the real mounts.d', () => {
-  it('holds exactly the three track files, each an empty array', () => {
+  // The shape, not the content: each track fills its own file, so an entry is checked for what the loader needs.
+  it('holds exactly the three track files, each an array of { path, router } with a mountable path', () => {
     expect(fs.readdirSync(MOUNTS_DIR).sort()).toEqual(['account.js', 'offers.js', 'set.js']);
     for (const f of ['set', 'offers', 'account']) {
-      expect([f, require(path.join(MOUNTS_DIR, f))]).toEqual([f, []]);
+      const mounts = require(path.join(MOUNTS_DIR, f));
+      expect([f, Array.isArray(mounts)]).toEqual([f, true]);
+      for (const m of mounts) {
+        expect(Object.keys(m).sort()).toEqual(['path', 'router']);
+        expect(m.path).toMatch(/^\/[a-z][a-z0-9-]*(\/[a-z][a-z0-9-]*)?$/);
+        expect(typeof m.router).toBe('function');
+      }
     }
   });
 
@@ -57,10 +64,12 @@ describe('SM-1 the real app with the real mounts.d', () => {
   let mod;
   beforeAll(() => { jest.isolateModules(() => { mod = require('../app/index'); }); });
 
-  it('mounts nothing, and the app keeps exactly its seven routers with the error handler last', () => {
-    expect(mod.mounted).toEqual([]);
+  it('mounts exactly what the three files hold, in their order, on top of its seven routers, the error handler last', () => {
+    const expected = ['set', 'offers', 'account']
+      .flatMap((file) => require(path.join(MOUNTS_DIR, file)).map((m) => ({ file, path: m.path })));
+    expect(mod.mounted).toEqual(expected);
     const names = stackOf(mod.app).map((l) => l.name);
-    expect(names.filter((n) => n === 'router')).toHaveLength(7);
+    expect(names.filter((n) => n === 'router')).toHaveLength(7 + expected.length);
     expect(names[names.length - 1]).toBe('errorHandler');
   });
 });

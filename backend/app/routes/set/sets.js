@@ -1,6 +1,6 @@
 'use strict';
 
-// H-03 · /api/sets (mounted through mounts.d/set.js).
+// H-03 · /api/sets (mounted through routes/mounts.d/set.js).
 
 const express = require('express');
 const requireToken = require('../../middleware/requireToken');
