@@ -325,6 +325,22 @@ async function serverEnd({ userId, setId, reason, notify = null, learn = true })
   return { ended: true };
 }
 
+/**
+ * H-08 on the playing moment: the set stops, and nothing is learned from a moment that is being deleted. The
+ * contract has no S-08 reason for this case (socket.md S-08 lists other_phone, session_revoked, account_deleted),
+ * so no set_ended reaches the phone; its next set event is refused (SET_NOT_FOUND). setBus carries
+ * 'user_stopped', which is what happened.
+ */
+async function stopForDeletion({ userId, setId }) {
+  const uid = String(userId);
+  await live.del(pendingKey(setId));
+  const s = await live.get(liveKey(setId));
+  if (!s || s.userId !== uid) return { stopped: false };
+  await live.del(liveKey(setId));
+  setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason: 'user_stopped' });
+  return { stopped: true };
+}
+
 /** H-03: pending | playing | ended, with the frozen plan, the position, the change rows and the offer counter. */
 async function getSetView({ userId, setId, hrRowsVisible = null }) {
   const uid = String(userId);
@@ -370,6 +386,6 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
 });
 
 module.exports = {
-  start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, getSetView,
+  start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
   _drain: () => Promise.all([...inflight]),
 };

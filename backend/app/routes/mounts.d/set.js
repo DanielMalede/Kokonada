@@ -6,4 +6,7 @@
 
 module.exports = [
   { path: '/plan', router: require('./plan') },
+  { path: '/sets', router: require('./sets') },
+  { path: '/moments', router: require('./moments') },
+  { path: '/learned', router: require('./learned') },
 ];

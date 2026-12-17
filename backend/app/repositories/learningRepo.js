@@ -24,9 +24,15 @@ async function deleteByFacet(userId, facetKey) {
   return { deleted: r.deletedCount };
 }
 
+/** A changed end-of-set answer replaces the moment's answer rows (H-07). */
+async function deleteAnswers(userId, momentId) {
+  const r = await LearningRow.deleteMany({ userId, momentId, kind: 'answer' });
+  return { deleted: r.deletedCount };
+}
+
 async function deleteAll(userId) {
   const r = await LearningRow.deleteMany({ userId });
   return { deleted: r.deletedCount };
 }
 
-module.exports = { insertRows, liveRows, deleteByMoment, deleteByFacet, deleteAll };
+module.exports = { insertRows, liveRows, deleteByMoment, deleteByFacet, deleteAnswers, deleteAll };

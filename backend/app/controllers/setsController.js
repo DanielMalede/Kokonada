@@ -4,6 +4,7 @@
 // response; a failure that is not a known code goes to next(err).
 
 const nextPlanRepo = require('../repositories/nextPlanRepo');
+const engine = require('../services/set/setEngine');
 
 const userIdOf = (req) => String(req.user._id);
 
@@ -29,4 +30,15 @@ async function putPlan(req, res, next) {
   }
 }
 
-module.exports = { getPlan, putPlan };
+// H-03: used on reconnect and on a phone switch (socket rule 1). Another user's set is "not found".
+async function getSet(req, res, next) {
+  try {
+    const view = await engine.getSetView({ userId: userIdOf(req), setId: req.params.setId });
+    if (!view) return res.status(404).json({ code: 'NOT_FOUND' });
+    return res.json(view);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { getPlan, putPlan, getSet };
