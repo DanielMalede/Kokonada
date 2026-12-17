@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { generatePebbleModule, sha256 } from '../../../../../scripts/brand/pebbleTokens.mjs';
-import { PEBBLE, PEBBLE_SOURCE_SHA256 } from '../pebble.generated';
+import { PEBBLE, PEBBLE_EXTRAS, PEBBLE_SOURCE_SHA256 } from '../pebble.generated';
 
 const APP_ROOT = path.resolve(__dirname, '../../../../..');
 const TOKENS_FILE = path.resolve(APP_ROOT, '../../design-tokens/pebble.tokens.json');
@@ -50,6 +50,19 @@ describe('the generated module is plain values', () => {
       ? Object.entries(node as Record<string, unknown>).flatMap(([k, v]) => keys(v, at ? `${at}.${k}` : k))
       : [at]);
     expect(keys(PEBBLE.themes.night).sort()).toEqual(keys(PEBBLE.themes.day).sort());
+  });
+});
+
+describe('PEBBLE_EXTRAS: the numeric facts a leaf carries beside its value', () => {
+  it('keeps the line-height ratio and the derived font-size cap of a type step, by dotted path', () => {
+    expect(PEBBLE_EXTRAS['typography.scale.voice.m'].lineHeightRatio).toBe(1.12);
+    expect(PEBBLE_EXTRAS['typography.scale.voice.m'].maxFontSizeMultiplier).toBe(1.24);
+    expect(PEBBLE_EXTRAS['typography.extra.rowCaption'].lineHeightRatio).toBe(1.4);
+  });
+  it('keeps no source, status, note or prose', () => {
+    for (const extras of Object.values(PEBBLE_EXTRAS)) {
+      for (const key of Object.keys(extras)) expect(['source', 'status', 'note', 'lineHeightSource', 'maxFontSizeMultiplierStatus']).not.toContain(key);
+    }
   });
 });
 

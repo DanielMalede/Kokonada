@@ -2101,4 +2101,330 @@ export const PEBBLE = {
   ]
 } as const;
 
+export const PEBBLE_EXTRAS: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
+  "themes.night.text.3": {
+    "minSizeSp": 12
+  },
+  "themes.night.focusRing": {
+    "widthDp": 2,
+    "offsetDp": 2
+  },
+  "themes.night.primary.disabled.border": {
+    "style": "dashed",
+    "widthDp": 1
+  },
+  "themes.night.toggle.trackOffRing": {
+    "ringWidthDp": 1.5
+  },
+  "themes.night.toggle.thumbOff": {
+    "shadow": "0 1 4 rgba(0,0,0,.25)"
+  },
+  "themes.day.text.3": {
+    "minSizeSp": 12
+  },
+  "themes.day.focusRing": {
+    "widthDp": 2,
+    "offsetDp": 2
+  },
+  "themes.day.primary.disabled.border": {
+    "style": "dashed",
+    "widthDp": 1
+  },
+  "themes.day.toggle.trackOffRing": {
+    "ringWidthDp": 1.5
+  },
+  "color.mood.anchors.stress": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.alertness": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.energy": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.excitement": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.tension": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.restlessness": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.focus": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.joy": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.sadness": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.indifference": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.contentment": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.ease": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.heaviness": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.tiredness": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.calm": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.serenity": {
+    "dayStatus": "derived"
+  },
+  "color.mood.anchors.balance": {
+    "dayStatus": "derived"
+  },
+  "color.mood.body.quiet": {
+    "dayStatus": "derived"
+  },
+  "color.mood.body.active": {
+    "dayStatus": "derived"
+  },
+  "color.mood.body.slowed": {
+    "dayStatus": "derived"
+  },
+  "color.mood.body.brisk": {
+    "dayStatus": "derived"
+  },
+  "color.mood.body.steady": {
+    "dayStatus": "derived"
+  },
+  "typography.scale.caption": {
+    "lineHeightRatio": 1.45
+  },
+  "typography.scale.label": {
+    "lineHeightRatio": 1.45
+  },
+  "typography.scale.body": {
+    "lineHeightRatio": 1.45
+  },
+  "typography.scale.title": {
+    "lineHeightRatio": 1.45
+  },
+  "typography.scale.voice.s": {
+    "lineHeightRatio": 1.45,
+    "maxFontSizeMultiplier": null,
+    "maxFontSizeMultiplierNote": "OPEN-15: dev-spec allows maxFontSizeMultiplier only on voice.m and voice.l, so voice.s grows to 36sp at 200%"
+  },
+  "typography.scale.voice.m": {
+    "lineHeightRatio": 1.12,
+    "maxFontSizeMultiplier": 1.24
+  },
+  "typography.scale.voice.l": {
+    "lineHeightRatio": 1.12,
+    "maxFontSizeMultiplier": 1.17
+  },
+  "typography.extra.rowCaption": {
+    "lineHeightRatio": 1.4
+  },
+  "typography.extra.disclosureNotice": {
+    "lineHeightRatio": 1.3
+  },
+  "typography.extra.legalList": {
+    "lineHeightRatio": 1.5
+  },
+  "layout.pebblePlacement.screens.splash": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.onboarding": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.age": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.ageBlocked": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.signIn": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.emailForm": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.connect": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.consent": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.session": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.genesis": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.playing": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.receipt": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.body": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.archive": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.you": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.vault": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.document": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.deletionPending": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.musicSettings": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.about": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.learned": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.appLock": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.widget": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.lockScreen": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  }
+};
+
 export type PebbleTokens = typeof PEBBLE;

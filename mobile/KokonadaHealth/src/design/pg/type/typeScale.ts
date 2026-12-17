@@ -1,0 +1,89 @@
+// The Pebble & Glass type scale (typography.* of the contract). Seven steps, each with its size at 100%, 130% and 200%
+// font scale. A component draws a step at its 100% size with allowFontScaling on, and the OS scales it (on Android by its
+// own non-linear curve, which is what the 130% and 200% columns record); `sizeSp` reproduces the table for layout
+// decisions and tests, interpolating between its points.
+import { fontFace, type FontFaceStyle } from '../../v2/typeface/faces';
+import { PEBBLE, PEBBLE_EXTRAS } from '../tokens/pebble.generated';
+
+export type Step = keyof typeof PEBBLE.typography.scale;
+export const STEPS = Object.keys(PEBBLE.typography.scale) as Step[];
+
+const POINTS = [
+  { scale: 1, key: '100%' },
+  { scale: 1.3, key: '130%' },
+  { scale: 2, key: '200%' },
+] as const;
+export const FONT_SCALE_LARGE = POINTS[1].scale;
+export const FONT_SCALE_MAX = POINTS[2].scale;
+
+/** The size of `step` in sp at a font scale: the table at 1, 1.3 and 2, a straight line between and beyond them. */
+export function sizeSp(step: Step, fontScale: number): number {
+  const sizes = PEBBLE.typography.scale[step].sizeSp;
+  const at = (i: number) => sizes[POINTS[i].key];
+  if (fontScale <= POINTS[0].scale) return at(0) * fontScale;
+  for (let i = 0; i < POINTS.length - 1; i++) {
+    const lo = POINTS[i];
+    const hi = POINTS[i + 1];
+    if (fontScale <= hi.scale) return at(i) + ((at(i + 1) - at(i)) * (fontScale - lo.scale)) / (hi.scale - lo.scale);
+  }
+  const last = POINTS.length - 1;
+  const slope = (at(last) - at(last - 1)) / (POINTS[last].scale - POINTS[last - 1].scale);
+  return at(last) + slope * (fontScale - POINTS[last].scale);
+}
+
+const extras = (path: string) => PEBBLE_EXTRAS[path] as { lineHeightRatio?: number; maxFontSizeMultiplier?: number } | undefined;
+/** The default ratio for a step the sources are silent on (OPEN-18): body's. */
+const DEFAULT_LINE_HEIGHT_RATIO = extras('typography.scale.body')?.lineHeightRatio ?? 1;
+
+export function lineHeightRatioFor(step: Step): number {
+  return extras(`typography.scale.${step}`)?.lineHeightRatio ?? DEFAULT_LINE_HEIGHT_RATIO;
+}
+
+/** The line height in sp: the step's size at `fontScale` times its ratio (ratios, not dp, so large text scales cleanly). */
+export function lineHeightFor(step: Step, fontScale = 1): number {
+  return sizeSp(step, fontScale) * lineHeightRatioFor(step);
+}
+
+/** The cap for a voice.m or voice.l step (derived: its 200% size over its 100% size); undefined for every other step. */
+export function maxFontSizeMultiplierFor(step: Step): number | undefined {
+  return (PEBBLE.typography.rules.maxFontSizeMultiplierOnlyOn as readonly string[]).includes(step)
+    ? extras(`typography.scale.${step}`)?.maxFontSizeMultiplier
+    : undefined;
+}
+
+/** What every Text needs besides its style: font scaling on, and the cap where the contract sets one. */
+export function textProps(step: Step): { allowFontScaling: true; maxFontSizeMultiplier?: number } {
+  const cap = maxFontSizeMultiplierFor(step);
+  return cap === undefined ? { allowFontScaling: true } : { allowFontScaling: true, maxFontSizeMultiplier: cap };
+}
+
+export type FontStyleFor = { family: string; weight: number; style: FontFaceStyle };
+
+/**
+ * The face of a step at a weight (its first listed weight by default). A weight the table does not list throws, except
+ * 600 on the two Heebo UI steps that carry the primary button and selected states (OPEN-17).
+ */
+export function fontStyleFor(step: Step, weight?: number): FontStyleFor {
+  const def = PEBBLE.typography.scale[step];
+  const w = weight ?? def.weights[0];
+  const listed = (def.weights as readonly number[]).includes(w);
+  const allowed600 = w === PEBBLE.typography.extra.weight600 && def.family === PEBBLE.typography.families.ui && (step === 'body' || step === 'label');
+  if (!listed && !allowed600) throw new Error(`${step} is not drawn at weight ${w}`);
+  return { family: def.family, weight: w, style: fontFace(def.family, w) };
+}
+
+/** Pairs of items stack below 375dp width or above 150% font scale. */
+export function shouldStack(widthDp: number, fontScale: number): boolean {
+  const { stackPairsBelowWidthDp, stackPairsAboveFontScale } = PEBBLE.typography.rules.reflow;
+  return widthDp < stackPairsBelowWidthDp || fontScale > stackPairsAboveFontScale;
+}
+
+/** Heart rate, HRV, times and percentages: figures of one width, so a live number does not jitter. */
+export const tabularNumbers = { fontVariant: ['tabular-nums'] as const };
+
+const LRI = '\u2066'; // left-to-right isolate
+const PDI = '\u2069'; // pop directional isolate
+/** An English or numeric range in a Hebrew line, isolated so it reads left to right. */
+export function bidiIsolate(text: string): string {
+  return `${LRI}${text}${PDI}`;
+}
