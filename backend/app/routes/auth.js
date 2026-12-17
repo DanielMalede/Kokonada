@@ -28,6 +28,9 @@ function createAuthRouter({ publicLimiter = authLimiter, refreshLimiter = defaul
   router.get('/account/export', auth, exportAccountData);
   router.get('/me', auth, ctl.me);
 
+  // H-34: the installation nonce.
+  router.post('/nonce', publicLimiter, ctl.nonce);
+
   // H-42: sign out every other phone.
   router.post('/sessions/revoke-others', requireToken('access'), ctl.revokeOthers);
 

@@ -264,3 +264,8 @@ exports.revokeOthers = async (req, res, next) => {
     return res.status(200).json(await sessions.issueFor(req.user, { did, ep }));
   } catch (err) { next(err); }
 };
+
+// H-34 POST /api/auth/nonce (public): a single-use nonce for the installation signature, 2 minutes.
+exports.nonce = async (req, res, next) => {
+  try { return res.status(200).json(await devices.issueNonce()); } catch (err) { next(err); }
+};
