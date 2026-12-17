@@ -5,7 +5,7 @@
 // importing the old layer fails here, and so does a file that stopped but is still listed (so the list is kept true).
 import fs from 'node:fs';
 import path from 'node:path';
-import { RESIDUE_BASELINE } from './residue.baseline';
+import { RESIDUE_BASELINE } from '../residueBaseline';
 
 const APP = path.resolve(__dirname, '../../../..');
 const SRC = path.join(APP, 'src');

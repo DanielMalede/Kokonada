@@ -1,6 +1,6 @@
 // The mood colour engine: the 16 grid anchors plus the balance centre blend into one palette (p, s, a) for a
 // valence-arousal point; five body words colour the pebble before any tap; a neutral palette serves the legal and
-// entry screens (R-07). Everything is read from the contract (design-tokens/pebble.tokens.json through the generated
+// entry screens (R-07). Everything is read from the contract (scripts/brand/pebble.tokens.json through the generated
 // module); only the arithmetic lives here.
 //
 // The blend is the prototype's, which OPEN-9 asks us to reproduce: each anchor weighs exp(-(distance squared) / 0.035)

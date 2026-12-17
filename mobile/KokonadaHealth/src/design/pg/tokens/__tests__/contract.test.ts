@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const APP_ROOT = path.resolve(__dirname, '../../../../..');
 const REPO_ROOT = path.resolve(APP_ROOT, '../..');
-const TOKENS_FILE = path.join(REPO_ROOT, 'design-tokens/pebble.tokens.json');
+const TOKENS_FILE = path.join(APP_ROOT, 'scripts/brand/pebble.tokens.json');
 const CONTRACT_README = path.join(REPO_ROOT, 'docs/contracts/tokens/README.md');
 
 type Json = { [key: string]: unknown };
