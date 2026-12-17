@@ -17,8 +17,8 @@ gets a new route and the old one stays one release ([`README.md` § Versioning](
   response (D-07 `idem:*`).
 - **Common codes:** 400 `BAD_REQUEST` · 401 `UNAUTHENTICATED` · 401 `SESSION_REVOKED` (epoch moved) · 403
   `WRONG_TOKEN_TYPE` · 404 `NOT_FOUND` · 409 `CONFLICT` · 429 `RATE_LIMITED` · 503 `MAINTENANCE` (with `until`).
-- **Mounting:** each track drops a router file into `backend/app/routes/mounts.d/` (seam SM-1); nobody else
-  edits `backend/app/index.js`.
+- **Mounting:** each track lists its routers in its own file, `backend/app/routes/mounts.d/{set,offers,account}.js`
+  (seam SM-1, static requires only); nobody else edits `backend/app/index.js`.
 
 ## Tokens
 
