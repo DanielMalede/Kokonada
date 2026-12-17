@@ -33,6 +33,11 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   `configChanges` + `locale|layoutDirection`, `companion_device_setup` not required. `assertManifests.mjs` checks the
   service and receiver on every uploadable merged manifest; fixture `merged-release-manifest-t5.xml` is Gradle's.
 - The five TS facades call their Kotlin modules on Android and keep the JS fallbacks (never throw).
+- Verification (2026-12-17): Kotlin unit tests 68/68; `assembleDebug` (x86_64) compiles Kotlin, merges the manifest
+  and resources, dexes and builds CMake, then stops at `validateSigningDebug` because the worktree has no untracked
+  `debug.keystore` (keystores are out of bounds for this track); full mobile jest has the same 7 red suites class as
+  `main` (5 shared, 2 load timeouts that pass alone); QA-116 lists 4 more uncalled pins (`isSupported`, MB-382);
+  `tsc` 38 errors on both base and branch with the same `node_modules`.
 
 ## Blocked
 
