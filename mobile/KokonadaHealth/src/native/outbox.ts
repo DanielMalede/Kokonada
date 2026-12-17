@@ -1,9 +1,16 @@
 // N-02 Outbox — the queued withdrawal and deletions, sent by WorkManager (docs/contracts/native.md N-02).
-// Seam SM-6: the JS fallback. isSupported() is false; nothing is queued, and the erase token is never held in
-// JS. Track 5 wires com.kokonadahealth.outbox.OutboxModule behind these signatures.
+// Android: com.kokonadahealth.outbox.OutboxModule ("KokonadaOutbox"). The store is an AES-GCM file under
+// noBackupFilesDir with its key in AndroidKeyStore, split per account; the erase token is handed straight to
+// it and never held in JS. Without the module, isSupported() is false and nothing is queued; a module that
+// rejects falls back to the same answers, never a throw.
+//
+// The module sends to BACKEND_URL. It learns it once per process, before the first write (`configure`), so the
+// worker can send after the JS host is gone.
 
 import type { IsoTime } from '../net/wire';
-import { inertSubscription, type Subscription } from './subscription';
+import { BACKEND_URL } from '../health/config';
+import { call, listen, nativeModule } from './nativeModule';
+import type { Subscription } from './subscription';
 
 /** `id` is the Idempotency-Key. */
 export type OutboxItem =
@@ -18,23 +25,50 @@ export type OutboxEvents = {
   outboxSent: { id: string; kind: OutboxItem['kind']; result: 'done' | 'not_found' | 'needs_sign_in' };
 };
 
+type Native = {
+  configure(apiBase: string): Promise<void>;
+  enqueue(item: OutboxItem): Promise<EnqueueResult>;
+  setEraseToken(accountId: string, token: string, expiresAt: IsoTime): Promise<void>;
+  list(accountId: string | null): Promise<Array<OutboxItem & { state: OutboxState }>>;
+};
+
+const NAME = 'KokonadaOutbox';
+const mod = () => nativeModule<Native>(NAME);
+const REFUSED: EnqueueResult = { queued: false, reason: 'not_allowed' };
+
+let configured: Native | null = null;
+async function ready(m: Native): Promise<void> {
+  if (configured === m) return;
+  await m.configure(BACKEND_URL);
+  configured = m;
+}
+
 export function isSupported(): boolean {
-  return false;
+  return mod() !== null;
 }
 
-export async function enqueue(_item: OutboxItem): Promise<EnqueueResult> {
-  return { queued: false, reason: 'not_allowed' };
+export async function enqueue(item: OutboxItem): Promise<EnqueueResult> {
+  const m = mod();
+  if (!m) return REFUSED;
+  const r = await call(async () => { await ready(m); return m.enqueue(item); }, REFUSED);
+  return r?.queued === true ? { queued: true } : REFUSED;
 }
 
-export async function setEraseToken(_accountId: string, _token: string, _expiresAt: IsoTime): Promise<void> {}
+export async function setEraseToken(accountId: string, token: string, expiresAt: IsoTime): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await ready(m); await m.setEraseToken(accountId, token, expiresAt); }, undefined);
+}
 
-export async function list(_accountId?: string): Promise<Array<OutboxItem & { state: OutboxState }>> {
-  return [];
+export async function list(accountId?: string): Promise<Array<OutboxItem & { state: OutboxState }>> {
+  const m = mod();
+  if (!m) return [];
+  const r = await call(() => m.list(accountId ?? null), []);
+  return Array.isArray(r) ? r : [];
 }
 
 export function addListener<E extends keyof OutboxEvents>(
-  _event: E,
-  _listener: (payload: OutboxEvents[E]) => void,
+  event: E,
+  listener: (payload: OutboxEvents[E]) => void,
 ): Subscription {
-  return inertSubscription();
+  return listen(NAME, event, listener);
 }

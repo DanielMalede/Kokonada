@@ -1,6 +1,6 @@
 // The Android layer as JavaScript sees it (seam SM-6; docs/contracts/native.md). Track 2 imports only from here.
-// Each facade is its JS fallback until track 5 wires the native module: isSupported() is false and every call
-// resolves to a "not available" result, never a throw.
+// Each facade calls its Kotlin module on Android (track 5) and falls back where it is absent: isSupported() is
+// false and every call resolves to a "not available" result, never a throw.
 
 import * as Background from './background';
 import * as Outbox from './outbox';

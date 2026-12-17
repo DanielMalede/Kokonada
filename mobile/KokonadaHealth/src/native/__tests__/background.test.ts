@@ -1,0 +1,84 @@
+// N-01 facade over com.kokonadahealth.background.BackgroundModule. Without the module (jest default, iOS, a
+// build without it) every call resolves to "not available" and never throws; with it, calls pass through
+// unchanged and the module's events reach listeners; a module that rejects still never throws to track 2.
+import { Platform } from 'react-native';
+import * as Background from '../background';
+import { emit, fakeBackground, install, uninstallAll } from './__fixtures__/fakes';
+
+const TEXTS: Background.NotifTexts = {
+  idle: 'סט פעיל · אפשר לעצור את ההצעות מכאן.', locked: 'סט פעיל.', stop: 'לעצור את ההצעות',
+  accept: 'לעבור', keep: 'להשאיר כך',
+  offer: { softer: 'soft', livelier: 'lively', slower_rise: 'slow' } as any,
+  lastOffer: 'זו ההצעה האחרונה בסט הזה.', afterAccept: { next: 'n', after_next: 'an' } as any, expired: 'x',
+};
+const CFG = { setId: 'set-1', offerToken: 'tok', apiBase: 'https://api.example', texts: TEXTS, appLockOn: false };
+
+afterEach(() => { uninstallAll(); (Platform as any).OS = 'ios'; });
+beforeEach(() => { (Platform as any).OS = 'android'; });
+
+describe('without the native module', () => {
+  it('is not supported, starts nothing, posts nothing, never throws', async () => {
+    expect(Background.isSupported()).toBe(false);
+    await expect(Background.startSetService(CFG)).resolves.toBe('not_allowed');
+    await expect(Background.postOffer({ offerId: 'o1', dir: 'softer' as any, isLast: false })).resolves.toEqual({ posted: false });
+    await expect(Background.notificationsState()).resolves.toEqual({ enabled: false, channelBlocked: false });
+    await expect(Background.stopSetService()).resolves.toBeUndefined();
+    const sub = Background.addListener('offerShown', () => { throw new Error('never'); });
+    emit('offerShown', { offerId: 'o1', surface: 'notif' });
+    sub.remove();
+  });
+});
+
+describe('with the native module', () => {
+  it('passes the config through and reports the module\'s answer', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    expect(Background.isSupported()).toBe(true);
+    await expect(Background.startSetService(CFG)).resolves.toBe('started');
+    expect(s.lastConfig).toEqual(CFG);
+    await expect(Background.postOffer({ offerId: 'o1', dir: 'softer' as any, isLast: false })).resolves.toEqual({ posted: true });
+  });
+
+  it('under Kokonada lock the module refuses to post, so the offer is never counted', async () => {
+    const { mod } = fakeBackground();
+    install('KokonadaBackground', mod);
+    await Background.startSetService({ ...CFG, appLockOn: true });
+    await expect(Background.postOffer({ offerId: 'o2', dir: 'livelier' as any, isLast: true })).resolves.toEqual({ posted: false });
+  });
+
+  it('no strap: start answers no_strap', async () => {
+    const { mod, s } = fakeBackground();
+    s.associated = false;
+    install('KokonadaBackground', mod);
+    await expect(Background.startSetService(CFG)).resolves.toBe('no_strap');
+  });
+
+  it('a rejecting module never throws: each call falls back to its "not available" answer', async () => {
+    const { mod, broken } = fakeBackground();
+    broken.on = true;
+    install('KokonadaBackground', mod);
+    await expect(Background.startSetService(CFG)).resolves.toBe('not_allowed');
+    await expect(Background.postOffer({ offerId: 'o1', dir: 'softer' as any, isLast: false })).resolves.toEqual({ posted: false });
+    await expect(Background.updateSetService({ playing: true })).resolves.toBeUndefined();
+    await expect(Background.clearOffer('o1')).resolves.toBeUndefined();
+    await expect(Background.stopSetService()).resolves.toBeUndefined();
+    await expect(Background.notificationsState()).resolves.toEqual({ enabled: false, channelBlocked: false });
+  });
+
+  it('delivers the module\'s events to listeners until removed', () => {
+    install('KokonadaBackground', fakeBackground().mod);
+    const got: unknown[] = [];
+    const sub = Background.addListener('offerAnswered', (p) => got.push(p));
+    emit('offerAnswered', { offerId: 'o1', accept: true, surface: 'lock', result: 'ok' });
+    sub.remove();
+    emit('offerAnswered', { offerId: 'o2', accept: false, surface: 'notif', result: 'ok' });
+    expect(got).toEqual([{ offerId: 'o1', accept: true, surface: 'lock', result: 'ok' }]);
+  });
+
+  it('on iOS the module is never used (iOS is frozen)', async () => {
+    install('KokonadaBackground', fakeBackground().mod);
+    (Platform as any).OS = 'ios';
+    expect(Background.isSupported()).toBe(false);
+    await expect(Background.startSetService(CFG)).resolves.toBe('not_allowed');
+  });
+});

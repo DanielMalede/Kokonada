@@ -1,9 +1,14 @@
 // N-01 Background — the set's foreground service and ongoing notification (docs/contracts/native.md N-01).
-// Seam SM-6: the JS fallback. isSupported() is false; nothing starts, nothing is posted, nothing throws. Track 5
-// wires com.kokonadahealth.background.BackgroundModule behind these signatures.
+// Android: com.kokonadahealth.background.BackgroundModule ("KokonadaBackground"). Without it (iOS, jest, a
+// build without the module) isSupported() is false; nothing starts, nothing is posted, nothing throws, and a
+// module that rejects falls back to the same "not available" answers.
+//
+// Every visible string comes from the JS catalog through `texts`; the native side adds none (strings.xml is
+// J18). Under Kokonada lock the module shows only `texts.locked` with the stop action and posts no offer.
 
 import type { AppliesFrom, OfferDir } from '../net/wire';
-import { inertSubscription, type Subscription } from './subscription';
+import { call, listen, nativeModule } from './nativeModule';
+import type { Subscription } from './subscription';
 
 /** Every visible string comes from the JS catalog: one key per offer, the card and the notification alike. */
 export type NotifTexts = {
@@ -31,31 +36,63 @@ export type BackgroundEvents = {
   serviceStopped: { reason: 'user' | 'system' | 'not_allowed' };
 };
 
+type Native = {
+  startSetService(cfg: SetServiceConfig): Promise<StartResult>;
+  updateSetService(p: SetServiceUpdate): Promise<void>;
+  postOffer(o: { offerId: string; dir: OfferDir; isLast: boolean }): Promise<{ posted: boolean }>;
+  clearOffer(offerId: string): Promise<void>;
+  stopSetService(): Promise<void>;
+  notificationsState(): Promise<{ enabled: boolean; channelBlocked: boolean }>;
+};
+
+const NAME = 'KokonadaBackground';
+const mod = () => nativeModule<Native>(NAME);
+const START_RESULTS: readonly StartResult[] = ['started', 'not_allowed', 'no_strap'];
+
 export function isSupported(): boolean {
-  return false;
+  return mod() !== null;
 }
 
-export async function startSetService(_cfg: SetServiceConfig): Promise<StartResult> {
-  return 'not_allowed';
+export async function startSetService(cfg: SetServiceConfig): Promise<StartResult> {
+  const m = mod();
+  if (!m) return 'not_allowed';
+  const r = await call(() => m.startSetService(cfg), 'not_allowed' as StartResult);
+  return START_RESULTS.includes(r) ? r : 'not_allowed';
 }
 
-export async function updateSetService(_p: SetServiceUpdate): Promise<void> {}
-
-export async function postOffer(_o: { offerId: string; dir: OfferDir; isLast: boolean }): Promise<{ posted: boolean }> {
-  return { posted: false };
+export async function updateSetService(p: SetServiceUpdate): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.updateSetService(p); }, undefined);
 }
 
-export async function clearOffer(_offerId: string): Promise<void> {}
+export async function postOffer(o: { offerId: string; dir: OfferDir; isLast: boolean }): Promise<{ posted: boolean }> {
+  const m = mod();
+  if (!m) return { posted: false };
+  const r = await call(() => m.postOffer(o), { posted: false });
+  return { posted: r?.posted === true };
+}
 
-export async function stopSetService(): Promise<void> {}
+export async function clearOffer(offerId: string): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.clearOffer(offerId); }, undefined);
+}
+
+export async function stopSetService(): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.stopSetService(); }, undefined);
+}
 
 export async function notificationsState(): Promise<{ enabled: boolean; channelBlocked: boolean }> {
-  return { enabled: false, channelBlocked: false };
+  const off = { enabled: false, channelBlocked: false };
+  const m = mod();
+  if (!m) return off;
+  const r = await call(() => m.notificationsState(), off);
+  return { enabled: r?.enabled === true, channelBlocked: r?.channelBlocked === true };
 }
 
 export function addListener<E extends keyof BackgroundEvents>(
-  _event: E,
-  _listener: (payload: BackgroundEvents[E]) => void,
+  event: E,
+  listener: (payload: BackgroundEvents[E]) => void,
 ): Subscription {
-  return inertSubscription();
+  return listen(NAME, event, listener);
 }
