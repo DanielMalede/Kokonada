@@ -1,0 +1,45 @@
+'use strict';
+
+// Track 3's named constants (docs/contracts/parameters.md). Tests read these names, never a literal.
+// Placeholder values (OPEN-09) are marked; designer and the owner confirm them after the tester round.
+//
+// The three retention constants (P-14…P-16) belong in backend/app/config/retention.js under seam SM-5, which
+// has not added them; that file is track 4's. They live here until a contract PR moves them, and each is a T5
+// constant: owner (b) approval at deploy before any TTL index built from it reaches production.
+
+const P = Object.freeze({
+  // P-06 · s before the end of a track after which a shift lands one track later (placeholder, OPEN-08)
+  LATE_CHANGE_CUTOFF_S: 15,
+  // P-07 · song energy (0–1) per steer press, applied to the rest of the line (placeholder)
+  STEER_STEP: 0.08,
+  // P-08 · max total shift from the planned line, either way (placeholder)
+  STEER_MAX_CUM: 0.24,
+  // P-09 · an accepted offer moves the line like one press (placeholder)
+  OFFER_STEP: 0.08,
+  // P-12 · probability "התאים?" is asked once answers are stable; 1 before (fixed, owner 2026-12-16)
+  FIT_ASK_RATE_STABLE: 1 / 3,
+  // P-13 · stable = at least this many asked answers, and a Brier score at most FIT_STABLE_BRIER over the last
+  // FIT_STABLE_WINDOW asked answers (placeholder)
+  FIT_STABLE_MIN_ASKED: 6,
+  FIT_STABLE_BRIER: 0.2,
+  FIT_STABLE_WINDOW: 10,
+  // P-18 · contributing moments before a facet shows, and the row weights (placeholder)
+  LEARN_MIN_N: 3,
+  LEARN_WEIGHTS: Object.freeze({ plan: 0.5, steer: 1, answerAsked: 1, answerVolunteered: 0.5 }),
+  // P-29 · s between set_start and set_playing (placeholder)
+  PENDING_SET_TTL_S: 900,
+  // How far the end of a `down` / `up` line moves from its start (placeholder, not in parameters.md yet)
+  DIR_DELTA: 0.3,
+  // How far the learned energy bias may move a set's start, either way (placeholder, not in parameters.md yet)
+  LEARN_BIAS_MAX: 0.12,
+  // Live set state lives this long past the set's own length (D-07: setLenMin + 2 h)
+  LIVE_SET_GRACE_S: 2 * 3600,
+  // Idempotency replay window (D-07 idem:*)
+  IDEM_TTL_S: 24 * 3600,
+  // P-14, P-15, P-16 · T5, owner (b) at deploy
+  LEARN_RETENTION_DAYS_ADULT: 365,
+  LEARN_RETENTION_DAYS_MINOR: 90,
+  HR_ROW_RETENTION_DAYS: 30,
+});
+
+module.exports = P;
