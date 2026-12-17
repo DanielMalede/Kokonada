@@ -1,0 +1,109 @@
+# Track 2 · screens and state — progress
+
+Branch `feat/bp-t2-screens-state`, slot M03, draft PR #378. Updated 2026-12-17.
+
+The v3 app (Pebble & Glass) is a separate root, `src/navigation/v3/PebbleRoot.tsx`, mounted by `App.tsx` only when
+`PEBBLE_APP_ENABLED` (`src/app/flags.ts`) is on. It is **off**: the v3 screens speak only the v3 contract, which
+tracks 3 and 4 serve. With the flag off the app is exactly the v2 app.
+
+## Built (tests first, all green)
+
+| Layer | Files | Tests |
+|---|---|---|
+| Plate taps | `src/state/v3/plate.ts` | `plate.test.ts` |
+| Set state machine (frozen plan, steer, offers, withdrawal, end of set) | `src/state/v3/setMachine.ts` | `setMachine.test.ts` |
+| Next-set draft (one-shots consumed only by the set_playing ack) | `src/state/v3/planDraft.ts` | `planDraft.test.ts` |
+| Pebble face (body before a tap = colour + estimate; mood word only after a tap) | `src/state/v3/pebbleFace.ts` | `pebbleFace.test.ts` |
+| Splash gate (until ready, 600–1500 ms) | `src/splash/splashGate.ts` | `splashGate.test.ts` |
+| One string file, Hebrew + English | `src/i18n/v3/strings.ts`, `t.ts` | `strings.test.ts` |
+| v3 clients (S-01…S-17, H-01…H-11, H-22…H-25) | `src/net/{setClient,offerClient,momentsApi,learnedApi}.ts`, `src/state/v3/consentClient.ts` | `net.clients.test.ts` |
+| App store (zustand) | `src/state/v3/appStore.ts` | `appStore.testerPath`, `appStore.consent`, `appStore.pauseEnd` |
+| Theme module + primitives (48dp, one primary, erasure dialog, no vibration) | `src/app/theme/pebble.ts`, `src/app/ui/*` | `primitives.test.tsx` |
+| Production adapters (wire-3 socket, REST port, App Remote player) | `src/net/socketFactory.ts`, `src/app/{services,productionServices,PebbleApp}.ts(x)`, `src/app/ports/spotifyPlayer.ts` | `adapters`, `services`, `spotifyPlayer`, `productionServices`, `PebbleApp` |
+
+All tests run against a stateful fake server (`src/state/v3/__tests__/__fixtures__/fakeServer.ts`) that enforces the
+contract's rules, and a stateful fake player.
+
+## Screens (prototype `V.*`, 33)
+
+Done (behind the flag): `splash` (P12), `onb` (P10), `session` (P2), `genesis` (P2), `playing` with the end-of-set card
+(P3), `archive` (P8), `consent` (P5) with the withdrawal, `learned` (P9), `you` (P9, partial: learned, consent,
+language only).
+
+Pending: `age`, `blocked`, `signin` and `email` (track 6), `connect`, `receipt`, `body`, `music`, `vault`, `widget`,
+`lock`, `doc`, `delpend`, `about`, `crash`, `update`, `down`, `hcentry`, `remote`, `termsno`, `notif`, `shade`,
+`applock`, `teen`. Not in navigation.
+
+## Sheets (prototype `SH.*`, 56)
+
+Done: `pick`, `context`, `setplan`, `moment`, `mdelc`, `withdraw` (the consent screen's dialog), `lrnreset`; `lang`
+as rows on "אישי".
+
+Pending: `upnext`, `pmoment`, `pwchg`, `spotify`, `os`, `logout`, `del`, `share`, `spotoff`, `polchg`, `photodeny`,
+`exp`, `garmin`, `hcdisc`, `gdisc`, `agewd`, `expired`, `glinkacct`, `gunlink`, `bio`, `support`, `rights`,
+`nopremium`, `spnotlisted`, `spreconn`, `trackfull`, `notme`, `blepick`, `termschg`, `aireport`, `agepk`, `expauth`,
+`remotewd`, `ntfask`, `ntfsys`, `bgintro`, `notme2`, `lost`, `nomail`, `bleloc`, `teenhi`, `teenchg`, `adult`,
+`teenoff`, `stepup`, `wdheldel`, `genres`, `emchg`.
+
+## Flags
+
+- `PEBBLE_APP_ENABLED = false` (`src/app/flags.ts`) — the whole v3 app.
+- Heart-rate offers: the server's `GET /api/features` `hrOffers` (fails closed); the card also needs a current grant.
+- "התאם לגוף" (BE-414): not rendered at all — there is no contract item or DEC for it yet.
+
+## Blocked (needs another track)
+
+- **REST client (track 6, `src/net/apiClient.ts`)**: no `put()` and no per-request headers, so H-02 (If-Match) and the
+  Idempotency-Key calls (H-07, H-11, H-25) cannot be sent. `restHttpPort` refuses them with `CLIENT_UNSUPPORTED`
+  instead of sending them without the header. In production the next-set edit, the end-of-set answers, the learned
+  reset and the consent withdrawal fail until then.
+- **Token module (track 1)**: `src/app/theme/pebble.ts` holds the contract's values so the screens can be built; the
+  design-system lint (`kokonada/no-color-literals`, the CI gate `scripts/lint/designSystemLint.mjs`) allows literal
+  values only in token files under `src/design/`. That file carries 185 lint errors (all its own definitions; every
+  screen reads from it and has none). It goes away when track 1's generated module lands: re-point the imports of
+  `src/app/theme/pebble.ts` and delete it.
+- **Device id for H-25 (track 6)**: the app has no device id the server knows; `productionServices` passes `''`.
+- **Sign-in (track 6)**: without a session `PebbleApp` falls back to the v2 flow, which owns sign-in.
+
+## Contract gaps found
+
+- H-07 requires `fit`, so "ואיך עכשיו?" cannot be saved in a set that asked nothing (no-learn, or not drawn).
+- `STEER_LIMIT` has no copy; the press does nothing visible.
+- The learned rows' sentence grammar from `copyKey` is not approved; rows read `learned.row.unknown` with counts.
+
+## Legal copy (owner (c))
+
+- `consent.s.keep.body` is the prototype's text, which still says 90 days where DEC-212 / OPEN-11 say 30.
+- `consent.s.who.body` is the prototype's placeholder for the data controller (open).
+- OPEN-26 English, marked `open`: `ai.notice`, `ai.bodyNotice`, `offer.softer`, `offer.livelier`, plus
+  `consent.s.who.body`.
+
+## English not final
+
+319 strings; 5 `open` (above), 0 `pending`, 35 `drafted` (the prototype has no English for them): `common.cannotRestore`,
+`session.planPill`, `session.matchBody`, `toast.playingLast`, `plan.minutes`, `gen.fail.*` (7), `gen.playLast`,
+`play.skipToast`, `trail.offer_unanswered`, `end.again.dir`, `end.again.next`, `archive.empty.title`,
+`archive.error.title`, `archive.error.sub`, `moment.fitQ`, `mdel.failed`, `mdel.failedSub`, `mdel.busy`,
+`consent.saving`, `consent.offline`, `learned.keepMinor`, `learned.fromMoments`, `learned.fromAnswers`,
+`learned.row.unknown`, `banner.entryOffline`, `banner.serverDownPlaying`, `banner.serverDownSession`, `saving.wait`.
+`t.ts` `englishNotFinal()` lists them at runtime.
+
+## Not built yet inside the built screens
+
+- Motion: the Field, the pebble's breath and glide, sheet and screen transitions (A-02's 200 ms reduced-motion
+  crossfade is a token, not drawn yet).
+- The remaining-time line ("נשארו N דק׳"), album art, "למה המוזיקה הזו" and "מה היה בסט" on the playing screen.
+- "סט חדש מהרגע הזה" in the moment sheet; the trail's dashed lines.
+- Onboarding's "seen" is kept in memory only (the app shows onboarding on every launch).
+- Day theme follows the system setting; both faces use the same layout.
+
+## Maestro (written, not run)
+
+`e2e/maestro/v3/`: `tester_path.yaml` and the portable parts of `fixB_t1`, `fixC_click19C`, `fixD_fixD`
+(`fixC_fixC` is legal texts and account states — the screens are not built). Each file names the prototype
+assertions it ports and those it cannot (state hooks, forced server failures, a strap, the notification shade).
+
+## Evidence
+
+No emulator capture this round: the v3 app is off and its server is not deployed. The closing device evidence comes
+when the flag can be turned on against the v3 server.
