@@ -31,7 +31,6 @@ describe('R-07 · the HR path keeps only rest and movement (OPEN-05)', () => {
         for (let bpm = 40; bpm <= 200; bpm += 20) {
           for (const t of taps) {
             const now = base + hour * 3600_000;
-            // eslint-disable-next-line no-await-in-loop
             const affect = await resolveAffect({
               userId: 'u-sweep',
               live: { heartRate: bpm, activity, confidence: 1 },

@@ -303,7 +303,6 @@ async function eraseBefore(userId, before) {
   ];
   for (const [token, run] of steps) {
     try {
-      // eslint-disable-next-line no-await-in-loop
       await run();
     } catch {
       failures.push(token);

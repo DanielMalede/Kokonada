@@ -87,10 +87,8 @@ function createRedisStore(redis) {
   async function withLock(setId, task) {
     const token = crypto.randomUUID();
     const deadline = Date.now() + LOCK_WAIT_MS;
-    // eslint-disable-next-line no-await-in-loop
     while ((await redis.set(lockKey(setId), token, 'PX', LOCK_MS, 'NX')) !== 'OK') {
       if (Date.now() > deadline) throw new Error('offer store lock timeout');
-      // eslint-disable-next-line no-await-in-loop
       await sleep(LOCK_RETRY_MS);
     }
     try {

@@ -11,7 +11,6 @@
 
 function load() {
   try {
-    // eslint-disable-next-line global-require
     return require('../../repositories/momentRepo');
   } catch (err) {
     if (err && err.code === 'MODULE_NOT_FOUND' && String(err.message).includes('momentRepo')) return null;

@@ -37,7 +37,6 @@ function attachToSetBus(engine, setBus) {
     detach() { for (const [event, l] of listeners) setBus.off(event, l); },
     async idle() {
       while (chains.size) {
-        // eslint-disable-next-line no-await-in-loop
         await Promise.all([...chains.values()]);
       }
     },

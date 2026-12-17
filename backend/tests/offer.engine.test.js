@@ -85,7 +85,6 @@ async function startSet(w, inst, over = {}) {
 async function feed(w, inst, bpm, n, { source = 'ble_strap', settled = true } = {}) {
   for (let i = 0; i < n; i += 1) {
     w.advance(1000);
-    // eslint-disable-next-line no-await-in-loop
     await inst.engine.onHrSample({ userId: U, source, bpm, sampleAt: iso(w.now()), settled });
   }
 }
@@ -200,18 +199,14 @@ describe('offer engine', () => {
     await startSet(w, a);
     let track = 0;
     for (let n = 1; n <= OFFER_MAX_PER_SET; n += 1) {
-      // eslint-disable-next-line no-await-in-loop
       await riseUntilCandidate(w, a);
       const c = lastCandidate(s);
       expect(c.isLast).toBe(n === OFFER_MAX_PER_SET);
-      // eslint-disable-next-line no-await-in-loop
       const shown = await a.engine.shown({ userId: U, setId: SET, offerId: c.offerId, surface: 'card' });
       expect(shown.isLast).toBe(n === OFFER_MAX_PER_SET);
-      // eslint-disable-next-line no-await-in-loop
       await a.engine.answer({ userId: U, setId: SET, offerId: c.offerId, accept: true, surface: 'card', idemKey: `k${n}` });
       for (let i = 0; i < OFFER_MIN_GAP_TRACKS; i += 1) {
         track += 1;
-        // eslint-disable-next-line no-await-in-loop
         await a.engine.onBoundary({ userId: U, setId: SET, toIndex: track });
       }
     }
@@ -254,9 +249,7 @@ describe('offer engine', () => {
     await a.engine.answer({ userId: U, setId: SET, offerId, accept: false, surface: 'card', idemKey: 'd1' });
     expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_declined']);
     for (let t = 1; t <= 8; t += 1) {
-      // eslint-disable-next-line no-await-in-loop
       await a.engine.onBoundary({ userId: U, setId: SET, toIndex: t });
-      // eslint-disable-next-line no-await-in-loop
       await riseUntilCandidate(w, a);
     }
     expect(events(s, 'offer_candidate').filter((c) => c.dir === 'livelier')).toHaveLength(1);

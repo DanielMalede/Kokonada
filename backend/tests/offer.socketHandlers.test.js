@@ -57,7 +57,6 @@ async function candidate() {
   const feed = async (bpm, n) => {
     for (let i = 0; i < n; i += 1) {
       clock += 1000;
-      // eslint-disable-next-line no-await-in-loop
       await engine.onHrSample({ userId: U, source: 'ble_strap', bpm, sampleAt: new Date(clock).toISOString(), settled: true });
     }
   };

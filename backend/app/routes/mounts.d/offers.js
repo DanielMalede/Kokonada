@@ -47,7 +47,7 @@ function scopeToSet(req, res, next) {
 // Engine result → HTTP: `ok` is dropped from a success, a refusal maps through STATUS.
 function reply(res, result) {
   if (result.ok) {
-    const { ok, ...body } = result;
+    const { ok: _ok, ...body } = result;
     return res.status(200).json(body);
   }
   const [status, code] = STATUS[result.code] || [500, 'SERVER_ERROR'];

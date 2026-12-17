@@ -158,7 +158,6 @@ test('a grant that is not this user\'s, or unknown, is 404 GRANT_NOT_FOUND and w
     userId: stranger._id, purpose: PURPOSE, consentVersion: 1, status: 'granted', grantedAt: new Date(),
   });
   for (const grantId of [String(theirs._id), String(new mongoose.Types.ObjectId()), 'not-an-id']) {
-    // eslint-disable-next-line no-await-in-loop
     const r = await request(app).post('/api/consent/withdraw').set(access()).send({ purpose: PURPOSE, grantId });
     expect([r.status, r.body]).toEqual([404, { code: 'GRANT_NOT_FOUND' }]);
   }

@@ -419,13 +419,10 @@ function createOfferEngine({
     for (const [userId, loc] of local) {
       if (!loc.setId) continue;
       try {
-        // eslint-disable-next-line no-await-in-loop
         const st = await store.get(loc.setId);
         if (!st?.pending) continue;
-        // eslint-disable-next-line no-await-in-loop
         const sample = await store.getSample(loc.setId);
         if (sourceGate(sample, now()).ok) continue;
-        // eslint-disable-next-line no-await-in-loop
         await withdrawPending(userId, loc.setId, 'source_lost', { onlyOfferId: st.pending.offerId });
       } catch (err) {
         report(err, 'sweep');
