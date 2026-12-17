@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { generatePebbleModule } from './pebbleTokens.mjs';
 
 const APP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const SOURCE = path.resolve(APP_ROOT, 'scripts/brand/pebble.tokens.json');
+const SOURCE = path.resolve(APP_ROOT, '../../design-tokens/pebble.tokens.json');
 const OUT = path.join(APP_ROOT, 'src/design/pg/tokens/pebble.generated.ts');
 
 const next = generatePebbleModule(fs.readFileSync(SOURCE, 'utf8'));

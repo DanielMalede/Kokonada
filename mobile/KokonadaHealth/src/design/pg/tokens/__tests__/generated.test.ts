@@ -6,12 +6,12 @@ import { generatePebbleModule, sha256 } from '../../../../../scripts/brand/pebbl
 import { PEBBLE, PEBBLE_EXTRAS, PEBBLE_SOURCE_SHA256 } from '../pebble.generated';
 
 const APP_ROOT = path.resolve(__dirname, '../../../../..');
-const TOKENS_FILE = path.resolve(APP_ROOT, 'scripts/brand/pebble.tokens.json');
+const TOKENS_FILE = path.resolve(APP_ROOT, '../../design-tokens/pebble.tokens.json');
 const MODULE_FILE = path.resolve(__dirname, '../pebble.generated.ts');
 const json = fs.readFileSync(TOKENS_FILE, 'utf8');
 
 describe('T-24 freshness: the generated module is built from the current JSON', () => {
-  it('its source hash is the SHA-256 of scripts/brand/pebble.tokens.json', () => {
+  it('its source hash is the SHA-256 of design-tokens/pebble.tokens.json', () => {
     expect(PEBBLE_SOURCE_SHA256).toBe(createHash('sha256').update(json).digest('hex'));
     expect(sha256(json)).toBe(PEBBLE_SOURCE_SHA256);
   });
