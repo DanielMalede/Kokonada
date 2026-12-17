@@ -1,0 +1,292 @@
+// A stateful fake of the v3 server (docs/contracts/socket.md S-01…S-16, http.md H-01…H-25), for the phone's
+// tests. It keeps real state and enforces the contract's rules — reqId idempotency, PLAN_VERSION_CONFLICT,
+// one-shots consumed only by set_playing, SET_NOT_PLAYING, STEER_LIMIT, offers counted only when shown and
+// at most 2 per set, first answer wins, an answer after a withdrawal refused — so a client that breaks a rule
+// fails here, not on a device. Not a test file (under __fixtures__).
+import type {
+  ClientAcksV3, ClientToServerV3, Learned, MomentDetail, MomentSummary, NextPlan, PlanSnapshot,
+  ServerToClientV3, StyleKey, Tap,
+} from '../../../../net/wire';
+import type { AckSocket } from '../../../../net/setClient';
+import type { HttpPort, HttpResult } from '../../../../app/ports/http';
+
+type Listener = (payload: any) => void;
+
+export type FakeOptions = { failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | null; fitAskDrawn?: boolean; hrOffers?: boolean };
+
+const STEER_STEP = 0.08;
+const STEER_MAX_CUM = 0.24;
+
+export class FakeServer {
+  // ── server state ──
+  nextPlan: NextPlan = {
+    planVersion: 1,
+    persistent: { setLenMin: 40, dir: 'auto', styles: [], excludeStyles: [] },
+    oneShot: { styles: null, noLearn: false },
+  };
+  sets = new Map<string, { status: 'pending' | 'playing' | 'ended'; plan: PlanSnapshot; reqId: number; momentId: string | null; cum: number; trackIndex: number; shown: string[]; answered: Map<string, boolean>; pendingOffer: string | null; taps: Tap[] }>();
+  moments: Array<MomentDetail & { learnRows: number }> = [];
+  learned: Learned = { facets: [], resetAt: null };
+  consent: { grantId: string | null } = { grantId: null };
+  online = true;
+  opts: FakeOptions;
+  log: Array<{ event: string; payload: any }> = [];
+  private startAcks = new Map<number, ClientAcksV3['set_start']>();
+  private listeners = new Map<string, Set<Listener>>();
+  private seq = 0;
+
+  constructor(opts: FakeOptions = {}) {
+    this.opts = { failBuild: null, fitAskDrawn: true, hrOffers: false, ...opts };
+  }
+
+  private id(p: string) { this.seq += 1; return `${p}${this.seq}`; }
+
+  /** Server → client. */
+  push<E extends keyof ServerToClientV3 | 'playlist_ready' | 'playlist_building' | 'playlist_error'>(event: E, payload: any) {
+    this.listeners.get(event)?.forEach((cb) => cb(payload));
+  }
+
+  // ── the socket the client sees ──
+  socket: AckSocket = {
+    on: (event, cb) => {
+      if (!this.listeners.has(event)) this.listeners.set(event, new Set());
+      this.listeners.get(event)!.add(cb);
+    },
+    off: (event, cb) => { this.listeners.get(event)?.delete(cb); },
+    emit: (event, payload) => { this.log.push({ event, payload }); },
+    emitWithAck: async (event, payload) => {
+      this.log.push({ event, payload });
+      if (!this.online) throw new Error('disconnected');
+      await Promise.resolve();
+      return this.handle(event as keyof ClientAcksV3, payload as any) as any;
+    },
+  };
+
+  listenerCount(event: string) { return this.listeners.get(event)?.size ?? 0; }
+
+  private handle<E extends keyof ClientAcksV3>(event: E, p: ClientToServerV3[E] & { v: number }): ClientAcksV3[E] {
+    if (p.v !== 3) return { ok: false, code: 'UNSUPPORTED_VERSION' } as any;
+    switch (event) {
+      case 'set_start': return this.setStart(p as any) as any;
+      case 'set_playing': return this.setPlaying(p as any) as any;
+      case 'set_boundary': return this.setBoundary(p as any) as any;
+      case 'steer_set': return this.steerSet(p as any) as any;
+      case 'set_end': return this.setEnd(p as any) as any;
+      case 'offer_shown': return this.offerShown(p as any) as any;
+      case 'offer_answer': return this.offerAnswer(p as any) as any;
+      default: return { ok: false, code: 'BAD_PAYLOAD' } as any;
+    }
+  }
+
+  private setStart(p: ClientToServerV3['set_start']): ClientAcksV3['set_start'] {
+    const prior = this.startAcks.get(p.reqId);
+    if (prior) return prior.ok ? { ...prior, duplicate: true } : prior;
+    if ([...this.sets.values()].some((s) => s.status === 'playing')) return { ok: false, code: 'SET_ALREADY_PLAYING' };
+    let plan: PlanSnapshot;
+    let taps: Tap[];
+    if (p.from.kind === 'next') {
+      if (p.from.planVersion !== this.nextPlan.planVersion) return { ok: false, code: 'PLAN_VERSION_CONFLICT' };
+      if (!p.taps.length || p.taps.length > 3) return { ok: false, code: 'BAD_PAYLOAD' };
+      const np = this.nextPlan;
+      plan = {
+        v: 1, setLenMin: np.persistent.setLenMin, dir: np.persistent.dir, line: { start: 0.4, end: 0.4, shape: 'auto' },
+        styles: (np.oneShot.styles ?? np.persistent.styles) as StyleKey[], excludeStyles: np.persistent.excludeStyles,
+        noLearn: np.oneShot.noLearn, fitAskDrawn: !!this.opts.fitAskDrawn, lang: p.lang,
+      };
+      taps = p.taps;
+    } else {
+      const from = this.moments.find((m) => m.momentId === (p.from as { momentId: string }).momentId);
+      if (!from || !from.plan) return { ok: false, code: 'SET_NOT_FOUND' };
+      plan = { ...from.plan, fitAskDrawn: !!this.opts.fitAskDrawn };
+      taps = p.taps ?? from.taps;
+    }
+    const setId = this.id('set');
+    const ack = { ok: true as const, setId };
+    this.startAcks.set(p.reqId, ack);
+    this.sets.set(setId, { status: 'pending', plan, reqId: p.reqId, momentId: null, cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, taps });
+    // Progress and the result arrive on the v2 events, keyed by reqId.
+    queueMicrotask(() => {
+      this.push('playlist_building', { reqId: p.reqId, code: 'ASSEMBLING' });
+      if (this.opts.failBuild) {
+        this.sets.delete(setId);
+        this.startAcks.delete(p.reqId);
+        this.push('playlist_error', { reqId: p.reqId, reason: this.opts.failBuild });
+        return;
+      }
+      this.push('playlist_ready', {
+        reqId: p.reqId, setId, plan, trigger: 'set_start', mode: null, fallback: false, buffered: false, contextUri: null, aims: null,
+        tracks: [1, 2, 3, 4, 5].map((i) => ({ id: `t${i}`, uri: `spotify:track:t${i}`, recordingKey: null, title: `Song ${i}`, artist: `Artist ${i}`, receipt: null })),
+      });
+    });
+    return ack;
+  }
+
+  private setPlaying(p: ClientToServerV3['set_playing']): ClientAcksV3['set_playing'] {
+    const s = this.sets.get(p.setId);
+    if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
+    if (s.status === 'playing' && s.momentId) {
+      return { ok: true, momentId: s.momentId, planVersion: this.nextPlan.planVersion, consumed: { styles: false, noLearn: false }, offerToken: null, offerTokenExp: null, duplicate: true };
+    }
+    s.status = 'playing';
+    const momentId = this.id('m');
+    s.momentId = momentId;
+    // compare-and-clear the one-shots (D-06): only what this set used is consumed
+    const consumed = { styles: this.nextPlan.oneShot.styles !== null, noLearn: this.nextPlan.oneShot.noLearn };
+    this.nextPlan = { ...this.nextPlan, planVersion: this.nextPlan.planVersion + 1, oneShot: { styles: null, noLearn: false } };
+    this.moments.unshift({
+      momentId, kind: 'set', createdAt: p.startedAt, endedAt: null, taps: s.taps, contextKey: null,
+      plan: s.plan, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0,
+    });
+    return { ok: true, momentId, planVersion: this.nextPlan.planVersion, consumed, offerToken: this.opts.hrOffers ? 'tok' : null, offerTokenExp: null };
+  }
+
+  private setBoundary(p: ClientToServerV3['set_boundary']): ClientAcksV3['set_boundary'] {
+    const s = this.sets.get(p.setId);
+    if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
+    if (s.status !== 'playing') return { ok: false, code: 'SET_NOT_PLAYING' };
+    s.trackIndex = p.toIndex;
+    if (s.pendingOffer) {
+      const shown = s.shown.includes(s.pendingOffer);
+      const offerId = s.pendingOffer;
+      s.pendingOffer = null;
+      if (shown) this.push('offer_withdrawn', { v: 3, setId: p.setId, offerId, reason: 'boundary' });
+    }
+    return { ok: true, appliedShifts: 0 };
+  }
+
+  private steerSet(p: ClientToServerV3['steer_set']): ClientAcksV3['steer_set'] {
+    const s = this.sets.get(p.setId);
+    if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
+    if (s.status !== 'playing') return { ok: false, code: 'SET_NOT_PLAYING' };
+    const d = p.dir === 'softer' ? -1 : 1;
+    if (Math.abs(s.cum + d * STEER_STEP) > STEER_MAX_CUM + 1e-9) return { ok: false, code: 'STEER_LIMIT' };
+    s.cum += d * STEER_STEP;
+    const m = this.moments.find((x) => x.momentId === s.momentId);
+    m?.trail.push({ src: 'user', kind: 'steer', d, bodyState: null, at: new Date(0).toISOString(), atTrack: s.trackIndex });
+    if (s.pendingOffer) {
+      const offerId = s.pendingOffer;
+      s.pendingOffer = null;
+      if (s.shown.includes(offerId)) this.push('offer_withdrawn', { v: 3, setId: p.setId, offerId, reason: 'steer' });
+    }
+    return { ok: true, appliesFrom: p.msToTrackEnd < 15_000 ? 'after_next' : 'next', shift: d as -1 | 1 };
+  }
+
+  private setEnd(p: ClientToServerV3['set_end']): ClientAcksV3['set_end'] {
+    const s = this.sets.get(p.setId);
+    if (!s || !s.momentId) return { ok: false, code: 'SET_NOT_FOUND' };
+    const dup = s.status === 'ended';
+    s.status = 'ended';
+    s.pendingOffer = null;
+    const m = this.moments.find((x) => x.momentId === s.momentId)!;
+    if (!dup) {
+      m.endedAt = new Date(0).toISOString();
+      if (!s.plan.noLearn) m.learnRows += 1;
+    }
+    return { ok: true, momentId: s.momentId, fitAsk: s.plan.fitAskDrawn && !s.plan.noLearn, ...(dup ? { duplicate: true } : {}) };
+  }
+
+  /** The server half of the offer gate passed: issue a candidate (S-09). */
+  issueOffer(setId: string, dir: 'softer' | 'livelier' | 'slower_rise', kind: 'mid' | 'start' = 'mid') {
+    const s = this.sets.get(setId)!;
+    if (s.status !== 'playing' || s.pendingOffer || s.shown.length >= 2) return null;
+    const offerId = this.id('o');
+    s.pendingOffer = offerId;
+    this.push('offer_candidate', { v: 3, setId, offerId, kind, dir, isLast: s.shown.length === 1 });
+    return offerId;
+  }
+
+  private offerShown(p: ClientToServerV3['offer_shown']): ClientAcksV3['offer_shown'] {
+    const s = this.sets.get(p.setId);
+    if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
+    if (s.shown.includes(p.offerId)) return { ok: true, counted: true, isLast: s.shown.length >= 2, duplicate: true };
+    if (s.pendingOffer !== p.offerId) return { ok: false, code: 'OFFER_EXPIRED' };
+    s.shown.push(p.offerId);
+    return { ok: true, counted: true, isLast: s.shown.length >= 2, duplicate: false };
+  }
+
+  private offerAnswer(p: ClientToServerV3['offer_answer']): ClientAcksV3['offer_answer'] {
+    const s = this.sets.get(p.setId);
+    if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
+    if (!this.consent.grantId) return { ok: false, code: 'CONSENT_WITHDRAWN' };
+    const prior = s.answered.get(p.offerId);
+    if (prior !== undefined) return { ok: true, accept: prior, appliesFrom: prior ? 'next' : null, duplicate: true };
+    if (s.pendingOffer !== p.offerId) return { ok: false, code: 'OFFER_EXPIRED' };
+    if (!s.shown.includes(p.offerId)) s.shown.push(p.offerId); // an answer implies it was shown
+    s.answered.set(p.offerId, p.accept);
+    s.pendingOffer = null;
+    return { ok: true, accept: p.accept, appliesFrom: p.accept ? 'next' : null, duplicate: false };
+  }
+
+  // ── the HTTP side the client sees ──
+  http: HttpPort = {
+    request: async <T>(method: string, path: string, body?: unknown, headers?: Record<string, string>): Promise<HttpResult<T>> => {
+      this.log.push({ event: `${method} ${path}`, payload: { body, headers } });
+      if (!this.online) return { ok: false, error: 'network error' };
+      await Promise.resolve();
+      return this.route(method, path, body, headers ?? {}) as HttpResult<T>;
+    },
+  };
+
+  private route(method: string, path: string, body: any, headers: Record<string, string>): HttpResult<unknown> {
+    const ok = (data: unknown, status = 200) => ({ ok: true as const, status, data });
+    const fail = (status: number, code: string) => ({ ok: false as const, status, code, error: code });
+    if (method === 'GET' && path === '/api/plan/next') return ok(this.nextPlan);
+    if (method === 'PUT' && path === '/api/plan/next') {
+      if (Number(headers['If-Match']) !== this.nextPlan.planVersion) return fail(409, 'PLAN_VERSION_CONFLICT');
+      const one = body.oneShot.styles ?? [];
+      if (one.some((k: string) => body.persistent.excludeStyles.includes(k)) || body.persistent.styles.some((k: string) => body.persistent.excludeStyles.includes(k))) return fail(400, 'STYLE_OVERLAP');
+      if (body.persistent.styles.length > 3 || one.length > 3 || body.persistent.excludeStyles.length > 3) return fail(400, 'TOO_MANY_STYLES');
+      this.nextPlan = { planVersion: this.nextPlan.planVersion + 1, persistent: body.persistent, oneShot: body.oneShot };
+      return ok(this.nextPlan);
+    }
+    if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
+    if (method === 'GET' && path.startsWith('/api/moments?')) {
+      const items: MomentSummary[] = this.moments.map(({ trail: _t, tracks: _k, tracksExpired: _e, learnRows: _l, plan, ...m }) => ({
+        ...m, plan: plan ? { setLenMin: plan.setLenMin, dir: plan.dir, styles: plan.styles } : null,
+      }));
+      return ok({ items, next: null });
+    }
+    const mm = path.match(/^\/api\/moments\/([^/?]+)(\/answers)?(\?forget=(true|false))?$/);
+    if (mm) {
+      const m = this.moments.find((x) => x.momentId === mm[1]);
+      if (method === 'GET') return m ? ok((({ learnRows: _l, ...rest }) => rest)(m)) : fail(404, 'NOT_FOUND');
+      if (method === 'PUT' && mm[2]) {
+        if (!m) return fail(404, 'NOT_FOUND');
+        if (m.plan?.noLearn && body.mode === 'asked') return fail(409, 'NO_LEARN_SET');
+        m.answers = { fit: body.fit, reasons: body.reasons, howNow: body.howNow };
+        return ok({ momentId: m.momentId, answers: m.answers });
+      }
+      if (method === 'DELETE') {
+        this.moments = this.moments.filter((x) => x.momentId !== mm[1]);
+        return ok(null, 204);
+      }
+    }
+    if (method === 'POST' && path === '/api/moments') {
+      const momentId = this.id('m');
+      this.moments.unshift({ momentId, kind: 'note', createdAt: body.clientAt, endedAt: null, taps: body.taps, contextKey: body.contextKey, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 });
+      return ok({ momentId }, 201);
+    }
+    if (method === 'GET' && path === '/api/learned') return ok(this.learned);
+    const lf = path.match(/^\/api\/learned\/facets\/([^/]+)$/);
+    if (method === 'DELETE' && lf) {
+      this.learned = { ...this.learned, facets: this.learned.facets.filter((f) => f.facetKey !== decodeURIComponent(lf[1])) };
+      return ok(null, 204);
+    }
+    if (method === 'POST' && path === '/api/learned/reset') {
+      this.learned = { facets: [], resetAt: new Date(0).toISOString() };
+      return ok(null, 204);
+    }
+    if (method === 'POST' && path === '/api/consent') {
+      this.consent.grantId = this.id('g');
+      return ok({ grantId: this.consent.grantId }, 201);
+    }
+    if (method === 'POST' && path === '/api/consent/withdraw') {
+      if (body.grantId !== this.consent.grantId) return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: !!this.consent.grantId, erasure: 'done' });
+      this.consent.grantId = null;
+      for (const m of this.moments) m.trail = m.trail.filter((r) => r.src === 'user');
+      queueMicrotask(() => this.push('consent_withdrawn', { v: 3, grantId: body.grantId, at: body.clientAt }));
+      return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: false, erasure: 'done' });
+    }
+    return fail(404, 'NOT_FOUND');
+  }
+}
