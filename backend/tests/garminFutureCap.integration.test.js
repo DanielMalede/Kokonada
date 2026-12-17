@@ -52,7 +52,6 @@ afterAll(async () => {
 const HOUR = 60 * 60;
 const DAY = 24 * HOUR;
 const nowSec = () => Math.floor(Date.now() / 1000);
-const utcDate = (sec) => new Date(sec * 1000).toISOString().slice(0, 10);
 
 async function consentedUser() {
   const userId = new mongoose.Types.ObjectId();

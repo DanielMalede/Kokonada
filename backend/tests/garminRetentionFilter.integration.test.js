@@ -126,13 +126,13 @@ describe('the Garmin lane drops what its stores would reap', () => {
 
   it('a night, in the window or out of it, never reaches MedicalProfile (R-11, R-16: no sleep from Garmin)', async () => {
     for (const age of [120, 1]) {
-      const userId = await consentedUser(); // eslint-disable-line no-await-in-loop
-      const res = await ingestSummaries(userId, [{ // eslint-disable-line no-await-in-loop
+      const userId = await consentedUser();
+      const res = await ingestSummaries(userId, [{
         type: 'sleeps',
         summary: { startTimeInSeconds: daysAgo(age), durationInSeconds: 8 * HOUR, deepSleepDurationInSeconds: 3600, lightSleepDurationInSeconds: 14400 },
       }]);
       expect(res.droppedOutsideRetention ?? 0).toBe(0);
-      expect(await MedicalProfile.countDocuments({ userId })).toBe(0); // eslint-disable-line no-await-in-loop
+      expect(await MedicalProfile.countDocuments({ userId })).toBe(0);
     }
   });
 });
