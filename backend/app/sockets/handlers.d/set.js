@@ -16,9 +16,7 @@ const { captureException } = require('../../config/sentry');
 // The user's playback provider, read the way the generation reads it. Null when none is connected (NO_PROVIDER).
 async function defaultResolveProvider(userId) {
   // Lazy: the user model and the provider rule load only when a set starts.
-  // eslint-disable-next-line global-require
   const User = require('../../models/User');
-  // eslint-disable-next-line global-require
   const { resolveMusicProvider, resolvePlaybackProvider } = require('../../utils/providerSelect');
   const user = await User.findById(userId);
   if (!user) return null;
