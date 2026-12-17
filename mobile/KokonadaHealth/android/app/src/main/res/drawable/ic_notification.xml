@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The status-bar glyph of the set's ongoing notification (N-01): a single white pebble, as the system tints a
+     small icon from its alpha only. A placeholder shape until the designer supplies the mark (track 1). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,4C16.8,4 20,7.2 20,11.4C20,16 16.4,20 11.6,20C7,20 4,16.9 4,12.8C4,7.9 7.4,4 12,4Z" />
+</vector>
