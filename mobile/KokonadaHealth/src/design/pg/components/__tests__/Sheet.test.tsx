@@ -7,11 +7,11 @@ import { Animated, PanResponder, ScrollView, Text, useWindowDimensions } from 'r
 import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { byTestId, flat, mount, rerender, textOf } from '../../testing/render';
+import { byTestId, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
 import { PrimaryButton } from '../Buttons';
 import { Sheet, dragDecision } from '../Sheet';
 
-jest.mock('@shopify/react-native-skia', () => require('../../testing/skiaMock').skiaMock());
+jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
 const MAX = parseFloat(PEBBLE.components.sheet.maxHeight) / 100;
 const windowHeight = () => {

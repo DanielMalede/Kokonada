@@ -4,7 +4,7 @@ import React from 'react';
 import { Pressable, Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { byTestId, findPressables, flat, mount, textOf } from '../../testing/render';
+import { byTestId, findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
 import { Plate, addDot, plateDiameter, plateLabel, plateToMood, type PlateDot } from '../Plate';
 
 const P = PEBBLE.layout.plate;

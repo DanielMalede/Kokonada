@@ -5,7 +5,7 @@ import { Animated, Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { findPressables, flat, mount, textOf } from '../../testing/render';
+import { findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
 import { fontStyleFor } from '../../type/typeScale';
 import { Chip, Segmented, StepBar, selectionLook } from '../Selection';
 

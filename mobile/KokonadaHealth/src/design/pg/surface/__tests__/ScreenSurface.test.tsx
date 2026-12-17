@@ -5,13 +5,13 @@ import { View } from 'react-native';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Palette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { PrimaryButton } from '../../components/Buttons';
-import { mount } from '../../testing/render';
+import { mount } from '../../__tests__/__fixtures__/render';
 import { usePG } from '../../theme/PGProvider';
 import { InkCanvas } from '../../ink/InkCanvas';
 import { LEGAL_SURFACE_SCREENS, SCREENS, isLegalScreen, placementFor, type ScreenId } from '../screens';
 import { ScreenSurface } from '../ScreenSurface';
 
-jest.mock('@shopify/react-native-skia', () => require('../../testing/skiaMock').skiaMock());
+jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
 const THEMES = ['night', 'day'] as const;
 const surfaces = PEBBLE.components.legalSurface.surfaces;

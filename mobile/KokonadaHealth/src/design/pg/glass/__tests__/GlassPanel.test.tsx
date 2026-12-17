@@ -3,7 +3,7 @@ import { Text, View } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { byTestId, flat, mount } from '../../testing/render';
+import { byTestId, flat, mount } from '../../__tests__/__fixtures__/render';
 import { PGProvider } from '../../theme/PGProvider';
 import { flatten } from '../../components/glassStyle';
 import { GlassPanel, GlassSinkContext, type GlassSink } from '../GlassPanel';

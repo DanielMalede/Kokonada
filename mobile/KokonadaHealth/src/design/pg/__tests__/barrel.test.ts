@@ -1,5 +1,5 @@
 // The one import path other tracks use: every component, the provider, the surface and the helpers a screen needs.
-jest.mock('@shopify/react-native-skia', () => require('../testing/skiaMock').skiaMock());
+jest.mock('@shopify/react-native-skia', () => require('./__fixtures__/skiaMock').skiaMock());
 import * as pg from '../index';
 
 describe('the Pebble & Glass barrel', () => {

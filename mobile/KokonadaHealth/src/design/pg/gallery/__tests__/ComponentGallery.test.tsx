@@ -4,11 +4,11 @@ import React from 'react';
 import { act } from 'react-test-renderer';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { ERASURE_COPY } from '../../components/ErasureDialog';
-import { byTestId, findPressables, flat, mount, textOf } from '../../testing/render';
+import { byTestId, findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
 import { ComponentGallery, GALLERY_SECTIONS } from '../ComponentGallery';
 import { GALLERY_COPY } from '../galleryCopy';
 
-jest.mock('@shopify/react-native-skia', () => require('../../testing/skiaMock').skiaMock());
+jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
 const LOOKS = [
   { theme: 'night', lang: 'he', direction: 'rtl' },

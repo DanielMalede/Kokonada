@@ -3,7 +3,7 @@ import React from 'react';
 import { Text } from 'react-native';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { neutralPalette } from '../../color/mood';
-import { mount } from '../../testing/render';
+import { mount } from '../../__tests__/__fixtures__/render';
 import { usePG, type PGEnv } from '../PGProvider';
 
 function Probe({ onEnv }: { onEnv: (env: PGEnv) => void }) {

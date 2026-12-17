@@ -6,10 +6,10 @@ import { Animated, ScrollView, Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { byTestId, findPressables, flat, mount, textOf } from '../../testing/render';
+import { byTestId, findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
 import { ERASURE_COPY, ERASURE_KINDS, ErasureDialog, erasureRows, type ErasureKind } from '../ErasureDialog';
 
-jest.mock('@shopify/react-native-skia', () => require('../../testing/skiaMock').skiaMock());
+jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
 const THEMES = ['night', 'day'] as const;
 const lines = [{ kind: 'deleted' as const, text: 'כל הרגעים שנשמרו' }, { kind: 'stays' as const, text: 'החשבון בספוטיפיי' }];

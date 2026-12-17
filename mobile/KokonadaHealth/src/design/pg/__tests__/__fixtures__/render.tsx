@@ -2,7 +2,7 @@
 import React from 'react';
 import { StyleSheet, type StyleProp } from 'react-native';
 import renderer, { act, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { PGProvider, type PGProviderProps } from '../theme/PGProvider';
+import { PGProvider, type PGProviderProps } from '../../theme/PGProvider';
 
 const mounted: ReactTestRenderer[] = [];
 // every mount is unmounted whether the test passed or not

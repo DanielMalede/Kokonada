@@ -6,11 +6,11 @@ import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { bidiIsolate } from '../../type/typeScale';
-import { byTestId, findPressables, flat, mount, textOf } from '../../testing/render';
+import { byTestId, findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
 import { ProgressBar, RangeText } from '../Numbers';
 import { TabBar } from '../TabBar';
 
-jest.mock('@shopify/react-native-skia', () => require('../../testing/skiaMock').skiaMock());
+jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
 const items = [{ id: 'a', label: 'עכשיו' }, { id: 'b', label: 'ארכיון' }, { id: 'c', label: 'את/ה' }];
 const TB = PEBBLE.layout.tabBar;

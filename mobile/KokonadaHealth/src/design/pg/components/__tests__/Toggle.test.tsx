@@ -6,7 +6,7 @@ import { rgbaString } from '../../color/colour';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { PaletteScope } from '../../theme/PGProvider';
-import { findPressable, flat, mount, rerender } from '../../testing/render';
+import { findPressable, flat, mount, rerender } from '../../__tests__/__fixtures__/render';
 import { Toggle, thumbLeft } from '../Toggle';
 
 const T = PEBBLE.components.toggle;

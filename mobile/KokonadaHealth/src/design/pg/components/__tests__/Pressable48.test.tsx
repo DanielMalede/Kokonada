@@ -5,7 +5,7 @@ import path from 'node:path';
 import { Animated, Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { findPressable, flat, mount } from '../../testing/render';
+import { findPressable, flat, mount } from '../../__tests__/__fixtures__/render';
 import { Pressable48 } from '../Pressable48';
 
 const MIN = PEBBLE.layout.touchTargetMin;

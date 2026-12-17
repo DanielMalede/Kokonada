@@ -5,7 +5,7 @@ import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { findPressable, flat, mount, rerender, textOf } from '../../testing/render';
+import { findPressable, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
 import { PaletteScope } from '../../theme/PGProvider';
 import { PrimaryButton, PrimaryScope, QuietButton, SecondaryButton } from '../Buttons';
 

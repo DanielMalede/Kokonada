@@ -4,7 +4,7 @@ import { Text } from 'react-native';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { STEPS, fontStyleFor, lineHeightFor, sizeSp } from '../../type/typeScale';
-import { flat, mount } from '../../testing/render';
+import { flat, mount } from '../../__tests__/__fixtures__/render';
 import { PGText } from '../PGText';
 
 const host = (root: ReturnType<typeof mount>['root']) => root.findByType(Text);
