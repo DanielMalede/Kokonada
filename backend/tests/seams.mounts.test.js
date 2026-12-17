@@ -38,11 +38,18 @@ const pingRouter = (reply) => {
 };
 
 describe('SM-1 the real mounts.d', () => {
-  it('holds exactly the three track files, each an empty array', () => {
-    expect(fs.readdirSync(MOUNTS_DIR).sort()).toEqual(['account.js', 'offers.js', 'set.js']);
+  it('holds the three track files and track 4\'s features.js; each is an array of { path, router } mounts', () => {
+    expect(fs.readdirSync(MOUNTS_DIR).sort()).toEqual(['account.js', 'features.js', 'offers.js', 'set.js']);
     for (const f of ['set', 'offers', 'account']) {
-      expect([f, require(path.join(MOUNTS_DIR, f))]).toEqual([f, []]);
+      const mounts = require(path.join(MOUNTS_DIR, f));
+      expect([f, Array.isArray(mounts)]).toEqual([f, true]);
+      for (const m of mounts) {
+        expect([f, typeof m.path, m.path.startsWith('/'), typeof m.router]).toEqual([f, 'string', true, 'function']);
+      }
     }
+    // Track 4 (contracts SM-1): offers.js mounts the offer routes and re-exports features.js, which app/index.js
+    // never requires by itself.
+    expect(require(path.join(MOUNTS_DIR, 'offers')).map((m) => m.path)).toEqual(['/sets', '/features']);
   });
 
   it('app/index.js requires each of them by a literal path', () => {
@@ -57,10 +64,11 @@ describe('SM-1 the real app with the real mounts.d', () => {
   let mod;
   beforeAll(() => { jest.isolateModules(() => { mod = require('../app/index'); }); });
 
-  it('mounts nothing, and the app keeps exactly its seven routers with the error handler last', () => {
-    expect(mod.mounted).toEqual([]);
+  it('mounts exactly what the track files export, beside its seven routers, with the error handler last', () => {
+    const expected = ['set', 'offers', 'account'].flatMap((file) => require(path.join(MOUNTS_DIR, file)).map((m) => ({ file, path: m.path })));
+    expect(mod.mounted).toEqual(expected);
     const names = stackOf(mod.app).map((l) => l.name);
-    expect(names.filter((n) => n === 'router')).toHaveLength(7);
+    expect(names.filter((n) => n === 'router')).toHaveLength(7 + expected.length);
     expect(names[names.length - 1]).toBe('errorHandler');
   });
 });

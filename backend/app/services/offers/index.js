@@ -92,4 +92,6 @@ function shutdownOfferRuntime() {
   engine = null; wired = null; sweep = null; subscriber = null;
 }
 
+require('./consentChannel').bindEngine(peekOfferEngine);
+
 module.exports = { getOfferEngine, peekOfferEngine, offerRuntimeIdle, useOfferEngine, shutdownOfferRuntime, currentGrantId, hrOffersEnabled, deliverLocal };

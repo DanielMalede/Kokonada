@@ -6,16 +6,22 @@
 // no Redis, the in-process bus its own sockets listen on); else straight to Redis; else there is nobody to tell
 // (no Redis and no engine means no v3 socket on this process). Returns 'published' or 'skipped'; throws on a
 // failed publish so the caller can record the step as owed. Never logs.
+//
+// The offer runtime binds itself here (`bindEngine`) when it loads, rather than this module requiring it: the
+// privacy services reach this file, and the runtime reaches the socket layer, which the Garmin ingest closure
+// must never hold (garminMusicFence.structural R4).
 
 const { getRedis } = require('../../config/redis');
-const { peekOfferEngine } = require('./index');
 const { CONSENT_CHANNEL } = require('./instanceBus');
+
+let peekEngine = () => null;
+function bindEngine(peek) { peekEngine = typeof peek === 'function' ? peek : () => null; }
 
 async function publishConsentWithdrawn({ userId, grantId = null, at = new Date().toISOString(), scope = 'current' }) {
   const msg = {
     userId: String(userId), grantId: grantId ? String(grantId) : null, at, scope: scope === 'older' ? 'older' : 'current',
   };
-  const engine = peekOfferEngine();
+  const engine = peekEngine();
   if (engine) {
     await engine.publishConsentWithdrawn(msg);
     return 'published';
@@ -28,4 +34,4 @@ async function publishConsentWithdrawn({ userId, grantId = null, at = new Date()
   return 'skipped';
 }
 
-module.exports = { publishConsentWithdrawn };
+module.exports = { publishConsentWithdrawn, bindEngine };

@@ -73,11 +73,16 @@ afterEach(async () => {
 });
 
 describe('SM-2 the real handlers.d', () => {
-  it('holds exactly the three track files, each an empty array, in the order set, offers, account', () => {
+  it('holds exactly the three track files, each an array of handler functions, in the order set, offers, account', () => {
     expect(fs.readdirSync(HANDLERS_DIR).sort()).toEqual(['account.js', 'offers.js', 'set.js']);
-    expect(HANDLER_GROUPS.map((g) => [g.file, g.handlers])).toEqual([['set', []], ['offers', []], ['account', []]]);
-    expect(HANDLER_GROUPS[0].handlers).toBe(require(path.join(HANDLERS_DIR, 'set')));
-    expect(loadHandlers(HANDLER_GROUPS)).toEqual([]);
+    expect(HANDLER_GROUPS.map((g) => g.file)).toEqual(['set', 'offers', 'account']);
+    for (const g of HANDLER_GROUPS) {
+      expect(g.handlers).toBe(require(path.join(HANDLERS_DIR, g.file)));
+      expect([g.file, g.handlers.every((h) => typeof h === 'function')]).toEqual([g.file, true]);
+    }
+    // Track 4: offers.js registers the offer doors (S-10, S-11, S-19) through one function.
+    expect(HANDLER_GROUPS[1].handlers.map((h) => h.name)).toEqual(['registerOffers']);
+    expect(loadHandlers(HANDLER_GROUPS)).toEqual(HANDLER_GROUPS.flatMap((g) => g.handlers.map((register) => ({ file: g.file, register }))));
   });
 
   it('sockets/index.js requires each of them by a literal path', () => {
