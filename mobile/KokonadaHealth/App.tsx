@@ -14,6 +14,9 @@ import { SafeAreaProvider, initialWindowMetrics } from 'react-native-safe-area-c
 import { store } from './src/state/store';
 import { AppFlow } from './src/navigation/AppFlow';
 import { SystemInsetsRoot } from './src/app/SystemInsetsRoot';
+import { PEBBLE_APP_ENABLED } from './src/app/flags';
+import { PebbleApp } from './src/app/PebbleApp';
+import { productionServices } from './src/app/productionServices';
 
 export default function App() {
   return (
@@ -21,7 +24,8 @@ export default function App() {
       <Provider store={store}>
         <SafeAreaProvider initialMetrics={initialWindowMetrics}>
           <SystemInsetsRoot>
-            <AppFlow />
+            {/* The v3 app (Pebble & Glass) waits for the v3 server: src/app/flags.ts. */}
+            {PEBBLE_APP_ENABLED ? <PebbleApp makeServices={productionServices} fallback={<AppFlow />} /> : <AppFlow />}
           </SystemInsetsRoot>
         </SafeAreaProvider>
       </Provider>
