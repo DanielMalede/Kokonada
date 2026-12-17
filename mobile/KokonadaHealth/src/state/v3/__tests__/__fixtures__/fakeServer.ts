@@ -24,7 +24,7 @@ export class FakeServer {
     persistent: { setLenMin: 40, dir: 'auto', styles: [], excludeStyles: [] },
     oneShot: { styles: null, noLearn: false },
   };
-  sets = new Map<string, { status: 'pending' | 'playing' | 'ended'; plan: PlanSnapshot; reqId: number; momentId: string | null; cum: number; trackIndex: number; shown: string[]; answered: Map<string, boolean>; pendingOffer: string | null; taps: Tap[] }>();
+  sets = new Map<string, { status: 'pending' | 'playing' | 'ended'; from: 'next' | 'repeat'; plan: PlanSnapshot; reqId: number; momentId: string | null; cum: number; trackIndex: number; shown: string[]; answered: Map<string, boolean>; pendingOffer: string | null; taps: Tap[] }>();
   moments: Array<MomentDetail & { learnRows: number }> = [];
   learned: Learned = { facets: [], resetAt: null };
   consent: { grantId: string | null } = { grantId: null };
@@ -103,7 +103,7 @@ export class FakeServer {
     const setId = this.id('set');
     const ack = { ok: true as const, setId };
     this.startAcks.set(p.reqId, ack);
-    this.sets.set(setId, { status: 'pending', plan, reqId: p.reqId, momentId: null, cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, taps });
+    this.sets.set(setId, { status: 'pending', from: p.from.kind, plan, reqId: p.reqId, momentId: null, cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, taps });
     // Progress and the result arrive on the v2 events, keyed by reqId.
     queueMicrotask(() => {
       this.push('playlist_building', { reqId: p.reqId, code: 'ASSEMBLING' });
@@ -130,9 +130,11 @@ export class FakeServer {
     s.status = 'playing';
     const momentId = this.id('m');
     s.momentId = momentId;
-    // compare-and-clear the one-shots (D-06): only what this set used is consumed
-    const consumed = { styles: this.nextPlan.oneShot.styles !== null, noLearn: this.nextPlan.oneShot.noLearn };
-    this.nextPlan = { ...this.nextPlan, planVersion: this.nextPlan.planVersion + 1, oneShot: { styles: null, noLearn: false } };
+    // compare-and-clear the one-shots (D-06): only what this set used is consumed; a repeat consumes nothing (S-01)
+    const consumed = s.from === 'next'
+      ? { styles: this.nextPlan.oneShot.styles !== null, noLearn: this.nextPlan.oneShot.noLearn }
+      : { styles: false, noLearn: false };
+    if (s.from === 'next') this.nextPlan = { ...this.nextPlan, planVersion: this.nextPlan.planVersion + 1, oneShot: { styles: null, noLearn: false } };
     this.moments.unshift({
       momentId, kind: 'set', createdAt: p.startedAt, endedAt: null, taps: s.taps, contextKey: null,
       plan: s.plan, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0,
@@ -276,6 +278,7 @@ export class FakeServer {
       this.learned = { facets: [], resetAt: new Date(0).toISOString() };
       return ok(null, 204);
     }
+    if (method === 'GET' && path === '/api/consent/status') return ok({ grantId: this.consent.grantId });
     if (method === 'POST' && path === '/api/consent') {
       this.consent.grantId = this.id('g');
       return ok({ grantId: this.consent.grantId }, 201);

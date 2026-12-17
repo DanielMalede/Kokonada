@@ -81,10 +81,15 @@ export class SetClient {
     this.timeoutMs = opts?.ackTimeoutMs ?? ACK_TIMEOUT_MS;
   }
 
-  async start(a: StartArgs): Promise<{ reqId: number; ack: Acked<'set_start'> }> {
+  /** Unique per user for 15 min across restarts (the server idempotency window): time-based, under 2^53. */
+  newReqId(): number {
     this.reqSeq += 1;
-    // Unique per user for 15 min across restarts (the server idempotency window): time-based, under 2^53.
-    const reqId = Date.now() * 1000 + (this.reqSeq % 1000);
+    return Date.now() * 1000 + (this.reqSeq % 1000);
+  }
+
+  /** `reqId` lets the caller bind the build to its state before the server's progress events can arrive. */
+  async start(a: StartArgs & { reqId?: number }): Promise<{ reqId: number; ack: Acked<'set_start'> }> {
+    const reqId = a.reqId ?? this.newReqId();
     const base = { v: 3 as const, reqId, contextKey: a.contextKey, lang: a.lang };
     const payload: ClientToServerV3['set_start'] = a.source.kind === 'next'
       ? { ...base, from: { kind: 'next', planVersion: a.planVersion }, taps: tapsToWire(a.taps) }

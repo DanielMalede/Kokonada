@@ -66,6 +66,7 @@ export const STRINGS = {
   'session.matchBody': { he: 'התאם לגוף', en: 'Match my body now', enStatus: 'drafted' },
   'toast.savedOnline': { he: 'הרגע נשמר בארכיון, בלי מוזיקה', en: 'Moment saved to the archive, without music' },
   'toast.savedOffline': { he: 'הרגע נשמר במכשיר ויעלה לארכיון כשהחיבור יחזור.', en: 'Moment saved on the device. It goes to the archive when the connection is back.' },
+  'toast.playingLast': { he: 'מנגנים את הסט האחרון', en: 'Playing your last set', enStatus: 'drafted' },
   'toast.afterSaved': { he: 'נשמר עם הרגע הזה.', en: 'Saved with this moment.' },
   'toast.afterCancelled': { he: 'הנקודה לא נשמרה.', en: "The point wasn't saved." },
 
