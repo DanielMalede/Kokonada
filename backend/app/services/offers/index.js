@@ -69,6 +69,11 @@ function getOfferEngine() {
   return engine;
 }
 
+/** Resolves when every setBus event handed to the engine has been processed (tests, shutdown). */
+function offerRuntimeIdle() {
+  return wired ? wired.idle() : Promise.resolve();
+}
+
 /** The engine if this process built one, else null (never builds it). */
 function peekOfferEngine() {
   return engine;
@@ -87,4 +92,4 @@ function shutdownOfferRuntime() {
   engine = null; wired = null; sweep = null; subscriber = null;
 }
 
-module.exports = { getOfferEngine, peekOfferEngine, useOfferEngine, shutdownOfferRuntime, currentGrantId, hrOffersEnabled, deliverLocal };
+module.exports = { getOfferEngine, peekOfferEngine, offerRuntimeIdle, useOfferEngine, shutdownOfferRuntime, currentGrantId, hrOffersEnabled, deliverLocal };
