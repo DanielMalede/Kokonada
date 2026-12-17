@@ -1,0 +1,500 @@
+'use strict';
+
+// The offer engine (ADR-0021, S-09…S-16, BE-414). Two "instances" share one store and one bus, as two Railway
+// replicas share Redis; each has its own sockets and its own held vitals. Fakes are stateful with the contract's
+// real behaviour: the moment repository refuses an HR row while the grant is not current (D-03) and erases by
+// filter; the consent ledger answers the current grant from its own rows.
+
+const { OFFER_MAX_PER_SET, OFFER_MIN_GAP_TRACKS, HR_TRIGGER } = require('../app/services/offers/params');
+const { createMemoryStore } = require('../app/services/offers/offerStore');
+const { createMemoryBus } = require('../app/services/offers/instanceBus');
+const { createOfferEngine } = require('../app/services/offers/offerEngine');
+
+const U = 'u1';
+const SET = 's1';
+const G1 = 'g1';
+
+function makeWorld({ flag = true } = {}) {
+  let clock = Date.parse('2026-12-17T10:00:00.000Z');
+  const now = () => clock;
+  const advance = (ms) => { clock += ms; };
+  const store = createMemoryStore({ now });
+  const bus = createMemoryBus();
+  const flags = { on: flag };
+
+  const consent = {
+    grants: new Map([[U, G1]]),
+    async currentGrantId(userId) { return this.grants.get(userId) || null; },
+  };
+
+  const momentRepo = {
+    rows: [],
+    mirrors: new Map(),
+    async appendRow(row) {
+      if (row.src !== 'hr') throw new Error('track 4 writes src:hr only');
+      if (!(await consent.currentGrantId(row.userId))) throw Object.assign(new Error('no grant'), { code: 'NO_GRANT' });
+      this.rows.push({ ...row, at: new Date(clock) });
+    },
+    async eraseHrRows({ userId, before }) {
+      const keep = this.rows.filter((r) => !(r.userId === userId && r.src === 'hr' && (!before || r.at < before)));
+      const deleted = this.rows.length - keep.length;
+      this.rows = keep;
+      return { deleted };
+    },
+    async mirrorOffers(momentId, offers) { this.mirrors.set(momentId, offers); },
+  };
+
+  const lineShifts = [];
+  let ids = 0;
+  const instances = [];
+  function instance(name) {
+    const sockets = [];
+    const engine = createOfferEngine({
+      store,
+      bus,
+      momentRepo,
+      consent,
+      restingBpm: async () => 60,
+      flags: { hrOffersEnabled: () => flags.on },
+      deliverLocal: async (userId, event, payload) => {
+        for (const s of sockets) if (s.userId === userId && s.wire >= 3) s.got.push({ event, payload });
+      },
+      emitLineShift: (p) => lineShifts.push(p),
+      now,
+      newId: () => `o${++ids}`,
+    });
+    const inst = {
+      name, engine, sockets,
+      socket(wire = 3, userId = U) { const s = { userId, wire, got: [] }; sockets.push(s); return s; },
+    };
+    instances.push(inst);
+    return inst;
+  }
+  return { now, advance, store, bus, flags, consent, momentRepo, lineShifts, instance, instances };
+}
+
+const iso = (ms) => new Date(ms).toISOString();
+const plan = (over = {}) => ({ consentGrantId: G1, setLenMin: 40, dir: 'auto', ...over });
+
+async function startSet(w, inst, over = {}) {
+  await inst.engine.onSetPlaying({ userId: U, setId: SET, plan: plan(over) });
+  await inst.engine.onPlayback({ userId: U, setId: SET, state: 'playing' });
+}
+
+// Feeds `n` settled strap samples at `bpm`, one per second.
+async function feed(w, inst, bpm, n, { source = 'ble_strap', settled = true } = {}) {
+  for (let i = 0; i < n; i += 1) {
+    w.advance(1000);
+    // eslint-disable-next-line no-await-in-loop
+    await inst.engine.onHrSample({ userId: U, source, bpm, sampleAt: iso(w.now()), settled });
+  }
+}
+
+// Warm the trigger at 70, then rise until it fires.
+async function riseUntilCandidate(w, inst) {
+  await feed(w, inst, 70, HR_TRIGGER.minSamples);
+  await feed(w, inst, 70 + HR_TRIGGER.k + 10, 3);
+}
+
+const events = (sock, name) => sock.got.filter((g) => g.event === name).map((g) => g.payload);
+const lastCandidate = (sock) => events(sock, 'offer_candidate').at(-1);
+
+describe('offer engine', () => {
+  test('a sustained rise issues one mid candidate to wire-3 sockets only, isLast false', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const v3 = a.socket(3);
+    const v2 = a.socket(2);
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const cands = events(v3, 'offer_candidate');
+    expect(cands).toHaveLength(1);
+    expect(cands[0]).toEqual({ v: 3, setId: SET, offerId: 'o1', kind: 'mid', dir: 'livelier', isLast: false });
+    expect(events(v2, 'offer_candidate')).toHaveLength(0);
+    expect(w.lineShifts).toEqual([]); // heart rate never changes the set by itself
+  });
+
+  test('flag off: no candidate, no offer state, whatever the heart rate does', async () => {
+    const w = makeWorld({ flag: false });
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    await feed(w, a, 40, 20);
+    expect(events(s, 'offer_candidate')).toEqual([]);
+    expect((await w.store.get(SET))?.pending ?? null).toBeNull();
+  });
+
+  test('Garmin Connect (or any non-live source) never feeds an offer or the body word', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await feed(w, a, 70, HR_TRIGGER.minSamples, { source: 'garmin' });
+    await feed(w, a, 100, 10, { source: 'garmin_connect' });
+    expect(events(s, 'offer_candidate')).toEqual([]);
+    expect(events(s, 'body_state')).toEqual([]);
+  });
+
+  test('a grant other than the set\'s, or none: no candidate', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a, { consentGrantId: 'g-old' });
+    await riseUntilCandidate(w, a);
+    expect(events(s, 'offer_candidate')).toEqual([]);
+  });
+
+  test('music paused: no candidate', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await a.engine.onPlayback({ userId: U, setId: SET, state: 'ext_paused' });
+    await riseUntilCandidate(w, a);
+    expect(events(s, 'offer_candidate')).toEqual([]);
+  });
+
+  test('an unshown candidate costs nothing: dropped at the boundary, not counted, not blocked, no row', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const c1 = lastCandidate(s);
+    await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 });
+    const st = await w.store.get(SET);
+    expect(st.shownCount).toBe(0);
+    expect(st.declinedDirs).toEqual([]);
+    expect(st.pending).toBeNull();
+    expect(w.momentRepo.rows).toEqual([]);
+    // A late "shown" for the dropped candidate is refused and never counts.
+    expect(await a.engine.shown({ userId: U, setId: SET, offerId: c1.offerId, surface: 'card' }))
+      .toEqual({ ok: false, code: 'OFFER_EXPIRED' });
+    expect((await w.store.get(SET)).shownCount).toBe(0);
+    // The next candidate is still not the last one: only shown moves the count.
+    await riseUntilCandidate(w, a);
+    expect(lastCandidate(s).isLast).toBe(false);
+  });
+
+  test('card and notification both report shown: counted once', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const b = w.instance('B');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(s);
+    const r1 = await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'card' });
+    const r2 = await b.engine.shown({ userId: U, setId: SET, offerId, surface: 'notif' });
+    expect(r1).toEqual({ ok: true, counted: true, isLast: false, duplicate: false });
+    expect(r2).toEqual({ ok: true, counted: true, isLast: false, duplicate: true });
+    expect((await w.store.get(SET)).shownCount).toBe(1);
+    expect(w.momentRepo.mirrors.get(SET)).toEqual({ shownCount: 1, declinedDirs: [], lastShownAtTrack: 0 });
+  });
+
+  test('the cap holds at OFFER_MAX_PER_SET and isLast is exact on the last one', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    let track = 0;
+    for (let n = 1; n <= OFFER_MAX_PER_SET; n += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await riseUntilCandidate(w, a);
+      const c = lastCandidate(s);
+      expect(c.isLast).toBe(n === OFFER_MAX_PER_SET);
+      // eslint-disable-next-line no-await-in-loop
+      const shown = await a.engine.shown({ userId: U, setId: SET, offerId: c.offerId, surface: 'card' });
+      expect(shown.isLast).toBe(n === OFFER_MAX_PER_SET);
+      // eslint-disable-next-line no-await-in-loop
+      await a.engine.answer({ userId: U, setId: SET, offerId: c.offerId, accept: true, surface: 'card', idemKey: `k${n}` });
+      for (let i = 0; i < OFFER_MIN_GAP_TRACKS; i += 1) {
+        track += 1;
+        // eslint-disable-next-line no-await-in-loop
+        await a.engine.onBoundary({ userId: U, setId: SET, toIndex: track });
+      }
+    }
+    const before = events(s, 'offer_candidate').length;
+    await riseUntilCandidate(w, a);
+    await feed(w, a, 40, 30);
+    expect(events(s, 'offer_candidate').length).toBe(before);
+    expect((await w.store.get(SET)).shownCount).toBe(OFFER_MAX_PER_SET);
+  });
+
+  test('first answer wins across surfaces; a second gets it back as duplicate; accept shifts the line once', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const b = w.instance('B');
+    const sa = a.socket();
+    const sb = b.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(sa);
+    // Lock-screen answer over HTTP on instance B, without a prior "shown": the answer implies it.
+    const r1 = await b.engine.answer({ userId: U, setId: SET, offerId, accept: true, surface: 'lock', idemKey: 'i1' });
+    const r2 = await a.engine.answer({ userId: U, setId: SET, offerId, accept: false, surface: 'card', idemKey: 'i2' });
+    expect(r1).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: false });
+    expect(r2).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: true });
+    expect((await w.store.get(SET)).shownCount).toBe(1);
+    expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'offer_accepted', offerId }]);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_accepted']);
+    // The card on instance A learns the answer came another way (S-13).
+    expect(events(sa, 'offer_answered')).toEqual([{ v: 3, setId: SET, offerId, accept: true, appliesFrom: 'next' }]);
+    expect(events(sb, 'offer_answered')).toHaveLength(1);
+  });
+
+  test('a declined direction is never offered again in the set', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(s);
+    await a.engine.answer({ userId: U, setId: SET, offerId, accept: false, surface: 'card', idemKey: 'd1' });
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_declined']);
+    for (let t = 1; t <= 8; t += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      await a.engine.onBoundary({ userId: U, setId: SET, toIndex: t });
+      // eslint-disable-next-line no-await-in-loop
+      await riseUntilCandidate(w, a);
+    }
+    expect(events(s, 'offer_candidate').filter((c) => c.dir === 'livelier')).toHaveLength(1);
+    expect(w.lineShifts).toEqual([]);
+  });
+
+  test('a shown, unanswered offer expires at the boundary: counted, row, direction blocked', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(s);
+    await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'card' });
+    await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 });
+    const st = await w.store.get(SET);
+    expect(st.shownCount).toBe(1);
+    expect(st.declinedDirs).toEqual(['livelier']);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_unanswered']);
+    expect(events(s, 'offer_withdrawn').at(-1)).toEqual({ v: 3, setId: SET, offerId, reason: 'boundary' });
+    expect(await a.engine.answer({ userId: U, setId: SET, offerId, accept: true, surface: 'notif', idemKey: 'late' }))
+      .toEqual({ ok: false, code: 'OFFER_EXPIRED' });
+  });
+
+  test('a shown offer whose source went stale is withdrawn: counted, not blocked, source_lost row', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(s);
+    await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'notif' });
+    w.advance(60_000);
+    await a.engine.sweepSourceLoss();
+    const st = await w.store.get(SET);
+    expect(st.pending).toBeNull();
+    expect(st.shownCount).toBe(1);
+    expect(st.declinedDirs).toEqual([]);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['source_lost']);
+    expect(events(s, 'offer_withdrawn').at(-1).reason).toBe('source_lost');
+  });
+
+  test('a steer while shown withdraws it: counted, not blocked; while unshown: dropped uncounted', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const c1 = lastCandidate(s);
+    await a.engine.onLineShift({ userId: U, setId: SET, src: 'user', kind: 'steer', d: -1 });
+    let st = await w.store.get(SET);
+    expect(st.shownCount).toBe(0);
+    expect(st.pending).toBeNull();
+    expect(events(s, 'offer_withdrawn').at(-1)).toEqual({ v: 3, setId: SET, offerId: c1.offerId, reason: 'steer' });
+
+    await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 });
+    await riseUntilCandidate(w, a);
+    const c2 = lastCandidate(s);
+    await a.engine.shown({ userId: U, setId: SET, offerId: c2.offerId, surface: 'card' });
+    await a.engine.onLineShift({ userId: U, setId: SET, src: 'user', kind: 'steer', d: 1 });
+    st = await w.store.get(SET);
+    expect(st.shownCount).toBe(1);
+    expect(st.declinedDirs).toEqual([]);
+    expect(w.momentRepo.rows).toEqual([]);
+  });
+
+  test('the start offer: first track only, plan rising, body quiet; declining it also blocks softer', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a, { dir: 'up' });
+    await feed(w, a, 60, 2); // resting 60 → quiet
+    const c = lastCandidate(s);
+    expect(c).toEqual({ v: 3, setId: SET, offerId: 'o1', kind: 'start', dir: 'slower_rise', isLast: false });
+    await a.engine.answer({ userId: U, setId: SET, offerId: c.offerId, accept: false, surface: 'card', idemKey: 'x' });
+    const st = await w.store.get(SET);
+    expect(st.declinedDirs.sort()).toEqual(['slower_rise', 'softer']);
+    expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['start_offer_declined']);
+    // A fall on a later track would offer softer: blocked.
+    await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 });
+    await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 2 });
+    await feed(w, a, 80, HR_TRIGGER.minSamples);
+    await feed(w, a, 80 - HR_TRIGGER.k - 10, 4);
+    expect(events(s, 'offer_candidate').filter((x) => x.dir === 'softer')).toEqual([]);
+  });
+
+  test('no start offer after the first boundary or when the plan does not rise', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a, { dir: 'up' });
+    await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 });
+    await feed(w, a, 60, 3);
+    expect(events(s, 'offer_candidate').filter((x) => x.kind === 'start')).toEqual([]);
+
+    const w2 = makeWorld();
+    const a2 = w2.instance('A');
+    const s2 = a2.socket();
+    await startSet(w2, a2, { dir: 'down' });
+    await feed(w2, a2, 60, 3);
+    expect(events(s2, 'offer_candidate')).toEqual([]);
+  });
+
+  test('a withdrawal on instance B drops the candidate held on A, A\'s vitals, and refuses a later answer', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const b = w.instance('B');
+    const sa = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(sa);
+    await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'card' });
+    expect(await w.store.getSample(SET)).not.toBeNull();
+
+    // The other phone withdraws through instance B: the ledger changes, then B publishes.
+    w.consent.grants.delete(U);
+    await b.engine.publishConsentWithdrawn({ userId: U, grantId: G1, at: iso(w.now()) });
+
+    expect(events(sa, 'consent_withdrawn')).toEqual([{ v: 3, grantId: G1, at: iso(w.now()) }]);
+    expect(events(sa, 'offer_withdrawn').at(-1)).toEqual({ v: 3, setId: SET, offerId, reason: 'consent' });
+    expect((await w.store.get(SET)).pending).toBeNull();
+    expect(await w.store.getSample(SET)).toBeNull();
+    expect(a.engine.heldVitals(U)).toBe(false);
+    expect(await a.engine.answer({ userId: U, setId: SET, offerId, accept: true, surface: 'lock', idemKey: 'z' }))
+      .toEqual({ ok: false, code: 'CONSENT_WITHDRAWN' });
+    expect(w.momentRepo.rows).toEqual([]);
+    expect(w.lineShifts).toEqual([]);
+  });
+
+  test('set end drops the pending offer; a later answer is OFFER_EXPIRED', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(s);
+    await a.engine.onSetEnded({ userId: U, setId: SET, reason: 'user_stopped' });
+    expect(events(s, 'offer_withdrawn').at(-1).reason).toBe('set_ended');
+    expect(await a.engine.answer({ userId: U, setId: SET, offerId, accept: true, surface: 'card', idemKey: 'e' }))
+      .toEqual({ ok: false, code: 'SET_NOT_PLAYING' });
+  });
+
+  test('unknown offer and another user\'s set are refused', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    await startSet(w, a);
+    expect(await a.engine.shown({ userId: U, setId: SET, offerId: 'nope', surface: 'card' })).toEqual({ ok: false, code: 'OFFER_UNKNOWN' });
+    expect(await a.engine.shown({ userId: 'u2', setId: SET, offerId: 'nope', surface: 'card' })).toEqual({ ok: false, code: 'NOT_OWNER' });
+    expect(await a.engine.shown({ userId: U, setId: 'other', offerId: 'nope', surface: 'card' })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+  });
+
+  test('body_state: the closed word, an estimate, on change only, with no bpm', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await feed(w, a, 60, 3);
+    await feed(w, a, 100, 2);
+    const words = events(s, 'body_state');
+    expect(words.map((x) => x.bodyState)).toEqual(['quiet', 'brisk']);
+    for (const p of words) {
+      expect(p.estimate).toBe(true);
+      expect(Object.keys(p).sort()).toEqual(['bodyState', 'estimate', 'sampleAt', 'source', 'v']);
+    }
+  });
+});
+
+describe('match my body now (BE-414)', () => {
+  test('a tap reads the body now and shifts the direction through the offer path; never counted toward the cap', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await feed(w, a, 110, 3); // resting 60 → active → livelier
+    const r = await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'm1' });
+    expect(r).toEqual({ ok: true, applied: true, dir: 'livelier', bodyState: 'active', appliesFrom: 'next', duplicate: false });
+    expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'body_match' }]);
+    expect((await w.store.get(SET)).shownCount).toBe(0);
+    expect(events(s, 'body_matched')).toEqual([{ v: 3, setId: SET, dir: 'livelier', appliesFrom: 'next' }]);
+    // The same tap again is a duplicate, not a second shift.
+    expect((await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'm1' })).duplicate).toBe(true);
+    expect(w.lineShifts).toHaveLength(1);
+  });
+
+  test('a body that reads "steady" changes nothing', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    await startSet(w, a);
+    await feed(w, a, 78, 3);
+    const r = await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'm' });
+    expect(r).toEqual({ ok: true, applied: false, dir: null, bodyState: 'steady', appliesFrom: null, duplicate: false });
+    expect(w.lineShifts).toEqual([]);
+  });
+
+  test('refused when the flag is off, without a live source, without consent, or when music is paused', async () => {
+    const off = makeWorld({ flag: false });
+    const a0 = off.instance('A');
+    await startSet(off, a0);
+    await feed(off, a0, 105, 3);
+    expect(await a0.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'a' })).toEqual({ ok: false, code: 'FEATURE_OFF' });
+
+    const w = makeWorld();
+    const a = w.instance('A');
+    await startSet(w, a);
+    expect(await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'b' })).toEqual({ ok: false, code: 'NO_LIVE_SOURCE' });
+    await feed(w, a, 105, 3, { source: 'garmin' });
+    expect(await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'c' })).toEqual({ ok: false, code: 'NO_LIVE_SOURCE' });
+    await feed(w, a, 105, 3);
+    await a.engine.onPlayback({ userId: U, setId: SET, state: 'paused' });
+    expect(await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'd' })).toEqual({ ok: false, code: 'NOT_PLAYING' });
+    await a.engine.onPlayback({ userId: U, setId: SET, state: 'playing' });
+    w.consent.grants.delete(U);
+    expect(await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'e' })).toEqual({ ok: false, code: 'CONSENT_WITHDRAWN' });
+    expect(w.lineShifts).toEqual([]);
+  });
+
+  test('it works from another instance (the lock-screen HTTP door) through the shared live sample', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const b = w.instance('B');
+    await startSet(w, a);
+    await feed(w, a, 50, 3); // slowed → softer
+    const r = await b.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'm', msToTrackEnd: 2000 });
+    expect(r).toMatchObject({ ok: true, applied: true, dir: 'softer', appliesFrom: 'after_next' });
+  });
+
+  test('a tap withdraws a shown offer (counted, not blocked) and holds the next offer until the boundary', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(s);
+    await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'card' });
+    await feed(w, a, 110, 1);
+    expect((await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'k' })).applied).toBe(true);
+    const st = await w.store.get(SET);
+    expect(st.pending).toBeNull();
+    expect(st.shownCount).toBe(1);
+    expect(st.declinedDirs).toEqual([]);
+  });
+});

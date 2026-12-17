@@ -37,9 +37,23 @@ const START_OFFER_BODY_STATES = Object.freeze(['quiet', 'slowed']);
 const OFFER_STATE_EXTRA_S = 2 * 3600;
 const DEFAULT_SET_LEN_MIN = 60;
 
-// "Match my body now" (BE-414): the bpm difference from the reference below which the body reads "as the set
-// is" and the tap changes nothing.
-const BODY_MATCH_DEADBAND_BPM = HR_TRIGGER.k * 2;
+// "Match my body now" (BE-414): the direction a user's tap moves the set to, from the body word at that moment.
+// The music follows the body; "steady" changes nothing. Placeholder with TRIGGER_DIR (OPEN-T4-1).
+const BODY_MATCH_DIR = Object.freeze({ quiet: 'softer', slowed: 'softer', steady: null, brisk: 'livelier', active: 'livelier' });
+// The MomentRow kind a "match my body now" shift is recorded under. wire.js (track 3, frozen) has no
+// `body_match` kind yet; until a contract bump adds it, the row reads as an accepted HR change (addendum A-T4-2).
+const BODY_MATCH_ROW_KIND = 'offer_accepted';
+
+// How long the sample path may reuse a read of the current grant (ms). Answers and taps always read it fresh;
+// a withdrawal clears it on every instance at once (kokonada:consent).
+const GRANT_CACHE_MS = 5000;
+
+// P-06 is track 3's (services/set/params.js LATE_CHANGE_CUTOFF_S); this is the contract value, used until it is
+// injected.
+const LATE_CHANGE_CUTOFF_S_FALLBACK = 15;
+
+// Idempotency keys kept per set (answers and body-match taps).
+const MAX_IDEM_KEYS = 32;
 
 // The server-side source-loss sweep on this instance (seconds). A server timer is allowed (socket.md rule 4 is
 // about phone timers): it only withdraws a shown offer whose source went stale; it never issues one.
@@ -59,6 +73,10 @@ module.exports = Object.freeze({
   START_OFFER_BODY_STATES,
   OFFER_STATE_EXTRA_S,
   DEFAULT_SET_LEN_MIN,
-  BODY_MATCH_DEADBAND_BPM,
+  BODY_MATCH_DIR,
+  BODY_MATCH_ROW_KIND,
+  GRANT_CACHE_MS,
+  LATE_CHANGE_CUTOFF_S_FALLBACK,
+  MAX_IDEM_KEYS,
   SOURCE_SWEEP_S,
 });
