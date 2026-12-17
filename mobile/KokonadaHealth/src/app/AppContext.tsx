@@ -1,6 +1,6 @@
 // The v3 store and the UI context for the screens. Screens select primitives or stable references only
 // (zustand v5 re-renders on every new object a selector returns).
-import React, { createContext, useCallback, useContext } from 'react';
+import React, { createContext, useCallback, useContext, useMemo } from 'react';
 import { useStore } from 'zustand';
 import type { AppState, AppStore } from '../state/v3/appStore';
 import { UiProvider } from './ui/primitives';
@@ -28,9 +28,14 @@ export function useApp<T>(sel: (s: AppState) => T): T {
   return useStore(useAppStore(), sel);
 }
 
-/** The actions, which never change identity. */
+/**
+ * The actions. getState() is a new object after every change, so returning it would re-run every effect that
+ * depends on it (an effect that loads would loop); the action functions are stable closures over the store, so
+ * the first state object serves them all. Read data with useApp, never from this object.
+ */
 export function useActions(): AppState {
-  return useAppStore().getState();
+  const store = useAppStore();
+  return useMemo(() => store.getState(), [store]);
 }
 
 export function useT() {
