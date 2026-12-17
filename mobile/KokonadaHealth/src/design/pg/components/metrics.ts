@@ -8,3 +8,5 @@ export const PILL = PEBBLE.radius.pill;
 export const HIT_DP = PEBBLE.layout.touchTargetMin;
 export const CTA_MIN_HEIGHT_DP = PEBBLE.layout.cta.minHeightDp;
 export const WEIGHT_STRONG = PEBBLE.typography.extra.weight600;
+/** A square corner: the sheet's bottom edge, or its top when it fills the screen. */
+export const SQUARE_CORNER = 0;

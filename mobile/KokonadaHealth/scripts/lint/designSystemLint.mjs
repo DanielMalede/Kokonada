@@ -43,14 +43,15 @@ const rel = (abs) => toPosix(abs, APP_ROOT);
 function declaredPolicy() {
   const designSystem = require('../../eslint.design-system');
   const enforced = {};
+  const scoped = designSystem.scopedRules || {};
   for (const override of designSystem.overrides || []) {
     for (const [rule, severity] of Object.entries(override.rules || {})) {
-      if (!rule.startsWith(RULE_PREFIX)) { continue; }
+      if (!rule.startsWith(RULE_PREFIX) || rule in scoped) { continue; }
       if (severity === 'off') { (enforced[rule] = enforced[rule] || []).push(...override.files); }
       else if (!enforced[rule]) { enforced[rule] = []; }
     }
   }
-  return enforced;
+  return { enforced, scoped };
 }
 
 function readBaseline() {
@@ -161,9 +162,11 @@ function reportIntegrity({ fatals, unjustified, configComments, unlinted, foreig
   return bad;
 }
 
+const policy = declaredPolicy();
 const found = await collectFindings(new ESLint({ cwd: APP_ROOT }), APP_ROOT, {
   rulePrefix: RULE_PREFIX,
-  enforced: declaredPolicy(),
+  enforced: policy.enforced,
+  scoped: policy.scoped,
 });
 const updating = process.argv.includes('--update');
 

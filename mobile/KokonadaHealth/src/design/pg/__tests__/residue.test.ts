@@ -5,10 +5,10 @@
 // importing the old layer fails here, and so does a file that stopped but is still listed (so the list is kept true).
 import fs from 'node:fs';
 import path from 'node:path';
+import { RESIDUE_BASELINE } from './residue.baseline';
 
 const APP = path.resolve(__dirname, '../../../..');
 const SRC = path.join(APP, 'src');
-const BASELINE = path.join(__dirname, 'residue.baseline.json');
 
 // matched against an import specifier ('../../design/tokens') or a repo-relative path (src/design/tokens.ts)
 const OLD_LAYER = /design\/(tokens|theme|emotionAccent|auroraSurfaces|accentInk|contrast|system|components)(\/|\.|$)|design\/v2\/(tokens|components|field|clock|motion|preview|typeface\/TypefaceProvider)|direction\.abyss|design-tokens\/(base|direction)/;
@@ -66,7 +66,7 @@ describe('T-25 the new layer never reaches the old one', () => {
 describe('T-25 the old consumers shrink and never grow', () => {
   const outside = files(SRC).filter((f) => !rel(f).startsWith('src/design/'));
   const current = outside.filter((f) => importsOf(f).some((i) => OLD_LAYER.test(i))).map(rel).sort();
-  const baseline = JSON.parse(fs.readFileSync(BASELINE, 'utf8')) as { files: string[] };
+  const baseline = { files: RESIDUE_BASELINE };
 
   it('no file outside src/design starts importing the old layer', () => {
     expect(current.filter((f) => !baseline.files.includes(f))).toEqual([]);

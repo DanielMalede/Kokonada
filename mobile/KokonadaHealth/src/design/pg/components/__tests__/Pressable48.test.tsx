@@ -37,6 +37,7 @@ describe('T-06 Pressable48', () => {
   });
 
   it('refuses hitSlop: it is not a way to reach 48', () => {
+    // eslint-disable-next-line kokonada/no-hit-slop -- feeds the component the prop it must refuse
     const bad = { hitSlop: 8 } as unknown as object;
     expect(() => mount(<Pressable48 onPress={() => undefined} accessibilityLabel="x" {...bad}><Text>x</Text></Pressable48>)).toThrow(/hitSlop/);
   });

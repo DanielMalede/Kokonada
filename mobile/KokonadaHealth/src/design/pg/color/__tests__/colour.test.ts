@@ -18,12 +18,15 @@ describe('hexToRgb255 / srgb01', () => {
 
 describe('rgbaString', () => {
   it('writes alpha 1 when the colour has none', () => {
+    // eslint-disable-next-line kokonada/no-color-literals -- expected output of the converter under test
     expect(rgbaString({ hex: PEBBLE.constant.white.hex })).toBe('rgba(255, 255, 255, 1)');
   });
   it('keeps the alpha the token carries', () => {
+    // eslint-disable-next-line kokonada/no-color-literals -- expected output of the converter under test
     expect(rgbaString(PEBBLE.themes.night.hairline)).toBe('rgba(255, 255, 255, 0.12)');
   });
   it('an alpha override wins (a pressed or disabled state)', () => {
+    // eslint-disable-next-line kokonada/no-color-literals -- expected output of the converter under test
     expect(rgbaString(PEBBLE.themes.night.hairline, 0.5)).toBe('rgba(255, 255, 255, 0.5)');
   });
 });

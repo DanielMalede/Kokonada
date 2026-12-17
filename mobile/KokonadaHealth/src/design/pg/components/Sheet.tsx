@@ -8,6 +8,7 @@ import { rgbaString } from '../color/colour';
 import { GlassPanel } from '../glass/GlassPanel';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
+import { SQUARE_CORNER } from './metrics';
 import { PGText } from './PGText';
 
 const S = PEBBLE.components.sheet;
@@ -80,8 +81,8 @@ export function Sheet({ visible, onClose, title, actionBar, fullScreenOnSmall = 
           testID={`${testID}.panel`}
           style={[
             styles.panel,
-            { borderTopLeftRadius: PEBBLE.radius.sheetTop, borderTopRightRadius: PEBBLE.radius.sheetTop, borderBottomLeftRadius: 0, borderBottomRightRadius: 0, maxHeight: window.height * MAX_FRACTION, direction: env.direction },
-            full ? { height: window.height, maxHeight: window.height, borderTopLeftRadius: 0, borderTopRightRadius: 0 } : null,
+            { borderTopLeftRadius: PEBBLE.radius.sheetTop, borderTopRightRadius: PEBBLE.radius.sheetTop, borderBottomLeftRadius: SQUARE_CORNER, borderBottomRightRadius: SQUARE_CORNER, maxHeight: window.height * MAX_FRACTION, direction: env.direction },
+            full ? { height: window.height, maxHeight: window.height, borderTopLeftRadius: SQUARE_CORNER, borderTopRightRadius: SQUARE_CORNER } : null,
           ]}
         >
           <View {...responder.panHandlers} testID={`${testID}.dragArea`} style={styles.dragArea} accessible={false}>

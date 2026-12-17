@@ -23,6 +23,7 @@ export function srgb01(c: Colour): Srgb {
 /** The rgba() string React Native and Skia read. `alpha` overrides the token's own. */
 export function rgbaString(c: Colour, alpha?: number): string {
   const [r, g, b] = hexToRgb255(c.hex);
+  // eslint-disable-next-line kokonada/no-color-literals -- the one converter between a token's hex and the rgba()/hex string React Native reads; it builds the value, it is not a colour of its own
   return `rgba(${r}, ${g}, ${b}, ${alpha ?? c.alpha ?? 1})`;
 }
 
@@ -41,5 +42,6 @@ export function contrastOn(fg: Colour, bg: Colour): number {
 
 /** Lowercase #rrggbb of an sRGB triple in 0..1, clamped. */
 export function srgbToHex(rgb: Srgb): string {
+  // eslint-disable-next-line kokonada/no-color-literals -- the one converter between a token's hex and the rgba()/hex string React Native reads; it builds the value, it is not a colour of its own
   return `#${rgb.map((v) => Math.round(255 * Math.min(1, Math.max(0, v))).toString(16).padStart(2, '0')).join('')}`;
 }

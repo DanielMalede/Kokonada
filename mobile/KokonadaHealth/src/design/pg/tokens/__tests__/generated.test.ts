@@ -28,6 +28,16 @@ describe('T-24 freshness: the generated module is built from the current JSON', 
   });
 });
 
+describe('the lint gate on the generated module', () => {
+  // The contract carries the key "hitSlop" ("not accepted as the way to reach 48") as DATA. The module is exempt from the
+  // colour and scale rules by config, but not from no-hit-slop (a scoped rule): the one place the word may appear is
+  // a file-level disable with its written reason, emitted by the generator so a regeneration keeps it.
+  it('opens with a justified file-level disable for kokonada/no-hit-slop', () => {
+    const file = fs.readFileSync(path.join(__dirname, '../pebble.generated.ts'), 'utf8');
+    expect(file).toMatch(/^\/\* eslint-disable kokonada\/no-hit-slop -- .{20,} \*\//m);
+  });
+});
+
 describe('the generated module is plain values', () => {
   const walk = (node: unknown, visit: (key: string, value: unknown, at: string) => void, at = ''): void => {
     if (node && typeof node === 'object') {

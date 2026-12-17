@@ -63,5 +63,6 @@ function compositeHex(top: { hex: string; alpha?: number }, under: { hex: string
   const a = top.alpha ?? 1;
   const t = ch(top.hex);
   const u = ch(under.hex);
+  // eslint-disable-next-line kokonada/no-color-literals -- the test's own reference blend, written independently of the code under test
   return `#${t.map((v, i) => Math.round(v * a + u[i] * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
 }

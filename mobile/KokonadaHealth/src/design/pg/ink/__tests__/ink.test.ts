@@ -38,6 +38,7 @@ describe('the ink model', () => {
   it('wears the palette it is given, and only that', () => {
     const palette = moodPalette(0.75, 0.25, 1, 'night');
     const blobs = inkBlobs({ palette, theme: 'night', ...SIZE, tMs: 0, frozen: true });
+    // eslint-disable-next-line kokonada/no-color-literals -- asserts the output format of the colour string, not a colour
     for (const b of blobs) expect(b.color).toContain('rgba(');
     expect(blobs.map((b) => b.hex)).toEqual([palette.p, palette.s, palette.a]);
   });
@@ -86,5 +87,6 @@ function compositeHex(top: Colour, under: Colour): string {
   const a = top.alpha ?? 1;
   const t = ch(top.hex);
   const u = ch(under.hex);
+  // eslint-disable-next-line kokonada/no-color-literals -- the test's own reference blend, written independently of the code under test
   return `#${t.map((v, i) => Math.round(v * a + u[i] * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
 }
