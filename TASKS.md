@@ -98,6 +98,26 @@ _(put anything you are unsure about here rather than losing it)_
   - where: `docs/store/play-health-connect-declaration.md:22-24,38` · src: compliance audit of 2026-12-17 at `78ff89e`; round-20 compliance finding 4 · added: 2026-12-17
 - [ ] `OPS-712` `P1` **Record as DEC entries (from DEC-219) the rulings the build relies on that have no number: email/password accounts, one active phone, notifications before launch, app lock, 90-day learning for ages 16–17, no parent step, and "match my body now" (`BE-414`); each needs the owner's own words.** Until then the tracks build them behind disabled flags. `#build-plan`
   - where: `docs/contracts/README.md` OPEN-18 · src: Phase 0 contracts, 2026-12-17 · added: 2026-12-17
+- [ ] `UI-700` `P1` **Adopt the `src/design/pg` components in the screens; remove each `src/__contracts__/deadList.ts` entry citing this row as its first production caller lands, and shrink `residueBaseline.ts` (T-25) as each screen leaves the Abyss/Aurora layer.** `#build-plan`
+  - where: `mobile/KokonadaHealth/src/design/pg/**` · `mobile/KokonadaHealth/src/__contracts__/deadList.ts` · src: track 1 report, 2026-12-17 · added: 2026-12-17
+- [ ] `UI-701` `P2` **The Android splash colour is still Abyss `#060B11`, pinned by `scripts/brand/__tests__/bootsplash.test.ts`; OPEN-7 recommends `#F3F6FA` for Pebble & Glass.** Needs the designer's ruling. `#build-plan`
+  - where: `mobile/KokonadaHealth/scripts/brand/` · `docs/contracts/README.md` OPEN-7 · src: track 1 report, 2026-12-17 · added: 2026-12-17
+- [ ] `UI-702` `P1` **Glass blur, saturate and the pebble drawing (`InkCanvas`, `GlassPanel`) are proved only by headless Skia tests; capture them on an emulator with a manifest naming the AVD, API level and GPU renderer.** `#build-plan`
+  - where: `mobile/KokonadaHealth/src/design/pg/` · src: track 1 report, 2026-12-17 · added: 2026-12-17
+- [ ] `MB-400` `P3` **`react-native-haptic-feedback` is unused since the no-vibration shim (T-07) but stays in `package.json` and is mocked in `jest.setup.js`; remove both.** `#build-plan`
+  - where: `mobile/KokonadaHealth/package.json` · `mobile/KokonadaHealth/jest.setup.js` · src: track 1 report, 2026-12-17 · added: 2026-12-17
+- [ ] `BE-415` `P2` **Deleting a moment while its set plays stops the set but sends no `set_ended`: the closed reason list has no fitting value; add `moment_deleted` to the wire vocabulary and the socket contract.** `#build-plan`
+  - where: `backend/app/contracts/wire.js` · `docs/contracts/socket.md` · src: track 3 report, 2026-12-17 · added: 2026-12-17
+- [ ] `BE-416` `P2` **Time-of-day learning uses the server's time zone; the contract carries no client time zone. Add one to `set_start` and the moment, and learn by the phone's local hour.** `#build-plan`
+  - where: `backend/app/services/learning/facets.js` · `docs/contracts/socket.md` · src: track 3 report, 2026-12-17 · added: 2026-12-17
+- [ ] `BE-417` `P2` **"Softer / livelier" does not yet change tracks already queued on Spotify; needs the playlist endpoint from #371.** `#build-plan`
+  - where: `backend/app/services/set/setEngine.js` · src: track 3 report, 2026-12-17 · added: 2026-12-17
+- [ ] `DAN-164` `P1` **Owner (b), at deploy: the new collections' indexes and TTLs (`moments`, `momentrows` HR-only TTL, `momenttracks`, `learningrows`, `nextplans`) and the retention constants LEARN_RETENTION_DAYS_ADULT 365, LEARN_RETENTION_DAYS_MINOR 90, HR_ROW_RETENTION_DAYS 30 (now in `services/set/params.js`, to move to `config/retention.js`); old notes in `PlaylistSession.contextPrompt` stay until an approved purge plan (OPEN-22).** `#build-plan`
+  - where: `backend/app/models/{Moment,MomentRow,MomentTracks,LearningRow,NextPlan}.js` · `backend/app/services/set/params.js` · src: track 3 report, 2026-12-17 · added: 2026-12-17
+- [ ] `OPS-713` `P2` **`coord.js rescope` pushes the branch to origin as a side effect; a rescope mid-task publishes unreviewed commits. Document it or make the push explicit.** `#build-plan`
+  - where: `scripts/coord/coord.js` · src: track 3 report, 2026-12-17 · added: 2026-12-17
+- [ ] `OPS-714` `P3` **`coord.e2e` hangs in the full backend suite on the owner's Windows machine, on main as well; every full run excludes it.** `#build-plan`
+  - where: `backend/tests/coord.e2e*.test.js` · src: build-plan seams run, 2026-12-17 · added: 2026-12-17
 
 - [ ] `MB-045` `P3` **Possible boot race: if `startApp` runs past the 8 s splash deadline, the route drops to SignIn while bootstrap carries on; a late `/me` success plus a manual sign-in can then run both `bootstrapApp` and `onSignedIn` — two live-HR streams (until the single-session health lane lands) and two cold-persistence writers.** `#verify` — the code path exists; the timing was not reproduced.
   - where: `mobile/KokonadaHealth/src/navigation/AppFlow.tsx:30,51-53` · `prodBootstrap.ts:54-79,90-104` · src: mobile sweep 2026-09-24 ("noted, not filed") · added: 2026-09-24
