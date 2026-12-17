@@ -459,6 +459,24 @@ function createOfferEngine({
   }
 
   /** True while this process holds any heart-rate state for the user (test and audit seam). */
+  // H-26: the body block /api/pulse/state serves. The freshest live sample this instance holds or the playing
+  // set's shared one (another replica may hold the strap's socket); no current grant or no fresh sample is a
+  // null word. Never a number, never a state.
+  async function bodyNow(userId) {
+    const k = String(userId);
+    let sample = local.get(k)?.sample ?? null;
+    let contextKey = null;
+    const setId = await store.getUserSet(k);
+    if (setId) {
+      contextKey = (await store.get(setId))?.contextKey ?? null;
+      const shared = await store.getSample(setId);
+      if (shared && (!sample || Date.parse(shared.sampleAt) > Date.parse(sample.sampleAt))) sample = shared;
+    }
+    const grantCurrent = !!(await freshGrant(k));
+    const restingBpmNow = sample ? await restingOf(localOf(k), k) : null;
+    return bodyStatePayload({ sample, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() });
+  }
+
   function heldVitals(userId) {
     const loc = local.get(String(userId));
     return !!loc && (loc.sample !== null || loc.trig.win.length > 0);
@@ -469,7 +487,7 @@ function createOfferEngine({
 
   return {
     onSetPlaying, onPlayback, onHrSample, onBoundary, onLineShift, onSetEnded,
-    shown, answer, matchBodyNow, sweepSourceLoss, publishConsentWithdrawn, heldVitals,
+    shown, answer, matchBodyNow, sweepSourceLoss, publishConsentWithdrawn, heldVitals, bodyNow,
   };
 }
 

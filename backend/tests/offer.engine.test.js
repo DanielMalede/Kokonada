@@ -511,3 +511,35 @@ describe('match my body now (BE-414)', () => {
     expect(st.declinedDirs).toEqual([]);
   });
 });
+
+describe('the body block for /api/pulse/state (H-26)', () => {
+  test('a live sample held on ANOTHER instance during a playing set gives the word here', async () => {
+    const w = makeWorld();
+    const a = w.instance('a');
+    const b = w.instance('b');
+    await startSet(w, a);
+    await feed(w, a, 62, 3);
+    const body = await b.engine.bodyNow(U);
+    expect(body).toEqual({ v: 3, bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: expect.any(String) });
+  });
+
+  test('no grant: no word, even with a sample held', async () => {
+    const w = makeWorld();
+    const a = w.instance('a');
+    await startSet(w, a);
+    await feed(w, a, 62, 3);
+    w.consent.grants.delete(U);
+    w.advance(6000); // past the grant cache
+    expect((await a.engine.bodyNow(U)).bodyState).toBeNull();
+  });
+
+  test('a stale sample gives no word; nothing at all gives a null block', async () => {
+    const w = makeWorld();
+    const a = w.instance('a');
+    await startSet(w, a);
+    await feed(w, a, 62, 3);
+    w.advance(60_000);
+    expect((await a.engine.bodyNow(U)).bodyState).toBeNull();
+    expect(await w.instance('c').engine.bodyNow('nobody')).toEqual({ v: 3, bodyState: null, estimate: true, source: null, sampleAt: null });
+  });
+});

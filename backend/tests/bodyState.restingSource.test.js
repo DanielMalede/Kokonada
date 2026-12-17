@@ -10,7 +10,7 @@ process.env.NODE_ENV = 'test';
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 const VitalSample = require('../app/models/VitalSample');
-const { restingBpmFor, RESTING_LOOKBACK_DAYS } = require('../app/services/offers/restingHr');
+const { restingBpmFor, restingHrDisplay, RESTING_LOOKBACK_DAYS } = require('../app/services/offers/restingHr');
 
 jest.setTimeout(120000);
 
@@ -55,4 +55,26 @@ test('another user\'s value is never read', async () => {
   const u = uid();
   await vital(uid(), 'health_connect', 70, daysAgo(1));
   expect(await restingBpmFor(u, { now: NOW })).toBeNull();
+});
+
+describe('the resting tile (H-26 restingHr): display only, Garmin Connect named as its source', () => {
+  test('the newest of Health Connect and Garmin, with its source on the wire vocabulary', async () => {
+    const u = uid();
+    await vital(u, 'health_connect', 58, daysAgo(3));
+    await vital(u, 'garmin', 49, daysAgo(1));
+    expect(await restingHrDisplay(u, { now: NOW })).toEqual({ bpm: 49, source: 'garmin_connect', at: daysAgo(1).toISOString() });
+  });
+
+  test('Health Connect alone', async () => {
+    const u = uid();
+    await vital(u, 'health_connect', 58, daysAgo(2));
+    expect(await restingHrDisplay(u, { now: NOW })).toEqual({ bpm: 58, source: 'health_connect', at: daysAgo(2).toISOString() });
+  });
+
+  test('another source, or nothing recent, is null', async () => {
+    const u = uid();
+    await vital(u, 'apple_health', 50, daysAgo(1));
+    await vital(u, 'garmin', 52, daysAgo(RESTING_LOOKBACK_DAYS + 1));
+    expect(await restingHrDisplay(u, { now: NOW })).toBeNull();
+  });
 });
