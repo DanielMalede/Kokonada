@@ -1,0 +1,153 @@
+// P3 playing and the end of the set. The set plays its frozen plan; "רך יותר / חי יותר" applies from the next
+// track; a heart-rate offer card appears only when the server's flag is on and a candidate came (DEC-210), and it
+// is reported shown once, when drawn. The end card asks "התאים?" only when the server drew it and the set learns;
+// "עוד N דק׳ …" is the one primary (prototype ENDC). The AI notice, plus the body sentence only while body data
+// is live (DEC-216).
+import React, { useEffect } from 'react';
+import { View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
+import { useApp, useActions, useT } from '../../../app/AppContext';
+import { GlassButton, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
+import { Pebble } from '../../../app/ui/Pebble';
+import { aiNoticeKeys, pebbleFace } from '../../../state/v3/pebbleFace';
+import { endAgainChoice } from '../../../state/v3/planDraft';
+import type { Reason } from '../../../net/wire';
+import type { StrKey } from '../../../i18n/v3/t';
+
+const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
+
+function OfferCard() {
+  const tr = useT();
+  const a = useActions();
+  const offer = useApp((s) => s.set.offer);
+  useEffect(() => {
+    if (offer && !offer.shown) void a.offerShown();
+  }, [offer, a]);
+  if (!offer) return null;
+  const start = offer.dir === 'slower_rise';
+  return (
+    <View testID="offer-card" accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+      <Txt v="body">{tr(`offer.${offer.dir}` as StrKey)}</Txt>
+      <View style={{ flexDirection: 'row', gap: 12 }}>
+        <GlassButton label={tr(start ? 'offer.keep.start' : 'offer.keep')} onPress={() => { void a.answerOffer(false); }} style={{ flex: 1 }} />
+        <GlassButton label={tr(start ? 'offer.accept.start' : 'offer.accept')} onPress={() => { void a.answerOffer(true); }} style={{ flex: 1 }} />
+      </View>
+      <Txt v="caption" tone={2}>{tr(offer.isLast ? 'offer.last' : 'offer.foot')}</Txt>
+    </View>
+  );
+}
+
+function EndCard() {
+  const tr = useT();
+  const a = useActions();
+  const { end, plan, nextPlan } = useApp(useShallow((s) => ({ end: s.set.end, plan: s.set.plan, nextPlan: s.nextPlan })));
+  if (!end) return null;
+
+  let head: React.ReactNode;
+  if (end.noLearn && !end.fit) head = <Txt v="voiceS">{tr('end.noLearn')}</Txt>;
+  else if (end.fitAsk && !end.fit) {
+    head = (
+      <>
+        <Txt v="voiceS">{tr('end.ask')}</Txt>
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          {(['yes', 'partial', 'no'] as const).map((f) => <GlassButton key={f} label={tr(`fit.${f}`)} onPress={() => { void a.answerFit(f); }} style={{ flex: 1 }} />)}
+        </View>
+      </>
+    );
+  } else if (end.fit && !end.reasonsDone) {
+    head = (
+      <>
+        <Txt v="voiceS">{tr('end.whatNot')}</Txt>
+        <Txt v="caption" tone={2}>{tr(end.noLearn ? 'end.whyNoLearn' : 'end.whyHint')}</Txt>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+          {REASONS.map((r) => (
+            <GlassButton key={r} label={tr(`why.${r}`)} selected={end.reasons.includes(r)} onPress={() => a.toggleReason(r)} />
+          ))}
+        </View>
+        {end.reasons.includes('not_style') ? <Txt v="caption" tone={2}>{tr('end.notStyleNote')}</Txt> : null}
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <QuietButton label={tr('common.skip')} onPress={() => { void a.skipReasons(); }} />
+          <GlassButton label={tr('common.save')} onPress={() => { void a.saveReasons(); }} />
+        </View>
+      </>
+    );
+  } else if (end.fit) head = <Txt v="voiceS">{tr('end.thanks')}</Txt>;
+  else {
+    head = (
+      <>
+        <Txt v="voiceS">{tr('end.plain')}</Txt>
+        {!end.noLearn ? <QuietButton label={tr('end.sayFit')} onPress={() => a.volunteerFit()} /> : null}
+      </>
+    );
+  }
+
+  let again: string | null = null;
+  if (plan && nextPlan) {
+    const ch = endAgainChoice(nextPlan, plan);
+    again = ch.kind === 'same' ? tr('end.again.same', { m: ch.minutes })
+      : ch.kind === 'dir' ? tr('end.again.dir', { m: ch.minutes, dir: tr(`dir.${ch.dir}` as StrKey) })
+        : tr('end.again.next', { m: ch.minutes });
+  }
+
+  return (
+    <View testID="end-card" accessibilityLiveRegion="polite" style={{ gap: 12 }}>
+      {head}
+      {end.afterTaps ? <Txt v="label" tone={2}>{tr('end.afterSaved')}</Txt> : (
+        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+          <GlassButton label={tr('end.after')} onPress={() => a.startAfter()} />
+          <Txt v="caption" tone={3}>{tr('end.afterHint')}</Txt>
+        </View>
+      )}
+      {again ? <PrimaryButton label={again} onPress={() => { void a.again(); }} /> : null}
+      <QuietButton label={tr('end.newSet')} onPress={() => a.newSet()} />
+    </View>
+  );
+}
+
+export function PlayingScreen() {
+  const tr = useT();
+  const a = useActions();
+  const { phase, steer, tracks, index, playing, bodyState, taps, online, serverDown } = useApp(useShallow((s) => ({
+    phase: s.set.phase, steer: s.set.steer, tracks: s.tracks, index: s.player.index, playing: s.player.playing,
+    bodyState: s.bodyState, taps: s.taps, online: s.online, serverDown: s.serverDown,
+  })));
+  const track = index >= 0 ? tracks[index] : undefined;
+  const ended = phase === 'ended';
+
+  return (
+    <ScreenFrame testID="playing">
+      <View style={{ alignItems: 'flex-start' }}>
+        <QuietButton label={tr('play.toBoard')} onPress={() => a.go('session')} />
+      </View>
+      <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
+      <Pebble face={pebbleFace({ taps, bodyState, afterMode: false })} size={96} />
+      {track && !ended ? (
+        <View style={{ gap: 2 }}>
+          <Txt v="title" style={{ textAlign: 'center' }}>{track.title ?? ''}</Txt>
+          <Txt v="label" tone={2} style={{ textAlign: 'center' }}>{track.artist ?? ''}</Txt>
+        </View>
+      ) : null}
+      {!ended ? (
+        <>
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>
+            <GlassButton label="‹‹" accessibilityLabel={tr('play.prev')} onPress={() => { void a.previous(); }} />
+            {playing
+              ? <GlassButton label="II" accessibilityLabel={tr('play.pause')} onPress={() => { void a.pause(); }} />
+              : <GlassButton label="▶" accessibilityLabel={tr('play.play')} onPress={() => { void a.resume(); }} />}
+            <GlassButton label="››" accessibilityLabel={tr('play.next')} onPress={() => { void a.next(); }} />
+          </View>
+          {!online ? <Txt v="label" tone={2}>{tr('play.offline')}</Txt> : serverDown ? <Txt v="label" tone={2}>{tr('banner.serverDownPlaying')}</Txt> : null}
+          <Txt v="label" tone={2}>{tr('steer.group')}</Txt>
+          <View style={{ flexDirection: 'row', gap: 12 }}>
+            <GlassButton label={tr('steer.softer')} selected={steer.waiting === -1} onPress={() => { void a.steer(-1); }} style={{ flex: 1 }} />
+            <GlassButton label={tr('steer.livelier')} selected={steer.waiting === 1} onPress={() => { void a.steer(1); }} style={{ flex: 1 }} />
+          </View>
+          {steer.now !== 0 && steer.waiting === null ? (
+            <Txt v="caption" tone={2} live>{tr(steer.now < 0 ? 'steer.now.softer' : 'steer.now.livelier')}</Txt>
+          ) : null}
+          <OfferCard />
+        </>
+      ) : <EndCard />}
+    </ScreenFrame>
+  );
+}

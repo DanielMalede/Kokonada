@@ -1,8 +1,13 @@
 // Test-renderer helpers for the v3 screens. `Pressable` is a React.memo, so findAllByType(Pressable) never
 // matches: the rendered instance is the inner function named "Pressable". Not a test file (under __fixtures__).
+import * as RN from 'react-native';
 import { StyleSheet, Text } from 'react-native';
 import ReactTestRenderer from 'react-test-renderer';
 import type React from 'react';
+
+// React Native's components are lazy getters that load on first access, inside the first test's render and
+// against its timeout; touch them while this module loads instead.
+export const warmed = [RN.View, RN.Text, RN.Pressable, RN.ScrollView, RN.StyleSheet, RN.ActivityIndicator].length;
 
 export type R = ReactTestRenderer.ReactTestRenderer;
 export type Node = ReactTestRenderer.ReactTestInstance;
