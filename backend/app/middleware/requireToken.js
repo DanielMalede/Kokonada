@@ -11,6 +11,7 @@
 const { verifyTyped, TypedTokenError, TOKEN_TYPS } = require('../services/auth/typedTokens');
 const { isRevoked } = require('../utils/tokenDenylist');
 const User = require('../models/User');
+const { USER_PROJECTION } = require('./auth');
 
 const deny = (res, status, code) => res.status(status).json({ code });
 
@@ -44,7 +45,7 @@ function requireToken(...typs) {
       if (!userId) return deny(res, 401, 'UNAUTHENTICATED');
       let user;
       try {
-        user = await User.findById(userId).select('-spotifyToken -youtubeMusicToken -wearableToken');
+        user = await User.findById(userId).select(USER_PROJECTION);
       } catch (err) {
         if (err && err.name === 'CastError') return deny(res, 401, 'UNAUTHENTICATED');
         throw err;

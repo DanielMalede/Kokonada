@@ -170,6 +170,21 @@ describe('SM-4 middleware/requireToken.js', () => {
     for (const s of spies) expect(JSON.stringify(s.mock.calls)).not.toContain(t);
   });
 
+  it('loads the user with the one projection middleware/auth.js exports, never a copy of its own', async () => {
+    const { USER_PROJECTION } = require('../app/middleware/auth');
+    expect(typeof USER_PROJECTION).toBe('string');
+    const fields = USER_PROJECTION.split(/\s+/);
+    expect(fields).toHaveLength(3);
+    expect(fields.every((f) => f.startsWith('-') && f.endsWith('Token'))).toBe(true);
+    const select = jest.fn(async () => user);
+    jest.spyOn(User, 'findById').mockImplementation(() => ({ select }));
+    const t = signTyped('access', { userId: String(user._id) }, 60);
+    expect((await request(appWith(requireToken('access'))).get('/r').set(bearer(t))).status).toBe(200);
+    expect(select).toHaveBeenCalledWith(USER_PROJECTION);
+    const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'app', 'middleware', 'requireToken.js'), 'utf8');
+    expect(src).not.toMatch(/-\w+Token\b/);
+  });
+
   it('throws at definition for no type or an unknown type', () => {
     expect(() => requireToken()).toThrow(TypeError);
     expect(() => requireToken('refresh')).toThrow(TypeError);
