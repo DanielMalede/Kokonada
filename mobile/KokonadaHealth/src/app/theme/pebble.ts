@@ -380,7 +380,13 @@ export const bodyColors: Record<ThemeName, Record<BodyState, Tri>> = {
 
 export const layout = { touchTargetMin: 48, ctaMinHeight: 50, screenTop: 58, screenX: 22, screenXSmall: 18, gap: 12, plateMin: 220, plateMax: 236, dotSize: 8, tabBarBottom: 20, tabBarWidth: 278, tabBarHeight: 62 } as const;
 export const spacing = { row: { padX: 17, padY: 12, minHeight: 52, gap: 12 }, sheet: { padTop: 12, padX: 24, padBottom: 30, gap: 12 }, dialog: { pad: 24, marginX: 22, gap: 12 }, chip: { padX: 16, gap: 6 } } as const;
-export const radius = { pill: 9999, sheetTop: 30, dialog: 28, group: 21, tile: 20, toast: 20, note: 16, banner: 16, notice: 14, focusRing: 12 } as const;
+export const radius = { pill: 9999, sheetTop: 30, dialog: 28, group: 21, tile: 20, toast: 20, note: 16, banner: 16, notice: 14, focusRing: 12, checkbox: 7 } as const;
+/** spacing.scale [0,2,4,8,12,16,20,24,32,40,48,64,80], by value. */
+export const space = { s2: 2, s4: 4, s8: 8, s12: 12, s16: 16, s20: 20, s24: 24, s32: 32, s40: 40, s48: 48, s64: 64, s80: 80 } as const;
+/** Line widths: a hairline and a glass edge (1), the selected ring (selected.ringWidth 1.5), the pebble's rim (2). */
+export const stroke = { hairline: 1, ring: 1.5, pebble: 2 } as const;
+/** The bottom inset a scrolling screen keeps clear of the tab bar (tabBar.bottomDp + heightDp + a gap). */
+export const tabBarClearance = 20 + 62 + 38;
 export const type = { caption: 12, label: 14, body: 16, title: 20, voiceS: 24, voiceM: 32, voiceL: 40, notice: 13, rowCaption: 13, legalList: 14, families: { ui: 'Heebo', voice: 'Bellefair' } } as const;
 export const motion = { toastMinVisibleMs: 4000, reducedScreenCrossfadeMs: 200 } as const;
 

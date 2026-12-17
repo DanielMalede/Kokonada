@@ -3,7 +3,7 @@
 // The plate turns a touch into a point in the unit circle: x = pleasant (right), y = more energy (up).
 import React from 'react';
 import { Pressable, View, type GestureResponderEvent } from 'react-native';
-import { bodyColors, layout, moodColors, rgba } from '../theme/pebble';
+import { bodyColors, layout, moodColors, rgba, stroke } from '../theme/pebble';
 import { useUi } from './primitives';
 import type { PebbleFace } from '../../state/v3/pebbleFace';
 import type { Tap } from '../../net/wire';
@@ -19,7 +19,7 @@ export function Pebble({ face, size, legal }: { face: PebbleFace; size: number; 
   const col = pebbleColors(face, theme, !!legal, c.neutral);
   return (
     <View testID="pebble" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{ width: size, height: size * 0.86, borderRadius: size / 2, backgroundColor: col.p, borderColor: col.a, borderWidth: 2, alignSelf: 'center' }} />
+      style={{ width: size, height: size * 0.86, borderRadius: size / 2, backgroundColor: col.p, borderColor: col.a, borderWidth: stroke.pebble, alignSelf: 'center' }} />
   );
 }
 
@@ -35,7 +35,7 @@ export function Plate({ taps, onTap, label, size = layout.plateMax }: { taps: re
   return (
     <Pressable testID="plate" accessibilityRole="adjustable" accessibilityLabel={label}
       onPress={(e: GestureResponderEvent) => onTap(pointOf(e.nativeEvent.locationX, e.nativeEvent.locationY, size))}
-      style={{ width: size, height: size, minWidth: layout.touchTargetMin, minHeight: layout.touchTargetMin, borderRadius: r, borderWidth: 1, borderColor: rgba(c.hairline), alignSelf: 'center' }}>
+      style={{ width: size, height: size, minWidth: layout.touchTargetMin, minHeight: layout.touchTargetMin, borderRadius: r, borderWidth: stroke.hairline, borderColor: rgba(c.hairline), alignSelf: 'center' }}>
       {taps.map((t, i) => (
         <View key={`${i}-${t.x}-${t.y}`} testID="plate-dot"
           style={{ position: 'absolute', width: layout.dotSize, height: layout.dotSize, borderRadius: layout.dotSize / 2, backgroundColor: rgba(c.text1), left: r + t.x * r - layout.dotSize / 2, top: r - t.y * r - layout.dotSize / 2 }} />

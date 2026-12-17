@@ -13,6 +13,7 @@ import { aiNoticeKeys, pebbleFace } from '../../../state/v3/pebbleFace';
 import { endAgainChoice } from '../../../state/v3/planDraft';
 import type { Reason } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
+import { space } from '../../../app/theme/pebble';
 
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
 
@@ -26,9 +27,9 @@ function OfferCard() {
   if (!offer) return null;
   const start = offer.dir === 'slower_rise';
   return (
-    <View testID="offer-card" accessibilityLiveRegion="polite" style={{ gap: 8 }}>
+    <View testID="offer-card" accessibilityLiveRegion="polite" style={{ gap: space.s8 }}>
       <Txt v="body">{tr(`offer.${offer.dir}` as StrKey)}</Txt>
-      <View style={{ flexDirection: 'row', gap: 12 }}>
+      <View style={{ flexDirection: 'row', gap: space.s12 }}>
         <GlassButton label={tr(start ? 'offer.keep.start' : 'offer.keep')} onPress={() => { void a.answerOffer(false); }} style={{ flex: 1 }} />
         <GlassButton label={tr(start ? 'offer.accept.start' : 'offer.accept')} onPress={() => { void a.answerOffer(true); }} style={{ flex: 1 }} />
       </View>
@@ -49,7 +50,7 @@ function EndCard() {
     head = (
       <>
         <Txt v="voiceS">{tr('end.ask')}</Txt>
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: space.s8 }}>
           {(['yes', 'partial', 'no'] as const).map((f) => <GlassButton key={f} label={tr(`fit.${f}`)} onPress={() => { void a.answerFit(f); }} style={{ flex: 1 }} />)}
         </View>
       </>
@@ -59,13 +60,13 @@ function EndCard() {
       <>
         <Txt v="voiceS">{tr('end.whatNot')}</Txt>
         <Txt v="caption" tone={2}>{tr(end.noLearn ? 'end.whyNoLearn' : 'end.whyHint')}</Txt>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s8 }}>
           {REASONS.map((r) => (
             <GlassButton key={r} label={tr(`why.${r}`)} selected={end.reasons.includes(r)} onPress={() => a.toggleReason(r)} />
           ))}
         </View>
         {end.reasons.includes('not_style') ? <Txt v="caption" tone={2}>{tr('end.notStyleNote')}</Txt> : null}
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: space.s8 }}>
           <QuietButton label={tr('common.skip')} onPress={() => { void a.skipReasons(); }} />
           <GlassButton label={tr('common.save')} onPress={() => { void a.saveReasons(); }} />
         </View>
@@ -90,7 +91,7 @@ function EndCard() {
   }
 
   return (
-    <View testID="end-card" accessibilityLiveRegion="polite" style={{ gap: 12 }}>
+    <View testID="end-card" accessibilityLiveRegion="polite" style={{ gap: space.s12 }}>
       {head}
       {end.afterTaps ? <Txt v="label" tone={2}>{tr('end.afterSaved')}</Txt> : (
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
@@ -122,14 +123,14 @@ export function PlayingScreen() {
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
       <Pebble face={pebbleFace({ taps, bodyState, afterMode: false })} size={96} />
       {track && !ended ? (
-        <View style={{ gap: 2 }}>
+        <View style={{ gap: space.s2 }}>
           <Txt v="title" style={{ textAlign: 'center' }}>{track.title ?? ''}</Txt>
           <Txt v="label" tone={2} style={{ textAlign: 'center' }}>{track.artist ?? ''}</Txt>
         </View>
       ) : null}
       {!ended ? (
         <>
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 16 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.s16 }}>
             <GlassButton label="‹‹" accessibilityLabel={tr('play.prev')} onPress={() => { void a.previous(); }} />
             {playing
               ? <GlassButton label="II" accessibilityLabel={tr('play.pause')} onPress={() => { void a.pause(); }} />
@@ -138,7 +139,7 @@ export function PlayingScreen() {
           </View>
           {!online ? <Txt v="label" tone={2}>{tr('play.offline')}</Txt> : serverDown ? <Txt v="label" tone={2}>{tr('banner.serverDownPlaying')}</Txt> : null}
           <Txt v="label" tone={2}>{tr('steer.group')}</Txt>
-          <View style={{ flexDirection: 'row', gap: 12 }}>
+          <View style={{ flexDirection: 'row', gap: space.s12 }}>
             <GlassButton label={tr('steer.softer')} selected={steer.waiting === -1} onPress={() => { void a.steer(-1); }} style={{ flex: 1 }} />
             <GlassButton label={tr('steer.livelier')} selected={steer.waiting === 1} onPress={() => { void a.steer(1); }} style={{ flex: 1 }} />
           </View>

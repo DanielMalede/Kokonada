@@ -9,6 +9,7 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
 import { Pebble } from '../../../app/ui/Pebble';
 import type { StrKey } from '../../../i18n/v3/t';
+import { space } from '../../../app/theme/pebble';
 
 const SECTIONS: Array<[StrKey, StrKey]> = [
   ['consent.s.who', 'consent.s.who.body'], ['consent.s.from', 'consent.s.from.body'], ['consent.s.what', 'consent.s.what.body'],
@@ -49,7 +50,7 @@ export function ConsentScreen() {
         <Txt v="title">{tr('consent.shortTitle')}</Txt>
         <Txt v="body">{tr('consent.short')}</Txt>
         {SECTIONS.map(([h, b]) => (
-          <View key={h} style={{ gap: 4 }}>
+          <View key={h} style={{ gap: space.s4 }}>
             <Txt v="title">{tr(h)}</Txt>
             <Txt v="body" tone={2}>{tr(b)}</Txt>
           </View>

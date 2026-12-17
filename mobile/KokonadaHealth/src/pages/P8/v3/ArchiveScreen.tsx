@@ -5,7 +5,7 @@ import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, GlassButton, PrimaryButton, QuietButton, ScreenFrame, Sheet, Txt, useUi } from '../../../app/ui/primitives';
-import { layout, rgba, spacing } from '../../../app/theme/pebble';
+import { layout, radius, rgba, space, spacing, stroke } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import type { MomentRowView, MomentSummary } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -23,7 +23,7 @@ function MomentRow({ m }: { m: MomentSummary }) {
   const label = [dateOf(m.createdAt, lang), word, m.answers.fit ? tr(`fit.${m.answers.fit}`) : ''].filter(Boolean).join(' · ');
   return (
     <Pressable testID="moment-row" accessibilityRole="button" accessibilityLabel={label} onPress={() => { void a.openMoment(m.momentId); }}
-      style={{ minHeight: spacing.row.minHeight, minWidth: layout.touchTargetMin, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, borderBottomWidth: 1, borderColor: rgba(c.hairline), justifyContent: 'center' }}>
+      style={{ minHeight: spacing.row.minHeight, minWidth: layout.touchTargetMin, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline), justifyContent: 'center' }}>
       <Txt v="body">{label}</Txt>
     </Pressable>
   );
@@ -63,7 +63,7 @@ function MomentSheet({ momentId }: { momentId: string }) {
       <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
         <Txt v="label" tone={2}>{tr('moment.points')}</Txt>
         {detail?.trail.length ? (
-          <View style={{ gap: 6 }}>
+          <View style={{ gap: spacing.chip.gap }}>
             <Txt v="label" tone={2}>{tr('trail.title')}</Txt>
             {detail.trail.map((r, i) => { const k = trailKey(r); return k ? <Txt key={i} v="caption">{tr(k)}</Txt> : null; })}
           </View>
@@ -87,8 +87,8 @@ function MomentSheet({ momentId }: { momentId: string }) {
           />
           <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('mdel.forget')} accessibilityState={{ checked: forget, disabled: busy }}
             disabled={busy} onPress={() => setForget((f) => !f)}
-            style={{ position: 'absolute', left: 22, right: 22, bottom: 80, minHeight: layout.touchTargetMin, minWidth: layout.touchTargetMin, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ width: 22, height: 22, borderRadius: 7, borderWidth: 1.5, borderColor: rgba(c.text1), backgroundColor: forget ? rgba(c.text1) : 'transparent' }} />
+            style={{ position: 'absolute', left: 22, right: 22, bottom: 80, minHeight: layout.touchTargetMin, minWidth: layout.touchTargetMin, flexDirection: 'row', alignItems: 'center', gap: space.s12 }}>
+            <View style={{ width: 22, height: 22, borderRadius: radius.checkbox, borderWidth: stroke.ring, borderColor: rgba(c.text1), backgroundColor: forget ? rgba(c.text1) : 'transparent' }} />
             <Txt v="label">{tr('mdel.forget')}</Txt>
           </Pressable>
         </View>

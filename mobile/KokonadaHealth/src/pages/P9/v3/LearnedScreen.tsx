@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, QuietButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
-import { rgba, spacing } from '../../../app/theme/pebble';
+import { rgba, spacing, stroke } from '../../../app/theme/pebble';
 
 export function LearnedScreen() {
   const tr = useT();
@@ -38,7 +38,7 @@ export function LearnedScreen() {
           <View>
             <Txt v="caption" tone={2}>{tr('learned.rowsNote')}</Txt>
             {learned.facets.map((f) => (
-              <View key={f.facetKey} style={{ flexDirection: 'row', alignItems: 'center', minHeight: spacing.row.minHeight, borderBottomWidth: 1, borderColor: rgba(c.hairline), gap: spacing.row.gap }}>
+              <View key={f.facetKey} style={{ flexDirection: 'row', alignItems: 'center', minHeight: spacing.row.minHeight, borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline), gap: spacing.row.gap }}>
                 <View style={{ flex: 1 }}>
                   <Txt v="body">{tr('learned.row.unknown')}</Txt>
                   <Txt v="caption" tone={2}>

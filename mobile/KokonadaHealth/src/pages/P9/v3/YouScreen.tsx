@@ -5,7 +5,7 @@ import React from 'react';
 import { Pressable, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, QuietButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
-import { layout, rgba, spacing } from '../../../app/theme/pebble';
+import { layout, rgba, space, spacing, stroke } from '../../../app/theme/pebble';
 import type { Lang } from '../../../net/wire';
 
 /** Each language by its own name, whatever the app's language (endonyms; not translated). */
@@ -15,7 +15,7 @@ function Row({ title, sub, onPress }: { title: string; sub?: string; onPress: ()
   const { c } = useUi();
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={title} onPress={onPress}
-      style={{ minHeight: spacing.row.minHeight, minWidth: layout.touchTargetMin, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, borderBottomWidth: 1, borderColor: rgba(c.hairline), justifyContent: 'center' }}>
+      style={{ minHeight: spacing.row.minHeight, minWidth: layout.touchTargetMin, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline), justifyContent: 'center' }}>
       <Txt v="body" bold>{title}</Txt>
       {sub ? <Txt v="caption" tone={2}>{sub}</Txt> : null}
     </Pressable>
@@ -34,7 +34,7 @@ export function YouScreen() {
       <Row title={tr('learned.title')} sub={tr('you.learnedSub')} onPress={() => a.go('learned')} />
       <Row title={tr(grantId ? 'you.withdraw' : 'you.vault')} onPress={() => a.go('consent')} />
       <Txt v="label" tone={2}>{tr('you.lang')}</Txt>
-      <View style={{ flexDirection: 'row', gap: 8 }}>
+      <View style={{ flexDirection: 'row', gap: space.s8 }}>
         {(['he', 'en'] as const).map((l) => (
           <GlassButton key={l} label={LANG_NAMES[l]} selected={lang === l} onPress={() => a.setLang(l)} />
         ))}

@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../app/AppContext';
 import { QuietButton, Txt, useUi } from '../../app/ui/primitives';
-import { layout, motion, radius, rgba } from '../../app/theme/pebble';
+import { layout, motion, radius, rgba, space, stroke } from '../../app/theme/pebble';
 import { SplashScreen } from '../../pages/P12/v3/SplashScreen';
 import { OnboardingScreen } from '../../pages/P10/v3/OnboardingScreen';
 import { SessionScreen } from '../../pages/P2/v3/SessionScreen';
@@ -30,7 +30,7 @@ function TabBar() {
   const tabs: Array<[Screen, string]> = [[now, tr('session.tab')], ['archive', tr('archive.tab')]];
   return (
     <View accessibilityRole="tablist" accessibilityLabel={tr('nav.label')}
-      style={{ position: 'absolute', bottom: layout.tabBarBottom, alignSelf: 'center', width: layout.tabBarWidth, minHeight: layout.tabBarHeight, borderRadius: radius.pill, borderWidth: 1, borderColor: rgba(c.glassBorder), backgroundColor: rgba(c.sheetFill), flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
+      style={{ position: 'absolute', bottom: layout.tabBarBottom, alignSelf: 'center', width: layout.tabBarWidth, minHeight: layout.tabBarHeight, borderRadius: radius.pill, borderWidth: stroke.hairline, borderColor: rgba(c.glassBorder), backgroundColor: rgba(c.sheetFill), flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
       {tabs.map(([to, label]) => (
         <QuietButton key={label} label={label} accessibilityLabel={label} onPress={() => a.go(to)}
           testID={(to === 'archive' ? screen === 'archive' : screen !== 'archive') ? 'tab-current' : 'tab'} />
@@ -52,7 +52,7 @@ function ToastView() {
   if (!toast) return null;
   return (
     <View testID="toast" accessibilityLiveRegion="polite"
-      style={{ position: 'absolute', top: layout.screenTop, left: layout.screenX, right: layout.screenX, borderRadius: radius.toast, padding: 14, backgroundColor: rgba(c.coachFill), borderWidth: 1, borderColor: rgba(c.glassBorder) }}>
+      style={{ position: 'absolute', top: layout.screenTop, left: layout.screenX, right: layout.screenX, borderRadius: radius.toast, padding: space.s16, backgroundColor: rgba(c.coachFill), borderWidth: stroke.hairline, borderColor: rgba(c.glassBorder) }}>
       <Txt v="label">{tr(toast.key, toast.vars)}</Txt>
     </View>
   );

@@ -10,6 +10,7 @@ import { GlassButton, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } fro
 import { Pebble, Plate } from '../../../app/ui/Pebble';
 import { aiNoticeKeys, pebbleFace, sectorOf } from '../../../state/v3/pebbleFace';
 import type { StrKey } from '../../../i18n/v3/t';
+import { space } from '../../../app/theme/pebble';
 
 export function SessionScreen() {
   const tr = useT();
@@ -37,7 +38,7 @@ export function SessionScreen() {
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
       <Txt v="voiceM" live>{tr(title)}</Txt>
       <Pebble face={face} size={124} />
-      <View style={{ alignItems: 'center', gap: 4 }}>
+      <View style={{ alignItems: 'center', gap: space.s4 }}>
         {face.kind === 'mood' ? (
           <>
             <Txt v="voiceS">{tr(`mood.${face.anchor}` as StrKey)}</Txt>
@@ -59,7 +60,7 @@ export function SessionScreen() {
       <Plate taps={taps} onTap={(p) => a.tapPlate(p)} label={tr('session.plateLabel', { n: taps.length })} />
       <Txt v="caption" tone={3} style={{ textAlign: 'center' }}>{tr('rim.down')}</Txt>
       {hint ? <Txt v="label" tone={2}>{tr(hint)}</Txt> : null}
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s8 }}>
         <GlassButton label={tr('session.pick')} onPress={() => a.openSheet({ kind: 'pick' })} />
         {taps.length ? <QuietButton label={tr('session.undo')} onPress={() => a.undo()} /> : null}
         {taps.length ? <QuietButton label={tr('session.clear')} onPress={() => a.clear()} /> : null}
