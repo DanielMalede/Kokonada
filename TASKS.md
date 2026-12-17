@@ -118,6 +118,30 @@ _(put anything you are unsure about here rather than losing it)_
   - where: `scripts/coord/coord.js` · src: track 3 report, 2026-12-17 · added: 2026-12-17
 - [ ] `OPS-714` `P3` **`coord.e2e` hangs in the full backend suite on the owner's Windows machine, on main as well; every full run excludes it.** `#build-plan`
   - where: `backend/tests/coord.e2e*.test.js` · src: build-plan seams run, 2026-12-17 · added: 2026-12-17
+- [ ] `BE-418` `P2` **`requireToken` checks the jti against the denylist but never consumes it: `connect`, `reset` and `stepup` tokens replay for their whole TTL once a track mounts them. Add a single-use option that revokes the jti after the user check, failing closed for single-use types when Redis is down.** `#build-plan`
+  - where: `backend/app/middleware/requireToken.js:43-57` · src: security review of #376 at `fa1fa13`, SEC-376-1 · added: 2026-12-17
+- [ ] `BE-419` `P2` **Close `LEGACY_UNTYPED_ACCESS`: switch `tokenService.js` and `authController.js` issuance to `signTyped('access')`, flip the constant after the longest legacy TTL, then accept only `typ:'access'` in `auth.js` and the socket handshake (closes BE-124).** `#build-plan`
+  - where: `backend/app/services/auth/typedTokens.js:24` · src: security review of #376 at `fa1fa13`, SEC-376-2 · added: 2026-12-17
+- [ ] `BE-420` `P3` **`requireToken` takes `claims.userId ?? claims.uid` for every type; bind the identity claim to the type (uid only for oauth_state).** `#build-plan`
+  - where: `backend/app/middleware/requireToken.js:45` · src: security review of #376 at `fa1fa13`, SEC-376-3 · added: 2026-12-17
+- [ ] `BE-421` `P3` **`typedTokens` returns access for a token carrying both typ and purpose, and does not require `exp` or `jti`; refuse both.** `#build-plan`
+  - where: `backend/app/services/auth/typedTokens.js:70-71` · src: security review of #376 at `fa1fa13`, SEC-376-4 · added: 2026-12-17
+- [ ] `BE-422` `P3` **Derive the per-type JWT keys with HKDF (BE-127's subkey pattern) instead of HMAC(JWT_SECRET, label).** `#build-plan`
+  - where: `backend/app/services/auth/typedTokens.js:43-45` · src: security review of #376 at `fa1fa13`, SEC-376-5 · added: 2026-12-17
+- [ ] `BE-423` `P3` **The socket handshake inlines its own user projection; use the shared `USER_PROJECTION`.** `#build-plan`
+  - where: `backend/app/sockets/index.js:80-82` · src: security review of #376 at `fa1fa13`, SEC-376-6 · added: 2026-12-17
+- [ ] `BE-424` `P3` **`socket.data.wire` is client-declared: document and test that it only selects payload shapes and never gates a security check.** `#build-plan`
+  - where: `backend/app/sockets/index.js:92` · src: security review of #376 at `fa1fa13`, SEC-376-7 · added: 2026-12-17
+- [ ] `BE-425` `P3` **`loadMounts` accepts any path, including existing prefixes (`/auth`, `/consent`, `/integrations`, `/webhooks`, `/pulse`, `/sessions`); refuse them at boot.** `#build-plan`
+  - where: `backend/app/index.js:121-140` · src: security review of #376 at `fa1fa13`, SEC-376-8 · added: 2026-12-17
+- [ ] `MB-402` `P3` **Callers of `Secure.setSecure` must check `isSupported()` and record that a screen is unprotected when the fallback is in place (track 2).** `#build-plan`
+  - where: `mobile/KokonadaHealth/src/native/secure.ts:9-11` · src: security review of #376 at `fa1fa13`, SEC-376-9 · added: 2026-12-17
+- [ ] `BE-426` `P2` **`USER_PROJECTION` still puts `watchToken.hash` and the encrypted `pushTokens` on `req.user`; a handler that returns `req.user` leaks them. Exclude them or return a public-user DTO.** `#build-plan`
+  - where: `backend/app/middleware/auth.js:16-18` · src: security review of #376 at `fa1fa13`, lead · added: 2026-12-17
+- [ ] `BE-427` `P2` **Erase tokens (30-day TTL) are keyed from `JWT_SECRET`, so rotating it silently kills queued account deletions; add a re-mint path or dual verification (track 6).** `#build-plan`
+  - where: `docs/contracts/http.md:38` · `backend/app/services/auth/typedTokens.js` · src: security review of #376 at `fa1fa13`, lead · added: 2026-12-17
+- [ ] `BE-428` `P2` **Track socket handlers receive the whole `io`; review each `register()` so emits are scoped to the user's room.** `#build-plan`
+  - where: `backend/app/sockets/index.js:136` · `backend/app/sockets/handlers.d/**` · src: security review of #376 at `fa1fa13`, lead · added: 2026-12-17
 
 - [ ] `MB-045` `P3` **Possible boot race: if `startApp` runs past the 8 s splash deadline, the route drops to SignIn while bootstrap carries on; a late `/me` success plus a manual sign-in can then run both `bootstrapApp` and `onSignedIn` — two live-HR streams (until the single-session health lane lands) and two cold-persistence writers.** `#verify` — the code path exists; the timing was not reproduced.
   - where: `mobile/KokonadaHealth/src/navigation/AppFlow.tsx:30,51-53` · `prodBootstrap.ts:54-79,90-104` · src: mobile sweep 2026-09-24 ("noted, not filed") · added: 2026-09-24
