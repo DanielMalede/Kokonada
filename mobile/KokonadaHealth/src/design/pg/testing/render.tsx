@@ -12,17 +12,20 @@ afterEach(() => {
 
 export type Mounted = { tree: ReactTestRenderer; root: ReactTestInstance };
 
+/** A fixed phone: night, Hebrew, normal text, 390dp wide, motion on. A test overrides what it is about. */
+export const DEFAULT_ENV: Omit<PGProviderProps, 'children'> = { theme: 'night', direction: 'rtl', reducedMotion: false, fontScale: 1, widthDp: 390 };
+
 export function mount(element: React.ReactElement, env: Omit<PGProviderProps, 'children'> = {}): Mounted {
   let tree!: ReactTestRenderer;
   act(() => {
-    tree = renderer.create(<PGProvider {...env}>{element}</PGProvider>);
+    tree = renderer.create(<PGProvider {...DEFAULT_ENV} {...env}>{element}</PGProvider>);
   });
   mounted.push(tree);
   return { tree, root: tree.root };
 }
 
 export function rerender(m: Mounted, element: React.ReactElement, env: Omit<PGProviderProps, 'children'> = {}): void {
-  act(() => m.tree.update(<PGProvider {...env}>{element}</PGProvider>));
+  act(() => m.tree.update(<PGProvider {...DEFAULT_ENV} {...env}>{element}</PGProvider>));
 }
 
 /** The flattened style of an instance. */
