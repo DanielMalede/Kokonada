@@ -68,14 +68,17 @@ exports.withdraw = async (req, res, next) => {
   try {
     const { purpose, grantId, clientAt, deviceId } = req.body || {};
     if (!purpose) return res.status(400).json({ error: 'purpose is required' });
-    const bound = grantId !== undefined;
-    const result = bound
-      ? await withdrawConsent(req.user._id, purpose, { grantId, clientAt, deviceId, idemKey: req.get('Idempotency-Key') })
-      : await withdrawConsent(req.user._id, purpose);
+    if (grantId === undefined) {
+      // The unbound (pre-H-25) withdrawal: it answers with the consent status, whatever the erasure reported.
+      await withdrawConsent(req.user._id, purpose);
+      if (purpose === HEALTH_CONSENT_PURPOSE) await withholdLiveSockets(req.user._id);
+      return res.json(await getConsentStatus(req.user._id, purpose));
+    }
+    // H-25: bound to the grant it withdraws (DEC-214), idempotent, and it says whether erasure finished.
+    const result = await withdrawConsent(req.user._id, purpose, { grantId, clientAt, deviceId, idemKey: req.get('Idempotency-Key') });
     if (result?.notFound) return res.status(404).json({ code: 'GRANT_NOT_FOUND' });
     if (purpose === HEALTH_CONSENT_PURPOSE) await withholdLiveSockets(req.user._id);
     const status = await getConsentStatus(req.user._id, purpose);
-    if (!bound) return res.json(status);
     return res.json({
       ...status,
       status: 'withdrawn',

@@ -1,7 +1,7 @@
 'use strict';
 
 const { getOfferEngine } = require('../services/offers');
-const { restingHrDisplay } = require('../services/offers/restingHr');
+const { restingHrDisplay } = require('../services/body/restingDisplay');
 const { BODY_BANDS } = require('../services/body/bodyState');
 const { isVocab } = require('../contracts/wire');
 

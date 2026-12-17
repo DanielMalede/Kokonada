@@ -10,7 +10,8 @@ process.env.NODE_ENV = 'test';
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 const VitalSample = require('../app/models/VitalSample');
-const { restingBpmFor, restingHrDisplay, RESTING_LOOKBACK_DAYS } = require('../app/services/offers/restingHr');
+const { restingBpmFor, RESTING_LOOKBACK_DAYS } = require('../app/services/offers/restingHr');
+const { restingHrDisplay } = require('../app/services/body/restingDisplay');
 
 jest.setTimeout(120000);
 
