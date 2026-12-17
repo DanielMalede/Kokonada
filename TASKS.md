@@ -90,6 +90,8 @@ Daniel does not want the repo flooded with markdown. A task gets a row here; onl
 
 _(put anything you are unsure about here rather than losing it)_
 
+- [ ] `MB-401` `P1` **Give the seam facades in `src/native/` their production callers (track 2 screens and track 5 wiring), then drop their dead-list entries: `appLock` (`addListener`, `authenticate`, `canAuthenticate`, `elapsedRealtime`), `background` (`addListener`, `clearOffer`, `notificationsState`, `postOffer`, `startSetService`, `stopSetService`, `updateSetService`), `outbox` (`addListener`, `enqueue`, `list`, `setEraseToken`), `secure` (`setRecentsHidden`, `setSecure`), `strap` (`associate`, `associations`, `disassociate`).** `#build-plan`
+  - where: `mobile/KokonadaHealth/src/native/` · `mobile/KokonadaHealth/src/__contracts__/deadList.ts` · src: CI on #376 at `1a9390b` (QA-116) · added: 2026-12-17
 - [ ] `MB-045` `P3` **Possible boot race: if `startApp` runs past the 8 s splash deadline, the route drops to SignIn while bootstrap carries on; a late `/me` success plus a manual sign-in can then run both `bootstrapApp` and `onSignedIn` — two live-HR streams (until the single-session health lane lands) and two cold-persistence writers.** `#verify` — the code path exists; the timing was not reproduced.
   - where: `mobile/KokonadaHealth/src/navigation/AppFlow.tsx:30,51-53` · `prodBootstrap.ts:54-79,90-104` · src: mobile sweep 2026-09-24 ("noted, not filed") · added: 2026-09-24
 - [ ] `MB-046` `P3` **Pulse's syncing skeleton wraps the whole dashboard, including the 1 Hz heart-rate hero, in one polite live region, so TalkBack may keep re-announcing it.** `#verify` — needs a TalkBack capture.
