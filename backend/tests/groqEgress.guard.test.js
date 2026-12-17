@@ -78,7 +78,6 @@ test('an offer, an answer and a "match my body now" tap make no outbound call', 
   await engine.onPlayback({ userId: 'u1', setId: 's1', state: 'playing' });
   for (let i = 0; i < 12; i += 1) {
     clock += 1000;
-    // eslint-disable-next-line no-await-in-loop
     await engine.onHrSample({ userId: 'u1', source: 'ble_strap', bpm: 120, sampleAt: new Date(clock).toISOString(), settled: true });
   }
   const matched = await engine.matchBodyNow({ userId: 'u1', setId: 's1', surface: 'card', idemKey: 'k1' });
