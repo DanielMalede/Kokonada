@@ -175,7 +175,8 @@ jest.mock('../app/models/DeletionReceipt', () => {
 });
 
 // Child collections for the GDPR sweep — arrays with real userId filtering.
-for (const model of ['BiometricLog', 'HealthSample', 'VitalSample', 'MedicalProfile', 'MorningState', 'MusicProfile', 'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'ConsentRecord']) {
+// Track 6 (SEC-382-3): Device, EmailChange and AuthCode are in the cascade too.
+for (const model of ['BiometricLog', 'HealthSample', 'VitalSample', 'MedicalProfile', 'MorningState', 'MusicProfile', 'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'ConsentRecord', 'Device', 'EmailChange', 'AuthCode']) {
   jest.mock(`../app/models/${model}`, () => {
     const store = [];
     return {
@@ -433,7 +434,7 @@ describe('ATTACK: GDPR erasure completeness', () => {
     await issueSession(uid);
     await issueSession(uid);
 
-    for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack]) {
+    for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode')]) {
       m.__store.push({ userId: uid }, { userId: 'user-1' });
     }
     redis.__map.set(`ledger:${uid}:served`, 'z');
@@ -448,7 +449,7 @@ describe('ATTACK: GDPR erasure completeness', () => {
     expect(User.__store.some((u) => String(u._id) === uid)).toBe(false);
     expect(Identity.__store.some((i) => String(i.userId) === uid)).toBe(false);
     expect(RefreshToken.__store.some((r) => String(r.userId) === uid)).toBe(false);
-    for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack]) {
+    for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode')]) {
       expect(m.__store.some((d) => String(d.userId) === uid)).toBe(false);
       expect(m.__store.some((d) => d.userId === 'user-1')).toBe(true); // bystander intact
     }
