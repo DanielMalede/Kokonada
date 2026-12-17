@@ -166,13 +166,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-29
 
 ### M12
-- task: `own:v2-f10-b2` (own)
-- title: Design v2 F10 for B2: CoverArt, AttributionSlot, LinkBack, TrackMeta, TrackRow, Transport, ProgressTrack, SourceTag, NowPlayingStrip, MedicalDisclaimer, NumberText, EmptyState, Toggle, RadioGroup, ListRow, and C-P2-5's ctaState pin (PR-F10-B2)
-- branch: `feat/v2-f10-b2`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/CoverArt/**`, `mobile/KokonadaHealth/src/design/v2/components/AttributionSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/LinkBack/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackMeta/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackRow/**`, `mobile/KokonadaHealth/src/design/v2/components/Transport/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressTrack/**`, `mobile/KokonadaHealth/src/design/v2/components/SourceTag/**`, `mobile/KokonadaHealth/src/design/v2/components/NowPlayingStrip/**`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/v2/components/NumberText/**`, `mobile/KokonadaHealth/src/design/v2/components/EmptyState/**`, `mobile/KokonadaHealth/src/design/v2/components/Toggle/**`, `mobile/KokonadaHealth/src/design/v2/components/RadioGroup/**`, `mobile/KokonadaHealth/src/design/v2/components/ListRow/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/assets/brand/spotify/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`
+- task: `own:build-plan-seams` (own)
+- title: Build plan seams SM-1 to SM-8: shared interfaces for the parallel tracks (flags off, stubs)
+- branch: `feat/build-plan-seams`
+- paths: `backend/app/routes/mounts.d/**`, `backend/app/index.js`, `backend/app/sockets/handlers.d/**`, `backend/app/sockets/index.js`, `backend/app/services/set/setBus.js`, `backend/app/services/auth/typedTokens.js`, `backend/app/middleware/requireToken.js`, `backend/app/config/features.js`, `backend/app/contracts/wire.js`, `backend/app/services/account/ageBand.js`, `backend/.env.example`, `backend/tests/seams.*.test.js`, `mobile/KokonadaHealth/src/native/**`, `mobile/KokonadaHealth/src/net/wire.ts`, `mobile/KokonadaHealth/src/auth/wire.ts`, `mobile/KokonadaHealth/src/__tests__/seams.*.test.ts`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-17
 
 ## Bedrack
 
