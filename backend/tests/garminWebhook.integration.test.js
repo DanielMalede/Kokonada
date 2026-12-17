@@ -138,8 +138,9 @@ describe('garminWebhook — resolve encrypted garminUserId via blind index (real
       }, res, jest.fn());
 
       expect(garminIngest.ingestSummaries).toHaveBeenCalledTimes(1);
-      expect(await garminIngest.ingestSummaries.mock.results[0].value).toMatchObject({ fenced: true, fencedDropped: 3 });
-      expect(info).toHaveBeenCalledWith('[garmin] fenced metrics=3');
+      // R-11: the push yields one metric (the resting rate); the heart-rate sample and the HRV never leave the normaliser.
+      expect(await garminIngest.ingestSummaries.mock.results[0].value).toMatchObject({ fenced: true, fencedDropped: 1 });
+      expect(info).toHaveBeenCalledWith('[garmin] fenced metrics=1');
     } finally {
       info.mockRestore();
     }
