@@ -27,6 +27,8 @@ export type AppServices = {
   learned: LearnedApi;
   consent: ConsentClient;
   player: PlayerPort;
+  /** The existing grant flow (src/health/consentApi.ts, H-23, owner (c)); resolves to the new grantId or null. */
+  grantConsent?: () => Promise<string | null>;
   now?: () => Date;
 };
 
@@ -40,6 +42,7 @@ export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: Context
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };
 export type EditResult = 'ok' | 'conflict' | 'error';
 export type WithdrawResult = 'done' | 'pending' | 'erasure_pending';
+export type GrantResult = 'ok' | 'offline' | 'error';
 export type DeleteResult = 'done' | 'queued' | 'failed';
 export type LearnedView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; facets: LearnedFacet[]; resetAt: string | null };
 
@@ -117,6 +120,7 @@ export type AppState = {
   openMoment(momentId: string): Promise<void>;
   showToast(key: StrKey, vars?: Toast['vars']): void;
   setGrant(grantId: string): void;
+  giveConsent(): Promise<GrantResult>;
   withdrawConsent(): Promise<WithdrawResult>;
   loadLearned(): Promise<void>;
   forgetFacet(facetKey: string): Promise<void>;
@@ -520,6 +524,14 @@ export function createAppStore(svc: AppServices): AppStore {
       showToast(key, vars) { toast(key, vars); },
 
       setGrant(grantId) { setS({ grantId }); },
+
+      async giveConsent() {
+        if (!reachable()) return 'offline';
+        const g = svc.grantConsent ? await svc.grantConsent() : null;
+        if (!g) { toast('consent.notSaved'); return 'error'; }
+        setS({ grantId: g });
+        return 'ok';
+      },
 
       async withdrawConsent() {
         const g = get().grantId ?? get().withdrawPending;

@@ -21,6 +21,11 @@ export async function harness(opts: FakeOptions & { granted?: boolean; boot?: bo
     set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
     moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'device-1'),
     player,
+    // The existing grant flow (src/health/consentApi.ts) posts H-23; the fake answers with a grantId.
+    grantConsent: async () => {
+      const r = await srv.http.request<{ grantId: string }>('POST', '/api/consent', {});
+      return r.ok ? r.data.grantId : null;
+    },
   });
   if (opts.boot !== false) await store.getState().boot();
   const s = () => store.getState();

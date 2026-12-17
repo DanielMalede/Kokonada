@@ -304,6 +304,8 @@ export const STRINGS = {
   'consent.shortTitle': { he: 'בקצרה', en: 'In short' },
   'consent.short': { he: 'Kokonada קוראת דופק ו־HRV כדי להעריך את מצב הגוף ולהציע כוונון לסט. הסט עצמו נבנה רק ממה שסימנת, והמוזיקה משתנה רק כשמאשרים. זה מידע רגיש, ולכן צריך הסכמה. אפשר לסרב ולהמשיך רק עם הנקודות שמסמנים, ואפשר לבטל בכל רגע.', en: 'Kokonada reads heart rate and HRV to estimate your body state and suggest tuning for the set. The set itself is built only from what you marked, and the music changes only when you agree. This is sensitive information, so consent is needed. You can say no and carry on with only the points you mark, and you can withdraw at any moment.' },
   'consent.s.who': { he: 'מי אחראי', en: 'Who is responsible' },
+  // The controller's identity is a placeholder in the prototype (owner (c), counsel-free ruling): open until named.
+  'consent.s.who.body': { he: '[Kokonada, בהפעלת <שם בעל השליטה במידע>] · [כתובת לפניות פרטיות]', en: '[Kokonada, operated by <name of the data controller>] · [address for privacy requests]', enStatus: 'open' },
   'consent.s.from': { he: 'מאיפה', en: 'Where from' },
   'consent.s.from.body': { he: 'רק מהמקורות שמחוברים, כל אחד בנפרד: Health Connect בטלפון (גם נתונים שאפליקציות כמו Garmin Connect כותבות אליו), החשבון שלך ב־Garmin Connect, ורצועת דופק ב־Bluetooth. אפשר לנתק כל אחד לבד.', en: 'Only from the sources you connect, each one separately: Health Connect on your phone (including data that apps like Garmin Connect write to it), your Garmin Connect account, and a Bluetooth heart-rate strap. You can disconnect each one on its own.' },
   'consent.s.what': { he: 'מה נקרא', en: 'What is read' },
