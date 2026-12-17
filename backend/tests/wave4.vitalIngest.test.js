@@ -199,42 +199,25 @@ describe('§0.2.3 — the metric vocabulary is a superset; collection is NOT wid
   });
 });
 
-describe('D16 — the dormant Garmin stress lane (normalized, still OFF)', () => {
+// R-11 (DEC-211) closes D16 for good: Garmin is resting heart rate only, so no capability flag brings back its
+// stress, body battery or steps. These cases used to pin the dormant lane (off by default, on behind the flag).
+describe('D16 — the Garmin stress lane is gone (R-11)', () => {
   const summary = {
     startTimeInSeconds: 1754028000,
     timeOffsetBodyBatteryValues: { 0: 70, 60: 68 },
     timeOffsetStressLevelValues: { 0: 30, 60: 45, 120: -1, 180: -2 },
   };
 
-  it('discards timeOffsetStressLevelValues today (unchanged behaviour, flag OFF)', () => {
-    const out = normalizeGarminSummaries('stressDetails', summary);
-    expect(out.map((r) => r.metric)).toEqual(['bodyBattery', 'bodyBattery']);
+  it.each([[undefined], ['stressLevel'], ['stressLevel,bodyBattery,steps']])('stressDetails yields nothing, flag %s', (flag) => {
+    if (flag) process.env.WAVE4_CONSENT_V2_METRICS = flag;
+    expect(normalizeGarminSummaries('stressDetails', summary)).toEqual([]);
   });
 
-  it('emits stressLevel when the capability flag is on (D16 — the data was being thrown away)', () => {
-    process.env.WAVE4_CONSENT_V2_METRICS = 'stressLevel';
-    const out = normalizeGarminSummaries('stressDetails', summary);
-    const stress = out.filter((r) => r.metric === 'stressLevel');
-    expect(stress.map((r) => r.value)).toEqual([30, 45]); // -1/-2 are "unmeasurable" sentinels
-    expect(stress[0].source).toBe('garmin');
-    expect(stress[0].recordedAt).toBeInstanceOf(Date);
-    expect(out.some((r) => r.metric === 'bodyBattery')).toBe(true); // still emitted
-  });
-
-  it('never stores Garmin\'s -1/-2 unmeasurable sentinels as data', () => {
-    process.env.WAVE4_CONSENT_V2_METRICS = 'stressLevel';
-    const out = normalizeGarminSummaries('stressDetails', summary);
-    expect(out.every((r) => r.value >= 0)).toBe(true);
-  });
-
-  it('emits steps from dailies only behind the flag', () => {
+  it('dailies yields its resting rate only, with or without the steps flag', () => {
     const dailies = { startTimeInSeconds: 1754028000, steps: 8412, restingHeartRateInBeatsPerMinute: 49 };
     expect(normalizeGarminSummaries('dailies', dailies).map((r) => r.metric)).toEqual(['restingHeartRate']);
-
     process.env.WAVE4_CONSENT_V2_METRICS = 'steps';
-    const out = normalizeGarminSummaries('dailies', dailies);
-    expect(out.map((r) => r.metric).sort()).toEqual(['restingHeartRate', 'steps']);
-    expect(out.find((r) => r.metric === 'steps').value).toBe(8412);
+    expect(normalizeGarminSummaries('dailies', dailies).map((r) => r.metric)).toEqual(['restingHeartRate']);
   });
 });
 
@@ -261,8 +244,8 @@ describe('tzOffsetMinutes on the batch lane (additive, optional)', () => {
   });
 
   it('derives the offset from Garmin\'s startTimeOffsetInSeconds when present', () => {
-    const out = normalizeGarminSummaries('hrv', {
-      startTimeInSeconds: 1754028000, startTimeOffsetInSeconds: 7200, lastNightAvg: 84,
+    const out = normalizeGarminSummaries('dailies', {
+      startTimeInSeconds: 1754028000, startTimeOffsetInSeconds: 7200, restingHeartRateInBeatsPerMinute: 52,
     });
     expect(out[0].tzOffsetMinutes).toBe(120);
   });
