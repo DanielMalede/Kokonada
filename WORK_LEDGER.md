@@ -67,13 +67,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 ## Malede
 
 ### M01
-- task: `own:records-167` (own)
-- title: Design v2 records: owner item 167 in DEC-194 (Round 48, MB-250 device half at G11P), its DECISIONS.md row, and the owed TASKS rows from the #341 delta reviews, #334 and the 2026-11-29 re-affirmations
-- branch: `docs/records-167`
-- paths: `docs/design-v2/decisions/DEC-194.md`, `docs/design-v2/DECISIONS.md`, `TASKS.md`
+- task: `own:bp-t1-tokens-components` (own)
+- title: Build plan track 1: design tokens + components (mobile) (docs/contracts on #375)
+- branch: `feat/bp-t1-tokens-components`
+- paths: `design-tokens/base.tokens.json`, `design-tokens/direction.abyss.tokens.json`, `design-tokens/pebble.tokens.json`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/design/**`, `mobile/KokonadaHealth/scripts/brand/**`, `mobile/KokonadaHealth/scripts/lint/**`, `mobile/KokonadaHealth/tools/eslint-plugin-kokonada/**`, `mobile/KokonadaHealth/eslint.design-system.js`, `mobile/KokonadaHealth/assets/**`, `mobile/KokonadaHealth/android/app/src/main/res/drawable/ic_launcher_background.xml`, `mobile/KokonadaHealth/android/app/src/main/res/drawable/ic_launcher_monochrome.xml`, `mobile/KokonadaHealth/android/app/src/main/res/drawable/rn_edit_text_material.xml`, `mobile/KokonadaHealth/android/app/src/main/res/drawable-hdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/drawable-mdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/drawable-xhdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/drawable-xxhdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/drawable-xxxhdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/mipmap-anydpi-v26/**`, `mobile/KokonadaHealth/android/app/src/main/res/mipmap-hdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/mipmap-mdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/mipmap-xhdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/mipmap-xxhdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/mipmap-xxxhdpi/**`, `mobile/KokonadaHealth/android/app/src/main/res/values/colors.xml`, `mobile/KokonadaHealth/android/app/src/main/res/values/styles.xml`, `mobile/KokonadaHealth/android/app/src/main/res/values-night/styles.xml`, `mobile/KokonadaHealth/android/app/src/main/res/values-night-v27/styles.xml`, `mobile/KokonadaHealth/android/app/src/main/res/values-v27/styles.xml`, `mobile/KokonadaHealth/package.json`, `mobile/KokonadaHealth/package-lock.json`, `docs/build-plan/progress/bp-t1-tokens-components.md`, `TASKS.md`
 - resources: none
 - state: claimed
-- started: 2026-12-03
+- started: 2026-12-17
 
 ### M02
 - task: `own:arch011-halt-reissue` (own)
