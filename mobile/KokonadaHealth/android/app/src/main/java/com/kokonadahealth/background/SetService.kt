@@ -1,0 +1,179 @@
+package com.kokonadahealth.background
+
+import android.app.KeyguardManager
+import android.app.Notification
+import android.app.PendingIntent
+import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import com.kokonadahealth.R
+import com.kokonadahealth.outbox.JdkHttp
+import java.util.concurrent.Executors
+
+/**
+ * N-01: the set's foreground service, type connectedDevice (ADR-0022 §1). It keeps the process in the
+ * foreground while a set plays with a strap, so the BLE feed (react-native-ble-plx in JS, OPEN-10) keeps
+ * running with the screen off; it owns the ongoing notification and its actions, and reports offers shown on
+ * the notification or the lock screen over H-20 (the native layer is the only reporter for those surfaces).
+ * Started only from the visible app (BackgroundModule.startSetService); never restarted by the system.
+ */
+class SetService : Service() {
+  private val io = Executors.newSingleThreadExecutor()
+
+  private val screen = object : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) { reportIfShown() }
+  }
+
+  override fun onBind(intent: Intent?): IBinder? = null
+
+  override fun onCreate() {
+    super.onCreate()
+    NotificationChannels.ensure(this)
+    val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
+    ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+  }
+
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    when (intent?.action) {
+      ACTION_START -> if (!enterForeground()) return START_NOT_STICKY
+      ACTION_REFRESH -> if (SetState.running) refresh()
+      ACTION_OFFER_POSTED -> if (SetState.running) { refresh(); reportIfShown() }
+      ACTION_STOP -> { finish(intent.getStringExtra(EXTRA_REASON) ?: "user"); return START_NOT_STICKY }
+    }
+    return START_NOT_STICKY
+  }
+
+  private fun enterForeground(): Boolean = try {
+    val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
+    ServiceCompat.startForeground(this, NOTIFICATION_ID, build(), type)
+    SetState.running = true
+    true
+  } catch (e: RuntimeException) {
+    // Android 12+ refuses a background start; Android 14 refuses connectedDevice without its prerequisite.
+    SetState.running = false
+    NativeEvents.emit("serviceStopped", mapOf("reason" to "not_allowed"))
+    stopSelf()
+    false
+  }
+
+  private fun refresh() {
+    if (androidx.core.app.ActivityCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) ==
+      android.content.pm.PackageManager.PERMISSION_GRANTED || Build.VERSION.SDK_INT < 33) {
+      runCatching { NotificationManagerCompat.from(this).notify(NOTIFICATION_ID, build()) }
+    }
+  }
+
+  private fun build(): Notification {
+    val texts = SetState.texts
+    val plan = if (texts == null) null else NotificationPlanner.plan(texts, SetState.notif, SetState.appLockOn)
+    val setId = SetState.setId ?: ""
+    val b = NotificationCompat.Builder(this, NotificationChannels.BG_TUNING)
+      .setSmallIcon(R.drawable.ic_notification)
+      .setContentText(plan?.text ?: "")
+      .setStyle(NotificationCompat.BigTextStyle().bigText(plan?.text ?: ""))
+      .setOngoing(true)
+      .setOnlyAlertOnce(true)
+      .setSilent(true)
+      .setCategory(NotificationCompat.CATEGORY_SERVICE)
+      .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+      .setDeleteIntent(actionIntent(OfferActions.STOP_OFFERS, setId, null))
+    packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
+      b.setContentIntent(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+    }
+    for (a in plan?.actions.orEmpty()) {
+      b.addAction(0, a.label, actionIntent(a.action, setId, plan?.offerId))
+    }
+    return b.build()
+  }
+
+  private fun actionIntent(action: String, setId: String, offerId: String?): PendingIntent {
+    val i = Intent(this, OfferActionReceiver::class.java).setAction(action)
+    for ((k, v) in OfferActions.extras(setId, offerId)) i.putExtra(k, v)
+    return PendingIntent.getBroadcast(this, OfferActions.requestCode(action, offerId), i, OfferActions.pendingIntentFlags())
+  }
+
+  /** H-20 for the current offer, when the visibility rule says it is seen now. */
+  private fun reportIfShown() {
+    val offerId = SetState.currentOfferId() ?: return
+    when (val v = OfferVisibility.decide(visibilityNow(this))) {
+      is Visibility.Shown -> {
+        if (SetState.waitingForScreen != null && SetState.waitingForScreen != offerId) return
+        SetState.waitingForScreen = null
+        report(offerId, v.surface)
+      }
+      Visibility.WaitForScreen -> SetState.waitingForScreen = offerId
+      Visibility.Never -> SetState.waitingForScreen = null
+    }
+  }
+
+  private fun report(offerId: String, surface: Surface) {
+    val setId = SetState.setId ?: return
+    val token = SetState.offerToken ?: return
+    val base = SetState.apiBase ?: return
+    io.execute {
+      val r = JdkHttp.execute(OfferHttp.shown(base, setId, offerId, surface, token))
+      when {
+        r.status in 200..299 -> NativeEvents.emit("offerShown", mapOf("offerId" to offerId, "surface" to surface.wire))
+        r.status == 410 && SetState.currentOfferId() == offerId -> { SetState.notif = NotifState.Expired; refresh() }
+      }
+    }
+  }
+
+  private fun finish(reason: String) {
+    SetState.running = false
+    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+    NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
+    NativeEvents.emit("serviceStopped", mapOf("reason" to reason))
+    stopSelf()
+  }
+
+  override fun onDestroy() {
+    runCatching { unregisterReceiver(screen) }
+    io.shutdown()
+    SetState.running = false
+    super.onDestroy()
+  }
+
+  companion object {
+    const val NOTIFICATION_ID = 0x5e7
+    const val ACTION_START = "com.kokonadahealth.set.START"
+    const val ACTION_REFRESH = "com.kokonadahealth.set.REFRESH"
+    const val ACTION_OFFER_POSTED = "com.kokonadahealth.set.OFFER_POSTED"
+    const val ACTION_STOP = "com.kokonadahealth.set.STOP"
+    const val EXTRA_REASON = "reason"
+
+    fun visibilityNow(c: Context): VisibilityInput {
+      val (enabled, blocked) = NotificationChannels.state(c)
+      val power = c.getSystemService(PowerManager::class.java)
+      val keyguard = c.getSystemService(KeyguardManager::class.java)
+      val permitted = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(c, android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+      return VisibilityInput(
+        notificationsEnabled = enabled && permitted,
+        channelBlocked = blocked,
+        interactive = power?.isInteractive == true,
+        keyguardLocked = keyguard?.isKeyguardLocked == true,
+        serviceRunning = SetState.running && SetState.playing,
+        offersStopped = SetState.offersStopped,
+        appLockOn = SetState.appLockOn,
+      )
+    }
+
+    fun command(c: Context, action: String, reason: String? = null) {
+      val i = Intent(c, SetService::class.java).setAction(action)
+      if (reason != null) i.putExtra(EXTRA_REASON, reason)
+      runCatching { c.startService(i) }
+    }
+  }
+}
