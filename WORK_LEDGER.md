@@ -103,13 +103,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M05
-- task: `own:be-vector-discovery-timeout` (own)
-- title: fix: vector discovery retries a timed-out cold $vectorSearch within the generation budget and warms the index at boot (BE-381)
-- branch: `fix/be-vector-discovery-timeout`
-- paths: `backend/app/services/discovery/discoveryVectorService.js`, `backend/app/services/discovery/withVectorBudget.js`, `backend/app/services/vector/vectorIndex.js`, `backend/app/services/vector/mongoAtlasVectorAdapter.js`, `backend/app/workers/index.js`, `backend/tests/discoveryVectorTimeoutRetry.test.js`, `backend/tests/discoveryVectorService.test.js`, `backend/tests/withVectorBudget.test.js`, `backend/tests/mongoAtlasVectorAdapter.test.js`, `backend/tests/inProcessWorkers.test.js`, `TASKS.md`, `backend/tests/shadow.be381RetryBudget.test.js`, `backend/tests/spotifyRevocation.pacing.test.js`
+- task: `own:bp-t4-offers-privacy` (own)
+- title: Build plan track 4: offers + privacy backend (docs/contracts on #375)
+- branch: `feat/bp-t4-offers-privacy`
+- paths: `backend/app/services/offers/**`, `backend/app/services/body/bodyState.js`, `backend/app/sockets/handlers.d/offers.js`, `backend/app/routes/mounts.d/offers.js`, `backend/app/routes/mounts.d/features.js`, `backend/app/services/privacy/**`, `backend/app/services/wearable/**`, `backend/app/agents/runtime/physiology/**`, `backend/app/agents/runtime/knowledge/stateTaxonomy.js`, `backend/app/agents/runtime/knowledge/explain.js`, `backend/app/services/biosonic/**`, `backend/app/controllers/consentController.js`, `backend/app/controllers/pulseController.js`, `backend/app/controllers/integrationsController.js`, `backend/app/routes/consent.js`, `backend/app/routes/pulse.js`, `backend/app/models/BiometricLog.js`, `backend/app/models/VitalSample.js`, `backend/app/models/ConsentRecord.js`, `backend/app/models/MedicalProfile.js`, `backend/app/models/MorningState.js`, `backend/app/queues/userJobPurge.js`, `backend/app/workers/stateVector.worker.js`, `backend/app/workers/dailyAnalysis.worker.js`, `backend/app/workers/biometricBuffer.worker.js`, `backend/app/config/features.js`, `backend/app/config/retention.js`, `backend/tests/offer.*.test.js`, `backend/tests/gate.*.test.js`, `backend/tests/bodyState.*.test.js`, `backend/tests/hrPath.*.test.js`, `backend/tests/withdraw.*.test.js`, `backend/tests/garminScope.*.test.js`, `backend/tests/groqEgress.*.test.js`, `backend/tests/biometricLog.*.test.js`, `docs/build-plan/progress/bp-t4-offers-privacy.md`, `TASKS.md`
 - resources: none
-- state: in-review · PR #367
-- started: 2026-12-09
+- state: claimed
+- started: 2026-12-17
 
 ### M06
 - task: `own:c-p2-2-c-p4-1-playlist-wire` (own)
