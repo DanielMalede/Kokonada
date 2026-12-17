@@ -1,0 +1,85 @@
+'use strict';
+
+// The production assembly of the offer engine (one per process). Redis when the app connected one (the store and
+// the kokonada:* channels shared by every instance), else the in-process store and bus. Built on first use by the
+// socket handlers or the routes; attached to setBus once; a server-side source-loss sweep runs on an unref'd
+// timer. `useOfferEngine` lets a test inject an engine built on fakes.
+
+const setBus = require('../set/setBus');
+const features = require('../../config/features');
+const { getRedis, createConnection } = require('../../config/redis');
+const { getConsentState, isCurrentGrant, HEALTH_CONSENT_PURPOSE } = require('../privacy/consentState');
+const { captureException } = require('../../config/sentry');
+const { createMemoryStore, createRedisStore } = require('./offerStore');
+const { createMemoryBus, createRedisBus } = require('./instanceBus');
+const { createOfferEngine } = require('./offerEngine');
+const { attachToSetBus } = require('./wiring');
+const { restingBpmFor } = require('./restingHr');
+const momentPort = require('./momentPort');
+const { SOURCE_SWEEP_S } = require('./params');
+
+let engine = null;
+let wired = null;
+let sweep = null;
+let subscriber = null;
+
+const hrOffersEnabled = () => features.hrOffersEnabled();
+
+/** The id of the user's current health-consent grant, or null (no grant, withdrawn, or a stale version). */
+async function currentGrantId(userId) {
+  const { status, latest } = await getConsentState(userId, HEALTH_CONSENT_PURPOSE);
+  return isCurrentGrant(status) && latest?._id ? String(latest._id) : null;
+}
+
+// Delivers to this instance's sockets of the user that declared wire >= 3. Lazy: sockets/index requires the
+// handler files, which require this module.
+async function deliverLocal(userId, event, payload) {
+  const io = require('../../sockets/index').getIo();
+  if (!io) return;
+  const sockets = await io.local.in(`user:${userId}`).fetchSockets();
+  for (const s of sockets) if ((s.data?.wire ?? 2) >= 3) s.emit(event, payload);
+}
+
+function buildPorts() {
+  const redis = getRedis();
+  if (!redis) return { store: createMemoryStore(), bus: createMemoryBus() };
+  subscriber = createConnection({ enableOfflineQueue: true });
+  subscriber.on('error', () => {});
+  return { store: createRedisStore(redis), bus: createRedisBus({ pub: redis, sub: subscriber }) };
+}
+
+function getOfferEngine() {
+  if (engine) return engine;
+  const { store, bus } = buildPorts();
+  engine = createOfferEngine({
+    store,
+    bus,
+    momentRepo: momentPort,
+    consent: { currentGrantId },
+    restingBpm: (userId) => restingBpmFor(userId),
+    flags: { hrOffersEnabled },
+    deliverLocal,
+    emitLineShift: (p) => setBus.emit(setBus.EVENTS.LINE_SHIFT, p),
+  });
+  wired = attachToSetBus(engine, setBus);
+  sweep = setInterval(() => {
+    engine.sweepSourceLoss().catch((err) => captureException(err, { scope: 'offers.sweep' }));
+  }, SOURCE_SWEEP_S * 1000);
+  sweep.unref();
+  return engine;
+}
+
+/** Test seam: run the handlers and routes on an engine built on fakes. */
+function useOfferEngine(custom) {
+  shutdownOfferRuntime();
+  engine = custom;
+}
+
+function shutdownOfferRuntime() {
+  if (sweep) clearInterval(sweep);
+  if (wired) wired.detach();
+  if (subscriber) subscriber.disconnect();
+  engine = null; wired = null; sweep = null; subscriber = null;
+}
+
+module.exports = { getOfferEngine, useOfferEngine, shutdownOfferRuntime, currentGrantId, hrOffersEnabled, deliverLocal };
