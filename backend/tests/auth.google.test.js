@@ -133,6 +133,42 @@ describe('H-51 · POST /api/auth/google', () => {
     expect((await User.findOne({}).lean()).ssoProvider).toBe('google');
   });
 
+  // SEC-382-1: a password account made before track 6 stored no `emailVerified` at all (the schema default fills
+  // `false` only in memory). It is a real, used account: legacy and verified, never a squatter.
+  it('SEC-382-1: a legacy password User and Identity with no emailVerified field answer 409, and both survive', async () => {
+    const legacyId = new mongoose.Types.ObjectId();
+    await User.collection.insertOne({ _id: legacyId, ssoProvider: 'password', ssoId: EMAIL, email: EMAIL, createdAt: new Date() });
+    await Identity.collection.insertOne({ userId: legacyId, provider: 'password', providerUserId: EMAIL, passwordHash: 'x', createdAt: new Date() });
+    googleSays({});
+    const res = await google();
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
+    expect(await User.collection.countDocuments({ _id: legacyId })).toBe(1);
+    expect(await Identity.collection.countDocuments({ userId: legacyId, provider: 'password' })).toBe(1);
+    expect(await User.countDocuments()).toBe(1);
+  });
+
+  it('SEC-382-1: a legacy password Identity with no field over a User that says false is still refused, nothing deleted', async () => {
+    const id = new mongoose.Types.ObjectId();
+    await User.collection.insertOne({ _id: id, ssoProvider: 'password', ssoId: EMAIL, email: EMAIL, emailVerified: false });
+    await Identity.collection.insertOne({ userId: id, provider: 'password', providerUserId: EMAIL, passwordHash: 'x' });
+    googleSays({});
+    expect((await google()).status).toBe(409);
+    expect(await User.collection.countDocuments({ _id: id })).toBe(1);
+  });
+
+  it('SEC-382-1: the replaced squatter account is erased with its child rows before its User is deleted', async () => {
+    await passwordAccount({ verified: false });
+    const squatter = await User.findOne({ email: EMAIL }).lean();
+    await RefreshToken.collection.insertOne({ userId: squatter._id, tokenHash: 'h', familyId: 'f', expiresAt: new Date(Date.now() + 1e6) });
+    await Device.collection.insertOne({ userId: squatter._id, installationId: 'i-1', publicKey: 'k', model: 'm' });
+    googleSays({});
+    expect((await google()).status).toBe(200);
+    expect(await RefreshToken.countDocuments({ userId: squatter._id })).toBe(0);
+    expect(await Device.countDocuments({ userId: squatter._id })).toBe(0);
+    expect(await User.findById(squatter._id)).toBeNull();
+  });
+
   it('an installation makes this phone the active one; the token names it and an erase token comes back', async () => {
     googleSays({});
     const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });

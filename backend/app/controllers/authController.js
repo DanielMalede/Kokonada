@@ -20,6 +20,14 @@ const crypto = require('crypto');
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const { eraseUserChildData } = require('../services/privacy/erasure');
+const { explicitlyUnverified } = require('../services/auth/verifiedFlag');
+const codes = require('../services/auth/codes');
+
+// The AuthCode key of an address, or undefined when there is none to key.
+const emailHashOf = (email) => {
+  const normalized = typeof email === 'string' ? codes.normalizeEmail(email) : null;
+  return normalized ? codes.emailHash(normalized) : undefined;
+};
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
@@ -53,10 +61,22 @@ const { publicUser } = sessions;
 
 // A password identity of this email that was never verified, and its never-verified account, give way to a
 // provider sign-in that proves the address (pre-account hijack, security F12). The account never had a session:
-// login and verify both refuse it until the code is verified.
-async function replaceUnverifiedPassword(identity) {
-  await Identity.deleteOne({ _id: identity._id, emailVerified: false });
-  await User.deleteOne({ _id: identity.userId, emailVerified: { $ne: true }, ssoProvider: 'password' });
+// login and verify both refuse it until the code is verified. SEC-382-1: only when BOTH documents explicitly store
+// `emailVerified: false`; a legacy account (no field) is verified. Its child data is erased before its User goes,
+// and the deletes repeat the explicit-false filter so a concurrent verify is never undone.
+async function unverifiedSquatter(identity) {
+  if (!explicitlyUnverified(identity)) return null;
+  const owner = await User.findById(identity.userId).select('emailVerified ssoProvider').lean();
+  if (owner && !(explicitlyUnverified(owner) && owner.ssoProvider === 'password')) return null;
+  return { identityId: identity._id, userId: identity.userId, ownerExists: Boolean(owner), emailHash: emailHashOf(identity.providerUserId) };
+}
+
+async function replaceUnverifiedPassword(squatter) {
+  if (squatter.ownerExists) {
+    await eraseUserChildData(squatter.userId, { emailHash: squatter.emailHash });
+    await User.deleteOne({ _id: squatter.userId, emailVerified: false, ssoProvider: 'password' });
+  }
+  await Identity.deleteOne({ _id: squatter.identityId, emailVerified: false });
 }
 
 async function handleSso(provider, profile, { installation } = {}, res) {
@@ -79,8 +99,11 @@ async function handleSso(provider, profile, { installation } = {}, res) {
       });
     }
     const pw = await Identity.findOne({ provider: 'password', providerUserId: String(profile.email).trim().toLowerCase() });
-    if (pw && pw.emailVerified) return res.status(409).json({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
-    if (pw) await replaceUnverifiedPassword(pw);
+    if (pw) {
+      const squatter = await unverifiedSquatter(pw);
+      if (!squatter) return res.status(409).json({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
+      await replaceUnverifiedPassword(squatter);
+    }
     user = await User.create({
       ssoProvider: provider,
       ssoId: profile.ssoId,
@@ -216,7 +239,7 @@ exports.deleteAccount = async (req, res, next) => {
     // User doc LAST. If a child delete throws, the account still exists and the
     // request can be safely retried rather than leaving an orphaned, un-loginable
     // User with dangling data. (Cascade shared with scripts/gdpr-delete.js.)
-    await eraseUserChildData(userId);
+    await eraseUserChildData(userId, { emailHash: emailHashOf(req.user.email) });
     await User.deleteOne({ _id: userId });
 
     // Every socket of the account, on every instance, is told why and closed (S-17 account_deleted), best effort:
