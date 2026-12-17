@@ -90,6 +90,25 @@ Daniel does not want the repo flooded with markdown. A task gets a row here; onl
 
 _(put anything you are unsure about here rather than losing it)_
 
+- [ ] `MB-390` `P1` **v3 REST port blocked: `ApiClient` has no `put()` and no per-request headers, so H-02 (If-Match) and the Idempotency-Key calls (H-07, H-11, H-25) cannot be sent; `restHttpPort` refuses them with `CLIENT_UNSUPPORTED`.** Needs track 6 to add PUT and headers to `src/net/apiClient.ts`.
+  - where: `mobile/KokonadaHealth/src/app/services.ts` · `src/net/apiClient.ts` · src: build plan track 2 · added: 2026-12-17
+- [ ] `MB-391` `P1` **The v3 token values live in `src/app/theme/pebble.ts`, outside `src/design/`, so the design-system lint gate reports 185 errors there (its own definitions; no screen has any).** Re-point its imports to track 1's generated Pebble & Glass module and delete it.
+  - where: `mobile/KokonadaHealth/src/app/theme/pebble.ts` · `eslint.design-system.js` · src: build plan track 2 · added: 2026-12-17
+- [ ] `MB-392` `P2` **H-25 needs a device id the server knows; the app has none, and `productionServices` passes an empty one.** Track 6 (device registry / erase token `did`).
+  - where: `mobile/KokonadaHealth/src/app/productionServices.ts` · src: build plan track 2 · added: 2026-12-17
+- [ ] `MB-393` `P2` **H-07 requires `fit`, so "ואיך עכשיו?" cannot be saved in a set that asked nothing (no-learn, or the question not drawn).** Contract gap for track 3.
+  - where: `mobile/KokonadaHealth/src/state/v3/appStore.ts` (putAnswers) · `docs/contracts/http.md` H-07 · src: build plan track 2 · added: 2026-12-17
+- [ ] `MB-394` `P1` **Consent copy, owner (c): `consent.s.keep.body` carries the prototype's "90 days" where DEC-212 / OPEN-11 say 30, and `consent.s.who.body` is the controller placeholder.** Both are verbatim from the prototype and behind the v3 flag.
+  - where: `mobile/KokonadaHealth/src/i18n/v3/strings.ts` · src: build plan track 2 · added: 2026-12-17
+- [ ] `MB-395` `P2` **v3 screens and sheets not built yet: 24 of 33 screens and 48 of 56 sheets** (list in `docs/build-plan/progress/bp-t2-screens-state.md`).
+  - where: `mobile/KokonadaHealth/src/pages/P*/v3/` · src: build plan track 2 · added: 2026-12-17
+- [ ] `MB-396` `P3` **v3 onboarding's "seen" is kept in memory only, so onboarding shows on every launch.**
+  - where: `mobile/KokonadaHealth/src/state/v3/appStore.ts` (`firstRun`) · src: build plan track 2 · added: 2026-12-17
+- [ ] `MB-397` `P3` **A `STEER_LIMIT` refusal has no copy: the press does nothing visible.** Needs a string (owner's copy).
+  - where: `mobile/KokonadaHealth/src/state/v3/appStore.ts` (steer) · src: build plan track 2 · added: 2026-12-17
+- [ ] `MB-398` `P3` **The learned rows' sentence grammar from `copyKey` is not approved; every row reads `learned.row.unknown` with its counts.**
+  - where: `mobile/KokonadaHealth/src/pages/P9/v3/LearnedScreen.tsx` · src: build plan track 2 · added: 2026-12-17
+
 - [ ] `MB-045` `P3` **Possible boot race: if `startApp` runs past the 8 s splash deadline, the route drops to SignIn while bootstrap carries on; a late `/me` success plus a manual sign-in can then run both `bootstrapApp` and `onSignedIn` — two live-HR streams (until the single-session health lane lands) and two cold-persistence writers.** `#verify` — the code path exists; the timing was not reproduced.
   - where: `mobile/KokonadaHealth/src/navigation/AppFlow.tsx:30,51-53` · `prodBootstrap.ts:54-79,90-104` · src: mobile sweep 2026-09-24 ("noted, not filed") · added: 2026-09-24
 - [ ] `MB-046` `P3` **Pulse's syncing skeleton wraps the whole dashboard, including the 1 Hz heart-rate hero, in one polite live region, so TalkBack may keep re-announcing it.** `#verify` — needs a TalkBack capture.
