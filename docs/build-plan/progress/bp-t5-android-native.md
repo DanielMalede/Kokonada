@@ -11,8 +11,8 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   `ReadHealthDataHistory`, in both trees, the manifest, the snippet and the lab manifest. `toBackendSamples` sends
   no sleep or HRV; `mapSleep`, `mapHrv`, `summarizeSleep` removed. The upload gate refuses the three removed
   permissions by name (`removed by DEC-212`).
-- R-09 · Garmin Connect records (`metadata.dataOrigin === com.garmin.android.apps.connectmobile`) are display-only:
-  never uploaded, never pushed live by the Health Connect fallback.
+- R-09 · records from any Garmin package (`metadata.dataOrigin` in the `com.garmin.` namespace, case-insensitive;
+  compliance C6) are display-only: never uploaded, never pushed live by the Health Connect fallback.
 - R-08 · the BLE feed connects only to a CompanionDeviceManager-associated address; with none it never scans
   (status `no_strap`).
 - N-01 · `SetService` (foreground, `connectedDevice`), `OfferActionReceiver` (unexported, no filter), four silent
@@ -20,6 +20,13 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   posted), actions accept / keep / stop with immutable PendingIntents (setId + offerId only, no
   `setAuthenticationRequired`), H-20 "shown" decided natively (screen-off offers reported when the screen turns on),
   H-21 answers over HTTP with the offer token, "match my body now" (BE-414) only when JS sends its label.
+- N-01 start and lifetime (compliance review C1, C2): `startSetService` needs `BLUETOOTH_CONNECT` granted on API 31+
+  (connectedDevice's runtime prerequisite; the association grants no permission) besides the association and a
+  visible app (`SetStartGate`); it answers `started` only after `startForeground` succeeded in the service, else
+  `not_allowed`, with a 5 s timeout, and a service that comes up after that answer stops itself (`StartLatch`).
+  `updateSetService({ playing: false })` stops the service (`serviceStopped` 'user'; JS restarts it on resume from
+  the visible app). The associated strap's ACL link dropping and its GATT state still down after a 30 s grace stops
+  it (`StrapLink`, `serviceStopped` 'system'); other devices' links never count.
 - N-02 · outbox: AES-256-GCM files per account under `noBackupFilesDir` (key in AndroidKeyStore), erase token
   stored natively, WorkManager unique work `outbox-<accountId>` (network, exponential backoff 30 s), withdrawal
   first, 2xx / 404-on-deletion done, 401 → `needs_sign_in`, account deletion refused on a < 24 h install or with no
@@ -33,7 +40,9 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   `configChanges` + `locale|layoutDirection`, `companion_device_setup` not required. `assertManifests.mjs` checks the
   service and receiver on every uploadable merged manifest; fixture `merged-release-manifest-t5.xml` is Gradle's.
 - The five TS facades call their Kotlin modules on Android and keep the JS fallbacks (never throw).
-- Verification (2026-12-17): Kotlin unit tests 68/68; `assembleDebug` (x86_64) compiles Kotlin, merges the manifest
+- Verification (2026-12-17, after the compliance fixes): Kotlin unit tests 94/94 in 16 suites (a mutation of the
+  BLUETOOTH_CONNECT gate, the latch's LATE answer and the GATT check fails 5 of them); `compileDebugKotlin` green.
+- Verification (2026-12-17, first round): Kotlin unit tests 68/68; `assembleDebug` (x86_64) compiles Kotlin, merges the manifest
   and resources, dexes and builds CMake, then stops at `validateSigningDebug` because the worktree has no untracked
   `debug.keystore` (keystores are out of bounds for this track); full mobile jest: the 5 suites red on
   base are still red, `prodBootstrap` timed out under build load (passes alone), and the live-HR shadow suite was a
@@ -61,6 +70,13 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
 - `Outbox` native module has one more method, `configure(apiBase)`, called by the facade before the first write
   (BACKEND_URL), so the worker can send without JS. Public facade signatures are unchanged.
 - `startSetService` answers `no_strap` without a CompanionDeviceManager association, even with `BLUETOOTH_CONNECT`
-  (R-08 makes the association the only way the feed connects).
+  (R-08 makes the association the only way the feed connects); with the association but without
+  `BLUETOOTH_CONNECT` on API 31+ it answers `not_allowed` (C1).
+- The strap-loss stop waits a 30 s grace for a reconnect before it stops the service (C2): a BLE hiccup is not the
+  end of a set. The contract says "stops when the strap disconnects" with no grace; native.md may name it.
+- `serviceStopped` reasons stay the contract's three: a pause is 'user', the strap lost is 'system'.
+- C7 (channel names from the catalog): `NotificationChannels.ensure(names)` accepts them, but the facade has no
+  field for them (`NotifTexts` has none), so channels are still named by id; not done here (the coordinator files
+  the row).
 - With `DEVICE_CREDENTIAL` allowed, BiometricPrompt shows no negative button, so `texts.cancel` is not shown.
 - Signed-out detection for `account_delete`: natively "no erase token for the account"; JS checks sign-in first.
