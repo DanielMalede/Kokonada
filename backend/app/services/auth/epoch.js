@@ -29,4 +29,22 @@ async function currentEpoch(userId) {
   return userEpoch(u);
 }
 
-module.exports = { tokenEpoch, userEpoch, epochHolds, currentEpoch };
+// Signs the account out everywhere it holds a session (R-33): the epoch moves first (from that moment every
+// access, offer and stepup token issued before is refused), then every refresh family is revoked, then the
+// sockets are told (S-17). `keepDid` is the installation that asked, if any: its sockets close without
+// auth_revoked because the caller hands it a fresh session. → the new epoch, or null when there is no account.
+async function bumpEpoch(userId, reason, { keepDid = null, keepJti = null } = {}) {
+  const u = await User.findOneAndUpdate(
+    { _id: userId, deletedAt: null },
+    { $inc: { authEpoch: 1 } },
+    { new: true, projection: { authEpoch: 1 } },
+  ).lean();
+  if (!u) return null;
+  const ep = userEpoch(u);
+  // Lazy: tokenService and the channel pull in the token and socket graph.
+  await require('./tokenService').revokeAllForUser(userId);
+  await require('./authChannel').publish({ userId, ep, reason, keepDid, keepJti });
+  return ep;
+}
+
+module.exports = { tokenEpoch, userEpoch, epochHolds, currentEpoch, bumpEpoch };

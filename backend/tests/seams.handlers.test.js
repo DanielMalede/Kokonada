@@ -73,11 +73,13 @@ afterEach(async () => {
 });
 
 describe('SM-2 the real handlers.d', () => {
-  it('holds exactly the three track files, each an empty array, in the order set, offers, account', () => {
+  it('holds exactly the three track files in the order set, offers, account; set and offers still empty', () => {
     expect(fs.readdirSync(HANDLERS_DIR).sort()).toEqual(['account.js', 'offers.js', 'set.js']);
-    expect(HANDLER_GROUPS.map((g) => [g.file, g.handlers])).toEqual([['set', []], ['offers', []], ['account', []]]);
+    // Track 6 filled account.js: its one handler is the epoch guard (S-17, P-28).
+    expect(HANDLER_GROUPS.map((g) => [g.file, g.handlers])).toEqual([['set', []], ['offers', []], ['account', [expect.any(Function)]]]);
     expect(HANDLER_GROUPS[0].handlers).toBe(require(path.join(HANDLERS_DIR, 'set')));
-    expect(loadHandlers(HANDLER_GROUPS)).toEqual([]);
+    expect(HANDLER_GROUPS[2].handlers).toBe(require(path.join(HANDLERS_DIR, 'account')));
+    expect(loadHandlers(HANDLER_GROUPS).map((h) => h.file)).toEqual(['account']);
   });
 
   it('sockets/index.js requires each of them by a literal path', () => {

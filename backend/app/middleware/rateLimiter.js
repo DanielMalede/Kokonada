@@ -28,6 +28,16 @@ exports.authLimiter = rateLimit({
   message: { error: 'Too many authentication attempts — please try again in 15 minutes' },
 });
 
+// Refresh gets its own budget (security F15: it shared authLimiter with sign-in, so a phone refreshing every 15
+// minutes behind a shared NAT spent the sign-in budget of everyone behind it).
+exports.refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many authentication attempts — please try again in 15 minutes' },
+});
+
 // Watch HR ingest: a low-frequency stream — one ping per ~5 minutes (0.2/min)
 // to preserve watch battery. Keyed on a hash of the device token (NOT IP —
 // testers share carrier NAT). 5/min is far above the expected rate but still

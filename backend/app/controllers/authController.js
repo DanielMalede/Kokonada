@@ -7,6 +7,9 @@ const { revoke } = require('../utils/tokenDenylist');
 const passwordAuth = require('../services/auth/passwordAuth');
 const tokenService = require('../services/auth/tokenService');
 const { resolveEntitlements } = require('../services/entitlements/entitlements');
+const { currentEpoch, bumpEpoch } = require('../services/auth/epoch');
+const devices = require('../services/auth/devices');
+const sessions = require('../services/auth/sessions');
 const { eraseUserChildData } = require('../services/privacy/erasure');
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
@@ -168,8 +171,11 @@ exports.login = async (req, res, next) => {
 
 exports.refresh = async (req, res, next) => {
   try {
-    const rotated = await tokenService.rotate(req.body?.refreshToken);
+    // H-50: the family's epoch is checked against the account's; a family signed out elsewhere answers
+    // SESSION_REVOKED and is revoked whole.
+    const rotated = await tokenService.rotate(req.body?.refreshToken, new Date(), { currentEpoch });
     if (!rotated.ok) {
+      if (rotated.reason === 'revoked') return res.status(401).json({ error: 'Session revoked', code: 'SESSION_REVOKED' });
       return res.status(401).json({ error: 'Invalid refresh token' });
     }
     // BE-009 — refresh used to set the cookie on EVERY rotation; it no longer touches one.
@@ -236,5 +242,25 @@ exports.deleteAccount = async (req, res, next) => {
       await revoke(req.auth.jti, Math.max(ttl, 1));
     }
     res.json({ message: 'Account and all associated data permanently deleted' });
+  } catch (err) { next(err); }
+};
+
+// ── Track 6 routes (docs/contracts/http.md H-30…H-53): errors are { code } ─────────────────────────────────
+
+const bad = (res, status, code, extra = {}) => res.status(status).json({ code, ...extra });
+
+// H-42 POST /api/auth/sessions/revoke-others (access). Every other phone and the website sign out (S-17); this
+// phone gets a fresh session at the new epoch. 'not_me' on an email account also starts a reset (security F4).
+exports.revokeOthers = async (req, res, next) => {
+  try {
+    const reason = req.body?.reason;
+    if (reason !== 'user' && reason !== 'not_me') return bad(res, 400, 'BAD_REQUEST');
+    const userId = req.user._id;
+    const did = req.auth.claims?.did ?? null;
+    const ep = await bumpEpoch(userId, 'signed_out_everywhere', { keepDid: did, keepJti: req.auth.jti });
+    if (ep === null) return bad(res, 401, 'UNAUTHENTICATED');
+    await devices.revokeOthers(userId, did);
+    if (reason === 'not_me' && typeof exports.startNotMeReset === 'function') await exports.startNotMeReset(req.user);
+    return res.status(200).json(await sessions.issueFor(req.user, { did, ep }));
   } catch (err) { next(err); }
 };

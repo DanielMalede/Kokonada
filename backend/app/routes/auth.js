@@ -1,27 +1,38 @@
-const router = require('express').Router();
-const {
-  googleAuth, appleAuth, signup, login, refresh, logout, deleteAccount, me,
-} = require('../controllers/authController');
+const express = require('express');
+const ctl = require('../controllers/authController');
 // GDPR data export lives in a separate controller (T3.4).
 const { exportAccountData } = require('../controllers/gdprExportController');
-const { authLimiter } = require('../middleware/rateLimiter');
+const { authLimiter, refreshLimiter: defaultRefreshLimiter } = require('../middleware/rateLimiter');
 const auth = require('../middleware/auth');
+const requireToken = require('../middleware/requireToken');
 
-// Mobile-first: clients send their provider token, backend verifies and issues JWT
-router.post('/google',   authLimiter, googleAuth);
-router.post('/apple',    authLimiter, appleAuth);
+// The account and security routes (docs/contracts/http.md H-30…H-53), mounted at /api/auth by app/index.js.
+// The limiters are injectable so a test can drive a flow end to end; production uses the defaults.
+function createAuthRouter({ publicLimiter = authLimiter, refreshLimiter = defaultRefreshLimiter } = {}) {
+  const router = express.Router();
 
-// Email/password flow (Identity collection, argon2id) + refresh-token rotation
-router.post('/signup',   authLimiter, signup);
-router.post('/login',    authLimiter, login);
-router.post('/refresh',  authLimiter, refresh);
+  // Mobile-first: clients send their provider token, backend verifies and issues JWT
+  router.post('/google',   publicLimiter, ctl.googleAuth);
+  router.post('/apple',    publicLimiter, ctl.appleAuth);
 
-// Protected routes
-router.post('/logout', auth, logout);
-// GDPR hard-delete of the account + all associated data (irreversible)
-router.delete('/account', auth, deleteAccount);
-// GDPR data export (Art. 15/20): the caller downloads their own data as JSON
-router.get('/account/export', auth, exportAccountData);
-router.get('/me', auth, me);
+  // Email/password flow (Identity collection, argon2id) + refresh-token rotation
+  router.post('/signup',   publicLimiter, ctl.signup);
+  router.post('/login',    publicLimiter, ctl.login);
+  router.post('/refresh',  refreshLimiter, ctl.refresh);
 
-module.exports = router;
+  // Protected routes
+  router.post('/logout', auth, ctl.logout);
+  // GDPR hard-delete of the account + all associated data (irreversible)
+  router.delete('/account', auth, ctl.deleteAccount);
+  // GDPR data export (Art. 15/20): the caller downloads their own data as JSON
+  router.get('/account/export', auth, exportAccountData);
+  router.get('/me', auth, ctl.me);
+
+  // H-42: sign out every other phone.
+  router.post('/sessions/revoke-others', requireToken('access'), ctl.revokeOthers);
+
+  return router;
+}
+
+module.exports = createAuthRouter();
+module.exports.createAuthRouter = createAuthRouter;
