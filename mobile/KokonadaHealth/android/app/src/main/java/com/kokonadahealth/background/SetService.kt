@@ -1,23 +1,31 @@
 package com.kokonadahealth.background
 
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.kokonadahealth.R
 import com.kokonadahealth.outbox.JdkHttp
+import com.kokonadahealth.strap.StrapModule
 import java.util.concurrent.Executors
 
 /**
@@ -25,13 +33,38 @@ import java.util.concurrent.Executors
  * foreground while a set plays with a strap, so the BLE feed (react-native-ble-plx in JS, OPEN-10) keeps
  * running with the screen off; it owns the ongoing notification and its actions, and reports offers shown on
  * the notification or the lock screen over H-20 (the native layer is the only reporter for those surfaces).
- * Started only from the visible app (BackgroundModule.startSetService); never restarted by the system.
+ * Started only from the visible app (BackgroundModule.startSetService); never restarted by the system. It runs
+ * only while needed (Play's foreground-service policy, compliance review of #381, C2): a pause stops it
+ * (BackgroundModule), and so does the associated strap's link staying down past [StrapLink.GRACE_MS], read from
+ * the strap's real GATT state when the grace ends.
  */
 class SetService : Service() {
   private val io = Executors.newSingleThreadExecutor()
 
   private val screen = object : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) { reportIfShown() }
+  }
+
+  private val main = Handler(Looper.getMainLooper())
+  private val link = StrapLink()
+
+  /** The strap's link (C2): BluetoothDevice's ACL broadcasts, for the associated addresses only. */
+  private val strap = object : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+      if (!SetState.running) return
+      val address = deviceOf(i)?.address
+      val associated = StrapModule.addresses(c)
+      when (i.action) {
+        BluetoothDevice.ACTION_ACL_CONNECTED -> link.connected(address, associated)
+        BluetoothDevice.ACTION_ACL_DISCONNECTED -> link.disconnected(address, associated, SystemClock.elapsedRealtime())?.let { token ->
+          main.postDelayed({
+            if (SetState.running && link.shouldStop(token, SystemClock.elapsedRealtime(), gattConnected(address!!))) {
+              finish(SetLifetime.STRAP_LOST)
+            }
+          }, StrapLink.GRACE_MS)
+        }
+      }
+    }
   }
 
   override fun onBind(intent: Intent?): IBinder? = null
@@ -41,11 +74,24 @@ class SetService : Service() {
     NotificationChannels.ensure(this)
     val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_USER_PRESENT) }
     ContextCompat.registerReceiver(this, screen, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+    val acl = IntentFilter(BluetoothDevice.ACTION_ACL_DISCONNECTED).apply { addAction(BluetoothDevice.ACTION_ACL_CONNECTED) }
+    ContextCompat.registerReceiver(this, strap, acl, ContextCompat.RECEIVER_NOT_EXPORTED)
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     when (intent?.action) {
-      ACTION_START -> if (!enterForeground()) return START_NOT_STICKY
+      ACTION_START -> {
+        val attempt = intent.getLongExtra(EXTRA_ATTEMPT, -1L)
+        if (!enterForeground()) {
+          SetState.start.settle(attempt, StartDecision.NOT_ALLOWED.wire)
+          return START_NOT_STICKY
+        }
+        // JS was already told it did not start (the timeout, a pause or a teardown): it must not run.
+        if (SetState.start.settle(attempt, StartDecision.START.wire) == Settle.LATE) {
+          finish(StartDecision.NOT_ALLOWED.wire)
+          return START_NOT_STICKY
+        }
+      }
       ACTION_REFRESH -> if (SetState.running) refresh()
       ACTION_OFFER_POSTED -> if (SetState.running) { refresh(); reportIfShown() }
       ACTION_STOP -> { finish(intent.getStringExtra(EXTRA_REASON) ?: "user"); return START_NOT_STICKY }
@@ -59,7 +105,7 @@ class SetService : Service() {
     SetState.running = true
     true
   } catch (e: RuntimeException) {
-    // Android 12+ refuses a background start; Android 14 refuses connectedDevice without its prerequisite.
+    // Android 12+ refuses a background start; Android 14 refuses connectedDevice without BLUETOOTH_CONNECT granted.
     SetState.running = false
     NativeEvents.emit("serviceStopped", mapOf("reason" to "not_allowed"))
     stopSelf()
@@ -138,7 +184,19 @@ class SetService : Service() {
     stopSelf()
   }
 
+  /** The strap's GATT link right now; false when it cannot be read (no adapter, BLUETOOTH_CONNECT revoked). */
+  @SuppressLint("MissingPermission") // BLUETOOTH_CONNECT is checked on the first line
+  private fun gattConnected(address: String): Boolean = runCatching {
+    if (Build.VERSION.SDK_INT >= 31 && ContextCompat.checkSelfPermission(this, android.Manifest.permission.BLUETOOTH_CONNECT) !=
+      android.content.pm.PackageManager.PERMISSION_GRANTED) return false
+    val bm = getSystemService(BluetoothManager::class.java) ?: return false
+    val device = bm.adapter?.getRemoteDevice(address) ?: return false
+    bm.getConnectionState(device, BluetoothProfile.GATT) == BluetoothProfile.STATE_CONNECTED
+  }.getOrDefault(false)
+
   override fun onDestroy() {
+    main.removeCallbacksAndMessages(null)
+    runCatching { unregisterReceiver(strap) }
     runCatching { unregisterReceiver(screen) }
     io.shutdown()
     SetState.running = false
@@ -152,6 +210,11 @@ class SetService : Service() {
     const val ACTION_OFFER_POSTED = "com.kokonadahealth.set.OFFER_POSTED"
     const val ACTION_STOP = "com.kokonadahealth.set.STOP"
     const val EXTRA_REASON = "reason"
+    const val EXTRA_ATTEMPT = "attempt"
+
+    private fun deviceOf(i: Intent): BluetoothDevice? =
+      if (Build.VERSION.SDK_INT >= 33) i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+      else @Suppress("DEPRECATION") i.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
 
     fun visibilityNow(c: Context): VisibilityInput {
       val (enabled, blocked) = NotificationChannels.state(c)

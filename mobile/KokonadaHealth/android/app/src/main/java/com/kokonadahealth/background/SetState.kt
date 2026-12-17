@@ -18,6 +18,9 @@ object SetState {
   /** An offer posted with the screen off: reported (H-20) when the screen turns on, if still posted. */
   @Volatile var waitingForScreen: String? = null
 
+  /** The pending startSetService answer (C1): not reset with the set, so a teardown can answer it. */
+  val start = StartLatch()
+
   fun currentOfferId(): String? = (notif as? NotifState.Offer)?.offerId
 
   fun reset() {

@@ -26,8 +26,9 @@ import com.facebook.react.bridge.WritableMap
 
 /**
  * N-05 for JS ("KokonadaStrap", src/native/strap.ts): the CompanionDeviceManager picker, filtered on the Heart
- * Rate Service 0x180D, so any Bluetooth heart-rate device is a strap (DEC-211; MB-020). The association is also
- * Android 14's runtime prerequisite for the connectedDevice service (N-01). API 33+ uses AssociationInfo ids;
+ * Rate Service 0x180D, so any Bluetooth heart-rate device is a strap (DEC-211; MB-020). The association binds the
+ * strap the BLE feed may connect to (R-08); it grants no runtime permission, so the connectedDevice service (N-01)
+ * also needs BLUETOOTH_CONNECT granted on API 31+ (compliance review of #381, C1). API 33+ uses AssociationInfo ids;
  * below, StrapRegistry gives each MAC address a stable number.
  */
 class StrapModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
@@ -163,6 +164,16 @@ class StrapModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
           prefs(c).edit().putString(KEY_REGISTRY, r.serialize()).apply()
           rows
         }
+      }.getOrDefault(emptyList())
+    }
+
+    /** The associated straps' MAC addresses (upper case), for the service's link watch (C2). */
+    fun addresses(c: Context): List<String> {
+      if (!c.packageManager.hasSystemFeature(PackageManager.FEATURE_COMPANION_DEVICE_SETUP)) return emptyList()
+      val cdm = c.getSystemService(CompanionDeviceManager::class.java) ?: return emptyList()
+      return runCatching {
+        if (Build.VERSION.SDK_INT >= 33) cdm.myAssociations.mapNotNull { it.deviceMacAddress?.toString()?.uppercase() }
+        else @Suppress("DEPRECATION") cdm.associations.map { it.uppercase() }
       }.getOrDefault(emptyList())
     }
 
