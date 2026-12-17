@@ -11,6 +11,7 @@ const { currentEpoch, bumpEpoch } = require('../services/auth/epoch');
 const devices = require('../services/auth/devices');
 const sessions = require('../services/auth/sessions');
 const stepUp = require('../services/auth/stepUp');
+const accountChanges = require('../services/auth/accountChanges');
 const authChannel = require('../services/auth/authChannel');
 const authParams = require('../services/auth/params');
 const mail = require('../services/mail');
@@ -279,7 +280,7 @@ exports.revokeOthers = async (req, res, next) => {
     const ep = await bumpEpoch(userId, 'signed_out_everywhere', { keepDid: did, keepJti: req.auth.jti });
     if (ep === null) return bad(res, 401, 'UNAUTHENTICATED');
     await devices.revokeOthers(userId, did);
-    if (reason === 'not_me' && typeof exports.startNotMeReset === 'function') await exports.startNotMeReset(req.user);
+    if (reason === 'not_me') await accountChanges.startNotMeReset(req.user);
     return res.status(200).json(await sessions.issueFor(req.user, { did, ep }));
   } catch (err) { next(err); }
 };
@@ -311,3 +312,10 @@ exports.eraseToken = async (req, res, next) => {
     return res.status(200).json(minted);
   } catch (err) { next(err); }
 };
+
+// H-38…H-41: change password, change email, undo (services/auth/accountChanges.js).
+const who = (req) => ({ user: req.user, did: stepUp.didOf(req), jti: req.auth?.jti ?? null, ip: req.ip });
+exports.passwordChange = flow(accountChanges.changePassword, (req) => [who(req), req.body || {}]);
+exports.emailChangeRequest = flow(accountChanges.requestEmailChange, (req) => [who(req), req.body || {}]);
+exports.emailChangeConfirm = flow(accountChanges.confirmEmailChange, (req) => [who(req), req.body || {}]);
+exports.emailChangeUndo = flow(accountChanges.undoEmailChange);

@@ -18,7 +18,12 @@ function sweepReason(socket, user) {
   return 'signed_out_everywhere';
 }
 
-async function sweepOnce(socket) {
+// When the sweep sees a stale epoch it waits this long before acting: a bump publishes on the channel right after
+// it moves the epoch, and the channel knows which phone asked (its sockets close quietly) while the sweep cannot.
+const SWEEP_GRACE_MS = 2000;
+const wait = (ms) => new Promise((r) => { const t = setTimeout(r, ms); if (typeof t.unref === 'function') t.unref(); });
+
+async function sweepOnce(socket, { graceMs = SWEEP_GRACE_MS } = {}) {
   if (!socket.connected) return;
   const userId = socket.data?.user?._id;
   if (!userId) return;
@@ -32,6 +37,8 @@ async function sweepOnce(socket) {
   if (!u || u.deletedAt) { authChannel.revokeSocket(socket, 'account_deleted'); return; }
   const sockEp = Number.isInteger(socket.data?.ep) ? socket.data.ep : 0;
   if (userEpoch(u) === sockEp) return;
+  await wait(graceMs);
+  if (!socket.connected) return; // the channel got there first
   authChannel.revokeSocket(socket, sweepReason(socket, u));
 }
 

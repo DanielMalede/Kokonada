@@ -29,6 +29,13 @@ function createAuthRouter({ publicLimiter = authLimiter, refreshLimiter = defaul
   router.post('/password/reset/verify',   emailOnly, publicLimiter, ctl.resetVerify);
   router.post('/password/reset/confirm',  emailOnly, requireToken('reset'), ctl.resetConfirm);
 
+  // H-38…H-41: an email account changes its password or its address; the undo is the public page's (never gated,
+  // so an undo stays possible for its 7 days whatever the flag).
+  router.post('/password/change',      emailOnly, requireToken('access'), requireStepUp('password'), ctl.passwordChange);
+  router.post('/email/change/request', emailOnly, requireToken('access'), requireStepUp('email'), ctl.emailChangeRequest);
+  router.post('/email/change/confirm', emailOnly, requireToken('access'), ctl.emailChangeConfirm);
+  router.post('/email/change/undo',    publicLimiter, ctl.emailChangeUndo);
+
   // Refresh-token rotation, on its own budget.
   router.post('/refresh',  refreshLimiter, ctl.refresh);
 
