@@ -4,13 +4,13 @@ process.env.NODE_ENV = 'test';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
 
-// Seam SM-1 — routes/mounts.d/ (docs/contracts/README.md SM-1, http.md § Conventions "Mounting"). Each
-// mounts.d/*.js exports { path, router } and is mounted under /api in filename order, behind the /api rate
-// limiter and ahead of the error handler, so a track adds routes without editing app/index.js. With only the
-// placeholder in the directory, the app is exactly what it was.
+// Seam SM-1 — routes/mounts.d (docs/contracts/README.md SM-1, http.md § Conventions "Mounting"). One file per
+// track — set (track 3), offers (track 4), account (track 6) — each an array of { path, router }, required by a
+// literal path (so the source guards, e.g. youtubeTokenWriters (d), can follow every module) and mounted under
+// /api in that order, behind the /api rate limiter and ahead of the error handler. A track adds routes without
+// editing app/index.js. With the three files empty, the app is exactly what it was.
 
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const express = require('express');
 const request = require('supertest');
@@ -31,28 +31,31 @@ jest.mock('../app/config/sentry', () => ({
 const MOUNTS_DIR = path.join(__dirname, '..', 'app', 'routes', 'mounts.d');
 const stackOf = (app) => app._router?.stack ?? app.router?.stack ?? [];
 
-function tmpDir(files) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mounts-d-'));
-  for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), body);
-  return dir;
-}
+const pingRouter = (reply) => {
+  const r = express.Router();
+  r.get('/ping', (req, res) => res.json({ from: reply }));
+  return r;
+};
 
-const routerFile = (mountPath, reply) => `
-  const express = require(${JSON.stringify(require.resolve('express'))});
-  const router = express.Router();
-  router.get('/ping', (req, res) => res.json({ from: ${JSON.stringify(reply)} }));
-  module.exports = { path: ${JSON.stringify(mountPath)}, router };
-`;
+describe('SM-1 the real mounts.d', () => {
+  it('holds exactly the three track files, each an empty array', () => {
+    expect(fs.readdirSync(MOUNTS_DIR).sort()).toEqual(['account.js', 'offers.js', 'set.js']);
+    for (const f of ['set', 'offers', 'account']) {
+      expect([f, require(path.join(MOUNTS_DIR, f))]).toEqual([f, []]);
+    }
+  });
+
+  it('app/index.js requires each of them by a literal path', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'app', 'index.js'), 'utf8');
+    for (const f of ['set', 'offers', 'account']) {
+      expect(src).toContain(`require('./routes/mounts.d/${f}')`);
+    }
+  });
+});
 
 describe('SM-1 the real app with the real mounts.d', () => {
   let mod;
   beforeAll(() => { jest.isolateModules(() => { mod = require('../app/index'); }); });
-
-  it('the directory exists and holds no route module yet (only the placeholder)', () => {
-    expect(fs.existsSync(MOUNTS_DIR)).toBe(true);
-    const js = fs.readdirSync(MOUNTS_DIR).filter((n) => n.endsWith('.js') && !n.startsWith('_') && !n.startsWith('.'));
-    expect(js).toEqual([]);
-  });
 
   it('mounts nothing, and the app keeps exactly its seven routers with the error handler last', () => {
     expect(mod.mounted).toEqual([]);
@@ -62,41 +65,37 @@ describe('SM-1 the real app with the real mounts.d', () => {
   });
 });
 
-describe('SM-1 the real app with a route module dropped into mounts.d', () => {
+describe('SM-1 the real app with routes in the track files', () => {
   let mod;
-  const probe = path.join(MOUNTS_DIR, '10-probe.js');
-  const second = path.join(MOUNTS_DIR, '20-boom.js');
-
   beforeAll(() => {
-    const realReaddir = fs.readdirSync;
-    jest.spyOn(fs, 'readdirSync').mockImplementation((dir, ...rest) => (
-      path.resolve(String(dir)) === path.resolve(MOUNTS_DIR) ? ['20-boom.js', '.gitkeep', '10-probe.js'] : realReaddir(dir, ...rest)
-    ));
     jest.isolateModules(() => {
-      jest.doMock(probe, () => {
-        const r = require('express').Router();
-        r.get('/ping', (req, res) => res.json({ ok: true }));
-        return { path: '/probe', router: r };
-      }, { virtual: true });
-      jest.doMock(second, () => {
+      // Listed in reverse on purpose: the mount order is set, offers, account, whatever the require order.
+      jest.doMock('../app/routes/mounts.d/account', () => [{ path: '/shared', router: pingRouter('account') }]);
+      jest.doMock('../app/routes/mounts.d/offers', () => {
         const r = require('express').Router();
         r.get('/fail', () => { throw new Error('boom'); });
-        return { path: '/boom', router: r };
-      }, { virtual: true });
+        return [{ path: '/boom', router: r }, { path: '/shared', router: pingRouter('offers') }];
+      });
+      jest.doMock('../app/routes/mounts.d/set', () => [{ path: '/probe', router: pingRouter('set') }]);
       mod = require('../app/index');
     });
   });
-  afterAll(() => jest.restoreAllMocks());
 
-  it('mounts it under /api in filename order', async () => {
-    expect(mod.mounted).toEqual([{ file: '10-probe.js', path: '/probe' }, { file: '20-boom.js', path: '/boom' }]);
+  it('mounts them under /api in the order set, offers, account', async () => {
+    expect(mod.mounted).toEqual([
+      { file: 'set', path: '/probe' },
+      { file: 'offers', path: '/boom' },
+      { file: 'offers', path: '/shared' },
+      { file: 'account', path: '/shared' },
+    ]);
     const res = await request(mod.app).get('/api/probe/ping');
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ ok: true });
+    expect(res.body).toEqual({ from: 'set' });
+    expect((await request(mod.app).get('/api/shared/ping')).body).toEqual({ from: 'offers' }); // first mounted wins
     expect((await request(mod.app).get('/probe/ping')).status).toBe(404);
   });
 
-  it('it sits behind the /api rate limiter', async () => {
+  it('they sit behind the /api rate limiter', async () => {
     const res = await request(mod.app).get('/api/probe/ping');
     expect(res.status).toBe(200); // the mounted route answered, not a 404 that also passes the limiter
     expect(res.headers).toHaveProperty('ratelimit-limit');
@@ -108,56 +107,43 @@ describe('SM-1 the real app with a route module dropped into mounts.d', () => {
     expect(res.body).toEqual({ error: 'Internal server error' });
   });
 
-  it('the existing routers stay ahead of the mounted ones', () => {
+  it('the existing routers stay ahead of the mounted ones, the error handler last', () => {
     const names = stackOf(mod.app).map((l) => l.name);
-    expect(names.filter((n) => n === 'router')).toHaveLength(9);
+    expect(names.filter((n) => n === 'router')).toHaveLength(11);
     expect(names[names.length - 1]).toBe('errorHandler');
   });
 });
 
-describe('SM-1 loadMounts(app, dir)', () => {
+describe('SM-1 loadMounts(app, groups)', () => {
   let loadMounts;
   beforeAll(() => { jest.isolateModules(() => { ({ loadMounts } = require('../app/index')); }); });
 
-  it('mounts every *.js in filename order and skips placeholders, _private, dotfiles and non-js', async () => {
-    const dir = tmpDir({
-      '20-b.js': routerFile('/b', 'b'),
-      '10-a.js': routerFile('/a', 'a'),
-      '11-a2.js': routerFile('/a', 'a2'),
-      '_helper.js': 'throw new Error("must not load")',
-      '.hidden.js': 'throw new Error("must not load")',
-      '.gitkeep': '',
-      'README.md': '# not a module',
-      'notes.json': '{}',
-    });
+  it('mounts every entry of every group, in group then array order', async () => {
     const app = express();
-    const mounted = loadMounts(app, dir);
-    expect(mounted).toEqual([
-      { file: '10-a.js', path: '/a' },
-      { file: '11-a2.js', path: '/a' },
-      { file: '20-b.js', path: '/b' },
+    const mounted = loadMounts(app, [
+      { file: 'set', mounts: [{ path: '/a', router: pingRouter('a') }, { path: '/a/b', router: pingRouter('ab') }] },
+      { file: 'offers', mounts: [] },
+      { file: 'account', mounts: [{ path: '/c', router: pingRouter('c') }] },
     ]);
-    expect((await request(app).get('/api/a/ping')).body).toEqual({ from: 'a' }); // first mounted wins
-    expect((await request(app).get('/api/b/ping')).body).toEqual({ from: 'b' });
-  });
-
-  it('a missing directory mounts nothing', () => {
-    expect(loadMounts(express(), path.join(os.tmpdir(), 'no-such-mounts-d-dir'))).toEqual([]);
+    expect(mounted).toEqual([{ file: 'set', path: '/a' }, { file: 'set', path: '/a/b' }, { file: 'account', path: '/c' }]);
+    expect((await request(app).get('/api/a/ping')).body).toEqual({ from: 'a' });
+    expect((await request(app).get('/api/a/b/ping')).body).toEqual({ from: 'ab' });
+    expect((await request(app).get('/api/c/ping')).body).toEqual({ from: 'c' });
   });
 
   it.each([
-    ['no path', 'module.exports = { router: require("express").Router() };'],
-    ['a path without a leading slash', 'module.exports = { path: "x", router: require("express").Router() };'],
-    ['the bare root', 'module.exports = { path: "/", router: require("express").Router() };'],
-    ['a parent segment', 'module.exports = { path: "/a/../auth", router: require("express").Router() };'],
-    ['a route parameter', 'module.exports = { path: "/:id", router: require("express").Router() };'],
-    ['a wildcard', 'module.exports = { path: "/a*", router: require("express").Router() };'],
-    ['a trailing slash', 'module.exports = { path: "/a/", router: require("express").Router() };'],
-    ['no router', 'module.exports = { path: "/a" };'],
-    ['a router that is not a function', 'module.exports = { path: "/a", router: {} };'],
-  ])('refuses to boot on a module with %s, naming the file', (_label, body) => {
-    const fixed = body.replace(/require\("express"\)/g, `require(${JSON.stringify(require.resolve('express'))})`);
-    const dir = tmpDir({ '30-bad.js': fixed });
-    expect(() => loadMounts(express(), dir)).toThrow(/mounts\.d\/30-bad\.js/);
+    ['an export that is not an array', { path: '/a', router: () => {} }, /mounts\.d\/set\.js must export an array/],
+    ['no path', [{ router: express.Router() }], /mounts\.d\/set\.js\[0\]/],
+    ['a path without a leading slash', [{ path: 'x', router: express.Router() }], /mounts\.d\/set\.js\[0\]/],
+    ['the bare root', [{ path: '/', router: express.Router() }], /mounts\.d\/set\.js\[0\]/],
+    ['a parent segment', [{ path: '/a/../auth', router: express.Router() }], /mounts\.d\/set\.js\[0\]/],
+    ['a route parameter', [{ path: '/:id', router: express.Router() }], /mounts\.d\/set\.js\[0\]/],
+    ['a wildcard', [{ path: '/a*', router: express.Router() }], /mounts\.d\/set\.js\[0\]/],
+    ['a trailing slash', [{ path: '/a/', router: express.Router() }], /mounts\.d\/set\.js\[0\]/],
+    ['no router', [{ path: '/a' }], /mounts\.d\/set\.js\[0\]/],
+    ['a router that is not a function', [{ path: '/a', router: {} }], /mounts\.d\/set\.js\[0\]/],
+    ['a bad second entry', [{ path: '/a', router: express.Router() }, null], /mounts\.d\/set\.js\[1\]/],
+  ])('refuses to boot on %s, naming the file and entry', (_label, mounts, msg) => {
+    expect(() => loadMounts(express(), [{ file: 'set', mounts }])).toThrow(msg);
   });
 });

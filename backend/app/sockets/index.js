@@ -1,7 +1,5 @@
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
 const { Server } = require('socket.io');
 const { verifyToken } = require('../utils/jwt');
 const { isRevoked } = require('../utils/tokenDenylist');
@@ -13,18 +11,24 @@ const { captureException } = require('../config/sentry');
 // (e.g. the watch HR ingest controller) can look up a user's browser socket.
 let _io = null;
 
-// Seam SM-2: each .js module in handlers.d exports register(socket, deps) and is registered on every connection, in
-// filename order, after the biometric handler. `_name.js`, dotfiles and non-.js files (the .gitkeep
-// placeholder) are skipped. A module without a register function stops the server from starting.
-const HANDLERS_DIR = path.join(__dirname, 'handlers.d');
-function loadHandlers(dir) {
-  let names;
-  try { names = fs.readdirSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
-  return names.filter((n) => n.endsWith('.js') && !/^[_.]/.test(n)).sort().map((file) => {
-    const mod = require(path.join(dir, file));
-    if (typeof mod?.register !== 'function') throw new Error(`handlers.d/${file} must export register(socket, deps)`);
-    return { file, register: mod.register };
-  });
+// Seam SM-2: one handlers file per track (set = track 3, offers = track 4, account = track 6), each an array of
+// register(socket, deps) functions, required by literal path so the source guards can follow every module.
+// Registered on every connection in that order, after the biometric handler. A malformed entry stops the server.
+const HANDLER_GROUPS = Object.freeze([
+  { file: 'set', handlers: require('./handlers.d/set') },
+  { file: 'offers', handlers: require('./handlers.d/offers') },
+  { file: 'account', handlers: require('./handlers.d/account') },
+]);
+function loadHandlers(groups) {
+  const out = [];
+  for (const { file, handlers } of groups) {
+    if (!Array.isArray(handlers)) throw new Error(`handlers.d/${file}.js must export an array of register(socket, deps)`);
+    handlers.forEach((register, i) => {
+      if (typeof register !== 'function') throw new Error(`handlers.d/${file}.js[${i}] must be a register(socket, deps) function`);
+      out.push({ file, register });
+    });
+  }
+  return out;
 }
 
 // The wire version the client declared in handshake.auth.wire (socket.md § Versioning). A client that declares
@@ -34,8 +38,8 @@ function parseWire(value) {
   return Number.isInteger(value) && value >= 1 && value <= 1000 ? value : LEGACY_WIRE;
 }
 
-function createSocketServer(httpServer, { handlersDir = HANDLERS_DIR } = {}) {
-  const handlers = loadHandlers(handlersDir);
+function createSocketServer(httpServer, { handlerGroups = HANDLER_GROUPS } = {}) {
+  const handlers = loadHandlers(handlerGroups);
   // No `cors` option at all. Engine.IO only builds a CORS middleware when `opts.cors` is truthy,
   // so omitting it emits no Access-Control-Allow-Origin and no browser page can open this socket.
   // It was never a real gate anyway — Engine.IO wires the same `cors` npm middleware, which sets
@@ -149,4 +153,4 @@ function getIo() {
   return _io;
 }
 
-module.exports = { createSocketServer, getIo, loadHandlers, parseWire };
+module.exports = { createSocketServer, getIo, loadHandlers, parseWire, HANDLER_GROUPS };

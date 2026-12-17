@@ -4,8 +4,6 @@
 // deployments there is no .env file, so platform env vars still win.
 require('dotenv').config({ override: true });
 const http = require('http');
-const fs = require('fs');
-const path = require('path');
 const express = require('express');
 const helmet = require('helmet');
 const { initSentry } = require('./config/sentry');
@@ -116,25 +114,30 @@ app.use('/api/discovery',    discoveryRouter);
 app.use('/api/consent',      consentRouter);
 app.use('/api/webhooks',     require('./routes/webhooks'));
 
-// Seam SM-1: each .js module in routes/mounts.d exports { path, router } and is mounted under /api in filename order,
-// after the routers above and ahead of the error handler. A track adds routes there, never here.
-// `_name.js`, dotfiles and non-.js files (the .gitkeep placeholder) are skipped. A bad module stops the boot.
+// Seam SM-1: one routes file per track (set = track 3, offers = track 4, account = track 6), each an array of
+// { path, router }, required by literal path so the source guards can follow every module. Mounted under /api in
+// that order, after the routers above and ahead of the error handler. A track adds routes there, never here.
+// A malformed entry stops the boot.
 const MOUNT_PATH = /^(\/[a-z0-9][a-z0-9_-]*)+$/;
-function loadMounts(target, dir) {
-  let names;
-  try { names = fs.readdirSync(dir); } catch (e) { if (e.code === 'ENOENT') return []; throw e; }
+function loadMounts(target, groups) {
   const mounted = [];
-  for (const file of names.filter((n) => n.endsWith('.js') && !/^[_.]/.test(n)).sort()) {
-    const mod = require(path.join(dir, file));
-    if (typeof mod?.path !== 'string' || !MOUNT_PATH.test(mod.path) || typeof mod.router !== 'function') {
-      throw new Error(`mounts.d/${file} must export { path: '/segment[/segment]', router }`);
-    }
-    target.use(`/api${mod.path}`, mod.router);
-    mounted.push({ file, path: mod.path });
+  for (const { file, mounts } of groups) {
+    if (!Array.isArray(mounts)) throw new Error(`mounts.d/${file}.js must export an array of { path, router }`);
+    mounts.forEach((m, i) => {
+      if (typeof m?.path !== 'string' || !MOUNT_PATH.test(m.path) || typeof m.router !== 'function') {
+        throw new Error(`mounts.d/${file}.js[${i}] must be { path: '/segment[/segment]', router }`);
+      }
+      target.use(`/api${m.path}`, m.router);
+      mounted.push({ file, path: m.path });
+    });
   }
   return mounted;
 }
-const mounted = loadMounts(app, path.join(__dirname, 'routes', 'mounts.d'));
+const mounted = loadMounts(app, [
+  { file: 'set', mounts: require('./routes/mounts.d/set') },
+  { file: 'offers', mounts: require('./routes/mounts.d/offers') },
+  { file: 'account', mounts: require('./routes/mounts.d/account') },
+]);
 
 app.get('/health', (req, res) => res.json({ status: 'ok', ts: Date.now() }));
 
