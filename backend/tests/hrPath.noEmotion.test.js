@@ -9,9 +9,9 @@ jest.mock('../app/config/redis', () => ({ getRedis: () => null }));
 const { resolveAffect } = require('../app/services/biosonic/affectService');
 const { HR_PATH_DOMAINS, HR_PATH_STATES, byId } = require('../app/agents/runtime/knowledge/stateTaxonomy');
 const { toPulseStateDTO } = require('../app/controllers/pulseController');
-const { BODY_BANDS } = require('../app/services/body/bodyState');
+const { VOCAB } = require('../app/contracts/wire');
 
-const BODY_WORDS = [...Object.keys(BODY_BANDS), null];
+const BODY_WORDS = [...VOCAB.bodyState, null];
 const BANNED = new Set(['stress', 'emotional']);
 
 describe('R-07 · the HR path keeps only rest and movement (OPEN-05)', () => {
@@ -67,6 +67,7 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
     const body = { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: '2026-12-17T10:00:00.000Z' };
     const dto = toPulseStateDTO(profile, { body, restingHr: { bpm: 58, source: 'health_connect', at: '2026-12-16T06:00:00.000Z' } });
     expect(Object.keys(dto).sort()).toEqual(['body', 'restingHr']);
+    expect(dto.body).toEqual(body); // every closed word passes through as given
     expect(BODY_WORDS).toContain(dto.body.bodyState);
     expect(dto.body.estimate).toBe(true);
     const text = JSON.stringify(dto);
@@ -78,6 +79,13 @@ describe('H-26 · /api/pulse/state carries the body block, never a state', () =>
   test('no body and no resting rate: a null word, still an estimate, and a null resting block', () => {
     const dto = toPulseStateDTO(profile, {});
     expect(dto).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null });
+  });
+
+  test('each of the five closed words reaches the wire', () => {
+    for (const word of VOCAB.bodyState) {
+      const dto = toPulseStateDTO(profile, { body: { bodyState: word, estimate: true, source: 'health_connect', sampleAt: null } });
+      expect(dto.body.bodyState).toBe(word);
+    }
   });
 
   test('a body word outside the closed set never reaches the wire', () => {

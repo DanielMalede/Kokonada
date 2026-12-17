@@ -2,7 +2,6 @@
 
 const { getOfferEngine } = require('../services/offers');
 const { restingHrDisplay } = require('../services/body/restingDisplay');
-const { BODY_BANDS } = require('../services/body/bodyState');
 const { isVocab } = require('../contracts/wire');
 
 // GET /api/pulse/state — H-26 (DEC-207, R-07, DEC-211, R-16).
@@ -15,11 +14,10 @@ const { isVocab } = require('../contracts/wire');
 // The old blocks (stateVector, vitals, sleep, affect, morning) left with R-07 and R-16: they carried an
 // inferred state, sleep and Garmin readings that the rulings no longer allow on any wire.
 
-const BODY_WORDS = new Set(Object.keys(BODY_BANDS));
 const NULL_BODY = () => ({ bodyState: null, estimate: true, source: null, sampleAt: null });
 
 function toBodyDTO(body) {
-  if (!body || typeof body !== 'object' || !BODY_WORDS.has(body.bodyState)) return NULL_BODY();
+  if (!body || typeof body !== 'object' || !isVocab('bodyState', body.bodyState)) return NULL_BODY();
   return {
     bodyState: body.bodyState,
     estimate: true,
