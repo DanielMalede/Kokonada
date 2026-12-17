@@ -35,8 +35,9 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
 - The five TS facades call their Kotlin modules on Android and keep the JS fallbacks (never throw).
 - Verification (2026-12-17): Kotlin unit tests 68/68; `assembleDebug` (x86_64) compiles Kotlin, merges the manifest
   and resources, dexes and builds CMake, then stops at `validateSigningDebug` because the worktree has no untracked
-  `debug.keystore` (keystores are out of bounds for this track); full mobile jest has the same 7 red suites class as
-  `main` (5 shared, 2 load timeouts that pass alone); QA-116 lists 4 more uncalled pins (`isSupported`, MB-382);
+  `debug.keystore` (keystores are out of bounds for this track); full mobile jest: the 5 suites red on
+  base are still red, `prodBootstrap` timed out under build load (passes alone), and the live-HR shadow suite was a
+  real R-08 regression, fixed in its fixture (062ac43); QA-116 lists 4 more uncalled pins (`isSupported`, MB-382);
   `tsc` 38 errors on both base and branch with the same `node_modules`.
 
 ## Blocked
