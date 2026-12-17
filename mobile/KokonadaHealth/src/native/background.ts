@@ -21,6 +21,12 @@ export type NotifTexts = {
   lastOffer: string;
   afterAccept: Record<AppliesFrom, string>;
   expired: string;
+  /**
+   * BE-414 "match my body now": the label of the notification's user-tapped action. Send it only while the
+   * feature is on (behind HR_OFFERS_ENABLED, H-22); without it the action is never shown. Pending its contract
+   * item (OPS-712); never shown under Kokonada lock or beside an offer.
+   */
+  matchBody?: string;
 };
 
 export type SetServiceConfig = { setId: string; offerToken: string | null; apiBase: string; texts: NotifTexts; appLockOn: boolean };
@@ -34,6 +40,8 @@ export type BackgroundEvents = {
   offerAnswered: { offerId: string; accept: boolean; surface: NativeSurface; result: 'ok' | 'expired' | 'consent' | 'error' };
   offersStopped: { setId: string };
   serviceStopped: { reason: 'user' | 'system' | 'not_allowed' };
+  /** BE-414: the user tapped "match my body now" on the notification (never fired under Kokonada lock). */
+  matchBodyRequested: { setId: string };
 };
 
 type Native = {

@@ -81,4 +81,16 @@ describe('with the native module', () => {
     expect(Background.isSupported()).toBe(false);
     await expect(Background.startSetService(CFG)).resolves.toBe('not_allowed');
   });
+
+  it('BE-414: the optional "match my body now" label passes through, and its tap reaches listeners', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    await Background.startSetService({ ...CFG, texts: { ...TEXTS, matchBody: 'להתאים לגוף עכשיו' } });
+    expect(s.lastConfig.texts.matchBody).toBe('להתאים לגוף עכשיו');
+    const got: unknown[] = [];
+    const sub = Background.addListener('matchBodyRequested', (p) => got.push(p));
+    emit('matchBodyRequested', { setId: 'set-1' });
+    sub.remove();
+    expect(got).toEqual([{ setId: 'set-1' }]);
+  });
 });
