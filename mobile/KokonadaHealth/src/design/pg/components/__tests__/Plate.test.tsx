@@ -87,7 +87,7 @@ describe('the plate component', () => {
       const dots = Array.from({ length: n }, () => ({ valence: 0, arousal: 0 }));
       const { root } = render(dots);
       expect(textOf(root)).toContain('בחירה מרשימה');
-      expect(findPressables(root).some((p) => p.props.accessibilityLabel === 'בחירה מרשימה' && flat(p.props.style).minHeight >= PEBBLE.layout.touchTargetMin)).toBe(true);
+      expect(findPressables(root).some((p) => p.props.accessibilityLabel === 'בחירה מרשימה' && Number(flat(p.props.style).minHeight) >= PEBBLE.layout.touchTargetMin)).toBe(true);
     }
   });
   it('cannot be built without the list alternative', () => {

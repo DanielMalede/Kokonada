@@ -28,7 +28,8 @@ export function enumerateSources(dir, appRoot, out = { sources: [], foreign: [] 
  * @param {{ lintFiles(targets: string[]): Promise<any[]> }} eslint
  * @param {string} appRoot absolute root the baseline keys are relative to
  * @param {{ rulePrefix?: string, sourceDir?: string, targets?: string[],
- *           enforced?: Record<string, string[]> }} [options]
+ *           enforced?: Record<string, string[]>,
+ *           scoped?: Record<string, string[]> }} [options]
  *   `sourceDir` is the directory that must be FULLY covered — every source file in it has to
  *   appear in the lint results, or it is unchecked rather than clean.
  *   `enforced` maps each rule that must be an ERROR under sourceDir to the globs where it is

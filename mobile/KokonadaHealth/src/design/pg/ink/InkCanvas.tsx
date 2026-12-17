@@ -83,5 +83,5 @@ function GlassSheen({ g, env }: { g: GlassRect & { id: string }; env: Parameters
   );
 }
 
-const styles = StyleSheet.create({ fill: StyleSheet.absoluteFillObject });
+const styles = StyleSheet.create({ fill: StyleSheet.absoluteFill });
 

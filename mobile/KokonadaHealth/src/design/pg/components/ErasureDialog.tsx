@@ -113,7 +113,7 @@ function DialogButton({ id, label, onPress, disabled, stack }: { id: string; lab
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'center' },
+  overlay: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   center: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.dialog.marginXDp },
   panel: { width: '100%', maxWidth: PEBBLE.layout.contentMaxWidth.dialogsMaxDp },
   body: { flexGrow: 0, flexShrink: 1 },

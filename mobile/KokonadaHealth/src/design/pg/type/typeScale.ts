@@ -79,7 +79,7 @@ export function shouldStack(widthDp: number, fontScale: number): boolean {
 }
 
 /** Heart rate, HRV, times and percentages: figures of one width, so a live number does not jitter. */
-export const tabularNumbers = { fontVariant: ['tabular-nums'] as const };
+export const tabularNumbers: { fontVariant: Array<'tabular-nums'> } = { fontVariant: ['tabular-nums'] };
 
 const LRI = '\u2066'; // left-to-right isolate
 const PDI = '\u2069'; // pop directional isolate

@@ -41,7 +41,7 @@ export function byTestId(root: ReactTestInstance, id: string): ReactTestInstance
 /** All text rendered under an instance, joined. */
 export function textOf(node: ReactTestInstance): string {
   return node
-    .findAll((n) => typeof n.type === 'string' && n.type === 'Text')
+    .findAll((n) => (n.type as unknown) === 'Text')
     .map((n) => (Array.isArray(n.props.children) ? n.props.children.join('') : String(n.props.children ?? '')))
     .join('');
 }

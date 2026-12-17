@@ -149,7 +149,7 @@ describe('T-21 body before a tap', () => {
       expect(r.kind).toBe('body');
       expect(r.palette).toEqual(bodyPalette(w, theme));
       expect(bodyWordsHe).toContain(r.word);
-      expect(moodWordsHe.filter((m) => m === r.word && !bodyWordsHe.includes(m))).toEqual([]);
+      expect(moodWordsHe.filter((m) => m === r.word && !(bodyWordsHe as readonly string[]).includes(m))).toEqual([]);
     }
   });
 
@@ -163,7 +163,7 @@ describe('T-21 body before a tap', () => {
   it('no valence word is ever shown before a tap, whatever the body says', () => {
     for (const w of BODY_WORDS) {
       const r = readMood({ taps: [], body: w, theme: 'day' });
-      expect(moodWordsHe.filter((m) => !bodyWordsHe.includes(m))).not.toContain(r.word);
+      expect(moodWordsHe.filter((m) => !(bodyWordsHe as readonly string[]).includes(m))).not.toContain(r.word);
     }
   });
 

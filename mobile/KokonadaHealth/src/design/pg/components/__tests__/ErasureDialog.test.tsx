@@ -19,8 +19,9 @@ const render = (kind: ErasureKind, env: Parameters<typeof mount>[1] = {}, props:
 const buttons = (root: ReturnType<typeof mount>['root']) => findPressables(root).filter((p) => /erasure\.(cancel|confirm)/.test(String(p.props.testID)));
 /** The drawn shape of a button, without its press-scale animation value (a fresh Animated.Value per button). */
 const visualOf = (root: ReturnType<typeof mount>['root'], id: string) => {
-  const { transform: _t, ...rest } = flat(byTestId(root, `${id}.visual`).props.style);
-  return rest;
+  const style = { ...flat(byTestId(root, `${id}.visual`).props.style) };
+  delete style.transform;
+  return style;
 };
 
 describe('T-05 the seven dialogs', () => {

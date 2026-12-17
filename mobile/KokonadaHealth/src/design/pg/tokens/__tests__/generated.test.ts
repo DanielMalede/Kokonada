@@ -89,7 +89,6 @@ describe('T-07 no vibration: the token module names no haptic', () => {
     };
     walk(PEBBLE, 'PEBBLE');
     expect(hits).toEqual([]);
-    // eslint-disable-next-line @typescript-eslint/no-require-imports -- the export list is the subject
     const exported = Object.keys(require('../pebble.generated'));
     expect(exported.filter((k) => /haptic|^vibrat/i.test(k))).toEqual([]);
   });

@@ -100,7 +100,7 @@ export function Sheet({ visible, onClose, title, actionBar, fullScreenOnSmall = 
 }
 
 const styles = StyleSheet.create({
-  overlay: { ...StyleSheet.absoluteFillObject, justifyContent: 'flex-end' },
+  overlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   dock: { justifyContent: 'flex-end' },
   panel: { width: '100%' },
   dragArea: { paddingTop: PEBBLE.spacing.sheet.padTopDp, paddingHorizontal: PEBBLE.spacing.sheet.padXDp, gap: PEBBLE.spacing.sheet.gapDp, alignItems: 'center' },
