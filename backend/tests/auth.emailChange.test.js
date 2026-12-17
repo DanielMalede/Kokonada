@@ -12,7 +12,6 @@ process.env.AUTH_ARGON_TIME = '1';
 // signs out everywhere and sends a reset code to the restored address. "Not me" also starts a reset.
 // Real: MongoDB in memory, argon2, the auth router, the memory mail transport.
 
-const crypto = require('crypto');
 const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
