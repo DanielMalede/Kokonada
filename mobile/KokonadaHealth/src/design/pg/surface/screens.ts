@@ -1,0 +1,37 @@
+// The screens the pebble is placed for (layout.pebblePlacement) and which of them are legal or entry surfaces, which
+// never wear a mood (R-07, T-08).
+import { PEBBLE } from '../tokens/pebble.generated';
+
+export const PLACEMENTS = PEBBLE.layout.pebblePlacement.screens;
+export type ScreenId = keyof typeof PLACEMENTS;
+export const SCREENS = Object.keys(PLACEMENTS) as ScreenId[];
+
+type SurfaceName = (typeof PEBBLE.components.legalSurface.surfaces)[number];
+
+/** Each legal surface the contract names, and the screens that draw it. A new surface in the contract fails the test until it is mapped. */
+export const LEGAL_SURFACE_SCREENS: Readonly<Record<SurfaceName, readonly ScreenId[]>> = {
+  splash: ['splash'],
+  onboarding: ['onboarding'],
+  age: ['age', 'ageBlocked'],
+  'sign in': ['signIn', 'emailForm'],
+  connect: ['connect'],
+  consent: ['consent'],
+  vault: ['vault'],
+  about: ['about'],
+  widget: ['widget'],
+  documents: ['document'],
+  'deletion pending': ['deletionPending'],
+};
+
+const LEGAL = new Set<ScreenId>(Object.values(LEGAL_SURFACE_SCREENS).flat());
+export const isLegalScreen = (screen: ScreenId): boolean => LEGAL.has(screen);
+
+export type PebblePlacement = { cx: number; cy: number; r: number; opacity: number };
+
+/** The placement in the contract's 390 by 844 frame, scaled to this screen (positions by each axis, radius by the smaller). */
+export function placementFor(screen: ScreenId, width: number, height: number): PebblePlacement {
+  const [x, y, r, opacity] = PLACEMENTS[screen];
+  const sx = width / PEBBLE.layout.baseScreen.widthDp;
+  const sy = height / PEBBLE.layout.baseScreen.heightDp;
+  return { cx: x * sx, cy: y * sy, r: r * Math.min(sx, sy), opacity };
+}

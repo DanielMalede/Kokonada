@@ -1,0 +1,80 @@
+// A screen: the ink canvas behind, the pebble where the contract places it for this screen, and the screen's one primary
+// button slot. A legal or entry screen resolves its colours from the neutral palette whatever mood is passed (T-08).
+import React, { useMemo, useRef, useState } from 'react';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
+import { rgbaString } from '../color/colour';
+import { neutralPalette, type Palette } from '../color/mood';
+import { PrimaryScope } from '../components/Buttons';
+import { GlassSinkContext, type GlassSink } from '../glass/GlassPanel';
+import { GlassRegistry } from '../glass/glassModel';
+import { InkCanvas } from '../ink/InkCanvas';
+import { useInkClock, usePebbleGlide, type Placement } from '../ink/useInkClock';
+import { PaletteScope, usePG } from '../theme/PGProvider';
+import { PEBBLE } from '../tokens/pebble.generated';
+import { isLegalScreen, placementFor, type ScreenId } from './screens';
+
+export type ScreenSurfaceProps = { screen: ScreenId; mood?: Palette; children?: React.ReactNode; testID?: string };
+
+const NONE: Placement = { cx: 0, cy: 0, r: 0, opacity: 0 };
+
+export function ScreenSurface({ screen, mood, children, testID = 'screenSurface' }: ScreenSurfaceProps) {
+  const env = usePG();
+  const window = useWindowDimensions();
+  const [size, setSize] = useState({ width: env.widthDp, height: window.height });
+  const legal = isLegalScreen(screen);
+  const palette = legal ? neutralPalette(env.theme) : (mood ?? neutralPalette(env.theme));
+  const frozen = env.motion.fieldFrozen || !env.blur;
+
+  // The plain pebble of a legal screen is a decoration: 64dp on a small screen, gone at 200% text (T-14).
+  const reflow = PEBBLE.typography.rules.reflow;
+  const base = placementFor(screen, size.width, size.height);
+  let target: Placement | null = base.r > 0 ? base : null;
+  if (target && legal) {
+    if (env.fontScale >= reflow.decorationDroppedAtFontScale) target = null;
+    else if (env.small) target = { ...target, r: Math.min(target.r, reflow.decorationShrinkSmallScreenPebbleDp) };
+  }
+  const glided = usePebbleGlide(target ?? NONE, env.motion.pebbleGlideMs);
+  const tMs = useInkClock(frozen);
+
+  const registry = useRef(new GlassRegistry(size)).current;
+  const [glass, setGlass] = useState<ReturnType<GlassRegistry['rects']>>([]);
+  const origin = useRef({ x: 0, y: 0 });
+  const sink = useMemo<GlassSink>(() => ({
+    set(id, rect) { registry.set(id, rect); setGlass(registry.rects()); },
+    remove(id) { registry.remove(id); setGlass(registry.rects()); },
+    origin: () => origin.current,
+  }), [registry]);
+
+  return (
+    <PrimaryScope>
+      <View
+        testID={testID}
+        style={[styles.root, { backgroundColor: rgbaString(env.t.ground) }]}
+        onLayout={(e) => {
+          const { width, height } = e.nativeEvent.layout;
+          if (width !== size.width || height !== size.height) {
+            registry.resize({ width, height });
+            setSize({ width, height });
+          }
+        }}
+      >
+        <InkCanvas
+          width={size.width}
+          height={size.height}
+          theme={env.theme}
+          palette={palette}
+          tMs={tMs}
+          frozen={frozen}
+          pebble={target ? glided : null}
+          glass={glass}
+          blur={env.blur}
+        />
+        <GlassSinkContext.Provider value={sink}>
+          <PaletteScope palette={palette}>{children}</PaletteScope>
+        </GlassSinkContext.Provider>
+      </View>
+    </PrimaryScope>
+  );
+}
+
+const styles = StyleSheet.create({ root: { flex: 1, overflow: 'hidden' } });
