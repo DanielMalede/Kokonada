@@ -1,5 +1,9 @@
 'use strict';
 
+// DEC-208 / R-03 (2026-12-17): "Listen to your heart" is deleted. The guarantee this suite proved on real Mongo
+// (no heart rate kept without a current grant) is now unconditional: the heart request is not registered, so under
+// ANY consent state it persists nothing and answers nothing, and a mood generation never stores a heart rate.
+
 // H3a (N1) — REAL-Mongo evidence that a heart request without a current Art.9 grant persists NO
 // heart rate. This is the backend's stand-in for device evidence: the consent decision is made by
 // the REAL ConsentRecord rows, the REAL consent service and the REAL gate helper, and the outcome is
@@ -125,45 +129,53 @@ async function until(check, label, timeoutMs = 5000) {
   }
 }
 
-// Fire "Listen to your heart" with the phone's 88 bpm and return the session the server persisted.
+// Fire the retired "Listen to your heart" with the phone's 88 bpm. Nothing listens; give a late answer time to land.
 async function listenToYourHeart(user) {
   const socket = makeSocket(user);
   registerBiometricHandler(socket);
   socket._trigger('request_heart_playlist', { mode: 'live', reqId: 7, heartRate: 88 });
-  const ready = await until(() => socket.emit.mock.calls.find(([e]) => e === 'playlist_ready'), 'playlist_ready');
-  const session = await until(() => PlaylistSession.findOne({ userId: user._id }), 'the PlaylistSession write');
-  return { ready: ready[1], session, socket };
+  await new Promise((r) => setTimeout(r, 200));
+  return { socket };
 }
 
-describe('request_heart_playlist — what is persisted, per the REAL consent rows (N1)', () => {
-  it('no ConsentRecord: {heartRate:88} persists a session whose decrypted heartRate is null, and no BiometricLog row', async () => {
-    const user = await newSpotifyUser('never-consented');
-    const { ready, session, socket } = await listenToYourHeart(user);
+// A mood request on a socket that was handed 88 bpm first: the generation path is live, so a stored row exists.
+async function moodAfterHeart(user) {
+  const { socket } = await listenToYourHeart(user);
+  socket._trigger('emotion_update', { taps: [{ x: 0.2, y: 0.1 }], activity: null, mode: 'live' });
+  socket._trigger('request_playlist', { mode: 'live', reqId: 8 });
+  await until(() => socket.emit.mock.calls.find(([e]) => e === 'playlist_ready'), 'playlist_ready');
+  return until(() => PlaylistSession.findOne({ userId: user._id }), 'the PlaylistSession write');
+}
 
-    expect(ready).toEqual(expect.objectContaining({ trigger: 'heart', reqId: 7 }));
-    expect(session.biometricSnapshot.heartRate).toBeNull();
+const keptHeartRate = (session) => session.biometricSnapshot?.heartRate ?? null;
+
+describe('the retired heart request persists nothing, under every consent state (R-03, real Mongo)', () => {
+  it.each([
+    ['no ConsentRecord', async () => {}],
+    ['a withdrawn latest row', async (user) => {
+      await recordConsent(user._id, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
+      await ConsentRecord.create({
+        userId: user._id, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION,
+        status: 'withdrawn', withdrawnAt: new Date(Date.now() + 1000),
+      });
+    }],
+    ['a current grant', async (user) => {
+      await recordConsent(user._id, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
+    }],
+  ])('%s: {heartRate:88} answers nothing, writes no session and no BiometricLog row', async (tag, arrange) => {
+    const user = await newSpotifyUser(`heart-${tag.replace(/\W+/g, '-')}`);
+    await arrange(user);
+    const { socket } = await listenToYourHeart(user);
+    expect(socket.emit).not.toHaveBeenCalled();
+    expect(await PlaylistSession.countDocuments({ userId: user._id })).toBe(0);
     expect(await BiometricLog.countDocuments({ userId: user._id })).toBe(0);
-    expect(socket.emit.mock.calls.filter(([e]) => e === 'playlist_error')).toHaveLength(0);
   });
 
-  it('a withdrawn latest row: the same — nothing of the 88 bpm is kept', async () => {
-    const user = await newSpotifyUser('withdrew');
+  it('control — a current grant, then a mood request on the same socket: the row is written, with no heart rate', async () => {
+    const user = await newSpotifyUser('consented-mood');
     await recordConsent(user._id, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
-    await ConsentRecord.create({
-      userId: user._id, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION,
-      status: 'withdrawn', withdrawnAt: new Date(Date.now() + 1000),
-    });
-    const { session } = await listenToYourHeart(user);
-
-    expect(session.biometricSnapshot.heartRate).toBeNull();
+    const session = await moodAfterHeart(user);
+    expect(keptHeartRate(session)).toBeNull();
     expect(await BiometricLog.countDocuments({ userId: user._id })).toBe(0);
-  });
-
-  it('control — a current grant: the same request persists 88 (so the fakes above are live)', async () => {
-    const user = await newSpotifyUser('consented');
-    await recordConsent(user._id, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
-    const { session } = await listenToYourHeart(user);
-
-    expect(session.biometricSnapshot.heartRate).toBe(88);
   });
 });
