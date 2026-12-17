@@ -7,7 +7,7 @@ jest.mock('react-native-health-connect', () => ({
   readRecords: (...a: unknown[]) => mockReadRecords(...a),
 }));
 
-import { GARMIN_CONNECT_PACKAGE, isGarminOrigin, toBackendSamples } from '../mapToBackend';
+import { GARMIN_CONNECT_PACKAGE, GARMIN_ORIGIN_PREFIX, isGarminOrigin, toBackendSamples } from '../mapToBackend';
 import { readLatestHealthConnectSample } from '../restFallback';
 import { fetchSixMonthHistory } from '../fetchHistory';
 
@@ -19,13 +19,33 @@ const resting = (origin: { dataOrigin: string }, time: string, bpm: number) => (
 
 beforeEach(() => mockReadRecords.mockReset());
 
-describe('the Garmin Connect origin', () => {
-  it('is the Garmin Connect package, matched exactly', () => {
+describe('the Garmin origin', () => {
+  // Compliance review of #381, C6: every Garmin package is display-only (Connect, its betas, any other Garmin
+  // app writing to Health Connect), so the match is the `com.garmin.` namespace, not one exact package.
+  it('is every package in the com.garmin. namespace', () => {
     expect(GARMIN_CONNECT_PACKAGE).toBe('com.garmin.android.apps.connectmobile');
+    expect(GARMIN_ORIGIN_PREFIX).toBe('com.garmin.');
     expect(isGarminOrigin({ metadata: GARMIN })).toBe(true);
+    expect(isGarminOrigin({ metadata: { dataOrigin: 'com.garmin.android.apps.connectmobile.beta' } })).toBe(true);
+    expect(isGarminOrigin({ metadata: { dataOrigin: 'com.garmin.android.apps.explore' } })).toBe(true);
+    expect(isGarminOrigin({ metadata: { dataOrigin: 'COM.GARMIN.android.apps.connectmobile' } })).toBe(true);
+  });
+
+  it('is nothing outside it', () => {
     expect(isGarminOrigin({ metadata: STRAP_APP })).toBe(false);
-    expect(isGarminOrigin({ metadata: { dataOrigin: 'com.garmin.android.apps.connectmobile.beta' } })).toBe(false);
+    expect(isGarminOrigin({ metadata: { dataOrigin: 'com.garminfan.hr' } })).toBe(false); // no dot: not Garmin's
+    expect(isGarminOrigin({ metadata: { dataOrigin: 'com.garmin' } })).toBe(false);
+    expect(isGarminOrigin({ metadata: { dataOrigin: 'org.example.com.garmin.relay' } })).toBe(false);
+    expect(isGarminOrigin({ metadata: { dataOrigin: 42 } })).toBe(false);
     expect(isGarminOrigin({})).toBe(false);
+    expect(isGarminOrigin(null)).toBe(false);
+  });
+
+  it('drops a Garmin beta\'s records from the upload and the live fallback too', async () => {
+    const BETA = { dataOrigin: 'com.garmin.android.apps.connectmobile.beta' };
+    expect(toBackendSamples({ heartRate: [hr(BETA, '2026-12-01T10:00:00Z', 140)], restingHeartRate: [resting(BETA, '2026-12-01T00:00:00Z', 50)] })).toEqual([]);
+    mockReadRecords.mockResolvedValue({ records: [hr(BETA, '2026-12-17T11:59:30Z', 150)] });
+    expect(await readLatestHealthConnectSample(new Date('2026-12-17T12:00:00Z'), () => true)).toBeNull();
   });
 });
 

@@ -15,12 +15,16 @@ export interface BackendSample {
 
 /**
  * Garmin Connect's package, as Health Connect reports a record's `metadata.dataOrigin` (DEC-211, R-09).
- * Its records are display-only: never uploaded, never pushed live, never a body word or an offer.
+ * Records from any Garmin package are display-only: never uploaded, never pushed live, never a body word or an
+ * offer. The match is Garmin's whole `com.garmin.` namespace (Connect, its betas, any other Garmin app), not this
+ * one package (compliance review of #381, C6).
  */
 export const GARMIN_CONNECT_PACKAGE = 'com.garmin.android.apps.connectmobile';
+export const GARMIN_ORIGIN_PREFIX = 'com.garmin.';
 
 export function isGarminOrigin(record: any): boolean {
-  return record?.metadata?.dataOrigin === GARMIN_CONNECT_PACKAGE;
+  const origin = record?.metadata?.dataOrigin;
+  return typeof origin === 'string' && origin.toLowerCase().startsWith(GARMIN_ORIGIN_PREFIX);
 }
 
 const notGarmin = (records: any[] | undefined): any[] => (records ?? []).filter((r) => !isGarminOrigin(r));
