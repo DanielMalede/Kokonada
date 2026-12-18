@@ -9,6 +9,7 @@ const Moment = require('../models/Moment');
 const MomentRow = require('../models/MomentRow');
 const MomentTracks = require('../models/MomentTracks');
 const { admitHealthProcessing } = require('../services/privacy/healthConsentGate');
+const { assertNotErasing } = require('../services/set/erasing');
 
 const isId = (v) => mongoose.isValidObjectId(v) && String(new mongoose.Types.ObjectId(String(v))) === String(v);
 
@@ -16,7 +17,9 @@ const isId = (v) => mongoose.isValidObjectId(v) && String(new mongoose.Types.Obj
  * S-03: the Moment of a set, keyed by its setId. Idempotent: a second call returns the first document. Scoped to
  * the owner (SEC-379-10): a setId that is another user's moment yields { moment: null }, never their document.
  */
+// The write doors (create*, appendRow, saveTracks, setAnswers) refuse while the account is being erased (RA-4).
 async function createSetMoment({ setId, userId, plan, taps, contextKey, provider, createdAt = new Date() }) {
+  await assertNotErasing(userId);
   const existing = await Moment.findOne({ _id: setId, userId });
   if (existing) return { moment: existing, created: false };
   try {
@@ -34,6 +37,7 @@ async function createSetMoment({ setId, userId, plan, taps, contextKey, provider
 
 /** H-04: a note saved without music; idempotent by the phone's clientId. */
 async function createNote({ userId, clientId, clientAt, taps, contextKey }) {
+  await assertNotErasing(userId);
   const found = await Moment.findOne({ userId, clientId });
   if (found) return { moment: found, created: false };
   const now = Date.now();
@@ -77,6 +81,7 @@ async function rowsOf(userId, momentId) {
  * written ({ ok:false, code:'CONSENT_WITHDRAWN' }). The moment must be the user's.
  */
 async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, at = new Date() }) {
+  await assertNotErasing(userId);
   if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return { ok: false, code: 'NOT_FOUND' };
   if (src === 'hr' && !(await admitHealthProcessing(userId))) return { ok: false, code: 'CONSENT_WITHDRAWN' };
   const row = await MomentRow.create({ userId, momentId, src, kind, d, bodyState, at, atTrack });
@@ -112,6 +117,7 @@ async function mirrorOffers(owner, { shownCount, declinedDirs, lastShownAtTrack 
 /** D-04: the tracks that played (at most 50), written once per moment, and only for the owner's own moment. */
 async function saveTracks({ userId, momentId, provider, tracks }) {
   if (provider !== 'spotify' || !Array.isArray(tracks) || tracks.length === 0) return null;
+  await assertNotErasing(userId);
   if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return null;
   const clean = tracks.slice(0, 50).map((t) => ({
     id: String(t.id ?? ''), title: String(t.title ?? ''), artist: String(t.artist ?? ''), durMs: Number.isFinite(t.durMs) ? t.durMs : null,
@@ -127,6 +133,7 @@ async function saveTracks({ userId, momentId, provider, tracks }) {
 const tracksOf = (userId, momentId) => MomentTracks.findOne({ userId, momentId, expiresAt: { $gt: new Date() } }).lean();
 
 async function setAnswers(userId, momentId, { fit, reasons, howNow, mode }) {
+  await assertNotErasing(userId);
   const m = await findOwned(userId, momentId);
   if (!m) return null;
   m.set('answers.fit', fit);

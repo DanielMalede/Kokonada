@@ -18,6 +18,7 @@ const P = require('./params');
 const line = require('./line');
 const live = require('./liveStore');
 const idemClaim = require('./idemClaim');
+const erasing = require('./erasing');
 const setBus = require('./setBus');
 const { buildPlanSnapshot, buildRepeatSnapshot, publicPlan } = require('./planSnapshot');
 const { isVocab, VOCAB } = require('../../contracts/wire');
@@ -149,6 +150,8 @@ async function start({ userId, payload, deps = {} }) {
 
   return replayOr(idemKey(userId, 'set_start', reqId), P.PENDING_SET_TTL_S, async () => {
     const uid = String(userId);
+    // RA-4: no set starts while the account is being erased (the cascade's tombstone).
+    if (await erasing.isErasing(uid)) return fail('SERVER_ERROR');
     // One set at a time (SEC-379-4): none while one plays; a newer pending set replaces an older one below, so a
     // build that failed never locks the user out ("לנסות שוב" is a new set_start). set_playing holds the rule (RA-9).
     if (await playingSetOf(uid)) return fail('SET_ALREADY_PLAYING');
@@ -236,6 +239,7 @@ async function playing({ userId, payload }) {
   if (!isSetId(setId)) return fail('BAD_PAYLOAD');
   const uid = String(userId);
   return replayOr(idemKey(uid, 'set_playing', setId), P.IDEM_TTL_S, async () => {
+    if (await erasing.isErasing(uid)) return fail('SERVER_ERROR'); // RA-4
     const pending = await live.get(pendingKey(uid, setId));
     if (!pending || pending.userId !== uid) return fail(pendingGone(setId));
     if (!(await claimLive(uid, setId))) return fail('SET_ALREADY_PLAYING');

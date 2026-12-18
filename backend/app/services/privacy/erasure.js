@@ -54,7 +54,22 @@ async function endLiveSets(userId) {
 // one-time script backend/scripts/purgeSpotifyCorpus.js — the correct axis for a ToS breach —
 // while the (youtube:/mbid:) rows legitimately stay as a shared cache. The corpus write paths
 // (catalog/hydration/embedding) now refuse Spotify Content, so no new spotify: rows accrue.
+// RA-4 (#379): the user's sockets are disconnected before the first delete, so no set door is left open on them.
+// Lazy: the socket module drags the whole handler chain in. No io (a script, the orphan sweep) → nothing to close.
+function disconnectSockets(userId) {
+  require('../../sockets/index').getIo()?.in(`user:${String(userId)}`).disconnectSockets(true);
+}
+
 async function eraseUserChildData(userId) {
+  // RA-4 (#379): FIRST the tombstone (services/set/erasing.js): from here on every track-3 write door refuses this
+  // account (set_start, set_playing, the plan, a note, a change row, a learning row, an answer), so nothing is
+  // written back into a collection after the delete below empties it. Best-effort like the steps below: a store
+  // outage must not block the deletion; one fixed line, no id.
+  try {
+    await require('../set/erasing').markErasing(userId);
+  } catch (err) {
+    console.error(`[account-deletion] erasing mark failed (${errorType(err)})`);
+  }
   // J1 (BE-074): the account's learning jobs waiting in the job queue (`bull:reward-ingest:`) go FIRST,
   // so a waiting job cannot run after the deletes below and write learned preferences back. J2 (T4): so do
   // its state-recompute jobs (`bull:state-vector-recompute:`), which would write its health data again.
@@ -76,12 +91,19 @@ async function eraseUserChildData(userId) {
     console.error(`[account-deletion] consent withdrawal failed (${errorType(err)})`);
   }
   // Track 3 (S-08, SEC-379-2): the playing set ends with `account_deleted`, told to the user's v3 sockets, and
-  // writes no learning; the pending set and the idempotency records go. Before the deletes, so no set writes
-  // after them. Best-effort like the purge (which also covers these keys): one fixed line, no id.
+  // writes no learning; the pending set and the idempotency records go. Then the sockets close. What keeps a set
+  // door from writing after the deletes is the tombstone above, not this order: a request already past its door
+  // check, or one on another instance, is refused at its write by the tombstone. Best-effort like the purge (which
+  // also covers these keys): one fixed line, no id.
   try {
     await endLiveSets(userId);
   } catch (err) {
     console.error(`[account-deletion] live set end failed (${errorType(err)})`);
+  }
+  try {
+    disconnectSockets(userId);
+  } catch (err) {
+    console.error(`[account-deletion] socket disconnect failed (${errorType(err)})`);
   }
   await Promise.all([
     BiometricLog.deleteMany({ userId }),

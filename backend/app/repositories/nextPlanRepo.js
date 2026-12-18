@@ -5,6 +5,7 @@
 
 const NextPlan = require('../models/NextPlan');
 const { isVocab } = require('../contracts/wire');
+const { assertNotErasing } = require('../services/set/erasing');
 
 class PlanError extends Error {
   constructor(code, status = 400) {
@@ -32,7 +33,9 @@ function view(doc) {
   };
 }
 
+// Every door below writes (getOrCreate upserts): none runs while the account is being erased (RA-4).
 async function getOrCreate(userId) {
+  await assertNotErasing(userId);
   const doc = await NextPlan.findOneAndUpdate(
     { userId },
     { $setOnInsert: { userId } },
@@ -77,6 +80,7 @@ function validate(body) {
 /** H-02: replace the draft when `ifMatch` is the current planVersion. Never touches a playing set. */
 async function put(userId, ifMatch, body) {
   const clean = validate(body);
+  await assertNotErasing(userId);
   if (!Number.isInteger(ifMatch)) throw new PlanError('PLAN_VERSION_CONFLICT', 409);
   await getOrCreate(userId);
   const doc = await NextPlan.findOneAndUpdate(
@@ -93,6 +97,7 @@ async function put(userId, ifMatch, body) {
  * (`built = { styles, noLearn }`). A field changed since that build is left as it is now.
  */
 async function consumeOneShot(userId, built) {
+  await assertNotErasing(userId);
   const consumed = { styles: false, noLearn: false };
   if (Array.isArray(built?.styles)) {
     const cur = await NextPlan.findOne({ userId }).lean();

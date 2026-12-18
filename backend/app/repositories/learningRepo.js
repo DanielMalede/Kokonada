@@ -13,6 +13,7 @@
 const LearningRow = require('../models/LearningRow');
 const { keyedPseudonym } = require('../utils/encryption');
 const facets = require('../services/learning/facets');
+const { assertNotErasing } = require('../services/set/erasing');
 
 const TAG_INFO = 'kokonada:learning-facet:v1';
 
@@ -49,6 +50,8 @@ function named(userId, rows) {
 
 async function insertRows(rows) {
   if (!rows.length) return 0;
+  // No learning is written back while the account is being erased (RA-4).
+  for (const id of new Set(rows.map((r) => String(r.userId)))) await assertNotErasing(id);
   const stored = rows.map((r) => {
     if (!facets.isFacetKey(r.facetKey)) throw new TypeError('learningRepo: not a facet key');
     return { ...r, facetKey: tagOf(r.userId, r.facetKey) };
