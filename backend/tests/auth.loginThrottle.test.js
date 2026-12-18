@@ -108,3 +108,31 @@ describe('SEC-382-9 · a Redis error falls back to memory, never open', () => {
     expect(throttle.memorySize()).toBeLessThanOrEqual(throttle.MEMORY_MAX);
   });
 });
+
+// RA-33: a client that lacks a command the throttle calls is a defect of the code or the wiring, not an outage. The
+// TypeError is raised, never swallowed into the memory fallback, so a fake or a client that cannot count fails loudly.
+describe('RA-33 · a client without the hash commands fails loudly', () => {
+  it('without multi, fail() throws a TypeError', async () => {
+    const real = mockRedis.multi;
+    mockRedis.multi = undefined;
+    try {
+      await expect(throttle.fail({ emailHash: EH, ip: '1.1.1.1', now: T0 })).rejects.toThrow(TypeError);
+    } finally { mockRedis.multi = real; }
+  });
+
+  it('without hgetall, check() throws a TypeError', async () => {
+    const real = mockRedis.hgetall;
+    mockRedis.hgetall = undefined;
+    try {
+      await expect(throttle.check({ emailHash: EH, ip: '1.1.1.1', now: T0 })).rejects.toThrow(TypeError);
+    } finally { mockRedis.hgetall = real; }
+  });
+
+  it('a connection error is still an outage, answered from memory', async () => {
+    mockOutage.set = true;
+    await throttle.fail({ emailHash: EH, ip: '1.1.1.1', now: T0 });
+    mockOutage.set = false;
+    mockOutage.get = true;
+    expect(await throttle.check({ emailHash: EH, ip: '1.1.1.1', now: T0 })).toEqual({ ok: true });
+  });
+});

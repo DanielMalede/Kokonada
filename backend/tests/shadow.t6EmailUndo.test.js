@@ -13,12 +13,9 @@ const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
-const mockStore = new Map();
-const mockRedis = {
-  async set(k, v) { mockStore.set(k, v); return 'OK'; },
-  async get(k) { return mockStore.has(k) ? mockStore.get(k) : null; },
-  async publish() { return 0; },
-};
+// RA-33: a client with the string and hash commands the auth services call (tests/helpers/redisHashFake.js).
+const mockRedis = require('./helpers/redisHashFake').createRedisFake();
+const mockStore = mockRedis.store;
 jest.mock('../app/config/redis', () => ({ getRedis: () => mockRedis, connectRedis: async () => {}, createConnection: () => null }));
 jest.mock('../app/config/sentry', () => ({ captureException: jest.fn() }));
 jest.mock('google-auth-library', () => ({ OAuth2Client: jest.fn().mockImplementation(() => ({ verifyIdToken: jest.fn() })) }));

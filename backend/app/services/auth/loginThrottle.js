@@ -36,6 +36,10 @@ function writeMemory(key, val) {
   }
 }
 
+// RA-33: a TypeError is a client that lacks a command the throttle calls (a defect), not a Redis outage; it is raised,
+// never answered from the memory fallback.
+const isDefect = (e) => Boolean(e) && e.name === 'TypeError';
+
 // RA-7: one Redis hash per counter, {n, last}, changed only by one MULTI (HINCRBY n, HSET last, EXPIRE), so parallel
 // wrong logins on any instance each count: a read-modify-write of a JSON string lost all but one of N parallel tries.
 async function read(key) {
@@ -47,7 +51,8 @@ async function read(key) {
     // mirrors every write, answers only when it errors.
     const h = await redis.hgetall(key);
     return h && h.n !== undefined ? { n: Number(h.n), last: Number(h.last) } : null;
-  } catch {
+  } catch (e) {
+    if (isDefect(e)) throw e;
     return local;
   }
 }
@@ -62,7 +67,10 @@ async function bump(key, now) {
   try {
     const results = await redis.multi().hincrby(key, 'n', 1).hset(key, 'last', now).expire(key, WINDOW_S).exec();
     if (!Array.isArray(results) || results.some((r) => r && r[0])) throw new Error('multi failed');
-  } catch { /* the map holds it */ }
+  } catch (e) {
+    if (isDefect(e)) throw e;
+    /* a connection error: the map holds it */
+  }
 }
 
 async function clear(key) {
