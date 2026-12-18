@@ -6,6 +6,9 @@ import { authSession } from '../auth/session';
 import { apiClient } from '../net/apiClient';
 import { createV3Socket } from '../net/socketFactory';
 import { SpotifyRemote } from '../../modules/spotify-remote/src';
+import { BACKEND_URL } from '../health/config';
+import { createDeviceServices } from './deviceServices';
+import { bindDeviceDeps } from './productionDevice';
 import { composeServices } from './services';
 import type { AppServices } from '../state/v3/appStore';
 
@@ -21,6 +24,7 @@ export function productionServices(grantFlow?: GrantFlow): AppServices | null {
     rest: apiClient,
     remote: SpotifyRemote,
     deviceId: () => '',
+    device: createDeviceServices(bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL })),
     grant: grantFlow && (async () => {
       const r = await grantFlow();
       const id = r.ok ? (r.data as { grantId?: unknown } | undefined)?.grantId : null;
