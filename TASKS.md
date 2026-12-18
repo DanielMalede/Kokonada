@@ -102,7 +102,8 @@ _(put anything you are unsure about here rather than losing it)_
   - where: `mobile/KokonadaHealth/src/state/v3/appStore.ts` (putAnswers) · `docs/contracts/http.md` H-07 · src: build plan track 2 · added: 2026-12-17
 - [ ] `MB-415` `P1` **Consent copy, owner (c): `consent.s.keep.body` carries the prototype's "90 days" where DEC-212 / OPEN-11 say 30, and `consent.s.who.body` is the controller placeholder.** Both are verbatim from the prototype and behind the v3 flag.
   - where: `mobile/KokonadaHealth/src/i18n/v3/strings.ts` · src: build plan track 2 · added: 2026-12-17
-- [ ] `MB-416` `P2` **v3 screens and sheets not built yet: 24 of 33 screens and 48 of 56 sheets** (list in `docs/build-plan/progress/bp-t2-screens-state.md`).
+- [ ] `MB-416` `P2` **v3 screens and sheets not built yet: 18 of 33 screens and 33 of 56 sheets** (list in `docs/build-plan/progress/bp-t2-screens-state.md`).
+  Uncalled until the app mounts the v3 device layer or the native module lands (QA-116's dead list names each under this row): `createDeviceServices`, `bindDeviceDeps`, `defaultPrefs`, `PulseClient`, `addListener`, `authenticate`, `canAuthenticate`, `elapsedRealtime`, `clearOffer`, `notificationsState`, `postOffer`, `startSetService`, `stopSetService`, `updateSetService`, `enqueue`, `list`, `setEraseToken`, `setRecentsHidden`, `setSecure`, `associate`, `associations`, `disassociate`.
   - where: `mobile/KokonadaHealth/src/pages/P*/v3/` · src: build plan track 2 · added: 2026-12-17
 - [ ] `MB-417` `P3` **v3 onboarding's "seen" is kept in memory only, so onboarding shows on every launch.**
   - where: `mobile/KokonadaHealth/src/state/v3/appStore.ts` (`firstRun`) · src: build plan track 2 · added: 2026-12-17
