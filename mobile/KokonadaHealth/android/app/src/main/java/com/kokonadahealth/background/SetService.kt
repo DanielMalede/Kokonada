@@ -47,6 +47,7 @@ class SetService : Service() {
 
   private val main = Handler(Looper.getMainLooper())
   private val link = StrapLink()
+  private val stopper = ServiceStopper { startId -> stopSelfResult(startId) }
 
   /** The strap's link (C2): BluetoothDevice's ACL broadcasts, for the associated addresses only. */
   private val strap = object : BroadcastReceiver() {
@@ -79,27 +80,29 @@ class SetService : Service() {
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    stopper.noteStart(startId)
     when (intent?.action) {
       ACTION_START -> {
         val attempt = intent.getLongExtra(EXTRA_ATTEMPT, -1L)
-        if (!enterForeground()) {
+        if (!enterForeground(startId)) {
           SetState.start.settle(attempt, StartDecision.NOT_ALLOWED.wire)
           return START_NOT_STICKY
         }
         // JS was already told it did not start (the timeout, a pause or a teardown): it must not run.
         if (SetState.start.settle(attempt, StartDecision.START.wire) == Settle.LATE) {
-          finish(StartDecision.NOT_ALLOWED.wire)
+          finish(StartDecision.NOT_ALLOWED.wire, startId)
           return START_NOT_STICKY
         }
+        armStrapGrace()
       }
       ACTION_REFRESH -> if (SetState.running) refresh()
       ACTION_OFFER_POSTED -> if (SetState.running) { refresh(); reportIfShown() }
-      ACTION_STOP -> { finish(intent.getStringExtra(EXTRA_REASON) ?: "user"); return START_NOT_STICKY }
+      ACTION_STOP -> { finish(intent.getStringExtra(EXTRA_REASON) ?: "user", startId); return START_NOT_STICKY }
     }
     return START_NOT_STICKY
   }
 
-  private fun enterForeground(): Boolean = try {
+  private fun enterForeground(startId: Int): Boolean = try {
     val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE else 0
     ServiceCompat.startForeground(this, NOTIFICATION_ID, build(), type)
     SetState.running = true
@@ -108,8 +111,24 @@ class SetService : Service() {
     // Android 12+ refuses a background start; Android 14 refuses connectedDevice without BLUETOOTH_CONNECT granted.
     SetState.running = false
     NativeEvents.emit("serviceStopped", mapOf("reason" to "not_allowed"))
-    stopSelf()
+    stopper.stop(startId) // RA-1: a START queued behind this one must still reach startForeground
     false
+  }
+
+  /**
+   * RA-6: the strap-loss grace starts with the service. A strap that never connected sends no ACL_DISCONNECTED,
+   * so without this nothing would ever end a service whose strap is not there. A GATT link up for any associated
+   * address means the strap is there; its ACL_CONNECTED clears the grace.
+   */
+  private fun armStrapGrace() {
+    val associated = StrapModule.addresses(this)
+    val connected = associated.any { gattConnected(it) }
+    val token = link.armed(SystemClock.elapsedRealtime(), associated.isNotEmpty(), connected) ?: return
+    main.postDelayed({
+      if (SetState.running && link.shouldStop(token, SystemClock.elapsedRealtime(), associated.any { gattConnected(it) })) {
+        finish(SetLifetime.STRAP_LOST)
+      }
+    }, StrapLink.GRACE_MS)
   }
 
   private fun refresh() {
@@ -176,12 +195,13 @@ class SetService : Service() {
     }
   }
 
-  private fun finish(reason: String) {
+  /** RA-1: stops through [stopper] (stopSelfResult), by the handled command's start id, or the latest for the timer. */
+  private fun finish(reason: String, startId: Int? = null) {
     SetState.running = false
     ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
     NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
     NativeEvents.emit("serviceStopped", mapOf("reason" to reason))
-    stopSelf()
+    if (startId == null) stopper.stop() else stopper.stop(startId)
   }
 
   /** The strap's GATT link right now; false when it cannot be read (no adapter, BLUETOOTH_CONNECT revoked). */
@@ -199,6 +219,8 @@ class SetService : Service() {
     runCatching { unregisterReceiver(strap) }
     runCatching { unregisterReceiver(screen) }
     io.shutdown()
+    // RA-14: destroyed while still running (not through finish): JS must hear that the feed's holder is gone.
+    SetLifetime.onDestroyed(SetState.running)?.let { NativeEvents.emit("serviceStopped", mapOf("reason" to it)) }
     SetState.running = false
     super.onDestroy()
   }

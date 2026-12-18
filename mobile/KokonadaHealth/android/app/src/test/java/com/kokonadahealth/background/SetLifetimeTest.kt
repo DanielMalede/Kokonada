@@ -25,4 +25,14 @@ class SetLifetimeTest {
   @Test fun theStrapLost_isTheSystems() {
     assertEquals("system", SetLifetime.STRAP_LOST)
   }
+
+  // RA-14: the system destroying a running service (a crash, a kill, the background limits) is a stop JS must
+  // hear about, or its set keeps believing the feed is held. A service that already stopped says nothing twice.
+  @Test fun theSystemDestroyingARunningService_isReportedAsTheSystems() {
+    assertEquals("system", SetLifetime.onDestroyed(running = true))
+  }
+
+  @Test fun destroyedAfterAStop_saysNothingTwice() {
+    assertNull(SetLifetime.onDestroyed(running = false))
+  }
 }

@@ -72,4 +72,35 @@ class StrapLinkTest {
   @Test fun noAssociationLeft_noDropCounts() {
     assertNull(StrapLink().disconnected(strap, emptyList(), now = 0))
   }
+
+  // RA-6: a strap that never connected after the service started must not hold the service for ever: the grace
+  // is armed at start, since no ACL_DISCONNECTED will ever come for a link that never was.
+  @Test fun neverConnectedAfterStart_stopsAfterTheGrace() {
+    val s = StrapLink()
+    val token = s.armed(now = 5_000, hasAssociation = true, gattConnected = false)
+    assertNotNull(token)
+    assertFalse(s.shouldStop(token!!, now = 5_000 + g - 1, gattConnected = false))
+    assertTrue(s.shouldStop(token, now = 5_000 + g, gattConnected = false))
+  }
+
+  @Test fun connectedInsideTheGraceAfterStart_keepsRunning() {
+    val s = StrapLink()
+    val token = s.armed(now = 0, hasAssociation = true, gattConnected = false)!!
+    s.connected(strap, associated) // ACL_CONNECTED clears it
+    assertFalse(s.shouldStop(token, now = g, gattConnected = false))
+  }
+
+  @Test fun alreadyConnectedAtStart_armsNothing() {
+    assertNull(StrapLink().armed(now = 0, hasAssociation = true, gattConnected = true))
+  }
+
+  @Test fun noAssociation_armsNothing() {
+    assertNull(StrapLink().armed(now = 0, hasAssociation = false, gattConnected = false))
+  }
+
+  @Test fun gattConnectedAtTheCheckAfterStart_keepsRunning() {
+    val s = StrapLink()
+    val token = s.armed(now = 0, hasAssociation = true, gattConnected = false)!!
+    assertFalse(s.shouldStop(token, now = g, gattConnected = true))
+  }
 }
