@@ -84,6 +84,8 @@ describe('SM-2 the real handlers.d', () => {
     }
     // Track 4: offers.js registers the offer doors (S-10, S-11, S-19) through one function.
     expect(HANDLER_GROUPS[1].handlers.map((h) => h.name)).toEqual(['registerOffers']);
+    // Track 6: account.js holds one handler, the epoch guard (S-17, P-28).
+    expect(HANDLER_GROUPS[2].handlers).toHaveLength(1);
     const loaded = loadHandlers(HANDLER_GROUPS);
     expect(loaded).toEqual(HANDLER_GROUPS.flatMap((g) => g.handlers.map((register) => ({ file: g.file, register }))));
   });

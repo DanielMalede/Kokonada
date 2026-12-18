@@ -1,0 +1,126 @@
+// The account and security calls of track 6 (docs/contracts/http.md H-30…H-48), typed by ./wire.ts.
+// Every answer is an ApiResult; nothing throws. A Session answer is installed before it is returned: the v2 record
+// in the keychain (through AuthSession) and the erase token handed to the outbox (N-02 setEraseToken) with its
+// expiry. The erase token is never kept in JS memory here. Email accounts are behind EMAIL_ACCOUNTS_ENABLED on the
+// server: while it is off, those routes answer 404 and the UI never offers them.
+
+import { apiClient, type ApiClient, type ApiResult } from '../net/apiClient';
+import * as Outbox from '../native/outbox';
+import { authSession } from './session';
+import { SESSION_UID_PATTERN, type AuthSession } from './authSession';
+import type {
+  Accepted, DeleteAccountBody, DeleteAccountResponse, DeletionStatus, EmailChangeConfirmBody, EmailChangeRequestBody,
+  EmailChangeUndoBody, EmailChangeUndoResponse, EraseTokenResponse, LoginBody, NonceResponse, PasswordChangeBody,
+  PublicUser, ResendCodeBody, ResetConfirmBody, ResetRequestBody, ResetVerifyBody, ResetVerifyResponse,
+  RevokeOthersBody, Session, SignupBody, StepUpCodeBody, StepUpVerifyBody, StepUpVerifyResponse, VerifyBody,
+} from './wire';
+
+type Method = 'GET' | 'POST' | 'DELETE' | 'PUT';
+
+export interface AccountApiDeps {
+  api: Pick<ApiClient, 'send'>;
+  session: Pick<AuthSession, 'setSession' | 'getSessionUid'>;
+  outbox: { setEraseToken: (accountId: string, token: string, expiresAt: string) => Promise<void> };
+}
+
+const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+
+// base64url → text, without Buffer or atob (neither is promised on Hermes).
+const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+function base64UrlText(part: string): string | null {
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const ch of part.replace(/[=]+$/, '')) {
+    const i = ALPHABET.indexOf(ch === '+' ? '-' : ch === '/' ? '_' : ch);
+    if (i < 0) return null;
+    value = (value % 256) * 64 + i; // only the low bits still unread matter
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      out += String.fromCharCode(Math.floor(value / 2 ** bits) % 256);
+    }
+  }
+  return out; // the claims read here (exp) are ASCII
+}
+
+// The erase token's expiry, read from its `exp` claim (the server signs it; this only reads when to drop it).
+export function eraseTokenExpiry(token: string): string | null {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const text = base64UrlText(parts[1]);
+  if (text === null) return null;
+  try {
+    const exp = (JSON.parse(text) as { exp?: unknown }).exp;
+    return typeof exp === 'number' && Number.isFinite(exp) && exp > 0 ? new Date(exp * 1000).toISOString() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function createAccountApi(deps: AccountApiDeps) {
+  const { api, session, outbox } = deps;
+
+  async function handErase(accountId: string | null, token: string, expiresAt: string | null): Promise<void> {
+    if (!accountId || !expiresAt) return;
+    try { await outbox.setEraseToken(accountId, token, expiresAt); } catch { /* the outbox asks again (H-45) */ }
+  }
+
+  // Installs a Session answer; a malformed one is refused and nothing changes. The erase token is null for a session
+  // asked with no installation (the server binds it to a phone): the session is installed, the outbox gets nothing.
+  async function install(result: ApiResult<Session>): Promise<ApiResult<PublicUser>> {
+    if (!result.ok) return result;
+    const s = result.data as (Omit<Partial<Session>, 'eraseToken'> & { eraseToken?: unknown }) | null;
+    const uid = (s?.user as { id?: unknown } | undefined)?.id;
+    const erase = s?.eraseToken;
+    const eraseOk = erase === null || erase === undefined || isText(erase);
+    if (!s || !isText(s.token) || !isText(s.refreshToken) || !eraseOk || typeof uid !== 'string' || !SESSION_UID_PATTERN.test(uid)) {
+      return { ok: false, malformed: true, error: 'invalid session' };
+    }
+    await session.setSession({ v: 2, access: s.token, refresh: s.refreshToken, uid });
+    if (isText(erase)) await handErase(uid, erase, eraseTokenExpiry(erase));
+    return { ok: true, data: s.user as PublicUser };
+  }
+
+  const pub = <T>(method: Method, path: string, body?: unknown) => api.send<T>(method, path, { body, auth: 'none' });
+  const own = <T>(method: Method, path: string, body?: unknown, stepUpToken?: string, more: Record<string, string> = {}) =>
+    api.send<T>(method, path, { body, headers: { ...more, ...(stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : {}) } });
+
+  return {
+    signup: (b: SignupBody) => pub<Accepted>('POST', '/api/auth/signup', b),                                   // H-30
+    verify: async (b: VerifyBody) => install(await pub<Session>('POST', '/api/auth/verify', b)),               // H-31
+    resendCode: (b: ResendCodeBody) => pub<Accepted>('POST', '/api/auth/code/resend', b),                      // H-32
+    login: async (b: LoginBody) => install(await pub<Session>('POST', '/api/auth/login', b)),                  // H-33
+    nonce: () => pub<NonceResponse>('POST', '/api/auth/nonce'),                                                 // H-34
+    resetRequest: (b: ResetRequestBody) => pub<Accepted>('POST', '/api/auth/password/reset/request', b),       // H-35
+    resetVerify: (b: ResetVerifyBody) => pub<ResetVerifyResponse>('POST', '/api/auth/password/reset/verify', b), // H-36
+    resetConfirm: async (resetToken: string, b: ResetConfirmBody) =>                                           // H-37
+      install(await api.send<Session>('POST', '/api/auth/password/reset/confirm', { body: b, auth: { bearer: resetToken } })),
+    changePassword: async (b: PasswordChangeBody, stepUpToken?: string) =>                                     // H-38
+      install(await own<Session>('POST', '/api/auth/password/change', b, stepUpToken)),
+    requestEmailChange: (b: EmailChangeRequestBody, stepUpToken?: string) =>                                   // H-39
+      own<Accepted>('POST', '/api/auth/email/change/request', b, stepUpToken),
+    confirmEmailChange: async (b: EmailChangeConfirmBody) =>                                                   // H-40
+      install(await own<Session>('POST', '/api/auth/email/change/confirm', b)),
+    undoEmailChange: (b: EmailChangeUndoBody) => pub<EmailChangeUndoResponse>('POST', '/api/auth/email/change/undo', b), // H-41
+    revokeOthers: async (b: RevokeOthersBody, stepUpToken?: string) =>                                         // H-42
+      install(await own<Session>('POST', '/api/auth/sessions/revoke-others', b, stepUpToken)),
+    stepUpCode: (b: StepUpCodeBody) => own<Accepted>('POST', '/api/auth/step-up/code', b),                     // H-43
+    stepUpVerify: (b: StepUpVerifyBody) => own<StepUpVerifyResponse>('POST', '/api/auth/step-up/verify', b),   // H-44
+    refreshEraseToken: async (): Promise<ApiResult<EraseTokenResponse>> => {                                   // H-45
+      const r = await own<EraseTokenResponse>('POST', '/api/auth/erase-token');
+      if (r.ok && isText(r.data?.eraseToken) && isText(r.data?.expiresAt)) {
+        await handErase(session.getSessionUid(), r.data.eraseToken, r.data.expiresAt);
+      }
+      return r;
+    },
+    deleteAccount: (b: DeleteAccountBody, opts: { idempotencyKey: string; stepUpToken?: string }) =>         // H-47
+      own<DeleteAccountResponse>('DELETE', '/api/auth/account', b, opts.stepUpToken, { 'Idempotency-Key': opts.idempotencyKey }),
+    deletionStatus: (receipt: string) =>                                                                       // H-48
+      api.send<DeletionStatus>('GET', '/api/auth/account/deletion-status', { auth: { bearer: receipt } }),
+  };
+}
+
+export type AccountApi = ReturnType<typeof createAccountApi>;
+
+export const accountApi: AccountApi = createAccountApi({ api: apiClient, session: authSession, outbox: Outbox });

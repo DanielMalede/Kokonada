@@ -8,7 +8,8 @@ export type PublicUser = KokonadaUser;
 
 /** `publicKey` on first use only; `sig` signs the server nonce from H-34. */
 export type Installation = { installationId: string; publicKey?: string; model: string; nonce: string; sig: string };
-export type Session = { token: string; refreshToken: string; eraseToken: string; user: PublicUser };
+/** `eraseToken` is null when the session was asked with no installation (the server binds it to a phone). */
+export type Session = { token: string; refreshToken: string; eraseToken: string | null; user: PublicUser };
 
 export type StepUpAction = 'export' | 'delete' | 'password' | 'email' | 'google_link' | 'google_unlink';
 
@@ -27,8 +28,9 @@ export type CodeWrongError = { code: 'CODE_WRONG'; triesLeft: number };
 // H-30 POST /api/auth/signup → always 202 {}
 export type SignupBody = { email: string; password: string; lang: Lang };
 export type Accepted = Record<string, never>;
-// H-31 POST /api/auth/verify → Session
-export type VerifyBody = { email: string; code: string; purpose: 'signup'; installation: Installation };
+// H-31 POST /api/auth/verify → Session. SEC-382-2: the signup's password travels with the code; a wrong one
+// answers exactly as a wrong code (CODE_WRONG with triesLeft).
+export type VerifyBody = { email: string; code: string; password: string; purpose: 'signup'; installation: Installation };
 // H-32 POST /api/auth/code/resend → 202
 export type ResendCodeBody = { email: string; purpose: 'signup' | 'reset' };
 // H-33 POST /api/auth/login → Session

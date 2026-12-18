@@ -72,9 +72,18 @@ describe('SM-4 middleware/requireToken.js', () => {
     expect(typeof res.body.jti).toBe('string');
   });
 
-  it('lets a legacy untyped access token (issued by tokenService.issueSession) through as access', async () => {
+  it('lets a legacy untyped access token (the shape tokenService.issueSession minted before track 6) through as access', async () => {
+    const jwtLib = require('jsonwebtoken');
+    const token = jwtLib.sign({ userId: String(user._id) }, process.env.JWT_SECRET, { expiresIn: '15m', jwtid: require('crypto').randomUUID() });
+    expect(jwtLib.decode(token).typ).toBeUndefined();
+    const res = await request(appWith(requireToken('access'))).get('/r').set(bearer(token));
+    expect(res.status).toBe(200);
+    expect(res.body.typ).toBe('access');
+  });
+
+  it('tokenService.issueSession now mints a typed access token (track 6, BE-124), which passes as access', async () => {
     const { token } = await issueSession(String(user._id));
-    expect(require('jsonwebtoken').decode(token).typ).toBeUndefined();
+    expect(require('jsonwebtoken').decode(token).typ).toBe('access');
     const res = await request(appWith(requireToken('access'))).get('/r').set(bearer(token));
     expect(res.status).toBe(200);
     expect(res.body.typ).toBe('access');

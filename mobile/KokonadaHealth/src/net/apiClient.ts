@@ -10,9 +10,18 @@ import { BACKEND_URL } from '../health/config';
 
 // C1: `sessionKept` marks a 401 whose refresh could not get a verdict (the server unreachable, a 5xx, a
 // 429, inside the hold) while the session is still held: the caller keeps the person signed in.
+// Track 6: `triesLeft` (CODE_WRONG) and `retryAfterSec` (SENDS_LIMITED) travel with the code on a send() error.
 export type ApiResult<T> =
   | { ok: true; data: T }
-  | { ok: false; status?: number; sessionKept?: true; code?: string; malformed?: true; error: string };
+  | { ok: false; status?: number; sessionKept?: true; code?: string; triesLeft?: number; retryAfterSec?: number; malformed?: true; error: string };
+
+// Track 6 (H-30…H-48): `auth` is the session (default), 'none' for a public call, or another bearer (the reset token,
+// the deletion receipt). Only a session call refreshes on a 401; for the others a 401 is the route's own answer.
+export type SendOptions = {
+  body?: unknown;
+  headers?: Record<string, string>;
+  auth?: 'session' | 'none' | { bearer: string };
+};
 
 type Method = 'GET' | 'POST' | 'DELETE' | 'PUT';
 
@@ -74,14 +83,43 @@ function typedCode(body: unknown): string | null {
   return typeof error === 'string' ? error : null;
 }
 
+// Track 6: the typed code of an error body and its numbers, each only when it is well formed.
+function typedDetails(body: unknown): { code?: string; triesLeft?: number; retryAfterSec?: number } {
+  const code = typedCode(body);
+  if (code === null) return {};
+  const { triesLeft, retryAfterSec } = body as { triesLeft?: unknown; retryAfterSec?: unknown };
+  const count = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && v >= 0;
+  return { code, ...(count(triesLeft) ? { triesLeft: triesLeft as number } : {}), ...(count(retryAfterSec) ? { retryAfterSec: retryAfterSec as number } : {}) };
+}
+
 export class ApiClient {
   constructor(private readonly deps: ApiClientDeps) {}
 
   get<T>(path: string): Promise<ApiResult<T>> { return this.request<T>('GET', path); }
   delete<T>(path: string): Promise<ApiResult<T>> { return this.request<T>('DELETE', path); }
   post<T>(path: string, body?: unknown): Promise<ApiResult<T>> { return this.request<T>('POST', path, body); }
+  put<T>(path: string, body?: unknown): Promise<ApiResult<T>> { return this.request<T>('PUT', path, body); }
 
-  private async request<T>(method: Method, path: string, body?: unknown): Promise<ApiResult<T>> {
+  // Track 6: a call with headers, a chosen bearer, and the typed code of any error.
+  send<T>(method: Method, path: string, opts: SendOptions = {}): Promise<ApiResult<T>> {
+    return this.request<T>(method, path, opts.body, { headers: opts.headers, auth: opts.auth ?? 'session', codes: true });
+  }
+
+  private async request<T>(
+    method: Method,
+    path: string,
+    body?: unknown,
+    opts: { headers?: Record<string, string>; auth: SendOptions['auth']; codes: boolean } = { auth: 'session', codes: false },
+  ): Promise<ApiResult<T>> {
+    const auth = opts.auth ?? 'session';
+    const viaSession = auth === 'session';
+    if (typeof auth === 'object' && !(typeof auth.bearer === 'string' && auth.bearer)) return { ok: false, error: 'no token' };
+    // A caller's header never replaces the Authorization or the Content-Type, in any letter case.
+    const extra: Record<string, string> = {};
+    for (const [name, value] of Object.entries(opts.headers ?? {})) {
+      const lower = name.toLowerCase();
+      if (lower !== 'authorization' && lower !== 'content-type' && typeof value === 'string') extra[name] = value;
+    }
     const fetchImpl = this.deps.fetchImpl ?? fetch;
     const url = `${this.deps.baseUrl}${path}`;
     const timeoutMs = this.deps.timeoutMs ?? (ERASURE_CALLS.has(`${method} ${path}`) ? ERASURE_TIMEOUT_MS : REQUEST_TIMEOUT_MS);
@@ -94,6 +132,7 @@ export class ApiClient {
     const attempt = (token: string | null, retried = false): Promise<Attempt | 'network'> => withDeadline(timeoutMs, async (signal) => {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = `Bearer ${token}`;
+      Object.assign(headers, extra);
       arrived = null;
       const res = await fetchImpl(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
       arrived = res.status;
@@ -103,7 +142,9 @@ export class ApiClient {
         return read;
       };
       // C-P7-2 (RA-73): a 403's body is read too, so its typed code reaches the caller.
-      if (res.ok || res.status === 403 || (retried && res.status === 401)) await readOnce(); // inside the deadline
+      // Track 6: a send()'s error body is read too, except a session 401 that a refresh may retry.
+      const wantsCode = opts.codes && !res.ok && !(viaSession && !retried && res.status === 401);
+      if (res.ok || res.status === 403 || (retried && res.status === 401) || wantsCode) await readOnce(); // inside the deadline
       return { status: res.status, ok: res.ok, read: readOnce };
     }).catch((): Attempt | 'network' => (arrived === 403
       ? { status: 403, ok: false, read: async () => ({ parsed: false, data: undefined }) }
@@ -111,10 +152,11 @@ export class ApiClient {
 
     // RA-2 (#320): the epoch of the session this request is sent under, read before it is sent.
     const sentEpoch = session?.sessionEpoch();
-    let res = await attempt(this.deps.getAccessToken());
+    const firstToken = viaSession ? this.deps.getAccessToken() : auth === 'none' ? null : auth.bearer;
+    let res = await attempt(firstToken);
     if (res === 'network') return { ok: false, error: 'network error' };
 
-    if (res.status === 401) {
+    if (res.status === 401 && viaSession) {
       // RA-2: a sign-out or another account's sign-in landed while it was in flight. Its 401 is about the
       // session it was sent under, so it is never refreshed or re-sent on the new one.
       if (session && sentEpoch !== session.sessionEpoch()) return { ok: false, status: 401, error: 'unauthorized' };
@@ -140,7 +182,10 @@ export class ApiClient {
       const failed = { ok: false as const, status: 403, error: 'request failed (403)' };
       return code === null ? failed : { ...failed, code };
     }
-    if (!res.ok) return { ok: false, status: res.status, error: `request failed (${res.status})` };
+    if (!res.ok) {
+      const failed = { ok: false as const, status: res.status, error: `request failed (${res.status})` };
+      return opts.codes ? { ...failed, ...typedDetails((await res.read()).data) } : failed;
+    }
 
     const answer = await res.read();
     // RA-401: flagged, so a caller tells an unparseable 200 from a transport failure without the string.

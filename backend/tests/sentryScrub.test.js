@@ -43,6 +43,7 @@ describe('sentry scrubber — request credentials (headers and cookies)', () => 
     'x-api-key': 'CANARY-API-KEY',
     'x-garmin-webhook-secret': 'CANARY-GARMIN-SECRET', // integrationsController Garmin webhook
     'x-suunto-signature': 'CANARY-SUUNTO-SIG',         // integrationsController Suunto webhook
+    'x-step-up-token': 'CANARY-STEP-UP-TOKEN',         // track 6 step-up approval (SEC-382-5)
   };
   const BENIGN = { host: 'api.kokonada.app', 'user-agent': 'okhttp/4.12', 'content-type': 'application/json' };
 
@@ -244,6 +245,7 @@ describe('sentry scrubber — query strings and client addresses in spans and br
             'http.request.header.x_suunto_signature': 'CANARY-SUUNTO-SIG',
             'http.request.header.x_garmin_webhook_secret': '[Filtered]',
             'http.request.header.x_api_key': '[Filtered]',
+            'http.request.header.x_step_up_token': 'CANARY-STEP-UP-TOKEN',
             'http.response.header.set_cookie.session': 'CANARY-SET-COOKIE',
             'http.request.header.user_agent': 'okhttp/4.12',
             'http.request.header.content_type': 'application/json',

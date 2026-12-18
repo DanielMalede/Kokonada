@@ -161,9 +161,24 @@ jest.mock('../app/models/PersonalWeights', () => {
   };
 });
 
-// Child collections for the GDPR sweep — arrays with real userId filtering. Track 3's five (DEC-209, ADR-0019) too.
+// Track 6 (H-47, D-14): the deletion receipt holds no user id; a stateful fake, created pending and marked done.
+jest.mock('../app/models/DeletionReceipt', () => {
+  const rows = [];
+  return {
+    __rows: rows,
+    create: jest.fn(async (doc) => { rows.push({ ...doc }); return doc; }),
+    updateOne: jest.fn(async (filter, update) => {
+      const row = rows.find((r) => r.receiptHash === filter.receiptHash);
+      if (row) Object.assign(row, update.$set);
+      return { matchedCount: row ? 1 : 0 };
+    }),
+  };
+});
+
+// Child collections for the GDPR sweep — arrays with real userId filtering. Track 3's five (DEC-209, ADR-0019) and
+// track 6's three (SEC-382-3) too.
 for (const model of ['BiometricLog', 'HealthSample', 'VitalSample', 'MedicalProfile', 'MorningState', 'MusicProfile', 'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'ConsentRecord',
-  'Moment', 'MomentRow', 'MomentTracks', 'LearningRow', 'NextPlan']) {
+  'Moment', 'MomentRow', 'MomentTracks', 'LearningRow', 'NextPlan', 'Device', 'EmailChange', 'AuthCode']) {
   jest.mock(`../app/models/${model}`, () => {
     const store = [];
     return {
@@ -429,7 +444,7 @@ describe('ATTACK: GDPR erasure completeness', () => {
     await issueSession(uid);
 
     for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack,
-      Moment, MomentRow, MomentTracks, LearningRow, NextPlan]) {
+      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode')]) {
       m.__store.push({ userId: uid }, { userId: USER_1 });
     }
     // Track 3's live state (SEC-379-2): idempotency records, a pending set and a playing set, the victim's and a
@@ -453,7 +468,7 @@ describe('ATTACK: GDPR erasure completeness', () => {
     expect(Identity.__store.some((i) => String(i.userId) === uid)).toBe(false);
     expect(RefreshToken.__store.some((r) => String(r.userId) === uid)).toBe(false);
     for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack,
-      Moment, MomentRow, MomentTracks, LearningRow, NextPlan]) {
+      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode')]) {
       expect(m.__store.some((d) => String(d.userId) === uid)).toBe(false);
       expect(m.__store.some((d) => d.userId === USER_1)).toBe(true); // bystander intact
     }

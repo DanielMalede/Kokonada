@@ -6,12 +6,18 @@
 // user; 403 { code: 'WRONG_TOKEN_TYPE' } for a valid token of a type this route does not accept. Any other
 // failure (a database error) goes to next(err) and becomes a 5xx, never a 401 (RA-1).
 // On success: req.user (without its token blobs) and req.auth = { typ, jti, exp, claims }.
-// The `ep` / authEpoch and device checks are track 6's; this seam does not add them.
+// Track 6: access, offer and stepup tokens must carry the account's current epoch (401 SESSION_REVOKED).
 
 const { verifyTyped, TypedTokenError, TOKEN_TYPS } = require('../services/auth/typedTokens');
 const { isRevoked } = require('../utils/tokenDenylist');
 const User = require('../models/User');
 const { USER_PROJECTION } = require('./auth');
+const { epochHolds } = require('../services/auth/epoch');
+
+// The types bound to the account epoch (http.md § Tokens: access, offer and stepup carry `ep`). An erase token
+// carries none: it survives a token refresh and an epoch bump (OPEN-06); its own rule is the device's current
+// eraseJti on a device that is not revoked (SEC-382-10: a phone signed out by another phone loses it).
+const EPOCH_BOUND = new Set(['access', 'offer', 'stepup']);
 
 const deny = (res, status, code) => res.status(status).json({ code });
 
@@ -51,6 +57,11 @@ function requireToken(...typs) {
         throw err;
       }
       if (!user || user.deletedAt) return deny(res, 401, 'UNAUTHENTICATED');
+      if (EPOCH_BOUND.has(typ) && !epochHolds(claims, user)) return deny(res, 401, 'SESSION_REVOKED');
+      // H-45: an erase token works only while it is its device's current one (a newer one replaces it).
+      if (typ === 'erase' && !(await require('../services/auth/devices').eraseTokenCurrent(claims))) {
+        return deny(res, 401, 'UNAUTHENTICATED');
+      }
 
       req.user = user;
       req.auth = { typ, jti: claims.jti, exp: claims.exp, claims };
@@ -62,4 +73,23 @@ function requireToken(...typs) {
   };
 }
 
+// OPEN-06: after requireToken(..., 'erase'), an erase token may delete (a moment, H-08; the account, H-47) only
+// from the account's active device, and for the account only once that device is known (24 h, P-27). A withdrawal
+// (H-25) needs neither: it uses requireToken alone. Any other token type passes through untouched.
+function eraseDeviceGate({ known = false } = {}) {
+  return async function eraseDeviceGateMiddleware(req, res, next) {
+    try {
+      if (req.auth?.typ !== 'erase') return next();
+      const devices = require('../services/auth/devices');
+      const { userId, did } = req.auth.claims;
+      const allowed = (await devices.isActive(userId, did)) && (!known || (await devices.isKnown(userId, did)));
+      if (!allowed) return deny(res, 403, 'NOT_ALLOWED');
+    } catch (err) {
+      return next(err);
+    }
+    return next();
+  };
+}
+
 module.exports = requireToken;
+module.exports.eraseDeviceGate = eraseDeviceGate;

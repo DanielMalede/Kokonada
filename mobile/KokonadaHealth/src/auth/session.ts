@@ -1,5 +1,5 @@
 import * as Keychain from 'react-native-keychain';
-import { AuthSession, type RefreshOutcome, type StoredSession } from './authSession';
+import { AuthSession, bindRevokeTarget, type RefreshOutcome, type StoredSession } from './authSession';
 import { BACKEND_URL } from '../health/config';
 
 // The single authoritative token plane for the whole app. Both the socket client
@@ -100,3 +100,4 @@ export const keychainSession = {
 };
 
 export const authSession = new AuthSession(keychainSession);
+bindRevokeTarget(authSession);

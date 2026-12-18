@@ -32,11 +32,19 @@ export type RefreshOutcome =
   | { kind: 'unavailable'; retryAfterMs?: number };
 
 // `dead`: the server refused the refresh family (or an access-only session's access was refused);
-// `cleared`: clear() ended it (sign-out, account deletion, a withdrawal teardown).
-export type SessionEndReason = 'dead' | 'cleared';
+// `cleared`: clear() ended it (sign-out, account deletion, a withdrawal teardown);
+// `revoked`: the server said `auth_revoked` (S-17): the account's epoch moved, so the held tokens are dead.
+export type SessionEndReason = 'dead' | 'cleared' | 'revoked';
+// S-17's reasons (docs/contracts/socket.md). An unknown one still ends the session, named null.
+export type RevokedReason = 'other_phone' | 'signed_out_everywhere' | 'password_reset' | 'email_changed' | 'account_deleted';
+const REVOKED_REASONS: ReadonlySet<string> = new Set<RevokedReason>([
+  'other_phone', 'signed_out_everywhere', 'password_reset', 'email_changed', 'account_deleted',
+]);
 // C1 (RA-118): `epoch` is the epoch of the session that ended, captured before the end moves it, so the
-// event never names the next session.
-export interface SessionEvent { type: 'ended'; reason: SessionEndReason; epoch: number }
+// event never names the next session. `revokedReason` is present only on a `revoked` end.
+export type SessionEvent =
+  | { type: 'ended'; reason: 'dead' | 'cleared'; epoch: number }
+  | { type: 'ended'; reason: 'revoked'; revokedReason: RevokedReason | null; epoch: number };
 
 const isToken = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
@@ -274,6 +282,15 @@ export class AuthSession {
     return true;
   }
 
+  // S-17: the server revoked this account's sessions. Scoped like clear(); never rejects. False when nothing was held.
+  async endAsRevoked(reason: unknown, opts: { onlyIfEpoch?: number } = {}): Promise<boolean> {
+    if (opts.onlyIfEpoch !== undefined && opts.onlyIfEpoch !== this.epoch) return false;
+    if (!this.tokens) return false;
+    const named = typeof reason === 'string' && REVOKED_REASONS.has(reason) ? reason as RevokedReason : null;
+    try { await this.end('revoked', named); } catch { /* ended in memory; a Keychain failure must not reject */ }
+    return true;
+  }
+
   private async rotate(refreshToken: string, epoch: number): Promise<string | null> {
     let outcome: RefreshOutcome;
     try {
@@ -294,7 +311,7 @@ export class AuthSession {
     try { await this.end(reason); } catch { /* ended in memory; a Keychain failure must not make refresh throw */ }
   }
 
-  private async end(reason: SessionEndReason): Promise<void> {
+  private async end(reason: SessionEndReason, revokedReason: RevokedReason | null = null): Promise<void> {
     const held = this.tokens !== null;
     const endedEpoch = this.epoch; // RA-118: captured before the end moves it
     this.epoch += 1;
@@ -308,9 +325,30 @@ export class AuthSession {
     } finally {
       if (held) {
         for (const listener of [...this.listeners]) {
-          try { listener({ type: 'ended', reason, epoch: endedEpoch }); } catch { /* a listener never breaks the session */ }
+          const event: SessionEvent = reason === 'revoked'
+            ? { type: 'ended', reason, revokedReason, epoch: endedEpoch }
+            : { type: 'ended', reason, epoch: endedEpoch };
+          try { listener(event); } catch { /* a listener never breaks the session */ }
         }
       }
     }
   }
+}
+
+// S-17 seam for track 2: the socket's `auth_revoked` handler calls handleRevoked(payload or reason). The target is the
+// app's one AuthSession, bound by session.ts (bound here rather than imported, so this module has no cycle).
+let boundTarget: AuthSession | null = null;
+
+export function bindRevokeTarget(session: AuthSession | null): void {
+  boundTarget = session;
+}
+
+export function revokeTarget(): AuthSession | null {
+  return boundTarget;
+}
+
+export async function handleRevoked(payload: unknown): Promise<boolean> {
+  if (!boundTarget) return false;
+  const reason = payload !== null && typeof payload === 'object' ? (payload as { reason?: unknown }).reason : payload;
+  return boundTarget.endAsRevoked(reason);
 }

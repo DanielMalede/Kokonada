@@ -12,7 +12,8 @@ let Sentry = null;
 // Request headers that carry a credential the app accepts: the app JWT and the watch `whr_` token
 // (Authorization — middleware/auth.js, integrationsController watch ingest), session cookies, and
 // the webhook credentials (x-garmin-webhook-secret, x-suunto-signature). proxy-authorization and
-// x-api-key are standard credential carriers, stripped even though no route reads them today.
+// x-api-key are standard credential carriers, stripped even though no route reads them today. x-step-up-token
+// carries a track 6 step-up approval (SEC-382-5).
 const CREDENTIAL_HEADERS = new Set([
   'authorization',
   'proxy-authorization',
@@ -20,6 +21,7 @@ const CREDENTIAL_HEADERS = new Set([
   'x-api-key',
   'x-garmin-webhook-secret',
   'x-suunto-signature',
+  'x-step-up-token',
 ]);
 
 // Span / breadcrumb attributes. URL-valued ones keep their path and lose everything from `?` or
