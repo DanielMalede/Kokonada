@@ -74,9 +74,10 @@ describe('POST /api/consent — the grant records the build and the device’s l
     const user = await newUser('build-locale');
     const res = await grant(user, { appVersion: '1.0 (1)', locale: 'he' });
     expect(res.status).toBe(201);
-    expect(res.body).toEqual({ granted: true, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false });
     const rows = await rowsOf(user);
     expect(rows).toHaveLength(1);
+    // H-23: the grant answers with the id of the row it wrote.
+    expect(res.body).toEqual({ granted: true, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, grantId: String(rows[0]._id) });
     expect(rows[0]).toEqual(expect.objectContaining({
       status: 'granted',
       consentVersion: CURRENT_CONSENT_VERSION,

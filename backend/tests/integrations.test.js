@@ -58,7 +58,7 @@ jest.mock('../app/services/wearable/garmin', () => ({
   getAuthUrl:              jest.fn(),
   exchangeCode:            jest.fn(),
   getUserId:               jest.fn(),
-  requestSixMonthBackfill: jest.fn().mockResolvedValue(undefined),
+  requestRestingHrBackfill: jest.fn().mockResolvedValue(undefined),
 }));
 jest.mock('../app/services/wearable/garminIngest', () => ({
   ingestSummaries: jest.fn(),

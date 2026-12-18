@@ -229,7 +229,7 @@ describe('replay — the batch lane round-trips into real collections', () => {
     expect([...activities]).toEqual(['unknown']);
   });
 
-  test('profile scalars (resting HR, HRV, sleep stages) reach MedicalProfile', async () => {
+  test('profile scalars (resting HR, HRV) reach MedicalProfile, and no sleep does (R-16)', async () => {
     const run = watchRun('athlete', { artifacts: false });
     const report = await replayBatchLane({ run, userId: userId.toString() });
     expect(report.errors).toEqual([]);
@@ -239,8 +239,9 @@ describe('replay — the batch lane round-trips into real collections', () => {
     expect(Number(profile.restingHeartRate)).toBeGreaterThan(30);
     expect(Number(profile.restingHeartRate)).toBeLessThan(120);
     expect(Number(profile.hrv)).toBeGreaterThan(0);
-    const stages = profile.sleepStages || {};
-    expect(Number(stages.deep) + Number(stages.light) + Number(stages.rem)).toBeGreaterThan(120);
+    const raw = await MedicalProfile.collection.findOne({ userId });
+    expect(raw.sleepStages?.deep ?? null).toBeNull();
+    expect(raw.lastNightSleep?.deep ?? null).toBeNull();
   });
 
   test('replaying the same batches twice inserts nothing new (source@recordedAt dedupe)', async () => {

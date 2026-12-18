@@ -41,7 +41,7 @@ jest.mock('../app/services/youtube', () => ({
   paginatePlaylistItems: jest.fn(),
   searchRecommendations: jest.fn(),
 }));
-jest.mock('../app/services/wearable/garmin',      () => ({ isConfigured: jest.fn().mockReturnValue(true), generatePKCE: jest.fn().mockReturnValue({ codeVerifier: 'cv', codeChallenge: 'cc' }), getAuthUrl: jest.fn(), exchangeCode: jest.fn(), getUserId: jest.fn(), requestSixMonthBackfill: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('../app/services/wearable/garmin',      () => ({ isConfigured: jest.fn().mockReturnValue(true), generatePKCE: jest.fn().mockReturnValue({ codeVerifier: 'cv', codeChallenge: 'cc' }), getAuthUrl: jest.fn(), exchangeCode: jest.fn(), getUserId: jest.fn(), requestRestingHrBackfill: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../app/services/wearable/appleHealth', () => ({ ingestBatch: jest.fn() }));
 jest.mock('../app/services/wearable/healthStore', () => ({ ingestBatch: jest.fn() }));
 jest.mock('../app/services/wearable/suunto',      () => ({ verifyWebhookSignature: jest.fn(), handleWebhook: jest.fn() }));
@@ -448,10 +448,12 @@ describe('integrationsController — buildProfile wiring', () => {
       expect(garmin.getUserId).toHaveBeenCalledWith('gat');
       expect(user.garminUserId).toBe('garmin-99');
       expect(user.setToken).toHaveBeenCalledWith('wearableToken', expect.objectContaining({ accessToken: 'gat', garminUserId: 'garmin-99' }));
+      // RA-2: the consented path asks Garmin for the resting heart rate, with the access token just exchanged.
+      expect(garmin.requestRestingHrBackfill).toHaveBeenCalledWith('gat');
       expect(res.redirect).toHaveBeenCalledWith('kokonada://integrations?biometric=garmin');
     });
 
-    it('skips the 6-month backfill when the user has no current Art.9 consent (still connects)', async () => {
+    it('skips the resting-heart-rate backfill when the user has no current Art.9 consent (still connects)', async () => {
       garmin.exchangeCode.mockResolvedValue({ accessToken: 'gat', refreshToken: 'grt', expiresAt: Date.now() + 3600000 });
       garmin.getUserId.mockResolvedValue({ garminUserId: 'garmin-99' });
       getConsentStatus.mockResolvedValueOnce({ granted: false, currentVersion: 1, staleVersion: false });
@@ -461,7 +463,7 @@ describe('integrationsController — buildProfile wiring', () => {
       await ctrl.garminCallback({ query: { code: 'auth-code', state: validState() }, cookies: {} }, res);
       await nextTick(); // let any (wrongly) scheduled setImmediate backfill run
 
-      expect(garmin.requestSixMonthBackfill).not.toHaveBeenCalled(); // never asks Garmin to push history
+      expect(garmin.requestRestingHrBackfill).not.toHaveBeenCalled(); // never asks Garmin to push history
       expect(res.redirect).toHaveBeenCalledWith('kokonada://integrations?biometric=garmin'); // connection still succeeds
     });
 

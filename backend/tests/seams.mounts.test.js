@@ -39,8 +39,8 @@ const pingRouter = (reply) => {
 
 describe('SM-1 the real mounts.d', () => {
   // The shape, not the content: each track fills its own file, so an entry is checked for what the loader needs.
-  it('holds exactly the three track files, each an array of { path, router } with a mountable path', () => {
-    expect(fs.readdirSync(MOUNTS_DIR).sort()).toEqual(['account.js', 'offers.js', 'set.js']);
+  it('holds the three track files and track 4\'s features.js; each is an array of { path, router } mounts', () => {
+    expect(fs.readdirSync(MOUNTS_DIR).sort()).toEqual(['account.js', 'features.js', 'offers.js', 'set.js']);
     for (const f of ['set', 'offers', 'account']) {
       const mounts = require(path.join(MOUNTS_DIR, f));
       expect([f, Array.isArray(mounts)]).toEqual([f, true]);
@@ -50,6 +50,9 @@ describe('SM-1 the real mounts.d', () => {
         expect(typeof m.router).toBe('function');
       }
     }
+    // Track 4 (contracts SM-1): offers.js mounts the offer routes and re-exports features.js, which app/index.js
+    // never requires by itself.
+    expect(require(path.join(MOUNTS_DIR, 'offers')).map((m) => m.path)).toEqual(['/sets', '/features']);
   });
 
   it('app/index.js requires each of them by a literal path', () => {

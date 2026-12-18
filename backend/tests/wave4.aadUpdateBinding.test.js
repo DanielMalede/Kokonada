@@ -27,7 +27,10 @@ const MorningState = require('../app/models/MorningState');
 const MedicalProfile = require('../app/models/MedicalProfile');
 const User = require('../app/models/User');
 const { upsertStateVector } = require('../app/services/medicalProfileService');
-const { toPulseStateDTO } = require('../app/controllers/pulseController');
+// H-26 took stateVector off the pulse wire, so the owner-bound read these cases go through is decryptOwned
+// itself, the function the pulse DTO used to call (they used to read through toPulseStateDTO).
+const { decryptOwned } = require('../app/models/encryptedField');
+const readOwned = (blob, owner) => { try { return decryptOwned(blob, owner); } catch { return null; } };
 const { byId } = require('../app/agents/runtime/knowledge/stateTaxonomy');
 
 jest.setTimeout(120000);
@@ -320,17 +323,16 @@ describe('W4-D71 · explicitly-encrypted stateVector binds the owner AAD', () =>
     expect(() => decrypt(doc.stateVector.stateId)).toThrow();
   });
 
-  it('a BOUND status/stateId still resolves for the Pulse DTOs', async () => {
+  it('a BOUND status/stateId still resolves for its owner', async () => {
     const userId = uid();
     await upsertStateVector(userId, RUNNING_TELEMETRY, { affect: { label: 'peak-effort', confidence: 0.8 } });
 
     const profile = await MedicalProfile.findOne({ userId });
-    const dto = toPulseStateDTO(profile, { morning: null });
-    expect(dto.stateVector.status).toBe('Peak Athletic Performance');
-    expect(dto.affect.domain).toBe(byId('peak-effort').domain);
+    expect(readOwned(profile.stateVector.status, profile.userId)).toBe('Peak Athletic Performance');
+    expect(byId(readOwned(profile.stateVector.stateId, profile.userId)).domain).toBe(byId('peak-effort').domain);
   });
 
-  it('a LEGACY unbound status/stateId still resolves for the Pulse DTOs (migration safety)', async () => {
+  it('a LEGACY unbound status/stateId still resolves for its owner (migration safety)', async () => {
     const userId = uid();
     await rawProfile().insertOne({
       userId,
@@ -344,9 +346,8 @@ describe('W4-D71 · explicitly-encrypted stateVector binds the owner AAD', () =>
     });
 
     const profile = await MedicalProfile.findOne({ userId });
-    const dto = toPulseStateDTO(profile, { morning: null });
-    expect(dto.stateVector.status).toBe('Deep Rest');
-    expect(dto.affect.domain).toBe(byId('deep-rest').domain);
+    expect(readOwned(profile.stateVector.status, profile.userId)).toBe('Deep Rest');
+    expect(byId(readOwned(profile.stateVector.stateId, profile.userId)).domain).toBe(byId('deep-rest').domain);
   });
 
   it('another user status blob never resolves on this row', async () => {
@@ -359,8 +360,7 @@ describe('W4-D71 · explicitly-encrypted stateVector binds the owner AAD', () =>
     await rawProfile().updateOne({ userId: bob }, { $set: { 'stateVector.status': aliceDoc.stateVector.status } });
 
     const profile = await MedicalProfile.findOne({ userId: bob });
-    const dto = toPulseStateDTO(profile, { morning: null });
-    expect(dto.stateVector.status).toBeNull();
+    expect(readOwned(profile.stateVector.status, profile.userId)).toBeNull();
   });
 });
 

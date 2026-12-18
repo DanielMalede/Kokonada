@@ -138,6 +138,15 @@ async function eraseUserChildData(userId) {
   // health data it covers stayed. Before the Redis purge, so the cascade still reads as one list.
   await ConsentRecord.deleteMany({ userId });
   await purgeUserKeys(userId);
+  // SEC-380-2 (track 4): every instance drops the heart-rate state its offer engine holds for the user, and every
+  // offer key of the user (offer:set/hr/user/lock) goes. Best-effort like the purge above: the keys self-expire
+  // within the set's length plus 2 hours, and a Redis outage must not block the deletion. Required here, not at
+  // the top, so the line citations of docs/PRIVACY_DECLARATIONS.md into this file stay where they point.
+  try {
+    await require('../offers/consentChannel').publishAccountErased(userId);
+  } catch (err) {
+    console.error(`[account-deletion] offer state purge failed (${errorType(err)})`);
+  }
 }
 
 module.exports = { eraseUserChildData };

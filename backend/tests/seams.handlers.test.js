@@ -82,6 +82,8 @@ describe('SM-2 the real handlers.d', () => {
       expect(Array.isArray(g.handlers)).toBe(true);
       for (const register of g.handlers) expect(typeof register).toBe('function');
     }
+    // Track 4: offers.js registers the offer doors (S-10, S-11, S-19) through one function.
+    expect(HANDLER_GROUPS[1].handlers.map((h) => h.name)).toEqual(['registerOffers']);
     const loaded = loadHandlers(HANDLER_GROUPS);
     expect(loaded).toEqual(HANDLER_GROUPS.flatMap((g) => g.handlers.map((register) => ({ file: g.file, register }))));
   });

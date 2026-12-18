@@ -526,16 +526,16 @@ exports.garminCallback = async (req, res) => {
     await user.save();
     await burnState(payload); // single-use
 
-    // Art.9 consent gate (audit H-9 follow-up): the ~6-month backfill makes Garmin push 6 months
-    // of special-category history to our webhook, so it must NOT be requested for a user without a
+    // Art.9 consent gate (audit H-9 follow-up): the backfill makes Garmin push 30 days of resting heart
+    // rate (dailies only: DEC-211, R-10) to our webhook, so it must NOT be requested for a user without a
     // current consent grant. The webhook itself also drops unconsented data (defense in depth), but
     // we don't even ask for it here. If/when the user consents, a later sync re-establishes the grant.
     const consent = await getConsentStatus(user._id, HEALTH_CONSENT_PURPOSE);
     if (isCurrentGrant(consent)) {
-      // Kick off the ~6-month historical backfill (async, best-effort) — Garmin then
-      // pushes the historical summaries to our webhook. (garmin.requestSixMonthBackfill)
+      // Kick off the resting-heart-rate backfill (async, best-effort) — Garmin then pushes the
+      // daily summaries to our webhook. (garmin.requestRestingHrBackfill)
       setImmediate(async () => {
-        try { await garmin.requestSixMonthBackfill(tokens.accessToken); }
+        try { await garmin.requestRestingHrBackfill(tokens.accessToken); }
         catch (e) { console.error('[garmin] backfill kickoff failed:', e.message); }
       });
     } else {

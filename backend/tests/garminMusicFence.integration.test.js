@@ -173,7 +173,8 @@ const fullPush = (shift = 0) => [
   },
   { type: 'pulseox', summary: { startTimeInSeconds: MIDNIGHT + shift, timeOffsetSpo2Values: { 0: 95, 60: 96 } } },
 ];
-const FULL_PUSH_ADMITTED = 8;
+// R-11 (DEC-211): of the full push only the dailies' resting heart rate leaves the normaliser.
+const FULL_PUSH_ADMITTED = 1;
 
 const grant = (userId, consentVersion = CURRENT_CONSENT_VERSION) => ConsentRecord.create({
   userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion, status: 'granted', grantedAt: new Date(),
@@ -295,7 +296,8 @@ function garminDay(d) {
     },
   ];
 }
-const GARMIN_DAY_ADMITTED = 30 + 1 + 1 + 3;
+// R-11: one resting heart rate a day; the per-minute samples, the HRV and the night are dropped at the normaliser.
+const GARMIN_DAY_ADMITTED = 1;
 
 let seq = 0;
 async function account(tag, { garmin = false } = {}) {
@@ -409,7 +411,9 @@ describe('layer 2 — the read filter: Garmin rows already in VitalSample never 
     expect(got).toEqual(want);
   });
 
-  it('the daily analysis with the Garmin rows present writes the control\'s MorningState', async () => {
+  // R-16 (DEC-212): the daily analysis writes no MorningState any more; what it still writes is the baseline it
+  // refreshes, so that is what must equal the control's.
+  it('the daily analysis with the Garmin rows present refreshes the control\'s baselines and writes no MorningState', async () => {
     freezeClock();
     const wearer = await account('l2-da-wearer', { garmin: true });
     const control = await account('l2-da-control');
@@ -418,9 +422,11 @@ describe('layer 2 — the read filter: Garmin rows already in VitalSample never 
 
     await dailyAnalysisWorker.process({ data: { now: NOW } });
 
-    const want = await morningOf(control.userId);
-    expect(want).toHaveLength(1);
-    expect(await morningOf(wearer.userId)).toEqual(want);
+    expect(await morningOf(control.userId)).toEqual([]);
+    expect(await morningOf(wearer.userId)).toEqual([]);
+    const want = await baselinesOf(control.userId);
+    expect(want.coverage?.hrvDays ?? 0).toBeGreaterThan(0);
+    expect(await baselinesOf(wearer.userId)).toEqual(want);
   });
 
   it('the permitted control: with the fence open, the same rows DO move the baselines (the filter is the difference)', async () => {
@@ -496,12 +502,12 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
     expect(await affectOf(wearer.userId)).toEqual(affect);
   });
 
-  it('the MorningState the daily analysis writes equals the control\'s', async () => {
+  it('the daily analysis writes no MorningState for either (R-16), and leaves the wearer\'s baselines equal to the control\'s', async () => {
     const { wearer, control } = await scenario();
 
-    const want = await morningOf(control.userId);
-    expect(want).toHaveLength(1);
-    expect(await morningOf(wearer.userId)).toEqual(want);
+    expect(await morningOf(control.userId)).toEqual([]);
+    expect(await morningOf(wearer.userId)).toEqual([]);
+    expect(await baselinesOf(wearer.userId)).toEqual(await baselinesOf(control.userId));
   });
 
   it.each([['calm'], ['energize'], [null]])('buildTargets at a fixed now, mood %p, equals the control\'s', async (moodKey) => {

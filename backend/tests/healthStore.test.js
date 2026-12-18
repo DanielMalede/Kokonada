@@ -111,17 +111,16 @@ describe('healthStore.ingestBatch', () => {
     }
   });
 
-  it('writes sleep stage medians to the nested MedicalProfile.sleepStages.* fields, RAW', async () => {
+  // R-16 (DEC-212): this case used to pin the sleep stage medians on MedicalProfile.sleepStages.*.
+  it('writes no sleep: a batch of sleep stages touches no MedicalProfile field', async () => {
     await ingestBatch('user-1', 'health_connect', [
       { type: 'sleep_deep', value: 60, startDate: ts },
       { type: 'sleep_rem', value: 30, startDate: ts },
     ]);
 
-    const [, update] = MedicalProfile.findOneAndUpdate.mock.calls[0];
-    expect(update.$set['sleepStages.deep']).toBe(60);
-    expect(update.$set['sleepStages.rem']).toBe(30);
-    // not stored as a flat field
-    expect(update.$set.sleepDeep).toBeUndefined();
+    for (const [, update] of MedicalProfile.findOneAndUpdate.mock.calls) {
+      expect(Object.keys(update.$set || {}).filter((k) => /sleep/i.test(k))).toEqual([]);
+    }
   });
 
   it('skips heart-rate samples already stored at the same timestamp (idempotent re-sync)', async () => {
