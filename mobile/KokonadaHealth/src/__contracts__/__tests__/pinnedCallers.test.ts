@@ -30,8 +30,8 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // which prodBootstrap now calls; 284: #338 listed C-P3-4's parsePlaylistReady under MB-322; 293: #342 listed the B3
 // lane's 9 uncalled pins under UI-520: ConsentChoicePair, ConsentDocument, PreviewMarker, ScrollCue, moreBelow, Dialog,
 // MarkChip, MomentMark and Skeleton; 361: own:bp-t1-tokens-components listed the Pebble & Glass layer's 68 uncalled pins
-// under UI-700, until the screens adopt src/design/pg).
-const DEAD_LIST_CEILING = 387;
+// under UI-700 (387 after round 2's 26 net, 388 after round 3's qaAt), until the screens adopt src/design/pg).
+const DEAD_LIST_CEILING = 388;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;
