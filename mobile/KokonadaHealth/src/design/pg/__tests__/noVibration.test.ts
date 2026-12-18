@@ -55,17 +55,20 @@ describe('T-07 package.json', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(APP, 'package.json'), 'utf8')) as { dependencies?: Record<string, string>; devDependencies?: Record<string, string> };
   const haptic = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies }).filter((n) => /haptic|vibrat/i.test(n));
 
-  // BLOCKED, not accepted: the dependency is still listed because jest.setup.js (outside track 1's claim) mocks it by name at
-  // line 126, and a mock of a module that is not installed fails every test. The follow-up is one change in two files: remove
-  // the mock from jest.setup.js and the dependency here (and its lock entry), then set this list to []. The test fails if a
-  // haptic library is ADDED, and fails (so the list gets updated) the day the dependency is removed.
-  const BLOCKED_UNTIL_JEST_SETUP_IS_EDITED = ['react-native-haptic-feedback'];
-
-  it('lists no haptic or vibration library beyond the one blocked on jest.setup.js', () => {
-    expect(haptic).toEqual(BLOCKED_UNTIL_JEST_SETUP_IS_EDITED);
+  // The dependency is gone (B14): react-native-haptic-feedback is out of package.json, the lockfile and jest.setup.js, and with it
+  // the VIBRATE permission its own manifest brought into the merged one. Nothing in the app declares VIBRATE.
+  it('lists no haptic or vibration library', () => {
+    expect(haptic).toEqual([]);
   });
 
-  it('and no shipped file imports that one (the shim loads nothing)', () => {
+  it('the lockfile, the jest setup and the app manifest do not carry it either', () => {
+    expect(fs.readFileSync(path.join(APP, 'package-lock.json'), 'utf8')).not.toMatch(/react-native-haptic-feedback/);
+    expect(fs.readFileSync(path.join(APP, 'jest.setup.js'), 'utf8').replace(/\/\/.*$/gm, '')).not.toMatch(/haptic-feedback/);
+    expect(fs.readFileSync(path.join(APP, 'jest.config.js'), 'utf8')).not.toMatch(/haptic-feedback/);
+    expect(fs.readFileSync(path.join(APP, 'android/app/src/main/AndroidManifest.xml'), 'utf8')).not.toMatch(/android\.permission\.VIBRATE/);
+  });
+
+  it('and no shipped file imports one (the shim loads nothing)', () => {
     const hits = files(SRC).filter((f) => /react-native-haptic-feedback/.test(code(f))).map(rel);
     expect(hits).toEqual([]);
   });

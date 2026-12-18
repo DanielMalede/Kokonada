@@ -2,7 +2,7 @@
 import React from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Animated, ScrollView, Text } from 'react-native';
+import { Animated, BackHandler, ScrollView, Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
@@ -162,5 +162,35 @@ describe('A2 the dialog paints its own sheet fill, never the canvas glass', () =
   it.each(THEMES)('%s: both buttons carry the control border (ink 55% by day)', (theme) => {
     const { root } = render('delete moment', { theme });
     for (const id of ['erasure.cancel', 'erasure.confirm']) expect(visualOf(root, id).borderColor).toBe(rgbaString(PEBBLE.themes[theme].controlBorder));
+  });
+});
+
+describe('B6 / B8 the dialog and the back button, and the navigation bar', () => {
+  const capture = () => {
+    const added: Array<() => boolean> = [];
+    const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_n, fn) => { added.push(fn as () => boolean); return { remove: () => { added.splice(added.indexOf(fn as () => boolean), 1); } }; });
+    return { added, spy };
+  };
+  it('back cancels the dialog', () => {
+    const { added, spy } = capture();
+    const onCancel = jest.fn();
+    render('delete moment', {}, { onCancel });
+    expect(added[0]()).toBe(true);
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+  it('back is swallowed while the deletion is under way', () => {
+    const { added, spy } = capture();
+    const onCancel = jest.fn();
+    render('delete moment', {}, { onCancel, status: 'busy' });
+    expect(added[0]()).toBe(true);
+    expect(onCancel).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+  it('the buttons keep clear of the navigation bar', () => {
+    const plain = render('delete moment');
+    const inset = render('delete moment', { insets: { top: 0, bottom: 24, start: 0, end: 0 } });
+    const bar = (m: typeof plain) => flat(byTestId(m.root, 'erasure.actionBar').props.style);
+    expect(Number(bar(inset).paddingBottom)).toBe(Number(bar(plain).paddingBottom) + 24);
   });
 });

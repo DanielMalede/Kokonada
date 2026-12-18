@@ -7,7 +7,10 @@ import { GlassPanel, useGlassScroll } from '../../glass/GlassPanel';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Palette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { PrimaryButton } from '../../components/Buttons';
-import { mount } from '../../__tests__/__fixtures__/render';
+import { rgbaString } from '../../color/colour';
+import { Sheet } from '../../components/Sheet';
+import { ErasureDialog } from '../../components/ErasureDialog';
+import { byTestId, flat, mount, rerender } from '../../__tests__/__fixtures__/render';
 import { usePG } from '../../theme/PGProvider';
 import { InkCanvas } from '../../ink/InkCanvas';
 import { LEGAL_SURFACE_SCREENS, SCREENS, isLegalScreen, placementFor, type ScreenId } from '../screens';
@@ -139,5 +142,49 @@ describe('a list in the surface tells the glass tiles in it that it scrolled (A2
     expect(measured).toHaveBeenCalledTimes(1);
     act(() => root.findAll((n) => n.props?.testID === 'list' && typeof n.type === 'string')[0].props.onScroll());
     expect(measured).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('B6 / B7 a layer over the screen', () => {
+  const content = (root: ReturnType<typeof mount>['root']) => root.findAll((n) => n.props?.testID === 'screenSurface.content' && typeof n.type === 'string')[0];
+  const sheetEl = (props: Partial<React.ComponentProps<typeof Sheet>> = {}) => (
+    <Sheet visible title="t" onClose={() => undefined} actionBar={<PrimaryButton label="שמירה" onPress={() => undefined} testID="sheetPrimary" />} {...props}><View /></Sheet>
+  );
+
+  it('an open sheet hides the content behind it from TalkBack, a closed one does not', () => {
+    const open = mount(<ScreenSurface screen="session" overlays={sheetEl()}><View /></ScreenSurface>);
+    expect(content(open.root).props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(content(open.root).props.accessibilityElementsHidden).toBe(true);
+    const closed = mount(<ScreenSurface screen="session" overlays={sheetEl({ visible: false })}><View /></ScreenSurface>);
+    expect(content(closed.root).props.importantForAccessibility).not.toBe('no-hide-descendants');
+    expect(content(closed.root).props.accessibilityElementsHidden).toBeFalsy();
+  });
+
+  it('the sheet itself is never in the hidden part', () => {
+    const { root } = mount(<ScreenSurface screen="session" overlays={sheetEl()}><View /></ScreenSurface>);
+    expect(content(root).findAll((n) => n.props?.testID === 'sheet')).toHaveLength(0);
+    expect(root.findAll((n) => n.props?.testID === 'sheet' && typeof n.type === 'string')).toHaveLength(1);
+  });
+
+  it('an erasure dialog hides the content too, for as long as it is on screen', () => {
+    const dlg = <ErasureDialog kind="delete moment" title="למחוק?" lines={[]} cancelLabel="ביטול" confirmLabel="למחוק" onCancel={() => undefined} onConfirm={() => undefined} />;
+    const m = mount(<ScreenSurface screen="session" overlays={dlg}><View /></ScreenSurface>);
+    expect(content(m.root).props.importantForAccessibility).toBe('no-hide-descendants');
+    rerender(m, <ScreenSurface screen="session" overlays={null}><View /></ScreenSurface>);
+    expect(content(m.root).props.importantForAccessibility).not.toBe('no-hide-descendants');
+  });
+
+  it('B7 the sheet opens its own primary scope: the screen keeps its primary and the sheet has one too', () => {
+    const primaryFill = rgbaString(PEBBLE.themes.night.primary.fill);
+    const fillOf = (root: ReturnType<typeof mount>['root'], id: string) => byTestId(root, id).findAll((n) => typeof n.type === 'string' && flat(n.props.style).backgroundColor !== undefined).map((n) => flat(n.props.style).backgroundColor)[0];
+    const { root } = mount(
+      <ScreenSurface screen="session" overlays={sheetEl()}><PrimaryButton label="המשך" onPress={() => undefined} testID="screenPrimary" /></ScreenSurface>,
+    );
+    expect(fillOf(root, 'screenPrimary')).toBe(primaryFill);
+    expect(fillOf(root, 'sheetPrimary')).toBe(primaryFill);
+  });
+
+  it('a sheet that is open in the content part (not the overlays) is a mistake the build says so', () => {
+    expect(() => mount(<ScreenSurface screen="session">{sheetEl()}</ScreenSurface>)).toThrow(/overlays/);
   });
 });

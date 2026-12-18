@@ -8,16 +8,24 @@ import { PrimaryScope } from '../components/Buttons';
 import { GlassScrollContext, GlassScrollNotifyContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../glass/GlassPanel';
 import { GlassRegistry } from '../glass/glassModel';
 import { InkCanvas } from '../ink/InkCanvas';
+import { ModalLayerContext, OverlaySlotContext, type ModalLayerApi } from './modalLayer';
 import { useInkClock, usePebbleGlide, type Placement } from '../ink/useInkClock';
 import { PaletteScope, usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { isLegalScreen, placementFor, type ScreenId } from './screens';
 
-export type ScreenSurfaceProps = { screen: ScreenId; mood?: Palette; children?: React.ReactNode; testID?: string };
+export type ScreenSurfaceProps = {
+  screen: ScreenId;
+  mood?: Palette;
+  children?: React.ReactNode;
+  /** Layers over the screen (a Sheet, an ErasureDialog): drawn above the content, which is hidden from TalkBack while one is open. */
+  overlays?: React.ReactNode;
+  testID?: string;
+};
 
 const NONE: Placement = { cx: 0, cy: 0, r: 0, opacity: 0 };
 
-export function ScreenSurface({ screen, mood, children, testID = 'screenSurface' }: ScreenSurfaceProps) {
+export function ScreenSurface({ screen, mood, children, overlays, testID = 'screenSurface' }: ScreenSurfaceProps) {
   const env = usePG();
   const window = useWindowDimensions();
   const [size, setSize] = useState({ width: env.widthDp, height: window.height });
@@ -39,6 +47,9 @@ export function ScreenSurface({ screen, mood, children, testID = 'screenSurface'
   const registry = useRef(new GlassRegistry(size)).current;
   const [glass, setGlass] = useState<ReturnType<GlassRegistry['rects']>>([]);
   const origin = useRef({ x: 0, y: 0 });
+  // Open layers over the content: while any is open the content is hidden from TalkBack.
+  const [layers, setLayers] = useState(0);
+  const layerApi = useMemo<ModalLayerApi>(() => ({ open() { setLayers((n) => n + 1); return () => setLayers((n) => n - 1); } }), []);
   // The scroll signal: a list calls notify (useGlassScroll) and every tile measures again.
   const scrollers = useRef(new Set<() => void>()).current;
   const scrollBus = useMemo<GlassScrollBus>(() => ({ subscribe(listener) { scrollers.add(listener); return () => { scrollers.delete(listener); }; } }), [scrollers]);
@@ -77,7 +88,21 @@ export function ScreenSurface({ screen, mood, children, testID = 'screenSurface'
         <GlassSinkContext.Provider value={sink}>
           <GlassScrollContext.Provider value={scrollBus}>
             <GlassScrollNotifyContext.Provider value={notifyScroll}>
-              <PaletteScope palette={palette}>{children}</PaletteScope>
+              <PaletteScope palette={palette}>
+                <ModalLayerContext.Provider value={layerApi}>
+                  <View
+                    testID={`${testID}.content`}
+                    style={styles.content}
+                    importantForAccessibility={layers > 0 ? 'no-hide-descendants' : 'auto'}
+                    accessibilityElementsHidden={layers > 0}
+                  >
+                    {children}
+                  </View>
+                  <OverlaySlotContext.Provider value>
+                    <View testID={`${testID}.overlays`} style={StyleSheet.absoluteFill} pointerEvents="box-none">{overlays}</View>
+                  </OverlaySlotContext.Provider>
+                </ModalLayerContext.Provider>
+              </PaletteScope>
             </GlassScrollNotifyContext.Provider>
           </GlassScrollContext.Provider>
         </GlassSinkContext.Provider>
@@ -86,4 +111,4 @@ export function ScreenSurface({ screen, mood, children, testID = 'screenSurface'
   );
 }
 
-const styles = StyleSheet.create({ root: { flex: 1, overflow: 'hidden' } });
+const styles = StyleSheet.create({ root: { flex: 1, overflow: 'hidden' }, content: { flex: 1 } });

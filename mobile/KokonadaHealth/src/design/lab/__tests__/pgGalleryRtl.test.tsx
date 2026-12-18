@@ -48,21 +48,26 @@ describe.each(CASES)('the gallery in %s, %s face, isRTL %s', (lang, face, rtl) =
     const want = rtl ? 'rtl' : 'ltr';
     const named = r.root.findAll((n) => isHost(n) && flat(n.props.style).direction !== undefined && flat(n.props.style).direction !== 'inherit');
     expect(named.length).toBeGreaterThan(0);
-    // under RTL the progress bar is the one deliberate exception: a bar always fills from the left, and says so
+    // under RTL the deliberate exceptions are the ones that are physical, and say so: a bar fills from the left, the plate's board
+    // is measured from the left of a touch (A3), and the tab icons are drawn left to right (none is directional)
     const wrong = named.filter((n) => flat(n.props.style).direction !== want).map((n) => String(n.props.testID ?? n.props.accessibilityRole ?? n.type));
-    expect(wrong).toEqual(rtl ? ['gallery.progressBar'] : []);
+    expect(wrong.sort()).toEqual(rtl ? ['gallery.plateView.board', 'gallery.progressBar', 'gallery.tabBar.archive.icon', 'gallery.tabBar.home.icon', 'gallery.tabBar.you.icon'] : []);
     act(() => r.unmount());
   });
 
-  it('the nodes placed by one edge are the toggle thumb and nothing else, and its resting side swaps with the direction', () => {
+  it('the nodes placed by one edge are the toggle thumb, the plate\'s dots (the board is physical) and the parts of an icon (its box is left to right), and the thumb is placed by the logical start', () => {
     const r = mount(id, rtl);
     const byEdge = r.root.findAll((n) => {
       if (!isHost(n)) return false;
       const s = flat(n.props.style);
-      return s.position === 'absolute' && (s.left !== undefined) !== (s.right !== undefined);
+      const physical = (s.left !== undefined) !== (s.right !== undefined);
+      const logical = (s.start !== undefined) !== (s.end !== undefined);
+      return s.position === 'absolute' && (physical || logical);
     });
     const names = [...new Set(byEdge.map((n) => String(n.props.testID ?? n.type)))].sort();
-    expect(names).toEqual(['gallery.toggle.thumb']);
+    expect(names.filter((n) => !n.startsWith('gallery.plateView.dot.') && !/\.icon\.part\./.test(n))).toEqual(['gallery.toggle.thumb']);
+    // the thumb names no physical side at all: its start is resolved by the device's direction
+    expect(byEdge.filter((n) => n.props.testID === 'gallery.toggle.thumb').every((n) => flat(n.props.style).left === undefined && flat(n.props.style).right === undefined)).toBe(true);
     act(() => r.unmount());
   });
 
@@ -85,5 +90,5 @@ it('the toggle thumb rests on opposite physical sides under RTL and LTR', () => 
   };
   const he = thumb(true);
   const en = thumb(false);
-  expect([he.left, he.transform]).not.toEqual([en.left, en.transform]);
+  expect([he.start, he.transform]).not.toEqual([en.start, en.transform]);
 });

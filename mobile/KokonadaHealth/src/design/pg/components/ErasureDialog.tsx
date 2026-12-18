@@ -6,6 +6,7 @@ import React, { useEffect, useRef } from 'react';
 import { Animated, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { GlassPanel } from '../glass/GlassPanel';
+import { useBackToClose, useModalLayer } from '../surface/modalLayer';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
@@ -46,10 +47,13 @@ export type ErasureDialogProps = {
 
 export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, onCancel, onConfirm, status = 'idle', failedText }: ErasureDialogProps) {
   const env = usePG();
-  const { t, motion, stackPairs } = env;
+  const { t, motion, stackPairs, insets } = env;
   const window = useWindowDimensions();
   const pop = useRef(new Animated.Value(motion.dialog.fromScale)).current;
   const busy = status === 'busy';
+  // On screen for as long as it is mounted: it hides what is behind it, and the back button cancels it (not while busy).
+  useModalLayer(true, 'ErasureDialog');
+  useBackToClose(true, onCancel, busy);
 
   useEffect(() => {
     if (motion.dialog.popMs === 0) { pop.setValue(1); return; }
@@ -80,7 +84,7 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
               : <PGText key={i} step="body" tone={row.kind === 'deleted' ? 1 : 2}>{row.text}</PGText>))}
             {status === 'failed' && failedText ? <PGText step="body" accessibilityLiveRegion="polite">{`! ${failedText}`}</PGText> : null}
           </ScrollView>
-          <View testID="erasure.actionBar" style={[styles.bar, { backgroundColor: rgbaString({ hex: t.dialogActionBar.gradient.to.hex, alpha: t.dialogActionBar.gradient.to.alpha }) }]}>
+          <View testID="erasure.actionBar" style={[styles.bar, { backgroundColor: rgbaString({ hex: t.dialogActionBar.gradient.to.hex, alpha: t.dialogActionBar.gradient.to.alpha }), paddingBottom: PEBBLE.spacing.dialog.padDp + insets.bottom }]}>
             <View testID="erasure.actions" style={[styles.actions, { flexDirection: stackPairs ? 'column' : 'row' }]}>
               <DialogButton id="erasure.cancel" label={cancelLabel} onPress={onCancel} disabled={busy} stack={stackPairs} />
               <DialogButton id="erasure.confirm" label={confirmShown} onPress={onConfirm} disabled={busy} stack={stackPairs} />

@@ -14,6 +14,7 @@ import { Sheet } from '../components/Sheet';
 import { TabBar } from '../components/TabBar';
 import { Toggle } from '../components/Toggle';
 import { GlassPanel } from '../glass/GlassPanel';
+import { useGlassScroll } from '../glass/GlassPanel';
 import { ScreenSurface } from '../surface/ScreenSurface';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
@@ -49,8 +50,36 @@ export function ComponentGallery({ lang, topInset = 0 }: { lang: Lang; topInset?
   const [erasure, setErasure] = useState(false);
 
   return (
-    <ScreenSurface screen="body" testID="gallery.surface">
-      <ScrollView testID="gallery.scroll" contentContainerStyle={[styles.content, { direction, paddingTop: topInset + PAD.gap }]} showsVerticalScrollIndicator={false}>
+    <ScreenSurface
+      screen="body"
+      testID="gallery.surface"
+      overlays={(
+        <>
+                <Sheet
+                  testID="gallery.sheetView"
+                  visible={sheet}
+                  onClose={() => setSheet(false)}
+                  title={c.sheetTitle}
+                  actionBar={<SecondaryButton testID="gallery.sheetAction" label={c.sheetAction} onPress={() => setSheet(false)} />}
+                >
+                  <PGText step="body">{c.sheetBody}</PGText>
+                </Sheet>
+
+                {erasure ? (
+                  <ErasureDialog
+                    kind={PEBBLE.components.erasureDialog.appliesTo[0]}
+                    title={c.erasureTitle}
+                    lines={[{ kind: 'deleted', text: c.erasureDeleted }, { kind: 'stays', text: c.erasureStays }]}
+                    cancelLabel={c.cancel}
+                    confirmLabel={c.confirm}
+                    onCancel={() => setErasure(false)}
+                    onConfirm={() => setErasure(false)}
+                  />
+                ) : null}
+        </>
+      )}
+    >
+      <SurfaceScroll testID="gallery.scroll" contentContainerStyle={[styles.content, { direction, paddingTop: topInset + PAD.gap }]} showsVerticalScrollIndicator={false}>
         <PGText step="title" accessibilityRole="header">{c.title}</PGText>
 
         <Section id="buttons" title={c.buttons}>
@@ -93,9 +122,9 @@ export function ComponentGallery({ lang, topInset = 0 }: { lang: Lang; topInset?
           <TabBar
             testID="gallery.tabBar"
             items={[
-              { id: 'home', label: c.tabItems[0] },
-              { id: 'archive', label: c.tabItems[1] },
-              { id: 'you', label: c.tabItems[2] },
+              { id: 'home', label: c.tabItems[0], icon: 'session' },
+              { id: 'archive', label: c.tabItems[1], icon: 'archive' },
+              { id: 'you', label: c.tabItems[2], icon: 'person' },
             ]}
             value={tab}
             onChange={setTab}
@@ -120,31 +149,15 @@ export function ComponentGallery({ lang, topInset = 0 }: { lang: Lang; topInset?
         <Section id="erasure" title={c.erasure}>
           <SecondaryButton testID="gallery.openErasure" label={c.openErasure} onPress={() => setErasure(true)} />
         </Section>
-      </ScrollView>
+      </SurfaceScroll>
 
-      <Sheet
-        testID="gallery.sheetView"
-        visible={sheet}
-        onClose={() => setSheet(false)}
-        title={c.sheetTitle}
-        actionBar={<SecondaryButton testID="gallery.sheetAction" label={c.sheetAction} onPress={() => setSheet(false)} />}
-      >
-        <PGText step="body">{c.sheetBody}</PGText>
-      </Sheet>
-
-      {erasure ? (
-        <ErasureDialog
-          kind={PEBBLE.components.erasureDialog.appliesTo[0]}
-          title={c.erasureTitle}
-          lines={[{ kind: 'deleted', text: c.erasureDeleted }, { kind: 'stays', text: c.erasureStays }]}
-          cancelLabel={c.cancel}
-          confirmLabel={c.confirm}
-          onCancel={() => setErasure(false)}
-          onConfirm={() => setErasure(false)}
-        />
-      ) : null}
     </ScreenSurface>
   );
+}
+
+/** The gallery's list: a ScrollView that tells the glass tiles in it when it scrolls. */
+function SurfaceScroll(props: React.ComponentProps<typeof ScrollView>) {
+  return <ScrollView {...props} {...useGlassScroll()} />;
 }
 
 const styles = StyleSheet.create({

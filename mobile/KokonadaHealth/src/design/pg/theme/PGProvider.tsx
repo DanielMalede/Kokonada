@@ -1,13 +1,19 @@
 // The environment every Pebble & Glass component reads. A prop wins over the device value, so a test (and the component
 // gallery, which shows night and day, Hebrew and English side by side) sets what the device would say.
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, I18nManager, PixelRatio, useColorScheme, useWindowDimensions } from 'react-native';
+import { AccessibilityInfo, I18nManager, useColorScheme, useWindowDimensions } from 'react-native';
+import { SystemInsetsContext } from '../../v2/insets/systemInsets';
+/** An OS setting behind an interface: the value now, and every change. */
+export type PowerSaveSource = { read(): Promise<boolean>; subscribe(onChange: (value: boolean) => void): () => void };
 import { neutralPalette, type Palette, type Theme } from '../color/mood';
 import { motionPlan, type MotionPlan } from '../motion/motion';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { shouldStack } from '../type/typeScale';
 
 export type Direction = 'rtl' | 'ltr';
+
+export type Insets = { readonly top: number; readonly bottom: number; readonly start: number; readonly end: number };
+const NO_INSETS: Insets = { top: 0, bottom: 0, start: 0, end: 0 };
 
 export type PGEnv = {
   readonly theme: Theme;
@@ -25,6 +31,10 @@ export type PGEnv = {
   readonly small: boolean;
   /** Glass may blur: false in low-power mode or when blur is turned off (T-20). */
   readonly blur: boolean;
+  /** The OS battery saver is on: the glass does not blur and the ink moves at 0.45 speed. */
+  readonly lowPower: boolean;
+  /** The window's system insets in dp (status bar, navigation bar, cutout), zero where no adapter measures them. */
+  readonly insets: Insets;
   /** The pebble and ink colours: the mood's, or the neutral palette on a legal surface (T-08). */
   readonly palette: Palette;
 };
@@ -35,7 +45,11 @@ export type PGProviderProps = {
   reducedMotion?: boolean;
   fontScale?: number;
   widthDp?: number;
+  /** Force battery saver on (a test, the gallery). The OS value comes through `powerSave`. */
   lowPower?: boolean;
+  /** The OS battery saver: one stable source, made once (no React Native API reads it; the native adapter is the app's to supply). */
+  powerSave?: PowerSaveSource;
+  insets?: Insets;
   blur?: boolean;
   palette?: Palette;
   children?: React.ReactNode;
@@ -61,7 +75,7 @@ export function useReducedMotionSetting(): boolean {
 
 export function resolveEnv(input: {
   theme: Theme; direction: Direction; reducedMotion: boolean; fontScale: number; widthDp: number;
-  lowPower: boolean; blur: boolean; palette?: Palette;
+  lowPower: boolean; blur: boolean; palette?: Palette; insets?: Insets;
 }): PGEnv {
   const { theme, direction, reducedMotion, fontScale, widthDp, lowPower, blur } = input;
   return {
@@ -76,26 +90,58 @@ export function resolveEnv(input: {
     stackPairs: shouldStack(widthDp, fontScale),
     small: widthDp < PEBBLE.typography.rules.reflow.stackPairsBelowWidthDp,
     blur: blur && !lowPower,
+    lowPower,
+    insets: input.insets ?? NO_INSETS,
     palette: input.palette ?? neutralPalette(theme),
   };
 }
 
-export function PGProvider({ theme, direction, reducedMotion, fontScale, widthDp, lowPower = false, blur = true, palette, children }: PGProviderProps) {
+/** A battery-saver source a native adapter can feed: `set` is called with the OS value at launch and on every change. */
+export function createPowerSaveSignal(initial = false): { source: PowerSaveSource; set(value: boolean): void } {
+  let value = initial;
+  const listeners = new Set<(v: boolean) => void>();
+  return {
+    source: {
+      read: () => Promise.resolve(value),
+      subscribe: (onChange) => { listeners.add(onChange); return () => { listeners.delete(onChange); }; },
+    },
+    set(next) { value = next; listeners.forEach((l) => l(next)); },
+  };
+}
+
+/** The OS battery saver, live. False until the source answers, and when it refuses to (blur is the default look). */
+function usePowerSave(source: PowerSaveSource | undefined): boolean {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    if (!source) return undefined;
+    let live = true;
+    let changed = false;
+    const stop = source.subscribe((v) => { changed = true; if (live) setOn(Boolean(v)); });
+    source.read().then((v) => { if (live && !changed) setOn(Boolean(v)); }, () => undefined);
+    return () => { live = false; stop(); };
+  }, [source]);
+  return source ? on : false;
+}
+
+export function PGProvider({ theme, direction, reducedMotion, fontScale, widthDp, lowPower = false, powerSave, insets, blur = true, palette, children }: PGProviderProps) {
   const scheme = useColorScheme();
   const window = useWindowDimensions();
   const systemReduced = useReducedMotionSetting();
+  const osLowPower = usePowerSave(powerSave);
+  const adapter = useContext(SystemInsetsContext);
   const env = useMemo(
     () => resolveEnv({
       theme: theme ?? (scheme === 'light' ? 'day' : 'night'),
       direction: direction ?? (I18nManager.isRTL ? 'rtl' : 'ltr'),
       reducedMotion: reducedMotion ?? systemReduced,
-      fontScale: fontScale ?? PixelRatio.getFontScale(),
+      fontScale: fontScale ?? window.fontScale,
       widthDp: widthDp ?? window.width,
-      lowPower,
+      lowPower: lowPower || osLowPower,
       blur,
       palette,
+      insets: insets ?? (adapter ? { top: adapter.top, bottom: adapter.bottom, start: adapter.start, end: adapter.end } : NO_INSETS),
     }),
-    [theme, scheme, direction, reducedMotion, systemReduced, fontScale, widthDp, window.width, lowPower, blur, palette],
+    [theme, scheme, direction, reducedMotion, systemReduced, fontScale, widthDp, window.width, window.fontScale, lowPower, osLowPower, blur, palette, insets, adapter],
   );
   return <Ctx.Provider value={env}>{children}</Ctx.Provider>;
 }

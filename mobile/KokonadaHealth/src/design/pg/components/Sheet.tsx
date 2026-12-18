@@ -2,13 +2,15 @@
 // bar below a scrolling body, a scrim behind. Drawn in the root of the screen, never in a Modal (a Modal is a separate window
 // that the ink canvas, the glass registry and the primary-button scope cannot see). A consent sheet is full screen on a small
 // screen and at 200% text.
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { GlassPanel } from '../glass/GlassPanel';
+import { useBackToClose, useModalLayer } from '../surface/modalLayer';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { SQUARE_CORNER } from './metrics';
+import { PrimaryScope } from './Buttons';
 import { PGText } from './PGText';
 
 const S = PEBBLE.components.sheet;
@@ -28,15 +30,17 @@ export type SheetProps = {
   title?: string;
   /** The sticky bar under the body (the one primary button of the sheet). */
   actionBar?: React.ReactNode;
+  /** An action is under way: the back button, the scrim and the handle do not close it. */
+  busy?: boolean;
   /** Full screen on a small screen and at 200% text (the consent sheet). */
   fullScreenOnSmall?: boolean;
   children?: React.ReactNode;
   testID?: string;
 };
 
-export function Sheet({ visible, onClose, title, actionBar, fullScreenOnSmall = false, children, testID = 'sheet' }: SheetProps) {
+export function Sheet({ visible, onClose, title, actionBar, busy = false, fullScreenOnSmall = false, children, testID = 'sheet' }: SheetProps) {
   const env = usePG();
-  const { t, motion } = env;
+  const { t, motion, insets } = env;
   const window = useWindowDimensions();
   const y = useRef(new Animated.Value(window.height)).current;
   const drag = useRef(new Animated.Value(0)).current;
@@ -58,22 +62,27 @@ export function Sheet({ visible, onClose, title, actionBar, fullScreenOnSmall = 
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  const close = useCallback(() => { if (!busyRef.current) onCloseRef.current(); }, []);
+  useModalLayer(visible, 'Sheet');
+  useBackToClose(visible, close, busy);
   const responder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
     onMoveShouldSetPanResponder: (_e, g) => Math.abs(g.dy) > 2,
     onPanResponderMove: (_e, g) => drag.setValue(Math.max(0, g.dy)),
     onPanResponderRelease: (_e, g) => {
-      if (dragDecision(g.dy, g.vy) === 'close') onCloseRef.current();
+      if (dragDecision(g.dy, g.vy) === 'close') close();
       else Animated.timing(drag, { toValue: 0, duration: motion.press.durationMs, useNativeDriver: true }).start();
     },
-  }), [drag, motion.press.durationMs]);
+  }), [drag, motion.press.durationMs, close]);
 
   if (!mounted) return null;
   const full = fullScreenOnSmall && (env.small || env.fontScale >= PEBBLE.typography.rules.reflow.decorationDroppedAtFontScale);
 
   return (
     <View style={styles.overlay} pointerEvents="box-none" accessibilityViewIsModal testID={testID}>
-      <Pressable testID={`${testID}.scrim`} accessible={false} onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: rgbaString(t.scrim) }]} />
+      <Pressable testID={`${testID}.scrim`} accessible={false} onPress={busy ? undefined : onClose} style={[StyleSheet.absoluteFill, { backgroundColor: rgbaString(t.scrim) }]} />
       <Animated.View style={[styles.dock, { transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
         <GlassPanel
           usage="sheets"
@@ -85,14 +94,16 @@ export function Sheet({ visible, onClose, title, actionBar, fullScreenOnSmall = 
             full ? { height: window.height, maxHeight: window.height, borderTopLeftRadius: SQUARE_CORNER, borderTopRightRadius: SQUARE_CORNER } : null,
           ]}
         >
-          <View {...responder.panHandlers} testID={`${testID}.dragArea`} style={styles.dragArea} accessible={false}>
+          <PrimaryScope>
+          <View {...responder.panHandlers} testID={`${testID}.dragArea`} style={[styles.dragArea, full ? { paddingTop: PEBBLE.spacing.sheet.padTopDp + insets.top } : null]} accessible={false}>
             <View testID={`${testID}.handle`} style={[styles.handle, { backgroundColor: rgbaString(t.text[3]) }]} />
             {title ? <PGText step="voice.s" accessibilityRole="header">{title}</PGText> : null}
           </View>
-          <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>{children}</ScrollView>
+          <ScrollView style={styles.body} contentContainerStyle={[styles.bodyContent, actionBar ? null : { paddingBottom: PEBBLE.spacing.sheet.padBottomDp + insets.bottom }]}>{children}</ScrollView>
           {actionBar ? (
-            <View testID={`${testID}.actionBar`} style={[styles.bar, { backgroundColor: rgbaString(t.dialogActionBar.gradient.to) }]}>{actionBar}</View>
+            <View testID={`${testID}.actionBar`} style={[styles.bar, { backgroundColor: rgbaString(t.dialogActionBar.gradient.to), paddingBottom: PEBBLE.spacing.sheet.padBottomDp + insets.bottom }]}>{actionBar}</View>
           ) : null}
+          </PrimaryScope>
         </GlassPanel>
       </Animated.View>
     </View>

@@ -3,7 +3,7 @@
 import React from 'react';
 import fs from 'node:fs';
 import path from 'node:path';
-import { Animated, PanResponder, ScrollView, Text, useWindowDimensions } from 'react-native';
+import { Animated, BackHandler, PanResponder, ScrollView, Text, useWindowDimensions } from 'react-native';
 import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
@@ -144,5 +144,73 @@ describe('A2 the sheet paints its own sheet fill, never the canvas glass', () =>
       expect(s.backgroundColor).toBe(rgbaString(PEBBLE.themes[theme].glass.fallbackSheetFill));
       expect(PEBBLE.themes[theme].glass.fallbackSheetFill.alpha).toBe(alpha);
     }
+  });
+});
+
+describe('B8 safe-area insets', () => {
+  const insets = { top: 36, bottom: 24, start: 0, end: 0 };
+  it('the action bar keeps its bottom padding above the navigation bar', () => {
+    const plain = mount(sheet(), {});
+    const withInset = mount(sheet(), { insets });
+    const bar = (m: typeof plain) => flat(byTestId(m.root, 'sheet.actionBar').props.style);
+    expect(Number(bar(withInset).paddingBottom)).toBe(Number(bar(plain).paddingBottom) + insets.bottom);
+  });
+  it('a sheet with no action bar pads its body by the inset', () => {
+    const plain = mount(sheet({ actionBar: undefined }), {});
+    const withInset = mount(sheet({ actionBar: undefined }), { insets });
+    const content = (m: typeof plain) => flat(m.root.findAllByType(ScrollView)[0].props.contentContainerStyle);
+    expect(Number(content(withInset).paddingBottom)).toBe(Number(content(plain).paddingBottom) + insets.bottom);
+  });
+  it('a full-screen sheet clears the status bar', () => {
+    const plain = mount(sheet({ fullScreenOnSmall: true }), { fontScale: 2 });
+    const withInset = mount(sheet({ fullScreenOnSmall: true }), { fontScale: 2, insets });
+    const drag = (m: typeof plain) => flat(byTestId(m.root, 'sheet.dragArea').props.style);
+    expect(Number(drag(withInset).paddingTop)).toBe(Number(drag(plain).paddingTop) + insets.top);
+  });
+});
+
+describe('B6 the back button, and the content behind', () => {
+  // The hardware back button: capture the handler the sheet registers, the way the app's BackHandler would call it.
+  const handlers = () => {
+    const added: Array<() => boolean> = [];
+    const spy = jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_name, fn) => { added.push(fn as () => boolean); return { remove: () => { added.splice(added.indexOf(fn as () => boolean), 1); } }; });
+    return { added, spy };
+  };
+  it('back closes an open sheet and says it handled it', () => {
+    const { added, spy } = handlers();
+    const onClose = jest.fn();
+    mount(sheet({ onClose }));
+    expect(added).toHaveLength(1);
+    expect(added[0]()).toBe(true);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+  it('back does nothing while the sheet is busy, and still says it handled it', () => {
+    const { added, spy } = handlers();
+    const onClose = jest.fn();
+    mount(sheet({ onClose, busy: true }));
+    expect(added[0]()).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+  it('the scrim does not close it while busy', () => {
+    const onClose = jest.fn();
+    const { root } = mount(sheet({ onClose, busy: true }));
+    expect(root.findAll((n) => n.props?.testID === 'sheet.scrim' && typeof n.props.onPress === 'function')).toHaveLength(0);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+  it('a closed sheet registers no back handler', () => {
+    const { added, spy } = handlers();
+    mount(sheet({ visible: false }));
+    expect(added).toHaveLength(0);
+    spy.mockRestore();
+  });
+  it('a back handler is removed when the sheet is hidden or unmounted', () => {
+    const { added, spy } = handlers();
+    const m = mount(sheet());
+    expect(added).toHaveLength(1);
+    rerender(m, sheet({ visible: false }));
+    expect(added).toHaveLength(0);
+    spy.mockRestore();
   });
 });

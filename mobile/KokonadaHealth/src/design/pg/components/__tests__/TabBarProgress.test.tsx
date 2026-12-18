@@ -12,7 +12,7 @@ import { TabBar } from '../TabBar';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
-const items = [{ id: 'a', label: 'עכשיו' }, { id: 'b', label: 'ארכיון' }, { id: 'c', label: 'את/ה' }];
+const items = [{ id: 'a', label: 'עכשיו', icon: 'session' as const }, { id: 'b', label: 'ארכיון', icon: 'archive' as const }, { id: 'c', label: 'את/ה', icon: 'person' as const }];
 const TB = PEBBLE.layout.tabBar;
 
 describe('TabBar', () => {
@@ -33,7 +33,7 @@ describe('TabBar', () => {
   it('exactly three items', () => {
     expect(() => mount(<TabBar items={items.slice(0, 2)} value="a" onChange={() => undefined} />)).toThrow();
   });
-  it('every item is a 48dp pressable; the chosen one is selected, bold, on a translucent pill', () => {
+  it('every item is a 48dp pressable; the chosen one is selected, on a translucent pill, in the stronger ink', () => {
     const { root } = mount(<TabBar items={items} value="b" onChange={() => undefined} />);
     const ps = findPressables(root);
     expect(ps).toHaveLength(3);
@@ -82,5 +82,12 @@ describe('A2 the tab bar paints its own sheet fill, never the canvas glass', () 
       expect(flat(byTestId(root, 'tabBar').props.style).backgroundColor).toBe(rgbaString(PEBBLE.themes[theme].glass.fallbackSheetFill));
       expect(PEBBLE.themes[theme].glass.fallbackSheetFill.alpha).toBe(alpha);
     }
+  });
+});
+
+describe('B8 the tab bar floats above the navigation bar', () => {
+  it('20dp above the bottom inset', () => {
+    const { root } = mount(<TabBar items={items} value="a" onChange={() => undefined} />, { insets: { top: 0, bottom: 24, start: 0, end: 0 } });
+    expect(flat(byTestId(root, 'tabBar').props.style).bottom).toBe(TB.bottomDp + 24);
   });
 });

@@ -1,0 +1,37 @@
+// A layer over a screen (a sheet, an erasure dialog): while one is open the screen's own content is hidden from TalkBack
+// (importantForAccessibility "no-hide-descendants" on everything behind it), and the hardware back button closes the layer
+// first. The surface owns two parts, the content and the overlays; a layer is drawn in the overlays, which are never hidden.
+import { createContext, useContext, useEffect } from 'react';
+import { BackHandler } from 'react-native';
+
+export type ModalLayerApi = { open(): () => void };
+/** Provided by ScreenSurface: how a layer says it is open. Null outside a surface (a layer then hides nothing). */
+export const ModalLayerContext = createContext<ModalLayerApi | null>(null);
+/** True inside the surface's overlays part. */
+export const OverlaySlotContext = createContext(false);
+
+/**
+ * Register an open layer with the surface for as long as `open` holds, and, in development, refuse a layer that is open
+ * in the content part of the surface: it would hide itself along with the content (render it in the `overlays` prop).
+ */
+export function useModalLayer(open: boolean, name: string): void {
+  const api = useContext(ModalLayerContext);
+  const inOverlays = useContext(OverlaySlotContext);
+  if (__DEV__ && open && api && !inOverlays) throw new Error(`${name} is open in the content of a ScreenSurface: render it in the surface's overlays prop, so the content behind it can be hidden from TalkBack without hiding it too`);
+  useEffect(() => (open && api ? api.open() : undefined), [open, api]);
+}
+
+/**
+ * The hardware back button while a layer is open: it is always handled (nothing behind the layer sees it), and it asks the
+ * layer to close unless the layer is busy.
+ */
+export function useBackToClose(open: boolean, onClose: () => void, busy = false): void {
+  useEffect(() => {
+    if (!open) return undefined;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!busy) onClose();
+      return true;
+    });
+    return () => sub.remove();
+  }, [open, onClose, busy]);
+}
