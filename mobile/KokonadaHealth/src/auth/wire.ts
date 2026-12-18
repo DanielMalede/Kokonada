@@ -28,8 +28,9 @@ export type CodeWrongError = { code: 'CODE_WRONG'; triesLeft: number };
 // H-30 POST /api/auth/signup → always 202 {}
 export type SignupBody = { email: string; password: string; lang: Lang };
 export type Accepted = Record<string, never>;
-// H-31 POST /api/auth/verify → Session
-export type VerifyBody = { email: string; code: string; purpose: 'signup'; installation: Installation };
+// H-31 POST /api/auth/verify → Session. SEC-382-2: the signup's password travels with the code; a wrong one
+// answers exactly as a wrong code (CODE_WRONG with triesLeft).
+export type VerifyBody = { email: string; code: string; password: string; purpose: 'signup'; installation: Installation };
 // H-32 POST /api/auth/code/resend → 202
 export type ResendCodeBody = { email: string; purpose: 'signup' | 'reset' };
 // H-33 POST /api/auth/login → Session

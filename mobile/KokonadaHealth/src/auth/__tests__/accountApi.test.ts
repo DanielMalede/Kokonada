@@ -52,13 +52,15 @@ describe('public calls (no session token)', () => {
 
   it('verify installs the session too', async () => {
     const h = harness({ 'POST /api/auth/verify': { status: 200, body: SESSION } });
-    expect((await h.account.verify({ email: 'a@x.io', code: '123456', purpose: 'signup', installation: INST })).ok).toBe(true);
+    expect((await h.account.verify({ email: 'a@x.io', code: '123456', password: 'long enough pw', purpose: 'signup', installation: INST })).ok).toBe(true);
+    // SEC-382-2 (H-31 amended): the password travels with the code; the server checks it before verifying.
+    expect(h.seen[0].body).toEqual({ email: 'a@x.io', code: '123456', password: 'long enough pw', purpose: 'signup', installation: INST });
     expect(h.session.hasSession()).toBe(true);
   });
 
   it('a wrong code reaches the caller with its tries left, and nothing is installed', async () => {
     const h = harness({ 'POST /api/auth/verify': { status: 400, body: { code: 'CODE_WRONG', triesLeft: 2 } } });
-    const r = await h.account.verify({ email: 'a@x.io', code: '000000', purpose: 'signup', installation: INST });
+    const r = await h.account.verify({ email: 'a@x.io', code: '000000', password: 'long enough pw', purpose: 'signup', installation: INST });
     expect(r).toMatchObject({ ok: false, code: 'CODE_WRONG', triesLeft: 2 });
     expect(h.session.hasSession()).toBe(false);
     expect(h.erase).toEqual([]);
