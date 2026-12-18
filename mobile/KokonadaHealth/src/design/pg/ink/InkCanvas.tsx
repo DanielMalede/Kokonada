@@ -80,7 +80,7 @@ export function InkCanvas({ width, height, theme, palette, field, entry, mk, bre
   );
 }
 
-/** One panel's glass: the backdrop blurred and saturated inside its rounded rectangle, then the base colour, then the sheen gradient on top (a gradient over a colour, as the prototype stacks them). */
+/** One panel's glass: the backdrop blurred and saturated inside its rounded rectangle, then the ground scrim that keeps text at 4.5:1 over the brightest ink, then the base colour, then the sheen gradient on top (a gradient over a colour, as the prototype stacks them). */
 function GlassSheen({ g, env }: { g: GlassRect & { id: string }; env: Parameters<typeof glassSpec>[0] }) {
   const spec = glassSpec(env, g.usage);
   if (spec.kind !== 'blur') return null;
@@ -89,6 +89,7 @@ function GlassSheen({ g, env }: { g: GlassRect & { id: string }; env: Parameters
   return (
     <Group clip={clip}>
       <BackdropFilter filter={<Blur blur={spec.blurDp}><ColorMatrix matrix={saturateMatrix(spec.saturate)} /></Blur>} />
+      {(spec.scrim.alpha ?? 0) > 0 ? <RoundedRect x={g.x} y={g.y} width={g.width} height={g.height} r={g.radius} color={rgbaString(spec.scrim)} /> : null}
       {fill.base ? <RoundedRect x={g.x} y={g.y} width={g.width} height={g.height} r={g.radius} color={rgbaString(fill.base)} /> : null}
       {fill.gradient ? (
         <RoundedRect x={g.x} y={g.y} width={g.width} height={g.height} r={g.radius}>

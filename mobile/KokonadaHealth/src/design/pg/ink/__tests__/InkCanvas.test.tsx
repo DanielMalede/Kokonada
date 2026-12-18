@@ -5,6 +5,7 @@ import renderer, { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
+import { glassSpec } from '../../glass/glassModel';
 import { InkCanvas } from '../InkCanvas';
 import { qaAt, quietAlpha } from '../inkModel';
 
@@ -23,17 +24,18 @@ const name = (n: renderer.ReactTestInstance | string): string => (typeof n === '
 const glassGroup = (tree: renderer.ReactTestRenderer) => tree.root.findAll((n) => n.type === ('Group' as never) && n.props.clip)[0];
 
 describe('the glass layer of a tile', () => {
-  it('night: backdrop blur, then the 26% base, then the sheen over it', () => {
+  it('night: backdrop blur, the ground scrim, then the 26% base, then the sheen over it', () => {
     const group = glassGroup(draw('night'));
-    expect(group.children.map(name)).toEqual(['BackdropFilter', 'RoundedRect', 'RoundedRect']);
-    const [, base, sheen] = group.children as renderer.ReactTestInstance[];
+    expect(group.children.map(name)).toEqual(['BackdropFilter', 'RoundedRect', 'RoundedRect', 'RoundedRect']);
+    const [, scrim, base, sheen] = group.children as renderer.ReactTestInstance[];
+    expect(scrim.props.color).toBe(rgbaString(glassSpec({ t: PEBBLE.themes.night, blur: true }, 'tiles').scrim));
     const g = PEBBLE.themes.night.glass.fill;
     expect(base.props.color).toBe(rgbaString(g.base));
     expect(sheen.findAll((n) => name(n) === 'LinearGradient')[0].props.colors).toEqual([rgbaString(g.gradient.from), rgbaString(g.gradient.to)]);
   });
 
-  it('day has no base: the backdrop and the sheen only', () => {
-    expect(glassGroup(draw('day')).children.map(name)).toEqual(['BackdropFilter', 'RoundedRect']);
+  it('day has no base: the backdrop, the ground scrim and the sheen', () => {
+    expect(glassGroup(draw('day')).children.map(name)).toEqual(['BackdropFilter', 'RoundedRect', 'RoundedRect']);
   });
 });
 
@@ -62,7 +64,8 @@ describe('the ink layer', () => {
   });
 
   // The alpha a band's gradient draws at y: its stops are the ground at an alpha each, laid out at positions between start and end.
-  const drawnAlpha = (grad: { start: { y: number }; end: { y: number }; colors: string[]; positions?: number[] }, y: number): number => {
+  const drawnAlpha = (props: renderer.ReactTestInstance['props'], y: number): number => {
+    const grad = props as { start: { y: number }; end: { y: number }; colors: string[]; positions?: number[] };
     const alphas = grad.colors.map((c) => Number(c.split(',')[3].replace(')', '')));
     const pos = grad.positions ?? alphas.map((_, i) => i / (alphas.length - 1));
     const k = Math.min(1, Math.max(0, (y - grad.start.y) / (grad.end.y - grad.start.y)));

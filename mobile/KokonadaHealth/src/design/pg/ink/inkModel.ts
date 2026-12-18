@@ -150,7 +150,7 @@ export function inkPixel(theme: Theme, col: readonly number[], alpha: number, qa
 /** Which palettes a band has to hold text over: every colour the ink can wear, or only the neutral palette (the entry screens and the legal ones). */
 export type QuietScope = 'mood' | 'entry';
 
-const paletteHexes = (theme: Theme, scope: QuietScope): string[] => (scope === 'entry' ? [neutralPalette(theme)] : everyPalette(theme)).flatMap((p) => [p.p, p.s, p.a]);
+export const paletteHexes = (theme: Theme, scope: QuietScope): string[] => (scope === 'entry' ? [neutralPalette(theme)] : everyPalette(theme)).flatMap((p) => [p.p, p.s, p.a]);
 
 /** The colour of the scope's palettes that leaves the faintest text the least contrast at the field's peak. */
 export function brightestInk(theme: Theme, scope: QuietScope = 'mood'): string {

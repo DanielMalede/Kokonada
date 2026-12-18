@@ -2,7 +2,9 @@
 // as bright as the prototype draws it, and the top and bottom bands, where text sits on the raw ink, are dimmed toward the
 // ground by as much as the faintest text needs. Checked under each text box: the reference field is sampled over the title
 // box and the footer box of the 390 by 844 frame, for every palette the ink can wear, both themes.
-import { contrastOn, hexToRgb255 } from '../../color/colour';
+import { compositeOver, contrastOn, hexToRgb255, srgbToHex } from '../../color/colour';
+import { glassLook } from '../../components/glassStyle';
+import { glassSpec, saturateMatrix } from '../../glass/glassModel';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Theme } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { isEntryScreen } from '../../surface/screens';
@@ -108,5 +110,73 @@ describe('the entry screens, which the prototype leaves undimmed', () => {
     expect(entry).toBe(true);
     expect(isEntryScreen('session')).toBe(false);
     expect(isEntryScreen('vault')).toBe(false);
+  });
+});
+
+// Mid-screen text sits on glass tiles, where the quiet bands do not reach (qaAt is 0 between 30% and 66%). A tile is the blurred,
+// saturated backdrop with its base colour and its sheen laid over it (glassSpec), or the fallback fill when the device does not
+// blur. Each look is composited over the brightest ink the field can show there, for every palette, and every text role is held
+// to 4.5:1. The gradient is checked at both ends (a linear sheen is worst at one of them).
+describe.each(['night', 'day'] as Theme[])('%s: text on a glass tile over the brightest ink', (theme) => {
+  const t = PEBBLE.themes[theme];
+  const unitHex = (rgb: readonly number[]) => srgbToHex(rgb as [number, number, number]);
+  const sat = (rgb: readonly number[]) => {
+    const m = saturateMatrix(PEBBLE.elevation.glassBlur.saturate);
+    return [0, 1, 2].map((r) => Math.min(1, Math.max(0, m[r * 5] * rgb[0] + m[r * 5 + 1] * rgb[1] + m[r * 5 + 2] * rgb[2])));
+  };
+  type Layered = { base?: { hex: string; alpha?: number }; gradient?: { from: { hex: string; alpha?: number }; to: { hex: string; alpha?: number } } };
+  // The layers, bottom to top: the backdrop (blurred and saturated, or the raw ink), the ground scrim, the base, the sheen.
+  const worstOn = (fill: Layered, saturate: boolean, scrim?: { hex: string; alpha?: number }) => {
+    let worst = Infinity;
+    for (const p of palettes(theme)) {
+      for (const hex of [p.p, p.s, p.a]) {
+        const ink = unit(shown(theme, unit(hex), FIELD_PEAK_ALPHA[theme], 0));
+        const backdrop = saturate ? sat(ink) : ink;
+        let under = { hex: unitHex(backdrop) };
+        if (scrim) under = { hex: unitHex(compositeOver(scrim, under)) };
+        if (fill.base) under = { hex: unitHex(compositeOver(fill.base, under)) };
+        for (const end of fill.gradient ? [fill.gradient.from, fill.gradient.to] : [null]) {
+          const top = end ? { hex: unitHex(compositeOver(end, under)) } : under;
+          for (const k of [1, 2, 3] as const) worst = Math.min(worst, contrastOn(t.text[k], top));
+        }
+      }
+    }
+    return worst;
+  };
+
+  it('the blur look holds 4.5:1 for text.1, text.2 and text.3', () => {
+    const spec = glassSpec({ t, blur: true }, 'tiles');
+    expect(spec.kind).toBe('blur');
+    expect(worstOn(spec.fill as Layered, true, spec.scrim)).toBeGreaterThanOrEqual(MIN - 0.02);
+  });
+
+  it('the fallback look holds 4.5:1 for text.1, text.2 and text.3', () => {
+    const spec = glassSpec({ t, blur: false }, 'tiles');
+    expect(spec.kind).toBe('fallback');
+    expect(worstOn(spec.fill as Layered, false, spec.scrim)).toBeGreaterThanOrEqual(MIN - 0.02);
+  });
+
+  it('the ground scrim is the least that holds the line: any less and the faintest text fails, and a look that needs none draws none', () => {
+    for (const blur of [true, false]) {
+      const spec = glassSpec({ t, blur }, 'tiles');
+      const alpha = spec.scrim.alpha ?? 0;
+      expect(spec.scrim.hex).toBe(t.ground.hex);
+      if (alpha > 0) expect(worstOn(spec.fill as Layered, blur, { hex: t.ground.hex, alpha: Math.max(0, alpha - 0.01) })).toBeLessThan(MIN);
+    }
+  });
+
+  it.each([true, false])('the plain View a panel paints itself (glassLook, blur %s) holds the same line over the raw ink, scrim included', (blur) => {
+    const flat = glassLook({ t, blur }, 20).backgroundColor as string;
+    const [r, g, b, a] = flat.replace(/rgba\(|\)/g, '').split(',').map(Number);
+    let worst = Infinity;
+    for (const p of palettes(theme)) {
+      for (const hex of [p.p, p.s, p.a]) {
+        const ink = { hex: shown(theme, unit(hex), FIELD_PEAK_ALPHA[theme], 0) };
+        const top = { hex: srgbToHex([r / 255, g / 255, b / 255]), alpha: a };
+        const bg = { hex: srgbToHex(compositeOver(top, ink)) };
+        for (const k of [1, 2, 3] as const) worst = Math.min(worst, contrastOn(t.text[k], bg));
+      }
+    }
+    expect(worst).toBeGreaterThanOrEqual(MIN - 0.02);
   });
 });

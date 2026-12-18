@@ -3,6 +3,7 @@
 // View carries on top of it, and the whole look when blur is off (low power, or a device without it): the fallback fill (T-20).
 import type { ViewStyle } from 'react-native';
 import { hexToRgb255, rgbaString, srgbToHex, type Colour } from '../color/colour';
+import { glassScrim } from '../glass/glassModel';
 import type { PGEnv } from '../theme/PGProvider';
 import { BORDER_DP } from './metrics';
 
@@ -30,6 +31,23 @@ export function flatten(fill: Fill): Colour {
   return { hex: srgbToHex([rgb[0], rgb[1], rgb[2]]), alpha: a };
 }
 
+/** A fill with the ground scrim laid under it: the scrim becomes (or sits under) the base, so a flat View shows the same stack the canvas draws. */
+export function withScrim(fill: Fill, scrim: Colour): Fill {
+  if (!(scrim.alpha ?? 0)) return fill;
+  const base = isGradient(fill) ? fill.base : fill;
+  const sa = scrim.alpha ?? 0;
+  let under: Colour = scrim;
+  if (base) {
+    const ba = base.alpha ?? 1;
+    const a = ba + sa * (1 - ba);
+    const cb = hexToRgb255(base.hex);
+    const cs = hexToRgb255(scrim.hex);
+    const rgb = cb.map((c, i) => (ba * c + sa * (1 - ba) * cs[i]) / a / 255);
+    under = { hex: srgbToHex([rgb[0], rgb[1], rgb[2]]), alpha: a };
+  }
+  return isGradient(fill) ? { gradient: fill.gradient, base: under } : under;
+}
+
 export type GlassKind = 'panel' | 'button';
 
 /**
@@ -39,9 +57,10 @@ export type GlassKind = 'panel' | 'button';
  */
 export function glassLook(env: Pick<PGEnv, 't' | 'blur'>, radius: number, kind: GlassKind = 'panel'): ViewStyle {
   const { t } = env;
+  const look = env.blur ? 'blur' : 'fallback';
   const fill = env.blur ? t.glass.fill : t.glass.fallbackFill;
   return {
-    backgroundColor: rgbaString(flatten(fill as Fill)),
+    backgroundColor: rgbaString(flatten(withScrim(fill as Fill, glassScrim(t, look)))),
     borderColor: rgbaString(kind === 'button' ? t.controlBorder : t.glass.border),
     borderWidth: BORDER_DP,
     borderRadius: radius,
