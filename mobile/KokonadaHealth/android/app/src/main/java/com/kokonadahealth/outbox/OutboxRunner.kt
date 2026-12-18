@@ -25,7 +25,9 @@ class OutboxRunner(
     val token = store.token(accountId)
     if (token == null || expired(token.expiresAt)) {
       store.setAllStates(accountId, OutboxState.NEEDS_SIGN_IN)
-      return if (store.items(accountId).isEmpty()) RunResult.DONE else RunResult.NEEDS_SIGN_IN
+      if (store.items(accountId).isNotEmpty()) return RunResult.NEEDS_SIGN_IN
+      if (token != null) store.deleteToken(accountId) // F6: expired, and nothing left to send with it
+      return RunResult.DONE
     }
     val base = apiBase() ?: return RunResult.RETRY
     while (true) {

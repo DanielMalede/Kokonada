@@ -10,10 +10,11 @@ import org.junit.Test
 class OutboxPolicyTest {
   private val day = 24L * 60 * 60 * 1000
 
-  @Test fun accountDelete_isRefusedOnAPhoneNewerThan24h_orWithNoEraseToken() {
-    assertFalse(OutboxPolicy.mayQueueAccountDelete(installedAtMs = 0, nowMs = day - 1, hasEraseToken = true))
-    assertFalse(OutboxPolicy.mayQueueAccountDelete(installedAtMs = 0, nowMs = 2 * day, hasEraseToken = false))
-    assertTrue(OutboxPolicy.mayQueueAccountDelete(installedAtMs = 0, nowMs = day, hasEraseToken = true))
+  @Test fun accountDelete_isRefusedOnAPhoneNewerThan24h_orWithNoEraseToken_orSignedOut() {
+    assertFalse(OutboxPolicy.mayQueueAccountDelete(installedAtMs = 0, nowMs = day - 1, hasEraseToken = true, signedInAsThatAccount = true))
+    assertFalse(OutboxPolicy.mayQueueAccountDelete(installedAtMs = 0, nowMs = 2 * day, hasEraseToken = false, signedInAsThatAccount = true))
+    assertFalse(OutboxPolicy.mayQueueAccountDelete(installedAtMs = 0, nowMs = 2 * day, hasEraseToken = true, signedInAsThatAccount = false))
+    assertTrue(OutboxPolicy.mayQueueAccountDelete(installedAtMs = 0, nowMs = day, hasEraseToken = true, signedInAsThatAccount = true))
   }
 
   @Test fun next_isTheWithdrawal_whereverItSits_elseTheOldest() {
@@ -45,7 +46,7 @@ class OutboxPolicyTest {
     assertEquals(mapOf("kind" to "moment_delete", "id" to "i", "accountId" to "a", "momentId" to "m", "forget" to true, "clientAt" to "c", "deviceId" to "d", "state" to "queued"), m)
   }
 
-  @Test fun uniqueWorkName_isPerAccount() {
-    assertEquals("outbox-acc-1", OutboxPolicy.workName("acc-1"))
+  @Test fun uniqueWorkName_isPerAccountKey() {
+    assertEquals("outbox-0123abcd", OutboxPolicy.workName("0123abcd"))
   }
 }
