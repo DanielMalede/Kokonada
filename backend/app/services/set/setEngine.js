@@ -104,6 +104,13 @@ async function start({ userId, payload, deps = {} }) {
   if (lang !== 'he' && lang !== 'en') return fail('BAD_PAYLOAD');
 
   return replayOr(idemKey(userId, 'set_start', reqId), P.PENDING_SET_TTL_S, async () => {
+    const uid = String(userId);
+    // One set at a time (SEC-379-4): none while one plays; a newer pending set replaces an older one below, so a
+    // build that failed never locks the user out ("לנסות שוב" is a new set_start).
+    for (const k of await live.keys(`set:live:${uid}:`)) {
+      const s = await live.get(k);
+      if (s && s.userId === uid && s.status === 'playing') return fail('SET_ALREADY_PLAYING');
+    }
     const provider = await (deps.resolveProvider ? deps.resolveProvider(userId) : null);
     if (!provider) return fail('NO_PROVIDER');
 
@@ -135,7 +142,8 @@ async function start({ userId, payload, deps = {} }) {
     }
 
     const setId = new mongoose.Types.ObjectId().toString();
-    await live.set(pendingKey(String(userId), setId), {
+    for (const k of await live.keys(`set:pending:${uid}:`)) await live.del(k);
+    await live.set(pendingKey(uid, setId), {
       userId: String(userId), reqId, plan: snapshot, taps, contextKey, provider, built, tracks: null,
     }, P.PENDING_SET_TTL_S);
     return { ok: true, setId, plan: publicPlan(snapshot) };

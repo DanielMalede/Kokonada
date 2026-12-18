@@ -10,6 +10,8 @@
 // which routes a v3 sample to setBus only.
 
 const engine = require('../../services/set/setEngine');
+const P = require('../../services/set/params');
+const { socketGate } = require('../../services/set/rateLimit');
 const biometric = require('../biometricHandler');
 const { captureException } = require('../../config/sentry');
 
@@ -24,15 +26,17 @@ async function defaultResolveProvider(userId) {
 }
 
 const SERVER_ERROR = Object.freeze({ ok: false, code: 'SERVER_ERROR' });
+const RATE_LIMITED = Object.freeze({ ok: false, code: 'RATE_LIMITED' });
 
 // One acked door: the handler's answer, or SERVER_ERROR. An event sent without an ack function is dropped: the
-// contract makes every one of these requests acked, and a reply nobody can read is work nobody asked for.
-function acked(event, run) {
+// contract makes every one of these requests acked, and a reply nobody can read is work nobody asked for. A request
+// past the socket's or the user's token bucket is refused before any work (SEC-379-4).
+function acked(event, gate, run) {
   return async (payload, ack) => {
     if (typeof ack !== 'function') return;
     let answer;
     try {
-      answer = await run(payload);
+      answer = gate() ? await run(payload) : RATE_LIMITED;
     } catch (err) {
       captureException(err, { scope: `set.${event}` });
       answer = SERVER_ERROR;
@@ -44,8 +48,10 @@ function acked(event, run) {
 function registerSet(socket, deps = {}) {
   const userId = () => socket?.data?.user?._id;
   const resolveProvider = deps.resolveProvider || defaultResolveProvider;
+  const limiter = socketGate({ socketRate: P.SOCKET_RATE, userRate: P.USER_RATE, ...(deps.now ? { now: deps.now } : {}) });
+  const gate = () => limiter.take(userId());
 
-  socket.on('set_start', acked('set_start', async (payload) => {
+  socket.on('set_start', acked('set_start', gate, async (payload) => {
     const res = await engine.start({ userId: userId(), payload, deps: { resolveProvider } });
     if (!res || !res.ok) return res;
     if (res.duplicate) return { ok: true, setId: res.setId, duplicate: true };
@@ -55,16 +61,16 @@ function registerSet(socket, deps = {}) {
     return { ok: true, setId: res.setId };
   }));
 
-  socket.on('set_playing', acked('set_playing', (payload) => engine.playing({ userId: userId(), payload })));
-  socket.on('set_boundary', acked('set_boundary', (payload) => engine.boundary({ userId: userId(), payload })));
-  socket.on('steer_set', acked('steer_set', (payload) => engine.steer({ userId: userId(), payload })));
-  socket.on('set_end', acked('set_end', (payload) => engine.end({ userId: userId(), payload })));
+  socket.on('set_playing', acked('set_playing', gate, (payload) => engine.playing({ userId: userId(), payload })));
+  socket.on('set_boundary', acked('set_boundary', gate, (payload) => engine.boundary({ userId: userId(), payload })));
+  socket.on('steer_set', acked('steer_set', gate, (payload) => engine.steer({ userId: userId(), payload })));
+  socket.on('set_end', acked('set_end', gate, (payload) => engine.end({ userId: userId(), payload })));
 
   // S-05: no ack. A refusal answers wire_error with the closed code.
   socket.on('set_playback', async (payload) => {
     let res;
     try {
-      res = await engine.playback({ userId: userId(), payload });
+      res = gate() ? await engine.playback({ userId: userId(), payload }) : RATE_LIMITED;
     } catch (err) {
       captureException(err, { scope: 'set.set_playback' });
       res = SERVER_ERROR;

@@ -27,11 +27,11 @@ beforeAll(async () => { stop = await startMongo('kokonada_set_socket'); });
 afterAll(async () => stop());
 beforeEach(() => live._resetMemory());
 
-function connect(userId, { provider = 'spotify', wire = 3 } = {}) {
+function connect(userId, { provider = 'spotify', wire = 3, now } = {}) {
   const handlers = new Map();
   const emitted = [];
   const socket = { id: `s-${Math.random()}`, data: { user: { _id: userId }, wire }, on: (e, f) => handlers.set(e, f), emit: (e, p) => emitted.push([e, p]) };
-  const deps = Object.freeze({ io: null, resolveProvider: async () => provider });
+  const deps = Object.freeze({ io: null, resolveProvider: async () => provider, ...(now ? { now } : {}) });
   for (const register of registers) register(socket, deps);
   const call = (event, payload) => new Promise((resolve) => handlers.get(event)(payload, resolve));
   return { socket, handlers, emitted, call };
@@ -139,4 +139,61 @@ test('set_playing: a pending set older than its window is SET_EXPIRED; an id tha
   expect(await c.call('set_playing', { v: 3, setId: old })).toEqual({ ok: false, code: 'SET_EXPIRED' });
   const fresh = new (require('mongoose').Types.ObjectId)().toString();
   expect(await c.call('set_playing', { v: 3, setId: fresh })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+});
+
+// SEC-379-4 (socket.md: RATE_LIMITED is a common refusal). A token bucket per socket and one per user, before any
+// work: a flood is refused, a normal pace is not, and the buckets refill with time.
+describe('rate limits (SEC-379-4)', () => {
+  const P = require('../app/services/set/params');
+  const bad = { v: 3, setId: 'nope', dir: 'softer', reqId: 'x' }; // cheap: refused at validation when admitted
+
+  test('a flood on one socket gets RATE_LIMITED after its burst; time refills the bucket', async () => {
+    const { userId } = await makeUser();
+    let t = 1_000_000;
+    const c = connect(userId, { now: () => t });
+    const acks = [];
+    for (let i = 0; i < P.SOCKET_RATE.burst + 10; i += 1) acks.push(await c.call('steer_set', bad));
+    expect(acks.slice(0, P.SOCKET_RATE.burst).every((a) => a.code === 'BAD_PAYLOAD')).toBe(true);
+    expect(acks.slice(P.SOCKET_RATE.burst)).toEqual(Array(10).fill({ ok: false, code: 'RATE_LIMITED' }));
+    c.handlers.get('set_playback')({ v: 3, setId: 'nope', state: 'paused' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(c.emitted).toContainEqual(['wire_error', { v: 3, event: 'set_playback', code: 'RATE_LIMITED' }]);
+    t += 10_000;
+    expect(await c.call('steer_set', bad)).toEqual({ ok: false, code: 'BAD_PAYLOAD' });
+  });
+
+  test('many sockets of one user share the user\'s bucket', async () => {
+    const { userId } = await makeUser();
+    const t = 2_000_000;
+    const sockets = Array.from({ length: Math.ceil(P.USER_RATE.burst / P.SOCKET_RATE.burst) + 1 }, () => connect(userId, { now: () => t }));
+    const acks = [];
+    for (const c of sockets) for (let i = 0; i < P.SOCKET_RATE.burst; i += 1) acks.push(await c.call('steer_set', bad));
+    expect(acks.filter((a) => a.code === 'BAD_PAYLOAD')).toHaveLength(P.USER_RATE.burst);
+    expect(acks.filter((a) => a.code === 'RATE_LIMITED').length).toBe(acks.length - P.USER_RATE.burst);
+    // Another user is not slowed by it.
+    const other = await makeUser();
+    expect(await connect(other.userId, { now: () => t }).call('steer_set', bad)).toEqual({ ok: false, code: 'BAD_PAYLOAD' });
+  });
+});
+
+describe('one set at a time (SEC-379-4)', () => {
+  test('set_start while a set plays is SET_ALREADY_PLAYING; after set_end a new set starts; a newer pending set replaces an older one', async () => {
+    const { userId } = await makeUser();
+    const gen = jest.spyOn(biometric, 'startSetGeneration').mockImplementation(async () => {});
+    try {
+      const c = connect(userId);
+      const start = (reqId) => c.call('set_start', { v: 3, reqId, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' });
+      const first = await start(51);
+      const second = await start(52);
+      expect(second.ok).toBe(true);
+      expect(await c.call('set_playing', { v: 3, setId: first.setId })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+      expect((await c.call('set_playing', { v: 3, setId: second.setId })).ok).toBe(true);
+      expect(await start(53)).toEqual({ ok: false, code: 'SET_ALREADY_PLAYING' });
+      expect(await start(51)).toEqual({ ok: true, setId: first.setId, duplicate: true }); // a repeat is still its first ack
+      expect((await c.call('set_end', { v: 3, setId: second.setId, reason: 'user_stopped' })).ok).toBe(true);
+      expect((await start(54)).ok).toBe(true);
+    } finally {
+      gen.mockRestore();
+    }
+  });
 });

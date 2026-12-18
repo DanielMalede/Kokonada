@@ -36,6 +36,10 @@ const P = Object.freeze({
   LIVE_SET_GRACE_S: 2 * 3600,
   // Idempotency replay window (D-07 idem:*)
   IDEM_TTL_S: 24 * 3600,
+  // SEC-379-4 · the set doors' token buckets, per socket and per user: `burst` requests at once, refilled at `perSec`
+  // (socket.md: RATE_LIMITED; placeholder, not in parameters.md yet)
+  SOCKET_RATE: Object.freeze({ burst: 20, perSec: 5 }),
+  USER_RATE: Object.freeze({ burst: 40, perSec: 10 }),
   // P-14, P-15, P-16 · T5, owner (b) at deploy
   LEARN_RETENTION_DAYS_ADULT: 365,
   LEARN_RETENTION_DAYS_MINOR: 90,
