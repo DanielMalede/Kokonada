@@ -17,7 +17,7 @@ name: v3 age check and sign-in
 - scroll
 - tapOn: "2000"
 - tapOn: "הסכמה לשמירת תוצאת הבדיקה ותאריך המעבר שלה"
-- tapOn: "המשך"
+- tapOn: "להמשיך"
 # sign-in: Google is the one primary; the terms box comes first
 - assertVisible: "המשך עם Google"
 - assertNotVisible: "הרשמה עם מייל"
