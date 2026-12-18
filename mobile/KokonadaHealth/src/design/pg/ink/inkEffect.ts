@@ -35,12 +35,24 @@ export function createInkEffect(skia: InkSkia, source: string = INK_SKSL): () =>
   };
 }
 
-function draw(skia: InkSkia, effect: SkRuntimeEffect, uniforms: readonly number[], width: number, height: number): SkSurface | null {
+/** Where the one offscreen surface lives between frames: a shared value on the UI thread, which only the draw touches. */
+export type SurfaceHolder = { value: SkSurface | null };
+
+/** BlendMode.Src: the draw replaces the surface's pixels instead of blending over the last frame (pinned in inkShader.skia.test.ts). */
+const BLEND_SRC = 1;
+
+function draw(skia: InkSkia, effect: SkRuntimeEffect, uniforms: readonly number[], width: number, height: number, held?: SurfaceHolder): SkSurface | null {
   'worklet';
-  const surface = skia.Surface.MakeOffscreen(width, height);
-  if (surface === null) return null;
+  // One surface serves every frame (made on the first draw, on the thread that draws); without a holder, one per call.
+  let surface = held ? held.value : null;
+  if (surface === null) {
+    surface = skia.Surface.MakeOffscreen(width, height);
+    if (surface === null) return null;
+    if (held) held.value = surface;
+  }
   const paint = skia.Paint();
   paint.setDither(false);
+  paint.setBlendMode(BLEND_SRC);
   paint.setShader(effect.makeShader([...uniforms]));
   surface.getCanvas().drawPaint(paint);
   surface.flush();
@@ -48,15 +60,15 @@ function draw(skia: InkSkia, effect: SkRuntimeEffect, uniforms: readonly number[
 }
 
 /** One frame of the field as a width by height image (on the UI thread), or null when no target can be made. */
-export function renderInkImage(skia: InkSkia, effect: SkRuntimeEffect, uniforms: readonly number[], width: number, height: number): SkImage | null {
+export function renderInkImage(skia: InkSkia, effect: SkRuntimeEffect, uniforms: readonly number[], width: number, height: number, held?: SurfaceHolder): SkImage | null {
   'worklet';
-  const surface = draw(skia, effect, uniforms, width, height);
+  const surface = draw(skia, effect, uniforms, width, height, held);
   return surface === null ? null : surface.makeImageSnapshot();
 }
 
 /** The same frame as premultiplied RGBA bytes (a test's way to read it). */
-export function renderInkPixels(skia: InkSkia, effect: SkRuntimeEffect, uniforms: readonly number[], width: number, height: number): Uint8Array | null {
-  const surface = draw(skia, effect, uniforms, width, height);
+export function renderInkPixels(skia: InkSkia, effect: SkRuntimeEffect, uniforms: readonly number[], width: number, height: number, held?: SurfaceHolder): Uint8Array | null {
+  const surface = draw(skia, effect, uniforms, width, height, held);
   if (surface === null) return null;
   return surface.makeImageSnapshot().readPixels(0, 0, { width, height, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Premul }) as Uint8Array;
 }

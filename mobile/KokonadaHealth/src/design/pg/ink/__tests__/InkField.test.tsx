@@ -14,7 +14,7 @@ function fakeSkia() {
   const skia = {
     RuntimeEffect: { Make: () => null },
     Surface: { MakeOffscreen: (w: number, h: number) => { size = [w, h]; return { getCanvas: () => ({ drawPaint: () => undefined }), flush: () => undefined, makeImageSnapshot: () => 'IMAGE' }; } },
-    Paint: () => ({ setDither: () => undefined, setShader: () => undefined }),
+    Paint: () => ({ setDither: () => undefined, setShader: () => undefined, setBlendMode: () => undefined }),
   };
   const effect = { makeShader: (uniforms: number[]) => { made.push({ uniforms, size }); return 'SHADER'; } };
   return { skia, effect, made };

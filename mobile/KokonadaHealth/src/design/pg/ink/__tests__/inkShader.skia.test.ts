@@ -1,14 +1,13 @@
 // The ink shader in real Skia (CanvasKit): it compiles, it declares the uniforms the packer writes, and what it draws is the
 // reference arithmetic (inkFieldReference.ts) on every cell sampled, to a few levels of 8 bit. Names the AVD nothing: this is
 // the compile-and-parity half; the device half is the lab capture.
-import { Skia } from '@shopify/react-native-skia';
-import { bodyPalette } from '../../color/mood';
+import { BlendMode, Skia, type SkSurface } from '@shopify/react-native-skia';
+import { bodyPalette, moodPalette } from '../../color/mood';
 import { createInkEffect, renderInkPixels, type InkSkia } from '../inkEffect';
 import { INK_CELLS, INK_UNIFORM_FLOATS, inkUniforms } from '../inkShader';
 import { inkCell } from './__fixtures__/inkFieldReference';
 
 const skia = Skia as unknown as InkSkia;
-const palette = bodyPalette('quiet', 'night');
 const unit = (hex: string) => [parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255] as const;
 
 describe('the ink effect in real Skia', () => {
@@ -25,10 +24,15 @@ describe('the ink effect in real Skia', () => {
     { name: 'night, a pebble, phase 0', dark: true, tt: 0, cx: 195, cy: 400, r: 124 },
     { name: 'night, a pebble, a later phase', dark: true, tt: 93.7, cx: 195, cy: 300, r: 104 },
     { name: 'day, no pebble', dark: false, tt: 41.2, cx: 195, cy: 330, r: 0 },
+    // Eight hours of running: the phase is a float32 uniform, so a long session must still match the reference (the hash and the
+    // warp drift with tt), and the day palette is a different ramp from the night one.
+    { name: 'night, a pebble, eight hours in (tt 28800)', dark: true, tt: 28800, cx: 195, cy: 400, r: 124 },
+    { name: 'day, a pebble, eight hours in (tt 28800), a warm mood palette', dark: false, tt: 28800, cx: 195, cy: 300, r: 104, mood: true },
   ];
-  it.each(cases)('draws the reference field: $name', ({ dark, tt, cx, cy, r }) => {
+  it.each(cases)('draws the reference field: $name', ({ dark, tt, cx, cy, r, mood }) => {
     const effect = createInkEffect(skia)();
     if (effect.status !== 'ready') throw new Error(effect.reason);
+    const palette = mood ? moodPalette(0.7, 0.5, 1, dark ? 'night' : 'day') : bodyPalette('quiet', dark ? 'night' : 'day');
     const args = { width: 390, height: 844, cx, cy, r, tt, dark, palette };
     const pixels = renderInkPixels(skia, effect.effect, inkUniforms(args), INK_CELLS.width, INK_CELLS.height);
     expect(pixels).not.toBeNull();
@@ -52,3 +56,35 @@ describe('the ink effect in real Skia', () => {
   });
 });
 
+
+// One persistent offscreen surface serves every frame (a surface per draw leaked one GPU target per frame). A draw must replace
+// what the last one left, never blend over it: the pixels of a frame drawn after others equal the same frame drawn on a fresh surface.
+describe('one persistent surface', () => {
+  const effect = () => { const e = createInkEffect(skia)(); if (e.status !== 'ready') throw new Error(e.reason); return e.effect; };
+  const uniforms = (tt: number) => inkUniforms({ width: 390, height: 844, cx: 195, cy: 400, r: 124, tt, dark: true, palette: bodyPalette('quiet', 'night') });
+
+  it('draws a frame after other frames exactly as a fresh surface draws it', () => {
+    const held: { value: SkSurface | null } = { value: null };
+    const e = effect();
+    renderInkPixels(skia, e, uniforms(0), INK_CELLS.width, INK_CELLS.height, held);
+    renderInkPixels(skia, e, uniforms(50), INK_CELLS.width, INK_CELLS.height, held);
+    const reused = renderInkPixels(skia, e, uniforms(9), INK_CELLS.width, INK_CELLS.height, held) as Uint8Array;
+    const fresh = renderInkPixels(skia, e, uniforms(9), INK_CELLS.width, INK_CELLS.height) as Uint8Array;
+    expect(Array.from(reused)).toEqual(Array.from(fresh));
+    expect(held.value).not.toBeNull();
+  });
+
+  it('keeps the surface it made: the holder holds the same one after every draw', () => {
+    const held: { value: SkSurface | null } = { value: null };
+    const e = effect();
+    renderInkPixels(skia, e, uniforms(0), INK_CELLS.width, INK_CELLS.height, held);
+    const first = held.value;
+    expect(first).not.toBeNull();
+    renderInkPixels(skia, e, uniforms(1), INK_CELLS.width, INK_CELLS.height, held);
+    expect(held.value).toBe(first);
+  });
+
+  it('draws with the Src blend that replaces the pixels (the literal in inkEffect.ts is the enum\'s value)', () => {
+    expect(BlendMode.Src).toBe(1);
+  });
+});
