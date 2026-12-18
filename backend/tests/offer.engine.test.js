@@ -2,7 +2,7 @@
 
 // The offer engine (ADR-0021, S-09…S-16, BE-414). Two "instances" share one store and one bus, as two Railway
 // replicas share Redis; each has its own sockets and its own held vitals. Fakes are stateful with the contract's
-// real behaviour: the moment repository refuses an HR row while the grant is not current (D-03) and erases by
+// real behaviour: the moment repository stores every row it is handed (RA-4: the engine, not the fake, keeps a withdrawn grant out) and erases by
 // filter; the consent ledger answers the current grant from its own rows.
 
 const {
@@ -32,9 +32,9 @@ function makeWorld({ flag = true } = {}) {
   const momentRepo = {
     rows: [],
     mirrors: new Map(),
+    // RA-4: writes whatever it is handed. A fake that refused a row for a withdrawn grant hid the engine's own race
+    // (shadow.offerRowAfterWithdrawal.test.js); the engine alone must keep the ledger clean.
     async appendRow(row) {
-      if (row.src !== 'hr') throw new Error('track 4 writes src:hr only');
-      if (!(await consent.currentGrantId(row.userId))) throw Object.assign(new Error('no grant'), { code: 'NO_GRANT' });
       this.rows.push({ ...row, at: new Date(clock) });
     },
     async eraseHrRows({ userId, before }) {

@@ -123,9 +123,17 @@ function createOfferEngine({
     return loc.resting;
   }
 
-  async function writeRow(row) {
+  // RA-3: an HR row is written only while the set's grant is the user's current one, and the grant is read again
+  // after the append. A withdrawal whose erase ran between the two would otherwise leave a src:'hr' row of a
+  // withdrawn grant behind; the row is then erased with the rest of the user's HR rows (the grant is gone or was
+  // replaced, and nothing may be kept for it). The real momentRepo refuses a late row only when its own read
+  // happens after the withdrawal; this does not rely on that.
+  async function writeRow(row, planGrantId) {
     try {
+      const plan = planGrantId ? String(planGrantId) : null;
+      if (!plan || (await freshGrant(row.userId)) !== plan) return;
       await momentRepo.appendRow({ src: 'hr', d: null, bodyState: null, ...row });
+      if ((await freshGrant(row.userId)) !== plan) await momentRepo.eraseHrRows({ userId: row.userId, before: null });
     } catch (err) {
       report(err, 'appendRow');
     }
@@ -163,7 +171,7 @@ function createOfferEngine({
     loc.trig = emptyTrigger();
     // The pebble's word at set start, as an HR row (D-03 kind body_state), when one is live and consent stands.
     if (loc.sample && loc.lastWord && (await cachedGrant(userId)) && sourceGate(loc.sample, now()).ok) {
-      await writeRow({ userId: String(userId), momentId: String(setId), kind: 'body_state', atTrack: 0, bodyState: loc.lastWord });
+      await writeRow({ userId: String(userId), momentId: String(setId), kind: 'body_state', atTrack: 0, bodyState: loc.lastWord }, st.planGrantId);
     }
   }
 
@@ -274,7 +282,7 @@ function createOfferEngine({
     if (out.expired) {
       await writeRow({
         userId: String(userId), momentId: String(setId), kind: 'offer_unanswered', d: DIR_D[p.dir], atTrack: out.atTrack,
-      });
+      }, out.st.planGrantId);
       await mirror(out.st);
     }
     await fanout(userId, 'offer_withdrawn', v3({ setId: String(setId), offerId: p.offerId, reason: 'boundary' }));
@@ -289,11 +297,11 @@ function createOfferEngine({
       if (!p || (onlyOfferId && p.offerId !== onlyOfferId)) return { state: markTap ? next : undefined, result: null };
       next.pending = null;
       next.closed = { ...st.closed, [p.offerId]: 'withdrawn' };
-      return { state: next, result: { p, atTrack: st.trackIndex } };
+      return { state: next, result: { p, atTrack: st.trackIndex, planGrantId: st.planGrantId } };
     }, TTL);
     if (!out) return null;
     if (reason === 'source_lost' && out.p.shown) {
-      await writeRow({ userId: String(userId), momentId: String(setId), kind: 'source_lost', atTrack: out.atTrack });
+      await writeRow({ userId: String(userId), momentId: String(setId), kind: 'source_lost', atTrack: out.atTrack }, out.planGrantId);
     }
     await fanout(userId, 'offer_withdrawn', v3({ setId: String(setId), offerId: out.p.offerId, reason }));
     return out.p;
@@ -383,7 +391,7 @@ function createOfferEngine({
       ? (accept ? 'start_offer_accepted' : 'start_offer_declined')
       : (accept ? 'offer_accepted' : 'offer_declined');
     const from = accept ? atTrack + (out.appliesFrom === 'after_next' ? 2 : 1) : atTrack;
-    await writeRow({ userId: String(userId), momentId: String(setId), kind, d: DIR_D[p.dir], atTrack: from });
+    await writeRow({ userId: String(userId), momentId: String(setId), kind, d: DIR_D[p.dir], atTrack: from }, st.planGrantId);
     if (accept) {
       try {
         emitLineShift({ userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId });
@@ -438,7 +446,7 @@ function createOfferEngine({
     delete out.atTrack;
     if (dir) {
       const from = atTrack + (appliesFrom === 'after_next' ? 2 : 1);
-      await writeRow({ userId: String(userId), momentId: String(setId), kind: BODY_MATCH_ROW_KIND, d: DIR_D[dir], atTrack: from });
+      await writeRow({ userId: String(userId), momentId: String(setId), kind: BODY_MATCH_ROW_KIND, d: DIR_D[dir], atTrack: from }, pre.planGrantId);
       try {
         emitLineShift({ userId: String(userId), setId: String(setId), d: DIR_D[dir], src: 'hr', kind: 'body_match' });
       } catch (err) { report(err, 'lineShift'); }
