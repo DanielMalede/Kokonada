@@ -35,11 +35,12 @@ describe('ActivityChips — tokenised, single-select, ≥44dp', () => {
     for (const a of ACTIVITIES) expect(chip(light, a.key)).toBeTruthy();
   });
 
-  it('six chips remain: the retired work and study contexts (working, focus) are not offered (DEC-062)', () => {
-    expect(ACTIVITIES.map((a) => a.key)).toEqual(['running', 'resting', 'walking', 'commuting', 'workout', 'winding down']);
+  it('five chips remain: the retired work and study contexts (working, focus, DEC-062) and winding down (R-25) are not offered', () => {
+    expect(ACTIVITIES.map((a) => a.key)).toEqual(['running', 'resting', 'walking', 'commuting', 'workout']);
     const tree = renderWith('dark', makeStore());
     const ids = new Set(tree.root.findAll((n) => typeof n.props?.testID === 'string' && n.props.testID.startsWith('activity-chip-')).map((n) => n.props.testID));
-    expect(ids.size).toBe(6);
+    expect(ids.size).toBe(5);
+    expect(chip(tree, 'winding down')).toBeUndefined();
     expect(chip(tree, 'working')).toBeUndefined();
     expect(chip(tree, 'focus')).toBeUndefined();
   });

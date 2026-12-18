@@ -13,7 +13,7 @@ import type { KVBackend } from '../platform/kvBackend';
 import type { Cipher } from '../platform/cipher';
 import { KokonadaSocket, type SocketLike } from '../net/socketClient';
 
-const RETIRED = ['working', 'focus', 'Working', ' FOCUS ', 'focus\n'];
+const RETIRED = ['working', 'focus', 'Working', ' FOCUS ', 'focus\n', 'winding down', 'Winding Down'];
 
 function makeBackend(): KVBackend & { __map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -82,7 +82,7 @@ describe('retired chips are cleared wherever a stored or dispatched choice enter
   });
 
   it('sanitizeActivity keeps every chip still offered', () => {
-    for (const key of ['running', 'resting', 'walking', 'commuting', 'workout', 'winding down']) expect(sanitizeActivity(key)).toBe(key);
+    for (const key of ['running', 'resting', 'walking', 'commuting', 'workout']) expect(sanitizeActivity(key)).toBe(key);
   });
 
   it.each(RETIRED)('a persisted %j hydrates to null', (key) => {
