@@ -32,6 +32,7 @@ function makeWorld({ flag = true } = {}) {
   const momentRepo = {
     rows: [],
     mirrors: new Map(),
+    mirrorOwners: new Map(),
     // RA-4: writes whatever it is handed. A fake that refused a row for a withdrawn grant hid the engine's own race
     // (shadow.offerRowAfterWithdrawal.test.js); the engine alone must keep the ledger clean.
     async appendRow(row) {
@@ -43,7 +44,7 @@ function makeWorld({ flag = true } = {}) {
       this.rows = keep;
       return { deleted };
     },
-    async mirrorOffers(momentId, offers) { this.mirrors.set(momentId, offers); },
+    async mirrorOffers({ userId, momentId }, offers) { this.mirrors.set(momentId, offers); this.mirrorOwners.set(momentId, userId); },
   };
 
   const lineShifts = [];
@@ -192,6 +193,7 @@ describe('offer engine', () => {
     expect(r2).toEqual({ ok: true, counted: true, isLast: false, duplicate: true });
     expect((await w.store.get(U, SET)).shownCount).toBe(1);
     expect(w.momentRepo.mirrors.get(SET)).toEqual({ shownCount: 1, declinedDirs: [], lastShownAtTrack: 0 });
+    expect(w.momentRepo.mirrorOwners.get(SET)).toBe(U); // SEC-379-3: the mirror names its owner
   });
 
   test('the cap holds at OFFER_MAX_PER_SET and isLast is exact on the last one', async () => {

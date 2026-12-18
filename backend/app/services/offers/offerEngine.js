@@ -140,7 +140,7 @@ function createOfferEngine({
   }
   async function mirror(st) {
     try {
-      await momentRepo.mirrorOffers(st.setId, {
+      await momentRepo.mirrorOffers({ userId: st.userId, momentId: st.setId }, {
         shownCount: st.shownCount, declinedDirs: st.declinedDirs, lastShownAtTrack: st.lastShownAtTrack,
       });
     } catch (err) {
