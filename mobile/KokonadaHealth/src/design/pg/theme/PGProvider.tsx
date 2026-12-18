@@ -3,8 +3,7 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, I18nManager, useColorScheme, useWindowDimensions } from 'react-native';
 import { SystemInsetsContext } from '../../v2/insets/systemInsets';
-/** An OS setting behind an interface: the value now, and every change. */
-export type PowerSaveSource = { read(): Promise<boolean>; subscribe(onChange: (value: boolean) => void): () => void };
+import type { PowerSaveSource } from '../../v2/motion/ports';
 import { neutralPalette, type Palette, type Theme } from '../color/mood';
 import { motionPlan, type MotionPlan } from '../motion/motion';
 import { PEBBLE } from '../tokens/pebble.generated';
