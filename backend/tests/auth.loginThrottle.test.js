@@ -8,15 +8,16 @@ process.env.NODE_ENV = 'test';
 // Redis's get/set-with-expiry semantics.
 
 const mockStore = new Map();
+const mockOutage = { get: false, set: false };
 const mockRedis = {
-  async set(k, v) { mockStore.set(k, v); return 'OK'; },
-  async get(k) { return mockStore.has(k) ? mockStore.get(k) : null; },
+  async set(k, v) { if (mockOutage.set) throw new Error('ECONNRESET'); mockStore.set(k, v); return 'OK'; },
+  async get(k) { if (mockOutage.get) throw new Error('ECONNRESET'); return mockStore.has(k) ? mockStore.get(k) : null; },
 };
 jest.mock('../app/config/redis', () => ({ getRedis: () => mockRedis }));
 
 const throttle = require('../app/services/auth/loginThrottle');
 
-beforeEach(() => mockStore.clear());
+beforeEach(() => { mockStore.clear(); mockOutage.get = false; mockOutage.set = false; throttle.resetForTests(); });
 
 const EH = 'email-hash';
 const T0 = Date.parse('2026-12-17T10:00:00Z');
@@ -62,5 +63,36 @@ describe('loginThrottle', () => {
   it('keys hold the email hash and the IP only', async () => {
     await throttle.fail({ emailHash: EH, ip: '1.1.1.1', now: T0 });
     expect([...mockStore.keys()].sort()).toEqual(['auth:login:ip:1.1.1.1', 'auth:login:pair:email-hash:1.1.1.1']);
+  });
+});
+
+// SEC-382-9: a Redis that errors must not open the throttle. Its counts fall back to this process's own map, so a
+// burst of wrong logins during an outage is still slowed.
+describe('SEC-382-9 · a Redis error falls back to memory, never open', () => {
+  it('a Redis whose get throws: 6 wrong logins, then the next try waits', async () => {
+    mockOutage.get = true;
+    for (let i = 0; i < throttle.FREE_PER_PAIR + 1; i += 1) await throttle.fail({ emailHash: EH, ip: '1.1.1.1', now: T0 });
+    expect(await throttle.check({ emailHash: EH, ip: '1.1.1.1', now: T0 })).toEqual({ ok: false, retryAfterSec: 2 });
+  });
+
+  it('a Redis whose get and set both throw: still slowed', async () => {
+    mockOutage.get = true;
+    mockOutage.set = true;
+    for (let i = 0; i < throttle.FREE_PER_PAIR + 1; i += 1) await throttle.fail({ emailHash: EH, ip: '1.1.1.1', now: T0 });
+    expect((await throttle.check({ emailHash: EH, ip: '1.1.1.1', now: T0 })).ok).toBe(false);
+  });
+
+  it('counts made while Redis worked still hold when it fails mid-burst', async () => {
+    for (let i = 0; i < throttle.FREE_PER_PAIR; i += 1) await throttle.fail({ emailHash: EH, ip: '1.1.1.1', now: T0 });
+    mockOutage.get = true;
+    await throttle.fail({ emailHash: EH, ip: '1.1.1.1', now: T0 });
+    expect((await throttle.check({ emailHash: EH, ip: '1.1.1.1', now: T0 })).ok).toBe(false);
+  });
+
+  it('the fallback map stays bounded', async () => {
+    mockOutage.get = true;
+    mockOutage.set = true;
+    for (let i = 0; i < throttle.MEMORY_MAX + 50; i += 1) await throttle.fail({ emailHash: `e-${i}`, ip: `10.0.${Math.floor(i / 250)}.${i % 250}`, now: T0 });
+    expect(throttle.memorySize()).toBeLessThanOrEqual(throttle.MEMORY_MAX);
   });
 });

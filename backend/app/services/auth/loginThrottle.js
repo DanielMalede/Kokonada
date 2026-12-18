@@ -1,7 +1,8 @@
 'use strict';
 
 // Login throttle (H-33; security F11). Wrong logins count per (email, IP) and per IP, in Redis, shared by every
-// instance (an in-process map only when Redis is absent). Past a free allowance the next try waits a delay that
+// instance. SEC-382-9: every count is also kept in this process's own bounded map, and a Redis that is absent or
+// errors is answered from that map, never as "no wrong tries" (the throttle never fails open). Past a free allowance the next try waits a delay that
 // doubles per wrong try, up to 15 minutes; there is never a hard per-email lock, so nobody can lock a known
 // user out. Every current-password check (change password, email change) counts against the same counter.
 // Keys hold the keyed email hash, never the email.
@@ -13,37 +14,54 @@ const FREE_PER_PAIR = 5;
 const FREE_PER_IP = 30;
 const MAX_DELAY_S = 15 * 60;
 
+const MEMORY_MAX = 10000;
 const memory = new Map();
 
-async function read(key) {
-  const redis = getRedis();
-  if (redis) {
-    try {
-      const raw = await redis.get(key);
-      return raw ? JSON.parse(raw) : null;
-    } catch { return null; }
-  }
+function readMemory(key) {
   const v = memory.get(key);
   if (v && v.exp <= Date.now()) { memory.delete(key); return null; }
   return v ? v.val : null;
 }
 
-async function write(key, val) {
-  const redis = getRedis();
-  if (redis) {
-    try { await redis.set(key, JSON.stringify(val), 'EX', WINDOW_S); } catch { /* best effort */ }
-    return;
-  }
+// Bounded: expired entries go first, then the oldest written (a Map iterates in insertion order).
+function writeMemory(key, val) {
+  memory.delete(key);
   memory.set(key, { val, exp: Date.now() + WINDOW_S * 1000 });
+  if (memory.size <= MEMORY_MAX) return;
+  const t = Date.now();
+  for (const [k, v] of memory) if (v.exp <= t) memory.delete(k);
+  for (const k of memory.keys()) {
+    if (memory.size <= MEMORY_MAX) break;
+    memory.delete(k);
+  }
+}
+
+async function read(key) {
+  const local = readMemory(key);
+  const redis = getRedis();
+  if (!redis) return local;
+  try {
+    // Redis is authoritative while it answers (a success on another instance clears it there); the map, which
+    // mirrors every write, answers only when it errors.
+    const raw = await redis.get(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return local;
+  }
+}
+
+async function write(key, val) {
+  writeMemory(key, val);
+  const redis = getRedis();
+  if (!redis) return;
+  try { await redis.set(key, JSON.stringify(val), 'EX', WINDOW_S); } catch { /* the map holds it */ }
 }
 
 async function clear(key) {
-  const redis = getRedis();
-  if (redis) {
-    try { await redis.set(key, JSON.stringify({ n: 0, last: 0 }), 'EX', 1); } catch { /* best effort */ }
-    return;
-  }
   memory.delete(key);
+  const redis = getRedis();
+  if (!redis) return;
+  try { await redis.set(key, JSON.stringify({ n: 0, last: 0 }), 'EX', 1); } catch { /* best effort */ }
 }
 
 const pairKey = (eh, ip) => `auth:login:pair:${eh}:${ip || '-'}`;
@@ -75,5 +93,6 @@ async function succeed({ emailHash, ip }) {
 }
 
 function resetForTests() { memory.clear(); }
+const memorySize = () => memory.size;
 
-module.exports = { check, fail, succeed, resetForTests, FREE_PER_PAIR, FREE_PER_IP, MAX_DELAY_S };
+module.exports = { check, fail, succeed, resetForTests, memorySize, FREE_PER_PAIR, FREE_PER_IP, MAX_DELAY_S, MEMORY_MAX };
