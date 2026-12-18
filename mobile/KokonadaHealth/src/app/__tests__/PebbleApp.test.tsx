@@ -14,8 +14,8 @@ import { PEBBLE_APP_ENABLED } from '../flags';
 import { PebbleApp } from '../PebbleApp';
 
 describe('PebbleApp', () => {
-  it('is off until the v3 server is deployed', () => {
-    expect(PEBBLE_APP_ENABLED).toBe(false);
+  it('is on in the tester build only (this branch is never merged; on main it stays off until the v3 server ships)', () => {
+    expect(PEBBLE_APP_ENABLED).toBe(true);
   });
 
   it('boots the v3 root over the given services: the splash, then onboarding', async () => {
