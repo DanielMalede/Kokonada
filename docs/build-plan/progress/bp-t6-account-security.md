@@ -64,7 +64,7 @@ S-18, handshake, D-10…D-15, R-29…R-34, P-21…P-31).
 |---|---|
 | SEC-382-1 legacy password account deleted by a first SSO sign-in | FIXED (029e3aa) |
 | SEC-382-2 re-signup replaced an unverified password | FIXED (2d645d0); the H-31 note above no longer applies |
-| SEC-382-3 Device, EmailChange, AuthCode missing from the erasure cascade | FIXED (0d8a089); export and gdpr-delete.js are BE-470 |
+| SEC-382-3 Device, EmailChange, AuthCode missing from the erasure cascade | FIXED (0d8a089); export and gdpr-delete.js are BE-470, the orphan sweep list and its count pins BE-474, the declarations BE-471 |
 | SEC-382-4 a did-less session skipped step-up | FIXED (3edac5b) |
 | SEC-382-5 X-Step-Up-Token reached Sentry | FIXED (675cd80) |
 | SEC-382-7 no daily cap on signup, reset and email-change guesses | FIXED (d58d358) |
