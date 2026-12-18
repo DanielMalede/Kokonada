@@ -86,6 +86,21 @@ class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
     promise.resolve(out)
   }
 
+  /**
+   * RA-17: the unreadable reports (an account id, or `*`) made while no React instance could hear the event, each
+   * handed over once. JS calls it when it attaches, and after each outboxUnreadable event.
+   */
+  @ReactMethod
+  fun takeUnreadable(promise: Promise) {
+    val out = Arguments.createArray()
+    try {
+      for (id in Outbox.store(ctx).takeUnreadable()) out.pushString(id)
+    } catch (e: Exception) {
+      return promise.resolve(Arguments.createArray()) // RA-8: the facade's fallback is []
+    }
+    promise.resolve(out)
+  }
+
   @ReactMethod fun addListener(@Suppress("UNUSED_PARAMETER") eventName: String) {}
   @ReactMethod fun removeListeners(@Suppress("UNUSED_PARAMETER") count: Double) {}
 

@@ -16,6 +16,7 @@ describe('without the native module', () => {
     await expect(Outbox.enqueue(W)).resolves.toEqual({ queued: false, reason: 'not_allowed' });
     await expect(Outbox.setEraseToken('acc-1', 't', '2027-01-01T00:00:00.000Z')).resolves.toBeUndefined();
     await expect(Outbox.list()).resolves.toEqual([]);
+    await expect(Outbox.takeUnreadable()).resolves.toEqual([]);
   });
 });
 
@@ -105,6 +106,29 @@ describe('with the native module', () => {
     emit('outboxUnreadable', { accountId: 'acc-1' });
     sub.remove();
     expect(got).toEqual([{ accountId: 'acc-1' }]);
+  });
+
+  // RA-17: a report made while no React instance was there (WorkManager's cold-start worker) waits natively; JS
+  // takes it when it attaches, and gets each report once.
+  it('takeUnreadable hands over the reports kept natively, once', async () => {
+    const { mod, s } = fakeOutbox();
+    install('KokonadaOutbox', mod);
+    s.unreadable = ['acc-1', '*'];
+    await expect(Outbox.takeUnreadable()).resolves.toEqual(['acc-1', '*']);
+    await expect(Outbox.takeUnreadable()).resolves.toEqual([]);
+  });
+
+  it('takeUnreadable falls back to [] when the module rejects, and keeps only strings', async () => {
+    const { mod, s, broken } = fakeOutbox();
+    install('KokonadaOutbox', mod);
+    s.unreadable = ['acc-1'];
+    broken.on = true;
+    await expect(Outbox.takeUnreadable()).resolves.toEqual([]);
+    broken.on = false;
+    mod.takeUnreadable.mockResolvedValueOnce(['acc-2', 7, null, { accountId: 'x' }] as any);
+    await expect(Outbox.takeUnreadable()).resolves.toEqual(['acc-2']);
+    mod.takeUnreadable.mockResolvedValueOnce('acc-3' as any);
+    await expect(Outbox.takeUnreadable()).resolves.toEqual([]);
   });
 
   it('outboxSent reaches listeners', () => {

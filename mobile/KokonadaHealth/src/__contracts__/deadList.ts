@@ -293,6 +293,7 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/native/outbox.ts', name: 'forgetAccount', row: 'MB-383' },
   { file: 'src/native/outbox.ts', name: 'isSupported', row: 'MB-382' },
   { file: 'src/native/outbox.ts', name: 'setSignedIn', row: 'MB-383' },
+  { file: 'src/native/outbox.ts', name: 'takeUnreadable', row: 'MB-428' },
   { file: 'src/native/secure.ts', name: 'isSupported', row: 'MB-382' },
   { file: 'src/net/playlistReady.ts', name: 'parsePlaylistReady', row: 'MB-322' },
   { file: 'src/net/serverWait.ts', name: 'WaitHold', row: 'MB-227' },

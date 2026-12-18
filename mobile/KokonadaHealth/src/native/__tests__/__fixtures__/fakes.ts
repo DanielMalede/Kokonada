@@ -42,7 +42,7 @@ export function fakeBackground(broken = new Broken()) {
 }
 
 export function fakeOutbox(broken = new Broken()) {
-  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>(), signedIn: null as string | null };
+  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>(), signedIn: null as string | null, unreadable: [] as string[] };
   const mod = {
     configure: jest.fn((apiBase: string) => { s.apiBase = apiBase; return broken.guard(null); }),
     enqueue: jest.fn((item: any) => {
@@ -62,6 +62,8 @@ export function fakeOutbox(broken = new Broken()) {
       return broken.guard(true);
     }),
     list: jest.fn((accountId: string | null) => broken.guard(accountId == null ? [] : s.items.filter((i) => i.accountId === accountId))),
+    // RA-17: the reports kept while no React instance could hear the event; each is handed over once.
+    takeUnreadable: jest.fn(() => { const out = s.unreadable; s.unreadable = []; return broken.guard(out); }),
   };
   return { mod, s, broken };
 }
