@@ -105,6 +105,8 @@ JS: `src/native/secure.ts`. `setSecure(on: boolean): void` (window `FLAG_SECURE`
 - With Kokonada lock on: API 33+ `setRecentsScreenshotEnabled(false)`; API 26–32 `FLAG_SECURE` for the whole
   session (minSdk is 26, `android/build.gradle:4`).
 
+**Amendment (security review of #381 at `d841903`, fixed at `ede147e`).** `list()` without an account answers `[]`, never every account's items. The module adds `setSignedIn(accountId | null)` (an encrypted marker that sign-in and sign-out set; `account_delete` is queued only for the signed-in account, `consent_withdraw` always) and `forgetAccount(accountId)` (deletes the erase token and the marker, refused while anything is queued), and emits `outboxUnreadable { accountId }` when a queue file cannot be decrypted (the file is set aside, never overwritten). Unique work is named by a hashed account key, never the raw id. Track 2 calls `setSignedIn` on every sign-in and sign-out (MB-383).
+
 ## N-04 · `AppLock` — BiometricPrompt · spec r10, security F3, developer F20
 
 JS: `src/native/appLock.ts`.
