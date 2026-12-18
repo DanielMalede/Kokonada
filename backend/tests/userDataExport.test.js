@@ -103,7 +103,7 @@ describe('exportUserData', () => {
       expect(model.find).toHaveBeenCalledWith({ userId: OID });
     }
     // The one-time codes: the account's, and those of its address that carry no userId yet.
-    expect(AuthCode.find).toHaveBeenCalledWith({ $or: [{ userId: OID }, { emailHash: emailHash('me@x.c') }] });
+    expect(AuthCode.find).toHaveBeenCalledWith({ $or: [{ userId: OID }, { emailHash: emailHash('me@x.c'), userId: null }] });
     expect(User.findById).toHaveBeenCalledWith(OID);
   });
 

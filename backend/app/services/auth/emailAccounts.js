@@ -31,7 +31,8 @@ const LANGS = ['he', 'en'];
 const langOf = (l) => (LANGS.includes(l) ? l : 'he');
 
 const hashPassword = (pw) => argon2.hash(pw, passwordAuth.hashOptions());
-const { isVerified } = require('./verifiedFlag');
+const { isVerified, isPendingSignup } = require('./verifiedFlag');
+const { claimOrphanUser } = require('./squatter');
 
 const passwordIdentity = (email) => Identity.findOne({ provider: 'password', providerUserId: email });
 
@@ -63,6 +64,33 @@ async function bindInstallation(user, installation) {
 
 // ── H-30 ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
+// A signup younger than this may be between its two writes (User, then Identity): never taken as an orphan.
+const ORPHAN_MIN_AGE_MS = 60 * 1000;
+
+// RA-16 and RA-32: the pending User of a signup. On a duplicate key (a User of the address exists) → null, after
+// looking at why: a User with an Identity is a concurrent signup that won (RA-16); one with none is an orphan. A
+// pending orphan older than ORPHAN_MIN_AGE_MS is taken and the signup goes on (one retry); a younger one may be a
+// signup in flight and stays; one that is not a pending signup is a real account of some kind and stays too, reported as
+// one fixed line (no address), because a silent 202 that sends no mail, forever, is the worst answer.
+async function createPendingUser(email, signupPendingAt, retried = false) {
+  try {
+    return await User.create({ ssoProvider: 'password', ssoId: email, email, emailVerified: false, signupPendingAt });
+  } catch (e) {
+    if (!(e && e.code === 11000)) throw e;
+    if (retried) return null;
+    const existing = await User.findOne({ ssoProvider: 'password', ssoId: email }).select('signupPendingAt emailVerified').lean();
+    if (!existing) return null;
+    if (await Identity.exists({ provider: 'password', userId: existing._id })) return null;
+    if (!isPendingSignup(existing)) {
+      console.error('[auth] signup met an orphan password account that is not a pending signup');
+      return null;
+    }
+    const cutoff = new Date(signupPendingAt.getTime() - ORPHAN_MIN_AGE_MS);
+    if (!(await claimOrphanUser(existing._id, email, cutoff))) return null;
+    return createPendingUser(email, signupPendingAt, true);
+  }
+}
+
 async function signup({ email: raw, password, lang } = {}) {
   const email = passwordAuth.normalizeEmail(raw);
   if (!email) return err(400, 'INVALID_EMAIL');
@@ -91,13 +119,8 @@ async function signup({ email: raw, password, lang } = {}) {
 
   // SEC-382-1: the positive marker of a signup that is not verified yet, on both documents.
   const signupPendingAt = new Date();
-  let user;
-  try {
-    user = await User.create({ ssoProvider: 'password', ssoId: email, email, emailVerified: false, signupPendingAt });
-  } catch (e) {
-    if (e && e.code === 11000) return out(202, {}); // RA-16: a concurrent signup of the same email won
-    throw e;
-  }
+  const user = await createPendingUser(email, signupPendingAt);
+  if (!user) return out(202, {}); // a concurrent signup of the same email won, or an orphan the signup reported
   try {
     await Identity.create({ userId: user._id, provider: 'password', providerUserId: email, email, passwordHash, emailVerified: false, signupPendingAt });
   } catch (e) {
@@ -132,9 +155,18 @@ async function verify({ email: raw, code, password, purpose, installation } = {}
   if (!r.ok) return err(400, r.code, r.triesLeft !== undefined ? { triesLeft: r.triesLeft } : {});
   if (!identity || !user || user.deletedAt) return err(400, 'CODE_EXPIRED');
   const now = new Date();
+  // RA-27 (SEC-382-13): the User FIRST, in one guarded write. A provider sign-in that claims this pending signup
+  // (services/auth/squatter.js) deletes the User under its pending marker; whichever write comes first wins. If the
+  // claim won, nothing is left to verify (CODE_EXPIRED); if this did, the claim finds a verified User and answers
+  // 409. The Identity follows, which the claim can no longer reach.
+  const verified = await User.findOneAndUpdate(
+    { _id: user._id, deletedAt: null },
+    { $set: { emailVerified: true, emailVerifiedAt: now }, $unset: { signupPendingAt: 1 } },
+    { new: true },
+  );
+  if (!verified) return err(400, 'CODE_EXPIRED');
   await Identity.updateOne({ _id: identity._id }, { $set: { emailVerified: true }, $unset: { signupPendingAt: 1 } });
-  await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: now }, $unset: { signupPendingAt: 1 } });
-  const bound = await bindInstallation(user, installation);
+  const bound = await bindInstallation(verified, installation);
   if (!bound) return err(400, 'BAD_REQUEST');
   const fresh = await User.findById(user._id);
   return out(200, await sessions.issueFor(fresh, { did: bound.did, ep: bound.ep ?? userEpoch(fresh) }));
@@ -212,8 +244,14 @@ async function resetConfirm({ user, auth }, { newPassword, installation } = {}) 
   const now = new Date();
   // Spend the token first: the epoch bump below is what makes it single use, the denylist is the fast path.
   if (auth.jti) await revoke(auth.jti, Math.max(1, (auth.exp || 0) - Math.floor(Date.now() / 1000)));
+  // RA-27: the User first, guarded, as in verify: a squatter claim that won leaves nothing to confirm.
+  const verifiedUser = await User.findOneAndUpdate(
+    { _id: user._id, deletedAt: null },
+    { $set: { emailVerified: true, emailVerifiedAt: user.emailVerifiedAt || now }, $unset: { signupPendingAt: 1 } },
+    { new: true },
+  );
+  if (!verifiedUser) return err(401, 'UNAUTHENTICATED');
   await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash, emailVerified: true }, $unset: { signupPendingAt: 1 } });
-  await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: user.emailVerifiedAt || now }, $unset: { signupPendingAt: 1 } });
   const ep = await bumpEpoch(user._id, 'password_reset');
   if (ep === null) return err(401, 'UNAUTHENTICATED');
   await devices.revokeOthers(user._id, null, now);

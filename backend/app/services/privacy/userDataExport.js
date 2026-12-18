@@ -51,7 +51,7 @@ const COLLECTIONS = [
   { model: ConsentRecord },                            // Art.9 consent history (audit H-9)
   { model: Device,      redact: ['eraseJti'] },        // the account's phones (a token id is never exported)
   { model: EmailChange, redact: ['undoTokenHash'] },   // address-change history (H-39, H-41)
-  { model: AuthCode,    redact: ['codeHash'], byEmailHash: true }, // one-time codes, also those of the address with no userId yet
+  { model: AuthCode,    redact: ['codeHash'], byEmailHash: true }, // one-time codes, also those of the address with no userId yet (never another account's, SEC-382-11)
 ];
 
 // Curated, non-secret slice of the User doc. Deliberately excludes OAuth token blobs
@@ -83,7 +83,7 @@ async function exportUserData(userId) {
   const collections = {};
   for (const { model, redact, byEmailHash } of COLLECTIONS) {
     // NOT .lean(): the encrypted getters must run so the subject's own health data decrypts.
-    const docs = await model.find(byEmailHash && eh ? { $or: [{ userId }, { emailHash: eh }] } : { userId });
+    const docs = await model.find(byEmailHash && eh ? { $or: [{ userId }, { emailHash: eh, userId: null }] } : { userId });
     collections[model.collection.name] = docs.map((d) => {
       const obj = d.toObject({ getters: true });
       if (redact) for (const key of redact) delete obj[key];

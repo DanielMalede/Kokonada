@@ -155,6 +155,42 @@ describe('H-30 · signup', () => {
   });
 });
 
+// RA-32: the concurrent-signup test above depends on timing (the second signup may find the Identity already made).
+// These pin the conflict deterministically: a User of the address that has no Identity.
+describe('RA-32 · a signup that meets an orphan password User of its address', () => {
+  const orphan = (extra = {}) => User.create({ ssoProvider: 'password', ssoId: EMAIL, email: EMAIL, emailVerified: false, ...extra });
+
+  it('an orphan that is a pending signup old enough not to be a signup in flight is repaired: 202, a code, one User, one Identity', async () => {
+    await orphan({ signupPendingAt: new Date(Date.now() - 10 * 60 * 1000) });
+    const res = await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    expect(res.status).toBe(202);
+    expect(lastCode('signup')).toMatch(/^\d{6}$/);
+    expect(await User.countDocuments({ email: EMAIL })).toBe(1);
+    expect(await Identity.countDocuments({ provider: 'password', providerUserId: EMAIL })).toBe(1);
+    const verified = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), password: PW, purpose: 'signup' });
+    expect(verified.status).toBe(200);
+  });
+
+  it('a pending User made just now may be a signup in flight: nothing is deleted, the answer is 202', async () => {
+    const u = await orphan({ signupPendingAt: new Date() });
+    const res = await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    expect(res.status).toBe(202);
+    expect(await User.findById(u._id)).not.toBeNull();
+  });
+
+  it('an orphan that is not a pending signup is reported (one fixed line, no address), never deleted; the answer stays 202', async () => {
+    const u = await orphan({ emailVerified: true });
+    const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    const printed = spy.mock.calls.flat().map(String).join('\n');
+    spy.mockRestore();
+    expect(res.status).toBe(202);
+    expect(await User.findById(u._id)).not.toBeNull();
+    expect(printed).toContain('[auth] signup met an orphan password account');
+    expect(printed).not.toContain(EMAIL);
+  });
+});
+
 describe('H-31 · verify', () => {
   it('the right code answers a Session: a typed access token, a refresh token, an erase token for the installation', async () => {
     await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });

@@ -40,4 +40,17 @@ async function claimSquatter(squatter) {
   return squatter.ownerExists ? true : Boolean(gone);
 }
 
-module.exports = { unverifiedSquatter, claimSquatter };
+// RA-32: a pending signup User that has no Identity (a signup that died between its two writes), claimed so a new signup
+// of the address can take its place. Only one older than `olderThan` is taken (a younger one may be a signup in
+// flight, between its User and its Identity). → true when it was taken.
+async function claimOrphanUser(userId, email, olderThan) {
+  const taken = await User.findOneAndDelete({
+    _id: userId, ssoProvider: 'password', ...PENDING_FILTER, signupPendingAt: { $ne: null, $lt: olderThan },
+  });
+  if (!taken) return false;
+  const normalized = codes.normalizeEmail(email);
+  await eraseUserChildData(userId, { emailHash: normalized ? codes.emailHash(normalized) : undefined });
+  return true;
+}
+
+module.exports = { unverifiedSquatter, claimSquatter, claimOrphanUser };

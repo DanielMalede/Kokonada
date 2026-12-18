@@ -106,7 +106,7 @@ async function handleSso(provider, profile, { installation } = {}, res) {
   // going forward; legacy User.ssoProvider/ssoId fields stay mirrored).
   await Identity.updateOne(
     { provider, providerUserId: profile.ssoId },
-    { $set: { userId: user._id, email: user.email, lastLoginAt: new Date(), emailVerified: true } },
+    { $set: { userId: user._id, email: user.email, lastLoginAt: new Date(), emailVerified: Boolean(user.emailVerified) || profile.emailVerified === true } }, // RA-31: never more than the User holds
     { upsert: true },
   );
 

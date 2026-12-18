@@ -50,6 +50,9 @@ describe('RA-1 · the export carries the account\'s phones, email changes and co
       { emailHash: codes.emailHash(ME), purpose: 'reset', userId: null },         // a reset code: no userId yet
       { emailHash: codes.emailHash(ME), purpose: 'email_change', userId: me._id },
       { emailHash: codes.emailHash('someone@else.test'), purpose: 'reset', userId: null },
+      // SEC-382-11: a row tied to the subject's address that belongs to ANOTHER account (the previous holder's code,
+      // or another user's change request to this address) is not the subject's data.
+      { emailHash: codes.emailHash(ME), purpose: 'email_change', userId: other },
     ];
     await AuthCode.create(rows.map((r) => ({ ...r, codeHash: 'secret-code', createdAt: NOW, expiresAt: NOW })));
 
@@ -60,6 +63,7 @@ describe('RA-1 · the export carries the account\'s phones, email changes and co
     expect(out.collections.emailchanges).toHaveLength(1);
     expect(out.collections.emailchanges[0].newEmail).toBe('new@example.test');
     expect(out.collections.authcodes).toHaveLength(2);
+    expect(out.collections.authcodes.some((r) => String(r.userId) === String(other))).toBe(false);
     expect(JSON.stringify(out)).not.toMatch(/secret-jti|secret-undo|secret-code/);
   });
 });
