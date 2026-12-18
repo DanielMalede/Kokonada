@@ -5,6 +5,7 @@ import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
 import com.facebook.react.ReactNativeApplicationEntryPoint.loadReactNative
+import com.facebook.react.common.assets.ReactFontManager
 import com.facebook.react.defaults.DefaultReactHost.getDefaultReactHost
 import com.kokonadahealth.background.KokonadaNativePackage
 import com.kokonadahealth.text.KokonadaTextPackage
@@ -27,6 +28,9 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    // The tokens' families, each with its weights (res/font/<family>.xml), so fontFamily 'Heebo' + fontWeight draws the right file.
+    ReactFontManager.getInstance().addCustomFont(this, "Heebo", R.font.heebo)
+    ReactFontManager.getInstance().addCustomFont(this, "Bellefair", R.font.bellefair)
     loadReactNative(this)
   }
 }
