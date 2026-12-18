@@ -17,7 +17,6 @@ export function AgeScreen() {
   const a = useActions();
   const { c } = useUi();
   const online = useApp((s) => s.online);
-  const note = useApp((s) => s.toast);
   const [month, setMonth] = useState<number | null>(null);
   const [year, setYear] = useState<number | null>(null);
   const [consented, setConsented] = useState(false);
