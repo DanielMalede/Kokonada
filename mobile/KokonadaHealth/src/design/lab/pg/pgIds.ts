@@ -1,4 +1,4 @@
-// The Pebble & Glass gallery scenes' ids, `pg.abyss.<face>.gallery.<lang>`: shared by the scene group (sceneGroups/pg.ts) and
+// The Pebble & Glass gallery scenes' ids, `pg.<direction>.<face>.gallery.<lang>`: shared by the scene group (sceneGroups/pg.ts) and
 // the scene, which reads its face and language from the launch's id. A module of its own so the two never import each other.
 import type { Face } from '../../v2/tokens/tokens.generated';
 import { FIELD_DIRECTION, FIELD_FACES } from '../fieldScenes';

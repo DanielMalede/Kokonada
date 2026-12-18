@@ -3,11 +3,13 @@
 import { hexToRgb255, rgbaString, srgbToHex } from '../color/colour';
 import type { Palette, Theme } from '../color/mood';
 import { mixSrgbHex } from '../color/moodField';
+import { PEBBLE } from '../tokens/pebble.generated';
 import { LENS_RIM_DAY, LENS_SHADOW_DAY, LENS_SHADOW_NIGHT, PEBBLE_WHITE } from './pebbleColours';
 
-export const BREATH_PERIOD_S = 6;
-const BREATH_DEPTH = 0.02;
-const BREATH_RISE = 0.4;
+const BREATH = PEBBLE.motion.pebbleBreath; // 6000 ms, 0.02, inhale 0.4 of the cycle, never tied to the heart rate
+export const BREATH_PERIOD_S = BREATH.periodMs / 1000;
+const BREATH_DEPTH = BREATH.scaleAmplitude;
+const BREATH_RISE = BREATH.inhaleFraction;
 
 /** The pebble's scale at `tSeconds` of its breath: up a quarter sine to 1.02 at 40% of the 6 s, down a quarter cosine to 1. */
 export function breathScale(tSeconds: number): number {

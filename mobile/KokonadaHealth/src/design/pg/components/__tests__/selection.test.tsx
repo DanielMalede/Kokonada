@@ -148,3 +148,17 @@ describe('B5 segments and steps are a minHeight with padding, not a fixed height
     }
   });
 });
+
+describe('D a multi-select chip shows a check when chosen', () => {
+  const checks = (selected: boolean, multi?: boolean) => mount(<Chip label="ים" selected={selected} onPress={() => undefined} multi={multi} />).root.findAll((n) => n.props?.testID === 'chip.check' && typeof n.type === 'string');
+  it('a chosen multi chip carries a check, and the check is not read twice (the selected state says it)', () => {
+    const found = checks(true, true);
+    expect(found).toHaveLength(1);
+    expect(found[0].props.importantForAccessibility).toBe('no');
+    expect(found[0].props.accessibilityElementsHidden).toBe(true);
+  });
+  it('an unchosen multi chip and any single-select chip have none', () => {
+    expect(checks(false, true)).toHaveLength(0);
+    expect(checks(true)).toHaveLength(0);
+  });
+});

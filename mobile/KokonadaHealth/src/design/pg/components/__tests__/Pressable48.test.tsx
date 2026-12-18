@@ -90,3 +90,12 @@ describe('press feel (T-16) and reduced motion (T-15)', () => {
     expect(timing).not.toHaveBeenCalled();
   });
 });
+
+describe('D the 48dp minimum is applied after the caller style', () => {
+  it('a caller cannot lower it', () => {
+    const { root } = mount(<Pressable48 onPress={() => undefined} accessibilityLabel="x" style={{ minHeight: 10, minWidth: 12, height: 20 }}><Text>x</Text></Pressable48>);
+    const style = flat(findPressable(root).props.style);
+    expect(style.minHeight).toBe(MIN);
+    expect(style.minWidth).toBe(MIN);
+  });
+});

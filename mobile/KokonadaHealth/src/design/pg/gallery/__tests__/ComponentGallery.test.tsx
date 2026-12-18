@@ -2,6 +2,8 @@
 // design lab (and a reviewer on an emulator) can see them all in each of the four looks.
 import React from 'react';
 import { act } from 'react-test-renderer';
+import { bodyPalette, neutralPalette } from '../../color/mood';
+import { InkCanvas } from '../../ink/InkCanvas';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { ERASURE_COPY } from '../../components/ErasureDialog';
 import { byTestId, findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
@@ -84,4 +86,15 @@ describe.each(LOOKS)('gallery in $theme / $lang / $direction', ({ theme, lang, d
 
 it('the Hebrew and English copy cover the same keys', () => {
   expect(Object.keys(GALLERY_COPY.en).sort()).toEqual(Object.keys(GALLERY_COPY.he).sort());
+});
+
+describe('D the gallery can wear a mood, not only the neutral ground', () => {
+  it('a body mood colours the ink the gallery stands on; with none it is neutral', () => {
+    const neutral = mount(<ComponentGallery lang="en" />, { reducedMotion: true }).root.findByType(InkCanvas).props;
+    expect(neutral.palette).toEqual(neutralPalette('night'));
+    expect(neutral.mk).toBe(0);
+    const worn = mount(<ComponentGallery lang="en" mood={{ body: 'active' }} />, { reducedMotion: true }).root.findByType(InkCanvas).props;
+    expect(worn.palette).toEqual(bodyPalette('active', 'night'));
+    expect(worn.mk).toBe(1);
+  });
 });

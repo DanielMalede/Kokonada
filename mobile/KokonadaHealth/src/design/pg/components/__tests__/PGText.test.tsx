@@ -67,3 +67,18 @@ describe('PGText', () => {
     expect(host(root).props.allowFontScaling).toBe(true);
   });
 });
+
+describe('D the night text shadow', () => {
+  it('night text carries the contract shadow, so ink under it cannot swallow it', () => {
+    const s = PEBBLE.elevation.textShadowNight;
+    const style = flat(host(mount(<PGText step="body">x</PGText>, { theme: 'night' }).root).props.style);
+    expect(style.textShadowColor).toBe(rgbaString(s.color));
+    expect(style.textShadowOffset).toEqual({ width: s.offsetX, height: s.offsetY });
+    expect(style.textShadowRadius).toBe(s.blur / 2);
+  });
+  it('day text has none', () => {
+    const style = flat(host(mount(<PGText step="body">x</PGText>, { theme: 'day' }).root).props.style);
+    expect(style.textShadowColor).toBeUndefined();
+    expect(style.textShadowRadius).toBeUndefined();
+  });
+});

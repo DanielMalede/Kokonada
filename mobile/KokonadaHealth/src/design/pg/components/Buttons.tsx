@@ -7,7 +7,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { glassLook } from './glassStyle';
-import { BORDER_DP, CTA_MIN_HEIGHT_DP, PILL, VISUAL_PAD_Y, WEIGHT_STRONG } from './metrics';
+import { BORDER_DP, CTA_MIN_HEIGHT_DP, PILL, VISUAL_PAD_Y, WEIGHT_MEDIUM, WEIGHT_STRONG } from './metrics';
 
 // One primary button per screen. A screen (or sheet) wraps its content in a PrimaryScope; a second PrimaryButton mounted in
 // the same scope is refused: in development it throws, in a release it is drawn as a glass secondary so a layout bug
@@ -85,7 +85,7 @@ export function SecondaryButton({ label, onPress, testID = 'secondaryButton', di
   const env = usePG();
   return (
     <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={label} accessibilityHint={accessibilityHint} disabled={disabled} visualStyle={[styles.secondary, glassLook(env, PILL, 'button')]}>
-      <PGText step="label" tone={1}>{label}</PGText>
+      <PGText step="label" tone={1} weight={WEIGHT_MEDIUM}>{label}</PGText>
     </Pressable48>
   );
 }
@@ -95,7 +95,7 @@ export type QuietButtonProps = ButtonBase;
 export function QuietButton({ label, onPress, testID = 'quietButton', accessibilityHint }: QuietButtonProps) {
   return (
     <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={label} accessibilityHint={accessibilityHint} visualStyle={styles.quiet}>
-      <PGText step="body" tone={2}>{label}</PGText>
+      <PGText step="label" tone={2}>{label}</PGText>
     </Pressable48>
   );
 }

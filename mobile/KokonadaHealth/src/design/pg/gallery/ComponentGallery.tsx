@@ -15,7 +15,7 @@ import { TabBar } from '../components/TabBar';
 import { Toggle } from '../components/Toggle';
 import { GlassPanel } from '../glass/GlassPanel';
 import { useGlassScroll } from '../glass/GlassPanel';
-import { ScreenSurface } from '../surface/ScreenSurface';
+import { ScreenSurface, type SurfaceMood } from '../surface/ScreenSurface';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { STEPS } from '../type/typeScale';
@@ -37,7 +37,7 @@ function Section({ id, title, children }: { id: (typeof GALLERY_SECTIONS)[number
   );
 }
 
-export function ComponentGallery({ lang, topInset = 0 }: { lang: Lang; topInset?: number }) {
+export function ComponentGallery({ lang, topInset = 0, mood }: { lang: Lang; topInset?: number; /** The mood the ink wears behind the specimens; none is the neutral ground. */ mood?: SurfaceMood }) {
   const c = GALLERY_COPY[lang];
   const { direction } = usePG();
   const [chip, setChip] = useState(0);
@@ -52,6 +52,7 @@ export function ComponentGallery({ lang, topInset = 0 }: { lang: Lang; topInset?
   return (
     <ScreenSurface
       screen="body"
+      mood={mood}
       testID="gallery.surface"
       overlays={(
         <>

@@ -3,6 +3,7 @@ import React from 'react';
 import { Text, type TextProps } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { usePG } from '../theme/PGProvider';
+import { PEBBLE } from '../tokens/pebble.generated';
 import { STEPS, fontStyleFor, lineHeightFor, sizeSp, tabularNumbers, textProps, type Step } from '../type/typeScale';
 
 export type PGTextProps = Omit<TextProps, 'allowFontScaling' | 'maxFontSizeMultiplier'> & {
@@ -18,8 +19,12 @@ export type PGTextProps = Omit<TextProps, 'allowFontScaling' | 'maxFontSizeMulti
 
 const AT_REST = 1;
 
+// Night text sits on the ink: a soft dark shadow under it keeps it readable where the field is bright (T-10, textShadowNight).
+const SHADOW = PEBBLE.elevation.textShadowNight;
+const NIGHT_SHADOW = { textShadowColor: rgbaString(SHADOW.color), textShadowOffset: { width: SHADOW.offsetX, height: SHADOW.offsetY }, textShadowRadius: SHADOW.blur / 2 } as const;
+
 export function PGText({ step, tone = 1, weight, numeric, color, style, children, ...rest }: PGTextProps) {
-  const { t, direction } = usePG();
+  const { t, direction, theme } = usePG();
   if (!STEPS.includes(step)) throw new Error(`unknown type step ${step}`);
   const face = fontStyleFor(step, weight);
   return (
@@ -29,6 +34,7 @@ export function PGText({ step, tone = 1, weight, numeric, color, style, children
       style={[
         face.style,
         { fontSize: sizeSp(step, AT_REST), lineHeight: lineHeightFor(step, AT_REST), color: color ?? rgbaString(t.text[tone]), writingDirection: direction },
+        theme === 'night' ? NIGHT_SHADOW : null,
         numeric ? tabularNumbers : null,
         style,
       ]}

@@ -20,7 +20,7 @@ export type Pressable48Props = {
   visualTestID?: string;
   /** The drawn shape, inside the 48dp view. */
   visualStyle?: StyleProp<ViewStyle>;
-  /** Styles the 48dp view (alignment, a stretch to the column). Its minimum size cannot be lowered. */
+  /** Styles the 48dp view (alignment, a stretch to the column). Its minimum size cannot be lowered: it is applied after this. */
   style?: StyleProp<ViewStyle>;
   /** Scale on press. Default on; a row that is not a button face may turn it off. */
   scaleOnPress?: boolean;
@@ -52,7 +52,7 @@ export function Pressable48(props: Pressable48Props) {
       accessibilityHint={accessibilityHint}
       accessibilityValue={accessibilityValue}
       accessibilityState={{ ...accessibilityState, ...(disabled ? { disabled: true } : null) }}
-      style={[styles.hit, style]}
+      style={[styles.hit, style, styles.min]}
     >
       <Animated.View testID={visualTestID} style={[visualStyle, { transform: [{ scale }] }]}>{children}</Animated.View>
     </Pressable>
@@ -60,5 +60,7 @@ export function Pressable48(props: Pressable48Props) {
 }
 
 const styles = StyleSheet.create({
-  hit: { minWidth: MIN, minHeight: MIN, justifyContent: 'center' },
+  hit: { justifyContent: 'center' },
+  // Last, so a caller's style (a stretch, an alignment) can never take the view below 48 by 48dp.
+  min: { minWidth: MIN, minHeight: MIN },
 });

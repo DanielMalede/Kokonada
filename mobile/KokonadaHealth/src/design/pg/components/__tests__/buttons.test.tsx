@@ -5,6 +5,7 @@ import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
+import { fontStyleFor } from '../../type/typeScale';
 import { findPressable, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
 import { PaletteScope } from '../../theme/PGProvider';
 import { PrimaryButton, PrimaryScope, QuietButton, SecondaryButton } from '../Buttons';
@@ -172,5 +173,17 @@ describe('the quiet button (text)', () => {
     const v = visualOf(root);
     expect(v.backgroundColor).toBeUndefined();
     expect(v.borderWidth).toBeUndefined();
+  });
+});
+
+describe('D the quiet and the secondary button read as the prototype', () => {
+  it('the quiet button is 14sp (the label step) at weight 400', () => {
+    const style = flat(mount(<QuietButton label="אחר כך" onPress={() => undefined} />).root.findByType(Text).props.style);
+    expect(style.fontSize).toBe(PEBBLE.typography.scale.label.sizeSp['100%']);
+    expect(style.fontFamily).toBe(fontStyleFor('label', 400).style.fontFamily);
+  });
+  it('the secondary pill is drawn at weight 500', () => {
+    const style = flat(mount(<SecondaryButton label="ביטול" onPress={() => undefined} />).root.findByType(Text).props.style);
+    expect(style.fontFamily).toBe(fontStyleFor('label', 500).style.fontFamily);
   });
 });

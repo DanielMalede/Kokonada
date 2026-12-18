@@ -9,6 +9,9 @@ import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { BORDER_DP, PILL, RING_DP, VISUAL_PAD_Y, WEIGHT_STRONG } from './metrics';
 
+/** The mark on a chosen chip of a multi-select group (the prototype's ::before, a gap of 6 before the label). */
+const CHECK = '\u2713';
+
 type Kind = 'chip' | 'segment';
 type ThemeTokens = PGEnv['t'];
 
@@ -37,14 +40,17 @@ export function selectionLook(t: ThemeTokens, kind: Kind, selected: boolean): Se
   };
 }
 
-export type ChipProps = { label: string; selected: boolean; onPress: () => void; testID?: string };
+export type ChipProps = { label: string; selected: boolean; onPress: () => void; testID?: string; /** One of several that can be chosen together: the chosen ones carry a check. */ multi?: boolean };
 
-export function Chip({ label, selected, onPress, testID = 'chip' }: ChipProps) {
+export function Chip({ label, selected, onPress, testID = 'chip', multi = false }: ChipProps) {
   const { t } = usePG();
   const look = selectionLook(t, 'chip', selected);
   return (
     <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={label} accessibilityState={{ selected }} visualStyle={[styles.chip, look]}>
-      <PGText step="label" weight={look.fontWeight}>{label}</PGText>
+      <View style={styles.chipRow}>
+        {multi && selected ? <PGText testID={`${testID}.check`} step="label" weight={look.fontWeight} importantForAccessibility="no" accessibilityElementsHidden>{CHECK}</PGText> : null}
+        <PGText step="label" weight={look.fontWeight}>{label}</PGText>
+      </View>
     </Pressable48>
   );
 }
@@ -114,6 +120,7 @@ export function StepBar({ steps, value, onChange, accessibilityLabel, testID = '
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  chipRow: { flexDirection: 'row', alignItems: 'center', gap: PEBBLE.spacing.chip.gapBetweenDp },
   chip: { minHeight: PEBBLE.components.chip.heightDp, paddingVertical: VISUAL_PAD_Y, borderRadius: PILL, paddingHorizontal: PEBBLE.components.chip.padXDp, alignItems: 'center', justifyContent: 'center' },
   track: { minHeight: PEBBLE.components.segmented.heightDp, paddingHorizontal: SEGMENT_PAD, borderWidth: BORDER_DP, alignItems: 'stretch' },
   segment: { minHeight: PEBBLE.components.segmented.heightDp - 2 * SEGMENT_PAD, paddingVertical: VISUAL_PAD_Y, alignItems: 'center', justifyContent: 'center' },
