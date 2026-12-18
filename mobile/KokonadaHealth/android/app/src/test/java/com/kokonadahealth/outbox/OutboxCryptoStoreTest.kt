@@ -53,13 +53,77 @@ class OutboxCryptoStoreTest {
     }
   }
 
-  @Test fun aTamperedFile_isRefused_neverReadAsAnotherQueue() {
+  @Test fun aTamperedFile_isRefused_neverReadAsAnotherQueue_andReportedUnreadable() {
     store.add(withdraw("acc-A", "1"))
     val f = dir.walkTopDown().first { it.isFile && it.name.startsWith("q-") }
     val bytes = f.readBytes()
     bytes[bytes.size - 1] = (bytes[bytes.size - 1].toInt() xor 1).toByte()
     f.writeBytes(bytes)
-    assertEquals(emptyList<OutboxItem>(), OutboxStore(dir, AesGcm { key }).items("acc-A"))
+    val reported = mutableListOf<String>()
+    assertEquals(QueueRead.Unreadable, OutboxStore(dir, AesGcm { key }) { reported += it }.queue("acc-A"))
+    assertEquals(listOf("acc-A"), reported)
+  }
+
+  // Security review of #381, F2: a queue that fails to decrypt (here: the Keystore key replaced after a write) is
+  // reported unreadable, never read as empty, and the next write never overwrites it: it is moved aside, intact.
+  @Test fun aQueueUnderAnotherKey_isUnreadable_notEmpty_andTheNextAddKeepsTheOldFile() {
+    store.add(withdraw("acc-A", "old-withdrawal"))
+    val f = dir.listFiles()!!.single { it.name.startsWith("q-") }
+    val original = f.readBytes()
+    val newKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    val reported = mutableListOf<String>()
+    val swapped = OutboxStore(dir, AesGcm { newKey }) { reported += it }
+
+    assertEquals(QueueRead.Unreadable, swapped.queue("acc-A"))
+    swapped.add(withdraw("acc-A", "new-withdrawal"))
+
+    val aside = dir.listFiles()!!.filter { it.name.startsWith(f.name + ".unreadable") }
+    assertEquals(1, aside.size)
+    assertTrue(aside.single().readBytes().contentEquals(original))
+    assertEquals(listOf("new-withdrawal"), swapped.items("acc-A").map { it.id })
+    assertEquals(listOf("acc-A"), reported) // reported once, when found
+  }
+
+  @Test fun anAbsentQueue_isEmpty_notUnreadable() {
+    val reported = mutableListOf<String>()
+    assertEquals(QueueRead.Items(emptyList()), OutboxStore(dir, AesGcm { key }) { reported += it }.queue("acc-none"))
+    assertEquals(emptyList<String>(), reported)
+  }
+
+  @Test fun anUnreadableToken_isMovedAside_beforeANewTokenIsWritten() {
+    store.setToken("acc-A", "erase-A", "2027-01-01T00:00:00.000Z")
+    val newKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    val swapped = OutboxStore(dir, AesGcm { newKey })
+    swapped.setToken("acc-A", "erase-A2", "2027-02-01T00:00:00.000Z")
+    assertEquals(1, dir.listFiles()!!.count { it.name.startsWith("t-") && it.name.contains(".unreadable") })
+    assertEquals("erase-A2", swapped.token("acc-A")?.token)
+  }
+
+  @Test fun writesReplaceInPlace_andLeaveNoTempFile() {
+    store.add(moment("acc-A", "1"))
+    store.add(moment("acc-A", "2"))
+    store.setToken("acc-A", "t1", "2027-01-01T00:00:00.000Z")
+    store.setToken("acc-A", "t2", "2027-01-01T00:00:00.000Z")
+    assertEquals(listOf("1", "2"), store.items("acc-A").map { it.id })
+    assertEquals("t2", store.token("acc-A")?.token)
+    assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") })
+  }
+
+  // F3: list needs an account; without one it is empty, never every account's items.
+  @Test fun listFor_isOneAccountsItems_andNothingWithoutAnAccount() {
+    store.add(moment("acc-A", "1"))
+    store.add(moment("acc-B", "2"))
+    assertEquals(listOf("2"), store.listFor("acc-B").map { it.id })
+    assertTrue(store.listFor("acc-B").none { it.accountId == "acc-A" })
+    assertEquals(emptyList<OutboxItem>(), store.listFor(null))
+  }
+
+  @Test fun theSignedInMarker_persists_isEncrypted_andIsClearedBySignOut() {
+    store.setSignedIn("acc-SECRET-ID")
+    assertEquals("acc-SECRET-ID", OutboxStore(dir, AesGcm { key }).signedIn())
+    assertTrue(dir.listFiles()!!.none { String(it.readBytes(), Charsets.ISO_8859_1).contains("acc-SECRET-ID") || it.name.contains("acc-SECRET-ID") })
+    store.setSignedIn(null)
+    assertNull(OutboxStore(dir, AesGcm { key }).signedIn())
   }
 
   @Test fun removeAndState() {
