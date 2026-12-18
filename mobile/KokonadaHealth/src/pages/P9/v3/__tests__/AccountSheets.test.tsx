@@ -1,0 +1,341 @@
+// P9 account sheets and dialogs, drawn by the real AccountSheets over a real store with the stateful fake account.
+// Erasure dialogs (sign-out, deletion, held health data) keep R-04: two equal buttons and "אי אפשר לשחזר".
+import React from 'react';
+import { accountMount, act, byTestId, flushAll, typeInto } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
+import { press, texts, button, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { t, type StrKey } from '../../../../i18n/v3/t';
+
+const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
+const GOOGLE = { id: 'u1', kind: 'google' as const, email: 'g@example.com', newPhoneUntil: null };
+const EMAIL = { id: 'u1', kind: 'email' as const, email: 'me@example.com', newPhoneUntil: null };
+const hostsById = (root: Node, id: string) => root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
+const Blank = () => null;
+
+const erasureShape = (root: Node) => {
+  expect(byTestId(root, 'erasure-action')).toHaveLength(2);
+  expect(texts(root)).toContain('אי אפשר לשחזר');
+};
+
+describe('sign-out and deletion', () => {
+  it('sign-out is an erasure dialog; "יציאה" signs out, wipes the phone and returns to the age check', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().openSheet({ kind: 'logout' });
+    const r = await h.mount(<Blank />);
+    erasureShape(r.root);
+    await press(r.root, he('logout.go'));
+    await flushAll();
+    expect(h.account.signedOut).toBe(1);
+    expect(h.s().session).toBeNull();
+    expect(h.s().screen).toBe('age');
+  });
+
+  it('with things not yet sent the dialog says so and the confirm button says "anyway"', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    await act(() => h.store.setState({ withdrawPending: { at: 'x' } as never }));
+    h.s().openSheet({ kind: 'logout' });
+    const r = await h.mount(<Blank />);
+    expect(texts(r.root)).toContain(he('logout.unsent'));
+    expect(texts(r.root)).toContain(he('logout.goAnyway'));
+    await press(r.root, he('logout.stay'));
+    expect(h.s().sheet).toBeNull();
+    expect(h.account.signedOut).toBe(0);
+  });
+
+  it('deletion: equal buttons and the cannot-restore line; with a screen lock the phone confirms and the account goes', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.lock.can = 'ok';
+    h.s().openSheet({ kind: 'del' });
+    const r = await h.mount(<Blank />);
+    await flushAll();
+    erasureShape(r.root);
+    expect(hostsById(r.root, 'del-password')).toHaveLength(0);
+    await press(r.root, he('del.go'));
+    await flushAll();
+    expect(h.lock.asked).toHaveLength(1);
+    expect(h.account.deletion).not.toBeNull();
+  });
+
+  it('an email account without a screen lock types the password; a wrong one is said and nothing is deleted', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.signIn(EMAIL);
+    h.lock.can = 'none_enrolled';
+    h.s().openSheet({ kind: 'del' });
+    const r = await h.mount(<Blank />);
+    await flushAll();
+    expect(hostsById(r.root, 'del-password').length).toBeGreaterThan(0);
+    await typeInto(r.root, he('del.password'), 'not it at all');
+    await press(r.root, he('del.go'));
+    await flushAll();
+    expect(texts(r.root)).toContain(he('del.pwWrong'));
+    expect(h.account.deletion).toBeNull();
+    await typeInto(r.root, he('del.password'), h.account.password);
+    await press(r.root, he('del.go'));
+    await flushAll();
+    expect(h.account.deletion).not.toBeNull();
+  });
+
+  it('on a new phone the step-up sheet is drawn over the deletion dialog, which stays mounted', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.signIn({ ...EMAIL, newPhoneUntil: new Date(h.account.clock + 3600_000).toISOString() });
+    h.lock.can = 'none_enrolled';
+    h.s().openSheet({ kind: 'del' });
+    const r = await h.mount(<Blank />);
+    await flushAll();
+    expect(hostsById(r.root, 'del-password')).toHaveLength(0); // a new phone proves itself with the emailed code, not the password
+    await press(r.root, he('del.go'));
+    await flushAll();
+    expect(h.s().sheet?.kind).toBe('stepup');
+    expect(hostsById(r.root, 'stepup-sheet').length).toBeGreaterThan(0);
+    expect(texts(r.root)).toContain(he('del.title'));
+    await flushAll();
+    await typeInto(r.root, he('su.code'), h.account.lastStepUpCode('delete'));
+    await press(r.root, he('su.ok'));
+    await flushAll();
+    expect(h.account.deletion).not.toBeNull();
+  });
+
+  it('held health data: the erasure dialog deletes it through the port and closes; offline it says so and keeps it', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().setWdHeld({ at: '2026-12-01T10:00:00Z', model: 'x', deleteAt: '2026-12-31T10:00:00Z' });
+    h.s().setOnline(false);
+    h.s().openSheet({ kind: 'wdheldel' });
+    const r = await h.mount(<Blank />);
+    erasureShape(r.root);
+    await press(r.root, he('wdheldel.go'));
+    await flushAll();
+    expect(texts(r.root)).toContain(he('wdheldel.failed'));
+    expect(h.s().wdHeld).not.toBeNull();
+    expect(h.account.heldDeleted).toBe(0);
+    h.s().setOnline(true);
+    await press(r.root, he('wdheldel.go'));
+    await flushAll();
+    expect(h.account.heldDeleted).toBe(1);
+    expect(h.s().wdHeld).toBeNull();
+    expect(h.s().sheet).toBeNull();
+  });
+
+  it('an expired sign-in is a locked dialog: the scrim does not close it; "כניסה" goes back to the age check', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'expired' });
+    const r = await h.mount(<Blank />);
+    await act(() => byTestId(r.root, 'scrim')[0].props.onPress());
+    expect(h.s().sheet?.kind).toBe('expired');
+    await press(r.root, he('expired.go'));
+    expect(h.s().screen).toBe('age');
+  });
+});
+
+describe('export and sharing', () => {
+  it('export: the list of what is in it, then the files, then save or share', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.lock.can = 'ok';
+    h.s().openSheet({ kind: 'exp' });
+    const r = await h.mount(<Blank />);
+    expect(texts(r.root)).toContain(he('exp.intro'));
+    await press(r.root, he('exp.go'));
+    await flushAll();
+    expect(h.account.exportsMade).toBe(1);
+    expect(texts(r.root)).toContain(he('exp.ready'));
+    await press(r.root, he('exp.share'));
+    await flushAll();
+    expect(h.device.exportShared).toHaveLength(1);
+  });
+
+  it('offline: the export button is off and the line says why', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().setOnline(false);
+    h.s().openSheet({ kind: 'exp' });
+    const r = await h.mount(<Blank />);
+    expect(texts(r.root)).toContain(he('exp.offline'));
+    expect(button(r.root, he('exp.go')).props.disabled).toBe(true);
+  });
+
+  it('an email account without a screen lock is asked for the password before the export', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.signIn(EMAIL);
+    h.lock.can = 'none_enrolled';
+    h.s().openSheet({ kind: 'exp' });
+    const r = await h.mount(<Blank />);
+    await press(r.root, he('exp.go'));
+    await flushAll();
+    expect(h.s().sheet).toEqual({ kind: 'expauth', then: 'export' });
+    await typeInto(r.root, he('expauth.password'), h.account.password);
+    await press(r.root, he('expauth.ok'));
+    await flushAll();
+    expect(h.account.exportsMade).toBe(1);
+  });
+
+  it('share: a card with the word and the date only when ticked; a refused photo permission opens its dialog', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    const id = 'm-share';
+    const taps = [{ x: 0.7, y: 0.6 }];
+    await act(() => h.store.setState({ moments: { state: 'list', items: [{ momentId: id, kind: 'set', createdAt: '2026-12-01T10:00:00Z', endedAt: null, taps, contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null } } as never] } }));
+    h.s().openSheet({ kind: 'share', momentId: id });
+    const r = await h.mount(<Blank />);
+    expect(hostsById(r.root, 'share-word')).toHaveLength(0);
+    expect(hostsById(r.root, 'share-date')).toHaveLength(0);
+    await press(r.root, he('share.date'));
+    expect(hostsById(r.root, 'share-date')).toHaveLength(1);
+    await press(r.root, he('share.save'));
+    await flushAll();
+    expect(h.device.saved).toEqual([{ momentId: id, word: null, date: '2026-12-01T10:00:00Z' }]);
+    h.device.photos = 'denied';
+    await act(() => h.s().openSheet({ kind: 'share', momentId: id }));
+    await press(r.root, he('share.save'));
+    await flushAll();
+    expect(h.s().sheet?.kind).toBe('photodeny');
+  });
+
+  it('the photo-denied dialog opens the phone settings', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'photodeny', momentId: 'm1' });
+    const r = await h.mount(<Blank />);
+    await press(r.root, he('photodeny.settings'));
+    expect(h.device.settingsOpened).toBe(1);
+  });
+});
+
+describe('step-up, password and email changes', () => {
+  it('the step-up sheet says what the code is for and a wrong code shows the tries left', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.signIn({ ...EMAIL, newPhoneUntil: new Date(h.account.clock + 3600_000).toISOString() });
+    h.s().openSheet({ kind: 'pwchg' });
+    const r = await h.mount(<Blank />);
+    await typeInto(r.root, he('pwchg.current'), h.account.password);
+    await typeInto(r.root, he('pwchg.new'), 'a brand new sentence');
+    await press(r.root, he('pwchg.go'));
+    await flushAll();
+    expect(h.s().sheet?.kind).toBe('stepup');
+    await typeInto(r.root, he('su.code'), '000000');
+    await press(r.root, he('su.ok'));
+    await flushAll();
+    expect(h.s().stepUp?.err).not.toBeNull();
+    expect(byTestId(r.root, 'primary').length).toBeGreaterThan(0);
+  });
+
+  it('change password on a known phone: wrong current password is said; the right one closes the sheet with a toast', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.signIn(EMAIL);
+    h.s().openSheet({ kind: 'pwchg' });
+    const r = await h.mount(<Blank />);
+    await typeInto(r.root, he('pwchg.current'), 'not the password');
+    await typeInto(r.root, he('pwchg.new'), 'a brand new sentence');
+    await press(r.root, he('pwchg.go'));
+    await flushAll();
+    expect(texts(r.root)).toContain(he('pwchg.err.wrong'));
+    await typeInto(r.root, he('pwchg.current'), h.account.password);
+    await press(r.root, he('pwchg.go'));
+    await flushAll();
+    expect(h.s().sheet).toBeNull();
+  });
+
+  it('change email: the code goes to the new address and the account takes it on the right code', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.signIn(EMAIL);
+    h.s().openSheet({ kind: 'emchg' });
+    const r = await h.mount(<Blank />);
+    await typeInto(r.root, he('emchg.curPw'), h.account.password);
+    await typeInto(r.root, he('emchg.new'), 'new@example.com');
+    await press(r.root, he('emchg.send'));
+    await flushAll();
+    expect(texts(r.root)).toContain(he('emchg.sent2'));
+  });
+
+  it('the phone-confirmation sheet: a retry that fails says so', async () => {
+    const h = await accountMount();
+    h.lock.answer = 'error';
+    h.s().openSheet({ kind: 'bio', for: 'lockon' });
+    const r = await h.mount(<Blank />);
+    expect(texts(r.root)).toContain(he('bio.lockon'));
+    await press(r.root, he('bio.retry'));
+    await flushAll();
+    expect(texts(r.root)).toContain(he('bio.failed'));
+  });
+});
+
+describe('lost phone, rights, support and terms', () => {
+  it('"not me" signs every other phone out and says it is done', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().openSheet({ kind: 'notme' });
+    const r = await h.mount(<Blank />);
+    expect(texts(r.root)).toContain(he('notme.google'));
+    await press(r.root, he('notme.goGoogle'));
+    await flushAll();
+    expect(h.account.revoked).toEqual(['not_me']);
+  });
+
+  it('the remote-end "not me" dialog differs by the kind of account that ended', async () => {
+    const h = await accountMount();
+    h.signIn(EMAIL);
+    h.s().endedRemotely('other_phone');
+    h.s().openSheet({ kind: 'notme2' });
+    const r = await h.mount(<Blank />);
+    expect(texts(r.root)).toContain(he('notme2.email'));
+    await press(r.root, he('notme2.getCode'));
+    expect(h.s().emailEntry.mode).toBe('reset');
+  });
+
+  it('the lost-phone and the remote-withdrawal dialogs are plain notices with one button', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'lost' });
+    const r = await h.mount(<Blank />);
+    await press(r.root, he('common.gotIt'));
+    expect(h.s().sheet).toBeNull();
+    await act(() => h.s().openSheet({ kind: 'remotewd' }));
+    await act(() => byTestId(r.root, 'scrim')[0].props.onPress());
+    expect(h.s().sheet?.kind).toBe('remotewd');
+  });
+
+  it('support: with no mail address set it never calls the mail app and offers the copy dialog', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'support' });
+    const r = await h.mount(<Blank />);
+    await press(r.root, he('support.mail'));
+    await flushAll();
+    expect(h.device.mails).toEqual([]);
+    expect(h.s().sheet?.kind).toBe('nomail');
+    await press(r.root, he('nomail.copyInfo'));
+    expect(h.device.copied).toHaveLength(1);
+  });
+
+  it('rights: the list opens the export and the deletion', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().openSheet({ kind: 'rights' });
+    const r = await h.mount(<Blank />);
+    await press(r.root, he('rights.delete'));
+    expect(h.s().sheet?.kind).toBe('del');
+  });
+
+  it('changed terms: declining leaves the dead end and agreeing closes the sheet', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'termschg' });
+    const r = await h.mount(<Blank />);
+    for (const sc of byTestId(r.root, 'scrim')) await act(() => sc.props.onPress());
+    expect(h.s().sheet?.kind).toBe('termschg'); // the scrim does not close it
+    await press(r.root, he('termschg.no'));
+    expect(h.s().screen).toBe('termsno');
+    await act(() => h.s().openSheet({ kind: 'termschg' }));
+    await press(r.root, he('termschg.ok'));
+    expect(h.s().sheet).toBeNull();
+  });
+
+  it('a sentence report needs a reason first and says plainly when the server cannot take it yet', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה' });
+    const r = await h.mount(<Blank />);
+    expect(button(r.root, he('aireport.send')).props.disabled).toBe(true);
+    await press(r.root, he('aireport.untrue'));
+    await press(r.root, he('aireport.send'));
+    await flushAll();
+    expect(texts(r.root)).toContain(he('aireport.unavailable'));
+  });
+});

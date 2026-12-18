@@ -115,9 +115,11 @@ export function Notice({ text, testID }: { text: string; testID?: string }) {
 const CANNOT_RESTORE: Record<Lang, RegExp> = { he: /אי אפשר לשחזר/, en: /can(?:no|')t be restored/i };
 
 /** An erasure dialog (rule R-04): exactly two identical glass buttons and the line "אי אפשר לשחזר" in bold. */
-export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, busyLabel, failed }: {
+export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, busyLabel, failed, children }: {
   title: string; lines: string[]; cannotRestore: string; confirm: string; cancel: string;
   onConfirm: () => void; onCancel: () => void; busy?: boolean; busyLabel?: string; failed?: string;
+  /** Extra content between the "cannot be restored" line and the buttons (a password field), never a third button. */
+  children?: React.ReactNode;
 }) {
   const { c, lang } = useUi();
   if (!CANNOT_RESTORE[lang].test(cannotRestore)) throw new Error('ErasureDialog needs the line "אי אפשר לשחזר"');
@@ -130,6 +132,7 @@ export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, on
         {lines.map((l) => <Txt key={l} v="body" tone={2}>{l}</Txt>)}
         <Txt v="body" bold testID="cannot-restore">{cannotRestore}</Txt>
         {busy && busyLabel ? <Txt v="label" tone={2} live>{busyLabel}</Txt> : null}
+        {children}
         {failed ? <Txt v="label" live>{failed}</Txt> : null}
         <View style={{ flexDirection: 'row', gap: spacing.dialog.gap }}>
           <GlassButton testID="erasure-action" label={cancel} onPress={onCancel} disabled={busy} style={{ flex: 1 }} />

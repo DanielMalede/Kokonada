@@ -39,6 +39,12 @@ notifications, consent, language), and the device layer's six: `connect` (P6), `
 
 Pending: `age`, `blocked`, `signin` and `email` (track 6), `vault`, `widget`, `lock`, `doc`, `delpend`, `about`, `crash`,
 `update`, `down`, `remote`, `termsno`, `shade`, `applock`, `teen`. Not in navigation.
+(P3), `archive` (P8), `consent` (P5) with the withdrawal, `learned` (P9), `you` (P9: learned, health data and account, about, language).
+
+Lane B (accounts and privacy, built on the same store through the narrow account port, see below): `age` and `blocked` (P11), `signin` (P11, Google only; the two email buttons are drawn only when `EMAIL_ACCOUNTS_ENABLED`), `email` (P11: sign-up, sign-in and reset with the 6-digit code, behind the flag), `vault` (P9, FLAG_SECURE while shown), `lock` (the lock-screen preview) and `applock` (both always neutral), `doc` (privacy, terms, licences, accessibility, what we read), `delpend`, `about`, `remote`, `termsno`.
+
+Pending: `connect` (lane A; after sign-in the store goes to `session` with a TODO naming it), `receipt`, `body`, `music`, `widget`,
+`crash`, `update`, `down`, `hcentry`, `notif`, `shade`, `teen`. Not in navigation.
 
 ## Sheets (prototype `SH.*`, 56)
 
@@ -49,10 +55,17 @@ as rows on "אישי"; the device layer's fifteen: `spotify`, `nopremium`, `spno
 Pending: `pwchg`, `logout`, `del`, `share`, `polchg`, `photodeny`, `exp`, `garmin`, `gdisc`, `agewd`, `expired`,
 `glinkacct`, `gunlink`, `bio`, `support`, `rights`, `notme`, `termschg`, `aireport`, `agepk`, `expauth`, `remotewd`,
 `notme2`, `lost`, `nomail`, `teenhi`, `teenchg`, `adult`, `teenoff`, `stepup`, `wdheldel`, `genres`, `emchg`.
+as rows on "אישי". Lane B: `logout`, `del`, `wdheldel`, `share`, `photodeny`, `exp`, `expauth`, `expired`, `stepup`, `pwchg`, `emchg`, `nomail`, `notme`, `notme2`, `lost`, `remotewd`, `rights`, `support`, `bio`, `termschg`, `polchg`, `aireport` (22; `stepup` is drawn over the sheet it came from, which stays mounted).
+
+Pending: `upnext`, `pmoment`, `spotify`, `os`, `spotoff`, `garmin`, `hcdisc`, `gdisc`, `agewd`, `glinkacct`, `gunlink`,
+`nopremium`, `spnotlisted`, `spreconn`, `trackfull`, `blepick`, `ntfask`, `ntfsys`, `bgintro`, `bleloc`, `teenhi`, `teenchg`,
+`adult`, `teenoff`, `genres`. `agepk` is not a sheet: the age check draws its two pickers inline and the birth date stays in the screen's memory.
 
 ## Flags
 
 - `PEBBLE_APP_ENABLED = false` (`src/app/flags.ts`) — the whole v3 app.
+- `EMAIL_ACCOUNTS_ENABLED = false` (`src/app/flags.ts`) — email sign-up, sign-in and reset. Google is the tester path; the
+  email screens are built and tested against a stateful fake account, and the production port answers `NOT_BUILT` for them.
 - Heart-rate offers: the server's `GET /api/features` `hrOffers` (fails closed); the card also needs a current grant.
 - "התאם לגוף" (BE-414): not rendered at all — there is no contract item or DEC for it yet.
 
@@ -82,6 +95,9 @@ Pending: `pwchg`, `logout`, `del`, `share`, `polchg`, `photodeny`, `exp`, `garmi
   screen reads from it and has none). It goes away when track 1's generated module lands: re-point the imports of
   `src/app/theme/pebble.ts` and delete it.
 - **Device id for H-25 (track 6)**: the app has no device id the server knows; `productionServices` passes `''`.
+- **Account routes (track 6, http.md H-30..H-48)**: `src/state/v3/accountPort.ts` is the narrow port (TODO names H-30..H-48); `src/app/accountPort.ts` implements Google over `src/auth/` and answers `NOT_BUILT` for every email, step-up, deletion and export route, so on the tester build deletion and export say they failed. `verify` carries `{email, code, password, purpose, installation}` (BE-494): the port's `verify(email, code, password)` takes the password from the in-memory holder `signupSecret.ts`, which is cleared on success, on back and on unmount (tested). If `src/auth/wire.ts` `VerifyBody` lacks `password`, the coordinator reconciles it at integration.
+- **Services without a session**: `productionServices` returns null until there is a token, but sign-in happens before one; `src/app/accountServices.ts` builds the account part (account, device, app lock, outbox, flag) without a session and the mount site must merge the two.
+- **Exchange sends**: `googleAccountPort` calls `exchangeGoogle(idToken)` with no `ageAttestation`, `ageConsent` or `terms`; a server that requires them answers `attestationRequired` / `termsOutdated`, which the sign-in screen shows. Wiring those sends is for integration.
 - **Sign-in (track 6)**: without a session `PebbleApp` falls back to the v2 flow, which owns sign-in.
 
 ## Contract gaps found
@@ -89,6 +105,10 @@ Pending: `pwchg`, `logout`, `del`, `share`, `polchg`, `photodeny`, `exp`, `garmi
 - H-07 requires `fit`, so "ואיך עכשיו?" cannot be saved in a set that asked nothing (no-learn, or not drawn).
 - `STEER_LIMIT` has no copy; the press does nothing visible.
 - The learned rows' sentence grammar from `copyKey` is not approved; rows read `learned.row.unknown` with counts.
+
+- Account contract gaps (lane B): no route for the held health data a withdrawal from a new phone keeps (`deleteHeldHealthData?`, the vault notice stays empty until one exists) nor for sentence reports (`reportSentence?`, the sheet says it cannot send yet); the native outbox (N-02) has no cancel, so "ביטול המחיקה" is not offered in production; no terms-acceptance route (`termsAccept` closes the sheet locally); no trigger for `applock` / `expired` (no app-lock toggle state yet); no support or deletion-page address (bracketed placeholders remain).
+- Not built from the prototype: the `teenhi` sheet after age 16-17; the "unsent from the previous account" note; the mail-app button on the code step; the Europe-phase rows, the Spotify / Garmin legal clauses and the minor-specific export wording; the Google official brand button (CMP-099, v2 theme) must replace the primary "המשך עם Google" at the cutover.
+- Clipboard, save-to-photos and file sharing have no library in this build: the device port answers `unsupported` and the sheets say so.
 
 ## Legal copy (owner (c))
 
@@ -98,12 +118,14 @@ Pending: `pwchg`, `logout`, `del`, `share`, `polchg`, `photodeny`, `exp`, `garmi
   heart rate, 30 days): `connect.hc.*`, `os.data`, `hcentry.*`, `bodyScr.empty`, `connect.why.body`. The `hcd.body` (disconnect
   Health Connect) claims only what is done, since no server route erases Health Connect data alone. English for all of it is
   `drafted`, awaiting (c).
+- Lane B's privacy-policy, terms and consent-record sections are the prototype's text verbatim; the vault's retention table too (heart-rate rows 30 / 90 days as in the prototype). 32 Hebrew strings in `strings.account.ts` still carry a bracketed placeholder (data controller, retention periods, support address, version and dates): `age.controller`, `doc.s.*.body`, `doc.date`, `doc.versionDate`, `support.address`, `support.reply`, `about.controller.sub` among them. A bracketed address is never handed to the mail app.
 - OPEN-26 English, marked `open`: `ai.notice`, `ai.bodyNotice`, `offer.softer`, `offer.livelier`, plus
   `consent.s.who.body`.
 
 ## English not final
 
 557 strings; 5 `open` (above), 0 `pending`, 97 `drafted` (the prototype has no English for them; the device layer's families `connect.*`, `spotify.*`, `bodyScr.*`, `rcpt.*`, `music.*`, `notif.*`, `hcentry.*` and the rest of this round are listed by `englishNotFinal()`), the first 35 being: `common.cannotRestore`,
+845 strings (319 + 526 in `strings.account.ts`); 5 `open` (above), 0 `pending`, 110 `drafted` (the 75 marked `enStatus: D` in `strings.account.ts` are lane B's; `englishNotFinal()` lists them) (the prototype has no English for them): `common.cannotRestore`,
 `session.planPill`, `session.matchBody`, `toast.playingLast`, `plan.minutes`, `gen.fail.*` (7), `gen.playLast`,
 `play.skipToast`, `trail.offer_unanswered`, `end.again.dir`, `end.again.next`, `archive.empty.title`,
 `archive.error.title`, `archive.error.sub`, `moment.fitQ`, `mdel.failed`, `mdel.failedSub`, `mdel.busy`,

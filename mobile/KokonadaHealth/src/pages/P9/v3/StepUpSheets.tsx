@@ -1,0 +1,155 @@
+// P9 step-up and account changes (SH.stepup, SH.pwchg, SH.emchg, SH.bio). On a phone that signed in less than 24 h
+// ago, deleting, exporting, changing the password or the email also needs a code from the account's email (spec r12).
+// The step-up sheet is drawn over the sheet it came from (which stays mounted, so nothing typed is lost) and hands
+// the verified code back to it. Withdrawing consent and signing out never need a code.
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
+import { useApp, useActions, useT } from '../../../app/AppContext';
+import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt } from '../../../app/ui/primitives';
+import { Field } from '../../../app/ui/forms';
+import type { StrKey } from '../../../i18n/v3/t';
+import { space } from '../../../app/theme/pebble';
+
+const when = (iso: string | null | undefined, lang: 'he' | 'en') =>
+  iso ? new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB', { weekday: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+
+export function StepUpSheet() {
+  const tr = useT();
+  const a = useActions();
+  const { su, session, lang } = useApp(useShallow((s) => ({ su: s.stepUp, session: s.session, lang: s.lang })));
+  const [code, setCode] = useState('');
+  const [noMail, setNoMail] = useState(false);
+  useEffect(() => { setCode(''); }, [su?.sent]);
+  if (!su) return null;
+  const until = session?.newPhoneUntil ?? null;
+  const signedAt = until ? new Date(Date.parse(until) - 24 * 3600_000).toISOString() : null;
+  const sendNote: StrKey | null = su.sendErr === 'offline' ? 'su.offline' : su.sendErr === 'server' ? 'su.serverDown' : su.sendErr === 'limited' ? 'su.err.sends' : null;
+  return (
+    <Sheet onClose={() => a.cancelStepUp()} testID="stepup-sheet">
+      <Txt v="voiceS">{tr('su.title')}</Txt>
+      <Txt v="body" tone={2}>{tr('su.intro', { at: when(signedAt, lang), action: tr(`su.a.${su.action}` as StrKey) })}</Txt>
+      {sendNote ? (
+        <>
+          <Txt v="label" live testID="stepup-send-note">{tr(sendNote)}</Txt>
+          <GlassButton label={tr('su.resend')} onPress={() => { void a.sendStepUpCode(); }} />
+        </>
+      ) : (
+        <>
+          <Field label={tr('su.code')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboard="number-pad" maxLength={6}
+            hint={tr(su.sent ? 'su.sent' : 'su.code.hint')} error={su.err ? tr(su.err.key, su.err.vars) : null} testID="stepup-code" />
+          <Txt v="caption" tone={2}>{tr('su.code.hint')}</Txt>
+          <PrimaryButton label={tr('su.ok')} busy={su.busy} disabled={code.length !== 6} onPress={() => { void a.verifyStepUp(code); }} />
+          <QuietButton label={tr('su.resend')} onPress={() => { void a.sendStepUpCode(); }} />
+        </>
+      )}
+      <QuietButton label={tr('su.noMail')} onPress={() => setNoMail(!noMail)} />
+      {noMail ? (
+        <View style={{ gap: space.s8 }}>
+          <Txt v="caption" tone={2} testID="stepup-nomail">{tr('su.noMail.body', { until: when(until, lang) })} {tr(session?.kind === 'google' ? 'su.noMail.google' : 'su.noMail.email')}</Txt>
+          <GlassButton label={tr('su.support')} onPress={() => a.openSheet({ kind: 'support' })} />
+        </View>
+      ) : null}
+      <QuietButton label={tr('common.cancel')} onPress={() => a.cancelStepUp()} />
+    </Sheet>
+  );
+}
+
+export function PwChgSheet() {
+  const tr = useT();
+  const a = useActions();
+  const [cur, setCur] = useState('');
+  const [next, setNext] = useState('');
+  const [showCur, setShowCur] = useState(false);
+  const [showNew, setShowNew] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<StrKey | null>(null);
+  const go = async () => {
+    setBusy(true); setErr(null);
+    const r = await a.changePassword(cur, next);
+    setBusy(false);
+    setErr(r === 'wrong' ? 'pwchg.err.wrong' : r === 'short' ? 'pwchg.err.short' : r === 'weak' ? 'pwchg.err.weak' : r === 'offline' ? 'pwchg.err.offline' : r === 'locked' ? 'del.pwLocked' : r === 'failed' ? 'e.err.server' : null);
+  };
+  return (
+    <Sheet onClose={() => a.closeSheet()} testID="pwchg-sheet">
+      <Txt v="voiceS">{tr('pwchg.title')}</Txt>
+      <Field label={tr('pwchg.current')} value={cur} onChangeText={setCur} secure={!showCur} testID="pw-current" />
+      <QuietButton label={tr(showCur ? 'pwchg.hideCur' : 'pwchg.showCur')} onPress={() => setShowCur(!showCur)} />
+      <Field label={tr('pwchg.new')} value={next} onChangeText={setNext} secure={!showNew} testID="pw-new" hint={tr('pwchg.hint')} />
+      <QuietButton label={tr(showNew ? 'pwchg.hideNew' : 'pwchg.showNew')} onPress={() => setShowNew(!showNew)} />
+      {err ? <Txt v="label" live testID="pwchg-error">{tr(err)}</Txt> : null}
+      <PrimaryButton label={tr(busy ? 'pwchg.busy' : 'pwchg.go')} busy={busy} disabled={!cur || !next} onPress={() => { void go(); }} />
+      <QuietButton label={tr('pwchg.forgot')} onPress={() => a.openEmail({ mode: 'reset' })} />
+      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
+    </Sheet>
+  );
+}
+
+export function EmChgSheet() {
+  const tr = useT();
+  const a = useActions();
+  const current = useApp((s) => s.session?.email ?? '');
+  const [cur, setCur] = useState('');
+  const [mail, setMail] = useState('');
+  const [code, setCode] = useState('');
+  const [step, setStep] = useState<'form' | 'code'>('form');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<StrKey | null>(null);
+  const send = async () => {
+    setBusy(true); setErr(null);
+    const r = await a.requestEmailChange(cur, mail.trim());
+    setBusy(false);
+    if (r === 'sent') setStep('code');
+    else setErr(r === 'wrong' ? 'emchg.err.pw' : r === 'mail' ? 'emchg.err.mail' : r === 'same' ? 'emchg.err.same' : r === 'offline' ? 'emchg.err.offline' : r === 'locked' ? 'del.pwLocked' : r === 'failed' ? 'e.err.server' : null);
+  };
+  const confirm = async () => {
+    setBusy(true); setErr(null);
+    const r = await a.confirmEmailChange(code);
+    setBusy(false);
+    if (r !== 'ok') setErr(r === 'offline' ? 'emchg.err.offline' : 'emchg.err.code');
+  };
+  return (
+    <Sheet onClose={() => a.closeSheet()} testID="emchg-sheet">
+      <Txt v="voiceS">{tr('emchg.title')}</Txt>
+      {step === 'form' ? (
+        <>
+          <Txt v="caption" tone={2}>{tr('emchg.cur')} {current}</Txt>
+          <Field label={tr('emchg.curPw')} value={cur} onChangeText={setCur} secure testID="em-current" />
+          <Field label={tr('emchg.new')} value={mail} onChangeText={setMail} keyboard="email-address" testID="em-new" hint={tr('emchg.hint')} />
+          {err ? <Txt v="label" live testID="emchg-error">{tr(err)}</Txt> : null}
+          <PrimaryButton label={tr(busy ? 'emchg.sending' : 'emchg.send')} busy={busy} disabled={!cur || !mail} onPress={() => { void send(); }} />
+        </>
+      ) : (
+        <>
+          <Txt v="body" tone={2}>{tr('emchg.sent1')} {mail.trim()}{tr('emchg.sent2')}</Txt>
+          <Field label={tr('emchg.code')} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboard="number-pad" maxLength={6} testID="em-code" />
+          {err ? <Txt v="label" live testID="emchg-error">{tr(err)}</Txt> : null}
+          <PrimaryButton label={tr(busy ? 'emchg.busy' : 'emchg.go')} busy={busy} disabled={code.length !== 6} onPress={() => { void confirm(); }} />
+          <QuietButton label={tr('emchg.fix')} onPress={() => { setStep('form'); setCode(''); setErr(null); }} />
+        </>
+      )}
+      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
+    </Sheet>
+  );
+}
+
+const BIO: Record<'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del', StrKey> = {
+  exp: 'bio.exp', unlock: 'bio.unlock', lockon: 'bio.lockon', lockoff: 'bio.lockoff', del: 'bio.del',
+};
+
+/** The phone's own confirmation did not complete: says what it was for and offers another try. The prompt itself is the OS's. */
+export function BioSheet({ reason }: { reason: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }) {
+  const tr = useT();
+  const a = useActions();
+  const [failed, setFailed] = useState(false);
+  const retry = async () => { setFailed(false); const r = await a.confirmDevice(reason); if (r === 'error') setFailed(true); };
+  return (
+    <Sheet onClose={() => a.closeSheet()} testID="bio-sheet">
+      <Txt v="voiceS">{tr(BIO[reason])}</Txt>
+      <Txt v="body" tone={2}>{tr('bio.prompt')}</Txt>
+      {failed ? <Txt v="label" live testID="bio-failed">{tr('bio.failed')}</Txt> : null}
+      <PrimaryButton label={tr('bio.retry')} onPress={() => { void retry(); }} />
+      <QuietButton label={tr('bio.cancel')} onPress={() => a.closeSheet()} />
+    </Sheet>
+  );
+}
