@@ -1,0 +1,45 @@
+# Engine parameters (named constants)
+
+**Status:** Proposed · 2026-12-17 · **Index:** [`README.md`](README.md)
+
+Every number the contracts depend on, as a named constant with a unit, an owner and where it lives. Tests read the
+constant, never a literal (developer F14). **Fixed** = a ruling or an existing constant; **placeholder** = a value
+to build and test with until the owner or `designer` confirms it (OPEN-09). Retention constants are T5: owner (b)
+at deploy.
+
+| ID | Name | Value | Unit | Status | Lives in | Owner |
+|---|---|---|---|---|---|---|
+| P-01 | `OFFER_MAX_PER_SET` | 2 | offers shown | fixed (DEC-210) | `backend/app/services/offers/params.js` | track 4 |
+| P-02 | `OFFER_MIN_GAP_TRACKS` | 2 | track boundaries between two shown offers | placeholder (spec r18) | same | track 4 |
+| P-03 | `STRAP_WARMUP_S` | 60 | s after connect before `settled` | placeholder (copy "אחרי דקה") | `mobile/KokonadaHealth/src/health/liveHrLimits.ts` | track 5 |
+| P-04 | `STRAP_FRESH_S` | 10 | s since `sampleAt` | placeholder (architect F9) | offers `params.js` | track 4 |
+| P-05 | `HC_FRESH_S` | 120 | s since `sampleAt` | placeholder (architect F9) | offers `params.js` | track 4 |
+| P-06 | `LATE_CHANGE_CUTOFF_S` | 15 | s before the end of the track | placeholder (OPEN-08) | `backend/app/services/set/params.js` | track 3 |
+| P-07 | `STEER_STEP` | 0.08 | song energy (0–1) per press, applied to the rest of the line | placeholder | set `params.js` | track 3 |
+| P-08 | `STEER_MAX_CUM` | 0.24 | max total shift from the planned line, either way | placeholder | set `params.js` | track 3 |
+| P-09 | `OFFER_STEP` | = `STEER_STEP` | an accepted offer moves the line like one press | placeholder | set `params.js` | track 3 |
+| P-10 | `HR_TRIGGER` | CUSUM on bpm vs the set's own rolling median from `settled`: `k = 3 bpm`, `h = 25 bpm·samples`, one-sided each way | — | placeholder (ideas doc) | offers `params.js` | track 4 |
+| P-11 | `PAUSE_END_MIN` | 15 | min paused before the set ends | placeholder (spec "[15]") | `mobile/.../src/app/params.ts` | track 2 |
+| P-12 | `FIT_ASK_RATE_STABLE` | 1/3 | probability "התאים?" is asked once stable; 1 before | fixed (owner 2026-12-16) | set `params.js` | track 3 |
+| P-13 | `FIT_STABLE` | ≥ 6 asked answers, Brier ≤ 0.2 over the last 10 asked | — | placeholder | set `params.js` | track 3 |
+| P-14 | `LEARN_RETENTION_DAYS_ADULT` | 365 | days from the moment (OPEN-01) | fixed value, clock OPEN | `backend/app/config/retention.js` (T5) | seam SM-5, then track 3 |
+| P-15 | `LEARN_RETENTION_DAYS_MINOR` | 90 | days, ages 16–17 | fixed (owner 2026-12-15) | `retention.js` (T5) | seam SM-5, then track 3 |
+| P-16 | `HR_ROW_RETENTION_DAYS` | 30 | days for `MomentRow src:'hr'` | fixed (owner 17.12) | `retention.js` (T5) | seam SM-5, then track 3 |
+| P-17 | `PROVIDER_CONTENT_MAX_DAYS` | 29 | days for `MomentTracks` | existing (`retention.js:8`) | — | — |
+| P-18 | `LEARN_MIN_N` · weights | 3 moments to show a facet · weights `plan 0.5`, `steer 1`, `answer` asked 1 / volunteered 0.5 | — | placeholder | set `params.js` | track 3 |
+| P-19 | `SPLASH_MIN_MS` / `SPLASH_MAX_MS` | 600 / 1500 | ms; shown until the app is ready | fixed (DEC-217) | `mobile/.../src/splash/` | track 2 |
+| P-20 | `HISTORY_DAYS` | 30 | days of Health Connect heart rate | fixed (DEC-212) | `src/health/config.ts`, `mobile/src/health/config.ts` | track 5 |
+| P-21 | `ERASE_TOKEN_TTL_DAYS` | 30 | days | fixed (architect F6) | `backend/app/services/auth/params.js` | track 6 |
+| P-22 | `OFFER_TOKEN_TTL` | `setLenMin + 30` | min | placeholder | auth `params.js` | track 6 |
+| P-23 | `STEPUP_TTL_S` | 300 | s, one action | fixed (spec r12) | auth `params.js` | track 6 |
+| P-24 | `RESET_TOKEN_TTL_S` | 600 | s, single use | fixed (spec 2026-12-10) | auth `params.js` | track 6 |
+| P-25 | codes | 6 digits · 10 min · 5 tries per code · 5 codes/h and 10 wrong/h per (email, purpose) · 30 s resend · step-up 5/h, 10/day per account | — | fixed (spec 2026-12-10, r12) | auth `params.js` | track 6 |
+| P-26 | `EMAIL_UNDO_DAYS` | 7 | days | fixed (spec r20) | auth `params.js` | track 6 |
+| P-27 | `NEW_PHONE_KNOWN_AFTER_H` | 24 | h as the active phone | fixed (spec r12) | auth `params.js` | track 6 |
+| P-28 | `EPOCH_SWEEP_S` | 60 | s, socket epoch re-check fallback | fixed (security F14) | auth `params.js` | track 6 |
+| P-29 | `PENDING_SET_TTL_S` | 900 | s between `set_start` and `set_playing` | placeholder | set `params.js` | track 3 |
+| P-30 | `HR_OFFERS_ENABLED` | `false` | env flag; offers exist only when `"true"` | fixed default OFF (DEC-210; Spotify III.3 from 2027-01-07) | `backend/app/config/features.js` (seam SM-5) | track 4 |
+| P-31 | `EMAIL_ACCOUNTS_ENABLED` | `false` | env flag; email signup and login only when `"true"` | default OFF until a mail provider exists (OPEN-17) | `features.js` (seam SM-5) | track 6 |
+| P-32 | `BIOMETRIC_AUTO_SWAP` | — | not added: #373's switch is not needed once the HR serve path is removed (OPEN-14) | — | — | — |
+
+`HR_OFFERS_ENABLED` is a T8 env var (`architect`) and is listed in `backend/.env.example` by seam SM-5.

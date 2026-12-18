@@ -27,7 +27,11 @@ consequences** — so the locked decisions and future ones are traceable and
 | [0012](0012-learning-compliance.md) | Learning compliance: state-space buckets for all, `mbid:`-only track posteriors | Accepted |
 | [0013](0013-state-model.md) | Affect state model: four layers, taxonomy as an injected port, physiology never writes valence | Accepted |
 | [0014](0014-embedding-v2.md) | Embedding v2: separately-normalised audio/genre blocks, IDF genre bag over the `mbid:` slice, tempo on a circle | Accepted |
-| [0015](0015-withdrawal-erases-learned-personalization.md) | Withdrawing Art. 9 consent erases RewardEvent and PersonalWeights; the per-provider-disconnect exclusion stands unchanged | Accepted |
+| [0015](0015-withdrawal-erases-learned-personalization.md) | Withdrawing Art. 9 consent erases RewardEvent and PersonalWeights; the per-provider-disconnect exclusion stands unchanged | Accepted; superseded in part (learning) by [0019](0019-learning-ledger.md) |
 | [0016](0016-launch-platform.md) | Launch platform: **Android-first**. iOS builds green on CI; the residual blocker is sign+submit+verify, behind an Apple enrolment that does not exist. Launch ~2027, no deadline | Accepted |
 | [0017](0017-design-system-v2.md) | Design system v2: StyleSheet with our own tokens and primitives; token pipeline, isolated v2 layers, never-red | Proposed |
 | [0018](0018-garmin-music-fence.md) | The Garmin music fence: until Garmin permits it in writing, Health API data reaches no store a generation reads (a frozen code constant, closed by default, plus a `VitalSample` read filter); PR-B's display store is written out as its approved-plan text | Accepted |
+| [0019](0019-learning-ledger.md) | Learning ledger: per-moment rows with exact forgetting and never-learned inputs; withdrawal erases only HR-derived rows; reset lives in "מה Kokonada למדה" | Proposed |
+| [0020](0020-moment-split.md) | Moment split: `Moment`, `MomentRow` and `MomentTracks`, each with its own retention (HR rows 30 days, answers until the moment is deleted) | Proposed |
+| [0021](0021-hr-offer-contract.md) | HR offers: the server offers, the phone reports shown, the server counts; at most 2 per set, one gate, lock-screen answer, `HR_OFFERS_ENABLED` default off | Proposed |
+| [0022](0022-android-background-runtime.md) | Android background runtime: `connectedDevice` foreground service, notification channel and actions, WorkManager outbox bound to the consent grant, FLAG_SECURE, BiometricPrompt app lock; Health Connect heart rate only, 30 days | Proposed |
