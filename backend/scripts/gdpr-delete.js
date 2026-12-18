@@ -26,12 +26,17 @@ const Identity        = require('../app/models/Identity');
 const RefreshToken    = require('../app/models/RefreshToken');
 const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
 const ConsentRecord   = require('../app/models/ConsentRecord');
+// Track 6 (SEC-382-3, RA-1): the account's phones, its email-change history and its one-time codes.
+const Device          = require('../app/models/Device');
+const EmailChange     = require('../app/models/EmailChange');
+const AuthCode        = require('../app/models/AuthCode');
 const User            = require('../app/models/User');
 const { connectRedis, getRedis } = require('../app/config/redis');
 const { purgeUserKeys } = require('../app/utils/userRedisPurge');
 const { purgeUserJobs, countUserJobs } = require('../app/queues/userJobPurge');
 const { closeQueues } = require('../app/queues/queue');
 const { revokeHealthConsentForDeletion, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
+const { emailHash: emailHashOf } = require('../app/services/auth/codes');
 
 // An error's class name, or 'Error': never its message (a driver message can quote values).
 const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
@@ -50,6 +55,11 @@ function parseArgs() {
     }
   }
   return { userId, dryRun };
+}
+
+// The one-time codes of an account: by its id, and by the keyed hash of its address (a code that carries no userId).
+function authCodeFilter(userId, email) {
+  return email ? { $or: [{ userId }, { emailHash: emailHashOf(email) }] } : { userId };
 }
 
 function isValidObjectId(id) {
@@ -125,6 +135,9 @@ async function main() {
       const consentCount      = await ConsentRecord.countDocuments({ userId });
       const latestConsent     = await ConsentRecord.latestFor(userId, HEALTH_CONSENT_PURPOSE);
       const userExists        = await User.findById(userId).lean();
+      const deviceCount       = await Device.countDocuments({ userId });
+      const emailChangeCount  = await EmailChange.countDocuments({ userId });
+      const authCodeCount     = await AuthCode.countDocuments(authCodeFilter(userId, userExists?.email));
 
       console.log(`  BiometricLog: ${biometricCount} document(s) would be deleted`);
       console.log(`  HealthSample: ${healthSampleCount} document(s) would be deleted`);
@@ -140,6 +153,9 @@ async function main() {
       console.log(`  RefreshToken: ${refreshCount} document(s) would be deleted`);
       console.log(`  UnclassifiedTrack: ${unclassifiedCount} document(s) would be deleted`);
       console.log(`  ConsentRecord: ${latestConsent?.status === 'granted' ? 'a withdrawal of health-data consent would be recorded first; ' : ''}${consentCount} document(s) would be deleted`);
+      console.log(`  Device: ${deviceCount} document(s) would be deleted`);
+      console.log(`  EmailChange: ${emailChangeCount} document(s) would be deleted`);
+      console.log(`  AuthCode: ${authCodeCount} document(s) would be deleted (by userId and by the account's address)`);
       console.log(`  User: ${userExists ? '1 document would be deleted' : 'not found (nothing to delete)'}`);
       console.log('  Redis: user-scoped ledger/pool/baseline keys would be purged');
       console.log('[DRY RUN] No changes made.');
@@ -235,6 +251,18 @@ async function main() {
       const unclassifiedResult = await UnclassifiedTrack.deleteMany({ userId });
       console.log(`  UnclassifiedTrack: deleted ${unclassifiedResult.deletedCount} document(s)`);
 
+      // RA-1: the address is read BEFORE the User doc goes, so a code that carries no userId yet (a reset or
+      // signup code) is found by the keyed hash of it, as erasure.js does.
+      const accountEmail = (await User.findById(userId).select('email').lean())?.email;
+      const deviceResult = await Device.deleteMany({ userId });
+      console.log(`  Device: deleted ${deviceResult.deletedCount} document(s)`);
+      const emailChangeResult = await EmailChange.deleteMany({ userId });
+      console.log(`  EmailChange: deleted ${emailChangeResult.deletedCount} document(s)`);
+      const authCodeResult = await AuthCode.deleteMany({ userId });
+      const authCodeByEmail = accountEmail ? await AuthCode.deleteMany({ emailHash: emailHashOf(accountEmail) }) : { deletedCount: 0 };
+      const authCodeDeleted = authCodeResult.deletedCount + authCodeByEmail.deletedCount;
+      console.log(`  AuthCode: deleted ${authCodeDeleted} document(s)`);
+
       const consentResult = await ConsentRecord.deleteMany({ userId });
       console.log(`  ConsentRecord: deleted ${consentResult.deletedCount} document(s)`);
 
@@ -266,6 +294,9 @@ async function main() {
           identities:       identityResult.deletedCount,
           refreshTokens:    refreshResult.deletedCount,
           unclassifiedTracks: unclassifiedResult.deletedCount,
+          devices:          deviceResult.deletedCount,
+          emailChanges:     emailChangeResult.deletedCount,
+          authCodes:        authCodeDeleted,
           consentRecords:   consentResult.deletedCount,
           redisKeys,
           user:             user ? 1 : 0,

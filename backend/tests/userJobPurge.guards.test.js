@@ -190,7 +190,9 @@ describe('ADR-0015: no disconnect-side module purges learning jobs', () => {
       .sort();
     expect(importers).toEqual(['services/privacy/consent.js', 'services/privacy/erasure.js']);
     const callers = (name) => sourceFiles(APP).filter((f) => new RegExp(`\\b${name}\\b`).test(stripComments(read(f)))).map(rel).sort();
-    expect(callers('eraseUserChildData')).toEqual(['controllers/authController.js', 'services/privacy/erasure.js', 'services/privacy/orphanSweep.js']);
+    // RA-9: services/auth/squatter.js is the third caller. It erases a never-verified password signup that a provider sign-in or
+    // an email-change undo displaces: a purge of that one pending account, not a disconnect.
+    expect(callers('eraseUserChildData')).toEqual(['controllers/authController.js', 'services/auth/squatter.js', 'services/privacy/erasure.js', 'services/privacy/orphanSweep.js']);
     expect(callers('withdrawConsent')).toEqual(['controllers/consentController.js', 'services/privacy/consent.js']);
   });
 });

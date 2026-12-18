@@ -21,6 +21,10 @@ jest.mock('../app/models/ServeEvent',      () => ({ deleteMany: jest.fn().mockRe
 jest.mock('../app/models/Identity',        () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }) }));
 jest.mock('../app/models/RefreshToken',    () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 2 }) }));
 jest.mock('../app/models/UnclassifiedTrack', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 4 }) }));
+// Track 6 (SEC-382-3): the cascade also erases the account's phones, email changes and codes.
+jest.mock('../app/models/Device',      () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }) }));
+jest.mock('../app/models/EmailChange', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
+jest.mock('../app/models/AuthCode',    () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
 jest.mock('../app/models/ConsentRecord',   () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 3 }) }));
 jest.mock('../app/utils/userRedisPurge',   () => ({ purgeUserKeys: jest.fn().mockResolvedValue(3) }));
 // J1 (BE-074): the account's learning jobs in the job queue. Mocked like the Redis purge above; the
@@ -34,6 +38,19 @@ const mockDisconnectSockets = jest.fn();
 jest.mock('../app/sockets/index', () => ({
   getIo: jest.fn(() => ({ in: jest.fn(() => ({ disconnectSockets: mockDisconnectSockets })) })),
 }));
+// Track 6 (H-47, D-14): the deletion receipt, a stateful fake: created pending, marked done after the erasure.
+jest.mock('../app/models/DeletionReceipt', () => {
+  const rows = [];
+  return {
+    __rows: rows,
+    create: jest.fn(async (doc) => { rows.push({ ...doc }); return doc; }),
+    updateOne: jest.fn(async (filter, update) => {
+      const row = rows.find((r) => r.receiptHash === filter.receiptHash);
+      if (row) Object.assign(row, update.$set);
+      return { matchedCount: row ? 1 : 0 };
+    }),
+  };
+});
 jest.mock('../app/utils/tokenDenylist',    () => ({ revoke: jest.fn().mockResolvedValue(undefined) }));
 jest.mock('../app/utils/jwt', () => ({
   signToken: jest.fn(), // the cookie setter and clearer are both gone (BE-009)
@@ -88,6 +105,9 @@ describe('deleteAccount (GDPR hard-delete)', () => {
     expect(Identity.deleteMany).toHaveBeenCalledWith({ userId });
     expect(RefreshToken.deleteMany).toHaveBeenCalledWith({ userId });
     expect(UnclassifiedTrack.deleteMany).toHaveBeenCalledWith({ userId });
+    expect(require('../app/models/Device').deleteMany).toHaveBeenCalledWith({ userId });
+    expect(require('../app/models/EmailChange').deleteMany).toHaveBeenCalledWith({ userId });
+    expect(require('../app/models/AuthCode').deleteMany).toHaveBeenCalledWith({ userId });
     expect(User.deleteOne).toHaveBeenCalledWith({ _id: userId });
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringMatching(/permanently deleted/i),

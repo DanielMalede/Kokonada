@@ -1,6 +1,8 @@
 const { verifyToken } = require('../utils/jwt');
 const { isRevoked, revoke } = require('../utils/tokenDenylist');
 const User = require('../models/User');
+const { verifyTyped } = require('../services/auth/typedTokens');
+const { epochHolds } = require('../services/auth/epoch');
 
 // Accepts `Authorization: Bearer` ONLY (BE-009). The HTTP-only session cookie used to be
 // read here first, and outranked the header when both were present — which meant an ambient
@@ -11,9 +13,20 @@ const User = require('../models/User');
 // RA-1 (#320): only a token that does not verify, and the explicit verdicts below, answer 401. Any
 // other failure (a transient MongoDB error on the user lookup, a denylist write) goes to next(err) and
 // becomes a 5xx: the mobile client ends a session on a 401 to a just-rotated token, never on a 5xx.
+// The request user never carries an encrypted token blob. One projection, shared with
+// middleware/requireToken.js (seam SM-4), so the token routes cannot drift from this one.
+const USER_PROJECTION = (
+  '-spotifyToken -youtubeMusicToken -wearableToken'
+);
+
 class TokenRejected extends Error {}
 function verified(token) {
   try { return verifyToken(token); } catch { throw new TokenRejected(); }
+}
+// R-29 (BE-124): the Bearer path takes an access token and nothing else. A connect, oauth_state, reset, stepup,
+// offer or erase token is refused here, whatever key or claim it carries.
+function verifiedAccess(token) {
+  try { return verifyTyped(token, ['access']).claims; } catch { throw new TokenRejected(); }
 }
 
 module.exports = async function authMiddleware(req, res, next) {
@@ -53,7 +66,7 @@ module.exports = async function authMiddleware(req, res, next) {
       // can send neither header nor body and genuinely needs it.
       const header = req.headers.authorization;
       const token = header?.startsWith('Bearer ') ? header.slice(7) : null;
-      if (token) payload = verified(token);
+      if (token) payload = verifiedAccess(token);
     }
 
     if (!payload) {
@@ -66,12 +79,16 @@ module.exports = async function authMiddleware(req, res, next) {
     }
 
     // Exclude encrypted token blobs from the request user object
-    const user = await User.findById(payload.userId).select(
-      '-spotifyToken -youtubeMusicToken -wearableToken'
-    );
+    const user = await User.findById(payload.userId).select(USER_PROJECTION);
 
     if (!user || user.deletedAt) {
       return res.status(401).json({ error: 'User not found or deactivated' });
+    }
+
+    // An access token from before the account's last "sign out everywhere" (D-10 authEpoch). The connect token
+    // is single-use and 120 s, minted by an access route, so it carries no epoch of its own.
+    if (!singleUse && !epochHolds(payload, user)) {
+      return res.status(401).json({ error: 'Session revoked', code: 'SESSION_REVOKED' });
     }
 
     // Burn the single-use connect token so it can't be replayed from logs/history. (audit F1)
@@ -81,7 +98,8 @@ module.exports = async function authMiddleware(req, res, next) {
     }
 
     req.user = user;
-    req.auth = { jti: payload.jti, exp: payload.exp }; // enables logout revocation
+    // jti/exp enable logout revocation; did is the installation (Device.installationId) or null.
+    req.auth = { jti: payload.jti, exp: payload.exp, did: singleUse ? null : (payload.did ?? null) };
   } catch (err) {
     if (err instanceof TokenRejected) return res.status(401).json({ error: 'Invalid or expired token' });
     return next(err);
@@ -89,3 +107,5 @@ module.exports = async function authMiddleware(req, res, next) {
   // Outside the try: a throw in a later handler is that handler's, never an auth answer.
   return next();
 };
+
+module.exports.USER_PROJECTION = USER_PROJECTION;
