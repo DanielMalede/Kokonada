@@ -8,6 +8,8 @@
 // `{name}` is a value inserted at runtime. Legal copy (consent, withdrawal, notices) changes only with the owner's
 // class (c) approval.
 
+import { ACCOUNT_STRINGS } from './strings.account';
+
 export type Str = { he: string; en: string; enStatus?: 'pending' | 'drafted' | 'open' };
 
 export const STRINGS = {
@@ -631,6 +633,8 @@ export const STRINGS = {
   'bgi.yes': { he: 'גם כשהמסך כבוי', en: 'Also with the screen off' },
   'bgi.toastYes': { he: 'ההצעות ימשיכו גם כשהמסך כבוי.', en: 'Offers will continue with the screen off too.' },
   'bgi.toastNo': { he: 'ההצעות יחכו עד שחוזרים לאפליקציה.', en: 'Offers will wait until you return to the app.' },
+  // ── lane B: sign-in, account and privacy (strings.account.ts) ──
+  ...ACCOUNT_STRINGS,
 } satisfies Record<string, Str>;
 
 export type StrKey = keyof typeof STRINGS;

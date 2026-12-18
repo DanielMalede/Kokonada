@@ -27,6 +27,8 @@ import { BgIntroSheet, NtfAskSheet, NtfSysSheet } from '../../pages/P9/v3/NotifS
 import { HcEntryScreen } from '../../pages/P1/v3/HcEntryScreen';
 import { TrackFullSheet, UpNextSheet } from '../../pages/P3/v3/PlayingSheets';
 import type { Screen } from '../../state/v3/appStore';
+import { accountScreen } from './accountRoutes';
+import { AccountSheets } from './AccountSheets';
 
 const TABBED: Screen[] = ['session', 'playing', 'archive', 'body'];
 
@@ -86,7 +88,7 @@ function Current({ screen }: { screen: Screen }) {
     case 'music': return <MusicScreen />;
     case 'notif': return <NotifScreen />;
     case 'hcentry': return <HcEntryScreen />;
-    default: return <SessionScreen />;
+    default: return accountScreen(screen) ?? <SessionScreen />;
   }
 }
 
@@ -133,6 +135,7 @@ export function PebbleRoot() {
       {screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
       {screen === 'session' && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
       <DeviceSheets />
+      <AccountSheets />
       <ToastView />
     </View>
   );

@@ -21,6 +21,8 @@ import { defaultPrefs, type Decision, type DeviceServices, type HcAvailability, 
 import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { applyConsumed, endAgainChoice } from './planDraft';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
+import { createAccountSlice, type AccountSlice } from './accountSlice';
+import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './accountPort';
 
 export type AppServices = {
   set: SetClient;
@@ -37,11 +39,22 @@ export type AppServices = {
   /** The existing grant flow (src/health/consentApi.ts, H-23, owner (c)); resolves to the new grantId or null. */
   grantConsent?: () => Promise<string | null>;
   now?: () => Date;
+  // ── lane B: sign-in, account and privacy (accountPort.ts). All optional: a store built without them has no account.
+  account?: AccountPort;
+  device?: DevicePort;
+  appLock?: AppLockPort;
+  outbox?: OutboxPort;
+  /** The device id the outbox items carry (H-25). */
+  deviceId?: () => string;
+  /** EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts): email sign-up and sign-in. */
+  emailAccounts?: boolean;
 };
 
 export type Screen =
   | 'splash' | 'onb' | 'session' | 'genesis' | 'playing' | 'archive' | 'you' | 'learned' | 'consent' | 'about'
-  | 'connect' | 'receipt' | 'music' | 'body' | 'hcentry' | 'notif';
+  | 'connect' | 'receipt' | 'music' | 'body' | 'hcentry' | 'notif'
+  // lane B
+  | 'signin' | 'email' | 'age' | 'blocked' | 'vault' | 'lock' | 'applock' | 'doc' | 'delpend' | 'remote' | 'termsno';
 /** What the notification question was asked for: the screen-off offers, or one of the notification switches. */
 export type NtfAfter = 'none' | 'bg' | 'remind' | 'req' | 'ready';
 export type Sheet =
@@ -50,7 +63,13 @@ export type Sheet =
   | { kind: 'spotify' } | { kind: 'nopremium' } | { kind: 'spnotlisted' } | { kind: 'spreconn' } | { kind: 'spotoff' }
   | { kind: 'trackfull' } | { kind: 'pmoment'; clientId: string }
   | { kind: 'blepick' } | { kind: 'bleloc' } | { kind: 'hcdisc' } | { kind: 'os' }
-  | { kind: 'ntfask'; after: NtfAfter } | { kind: 'ntfsys'; after: NtfAfter } | { kind: 'bgintro' };
+  | { kind: 'ntfask'; after: NtfAfter } | { kind: 'ntfsys'; after: NtfAfter } | { kind: 'bgintro' }
+  // lane B
+  | { kind: 'logout' } | { kind: 'del' } | { kind: 'wdheldel' } | { kind: 'share'; momentId: string } | { kind: 'photodeny'; momentId: string }
+  | { kind: 'exp' } | { kind: 'expauth'; then: 'export' | 'delete' } | { kind: 'expired' } | { kind: 'stepup'; back: Sheet | null }
+  | { kind: 'pwchg' } | { kind: 'emchg' } | { kind: 'nomail' } | { kind: 'notme' } | { kind: 'notme2' } | { kind: 'lost' }
+  | { kind: 'remotewd' } | { kind: 'rights' } | { kind: 'support' } | { kind: 'bio'; for: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }
+  | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport'; sentence: string };
 export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: number };
 export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null };
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };
@@ -81,7 +100,7 @@ export type PulseView = { state: 'idle' | 'loading' | 'ready' | 'error'; data: P
 export type ReceiptView = { momentId: string | null; back: 'playing' | 'archive'; state: 'idle' | 'loading' | 'ready' | 'gone' | 'error' };
 export type LearnedView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; facets: LearnedFacet[]; resetAt: string | null };
 
-export type AppState = {
+type CoreState = {
   ready: boolean;
   lang: Lang;
   screen: Screen;
@@ -201,6 +220,8 @@ export type AppState = {
 };
 export type SpotifyDisconnectOutcome = 'done' | 'queued' | 'failed';
 
+export type AppState = CoreState & AccountSlice;
+
 export type AppStore = StoreApi<AppState>;
 
 const BUILD_FAILURE: Record<string, BuildFailure> = {
@@ -212,6 +233,7 @@ const BUILD_FAILURE: Record<string, BuildFailure> = {
 const PARENT: Partial<Record<Screen, Screen>> = {
   learned: 'you', consent: 'you', about: 'you', you: 'session', archive: 'session', playing: 'session',
   connect: 'session', music: 'you', notif: 'you', body: 'session', receipt: 'archive',
+  vault: 'you', doc: 'you', lock: 'you', signin: 'age', email: 'signin',
 };
 const initialDevice = (): DeviceView => ({
   loaded: false, spotify: 'unknown', spotifyRecent: false, spotifyFlow: 'idle', hcAvailability: 'unknown', hcGrant: 'unknown',
@@ -333,6 +355,7 @@ export function createAppStore(svc: AppServices): AppStore {
       offerAnswered: (e) => dispatch({ type: 'offer_answered', offerId: e.offerId, accept: e.accept }),
       bodyState: (e) => setS({ bodyState: get().grantId ? e.bodyState : null }),
       consentWithdrawn: () => { dispatch({ type: 'consent_withdrawn' }); setS({ grantId: null, bodyState: null, pulse: { state: 'idle', data: null } }); },
+      authRevoked: (e) => get().endedRemotely(e.reason),
     });
 
     const setDevice = (patch: Partial<DeviceView>) => setS((st) => ({ device: { ...st.device, ...patch } }));
@@ -454,7 +477,7 @@ export function createAppStore(svc: AppServices): AppStore {
       onbNext() {
         const s = get();
         if (s.onbStep < 2) setS({ onbStep: s.onbStep + 1 });
-        else setS({ screen: 'session', sheet: null });
+        else setS({ screen: svc.account && !get().session ? 'age' : 'session', sheet: null });
       },
 
       tapPlate(t) { setS((s) => ({ taps: addTap(s.taps, t) })); },
@@ -1019,6 +1042,20 @@ export function createAppStore(svc: AppServices): AppStore {
         setS((st) => ({ pendingMoments: st.pendingMoments.filter((m) => m.clientId !== clientId), sheet: null }));
         toast('pm.done');
       },
+      // ── lane B: sign-in, account and privacy (accountSlice.ts) ──
+      ...createAccountSlice({
+        svc, set: setS, get, toast, reachable, now,
+        wipeLocal: async () => {
+          clearPause();
+          dispatch({ type: 'reset' });
+          setS({
+            taps: [], boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, bodyState: null, tracks: [],
+            lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentDetail: null, pendingMoments: [], pendingDeletes: [],
+            withdrawPending: null, learned: { state: 'idle', facets: [], resetAt: null },
+          });
+          await svc.player.stop();
+        },
+      }),
     };
   });
   return store;

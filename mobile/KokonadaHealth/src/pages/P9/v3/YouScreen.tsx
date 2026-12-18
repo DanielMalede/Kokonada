@@ -35,7 +35,8 @@ export function YouScreen() {
       <Row title={tr('you.connect')} onPress={() => a.go('connect')} />
       <Row title={tr('you.music')} onPress={() => a.go('music')} />
       <Row title={tr('you.notif')} onPress={() => a.go('notif')} />
-      <Row title={tr(grantId ? 'you.withdraw' : 'you.vault')} onPress={() => a.go('consent')} />
+      <Row title={tr(grantId ? 'you.withdraw' : 'you.vault')} onPress={() => a.go('vault')} />
+      <Row title={tr('about.title')} onPress={() => a.go('about')} />
       <Txt v="label" tone={2}>{tr('you.lang')}</Txt>
       <View style={{ flexDirection: 'row', gap: space.s8 }}>
         {(['he', 'en'] as const).map((l) => (

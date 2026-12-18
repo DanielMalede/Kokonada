@@ -32,7 +32,9 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // MarkChip, MomentMark and Skeleton; 344: own:bp-t2-screens-state listed the v3 app's 51 uncalled pins under MB-410,
 // lab-only until the cutover mounts PebbleApp; 368: own:bp-t2-screens-state's device layer listed 24 more under MB-416: the device
 // adapters and defaultPrefs and PulseClient, and the src/native facades' 20 calls, until the app mounts them or track 5 wires the native module).
-const DEAD_LIST_CEILING = 368;
+// 362 (lane B alone): own:bp-t2-screens-state lane B listed the account screens and ports, 18 uncalled pins under MB-416, lab-only for the same reason).
+// 386 when both track 2 lanes are merged (344 + 24 device layer + 18 account screens).
+const DEAD_LIST_CEILING = 386;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;

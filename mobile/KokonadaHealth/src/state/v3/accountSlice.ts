@@ -1,0 +1,646 @@
+// The account part of the v3 app store (lane B of track 2): the age check, sign-in (Google is the tester path,
+// email accounts sit behind EMAIL_ACCOUNTS_ENABLED), sign-out, deletion, export, step-up, password and email
+// changes, and the remote end of a session. Everything account-related goes through the AccountPort
+// (accountPort.ts); the slice never touches src/auth/ or the network itself.
+//
+// Rules it keeps: the birth date is never stored (only whether the person is 16-17); the signup password lives in
+// memory only (signupSecret.ts); a sensitive action on a phone that signed in less than 24 h ago needs the emailed
+// code first (spec r12, H-43/H-44); with a screen lock the phone confirms with it, without one the person types the
+// password or goes through Google; a deletion queued offline is confirmed with the screen lock and never queued from
+// a new phone (spec r11, r12).
+import { createAgeGate } from '../../auth/ageGate';
+import { t, type StrKey } from '../../i18n/v3/t';
+import { newId } from '../../app/ids';
+import { moodAnchorOf } from './pebbleFace';
+import type { AuthRevokedReason, Lang } from '../../net/wire';
+import { clearSignupSecret, holdSignupSecret, peekSignupSecret } from './signupSecret';
+import type {
+  AccountKind, AccountPort, AccountSession, DeviceResult, GoogleFailKind, PortFail, PortResult, Proof, PurposeOfCode, StepUpAction,
+} from './accountPort';
+import type { AppServices, AppState, Screen, Sheet, Toast } from './appStore';
+
+/** Where sign-in leads. TODO(lane A): the prototype goes to `connect` first; it is not built in this lane. */
+const AFTER_SIGN_IN: Screen = 'session';
+
+export type EmailMode = 'signup' | 'login' | 'reset';
+export type EmailEntry = { mode: EmailMode; step: 'form' | 'code'; lockEmail: string | null; relog: boolean };
+export type EmailResult = { ok: true } | { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
+export type GoogleResult = 'ok' | 'terms' | 'cancelled' | GoogleFailKind;
+export type RemoteKind = 'deleted' | 'signed_out' | 'other_phone';
+export type DeleteOutcome =
+  | 'done' | 'sent' | 'queued' | 'failed' | 'wrong_password' | 'locked' | 'reauth_needed' | 'needs_connection' | 'no_lock_offline'
+  | 'stepup' | 'cancelled';
+export type ExportOutcome = 'ready' | 'failed' | 'offline' | 'stepup' | 'reauth_needed' | 'cancelled' | 'wrong_password' | 'locked';
+export type PasswordOutcome = 'ok' | 'wrong' | 'short' | 'weak' | 'offline' | 'stepup' | 'locked' | 'failed';
+export type EmailChangeOutcome = 'sent' | 'wrong' | 'mail' | 'same' | 'offline' | 'stepup' | 'google' | 'locked' | 'failed';
+export type ConfirmEmailOutcome = 'ok' | 'wrong' | 'offline' | 'failed';
+export type StepUpView = {
+  action: StepUpAction;
+  sent: boolean;
+  sendErr: 'offline' | 'server' | 'limited' | null;
+  err: { key: StrKey; vars?: Record<string, string | number> } | null;
+  busy: boolean;
+};
+/** `sent`: the server accepted the deletion (H-47) and has not finished; `queued`: waiting in the outbox for a connection. */
+export type DeletionView = { phase: 'idle' | 'busy' | 'failed' | 'queued' | 'sent'; receipt: string | null; since: string | null; tries: number; check: 'idle' | 'checking' | 'unknown' };
+const IDLE_DELETION: DeletionView = { phase: 'idle', receipt: null, since: null, tries: 0, check: 'idle' };
+export type ExportView = { phase: 'idle' | 'busy' | 'ready' | 'failed'; handle: string | null; sizeLabel: string | null };
+export type WdHeld = { at: string; model: string; deleteAt: string };
+export type RemoteView = { kind: RemoteKind } | null;
+export type DocId = 'privacy' | 'terms' | 'licenses' | 'a11y' | 'what';
+export type DocView = { id: DocId; back: Screen };
+export type AgeBand = 'blocked' | 'minor' | 'adult' | 'invalid';
+
+export type AccountState = {
+  emailAccounts: boolean;
+  session: AccountSession | null;
+  /** 16-17 (never the date itself). */
+  minor: boolean;
+  emailEntry: EmailEntry;
+  remote: RemoteView;
+  /** The kind of account that was signed out remotely (the session is gone by then). */
+  remoteAccountKind: AccountKind | null;
+  stepUp: StepUpView | null;
+  /** One-use token of a verified step-up (typ:'stepup'), in memory only. */
+  stepUpToken: string | null;
+  deletion: DeletionView;
+  exportView: ExportView;
+  /** Whether the phone has a screen lock to confirm with: null until asked. */
+  deviceLock: 'ok' | 'none' | null;
+  wdHeld: WdHeld | null;
+  /** The document the reader shows and where it goes back to. */
+  doc: DocView;
+};
+
+export type AccountActions = {
+  /** The years the age pickers offer (min..max, the trusted year last). */
+  ageBounds(): { min: number; max: number };
+  /** Judges a birth month and year without moving anywhere or keeping them. */
+  ageBand(month: number, year: number): AgeBand;
+  /** Whether this phone signed in less than 24 h ago (the store's clock). */
+  isNewPhone(): boolean;
+  openDoc(id: DocId): void;
+  /** Drops what an email flow holds in memory (the signup password, the reset token). */
+  emailForget(): void;
+  checkAge(month: number, year: number, consented: boolean): 'ok' | 'blocked' | 'invalid' | 'consent';
+  signInGoogle(termsAccepted: boolean): Promise<GoogleResult>;
+  emailGo(mode: 'signup' | 'login', termsAccepted: boolean): 'ok' | 'terms' | 'disabled';
+  openEmail(entry: Partial<EmailEntry>): void;
+  emailBack(): void;
+  emailSignup(email: string, password: string): Promise<EmailResult>;
+  emailVerify(email: string, code: string): Promise<EmailResult>;
+  emailResend(email: string, purpose: PurposeOfCode): Promise<EmailResult>;
+  emailLogin(email: string, password: string): Promise<EmailResult>;
+  resetRequest(email: string): Promise<EmailResult>;
+  resetVerify(email: string, code: string): Promise<EmailResult>;
+  resetConfirm(newPassword: string): Promise<EmailResult>;
+  signOut(): Promise<void>;
+  refreshDeviceLock(): Promise<void>;
+  deleteAccount(opts?: { password?: string; reauth?: boolean }): Promise<DeleteOutcome>;
+  cancelDeletion(): Promise<'ok' | 'unavailable'>;
+  checkDeletion(): Promise<void>;
+  retryDeletion(): Promise<DeleteOutcome>;
+  exportAll(opts?: { password?: string; reauth?: boolean }): Promise<ExportOutcome>;
+  saveExport(): Promise<DeviceResult>;
+  shareExport(): Promise<DeviceResult>;
+  requestStepUp(action: StepUpAction, back: Sheet | null, resume: () => Promise<unknown>): void;
+  sendStepUpCode(): Promise<void>;
+  verifyStepUp(code: string): Promise<EmailResult>;
+  cancelStepUp(): void;
+  changePassword(current: string, next: string): Promise<PasswordOutcome>;
+  requestEmailChange(current: string, newEmail: string): Promise<EmailChangeOutcome>;
+  confirmEmailChange(code: string): Promise<ConfirmEmailOutcome>;
+  notMe(): Promise<'ok' | 'failed'>;
+  endedRemotely(reason: AuthRevokedReason): void;
+  leaveRemote(): void;
+  setWdHeld(v: WdHeld | null): void;
+  keepHeldData(): void;
+  deleteHeldNow(): Promise<'ok' | 'failed' | 'unavailable'>;
+  /** The sign-in expired: back to the age check with the moments kept (the phone is not wiped). */
+  relogin(): void;
+  /** The phone's own confirmation (screen lock / fingerprint), with the reason's words. */
+  confirmDevice(reason: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del'): Promise<'ok' | 'cancel' | 'error'>;
+  /** Saves or shares the moment's card. A refused photo permission opens the photodeny dialog. */
+  shareMoment(momentId: string, how: 'save' | 'share', opts: { word: boolean; date: boolean }): Promise<DeviceResult>;
+  reportSentence(kind: 'offensive' | 'untrue' | 'other', sentence: string): Promise<'sent' | 'unavailable' | 'failed'>;
+  openPhoneSettings(): Promise<void>;
+  termsDecline(): void;
+  termsAccept(): void;
+  writeSupport(kind: 'mail' | 'abuse' | 'rights'): Promise<boolean>;
+  copySupport(what: 'address' | 'details'): Promise<void>;
+};
+
+export type AccountSlice = AccountState & AccountActions;
+
+type Ctx = {
+  svc: AppServices;
+  set: (partial: Partial<AppState> | ((s: AppState) => Partial<AppState>)) => void;
+  get: () => AppState;
+  toast: (key: StrKey, vars?: Toast['vars']) => void;
+  reachable: () => boolean;
+  now: () => Date;
+  /** Stops the player and clears everything account-bound that the phone holds. */
+  wipeLocal: () => Promise<void>;
+};
+
+const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
+const OFFLINE: EmailResult = { ok: false, code: 'NETWORK' };
+const fail = (r: PortFail): EmailResult => ({ ok: false, code: r.code, retryAfterSec: r.retryAfterSec, triesLeft: r.triesLeft });
+const gate = createAgeGate();
+const gate18 = createAgeGate({ thresholdYears: 18 });
+
+export function isNewPhone(s: AccountSession | null, nowMs: number): boolean {
+  return !!s?.newPhoneUntil && Date.parse(s.newPhoneUntil) > nowMs;
+}
+
+export function createAccountSlice(c: Ctx): AccountSlice {
+  const { svc, set, get, toast, reachable, now } = c;
+  const port = (): AccountPort | null => svc.account ?? null;
+  let resume: (() => Promise<unknown>) | null = null;
+  let resetToken: string | null = null;
+  const newPhone = () => isNewPhone(get().session, now().getTime());
+  const lang = (): Lang => get().lang;
+
+  const startSession = (s: AccountSession) => set({ session: s });
+
+  const signedInTo = (s: AccountSession, toastKey: StrKey) => {
+    startSession(s);
+    set({ screen: AFTER_SIGN_IN, sheet: null });
+    toast(toastKey);
+  };
+
+  /** The one proof a sensitive action carries, or the reason it cannot go on yet. */
+  const proofFor = async (
+    action: 'export' | 'delete', back: Sheet, opts: { password?: string; reauth?: boolean }, again: () => Promise<unknown>,
+  ): Promise<{ proof: Proof } | { stop: 'needs_connection' | 'stepup' | 'cancelled' | 'failed' | 'no_lock_offline' | 'reauth_needed' }> => {
+    const sess = get().session;
+    if (newPhone()) {
+      const tok = get().stepUpToken;
+      if (tok) return { proof: { stepUpToken: tok } };
+      if (!reachable()) return { stop: 'needs_connection' };
+      get().requestStepUp(action, back, again);
+      return { stop: 'stepup' };
+    }
+    const lock = svc.appLock ? await svc.appLock.canAuthenticate() : 'unsupported';
+    set({ deviceLock: lock === 'ok' ? 'ok' : 'none' });
+    if (lock === 'ok' && svc.appLock) {
+      const r = await svc.appLock.authenticate({ title: t(action === 'delete' ? 'bio.del' : 'bio.exp', lang()), cancel: t('bio.cancel', lang()) });
+      return r === 'ok' ? { proof: {} } : { stop: r === 'cancel' ? 'cancelled' : 'failed' };
+    }
+    if (!reachable()) return { stop: 'no_lock_offline' };
+    if (sess?.kind === 'google') return opts.reauth ? { proof: { google: true } } : { stop: 'reauth_needed' };
+    return opts.password ? { proof: { password: opts.password } } : { stop: 'reauth_needed' };
+  };
+
+  const wrongOrLocked = (code: string) => (code === 'WRONG_PASSWORD' ? 'wrong_password' : 'locked');
+
+  const deletedOnServer = async () => {
+    set({ session: null, deletion: IDLE_DELETION, stepUpToken: null });
+    await c.wipeLocal();
+    set({ screen: 'age', sheet: null });
+    toast('del.done');
+  };
+
+  const slice: AccountSlice = {
+    emailAccounts: !!svc.emailAccounts,
+    session: svc.account?.session() ?? null,
+    minor: false,
+    emailEntry: { mode: 'login', step: 'form', lockEmail: null, relog: false },
+    remote: null,
+    remoteAccountKind: null,
+    stepUp: null,
+    stepUpToken: null,
+    deletion: IDLE_DELETION,
+    exportView: { phase: 'idle', handle: null, sizeLabel: null },
+    deviceLock: null,
+    wdHeld: null,
+    doc: { id: 'privacy', back: 'you' },
+
+    ageBounds() { return gate.yearBounds(gate.trustedToday(now())); },
+    ageBand(month, year) {
+      const today = gate.trustedToday(now());
+      const birth = { month, year };
+      if (gate.checkBirth(birth, today) !== 'ok') return 'invalid';
+      if (!gate.passes(birth, today)) return 'blocked';
+      return gate18.passes(birth, today) ? 'adult' : 'minor';
+    },
+    openDoc(id) {
+      const cur = get().screen;
+      set({ doc: { id, back: cur === 'doc' ? get().doc.back : cur }, screen: 'doc', sheet: null });
+    },
+    emailForget() { clearSignupSecret(); resetToken = null; },
+
+    checkAge(month, year, consented) {
+      const today = gate.trustedToday(now());
+      const birth = { month, year };
+      if (gate.checkBirth(birth, today) !== 'ok') return 'invalid';
+      if (!consented) return 'consent';
+      // The date is judged here and dropped: only "16-17" is kept (the age contract).
+      const band = get().ageBand(month, year);
+      set({ minor: band === 'minor', screen: band === 'blocked' ? 'blocked' : 'signin', sheet: null });
+      return band === 'blocked' ? 'blocked' : 'ok';
+    },
+
+    async signInGoogle(termsAccepted) {
+      if (!termsAccepted) return 'terms';
+      const p = port();
+      if (!p) return 'unknown';
+      if (!reachable()) return 'network';
+      const r = await p.signInGoogle(lang());
+      if (r.type === 'cancelled') return 'cancelled';
+      if (r.type === 'failed') return r.kind;
+      signedInTo(r.session, 'toast.googleIn');
+      return 'ok';
+    },
+
+    emailGo(mode, termsAccepted) {
+      if (!get().emailAccounts) return 'disabled';
+      if (!termsAccepted) return 'terms';
+      get().openEmail({ mode });
+      return 'ok';
+    },
+
+    isNewPhone() { return newPhone(); },
+
+    openEmail(entry) {
+      set({ emailEntry: { mode: 'login', step: 'form', lockEmail: null, relog: false, ...entry }, screen: 'email', sheet: null });
+    },
+
+    emailBack() {
+      clearSignupSecret();
+      resetToken = null;
+      set({ screen: 'signin' });
+    },
+
+    async emailSignup(email, password) {
+      const p = port();
+      if (!p) return fail(NOT_BUILT);
+      if (!reachable()) return OFFLINE;
+      const r = await p.signup(email, password, lang());
+      if (!r.ok) { clearSignupSecret(); return fail(r); }
+      holdSignupSecret(password); // memory only; cleared on verify, on back and on unmount (BE-494)
+      return { ok: true };
+    },
+
+    async emailVerify(email, code) {
+      const p = port();
+      if (!p) return fail(NOT_BUILT);
+      if (!reachable()) return OFFLINE;
+      const password = peekSignupSecret();
+      if (password === null) return { ok: false, code: 'CODE_STALE' };
+      const r = await p.verify(email, code, password);
+      if (!r.ok) return fail(r);
+      clearSignupSecret();
+      signedInTo(r.data, get().emailEntry.mode === 'signup' ? 'e.toast.created' : 'e.toast.verified');
+      return { ok: true };
+    },
+
+    async emailResend(email, purpose) {
+      const p = port();
+      if (!p) return fail(NOT_BUILT);
+      if (!reachable()) return OFFLINE;
+      const r = await p.resendCode(email, purpose);
+      if (!r.ok) return fail(r);
+      toast('e.toast.resent');
+      return { ok: true };
+    },
+
+    async emailLogin(email, password) {
+      const p = port();
+      if (!p) return fail(NOT_BUILT);
+      if (!reachable()) return OFFLINE;
+      const r = await p.login(email, password);
+      if (!r.ok) {
+        // A correct password on an unverified account: the code step needs it (H-31), held in memory only.
+        if (r.code === 'UNVERIFIED') holdSignupSecret(password);
+        return fail(r);
+      }
+      signedInTo(r.data, 'e.toast.signedIn');
+      return { ok: true };
+    },
+
+    async resetRequest(email) {
+      const p = port();
+      if (!p) return fail(NOT_BUILT);
+      if (!reachable()) return OFFLINE;
+      const r = await p.resetRequest(email);
+      return r.ok ? { ok: true } : fail(r);
+    },
+
+    async resetVerify(email, code) {
+      const p = port();
+      if (!p) return fail(NOT_BUILT);
+      if (!reachable()) return OFFLINE;
+      const r = await p.resetVerify(email, code);
+      if (!r.ok) return fail(r);
+      resetToken = r.data.resetToken;
+      return { ok: true };
+    },
+
+    async resetConfirm(newPassword) {
+      const p = port();
+      if (!p) return fail(NOT_BUILT);
+      if (!reachable()) return OFFLINE;
+      if (!resetToken) return { ok: false, code: 'CODE_STALE' };
+      const r = await p.resetConfirm(resetToken, newPassword);
+      if (!r.ok) return fail(r);
+      // Every device is signed out, this one too (H-37): the person signs in again with the new password.
+      resetToken = null;
+      set({ session: null });
+      toast('e.toast.pwSaved');
+      return { ok: true };
+    },
+
+    async signOut() {
+      clearSignupSecret();
+      await port()?.signOut();
+      set({ session: null, remote: null, sheet: null });
+      await c.wipeLocal();
+      set({ screen: 'age', sheet: null });
+      toast('logout.done');
+    },
+
+    async refreshDeviceLock() {
+      const lock = svc.appLock ? await svc.appLock.canAuthenticate() : 'unsupported';
+      set({ deviceLock: lock === 'ok' ? 'ok' : 'none' });
+    },
+
+    async deleteAccount(opts = {}) {
+      const p = port();
+      const sess = get().session;
+      if (!p || !sess) return 'failed';
+      const again = () => get().deleteAccount(opts);
+      if (!reachable()) {
+        if (newPhone()) return 'needs_connection';
+        const lock = svc.appLock ? await svc.appLock.canAuthenticate() : 'unsupported';
+        if (lock !== 'ok' || !svc.appLock) return 'no_lock_offline';
+        const ok = await svc.appLock.authenticate({ title: t('bio.del', lang()), cancel: t('bio.cancel', lang()) });
+        if (ok !== 'ok') return ok === 'cancel' ? 'cancelled' : 'failed';
+        const q = svc.outbox
+          ? await svc.outbox.enqueue({ kind: 'account_delete', id: newId(), accountId: sess.id, clientAt: now().toISOString(), deviceId: svc.deviceId?.() ?? '' })
+          : { queued: false as const };
+        if (!q.queued) { set({ deletion: { ...IDLE_DELETION, phase: 'failed' } }); return 'failed'; }
+        set({ deletion: { ...IDLE_DELETION, phase: 'queued', since: now().toISOString() }, screen: 'delpend', sheet: null });
+        return 'queued';
+      }
+      const got = await proofFor('delete', { kind: 'del' }, opts, again);
+      if ('stop' in got) return got.stop;
+      set({ deletion: { ...IDLE_DELETION, phase: 'busy' } });
+      const r = await p.deleteAccount(got.proof);
+      set({ stepUpToken: null });
+      if (r.ok) {
+        // 202 with a receipt: the server finishes on its own. Ask once; if it is not done the phone waits on delpend.
+        const done = await p.deletionStatus(r.data.receipt);
+        if (done.ok && done.data.state === 'done') { await deletedOnServer(); return 'done'; }
+        set({ deletion: { ...IDLE_DELETION, phase: 'sent', receipt: r.data.receipt, since: now().toISOString() }, screen: 'delpend', sheet: null });
+        return 'sent';
+      }
+      set({ deletion: IDLE_DELETION });
+      if (r.code === 'WRONG_PASSWORD' || r.code === 'RATE_LIMITED') return wrongOrLocked(r.code);
+      if (r.code === 'STEPUP_REQUIRED') { get().requestStepUp('delete', { kind: 'del' }, again); return 'stepup'; }
+      set({ deletion: { ...IDLE_DELETION, phase: 'failed' } });
+      return 'failed';
+    },
+
+    async cancelDeletion() {
+      if (!svc.outbox?.cancel) return 'unavailable';
+      await svc.outbox.cancel('account_delete');
+      set({ deletion: IDLE_DELETION, screen: 'vault' });
+      return 'ok';
+    },
+
+    async checkDeletion() {
+      // Without signing in: the receipt is the proof (H-48). A deletion queued offline has no receipt until the
+      // outbox has sent it, and then nothing here can tell whether it arrived: "we could not confirm".
+      const p = port();
+      const receipt = get().deletion.receipt;
+      if (!p || !receipt || !reachable()) { set((s) => ({ deletion: { ...s.deletion, check: 'unknown' } })); return; }
+      set((s) => ({ deletion: { ...s.deletion, check: 'checking' } }));
+      const r = await p.deletionStatus(receipt);
+      if (r.ok && r.data.state === 'done') { await deletedOnServer(); return; }
+      set((s) => ({ deletion: { ...s.deletion, check: r.ok ? 'idle' : 'unknown' } }));
+    },
+
+    async retryDeletion() { return get().deleteAccount(); },
+
+    async exportAll(opts = {}) {
+      const p = port();
+      if (!p) return 'failed';
+      if (!reachable()) { set({ exportView: { phase: 'idle', handle: null, sizeLabel: null } }); return 'offline'; }
+      const got = await proofFor('export', { kind: 'exp' }, opts, () => get().exportAll(opts));
+      if ('stop' in got) return got.stop === 'needs_connection' || got.stop === 'no_lock_offline' ? 'offline' : got.stop === 'failed' ? 'failed' : got.stop;
+      set({ exportView: { phase: 'busy', handle: null, sizeLabel: null } });
+      const r = await p.exportData(got.proof);
+      set({ stepUpToken: null });
+      if (r.ok) { set({ exportView: { phase: 'ready', handle: r.data.handle, sizeLabel: r.data.sizeLabel }, sheet: { kind: 'exp' } }); return 'ready'; }
+      if (r.code === 'WRONG_PASSWORD' || r.code === 'RATE_LIMITED') { set({ exportView: { phase: 'idle', handle: null, sizeLabel: null } }); return wrongOrLocked(r.code) as ExportOutcome; }
+      set({ exportView: { phase: 'failed', handle: null, sizeLabel: null } });
+      return 'failed';
+    },
+
+    async saveExport() {
+      const h = get().exportView.handle;
+      return h && svc.device ? svc.device.saveExport(h) : 'unsupported';
+    },
+    async shareExport() {
+      const h = get().exportView.handle;
+      return h && svc.device ? svc.device.shareExport(h) : 'unsupported';
+    },
+
+    requestStepUp(action, back, again) {
+      resume = again;
+      set({ sheet: { kind: 'stepup', back }, stepUp: { action, sent: false, sendErr: null, err: null, busy: false } });
+      void get().sendStepUpCode();
+    },
+
+    async sendStepUpCode() {
+      const su = get().stepUp;
+      const p = port();
+      if (!su || !p) return;
+      if (!reachable()) { set({ stepUp: { ...su, sendErr: get().online ? 'server' : 'offline' } }); return; }
+      const r = await p.stepUpCode(su.action);
+      const cur = get().stepUp;
+      if (!cur) return;
+      if (r.ok) { set({ stepUp: { ...cur, sent: true, sendErr: null, err: null } }); return; }
+      set({ stepUp: { ...cur, sendErr: r.code === 'NETWORK' ? 'offline' : r.code === 'SENDS_LIMITED' ? 'limited' : 'server' } });
+    },
+
+    async verifyStepUp(code) {
+      const su = get().stepUp;
+      const p = port();
+      if (!su || !p) return { ok: false, code: 'CODE_STALE' };
+      if (!reachable()) { set({ stepUp: { ...su, sendErr: 'offline' } }); return OFFLINE; }
+      set({ stepUp: { ...su, busy: true } });
+      const r = await p.stepUpVerify(su.action, code);
+      if (!r.ok) {
+        const err: StepUpView['err'] =
+          r.code === 'CODE_WRONG' ? { key: 'su.err.wrong', vars: { n: r.triesLeft ?? 0 } }
+            : r.code === 'CODE_LOCKED' ? { key: 'su.err.locked' }
+              : r.code === 'CODE_EXPIRED' || r.code === 'CODE_STALE' ? { key: 'su.err.expired' }
+                : r.code === 'SENDS_LIMITED' ? { key: 'su.err.sends' } : { key: 'su.err.blocked' };
+        set({ stepUp: { ...su, busy: false, err } });
+        return fail(r);
+      }
+      const back = (get().sheet?.kind === 'stepup' ? (get().sheet as Extract<Sheet, { kind: 'stepup' }>).back : null);
+      set({ stepUpToken: r.data.stepUpToken, stepUp: null, sheet: back });
+      const again = resume;
+      resume = null;
+      if (again) await again();
+      return { ok: true };
+    },
+
+    cancelStepUp() {
+      const sh = get().sheet;
+      resume = null;
+      set({ stepUp: null, stepUpToken: null, sheet: sh?.kind === 'stepup' ? sh.back : null });
+    },
+
+    async changePassword(current, next) {
+      const p = port();
+      if (!p) return 'failed';
+      if (next.length < 10) return 'short';
+      if (!reachable()) return 'offline';
+      if (newPhone() && !get().stepUpToken) {
+        get().requestStepUp('password', { kind: 'pwchg' }, () => get().changePassword(current, next));
+        return 'stepup';
+      }
+      const r = await p.changePassword(current, next, { stepUpToken: get().stepUpToken ?? undefined });
+      set({ stepUpToken: null });
+      if (r.ok) { startSession(r.data); set({ sheet: null }); toast('pwchg.done'); return 'ok'; }
+      if (r.code === 'WRONG_PASSWORD') return 'wrong';
+      if (r.code === 'WEAK_PASSWORD') return 'weak';
+      if (r.code === 'RATE_LIMITED') return 'locked';
+      if (r.code === 'NETWORK') return 'offline';
+      return 'failed';
+    },
+
+    async requestEmailChange(current, newEmail) {
+      const p = port();
+      if (!p) return 'failed';
+      if (get().session?.kind === 'google') return 'google';
+      if (!reachable()) return 'offline';
+      if (newEmail.trim().toLowerCase() === get().session?.email.toLowerCase()) return 'same';
+      if (newPhone() && !get().stepUpToken) {
+        get().requestStepUp('email', { kind: 'emchg' }, () => get().requestEmailChange(current, newEmail));
+        return 'stepup';
+      }
+      const r = await p.requestEmailChange(current, newEmail, { stepUpToken: get().stepUpToken ?? undefined });
+      set({ stepUpToken: null });
+      if (r.ok) return 'sent';
+      if (r.code === 'WRONG_PASSWORD') return 'wrong';
+      if (r.code === 'INVALID_EMAIL') return 'mail';
+      if (r.code === 'SAME_EMAIL') return 'same';
+      if (r.code === 'GOOGLE_ACCOUNT') return 'google';
+      if (r.code === 'RATE_LIMITED') return 'locked';
+      if (r.code === 'NETWORK') return 'offline';
+      return 'failed';
+    },
+
+    async confirmEmailChange(code) {
+      const p = port();
+      if (!p) return 'failed';
+      if (!reachable()) return 'offline';
+      const r = await p.confirmEmailChange(code);
+      if (r.ok) { startSession(r.data); set({ sheet: null }); toast('emchg.done'); return 'ok'; }
+      return r.code === 'CODE_WRONG' ? 'wrong' : r.code === 'NETWORK' ? 'offline' : 'failed';
+    },
+
+    async notMe() {
+      const p = port();
+      const sess = get().session;
+      if (!p || !sess || !reachable()) { toast('notme.failed'); return 'failed'; }
+      const r = await p.revokeOthers('not_me');
+      if (!r.ok) { toast('notme.failed'); return 'failed'; }
+      startSession(r.data);
+      if (sess.kind === 'email') {
+        // The server has sent the reset code already (H-42 not_me).
+        get().openEmail({ mode: 'reset', step: 'code', lockEmail: sess.email });
+        return 'ok';
+      }
+      set({ sheet: null });
+      toast('notme.done');
+      return 'ok';
+    },
+
+    endedRemotely(reason) {
+      const kind: RemoteKind = reason === 'other_phone' ? 'other_phone' : reason === 'account_deleted' ? 'deleted' : 'signed_out';
+      clearSignupSecret();
+      set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
+      void c.wipeLocal();
+    },
+
+    leaveRemote() { set({ remote: null, screen: 'age', sheet: null }); },
+
+    setWdHeld(v) { set({ wdHeld: v }); },
+    keepHeldData() { set({ wdHeld: null }); },
+    async deleteHeldNow() {
+      const p = port();
+      if (!p?.deleteHeldHealthData) return 'unavailable';
+      if (!reachable()) return 'failed';
+      const r: PortResult<Record<string, never>> = await p.deleteHeldHealthData();
+      if (!r.ok) return 'failed';
+      set({ wdHeld: null, sheet: null });
+      toast('wdheldel.done');
+      return 'ok';
+    },
+
+    relogin() {
+      set({ session: null, sheet: null, screen: 'age' });
+      toast('expired.note');
+    },
+
+    async confirmDevice(reason) {
+      if (!svc.appLock) return 'error';
+      const r = await svc.appLock.authenticate({ title: t(`bio.${reason}` as StrKey, lang()), cancel: t('bio.cancel', lang()) });
+      if (r === 'ok') {
+        const ph = get().set.phase;
+        set({ sheet: null, ...(reason === 'unlock' ? { screen: (ph === 'playing' || ph === 'ended' ? 'playing' : 'session') as Screen } : {}) });
+      }
+      return r;
+    },
+
+    async shareMoment(momentId, how, opts) {
+      const d = svc.device;
+      if (!d) return 'unsupported';
+      const m = get().moments.items.find((x) => x.momentId === momentId);
+      const word = opts.word && m?.taps.length ? t(`mood.${moodAnchorOf(m.taps)}` as StrKey, lang()) : null;
+      const card = { momentId, word, date: opts.date ? m?.createdAt ?? null : null };
+      const r = how === 'save' ? await d.saveCard(card) : await d.shareCard(card);
+      if (r === 'denied') set({ sheet: { kind: 'photodeny', momentId } });
+      else if (r === 'ok' && how === 'save') { set({ sheet: null }); toast('share.saved'); }
+      return r;
+    },
+
+    async reportSentence(kind, sentence) {
+      const p = port();
+      if (!p?.reportSentence) return 'unavailable';
+      if (!reachable()) return 'failed';
+      const r = await p.reportSentence(kind, sentence);
+      if (!r.ok) return 'failed';
+      set({ sheet: null });
+      toast('aireport.sent');
+      return 'sent';
+    },
+
+    async openPhoneSettings() { await svc.device?.openSettings(); },
+
+    termsDecline() { set({ sheet: null, screen: 'termsno' }); },
+    termsAccept() { set({ sheet: null }); },
+
+    async writeSupport(kind) {
+      const addr = t('support.address', lang());
+      const subject = t(kind === 'abuse' ? 'support.subjectAbuse' : kind === 'rights' ? 'rights.subject' : 'support.subject', lang());
+      // The owner's address is not set yet (a bracketed placeholder): it is never handed to a mail app.
+      const sent = !addr.startsWith('[') && svc.device ? await svc.device.openMail(addr, subject, svc.device.supportDetails()) : false;
+      if (!sent) set({ sheet: { kind: 'nomail' } });
+      return sent;
+    },
+
+    async copySupport(what) {
+      if (!svc.device) return;
+      const ok = await svc.device.copy(what === 'address' ? t('support.address', lang()) : svc.device.supportDetails());
+      if (ok) toast('nomail.copied');
+    },
+  };
+  return slice;
+}

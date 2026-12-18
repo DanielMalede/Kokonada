@@ -100,6 +100,8 @@ describe('v3 root', () => {
     await press(r.root, 'חזרה');
     expect(h.s().screen).toBe('you');
     await press(r.root, 'ביטול ההסכמה לנתוני בריאות');
+    expect(h.s().screen).toBe('vault'); // the account screen, where the consent state is shown
+    await press(r.root, 'ביטול ההסכמה');
     expect(h.s().screen).toBe('consent');
     await press(r.root, 'חזרה');
     await press(r.root, 'English');
