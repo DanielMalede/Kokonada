@@ -58,4 +58,28 @@ class AppLockPolicyTest {
     assertFalse(AppLockPolicy.deviceLockRemoved(wasSecure = true, nowSecure = true))
     assertFalse(AppLockPolicy.deviceLockRemoved(wasSecure = null, nowSecure = false))
   }
+
+  // RA-10: the phone's lock removed while the process was dead (or before the first resume) must still be seen.
+  // The last-known state is persisted, so a cold start compares with it.
+  private class Memory { var value: Boolean? = null }
+
+  @Test fun deviceLockRemoved_isSeenOnAColdStart_throughTheStoredState() {
+    val m = Memory()
+    val first = DeviceLockWatch({ m.value }, { m.value = it })
+    assertFalse(first.observe(nowSecure = true)) // first ever resume: nothing to compare with
+    // the process dies; the user removes the screen lock; a new process starts
+    val cold = DeviceLockWatch({ m.value }, { m.value = it })
+    assertTrue(cold.observe(nowSecure = false))
+    assertFalse(cold.observe(nowSecure = false)) // reported once
+  }
+
+  @Test fun deviceLockStillThere_onAColdStart_isQuiet() {
+    val m = Memory().also { it.value = true }
+    assertFalse(DeviceLockWatch({ m.value }, { m.value = it }).observe(nowSecure = true))
+  }
+
+  @Test fun neverSeenSecure_neverReportsRemoved() {
+    val m = Memory()
+    assertFalse(DeviceLockWatch({ m.value }, { m.value = it }).observe(nowSecure = false))
+  }
 }

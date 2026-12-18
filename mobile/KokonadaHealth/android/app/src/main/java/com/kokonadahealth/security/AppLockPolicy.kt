@@ -38,3 +38,17 @@ object AppLockPolicy {
   /** The phone's screen lock was removed since we last looked: Kokonada lock turns off (N-04 event). */
   fun deviceLockRemoved(wasSecure: Boolean?, nowSecure: Boolean): Boolean = wasSecure == true && !nowSecure
 }
+
+/**
+ * The device-lock watch with its last-known state kept across process deaths (RA-10): a lock removed while the
+ * process was dead is seen on the first resume of the next one, not lost with an in-memory field. [load] and
+ * [save] are SharedPreferences on the phone.
+ */
+class DeviceLockWatch(private val load: () -> Boolean?, private val save: (Boolean) -> Unit) {
+  /** True when the phone's lock was removed since the last observation (this process's or an earlier one's). */
+  fun observe(nowSecure: Boolean): Boolean {
+    val removed = AppLockPolicy.deviceLockRemoved(load(), nowSecure)
+    save(nowSecure)
+    return removed
+  }
+}

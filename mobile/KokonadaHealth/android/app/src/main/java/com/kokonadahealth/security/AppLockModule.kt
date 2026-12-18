@@ -27,7 +27,12 @@ import com.kokonadahealth.background.NativeEvents
  */
 class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx), LifecycleEventListener {
   private var pending: Promise? = null
-  private var lastSecure: Boolean? = null
+  // RA-10: kept in SharedPreferences, so a lock removed while the process was dead is seen at the first resume.
+  private val prefs by lazy { ctx.getSharedPreferences("kokonada.applock", android.content.Context.MODE_PRIVATE) }
+  private val watch = DeviceLockWatch(
+    load = { if (prefs.contains(KEY_SECURE)) prefs.getBoolean(KEY_SECURE, false) else null },
+    save = { prefs.edit().putBoolean(KEY_SECURE, it).apply() },
+  )
 
   private val results = object : BaseActivityEventListener() {
     override fun onActivityResult(activity: Activity, requestCode: Int, resultCode: Int, data: Intent?) {
@@ -99,11 +104,9 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
   @ReactMethod fun removeListeners(@Suppress("UNUSED_PARAMETER") count: Double) {}
 
   override fun onHostResume() {
-    val now = deviceSecure()
-    if (AppLockPolicy.deviceLockRemoved(lastSecure, now)) NativeEvents.emit("deviceLockRemoved", emptyMap())
-    lastSecure = now
+    if (watch.observe(deviceSecure())) NativeEvents.emit("deviceLockRemoved", emptyMap())
   }
-  override fun onHostPause() { lastSecure = deviceSecure() }
+  override fun onHostPause() { watch.observe(deviceSecure()) }
   override fun onHostDestroy() {}
 
   override fun invalidate() {
@@ -116,5 +119,6 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
   companion object {
     const val NAME = "KokonadaAppLock"
     private const val REQ_KEYGUARD = 0x4b4c
+    private const val KEY_SECURE = "deviceSecure"
   }
 }
