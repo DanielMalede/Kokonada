@@ -55,7 +55,7 @@ describe('P8 archive', () => {
     await press(r.root, 'מחיקת הרגע');
     expect(texts(r.root)).toContain('אי אפשר לשחזר את הרגע.');
     expect(byTestId(r.root, 'erasure-action')).toHaveLength(2);
-    expect(button(r.root, 'גם לשכוח מה ש־Kokonada למדה מהרגע הזה').props.accessibilityState).toMatchObject({ checked: true });
+    expect(button(r.root, 'גם לשכוח מה ש-Kokonada למדה מהרגע הזה').props.accessibilityState).toMatchObject({ checked: true });
     await press(r.root, 'למחוק');
     await flush();
     expect(h.srv.moments).toHaveLength(0);
@@ -72,7 +72,7 @@ describe('P8 archive', () => {
     await act(() => byTestId(r.root, 'moment-row')[0].props.onPress());
     await flush();
     await press(r.root, 'מחיקת הרגע');
-    await press(r.root, 'גם לשכוח מה ש־Kokonada למדה מהרגע הזה');
+    await press(r.root, 'גם לשכוח מה ש-Kokonada למדה מהרגע הזה');
     await press(r.root, 'למחוק');
     await flush();
     expect(h.srv.log.some((l) => /\?forget=false/.test(l.event))).toBe(true);

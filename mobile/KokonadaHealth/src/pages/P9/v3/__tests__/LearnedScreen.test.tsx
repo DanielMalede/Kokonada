@@ -25,7 +25,7 @@ describe('P9 learned', () => {
     const r = await h.mount(<LearnedScreen />);
     await flush();
     expect(byTestId(r.root, 'learned-forget')).toHaveLength(2);
-    expect(texts(r.root)).toContain('מ־3 סטים');
+    expect(texts(r.root)).toContain('מ-3 סטים');
     await act(() => byTestId(r.root, 'learned-forget')[0].props.onPress());
     await flush();
     expect(byTestId(r.root, 'learned-forget')).toHaveLength(1);
@@ -38,7 +38,7 @@ describe('P9 learned', () => {
     const r = await h.mount(<LearnedScreen />);
     await flush();
     await press(r.root, 'לאפס את כל מה שנלמד');
-    expect(texts(r.root)).toContain('לאפס את כל מה ש־Kokonada למדה?');
+    expect(texts(r.root)).toContain('לאפס את כל מה ש-Kokonada למדה?');
     expect(byTestId(r.root, 'erasure-action')).toHaveLength(2);
     await press(r.root, 'לאפס');
     await flush();
