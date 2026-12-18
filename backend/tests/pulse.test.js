@@ -13,8 +13,9 @@ jest.mock('../app/services/body/restingDisplay', () => ({ restingHrDisplay: jest
 const { restingHrDisplay } = require('../app/services/body/restingDisplay');
 const ctrl = require('../app/controllers/pulseController');
 
-// These pins are the wire 3 answer; the answer for a client below wire 3 is pinned in pulse.legacyWire.test.js.
-const WIRE3 = { 'x-wire': '3' };
+// The two new blocks are pinned here; the legacy keys the same answer carries, empty, are pinned in
+// pulse.legacyWire.test.js (RA-1, RA-21).
+const newBlocks = ({ body, restingHr }) => ({ body, restingHr });
 
 function buildRes() {
   return { statusCode: 200, body: null, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
@@ -27,12 +28,12 @@ beforeEach(() => {
 });
 
 describe('GET /api/pulse/state — the body block and the resting tile (H-26)', () => {
-  it('answers exactly { body, restingHr } for the caller', async () => {
+  it('answers the body block and the resting tile for the caller', async () => {
     const res = buildRes();
-    await ctrl.getPulseState({ user: { _id: 'u1' }, query: {}, headers: WIRE3 }, res, jest.fn());
+    await ctrl.getPulseState({ user: { _id: 'u1' }, query: {} }, res, jest.fn());
     expect(mockBodyNow).toHaveBeenCalledWith('u1');
     expect(restingHrDisplay).toHaveBeenCalledWith('u1');
-    expect(res.body).toEqual({
+    expect(newBlocks(res.body)).toEqual({
       body: { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: '2026-12-17T10:00:00.000Z' },
       restingHr: { bpm: 54, source: 'garmin_connect', at: '2026-12-16T06:00:00.000Z' },
     });
@@ -42,8 +43,9 @@ describe('GET /api/pulse/state — the body block and the resting tile (H-26)', 
     mockBodyNow.mockResolvedValue({ v: 3, bodyState: 'brisk', estimate: true, source: 'ble_strap', sampleAt: null, bpm: 131, stateId: 'acute-stress', domain: 'stress', confidence: 0.9 });
     restingHrDisplay.mockResolvedValue({ bpm: 54, source: 'garmin_connect', at: null, hrv: 40, sleepStages: { deep: 90 } });
     const res = buildRes();
-    await ctrl.getPulseState({ user: { _id: 'u1' }, query: {}, headers: WIRE3 }, res, jest.fn());
-    const blob = JSON.stringify(res.body);
+    await ctrl.getPulseState({ user: { _id: 'u1' }, query: {} }, res, jest.fn());
+    const { body, restingHr } = res.body;
+    const blob = JSON.stringify({ body, restingHr });
     for (const forbidden of ['bpm":131', 'stateId', 'domain', 'confidence', 'hrv', 'sleep', 'acute-stress', 'stateVector', 'vitals', 'affect', 'morning']) {
       expect(blob).not.toContain(forbidden);
     }
@@ -53,16 +55,16 @@ describe('GET /api/pulse/state — the body block and the resting tile (H-26)', 
     mockBodyNow.mockResolvedValue({ v: 3, bodyState: null, estimate: true, source: null, sampleAt: null });
     restingHrDisplay.mockResolvedValue(null);
     const res = buildRes();
-    await ctrl.getPulseState({ user: { _id: 'u1' }, query: {}, headers: WIRE3 }, res, jest.fn());
+    await ctrl.getPulseState({ user: { _id: 'u1' }, query: {} }, res, jest.fn());
     expect(res.statusCode).toBe(200);
-    expect(res.body).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null });
+    expect(newBlocks(res.body)).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null });
   });
 
   it('a reader failure goes to the error handler, never a half answer', async () => {
     mockBodyNow.mockRejectedValue(new Error('boom'));
     const res = buildRes();
     const next = jest.fn();
-    await ctrl.getPulseState({ user: { _id: 'u1' }, query: {}, headers: WIRE3 }, res, next);
+    await ctrl.getPulseState({ user: { _id: 'u1' }, query: {} }, res, next);
     expect(next).toHaveBeenCalledWith(expect.any(Error));
     expect(res.body).toBeNull();
   });

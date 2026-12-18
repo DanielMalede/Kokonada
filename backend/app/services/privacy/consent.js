@@ -328,6 +328,8 @@ async function withdrawBoundGrant(userId, purpose, { grantId, clientAt, deviceId
   const target = await ConsentRecord.findOne({ _id: grantId, userId, purpose, status: 'granted' }).read('primary').exec();
   if (!target) return { notFound: true };
 
+  // RA-20: a grant counts as having raced in only if it was created after this read.
+  const readAt = new Date();
   const { status, latest } = await getConsentState(userId, purpose);
   const newer = status.granted && latest && String(latest._id) !== String(target._id) ? latest : null;
 
@@ -358,8 +360,12 @@ async function withdrawBoundGrant(userId, purpose, { grantId, clientAt, deviceId
   // is marked superseded (it then never decides the current state) and the older-grant path below runs.
   let racedIn = null;
   if (!newer && record && !record.supersededTarget && record.createdAt) {
+    // RA-20: it was created after the state was read (`readAt`), not before it, and no withdrawal row names it: a
+    // grant the user has withdrawn since is not a grant that raced in.
+    const withdrawn = await ConsentRecord.distinct('withdrawsGrantId', { userId, purpose, withdrawsGrantId: { $ne: null } }).read('primary').exec();
     racedIn = await ConsentRecord.findOne({
-      userId, purpose, status: 'granted', _id: { $ne: target._id }, createdAt: { $gt: target.createdAt, $lte: record.createdAt },
+      userId, purpose, status: 'granted', _id: { $nin: [target._id, ...withdrawn] },
+      createdAt: { $gte: readAt, $lte: record.createdAt },
     }).sort({ createdAt: -1, _id: -1 }).read('primary').exec();
     if (racedIn) {
       await ConsentRecord.updateOne({ _id: record._id }, { $set: { supersededTarget: true } });

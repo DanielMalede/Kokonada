@@ -3,8 +3,9 @@
 // RA-1 (resilience audit of #380 at 2720e83): H-26 answered { body, restingHr } to every client. The shipped
 // mobile client (pulseApi.ts parsePulseState) treats a body without stateVector, vitals and sleep.lastNight as
 // MALFORMED, so the Pulse screen would have gone blank for every client built before the new parser (track 2).
-// A client below wire 3 therefore also gets the legacy keys, EMPTY: no inference (R-07), no sleep, no Garmin
-// reading (R-16), no affect, no morning. A client that declares wire 3 gets exactly { body, restingHr }.
+// Every client therefore also gets the legacy keys, EMPTY: no inference (R-07), no sleep, no Garmin reading
+// (R-16), no affect, no morning. RA-21: there is no wire header; the superset is served unconditionally and the
+// legacy keys go one release after the new client parser has shipped (BE-451, the contracts README rule).
 
 const mockBodyNow = jest.fn();
 jest.mock('../app/services/offers', () => ({ getOfferEngine: () => ({ bodyNow: (...a) => mockBodyNow(...a) }) }));
@@ -42,7 +43,7 @@ beforeEach(() => {
   restingHrDisplay.mockResolvedValue({ bpm: 55, source: 'health_connect', at: '2026-12-17T08:00:00.000Z' });
 });
 
-describe('H-26 for a client below wire 3 (RA-1)', () => {
+describe('H-26 carries the legacy keys, empty, next to the new blocks (RA-1)', () => {
   it.each([
     ['no wire header (every shipped client)', {}],
     ['wire 2', { 'x-wire': '2' }],
@@ -77,10 +78,21 @@ describe('H-26 for a client below wire 3 (RA-1)', () => {
   });
 });
 
-describe('H-26 for a client that declares wire 3 (RA-1)', () => {
-  it('answers exactly { body, restingHr }', async () => {
-    const body = await ask({ 'x-wire': '3' });
-    expect(Object.keys(body).sort()).toEqual(['body', 'restingHr']);
-    expect(shippedParserAccepts(body)).toBeNull(); // the old parser cannot read it: that is why the old clients get the superset
+describe('H-26 answers the one superset to every client (RA-21)', () => {
+  // RA-21: serving a different shape by an `X-Wire` header meant a client that sent it (or a proxy that added it)
+  // got an answer the shipped parser reads as malformed, and nothing else needed the header. The superset is
+  // additive, so it is served unconditionally, and the header is not read at all.
+  it('a request declaring wire 3 gets the same answer as one declaring nothing', async () => {
+    const plain = await ask({});
+    const wire3 = await ask({ 'x-wire': '3' });
+    expect(wire3).toEqual(plain);
+    expect(shippedParserAccepts(wire3)).not.toBeNull();
+    expect(wire3.body).toEqual({ bodyState: 'steady', estimate: true, source: 'ble_strap', sampleAt: '2026-12-17T10:00:00.000Z' });
+    expect(wire3.restingHr).toEqual({ bpm: 55, source: 'health_connect', at: '2026-12-17T08:00:00.000Z' });
+  });
+
+  it('no request header changes the answer', async () => {
+    const plain = await ask({});
+    for (const headers of [{ 'x-wire': '99' }, { 'x-wire': '1' }, { 'X-Wire': '3' }]) expect(await ask(headers)).toEqual(plain);
   });
 });

@@ -97,7 +97,7 @@ describe('SEC-380-5: every resting read is audited, without its value', () => {
     await read(u);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith(u, purpose, { count: 1 });
-    expect(JSON.stringify(spy.mock.calls)).not.toContain('57');
+    expect(spy.mock.calls).toEqual([[u, purpose, { count: 1 }]]); // the exact arguments: no value rides along (RA-25: a stringified id could hold "57")
     await read(uid()); // nothing on file is still a read
     expect(spy).toHaveBeenCalledTimes(2);
   });

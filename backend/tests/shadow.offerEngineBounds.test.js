@@ -1,7 +1,8 @@
 'use strict';
 
 // RA-7, RA-8 and RA-10 (resilience audit of #380 at 2720e83).
-// RA-7: a replayed or backward `toIndex` expired a shown offer (and declined its direction) and moved the track back.
+// RA-7: a replayed `toIndex` (the current track again) expired a shown offer (and declined its direction). RA-17: a
+//   backward `toIndex` is the S-05 `cause: previous` boundary and IS applied (see shadow.offerBoundaryPrevious).
 // RA-8: the idle eviction's boundary: a user with live samples is never evicted; exactly LOCAL_IDLE_EVICT_S idle
 //   is kept; one millisecond past it is evicted.
 // RA-10: a failed publish (Redis down) left this instance's own held vitals, and on erasure the user's offer keys,
@@ -37,7 +38,7 @@ function world({ bus } = {}) {
   return { engine, store, rows, sample, start, advance: (ms) => { clock += ms; } };
 }
 
-test('RA-7: a replayed or backward boundary neither expires a shown offer nor moves the track back', async () => {
+test('RA-7: a replayed boundary (the current track again) neither expires a shown offer nor declines its direction', async () => {
   const w = world();
   await w.start();
   for (let i = 0; i < HR_TRIGGER.minSamples; i += 1) await w.sample(70);
@@ -49,8 +50,9 @@ test('RA-7: a replayed or backward boundary neither expires a shown offer nor mo
   expect(st.pending?.offerId).toBe('o1');
   expect(st.declinedDirs).not.toContain('livelier');
   expect(w.rows.filter((r) => r.kind === 'offer_unanswered')).toEqual([]);
+  expect(st.trackIndex).toBe(0);
   await w.engine.onBoundary({ userId: U, setId: SET, toIndex: 2 });
-  await w.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 }); // backward
+  await w.engine.onBoundary({ userId: U, setId: SET, toIndex: 2 }); // the same index again
   st = await w.store.get(U, SET);
   expect(st.trackIndex).toBe(2);
 });

@@ -224,8 +224,12 @@ function createOfferEngine({
     const loc = localOf(k);
     // RA-13: a sample not newer than the held one (a replay, a reordered frame) is dropped: it must neither
     // replace the held sample nor step the trigger a second time.
+    // RA-18: that guard must not let one wrong stamp freeze the held sample, so a sample stamped past its source's
+    // freshness window, or one whose stamp cannot be read, is dropped first and never held.
+    const at = Date.parse(sampleAt);
+    if (!Number.isFinite(at) || at - now() > FRESH_S_BY_SOURCE[source] * 1000) return;
     const prevAt = Date.parse(loc.sample?.sampleAt);
-    if (Number.isFinite(prevAt) && !(Date.parse(sampleAt) > prevAt)) return;
+    if (Number.isFinite(prevAt) && !(at > prevAt)) return;
     const sample = { source, bpm, sampleAt, settled: settled === true };
     loc.sample = sample;
     loc.seenAt = now();
@@ -270,9 +274,10 @@ function createOfferEngine({
     if (!Number.isInteger(toIndex) || toIndex < 0) return;
     const out = await store.update(String(userId), setId, (st) => {
       if (!st || st.userId !== String(userId)) return { state: undefined, result: null };
-      // RA-7: a boundary moves the set forward only. A replay or a backward index (a reordered or repeated
-      // frame) must neither expire a shown offer, block its direction, nor move the track back.
-      if (toIndex <= st.trackIndex) return { state: undefined, result: null };
+      // RA-7: a replay of the current index (a repeated frame) must neither expire a shown offer nor block its
+      // direction. RA-17: any OTHER index is a boundary, a backward one too: S-05's `cause: previous` moves the
+      // track back and expires a shown offer like a forward one.
+      if (toIndex === st.trackIndex) return { state: undefined, result: null };
       const next = { ...st, trackIndex: toIndex, pending: null };
       const p = st.pending;
       if (!p) return { state: next, result: null };
@@ -492,13 +497,18 @@ function createOfferEngine({
   // scope 'older': a queued withdrawal of a grant a newer grant already replaced (OPEN-07) — the sockets are told
   // (the phone drops that grant's rows from the screen) but the live set, which runs under the newer grant, stays.
   // scope 'erase': the account is being erased (SEC-380-2) — every offer key of the user goes, nobody is told.
-  const handled = new Set(); // message ids this instance already applied (RA-10: it applies its own before it publishes)
+  // message ids this instance already applied (RA-10: it applies its own before it publishes), with the time it did.
+  // RA-23: an id is forgotten by AGE, never by count: a count cap let a burst of other withdrawals push an id out
+  // while its echo was still in flight, and the echo was then applied a second time.
+  const HANDLED_TTL_MS = 10 * 60 * 1000;
+  const handled = new Map();
   async function onConsentMessage({ userId, grantId, at, scope, mid }) {
     if (!userId) return;
     if (mid) {
+      const t = now();
+      for (const [id, at] of handled) { if (t - at > HANDLED_TTL_MS) handled.delete(id); else break; } // oldest first
       if (handled.has(mid)) return;
-      handled.add(mid);
-      if (handled.size > 256) handled.delete(handled.values().next().value);
+      handled.set(mid, t);
     }
     const k = String(userId);
     if (scope !== 'older') {
@@ -524,8 +534,12 @@ function createOfferEngine({
       userId: String(userId), grantId: grantId ? String(grantId) : null, at, scope: SCOPES.includes(scope) ? scope : 'current',
       mid: crypto.randomUUID(),
     };
-    await onConsentMessage(msg);
-    return bus.publish(CONSENT_CHANNEL, msg);
+    // RA-19: a local half that throws (the store timing out) must not keep the OTHER instances from hearing the
+    // withdrawal: the publish always runs, and the local error is rethrown after it.
+    let localErr;
+    try { await onConsentMessage(msg); } catch (err) { localErr = err; }
+    await bus.publish(CONSENT_CHANNEL, msg);
+    if (localErr) throw localErr;
   }
 
   /** Account erasure: every instance drops the user's held state and the user's offer keys go (SEC-380-2). */

@@ -177,3 +177,29 @@ current), RA-6 and RA-11 (`bodyNow` degrades on a store error, honours a withdra
 publishes), RA-13 (a sample not newer than the held one is dropped), RA-14 (the HTTP doors refuse a setId that is
 not an id), RA-16 (the trigger comment). Rows: BE-451 (RA-1's follow-up in track 2), BE-452 (RA-12), BE-453
 (RA-15), BE-454, BE-455, BE-456 (RA-10's other instances), BE-457 (RA-3's coarse erase), BE-458 (RA-5's window).
+
+## Round 4: the resilience audit at bb1d9bd (RA-17 to RA-24), the last round
+
+Each fix has a test that failed first (RA-22 excepted, see below).
+- RA-17 (S1): `onBoundary` ignores only `toIndex === st.trackIndex` (a replay) and applies any other index: a
+  backward one is S-05's `cause: previous`, expires a shown offer and moves `trackIndex` back
+  (`offerEngine.js` `onBoundary`; `shadow.offerBoundaryPrevious`; the RA-7 test in `shadow.offerEngineBounds` now
+  pins the replay only, and its old backward assertion was wrong).
+- RA-18 (S2): a sample stamped past `FRESH_S_BY_SOURCE[source]` ahead of the clock, or one whose stamp cannot be
+  parsed, is dropped before the RA-13 guard and never held (`onHrSample`; `shadow.offerSampleClock`). Residual: BE-531.
+- RA-19 (S2): `publishConsentWithdrawn` runs the local half in a try, always publishes, then rethrows the local
+  error (`shadow.offerPublishAfterLocalFailure`, two engines on one bus).
+- RA-20 (S2): the raced-in grant query is bounded by `readAt` (taken before the state read) and excludes grants a
+  withdrawal row names (`consent.js` `withdrawBoundGrant`; case added to `shadow.withdrawGrantRace`). Residual: BE-460.
+- RA-21 (S2): option (a). `pulseController` serves the legacy superset unconditionally; `requestWire` and the
+  `X-Wire` header are gone. `pulse.legacyWire` pins that `x-wire: 3` (or any header) gets the same answer;
+  `pulse.test.js` and `morningState.integration` no longer send the header. BE-451's text now removes the legacy
+  keys one release after the new parser has shipped (the contracts README rule).
+- RA-22 (S2): `score.v2.golden.test.js` interleaves v1 and v2 iterations and takes the min of each side; the 1.6
+  bound is unchanged. NOT PROVEN red: the old back-to-back ratio varied 0.73 to 1.54 over seven runs on this box (a toggling
+  16-process CPU load included) and never crossed 1.6; the interleaved one stayed within 1.14 to 1.42 over seven. The
+  mechanism is argued, not reproduced.
+- RA-23 (S3): the applied-message ids are forgotten by age (10 minutes, oldest first), never by count
+  (`shadow.offerHandledAge`: 300 messages, then the first echo, no second `deliverLocal`).
+- RA-24 (S3): the Garmin ingest retention comment names `requestRestingHrBackfill` and `GARMIN_BACKFILL_DAYS`.
+- The `Cannot log after tests are done` line at `biometricHandler.js:2013` is BE-120's (open); no new row.
