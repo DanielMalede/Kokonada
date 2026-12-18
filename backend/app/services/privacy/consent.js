@@ -352,9 +352,25 @@ async function withdrawBoundGrant(userId, purpose, { grantId, clientAt, deviceId
     }
   }
 
+  // RA-5: a grant that landed between the state read above and the withdrawal row's write was not "newer" yet,
+  // so the row was written as an ordinary withdrawal and became the latest row, hiding the grant the user had
+  // just given. A granted row created after the target and not after the withdrawal row is that grant: the row
+  // is marked superseded (it then never decides the current state) and the older-grant path below runs.
+  let racedIn = null;
+  if (!newer && record && !record.supersededTarget && record.createdAt) {
+    racedIn = await ConsentRecord.findOne({
+      userId, purpose, status: 'granted', _id: { $ne: target._id }, createdAt: { $gt: target.createdAt, $lte: record.createdAt },
+    }).sort({ createdAt: -1, _id: -1 }).read('primary').exec();
+    if (racedIn) {
+      await ConsentRecord.updateOne({ _id: record._id }, { $set: { supersededTarget: true } });
+      record.supersededTarget = true;
+    }
+  }
+  const replacedBy = newer || racedIn;
+
   let erasureFailures;
-  if (newer) {
-    erasureFailures = await eraseBefore(userId, newer.grantedAt || newer.createdAt);
+  if (replacedBy) {
+    erasureFailures = await eraseBefore(userId, replacedBy.grantedAt || replacedBy.createdAt);
     try {
       await publishConsentWithdrawn({ userId, grantId: target._id, scope: 'older' });
     } catch {
@@ -364,7 +380,7 @@ async function withdrawBoundGrant(userId, purpose, { grantId, clientAt, deviceId
   } else {
     erasureFailures = await eraseOnWithdrawal(userId, purpose, { hadGrantOnFile: true, grantId: target._id, record });
   }
-  return { record, erasureFailures, grantId: String(target._id), newerGrantKept: !!newer };
+  return { record, erasureFailures, grantId: String(target._id), newerGrantKept: !!replacedBy };
 }
 
 // J2 (BE-087, DT-6 M1′): account deletion's mark. Both deletion doors (services/privacy/erasure.js,
