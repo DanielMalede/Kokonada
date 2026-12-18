@@ -39,17 +39,50 @@ describe('with the native module', () => {
     expect(JSON.stringify(Outbox)).not.toContain(token);
   });
 
-  it('list() without an account asks the module for every account (null)', async () => {
+  // Security review of #381, F3: no account, no items; never every account's queue.
+  it('list() without an account is empty and never asks the module for every account', async () => {
     const { mod } = fakeOutbox();
     install('KokonadaOutbox', mod);
-    await Outbox.list();
-    expect(mod.list).toHaveBeenCalledWith(null);
+    await Outbox.enqueue(W);
+    await Outbox.enqueue({ ...W, id: 'idem-2', accountId: 'acc-2' });
+    await expect(Outbox.list()).resolves.toEqual([]);
+    expect(mod.list).not.toHaveBeenCalled();
+    const b = await Outbox.list('acc-2');
+    expect(b.map((i) => i.accountId)).toEqual(['acc-2']);
   });
 
   it('a refused account deletion comes back as not_allowed', async () => {
     install('KokonadaOutbox', fakeOutbox().mod);
     await expect(Outbox.enqueue({ kind: 'account_delete', id: 'i', accountId: 'acc-9', clientAt: 'c', deviceId: 'd' }))
       .resolves.toEqual({ queued: false, reason: 'not_allowed' });
+  });
+
+  // F1: the erase token outlives a sign-out (r19); the signed-in marker does not, and account_delete needs it.
+  it('setSignedIn marks the account; after setSignedIn(null) the deletion is refused and the withdrawal still queues', async () => {
+    const { mod, s } = fakeOutbox();
+    install('KokonadaOutbox', mod);
+    const D = { kind: 'account_delete' as const, id: 'd1', accountId: 'acc-1', clientAt: 'c', deviceId: 'd' };
+    await Outbox.setEraseToken('acc-1', 'erase', '2027-01-16T00:00:00.000Z');
+    await Outbox.setSignedIn('acc-1');
+    expect(s.signedIn).toBe('acc-1');
+    await expect(Outbox.enqueue(D)).resolves.toEqual({ queued: true });
+    await Outbox.setSignedIn(null);
+    expect(mod.setSignedIn).toHaveBeenLastCalledWith(null);
+    await expect(Outbox.enqueue({ ...D, id: 'd2' })).resolves.toEqual({ queued: false, reason: 'not_allowed' });
+    await expect(Outbox.enqueue(W)).resolves.toEqual({ queued: true });
+  });
+
+  it('forgetAccount answers the module\'s boolean, and false when it is missing or rejects', async () => {
+    const { mod, broken } = fakeOutbox();
+    await expect(Outbox.forgetAccount('acc-1')).resolves.toBe(false); // no module
+    install('KokonadaOutbox', mod);
+    await Outbox.setEraseToken('acc-1', 'erase', '2027-01-16T00:00:00.000Z');
+    await Outbox.enqueue(W);
+    await expect(Outbox.forgetAccount('acc-1')).resolves.toBe(false); // a withdrawal is queued (r19)
+    await expect(Outbox.forgetAccount('acc-2')).resolves.toBe(true);
+    broken.on = true;
+    await expect(Outbox.forgetAccount('acc-2')).resolves.toBe(false);
+    await expect(Outbox.setSignedIn('acc-2')).resolves.toBeUndefined();
   });
 
   it('a rejecting module never throws', async () => {
@@ -59,6 +92,15 @@ describe('with the native module', () => {
     await expect(Outbox.enqueue(W)).resolves.toEqual({ queued: false, reason: 'not_allowed' });
     await expect(Outbox.setEraseToken('a', 't', 'e')).resolves.toBeUndefined();
     await expect(Outbox.list()).resolves.toEqual([]);
+  });
+
+  it('outboxUnreadable reaches listeners (F2: a queue that failed to decrypt was set aside)', () => {
+    install('KokonadaOutbox', fakeOutbox().mod);
+    const got: unknown[] = [];
+    const sub = Outbox.addListener('outboxUnreadable', (p) => got.push(p));
+    emit('outboxUnreadable', { accountId: 'acc-1' });
+    sub.remove();
+    expect(got).toEqual([{ accountId: 'acc-1' }]);
   });
 
   it('outboxSent reaches listeners', () => {

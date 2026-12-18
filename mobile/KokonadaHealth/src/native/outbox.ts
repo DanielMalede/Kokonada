@@ -6,6 +6,11 @@
 //
 // The module sends to BACKEND_URL. It learns it once per process, before the first write (`configure`), so the
 // worker can send after the JS host is gone.
+//
+// Sign-in state (security review of #381, F1): the erase token outlives a sign-out (spec r19), so the native floor
+// for account_delete is a separate signed-in marker. Every sign-in calls setSignedIn(accountId) and every sign-out
+// (the user's or remote) calls setSignedIn(null); without it, account_delete is refused natively. Track 2 wires
+// these calls into the auth flow.
 
 import type { IsoTime } from '../net/wire';
 import { BACKEND_URL } from '../health/config';
@@ -23,6 +28,8 @@ export type EnqueueResult = { queued: true } | { queued: false; reason: 'not_all
 
 export type OutboxEvents = {
   outboxSent: { id: string; kind: OutboxItem['kind']; result: 'done' | 'not_found' | 'needs_sign_in' };
+  /** F2: the account's queue failed to decrypt; it was set aside intact, never overwritten. Re-queue what is still needed. */
+  outboxUnreadable: { accountId: string };
 };
 
 type Native = {
@@ -30,6 +37,8 @@ type Native = {
   enqueue(item: OutboxItem): Promise<EnqueueResult>;
   setEraseToken(accountId: string, token: string, expiresAt: IsoTime): Promise<void>;
   list(accountId: string | null): Promise<Array<OutboxItem & { state: OutboxState }>>;
+  setSignedIn(accountId: string | null): Promise<void>;
+  forgetAccount(accountId: string): Promise<boolean>;
 };
 
 const NAME = 'KokonadaOutbox';
@@ -59,11 +68,28 @@ export async function setEraseToken(accountId: string, token: string, expiresAt:
   if (m) await call(async () => { await ready(m); await m.setEraseToken(accountId, token, expiresAt); }, undefined);
 }
 
+/** One account's queue (F3: without an account, nothing; never every account's items). */
 export async function list(accountId?: string): Promise<Array<OutboxItem & { state: OutboxState }>> {
   const m = mod();
-  if (!m) return [];
-  const r = await call(() => m.list(accountId ?? null), []);
+  if (!m || !accountId) return [];
+  const r = await call(() => m.list(accountId), []);
   return Array.isArray(r) ? r : [];
+}
+
+/** F1: the account the app is signed in as; null on every sign-out. account_delete needs it natively. */
+export async function setSignedIn(accountId: string | null): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.setSignedIn(accountId); }, undefined);
+}
+
+/**
+ * F6: forget the account's erase token (and its signed-in marker) on this phone. False, with nothing deleted,
+ * while anything of the account is still queued (a queued withdrawal keeps its token, spec r19).
+ */
+export async function forgetAccount(accountId: string): Promise<boolean> {
+  const m = mod();
+  if (!m) return false;
+  return (await call(() => m.forgetAccount(accountId), false)) === true;
 }
 
 export function addListener<E extends keyof OutboxEvents>(

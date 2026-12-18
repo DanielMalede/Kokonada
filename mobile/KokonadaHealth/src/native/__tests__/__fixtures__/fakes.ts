@@ -42,16 +42,26 @@ export function fakeBackground(broken = new Broken()) {
 }
 
 export function fakeOutbox(broken = new Broken()) {
-  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>() };
+  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>(), signedIn: null as string | null };
   const mod = {
     configure: jest.fn((apiBase: string) => { s.apiBase = apiBase; return broken.guard(null); }),
     enqueue: jest.fn((item: any) => {
-      if (item.kind === 'account_delete' && !s.tokens.has(item.accountId)) return broken.guard({ queued: false, reason: 'not_allowed' });
+      // The Kotlin floor (OutboxIntake): account_delete needs the erase token and the signed-in marker for that account.
+      if (item.kind === 'account_delete' && (!s.tokens.has(item.accountId) || s.signedIn !== item.accountId)) {
+        return broken.guard({ queued: false, reason: 'not_allowed' });
+      }
       s.items.push({ ...item, state: 'queued' });
       return broken.guard({ queued: true });
     }),
     setEraseToken: jest.fn((accountId: string, token: string) => { s.tokens.set(accountId, token); return broken.guard(null); }),
-    list: jest.fn((accountId: string | null) => broken.guard(s.items.filter((i) => accountId == null || i.accountId === accountId))),
+    setSignedIn: jest.fn((accountId: string | null) => { s.signedIn = accountId; return broken.guard(null); }),
+    forgetAccount: jest.fn((accountId: string) => {
+      if (s.items.some((i) => i.accountId === accountId)) return broken.guard(false);
+      s.tokens.delete(accountId);
+      if (s.signedIn === accountId) s.signedIn = null;
+      return broken.guard(true);
+    }),
+    list: jest.fn((accountId: string | null) => broken.guard(accountId == null ? [] : s.items.filter((i) => i.accountId === accountId))),
   };
   return { mod, s, broken };
 }
