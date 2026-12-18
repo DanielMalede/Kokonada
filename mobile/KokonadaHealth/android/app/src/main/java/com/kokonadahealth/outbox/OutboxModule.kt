@@ -45,31 +45,44 @@ class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
   /** A fresh token re-arms an account whose items waited for a sign-in. */
   @ReactMethod
   fun setEraseToken(accountId: String, token: String, expiresAt: String, promise: Promise) {
-    val store = Outbox.store(ctx)
-    store.setToken(accountId, token, expiresAt)
-    store.setAllStates(accountId, OutboxState.QUEUED)
-    if (store.items(accountId).isNotEmpty()) Outbox.schedule(ctx, accountId)
-    promise.resolve(null)
+    // RA-8: a store failure resolves like the facade's fallback, never a rejection nobody reads.
+    try {
+      val store = Outbox.store(ctx)
+      store.setToken(accountId, token, expiresAt)
+      store.setAllStates(accountId, OutboxState.QUEUED)
+      if (store.items(accountId).isNotEmpty()) Outbox.schedule(ctx, accountId)
+      promise.resolve(null)
+    } catch (e: Exception) {
+      promise.resolve(null)
+    }
   }
 
   /** F1: the account the app is signed in as; null on every sign-out (the user's or remote). */
   @ReactMethod
   fun setSignedIn(accountId: String?, promise: Promise) {
-    Outbox.store(ctx).setSignedIn(accountId?.ifEmpty { null })
+    try {
+      Outbox.store(ctx).setSignedIn(accountId?.ifEmpty { null })
+    } catch (e: Exception) {
+      // RA-8: resolve as the facade's fallback does
+    }
     promise.resolve(null)
   }
 
   /** F6: forget the account's erase token (and marker); false, nothing deleted, while anything of it is queued. */
   @ReactMethod
   fun forgetAccount(accountId: String, promise: Promise) {
-    promise.resolve(Outbox.store(ctx).forgetAccount(accountId))
+    promise.resolve(try { Outbox.store(ctx).forgetAccount(accountId) } catch (e: Exception) { false }) // RA-8
   }
 
   /** F3: one account's items; without an account, none. */
   @ReactMethod
   fun list(accountId: String?, promise: Promise) {
     val out = Arguments.createArray()
-    for (item in Outbox.store(ctx).listFor(accountId)) out.pushMap(toWritable(item.toMap()))
+    try {
+      for (item in Outbox.store(ctx).listFor(accountId)) out.pushMap(toWritable(item.toMap()))
+    } catch (e: Exception) {
+      return promise.resolve(Arguments.createArray()) // RA-8: the facade's fallback is []
+    }
     promise.resolve(out)
   }
 
