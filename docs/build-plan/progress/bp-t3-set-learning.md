@@ -98,6 +98,6 @@ random ObjectId; it now leaves the server's ids out). The full suite was not re-
   idem record may not hold the answers (SEC-379-2).
 - `MomentRow.d` is encrypted on every row, not only on `src:'hr'` rows: one field has one type.
 - The rate-limit sizes (`SOCKET_RATE`, `USER_RATE`) are placeholders, not in parameters.md yet; the user bucket is
-  per instance (`BE-474`).
+  per instance (`BE-499`).
 - `GET /api/sessions` and the `PlaylistSession` schema are unchanged (data-model.md OPEN-21); R-06 is met by having
   no writer, not by dropping the two schema paths.

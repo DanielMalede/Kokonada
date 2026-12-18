@@ -8,7 +8,7 @@
 // keyedPseudonym: HMAC-SHA256 under an HKDF subkey of the primary key), deterministic per user, so the ledger still
 // groups, folds and forgets by key; two users' same facet are stored apart. Reads map a tag back through the closed
 // facet grammar (facets.ALL_FACET_KEYS). Rotating ENCRYPTION_KEY changes every tag: rows written before a rotation
-// no longer map back and count for nothing until they expire (TASKS row BE-471).
+// no longer map back and count for nothing until they expire (TASKS row BE-496).
 
 const LearningRow = require('../models/LearningRow');
 const { keyedPseudonym } = require('../utils/encryption');
