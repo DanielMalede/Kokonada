@@ -90,6 +90,14 @@ async function playingSetOf(uid) {
   return s && s.userId === uid && s.status === 'playing' ? setId : null;
 }
 
+/**
+ * RA-24: renews the index's TTL while it names `setId` as live, so a set kept alive (set_playback, set_boundary
+ * renew its live key) never outlives the index that blocks a second set.
+ */
+async function touchCur(uid, setId) {
+  await live.update(curKey(uid), (c) => (c && c.live === setId ? c : undefined), CUR_TTL_S);
+}
+
 /** Clears `field` of the index when it still names `setId`. */
 async function clearCur(uid, field, setId) {
   await live.update(curKey(uid), (c) => (c && c[field] === setId ? { ...c, [field]: null } : undefined), CUR_TTL_S);
@@ -331,6 +339,7 @@ async function playback({ userId, payload }) {
   const { s, err } = await livePlaying(uid, setId);
   if (err) return fail(err);
   await live.update(liveKey(uid, setId), (cur) => (cur ? { ...cur, playback: state } : undefined), liveTtl(s.setLenMin));
+  await touchCur(uid, setId);
   setBus.emit(setBus.EVENTS.SET_PLAYBACK, { userId: uid, setId, state, at: typeof at === 'string' ? at : new Date().toISOString() });
   return { ok: true };
 }
@@ -398,6 +407,7 @@ async function boundary({ userId, payload }) {
   }, liveTtl(s.setLenMin));
   // The provider playlist is rewritten two tracks ahead once #371's /items endpoint is on main (blocked; see
   // docs/build-plan/progress/bp-t3-set-learning.md). Until then the shift is held in the live state and H-03.
+  await touchCur(uid, setId);
   setBus.emit(setBus.EVENTS.SET_BOUNDARY, { userId: uid, setId, toIndex, msToEndKnown: false });
   return { ok: true, appliedShifts: applied };
 }

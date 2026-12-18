@@ -38,8 +38,15 @@ async function once(key, ttlSec, compute, { keep = () => true, record = (o) => o
         await live.del(key).catch(() => {});
         throw err;
       }
-      if (keep(out)) await live.set(key, record(out), ttlSec);
-      else await live.del(key);
+      try {
+        if (keep(out)) await live.set(key, record(out), ttlSec);
+        else await live.del(key);
+      } catch (err) {
+        // RA-24: the act happened but its record could not be stored. The claim goes (best-effort), so a repeat is
+        // not answered SERVER_ERROR for the claim's whole TTL, and the caller hears of the failure.
+        await live.del(key).catch(() => {});
+        throw err;
+      }
       return { first: true, out };
     }
     for (;;) {
