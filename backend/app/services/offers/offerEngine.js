@@ -224,8 +224,12 @@ function createOfferEngine({
     const loc = localOf(k);
     // RA-13: a sample not newer than the held one (a replay, a reordered frame) is dropped: it must neither
     // replace the held sample nor step the trigger a second time.
+    // RA-18: that guard must not let one wrong stamp freeze the held sample, so a sample stamped past its source's
+    // freshness window, or one whose stamp cannot be read, is dropped first and never held.
+    const at = Date.parse(sampleAt);
+    if (!Number.isFinite(at) || at - now() > FRESH_S_BY_SOURCE[source] * 1000) return;
     const prevAt = Date.parse(loc.sample?.sampleAt);
-    if (Number.isFinite(prevAt) && !(Date.parse(sampleAt) > prevAt)) return;
+    if (Number.isFinite(prevAt) && !(at > prevAt)) return;
     const sample = { source, bpm, sampleAt, settled: settled === true };
     loc.sample = sample;
     loc.seenAt = now();
