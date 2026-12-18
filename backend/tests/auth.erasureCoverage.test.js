@@ -41,6 +41,23 @@ const NOT_A_CHILD = new Set(['User']);
 const userOwned = () => mongoose.modelNames()
   .filter((name) => !NOT_A_CHILD.has(name) && mongoose.model(name).schema.path('userId'));
 
+// A probe row fills every other field of a unique index with its own value, so a model with a unique key (track 3's
+// MomentTracks on momentId, for one) takes two probe rows (build-plan integration, 2026-12-18).
+function probeRow(name, userId) {
+  const row = { userId, probe: 1 };
+  for (const [fields, opts] of mongoose.model(name).schema.indexes()) {
+    if (!opts || !opts.unique) continue;
+    for (const key of Object.keys(fields)) {
+      if (key === 'userId') continue;
+      const parts = key.split('.');
+      let at = row;
+      for (const part of parts.slice(0, -1)) at = at[part] = at[part] || {};
+      at[parts[parts.length - 1]] = new mongoose.Types.ObjectId();
+    }
+  }
+  return row;
+}
+
 describe('SEC-382-3 · eraseUserChildData covers every user-owned model', () => {
   it('the guard is not vacuous: the track 6 models are among the user-owned ones', () => {
     expect(userOwned()).toEqual(expect.arrayContaining(['Device', 'AuthCode', 'EmailChange', 'Identity', 'RefreshToken']));
@@ -52,7 +69,8 @@ describe('SEC-382-3 · eraseUserChildData covers every user-owned model', () => 
     const names = userOwned();
     for (const name of names) {
       const { collection } = mongoose.model(name);
-      await collection.insertMany([{ userId: gone, probe: 1 }, { userId: kept, probe: 1 }]);
+      await mongoose.model(name).init(); // its indexes exist before the probes, whatever the suite's timing
+      await collection.insertMany([probeRow(name, gone), probeRow(name, kept)]);
     }
     await eraseUserChildData(gone);
     const left = [];
