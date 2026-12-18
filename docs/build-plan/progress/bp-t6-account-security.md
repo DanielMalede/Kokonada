@@ -72,3 +72,14 @@ S-18, handshake, D-10…D-15, R-29…R-34, P-21…P-31).
 | SEC-382-10 a revoked device's erase token still worked | FIXED (bd194e1); the contract note is BE-472 |
 | mobile install() refused a null erase token | FIXED (b0db975) |
 | SEC-382-6, SEC-382-8, S3 notes, leads | the coordinator files them |
+
+## Security round 3 (delta review BLOCK at 0bdb0b7)
+
+| ID | State |
+|---|---|
+| SEC-382-1 a default `emailVerified: false` written on save() made legacy accounts look like squatters | FIXED (84aa08a): no default on User or Identity; the positive marker `signupPendingAt` (User and Identity), set by signup, cleared on verify or reset |
+| SEC-382-2 H-31 carried no password | FIXED (84aa08a, 8d47014): verify checks the password before anything is verified; a wrong or missing one is a counted wrong code |
+| S3 an old erase token of a re-activated device | FIXED (f5781df): activate clears `eraseJti` |
+| `src/__tests__/seams.wire.test.ts:102` builds a `VerifyBody` without `password` (tsc 15 vs 14) | OPEN: outside the claim; a one-line fixture change after a rescope |
+
+New schema paths (T4): `User.signupPendingAt`, `Identity.signupPendingAt`; `emailVerified` lost its default on both.
