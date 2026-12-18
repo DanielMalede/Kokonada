@@ -32,6 +32,15 @@ describe('productionServices', () => {
     expect(mockSocket.connect).toHaveBeenCalledTimes(1);
   });
 
+  it('close() disconnects the socket it opened (the mount closes the old services when the sign-in changes)', () => {
+    mockToken = 'tok';
+    mockSocket.disconnect.mockClear();
+    const s = productionServices()!;
+    expect(mockSocket.disconnect).not.toHaveBeenCalled();
+    s.close();
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it('the grant passed in maps to its grantId, and to null when there is none or it failed', async () => {
     mockToken = 'tok';
     const s = productionServices(() => mockGrant())!;
