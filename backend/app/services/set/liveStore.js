@@ -19,15 +19,17 @@ function memAlive(k) {
 
 const parse = (s) => (s == null ? null : JSON.parse(s));
 
+const client = () => getRedis();
+
 async function get(key) {
-  const r = getRedis();
+  const r = client();
   if (r) return parse(await r.get(key));
   return parse(memAlive(key)?.v ?? null);
 }
 
 async function set(key, value, ttlSec) {
   const s = JSON.stringify(value);
-  const r = getRedis();
+  const r = client();
   if (r) {
     await r.set(key, s, 'EX', Math.max(1, Math.ceil(ttlSec)));
     return;
@@ -38,7 +40,7 @@ async function set(key, value, ttlSec) {
 /** Set only when absent. True when this call wrote it. */
 async function setNX(key, value, ttlSec) {
   const s = JSON.stringify(value);
-  const r = getRedis();
+  const r = client();
   if (r) return (await r.set(key, s, 'EX', Math.max(1, Math.ceil(ttlSec)), 'NX')) === 'OK';
   if (memAlive(key)) return false;
   memory.set(key, { v: s, exp: Date.now() + ttlSec * 1000 });
@@ -46,7 +48,7 @@ async function setNX(key, value, ttlSec) {
 }
 
 async function del(key) {
-  const r = getRedis();
+  const r = client();
   if (r) {
     await r.del(key);
     return;
@@ -54,26 +56,40 @@ async function del(key) {
   memory.delete(key);
 }
 
+// Compare-and-set in one Redis call: write ARGV[3] (EX ARGV[4]) only while the key still holds what was read —
+// ARGV[1] '0' when it was absent, else '1' and ARGV[2] the value read. Returns 1 when it wrote, 0 when it did not.
+const CAS_SCRIPT = [
+  "local cur = redis.call('GET', KEYS[1])",
+  "if ARGV[1] == '0' then if cur then return 0 end",
+  'elseif cur ~= ARGV[2] then return 0 end',
+  "redis.call('SET', KEYS[1], ARGV[3], 'EX', ARGV[4])",
+  'return 1',
+].join('\n');
+
 /**
- * Atomic read-modify-write. `fn(current|null)` returns the next value, or undefined to write nothing. On Redis,
- * WATCH/MULTI retries a write that raced another instance; in memory the read and write are one tick.
+ * Atomic read-modify-write. `fn(current|null)` returns the next value, or undefined to write nothing.
+ *
+ * RA-2 (#379): on Redis this is a read, then a compare-and-set script that writes only if the key still holds the
+ * value read, retried from a fresh read when it does not. One script call is atomic in Redis, so it needs no
+ * connection of its own: WATCH would (its state is per connection, and every caller here shares one ioredis
+ * connection, so one caller's EXEC cleared another's WATCH and both committed). A value written back unchanged in
+ * between (A→B→A) compares equal, and `fn` of that value is still the right next value. In memory the read and the
+ * write are one tick.
  */
-async function update(key, fn, ttlSec, { retries = 5 } = {}) {
-  const r = getRedis();
+async function update(key, fn, ttlSec, { retries = 8 } = {}) {
+  const r = client();
   if (!r) {
     const next = fn(parse(memAlive(key)?.v ?? null));
     if (next !== undefined) memory.set(key, { v: JSON.stringify(next), exp: Date.now() + ttlSec * 1000 });
     return next;
   }
+  const ttl = Math.max(1, Math.ceil(ttlSec));
   for (let i = 0; i <= retries; i += 1) {
-    await r.watch(key);
-    const next = fn(parse(await r.get(key)));
-    if (next === undefined) {
-      await r.unwatch();
-      return undefined;
-    }
-    const res = await r.multi().set(key, JSON.stringify(next), 'EX', Math.max(1, Math.ceil(ttlSec))).exec();
-    if (res) return next;
+    const raw = await r.get(key);
+    const next = fn(parse(raw));
+    if (next === undefined) return undefined;
+    const wrote = await r.eval(CAS_SCRIPT, 1, key, raw == null ? '0' : '1', raw == null ? '' : raw, JSON.stringify(next), String(ttl));
+    if (Number(wrote) === 1) return next;
   }
   const err = new Error('liveStore: update contention');
   err.code = 'SERVER_ERROR';
@@ -88,7 +104,7 @@ const GLOB = /[*?[\]\\]/;
  */
 async function keys(prefix) {
   if (typeof prefix !== 'string' || prefix === '' || GLOB.test(prefix)) throw new Error('liveStore.keys: a literal prefix');
-  const r = getRedis();
+  const r = client();
   if (r) {
     const out = new Set();
     let cursor = '0';
@@ -102,4 +118,4 @@ async function keys(prefix) {
   return [...memory.keys()].filter((k) => k.startsWith(prefix) && memAlive(k));
 }
 
-module.exports = { get, set, setNX, del, update, keys, _resetMemory: () => memory.clear() };
+module.exports = { get, set, setNX, del, update, keys, CAS_SCRIPT, _resetMemory: () => memory.clear() };
