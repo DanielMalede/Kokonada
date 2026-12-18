@@ -120,6 +120,7 @@ describe('set_playing (S-03)', () => {
     expect(foreign.ok).toBe(false);
     expect(foreign.code).not.toBe('NOT_OWNER');
     expect(foreign).toEqual(unknown);
+    expect(foreign).toEqual({ ok: false, code: 'SET_NOT_FOUND' }); // SEC-379-8
     expect(await Moment.exists({ _id: s.setId })).toBeNull();
     expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
   });

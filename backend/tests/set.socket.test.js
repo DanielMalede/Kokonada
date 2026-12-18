@@ -100,3 +100,43 @@ test('an internal fault answers SERVER_ERROR and never its text; an event withou
     boom.mockRestore();
   }
 });
+
+// SEC-379-8: another user's set is not there. Every door answers it exactly as it answers an id that names no set:
+// SET_NOT_FOUND, never NOT_OWNER (which would confirm the set exists), and the owner's set is untouched.
+test('another user\'s set answers SET_NOT_FOUND at every door, never NOT_OWNER', async () => {
+  const a = await makeUser();
+  const b = await makeUser();
+  const gen = jest.spyOn(biometric, 'startSetGeneration').mockImplementation(async () => {});
+  try {
+    const ca = connect(a.userId);
+    const cb = connect(b.userId);
+    const pend = await ca.call('set_start', { v: 3, reqId: 41, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' });
+    expect(await cb.call('set_playing', { v: 3, setId: pend.setId })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+    expect((await ca.call('set_playing', { v: 3, setId: pend.setId })).ok).toBe(true);
+    const setId = pend.setId;
+
+    const NF = { ok: false, code: 'SET_NOT_FOUND' };
+    expect(await cb.call('steer_set', { v: 3, setId, dir: 'softer', reqId: 'x1', msToTrackEnd: 30000 })).toEqual(NF);
+    expect(await cb.call('set_boundary', { v: 3, setId, toIndex: 1, cause: 'natural' })).toEqual(NF);
+    expect(await cb.call('set_end', { v: 3, setId, reason: 'user_stopped' })).toEqual(NF);
+    cb.handlers.get('set_playback')({ v: 3, setId, state: 'paused', at: new Date().toISOString() });
+    await new Promise((r) => setTimeout(r, 20));
+    expect(cb.emitted).toContainEqual(['wire_error', { v: 3, event: 'set_playback', code: 'SET_NOT_FOUND' }]);
+    expect(JSON.stringify(cb.emitted)).not.toMatch(/NOT_OWNER/);
+
+    const s = await live.get(engine.keyOf.live(a.userId, setId));
+    expect(s).toMatchObject({ status: 'playing', trackIndex: 0, playback: 'playing', pendingShifts: [] });
+    expect(await ca.call('set_end', { v: 3, setId, reason: 'user_stopped' })).toMatchObject({ ok: true });
+  } finally {
+    gen.mockRestore();
+  }
+});
+
+test('set_playing: a pending set older than its window is SET_EXPIRED; an id that names no set is SET_NOT_FOUND', async () => {
+  const { userId } = await makeUser();
+  const c = connect(userId);
+  const old = require('mongoose').Types.ObjectId.createFromTime(Math.floor(Date.now() / 1000) - 3600).toString();
+  expect(await c.call('set_playing', { v: 3, setId: old })).toEqual({ ok: false, code: 'SET_EXPIRED' });
+  const fresh = new (require('mongoose').Types.ObjectId)().toString();
+  expect(await c.call('set_playing', { v: 3, setId: fresh })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+});

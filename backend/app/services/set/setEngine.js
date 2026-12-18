@@ -152,6 +152,16 @@ async function recordBuilt(userId, setId, tracks) {
 
 // ── S-03 ───────────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * No pending set under this user. A setId is an ObjectId the server minted at set_start, so its own timestamp says
+ * whether a pending set could still be alive: older than the pending window → SET_EXPIRED, else SET_NOT_FOUND.
+ * Another user's set reads exactly like an id that names no set (SEC-379-8): the answer depends on the id alone.
+ */
+function pendingGone(setId) {
+  const born = new mongoose.Types.ObjectId(setId).getTimestamp().getTime();
+  return Date.now() - born > P.PENDING_SET_TTL_S * 1000 ? 'SET_EXPIRED' : 'SET_NOT_FOUND';
+}
+
 function mintOfferToken(userId, setId, plan, grantId) {
   if (!features.hrOffersEnabled() || !plan.consentGrantId || grantId !== plan.consentGrantId) return { offerToken: null, offerTokenExp: null };
   // eslint-disable-next-line global-require
@@ -169,8 +179,7 @@ async function playing({ userId, payload }) {
   const uid = String(userId);
   return replayOr(idemKey(uid, 'set_playing', setId), P.IDEM_TTL_S, async () => {
     const pending = await live.get(pendingKey(uid, setId));
-    if (!pending) return fail('SET_EXPIRED');
-    if (pending.userId !== uid) return fail('NOT_OWNER');
+    if (!pending || pending.userId !== uid) return fail(pendingGone(setId));
     const { plan } = pending;
     await momentRepo.createSetMoment({
       setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, createdAt: new Date(),
@@ -196,8 +205,8 @@ async function playing({ userId, payload }) {
 
 async function livePlaying(uid, setId) {
   const s = await live.get(liveKey(uid, setId));
-  if (!s) return { err: (await momentRepo.findOwned(uid, setId)) ? 'SET_NOT_PLAYING' : 'SET_NOT_FOUND' };
-  if (s.userId !== uid) return { err: 'NOT_OWNER' };
+  // Keys are per user, so another user's set is simply not here: SET_NOT_FOUND, never NOT_OWNER (SEC-379-8).
+  if (!s || s.userId !== uid) return { err: (await momentRepo.findOwned(uid, setId)) ? 'SET_NOT_PLAYING' : 'SET_NOT_FOUND' };
   if (s.status !== 'playing') return { err: 'SET_NOT_PLAYING' };
   return { s };
 }
