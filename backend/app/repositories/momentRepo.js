@@ -54,8 +54,10 @@ async function findOwned(userId, momentId) {
   return Moment.findOne({ _id: momentId, userId });
 }
 
+/** Ends the moment once: a retried end (RA-8) keeps the first end time. */
 async function endMoment(userId, momentId, endedAt = new Date()) {
-  return Moment.findOneAndUpdate({ _id: momentId, userId }, { $set: { status: 'ended', endedAt } }, { new: true });
+  const m = await Moment.findOneAndUpdate({ _id: momentId, userId, status: { $ne: 'ended' } }, { $set: { status: 'ended', endedAt } }, { new: true });
+  return m || Moment.findOne({ _id: momentId, userId });
 }
 
 /**

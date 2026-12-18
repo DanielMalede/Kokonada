@@ -360,7 +360,8 @@ async function boundary({ userId, payload }) {
     applied = due.length;
     return {
       ...cur,
-      trackIndex: toIndex,
+      // RA-7: a boundary that arrives late (an older one after a newer one) never moves the position back.
+      trackIndex: Math.max(cur.trackIndex, toIndex),
       lineShift: Math.round((cur.lineShift + due.reduce((a, p) => a + p.delta, 0)) * 1000) / 1000,
       pendingShifts: cur.pendingShifts.filter((p) => p.fromIndex > toIndex),
     };
@@ -373,14 +374,21 @@ async function boundary({ userId, payload }) {
 
 // ── S-07, S-08 ─────────────────────────────────────────────────────────────────────────────────────────
 
+/**
+ * RA-8: the learning is written BEFORE the live state goes, and idempotently (writeSetEnd replaces the moment's plan
+ * and steer rows), so a ledger write that fails leaves the set playing and endable, and the retry learns once.
+ * RA-15: an H-08 delete can land between the read of the moment and the insert of its rows; when the moment is gone
+ * after the insert, its rows go too.
+ */
 async function finish(uid, setId, reason) {
   const m = await momentRepo.endMoment(uid, setId, new Date());
-  await live.del(liveKey(uid, setId));
-  await clearCur(uid, 'live', setId);
   if (m && !(m.plan && m.plan.noLearn)) {
     const rows = await momentRepo.rowsOf(uid, setId);
     await ledger.writeSetEnd({ moment: m, rows });
+    if (!(await momentRepo.findOwned(uid, setId))) await ledger.forgetMoment({ userId: uid, momentId: setId });
   }
+  await live.del(liveKey(uid, setId));
+  await clearCur(uid, 'live', setId);
   setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason });
   return m;
 }
@@ -393,7 +401,12 @@ async function end({ userId, payload }) {
   const uid = String(userId);
   return replayOr(idemKey(uid, 'set_end', setId), P.IDEM_TTL_S, async () => {
     const { err } = await livePlaying(uid, setId);
-    if (err) return fail(err);
+    if (err) {
+      // RA-8: the live state expired (or a failed end left the Moment playing with no live key): the Moment still
+      // says it plays, so it is ended from the Moment.
+      const owned = err === 'SET_NOT_PLAYING' ? await momentRepo.findOwned(uid, setId) : null;
+      if (!owned || owned.status !== 'playing') return fail(err);
+    }
     const m = await finish(uid, setId, reason);
     return { ok: true, momentId: setId, fitAsk: !!(m && m.plan && m.plan.fitAskDrawn) };
   });

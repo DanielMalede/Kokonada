@@ -80,9 +80,15 @@ async function deleteAnswers(userId, momentId) {
   return { deleted: r.deletedCount };
 }
 
+/** The rows a set's end wrote (its plan and its steer presses), replaced when the set's end is written again (RA-8). */
+async function deleteSetEnd(userId, momentId) {
+  const r = await LearningRow.deleteMany({ userId, momentId, kind: { $in: ['plan', 'steer'] } });
+  return { deleted: r.deletedCount };
+}
+
 async function deleteAll(userId) {
   const r = await LearningRow.deleteMany({ userId });
   return { deleted: r.deletedCount };
 }
 
-module.exports = { insertRows, liveRows, rowsOf, facetKeyOf, deleteByMoment, deleteByFacet, deleteAnswers, deleteAll };
+module.exports = { insertRows, liveRows, rowsOf, facetKeyOf, deleteByMoment, deleteByFacet, deleteAnswers, deleteSetEnd, deleteAll };
