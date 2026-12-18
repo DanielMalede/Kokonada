@@ -1,8 +1,10 @@
 'use strict';
 
 // P-10: the heart-rate change that may raise an offer. A one-sided CUSUM each way on bpm against the median of
-// the set's own recent settled samples. Pure and JSON-shaped: the state lives in Redis (D-07) so the next sample
-// can land on any instance. It only proposes; it never touches the music (DEC-208, ADR-0021).
+// the set's own recent settled samples. Pure and JSON-shaped, but the state is NOT shared: the offer engine holds
+// it in this process (the user's held vitals, dropped at a withdrawal and after an idle spell), because it is built
+// from heart rates and the shared store keeps none (SEC-380-1). A sample that lands on another instance starts a
+// fresh window there. It only proposes; it never touches the music (DEC-208, ADR-0021).
 
 const { HR_TRIGGER, BPM_MIN, BPM_MAX } = require('./params');
 
