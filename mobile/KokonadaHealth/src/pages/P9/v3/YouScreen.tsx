@@ -32,6 +32,9 @@ export function YouScreen() {
       <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
       <Txt v="voiceM">{tr('nav.you')}</Txt>
       <Row title={tr('learned.title')} sub={tr('you.learnedSub')} onPress={() => a.go('learned')} />
+      <Row title={tr('you.connect')} onPress={() => a.go('connect')} />
+      <Row title={tr('you.music')} onPress={() => a.go('music')} />
+      <Row title={tr('you.notif')} onPress={() => a.go('notif')} />
       <Row title={tr(grantId ? 'you.withdraw' : 'you.vault')} onPress={() => a.go('consent')} />
       <Txt v="label" tone={2}>{tr('you.lang')}</Txt>
       <View style={{ flexDirection: 'row', gap: space.s8 }}>

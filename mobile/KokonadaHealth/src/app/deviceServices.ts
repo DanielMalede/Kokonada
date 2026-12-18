@@ -1,0 +1,160 @@
+// The production device layer behind the v3 store's DeviceServices port. Everything here is built from pieces that
+// exist in the JS build: the integrations routes (status, connect token, disconnect), the browser and deep-link
+// return of the Spotify approval, Android's own notification prompt, the Bluetooth strap facade (src/native) and a
+// key-value store for the on-phone settings. What the JS build cannot do yet is answered honestly, never
+// pretended: Health Connect reads only heart rate and resting heart rate for 30 days (DEC-212) and its permission
+// set lives in the native layer (track 5), so it is "unsupported" here; the strap is "unsupported" until the native
+// strap module answers. No heart-rate value passes through this file.
+import { parseSpotifyConnectReturn } from '../experience/profile/spotifyConnectReturn';
+import { defaultPrefs, type DeviceServices, type Prefs, type ReminderTime, type SpotifyConnectResult } from '../state/v3/deviceServices';
+
+type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
+
+export type DeviceDeps = {
+  rest: {
+    get<T>(path: string): Promise<Res<T>>;
+    post<T>(path: string, body?: unknown): Promise<Res<T>>;
+    delete<T>(path: string): Promise<Res<T>>;
+  };
+  backendUrl: string;
+  /** The browser / app launcher and the deep links that come back into the app. */
+  links: { open(url: string): Promise<void>; onUrl(cb: (url: string) => void): () => void };
+  /** The phone's own key-value store (not for health data: only these settings and one date). */
+  kv: { get(key: string): string | undefined; set(key: string, value: string): void };
+  strap: {
+    supported(): boolean;
+    associate(): Promise<{ name: string } | { cancelled: true }>;
+    current(): Promise<{ name: string } | null>;
+    forget(): Promise<void>;
+  };
+  notifications: { check(): Promise<boolean>; request(): Promise<boolean>; openSettings(): Promise<void> };
+  location: { has(): Promise<boolean>; request(): Promise<boolean> };
+  androidApi(): number;
+  now(): number;
+  connectTimeoutMs?: number;
+};
+
+const PREFS_KEY = 'pebble.prefs.v1';
+const DISCONNECTED_KEY = 'pebble.spotify.disconnectedAt';
+const RECENT_MS = 5 * 24 * 3_600_000;
+const STORE_PAGE = 'https://play.google.com/store/apps/details?id=com.spotify.music';
+const TIMES: ReminderTime[] = ['morning', 'midday', 'evening'];
+
+function readPrefs(raw: string | undefined): Prefs {
+  const base = defaultPrefs();
+  if (!raw) return base;
+  try {
+    const p = JSON.parse(raw) as Record<string, unknown>;
+    const bool = (k: keyof Prefs, d: boolean) => (typeof p[k] === 'boolean' ? (p[k] as boolean) : d);
+    return {
+      bgOffers: bool('bgOffers', base.bgOffers),
+      keepOrder: bool('keepOrder', base.keepOrder),
+      reminder: bool('reminder', base.reminder),
+      reminderTime: TIMES.includes(p.reminderTime as ReminderTime) ? (p.reminderTime as ReminderTime) : base.reminderTime,
+      notifyRequestDone: bool('notifyRequestDone', base.notifyRequestDone),
+      notifySetReady: bool('notifySetReady', base.notifySetReady),
+    };
+  } catch {
+    return base;
+  }
+}
+
+export function createDeviceServices(deps: DeviceDeps): DeviceServices {
+  const timeoutMs = deps.connectTimeoutMs ?? 30_000;
+  let leave: (() => void) | null = null;
+
+  const status = async () => {
+    const r = await deps.rest.get<{ spotifyConnected?: boolean }>('/api/integrations/status');
+    if (!r.ok) throw new Error('status unavailable');
+    const connected = r.data.spotifyConnected === true;
+    const at = Number(deps.kv.get(DISCONNECTED_KEY));
+    const recent = !connected && Number.isFinite(at) && at > 0 && deps.now() - at < RECENT_MS;
+    return { status: connected ? ('connected' as const) : ('not_connected' as const), recentlyDisconnected: recent };
+  };
+
+  return {
+    systemDialogs: 'native',
+    spotify: {
+      status,
+      connect() {
+        leave?.();
+        return new Promise<SpotifyConnectResult>((resolve) => {
+          let done = false;
+          let unsub: () => void = () => undefined;
+          let timer: ReturnType<typeof setTimeout> | undefined;
+          const finish = (r: SpotifyConnectResult) => {
+            if (done) return;
+            done = true;
+            unsub();
+            if (timer) clearTimeout(timer);
+            if (leave === quit) leave = null;
+            resolve(r);
+          };
+          const quit = () => finish('no_answer');
+          leave = quit;
+          unsub = deps.links.onUrl((url) => {
+            const back = parseSpotifyConnectReturn(url);
+            if (back.kind === 'none') return;
+            if (back.kind === 'cancelled') { finish('denied'); return; }
+            if (back.kind === 'failed') { finish('error'); return; }
+            // Only the server knows whether the link was made.
+            status().then((s) => finish(s.status === 'connected' ? 'connected' : 'error'), () => finish('error'));
+          });
+          timer = setTimeout(() => finish('no_answer'), timeoutMs);
+          (async () => {
+            const t = await deps.rest.post<{ connectToken?: string }>('/api/integrations/connect-token');
+            const token = t.ok ? t.data.connectToken : undefined;
+            if (!token) { finish('error'); return; }
+            if (done) return;
+            await deps.links.open(`${deps.backendUrl}/api/integrations/spotify/connect?ct=${encodeURIComponent(token)}&returnTo=app`);
+          })().catch(() => finish('error'));
+        });
+      },
+      cancel() { leave?.(); },
+      async disconnect() {
+        const r = await deps.rest.delete<{ message?: string }>('/api/integrations/spotify/disconnect');
+        if (!r.ok) return 'failed';
+        deps.kv.set(DISCONNECTED_KEY, String(deps.now()));
+        return 'done';
+      },
+      async open(uri) {
+        try {
+          await deps.links.open(uri ?? 'spotify:');
+        } catch {
+          const m = uri ? /^spotify:(track|album|playlist):([A-Za-z0-9]+)$/.exec(uri) : null;
+          try { await deps.links.open(m ? `https://open.spotify.com/${m[1]}/${m[2]}` : STORE_PAGE); } catch { /* nothing can open it */ }
+        }
+      },
+    },
+    healthConnect: {
+      availability: async () => 'unsupported',
+      granted: async () => 'none',
+      request: async () => 'none',
+      openSettings: async () => false,
+      disconnect: async () => false,
+    },
+    strap: {
+      current: async () => (deps.strap.supported() ? deps.strap.current() : null),
+      needsLocation: async () => {
+        const api = deps.androidApi();
+        return api >= 26 && api <= 30 && !(await deps.location.has());
+      },
+      requestLocation: () => deps.location.request(),
+      associate: async () => {
+        if (!deps.strap.supported()) return 'unsupported';
+        const r = await deps.strap.associate();
+        return 'name' in r ? { name: r.name } : 'cancelled';
+      },
+      forget: () => deps.strap.forget(),
+    },
+    notifications: {
+      state: async () => ({ enabled: await deps.notifications.check(), channelBlocked: false }),
+      request: () => deps.notifications.request(),
+      openSettings: () => deps.notifications.openSettings(),
+    },
+    prefs: {
+      load: async () => readPrefs(deps.kv.get(PREFS_KEY)),
+      save: async (p) => { deps.kv.set(PREFS_KEY, JSON.stringify(p)); },
+    },
+  };
+}

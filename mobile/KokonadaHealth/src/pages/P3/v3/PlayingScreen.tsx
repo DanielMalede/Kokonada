@@ -4,7 +4,7 @@
 // "עוד N דק׳ …" is the one primary (prototype ENDC). The AI notice, plus the body sentence only while body data
 // is live (DEC-216).
 import React, { useEffect } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
@@ -13,7 +13,7 @@ import { aiNoticeKeys, pebbleFace } from '../../../state/v3/pebbleFace';
 import { endAgainChoice } from '../../../state/v3/planDraft';
 import type { Reason } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { space } from '../../../app/theme/pebble';
+import { layout, space } from '../../../app/theme/pebble';
 
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
 
@@ -108,8 +108,8 @@ function EndCard() {
 export function PlayingScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, steer, tracks, index, playing, bodyState, taps, online, serverDown } = useApp(useShallow((s) => ({
-    phase: s.set.phase, steer: s.set.steer, tracks: s.tracks, index: s.player.index, playing: s.player.playing,
+  const { phase, steer, tracks, index, playing, bodyState, taps, online, serverDown, momentId } = useApp(useShallow((s) => ({
+    momentId: s.set.momentId, phase: s.set.phase, steer: s.set.steer, tracks: s.tracks, index: s.player.index, playing: s.player.playing,
     bodyState: s.bodyState, taps: s.taps, online: s.online, serverDown: s.serverDown,
   })));
   const track = index >= 0 ? tracks[index] : undefined;
@@ -123,10 +123,11 @@ export function PlayingScreen() {
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
       <Pebble face={pebbleFace({ taps, bodyState, afterMode: false })} size={96} />
       {track && !ended ? (
-        <View style={{ gap: space.s2 }}>
+        <Pressable testID="track-open" accessibilityRole="button" accessibilityLabel={`${track.title ?? ''} · ${track.artist ?? ''}`}
+          onPress={() => a.openSheet({ kind: 'trackfull' })} style={{ minHeight: layout.touchTargetMin, justifyContent: 'center', gap: space.s2 }}>
           <Txt v="title" style={{ textAlign: 'center' }}>{track.title ?? ''}</Txt>
           <Txt v="label" tone={2} style={{ textAlign: 'center' }}>{track.artist ?? ''}</Txt>
-        </View>
+        </Pressable>
       ) : null}
       {!ended ? (
         <>
@@ -149,6 +150,10 @@ export function PlayingScreen() {
           <OfferCard />
         </>
       ) : <EndCard />}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' }}>
+        {!ended ? <QuietButton label={tr('play.upNext')} onPress={() => a.openSheet({ kind: 'upnext' })} /> : null}
+        {momentId ? <QuietButton label={tr(ended ? 'play.whatWas' : 'play.why')} onPress={() => { void a.openReceipt(momentId, 'playing'); }} /> : null}
+      </View>
     </ScreenFrame>
   );
 }

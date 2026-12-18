@@ -7,7 +7,9 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, GlassButton, PrimaryButton, QuietButton, ScreenFrame, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { layout, radius, rgba, space, spacing, stroke } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
-import type { MomentRowView, MomentSummary } from '../../../net/wire';
+import { trailKey } from '../../../state/v3/trailCopy';
+import type { MomentSummary } from '../../../net/wire';
+import type { PendingMoment } from '../../../state/v3/appStore';
 import type { StrKey } from '../../../i18n/v3/t';
 
 function dateOf(iso: string, lang: 'he' | 'en') {
@@ -29,13 +31,29 @@ function MomentRow({ m }: { m: MomentSummary }) {
   );
 }
 
-function trailKey(r: MomentRowView): StrKey | null {
-  if (r.kind === 'steer' || r.kind === 'offer_accepted') {
-    if (r.d === null) return null;
-    return `trail.${r.kind}.${r.d < 0 ? 'softer' : 'livelier'}` as StrKey;
-  }
-  const k = `trail.${r.kind}`;
-  return k as StrKey;
+/** A moment saved while offline: it is on the phone only and uploads when the connection is back (SH.pmoment). */
+function PendingRow({ m }: { m: PendingMoment }) {
+  const tr = useT();
+  const a = useActions();
+  const { c } = useUi();
+  const word = m.taps.length ? tr(`mood.${moodAnchorOf(m.taps)}` as StrKey) : '';
+  const label = [tr('archive.pendingRow'), word].filter(Boolean).join(' · ');
+  return (
+    <Pressable testID="pending-row" accessibilityRole="button" accessibilityLabel={label} onPress={() => a.openSheet({ kind: 'pmoment', clientId: m.clientId })}
+      style={{ minHeight: spacing.row.minHeight, minWidth: layout.touchTargetMin, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline), justifyContent: 'center' }}>
+      <Txt v="body">{label}</Txt>
+      <Txt v="caption" tone={2}>{tr('archive.pendingWhen')}</Txt>
+    </Pressable>
+  );
+}
+
+function PendingDialog({ clientId }: { clientId: string }) {
+  const tr = useT();
+  const a = useActions();
+  return (
+    <ErasureDialog title={tr('pm.title')} lines={[tr('pm.body')]} cannotRestore={tr('pm.cannot')} confirm={tr('pm.go')} cancel={tr('common.cancel')}
+      onConfirm={() => a.deletePending(clientId)} onCancel={() => a.closeSheet()} />
+  );
 }
 
 function MomentSheet({ momentId }: { momentId: string }) {
@@ -68,6 +86,7 @@ function MomentSheet({ momentId }: { momentId: string }) {
             {detail.trail.map((r, i) => { const k = trailKey(r); return k ? <Txt key={i} v="caption">{tr(k)}</Txt> : null; })}
           </View>
         ) : null}
+        <GlassButton label={tr('play.why')} onPress={() => { void a.openReceipt(momentId, 'archive'); }} />
         <GlassButton label={tr('moment.delete')} onPress={() => setConfirm(true)} />
         <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
       </Sheet>
@@ -100,14 +119,20 @@ function MomentSheet({ momentId }: { momentId: string }) {
 export function ArchiveScreen() {
   const tr = useT();
   const a = useActions();
-  const { state, items, sheet } = useApp(useShallow((s) => ({ state: s.moments.state, items: s.moments.items, sheet: s.sheet })));
+  const { state, items, sheet, pending } = useApp(useShallow((s) => ({ state: s.moments.state, items: s.moments.items, sheet: s.sheet, pending: s.pendingMoments })));
   useEffect(() => { void a.loadMoments(); }, [a]);
 
   return (
     <View style={{ flex: 1 }}>
       <ScreenFrame testID="archive">
         <Txt v="voiceM">{tr('archive.moments')}</Txt>
-        {state === 'empty' ? (
+        {pending.length ? (
+          <View>
+            <Txt v="label" tone={2}>{pending.length === 1 ? tr('archive.pendingOne') : tr('archive.pendingMany', { n: pending.length })}</Txt>
+            {pending.map((m) => <PendingRow key={m.clientId} m={m} />)}
+          </View>
+        ) : null}
+        {state === 'empty' && pending.length ? null : state === 'empty' ? (
           <>
             <Txt v="voiceS">{tr('archive.empty.title')}</Txt>
             <Txt v="body" tone={2}>{tr('archive.empty.sub')}</Txt>
@@ -124,6 +149,7 @@ export function ArchiveScreen() {
         )}
       </ScreenFrame>
       {sheet?.kind === 'moment' ? <MomentSheet momentId={sheet.momentId} /> : null}
+      {sheet?.kind === 'pmoment' ? <PendingDialog clientId={sheet.clientId} /> : null}
     </View>
   );
 }

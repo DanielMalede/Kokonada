@@ -8,6 +8,8 @@ import { OfferClient } from '../../../../net/offerClient';
 import { MomentsApi } from '../../../../net/momentsApi';
 import { LearnedApi } from '../../../../net/learnedApi';
 import { ConsentClient } from '../../../../state/v3/consentClient';
+import { PulseClient } from '../../../../state/v3/pulseClient';
+import { FakeDevice } from '../../../../state/v3/__tests__/__fixtures__/fakeDevice';
 import { AppProvider } from '../../../AppContext';
 import { render, act, type R } from './rt';
 
@@ -17,10 +19,11 @@ export async function harness(opts: FakeOptions & { granted?: boolean; boot?: bo
   const srv = new FakeServer(opts);
   if (opts.granted) srv.consent.grantId = 'g0';
   const player = new FakePlayer();
+  const device = new FakeDevice();
   const store: AppStore = createAppStore({
     set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
     moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'device-1'),
-    player,
+    player, device, pulse: new PulseClient(srv.http),
     // The existing grant flow (src/health/consentApi.ts) posts H-23; the fake answers with a grantId.
     grantConsent: async () => {
       const r = await srv.http.request<{ grantId: string }>('POST', '/api/consent', {});
@@ -31,5 +34,5 @@ export async function harness(opts: FakeOptions & { granted?: boolean; boot?: bo
   const s = () => store.getState();
   const mount = async (el: React.ReactElement): Promise<R> => render(<AppProvider store={store}>{el}</AppProvider>);
   const toPlaying = async () => { s().tapPlate({ x: 0.3, y: -0.4 }); await s().makeSet(); await flush(); };
-  return { srv, player, store, s, mount, toPlaying };
+  return { srv, player, device, store, s, mount, toPlaying };
 }

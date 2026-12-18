@@ -24,6 +24,7 @@ Hebrew copy uses a plain hyphen where the prototype has a maqaf (U+05BE, e.g. `�
 | v3 clients (S-01…S-17, H-01…H-11, H-22…H-25) | `src/net/{setClient,offerClient,momentsApi,learnedApi}.ts`, `src/state/v3/consentClient.ts` | `net.clients.test.ts` |
 | App store (zustand) | `src/state/v3/appStore.ts` | `appStore.testerPath`, `appStore.consent`, `appStore.pauseEnd` |
 | Theme module + primitives (48dp, one primary, erasure dialog, no vibration) | `src/app/theme/pebble.ts`, `src/app/ui/*` | `primitives.test.tsx` |
+| Device layer (Spotify link, Health Connect, strap, notifications, on-phone settings, body read, receipt, a moment waiting on the phone) | `src/state/v3/{deviceServices,pulseClient,trailCopy}.ts`, the `device` and `pulse` parts of `appStore.ts`, `src/app/{deviceServices,productionDevice}.ts`, screens `P1 HcEntry`, `P4 Receipt`, `P6 Connect` + `ConnectSheets`, `P7 Body`, `P9 Music/Notif/NotifSheets/SettingsRows`, `P3 PlayingSheets/SpotifyMark`, the pending rows and dialog in `P8 Archive` | `appStore.device`, `deviceServices`, `productionDevice`, `ConnectScreen`, `BodyScreen`, `ReceiptScreen`, `MusicNotif`, `HcEntryScreen`, `PlayingSheets`, `ArchivePending` |
 | Production adapters (wire-3 socket, REST port, App Remote player) | `src/net/socketFactory.ts`, `src/app/{services,productionServices,PebbleApp}.ts(x)`, `src/app/spotifyPlayer.ts`, `src/app/ids.ts` | `adapters`, `services`, `spotifyPlayer`, `productionServices`, `PebbleApp` |
 
 All tests run against a stateful fake server (`src/state/v3/__tests__/__fixtures__/fakeServer.ts`) that enforces the
@@ -32,23 +33,22 @@ contract's rules, and a stateful fake player.
 ## Screens (prototype `V.*`, 33)
 
 Done (behind the flag): `splash` (P12), `onb` (P10), `session` (P2), `genesis` (P2), `playing` with the end-of-set card
-(P3), `archive` (P8), `consent` (P5) with the withdrawal, `learned` (P9), `you` (P9, partial: learned, consent,
-language only).
+(P3), `archive` (P8), `consent` (P5) with the withdrawal, `learned` (P9), `you` (P9: learned, what to connect, music,
+notifications, consent, language), and the device layer's six: `connect` (P6), `receipt` (P4), `body` (P7, with its tab),
+`music` and `notif` (P9), `hcentry` (P1).
 
-Pending: `age`, `blocked`, `signin` and `email` (track 6), `connect`, `receipt`, `body`, `music`, `vault`, `widget`,
-`lock`, `doc`, `delpend`, `about`, `crash`, `update`, `down`, `hcentry`, `remote`, `termsno`, `notif`, `shade`,
-`applock`, `teen`. Not in navigation.
+Pending: `age`, `blocked`, `signin` and `email` (track 6), `vault`, `widget`, `lock`, `doc`, `delpend`, `about`, `crash`,
+`update`, `down`, `remote`, `termsno`, `shade`, `applock`, `teen`. Not in navigation.
 
 ## Sheets (prototype `SH.*`, 56)
 
 Done: `pick`, `context`, `setplan`, `moment`, `mdelc`, `withdraw` (the consent screen's dialog), `lrnreset`; `lang`
-as rows on "אישי".
+as rows on "אישי"; the device layer's fifteen: `spotify`, `nopremium`, `spnotlisted`, `spreconn`, `spotoff`, `trackfull`,
+`upnext`, `pmoment` (in the archive), `blepick`, `bleloc`, `hcdisc`, `ntfask`, `ntfsys`, `bgintro`, `os`.
 
-Pending: `upnext`, `pmoment`, `pwchg`, `spotify`, `os`, `logout`, `del`, `share`, `spotoff`, `polchg`, `photodeny`,
-`exp`, `garmin`, `hcdisc`, `gdisc`, `agewd`, `expired`, `glinkacct`, `gunlink`, `bio`, `support`, `rights`,
-`nopremium`, `spnotlisted`, `spreconn`, `trackfull`, `notme`, `blepick`, `termschg`, `aireport`, `agepk`, `expauth`,
-`remotewd`, `ntfask`, `ntfsys`, `bgintro`, `notme2`, `lost`, `nomail`, `bleloc`, `teenhi`, `teenchg`, `adult`,
-`teenoff`, `stepup`, `wdheldel`, `genres`, `emchg`.
+Pending: `pwchg`, `logout`, `del`, `share`, `polchg`, `photodeny`, `exp`, `garmin`, `gdisc`, `agewd`, `expired`,
+`glinkacct`, `gunlink`, `bio`, `support`, `rights`, `notme`, `termschg`, `aireport`, `agepk`, `expauth`, `remotewd`,
+`notme2`, `lost`, `nomail`, `teenhi`, `teenchg`, `adult`, `teenoff`, `stepup`, `wdheldel`, `genres`, `emchg`.
 
 ## Flags
 
@@ -57,6 +57,20 @@ Pending: `upnext`, `pmoment`, `pwchg`, `spotify`, `os`, `logout`, `del`, `share`
 - "התאם לגוף" (BE-414): not rendered at all — there is no contract item or DEC for it yet.
 
 ## Blocked (needs another track)
+
+- Health Connect: the JS build answers "unsupported" (`src/app/deviceServices.ts`). DEC-212 reads heart rate and resting
+  heart rate for 30 days; the existing v1 permission set (`src/health/permissions.ts`) asks for more, so the real grant,
+  read, and "close the permissions" wait for the native layer (track 5). Until then the connect row says it is not
+  supported and the body screen shows only what the server holds.
+- The strap: `src/native/strap.ts` is the JS fallback (`isSupported() === false`); the row says the phone cannot connect a
+  strap. The chooser and location sheets are drawn (as illustrations of Android's own dialogs) only when the device layer
+  says `systemDialogs: 'illustrated'`; production says `'native'`.
+- Spotify "not on the tester list" and "no Premium" have no server code in the contract: the production adapter never
+  produces them (a refused link is "error"). The sheets and flows exist and are tested against the fake.
+- Reminder scheduling and the battery-settings row (the preference is kept on the phone; nothing is scheduled).
+- The player does not read `keepOrder` yet (the preference is kept and shown).
+- Server-side Health-Connect-only erasure: the `hcdisc` copy claims only what is done (reading stops, the permissions are
+  closed, kept data ages out at 30 days).
 
 - **REST client (track 6, `src/net/apiClient.ts`)**: no `put()` and no per-request headers, so H-02 (If-Match) and the
   Idempotency-Key calls (H-07, H-11, H-25) cannot be sent. `restHttpPort` refuses them with `CLIENT_UNSUPPORTED`
@@ -80,12 +94,16 @@ Pending: `upnext`, `pmoment`, `pwchg`, `spotify`, `os`, `logout`, `del`, `share`
 
 - `consent.s.keep.body` is the prototype's text, which still says 90 days where DEC-212 / OPEN-11 say 30.
 - `consent.s.who.body` is the prototype's placeholder for the data controller (open).
+- The device layer's Hebrew changed from the prototype wherever it named HRV, sleep or 90 days (DEC-212: heart rate and resting
+  heart rate, 30 days): `connect.hc.*`, `os.data`, `hcentry.*`, `bodyScr.empty`, `connect.why.body`. The `hcd.body` (disconnect
+  Health Connect) claims only what is done, since no server route erases Health Connect data alone. English for all of it is
+  `drafted`, awaiting (c).
 - OPEN-26 English, marked `open`: `ai.notice`, `ai.bodyNotice`, `offer.softer`, `offer.livelier`, plus
   `consent.s.who.body`.
 
 ## English not final
 
-319 strings; 5 `open` (above), 0 `pending`, 35 `drafted` (the prototype has no English for them): `common.cannotRestore`,
+557 strings; 5 `open` (above), 0 `pending`, 97 `drafted` (the prototype has no English for them; the device layer's families `connect.*`, `spotify.*`, `bodyScr.*`, `rcpt.*`, `music.*`, `notif.*`, `hcentry.*` and the rest of this round are listed by `englishNotFinal()`), the first 35 being: `common.cannotRestore`,
 `session.planPill`, `session.matchBody`, `toast.playingLast`, `plan.minutes`, `gen.fail.*` (7), `gen.playLast`,
 `play.skipToast`, `trail.offer_unanswered`, `end.again.dir`, `end.again.next`, `archive.empty.title`,
 `archive.error.title`, `archive.error.sub`, `moment.fitQ`, `mdel.failed`, `mdel.failedSub`, `mdel.busy`,
@@ -97,8 +115,11 @@ Pending: `upnext`, `pmoment`, `pwchg`, `spotify`, `os`, `logout`, `del`, `share`
 
 - Motion: the Field, the pebble's breath and glide, sheet and screen transitions (A-02's 200 ms reduced-motion
   crossfade is a token, not drawn yet).
-- The remaining-time line ("נשארו N דק׳"), album art, "למה המוזיקה הזו" and "מה היה בסט" on the playing screen.
-- "סט חדש מהרגע הזה" in the moment sheet; the trail's dashed lines.
+- The remaining-time line ("נשארו N דק׳") and album art on the playing screen.
+- "סט חדש מהרגע הזה" in the moment sheet; the receipt's dashed continuation and its tempo and energy ranges; the
+  prototype's Garmin rows and sheets, HRV and the 90-day history (dropped by DEC-211 and DEC-212); the `genres` sheet and
+  the persistent-styles and variety rows (no plan field); the `aireport` and `nomail` sheets and "ask to join" (they need
+  a support address); the privacy-policy link and `doc` screen on `hcentry`; the `consentV1` gate on the screen-off switch.
 - Onboarding's "seen" is kept in memory only (the app shows onboarding on every launch).
 - Day theme follows the system setting; both faces use the same layout.
 

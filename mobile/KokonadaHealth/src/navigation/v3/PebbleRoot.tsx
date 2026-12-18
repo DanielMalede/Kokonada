@@ -17,9 +17,18 @@ import { ArchiveScreen } from '../../pages/P8/v3/ArchiveScreen';
 import { ConsentScreen } from '../../pages/P5/v3/ConsentScreen';
 import { LearnedScreen } from '../../pages/P9/v3/LearnedScreen';
 import { YouScreen } from '../../pages/P9/v3/YouScreen';
+import { ConnectScreen } from '../../pages/P6/v3/ConnectScreen';
+import { BlePickSheet, BleLocSheet, HcDiscDialog, NoPremiumSheet, OsSheet, SpNotListedSheet, SpReconnDialog, SpotifySheet, SpotOffDialog } from '../../pages/P6/v3/ConnectSheets';
+import { BodyScreen } from '../../pages/P7/v3/BodyScreen';
+import { ReceiptScreen } from '../../pages/P4/v3/ReceiptScreen';
+import { MusicScreen } from '../../pages/P9/v3/MusicScreen';
+import { NotifScreen } from '../../pages/P9/v3/NotifScreen';
+import { BgIntroSheet, NtfAskSheet, NtfSysSheet } from '../../pages/P9/v3/NotifSheets';
+import { HcEntryScreen } from '../../pages/P1/v3/HcEntryScreen';
+import { TrackFullSheet, UpNextSheet } from '../../pages/P3/v3/PlayingSheets';
 import type { Screen } from '../../state/v3/appStore';
 
-const TABBED: Screen[] = ['session', 'playing', 'archive'];
+const TABBED: Screen[] = ['session', 'playing', 'archive', 'body'];
 
 function TabBar() {
   const tr = useT();
@@ -27,13 +36,13 @@ function TabBar() {
   const { c } = useUi();
   const { screen, phase } = useApp(useShallow((s) => ({ screen: s.screen, phase: s.set.phase })));
   const now = phase === 'playing' || phase === 'ended' ? 'playing' : 'session';
-  const tabs: Array<[Screen, string]> = [[now, tr('session.tab')], ['archive', tr('archive.tab')]];
+  const tabs: Array<[Screen, string]> = [[now, tr('session.tab')], ['body', tr('tab.body')], ['archive', tr('archive.tab')]];
   return (
     <View accessibilityRole="tablist" accessibilityLabel={tr('nav.label')}
       style={{ position: 'absolute', bottom: layout.tabBarBottom, alignSelf: 'center', width: layout.tabBarWidth, minHeight: layout.tabBarHeight, borderRadius: radius.pill, borderWidth: stroke.hairline, borderColor: rgba(c.glassBorder), backgroundColor: rgba(c.sheetFill), flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center' }}>
       {tabs.map(([to, label]) => (
         <QuietButton key={label} label={label} accessibilityLabel={label} onPress={() => a.go(to)}
-          testID={(to === 'archive' ? screen === 'archive' : screen !== 'archive') ? 'tab-current' : 'tab'} />
+          testID={(to === 'archive' || to === 'body' ? screen === to : screen !== 'archive' && screen !== 'body') ? 'tab-current' : 'tab'} />
       ))}
     </View>
   );
@@ -71,7 +80,36 @@ function Current({ screen }: { screen: Screen }) {
     case 'consent': return <ConsentScreen />;
     case 'learned': return <LearnedScreen />;
     case 'you': return <YouScreen />;
+    case 'connect': return <ConnectScreen />;
+    case 'body': return <BodyScreen />;
+    case 'receipt': return <ReceiptScreen />;
+    case 'music': return <MusicScreen />;
+    case 'notif': return <NotifScreen />;
+    case 'hcentry': return <HcEntryScreen />;
     default: return <SessionScreen />;
+  }
+}
+
+/** The sheets of the device layer and the playing screen: any screen can open them (the body screen asks for Health
+ *  Connect again, the music screen for Spotify and notifications), so they are drawn here, not by one screen. */
+function DeviceSheets() {
+  const kind = useApp((s) => s.sheet?.kind);
+  switch (kind) {
+    case 'spotify': return <SpotifySheet />;
+    case 'nopremium': return <NoPremiumSheet />;
+    case 'spnotlisted': return <SpNotListedSheet />;
+    case 'spreconn': return <SpReconnDialog />;
+    case 'spotoff': return <SpotOffDialog />;
+    case 'os': return <OsSheet />;
+    case 'blepick': return <BlePickSheet />;
+    case 'bleloc': return <BleLocSheet />;
+    case 'hcdisc': return <HcDiscDialog />;
+    case 'ntfask': return <NtfAskSheet />;
+    case 'ntfsys': return <NtfSysSheet />;
+    case 'bgintro': return <BgIntroSheet />;
+    case 'trackfull': return <TrackFullSheet />;
+    case 'upnext': return <UpNextSheet />;
+    default: return null;
   }
 }
 
@@ -94,6 +132,7 @@ export function PebbleRoot() {
       {screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
       {screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
       {screen === 'session' && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
+      <DeviceSheets />
       <ToastView />
     </View>
   );

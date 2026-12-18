@@ -34,8 +34,9 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // src/design/pg; 411: #381 (track 5) listed `isSupported` in appLock, background, outbox and secure under MB-382, and
 // Outbox.setSignedIn and forgetAccount under MB-383, while the integration dropped summarizeSleep (deleted by track 5)
 // and Strap.associations (bleHeartRate calls it now); 462: own:bp-t2-screens-state listed the v3 app's 51 uncalled pins
-// under MB-410, lab-only until the cutover mounts PebbleApp).
-const DEAD_LIST_CEILING = 462;
+// under MB-410, lab-only until the cutover mounts PebbleApp; lane A's device layer listed its 4 adapters under MB-416 (its
+// src/native calls are already listed under MB-401)).
+const DEAD_LIST_CEILING = 466;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;

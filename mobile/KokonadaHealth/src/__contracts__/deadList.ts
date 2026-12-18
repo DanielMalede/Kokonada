@@ -468,4 +468,8 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/state/v3/setMachine.ts', name: 'initialSetState', row: 'MB-410' },
   { file: 'src/state/v3/setMachine.ts', name: 'offerBlocked', row: 'MB-410' },
   { file: 'src/state/v3/setMachine.ts', name: 'setReducer', row: 'MB-410' },
+  { file: 'src/app/deviceServices.ts', name: 'createDeviceServices', row: 'MB-416' },
+  { file: 'src/app/productionDevice.ts', name: 'bindDeviceDeps', row: 'MB-416' },
+  { file: 'src/state/v3/deviceServices.ts', name: 'defaultPrefs', row: 'MB-416' },
+  { file: 'src/state/v3/pulseClient.ts', name: 'PulseClient', row: 'MB-416' },
 ];
