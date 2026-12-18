@@ -11,10 +11,11 @@
 import { createAgeGate } from '../../auth/ageGate';
 import { t, type StrKey } from '../../i18n/v3/t';
 import { newId } from '../../app/ids';
+import { moodAnchorOf } from './pebbleFace';
 import type { AuthRevokedReason, Lang } from '../../net/wire';
 import { clearSignupSecret, holdSignupSecret, peekSignupSecret } from './signupSecret';
 import type {
-  AccountPort, AccountSession, DeviceResult, GoogleFailKind, PortFail, PortResult, Proof, PurposeOfCode, StepUpAction,
+  AccountKind, AccountPort, AccountSession, DeviceResult, GoogleFailKind, PortFail, PortResult, Proof, PurposeOfCode, StepUpAction,
 } from './accountPort';
 import type { AppServices, AppState, Screen, Sheet, Toast } from './appStore';
 
@@ -46,6 +47,9 @@ const IDLE_DELETION: DeletionView = { phase: 'idle', receipt: null, since: null,
 export type ExportView = { phase: 'idle' | 'busy' | 'ready' | 'failed'; handle: string | null; sizeLabel: string | null };
 export type WdHeld = { at: string; model: string; deleteAt: string };
 export type RemoteView = { kind: RemoteKind } | null;
+export type DocId = 'privacy' | 'terms' | 'licenses' | 'a11y' | 'what';
+export type DocView = { id: DocId; back: Screen };
+export type AgeBand = 'blocked' | 'minor' | 'adult' | 'invalid';
 
 export type AccountState = {
   emailAccounts: boolean;
@@ -54,6 +58,8 @@ export type AccountState = {
   minor: boolean;
   emailEntry: EmailEntry;
   remote: RemoteView;
+  /** The kind of account that was signed out remotely (the session is gone by then). */
+  remoteAccountKind: AccountKind | null;
   stepUp: StepUpView | null;
   /** One-use token of a verified step-up (typ:'stepup'), in memory only. */
   stepUpToken: string | null;
@@ -62,9 +68,18 @@ export type AccountState = {
   /** Whether the phone has a screen lock to confirm with: null until asked. */
   deviceLock: 'ok' | 'none' | null;
   wdHeld: WdHeld | null;
+  /** The document the reader shows and where it goes back to. */
+  doc: DocView;
 };
 
 export type AccountActions = {
+  /** The years the age pickers offer (min..max, the trusted year last). */
+  ageBounds(): { min: number; max: number };
+  /** Judges a birth month and year without moving anywhere or keeping them. */
+  ageBand(month: number, year: number): AgeBand;
+  openDoc(id: DocId): void;
+  /** Drops what an email flow holds in memory (the signup password, the reset token). */
+  emailForget(): void;
   checkAge(month: number, year: number, consented: boolean): 'ok' | 'blocked' | 'invalid' | 'consent';
   signInGoogle(termsAccepted: boolean): Promise<GoogleResult>;
   emailGo(mode: 'signup' | 'login', termsAccepted: boolean): 'ok' | 'terms' | 'disabled';
@@ -99,6 +114,14 @@ export type AccountActions = {
   setWdHeld(v: WdHeld | null): void;
   keepHeldData(): void;
   deleteHeldNow(): Promise<'ok' | 'failed' | 'unavailable'>;
+  /** The sign-in expired: back to the age check with the moments kept (the phone is not wiped). */
+  relogin(): void;
+  /** The phone's own confirmation (screen lock / fingerprint), with the reason's words. */
+  confirmDevice(reason: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del'): Promise<'ok' | 'cancel' | 'error'>;
+  /** Saves or shares the moment's card. A refused photo permission opens the photodeny dialog. */
+  shareMoment(momentId: string, how: 'save' | 'share', opts: { word: boolean; date: boolean }): Promise<DeviceResult>;
+  reportSentence(kind: 'offensive' | 'untrue' | 'other', sentence: string): Promise<'sent' | 'unavailable' | 'failed'>;
+  openPhoneSettings(): Promise<void>;
   termsDecline(): void;
   termsAccept(): void;
   writeSupport(kind: 'mail' | 'abuse' | 'rights'): Promise<boolean>;
@@ -182,12 +205,28 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     minor: false,
     emailEntry: { mode: 'login', step: 'form', lockEmail: null, relog: false },
     remote: null,
+    remoteAccountKind: null,
     stepUp: null,
     stepUpToken: null,
     deletion: IDLE_DELETION,
     exportView: { phase: 'idle', handle: null, sizeLabel: null },
     deviceLock: null,
     wdHeld: null,
+    doc: { id: 'privacy', back: 'you' },
+
+    ageBounds() { return gate.yearBounds(gate.trustedToday(now())); },
+    ageBand(month, year) {
+      const today = gate.trustedToday(now());
+      const birth = { month, year };
+      if (gate.checkBirth(birth, today) !== 'ok') return 'invalid';
+      if (!gate.passes(birth, today)) return 'blocked';
+      return gate18.passes(birth, today) ? 'adult' : 'minor';
+    },
+    openDoc(id) {
+      const cur = get().screen;
+      set({ doc: { id, back: cur === 'doc' ? get().doc.back : cur }, screen: 'doc', sheet: null });
+    },
+    emailForget() { clearSignupSecret(); resetToken = null; },
 
     checkAge(month, year, consented) {
       const today = gate.trustedToday(now());
@@ -195,9 +234,9 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (gate.checkBirth(birth, today) !== 'ok') return 'invalid';
       if (!consented) return 'consent';
       // The date is judged here and dropped: only "16-17" is kept (the age contract).
-      const passes = gate.passes(birth, today);
-      set({ minor: passes && !gate18.passes(birth, today), screen: passes ? 'signin' : 'blocked', sheet: null });
-      return passes ? 'ok' : 'blocked';
+      const band = get().ageBand(month, year);
+      set({ minor: band === 'minor', screen: band === 'blocked' ? 'blocked' : 'signin', sheet: null });
+      return band === 'blocked' ? 'blocked' : 'ok';
     },
 
     async signInGoogle(termsAccepted) {
@@ -522,7 +561,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     endedRemotely(reason) {
       const kind: RemoteKind = reason === 'other_phone' ? 'other_phone' : reason === 'account_deleted' ? 'deleted' : 'signed_out';
       clearSignupSecret();
-      set({ session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
+      set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
       void c.wipeLocal();
     },
 
@@ -540,6 +579,46 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       toast('wdheldel.done');
       return 'ok';
     },
+
+    relogin() {
+      set({ session: null, sheet: null, screen: 'age' });
+      toast('expired.note');
+    },
+
+    async confirmDevice(reason) {
+      if (!svc.appLock) return 'error';
+      const r = await svc.appLock.authenticate({ title: t(`bio.${reason}` as StrKey, lang()), cancel: t('bio.cancel', lang()) });
+      if (r === 'ok') {
+        const ph = get().set.phase;
+        set({ sheet: null, ...(reason === 'unlock' ? { screen: (ph === 'playing' || ph === 'ended' ? 'playing' : 'session') as Screen } : {}) });
+      }
+      return r;
+    },
+
+    async shareMoment(momentId, how, opts) {
+      const d = svc.device;
+      if (!d) return 'unsupported';
+      const m = get().moments.items.find((x) => x.momentId === momentId);
+      const word = opts.word && m?.taps.length ? t(`mood.${moodAnchorOf(m.taps)}` as StrKey, lang()) : null;
+      const card = { momentId, word, date: opts.date ? m?.createdAt ?? null : null };
+      const r = how === 'save' ? await d.saveCard(card) : await d.shareCard(card);
+      if (r === 'denied') set({ sheet: { kind: 'photodeny', momentId } });
+      else if (r === 'ok' && how === 'save') { set({ sheet: null }); toast('share.saved'); }
+      return r;
+    },
+
+    async reportSentence(kind, sentence) {
+      const p = port();
+      if (!p?.reportSentence) return 'unavailable';
+      if (!reachable()) return 'failed';
+      const r = await p.reportSentence(kind, sentence);
+      if (!r.ok) return 'failed';
+      set({ sheet: null });
+      toast('aireport.sent');
+      return 'sent';
+    },
+
+    async openPhoneSettings() { await svc.device?.openSettings(); },
 
     termsDecline() { set({ sheet: null, screen: 'termsno' }); },
     termsAccept() { set({ sheet: null }); },

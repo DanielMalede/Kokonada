@@ -56,7 +56,7 @@ export type Sheet =
   | { kind: 'exp' } | { kind: 'expauth'; then: 'export' | 'delete' } | { kind: 'expired' } | { kind: 'stepup'; back: Sheet | null }
   | { kind: 'pwchg' } | { kind: 'emchg' } | { kind: 'nomail' } | { kind: 'notme' } | { kind: 'notme2' } | { kind: 'lost' }
   | { kind: 'remotewd' } | { kind: 'rights' } | { kind: 'support' } | { kind: 'bio'; for: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }
-  | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport' } | { kind: 'agepk'; which: 'm' | 'y' };
+  | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport'; sentence: string };
 export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: number };
 export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null };
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };

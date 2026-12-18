@@ -69,6 +69,8 @@ export interface AccountPort {
    * names this route yet (a gap the progress file lists); until it exists the adapter leaves the method out and the
    * store answers 'unavailable'.
    */
+  /** Reports the explanation sentence of a set ("למה המוזיקה הזו"). No contract item names a route yet; optional until one exists. */
+  reportSentence?(kind: 'offensive' | 'untrue' | 'other', sentence: string): Promise<PortResult<Record<string, never>>>;
   deleteHeldHealthData?(): Promise<PortResult<Record<string, never>>>;
 }
 
