@@ -1,19 +1,40 @@
 // N-05 Strap — the CompanionDeviceManager picker for a Bluetooth heart-rate device (docs/contracts/native.md N-05).
-// Seam SM-6: the JS fallback. isSupported() is false; associate() answers as if the picker was cancelled and
-// there are no associations. Track 5 wires the native module behind these signatures.
+// Android: the Kotlin StrapModule (Android package `strap`) ("KokonadaStrap"). The picker filters on the Heart Rate
+// Service 0x180D: any Bluetooth heart-rate device is a strap (DEC-211). Without the module, or when it
+// fails, associate() reads as cancelled and there are no associations.
+
+import { call, nativeModule } from './nativeModule';
 
 export type StrapAssociation = { associationId: number; address: string; name: string };
 
+type Native = {
+  associate(): Promise<StrapAssociation | { cancelled: true }>;
+  associations(): Promise<StrapAssociation[]>;
+  disassociate(associationId: number): Promise<void>;
+};
+
+const mod = () => nativeModule<Native>('KokonadaStrap');
+const CANCELLED = { cancelled: true } as const;
+
 export function isSupported(): boolean {
-  return false;
+  return mod() !== null;
 }
 
 export async function associate(): Promise<StrapAssociation | { cancelled: true }> {
-  return { cancelled: true };
+  const m = mod();
+  if (!m) return CANCELLED;
+  const r = await call(() => m.associate(), CANCELLED as StrapAssociation | { cancelled: true });
+  return r && 'address' in r && typeof r.address === 'string' ? r : CANCELLED;
 }
 
 export async function associations(): Promise<StrapAssociation[]> {
-  return [];
+  const m = mod();
+  if (!m) return [];
+  const r = await call(() => m.associations(), [] as StrapAssociation[]);
+  return Array.isArray(r) ? r : [];
 }
 
-export async function disassociate(_associationId: number): Promise<void> {}
+export async function disassociate(associationId: number): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.disassociate(associationId); }, undefined);
+}

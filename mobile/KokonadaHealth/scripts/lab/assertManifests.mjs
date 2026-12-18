@@ -9,7 +9,9 @@
 //   · every variant that can be uploaded (release, and any other variant that is not the lab):
 //     no Design Lab component, and not the lab package; and its permissions pass the upload
 //     permission gate (uploadPermissions.mjs, MB-093): location only as FINE capped at API 30, no
-//     <uses-permission-sdk-23> location, a neverForLocation scan, and nothing off the allow-list;
+//     <uses-permission-sdk-23> location, a neverForLocation scan, nothing off the allow-list, and none
+//     of the Health Connect permissions DEC-212 removed (no READ_SLEEP, R-14); and the set's foreground
+//     service and its action receiver are declared, unexported (N-06, R-27);
 //   · the lab variant: the lab package; exactly one launcher, the lab activity; none of the real
 //     app's activities (MainActivity, the Health Connect rationale and its alias); no INTERNET, no
 //     health and no Bluetooth or location permission; none of the real app's URL schemes
@@ -157,6 +159,37 @@ export function checkUploadManifest(xml, variant = 'release') {
   return [...problems, ...permissionProblems(f.permissionEntries, { variant, pkg: f.package })];
 }
 
+const SET_SERVICE = 'com.kokonadahealth.background.SetService';
+const OFFER_RECEIVER = 'com.kokonadahealth.background.OfferActionReceiver';
+
+/**
+ * N-06 / R-27 (ADR-0022): problems with the background runtime of an uploadable variant. [] when the set's
+ * foreground service is declared with type connectedDevice and exported="false", and the notification-action
+ * receiver is declared exported="false" with no intent filter (only the app's own explicit, immutable
+ * PendingIntents may reach it).
+ */
+export function checkBackgroundRuntime(xml) {
+  const manifest = parseXml(xml).children.find((c) => c.name === 'manifest');
+  const app = manifest ? manifest.children.find((c) => c.name === 'application') : null;
+  const find = (kind, name) => (app ? app.children.find((c) => c.name === kind && c.attrs['android:name'] === name) : undefined);
+  const problems = [];
+  const service = find('service', SET_SERVICE);
+  if (!service) problems.push(`${SET_SERVICE} is not declared: the set's foreground service (N-01)`);
+  else {
+    if (service.attrs['android:exported'] !== 'false') problems.push(`${SET_SERVICE} must be exported="false"`);
+    if (service.attrs['android:foregroundServiceType'] !== 'connectedDevice') {
+      problems.push(`${SET_SERVICE} must have foregroundServiceType="connectedDevice" (has ${service.attrs['android:foregroundServiceType'] ?? 'none'})`);
+    }
+  }
+  const receiver = find('receiver', OFFER_RECEIVER);
+  if (!receiver) problems.push(`${OFFER_RECEIVER} is not declared: the notification actions (N-01)`);
+  else if (receiver.attrs['android:exported'] !== 'false') problems.push(`${OFFER_RECEIVER} must be exported="false"`);
+  else if (receiver.children.some((c) => c.name === 'intent-filter')) {
+    problems.push(`${OFFER_RECEIVER} has an intent filter: only the app's own explicit PendingIntents may reach it`);
+  }
+  return problems;
+}
+
 /** Problems in the lab's merged manifest. [] when it is the lab as designed. */
 export function checkLabManifest(xml) {
   const f = manifestFacts(xml);
@@ -235,7 +268,7 @@ function main(argv) {
     let permissionCount;
     try {
       const xml = fs.readFileSync(m.file, 'utf8');
-      problems = isLabVariant(m.variant) ? checkLabManifest(xml) : checkUploadManifest(xml, m.variant);
+      problems = isLabVariant(m.variant) ? checkLabManifest(xml) : [...checkUploadManifest(xml, m.variant), ...checkBackgroundRuntime(xml)];
       permissionCount = manifestFacts(xml).permissionEntries.length;
     } catch (e) {
       console.error(`${where}: unreadable: ${e.message}`);

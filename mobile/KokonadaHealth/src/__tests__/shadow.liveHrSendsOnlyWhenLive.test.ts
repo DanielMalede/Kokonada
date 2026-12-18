@@ -7,12 +7,18 @@
 // Adapted from the resilience co-sign's proposed file (B3 verdict 0012, round 2) to L1: the strap is still
 // the first broadcaster found by a scan (the chosen-device connect is C-P6-2, lane PR L2), the demand is the
 // lane's getter (`pushDemand`, told through `demandChanged`, as `lane.setPushDemand` does), and the heart
-// press is `createLiveHrLane().oneShot()`. Real liveHr, bleHeartRate, liveHrClient, apiClient and AuthSession
+// press is `createLiveHrLane().oneShot()`. Since R-08 (build-plan track 5) the scan connects only to the
+// strap associated through the CompanionDeviceManager picker, read from the KokonadaStrap module, so the
+// fake strap carries that associated address. Real liveHr, bleHeartRate, liveHrClient, apiClient and AuthSession
 // over FakeApi; the Keychain is a slot map; the read gate is the real one over a Map.
 export {};
 
+const MOCK_STRAP_ADDRESS = 'AA:BB:CC:DD:EE:01';
 jest.mock('react-native', () => ({
   Platform: { OS: 'android', Version: 34 },
+  NativeModules: {
+    KokonadaStrap: { associations: async () => [{ associationId: 1, address: MOCK_STRAP_ADDRESS, name: 'HRM' }] },
+  },
   PermissionsAndroid: {
     PERMISSIONS: { BLUETOOTH_SCAN: 'scan', BLUETOOTH_CONNECT: 'connect', ACCESS_FINE_LOCATION: 'loc' },
     RESULTS: { GRANTED: 'granted', DENIED: 'denied' },
@@ -78,11 +84,13 @@ async function start() {
   const setLive = (on: boolean) => { live.on = on; s.demandChanged(); };
   // The strap is found and connected; its notifications are what the phone reads.
   const strap: any = {
+    id: MOCK_STRAP_ADDRESS,
     connect: jest.fn(async () => strap),
     discoverAllServicesAndCharacteristics: jest.fn(async () => strap),
     monitorCharacteristicForService: jest.fn((_s: string, _c: string, l: Listener) => { mockListener = l; return { remove: jest.fn() }; }),
     cancelConnection: jest.fn(async () => strap),
   };
+  await settle(); // the association is read before the scan starts (R-08)
   await mockScan!(null, strap);
   await settle();
   return { api, s, seen, setLive, lastReading: () => seen[seen.length - 1] ?? null, createLiveHrLane };

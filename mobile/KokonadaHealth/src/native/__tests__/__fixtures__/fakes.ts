@@ -1,0 +1,112 @@
+// Stateful fakes of the five Kotlin modules (docs/contracts/native.md N-01 to N-05), with the behaviour the
+// facades rely on: state that changes with each call, events delivered through DeviceEventEmitter exactly as
+// the Kotlin side emits them (RCTDeviceEventEmitter), and a switch that makes every call reject, as a module
+// whose host died does. The Kotlin rules themselves are pinned by android/app/src/test/**.
+import { DeviceEventEmitter, NativeModules } from 'react-native';
+
+export const MODULE_NAMES = ['KokonadaBackground', 'KokonadaOutbox', 'KokonadaSecure', 'KokonadaAppLock', 'KokonadaStrap'] as const;
+
+export class Broken {
+  on = false;
+  guard<T>(v: T): Promise<T> { return this.on ? Promise.reject(new Error('module host gone')) : Promise.resolve(v); }
+}
+
+export function fakeBackground(broken = new Broken()) {
+  const s = {
+    running: false as boolean,
+    associated: true,
+    foreground: true,
+    appLockOn: false,
+    offersStopped: false,
+    posted: new Set<string>(),
+    lastConfig: null as any,
+  };
+  const mod = {
+    startSetService: jest.fn((cfg: any) => {
+      if (!s.associated) return broken.guard('no_strap');
+      if (!s.foreground) return broken.guard('not_allowed');
+      s.running = true; s.appLockOn = cfg.appLockOn; s.lastConfig = cfg; s.offersStopped = false;
+      return broken.guard('started');
+    }),
+    updateSetService: jest.fn((p: any) => { if (p.appLockOn !== undefined) s.appLockOn = p.appLockOn; return broken.guard(null); }),
+    postOffer: jest.fn((o: any) => {
+      const posted = s.running && !s.appLockOn && !s.offersStopped;
+      if (posted) s.posted.add(o.offerId);
+      return broken.guard({ posted });
+    }),
+    clearOffer: jest.fn((id: string) => { s.posted.delete(id); return broken.guard(null); }),
+    stopSetService: jest.fn(() => { s.running = false; s.posted.clear(); return broken.guard(null); }),
+    notificationsState: jest.fn(() => broken.guard({ enabled: true, channelBlocked: false })),
+  };
+  return { mod, s, broken };
+}
+
+export function fakeOutbox(broken = new Broken()) {
+  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>(), signedIn: null as string | null };
+  const mod = {
+    configure: jest.fn((apiBase: string) => { s.apiBase = apiBase; return broken.guard(null); }),
+    enqueue: jest.fn((item: any) => {
+      // The Kotlin floor (OutboxIntake): account_delete needs the erase token and the signed-in marker for that account.
+      if (item.kind === 'account_delete' && (!s.tokens.has(item.accountId) || s.signedIn !== item.accountId)) {
+        return broken.guard({ queued: false, reason: 'not_allowed' });
+      }
+      s.items.push({ ...item, state: 'queued' });
+      return broken.guard({ queued: true });
+    }),
+    setEraseToken: jest.fn((accountId: string, token: string) => { s.tokens.set(accountId, token); return broken.guard(null); }),
+    setSignedIn: jest.fn((accountId: string | null) => { s.signedIn = accountId; return broken.guard(null); }),
+    forgetAccount: jest.fn((accountId: string) => {
+      if (s.items.some((i) => i.accountId === accountId)) return broken.guard(false);
+      s.tokens.delete(accountId);
+      if (s.signedIn === accountId) s.signedIn = null;
+      return broken.guard(true);
+    }),
+    list: jest.fn((accountId: string | null) => broken.guard(accountId == null ? [] : s.items.filter((i) => i.accountId === accountId))),
+  };
+  return { mod, s, broken };
+}
+
+export function fakeSecure() {
+  const s = { secure: false, recentsHidden: false };
+  const mod = {
+    setSecure: jest.fn((on: boolean) => { s.secure = on; }),
+    setRecentsHidden: jest.fn((on: boolean) => { s.recentsHidden = on; }),
+  };
+  return { mod, s };
+}
+
+export function fakeAppLock(broken = new Broken()) {
+  const s = { enrolled: true, nextAnswer: 'ok' as 'ok' | 'cancel' | 'error', clock: 1000 };
+  const mod = {
+    canAuthenticate: jest.fn(() => broken.guard(s.enrolled ? 'ok' : 'none_enrolled')),
+    authenticate: jest.fn((_t: any) => broken.guard(s.nextAnswer)),
+    elapsedRealtime: jest.fn(() => s.clock),
+  };
+  return { mod, s, broken };
+}
+
+export function fakeStrap(broken = new Broken()) {
+  const s = { next: 1, list: [] as Array<{ associationId: number; address: string; name: string }>, pickerAnswer: 'pick' as 'pick' | 'cancel' };
+  const mod = {
+    associate: jest.fn(() => {
+      if (s.pickerAnswer === 'cancel') return broken.guard({ cancelled: true });
+      const a = { associationId: s.next++, address: 'AA:BB:CC:DD:EE:0' + s.next, name: 'HRM-Pro' };
+      s.list.push(a);
+      return broken.guard(a);
+    }),
+    associations: jest.fn(() => broken.guard([...s.list])),
+    disassociate: jest.fn((id: number) => { s.list = s.list.filter((a) => a.associationId !== id); return broken.guard(null); }),
+  };
+  return { mod, s, broken };
+}
+
+export function install(name: (typeof MODULE_NAMES)[number], mod: object) {
+  (NativeModules as any)[name] = mod;
+}
+
+export function uninstallAll() {
+  for (const n of MODULE_NAMES) delete (NativeModules as any)[n];
+  DeviceEventEmitter.removeAllListeners();
+}
+
+export const emit = (event: string, payload: object) => DeviceEventEmitter.emit(event, payload);

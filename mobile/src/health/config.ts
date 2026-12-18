@@ -8,10 +8,8 @@ export const BACKEND_URL = 'https://your-backend.invalid';
 // client ID — the Android OAuth client is matched separately by package + SHA-1.
 export const GOOGLE_WEB_CLIENT_ID = 'YOUR_WEB_CLIENT_ID.apps.googleusercontent.com';
 
-// ~6 months. Health Connect only returns what Garmin has actually synced into the
-// store — for a new connection that is typically ~2 weeks–90 days (forward-accrue),
-// not a guaranteed 6 months. The window is still requested at 6 months so depth is
-// captured as it accrues.
-export const HISTORY_DAYS = 182;
+// 30 days (DEC-212, R-13). Thirty days is what Health Connect grants without
+// READ_HEALTH_DATA_HISTORY, which the app no longer asks for; the two move together.
+export const HISTORY_DAYS = 30;
 
 export const HEALTH_CONNECT_PACKAGE = 'com.google.android.apps.healthdata';

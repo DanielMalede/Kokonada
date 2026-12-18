@@ -31,8 +31,10 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // lane's 9 uncalled pins under UI-520: ConsentChoicePair, ConsentDocument, PreviewMarker, ScrollCue, moreBelow, Dialog,
 // MarkChip, MomentMark and Skeleton; 313: #376 listed the 20 uncalled src/native seam facades under MB-401; 407:
 // own:bp-t1-tokens-components listed the Pebble & Glass layer's 94 uncalled pins under UI-700, until the screens adopt
-// src/design/pg).
-const DEAD_LIST_CEILING = 407;
+// src/design/pg; 411: #381 (track 5) listed `isSupported` in appLock, background, outbox and secure under MB-382, and
+// Outbox.setSignedIn and forgetAccount under MB-383, while the integration dropped summarizeSleep (deleted by track 5)
+// and Strap.associations (bleHeartRate calls it now)).
+const DEAD_LIST_CEILING = 411;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;

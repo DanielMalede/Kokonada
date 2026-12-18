@@ -11,10 +11,10 @@ beforeEach(() => {
 });
 
 describe('fetchSixMonthHistory · the read gate (C-P6-4)', () => {
-  it('reads the four record types while the gate is open', async () => {
+  it('reads the two heart-rate record types while the gate is open (DEC-212: no sleep, no HRV)', async () => {
     const h = await fetchSixMonthHistory({ allowed: () => true });
     expect(mockReadRecords.mock.calls.map((c) => c[0]).sort()).toEqual(
-      ['HeartRate', 'HeartRateVariabilityRmssd', 'RestingHeartRate', 'SleepSession'],
+      ['HeartRate', 'RestingHeartRate'],
     );
     expect(h.heartRate).toHaveLength(1);
   });
