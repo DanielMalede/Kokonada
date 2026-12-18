@@ -1,0 +1,154 @@
+// The v3 set client (docs/contracts/socket.md S-01…S-08, S-14…S-17; http.md H-01…H-03). Every acked request
+// resolves — to the server's ack, or to CLIENT_TIMEOUT / DISCONNECTED — and never throws. The phone sends no
+// text prompt, no heart rate and no body word with a set (DEC-208, DEC-215): set_start carries taps, a closed
+// context key and the plan version only.
+import type {
+  BodyStateEvent, ClientAcksV3, ClientToServerV3, ConsentWithdrawnEvent, ContextKey, AuthRevokedEvent, Lang,
+  NextPlan, OfferAnsweredEvent, OfferCandidateEvent, OfferWithdrawnEvent, PlanSnapshot, SetEndedEvent,
+  SetEndReasonPhone, SetState, Tap, Playback, BoundaryCause,
+} from './wire';
+import type { HttpPort, HttpResult } from '../app/ports/http';
+import { newId } from '../app/ids';
+import { ACK_TIMEOUT_MS } from '../app/params';
+import { tapsToWire } from '../state/v3/plate';
+
+/** The socket as the v3 clients see it: socket.io's `timeout(ms).emitWithAck` behind a port. */
+export interface AckSocket {
+  on(event: string, cb: (payload?: any) => void): void;
+  off(event: string, cb: (payload?: any) => void): void;
+  emit(event: string, payload?: unknown): void;
+  emitWithAck(event: string, payload: unknown, timeoutMs: number): Promise<unknown>;
+}
+
+export type ClientFail = { ok: false; code: 'CLIENT_TIMEOUT' | 'DISCONNECTED' };
+export type Acked<E extends keyof ClientAcksV3> = ClientAcksV3[E] | ClientFail;
+
+class AckTimeout extends Error {}
+
+export async function sendAcked<E extends keyof ClientAcksV3>(
+  socket: AckSocket, event: E, payload: ClientToServerV3[E], timeoutMs: number,
+): Promise<Acked<E>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new AckTimeout()), timeoutMs); });
+  try {
+    return (await Promise.race([socket.emitWithAck(event, payload, timeoutMs), deadline])) as ClientAcksV3[E];
+  } catch (e) {
+    return { ok: false, code: e instanceof AckTimeout ? 'CLIENT_TIMEOUT' : 'DISCONNECTED' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export type SetSourceWire = { kind: 'next' } | { kind: 'repeat'; momentId: string };
+export type StartArgs = { source: SetSourceWire; planVersion: number; taps: readonly Tap[]; contextKey: ContextKey | null; lang: Lang };
+
+/** S-02 as the phone uses it: only a v3 set (with setId and plan) counts as ready. */
+export type SetReadyEvent = { reqId: number; setId: string; plan: PlanSnapshot; tracks: Array<{ id: string | null; uri: string; title: string | null; artist: string | null }> };
+
+export type SetHandlers = Partial<{
+  building: (e: { reqId: number; code: string | null }) => void;
+  ready: (e: SetReadyEvent) => void;
+  error: (e: { reqId: number; reason: string | null }) => void;
+  ended: (e: SetEndedEvent) => void;
+  offerCandidate: (e: OfferCandidateEvent) => void;
+  offerWithdrawn: (e: OfferWithdrawnEvent) => void;
+  offerAnswered: (e: OfferAnsweredEvent) => void;
+  bodyState: (e: BodyStateEvent) => void;
+  consentWithdrawn: (e: ConsentWithdrawnEvent) => void;
+  authRevoked: (e: AuthRevokedEvent) => void;
+}>;
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const num = (x: unknown): number | null => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+const str = (x: unknown): string | null => (typeof x === 'string' ? x : null);
+
+function parseReady(raw: unknown): SetReadyEvent | null {
+  if (!isObj(raw)) return null;
+  const reqId = num(raw.reqId);
+  const setId = str(raw.setId);
+  if (reqId === null || !setId || !isObj(raw.plan)) return null;
+  const tracks = Array.isArray(raw.tracks)
+    ? raw.tracks.filter(isObj).map((t) => ({ id: str(t.id), uri: str(t.uri) ?? '', title: str(t.title), artist: str(t.artist) })).filter((t) => t.uri)
+    : [];
+  return { reqId, setId, plan: raw.plan as PlanSnapshot, tracks };
+}
+
+export class SetClient {
+  private reqSeq = 0;
+  private readonly timeoutMs: number;
+
+  constructor(private readonly socket: AckSocket, opts?: { ackTimeoutMs?: number }) {
+    this.timeoutMs = opts?.ackTimeoutMs ?? ACK_TIMEOUT_MS;
+  }
+
+  /** Unique per user for 15 min across restarts (the server idempotency window): time-based, under 2^53. */
+  newReqId(): number {
+    this.reqSeq += 1;
+    return Date.now() * 1000 + (this.reqSeq % 1000);
+  }
+
+  /** `reqId` lets the caller bind the build to its state before the server's progress events can arrive. */
+  async start(a: StartArgs & { reqId?: number }): Promise<{ reqId: number; ack: Acked<'set_start'> }> {
+    const reqId = a.reqId ?? this.newReqId();
+    const base = { v: 3 as const, reqId, contextKey: a.contextKey, lang: a.lang };
+    const payload: ClientToServerV3['set_start'] = a.source.kind === 'next'
+      ? { ...base, from: { kind: 'next', planVersion: a.planVersion }, taps: tapsToWire(a.taps) }
+      : { ...base, from: { kind: 'repeat', momentId: a.source.momentId }, ...(a.taps.length ? { taps: tapsToWire(a.taps) } : {}) };
+    return { reqId, ack: await sendAcked(this.socket, 'set_start', payload, this.timeoutMs) };
+  }
+
+  playing(setId: string, startedAt: string) {
+    return sendAcked(this.socket, 'set_playing', { v: 3, setId, startedAt }, this.timeoutMs);
+  }
+
+  boundary(setId: string, toIndex: number, cause: BoundaryCause) {
+    return sendAcked(this.socket, 'set_boundary', { v: 3, setId, toIndex, cause }, this.timeoutMs);
+  }
+
+  steer(setId: string, dir: -1 | 1, msToTrackEnd: number) {
+    return sendAcked(this.socket, 'steer_set', { v: 3, setId, dir: dir < 0 ? 'softer' : 'livelier', reqId: newId(), msToTrackEnd }, this.timeoutMs);
+  }
+
+  end(setId: string, reason: SetEndReasonPhone) {
+    return sendAcked(this.socket, 'set_end', { v: 3, setId, reason }, this.timeoutMs);
+  }
+
+  playback(setId: string, state: Playback, at: string) {
+    this.socket.emit('set_playback', { v: 3, setId, state, at });
+  }
+
+  subscribe(h: SetHandlers): () => void {
+    const pairs: Array<[string, (p?: any) => void]> = [
+      ['playlist_building', (p) => { const reqId = num(p?.reqId); if (reqId !== null) h.building?.({ reqId, code: str(p?.code) }); }],
+      ['playlist_ready', (p) => { const e = parseReady(p); if (e) h.ready?.(e); }],
+      ['playlist_error', (p) => { const reqId = num(p?.reqId); if (reqId !== null) h.error?.({ reqId, reason: str(p?.reason) }); }],
+      ['set_ended', (p) => { if (p?.v === 3) h.ended?.(p); }],
+      ['offer_candidate', (p) => { if (p?.v === 3) h.offerCandidate?.(p); }],
+      ['offer_withdrawn', (p) => { if (p?.v === 3) h.offerWithdrawn?.(p); }],
+      ['offer_answered', (p) => { if (p?.v === 3) h.offerAnswered?.(p); }],
+      ['body_state', (p) => { if (p?.v === 3) h.bodyState?.(p); }],
+      ['consent_withdrawn', (p) => { if (p?.v === 3) h.consentWithdrawn?.(p); }],
+      ['auth_revoked', (p) => { if (p?.v === 3) h.authRevoked?.(p); }],
+    ];
+    for (const [e, cb] of pairs) this.socket.on(e, cb);
+    return () => { for (const [e, cb] of pairs) this.socket.off(e, cb); };
+  }
+}
+
+/** H-01 / H-02 / H-03: the next set's draft (server side, OPEN-24) and a set's state after a reconnect. */
+export class PlanApi {
+  constructor(private readonly http: HttpPort) {}
+
+  get(): Promise<HttpResult<NextPlan>> {
+    return this.http.request<NextPlan>('GET', '/api/plan/next');
+  }
+
+  put(p: NextPlan): Promise<HttpResult<NextPlan>> {
+    const { planVersion, ...body } = p;
+    return this.http.request<NextPlan>('PUT', '/api/plan/next', body, { 'If-Match': String(planVersion) });
+  }
+
+  set(setId: string): Promise<HttpResult<SetState>> {
+    return this.http.request<SetState>('GET', `/api/sets/${encodeURIComponent(setId)}`);
+  }
+}

@@ -1,0 +1,109 @@
+// The v3 primitives carry the design rules the token contract states (rules R-02, R-04, R-05, R-06):
+// a 48dp hit box on the view bounds, a primary button with a busy text and no spinner, an erasure dialog whose
+// two buttons are identical and which says "אי אפשר לשחזר", and no vibration anywhere in the v3 code.
+import React from 'react';
+import { ActivityIndicator, StyleSheet, Text } from 'react-native';
+import ReactTestRenderer from 'react-test-renderer';
+import * as fs from 'fs';
+import * as path from 'path';
+import { pressables, byTestId } from './__fixtures__/rt';
+import { PrimaryButton, QuietButton, GlassButton, ErasureDialog, Notice, UiProvider } from '../primitives';
+
+async function mount(el: React.ReactElement) {
+  let r!: ReactTestRenderer.ReactTestRenderer;
+  await ReactTestRenderer.act(async () => { r = ReactTestRenderer.create(<UiProvider theme="night" lang="he">{el}</UiProvider>); });
+  return r;
+}
+const flat = (p: ReactTestRenderer.ReactTestInstance) => StyleSheet.flatten(typeof p.props.style === 'function' ? p.props.style({ pressed: false }) : p.props.style) ?? {};
+const texts = (r: ReactTestRenderer.ReactTestRenderer) => r.root.findAllByType(Text).map((t) => [].concat(t.props.children).join('')).join(' ');
+
+describe('v3 primitives', () => {
+  it('every pressable is at least 48 x 48 on its own bounds (no hitSlop)', async () => {
+    const r = await mount(<>
+      <PrimaryButton label="ליצור סט" onPress={() => {}} />
+      <QuietButton label="ניקוי" onPress={() => {}} />
+      <GlassButton label="להשאיר" onPress={() => {}} />
+    </>);
+    const ps = pressables(r.root);
+    expect(ps).toHaveLength(3);
+    for (const p of ps) {
+      const st = flat(p);
+      expect(st.minHeight).toBeGreaterThanOrEqual(48);
+      expect(st.minWidth).toBeGreaterThanOrEqual(48);
+      expect(p.props.hitSlop).toBeUndefined();
+    }
+    expect(flat(ps[0]).minHeight).toBeGreaterThanOrEqual(50);
+  });
+
+  it('the primary button: one press calls once; disabled never calls; busy shows its text with an ellipsis and no spinner', async () => {
+    const onPress = jest.fn();
+    const r = await mount(<PrimaryButton label="ליצור סט" onPress={onPress} />);
+    await ReactTestRenderer.act(async () => { pressables(r.root)[0].props.onPress(); });
+    expect(onPress).toHaveBeenCalledTimes(1);
+    const r2 = await mount(<PrimaryButton label="ליצור סט" onPress={onPress} disabled />);
+    expect(pressables(r2.root)[0].props.disabled).toBe(true);
+    expect(pressables(r2.root)[0].props.accessibilityState).toMatchObject({ disabled: true });
+    const r3 = await mount(<PrimaryButton label="שומרים" onPress={onPress} busy />);
+    expect(texts(r3)).toContain('שומרים…');
+    expect(r3.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    expect(pressables(r3.root)[0].props.accessibilityState).toMatchObject({ busy: true });
+  });
+
+  it('the erasure dialog: two identical buttons, neither primary, and the line "אי אפשר לשחזר" in bold', async () => {
+    const r = await mount(
+      <ErasureDialog title="למחוק את הרגע הזה?" lines={['הרגע נמחק מהארכיון.']} cannotRestore="אי אפשר לשחזר את הרגע."
+        confirm="למחוק" cancel="להשאיר" onConfirm={() => {}} onCancel={() => {}} />,
+    );
+    const ps = byTestId(r.root, 'erasure-action');
+    expect(ps).toHaveLength(2);
+    expect(flat(ps[0])).toEqual(flat(ps[1]));
+    expect(byTestId(r.root, 'primary')).toHaveLength(0);
+    const line = r.root.findAll((n) => n.type === Text && n.props.testID === 'cannot-restore')[0];
+    expect(StyleSheet.flatten(line.props.style).fontWeight).toBe('700');
+    expect(texts(r)).toContain('אי אפשר לשחזר');
+  });
+
+  it('the erasure dialog refuses a text without "אי אפשר לשחזר"', async () => {
+    await expect(mount(
+      <ErasureDialog title="t" lines={[]} cannotRestore="something else" confirm="a" cancel="b" onConfirm={() => {}} onCancel={() => {}} />,
+    )).rejects.toThrow(/אי אפשר לשחזר/);
+  });
+
+  it('the erasure dialog while busy: "מוחקים…" with no spinner, both buttons off, the scrim does not close it', async () => {
+    const onCancel = jest.fn();
+    const r = await mount(
+      <ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="להשאיר" busyLabel="מוחקים…"
+        busy onConfirm={() => {}} onCancel={onCancel} />,
+    );
+    expect(texts(r)).toContain('מוחקים…');
+    expect(r.root.findAllByType(ActivityIndicator)).toHaveLength(0);
+    const ps = byTestId(r.root, 'erasure-action');
+    expect(ps.every((p) => p.props.disabled === true)).toBe(true);
+    await ReactTestRenderer.act(async () => { byTestId(r.root, 'scrim')[0].props.onPress(); });
+    expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it('the disclosure notice renders its whole text and is never truncated', async () => {
+    const r = await mount(<Notice text="שירות AI מציע את השירים לפי מה שסימנת. הוא עלול לטעות." />);
+    const t = r.root.findByProps({ testID: 'notice' });
+    expect(t.props.numberOfLines).toBeUndefined();
+    expect(texts(r)).toContain('הוא עלול לטעות.');
+  });
+
+  it('no v3 file calls a vibration or sound API (rule R-06)', () => {
+    const roots = ['src/app', 'src/state/v3', 'src/navigation/v3', 'src/pages', 'src/splash', 'src/i18n/v3']
+      .map((p) => path.join(__dirname, '../../../..', p)).filter((p) => fs.existsSync(p));
+    const bad: string[] = [];
+    const walk = (d: string) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        const f = path.join(d, e.name);
+        if (e.isDirectory()) { if (e.name !== '__tests__') walk(f); continue; }
+        if (!/\.(ts|tsx)$/.test(e.name)) continue;
+        const src = fs.readFileSync(f, 'utf8');
+        if (/\bVibration\b|react-native-haptic|expo-haptics|Sound\.play|from ['"][^'"]*haptics['"]/.test(src)) bad.push(f);
+      }
+    };
+    roots.forEach(walk);
+    expect(bad).toEqual([]);
+  });
+});

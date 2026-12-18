@@ -1,0 +1,155 @@
+// P7 "גוף" (V.body): the body-state word as an estimate with its source (DEC-207), the resting heart rate (Garmin
+// Connect for display only, DEC-211), data age, refresh, and the states without a grant. No HRV and no sleep
+// (DEC-212). The word is never an emotion word, and the estimate notice (DEC-216) sits with it.
+import React from 'react';
+import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
+import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
+import { t } from '../../../../i18n/v3/t';
+
+const he = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'he', v);
+const iso = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+
+async function open(h: Awaited<ReturnType<typeof harness>>) {
+  h.s().go('body');
+  const r = await h.mount(<PebbleRoot />);
+  await flush();
+  return r;
+}
+
+describe('body — states without a grant', () => {
+  it('no consent: "כאן יופיע הגוף שלך", and one primary that goes to the consent and back', async () => {
+    const h = await harness();
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.emptyTitle'));
+    expect(texts(r.root)).toContain(he('bodyScr.empty'));
+    expect(byTestId(r.root, 'primary')).toHaveLength(1);
+    await press(r.root, he('bodyScr.connect'));
+    expect(h.s().screen).toBe('consent');
+    await act(() => h.s().back());
+    expect(h.s().screen).toBe('body');
+  });
+
+  it('the empty text names no HRV and no sleep (DEC-212)', async () => {
+    const h = await harness();
+    const r = await open(h);
+    expect(texts(r.root)).not.toMatch(/HRV|תנודתיות|שינה/);
+  });
+
+  it('a withdrawal waiting for the connection: the note, and no way to connect', async () => {
+    const h = await harness({ granted: true });
+    h.srv.online = false;
+    await act(() => h.s().setOnline(false));
+    await act(() => h.s().withdrawConsent());
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.wdPending'));
+    expect(byTestId(r.root, 'primary')).toHaveLength(0);
+  });
+});
+
+describe('body — with a grant', () => {
+  it('shows the word as an estimate with its source, no emotion word, the AI notice and the not-a-medical-device line', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: iso(30_000) }, restingHr: null };
+    const r = await open(h);
+    const all = texts(r.root);
+    expect(all).toContain(he('body.quiet'));
+    expect(all).toContain(he('bodyScr.estimate'));
+    expect(all).toContain(he('bodyScr.source.ble_strap'));
+    expect(all).toContain(he('ai.bodyNotice'));
+    expect(all).toContain(he('bodyScr.notMedical'));
+    expect(all).not.toContain(he('mood.calm'));
+  });
+
+  it('data age: live from the strap, hours ago, and older than a day', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'active', estimate: true, source: 'ble_strap', sampleAt: iso(20_000) }, restingHr: null };
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.live'));
+    h.srv.pulse = { body: { bodyState: 'active', estimate: true, source: 'health_connect', sampleAt: iso(3 * 3_600_000) }, restingHr: null };
+    await act(() => h.s().refreshPulse());
+    expect(texts(r.root)).toContain(he('bodyScr.updated', { when: he('bodyScr.age.hours', { n: 3 }) }));
+    h.srv.pulse = { body: { bodyState: 'active', estimate: true, source: 'health_connect', sampleAt: iso(30 * 3_600_000) }, restingHr: null };
+    await act(() => h.s().refreshPulse());
+    expect(texts(r.root)).toContain(he('bodyScr.old'));
+  });
+
+  it('no reading at all says so, and shows no word', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.noReading'));
+    for (const w of ['quiet', 'active', 'slowed', 'brisk', 'steady'] as const) expect(texts(r.root)).not.toContain(he(`body.${w}`));
+  });
+
+  it('resting heart rate with its number, its unit and its source', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: { bpm: 58, source: 'health_connect', at: iso(3_600_000) } };
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.restHr'));
+    expect(texts(r.root)).toContain('58');
+    expect(texts(r.root)).toContain(he('bodyScr.bpm'));
+    expect(texts(r.root)).toContain(he('bodyScr.source.health_connect'));
+  });
+
+  it('Garmin Connect gives resting heart rate for display only: its source and the line that it sets no body state', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: { bpm: 61, source: 'garmin_connect', at: iso(3_600_000) } };
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.source.garmin_connect'));
+    expect(texts(r.root)).toContain(he('bodyScr.garmin'));
+  });
+
+  it('"רענון" asks the server again, shows it is syncing, and says the data was updated', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h);
+    const before = h.srv.log.filter((l) => l.event === 'GET /api/pulse/state').length;
+    await press(r.root, he('bodyScr.refresh'));
+    await flush();
+    expect(h.srv.log.filter((l) => l.event === 'GET /api/pulse/state').length).toBe(before + 1);
+    expect(texts(r.root)).toContain(he('bodyScr.updatedDone'));
+  });
+
+  it('a failed read keeps what was shown and says it failed; "רענון" tries again', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'steady', estimate: true, source: 'ble_strap', sampleAt: iso(10_000) }, restingHr: null };
+    const r = await open(h);
+    h.srv.failPulse = true;
+    await press(r.root, he('bodyScr.refresh'));
+    await flush();
+    expect(texts(r.root)).toContain(he('bodyScr.error'));
+    expect(texts(r.root)).toContain(he('body.steady'));
+  });
+
+  it('access removed in the phone settings: the line and "לאשר שוב"', async () => {
+    const h = await harness({ granted: true });
+    h.device.hc.granted = 'all';
+    const r = await open(h);
+    h.device.hc.granted = 'none';
+    await act(() => h.s().loadDevice());
+    expect(texts(r.root)).toContain(he('bodyScr.hcGone'));
+    await press(r.root, he('bodyScr.allowAgain'));
+    expect(h.s().sheet).toEqual({ kind: 'os' });
+  });
+
+  it('the Body tab is in the tab bar and leads here from the board', async () => {
+    const h = await harness({ granted: true });
+    h.s().go('session');
+    const r = await h.mount(<PebbleRoot />);
+    await press(r.root, he('tab.body'));
+    await flush();
+    expect(h.s().screen).toBe('body');
+    await press(r.root, he('session.tab'));
+    expect(h.s().screen).toBe('session');
+  });
+
+  it('withdrawing the consent clears the screen to its empty state', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: iso(10_000) }, restingHr: null };
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('body.quiet'));
+    await act(() => h.s().withdrawConsent());
+    await flush();
+    expect(texts(r.root)).not.toContain(he('body.quiet'));
+    expect(texts(r.root)).toContain(he('bodyScr.emptyTitle'));
+  });
+});

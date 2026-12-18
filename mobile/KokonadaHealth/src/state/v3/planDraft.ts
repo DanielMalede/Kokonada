@@ -1,0 +1,72 @@
+// The next set's draft as the server keeps it (NextPlan, H-01/H-02; OPEN-24: server side). The phone renders it
+// and sends whole-document edits with If-Match; it never keeps a plan of its own (A-05). Pure helpers: every edit
+// returns a new document. Prototype: A.setlen, A.dir, A.glike, A.gno, A.gset, A.gsetclr, A.nolearn (L1298-L1306).
+import type { NextPlan, PlanDir, PlanSnapshot, PutNextPlanBody, SetLenMin, StyleKey } from '../../net/wire';
+
+export const MAX_STYLES = 3;
+
+export function applyConsumed(
+  p: NextPlan,
+  ack: { planVersion: number; consumed: { styles: boolean; noLearn: boolean } },
+): NextPlan {
+  return {
+    ...p,
+    planVersion: ack.planVersion,
+    oneShot: {
+      styles: ack.consumed.styles ? null : p.oneShot.styles,
+      noLearn: ack.consumed.noLearn ? false : p.oneShot.noLearn,
+    },
+  };
+}
+
+export const withSetLen = (p: NextPlan, setLenMin: SetLenMin): NextPlan => ({ ...p, persistent: { ...p.persistent, setLenMin } });
+export const withDir = (p: NextPlan, dir: PlanDir): NextPlan => ({ ...p, persistent: { ...p.persistent, dir } });
+export const toggleNoLearn = (p: NextPlan): NextPlan => ({ ...p, oneShot: { ...p.oneShot, noLearn: !p.oneShot.noLearn } });
+
+function toggleIn(list: readonly StyleKey[], k: StyleKey): StyleKey[] {
+  if (list.includes(k)) return list.filter((x) => x !== k);
+  return list.length < MAX_STYLES ? list.concat(k) : list.slice();
+}
+
+export function toggleOneShotStyle(p: NextPlan, k: StyleKey): NextPlan {
+  if (p.persistent.excludeStyles.includes(k)) return p;
+  const next = toggleIn(p.oneShot.styles ?? [], k);
+  return { ...p, oneShot: { ...p.oneShot, styles: next.length ? next : null } };
+}
+
+export function toggleLike(p: NextPlan, k: StyleKey): NextPlan {
+  const styles = toggleIn(p.persistent.styles, k);
+  const excludeStyles = styles.includes(k) ? p.persistent.excludeStyles.filter((x) => x !== k) : p.persistent.excludeStyles;
+  return { ...p, persistent: { ...p.persistent, styles, excludeStyles } };
+}
+
+export function toggleNo(p: NextPlan, k: StyleKey): NextPlan {
+  const excludeStyles = toggleIn(p.persistent.excludeStyles, k);
+  if (!excludeStyles.includes(k)) return { ...p, persistent: { ...p.persistent, excludeStyles } };
+  const styles = p.persistent.styles.filter((x) => x !== k);
+  const one = (p.oneShot.styles ?? []).filter((x) => x !== k);
+  return { ...p, persistent: { ...p.persistent, styles, excludeStyles }, oneShot: { ...p.oneShot, styles: one.length ? one : null } };
+}
+
+export function toPutBody(p: NextPlan): PutNextPlanBody {
+  return { persistent: p.persistent, oneShot: p.oneShot };
+}
+
+export type EndAgainChoice =
+  | { kind: 'same'; minutes: SetLenMin }
+  | { kind: 'dir'; minutes: SetLenMin; dir: PlanDir }
+  | { kind: 'next'; minutes: SetLenMin };
+
+const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((x) => b.includes(x));
+
+/** The end-of-set button "עוד N דק׳ …" (prototype ENDC L1268): the next plan against the frozen one. */
+export function endAgainChoice(next: NextPlan, frozen: PlanSnapshot): EndAgainChoice {
+  const minutes = next.persistent.setLenMin;
+  if (next.persistent.dir !== frozen.dir) return { kind: 'dir', minutes, dir: next.persistent.dir };
+  const same =
+    next.persistent.setLenMin === frozen.setLenMin &&
+    next.oneShot.styles === null &&
+    sameList(next.persistent.styles, frozen.styles) &&
+    next.oneShot.noLearn === frozen.noLearn;
+  return same ? { kind: 'same', minutes } : { kind: 'next', minutes };
+}

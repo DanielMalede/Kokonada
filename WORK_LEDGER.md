@@ -85,13 +85,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-08
 
 ### M03
-- task: `own:rn-text-rtl-wrap` (own)
-- title: RN text follow-ups on #350: Android UnderlineSpan via onPostProcessSpannable (UI-601), useBoundsForWidth off on SDK 35+ (UI-624), tighter parity tripwire (UI-627)
-- branch: `fix/rn-text-rtl-wrap`
-- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/android/app/proguard-rules.pro`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.selectableManagerParity.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.underlineNormalizer.test.ts`, `TASKS.md`
+- task: `own:bp-t2-screens-state` (own)
+- title: Build plan track 2: screens + state (mobile) (docs/contracts on #375)
+- branch: `feat/bp-t2-screens-state`
+- paths: `mobile/KokonadaHealth/src/pages/P1/**`, `mobile/KokonadaHealth/src/pages/P2/**`, `mobile/KokonadaHealth/src/pages/P3/**`, `mobile/KokonadaHealth/src/pages/P4/**`, `mobile/KokonadaHealth/src/pages/P5/**`, `mobile/KokonadaHealth/src/pages/P6/**`, `mobile/KokonadaHealth/src/pages/P7/**`, `mobile/KokonadaHealth/src/pages/P8/**`, `mobile/KokonadaHealth/src/pages/P9/**`, `mobile/KokonadaHealth/src/pages/P10/**`, `mobile/KokonadaHealth/src/pages/P11/**`, `mobile/KokonadaHealth/src/pages/P12/**`, `mobile/KokonadaHealth/src/pages/P13/**`, `mobile/KokonadaHealth/src/pages/P14/**`, `mobile/KokonadaHealth/src/app/**`, `mobile/KokonadaHealth/src/state/**`, `mobile/KokonadaHealth/src/navigation/**`, `mobile/KokonadaHealth/src/splash/**`, `mobile/KokonadaHealth/src/onboarding/**`, `mobile/KokonadaHealth/src/experience/**`, `mobile/KokonadaHealth/src/legal/**`, `mobile/KokonadaHealth/src/i18n/**`, `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/playlistReady.ts`, `mobile/KokonadaHealth/src/net/serverWait.ts`, `mobile/KokonadaHealth/src/net/socketFactory.ts`, `mobile/KokonadaHealth/src/net/wire.ts`, `mobile/KokonadaHealth/src/net/setClient.ts`, `mobile/KokonadaHealth/src/net/offerClient.ts`, `mobile/KokonadaHealth/src/net/momentsApi.ts`, `mobile/KokonadaHealth/src/net/learnedApi.ts`, `mobile/KokonadaHealth/App.tsx`, `mobile/KokonadaHealth/index.js`, `mobile/KokonadaHealth/modules/spotify-remote/**`, `mobile/KokonadaHealth/e2e/maestro/**`, `docs/build-plan/progress/bp-t2-screens-state.md`, `TASKS.md`, `mobile/KokonadaHealth/src/testing/stores.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-12-04
+- started: 2026-12-17
 
 ### M04
 - task: `own:v2-g8-b23-scenes` (own)
@@ -166,13 +166,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-29
 
 ### M12
-- task: `own:v2-f10-b2` (own)
-- title: Design v2 F10 for B2: CoverArt, AttributionSlot, LinkBack, TrackMeta, TrackRow, Transport, ProgressTrack, SourceTag, NowPlayingStrip, MedicalDisclaimer, NumberText, EmptyState, Toggle, RadioGroup, ListRow, and C-P2-5's ctaState pin (PR-F10-B2)
-- branch: `feat/v2-f10-b2`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/CoverArt/**`, `mobile/KokonadaHealth/src/design/v2/components/AttributionSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/LinkBack/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackMeta/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackRow/**`, `mobile/KokonadaHealth/src/design/v2/components/Transport/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressTrack/**`, `mobile/KokonadaHealth/src/design/v2/components/SourceTag/**`, `mobile/KokonadaHealth/src/design/v2/components/NowPlayingStrip/**`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/v2/components/NumberText/**`, `mobile/KokonadaHealth/src/design/v2/components/EmptyState/**`, `mobile/KokonadaHealth/src/design/v2/components/Toggle/**`, `mobile/KokonadaHealth/src/design/v2/components/RadioGroup/**`, `mobile/KokonadaHealth/src/design/v2/components/ListRow/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/assets/brand/spotify/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`
+- task: `own:build-plan-seams` (own)
+- title: Build plan seams SM-1 to SM-8: shared interfaces for the parallel tracks (flags off, stubs)
+- branch: `feat/build-plan-seams`
+- paths: `backend/app/routes/mounts.d/**`, `backend/app/index.js`, `backend/app/sockets/handlers.d/**`, `backend/app/sockets/index.js`, `backend/app/services/set/setBus.js`, `backend/app/services/auth/typedTokens.js`, `backend/app/middleware/requireToken.js`, `backend/app/config/features.js`, `backend/app/contracts/wire.js`, `backend/app/services/account/ageBand.js`, `backend/.env.example`, `backend/tests/seams.*.test.js`, `mobile/KokonadaHealth/src/native/**`, `mobile/KokonadaHealth/src/net/wire.ts`, `mobile/KokonadaHealth/src/auth/wire.ts`, `mobile/KokonadaHealth/src/__tests__/seams.*.test.ts`, `TASKS.md`, `backend/app/middleware/auth.js`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-17
 
 ## Bedrack
 

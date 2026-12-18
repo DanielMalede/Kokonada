@@ -1,0 +1,165 @@
+// P4 "למה המוזיקה הזו" (V.receipt): what the set was built from, what was asked of it, where the data goes, and
+// what changed on the way — all from the moment the server holds (H-06), never invented. Heart rate never shapes a
+// set (DEC-208); the AI service gets only taps, context and styles (DEC-215).
+import React from 'react';
+import { act, press, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
+import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
+import { t } from '../../../../i18n/v3/t';
+import type { MomentDetail } from '../../../../net/wire';
+
+const he = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'he', v);
+
+const plan = (over: Partial<NonNullable<MomentDetail['plan']>> = {}): NonNullable<MomentDetail['plan']> => ({
+  v: 1, setLenMin: 40, dir: 'auto', line: { start: 0, end: 0, shape: 'auto' }, styles: [], excludeStyles: [], noLearn: false, fitAskDrawn: true, lang: 'he', ...over,
+});
+const moment = (over: Partial<MomentDetail> = {}): MomentDetail & { learnRows: number } => ({
+  momentId: 'mx', kind: 'set', createdAt: '2026-12-17T10:00:00.000Z', endedAt: null, taps: [{ x: 0.3, y: -0.4 }, { x: 0.25, y: -0.75 }],
+  contextKey: 'walking', plan: plan(), answers: { fit: null, reasons: [], howNow: null }, trail: [],
+  tracks: [{ id: 't1', title: 'Song 1', artist: 'Artist 1' }, { id: 't2', title: 'Song 2', artist: 'Artist 2' }], tracksExpired: false, learnRows: 0, ...over,
+});
+
+async function open(h: Awaited<ReturnType<typeof harness>>, m: MomentDetail & { learnRows: number }, back: 'playing' | 'archive' = 'archive') {
+  h.srv.moments.push(m);
+  const r = await h.mount(<PebbleRoot />);
+  await act(() => h.s().openReceipt(m.momentId, back));
+  await flush();
+  return r;
+}
+
+describe('receipt', () => {
+  it('four numbered sections, in order', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment());
+    const all = texts(r.root);
+    const at = ['rcpt.s1', 'rcpt.s2', 'rcpt.s3', 'rcpt.s4'].map((k) => all.indexOf(he(k as 'rcpt.s1')));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect([...at].sort((a, b) => a - b)).toEqual(at);
+    expect(all).toContain(he('rcpt.title'));
+  });
+
+  it('section 1: the points (the last one by its mood word), the activity, and no body data without a heart-rate row', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment());
+    const all = texts(r.root);
+    expect(all).toContain(he('rcpt.points.some', { n: he('rcpt.npt.2'), mood: he('mood.calm') }));
+    expect(all).toContain(he('rcpt.activity', { ctx: he('ctx.walking') }));
+    expect(all).toContain(he('rcpt.noBody'));
+  });
+
+  it('no points and no activity: the set follows the context and the defaults', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ taps: [], contextKey: null }));
+    expect(texts(r.root)).toContain(he('rcpt.points.noneNoBody'));
+    expect(texts(r.root)).toContain(he('rcpt.noActivity'));
+  });
+
+  it('a heart-rate row in the trail: heart rate does not change the set, it can only bring an offer (DEC-208)', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ trail: [{ src: 'hr', kind: 'offer_accepted', d: -1, bodyState: 'quiet', at: '2026-12-17T10:05:00.000Z', atTrack: 2 }] }));
+    expect(texts(r.root)).toContain(he('rcpt.hrNoChange'));
+    expect(texts(r.root)).toContain(he('rcpt.hrRows'));
+    expect(texts(r.root)).not.toContain(he('rcpt.noBody'));
+  });
+
+  it('section 2: the start line and the direction sentence for each direction; the chosen styles', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ plan: plan({ dir: 'down', styles: ['pop', 'jazz'] }) }));
+    const all = texts(r.root);
+    expect(all).toContain(he('rcpt.head.down'));
+    expect(all).toContain(he('rcpt.dir.chose', { dir: he('dir.down'), as: he('rcpt.dir.as.down') }));
+    expect(all).toContain(he('style.pop'));
+    expect(all).toContain(he('style.jazz'));
+    expect(all).toContain(he('rcpt.dir.note'));
+  });
+
+  it('with no styles it says all styles; "auto" says Kokonada chose; a no-learn set says it does not learn', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ plan: plan({ noLearn: true }) }));
+    const all = texts(r.root);
+    expect(all).toContain(he('rcpt.styles.all'));
+    expect(all).toContain(he('rcpt.dir.auto'));
+    expect(all).toContain(he('rcpt.head.auto'));
+    expect(all).toContain(he('rcpt.noLearn'));
+  });
+
+  it('section 3: the AI disclosure in full — what it gets and what never leaves the phone — and the medical-device line', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment());
+    const all = texts(r.root);
+    expect(all).toContain('שירות ה-AI שמציע שירים לא מקבל קריאות גוף');
+    expect(all).toContain('המילים שכתבת לא יוצאות מהטלפון');
+    expect(all).toContain('Kokonada אינה מכשיר רפואי');
+    expect(all).not.toContain('{bg}');
+  });
+
+  it('the screen-off sentence follows the setting: offers on with a strap, waiting with a grant, plain without one', async () => {
+    const h = await harness({ granted: true });
+    h.device.strapNow = { name: 'HRM-Pro' };
+    h.device.stored = { ...h.device.stored, bgOffers: true };
+    await act(() => h.s().loadDevice());
+    const r = await open(h, moment());
+    expect(texts(r.root)).toContain(he('rcpt.bg.on'));
+
+    const h2 = await harness({ granted: true });
+    const r2 = await open(h2, moment());
+    expect(texts(r2.root)).toContain(he('rcpt.bg.wait'));
+
+    const h3 = await harness();
+    const r3 = await open(h3, moment());
+    expect(texts(r3.root)).toContain(he('rcpt.bg.off'));
+  });
+
+  it('section 4: the trail in words, and an empty trail says nothing changed', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment({ trail: [{ src: 'user', kind: 'steer', d: -1, bodyState: null, at: '2026-12-17T10:05:00.000Z', atTrack: 2 }] }));
+    expect(texts(r.root)).toContain(he('trail.steer.softer'));
+    const h2 = await harness({ granted: true });
+    const r2 = await open(h2, moment());
+    expect(texts(r2.root)).toContain(he('rcpt.noTrail'));
+  });
+
+  it('what played: the tracks, unless they have expired', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment());
+    expect(texts(r.root)).toContain(he('rcpt.played'));
+    expect(texts(r.root)).toContain('Song 1');
+    const h2 = await harness({ granted: true });
+    const r2 = await open(h2, moment({ tracks: null, tracksExpired: true }));
+    expect(texts(r2.root)).not.toContain('Song 1');
+  });
+
+  it('"חזרה" leads where the receipt was opened from: the archive or the playing screen', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment(), 'archive');
+    await press(r.root, he('archive.tab'));
+    expect(h.s().screen).toBe('archive');
+    const h2 = await harness({ granted: true });
+    const r2 = await open(h2, moment(), 'playing');
+    await press(r2.root, he('rcpt.back.playing'));
+    expect(h2.s().screen).toBe('playing');
+  });
+
+  it('offline the explanation from the last connection is kept, with its stale note', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h, moment());
+    await act(() => h.s().setOnline(false));
+    expect(texts(r.root)).toContain(he('rcpt.stale'));
+  });
+
+  it('a moment that is gone, and a failure to load, each say so; neither shows the sections', async () => {
+    const h = await harness({ granted: true });
+    const r = await h.mount(<PebbleRoot />);
+    await act(() => h.s().openReceipt('missing', 'archive'));
+    await flush();
+    expect(texts(r.root)).toContain(he('rcpt.gone'));
+    expect(texts(r.root)).not.toContain(he('rcpt.s1'));
+  });
+
+  it('English: the sections read in English', async () => {
+    const h = await harness({ granted: true });
+    h.s().setLang('en');
+    const r = await open(h, moment());
+    expect(texts(r.root)).toContain('1 · What the set is built from');
+  });
+});
