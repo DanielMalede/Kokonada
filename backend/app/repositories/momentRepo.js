@@ -12,9 +12,12 @@ const { admitHealthProcessing } = require('../services/privacy/healthConsentGate
 
 const isId = (v) => mongoose.isValidObjectId(v) && String(new mongoose.Types.ObjectId(String(v))) === String(v);
 
-/** S-03: the Moment of a set, keyed by its setId. Idempotent: a second call returns the first document. */
+/**
+ * S-03: the Moment of a set, keyed by its setId. Idempotent: a second call returns the first document. Scoped to
+ * the owner (SEC-379-10): a setId that is another user's moment yields { moment: null }, never their document.
+ */
 async function createSetMoment({ setId, userId, plan, taps, contextKey, provider, createdAt = new Date() }) {
-  const existing = await Moment.findById(setId);
+  const existing = await Moment.findOne({ _id: setId, userId });
   if (existing) return { moment: existing, created: false };
   try {
     const moment = await Moment.create({
@@ -24,7 +27,7 @@ async function createSetMoment({ setId, userId, plan, taps, contextKey, provider
     });
     return { moment, created: true };
   } catch (err) {
-    if (err && err.code === 11000) return { moment: await Moment.findById(setId), created: false };
+    if (err && err.code === 11000) return { moment: await Moment.findOne({ _id: setId, userId }), created: false };
     throw err;
   }
 }
@@ -95,16 +98,17 @@ async function mirrorOffers(owner, { shownCount, declinedDirs, lastShownAtTrack 
   return { matched: r.matchedCount };
 }
 
-/** D-04: the tracks that played (at most 50), written once per moment. */
+/** D-04: the tracks that played (at most 50), written once per moment, and only for the owner's own moment. */
 async function saveTracks({ userId, momentId, provider, tracks }) {
   if (provider !== 'spotify' || !Array.isArray(tracks) || tracks.length === 0) return null;
+  if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return null;
   const clean = tracks.slice(0, 50).map((t) => ({
     id: String(t.id ?? ''), title: String(t.title ?? ''), artist: String(t.artist ?? ''), durMs: Number.isFinite(t.durMs) ? t.durMs : null,
   })).filter((t) => t.id);
   try {
     return await MomentTracks.create({ userId, momentId, provider, tracks: clean });
   } catch (err) {
-    if (err && err.code === 11000) return MomentTracks.findOne({ momentId });
+    if (err && err.code === 11000) return MomentTracks.findOne({ userId, momentId });
     throw err;
   }
 }

@@ -282,3 +282,23 @@ describe('set_end (S-07)', () => {
       .toEqual({ ok: false, code: 'NOT_FOUND' });
   });
 });
+
+// SEC-379-10: H-08's stop is the owner's alone; another user's call with the setId stops nothing.
+test('stopForDeletion by another user leaves the owner\'s pending and playing sets as they were', async () => {
+  const a = await makeUser();
+  const b = await makeUser();
+  const pending = await engine.start({ userId: a.userId, payload: startPayload(), deps });
+  expect(await engine.stopForDeletion({ userId: b.userId, setId: pending.setId })).toEqual({ stopped: false });
+  expect(await live.get(engine.keyOf.pending(a.userId, pending.setId))).not.toBeNull();
+  expect((await engine.playing({ userId: a.userId, payload: { v: 3, setId: pending.setId } })).ok).toBe(true);
+  const ended = [];
+  const onEnded = (e) => ended.push(e);
+  setBus.on(setBus.EVENTS.SET_ENDED, onEnded);
+  try {
+    expect(await engine.stopForDeletion({ userId: b.userId, setId: pending.setId })).toEqual({ stopped: false });
+  } finally {
+    setBus.off(setBus.EVENTS.SET_ENDED, onEnded);
+  }
+  expect(ended).toEqual([]);
+  expect((await live.get(engine.keyOf.live(a.userId, pending.setId))).status).toBe('playing');
+});

@@ -25,7 +25,9 @@ function idempotent(route, handler, { record = (out) => out, replay = null } = {
     try {
       const raw = req.headers['idempotency-key'];
       const key = typeof raw === 'string' && KEY_RE.test(raw) ? raw : null;
-      const slot = key ? `idem:${String(req.user._id)}:http:${route}:${key}` : null;
+      // The slot names the moment a route acts on (SEC-379-10): one key on two moments is two requests.
+      const target = req.params && ID_RE.test(String(req.params.momentId ?? '')) ? `${String(req.params.momentId).toLowerCase()}:` : '';
+      const slot = key ? `idem:${String(req.user._id)}:http:${route}:${target}${key}` : null;
       if (slot) {
         const first = await live.get(slot);
         if (first) return send(res, replay ? await replay(req, first) : first);

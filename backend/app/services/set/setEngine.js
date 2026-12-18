@@ -181,9 +181,10 @@ async function playing({ userId, payload }) {
     const pending = await live.get(pendingKey(uid, setId));
     if (!pending || pending.userId !== uid) return fail(pendingGone(setId));
     const { plan } = pending;
-    await momentRepo.createSetMoment({
+    const made = await momentRepo.createSetMoment({
       setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, createdAt: new Date(),
     });
+    if (!made.moment) return fail('SET_NOT_FOUND'); // the id is another user's moment: nothing of theirs is touched
     const { consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built);
     await live.set(liveKey(uid, setId), {
       userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, pendingShifts: [], playback: 'playing',
@@ -344,7 +345,9 @@ async function serverEnd({ userId, setId, reason, notify = null, learn = true })
  */
 async function stopForDeletion({ userId, setId }) {
   const uid = String(userId);
-  await live.del(pendingKey(uid, setId));
+  // The owner is checked before anything is deleted (SEC-379-10); the keys are the owner's own as well.
+  const p = await live.get(pendingKey(uid, setId));
+  if (p && p.userId === uid) await live.del(pendingKey(uid, setId));
   const s = await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid) return { stopped: false };
   await live.del(liveKey(uid, setId));

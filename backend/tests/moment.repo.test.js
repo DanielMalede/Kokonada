@@ -17,6 +17,7 @@ const momentRepo = require('../app/repositories/momentRepo');
 const Moment = require('../app/models/Moment');
 const MomentRow = require('../app/models/MomentRow');
 const LearningRow = require('../app/models/LearningRow');
+const MomentTracks = require('../app/models/MomentTracks');
 const ConsentRecord = require('../app/models/ConsentRecord');
 const ledger = require('../app/services/learning/ledger');
 const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consent');
@@ -110,6 +111,26 @@ describe('momentRepo for track 4', () => {
     expect(back.offers).toEqual({ shownCount: 1, declinedDirs: ['softer'], lastShownAtTrack: 3 });
     await expect(momentRepo.mirrorOffers({ userId, momentId: m._id }, { shownCount: 3 })).rejects.toThrow();
     await expect(momentRepo.mirrorOffers({ userId, momentId: m._id }, { declinedDirs: ['sideways'] })).rejects.toThrow();
+  });
+
+  // SEC-379-10: a setId alone never reaches another user's moment or its tracks.
+  test('createSetMoment and saveTracks are scoped to the owner: another user\'s setId yields nothing of theirs and writes nothing', async () => {
+    const a = await makeUser();
+    const b = await makeUser();
+    const m = await setMoment(a.userId);
+    const got = await momentRepo.createSetMoment({ setId: String(m._id), userId: b.userId, plan, taps: [{ x: 0.9, y: 0.9 }], contextKey: null, provider: 'spotify' });
+    expect(got.moment).toBeNull();
+    expect(got.created).toBe(false);
+    expect(await Moment.countDocuments({ _id: m._id })).toBe(1);
+    expect(String((await Moment.findById(m._id)).userId)).toBe(a.userId);
+
+    const tracks = [{ id: 'spotify:track:1', title: 'One', artist: 'A', durMs: 1000 }];
+    expect(await momentRepo.saveTracks({ userId: b.userId, momentId: m._id, provider: 'spotify', tracks })).toBeNull();
+    expect(await MomentTracks.countDocuments({ momentId: m._id })).toBe(0);
+    const mine = await momentRepo.saveTracks({ userId: a.userId, momentId: m._id, provider: 'spotify', tracks });
+    expect(String(mine.userId)).toBe(a.userId);
+    // A repeat by the other user never hands back the owner's tracks.
+    expect(await momentRepo.saveTracks({ userId: b.userId, momentId: m._id, provider: 'spotify', tracks })).toBeNull();
   });
 
   // SEC-379-3: the filter carries the owner, so a momentId alone never reaches another user's moment.

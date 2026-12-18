@@ -132,6 +132,25 @@ describe('H-07 PUT /api/moments/:id/answers', () => {
   });
 });
 
+// SEC-379-10: the idempotency slot names the moment, so one key reused on another moment is a new request there,
+// never a replay of the first moment's answer.
+describe('H-07 idempotency is per moment', () => {
+  test('the same Idempotency-Key on two moments writes each moment\'s own answer', async () => {
+    const { userId, auth } = await makeUser();
+    const x = await endedSet(userId);
+    const y = await endedSet(userId);
+    const key = crypto.randomUUID();
+    const rx = await request(app).put(`/api/moments/${x}/answers`).set('Authorization', auth).set('Idempotency-Key', key)
+      .send({ fit: 'yes', reasons: [], howNow: null, mode: 'volunteered' });
+    const ry = await request(app).put(`/api/moments/${y}/answers`).set('Authorization', auth).set('Idempotency-Key', key)
+      .send({ fit: 'no', reasons: ['too_lively'], howNow: null, mode: 'volunteered' });
+    expect(rx.body).toMatchObject({ momentId: x, answers: { fit: 'yes' } });
+    expect(ry.status).toBe(200);
+    expect(ry.body).toMatchObject({ momentId: y, answers: { fit: 'no', reasons: ['too_lively'] } });
+    expect((await Moment.findById(y)).answers.fit).toBe('no');
+  });
+});
+
 describe('H-08 DELETE /api/moments/:id', () => {
   test('forget=true (default) removes the moment, its rows, tracks and learning; other moments untouched', async () => {
     const { userId, auth } = await makeUser();
