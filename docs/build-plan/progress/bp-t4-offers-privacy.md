@@ -196,7 +196,9 @@ Each fix has a test that failed first (RA-22 excepted, see below).
   `pulse.test.js` and `morningState.integration` no longer send the header. BE-451's text now removes the legacy
   keys one release after the new parser has shipped (the contracts README rule).
 - RA-22 (S2): `score.v2.golden.test.js` interleaves v1 and v2 iterations and takes the min of each side; the 1.6
-  bound is unchanged.
+  bound is unchanged. NOT PROVEN red: the old back-to-back ratio varied 0.73 to 1.54 over seven runs on this box (a toggling
+  16-process CPU load included) and never crossed 1.6; the interleaved one stayed within 1.14 to 1.42 over seven. The
+  mechanism is argued, not reproduced.
 - RA-23 (S3): the applied-message ids are forgotten by age (10 minutes, oldest first), never by count
   (`shadow.offerHandledAge`: 300 messages, then the first echo, no second `deliverLocal`).
 - RA-24 (S3): the Garmin ingest retention comment names `requestRestingHrBackfill` and `GARMIN_BACKFILL_DAYS`.
