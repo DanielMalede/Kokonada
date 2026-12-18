@@ -10,3 +10,5 @@ export const CTA_MIN_HEIGHT_DP = PEBBLE.layout.cta.minHeightDp;
 export const WEIGHT_STRONG = PEBBLE.typography.extra.weight600;
 /** A square corner: the sheet's bottom edge, or its top when it fills the screen. */
 export const SQUARE_CORNER = 0;
+/** Vertical room inside a control whose height is a minimum: text at 200% grows it instead of clipping (the 8dp step of the spacing scale). */
+export const VISUAL_PAD_Y = PEBBLE.spacing.scale[3];

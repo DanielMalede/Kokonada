@@ -11,7 +11,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { glassLook } from './glassStyle';
-import { HIT_DP, PILL, WEIGHT_STRONG } from './metrics';
+import { HIT_DP, PILL, VISUAL_PAD_Y, WEIGHT_STRONG } from './metrics';
 
 export const ERASURE_KINDS = PEBBLE.components.erasureDialog.appliesTo;
 export type ErasureKind = (typeof ERASURE_KINDS)[number];
@@ -123,5 +123,5 @@ const styles = StyleSheet.create({
   half: { flex: 1 },
   fullWidth: { alignSelf: 'stretch' },
   stretch: { alignSelf: 'stretch' },
-  button: { minHeight: HIT_DP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
+  button: { minHeight: HIT_DP, paddingVertical: VISUAL_PAD_Y, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
 });

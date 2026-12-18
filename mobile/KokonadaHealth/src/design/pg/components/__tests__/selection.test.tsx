@@ -134,3 +134,17 @@ describe('StepBar (the five-step diversity bar)', () => {
     expect(onChange).toHaveBeenCalledWith(3);
   });
 });
+
+const segItems = [{ id: 'a', label: 'קצר' }, { id: 'b', label: 'בינוני' }, { id: 'c', label: 'ארוך' }];
+describe('B5 segments and steps are a minHeight with padding, not a fixed height', () => {
+  it.each([1, 2])('at font scale %s', (fontScale) => {
+    const seg = mount(<Segmented items={segItems} value="a" onChange={() => undefined} />, { fontScale });
+    const step = mount(<StepBar steps={5} value={2} onChange={() => undefined} accessibilityLabel="x" />, { fontScale });
+    const visualsOf = (m: ReturnType<typeof mount>) => findPressables(m.root).map((p) => flat(p.findAll((n) => typeof n.type === 'string' && n.props?.style && flat(n.props.style).borderWidth !== undefined)[0].props.style));
+    for (const v of [...visualsOf(seg), ...visualsOf(step)]) {
+      expect(v.height).toBeUndefined();
+      expect(v.minHeight).toBe(PEBBLE.components.segmented.heightDp - 2 * PEBBLE.components.segmented.padDp);
+      expect(Number(v.paddingVertical)).toBeGreaterThan(0);
+    }
+  });
+});

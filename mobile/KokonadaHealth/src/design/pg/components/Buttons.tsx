@@ -7,7 +7,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { glassLook } from './glassStyle';
-import { BORDER_DP, CTA_MIN_HEIGHT_DP, PILL, WEIGHT_STRONG } from './metrics';
+import { BORDER_DP, CTA_MIN_HEIGHT_DP, PILL, VISUAL_PAD_Y, WEIGHT_STRONG } from './metrics';
 
 // One primary button per screen. A screen (or sheet) wraps its content in a PrimaryScope; a second PrimaryButton mounted in
 // the same scope is refused: in development it throws, in a release it is drawn as a glass secondary so a layout bug
@@ -113,7 +113,7 @@ function shadowOf(s: { color: { hex: string; alpha?: number }; offsetX: number; 
 
 const styles = StyleSheet.create({
   stretch: { alignSelf: 'stretch' },
-  primary: { minHeight: Math.max(CTA_MIN_HEIGHT_DP, PEBBLE.components.primaryButton.heightMinDp), borderRadius: PILL, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
-  secondary: { height: PEBBLE.components.secondaryButton.visualHeightDp, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
+  primary: { minHeight: Math.max(CTA_MIN_HEIGHT_DP, PEBBLE.components.primaryButton.heightMinDp), paddingVertical: VISUAL_PAD_Y, borderRadius: PILL, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
+  secondary: { minHeight: PEBBLE.components.secondaryButton.visualHeightDp, paddingVertical: VISUAL_PAD_Y, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
   quiet: { alignItems: 'center', justifyContent: 'center' },
 });

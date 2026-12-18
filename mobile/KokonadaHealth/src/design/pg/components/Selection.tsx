@@ -7,7 +7,7 @@ import { usePG, type PGEnv } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
-import { BORDER_DP, PILL, RING_DP, WEIGHT_STRONG } from './metrics';
+import { BORDER_DP, PILL, RING_DP, VISUAL_PAD_Y, WEIGHT_STRONG } from './metrics';
 
 type Kind = 'chip' | 'segment';
 type ThemeTokens = PGEnv['t'];
@@ -114,9 +114,9 @@ export function StepBar({ steps, value, onChange, accessibilityLabel, testID = '
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  chip: { minHeight: PEBBLE.components.chip.heightDp, borderRadius: PILL, paddingHorizontal: PEBBLE.components.chip.padXDp, alignItems: 'center', justifyContent: 'center' },
+  chip: { minHeight: PEBBLE.components.chip.heightDp, paddingVertical: VISUAL_PAD_Y, borderRadius: PILL, paddingHorizontal: PEBBLE.components.chip.padXDp, alignItems: 'center', justifyContent: 'center' },
   track: { minHeight: PEBBLE.components.segmented.heightDp, paddingHorizontal: SEGMENT_PAD, borderWidth: BORDER_DP, alignItems: 'stretch' },
-  segment: { height: PEBBLE.components.segmented.heightDp - 2 * SEGMENT_PAD, alignItems: 'center', justifyContent: 'center' },
+  segment: { minHeight: PEBBLE.components.segmented.heightDp - 2 * SEGMENT_PAD, paddingVertical: VISUAL_PAD_Y, alignItems: 'center', justifyContent: 'center' },
   bar: { flexDirection: 'row' },
-  step: { height: PEBBLE.components.segmented.heightDp - 2 * SEGMENT_PAD, borderRadius: PILL, alignItems: 'center', justifyContent: 'center' },
+  step: { minHeight: PEBBLE.components.segmented.heightDp - 2 * SEGMENT_PAD, paddingVertical: VISUAL_PAD_Y, borderRadius: PILL, alignItems: 'center', justifyContent: 'center' },
 });
