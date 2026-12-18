@@ -192,3 +192,18 @@ describe('H-27 body match (addendum)', () => {
     expect([r.status, r.body]).toEqual([409, { code: 'NO_LIVE_SOURCE' }]);
   });
 });
+
+// Round 2 (security-auditor at b09ab81), SEC-380-7: with the flag off every offer door answers FEATURE_OFF, even
+// for an offer issued while it was on.
+describe('flag off: H-20, H-21 and H-27 answer FEATURE_OFF', () => {
+  test('each door, with an offer token and with an access token', async () => {
+    const c = await candidate();
+    delete process.env.HR_OFFERS_ENABLED;
+    for (const auth of [bearer(offerToken(user, SET)), bearer(accessToken(user))]) {
+      const shown = await request(app).post(`/api/sets/${SET}/offers/${c.offerId}/shown`).set(auth).send({ surface: 'lock' });
+      const answer = await request(app).post(`/api/sets/${SET}/offers/${c.offerId}/answer`).set(auth).send({ accept: true, surface: 'lock', idemKey: 'k' });
+      const match = await request(app).post(`/api/sets/${SET}/body-match`).set(auth).send({ surface: 'lock', idemKey: 'm' });
+      for (const r of [shown, answer, match]) expect([r.status, r.body]).toEqual([404, { code: 'FEATURE_OFF' }]);
+    }
+  });
+});
