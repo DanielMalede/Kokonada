@@ -156,9 +156,20 @@ describe('MorningState — /api/pulse/state never serves it (H-26, R-16)', () =>
     const userId = new mongoose.Types.ObjectId();
     await MorningState.create({ userId, date: new Date('2026-08-01'), readiness: 0.91, readinessConfidence: 0.9 });
     const res = { body: null, json(b) { this.body = b; return this; }, status() { return this; } };
-    await ctrl.getPulseState({ user: { _id: userId } }, res, (e) => { throw e; });
+    await ctrl.getPulseState({ user: { _id: userId }, headers: { 'x-wire': '3' } }, res, (e) => { throw e; });
     expect(Object.keys(res.body).sort()).toEqual(['body', 'restingHr']);
     expect(JSON.stringify(res.body)).not.toMatch(/0\.91|readiness|morning|sleep/);
+  });
+
+  it('a client below wire 3 gets the old keys empty (RA-1): the row is still never served', async () => {
+    const ctrl = require('../app/controllers/pulseController');
+    const userId = new mongoose.Types.ObjectId();
+    await MorningState.create({ userId, date: new Date('2026-08-01'), readiness: 0.91, readinessConfidence: 0.9 });
+    const res = { body: null, json(b) { this.body = b; return this; }, status() { return this; } };
+    await ctrl.getPulseState({ user: { _id: userId }, headers: {} }, res, (e) => { throw e; });
+    expect(res.body.morning).toBeNull();
+    expect(res.body.affect).toBeNull();
+    expect(JSON.stringify(res.body)).not.toMatch(/0\.91|readiness/);
   });
 });
 
