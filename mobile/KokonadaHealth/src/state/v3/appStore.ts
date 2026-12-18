@@ -41,7 +41,8 @@ export type AppServices = {
   now?: () => Date;
   // ── lane B: sign-in, account and privacy (accountPort.ts). All optional: a store built without them has no account.
   account?: AccountPort;
-  device?: DevicePort;
+  /** The phone's side doors the account screens use: mail, copy, the phone's settings, the share card and the export. */
+  phone?: DevicePort;
   appLock?: AppLockPort;
   outbox?: OutboxPort;
   /** The device id the outbox items carry (H-25). */

@@ -143,7 +143,7 @@ describe('export and sharing', () => {
     expect(texts(r.root)).toContain(he('exp.ready'));
     await press(r.root, he('exp.share'));
     await flushAll();
-    expect(h.device.exportShared).toHaveLength(1);
+    expect(h.phone.exportShared).toHaveLength(1);
   });
 
   it('offline: the export button is off and the line says why', async () => {
@@ -185,8 +185,8 @@ describe('export and sharing', () => {
     expect(hostsById(r.root, 'share-date')).toHaveLength(1);
     await press(r.root, he('share.save'));
     await flushAll();
-    expect(h.device.saved).toEqual([{ momentId: id, word: null, date: '2026-12-01T10:00:00Z' }]);
-    h.device.photos = 'denied';
+    expect(h.phone.saved).toEqual([{ momentId: id, word: null, date: '2026-12-01T10:00:00Z' }]);
+    h.phone.photos = 'denied';
     await act(() => h.s().openSheet({ kind: 'share', momentId: id }));
     await press(r.root, he('share.save'));
     await flushAll();
@@ -198,7 +198,7 @@ describe('export and sharing', () => {
     h.s().openSheet({ kind: 'photodeny', momentId: 'm1' });
     const r = await h.mount(<Blank />);
     await press(r.root, he('photodeny.settings'));
-    expect(h.device.settingsOpened).toBe(1);
+    expect(h.phone.settingsOpened).toBe(1);
   });
 });
 
@@ -300,10 +300,10 @@ describe('lost phone, rights, support and terms', () => {
     const r = await h.mount(<Blank />);
     await press(r.root, he('support.mail'));
     await flushAll();
-    expect(h.device.mails).toEqual([]);
+    expect(h.phone.mails).toEqual([]);
     expect(h.s().sheet?.kind).toBe('nomail');
     await press(r.root, he('nomail.copyInfo'));
-    expect(h.device.copied).toHaveLength(1);
+    expect(h.phone.copied).toHaveLength(1);
   });
 
   it('rights: the list opens the export and the deletion', async () => {

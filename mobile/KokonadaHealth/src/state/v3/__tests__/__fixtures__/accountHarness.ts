@@ -1,4 +1,4 @@
-// A real app store over the stateful fake server, player, account, device, outbox and app lock. Not a test file.
+// A real app store over the stateful fake server, player, account, phone side doors, outbox and app lock. Not a test file.
 import { FakeServer, type FakeOptions } from './fakeServer';
 import { FakePlayer } from './fakePlayer';
 import { FakeAccount, FakeDevice } from './fakeAccount';
@@ -32,7 +32,7 @@ export class FakeOutbox implements OutboxPort {
 export async function accountHarness(opts: FakeOptions & { boot?: boolean; emailAccounts?: boolean; signedIn?: boolean } = {}) {
   const srv = new FakeServer(opts);
   const account = new FakeAccount();
-  const device = new FakeDevice();
+  const phone = new FakeDevice();
   const lock = new FakeAppLock();
   const outbox = new FakeOutbox();
   const player = new FakePlayer();
@@ -40,7 +40,7 @@ export async function accountHarness(opts: FakeOptions & { boot?: boolean; email
   const svc: AppServices = {
     set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
     moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'device-1'),
-    player, account, device, appLock: lock, outbox, emailAccounts: !!opts.emailAccounts,
+    player, account, phone, appLock: lock, outbox, emailAccounts: !!opts.emailAccounts,
     now: () => new Date(account.clock),
   };
   const store: AppStore = createAppStore(svc);
@@ -48,5 +48,5 @@ export async function accountHarness(opts: FakeOptions & { boot?: boolean; email
   const s = () => store.getState();
   /** Signs the fake account in and tells the store (a session that exists before the app opens). */
   const signIn = (session: NonNullable<FakeAccount['current']>) => { account.current = session; store.setState({ session }); };
-  return { srv, account, device, lock, outbox, player, store, s, signIn };
+  return { srv, account, phone, lock, outbox, player, store, s, signIn };
 }
