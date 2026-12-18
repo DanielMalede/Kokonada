@@ -123,7 +123,7 @@ export function EmailScreen() {
   return (
     <ScreenFrame testID="email">
       <View style={{ alignItems: 'flex-start' }}>
-        <QuietButton label={tr('common.back')} onPress={() => { if (step === 'code') { setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
+        <QuietButton label={tr('common.back')} onPress={() => { if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
       </View>
       {!online ? <Txt v="label" live testID="entry-offline">{tr('banner.entryOffline')}</Txt> : null}
       <Pebble face={{ kind: 'empty' }} size={44} legal />
@@ -176,7 +176,7 @@ export function EmailScreen() {
             {wait > 0 && !lockedCode
               ? <Txt v="caption" tone={2} testID="resend-wait">{tr('e.resend.wait', { s: wait })}</Txt>
               : <GlassButton label={tr('e.resend')} onPress={() => { void resend(); }} />}
-            <QuietButton label={tr('e.fixMail')} onPress={() => { setStep('form'); setCode(''); setErr(null); }} />
+            <QuietButton label={tr('e.fixMail')} onPress={() => { a.emailForget(); setStep('form'); setCode(''); setErr(null); }} />
           </View>
         </>
       ) : null}

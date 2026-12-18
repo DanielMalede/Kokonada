@@ -77,6 +77,8 @@ export type AccountActions = {
   ageBounds(): { min: number; max: number };
   /** Judges a birth month and year without moving anywhere or keeping them. */
   ageBand(month: number, year: number): AgeBand;
+  /** Whether this phone signed in less than 24 h ago (the store's clock). */
+  isNewPhone(): boolean;
   openDoc(id: DocId): void;
   /** Drops what an email flow holds in memory (the signup password, the reset token). */
   emailForget(): void;
@@ -257,6 +259,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       get().openEmail({ mode });
       return 'ok';
     },
+
+    isNewPhone() { return newPhone(); },
 
     openEmail(entry) {
       set({ emailEntry: { mode: 'login', step: 'form', lockEmail: null, relog: false, ...entry }, screen: 'email', sheet: null });

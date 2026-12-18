@@ -36,6 +36,8 @@ export class FakeAccount implements AccountPort {
   /** The server finishes a deletion right after accepting it (false: it stays pending until a test says so). */
   deletionCompletes = true;
   signedOut = 0;
+  /** The password each verify call carried (H-31 sends it with the code). */
+  verifyPasswords: string[] = [];
   calls: string[] = [];
   private seq = 0;
 
@@ -74,6 +76,7 @@ export class FakeAccount implements AccountPort {
 
   async verify(email: string, code: string, password: string): Promise<PortResult<AccountSession>> {
     const off = this.net<AccountSession>('verify'); if (off) return off;
+    this.verifyPasswords.push(password);
     const row = this.users.get(email);
     const c = row?.code;
     if (!row || !c) return FAIL('CODE_STALE');

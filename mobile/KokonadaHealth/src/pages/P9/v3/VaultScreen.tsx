@@ -10,7 +10,6 @@ import { GlassButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/prim
 import { ListRow } from '../../../app/ui/forms';
 import { Pebble } from '../../../app/ui/Pebble';
 import { Secure } from '../../../native';
-import { isNewPhone } from '../../../state/v3/accountSlice';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 
@@ -28,7 +27,7 @@ export function VaultScreen() {
   useEffect(() => { Secure.setSecure(true); return () => Secure.setSecure(false); }, []);
 
   const state: 'active' | 'device' | 'none' = grantId ? 'active' : withdrawPending ? 'device' : 'none';
-  const newPhone = isNewPhone(session, Date.now());
+  const newPhone = a.isNewPhone();
   const until = session?.newPhoneUntil ? new Date(session.newPhoneUntil).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
   const held = wdHeld ? new Date(wdHeld.deleteAt).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
 

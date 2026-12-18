@@ -7,7 +7,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, PrimaryButton, QuietButton, Txt } from '../../../app/ui/primitives';
 import { Dialog, Field } from '../../../app/ui/forms';
-import { isNewPhone } from '../../../state/v3/accountSlice';
 import type { DeleteOutcome } from '../../../state/v3/accountSlice';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
@@ -52,7 +51,7 @@ export function DelDialog() {
   useEffect(() => { void a.refreshDeviceLock(); }, [a]);
 
   const offline = !online || serverDown;
-  const newPhone = isNewPhone(session, Date.now());
+  const newPhone = a.isNewPhone();
   const needsPassword = !offline && deviceLock === 'none' && !newPhone && session?.kind === 'email';
   const googleNote = !offline && deviceLock === 'none' && !newPhone && session?.kind === 'google';
   const busy = phase === 'busy';

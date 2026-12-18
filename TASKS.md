@@ -104,6 +104,7 @@ _(put anything you are unsure about here rather than losing it)_
   - where: `mobile/KokonadaHealth/src/i18n/v3/strings.ts` · src: build plan track 2 · added: 2026-12-17
 - [ ] `MB-416` `P2` **v3 screens and sheets not built yet: 24 of 33 screens and 48 of 56 sheets** (list in `docs/build-plan/progress/bp-t2-screens-state.md`).
   - where: `mobile/KokonadaHealth/src/pages/P*/v3/` · src: build plan track 2 · added: 2026-12-17
+  - dead-list entries (lane B, lab-only like MB-410 until the cutover mounts the root; removed from `src/__contracts__/deadList.ts` then): `googleAccountPort`, `AccountSheets`, `AgeScreen`, `BlockedScreen`, `EmailScreen`, `SignInScreen`, `AboutScreen`, `DelPendScreen`, `DocScreen`, `AppLockScreen`, `LockPreviewScreen`, `RemoteScreen`, `TermsNoScreen`, `VaultScreen`, `clearSignupSecret`, `peekSignupSecret`, `accountServices`, `phoneDevicePort`. (own:bp-t2-screens-state)
 - [ ] `MB-417` `P3` **v3 onboarding's "seen" is kept in memory only, so onboarding shows on every launch.**
   - where: `mobile/KokonadaHealth/src/state/v3/appStore.ts` (`firstRun`) · src: build plan track 2 · added: 2026-12-17
 - [ ] `MB-418` `P3` **A `STEER_LIMIT` refusal has no copy: the press does nothing visible.** Needs a string (owner's copy).
