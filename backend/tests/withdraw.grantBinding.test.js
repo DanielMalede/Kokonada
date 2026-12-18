@@ -180,3 +180,18 @@ test('the erase token withdraws but opens no other consent route', async () => {
   const r = await request(app).post('/api/consent/withdraw').set(erase()).send({ purpose: PURPOSE, grantId: g });
   expect(r.status).toBe(200);
 });
+
+// Round 2 (security-auditor at b09ab81), SEC-380-8: the erase token exists for the health-consent outbox, so it
+// may withdraw that purpose only; any other purpose needs the session. Nothing is written for a refused one.
+test('SEC-380-8: an erase token withdraws only the health-data purpose', async () => {
+  const other = 'marketing_emails';
+  const before = await ConsentRecord.countDocuments({});
+  for (const body of [{ purpose: other }, { purpose: other, grantId: '64b000000000000000000001' }]) {
+    const r = await request(app).post('/api/consent/withdraw').set(erase()).send(body);
+    expect([r.status, r.body]).toEqual([403, { code: 'WRONG_TOKEN_TYPE' }]);
+  }
+  expect(await ConsentRecord.countDocuments({})).toBe(before);
+  const g = await grant();
+  expect((await request(app).post('/api/consent/withdraw').set(erase()).send({ purpose: PURPOSE, grantId: g })).status).toBe(200);
+  expect((await request(app).post('/api/consent/withdraw').set(access()).send({ purpose: other })).status).not.toBe(403);
+});

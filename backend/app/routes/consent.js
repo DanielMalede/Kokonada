@@ -3,6 +3,7 @@ const auth = require('../middleware/auth');
 const requireToken = require('../middleware/requireToken');
 const { consentLimiter } = require('../middleware/rateLimiter');
 const { verifyTyped } = require('../services/auth/typedTokens');
+const { HEALTH_CONSENT_PURPOSE } = require('../services/privacy/consentState');
 const { grantConsent, getStatus, withdraw } = require('../controllers/consentController');
 
 // GDPR Art.9 consent (audit H-9). Every route requires a logged-in user.
@@ -22,11 +23,18 @@ function bearerIsErase(req) {
   }
 }
 const sessionOrErase = (req, res, next) => (bearerIsErase(req) ? requireErase(req, res, next) : auth(req, res, next));
+// SEC-380-8: the erase token exists for the health-consent outbox, so it withdraws that purpose and nothing else.
+function eraseHealthOnly(req, res, next) {
+  if (req.auth?.typ === 'erase' && req.body?.purpose !== HEALTH_CONSENT_PURPOSE) {
+    return res.status(403).json({ code: 'WRONG_TOKEN_TYPE' });
+  }
+  return next();
+}
 
 // Grant / withdraw are writes → rate-limited (consentLimiter). Status is a cheap read governed
 // by the global apiLimiter.
 router.post('/',         auth, consentLimiter, grantConsent);
 router.get('/status',    auth, getStatus);
-router.post('/withdraw', sessionOrErase, consentLimiter, withdraw);
+router.post('/withdraw', sessionOrErase, eraseHealthOnly, consentLimiter, withdraw);
 
 module.exports = router;
