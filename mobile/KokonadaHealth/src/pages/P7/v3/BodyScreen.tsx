@@ -7,8 +7,8 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useAppStore, useT } from '../../../app/AppContext';
 import { GlassButton, Notice, PrimaryButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
-import { Pebble } from '../../../app/ui/Pebble';
-import { aiNoticeKeys, pebbleFace } from '../../../state/v3/pebbleFace';
+import { PebbleSpace } from '../../../app/ui/Pebble';
+import { aiNoticeKeys } from '../../../state/v3/pebbleFace';
 import { rgba, space, spacing, stroke } from '../../../app/theme/pebble';
 import type { PulseStateV3 } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -81,7 +81,7 @@ export function BodyScreen() {
     return (
       <ScreenFrame testID="body">
         <Txt v="voiceM">{tr('bodyScr.title')}</Txt>
-        <Pebble face={pebbleFace({ taps: [], bodyState: null, afterMode: false })} size={96} />
+        <PebbleSpace />
         <Txt v="voiceS">{tr('bodyScr.emptyTitle')}</Txt>
         <Txt v="body" tone={2}>{tr('bodyScr.empty')}</Txt>
         {wdPending ? <Txt v="body" tone={2} live>{tr('bodyScr.wdPending')}</Txt> : <PrimaryButton label={tr('bodyScr.connect')} onPress={() => a.openConsent('body')} />}
@@ -93,7 +93,7 @@ export function BodyScreen() {
   return (
     <ScreenFrame testID="body">
       <Txt v="voiceM">{tr('bodyScr.title')}</Txt>
-      <Pebble face={pebbleFace({ taps: [], bodyState: word, afterMode: false })} size={96} />
+      <PebbleSpace />
       {pulse.data ? <Reading data={pulse.data} /> : pulse.state === 'loading' ? <Txt v="body" tone={2} live>{tr('bodyScr.syncing')}</Txt> : <Txt v="voiceS" tone={2}>{tr('bodyScr.noReading')}</Txt>}
       {pulse.state === 'error' ? <Txt v="label" live>{tr('bodyScr.error')}</Txt> : null}
       {done && pulse.state === 'ready' ? <Txt v="label" tone={2} live>{tr('bodyScr.updatedDone')}</Txt> : null}

@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Notice, PrimaryButton, QuietButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
-import { Pebble } from '../../../app/ui/Pebble';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import type { StrKey } from '../../../i18n/v3/t';
 
 const LINES: StrKey[] = ['onb.0', 'onb.1', 'onb.2'];
@@ -21,7 +21,7 @@ export function OnboardingScreen() {
         <QuietButton label={tr('onb.skip')} onPress={() => a.go('session')} />
       </View>
       <View style={{ marginTop: space.s80 + space.s40 }}>
-        <Pebble face={{ kind: 'empty' }} size={104} legal />
+        <PebbleSpace />
       </View>
       <Txt v="voiceM" live style={{ textAlign: 'center', marginTop: space.s48 }}>{tr(LINES[Math.min(step, 2)])}</Txt>
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.s8 }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">

@@ -5,12 +5,22 @@ import React, { createContext, useContext } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { layout, radius, rgba, space, spacing, stroke, tabBarClearance, themes, type as typeScale, type ThemeName } from '../theme/pebble';
 import type { Lang } from '../../net/wire';
+import { PGProvider } from '../../design/pg/theme/PGProvider';
+import { GlassPanel } from '../../design/pg/glass/GlassPanel';
+import { PEBBLE } from '../../design/pg/tokens/pebble.generated';
+import { PrimaryScope } from '../../design/pg/components/Buttons';
 
 type Ui = { theme: ThemeName; lang: Lang };
 const UiContext = createContext<Ui>({ theme: 'night', lang: 'he' });
 
+/** The v3 UI context and, under it, track 1's Pebble & Glass environment (PGProvider) with the same theme and the direction
+ *  of the app's own language (Hebrew right to left, English left to right): the one direction source of the v3 screens. */
 export function UiProvider({ theme, lang, children }: Ui & { children: React.ReactNode }) {
-  return <UiContext.Provider value={{ theme, lang }}>{children}</UiContext.Provider>;
+  return (
+    <UiContext.Provider value={{ theme, lang }}>
+      <PGProvider theme={theme} direction={lang === 'he' ? 'rtl' : 'ltr'}>{children}</PGProvider>
+    </UiContext.Provider>
+  );
 }
 
 export function useUi() {
@@ -127,44 +137,66 @@ export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, on
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
       <Pressable testID="scrim" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         onPress={() => { if (!busy) onCancel(); }} style={[StyleSheet.absoluteFill, { backgroundColor: rgba(c.scrim) }]} />
-      <View style={{ position: 'absolute', left: spacing.dialog.marginX, right: spacing.dialog.marginX, top: '25%', maxWidth: 560, borderRadius: radius.dialog, padding: spacing.dialog.pad, backgroundColor: rgba(c.sheetFill), borderColor: rgba(c.glassBorder), borderWidth: stroke.hairline, gap: spacing.dialog.gap }}>
-        <Txt v="voiceS" testID="dialog-title">{title}</Txt>
-        {lines.map((l) => <Txt key={l} v="body" tone={2}>{l}</Txt>)}
-        <Txt v="body" bold testID="cannot-restore">{cannotRestore}</Txt>
-        {busy && busyLabel ? <Txt v="label" tone={2} live>{busyLabel}</Txt> : null}
-        {children}
-        {failed ? <Txt v="label" live>{failed}</Txt> : null}
+      <GlassPanel usage="dialogs" radius={radius.dialog} style={{ position: 'absolute', left: spacing.dialog.marginX, right: spacing.dialog.marginX, top: '15%', maxHeight: '80%', maxWidth: DIALOG_MAX_WIDTH, padding: spacing.dialog.pad, gap: spacing.dialog.gap }}>
+        <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} contentContainerStyle={{ gap: spacing.dialog.gap }}>
+          <Txt v="voiceS" testID="dialog-title">{title}</Txt>
+          {lines.map((l) => <Txt key={l} v="body" tone={2}>{l}</Txt>)}
+          <Txt v="body" bold testID="cannot-restore">{cannotRestore}</Txt>
+          {busy && busyLabel ? <Txt v="label" tone={2} live>{busyLabel}</Txt> : null}
+          {children}
+          {failed ? <Txt v="label" live>{failed}</Txt> : null}
+        </ScrollView>
         <View style={{ flexDirection: 'row', gap: spacing.dialog.gap }}>
           <GlassButton testID="erasure-action" label={cancel} onPress={onCancel} disabled={busy} style={{ flex: 1 }} />
           <GlassButton testID="erasure-action" label={confirm} onPress={onConfirm} disabled={busy} style={{ flex: 1 }} />
         </View>
-      </View>
+      </GlassPanel>
     </View>
   );
 }
 
-/** A bottom sheet drawn in the root, not a Modal (components.sheet). */
-export function Sheet({ onClose, children, testID }: { onClose: () => void; children: React.ReactNode; testID?: string }) {
+/**
+ * A bottom sheet drawn in the root, not a Modal (components.sheet), on track 1's glass (a GlassPanel for sheets: its own
+ * sheet fill over the field, text at 4.5:1). The body scrolls inside at most 88% of the screen; `actions` (the sheet's
+ * saving or closing buttons) stay outside the scroll, so they are reachable at any text size. A sheet is its own
+ * primary-button scope (one primary per sheet, as in track 1's Sheet).
+ */
+export function Sheet({ onClose, children, testID, actions }: { onClose: () => void; children: React.ReactNode; testID?: string; actions?: React.ReactNode }) {
   const { c } = useUi();
   return (
     <View style={StyleSheet.absoluteFill} testID={testID}>
       <Pressable testID="scrim" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onPress={onClose}
         style={[StyleSheet.absoluteFill, { backgroundColor: rgba(c.scrim) }]} />
-      <View accessibilityViewIsModal style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%', borderTopLeftRadius: radius.sheetTop, borderTopRightRadius: radius.sheetTop, backgroundColor: rgba(c.sheetFill), borderColor: rgba(c.glassBorder), borderWidth: stroke.hairline, paddingTop: spacing.sheet.padTop, paddingHorizontal: spacing.sheet.padX, paddingBottom: spacing.sheet.padBottom, gap: spacing.sheet.gap }}>
-        <View style={{ alignSelf: 'center', width: 40, height: 5, borderRadius: 5 / 2, backgroundColor: rgba(c.text3) }} />
-        {children}
-      </View>
+      <GlassPanel usage="sheets" radius={radius.sheetTop} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingTop: spacing.sheet.padTop }}>
+        <PrimaryScope>
+          <View accessibilityViewIsModal style={{ flexShrink: 1 }}>
+            <View style={{ alignSelf: 'center', width: HANDLE.width, height: HANDLE.height, borderRadius: HANDLE.height / 2, backgroundColor: rgba(c.text3), marginBottom: spacing.sheet.gap }} />
+            <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingHorizontal: spacing.sheet.padX, paddingBottom: actions ? spacing.sheet.gap : spacing.sheet.padBottom, gap: spacing.sheet.gap }}>
+              {children}
+            </ScrollView>
+            {actions ? <View testID="sheet-actions" style={{ paddingHorizontal: spacing.sheet.padX, paddingBottom: spacing.sheet.padBottom, gap: spacing.sheet.gap }}>{actions}</View> : null}
+          </View>
+        </PrimaryScope>
+      </GlassPanel>
     </View>
   );
 }
 
-/** A screen's frame: the ground colour and the screen padding (layout.screenPadding). */
-export function ScreenFrame({ children, testID, scroll = true }: { children: React.ReactNode; testID?: string; scroll?: boolean }) {
-  const { c } = useUi();
-  const inner = <View style={{ paddingTop: layout.screenTop, paddingHorizontal: layout.screenX, paddingBottom: tabBarClearance, gap: layout.gap }}>{children}</View>;
+/** components.sheet.handle and the dialog's widest card, from the generated tokens. */
+const HANDLE = { width: PEBBLE.components.sheet.handle.widthDp, height: PEBBLE.components.sheet.handle.heightDp };
+export const DIALOG_MAX_WIDTH = PEBBLE.layout.contentMaxWidth.dialogsMaxDp;
+
+/** A screen's frame: the screen padding (layout.screenPadding) over a clear background, so the Pebble & Glass surface
+ *  behind it (the ground, the ink field and the pebble, drawn by PebbleRoot's ScreenSurface) shows through. `footer` (a
+ *  screen's one primary button) is pinned outside the scroll, above the tab bar, so it shows the moment it appears.
+ *  `covered`: a dialog of the screen is open over it, so TalkBack does not read what is behind the dialog. */
+export function ScreenFrame({ children, testID, scroll = true, footer, covered = false }: { children: React.ReactNode; testID?: string; scroll?: boolean; footer?: React.ReactNode; covered?: boolean }) {
+  const inner = <View style={{ paddingTop: layout.screenTop, paddingHorizontal: layout.screenX, paddingBottom: footer ? layout.gap : tabBarClearance, gap: layout.gap }}>{children}</View>;
   return (
-    <View testID={testID} style={{ flex: 1, backgroundColor: c.ground }}>
+    <View testID={testID} style={{ flex: 1 }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
       {scroll ? <ScrollView keyboardShouldPersistTaps="handled">{inner}</ScrollView> : inner}
+      {footer ? <View testID="screen-footer" style={{ paddingHorizontal: layout.screenX, paddingTop: layout.gap, paddingBottom: tabBarClearance }}>{footer}</View> : null}
     </View>
   );
 }

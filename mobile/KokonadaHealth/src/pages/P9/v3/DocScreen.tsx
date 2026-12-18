@@ -6,7 +6,6 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Pebble } from '../../../app/ui/Pebble';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { DocId } from '../../../state/v3/accountSlice';
 import { space } from '../../../app/theme/pebble';
@@ -45,7 +44,6 @@ export function DocScreen() {
     return (
       <ScreenFrame testID="doc">
         {back}
-        <Pebble face={{ kind: 'empty' }} size={44} legal />
         <Txt v="voiceM">{tr('doc.what')}</Txt>
         <Txt v="label" tone={2} testID="doc-what-state">{tr(given ? 'doc.versionDate' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.none')}</Txt>
         <Txt v="body" tone={2}>{tr(given ? 'doc.what.active' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.preview')}</Txt>
@@ -65,7 +63,6 @@ export function DocScreen() {
   return (
     <ScreenFrame testID="doc">
       {back}
-      <Pebble face={{ kind: 'empty' }} size={44} legal />
       <Txt v="voiceM">{tr(sec.title)}</Txt>
       {sec.parts.map(([h, b]) => (
         <View key={h} style={{ gap: space.s4 }}>

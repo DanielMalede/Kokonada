@@ -2,9 +2,11 @@
 // and a list row. Same tokens and rules as primitives.tsx: 48dp hit boxes (R-05), glass fills, no vibration (R-06).
 // Erasure dialogs stay ErasureDialog (R-04); this Dialog is for everything else that is centred.
 import React from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { GlassPanel } from '../../design/pg/glass/GlassPanel';
+import { PrimaryScope } from '../../design/pg/components/Buttons';
 import { layout, radius, rgba, space, spacing, stroke, type as typeScale } from '../theme/pebble';
-import { Txt, useUi } from './primitives';
+import { DIALOG_MAX_WIDTH, Txt, useUi } from './primitives';
 
 /** A centred dialog over a scrim. `locked`: the scrim does not close it (a notice that must be answered). */
 export function Dialog({ children, onClose, locked, testID }: { children: React.ReactNode; onClose?: () => void; locked?: boolean; testID?: string }) {
@@ -13,9 +15,11 @@ export function Dialog({ children, onClose, locked, testID }: { children: React.
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal testID={testID}>
       <Pressable testID="scrim" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         onPress={() => { if (!locked && onClose) onClose(); }} style={[StyleSheet.absoluteFill, { backgroundColor: rgba(c.scrim) }]} />
-      <View style={{ position: 'absolute', left: spacing.dialog.marginX, right: spacing.dialog.marginX, top: '15%', maxWidth: 560, maxHeight: '80%', borderRadius: radius.dialog, padding: spacing.dialog.pad, backgroundColor: rgba(c.sheetFill), borderColor: rgba(c.glassBorder), borderWidth: stroke.hairline, gap: spacing.dialog.gap }}>
-        {children}
-      </View>
+      <GlassPanel usage="dialogs" radius={radius.dialog} style={{ position: 'absolute', left: spacing.dialog.marginX, right: spacing.dialog.marginX, top: '15%', maxWidth: DIALOG_MAX_WIDTH, maxHeight: '80%', padding: spacing.dialog.pad }}>
+        <PrimaryScope>
+          <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.dialog.gap }}>{children}</ScrollView>
+        </PrimaryScope>
+      </GlassPanel>
     </View>
   );
 }

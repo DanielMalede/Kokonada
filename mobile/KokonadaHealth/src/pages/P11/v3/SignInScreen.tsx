@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Pebble } from '../../../app/ui/Pebble';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
 import { CheckRow } from '../../../app/ui/forms';
 import { space } from '../../../app/theme/pebble';
@@ -44,7 +44,7 @@ export function SignInScreen() {
   return (
     <ScreenFrame testID="signin">
       {!online ? <Txt v="label" live testID="entry-offline">{tr('banner.entryOffline')}</Txt> : null}
-      <Pebble face={{ kind: 'empty' }} size={82} legal />
+      <PebbleSpace />
       <Txt v="voiceM">{tr('si.tagline')}</Txt>
       <CheckRow label={tr('si.terms.check')} checked={terms} onChange={(v) => { setTerms(v); if (v) setNag(null); }}>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>

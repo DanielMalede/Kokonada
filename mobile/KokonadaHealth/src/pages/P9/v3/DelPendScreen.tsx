@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Pebble } from '../../../app/ui/Pebble';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import { space } from '../../../app/theme/pebble';
 
 export function DelPendScreen() {
@@ -18,7 +18,7 @@ export function DelPendScreen() {
   const unknown = del.check === 'unknown';
   return (
     <ScreenFrame testID="delpend">
-      <Pebble face={{ kind: 'empty' }} size={84} legal />
+      <PebbleSpace />
       <Txt v="voiceM">{tr(del.phase === 'busy' ? 'delpend.busy' : 'delpend.title')}</Txt>
       <Txt v="label" tone={2}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Txt>
       {unknown ? <Txt v="body" tone={2} live testID="delpend-unknown">{tr('delpend.unknown')}</Txt> : null}

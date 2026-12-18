@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
+import { CheckRow } from '../../../app/ui/forms';
 import { ErasureDialog, GlassButton, PrimaryButton, QuietButton, ScreenFrame, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { layout, radius, rgba, space, spacing, stroke } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
@@ -47,7 +48,7 @@ function PendingRow({ m }: { m: PendingMoment }) {
   );
 }
 
-function PendingDialog({ clientId }: { clientId: string }) {
+export function PendingDialog({ clientId }: { clientId: string }) {
   const tr = useT();
   const a = useActions();
   return (
@@ -56,7 +57,7 @@ function PendingDialog({ clientId }: { clientId: string }) {
   );
 }
 
-function MomentSheet({ momentId }: { momentId: string }) {
+export function MomentSheet({ momentId }: { momentId: string }) {
   const tr = useT();
   const a = useActions();
   const { c } = useUi();
@@ -103,13 +104,9 @@ function MomentSheet({ momentId }: { momentId: string }) {
             failed={failed ? `${tr('mdel.failed')} ${tr('mdel.failedSub')}` : undefined}
             onConfirm={() => { void del(); }}
             onCancel={() => setConfirm(false)}
-          />
-          <Pressable accessibilityRole="checkbox" accessibilityLabel={tr('mdel.forget')} accessibilityState={{ checked: forget, disabled: busy }}
-            disabled={busy} onPress={() => setForget((f) => !f)}
-            style={{ position: 'absolute', left: 22, right: 22, bottom: 80, minHeight: layout.touchTargetMin, minWidth: layout.touchTargetMin, flexDirection: 'row', alignItems: 'center', gap: space.s12 }}>
-            <View style={{ width: 22, height: 22, borderRadius: radius.checkbox, borderWidth: stroke.ring, borderColor: rgba(c.text1), backgroundColor: forget ? rgba(c.text1) : 'transparent' }} />
-            <Txt v="label">{tr('mdel.forget')}</Txt>
-          </Pressable>
+          >
+            <CheckRow label={tr('mdel.forget')} checked={forget} onChange={setForget} disabled={busy} />
+          </ErasureDialog>
         </View>
       ) : null}
     </>
@@ -119,7 +116,7 @@ function MomentSheet({ momentId }: { momentId: string }) {
 export function ArchiveScreen() {
   const tr = useT();
   const a = useActions();
-  const { state, items, sheet, pending } = useApp(useShallow((s) => ({ state: s.moments.state, items: s.moments.items, sheet: s.sheet, pending: s.pendingMoments })));
+  const { state, items, pending } = useApp(useShallow((s) => ({ state: s.moments.state, items: s.moments.items, pending: s.pendingMoments })));
   useEffect(() => { void a.loadMoments(); }, [a]);
 
   return (
@@ -148,8 +145,6 @@ export function ArchiveScreen() {
           <View>{items.map((m) => <MomentRow key={m.momentId} m={m} />)}</View>
         )}
       </ScreenFrame>
-      {sheet?.kind === 'moment' ? <MomentSheet momentId={sheet.momentId} /> : null}
-      {sheet?.kind === 'pmoment' ? <PendingDialog clientId={sheet.clientId} /> : null}
     </View>
   );
 }

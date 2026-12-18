@@ -3,8 +3,9 @@
 import React from 'react';
 import { render, act, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { UiProvider } from '../../../../app/ui/primitives';
-import { themes } from '../../../../app/theme/pebble';
 import { SplashScreen } from '../SplashScreen';
+import { isNeutralScreen } from '../../../../design/pg/surface/screens';
+import { surfaceScreenOf } from '../../../../navigation/v3/surface';
 
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
@@ -40,11 +41,10 @@ describe('P12 splash', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it('a neutral pebble and the tagline', async () => {
+  it('a neutral pebble and the tagline: the surface draws the pebble, neutral on the splash; the screen draws none', async () => {
     const r = await mount(false, jest.fn());
-    const peb = r.root.findAll((n) => n.props.testID === 'pebble' && typeof n.type === 'string')[0]
-      ?? r.root.findAll((n) => n.props.testID === 'pebble')[0];
-    expect(peb.props.style.backgroundColor).toBe(themes.night.neutral.p);
+    expect(r.root.findAll((n) => n.props.testID === 'pebble')).toHaveLength(0);
+    expect(isNeutralScreen(surfaceScreenOf('splash'))).toBe(true);
     expect(texts(r.root)).toContain('נושמים פעם אחת, ואז ממשיכים');
   });
 });

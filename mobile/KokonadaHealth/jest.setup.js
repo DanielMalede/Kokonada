@@ -64,12 +64,22 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 const StubView = ({ children }) => children ?? null;
+// The Pebble & Glass surface (src/design/pg) behind the v3 root draws with the rest of these: headless, no shader compiles
+// (RuntimeEffect.Make answers null, so the surface takes its blob fallback) and nothing is drawn.
 jest.mock('@shopify/react-native-skia', () => ({
   Canvas: StubView, Group: StubView, Circle: StubView, Blur: StubView, Path: StubView,
   RadialGradient: StubView, LinearGradient: StubView, Fill: StubView, Rect: StubView, RoundedRect: StubView,
+  BackdropFilter: StubView, ColorMatrix: StubView, Image: StubView, Oval: StubView, TwoPointConicalGradient: StubView,
   vec: (x, y) => ({ x, y }),
+  rect: (x, y, width, height) => ({ x, y, width, height }),
+  rrect: (r, rx, ry) => ({ rect: r, rx, ry }),
   useClock: () => ({ value: 0 }),
-  Skia: { Path: { Make: () => ({ moveTo() {}, lineTo() {}, addCircle() {}, close() {} }) } },
+  FilterMode: { Nearest: 0, Linear: 1 },
+  MipmapMode: { None: 0, Nearest: 1, Linear: 2 },
+  Skia: {
+    Path: { Make: () => ({ moveTo() {}, lineTo() {}, addCircle() {}, close() {} }) },
+    RuntimeEffect: { Make: () => null },
+  },
 }));
 
 jest.mock('react-native-gesture-handler', () => {

@@ -5,7 +5,7 @@ import { View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
 import { ListRow } from '../../../app/ui/forms';
-import { Pebble } from '../../../app/ui/Pebble';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import { APP_VERSION } from '../../../appVersion';
 
 export function AboutScreen() {
@@ -14,7 +14,7 @@ export function AboutScreen() {
   return (
     <ScreenFrame testID="about">
       <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
-      <Pebble face={{ kind: 'empty' }} size={46} legal />
+      <PebbleSpace />
       <Txt v="voiceM">Kokonada</Txt>
       <Txt v="label" tone={2} testID="about-version">{tr('about.version', { v: APP_VERSION })}</Txt>
       <ListRow title={tr('about.licenses')} sub={tr('about.licenses.sub')} onPress={() => a.openDoc('licenses')} />

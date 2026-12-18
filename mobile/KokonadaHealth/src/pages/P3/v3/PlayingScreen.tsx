@@ -8,8 +8,7 @@ import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Pebble } from '../../../app/ui/Pebble';
-import { aiNoticeKeys, pebbleFace } from '../../../state/v3/pebbleFace';
+import { aiNoticeKeys } from '../../../state/v3/pebbleFace';
 import { endAgainChoice } from '../../../state/v3/planDraft';
 import type { Reason } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -108,9 +107,9 @@ function EndCard() {
 export function PlayingScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, steer, tracks, index, playing, bodyState, taps, online, serverDown, momentId } = useApp(useShallow((s) => ({
+  const { phase, steer, tracks, index, playing, bodyState, online, serverDown, momentId } = useApp(useShallow((s) => ({
     momentId: s.set.momentId, phase: s.set.phase, steer: s.set.steer, tracks: s.tracks, index: s.player.index, playing: s.player.playing,
-    bodyState: s.bodyState, taps: s.taps, online: s.online, serverDown: s.serverDown,
+    bodyState: s.bodyState, online: s.online, serverDown: s.serverDown,
   })));
   const track = index >= 0 ? tracks[index] : undefined;
   const ended = phase === 'ended';
@@ -121,7 +120,6 @@ export function PlayingScreen() {
         <QuietButton label={tr('play.toBoard')} onPress={() => a.go('session')} />
       </View>
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
-      <Pebble face={pebbleFace({ taps, bodyState, afterMode: false })} size={96} />
       {track && !ended ? (
         <Pressable testID="track-open" accessibilityRole="button" accessibilityLabel={`${track.title ?? ''} · ${track.artist ?? ''}`}
           onPress={() => a.openSheet({ kind: 'trackfull' })} style={{ minHeight: layout.touchTargetMin, justifyContent: 'center', gap: space.s2 }}>

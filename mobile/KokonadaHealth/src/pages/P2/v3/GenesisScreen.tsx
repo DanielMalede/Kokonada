@@ -6,8 +6,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Pebble } from '../../../app/ui/Pebble';
-import { pebbleFace } from '../../../state/v3/pebbleFace';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import type { BuildFailure } from '../../../state/v3/setMachine';
 import type { StrKey } from '../../../i18n/v3/t';
 
@@ -21,17 +20,16 @@ function failureCopy(f: BuildFailure | null, hasLast: boolean): [StrKey, StrKey]
 export function GenesisScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, failure, buildCode, firstRun, lastSetMomentId, taps } = useApp(useShallow((s) => ({
+  const { phase, failure, buildCode, firstRun, lastSetMomentId } = useApp(useShallow((s) => ({
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
-    lastSetMomentId: s.lastSetMomentId, taps: s.taps,
+    lastSetMomentId: s.lastSetMomentId,
   })));
-  const face = pebbleFace({ taps, bodyState: null, afterMode: false });
 
   if (phase === 'failed') {
     const [title, sub] = failureCopy(failure, !!lastSetMomentId);
     return (
       <ScreenFrame testID="genesis-failed">
-        <Pebble face={face} size={124} />
+        <PebbleSpace />
         <Txt v="voiceS" live>{tr(title)}</Txt>
         <Txt v="body" tone={2}>{tr(sub)}</Txt>
         <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void a.retryBuild(); }} />
@@ -48,7 +46,7 @@ export function GenesisScreen() {
       <View style={{ alignItems: 'flex-start' }}>
         <QuietButton label={tr('common.back')} onPress={() => a.back()} />
       </View>
-      <Pebble face={face} size={124} />
+      <PebbleSpace />
       <Txt v="voiceS" live style={{ textAlign: 'center' }}>{tr(line)}</Txt>
     </ScreenFrame>
   );

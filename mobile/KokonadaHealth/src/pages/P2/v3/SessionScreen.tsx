@@ -7,10 +7,10 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Pebble, Plate } from '../../../app/ui/Pebble';
+import { PebbleSpace, Plate } from '../../../app/ui/Pebble';
 import { aiNoticeKeys, pebbleFace, sectorOf } from '../../../state/v3/pebbleFace';
 import type { StrKey } from '../../../i18n/v3/t';
-import { space } from '../../../app/theme/pebble';
+import { layout, space } from '../../../app/theme/pebble';
 
 export function SessionScreen() {
   const tr = useT();
@@ -34,10 +34,27 @@ export function SessionScreen() {
   }
 
   return (
-    <ScreenFrame testID="session">
+    <ScreenFrame testID="session" footer={primary ? <PrimaryButton label={tr(primary.label)} onPress={primary.onPress} /> : null}>
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
       <Txt v="voiceM" live>{tr(title)}</Txt>
-      <Pebble face={face} size={124} />
+      {/* The rim labels name the board's physical sides (a right tap means pleasant): left to right in both languages. */}
+      <View testID="rim-row" style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'space-between' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Txt v="caption" tone={3}>{tr('rim.left')}</Txt>
+        <Txt v="caption" tone={3}>{tr('rim.up')}</Txt>
+        <Txt v="caption" tone={3}>{tr('rim.right')}</Txt>
+      </View>
+      {/* The surface draws the pebble here (SCN.session, radius 124); the plate lies on it: touching the pebble marks a point. */}
+      <PebbleSpace fallback={<Plate taps={taps} onTap={(p) => a.tapPlate(p)} label={tr('session.plateLabel', { n: taps.length })} />}>
+        {({ cx, cy, r }) => {
+          const size = plateSizeFor(r);
+          return (
+            <View style={{ position: 'absolute', left: cx - size / 2, top: cy - size / 2 }}>
+              <Plate taps={taps} onTap={(p) => a.tapPlate(p)} label={tr('session.plateLabel', { n: taps.length })} size={size} />
+            </View>
+          );
+        }}
+      </PebbleSpace>
+      <Txt v="caption" tone={3} style={{ textAlign: 'center' }}>{tr('rim.down')}</Txt>
       <View style={{ alignItems: 'center', gap: space.s4 }}>
         {face.kind === 'mood' ? (
           <>
@@ -52,13 +69,6 @@ export function SessionScreen() {
           </>
         ) : null}
       </View>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        <Txt v="caption" tone={3}>{tr('rim.left')}</Txt>
-        <Txt v="caption" tone={3}>{tr('rim.up')}</Txt>
-        <Txt v="caption" tone={3}>{tr('rim.right')}</Txt>
-      </View>
-      <Plate taps={taps} onTap={(p) => a.tapPlate(p)} label={tr('session.plateLabel', { n: taps.length })} />
-      <Txt v="caption" tone={3} style={{ textAlign: 'center' }}>{tr('rim.down')}</Txt>
       {hint ? <Txt v="label" tone={2}>{tr(hint)}</Txt> : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s8 }}>
         <GlassButton label={tr('session.pick')} onPress={() => a.openSheet({ kind: 'pick' })} />
@@ -72,7 +82,11 @@ export function SessionScreen() {
       </View>
       {taps.length && !afterMode && !online ? <Txt v="label" tone={2}>{tr('session.offlineNote')}</Txt> : null}
       {taps.length && !afterMode && online && serverDown ? <Txt v="label" tone={2}>{tr('session.serverNote')}</Txt> : null}
-      {primary ? <PrimaryButton label={tr(primary.label)} onPress={primary.onPress} /> : null}
     </ScreenFrame>
   );
+}
+
+/** The plate is the pebble's size, inside the contract's 220..236 (layout.plate). */
+export function plateSizeFor(pebbleR: number): number {
+  return Math.min(layout.plateMax, Math.max(layout.plateMin, 2 * pebbleR));
 }

@@ -6,8 +6,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog, GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Pebble } from '../../../app/ui/Pebble';
+import { ErasureDialog, GlassButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 
@@ -42,9 +41,8 @@ export function ConsentScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenFrame testID="consent">
+      <ScreenFrame testID="consent" covered={confirm}>
         {grantId ? <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View> : null}
-        <Pebble face={{ kind: 'empty' }} size={64} legal />
         <Txt v="voiceM">{tr('consent.title')}</Txt>
         <Txt v="body" tone={2}>{tr('consent.sub')}</Txt>
         <Txt v="title">{tr('consent.shortTitle')}</Txt>
@@ -60,8 +58,12 @@ export function ConsentScreen() {
           <GlassButton label={tr('wd.go')} onPress={() => setConfirm(true)} />
         ) : (
           <>
-            <PrimaryButton label={tr(saving ? 'consent.saving' : 'consent.yes')} busy={saving} onPress={() => { void agree(); }} />
-            <QuietButton label={tr('consent.notNow')} onPress={() => a.back()} />
+          {/* A consent choice: the two answers are equal (R-04), side by side, neither one the primary. */}
+          <View testID="consent-choices" style={{ flexDirection: 'row', gap: space.s12 }}>
+            <GlassButton testID="consent-choice" label={tr('consent.yes')} disabled={saving} onPress={() => { void agree(); }} style={{ flex: 1 }} />
+            <GlassButton testID="consent-choice" label={tr('consent.notNow')} disabled={saving} onPress={() => a.back()} style={{ flex: 1 }} />
+          </View>
+          {saving ? <Txt v="label" tone={2} live>{tr('consent.saving')}</Txt> : null}
           </>
         )}
       </ScreenFrame>
