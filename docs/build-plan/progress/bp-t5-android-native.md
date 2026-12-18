@@ -40,6 +40,24 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   `configChanges` + `locale|layoutDirection`, `companion_device_setup` not required. `assertManifests.mjs` checks the
   service and receiver on every uploadable merged manifest; fixture `merged-release-manifest-t5.xml` is Gradle's.
 - The five TS facades call their Kotlin modules on Android and keep the JS fallbacks (never throw).
+- Security review of #381 (2026-12-18), each with its guard test:
+  - F1: account_delete needs a native signed-in marker (`OutboxStore.setSignedIn`, `Outbox.setSignedIn` in JS) that
+    every sign-out clears, besides the erase token, which outlives a sign-out (r19); `consent_withdraw` still queues.
+    Until track 2 calls `setSignedIn` (MB-383) every account deletion is refused natively.
+  - F2: a file that fails to decrypt is set aside (`<name>.unreadable-<n>`), never read as empty or overwritten;
+    a queue found so emits `outboxUnreadable`; writes replace atomically (ATOMIC_MOVE + REPLACE_EXISTING).
+  - F3: `list` needs an account (null → `[]`, natively and in the facade).
+  - F4: the set service's `apiBase` follows `configure`'s rule (`ApiBasePolicy`: https, http in debug only).
+  - F5: WorkManager's unique work name and input carry the store's hashed key; the worker maps it back through
+    the encrypted index.
+  - F6: an expired token with nothing queued is deleted after a run; `forgetAccount` deletes the token and the
+    marker, refused while anything is queued (r19).
+  - F7: test-only `org.json:json` 20240303 → 20260719 (first patched version of GHSA-ghc9-756g-vrcv, per the
+    advisory).
+  - Item 8 (strap MACs per account): not done; clearing the id map does not remove the system's associations
+    (MB-384).
+- Verification (2026-12-18): Kotlin unit tests 111/111 in 18 suites (a mutation of each fix fails 9 of them);
+  `npx jest src/native seams.native` 46/46; `tsc` 38 (unchanged).
 - Verification (2026-12-17, after the compliance fixes): Kotlin unit tests 94/94 in 16 suites (a mutation of the
   BLUETOOTH_CONNECT gate, the latch's LATE answer and the GATT check fails 5 of them); `compileDebugKotlin` green.
 - Verification (2026-12-17, first round): Kotlin unit tests 68/68; `assembleDebug` (x86_64) compiles Kotlin, merges the manifest
@@ -74,6 +92,9 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   `BLUETOOTH_CONNECT` on API 31+ it answers `not_allowed` (C1).
 - The strap-loss stop waits a 30 s grace for a reconnect before it stops the service (C2): a BLE hiccup is not the
   end of a set. The contract says "stops when the strap disconnects" with no grace; native.md may name it.
+- Outbox (security review): the native module gains `setSignedIn(accountId | null)` and `forgetAccount(accountId)`,
+  and emits `outboxUnreadable { accountId }`; `list()` without an account is `[]` (the contract had "every
+  account"); unique work is `outbox-<hashed key>`, not `outbox-<accountId>`.
 - `serviceStopped` reasons stay the contract's three: a pause is 'user', the strap lost is 'system'.
 - C7 (channel names from the catalog): `NotificationChannels.ensure(names)` accepts them, but the facade has no
   field for them (`NotifTexts` has none), so channels are still named by id; not done here (the coordinator files
