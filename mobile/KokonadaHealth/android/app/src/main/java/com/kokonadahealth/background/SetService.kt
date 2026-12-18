@@ -95,8 +95,9 @@ class SetService : Service() {
         }
         armStrapGrace()
       }
-      ACTION_REFRESH -> if (SetState.running) refresh()
-      ACTION_OFFER_POSTED -> if (SetState.running) { refresh(); reportIfShown() }
+      // RA-19: a command that reaches a stopped service (a stale intent after a stop) must not leave it lingering.
+      ACTION_REFRESH -> if (SetState.running) refresh() else stopper.stop(startId)
+      ACTION_OFFER_POSTED -> if (SetState.running) { refresh(); reportIfShown() } else stopper.stop(startId)
       ACTION_STOP -> { finish(intent.getStringExtra(EXTRA_REASON) ?: "user", startId); return START_NOT_STICKY }
     }
     return START_NOT_STICKY
@@ -197,10 +198,14 @@ class SetService : Service() {
 
   /** RA-1: stops through [stopper] (stopSelfResult), by the handled command's start id, or the latest for the timer. */
   private fun finish(reason: String, startId: Int? = null) {
+    // RA-19: JS hears serviceStopped once, and only for a service that was running; the stop itself always goes out.
+    val wasRunning = SetState.running
     SetState.running = false
-    ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
-    NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
-    NativeEvents.emit("serviceStopped", mapOf("reason" to reason))
+    if (wasRunning) {
+      ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+      NotificationManagerCompat.from(this).cancel(NOTIFICATION_ID)
+      NativeEvents.emit("serviceStopped", mapOf("reason" to reason))
+    }
     if (startId == null) stopper.stop() else stopper.stop(startId)
   }
 
