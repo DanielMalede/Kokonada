@@ -28,7 +28,7 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   the visible app). The associated strap's ACL link dropping and its GATT state still down after a 30 s grace stops
   it (`StrapLink`, `serviceStopped` 'system'); other devices' links never count.
 - N-02 · outbox: AES-256-GCM files per account under `noBackupFilesDir` (key in AndroidKeyStore), erase token
-  stored natively, WorkManager unique work `outbox-<accountId>` (network, exponential backoff 30 s), withdrawal
+  stored natively, WorkManager unique work `outbox-<hashed key>` (network, exponential backoff 30 s; the key is a SHA-256 prefix of the account id, never the id), withdrawal
   first, 2xx / 404-on-deletion done, 401 → `needs_sign_in`, account deletion refused on a < 24 h install or with no
   erase token.
 - N-03 · FLAG_SECURE / recents screenshot (`SecurePolicy`), re-applied in `MainActivity.onCreate`.
@@ -56,6 +56,28 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
     advisory).
   - Item 8 (strap MACs per account): not done; clearing the id map does not remove the system's associations
     (MB-384).
+- Resilience audit of #381 (2026-12-18), each with its guard:
+  - RA-1: `SetService` stops through `stopSelfResult(startId)` (`ServiceStopper`), never a bare `stopSelf()`, so a STOP followed
+    at once by a START keeps the service (`SetServiceStopTest`, `shadow.nativeLifecycle.test.ts`). Proved on the JVM
+    against a fake of Android's rule, not on a device (MB-427).
+  - RA-2: CI does not run the Kotlin tests; the step is OPS-717 (owner class (a): `ci.yml`). The local run is recorded
+    in the review.
+  - RA-3: the four `isSupported` pins and `Outbox.setSignedIn`/`forgetAccount` are on QA-116's dead list (MB-382, MB-383), ceiling 299.
+  - RA-4: no Kotlin package string remains in `src/native` (`shadow.authMigration`).
+  - RA-6: the 30 s strap-loss grace is armed when the service starts (`StrapLink.armed`), so a strap that never
+    connected ends the service; ACL_CONNECTED or a GATT link clears it. The ACL receiver on a real phone is MB-425.
+  - RA-7: `OutboxWorker.doWork` catches any exception and retries (`OutboxRunner.runOrRetry`).
+  - RA-8: `setEraseToken`, `setSignedIn`, `forgetAccount` and `list` resolve the facade's fallbacks on a store failure.
+  - RA-9: the JS F1 test is a pass-through test; the rule is `OutboxSecurityTest`'s.
+  - RA-10: the phone-lock state is kept in SharedPreferences (`DeviceLockWatch`), so a lock removed while the process was
+    dead is reported at the next resume.
+  - RA-11: an unreadable accounts index is reported as `outboxUnreadable { accountId: '*' }`; a work key with no account
+    but an existing queue file is a retry, never a success (`OutboxWork.target`). JS half and the unbounded retry: MB-428.
+  - RA-12: an unparseable token expiry is an expired token (`needs_sign_in`).
+  - RA-14: a service destroyed while still running reports `serviceStopped` `system`.
+  - RA-15 (for the contract, MB-426): the N-04 caller of `elapsedRealtime()` must treat `delta < 0`, or a stamp taken in
+    another boot, as "lock now": the clock restarts at 0 on every boot. `docs/contracts` is not on this branch.
+  - RA-16: real-phone ACL broadcasts, MB-425.
 - Verification (2026-12-18): Kotlin unit tests 111/111 in 18 suites (a mutation of each fix fails 9 of them);
   `npx jest src/native seams.native` 46/46; `tsc` 38 (unchanged).
 - Verification (2026-12-17, after the compliance fixes): Kotlin unit tests 94/94 in 16 suites (a mutation of the
