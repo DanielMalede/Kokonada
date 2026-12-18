@@ -222,6 +222,10 @@ function createOfferEngine({
     if (!grantId) { local.delete(k); return; }
 
     const loc = localOf(k);
+    // RA-13: a sample not newer than the held one (a replay, a reordered frame) is dropped: it must neither
+    // replace the held sample nor step the trigger a second time.
+    const prevAt = Date.parse(loc.sample?.sampleAt);
+    if (Number.isFinite(prevAt) && !(Date.parse(sampleAt) > prevAt)) return;
     const sample = { source, bpm, sampleAt, settled: settled === true };
     loc.sample = sample;
     loc.seenAt = now();
@@ -514,31 +518,44 @@ function createOfferEngine({
     return publishConsentWithdrawn({ userId, grantId: null, at, scope: 'erase' });
   }
 
-  /** True while this process holds any heart-rate state for the user (test and audit seam). */
   // H-26: the body block /api/pulse/state serves. The freshest live sample this instance holds or the playing
   // set's shared one (another replica may hold the strap's socket); no current grant or no fresh sample is a
   // null word. Never a number, never a state.
+  // RA-11: it only READS this instance's held state (`local.get`, never `localOf`: a Pulse open creates none), and
+  // a withdrawal that lands while it reads (the epoch moved) gets the null word. RA-6: a store error degrades to
+  // the null word too, reported by scope only: a Redis blip must never fail H-26.
   async function bodyNow(userId) {
     const k = String(userId);
-    const held = local.get(k)?.sample ?? null;
-    let shared = null;
-    let contextKey = null;
-    const setId = await store.getUserSet(k);
-    if (setId) {
-      contextKey = (await store.get(k, setId))?.contextKey ?? null;
-      shared = await store.getSample(k, setId);
+    const ep = epochOf(k);
+    const empty = () => wordPayload({ sample: null, word: null, grantCurrent: false, now: now() });
+    try {
+      const loc = local.get(k);
+      const held = loc?.sample ?? null;
+      let shared = null;
+      let contextKey = null;
+      const setId = await store.getUserSet(k);
+      if (setId) {
+        contextKey = (await store.get(k, setId))?.contextKey ?? null;
+        shared = await store.getSample(k, setId);
+      }
+      const grantCurrent = !!(await freshGrant(k));
+      if (epochOf(k) !== ep) return empty();
+      if (shared && (!held || Date.parse(shared.sampleAt) > Date.parse(held.sampleAt))) {
+        return wordPayload({ sample: shared, word: shared.bodyState, grantCurrent, now: now() });
+      }
+      const restingBpmNow = held && loc ? await restingOf(loc, k) : null;
+      if (epochOf(k) !== ep) return empty();
+      return bodyStatePayload({ sample: held, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() });
+    } catch (err) {
+      report(err, 'bodyNow');
+      return empty();
     }
-    const grantCurrent = !!(await freshGrant(k));
-    if (shared && (!held || Date.parse(shared.sampleAt) > Date.parse(held.sampleAt))) {
-      return wordPayload({ sample: shared, word: shared.bodyState, grantCurrent, now: now() });
-    }
-    const restingBpmNow = held ? await restingOf(localOf(k), k) : null;
-    return bodyStatePayload({ sample: held, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() });
   }
 
+  /** True while this process holds any heart-rate state for the user (test and audit seam). */
   function heldVitals(userId) {
     const loc = local.get(String(userId));
-    return !!loc && (loc.sample !== null || loc.trig.win.length > 0);
+    return !!loc && (loc.sample !== null || loc.trig.win.length > 0 || loc.lastWord !== undefined || loc.resting !== undefined);
   }
 
   bus.subscribe(OFFERS_CHANNEL, ({ userId, event, payload }) => deliverLocal(userId, event, payload));
