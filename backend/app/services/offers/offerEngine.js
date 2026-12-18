@@ -6,10 +6,16 @@
 // the user's tap (Spotify Developer Policy III.3). Three messages, one counter: the server issues a candidate,
 // the phone reports "shown" (the server counts here, once per offerId), the first answer from any surface wins.
 //
-// Shared state (the counter, the pending offer, the declined directions, the latest live sample) is in the
-// offer store (Redis, D-07), so any instance answers the lock screen. What stays in this process: the CUSUM
-// window and the last body word per user (the "held vitals" ADR-0021 drops on every instance at a withdrawal),
-// and a few-second cache of the current grant for the sample path.
+// Shared state (the counter, the pending offer, the declined directions, the latest live sample's word) is in the
+// offer store (Redis, D-07), keyed under the user, so any instance answers the lock screen. The shared sample
+// keeps its source, time, settled flag and body word, never a heart rate (SEC-380-1). What stays in this
+// process: the CUSUM window, the latest sample and the last body word per user (the "held vitals" ADR-0021
+// drops on every instance at a withdrawal, evicted after LOCAL_IDLE_EVICT_S without a sample), and a few-second
+// cache of the current grant for the sample path.
+//
+// A withdrawal can arrive while a sample is between two awaits. Each user has a withdrawal epoch, raised by
+// every withdrawal or erasure message; the sample path re-checks it after every await and writes nothing once it
+// moved (SEC-380-3).
 //
 // Every port is injected: the store, the cross-instance bus, track 3's momentRepo (HR rows are written only
 // through it), the consent read, the resting heart rate, the flag, local socket delivery and the line-shift
@@ -21,11 +27,11 @@ const { captureException } = require('../../config/sentry');
 const {
   OFFER_MAX_PER_SET, FRESH_S_BY_SOURCE, TRIGGER_DIR, START_OFFER_PLAN_DIR, START_OFFER_BODY_STATES,
   OFFER_STATE_EXTRA_S, DEFAULT_SET_LEN_MIN, BODY_MATCH_DIR, BODY_MATCH_ROW_KIND, GRANT_CACHE_MS,
-  LATE_CHANGE_CUTOFF_S_FALLBACK, MAX_IDEM_KEYS,
+  LATE_CHANGE_CUTOFF_S_FALLBACK, MAX_IDEM_KEYS, LOCAL_IDLE_EVICT_S,
 } = require('./params');
-const { emptyTrigger, stepTrigger, referenceBpm, validBpm } = require('./hrTrigger');
+const { emptyTrigger, stepTrigger, validBpm } = require('./hrTrigger');
 const { serverGate, sourceGate } = require('./gate');
-const { bodyStateOf, bodyStatePayload } = require('../body/bodyState');
+const { bodyStatePayload, wordPayload } = require('../body/bodyState');
 const { CONSENT_CHANNEL, OFFERS_CHANNEL } = require('./instanceBus');
 
 // d of a direction: -1 softer, +1 livelier (D-03). A slower rise is the softer start (spec r18).
@@ -77,8 +83,10 @@ function createOfferEngine({
   store, bus, momentRepo, consent, restingBpm, flags, deliverLocal, emitLineShift,
   now = Date.now, newId = () => crypto.randomUUID(), lateCutoffS = LATE_CHANGE_CUTOFF_S_FALLBACK,
 }) {
-  const local = new Map(); // userId -> { setId, trig, lastWord, sample, resting }
+  const local = new Map(); // userId -> { setId, trig, lastWord, sample, resting, seenAt }
   const grantCache = new Map(); // userId -> { grantId, exp }
+  const epochs = new Map(); // userId -> the count of withdrawals and erasures this instance has heard
+  const epochOf = (k) => epochs.get(k) || 0;
 
   const flagOn = () => flags.hrOffersEnabled() === true;
   const appliesFromOf = (msToTrackEnd) => (
@@ -92,15 +100,20 @@ function createOfferEngine({
     return g ? String(g) : null;
   }
   async function cachedGrant(userId) {
-    const hit = grantCache.get(String(userId));
+    const k = String(userId);
+    const hit = grantCache.get(k);
     if (hit && hit.exp > now()) return hit.grantId;
-    const grantId = await freshGrant(userId);
-    grantCache.set(String(userId), { grantId, exp: now() + GRANT_CACHE_MS });
+    const ep = epochOf(k);
+    const grantId = await freshGrant(k);
+    // A read a withdrawal overtook is never cached: the next sample asks the ledger again.
+    if (epochOf(k) === ep) grantCache.set(k, { grantId, exp: now() + GRANT_CACHE_MS });
     return grantId;
   }
   function localOf(userId) {
     const k = String(userId);
-    if (!local.has(k)) local.set(k, { setId: null, trig: emptyTrigger(), lastWord: undefined, sample: null, resting: undefined });
+    if (!local.has(k)) {
+      local.set(k, { setId: null, trig: emptyTrigger(), lastWord: undefined, sample: null, resting: undefined, seenAt: now() });
+    }
     return local.get(k);
   }
   async function restingOf(loc, userId) {
@@ -139,7 +152,7 @@ function createOfferEngine({
 
   async function onSetPlaying({ userId, setId, plan }) {
     if (!userId || !setId) return;
-    const st = await store.update(setId, (cur) => {
+    const st = await store.update(String(userId), setId, (cur) => {
       if (cur) return { state: undefined, result: cur };
       const fresh = newSetState({ userId, setId, plan });
       return { state: fresh, result: fresh };
@@ -156,14 +169,15 @@ function createOfferEngine({
 
   async function onPlayback({ userId, setId, state }) {
     if (!isVocab('playback', state)) return;
-    await store.update(setId, (st) => (st && st.userId === String(userId)
+    await store.update(String(userId), setId, (st) => (st && st.userId === String(userId)
       ? { state: { ...st, playback: state }, result: null }
       : { state: undefined, result: null }), TTL);
   }
 
-  async function issue({ userId, setId, kind, dir, sample, grantId }) {
-    const pending = await store.update(setId, (st) => {
+  async function issue({ userId, setId, kind, dir, sample, grantId, epoch }) {
+    const pending = await store.update(String(userId), setId, (st) => {
       if (!st || st.userId !== String(userId)) return { state: undefined, result: null };
+      if (epochOf(String(userId)) !== epoch) return { state: undefined, result: null }; // a withdrawal overtook it
       const g = serverGate({
         flagOn: flagOn(),
         currentGrantId: grantId,
@@ -192,25 +206,42 @@ function createOfferEngine({
 
   async function onHrSample({ userId, source, bpm, sampleAt, settled }) {
     if (!userId || !isVocab('hrSource', source) || !validBpm(bpm)) return; // Garmin Connect never arrives here
-    const grantId = await cachedGrant(userId);
-    if (!grantId) { local.delete(String(userId)); return; }
+    const k = String(userId);
+    const epoch = epochOf(k);
+    const overtaken = () => epochOf(k) !== epoch;
+    const grantId = await cachedGrant(k);
+    if (overtaken()) return;
+    if (!grantId) { local.delete(k); return; }
 
-    const loc = localOf(userId);
+    const loc = localOf(k);
     const sample = { source, bpm, sampleAt, settled: settled === true };
     loc.sample = sample;
+    loc.seenAt = now();
     const stepped = stepTrigger(loc.trig, { bpm, settled: source === 'health_connect' ? true : settled === true });
     loc.trig = stepped.state;
 
-    if (loc.setId === null) loc.setId = await store.getUserSet(String(userId));
-    const st = loc.setId ? await store.get(loc.setId) : null;
+    if (loc.setId === null) {
+      const live = await store.getUserSet(k);
+      if (overtaken()) return;
+      loc.setId = live;
+    }
+    const st = loc.setId ? await store.get(k, loc.setId) : null;
+    if (overtaken()) return;
     const contextKey = st?.contextKey ?? null;
-    const body = bodyStatePayload({ sample, restingBpm: await restingOf(loc, userId), contextKey, grantCurrent: true, now: now() });
+    const resting = await restingOf(loc, k);
+    if (overtaken()) return;
+    const body = bodyStatePayload({ sample, restingBpm: resting, contextKey, grantCurrent: true, now: now() });
     if (body.bodyState !== loc.lastWord) {
       loc.lastWord = body.bodyState;
-      await fanout(userId, 'body_state', body);
+      await fanout(k, 'body_state', body);
+      if (overtaken()) return;
     }
     if (!st || st.status !== 'playing') return;
-    await store.setSample(st.setId, { ...sample, refBpm: referenceBpm(loc.trig), bodyState: body.bodyState }, FRESH_S_BY_SOURCE[source]);
+    // SEC-380-1: the shared sample carries the word, computed here; never the bpm or a reference rate.
+    await store.setSample(k, st.setId, {
+      source: sample.source, sampleAt: sample.sampleAt, settled: sample.settled, bodyState: body.bodyState,
+    }, FRESH_S_BY_SOURCE[source]);
+    if (overtaken()) { await store.delSample(k, st.setId); return; }
     if (!flagOn()) return;
 
     let proposal = null;
@@ -220,12 +251,12 @@ function createOfferEngine({
     } else if (stepped.fired) {
       proposal = { kind: 'mid', dir: TRIGGER_DIR[stepped.fired] };
     }
-    if (proposal) await issue({ userId, setId: st.setId, ...proposal, sample, grantId });
+    if (proposal) await issue({ userId: k, setId: st.setId, ...proposal, sample, grantId, epoch });
   }
 
   async function onBoundary({ userId, setId, toIndex }) {
     if (!Number.isInteger(toIndex) || toIndex < 0) return;
-    const out = await store.update(setId, (st) => {
+    const out = await store.update(String(userId), setId, (st) => {
       if (!st || st.userId !== String(userId)) return { state: undefined, result: null };
       const next = { ...st, trackIndex: toIndex, pending: null };
       const p = st.pending;
@@ -251,7 +282,7 @@ function createOfferEngine({
 
   // Closes the pending offer without blocking its direction (a tap, a source loss, the set's end, a withdrawal).
   async function withdrawPending(userId, setId, reason, { markTap = false, onlyOfferId = null } = {}) {
-    const out = await store.update(setId, (st) => {
+    const out = await store.update(String(userId), setId, (st) => {
       if (!st || st.userId !== String(userId)) return { state: undefined, result: null };
       const next = markTap ? { ...st, steerAtTrack: st.trackIndex } : { ...st };
       const p = st.pending;
@@ -275,11 +306,11 @@ function createOfferEngine({
 
   async function onSetEnded({ userId, setId }) {
     await withdrawPending(userId, setId, 'set_ended');
-    await store.update(setId, (st) => (st && st.userId === String(userId)
+    await store.update(String(userId), setId, (st) => (st && st.userId === String(userId)
       ? { state: { ...st, status: 'ended' }, result: null }
       : { state: undefined, result: null }), TTL);
     await store.clearUserSet(String(userId), String(setId));
-    await store.delSample(String(setId));
+    await store.delSample(String(userId), String(setId));
     const loc = local.get(String(userId));
     if (loc && loc.setId === String(setId)) { loc.setId = null; loc.trig = emptyTrigger(); }
   }
@@ -287,8 +318,9 @@ function createOfferEngine({
   // ── client requests (S-10/H-20, S-11/H-21, body match) ───────────────────────────────────────────────
 
   async function shown({ userId, setId, offerId, surface }) {
+    if (!flagOn()) return refuse('FEATURE_OFF'); // SEC-380-7: first, before any read
     if (!isVocab('offerSurface', surface) || typeof offerId !== 'string' || !offerId) return refuse('BAD_PAYLOAD');
-    const out = await store.update(setId, (st) => {
+    const out = await store.update(String(userId), setId, (st) => {
       const bad = check(st, userId);
       if (bad) return { state: undefined, result: bad };
       if (Object.prototype.hasOwnProperty.call(st.shown, offerId)) {
@@ -311,10 +343,14 @@ function createOfferEngine({
   }
 
   async function answer({ userId, setId, offerId, accept, surface, idemKey, msToTrackEnd }) {
+    if (!flagOn()) return refuse('FEATURE_OFF'); // SEC-380-7
     if (typeof accept !== 'boolean' || !isVocab('offerSurface', surface) || typeof offerId !== 'string' || !offerId
       || (idemKey !== undefined && (typeof idemKey !== 'string' || idemKey.length > 100))) return refuse('BAD_PAYLOAD');
+    // SEC-380-4: the set and its owner first; only a request on the user's own set reads the consent ledger.
+    const bad = check(await store.get(String(userId), setId), userId);
+    if (bad) return bad;
     const grantId = await freshGrant(userId);
-    const out = await store.update(setId, (st) => {
+    const out = await store.update(String(userId), setId, (st) => {
       const bad = check(st, userId);
       if (bad) return { state: undefined, result: bad };
       if (!grantId || grantId !== st.planGrantId) return { state: undefined, result: refuse('CONSENT_WITHDRAWN') };
@@ -363,23 +399,23 @@ function createOfferEngine({
       return refuse('BAD_PAYLOAD');
     }
     if (!flagOn()) return refuse('FEATURE_OFF');
-    const pre = await store.get(setId);
+    const pre = await store.get(String(userId), setId);
     const bad = check(pre, userId);
     if (bad) return bad;
     if (pre.matches[idemKey]) return { ...pre.matches[idemKey], duplicate: true };
     const grantId = await freshGrant(userId);
     if (!grantId || grantId !== pre.planGrantId) return refuse('CONSENT_WITHDRAWN');
     if (pre.playback !== 'playing') return refuse('NOT_PLAYING');
-    const sample = await store.getSample(setId);
+    const sample = await store.getSample(String(userId), setId);
     if (!sourceGate(sample, now()).ok) return refuse('NO_LIVE_SOURCE');
-
-    const loc = localOf(userId);
-    const word = bodyStateOf({ bpm: sample.bpm, restingBpm: await restingOf(loc, userId), contextKey: pre.contextKey });
+    // The word the sample path computed when it stored the sample (SEC-380-1: no rate is shared).
+    const word = isVocab('bodyState', sample.bodyState) ? sample.bodyState : null;
+    if (!word) return refuse('NO_LIVE_SOURCE');
     const dir = BODY_MATCH_DIR[word] ?? null;
     const appliesFrom = dir ? appliesFromOf(msToTrackEnd) : null;
     const result = { ok: true, applied: !!dir, dir, bodyState: word, appliesFrom };
 
-    const out = await store.update(setId, (st) => {
+    const out = await store.update(String(userId), setId, (st) => {
       const again = check(st, userId);
       if (again) return { state: undefined, result: again };
       if (st.matches[idemKey]) return { state: undefined, result: { ...st.matches[idemKey], duplicate: true } };
@@ -415,44 +451,59 @@ function createOfferEngine({
   // ── source loss and withdrawal ───────────────────────────────────────────────────────────────────────
 
   // Withdraws a pending offer whose live source went stale or dropped (counted if shown, direction not blocked).
+  // Then evicts a user's held state once no sample has arrived for LOCAL_IDLE_EVICT_S, and expired grant reads.
   async function sweepSourceLoss() {
     for (const [userId, loc] of local) {
-      if (!loc.setId) continue;
-      try {
-        const st = await store.get(loc.setId);
-        if (!st?.pending) continue;
-        const sample = await store.getSample(loc.setId);
-        if (sourceGate(sample, now()).ok) continue;
-        await withdrawPending(userId, loc.setId, 'source_lost', { onlyOfferId: st.pending.offerId });
-      } catch (err) {
-        report(err, 'sweep');
+      if (loc.setId) {
+        try {
+          const st = await store.get(userId, loc.setId);
+          if (st?.pending) {
+            const sample = await store.getSample(userId, loc.setId);
+            if (!sourceGate(sample, now()).ok) {
+              await withdrawPending(userId, loc.setId, 'source_lost', { onlyOfferId: st.pending.offerId });
+            }
+          }
+        } catch (err) {
+          report(err, 'sweep');
+        }
       }
+      if (now() - loc.seenAt > LOCAL_IDLE_EVICT_S * 1000 && local.get(userId) === loc) local.delete(userId);
     }
+    for (const [userId, hit] of grantCache) if (hit.exp <= now()) grantCache.delete(userId);
   }
 
   // Every instance: drop this user's held vitals and cached grant, tell this instance's sockets (S-16), close the
   // pending offer and erase the live sample. The HR rows themselves are erased by the consent service.
   // scope 'older': a queued withdrawal of a grant a newer grant already replaced (OPEN-07) — the sockets are told
   // (the phone drops that grant's rows from the screen) but the live set, which runs under the newer grant, stays.
+  // scope 'erase': the account is being erased (SEC-380-2) — every offer key of the user goes, nobody is told.
   async function onConsentMessage({ userId, grantId, at, scope }) {
     if (!userId) return;
     const k = String(userId);
     if (scope !== 'older') {
+      epochs.set(k, epochOf(k) + 1);
       local.delete(k);
       grantCache.delete(k);
     }
+    if (scope === 'erase') { await store.purgeUser(k); return; }
     await deliverLocal(k, 'consent_withdrawn', v3({ grantId: grantId ?? null, at: at ?? null }));
     if (scope === 'older') return;
     const setId = await store.getUserSet(k);
     if (!setId) return;
-    await store.delSample(setId);
+    await store.delSample(k, setId);
     await withdrawPending(k, setId, 'consent');
   }
 
+  const SCOPES = ['current', 'older', 'erase'];
   function publishConsentWithdrawn({ userId, grantId, at, scope = 'current' }) {
     return bus.publish(CONSENT_CHANNEL, {
-      userId: String(userId), grantId: grantId ? String(grantId) : null, at, scope: scope === 'older' ? 'older' : 'current',
+      userId: String(userId), grantId: grantId ? String(grantId) : null, at, scope: SCOPES.includes(scope) ? scope : 'current',
     });
+  }
+
+  /** Account erasure: every instance drops the user's held state and the user's offer keys go (SEC-380-2). */
+  function publishAccountErased({ userId, at = new Date(now()).toISOString() }) {
+    return publishConsentWithdrawn({ userId, grantId: null, at, scope: 'erase' });
   }
 
   /** True while this process holds any heart-rate state for the user (test and audit seam). */
@@ -461,17 +512,20 @@ function createOfferEngine({
   // null word. Never a number, never a state.
   async function bodyNow(userId) {
     const k = String(userId);
-    let sample = local.get(k)?.sample ?? null;
+    const held = local.get(k)?.sample ?? null;
+    let shared = null;
     let contextKey = null;
     const setId = await store.getUserSet(k);
     if (setId) {
-      contextKey = (await store.get(setId))?.contextKey ?? null;
-      const shared = await store.getSample(setId);
-      if (shared && (!sample || Date.parse(shared.sampleAt) > Date.parse(sample.sampleAt))) sample = shared;
+      contextKey = (await store.get(k, setId))?.contextKey ?? null;
+      shared = await store.getSample(k, setId);
     }
     const grantCurrent = !!(await freshGrant(k));
-    const restingBpmNow = sample ? await restingOf(localOf(k), k) : null;
-    return bodyStatePayload({ sample, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() });
+    if (shared && (!held || Date.parse(shared.sampleAt) > Date.parse(held.sampleAt))) {
+      return wordPayload({ sample: shared, word: shared.bodyState, grantCurrent, now: now() });
+    }
+    const restingBpmNow = held ? await restingOf(localOf(k), k) : null;
+    return bodyStatePayload({ sample: held, restingBpm: restingBpmNow, contextKey, grantCurrent, now: now() });
   }
 
   function heldVitals(userId) {
@@ -484,7 +538,8 @@ function createOfferEngine({
 
   return {
     onSetPlaying, onPlayback, onHrSample, onBoundary, onLineShift, onSetEnded,
-    shown, answer, matchBodyNow, sweepSourceLoss, publishConsentWithdrawn, heldVitals, bodyNow,
+    shown, answer, matchBodyNow, sweepSourceLoss, publishConsentWithdrawn, publishAccountErased, heldVitals, bodyNow,
+    localSize: () => local.size,
   };
 }
 

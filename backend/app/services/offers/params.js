@@ -59,6 +59,15 @@ const MAX_IDEM_KEYS = 32;
 // about phone timers): it only withdraws a shown offer whose source went stale; it never issues one.
 const SOURCE_SWEEP_S = 5;
 
+// SEC-380-2: a user's in-process held state (CUSUM window, last word, latest sample) is evicted by the sweep once
+// no sample has arrived for this long (seconds); far past every source's freshness window. In memory only: it is
+// not a retention period of any stored data.
+const LOCAL_IDLE_EVICT_S = 600;
+
+// SEC-380-4: each socket may send at most `max` offer requests (offer_shown, offer_answer, body_match together)
+// per `windowMs`; a refused request is not counted (the playbackEvent limiter's rule).
+const OFFER_SOCKET_RATE = Object.freeze({ max: 10, windowMs: 10_000 });
+
 module.exports = Object.freeze({
   OFFER_MAX_PER_SET,
   OFFER_MIN_GAP_TRACKS,
@@ -79,4 +88,6 @@ module.exports = Object.freeze({
   LATE_CHANGE_CUTOFF_S_FALLBACK,
   MAX_IDEM_KEYS,
   SOURCE_SWEEP_S,
+  LOCAL_IDLE_EVICT_S,
+  OFFER_SOCKET_RATE,
 });

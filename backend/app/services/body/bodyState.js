@@ -43,17 +43,26 @@ function isFresh(sample, now = Date.now()) {
  * current grant. Carries no bpm.
  */
 function bodyStatePayload({ sample, restingBpm = null, contextKey = null, grantCurrent, now = Date.now() }) {
-  const allowedSource = !!sample && isVocab('hrSource', sample.source);
   const word = grantCurrent === true && isFresh(sample, now)
     ? bodyStateOf({ bpm: sample.bpm, restingBpm, contextKey })
     : null;
+  return wordPayload({ sample, word, grantCurrent, now });
+}
+
+/**
+ * The same payload from a word computed earlier (the shared live sample keeps the word, never the bpm:
+ * SEC-380-1). The word stands only while the sample is fresh and the grant is current.
+ */
+function wordPayload({ sample, word, grantCurrent, now = Date.now() }) {
+  const allowedSource = !!sample && isVocab('hrSource', sample.source);
+  const live = grantCurrent === true && isFresh(sample, now) && isVocab('bodyState', word) ? word : null;
   return {
     v: WIRE_VERSION,
-    bodyState: word,
+    bodyState: live,
     estimate: true,
     source: allowedSource ? sample.source : null,
-    sampleAt: allowedSource && word ? sample.sampleAt : null,
+    sampleAt: allowedSource && live ? sample.sampleAt : null,
   };
 }
 
-module.exports = { bodyStateOf, bodyStatePayload, isFresh, BODY_BANDS, DEFAULT_RESTING_BPM, MOVING_CONTEXTS };
+module.exports = { bodyStateOf, bodyStatePayload, wordPayload, isFresh, BODY_BANDS, DEFAULT_RESTING_BPM, MOVING_CONTEXTS };

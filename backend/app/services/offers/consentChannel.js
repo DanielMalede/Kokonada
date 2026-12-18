@@ -13,6 +13,7 @@
 
 const { getRedis } = require('../../config/redis');
 const { CONSENT_CHANNEL } = require('./instanceBus');
+const { purgeOfferKeys } = require('./offerStore');
 
 let peekEngine = () => null;
 function bindEngine(peek) { peekEngine = typeof peek === 'function' ? peek : () => null; }
@@ -34,4 +35,25 @@ async function publishConsentWithdrawn({ userId, grantId = null, at = new Date()
   return 'skipped';
 }
 
-module.exports = { publishConsentWithdrawn, bindEngine };
+// Account erasure (SEC-380-2): every instance drops the user's held heart-rate state (scope 'erase') and every
+// offer key of the user goes. Through this process's engine when it has one (its store purges, on every
+// instance that hears it); else straight to Redis, purging the keys here as well, since no engine on this
+// process will. Returns 'published' or 'skipped'; throws on a failed publish or purge.
+async function publishAccountErased(userId) {
+  const id = String(userId);
+  const at = new Date().toISOString();
+  const engine = peekEngine();
+  if (engine) {
+    await engine.publishAccountErased({ userId: id, at });
+    return 'published';
+  }
+  const redis = getRedis();
+  if (redis && typeof redis.publish === 'function') {
+    await redis.publish(CONSENT_CHANNEL, JSON.stringify({ userId: id, grantId: null, at, scope: 'erase' }));
+    await purgeOfferKeys(redis, id);
+    return 'published';
+  }
+  return 'skipped';
+}
+
+module.exports = { publishConsentWithdrawn, publishAccountErased, bindEngine };

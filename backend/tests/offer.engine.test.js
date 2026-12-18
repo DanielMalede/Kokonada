@@ -5,7 +5,9 @@
 // real behaviour: the moment repository refuses an HR row while the grant is not current (D-03) and erases by
 // filter; the consent ledger answers the current grant from its own rows.
 
-const { OFFER_MAX_PER_SET, OFFER_MIN_GAP_TRACKS, HR_TRIGGER } = require('../app/services/offers/params');
+const {
+  OFFER_MAX_PER_SET, OFFER_MIN_GAP_TRACKS, HR_TRIGGER, LOCAL_IDLE_EVICT_S,
+} = require('../app/services/offers/params');
 const { createMemoryStore } = require('../app/services/offers/offerStore');
 const { createMemoryBus } = require('../app/services/offers/instanceBus');
 const { createOfferEngine } = require('../app/services/offers/offerEngine');
@@ -121,7 +123,7 @@ describe('offer engine', () => {
     await riseUntilCandidate(w, a);
     await feed(w, a, 40, 20);
     expect(events(s, 'offer_candidate')).toEqual([]);
-    expect((await w.store.get(SET))?.pending ?? null).toBeNull();
+    expect((await w.store.get(U, SET))?.pending ?? null).toBeNull();
   });
 
   test('Garmin Connect (or any non-live source) never feeds an offer or the body word', async () => {
@@ -162,7 +164,7 @@ describe('offer engine', () => {
     await riseUntilCandidate(w, a);
     const c1 = lastCandidate(s);
     await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 });
-    const st = await w.store.get(SET);
+    const st = await w.store.get(U, SET);
     expect(st.shownCount).toBe(0);
     expect(st.declinedDirs).toEqual([]);
     expect(st.pending).toBeNull();
@@ -170,7 +172,7 @@ describe('offer engine', () => {
     // A late "shown" for the dropped candidate is refused and never counts.
     expect(await a.engine.shown({ userId: U, setId: SET, offerId: c1.offerId, surface: 'card' }))
       .toEqual({ ok: false, code: 'OFFER_EXPIRED' });
-    expect((await w.store.get(SET)).shownCount).toBe(0);
+    expect((await w.store.get(U, SET)).shownCount).toBe(0);
     // The next candidate is still not the last one: only shown moves the count.
     await riseUntilCandidate(w, a);
     expect(lastCandidate(s).isLast).toBe(false);
@@ -188,7 +190,7 @@ describe('offer engine', () => {
     const r2 = await b.engine.shown({ userId: U, setId: SET, offerId, surface: 'notif' });
     expect(r1).toEqual({ ok: true, counted: true, isLast: false, duplicate: false });
     expect(r2).toEqual({ ok: true, counted: true, isLast: false, duplicate: true });
-    expect((await w.store.get(SET)).shownCount).toBe(1);
+    expect((await w.store.get(U, SET)).shownCount).toBe(1);
     expect(w.momentRepo.mirrors.get(SET)).toEqual({ shownCount: 1, declinedDirs: [], lastShownAtTrack: 0 });
   });
 
@@ -214,7 +216,7 @@ describe('offer engine', () => {
     await riseUntilCandidate(w, a);
     await feed(w, a, 40, 30);
     expect(events(s, 'offer_candidate').length).toBe(before);
-    expect((await w.store.get(SET)).shownCount).toBe(OFFER_MAX_PER_SET);
+    expect((await w.store.get(U, SET)).shownCount).toBe(OFFER_MAX_PER_SET);
   });
 
   test('first answer wins across surfaces; a second gets it back as duplicate; accept shifts the line once', async () => {
@@ -231,7 +233,7 @@ describe('offer engine', () => {
     const r2 = await a.engine.answer({ userId: U, setId: SET, offerId, accept: false, surface: 'card', idemKey: 'i2' });
     expect(r1).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: false });
     expect(r2).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: true });
-    expect((await w.store.get(SET)).shownCount).toBe(1);
+    expect((await w.store.get(U, SET)).shownCount).toBe(1);
     expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'offer_accepted', offerId }]);
     expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_accepted']);
     // The card on instance A learns the answer came another way (S-13).
@@ -265,7 +267,7 @@ describe('offer engine', () => {
     const { offerId } = lastCandidate(s);
     await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'card' });
     await a.engine.onBoundary({ userId: U, setId: SET, toIndex: 1 });
-    const st = await w.store.get(SET);
+    const st = await w.store.get(U, SET);
     expect(st.shownCount).toBe(1);
     expect(st.declinedDirs).toEqual(['livelier']);
     expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_unanswered']);
@@ -284,7 +286,7 @@ describe('offer engine', () => {
     await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'notif' });
     w.advance(60_000);
     await a.engine.sweepSourceLoss();
-    const st = await w.store.get(SET);
+    const st = await w.store.get(U, SET);
     expect(st.pending).toBeNull();
     expect(st.shownCount).toBe(1);
     expect(st.declinedDirs).toEqual([]);
@@ -300,7 +302,7 @@ describe('offer engine', () => {
     await riseUntilCandidate(w, a);
     const c1 = lastCandidate(s);
     await a.engine.onLineShift({ userId: U, setId: SET, src: 'user', kind: 'steer', d: -1 });
-    let st = await w.store.get(SET);
+    let st = await w.store.get(U, SET);
     expect(st.shownCount).toBe(0);
     expect(st.pending).toBeNull();
     expect(events(s, 'offer_withdrawn').at(-1)).toEqual({ v: 3, setId: SET, offerId: c1.offerId, reason: 'steer' });
@@ -310,7 +312,7 @@ describe('offer engine', () => {
     const c2 = lastCandidate(s);
     await a.engine.shown({ userId: U, setId: SET, offerId: c2.offerId, surface: 'card' });
     await a.engine.onLineShift({ userId: U, setId: SET, src: 'user', kind: 'steer', d: 1 });
-    st = await w.store.get(SET);
+    st = await w.store.get(U, SET);
     expect(st.shownCount).toBe(1);
     expect(st.declinedDirs).toEqual([]);
     expect(w.momentRepo.rows).toEqual([]);
@@ -325,7 +327,7 @@ describe('offer engine', () => {
     const c = lastCandidate(s);
     expect(c).toEqual({ v: 3, setId: SET, offerId: 'o1', kind: 'start', dir: 'slower_rise', isLast: false });
     await a.engine.answer({ userId: U, setId: SET, offerId: c.offerId, accept: false, surface: 'card', idemKey: 'x' });
-    const st = await w.store.get(SET);
+    const st = await w.store.get(U, SET);
     expect(st.declinedDirs.sort()).toEqual(['slower_rise', 'softer']);
     expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['start_offer_declined']);
     // A fall on a later track would offer softer: blocked.
@@ -362,7 +364,7 @@ describe('offer engine', () => {
     await riseUntilCandidate(w, a);
     const { offerId } = lastCandidate(sa);
     await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'card' });
-    expect(await w.store.getSample(SET)).not.toBeNull();
+    expect(await w.store.getSample(U, SET)).not.toBeNull();
 
     // The other phone withdraws through instance B: the ledger changes, then B publishes.
     w.consent.grants.delete(U);
@@ -370,8 +372,8 @@ describe('offer engine', () => {
 
     expect(events(sa, 'consent_withdrawn')).toEqual([{ v: 3, grantId: G1, at: iso(w.now()) }]);
     expect(events(sa, 'offer_withdrawn').at(-1)).toEqual({ v: 3, setId: SET, offerId, reason: 'consent' });
-    expect((await w.store.get(SET)).pending).toBeNull();
-    expect(await w.store.getSample(SET)).toBeNull();
+    expect((await w.store.get(U, SET)).pending).toBeNull();
+    expect(await w.store.getSample(U, SET)).toBeNull();
     expect(a.engine.heldVitals(U)).toBe(false);
     expect(await a.engine.answer({ userId: U, setId: SET, offerId, accept: true, surface: 'lock', idemKey: 'z' }))
       .toEqual({ ok: false, code: 'CONSENT_WITHDRAWN' });
@@ -388,7 +390,7 @@ describe('offer engine', () => {
     const { offerId } = lastCandidate(sa);
     await a.engine.publishConsentWithdrawn({ userId: U, grantId: 'g-old', at: iso(w.now()), scope: 'older' });
     expect(events(sa, 'consent_withdrawn')).toEqual([{ v: 3, grantId: 'g-old', at: iso(w.now()) }]);
-    expect((await w.store.get(SET)).pending.offerId).toBe(offerId);
+    expect((await w.store.get(U, SET)).pending.offerId).toBe(offerId);
     expect(a.engine.heldVitals(U)).toBe(true);
   });
 
@@ -410,7 +412,8 @@ describe('offer engine', () => {
     const a = w.instance('A');
     await startSet(w, a);
     expect(await a.engine.shown({ userId: U, setId: SET, offerId: 'nope', surface: 'card' })).toEqual({ ok: false, code: 'OFFER_UNKNOWN' });
-    expect(await a.engine.shown({ userId: 'u2', setId: SET, offerId: 'nope', surface: 'card' })).toEqual({ ok: false, code: 'NOT_OWNER' });
+    // SEC-380-2: the set is keyed under its user, so another user's lookup finds nothing (no existence hint).
+    expect(await a.engine.shown({ userId: 'u2', setId: SET, offerId: 'nope', surface: 'card' })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
     expect(await a.engine.shown({ userId: U, setId: 'other', offerId: 'nope', surface: 'card' })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
   });
 
@@ -439,7 +442,7 @@ describe('match my body now (BE-414)', () => {
     const r = await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'm1' });
     expect(r).toEqual({ ok: true, applied: true, dir: 'livelier', bodyState: 'active', appliesFrom: 'next', duplicate: false });
     expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'body_match' }]);
-    expect((await w.store.get(SET)).shownCount).toBe(0);
+    expect((await w.store.get(U, SET)).shownCount).toBe(0);
     expect(events(s, 'body_matched')).toEqual([{ v: 3, setId: SET, dir: 'livelier', appliesFrom: 'next' }]);
     // The same tap again is a duplicate, not a second shift.
     expect((await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'm1' })).duplicate).toBe(true);
@@ -498,7 +501,7 @@ describe('match my body now (BE-414)', () => {
     await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'card' });
     await feed(w, a, 110, 1);
     expect((await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'k' })).applied).toBe(true);
-    const st = await w.store.get(SET);
+    const st = await w.store.get(U, SET);
     expect(st.pending).toBeNull();
     expect(st.shownCount).toBe(1);
     expect(st.declinedDirs).toEqual([]);
@@ -534,5 +537,132 @@ describe('the body block for /api/pulse/state (H-26)', () => {
     w.advance(60_000);
     expect((await a.engine.bodyNow(U)).bodyState).toBeNull();
     expect(await w.instance('c').engine.bodyNow('nobody')).toEqual({ v: 3, bodyState: null, estimate: true, source: null, sampleAt: null });
+  });
+});
+
+// Round 2 (security-auditor at b09ab81): SEC-380-1, -2, -3, -4 and -7.
+describe('round 2: what the shared store holds, a withdrawal racing a sample, the order of the checks', () => {
+  test('SEC-380-1: the shared live sample holds the body word and never a number; another instance reads the word', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const b = w.instance('B');
+    await startSet(w, a);
+    await feed(w, a, 97, 3);
+    const stored = await w.store.getSample(U, SET);
+    expect(stored).toEqual({ source: 'ble_strap', sampleAt: expect.any(String), settled: true, bodyState: 'brisk' });
+    expect(JSON.stringify(stored)).not.toMatch(/97|60|bpm/i);
+    expect((await b.engine.bodyNow(U)).bodyState).toBe('brisk');
+    expect(await b.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'k' })).toMatchObject({ ok: true, bodyState: 'brisk', dir: 'livelier' });
+  });
+
+  test('SEC-380-3: a withdrawal while a sample waits on the resting read leaves nothing held and nothing shared', async () => {
+    const w = makeWorld();
+    let release;
+    let entered;
+    const gate = new Promise((r) => { release = r; });
+    const reached = new Promise((r) => { entered = r; });
+    const a = w.instance('A');
+    await startSet(w, a);
+    // A fresh engine on the same world whose resting read pauses on its first call.
+    const sockets = [];
+    const { createOfferEngine: make } = require('../app/services/offers/offerEngine');
+    const paused = make({
+      store: w.store, bus: w.bus, momentRepo: w.momentRepo, consent: w.consent,
+      restingBpm: async () => { entered(); await gate; return 60; },
+      flags: { hrOffersEnabled: () => true },
+      deliverLocal: async (userId, event, payload) => sockets.push({ event, payload }),
+      emitLineShift: (p) => w.lineShifts.push(p),
+      now: w.now,
+    });
+    const run = paused.onHrSample({ userId: U, source: 'ble_strap', bpm: 90, sampleAt: iso(w.now()), settled: true });
+    await reached;
+    w.consent.grants.delete(U);
+    await paused.publishConsentWithdrawn({ userId: U, grantId: G1, at: iso(w.now()) });
+    release();
+    await run;
+    expect(paused.heldVitals(U)).toBe(false);
+    expect(await w.store.getSample(U, SET)).toBeNull();
+    expect(sockets.filter((x) => x.event === 'body_state')).toEqual([]);
+  });
+
+  test('SEC-380-3: a withdrawal while a sample waits on the grant read caches no grant', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    await startSet(w, a);
+    let release;
+    let entered;
+    const gate = new Promise((r) => { release = r; });
+    const reached = new Promise((r) => { entered = r; });
+    const real = w.consent.currentGrantId.bind(w.consent);
+    let first = true;
+    w.consent.currentGrantId = async (userId) => {
+      const g = await real(userId);
+      if (first) { first = false; entered(); await gate; }
+      return g;
+    };
+    const run = a.engine.onHrSample({ userId: U, source: 'ble_strap', bpm: 90, sampleAt: iso(w.now()), settled: true });
+    await reached;
+    w.consent.grants.delete(U);
+    await a.engine.publishConsentWithdrawn({ userId: U, grantId: G1, at: iso(w.now()) });
+    release();
+    await run;
+    expect(a.engine.heldVitals(U)).toBe(false);
+    expect(await w.store.getSample(U, SET)).toBeNull();
+    // A next sample reads the ledger again (no stale grant cached by the raced read).
+    await a.engine.onHrSample({ userId: U, source: 'ble_strap', bpm: 90, sampleAt: iso(w.now()), settled: true });
+    expect(a.engine.heldVitals(U)).toBe(false);
+  });
+
+  test('SEC-380-4: a foreign or missing set never reads the consent ledger', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    await startSet(w, a);
+    const calls = [];
+    const real = w.consent.currentGrantId.bind(w.consent);
+    w.consent.currentGrantId = async (userId) => { calls.push(userId); return real(userId); };
+    expect(await a.engine.answer({ userId: 'u2', setId: SET, offerId: 'o1', accept: true, surface: 'lock' })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+    expect(await a.engine.answer({ userId: U, setId: 'none', offerId: 'o1', accept: true, surface: 'lock' })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+    expect(await a.engine.matchBodyNow({ userId: 'u2', setId: SET, surface: 'lock', idemKey: 'k' })).toEqual({ ok: false, code: 'SET_NOT_FOUND' });
+    expect(calls).toEqual([]);
+  });
+
+  test('SEC-380-7: with the flag off, shown, answer and match refuse FEATURE_OFF before anything else', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const s = a.socket();
+    await startSet(w, a);
+    await riseUntilCandidate(w, a);
+    const { offerId } = lastCandidate(s);
+    w.flags.on = false;
+    expect(await a.engine.shown({ userId: U, setId: SET, offerId, surface: 'card' })).toEqual({ ok: false, code: 'FEATURE_OFF' });
+    expect(await a.engine.answer({ userId: U, setId: SET, offerId, accept: true, surface: 'card' })).toEqual({ ok: false, code: 'FEATURE_OFF' });
+    expect(await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'card', idemKey: 'k' })).toEqual({ ok: false, code: 'FEATURE_OFF' });
+    expect((await w.store.get(U, SET)).shownCount).toBe(0);
+    expect(w.lineShifts).toEqual([]);
+  });
+
+  test('SEC-380-2: an account erasure drops every instance\'s held vitals and every offer key of the user only', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    const b = w.instance('B');
+    await startSet(w, a);
+    await feed(w, a, 80, 3);
+    await w.store.update('u2', 'x', () => ({ state: { n: 1 } }), { ttlSec: 60 });
+    expect(a.engine.heldVitals(U)).toBe(true);
+    await b.engine.publishAccountErased({ userId: U });
+    expect(a.engine.heldVitals(U)).toBe(false);
+    expect(w.store.keys().filter((k) => k.includes(`:${U}`))).toEqual([]);
+    expect(w.store.keys()).toEqual(['offer:set:u2:x']);
+  });
+
+  test('SEC-380-2: an idle user\'s held state is evicted by the sweep', async () => {
+    const w = makeWorld();
+    const a = w.instance('A');
+    await feed(w, a, 80, 3);
+    expect(a.engine.heldVitals(U)).toBe(true);
+    w.advance(LOCAL_IDLE_EVICT_S * 1000 + 1000);
+    await a.engine.sweepSourceLoss();
+    expect(a.engine.heldVitals(U)).toBe(false);
+    expect(a.engine.localSize()).toBe(0);
   });
 });

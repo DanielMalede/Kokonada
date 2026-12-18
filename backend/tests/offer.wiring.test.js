@@ -62,16 +62,16 @@ test('setBus drives the engine; its own src:hr shift is not a steer; a user stee
   await w.wired.idle();
   setBus.off(setBus.EVENTS.LINE_SHIFT, spy);
   expect(shifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'offer_accepted', offerId: 'o1' }]);
-  expect((await w.store.get(SET)).steerAtTrack).toBeNull();
+  expect((await w.store.get(U, SET)).steerAtTrack).toBeNull();
 
   setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId: U, setId: SET, d: -1, src: 'user', kind: 'steer' });
   await w.wired.idle();
-  expect((await w.store.get(SET)).steerAtTrack).toBe(0);
+  expect((await w.store.get(U, SET)).steerAtTrack).toBe(0);
 
   setBus.emit(setBus.EVENTS.SET_BOUNDARY, { userId: U, setId: SET, toIndex: 1, msToEndKnown: true });
   setBus.emit(setBus.EVENTS.SET_ENDED, { userId: U, setId: SET, reason: 'completed' });
   await w.wired.idle();
-  const st = await w.store.get(SET);
+  const st = await w.store.get(U, SET);
   expect(st.trackIndex).toBe(1);
   expect(st.status).toBe('ended');
 });
@@ -81,5 +81,5 @@ test('detach stops every listener', async () => {
   w.wired.detach();
   setBus.emit(setBus.EVENTS.SET_PLAYING, { userId: U, setId: SET, plan: { consentGrantId: 'g1' } });
   await w.wired.idle();
-  expect(await w.store.get(SET)).toBeNull();
+  expect(await w.store.get(U, SET)).toBeNull();
 });
