@@ -41,6 +41,12 @@ const USER_KEY_NAMESPACES = Object.freeze([
   // BE-231 RA-1: the heart-rate branch's cached Spotify discovery candidates (track ids, URIs, names,
   // artists and genre tags), written only by user-driven events (services/discovery/discoveryCache.js).
   { name: 'discovery-cache', pattern: (id) => `disc:bio:${id}`, scan: 'disc:bio:*', idOf: (key) => key.slice('disc:bio:'.length) },
+  // Track 3 (D-07, SEC-379-2): the idempotency records of the set events and the set routes (24 h), the pending
+  // set between set_start and set_playing (15 min) and the playing set (its length + 2 h). Every key starts with
+  // its owner's id (services/set/setEngine.js, services/set/idem.js).
+  { name: 'set-idem',       pattern: (id) => `idem:${id}:*`, scan: 'idem:*', idOf: (key) => key.split(':')[1] },
+  { name: 'set-pending',    pattern: (id) => `set:pending:${id}:*`, scan: 'set:pending:*', idOf: (key) => key.split(':')[2] },
+  { name: 'set-live',       pattern: (id) => `set:live:${id}:*`, scan: 'set:live:*', idOf: (key) => key.split(':')[2] },
 ]);
 
 // J2 (resilience §7 on T12 v2; round 1, L2): both purges build their patterns from the id, so an id holding a

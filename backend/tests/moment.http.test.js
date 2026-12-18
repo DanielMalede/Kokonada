@@ -39,7 +39,7 @@ let req = 0;
 
 async function endedSet(userId, { steer = 0, tracks = true } = {}) {
   const s = await engine.start({ userId, payload: { v: 3, reqId: ++req, from: { kind: 'next', planVersion: 0 }, taps: [{ x: -0.5, y: 0.5 }], contextKey: 'running', lang: 'he' }, deps });
-  if (tracks) await engine.recordBuilt(s.setId, [{ id: 'spotify:track:1', title: 'One', artist: 'A', durMs: 1000 }]);
+  if (tracks) await engine.recordBuilt(userId, s.setId, [{ id: 'spotify:track:1', title: 'One', artist: 'A', durMs: 1000 }]);
   await engine.playing({ userId, payload: { v: 3, setId: s.setId } });
   for (let i = 0; i < steer; i += 1) await engine.steer({ userId, payload: { v: 3, setId: s.setId, dir: 'livelier', reqId: `s${i}`, msToTrackEnd: 60000 } });
   await engine.end({ userId, payload: { v: 3, setId: s.setId, reason: 'completed' } });
@@ -165,7 +165,7 @@ describe('H-08 DELETE /api/moments/:id', () => {
     const s = await engine.start({ userId, payload: { v: 3, reqId: ++req, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0, y: 0 }], contextKey: null, lang: 'he' }, deps });
     await engine.playing({ userId, payload: { v: 3, setId: s.setId } });
     expect((await request(app).delete(`/api/moments/${s.setId}`).set('Authorization', auth)).status).toBe(204);
-    expect(await live.get(`set:live:${s.setId}`)).toBeNull();
+    expect(await live.get(engine.keyOf.live(userId, s.setId))).toBeNull();
     expect((await engine.steer({ userId, payload: { v: 3, setId: s.setId, dir: 'softer', reqId: 'z', msToTrackEnd: 60000 } })).ok).toBe(false);
     expect(await LearningRow.countDocuments({ userId, momentId: s.setId })).toBe(0);
   });

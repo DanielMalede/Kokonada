@@ -80,4 +80,26 @@ async function update(key, fn, ttlSec, { retries = 5 } = {}) {
   throw err;
 }
 
-module.exports = { get, set, setNX, del, update, _resetMemory: () => memory.clear() };
+const GLOB = /[*?[\]\\]/;
+
+/**
+ * Every live key that starts with `prefix` (a literal: a glob character in it is refused, so a prefix built from
+ * an id can never reach another user's keys). On Redis a SCAN, never KEYS.
+ */
+async function keys(prefix) {
+  if (typeof prefix !== 'string' || prefix === '' || GLOB.test(prefix)) throw new Error('liveStore.keys: a literal prefix');
+  const r = getRedis();
+  if (r) {
+    const out = new Set();
+    let cursor = '0';
+    do {
+      const [next, found] = await r.scan(cursor, 'MATCH', `${prefix}*`, 'COUNT', 200);
+      cursor = next;
+      for (const k of found) out.add(k);
+    } while (cursor !== '0');
+    return [...out];
+  }
+  return [...memory.keys()].filter((k) => k.startsWith(prefix) && memAlive(k));
+}
+
+module.exports = { get, set, setNX, del, update, keys, _resetMemory: () => memory.clear() };

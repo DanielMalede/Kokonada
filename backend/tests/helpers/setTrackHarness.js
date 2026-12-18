@@ -37,4 +37,63 @@ async function makeUser(email = `u${Date.now()}${Math.random()}@example.test`) {
   return { user, userId: String(user._id), auth: `Bearer ${token}` };
 }
 
-module.exports = { startMongo, buildApp, makeUser };
+/**
+ * A stateful Redis fake with the semantics the live store and the erasure registry use: string values, a TTL per
+ * key (EX), set-if-absent (NX), DEL of many keys, SCAN MATCH with real glob semantics, and WATCH/MULTI/EXEC that
+ * aborts when the watched key was written in between. `__keys()` lists what is alive.
+ */
+function fakeRedis() {
+  const m = new Map(); // key -> { v, exp }
+  const alive = (k) => {
+    const e = m.get(k);
+    if (e && e.exp && e.exp <= Date.now()) m.delete(k);
+    return m.get(k);
+  };
+  const glob = (p) => new RegExp(`^${p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+  let watched = null;
+  let dirty = false;
+  const c = {
+    async get(k) { return alive(k)?.v ?? null; },
+    async set(k, v, ...args) {
+      const nx = args.includes('NX');
+      const exIdx = args.indexOf('EX');
+      if (nx && alive(k)) return null;
+      m.set(k, { v: String(v), exp: exIdx >= 0 ? Date.now() + Number(args[exIdx + 1]) * 1000 : null });
+      if (watched === k) dirty = true;
+      return 'OK';
+    },
+    async del(...keys) {
+      let n = 0;
+      for (const k of keys.flat()) {
+        if (alive(k) && m.delete(k)) n += 1;
+        if (watched === k) dirty = true;
+      }
+      return n;
+    },
+    async exists(k) { return alive(k) ? 1 : 0; },
+    async scan(_cursor, _match, pattern) {
+      const re = glob(pattern);
+      return ['0', [...m.keys()].filter((k) => alive(k) && re.test(k))];
+    },
+    async watch(k) { watched = k; dirty = false; return 'OK'; },
+    async unwatch() { watched = null; return 'OK'; },
+    multi() {
+      const ops = [];
+      const tx = {
+        set(...a) { ops.push(a); return tx; },
+        async exec() {
+          if (dirty) { watched = null; return null; }
+          watched = null;
+          for (const a of ops) await c.set(...a);
+          return ops.map(() => [null, 'OK']);
+        },
+      };
+      return tx;
+    },
+    __keys: () => [...m.keys()].filter((k) => alive(k)),
+    __value: (k) => alive(k)?.v ?? null,
+  };
+  return c;
+}
+
+module.exports = { startMongo, buildApp, makeUser, fakeRedis };

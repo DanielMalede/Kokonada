@@ -2,14 +2,25 @@
 
 // HTTP idempotency (http.md § Conventions; D-07 idem:*): a write that carries `Idempotency-Key` answers a repeat
 // with its first response, for 24 hours. Scoped per user and per route, so two routes never share a key.
+//
+// What is stored is the route's choice (`record`): a route whose answer carries personal data stores only what it
+// needs to rebuild that answer (`replay`), never the data itself (SEC-379-2: H-07 keeps { status, momentId },
+// never the answers or "how now").
 
 const live = require('./liveStore');
 const P = require('./params');
 
 const KEY_RE = /^[A-Za-z0-9-]{8,64}$/;
+const ID_RE = /^[0-9a-fA-F]{24}$/;
 
-/** Wraps `handler(req) → { status, body }`; sends it, or the stored first response for a repeated key. */
-function idempotent(route, handler) {
+const send = (res, out) => (out.body === undefined ? res.status(out.status).end() : res.status(out.status).json(out.body));
+
+/**
+ * Wraps `handler(req) → { status, body }`; sends it, or the stored first response for a repeated key.
+ * opts.record(out) → the value stored (default: `out` itself); opts.replay(req, stored) → the response for a
+ * repeat (default: the stored value).
+ */
+function idempotent(route, handler, { record = (out) => out, replay = null } = {}) {
   return async function idempotentRoute(req, res, next) {
     try {
       const raw = req.headers['idempotency-key'];
@@ -17,15 +28,35 @@ function idempotent(route, handler) {
       const slot = key ? `idem:${String(req.user._id)}:http:${route}:${key}` : null;
       if (slot) {
         const first = await live.get(slot);
-        if (first) return first.body === undefined ? res.status(first.status).end() : res.status(first.status).json(first.body);
+        if (first) return send(res, replay ? await replay(req, first) : first);
       }
       const out = await handler(req);
-      if (slot && out.status < 400) await live.setNX(slot, out, P.IDEM_TTL_S);
-      return out.body === undefined ? res.status(out.status).end() : res.status(out.status).json(out.body);
+      if (slot && out.status < 400) await live.setNX(slot, record(out), P.IDEM_TTL_S);
+      return send(res, out);
     } catch (err) {
       return next(err);
     }
   };
 }
 
-module.exports = { idempotent };
+const names = (v, id) => v != null && typeof v === 'object' && (String(v.momentId) === id || String(v.setId) === id);
+
+/**
+ * H-08: every idempotency record of the user that names the moment, in its key or in its value (set_start's
+ * record holds the setId it made). Another moment's records stay.
+ */
+async function dropMomentRecords(userId, momentId) {
+  const uid = String(userId);
+  const id = String(momentId);
+  if (!ID_RE.test(uid) || !ID_RE.test(id)) return 0;
+  let dropped = 0;
+  for (const k of await live.keys(`idem:${uid}:`)) {
+    if (k.split(':').includes(id) || names(await live.get(k), id)) {
+      await live.del(k);
+      dropped += 1;
+    }
+  }
+  return dropped;
+}
+
+module.exports = { idempotent, dropMomentRecords };

@@ -90,7 +90,7 @@ describe('set_start (S-01)', () => {
     const a = await engine.start({ userId, payload: startPayload(), deps });
     const b = await engine.start({ userId, payload: { ...startPayload(), heartRate: 170, bpm: 170, textPrompt: 'tired after a run', bodyState: 'brisk' }, deps });
     expect(b.plan.line).toEqual(a.plan.line);
-    expect(JSON.stringify(await live.get(`set:pending:${b.setId}`))).not.toMatch(/170|tired|brisk|heart|prompt/i);
+    expect(JSON.stringify(await live.get(engine.keyOf.pending(userId, b.setId)))).not.toMatch(/170|tired|brisk|heart|prompt/i);
   });
 });
 
@@ -111,12 +111,17 @@ describe('set_playing (S-03)', () => {
     expect(await Moment.countDocuments({ userId })).toBe(1);
   });
 
-  test('another user cannot play it; an unknown or expired pending set is SET_EXPIRED', async () => {
+  test('another user cannot play it, and learns nothing: the answer is the unknown id\'s, never NOT_OWNER', async () => {
     const { userId } = await makeUser();
     const other = await makeUser();
     const s = await engine.start({ userId, payload: startPayload(), deps });
-    expect(await engine.playing({ userId: other.userId, payload: { v: 3, setId: s.setId } })).toEqual({ ok: false, code: 'NOT_OWNER' });
-    expect(await engine.playing({ userId, payload: { v: 3, setId: new mongoose.Types.ObjectId().toString() } })).toEqual({ ok: false, code: 'SET_EXPIRED' });
+    const foreign = await engine.playing({ userId: other.userId, payload: { v: 3, setId: s.setId } });
+    const unknown = await engine.playing({ userId: other.userId, payload: { v: 3, setId: new mongoose.Types.ObjectId().toString() } });
+    expect(foreign.ok).toBe(false);
+    expect(foreign.code).not.toBe('NOT_OWNER');
+    expect(foreign).toEqual(unknown);
+    expect(await Moment.exists({ _id: s.setId })).toBeNull();
+    expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
   });
 
   test('an edit of the next set during the build and during the set never touches the playing one', async () => {
@@ -181,10 +186,10 @@ describe('steer and boundaries (S-05, S-06)', () => {
     setBus.on(setBus.EVENTS.SET_BOUNDARY, listener);
     try {
       expect(await engine.boundary({ userId, payload: { v: 3, setId, toIndex: 1, cause: 'skip' } })).toEqual({ ok: true, appliedShifts: 1 });
-      const s1 = await live.get(`set:live:${setId}`);
+      const s1 = await live.get(engine.keyOf.live(userId, setId));
       expect(s1.lineShift).toBeCloseTo(-P.STEER_STEP);
       expect(await engine.boundary({ userId, payload: { v: 3, setId, toIndex: 2, cause: 'natural' } })).toEqual({ ok: true, appliedShifts: 1 });
-      const s2 = await live.get(`set:live:${setId}`);
+      const s2 = await live.get(engine.keyOf.live(userId, setId));
       expect(s2.lineShift).toBeCloseTo(-2 * P.STEER_STEP);
       expect(s2.trackIndex).toBe(2);
       expect(JSON.stringify(s2)).not.toMatch(/skip|natural|previous|cause/);
@@ -204,19 +209,19 @@ describe('steer and boundaries (S-05, S-06)', () => {
     setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId, setId, d: -1, src: 'hr', kind: 'offer_accepted', offerId: 'o1' });
     await engine._drain();
     await engine.boundary({ userId, payload: { v: 3, setId, toIndex: 1, cause: 'natural' } });
-    expect((await live.get(`set:live:${setId}`)).lineShift).toBeCloseTo(-P.OFFER_STEP);
+    expect((await live.get(engine.keyOf.live(userId, setId))).lineShift).toBeCloseTo(-P.OFFER_STEP);
     expect(await MomentRow.countDocuments({ userId, momentId: setId })).toBe(0);
   });
 
   test('heart-rate samples never move the set', async () => {
     const { userId } = await makeUser();
     const setId = await playingSet(userId);
-    const before = await live.get(`set:live:${setId}`);
+    const before = await live.get(engine.keyOf.live(userId, setId));
     for (const bpm of [60, 120, 175, 50]) {
       setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 's', source: 'ble_strap', bpm, sampleAt: new Date().toISOString(), settled: true });
     }
     await engine._drain();
-    expect(await live.get(`set:live:${setId}`)).toEqual(before);
+    expect(await live.get(engine.keyOf.live(userId, setId))).toEqual(before);
     expect((await Moment.findById(setId).lean()).plan).toEqual((await Moment.findById(setId).lean()).plan);
     expect(await MomentRow.countDocuments({ userId, momentId: setId })).toBe(0);
   });

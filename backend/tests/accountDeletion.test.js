@@ -22,6 +22,15 @@ jest.mock('../app/models/Identity',        () => ({ deleteMany: jest.fn().mockRe
 jest.mock('../app/models/RefreshToken',    () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 2 }) }));
 jest.mock('../app/models/UnclassifiedTrack', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 4 }) }));
 jest.mock('../app/models/ConsentRecord',   () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 3 }) }));
+// Track 3 (DEC-209, ADR-0019): the moments with their rows and tracks, the learning ledger, the next-set draft.
+jest.mock('../app/models/Moment',          () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 8 }) }));
+jest.mock('../app/models/MomentRow',       () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 12 }) }));
+jest.mock('../app/models/MomentTracks',    () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 3 }) }));
+jest.mock('../app/models/LearningRow',     () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 20 }) }));
+jest.mock('../app/models/NextPlan',        () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }) }));
+// SEC-379-2: the playing set ends with account_deleted and the live set state goes, before any delete. Mocked like
+// the purges above; proven on a real Mongo and a stateful Redis fake in set.accountErasure.test.js.
+jest.mock('../app/services/set/setEngine', () => ({ eraseUser: jest.fn().mockResolvedValue({ ended: 1 }) }));
 jest.mock('../app/utils/userRedisPurge',   () => ({ purgeUserKeys: jest.fn().mockResolvedValue(3) }));
 // J1 (BE-074): the account's learning jobs in the job queue. Mocked like the Redis purge above; the
 // jobs are proven gone on real Redis and real Mongo in accountDeletionJobs.redis.test.js.
@@ -57,6 +66,12 @@ const RefreshToken    = require('../app/models/RefreshToken');
 const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
 const VitalSample     = require('../app/models/VitalSample');
 const ConsentRecord   = require('../app/models/ConsentRecord');
+const Moment          = require('../app/models/Moment');
+const MomentRow       = require('../app/models/MomentRow');
+const MomentTracks    = require('../app/models/MomentTracks');
+const LearningRow     = require('../app/models/LearningRow');
+const NextPlan        = require('../app/models/NextPlan');
+const setEngine       = require('../app/services/set/setEngine');
 const { purgeUserKeys } = require('../app/utils/userRedisPurge');
 const { purgeUserJobs } = require('../app/queues/userJobPurge');
 const { revoke }      = require('../app/utils/tokenDenylist');
@@ -88,6 +103,9 @@ describe('deleteAccount (GDPR hard-delete)', () => {
     expect(Identity.deleteMany).toHaveBeenCalledWith({ userId });
     expect(RefreshToken.deleteMany).toHaveBeenCalledWith({ userId });
     expect(UnclassifiedTrack.deleteMany).toHaveBeenCalledWith({ userId });
+    for (const model of [Moment, MomentRow, MomentTracks, LearningRow, NextPlan]) {
+      expect(model.deleteMany).toHaveBeenCalledWith({ userId });
+    }
     expect(User.deleteOne).toHaveBeenCalledWith({ _id: userId });
     expect(res.json).toHaveBeenCalledWith(expect.objectContaining({
       message: expect.stringMatching(/permanently deleted/i),
@@ -121,6 +139,33 @@ describe('deleteAccount (GDPR hard-delete)', () => {
     expect(order.filter((s) => s === 'child')).toHaveLength(7);
   });
 
+  // SEC-379-2: the user's playing set ends (S-08 account_deleted) and its live state goes BEFORE any collection is
+  // deleted, so no set writes after the deletes.
+  it('ends the user\'s live sets before any collection is touched', async () => {
+    await deleteAccount({ user: { _id: userId }, auth: {} }, buildRes(), jest.fn());
+
+    expect(setEngine.eraseUser).toHaveBeenCalledTimes(1);
+    expect(setEngine.eraseUser).toHaveBeenCalledWith(expect.objectContaining({ userId, notify: expect.any(Function) }));
+    const deletes = [BiometricLog, Moment, MomentRow, LearningRow, NextPlan, ConsentRecord]
+      .map((model) => model.deleteMany.mock.invocationCallOrder[0]);
+    expect(setEngine.eraseUser.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...deletes));
+  });
+
+  it('a failed live-set end still deletes the account, with one fixed line and no id', async () => {
+    const logged = [];
+    jest.spyOn(console, 'error').mockImplementation((...a) => { logged.push(a.map(String).join(' ')); });
+    try {
+      setEngine.eraseUser.mockRejectedValueOnce(Object.assign(new Error(`redis said no about ${userId}`), { name: 'Error' }));
+      const res = buildRes();
+      await deleteAccount({ user: { _id: userId }, auth: {} }, res, jest.fn());
+      expect(Moment.deleteMany).toHaveBeenCalledWith({ userId });
+      expect(User.deleteOne).toHaveBeenCalledWith({ _id: userId });
+      expect(logged).toEqual(['[account-deletion] live set end failed (Error)']);
+    } finally {
+      console.error.mockRestore();
+    }
+  });
+
   it('revokes the presented JWT', async () => {
     const req = { user: { _id: userId }, auth: { jti: 'jti-1', exp: Math.floor(Date.now() / 1000) + 3600 } };
     const res = buildRes();
@@ -138,7 +183,8 @@ describe('deleteAccount (GDPR hard-delete)', () => {
     expect(purgeUserJobs).toHaveBeenCalledTimes(1);
     expect(purgeUserJobs).toHaveBeenCalledWith(userId);
     const deletes = [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile,
-      PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord]
+      PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord, Moment, MomentRow, MomentTracks,
+      LearningRow, NextPlan]
       .map((model) => model.deleteMany.mock.invocationCallOrder[0]);
     expect(deletes.every(Number.isInteger)).toBe(true);
     expect(purgeUserJobs.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...deletes));

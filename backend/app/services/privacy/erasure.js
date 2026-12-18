@@ -32,6 +32,28 @@ const { revokeHealthConsentForDeletion } = require('./consent');
 // An error's class name, or 'Error': never its message (a driver message can quote values).
 const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
 
+// The user's v3 sockets only (socket.md: set_ended reaches sockets whose wire >= 3). No io (a script) → nobody.
+function v3Notifier(userId) {
+  return (event, payload) => {
+    // Lazy: the socket module drags the whole handler chain in (authController does the same).
+    // eslint-disable-next-line global-require
+    const io = require('../../sockets/index').getIo();
+    if (!io) return undefined;
+    return io.in(`user:${String(userId)}`).fetchSockets()
+      .then((sockets) => { for (const s of sockets) if (Number(s?.data?.wire) >= 3) s.emit(event, payload); })
+      .catch(() => {});
+  };
+}
+
+async function endLiveSets(userId) {
+  // eslint-disable-next-line global-require
+  const setEngine = require('../set/setEngine');
+  const notify = v3Notifier(userId);
+  const pending = [];
+  await setEngine.eraseUser({ userId, notify: (e, p) => { pending.push(notify(e, p)); } });
+  await Promise.all(pending);
+}
+
 // Deliberately NOT erased: AudioFeature (audiofeatures), TrackEmbedding (trackembeddings)
 // and TrackCatalog (trackcatalogs) are GLOBAL, cross-user caches keyed only by recordingKey
 // (a public-catalog recording's URI/MBID) — no userId, no PII. The personal association
@@ -65,6 +87,14 @@ async function eraseUserChildData(userId) {
     await revokeHealthConsentForDeletion(userId);
   } catch (err) {
     console.error(`[account-deletion] consent withdrawal failed (${errorType(err)})`);
+  }
+  // Track 3 (S-08, SEC-379-2): the playing set ends with `account_deleted`, told to the user's v3 sockets, and
+  // writes no learning; the pending set and the idempotency records go. Before the deletes, so no set writes
+  // after them. Best-effort like the purge (which also covers these keys): one fixed line, no id.
+  try {
+    await endLiveSets(userId);
+  } catch (err) {
+    console.error(`[account-deletion] live set end failed (${errorType(err)})`);
   }
   await Promise.all([
     BiometricLog.deleteMany({ userId }),

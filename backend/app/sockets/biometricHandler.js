@@ -874,7 +874,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // set holds the build's tracks until set_playing stores them with the Moment. Every ready path passes here.
       if (opts.set) {
         payload = { ...payload, setId: opts.set.setId, plan: publicPlan(opts.set.plan) };
-        setEngine.recordBuilt(opts.set.setId, payload.tracks)
+        setEngine.recordBuilt(opts.set.userId, opts.set.setId, payload.tracks)
           .catch((err) => captureException(err, { scope: 'set.recordBuilt', reqId }));
       }
       // W4-D34: the latch answers "is this key's buffer what is playing", so a playlist that is
@@ -1936,7 +1936,7 @@ function _admitHrSample(raw) {
 }
 
 /**
- * S-01: build the set a set_start made pending. Reads the frozen plan from set:pending:<setId>, takes the taps and
+ * S-01: build the set a set_start made pending. Reads the frozen plan from set:pending:<userId>:<setId>, takes the taps and
  * the chosen context from it (never a note, a heart rate or a stored vital), and runs the one generation pipeline,
  * which reports on the v2 events under `reqId` and answers playlist_ready with the setId and the public plan.
  * Creates no Moment and consumes no one-shot choice: set_playing does both.
@@ -1952,7 +1952,7 @@ async function startSetGeneration(socket, { setId, reqId }) {
   state.lastActivity    = _admitChipActivity(pending.contextKey);
   state.lastReqId       = reqId;
   await generateAndEmitPlaylist(socket, 'emotion', state, {
-    set: { setId, plan: pending.plan, contextKey: pending.contextKey ?? null },
+    set: { userId: String(userId), setId, plan: pending.plan, contextKey: pending.contextKey ?? null },
   });
 }
 

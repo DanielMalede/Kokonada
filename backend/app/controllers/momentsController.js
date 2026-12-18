@@ -8,7 +8,7 @@ const learningRepo = require('../repositories/learningRepo');
 const ledger = require('../services/learning/ledger');
 const engine = require('../services/set/setEngine');
 const { publicPlan } = require('../services/set/planSnapshot');
-const { idempotent } = require('../services/set/idem');
+const { idempotent, dropMomentRecords } = require('../services/set/idem');
 const { isVocab } = require('../contracts/wire');
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -94,7 +94,12 @@ async function getOne(req, res, next) {
   }
 }
 
-// H-07
+const answersOf = (m) => ({
+  fit: m.answers?.fit ?? null, reasons: [...(m.answers?.reasons ?? [])], howNow: m.howNowValue(), mode: m.answers?.mode ?? null,
+});
+
+// H-07. The idempotency record keeps only { status, momentId } (SEC-379-2): a repeat re-reads the stored answers
+// from the moment, so neither the answers nor "how now" ever sit in the live store.
 const putAnswers = idempotent('moment_answers', async (req) => {
   const { fit, reasons = [], howNow = null, mode } = req.body || {};
   const fail = { status: 400, body: { code: 'BAD_REQUEST' } };
@@ -112,6 +117,13 @@ const putAnswers = idempotent('moment_answers', async (req) => {
   await learningRepo.deleteAnswers(userId, m._id);
   await ledger.writeAnswer({ moment: saved, answers });
   return { status: 200, body: { momentId: String(m._id), answers } };
+}, {
+  record: (out) => ({ status: out.status, momentId: out.body.momentId }),
+  replay: async (req, first) => {
+    const m = await momentRepo.findOwned(uid(req), first.momentId);
+    if (!m) return { status: 404, body: { code: 'NOT_FOUND' } };
+    return { status: first.status, body: { momentId: String(m._id), answers: answersOf(m) } };
+  },
 });
 
 // H-08
@@ -127,6 +139,8 @@ async function remove(req, res, next) {
     await engine.stopForDeletion({ userId, setId: String(m._id) });
     if (forget) await learningRepo.deleteByMoment(userId, m._id);
     await momentRepo.deleteMoment(userId, m._id);
+    // Its idempotency records go with it (SEC-379-2): a repeat must not answer for a moment that is gone.
+    await dropMomentRecords(userId, m._id);
     return res.status(204).end();
   } catch (err) {
     return next(err);

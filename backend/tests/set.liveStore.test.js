@@ -25,6 +25,10 @@ function fakeRedis() {
       return 'OK';
     },
     async del(k) { return m.delete(k) ? 1 : 0; },
+    async scan(_cursor, _match, pattern) {
+      const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
+      return ['0', [...m.keys()].filter((k) => alive(k) && re.test(k))];
+    },
     async watch(k) { watched = k; dirty = false; return 'OK'; },
     async unwatch() { watched = null; return 'OK'; },
     multi() {
@@ -76,5 +80,15 @@ describe.each([['memory', () => null], ['redis', fakeRedis]])('liveStore over %s
     expect(await live.update('missing', (v) => (v === null ? undefined : v), 60)).toBeUndefined();
     await live.del('u');
     expect(await live.get('u')).toBeNull();
+  });
+
+  test('keys lists the live keys under a literal prefix, and refuses a prefix holding a glob character', async () => {
+    await live.set('set:live:u1:a', 1, 60);
+    await live.set('set:live:u1:b', 1, 60);
+    await live.set('set:live:u10:c', 1, 60);
+    await live.set('idem:u1:x', 1, 60);
+    expect((await live.keys('set:live:u1:')).sort()).toEqual(['set:live:u1:a', 'set:live:u1:b']);
+    await expect(live.keys('set:live:*:')).rejects.toThrow();
+    await expect(live.keys('')).rejects.toThrow();
   });
 });

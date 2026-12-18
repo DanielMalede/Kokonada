@@ -196,6 +196,7 @@ test('without a current grant a sample reaches nothing', async () => {
 
 test('a set started by set_start builds from its frozen plan: styles reach the prompt, the ready carries the setId and the public plan, the pending set holds the tracks, no PlaylistSession', async () => {
   const live = require('../app/services/set/liveStore');
+  const { keyOf } = require('../app/services/set/setEngine');
   const PlaylistSession = require('../app/models/PlaylistSession');
   live._resetMemory();
   PlaylistSession.create.mockClear();
@@ -203,7 +204,7 @@ test('a set started by set_start builds from its frozen plan: styles reach the p
   const setId = '64b0000000000000000000aa';
   const plan = { v: 1, setLenMin: 40, dir: 'auto', line: { start: 0.5, end: 0.5, shape: 'auto' }, styles: ['jazz'], excludeStyles: ['metal'],
     noLearn: false, fitAskDrawn: true, lang: 'he', consentGrantId: 'grant-1', source: 'next', builtAt: '2026-12-17T09:00:00.000Z' };
-  await live.set(`set:pending:${setId}`, { userId: 'user-hr', reqId: 9, plan, taps: [{ x: 0.2, y: 0.3 }], contextKey: 'walking', provider: 'spotify', built: {}, tracks: null }, 900);
+  await live.set(keyOf.pending('user-hr', setId), { userId: 'user-hr', reqId: 9, plan, taps: [{ x: 0.2, y: 0.3 }], contextKey: 'walking', provider: 'spotify', built: {}, tracks: null }, 900);
   const s = fakeSocket();
   await handler.startSetGeneration(s.socket, { setId, reqId: 9 });
   await until(() => s.emitted.some(([ev]) => ev === 'playlist_ready'));
@@ -215,7 +216,7 @@ test('a set started by set_start builds from its frozen plan: styles reach the p
   expect(ready.plan).not.toHaveProperty('source');
   expect(mockPosts[0]).toMatch(/Styles to draw from:[^\n]*jazz/);
   await new Promise((r) => setTimeout(r, 30));
-  const pending = await live.get(`set:pending:${setId}`);
+  const pending = await live.get(keyOf.pending('user-hr', setId));
   expect(pending.tracks.map((t) => t.uri)).toEqual(['spotify:track:a', 'spotify:track:b']);
   expect(PlaylistSession.create).not.toHaveBeenCalled();
 });

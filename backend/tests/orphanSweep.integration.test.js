@@ -103,7 +103,8 @@ const account = (over = {}) => {
   seq += 1;
   return User.create({ ssoProvider: 'google', ssoId: `sso-orphan-${seq}`, email: `orphan-${seq}@example.com`, ...over });
 };
-const NAMESPACE_KEYS = (id) => [`ledger:${id}:served`, `pool:${id}:calm`, `buffer:${id}:bio:peak:running`, `bio:baseline:${id}`, `bio:affect:${id}`];
+const NAMESPACE_KEYS = (id) => [`ledger:${id}:served`, `pool:${id}:calm`, `buffer:${id}:bio:peak:running`, `bio:baseline:${id}`, `bio:affect:${id}`,
+  `idem:${id}:set_start:1`, `set:pending:${id}:64b0000000000000000000aa`, `set:live:${id}:64b0000000000000000000ab`];
 
 /** One raw row in every cascade collection, and a key in every namespace, under `id`. */
 async function seedEverywhere(id) {
@@ -281,7 +282,7 @@ describe('armed, the nightly run: DT-14 unchanged', () => {
     expect(keysUnder(gone)).toEqual([]);
     for (const id of [live._id, live2._id]) {
       expect(await rowsUnder(id)).toEqual(CASCADE_MODELS.map(() => 1));
-      expect(keysUnder(id)).toHaveLength(5);
+      expect(keysUnder(id)).toHaveLength(NAMESPACE_KEYS(id).length);
     }
   });
 
@@ -326,7 +327,7 @@ describe('armed, the nightly run: DT-14 unchanged', () => {
 
     await expect(sweepDeletedAccountOrphans()).resolves.toEqual({ count: 0, backlog: 0, failed: 0 });
     expect(await rowsUnder(late)).toEqual(CASCADE_MODELS.map(() => 1));
-    expect(keysUnder(late)).toHaveLength(5);
+    expect(keysUnder(late)).toHaveLength(NAMESPACE_KEYS(late).length);
   });
 
   it('caps a run at 50 accounts; the rest is the backlog', async () => {
@@ -345,7 +346,7 @@ describe('armed, the nightly run: DT-14 unchanged', () => {
 
     await expect(sweepDeletedAccountOrphans()).resolves.toEqual({ count: 'refused', backlog: 3, failed: 1 });
     expect(await serveRows()).toBe(3);
-    expect(redis.store.size).toBe(15);
+    expect(redis.store.size).toBe(3 * NAMESPACE_KEYS(oid()).length);
     expect(sweepLines()).toEqual(['[orphanSweep] refused reason=no_accounts_read orphans=3 ids=3']);
   });
 
@@ -533,7 +534,7 @@ describe('discoverOrphans is read-only', () => {
 
     expect(found).toEqual({ ids: 2, accountIds: 2, accountsRead: 1, orphans: [String(gone)], set: fingerprintOf([gone]) });
     expect(await rowsUnder(gone)).toEqual(CASCADE_MODELS.map(() => 1));
-    expect(keysUnder(gone)).toHaveLength(5);
+    expect(keysUnder(gone)).toHaveLength(NAMESPACE_KEYS(gone).length);
   });
 
   it('no [orphanSweep] line carries an id', async () => {

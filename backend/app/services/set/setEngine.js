@@ -8,8 +8,10 @@
 // parameter for one, and hr_sample is not subscribed (DEC-208). An accepted HR offer reaches it only as a
 // line_shift that the user accepted (track 4), which moves the rest of the line like one press.
 //
-// Live state is in the live store (D-07): set:pending:<setId> between set_start and set_playing, set:live:<setId>
-// while it plays, and idem:<userId>:<event>:<key> for repeated requests (first ack wins).
+// Live state is in the live store (D-07): set:pending:<userId>:<setId> between set_start and set_playing,
+// set:live:<userId>:<setId> while it plays, and idem:<userId>:<event>:<key> for repeated requests (first ack wins).
+// Every key starts with its owner's id, so the erasure registry (utils/userRedisPurge.js) finds them all and
+// another user's set is simply not there (SEC-379-2, SEC-379-8).
 
 const crypto = require('crypto');
 const mongoose = require('mongoose');
@@ -26,8 +28,8 @@ const facets = require('../learning/facets');
 const features = require('../../config/features');
 const { captureException } = require('../../config/sentry');
 
-const pendingKey = (setId) => `set:pending:${setId}`;
-const liveKey = (setId) => `set:live:${setId}`;
+const pendingKey = (userId, setId) => `set:pending:${userId}:${setId}`;
+const liveKey = (userId, setId) => `set:live:${userId}:${setId}`;
 const idemKey = (userId, event, key) => `idem:${userId}:${event}:${key}`;
 
 const fail = (code) => ({ ok: false, code });
@@ -130,7 +132,7 @@ async function start({ userId, payload, deps = {} }) {
     }
 
     const setId = new mongoose.Types.ObjectId().toString();
-    await live.set(pendingKey(setId), {
+    await live.set(pendingKey(String(userId), setId), {
       userId: String(userId), reqId, plan: snapshot, taps, contextKey, provider, built, tracks: null,
     }, P.PENDING_SET_TTL_S);
     return { ok: true, setId, plan: publicPlan(snapshot) };
@@ -139,13 +141,13 @@ async function start({ userId, payload, deps = {} }) {
 
 /** The full (internal) snapshot of a pending set, for the generation. Null when it expired or is not the user's. */
 async function pendingOf(userId, setId) {
-  const p = await live.get(pendingKey(setId));
+  const p = await live.get(pendingKey(String(userId), setId));
   return p && p.userId === String(userId) ? p : null;
 }
 
 /** The build's playable tracks, held with the pending set until set_playing stores them (D-04). */
-async function recordBuilt(setId, tracks) {
-  await live.update(pendingKey(setId), (p) => (p ? { ...p, tracks: (tracks || []).slice(0, 50) } : undefined), P.PENDING_SET_TTL_S);
+async function recordBuilt(userId, setId, tracks) {
+  await live.update(pendingKey(String(userId), setId), (p) => (p ? { ...p, tracks: (tracks || []).slice(0, 50) } : undefined), P.PENDING_SET_TTL_S);
 }
 
 // ── S-03 ───────────────────────────────────────────────────────────────────────────────────────────────
@@ -166,7 +168,7 @@ async function playing({ userId, payload }) {
   if (!isSetId(setId)) return fail('BAD_PAYLOAD');
   const uid = String(userId);
   return replayOr(idemKey(uid, 'set_playing', setId), P.IDEM_TTL_S, async () => {
-    const pending = await live.get(pendingKey(setId));
+    const pending = await live.get(pendingKey(uid, setId));
     if (!pending) return fail('SET_EXPIRED');
     if (pending.userId !== uid) return fail('NOT_OWNER');
     const { plan } = pending;
@@ -174,7 +176,7 @@ async function playing({ userId, payload }) {
       setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, createdAt: new Date(),
     });
     const { consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built);
-    await live.set(liveKey(setId), {
+    await live.set(liveKey(uid, setId), {
       userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, pendingShifts: [], playback: 'playing',
       setLenMin: plan.setLenMin, noLearn: plan.noLearn, fitAskDrawn: plan.fitAskDrawn,
     }, liveTtl(plan.setLenMin));
@@ -182,7 +184,7 @@ async function playing({ userId, payload }) {
       await momentRepo.saveTracks({ userId: uid, momentId: setId, provider: pending.provider, tracks: pending.tracks })
         .catch((err) => captureException(err, { scope: 'set.saveTracks' }));
     }
-    await live.del(pendingKey(setId));
+    await live.del(pendingKey(uid, setId));
     const grantId = plan.consentGrantId ? await currentGrantId(uid) : null;
     const token = mintOfferToken(uid, setId, plan, grantId);
     setBus.emit(setBus.EVENTS.SET_PLAYING, { userId: uid, setId, plan: publicPlan(plan) });
@@ -193,7 +195,7 @@ async function playing({ userId, payload }) {
 // ── S-04, S-05, S-06 ──────────────────────────────────────────────────────────────────────────────────
 
 async function livePlaying(uid, setId) {
-  const s = await live.get(liveKey(setId));
+  const s = await live.get(liveKey(uid, setId));
   if (!s) return { err: (await momentRepo.findOwned(uid, setId)) ? 'SET_NOT_PLAYING' : 'SET_NOT_FOUND' };
   if (s.userId !== uid) return { err: 'NOT_OWNER' };
   if (s.status !== 'playing') return { err: 'SET_NOT_PLAYING' };
@@ -208,7 +210,7 @@ async function playback({ userId, payload }) {
   const uid = String(userId);
   const { s, err } = await livePlaying(uid, setId);
   if (err) return fail(err);
-  await live.update(liveKey(setId), (cur) => (cur ? { ...cur, playback: state } : undefined), liveTtl(s.setLenMin));
+  await live.update(liveKey(uid, setId), (cur) => (cur ? { ...cur, playback: state } : undefined), liveTtl(s.setLenMin));
   setBus.emit(setBus.EVENTS.SET_PLAYBACK, { userId: uid, setId, state, at: typeof at === 'string' ? at : new Date().toISOString() });
   return { ok: true };
 }
@@ -221,7 +223,7 @@ const totalShift = (s) => s.lineShift + s.pendingShifts.reduce((a, p) => a + p.d
  */
 async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin }) {
   let result;
-  await live.update(liveKey(setId), (cur) => {
+  await live.update(liveKey(uid, setId), (cur) => {
     if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
     const r = line.applySteer(totalShift(cur), dir, step);
     if (!r.ok) { result = r; return undefined; }
@@ -262,7 +264,7 @@ async function boundary({ userId, payload }) {
   const { s, err } = await livePlaying(uid, setId);
   if (err) return fail(err);
   let applied = 0;
-  await live.update(liveKey(setId), (cur) => {
+  await live.update(liveKey(uid, setId), (cur) => {
     if (!cur) return undefined;
     const due = cur.pendingShifts.filter((p) => p.fromIndex <= toIndex);
     applied = due.length;
@@ -283,7 +285,7 @@ async function boundary({ userId, payload }) {
 
 async function finish(uid, setId, reason) {
   const m = await momentRepo.endMoment(uid, setId, new Date());
-  await live.del(liveKey(setId));
+  await live.del(liveKey(uid, setId));
   if (m && !(m.plan && m.plan.noLearn)) {
     const rows = await momentRepo.rowsOf(uid, setId);
     await ledger.writeSetEnd({ moment: m, rows });
@@ -314,11 +316,11 @@ async function end({ userId, payload }) {
 async function serverEnd({ userId, setId, reason, notify = null, learn = true }) {
   if (!VOCAB.setEndReasonServer.includes(reason)) throw new Error('serverEnd: unknown reason');
   const uid = String(userId);
-  const s = await live.get(liveKey(setId));
+  const s = await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid) return { ended: false };
   if (learn) await finish(uid, setId, reason);
   else {
-    await live.del(liveKey(setId));
+    await live.del(liveKey(uid, setId));
     setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason });
   }
   if (notify) notify('set_ended', { v: 3, setId, reason });
@@ -333,10 +335,10 @@ async function serverEnd({ userId, setId, reason, notify = null, learn = true })
  */
 async function stopForDeletion({ userId, setId }) {
   const uid = String(userId);
-  await live.del(pendingKey(setId));
-  const s = await live.get(liveKey(setId));
+  await live.del(pendingKey(uid, setId));
+  const s = await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid) return { stopped: false };
-  await live.del(liveKey(setId));
+  await live.del(liveKey(uid, setId));
   setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason: 'user_stopped' });
   return { stopped: true };
 }
@@ -351,7 +353,7 @@ async function getSetView({ userId, setId, hrRowsVisible = null }) {
   }
   const m = await momentRepo.findOwned(uid, setId);
   if (!m) return null;
-  const s = await live.get(liveKey(setId));
+  const s = await live.get(liveKey(uid, setId));
   const status = s && s.status === 'playing' ? 'playing' : 'ended';
   const showHr = hrRowsVisible ?? !!(await currentGrantId(uid));
   const rows = (await momentRepo.rowsOf(uid, setId)).filter((r) => r.src === 'user' || showHr);
@@ -379,13 +381,38 @@ function track(p) {
 setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
   if (!e || e.src !== 'hr' || (e.d !== 1 && e.d !== -1) || !isSetId(e.setId)) return undefined;
   return track((async () => {
-    const s = await live.get(liveKey(e.setId));
+    const s = await live.get(liveKey(String(e.userId), e.setId));
     if (!s || s.userId !== String(e.userId) || s.status !== 'playing') return;
     await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin });
   })());
 });
 
+// ── Account deletion (S-08 account_deleted; SEC-379-2) ─────────────────────────────────────────────────
+
+const ID_RE = /^[0-9a-fA-F]{24}$/;
+
+/**
+ * The account is being deleted: its playing set ends with `account_deleted` (no learning: the ledger goes with the
+ * account), told through `notify`; its pending set and its idempotency records are dropped. Works on Redis and
+ * on the in-process store alike; the Redis registry purge that follows is the backstop.
+ */
+async function eraseUser({ userId, notify = null }) {
+  const uid = String(userId);
+  if (!ID_RE.test(uid)) throw new Error('eraseUser: not a user id');
+  let ended = 0;
+  for (const k of await live.keys(`set:live:${uid}:`)) {
+    const setId = k.slice(`set:live:${uid}:`.length);
+    const r = await serverEnd({ userId: uid, setId, reason: 'account_deleted', notify, learn: false });
+    if (r.ended) ended += 1;
+  }
+  for (const k of await live.keys(`set:pending:${uid}:`)) await live.del(k);
+  for (const k of await live.keys(`idem:${uid}:`)) await live.del(k);
+  return { ended };
+}
+
 module.exports = {
   start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
+  eraseUser,
+  keyOf: Object.freeze({ pending: pendingKey, live: liveKey }),
   _drain: () => Promise.all([...inflight]),
 };

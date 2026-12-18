@@ -62,7 +62,7 @@ test('set_start acks the setId and starts the generation for that pending set; t
     expect(await c.call('set_boundary', { v: 3, setId: ack.setId, toIndex: 1, cause: 'natural' })).toEqual({ ok: true, appliedShifts: 1 });
     c.handlers.get('set_playback')({ v: 3, setId: ack.setId, state: 'paused', at: new Date().toISOString() });
     await new Promise((r) => setTimeout(r, 20));
-    expect((await live.get(`set:live:${ack.setId}`)).playback).toBe('paused');
+    expect((await live.get(engine.keyOf.live(userId, ack.setId))).playback).toBe('paused');
     expect(await c.call('set_end', { v: 3, setId: ack.setId, reason: 'user_stopped' })).toEqual({ ok: true, momentId: ack.setId, fitAsk: expect.any(Boolean) });
     expect((await Moment.findById(ack.setId)).status).toBe('ended');
   } finally {
