@@ -10,12 +10,19 @@
 // facet grammar (facets.ALL_FACET_KEYS). Rotating ENCRYPTION_KEY changes every tag: rows written before a rotation
 // no longer map back and count for nothing until they expire (TASKS row BE-471).
 
+const mongoose = require('mongoose');
 const LearningRow = require('../models/LearningRow');
 const { keyedPseudonym } = require('../utils/encryption');
 const facets = require('../services/learning/facets');
 const { assertNotErasing } = require('../services/set/erasing');
 
 const TAG_INFO = 'kokonada:learning-facet:v1';
+
+// SEC-379-R3-5: every delete takes ids only. Mongoose drops an undefined filter value, so `{ userId: undefined }` would
+// be `{}`: everyone's learning. An id that is not a 24-hex ObjectId (string or ObjectId) deletes nothing.
+const ID_RE = /^[0-9a-fA-F]{24}$/;
+const isId = (v) => (typeof v === 'string' || v instanceof mongoose.Types.ObjectId) && ID_RE.test(String(v));
+const NONE = Object.freeze({ deleted: 0 });
 
 const tagOf = (userId, facetKey) => keyedPseudonym(TAG_INFO, `${String(userId)}:${facetKey}`);
 
@@ -67,29 +74,33 @@ const liveRows = async (userId, now = new Date()) => named(userId, await Learnin
 const rowsOf = async (userId, filter = {}) => named(userId, await LearningRow.find({ ...filter, userId }).lean());
 
 async function deleteByMoment(userId, momentId) {
+  if (!isId(userId) || !isId(momentId)) return { ...NONE };
   const r = await LearningRow.deleteMany({ userId, momentId });
   return { deleted: r.deletedCount };
 }
 
 async function deleteByFacet(userId, facetKey) {
-  if (!facets.isFacetKey(facetKey)) return { deleted: 0 };
+  if (!isId(userId) || !facets.isFacetKey(facetKey)) return { ...NONE };
   const r = await LearningRow.deleteMany({ userId, facetKey: tagOf(userId, facetKey) });
   return { deleted: r.deletedCount };
 }
 
 /** A changed end-of-set answer replaces the moment's answer rows (H-07). */
 async function deleteAnswers(userId, momentId) {
+  if (!isId(userId) || !isId(momentId)) return { ...NONE };
   const r = await LearningRow.deleteMany({ userId, momentId, kind: 'answer' });
   return { deleted: r.deletedCount };
 }
 
 /** The rows a set's end wrote (its plan and its steer presses), replaced when the set's end is written again (RA-8). */
 async function deleteSetEnd(userId, momentId) {
+  if (!isId(userId) || !isId(momentId)) return { ...NONE };
   const r = await LearningRow.deleteMany({ userId, momentId, kind: { $in: ['plan', 'steer'] } });
   return { deleted: r.deletedCount };
 }
 
 async function deleteAll(userId) {
+  if (!isId(userId)) return { ...NONE };
   const r = await LearningRow.deleteMany({ userId });
   return { deleted: r.deletedCount };
 }
