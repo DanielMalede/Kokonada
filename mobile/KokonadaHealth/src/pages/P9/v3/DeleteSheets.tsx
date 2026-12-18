@@ -1,0 +1,116 @@
+// P9 sign-out, deletion and expiry dialogs (SH.logout, SH.del, SH.wdheldel, SH.expired). Logout and deletion erase,
+// so they are erasure dialogs (R-04): two equal buttons and "אי אפשר לשחזר". The password field of the deletion sits
+// inside the dialog; it never adds a third button.
+import React, { useEffect, useState } from 'react';
+import { View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
+import { useApp, useActions, useT } from '../../../app/AppContext';
+import { ErasureDialog, PrimaryButton, QuietButton, Txt } from '../../../app/ui/primitives';
+import { Dialog, Field } from '../../../app/ui/forms';
+import { isNewPhone } from '../../../state/v3/accountSlice';
+import type { DeleteOutcome } from '../../../state/v3/accountSlice';
+import type { StrKey } from '../../../i18n/v3/t';
+import { space } from '../../../app/theme/pebble';
+
+export function LogoutSheet() {
+  const tr = useT();
+  const a = useActions();
+  const pendingDeletes = useApp((s) => s.pendingDeletes.length);
+  const pendingMoments = useApp((s) => s.pendingMoments.length);
+  const withdrawPending = useApp((s) => s.withdrawPending !== null);
+  const [busy, setBusy] = useState(false);
+  const unsent = pendingDeletes > 0 || withdrawPending || pendingMoments > 0;
+  const lines = [tr('logout.body')];
+  if (pendingMoments > 0) lines.push(pendingMoments === 1 ? tr('logout.unsentMoments1') : tr('logout.unsentMomentsN', { n: pendingMoments }));
+  if (unsent) lines.push(tr('logout.unsent'), tr('logout.unsentSub'));
+  if (withdrawPending) lines.push(tr('logout.pendingWd'));
+  if (pendingDeletes > 0) lines.push(tr('logout.pendingMoment'));
+  return (
+    <ErasureDialog
+      title={tr('logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
+      confirm={tr(unsent ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
+      busy={busy}
+      onConfirm={() => { setBusy(true); void a.signOut(); }}
+      onCancel={() => a.closeSheet()}
+    >
+      <QuietButton label={tr('logout.export')} onPress={() => a.openSheet({ kind: 'exp' })} />
+    </ErasureDialog>
+  );
+}
+
+const DEL_NOTE: Partial<Record<DeleteOutcome, StrKey>> = {
+  wrong_password: 'del.pwWrong', locked: 'del.pwLocked', reauth_needed: 'del.pwNeeded',
+  needs_connection: 'del.offlineNewPhone', no_lock_offline: 'del.offlineNoLock', failed: 'del.failed',
+};
+
+export function DelDialog() {
+  const tr = useT();
+  const a = useActions();
+  const { session, online, serverDown, deviceLock, phase } = useApp(useShallow((s) => ({ session: s.session, online: s.online, serverDown: s.serverDown, deviceLock: s.deviceLock, phase: s.deletion.phase })));
+  const [pw, setPw] = useState('');
+  const [note, setNote] = useState<StrKey | null>(null);
+  useEffect(() => { void a.refreshDeviceLock(); }, [a]);
+
+  const offline = !online || serverDown;
+  const newPhone = isNewPhone(session, Date.now());
+  const needsPassword = !offline && deviceLock === 'none' && !newPhone && session?.kind === 'email';
+  const googleNote = !offline && deviceLock === 'none' && !newPhone && session?.kind === 'google';
+  const busy = phase === 'busy';
+
+  const lines = [tr('del.body')];
+  if (offline) lines.push(tr(newPhone ? 'del.offlineNewPhone' : 'del.offline'), tr(deviceLock === 'ok' ? 'del.offlineLock' : 'del.offlineNoLock'));
+  if (googleNote) lines.push(tr('del.googleNote'));
+
+  const go = async () => {
+    setNote(null);
+    const r = await a.deleteAccount({ password: needsPassword ? pw : undefined, reauth: googleNote ? true : undefined });
+    const n = DEL_NOTE[r];
+    if (n) setNote(n);
+  };
+
+  return (
+    <ErasureDialog
+      title={tr('del.title')} lines={lines} cannotRestore={tr('del.cannot')}
+      confirm={tr('del.go')} cancel={tr('common.cancel')} busy={busy} busyLabel={tr('del.busy')}
+      failed={note ? tr(note) : undefined}
+      onConfirm={() => { void go(); }} onCancel={() => a.closeSheet()}
+    >
+      {needsPassword ? (
+        <View style={{ gap: space.s8 }}>
+          <Field label={tr('del.password')} value={pw} onChangeText={setPw} secure testID="del-password" />
+          <QuietButton label={tr('del.noPassword')} onPress={() => a.openEmail({ mode: 'reset' })} />
+        </View>
+      ) : null}
+      <QuietButton label={tr('logout.export')} onPress={() => a.openSheet({ kind: 'exp' })} />
+    </ErasureDialog>
+  );
+}
+
+export function WdHeldDelDialog() {
+  const tr = useT();
+  const a = useActions();
+  const held = useApp((s) => s.wdHeld);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const del = held ? new Date(held.deleteAt).toLocaleString() : '';
+  return (
+    <ErasureDialog
+      title={tr('wdheldel.title')} lines={[tr('wdheldel.body', { del })]} cannotRestore={tr('wdheldel.cannot')}
+      confirm={tr('wdheldel.go')} cancel={tr('common.cancel')} busy={busy} failed={failed ? tr('wdheldel.failed') : undefined}
+      onConfirm={() => { setBusy(true); setFailed(false); void a.deleteHeldNow().then((r) => { setBusy(false); if (r !== 'ok') setFailed(true); }); }}
+      onCancel={() => a.closeSheet()}
+    />
+  );
+}
+
+export function ExpiredDialog() {
+  const tr = useT();
+  const a = useActions();
+  return (
+    <Dialog locked testID="expired">
+      <Txt v="voiceS">{tr('expired.title')}</Txt>
+      <Txt v="body" tone={2}>{tr('expired.body')}</Txt>
+      <PrimaryButton label={tr('expired.go')} onPress={() => a.relogin()} />
+    </Dialog>
+  );
+}

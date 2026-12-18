@@ -18,6 +18,8 @@ import { ConsentScreen } from '../../pages/P5/v3/ConsentScreen';
 import { LearnedScreen } from '../../pages/P9/v3/LearnedScreen';
 import { YouScreen } from '../../pages/P9/v3/YouScreen';
 import type { Screen } from '../../state/v3/appStore';
+import { accountScreen } from './accountRoutes';
+import { AccountSheets } from './AccountSheets';
 
 const TABBED: Screen[] = ['session', 'playing', 'archive'];
 
@@ -71,7 +73,7 @@ function Current({ screen }: { screen: Screen }) {
     case 'consent': return <ConsentScreen />;
     case 'learned': return <LearnedScreen />;
     case 'you': return <YouScreen />;
-    default: return <SessionScreen />;
+    default: return accountScreen(screen) ?? <SessionScreen />;
   }
 }
 
@@ -94,6 +96,7 @@ export function PebbleRoot() {
       {screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
       {screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
       {screen === 'session' && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
+      <AccountSheets />
       <ToastView />
     </View>
   );
