@@ -18,7 +18,7 @@
 //   • a YouTube token with no Spotify link (the addition for the unconditional strip).
 // It asserts:
 //   1. every consumer of the profile received the SAME YouTube-free view: generateV2,
-//      buildEmotionPlaylist, adjustBiometricPlaylist, vectorDiscoveryFetch, buildDeterministicFallback,
+//      buildEmotionPlaylist, vectorDiscoveryFetch, buildDeterministicFallback,
 //      personalizeWhitelist and buildMoodParams (addition 2);
 //   2. no sentinel in any argument of any Spotify call (fetchVibeDiscovery, searchTrackUri,
 //      getArtistsGenres, …) and the allow-listed YouTube genre in no discovery seed;
@@ -109,7 +109,6 @@ jest.mock('../app/services/geminiEngine', () => {
   return {
     ...actual,
     buildEmotionPlaylist: jest.fn(actual.buildEmotionPlaylist),
-    adjustBiometricPlaylist: jest.fn(actual.adjustBiometricPlaylist),
   };
 });
 jest.mock('../app/services/generation/deterministicFallback', () => {
@@ -272,7 +271,6 @@ function profilesHandedOut() {
   const take = (consumer, profile) => { if (profile !== undefined) seen.push({ consumer, profile }); };
   for (const [a] of orchestrator.generateV2.mock.calls) take('generateV2', a.musicProfile);
   for (const [a] of geminiEngine.buildEmotionPlaylist.mock.calls) take('buildEmotionPlaylist', a.musicProfile);
-  for (const [a] of geminiEngine.adjustBiometricPlaylist.mock.calls) take('adjustBiometricPlaylist', a.musicProfile);
   for (const [a] of vectorDiscoveryFetch.mock.calls) take('vectorDiscoveryFetch', a.musicProfile);
   for (const [a] of buildDeterministicFallback.mock.calls) take('buildDeterministicFallback', a.musicProfile);
   for (const [, p] of buildMoodParams.mock.calls) take('buildMoodParams', p);
@@ -289,24 +287,8 @@ const discoverySeeds = () => [
 async function run(branch, { vector = false, fallback = false, user }) {
   if (vector) process.env.VECTOR_DISCOVERY = 'true';
   llmFails = fallback;
-  // BE-221: the heart branch makes no LLM call, so a failing LLM cannot force its fallback. Without
-  // vector discovery a Spotify discovery failure forces it; with vector discovery (which never
-  // throws) a stalled corpus query overruns the AI budget instead (RA-8 on #279).
-  // BE-231 RA-1: the heart branch sends Spotify no discovery request, so without vector discovery its
-  // fallback is forced by the generation core failing.
-  if (fallback && branch === 'heart' && !vector) {
-    geminiEngine.adjustBiometricPlaylist.mockImplementationOnce(async () => {
-      throw Object.assign(new Error('Request failed with status code 503'), { response: { status: 503 } });
-    });
-  }
-  if (fallback && branch === 'heart' && vector) {
-    process.env.GENERATION_AI_BUDGET_MS = '25';
-    const stalled = vectorDiscoveryFetch.getMockImplementation();
-    vectorDiscoveryFetch.mockImplementationOnce(async (...args) => {
-      await new Promise((r) => setTimeout(r, 250));
-      return stalled(...args);
-    });
-  }
+  // DEC-208 (2026-12-17): the heart-rate build is deleted, so the heart trigger builds through the same LLM call
+  // as the emotion branch, and a failing LLM forces its fallback too.
   const socket = makeSocket(user);
   await generateAndEmitPlaylist(socket, branch, makeState(branch));
   return socket.emit.mock.calls;
@@ -353,16 +335,11 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
       const user = await account(`${branch}-${vector}`);
       const emitted = await run(branch, { vector, user });
 
-      // The instruments were live on this branch. BE-221: the heart branch makes no LLM call at all,
-      // so there the live instrument is its absence.
-      if (branch === 'heart') {
-        expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalled();
-        expect(llmCall.chatJson).not.toHaveBeenCalled();
-        expect(http.some((h) => h.url === LLM_URL)).toBe(false);
-      } else {
-        expect(llmCall.chatJson).toHaveBeenCalled();
-        expect(http.some((h) => h.url === LLM_URL)).toBe(true);
-      }
+      // The instruments were live on this branch. DEC-208: every trigger, the heart one included, builds
+      // through the one LLM call, so the LLM instrument is live on both.
+      expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalled();
+      expect(llmCall.chatJson).toHaveBeenCalled();
+      expect(http.some((h) => h.url === LLM_URL)).toBe(true);
       if (vector) {
         expect(vectorDiscoveryFetch).toHaveBeenCalled();
         expect(spotify.__calls.some((c) => c.name === 'searchTrackUri' && c.args[1].title === 'Catalogue Find')).toBe(true);
@@ -382,8 +359,7 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
     });
   });
 
-  // BE-221: the heart branch makes no LLM call, so its forced fallback is a Spotify discovery
-  // failure (VECTOR_DISCOVERY=false) or a vector query that overruns the AI budget (=true, RA-8).
+  // DEC-208: the heart trigger calls the LLM now, so a failing LLM forces its fallback, with or without vector discovery.
   it.each([
     ['emotion', false],
     ['heart', false],
@@ -393,18 +369,8 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
     const emitted = await run(branch, { vector, fallback: true, user });
 
     expect(buildDeterministicFallback).toHaveBeenCalled();
-    if (branch === 'heart') {
-      if (vector) {
-        expect(vectorDiscoveryFetch).toHaveBeenCalled(); // the corpus was queried, and stalled past the budget
-        expect(spotify.markDiscoveryUnavailable).toHaveBeenCalled(); // the gen_budget path, not another error
-      } else {
-        expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalled(); // the generation core was tried, and failed
-        expect(spotify.__calls.some((c) => c.name === 'fetchVibeDiscovery')).toBe(false); // BE-231 RA-1: no discovery request
-      }
-      expect(http.some((h) => h.url === LLM_URL)).toBe(false); // and no LLM was ever asked
-    } else {
-      expect(http.some((h) => h.url === LLM_URL)).toBe(true); // the LLM was tried, and failed
-    }
+    expect(http.some((h) => h.url === LLM_URL)).toBe(true); // the LLM was tried, and failed
+    if (branch === 'heart') expect(spotify.__calls.some((c) => c.name === 'fetchVibeDiscovery')).toBe(false); // BE-231 RA-1
     expectNoYoutubeEgress();
     const ready = emitted.find(([e]) => e === 'playlist_ready');
     expect(ready).toBeTruthy();
@@ -413,9 +379,9 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
     await expectStoredProfileUntouched(user);
   });
 
-  // BE-231 RA-1: the request the heart branch used to send now leaves when the user opens a live
-  // session; it reads the profile through the same seam, so it carries nothing YouTube-derived.
-  it('opening a live session: the discovery-cache refresh sends no YouTube-derived string', async () => {
+  // DEC-208 / R-02 (2026-12-17): Live mode and its session-open refresh are deleted, so opening a live session
+  // sends nothing at all, which is the strongest form of "no YouTube-derived string leaves".
+  it('opening a live session: no refresh runs, and nothing leaves', async () => {
     const user = await account('session-open');
     const handlers = {};
     const socket = { id: `sock-open-${user._id}`, data: { user: { _id: user._id } }, emit: jest.fn(), on: (e, fn) => { handlers[e] = fn; } };
@@ -425,7 +391,8 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
     redis.getRedis.mockImplementation(() => redis.__fake);
     try {
       handlers.live_mode({ enabled: true });
-      await _debounceMap.get(socket.id).discoveryRefresh;
+      await require('../app/sockets/biometricHandler')._settleDiscoveryRefreshes();
+      expect(_debounceMap.has(socket.id)).toBe(false); // the door created no state
     } finally {
       redis.getRedis.mockImplementation(() => null);
     }
