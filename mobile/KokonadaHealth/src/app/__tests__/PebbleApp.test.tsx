@@ -14,8 +14,8 @@ import { PEBBLE_APP_ENABLED } from '../flags';
 import { PebbleApp } from '../PebbleApp';
 
 describe('PebbleApp', () => {
-  it('is off until the v3 server is deployed', () => {
-    expect(PEBBLE_APP_ENABLED).toBe(false);
+  it('is on in the tester build only (this branch is never merged; on main it stays off until the v3 server ships)', () => {
+    expect(PEBBLE_APP_ENABLED).toBe(true);
   });
 
   it('boots the v3 root over the given services: the splash, then onboarding', async () => {
@@ -34,5 +34,39 @@ describe('PebbleApp', () => {
   it('without a session it shows the fallback', async () => {
     const r = await render(<PebbleApp makeServices={() => null} fallback={<Text>v2</Text>} />);
     expect(texts(r.root)).toBe('v2');
+  });
+  it('rebuilds over the new services when the sign-in changes, without a restart, and closes the old ones', async () => {
+    const srv = new FakeServer();
+    let key: string | null = null;
+    const listeners = new Set<() => void>();
+    const source = { key: () => key, subscribe: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; } };
+    const move = async (k: string | null) => { key = k; await act(async () => { for (const l of [...listeners]) l(); }); };
+    const closed: string[] = [];
+    const made: string[] = [];
+    const makeServices = () => {
+      if (key === null) return null;
+      const mine = key;
+      made.push(mine);
+      return {
+        set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
+        moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'd'),
+        player: new FakePlayer(), close: () => { closed.push(mine); },
+      };
+    };
+    const r = await render(<PebbleApp makeServices={makeServices} fallback={<Text>v2</Text>} signedIn={source} />);
+    expect(texts(r.root)).toBe('v2');
+    await move('1:u');
+    expect(texts(r.root)).toContain('נושמים פעם אחת, ואז ממשיכים');
+    expect(made).toEqual(['1:u']);
+    await move('1:u');
+    expect(made).toEqual(['1:u']);
+    await move(null);
+    expect(texts(r.root)).toBe('v2');
+    expect(closed).toEqual(['1:u']);
+    await move('2:u');
+    expect(made).toEqual(['1:u', '2:u']);
+    expect(texts(r.root)).toContain('נושמים פעם אחת, ואז ממשיכים');
+    await act(async () => { r.unmount(); });
+    expect(closed).toEqual(['1:u', '2:u']);
   });
 });

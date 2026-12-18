@@ -363,8 +363,8 @@ describe('exporting the data', () => {
     await h.s().exportAll();
     expect(await h.s().saveExport()).toBe('ok');
     expect(await h.s().shareExport()).toBe('ok');
-    expect(h.device.exportSaved).toEqual(['export-1']);
-    expect(h.device.exportShared).toEqual(['export-1']);
+    expect(h.phone.exportSaved).toEqual(['export-1']);
+    expect(h.phone.exportShared).toEqual(['export-1']);
   });
 });
 

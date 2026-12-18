@@ -1,4 +1,4 @@
-// The account harness (a real store over the stateful fake account, device, outbox and app lock) with a mount that
+// The account harness (a real store over the stateful fake account, phone side doors, outbox and app lock) with a mount that
 // draws a screen and the account sheets over it, as the root does. Not a test file.
 import React from 'react';
 import { accountHarness } from '../../../../state/v3/__tests__/__fixtures__/accountHarness';
