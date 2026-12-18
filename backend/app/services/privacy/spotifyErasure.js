@@ -57,6 +57,8 @@ function spotifyUnlinkFields(now = new Date()) {
 // Best-effort: ending a set is not an erasure step, so its failure is one fixed line (no id, no message) and the
 // purge carries on.
 async function endPlayingSets(userId) {
+  // Only an account id (an ObjectId) can have a set; anything else has none to end.
+  if (!/^[0-9a-fA-F]{24}$/.test(String(userId))) return;
   try {
     // Lazy: the set engine loads the set's repositories and the ledger only when a set may be playing.
     const setEngine = require('../set/setEngine');

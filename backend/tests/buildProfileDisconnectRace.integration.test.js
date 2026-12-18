@@ -30,7 +30,8 @@ jest.mock('../app/sockets', () => ({ getIo: () => null }));
 jest.mock('../app/sockets/biometricHandler', () => ({ handleBiometricReading: jest.fn() }));
 jest.mock('../app/config/redis', () => {
   const keys = new Set();
-  return { getRedis: () => ({ scan: async () => ['0', []], del: async () => 0, __keys: keys }) };
+  // `get`: a disconnect first reads the user's set index (RA-1, #379); no set plays here.
+  return { getRedis: () => ({ scan: async () => ['0', []], del: async () => 0, get: async () => null, __keys: keys }) };
 });
 
 const { MongoMemoryServer } = require('mongodb-memory-server');

@@ -349,6 +349,8 @@ describe('parity: a confirmed revocation erases exactly what an in-app disconnec
 
     expect(disconnectCounts).toHaveLength(1);
     expect(revocationCounts).toEqual(disconnectCounts);
+    // RA-25 (#379 round 2): the set end that runs before the purge finds no set and fails nothing.
+    expect([...disconnectCounts, ...revocationCounts].filter((l) => l.includes('set end failed'))).toEqual([]);
     const FIELDS = ['musicProvider', 'spotifyToken', 'spotifyScopes', 'spotifySessionPlaylistId', 'spotifyErasurePendingAt', 'spotifyRevocationSuspectedAt'];
     const pick = (doc) => Object.fromEntries(FIELDS.map((f) => [f, doc[f]]));
     expect(pick(await userOf(viaRevocation.userId))).toEqual(pick(await userOf(viaDisconnect.userId)));
