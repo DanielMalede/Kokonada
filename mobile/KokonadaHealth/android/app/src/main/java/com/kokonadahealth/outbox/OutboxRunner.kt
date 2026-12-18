@@ -21,6 +21,13 @@ class OutboxRunner(
   private val nowMs: () -> Long,
   private val onSent: (id: String, kind: String, result: String) -> Unit,
 ) {
+  /** [run], where a failure of the store or the network layer is a retry (RA-7): nothing queued is lost by it. */
+  fun runOrRetry(accountId: String): RunResult = try {
+    run(accountId)
+  } catch (e: Exception) {
+    RunResult.RETRY
+  }
+
   fun run(accountId: String): RunResult {
     val token = store.token(accountId)
     if (token == null || expired(token.expiresAt)) {
@@ -52,7 +59,7 @@ class OutboxRunner(
   }
 
   private fun expired(iso: String): Boolean =
-    runCatching { Instant.parse(iso).toEpochMilli() <= nowMs() }.getOrDefault(false)
+    runCatching { Instant.parse(iso).toEpochMilli() <= nowMs() }.getOrDefault(true) // RA-12: unreadable = expired
 
   companion object {
     fun request(base: String, item: OutboxItem, token: String): HttpSpec {

@@ -81,7 +81,8 @@ class OutboxCryptoStoreTest {
     assertEquals(1, aside.size)
     assertTrue(aside.single().readBytes().contentEquals(original))
     assertEquals(listOf("new-withdrawal"), swapped.items("acc-A").map { it.id })
-    assertEquals(listOf("acc-A"), reported) // reported once, when found
+    // the queue is reported once, when found; the accounts index sealed under the old key is unreadable too (RA-11)
+    assertEquals(listOf("acc-A", OutboxStore.INDEX_UNREADABLE), reported)
   }
 
   @Test fun anAbsentQueue_isEmpty_notUnreadable() {
@@ -149,5 +150,30 @@ class OutboxCryptoStoreTest {
     val item = OutboxItem.momentDelete("9", "acc-A", "m-9", false, "2026-12-17T11:00:00.000Z", "dev-2")
     store.add(item)
     assertEquals(listOf(item), OutboxStore(dir, AesGcm { key }).items("acc-A"))
+  }
+
+  // RA-11: an accounts index that fails to decrypt maps no work key back to an account, so the worker would end
+  // the work as a success and strand the queue. It is reported (with a sentinel account: the index belongs to no
+  // account), and a key that is unknown while its queue file exists is a retry, never a silent success.
+  @Test fun anUnreadableAccountsIndex_isReportedWithTheSentinel_andItsQueueIsNotForgotten() {
+    store.add(withdraw("acc-A", "1"))
+    val k = store.keyOf("acc-A")
+    val newKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+    val reported = mutableListOf<String>()
+    val reopened = OutboxStore(dir, AesGcm { newKey }) { reported += it }
+    assertNull(reopened.accountForKey(k))
+    assertEquals(listOf(OutboxStore.INDEX_UNREADABLE), reported)
+    assertTrue(reopened.hasQueueFile(k))
+    assertEquals(OutboxWork.Target.Unresolved, OutboxWork.target(reopened, k))
+  }
+
+  @Test fun theWorkTarget_isTheAccount_orNothing_orUnresolvedWhenAQueueFileExists() {
+    store.add(withdraw("acc-A", "1"))
+    val k = store.keyOf("acc-A")
+    assertEquals(OutboxWork.Target.Account("acc-A"), OutboxWork.target(store, k))
+    assertEquals(OutboxWork.Target.Nothing, OutboxWork.target(store, "0000"))
+    assertEquals(OutboxWork.Target.Nothing, OutboxWork.target(store, null))
+    store.remove("acc-A", "1")
+    assertEquals(OutboxWork.Target.Nothing, OutboxWork.target(store, k)) // queue emptied: nothing left to send
   }
 }

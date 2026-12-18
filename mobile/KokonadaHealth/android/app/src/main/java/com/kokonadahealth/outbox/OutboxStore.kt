@@ -81,13 +81,20 @@ class OutboxStore(
   private fun setAccounts(set: Set<String>) = write(index, "accounts", JSONArray(set.toList()).toString())
 
   private fun accountsRaw(): Set<String> {
-    val raw = textOf(read(index, "accounts")) ?: return emptySet()
+    val read = read(index, "accounts")
+    // RA-11: the index failed to decrypt (moved aside by read): no work key maps back to an account any more.
+    // Report it with a sentinel, the index belonging to no account, so the app re-queues what it still needs.
+    if (read is Raw.Unreadable) onUnreadable(INDEX_UNREADABLE)
+    val raw = textOf(read) ?: return emptySet()
     val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptySet()
     return (0 until arr.length()).map { arr.getString(it) }.toSet()
   }
 
   /** The account whose [keyOf] is [key], among the accounts with a queue (the worker's input carries only the key). */
   fun accountForKey(key: String): String? = synchronized(lock) { accountsRaw().firstOrNull { keyOf(it) == key } }
+
+  /** True when the queue file for [key] exists, whether or not the index still names its account (RA-11). */
+  fun hasQueueFile(key: String): Boolean = synchronized(lock) { File(dir, "q-$key").isFile }
 
   /** The account's queue, or Unreadable when its file failed to decrypt (moved aside and reported, once). */
   fun queue(accountId: String): QueueRead = synchronized(lock) {
@@ -173,5 +180,10 @@ class OutboxStore(
     tFile(accountId).delete()
     if (signedIn() == accountId) signedInFile.delete()
     true
+  }
+
+  companion object {
+    /** The `accountId` of an outboxUnreadable event for the accounts index itself, which belongs to no account. */
+    const val INDEX_UNREADABLE = "*"
   }
 }

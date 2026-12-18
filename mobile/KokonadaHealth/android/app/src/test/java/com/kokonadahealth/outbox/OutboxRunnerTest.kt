@@ -104,4 +104,28 @@ class OutboxRunnerTest {
     assertEquals(listOf("Bearer erase-B"), server.requests.map { it.headers["authorization"] })
     assertEquals(listOf("w1"), store.items("acc-A").map { it.id })
   }
+
+  // RA-7: a store that throws (a Keystore hiccup, a full disk) is a retry, never a failed work that WorkManager
+  // would drop; the item is still queued after it.
+  @Test fun aThrowingStore_isRetry_andTheItemStaysQueued() {
+    store.setToken("acc-A", "erase-A", "2027-02-01T00:00:00.000Z")
+    store.add(withdraw)
+    var broken = false
+    val flaky = OutboxStore(dir, AesGcm { if (broken) throw IllegalStateException("keystore unavailable") else key })
+    val r = OutboxRunner(flaky, JdkHttp, { server.base }, now) { id, kind, result -> sent += Triple(id, kind, result) }
+    broken = true
+    assertEquals(RunResult.RETRY, r.runOrRetry("acc-A"))
+    broken = false
+    assertEquals(listOf("w1"), store.items("acc-A").map { it.id })
+    assertEquals(0, server.requests.size)
+  }
+
+  // RA-12: an expiry we cannot read is an expired token (the safe side): sign in again, never send with it.
+  @Test fun anUnparseableExpiry_isNeedsSignIn_withNothingSent() {
+    store.setToken("acc-A", "erase-A", "not-a-date")
+    store.add(withdraw)
+    assertEquals(RunResult.NEEDS_SIGN_IN, runner().run("acc-A"))
+    assertEquals(0, server.requests.size)
+    assertEquals(OutboxState.NEEDS_SIGN_IN, store.items("acc-A").single().state)
+  }
 }

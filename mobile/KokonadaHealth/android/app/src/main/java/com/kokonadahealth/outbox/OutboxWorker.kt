@@ -7,16 +7,25 @@ import com.kokonadahealth.background.NativeEvents
 
 /** Sends one account's queue in the background (N-02); the rules are OutboxRunner's. */
 class OutboxWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
-  override fun doWork(): Result {
+  override fun doWork(): Result = try {
     val store = Outbox.store(applicationContext)
-    val accountId = inputData.getString(OutboxWork.KEY)?.let { store.accountForKey(it) } ?: return Result.success()
-    val runner = OutboxRunner(store, JdkHttp, { Outbox.apiBase(applicationContext) }, System::currentTimeMillis) { id, kind, result ->
-      NativeEvents.emit("outboxSent", mapOf("id" to id, "kind" to kind, "result" to result))
+    when (val target = OutboxWork.target(store, inputData.getString(OutboxWork.KEY))) {
+      OutboxWork.Target.Nothing -> Result.success()
+      // RA-11: a queue with no known account (an unreadable index): retry, never a success that strands it.
+      OutboxWork.Target.Unresolved -> Result.retry()
+      is OutboxWork.Target.Account -> {
+        val runner = OutboxRunner(store, JdkHttp, { Outbox.apiBase(applicationContext) }, System::currentTimeMillis) { id, kind, result ->
+          NativeEvents.emit("outboxSent", mapOf("id" to id, "kind" to kind, "result" to result))
+        }
+        when (runner.runOrRetry(target.accountId)) {
+          RunResult.RETRY -> Result.retry()
+          RunResult.DONE, RunResult.NEEDS_SIGN_IN -> Result.success()
+        }
+      }
     }
-    return when (runner.run(accountId)) {
-      RunResult.RETRY -> Result.retry()
-      RunResult.DONE, RunResult.NEEDS_SIGN_IN -> Result.success()
-    }
+  } catch (e: Exception) {
+    // RA-7: an exception (the Keystore, the disk) is a retry; WorkManager would otherwise fail the work for good.
+    Result.retry()
   }
 
 }

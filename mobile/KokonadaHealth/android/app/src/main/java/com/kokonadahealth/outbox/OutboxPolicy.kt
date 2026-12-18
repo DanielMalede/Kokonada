@@ -41,6 +41,24 @@ object OutboxWork {
 
   data class Spec(val name: String, val input: Map<String, String>)
 
+  /** What a worker with [key] has to do (RA-11): an account's queue, nothing, or a queue it cannot attribute. */
+  sealed class Target {
+    data class Account(val accountId: String) : Target()
+    object Nothing : Target()
+    /** The key maps to no account but its queue file exists (an unreadable index): never a silent success. */
+    object Unresolved : Target()
+  }
+
+  fun target(store: OutboxStore, key: String?): Target {
+    if (key == null) return Target.Nothing
+    val account = store.accountForKey(key)
+    return when {
+      account != null -> Target.Account(account)
+      store.hasQueueFile(key) -> Target.Unresolved
+      else -> Target.Nothing
+    }
+  }
+
   fun spec(store: OutboxStore, accountId: String): Spec {
     val key = store.keyOf(accountId)
     return Spec(OutboxPolicy.workName(key), mapOf(KEY to key))
