@@ -90,6 +90,41 @@ export function quietBands(height: number): Array<{ from: number; to: number }> 
   return [{ from: height * topFraction[0], to: height * topFraction[1] }, { from: height * bottomFractionFrom, to: height }];
 }
 
+/** Where the text the bands protect ends, in the 390 by 844 frame: the title box ends 200 dp below the top edge, the footer box starts 224 dp above the bottom edge (y 620 of 844). */
+export const TEXT_TOP_END_DP = 200;
+export const TEXT_BOTTOM_START_DP = 224;
+
+export type QuietBand = { from: number; to: number; positions: number[]; alphas: number[] };
+
+/**
+ * The bands as they are drawn: each holds the full strength `qa` across its text box, from the screen edge to y 200 at the
+ * top and from y (height - 224) to the edge at the bottom, and ramps linearly to nothing by 30% and by 66% of the height. On a
+ * short screen the hold is cut short where the ramp would end first. Positions run 0..1 from `from` to `to`.
+ */
+export function quietBandStops(height: number, qa: number): QuietBand[] {
+  const [top, bottom] = quietBands(height);
+  const topHold = Math.min(TEXT_TOP_END_DP, top.to);
+  const bottomHold = Math.max(height - TEXT_BOTTOM_START_DP, bottom.from);
+  return [
+    { ...top, positions: [0, topHold / top.to, 1], alphas: [qa, qa, 0] },
+    { ...bottom, positions: [0, (bottomHold - bottom.from) / (bottom.to - bottom.from), 1], alphas: [0, qa, qa] },
+  ];
+}
+
+/** The strength the bands draw at y (the oracle for every contrast test, read from the same stops the canvas draws). */
+export function qaAt(y: number, height: number, qa: number): number {
+  for (const band of quietBandStops(height, qa)) {
+    if (y < band.from || y > band.to) continue;
+    const k = (y - band.from) / (band.to - band.from);
+    for (let i = 1; i < band.positions.length; i++) {
+      if (k <= band.positions[i]) {
+        const span = band.positions[i] - band.positions[i - 1];
+        return span === 0 ? band.alphas[i] : band.alphas[i - 1] + ((band.alphas[i] - band.alphas[i - 1]) * (k - band.positions[i - 1])) / span;
+      }
+    }
+  }
+  return 0;
+}
 
 /** The brightest the field is drawn before the layer's opacity (prototype:297: 0.62 at night, 0.5 by day). */
 export const FIELD_PEAK_ALPHA: Readonly<Record<Theme, number>> = { night: 0.62, day: 0.5 };
@@ -115,7 +150,7 @@ export function inkPixel(theme: Theme, col: readonly number[], alpha: number, qa
 /** Which palettes a band has to hold text over: every colour the ink can wear, or only the neutral palette (the entry screens and the legal ones). */
 export type QuietScope = 'mood' | 'entry';
 
-const paletteHexes = (theme: Theme, scope: QuietScope): string[] => (scope === 'entry' ? [neutralPalette(theme)] : everyPalette(theme)).flatMap((p) => [p.p, p.s, p.a]);
+export const paletteHexes = (theme: Theme, scope: QuietScope): string[] => (scope === 'entry' ? [neutralPalette(theme)] : everyPalette(theme)).flatMap((p) => [p.p, p.s, p.a]);
 
 /** The colour of the scope's palettes that leaves the faintest text the least contrast at the field's peak. */
 export function brightestInk(theme: Theme, scope: QuietScope = 'mood'): string {
@@ -128,6 +163,9 @@ export function brightestInk(theme: Theme, scope: QuietScope = 'mood'): string {
   }
   return pick;
 }
+
+/** The y values the title and footer boxes span in the base frame, sampled every 8 dp. */
+const TEXT_SAMPLES: number[] = [...Array.from({ length: 26 }, (_, i) => i * 8), ...Array.from({ length: 29 }, (_, i) => 620 + i * 8)].filter((y) => y <= 844);
 
 const quietCache: Partial<Record<string, number>> = {};
 
@@ -143,7 +181,9 @@ export function quietAlpha(theme: Theme, scope: QuietScope = 'mood'): number {
   if (cached !== undefined) return cached;
   const t = PEBBLE.themes[theme];
   const ink = unit(brightestInk(theme, scope));
-  const holds = (qa: number) => contrastOn(t.text[3], { hex: inkPixel(theme, ink, FIELD_PEAK_ALPHA[theme], qa) }) >= MIN_TEXT_CONTRAST;
+  // The least the drawn profile gives anywhere under the text: its hold, so the bisection follows the profile if it changes.
+  const underText = (qa: number) => Math.min(...TEXT_SAMPLES.map((y) => qaAt(y, PEBBLE.layout.baseScreen.heightDp, qa)));
+  const holds = (qa: number) => contrastOn(t.text[3], { hex: inkPixel(theme, ink, FIELD_PEAK_ALPHA[theme], underText(qa)) }) >= MIN_TEXT_CONTRAST;
   let result = scope === 'entry' ? 0 : QUIET_FLOOR[theme];
   if (!holds(result)) {
     let lo = result;

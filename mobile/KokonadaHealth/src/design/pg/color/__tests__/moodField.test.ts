@@ -152,3 +152,69 @@ describe('T-09 never red, over every mix the surface can show (the numeric-hue m
     expect(reds({ p: SW.DEEP_RED, s: SW.CLEAR_BLUE, a: SW.CLEAR_TEAL })).toEqual([SW.DEEP_RED]);
   });
 });
+
+// keepOutOfRed is a rail (the designer accepted it, OPEN-9): it gives chroma up inside the red band, so where it starts to act
+// a palette can change by more in one frame than the mix alone would move it. The largest one-frame step over every transition
+// the surface can play is recorded here as a number, in OKLab distance across the three slots at 16 ms frames, so a change to
+// the clamp or the time constants that makes a step visibly jumpier is a red test.
+describe('the largest one-frame step of a palette transition (the clamp as a rail)', () => {
+  const dist = (a: string, b: string) => {
+    const x = srgbToOklab(srgb01({ hex: a }));
+    const y = srgbToOklab(srgb01({ hex: b }));
+    return Math.hypot(x.L - y.L, x.a - y.a, x.b - y.b);
+  };
+  const stepOf = (a: Palette, b: Palette) => Math.max(dist(a.p, b.p), dist(a.s, b.s), dist(a.a, b.a));
+
+  // The same transition without the clamp: the plain sRGB mix, so the clamp's own contribution to a step can be read off.
+  const rawPalette = (st: MoodState, body: Parameters<typeof paletteOfState>[1], theme: 'night' | 'day'): Palette => {
+    const neutral = neutralPalette(theme);
+    if (st.mk <= 0) return neutral;
+    const mood = moodPalette(st.v, st.a, st.rec, theme);
+    const bp = body === null ? mood : bodyPalette(body, theme);
+    return { p: mixSrgbHex(neutral.p, mixSrgbHex(mood.p, bp.p, st.bk), st.mk), s: mixSrgbHex(neutral.s, mixSrgbHex(mood.s, bp.s, st.bk), st.mk), a: mixSrgbHex(neutral.a, mixSrgbHex(mood.a, bp.a, st.bk), st.mk) };
+  };
+
+  function largestStep(paletteOf: (st: MoodState, body: Parameters<typeof paletteOfState>[1], theme: 'night' | 'day') => Palette): { step: number; where: string } {
+    let step = 0;
+    let where = '';
+    const consider = (theme: 'night' | 'day', from: MoodState, to: MoodTarget, body: Parameters<typeof paletteOfState>[1], label: string) => {
+      let st = from;
+      let prev = paletteOf(st, body, theme);
+      for (let t = 0; t < 6000; t += 16) {
+        st = stepMood(st, to, 16);
+        const next = paletteOf(st, body, theme);
+        const d = stepOf(prev, next);
+        if (d > step) { step = d; where = `${theme} ${label} at ${t} ms`; }
+        prev = next;
+      }
+    };
+    for (const theme of THEMES) {
+      for (const anchor of MOOD_ANCHORS) {
+        const goal = target({ v: anchor.valence, a: anchor.arousal, rec: 0.85 });
+        consider(theme, { v: 0, a: 0, rec: 0.85, bk: 0, mk: 0 }, goal, null, `neutral to ${anchor.id}`);
+        for (const w of BODY_WORDS) consider(theme, { v: anchor.valence, a: anchor.arousal, rec: 0.85, bk: 1, mk: 1 }, { ...goal, body: w, bodySource: false }, w, `${w} to ${anchor.id}`);
+      }
+    }
+    return { step, where };
+  }
+
+  // MEASURED 2026-12-18 at 16 ms frames over every anchor and body word, both themes: the largest step is 0.0828 OKLab
+  // (night, body "slowed" to joy, 1168 ms in), against 0.0180 for the plain sRGB mix of the same transitions. The clamp is what
+  // makes the difference: where a mix first enters the red band it gives up chroma at once, a one-frame change of about four
+  // just-noticeable differences. The designer accepted the rail (OPEN-9 stays on the contract's list); the numbers are recorded
+  // so a change to the clamp or to the time constants cannot make a step jumpier unseen.
+  const MEASURED_LARGEST_STEP = 0.0828;
+  const MEASURED_PLAIN_STEP = 0.018;
+  let measured!: { clamped: { step: number; where: string }; plain: { step: number; where: string } };
+  beforeAll(() => { measured = { clamped: largestStep(paletteOfState), plain: largestStep(rawPalette) }; }, 120_000);
+  const to4 = (x: number) => Math.round(x * 1e4) / 1e4;
+
+  it('the largest one-frame step over the sweep is 0.0828 OKLab, and no larger', () => {
+    expect({ where: measured.clamped.where, step: to4(measured.clamped.step) }).toEqual({ where: 'night slowed to joy at 1168 ms', step: MEASURED_LARGEST_STEP });
+  });
+
+  it('the plain sRGB mix of the same transitions steps by 0.018 at most: the rail adds the rest', () => {
+    expect(to4(measured.plain.step)).toBe(MEASURED_PLAIN_STEP);
+    expect(measured.plain.step).toBeLessThan(measured.clamped.step);
+  });
+});

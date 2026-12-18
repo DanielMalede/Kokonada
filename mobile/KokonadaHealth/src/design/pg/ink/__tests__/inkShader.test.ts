@@ -14,8 +14,10 @@ describe('the field speed', () => {
     expect(inkSpeed({ energy: 0.5, saver: false, frozen: false })).toBeCloseTo(1.05, 10);
   });
 
-  it('is 0.45 of that in battery saver, and nothing when frozen (reduced motion)', () => {
-    expect(inkSpeed({ energy: 1, saver: true, frozen: false })).toBeCloseTo(1.3 * 0.45, 10);
+  // The contract's lowPowerFallback: in battery saver the field is one static frame, so its speed is 0, whatever the tap.
+  it('is nothing in battery saver (one static frame) and nothing when frozen (reduced motion)', () => {
+    expect(inkSpeed({ energy: 1, saver: true, frozen: false })).toBe(0);
+    expect(inkSpeed({ energy: 0, saver: true, frozen: false })).toBe(0);
     expect(inkSpeed({ energy: 1, saver: true, frozen: true })).toBe(0);
     expect(inkSpeed({ energy: 1, saver: false, frozen: true })).toBe(0);
   });

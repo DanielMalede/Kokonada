@@ -46,6 +46,13 @@ export function Sheet({ visible, onClose, title, actionBar, busy = false, legal 
   const window = useWindowDimensions();
   const y = useRef(new Animated.Value(window.height)).current;
   const drag = useRef(new Animated.Value(0)).current;
+  // Where the two stand now, kept by listeners (an Animated.Value cannot be read synchronously): a fall folds the drag into y.
+  const where = useRef({ y: window.height, drag: 0 });
+  useEffect(() => {
+    const a = y.addListener(({ value }) => { where.current.y = value; });
+    const b = drag.addListener(({ value }) => { where.current.drag = value; });
+    return () => { y.removeListener(a); drag.removeListener(b); };
+  }, [y, drag]);
   const [mounted, setMounted] = useState(visible);
 
   useEffect(() => {
@@ -55,6 +62,9 @@ export function Sheet({ visible, onClose, title, actionBar, busy = false, legal 
       y.setValue(window.height);
       Animated.timing(y, { toValue: 0, duration: motion.sheet.riseMs, useNativeDriver: true }).start();
     } else if (mounted) {
+      // The finger may have left the sheet pulled down: fall from there, not from the top (y plus the drag, then the drag is spent).
+      y.setValue(where.current.y + where.current.drag);
+      drag.setValue(0);
       if (motion.sheet.fallMs === 0) { setMounted(false); return; }
       Animated.timing(y, { toValue: window.height, duration: motion.sheet.fallMs, useNativeDriver: true }).start(({ finished }) => { if (finished) setMounted(false); });
     }

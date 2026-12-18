@@ -3,12 +3,17 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, I18nManager, useColorScheme, useWindowDimensions } from 'react-native';
 import { SystemInsetsContext } from '../../v2/insets/systemInsets';
-/** An OS setting behind an interface: the value now, and every change. */
-export type PowerSaveSource = { read(): Promise<boolean>; subscribe(onChange: (value: boolean) => void): () => void };
 import { neutralPalette, type Palette, type Theme } from '../color/mood';
 import { motionPlan, type MotionPlan } from '../motion/motion';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { shouldStack } from '../type/typeScale';
+
+/**
+ * An OS setting behind an interface: the value now, and every change. The same shape as `PowerSaveSource` in
+ * `src/design/v2/motion/ports.ts`, held here and not imported because T-25 (`__tests__/residue.test.ts`) keeps every file of
+ * this layer, and everything it imports, out of `design/v2/motion`; `PGProvider.test.tsx` proves the two are assignable both ways.
+ */
+export type PowerSaveSource = { read(): Promise<boolean>; subscribe(onChange: (value: boolean) => void): () => void };
 
 export type Direction = 'rtl' | 'ltr';
 
@@ -31,7 +36,7 @@ export type PGEnv = {
   readonly small: boolean;
   /** Glass may blur: false in low-power mode or when blur is turned off (T-20). */
   readonly blur: boolean;
-  /** The OS battery saver is on: the glass does not blur and the ink moves at 0.45 speed. */
+  /** The OS battery saver is on: the glass does not blur and the ink is one static frame. */
   readonly lowPower: boolean;
   /** The window's system insets in dp (status bar, navigation bar, cutout), zero where no adapter measures them. */
   readonly insets: Insets;

@@ -114,16 +114,16 @@ export function inkUniforms({ width, height, cx, cy, r, tt, dark, palette }: Ink
 
 const BASE_SPEED = 0.8;
 const ENERGY_SPEED = 0.5;
-const SAVER_FACTOR = 0.45;
 
 /**
- * How fast the field turns (prototype:398): 0.8 plus half the energy of the user's own tap, 0.45 of that in battery saver,
- * nothing when the field is frozen. The only inputs are the tap and the two switches: a heart rate never speeds the ink.
+ * How fast the field turns (prototype:398): 0.8 plus half the energy of the user's own tap. Nothing when the field is frozen
+ * (reduced motion) and nothing in battery saver, where the contract's lowPowerFallback is a static image of the same colour,
+ * redrawn only when the mood changes. The only inputs are the tap and the two switches: a heart rate never speeds the ink.
  */
 export function inkSpeed({ energy, saver, frozen }: { energy: number; saver: boolean; frozen: boolean }): number {
-  if (frozen) return 0;
+  if (frozen || saver) return 0;
   const e = Math.min(1, Math.max(0, energy));
-  return (BASE_SPEED + ENERGY_SPEED * e) * (saver ? SAVER_FACTOR : 1);
+  return BASE_SPEED + ENERGY_SPEED * e;
 }
 
 /** The energy a tap at arousal `a` (-1..1) means: 0..1 (prototype:245). */

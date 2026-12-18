@@ -79,6 +79,7 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/design/pg/ink/inkModel.ts', name: 'inkAlphaCap', row: 'UI-700' },
   { file: 'src/design/pg/ink/inkModel.ts', name: 'inkBlobs', row: 'UI-700' },
   { file: 'src/design/pg/ink/inkModel.ts', name: 'inkPixel', row: 'UI-700' },
+  { file: 'src/design/pg/ink/inkModel.ts', name: 'qaAt', row: 'UI-700' },
   { file: 'src/design/pg/ink/inkModel.ts', name: 'quietAlpha', row: 'UI-700' },
   { file: 'src/design/pg/ink/inkModel.ts', name: 'quietBands', row: 'UI-700' },
   { file: 'src/design/pg/ink/inkPhase.ts', name: 'advanceInkPhase', row: 'UI-700' },

@@ -6,7 +6,8 @@ import { PEBBLE } from '../../tokens/pebble.generated';
 import { neutralPalette } from '../../color/mood';
 import { mount } from '../../__tests__/__fixtures__/render';
 import { SystemInsetsContext } from '../../../v2/insets/systemInsets';
-import { PGProvider, createPowerSaveSignal, usePG, type PGEnv } from '../PGProvider';
+import type { PowerSaveSource as MotionPowerSaveSource } from '../../../v2/motion/ports';
+import { PGProvider, createPowerSaveSignal, usePG, type PGEnv, type PowerSaveSource } from '../PGProvider';
 
 function Probe({ onEnv }: { onEnv: (env: PGEnv) => void }) {
   onEnv(usePG());
@@ -125,5 +126,16 @@ describe('B8 safe-area insets', () => {
   });
   it('a prop wins', () => {
     expect(read({ insets: { top: 1, bottom: 2, start: 3, end: 4 } }).insets).toEqual({ top: 1, bottom: 2, start: 3, end: 4 });
+  });
+});
+
+// The layer holds its own PowerSaveSource (T-25 keeps it out of design/v2/motion). It must stay the same shape as the motion
+// ports' one, so a native adapter written for either serves both: assignable each way, checked by the compiler.
+describe('PowerSaveSource is the motion ports\' shape', () => {
+  it('is assignable both ways', () => {
+    const mine: PowerSaveSource = createPowerSaveSignal().source;
+    const theirs: MotionPowerSaveSource = mine;
+    const back: PowerSaveSource = theirs;
+    expect(back).toBe(mine);
   });
 });

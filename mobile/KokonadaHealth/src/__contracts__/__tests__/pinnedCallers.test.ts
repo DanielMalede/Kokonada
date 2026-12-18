@@ -35,8 +35,8 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // Outbox.setSignedIn and forgetAccount under MB-383, while the integration dropped summarizeSleep (deleted by track 5)
 // and Strap.associations (bleHeartRate calls it now); 462: own:bp-t2-screens-state listed the v3 app's 51 uncalled pins
 // under MB-410, lab-only until the cutover mounts PebbleApp; lane A's device layer listed its 4 adapters under MB-416 (its
-// src/native calls are already listed under MB-401); lane B listed its 18 account screens, ports and helpers under MB-416); 485: round 3 of #381 listed Outbox.takeUnreadable under MB-428 until the app calls it, RA-17); 491: the integration listed track 6's six uncalled account exports under MB-436).
-const DEAD_LIST_CEILING = 491;
+// src/native calls are already listed under MB-401); lane B listed its 18 account screens, ports and helpers under MB-416); 485: round 3 of #381 listed Outbox.takeUnreadable under MB-428 until the app calls it, RA-17); 491: the integration listed track 6's six uncalled account exports under MB-436); 492: round 3 of #377 listed qaAt under UI-700).
+const DEAD_LIST_CEILING = 492;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;

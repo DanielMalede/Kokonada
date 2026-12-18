@@ -71,6 +71,21 @@ describe('T-18 drag to close', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     create.mockRestore();
   });
+  it('closing after a drag falls from where the finger left it: the pull is carried into the fall, no snap back first', () => {
+    const create = jest.spyOn(PanResponder, 'create');
+    const m = mount(sheet());
+    const config = create.mock.calls[create.mock.calls.length - 1][0] as { onPanResponderMove: (e: unknown, g: { dy: number }) => void };
+    const shown = () => {
+      const dock = m.root.findAll((n) => typeof n.type === 'string' && (flat(n.props.style).transform as Array<{ translateY?: number }> | undefined)?.[0]?.translateY !== undefined)[0];
+      return (flat(dock.props.style).transform as Array<{ translateY: number }>)[0].translateY;
+    };
+    const resting = shown();
+    act(() => config.onPanResponderMove({}, { dy: 150 }));
+    rerender(m, sheet({ visible: false }));
+    // the host's style is read when the fall starts: where the sheet rested plus the 150dp the finger pulled it
+    expect(shown()).toBeCloseTo(resting + 150, 5);
+    create.mockRestore();
+  });
   it('the scrim closes it too', () => {
     const onClose = jest.fn();
     const { root } = mount(sheet({ onClose }));

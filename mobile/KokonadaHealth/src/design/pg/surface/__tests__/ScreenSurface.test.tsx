@@ -3,7 +3,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { act } from 'react-test-renderer';
-import { GlassPanel, useGlassScroll } from '../../glass/GlassPanel';
+import { GlassPanel, GlassSinkContext, useGlassScroll, type GlassSink } from '../../glass/GlassPanel';
 import { BODY_WORDS, MOOD_ANCHORS, moodPalette, neutralPalette, type Palette } from '../../color/mood';
 import { initialMoodState, paletteOfState } from '../../color/moodField';
 import type { Ticker } from '../../ink/useInkClock';
@@ -129,12 +129,12 @@ describe('T-15 the canvas is told when to freeze', () => {
     const live = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: false });
     expect(live.root.findByType(InkCanvas).props.frozen).toBe(false);
   });
-  it('battery saver slows the field to 0.45 and turns blur off: it does not freeze it', () => {
+  it('battery saver makes the field one static frame (speed 0, blobs frozen) and turns blur off, per the contract lowPowerFallback', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { lowPower: true });
     const canvas = root.findByType(InkCanvas).props;
-    expect(canvas.frozen).toBe(false);
+    expect(canvas.frozen).toBe(true);
     expect(canvas.blur).toBe(false);
-    expect(canvas.field.speed).toBeCloseTo(1.05 * 0.45, 10);
+    expect(canvas.field.speed).toBe(0);
   });
   it('the field holds still under reduced motion: speed 0, no breath', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: true });
@@ -154,8 +154,8 @@ describe('the ink field is the shader, driven by the user\'s own tap', () => {
     expect(speedOf(tap(-1))).toBeCloseTo(0.8, 10);
   });
 
-  it('is slowed by battery saver on top of that', () => {
-    expect(speedOf(tap(1), { lowPower: true })).toBeCloseTo(1.3 * 0.45, 10);
+  it('is still in battery saver, whatever the tap', () => {
+    expect(speedOf(tap(1), { lowPower: true })).toBe(0);
   });
 
   it('is the layer opacity of the screen: its own scale, the colour it wears, the day boost', () => {
@@ -379,5 +379,67 @@ describe('B12 always neutral, and neutral on request', () => {
     const m = mount(<ScreenSurface screen="session" mood={MOODY} ticker={f.ticker} overlays={<Sheet visible title="t" onClose={() => undefined}><View /></Sheet>}><View /></ScreenSurface>);
     f.advance(4000);
     expect(pal(m.root)).toEqual(moodPalette(0.75, 0.25, 1, 'night'));
+  });
+});
+
+describe('the tiles write the surface once a frame (5a)', () => {
+  const rectOf = (y: number) => ({ x: 20, y, width: 200, height: 60, radius: 20, usage: 'tiles' as const });
+  function Grab({ out }: { out: { sink?: GlassSink } }) {
+    out.sink = React.useContext(GlassSinkContext) ?? undefined;
+    return <View />;
+  }
+  const setup = () => {
+    const queued: Array<() => void> = [];
+    const frame = { request: (cb: () => void) => { queued.push(cb); return queued.length; }, cancel: jest.fn() };
+    const out: { sink?: GlassSink } = {};
+    const { root } = mount(<ScreenSurface screen="session" frame={frame}><Grab out={out} /></ScreenSurface>, { blur: true });
+    return { queued, out, root, glass: () => root.findByType(InkCanvas).props.glass as unknown[] };
+  };
+
+  it('five tiles reporting in five native callbacks cost one write, on the next frame', () => {
+    const { queued, out, glass } = setup();
+    for (let i = 0; i < 5; i++) act(() => { out.sink!.set(`t${i}`, rectOf(100 + i * 70)); });
+    expect(glass()).toHaveLength(0);
+    expect(queued).toHaveLength(1);
+    act(() => queued.shift()!());
+    expect(glass()).toHaveLength(5);
+    expect(queued).toHaveLength(0);
+  });
+
+  it('a removal rides the same frame as the sets around it', () => {
+    const { queued, out, glass } = setup();
+    act(() => { out.sink!.set('a', rectOf(100)); out.sink!.set('b', rectOf(200)); });
+    act(() => queued.shift()!());
+    act(() => { out.sink!.remove('a'); out.sink!.set('b', rectOf(150)); });
+    expect(queued).toHaveLength(1);
+    act(() => queued.shift()!());
+    expect(glass()).toEqual([expect.objectContaining({ id: 'b', y: 150 })]);
+  });
+
+  it('a frame in which nothing moved writes nothing', () => {
+    const { queued, out, root } = setup();
+    act(() => { out.sink!.set('a', rectOf(100)); });
+    act(() => queued.shift()!());
+    const before = root.findByType(InkCanvas).props.glass;
+    act(() => { out.sink!.set('a', rectOf(100)); });
+    act(() => queued.shift()!());
+    expect(root.findByType(InkCanvas).props.glass).toBe(before);
+  });
+
+  it('tells the tile whether the surface took it: a background-sized panel and an overlay are refused', () => {
+    const { out } = setup();
+    expect(out.sink!.set('a', rectOf(100))).toBe(true);
+    expect(out.sink!.set('b', { ...rectOf(0), x: 0, width: 5000, height: 5000 })).toBe(false);
+    expect(out.sink!.set('c', { ...rectOf(100), usage: 'sheets' })).toBe(false);
+  });
+
+  it('cancels a write still waiting for its frame when the surface unmounts', () => {
+    const queued: Array<() => void> = [];
+    const frame = { request: (cb: () => void) => { queued.push(cb); return 7; }, cancel: jest.fn() };
+    const out: { sink?: GlassSink } = {};
+    const m = mount(<ScreenSurface screen="session" frame={frame}><Grab out={out} /></ScreenSurface>, { blur: true });
+    act(() => { out.sink!.set('a', rectOf(100)); });
+    act(() => m.tree.unmount());
+    expect(frame.cancel).toHaveBeenCalledWith(7);
   });
 });
