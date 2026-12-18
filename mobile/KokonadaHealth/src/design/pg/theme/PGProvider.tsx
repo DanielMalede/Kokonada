@@ -3,11 +3,17 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { AccessibilityInfo, I18nManager, useColorScheme, useWindowDimensions } from 'react-native';
 import { SystemInsetsContext } from '../../v2/insets/systemInsets';
-import type { PowerSaveSource } from '../../v2/motion/ports';
 import { neutralPalette, type Palette, type Theme } from '../color/mood';
 import { motionPlan, type MotionPlan } from '../motion/motion';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { shouldStack } from '../type/typeScale';
+
+/**
+ * An OS setting behind an interface: the value now, and every change. The same shape as `PowerSaveSource` in
+ * `src/design/v2/motion/ports.ts`, held here and not imported because T-25 (`__tests__/residue.test.ts`) keeps every file of
+ * this layer, and everything it imports, out of `design/v2/motion`; `PGProvider.test.tsx` proves the two are assignable both ways.
+ */
+export type PowerSaveSource = { read(): Promise<boolean>; subscribe(onChange: (value: boolean) => void): () => void };
 
 export type Direction = 'rtl' | 'ltr';
 
