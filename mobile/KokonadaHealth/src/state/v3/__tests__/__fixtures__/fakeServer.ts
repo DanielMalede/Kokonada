@@ -4,7 +4,7 @@
 // at most 2 per set, first answer wins, an answer after a withdrawal refused — so a client that breaks a rule
 // fails here, not on a device. Not a test file (under __fixtures__).
 import type {
-  ClientAcksV3, ClientToServerV3, Learned, MomentDetail, MomentSummary, NextPlan, PlanSnapshot,
+  ClientAcksV3, ClientToServerV3, Learned, MomentDetail, MomentSummary, NextPlan, PlanSnapshot, PulseStateV3,
   ServerToClientV3, StyleKey, Tap,
 } from '../../../../net/wire';
 import type { AckSocket } from '../../../../net/setClient';
@@ -12,7 +12,7 @@ import type { HttpPort, HttpResult } from '../../../../app/ports/http';
 
 type Listener = (payload: any) => void;
 
-export type FakeOptions = { failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | null; fitAskDrawn?: boolean; hrOffers?: boolean };
+export type FakeOptions = { failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | null; fitAskDrawn?: boolean; hrOffers?: boolean };
 
 const STEER_STEP = 0.08;
 const STEER_MAX_CUM = 0.24;
@@ -33,6 +33,9 @@ export class FakeServer {
   erasurePending = false;
   /** H-08 fails with a 500. */
   failDelete = false;
+  /** H-26: the body block and the resting heart rate; `failPulse` answers a 500. */
+  pulse: PulseStateV3 = { body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null };
+  failPulse = false;
   opts: FakeOptions;
   log: Array<{ event: string; payload: any }> = [];
   private startAcks = new Map<number, ClientAcksV3['set_start']>();
@@ -246,6 +249,7 @@ export class FakeServer {
       this.nextPlan = { planVersion: this.nextPlan.planVersion + 1, persistent: body.persistent, oneShot: body.oneShot };
       return ok(this.nextPlan);
     }
+    if (method === 'GET' && path === '/api/pulse/state') return this.failPulse ? fail(500, 'INTERNAL') : ok(this.pulse);
     if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
     if (method === 'GET' && path.startsWith('/api/moments?')) {
       const items: MomentSummary[] = this.moments.map(({ trail: _t, tracks: _k, tracksExpired: _e, learnRows: _l, plan, ...m }) => ({

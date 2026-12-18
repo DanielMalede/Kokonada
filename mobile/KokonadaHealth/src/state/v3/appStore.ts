@@ -4,18 +4,20 @@
 // Prototype: the S object and A.* actions (docs/build-plan/prototype.html); digest/state.md, actions.md.
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
-  BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, NextPlan, PutAnswersBody, Reason,
+  PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, NextPlan, PutAnswersBody, Reason,
   SetEndReasonPhone, Tap,
 } from '../../net/wire';
 import type { SetClient, PlanApi, SetSourceWire } from '../../net/setClient';
 import type { OfferClient } from '../../net/offerClient';
 import type { MomentsApi } from '../../net/momentsApi';
 import type { LearnedApi } from '../../net/learnedApi';
+import type { PulseClient } from './pulseClient';
 import type { PlayerPort, PlayerState } from '../../app/ports/player';
 import { newId } from '../../app/ids';
 import { PAUSE_END_MIN } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';
+import { defaultPrefs, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyStatus } from './deviceServices';
 import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { applyConsumed, endAgainChoice } from './planDraft';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
@@ -28,16 +30,27 @@ export type AppServices = {
   learned: LearnedApi;
   consent: ConsentClient;
   player: PlayerPort;
+  /** Spotify's link, Health Connect, the strap, notifications and settings; absent in a build with none of them. */
+  device?: DeviceServices;
+  /** The Body screen's read (H-26). */
+  pulse?: PulseClient;
   /** The existing grant flow (src/health/consentApi.ts, H-23, owner (c)); resolves to the new grantId or null. */
   grantConsent?: () => Promise<string | null>;
   now?: () => Date;
 };
 
 export type Screen =
-  | 'splash' | 'onb' | 'session' | 'genesis' | 'playing' | 'archive' | 'you' | 'learned' | 'consent' | 'about';
+  | 'splash' | 'onb' | 'session' | 'genesis' | 'playing' | 'archive' | 'you' | 'learned' | 'consent' | 'about'
+  | 'connect' | 'receipt' | 'music' | 'body' | 'hcentry' | 'notif';
+/** What the notification question was asked for: the screen-off offers, or one of the notification switches. */
+export type NtfAfter = 'none' | 'bg' | 'remind' | 'req' | 'ready';
 export type Sheet =
   | { kind: 'moment'; momentId: string }
-  | { kind: 'pick' } | { kind: 'context' } | { kind: 'setplan' } | { kind: 'why' } | { kind: 'upnext' };
+  | { kind: 'pick' } | { kind: 'context' } | { kind: 'setplan' } | { kind: 'why' } | { kind: 'upnext' }
+  | { kind: 'spotify' } | { kind: 'nopremium' } | { kind: 'spnotlisted' } | { kind: 'spreconn' } | { kind: 'spotoff' }
+  | { kind: 'trackfull' } | { kind: 'pmoment'; clientId: string }
+  | { kind: 'blepick' } | { kind: 'bleloc' } | { kind: 'hcdisc' } | { kind: 'os' }
+  | { kind: 'ntfask'; after: NtfAfter } | { kind: 'ntfsys'; after: NtfAfter } | { kind: 'bgintro' };
 export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: number };
 export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null };
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };
@@ -45,6 +58,27 @@ export type EditResult = 'ok' | 'conflict' | 'error';
 export type WithdrawResult = 'done' | 'pending' | 'erasure_pending';
 export type GrantResult = 'ok' | 'offline' | 'error';
 export type DeleteResult = 'done' | 'queued' | 'failed';
+export type SpotifyFlow = 'idle' | 'waiting' | 'denied' | 'no_answer';
+export type DeviceView = {
+  loaded: boolean;
+  spotify: SpotifyStatus | 'unknown';
+  /** Disconnected less than 5 days ago: connecting again deletes what is left first. */
+  spotifyRecent: boolean;
+  spotifyFlow: SpotifyFlow;
+  hcAvailability: HcAvailability | 'unknown';
+  hcGrant: HcGrant | 'unknown';
+  /** The person did not allow it in the Health Connect sheet (in this session). */
+  hcDenied: boolean;
+  /** Times that sheet was answered "no": after two, Android shows nothing more. */
+  hcDenials: number;
+  /** Access was removed in the phone's settings after it was given. */
+  hcLost: boolean;
+  strap: { name: string | null; state: 'idle' | 'searching' | 'notFound' };
+  notif: { enabled: boolean; channelBlocked: boolean; denied: boolean };
+  prefs: Prefs;
+};
+export type PulseView = { state: 'idle' | 'loading' | 'ready' | 'error'; data: PulseStateV3 | null };
+export type ReceiptView = { momentId: string | null; back: 'playing' | 'archive'; state: 'idle' | 'loading' | 'ready' | 'gone' | 'error' };
 export type LearnedView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; facets: LearnedFacet[]; resetAt: string | null };
 
 export type AppState = {
@@ -76,6 +110,12 @@ export type AppState = {
   /** A withdrawn grant the server has not confirmed yet: readings stopped on the phone already (DEC-214). */
   withdrawPending: string | null;
   learned: LearnedView;
+  device: DeviceView;
+  pulse: PulseView;
+  receipt: ReceiptView;
+  /** Where the consent screen came from, and what to do once it is given (Health Connect or the strap). */
+  consentFrom: Screen | null;
+  consentIntent: 'hc' | 'strap' | null;
 
   boot(): Promise<void>;
   go(screen: Screen): void;
@@ -128,7 +168,35 @@ export type AppState = {
   forgetFacet(facetKey: string): Promise<void>;
   resetLearned(): Promise<void>;
   deleteMoment(momentId: string, opts?: { forget?: boolean }): Promise<DeleteResult>;
+  loadDevice(): Promise<void>;
+  spotifyOpen(): void;
+  spotifyGo(): Promise<void>;
+  spotifyCancel(): void;
+  spotifyNoMusic(): void;
+  spotifyReconnect(): void;
+  spotifyDisconnect(): Promise<SpotifyDisconnectOutcome>;
+  spotifyOpenApp(uri?: string): Promise<void>;
+  hcLink(): Promise<void>;
+  hcAnswer(decision?: Decision): Promise<void>;
+  hcDisconnect(): Promise<void>;
+  strapLink(): Promise<void>;
+  strapPicked(decision?: 'pick' | 'cancel'): Promise<void>;
+  strapLocationOk(): Promise<void>;
+  strapForget(): Promise<void>;
+  ntfAsk(after: NtfAfter): void;
+  ntfGo(): Promise<void>;
+  ntfAnswer(decision?: Decision): Promise<void>;
+  ntfNo(): void;
+  notifToggle(kind: 'remind' | 'req' | 'ready'): Promise<void>;
+  setPrefs(patch: Partial<Prefs>): Promise<void>;
+  bgToggle(): Promise<void>;
+  bgYes(): Promise<void>;
+  bgNo(): Promise<void>;
+  refreshPulse(): Promise<void>;
+  openReceipt(momentId: string, back: 'playing' | 'archive'): Promise<void>;
+  deletePending(clientId: string): void;
 };
+export type SpotifyDisconnectOutcome = 'done' | 'queued' | 'failed';
 
 export type AppStore = StoreApi<AppState>;
 
@@ -138,7 +206,18 @@ const BUILD_FAILURE: Record<string, BuildFailure> = {
   PLAN_VERSION_CONFLICT: 'plan_conflict',
 };
 /** Where "חזרה" leads from each screen (the prototype's back:* targets). */
-const PARENT: Partial<Record<Screen, Screen>> = { learned: 'you', consent: 'you', about: 'you', you: 'session', archive: 'session', playing: 'session' };
+const PARENT: Partial<Record<Screen, Screen>> = {
+  learned: 'you', consent: 'you', about: 'you', you: 'session', archive: 'session', playing: 'session',
+  connect: 'session', music: 'you', notif: 'you', body: 'session', receipt: 'archive',
+};
+const initialDevice = (): DeviceView => ({
+  loaded: false, spotify: 'unknown', spotifyRecent: false, spotifyFlow: 'idle', hcAvailability: 'unknown', hcGrant: 'unknown',
+  hcDenied: false, hcDenials: 0, hcLost: false, strap: { name: null, state: 'idle' }, notif: { enabled: false, channelBlocked: false, denied: false },
+  prefs: defaultPrefs(),
+});
+const safe = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback);
+/** The room Android gives the Health Connect sheet: it is not shown a third time. */
+const HC_SHEET_LIMIT = 2;
 
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
 
@@ -149,6 +228,8 @@ export function createAppStore(svc: AppServices): AppStore {
   /** S-04: a pause longer than PAUSE_END_MIN ends the set (pause_timeout). */
   let pauseTimer: ReturnType<typeof setTimeout> | null = null;
   const clearPause = () => { if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; } };
+  /** The wait for Spotify's answer the person is in; leaving it makes a late answer stale. */
+  let spotifyWait = 0;
 
   const store = createStore<AppState>()((setS, get) => {
     const dispatch = (e: SetEvent) => setS((s) => ({ set: setReducer(s.set, e) }));
@@ -162,6 +243,15 @@ export function createAppStore(svc: AppServices): AppStore {
       setS({ afterMode: false, taps: s.boardTaps ?? [], boardTaps: null });
     };
 
+    /** A refused build; no Premium goes back to the board with its sheet, the points kept (prototype A.well). */
+    const buildFailed = (reqId: number, failure: BuildFailure) => {
+      dispatch({ type: 'build_failed', reqId, failure });
+      if (failure === 'not_premium' && get().set.phase === 'failed') {
+        dispatch({ type: 'reset' });
+        setS({ screen: 'session', sheet: { kind: 'nopremium' } });
+      }
+    };
+
     const startBuild = async (source: SetSourceWire) => {
       const s = get();
       const reqId = svc.set.newReqId();
@@ -171,7 +261,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const taps = source.kind === 'next' ? s.taps : [];
       const { ack } = await svc.set.start({ reqId, source, planVersion: s.nextPlan?.planVersion ?? 0, taps, contextKey: s.contextKey, lang: s.lang });
       if (ack.ok) return;
-      dispatch({ type: 'build_failed', reqId, failure: failureOf(ack.code) });
+      buildFailed(reqId, failureOf(ack.code));
       // The draft moved under us: re-read it, so the next try sends the current version (S-01).
       if (ack.code === 'PLAN_VERSION_CONFLICT') await reloadPlan();
     };
@@ -222,7 +312,7 @@ export function createAppStore(svc: AppServices): AppStore {
     svc.player.subscribe(onPlayer);
     svc.set.subscribe({
       building: (e) => dispatch({ type: 'build_progress', reqId: e.reqId, code: e.code ?? '' }),
-      error: (e) => dispatch({ type: 'build_failed', reqId: e.reqId, failure: failureOf(e.reason) }),
+      error: (e) => buildFailed(e.reqId, failureOf(e.reason)),
       ready: (e) => {
         dispatch({ type: 'ready', reqId: e.reqId, setId: e.setId, plan: e.plan });
         const st = get().set;
@@ -239,8 +329,51 @@ export function createAppStore(svc: AppServices): AppStore {
       offerWithdrawn: (e) => dispatch({ type: 'offer_withdrawn', offerId: e.offerId, reason: e.reason }),
       offerAnswered: (e) => dispatch({ type: 'offer_answered', offerId: e.offerId, accept: e.accept }),
       bodyState: (e) => setS({ bodyState: get().grantId ? e.bodyState : null }),
-      consentWithdrawn: () => { dispatch({ type: 'consent_withdrawn' }); setS({ grantId: null, bodyState: null }); },
+      consentWithdrawn: () => { dispatch({ type: 'consent_withdrawn' }); setS({ grantId: null, bodyState: null, pulse: { state: 'idle', data: null } }); },
     });
+
+    const setDevice = (patch: Partial<DeviceView>) => setS((st) => ({ device: { ...st.device, ...patch } }));
+    const afterOf = (): NtfAfter => {
+      const sh = get().sheet;
+      return sh && (sh.kind === 'ntfask' || sh.kind === 'ntfsys') ? sh.after : 'none';
+    };
+
+    /** Health Connect: only after the consent. The system sheet is Android's (native) or the prototype's illustration. */
+    const startHc = async () => {
+      const d = svc.device;
+      if (!d) return;
+      const av = await safe(d.healthConnect.availability(), 'unsupported' as HcAvailability);
+      setDevice({ hcAvailability: av });
+      // Not installed or too old: Health Connect's page in the store; there is nothing to ask yet.
+      if (av === 'notInstalled' || av === 'needsUpdate') { await d.healthConnect.openSettings(); return; }
+      if (av !== 'available') return;
+      // Android shows its sheet at most twice; after that only Health Connect's own settings can grant it.
+      if (get().device.hcDenials >= HC_SHEET_LIMIT) { await d.healthConnect.openSettings(); return; }
+      if (d.systemDialogs === 'illustrated') { setS({ sheet: { kind: 'os' } }); return; }
+      await get().hcAnswer(undefined);
+    };
+
+    const searchStrap = async () => {
+      const d = svc.device;
+      if (!d) return;
+      if (d.systemDialogs === 'illustrated') { setS({ sheet: { kind: 'blepick' } }); return; }
+      await get().strapPicked('pick');
+    };
+
+    const startStrap = async () => {
+      const d = svc.device;
+      if (!d) return;
+      // Android 8 to 11: a strap search needs the location permission, asked in our words first.
+      if (await safe(d.strap.needsLocation(), false)) { setS({ sheet: { kind: 'bleloc' } }); return; }
+      await searchStrap();
+    };
+
+    const needsConsentFirst = (intent: 'hc' | 'strap'): boolean => {
+      const st = get();
+      if (st.withdrawPending) { toast('connect.afterWd'); return true; }
+      if (!st.grantId) { setS({ consentFrom: st.screen, consentIntent: intent, screen: 'consent', sheet: null }); return true; }
+      return false;
+    };
 
     return {
       ready: false,
@@ -270,6 +403,11 @@ export function createAppStore(svc: AppServices): AppStore {
       pendingDeletes: [],
       withdrawPending: null,
       learned: { state: 'idle', facets: [], resetAt: null },
+      device: initialDevice(),
+      pulse: { state: 'idle', data: null },
+      receipt: { momentId: null, back: 'playing', state: 'idle' },
+      consentFrom: null,
+      consentIntent: null,
 
       async boot() {
         const [plan, features, consent] = await Promise.all([svc.plan.get(), svc.offers.features(), svc.consent.status()]);
@@ -280,11 +418,14 @@ export function createAppStore(svc: AppServices): AppStore {
           serverDown: !plan.ok,
           ready: true,
         });
+        void get().loadDevice();
       },
 
       go(screen) {
         if (screen !== 'session') cancelAfter();
         setS({ screen, sheet: null });
+        if (screen === 'connect' || screen === 'music' || screen === 'notif') void get().loadDevice();
+        if (screen === 'body') { void get().loadDevice(); void get().refreshPulse(); }
       },
 
       back() {
@@ -298,6 +439,8 @@ export function createAppStore(svc: AppServices): AppStore {
         }
         if (s.screen === 'genesis') { get().backToBoard(); return; }
         cancelAfter();
+        if (s.screen === 'receipt') { setS({ screen: s.receipt.back }); return; }
+        if (s.screen === 'consent' && s.consentFrom) { setS({ screen: s.consentFrom, consentFrom: null, consentIntent: null }); return; }
         setS({ screen: PARENT[s.screen] ?? 'session' });
       },
 
@@ -327,6 +470,9 @@ export function createAppStore(svc: AppServices): AppStore {
 
       async makeSet() {
         if (!get().canBuild()) return;
+        // Spotify is known to be off: ask for the link instead of building a set that cannot play (prototype A.well).
+        const sp = get().device.spotify;
+        if (sp === 'not_connected' || sp === 'revoked' || sp === 'expired') { get().spotifyOpen(); return; }
         setS({ sheet: null, screen: 'genesis' });
         await startBuild({ kind: 'next' });
       },
@@ -547,6 +693,12 @@ export function createAppStore(svc: AppServices): AppStore {
         const g = svc.grantConsent ? await svc.grantConsent() : null;
         if (!g) { toast('consent.notSaved'); return 'error'; }
         setS({ grantId: g });
+        // The consent was asked for by Health Connect or the strap: go back to where it started and go on.
+        const { consentIntent: intent, consentFrom: from } = get();
+        if (intent) {
+          setS({ consentIntent: null, consentFrom: null, screen: from ?? 'connect' });
+          await (intent === 'hc' ? startHc() : startStrap());
+        }
         return 'ok';
       },
 
@@ -554,7 +706,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const g = get().grantId ?? get().withdrawPending;
         // Readings stop on the phone at once, whatever the network says (prototype A.wdnext, PURGEHR).
         dispatch({ type: 'consent_withdrawn' });
-        setS({ grantId: null, bodyState: null, withdrawPending: g });
+        setS({ grantId: null, bodyState: null, withdrawPending: g, pulse: { state: 'idle', data: null } });
         if (!g) return 'done';
         if (!reachable()) { toast('wd.offlineDone'); return 'pending'; }
         const r = await svc.consent.withdraw(g);
@@ -619,6 +771,246 @@ export function createAppStore(svc: AppServices): AppStore {
         await finish();
         toast(forget ? 'mdel.doneForgot' : 'mdel.done');
         return 'done';
+      },
+
+      async loadDevice() {
+        const d = svc.device;
+        if (!d) return;
+        const prev = get().device;
+        const [sp, av, g, strap, ntf, prefs] = await Promise.all([
+          safe(d.spotify.status(), { status: 'not_connected' as SpotifyStatus, recentlyDisconnected: false }),
+          safe(d.healthConnect.availability(), 'unsupported' as HcAvailability),
+          safe(d.healthConnect.granted(), 'none' as HcGrant),
+          safe(d.strap.current(), null),
+          safe(d.notifications.state(), { enabled: false, channelBlocked: false }),
+          safe(d.prefs.load(), prev.prefs),
+        ]);
+        const hadAccess = prev.hcGrant === 'all' || prev.hcGrant === 'partial';
+        setS((st) => ({
+          device: {
+            ...st.device, loaded: true, spotify: sp.status, spotifyRecent: sp.recentlyDisconnected, hcAvailability: av, hcGrant: g,
+            hcLost: g === 'none' ? (st.device.hcLost || hadAccess) : false,
+            strap: { ...st.device.strap, name: strap?.name ?? null },
+            notif: { ...st.device.notif, enabled: ntf.enabled, channelBlocked: ntf.channelBlocked },
+            prefs,
+          },
+        }));
+      },
+
+      spotifyOpen() {
+        const d = get().device;
+        setDevice({ spotifyFlow: 'idle' });
+        setS({ sheet: d.spotifyRecent && d.spotify !== 'connected' ? { kind: 'spreconn' } : { kind: 'spotify' } });
+      },
+
+      spotifyReconnect() {
+        setDevice({ spotifyFlow: 'idle' });
+        setS({ sheet: { kind: 'spotify' } });
+      },
+
+      async spotifyGo() {
+        const d = svc.device;
+        if (!d) return;
+        if (!reachable()) return; // the sheet says there is no connection; nothing is sent
+        spotifyWait += 1;
+        const mine = spotifyWait;
+        setDevice({ spotifyFlow: 'waiting' });
+        const r = await safe(d.spotify.connect(), 'error' as const);
+        if (mine !== spotifyWait) return; // the person left the wait; a late answer is dropped
+        if (r === 'connected') {
+          setDevice({ spotify: 'connected', spotifyRecent: false, spotifyFlow: 'idle' });
+          setS({ sheet: null });
+          toast('spotify.ok');
+        } else if (r === 'not_listed') {
+          setDevice({ spotifyFlow: 'idle' });
+          setS({ sheet: { kind: 'spnotlisted' } });
+        } else if (r === 'no_premium') {
+          setDevice({ spotifyFlow: 'idle' });
+          setS({ sheet: { kind: 'nopremium' } });
+        } else if (r === 'no_answer') setDevice({ spotifyFlow: 'no_answer' });
+        else if (r === 'offline') setDevice({ spotifyFlow: 'idle' });
+        else setDevice({ spotifyFlow: 'denied' });
+      },
+
+      spotifyCancel() {
+        spotifyWait += 1;
+        svc.device?.spotify.cancel();
+        setDevice({ spotifyFlow: 'idle' });
+        setS({ sheet: null });
+        toast('spotify.cancelled');
+      },
+
+      spotifyNoMusic() {
+        spotifyWait += 1;
+        setDevice({ spotifyFlow: 'idle' });
+        setS({ sheet: null });
+      },
+
+      async spotifyDisconnect() {
+        const d = svc.device;
+        if (!d) return 'failed';
+        const r = await safe(d.spotify.disconnect(), 'failed' as const);
+        if (r === 'failed') { toast('spoff.failed'); return r; }
+        // The music stops now and a set playing from it ends (prototype A.spotoff).
+        const st = get().set;
+        clearPause();
+        if ((st.phase === 'playing' || st.phase === 'ready') && st.setId) await svc.set.end(st.setId, 'user_stopped');
+        await svc.player.stop();
+        dispatch({ type: 'reset' });
+        setDevice({ spotify: 'not_connected', spotifyRecent: true, spotifyFlow: 'idle' });
+        setS({ sheet: null });
+        toast(r === 'queued' ? 'spoff.queued' : 'spoff.done');
+        return r;
+      },
+
+      async spotifyOpenApp(uri) { await svc.device?.spotify.open(uri); },
+
+      async hcLink() {
+        if (needsConsentFirst('hc')) return;
+        await startHc();
+      },
+
+      async hcAnswer(decision) {
+        const d = svc.device;
+        if (!d) return;
+        setS({ sheet: null });
+        const g = await safe(d.healthConnect.request(decision), 'none' as HcGrant);
+        if (g === 'none') setDevice({ hcGrant: 'none', hcDenied: true, hcDenials: get().device.hcDenials + 1 });
+        else {
+          setDevice({ hcGrant: g, hcDenied: false, hcDenials: 0, hcLost: false });
+          if (g === 'all') toast('connect.hc.ok');
+        }
+      },
+
+      async hcDisconnect() {
+        const d = svc.device;
+        if (!d) return;
+        const ok = await safe(d.healthConnect.disconnect(), false);
+        if (!ok) return;
+        setDevice({ hcGrant: 'none', hcLost: false, hcDenied: false, hcDenials: 0 });
+        setS({ sheet: null });
+        toast('hcd.done');
+      },
+
+      async strapLink() {
+        if (needsConsentFirst('strap')) return;
+        await startStrap();
+      },
+
+      async strapPicked(decision = 'pick') {
+        const d = svc.device;
+        if (!d) return;
+        setS({ sheet: null });
+        setDevice({ strap: { ...get().device.strap, state: 'searching' } });
+        const r = await safe(d.strap.associate(decision), 'cancelled' as const);
+        if (typeof r === 'object') {
+          setDevice({ strap: { name: r.name, state: 'idle' } });
+          toast('connect.strap.toast');
+        } else setDevice({ strap: { name: get().device.strap.name, state: r === 'unsupported' ? 'idle' : 'notFound' } });
+      },
+
+      async strapLocationOk() {
+        const d = svc.device;
+        if (!d) return;
+        const ok = await safe(d.strap.requestLocation(), false);
+        setS({ sheet: null });
+        if (ok) await searchStrap();
+      },
+
+      async strapForget() {
+        const d = svc.device;
+        if (!d) return;
+        await safe(d.strap.forget(), undefined);
+        setDevice({ strap: { name: null, state: 'idle' } });
+        toast('connect.strap.off');
+      },
+
+      ntfAsk(after) { setS({ sheet: { kind: 'ntfask', after } }); },
+
+      async ntfGo() {
+        const after = afterOf();
+        if (svc.device?.systemDialogs === 'illustrated') { setS({ sheet: { kind: 'ntfsys', after } }); return; }
+        await get().ntfAnswer(undefined);
+      },
+
+      async ntfAnswer(decision) {
+        const d = svc.device;
+        if (!d) return;
+        const after = afterOf();
+        const granted = await safe(d.notifications.request(decision), false);
+        const st = await safe(d.notifications.state(), { enabled: granted, channelBlocked: false });
+        setDevice({ notif: { enabled: st.enabled, channelBlocked: st.channelBlocked, denied: !granted } });
+        setS({ sheet: null });
+        if (!granted) { toast('notif.denied'); return; }
+        if (after === 'bg') { toast('bgi.toastYes'); return; }
+        const key = after === 'remind' ? 'reminder' : after === 'req' ? 'notifyRequestDone' : after === 'ready' ? 'notifySetReady' : null;
+        if (key) await get().setPrefs({ [key]: true } as Partial<Prefs>);
+        if (after === 'remind') toast('notif.reminderOn');
+      },
+
+      ntfNo() {
+        const after = afterOf();
+        setS({ sheet: null });
+        if (after === 'bg') toast('bgi.toastYes');
+      },
+
+      async notifToggle(kind) {
+        const key = kind === 'remind' ? 'reminder' : kind === 'req' ? 'notifyRequestDone' : 'notifySetReady';
+        const { prefs, notif } = get().device;
+        if (prefs[key]) { await get().setPrefs({ [key]: false } as Partial<Prefs>); return; }
+        if (!notif.enabled) { get().ntfAsk(kind); return; }
+        if (notif.channelBlocked) { toast('notif.offInSettings'); return; }
+        await get().setPrefs({ [key]: true } as Partial<Prefs>);
+        if (kind === 'remind') toast('notif.reminderOn');
+      },
+
+      async setPrefs(patch) {
+        const next = { ...get().device.prefs, ...patch };
+        setDevice({ prefs: next });
+        await safe(svc.device?.prefs.save(next) ?? Promise.resolve(), undefined);
+      },
+
+      async bgToggle() {
+        if (get().device.prefs.bgOffers) { await get().setPrefs({ bgOffers: false }); return; }
+        setS({ sheet: { kind: 'bgintro' } });
+      },
+
+      async bgYes() {
+        await get().setPrefs({ bgOffers: true });
+        if (get().device.notif.enabled) { setS({ sheet: null }); toast('bgi.toastYes'); return; }
+        setS({ sheet: { kind: 'ntfask', after: 'bg' } });
+      },
+
+      async bgNo() {
+        await get().setPrefs({ bgOffers: false });
+        setS({ sheet: null });
+        toast('bgi.toastNo');
+      },
+
+      async refreshPulse() {
+        const api = svc.pulse;
+        if (!api) return;
+        // The consent is the gate: with no current grant nothing is asked of the server and nothing is kept.
+        if (!get().grantId) { setS({ pulse: { state: 'idle', data: null } }); return; }
+        setS((st) => ({ pulse: { ...st.pulse, state: 'loading' } }));
+        const r = await api.state();
+        if (!get().grantId) { setS({ pulse: { state: 'idle', data: null } }); return; }
+        if (r.ok) setS({ pulse: { state: 'ready', data: r.data } });
+        else setS((st) => ({ pulse: { ...st.pulse, state: 'error' } }));
+      },
+
+      async openReceipt(momentId, back) {
+        cancelAfter();
+        setS({ screen: 'receipt', sheet: null, momentDetail: null, receipt: { momentId, back, state: 'loading' } });
+        const r = await svc.moments.get(momentId);
+        if (get().receipt.momentId !== momentId) return;
+        if (r.ok) setS({ momentDetail: r.data, receipt: { momentId, back, state: 'ready' } });
+        else setS({ receipt: { momentId, back, state: r.status === 404 || r.code === 'NOT_FOUND' ? 'gone' : 'error' } });
+      },
+
+      deletePending(clientId) {
+        setS((st) => ({ pendingMoments: st.pendingMoments.filter((m) => m.clientId !== clientId), sheet: null }));
+        toast('pm.done');
       },
     };
   });
