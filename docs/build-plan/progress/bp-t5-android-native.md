@@ -91,6 +91,9 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   - RA-21 (S3): `shadow.nativeLifecycleWiring.test.ts` pins the service wiring.
   - RA-22 (S3): the app lock reports a removal seen on the pause too (`observeDeviceLock`).
   - RA-23 (S3): the timers stop late in deep sleep, never early: MB-430.
+- Verification (2026-12-18, round 3): Kotlin unit tests 144/144 in 19 suites (a mutation that stops `OutboxStore` keeping its reports
+  fails 5); the new `shadow.nativeLifecycleWiring` guard was red on RA-19 (2 cases) and RA-17 before the fixes; the 20 seam
+  pins of QA-116 stay red until the integration branch lists them (RA-5).
 - Verification (2026-12-18): Kotlin unit tests 111/111 in 18 suites (a mutation of each fix fails 9 of them);
   `npx jest src/native seams.native` 46/46; `tsc` 38 (unchanged).
 - Verification (2026-12-17, after the compliance fixes): Kotlin unit tests 94/94 in 16 suites (a mutation of the
