@@ -112,6 +112,18 @@ describe('H-51 · POST /api/auth/google', () => {
     expect(await User.countDocuments()).toBe(0);
   });
 
+  it('RA-15: a returning Google user is known by the subject: a payload with no email_verified still signs in (200), and is not marked verified by it', async () => {
+    googleSays({});
+    const first = await google();
+    expect(first.status).toBe(200);
+    await User.updateOne({ ssoProvider: 'google' }, { $set: { emailVerified: false } });
+    googleSays({ email_verified: undefined });
+    const again = await google();
+    expect(again.status).toBe(200);
+    expect(again.body.user.id).toBe(first.body.user.id);
+    expect((await User.findOne({ ssoProvider: 'google' }).lean()).emailVerified).toBe(false);
+  });
+
   it('an email with a verified password account: 409 EMAIL_HAS_PASSWORD_ACCOUNT, no second account', async () => {
     await passwordAccount({ verified: true });
     googleSays({});

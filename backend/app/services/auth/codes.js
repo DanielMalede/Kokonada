@@ -77,11 +77,44 @@ async function recent(emailHashValue, purpose, now, spanMs = windowMs(purpose)) 
 
 const secondsUntil = (when, now) => Math.max(1, Math.ceil((when.getTime() - now.getTime()) / 1000));
 
+// RA-8: a send takes its place in the (emailHash, purpose) chain with ONE insert that the unique index on
+// (emailHash, purpose, gen) lets only one parallel caller win. The limits are read first and judged against the
+// chain as it stood: a caller whose read was stale, or who lost the place, reads again and is judged on what the winner
+// wrote, so N parallel sends make one code and the cooldown and the caps hold. After MAX_PLACE_TRIES lost places the
+// answer is the cooldown.
+const MAX_PLACE_TRIES = 6;
+const isDuplicateKey = (e) => Boolean(e) && (e.code === 11000 || e.code === 11001);
+
 // → { issued: true, code } or { issued: false, reason: 'COOLDOWN' | 'SENDS_LIMITED', retryAfterSec }.
 // The previous open code stays valid whenever no new code is made.
 async function issue({ emailHash: eh, purpose, action = null, userId = null, now = new Date() }) {
   assertPurpose(purpose);
-  const rows = await recent(eh, purpose, now);
+  await AuthCode.init(); // the chain's unique index is built before the first send takes a place
+  for (let attempt = 0; attempt < MAX_PLACE_TRIES; attempt += 1) {
+    // The top of the chain FIRST, then the window: a place after `top` is only won while nothing took it, so every
+    // row up to `top` was committed before the window was read, and the limits are judged on all of them.
+    const top = await AuthCode.findOne({ emailHash: eh, purpose, gen: { $type: 'number' } }).sort({ gen: -1 }).select('gen').lean();
+    const rows = await recent(eh, purpose, now);
+    const refusal = refusalFor(rows, purpose, now);
+    if (refusal) return refusal;
+    const code = randomCode();
+    const _id = new mongoose.Types.ObjectId();
+    try {
+      await AuthCode.create({
+        _id, emailHash: eh, purpose, action: purpose === 'step_up' ? action : null, userId,
+        codeHash: hashFor(_id, code), attempts: 0, createdAt: now,
+        expiresAt: new Date(now.getTime() + P.CODE_TTL_S * 1000), gen: (top?.gen || 0) + 1,
+      });
+      return { issued: true, code };
+    } catch (e) {
+      if (!isDuplicateKey(e)) throw e;
+    }
+  }
+  return { issued: false, reason: 'COOLDOWN', retryAfterSec: P.CODE_RESEND_COOLDOWN_S };
+}
+
+// The cooldown and the caps (P-25) against the rows of the window → a refusal, or null.
+function refusalFor(rows, purpose, now) {
   const latest = rows[0];
   if (latest && !latest.consumedAt && !latest.cancelledAt) {
     const since = now.getTime() - new Date(latest.createdAt).getTime();
@@ -99,14 +132,7 @@ async function issue({ emailHash: eh, purpose, action = null, userId = null, now
     const oldest = rows[rows.length - 1];
     return { issued: false, reason: 'SENDS_LIMITED', retryAfterSec: secondsUntil(new Date(new Date(oldest.createdAt).getTime() + DAY_MS), now) };
   }
-  const code = randomCode();
-  const _id = new mongoose.Types.ObjectId();
-  await AuthCode.create({
-    _id, emailHash: eh, purpose, action: purpose === 'step_up' ? action : null, userId,
-    codeHash: hashFor(_id, code), attempts: 0, createdAt: now,
-    expiresAt: new Date(now.getTime() + P.CODE_TTL_S * 1000),
-  });
-  return { issued: true, code };
+  return null;
 }
 
 const fail = (code, extra = {}) => ({ ok: false, code, ...extra });

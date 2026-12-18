@@ -205,6 +205,34 @@ describe('H-39…H-41 · change email with a 7-day undo', () => {
     expect(res.status).toBe(202);
     expect(box.sent).toEqual([expect.objectContaining({ kind: 'account_exists', to: NEW })]);
   });
+
+  // RA-11: the "already has an account" mail goes to a stranger's mailbox, so it is counted through the same P-25
+  // limits as the code a free address gets: the 30 s cooldown and the five sends an hour. Both answers stay alike.
+  it('RA-11: six rapid requests to a taken address send one mail (the cooldown), all answered 202', async () => {
+    await account(NEW);
+    const here = await account(OLD);
+    box.sent.length = 0;
+    for (let i = 0; i < 6; i += 1) {
+      const res = await request(app).post('/api/auth/email/change/request').set(bearer(here.token)).send({ currentPassword: PW, newEmail: NEW });
+      expect(res.status).toBe(202);
+    }
+    expect(box.sent.filter((m) => m.kind === 'account_exists')).toHaveLength(1);
+  });
+
+  it('RA-11: with five sends in the last hour already, a taken address gets no mail and the answer is 429 SENDS_LIMITED, as for a free one', async () => {
+    await account(NEW);
+    const here = await account(OLD);
+    box.sent.length = 0;
+    const codes = require('../app/services/auth/codes');
+    const now = Date.now();
+    for (let i = 0; i < 5; i += 1) {
+      await codes.issue({ emailHash: codes.emailHash(NEW), purpose: 'email_change', now: new Date(now - (50 - i * 5) * 60 * 1000 + 1000) });
+    }
+    const res = await request(app).post('/api/auth/email/change/request').set(bearer(here.token)).send({ currentPassword: PW, newEmail: NEW });
+    expect(res.status).toBe(429);
+    expect(res.body.code).toBe('SENDS_LIMITED');
+    expect(box.sent).toHaveLength(0);
+  });
 });
 
 describe('H-42 · not me, on an email account', () => {

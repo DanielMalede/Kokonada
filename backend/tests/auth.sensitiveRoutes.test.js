@@ -326,7 +326,8 @@ describe('SEC-382-10 · a revoked device\'s erase token is refused', () => {
     await phone({ known: true });
     const here = await phone({ known: true });
     const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' });
-    const eraseToken = res.body.eraseToken || here.eraseToken;
+    expect(res.body.eraseToken).toEqual(expect.any(String)); // RA-14: the answer carries the token itself, never the fallback
+    const eraseToken = res.body.eraseToken;
     expect((await request(h25).post('/api/consent/withdraw').set(bearer(eraseToken)).send({})).status).toBe(202);
   });
 });

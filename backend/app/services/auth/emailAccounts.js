@@ -91,7 +91,13 @@ async function signup({ email: raw, password, lang } = {}) {
 
   // SEC-382-1: the positive marker of a signup that is not verified yet, on both documents.
   const signupPendingAt = new Date();
-  const user = await User.create({ ssoProvider: 'password', ssoId: email, email, emailVerified: false, signupPendingAt });
+  let user;
+  try {
+    user = await User.create({ ssoProvider: 'password', ssoId: email, email, emailVerified: false, signupPendingAt });
+  } catch (e) {
+    if (e && e.code === 11000) return out(202, {}); // RA-16: a concurrent signup of the same email won
+    throw e;
+  }
   try {
     await Identity.create({ userId: user._id, provider: 'password', providerUserId: email, email, passwordHash, emailVerified: false, signupPendingAt });
   } catch (e) {

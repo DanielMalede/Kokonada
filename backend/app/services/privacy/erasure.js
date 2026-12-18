@@ -136,7 +136,9 @@ async function eraseUserChildData(userId, { emailHash } = {}) {
     NextPlan.deleteMany({ userId }),
     Device.deleteMany({ userId }),
     EmailChange.deleteMany({ userId }),
-    AuthCode.deleteMany(typeof emailHash === 'string' && emailHash ? { $or: [{ userId }, { emailHash }] } : { userId }),
+    AuthCode.deleteMany({ userId }),
+    // RA-3: the address filter is its own call, so the lockstep parsers of this list see every model above.
+    ...(typeof emailHash === 'string' && emailHash ? [AuthCode.deleteMany({ emailHash })] : []),
   ]);
   // Art.9 consent history is fully erased with the account (audit H-9, decision 3: no
   // anonymized retention ledger). Its lockstep with userDataExport.js's COLLECTIONS and

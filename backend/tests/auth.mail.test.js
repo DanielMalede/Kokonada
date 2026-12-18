@@ -8,7 +8,7 @@ process.env.NODE_ENV = 'test';
 
 const mail = require('../app/services/mail');
 
-afterEach(() => mail.resetTransportForTests());
+afterEach(() => { mail.resetTransportForTests(); });
 
 describe('mail interface', () => {
   it('the default transport is the no-op: nothing is delivered and isDeliverable() is false', async () => {
@@ -53,6 +53,31 @@ describe('mail interface', () => {
     const printed = spies.flatMap((s) => s.mock.calls.flat().map(String)).join('\n');
     expect(printed).not.toContain('a@example.test');
     spies.forEach((s) => s.mockRestore());
+  });
+
+  it('RA-19: a transport that never answers is cut at the deadline: { sent: false }, with no address or error text printed', async () => {
+    const spies = ['log', 'info', 'warn', 'error'].map((m) => jest.spyOn(console, m).mockImplementation(() => {}));
+    mail.setDeadlineForTests(50);
+    try {
+      mail.setTransportForTests({ deliverable: true, deliver() { return new Promise(() => {}); } });
+      const started = Date.now();
+      const out = await mail.send('code', { to: 'a@example.test', vars: { purpose: 'signup', code: '123456' } });
+      expect(out).toEqual({ sent: false });
+      expect(Date.now() - started).toBeLessThan(2000);
+      const printed = spies.flatMap((s) => s.mock.calls.flat().map(String)).join('\n');
+      expect(printed).toContain('outcome=timeout');
+      expect(printed).not.toMatch(/a@example\.test|123456/);
+    } finally {
+      mail.resetTransportForTests();
+      spies.forEach((s) => s.mockRestore());
+    }
+  });
+
+  it('RA-19: a transport that answers inside the deadline is untouched by it', async () => {
+    mail.setDeadlineForTests(500);
+    const box = mail.createMemoryTransport();
+    mail.setTransportForTests(box);
+    expect(await mail.send('password_changed', { to: 'a@example.test', vars: {} })).toEqual({ sent: true });
   });
 
   it('lists exactly the account mails the contracts name', () => {

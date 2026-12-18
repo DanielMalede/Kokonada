@@ -149,6 +149,13 @@ describe('H-30 · signup', () => {
     const res = await request(app).post('/api/auth/signup').send({ email: 'not-an-email', password: PW, lang: 'he' });
     expect(res.body).toEqual({ code: 'INVALID_EMAIL' });
   });
+
+  it('RA-16: two signups of one address at once both answer 202 {}, and one pending account exists', async () => {
+    const both = await Promise.all([1, 2].map(() => request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' })));
+    expect(both.map((r) => [r.status, r.body])).toEqual([[202, {}], [202, {}]]);
+    expect(await User.countDocuments({ email: EMAIL })).toBe(1);
+    expect(await Identity.countDocuments({ provider: 'password', providerUserId: EMAIL })).toBe(1);
+  });
 });
 
 describe('H-31 · verify', () => {

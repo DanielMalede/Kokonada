@@ -28,6 +28,11 @@ const MomentRow         = require('../../models/MomentRow');
 const MomentTracks      = require('../../models/MomentTracks');
 const LearningRow       = require('../../models/LearningRow');
 const NextPlan          = require('../../models/NextPlan');
+// Track 6 (RA-1): the account's phones, its email-change history and its one-time codes.
+const Device            = require('../../models/Device');
+const EmailChange       = require('../../models/EmailChange');
+const AuthCode          = require('../../models/AuthCode');
+const { emailHash: emailHashOf } = require('../auth/codes');
 const User              = require('../../models/User');
 const { logBiometricAccess } = require('../../utils/biometricAudit');
 const { facetKeyOf: learningFacetKeyOf } = require('../../repositories/learningRepo');
@@ -57,6 +62,9 @@ const COLLECTIONS = [
   // The facet is stored as a per-user pseudonym (SEC-379-5); the subject's own export names it again.
   { model: LearningRow, transform: (obj, userId) => ({ ...obj, facetKey: learningFacetKeyOf(userId, obj.facetKey) }) },
   { model: NextPlan },
+  { model: Device,      redact: ['eraseJti'] },        // the account's phones (a token id is never exported)
+  { model: EmailChange, redact: ['undoTokenHash'] },   // address-change history (H-39, H-41)
+  { model: AuthCode,    redact: ['codeHash'], byEmailHash: true }, // one-time codes, also those of the address with no userId yet
 ];
 
 // Curated, non-secret slice of the User doc. Deliberately excludes OAuth token blobs
@@ -82,10 +90,13 @@ async function exportUserData(userId) {
   // access — userId + purpose + timestamp, never a value.
   logBiometricAccess(String(userId), 'gdpr-export');
 
+  const user = await User.findById(userId);
+  const eh = user && user.email ? emailHashOf(user.email) : null;
+
   const collections = {};
-  for (const { model, redact, transform } of COLLECTIONS) {
+  for (const { model, redact, transform, byEmailHash } of COLLECTIONS) {
     // NOT .lean(): the encrypted getters must run so the subject's own health data decrypts.
-    const docs = await model.find({ userId });
+    const docs = await model.find(byEmailHash && eh ? { $or: [{ userId }, { emailHash: eh }] } : { userId });
     collections[model.collection.name] = docs.map((d) => {
       const obj = d.toObject({ getters: true });
       if (redact) for (const key of redact) delete obj[key];
@@ -93,7 +104,6 @@ async function exportUserData(userId) {
     });
   }
 
-  const user = await User.findById(userId);
   return {
     exportedAt: new Date().toISOString(),
     subjectId:  String(userId),

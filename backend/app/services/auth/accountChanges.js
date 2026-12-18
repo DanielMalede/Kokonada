@@ -18,6 +18,7 @@ const sessions = require('./sessions');
 const loginThrottle = require('./loginThrottle');
 const { bumpEpoch } = require('./epoch');
 const { hashPassword } = require('./emailAccounts');
+const { unverifiedSquatter, claimSquatter } = require('./squatter');
 const mail = require('../mail');
 const P = require('./params');
 
@@ -79,13 +80,17 @@ async function requestEmailChange({ user, ip }, { currentPassword, newEmail: raw
   if (refusal) return refusal;
   const newEmail = passwordAuth.normalizeEmail(raw);
   if (!newEmail || newEmail === user.email) return err(400, 'INVALID_EMAIL');
-  if (await emailTaken(newEmail)) {
-    await mail.send('account_exists', { to: newEmail, lang: lang === 'en' ? 'en' : 'he', vars: { provider: 'other' } });
-    return out(202, {});
-  }
+  // RA-11: a send to the new address is counted through the P-25 limits (the cooldown and the sends an hour) whether
+  // the address is free or taken, so the "already has an account" mail cannot be fired at a stranger without
+  // limit, and the two answers stay alike. For a taken address the code made is never mailed and nothing is stored
+  // that could use it (no EmailChange row), so it can never be confirmed.
   const issued = await codes.issue({ emailHash: codes.emailHash(newEmail), purpose: 'email_change', userId: user._id });
   if (!issued.issued) {
     if (issued.reason === 'SENDS_LIMITED') return err(429, 'SENDS_LIMITED', { retryAfterSec: issued.retryAfterSec });
+    return out(202, {});
+  }
+  if (await emailTaken(newEmail)) {
+    await mail.send('account_exists', { to: newEmail, lang: lang === 'en' ? 'en' : 'he', vars: { provider: 'other' } });
     return out(202, {});
   }
   const now = new Date();
@@ -98,15 +103,21 @@ async function requestEmailChange({ user, ip }, { currentPassword, newEmail: raw
 }
 
 // Moves the account's address (User and its password Identity). → false when the address was taken meanwhile.
+// RA-21: the Identity goes first, because its unique (provider, address) key is the one a stranger can hold; a conflict
+// there changes nothing. A conflict on the User afterwards puts the Identity back, so the two never part.
 async function moveAddress(userId, from, to) {
+  const identityFilter = { provider: 'password', userId };
+  let identityMoved = false;
   try {
+    const res = await Identity.updateOne(identityFilter, { $set: { providerUserId: to, email: to } });
+    identityMoved = res.modifiedCount > 0;
     const u = await User.findById(userId).select('ssoProvider').lean();
     const set = { email: to, emailVerified: true };
     if (u?.ssoProvider === 'password') set.ssoId = to;
     await User.updateOne({ _id: userId }, { $set: set });
-    await Identity.updateOne({ provider: 'password', userId }, { $set: { providerUserId: to, email: to } });
     return true;
   } catch (e) {
+    if (identityMoved) await Identity.updateOne(identityFilter, { $set: { providerUserId: from, email: from } });
     if (e && e.code === 11000) return false;
     throw e;
   }
@@ -149,23 +160,41 @@ async function undoEmailChange({ undoToken } = {}) {
     { new: true },
   );
   if (!row) return err(410, 'UNDO_EXPIRED');
-  const { userId, oldEmail, newEmail } = row;
+  const { userId } = row;
+  const giveBack = async (res) => { await EmailChange.updateOne({ _id: row._id }, { $set: { undoneAt: null } }); return res; };
   const current = await User.findById(userId).select('email deletedAt').lean();
   if (!current || current.deletedAt) return err(410, 'UNDO_EXPIRED');
-  if (current.email !== oldEmail) {
-    const taken = await User.exists({ email: oldEmail, _id: { $ne: userId } });
-    if (taken || !(await moveAddress(userId, current.email || newEmail, oldEmail))) {
-      await EmailChange.updateOne({ _id: row._id }, { $set: { undoneAt: null } });
-      return err(409, 'CONFLICT');
+
+  // RA-5: whichever undo link is spent first, the account goes back to the address it had before the EARLIEST change
+  // that can still be undone. Each later change was made from an address the earlier one handed over (A->B->C: the
+  // undo of B->C goes to B), so spending the later link first would hand the account to the one who holds B.
+  const live = await EmailChange.find({ userId, confirmedAt: { $ne: null }, undoneAt: null, undoUntil: { $gt: now }, _id: { $ne: row._id } });
+  const earliest = [row, ...live].sort((x, y) => x.createdAt - y.createdAt)[0];
+  const target = earliest.oldEmail;
+
+  if (current.email !== target) {
+    // RA-6: an address someone started a signup for and never verified gives way to the owner it belonged to, as it
+    // does to a provider sign-in (H-51). Anything else holding it is a real conflict.
+    const holder = await User.findOne({ email: target, _id: { $ne: userId } }).select('_id').lean();
+    const identity = await Identity.findOne({ provider: 'password', providerUserId: target, userId: { $ne: userId } });
+    if (holder || identity) {
+      const squatter = identity ? await unverifiedSquatter(identity) : null;
+      if (!squatter || (holder && String(holder._id) !== String(squatter.userId)) || !(await claimSquatter(squatter))) {
+        return giveBack(err(409, 'CONFLICT'));
+      }
     }
+    if (!(await moveAddress(userId, current.email, target))) return giveBack(err(409, 'CONFLICT'));
   }
+  // The other links of this account died with this one: spent, they would send the account somewhere else.
+  await EmailChange.updateMany({ userId, _id: { $ne: row._id }, undoneAt: null }, { $set: { undoneAt: now } });
+
   // OPEN-20: restore, sign out everywhere (the list of phones too), and a reset code to the restored address.
   await bumpEpoch(userId, 'email_changed');
   await devices.revokeOthers(userId, null, now);
   await User.updateOne({ _id: userId }, { $set: { activeDeviceId: null } });
-  await codes.cancelAll({ emailHash: codes.emailHash(newEmail), userId, now });
-  const issued = await codes.issue({ emailHash: codes.emailHash(oldEmail), purpose: 'reset', userId, now });
-  if (issued.issued) await mail.send('code', { to: oldEmail, vars: { purpose: 'reset', code: issued.code } });
+  for (const r of [row, ...live]) await codes.cancelAll({ emailHash: codes.emailHash(r.newEmail), userId, now });
+  const issued = await codes.issue({ emailHash: codes.emailHash(target), purpose: 'reset', userId, now });
+  if (issued.issued) await mail.send('code', { to: target, vars: { purpose: 'reset', code: issued.code } });
   return out(200, { restored: true });
 }
 
@@ -177,4 +206,4 @@ async function startNotMeReset(user) {
   if (issued.issued) await mail.send('code', { to: user.email, vars: { purpose: 'reset', code: issued.code } });
 }
 
-module.exports = { changePassword, requestEmailChange, confirmEmailChange, undoEmailChange, startNotMeReset };
+module.exports = { changePassword, requestEmailChange, confirmEmailChange, undoEmailChange, startNotMeReset, moveAddress };

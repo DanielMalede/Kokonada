@@ -28,7 +28,11 @@ const MomentRow       = require('../app/models/MomentRow');
 const MomentTracks    = require('../app/models/MomentTracks');
 const LearningRow     = require('../app/models/LearningRow');
 const NextPlan        = require('../app/models/NextPlan');
+const Device          = require('../app/models/Device');
+const EmailChange     = require('../app/models/EmailChange');
+const AuthCode        = require('../app/models/AuthCode');
 const User            = require('../app/models/User');
+const { emailHash }   = require('../app/services/auth/codes');
 const { exportUserData } = require('../app/services/privacy/userDataExport');
 
 const OID = '507f1f77bcf86cd799439011';
@@ -92,6 +96,10 @@ beforeEach(() => {
   stubFind(MomentTracks, []);
   stubFind(LearningRow, []); // its facet naming is proven on a real Mongo in learning.ledger.test.js
   stubFind(NextPlan, []);
+  // Track 6 (RA-1): the account's phones, email changes and one-time codes.
+  stubFind(Device, [new Device({ userId: OID, installationId: 'inst-1', publicKey: 'pk', model: 'Pixel 8', firstSeenAt: new Date(), eraseJti: 'jti-secret' })]);
+  stubFind(EmailChange, [new EmailChange({ userId: OID, oldEmail: 'me@x.c', newEmail: 'new@x.c', createdAt: new Date(), undoUntil: new Date(), undoTokenHash: 'undo-secret' })]);
+  stubFind(AuthCode, [new AuthCode({ emailHash: 'h', purpose: 'reset', codeHash: 'code-secret', createdAt: new Date(), expiresAt: new Date() })]);
   jest.spyOn(User, 'findById').mockResolvedValue(new User({
     ssoProvider: 'google', ssoId: 's', email: 'me@x.c', garminUserId: 'garmin-1',
     pushTokens: [{ token: 'fcm-secret', platform: 'android' }], spotifyToken: { blob: 'oauth-secret' },
@@ -103,10 +111,12 @@ afterEach(() => jest.restoreAllMocks());
 describe('exportUserData', () => {
   it('scopes every collection query to the subject userId (never another user)', async () => {
     await exportUserData(OID);
-    for (const model of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord,
+    for (const model of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord, Device, EmailChange,
       Moment, MomentRow, MomentTracks, LearningRow, NextPlan]) {
       expect(model.find).toHaveBeenCalledWith({ userId: OID });
     }
+    // The one-time codes: the account's, and those of its address that carry no userId yet.
+    expect(AuthCode.find).toHaveBeenCalledWith({ $or: [{ userId: OID }, { emailHash: emailHash('me@x.c') }] });
     expect(User.findById).toHaveBeenCalledWith(OID);
   });
 
@@ -125,6 +135,10 @@ describe('exportUserData', () => {
     expect(out.collections.identities[0]).not.toHaveProperty('passwordHash');
     expect(out.collections.identities[0].provider).toBe('password'); // non-secret metadata kept
     expect(out.collections.refreshtokens[0]).not.toHaveProperty('tokenHash');
+    expect(out.collections.devices[0].installationId).toBe('inst-1');  // RA-1: kept
+    expect(out.collections.devices[0]).not.toHaveProperty('eraseJti');
+    expect(out.collections.emailchanges[0]).not.toHaveProperty('undoTokenHash');
+    expect(out.collections.authcodes[0]).not.toHaveProperty('codeHash');
     expect(out.collections.healthsamples[0]).not.toHaveProperty('sampleKey');
     expect(out.collections.healthsamples[0]).not.toHaveProperty('ingestToken');
     expect(out.collections.healthsamples[0]).not.toHaveProperty('consentFence');
@@ -149,6 +163,7 @@ describe('exportUserData', () => {
       'vitalsamples', 'rewardevents', 'personalweights',
       'playlistsessions', 'refreshtokens', 'serveevents', 'unclassifiedtracks',
       'moments', 'momentrows', 'momenttracks', 'learningrows', 'nextplans',
+      'devices', 'emailchanges', 'authcodes',
     ].sort());
   });
 
