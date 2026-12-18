@@ -425,7 +425,9 @@ describe('replay — the watch (immediate) lane and Live mode', () => {
     expect(report.coldServes).toBe(0);
   });
 
-  test('Live mode serves the warm buffer on real band transitions, and only on those', async () => {
+  // DEC-208 / R-02 (2026-12-17): the Live serve is deleted. A granted listener in Live mode, across a full day
+  // of real band transitions on the watch lane, is served nothing: every reading acked, no playlist, no buffer.
+  test('Live mode, with a grant, serves nothing across a day of real band transitions', async () => {
     // BE-016 N10: a Live serve re-reads consent; this lane skips the listener, not the grant a listener holds.
     await grantConsent(userId);
     const persona = { ...PERSONAS.athlete, id: 'simAthleteSteadyLabel', stillness: STILL, dailyLife: NO_BUMPS };
@@ -436,21 +438,22 @@ describe('replay — the watch (immediate) lane and Live mode', () => {
     const report = await replaySocketLane({ run, socket, lane: 'watch', liveMode: true });
     closeReplaySocket(socket);
 
-    expect(report.playlists).toBeGreaterThan(0);
-    for (const e of socket._events('playlist_ready')) {
-      expect(e.payload.trigger).toBe('biometric');
-      expect(e.payload.buffered).toBe(true);
-      expect(e.payload.tracks).toHaveLength(WARM_TRACKS.length);
-    }
-
-    // Bounded by physiology, not by chance: one day with one workout produces a handful of
-    // genuine transitions (into the workout's activity, up through the bands, and back).
-    // The W4-D05 hysteresis is what keeps this from being one serve per 5-minute ping —
-    // there are 288 of those.
-    expect(report.playlists).toBeLessThan(12);
+    expect(report.acks).toBe(run.socket.events.length);
+    expect(report.playlists).toBe(0);
+    expect(report.coldServes).toBe(0);
+    expect(socket._events('playlist_ready')).toEqual([]);
+    // the buffer stays warm (WARM_TRACKS) and is never even read
+    const { getBuffer } = require('../app/repositories/shadowBufferRepo');
+    expect(await getBuffer()).toEqual(expect.objectContaining({ familiar: WARM_TRACKS.length }));
+    getBuffer.mockClear();
+    const again = createReplaySocket({ userId });
+    await replaySocketLane({ run, socket: again, lane: 'watch', liveMode: true });
+    closeReplaySocket(again);
+    expect(getBuffer).not.toHaveBeenCalled();
   });
 
-  test('MEASURED: an ambient activity-label flip re-serves immediately — no dwell, no latch', async () => {
+  // DEC-208: the activity axis churned as fast as the classifier; now it serves nothing at all.
+  test('an ambient activity-label flip serves nothing, however often it flips', async () => {
     // BE-016 N10: a Live serve re-reads consent; this lane skips the listener, not the grant a listener holds.
     await grantConsent(userId);
     // Not a judgement, a measurement. The buffer key really does change when the watch
@@ -481,8 +484,8 @@ describe('replay — the watch (immediate) lane and Live mode', () => {
     const report = await replaySocketLane({ run, socket, lane: 'watch', liveMode: true });
     closeReplaySocket(socket);
 
-    // One serve per label flip (plus the first-reading serve): no suppression whatsoever.
-    expect(report.playlists).toBeGreaterThanOrEqual(flips);
+    expect(report.acks).toBe(run.socket.events.length);
+    expect(report.playlists).toBe(0);
   });
 
   test('the served-band latch holds through a resting oscillation across the 90 cut', async () => {
@@ -517,13 +520,15 @@ describe('replay — the watch (immediate) lane and Live mode', () => {
     // MEASURED here (seeded, deterministic): 5, not 4 — still bounded, still nowhere near
     // "dozens", so the hysteresis mechanism is doing its job; only the exact boundary count
     // shifted by the filtering this task added.
-    expect(report.playlists).toBeLessThanOrEqual(5);
+    expect(report.playlists).toBe(0); // DEC-208: nothing serves, so there is nothing left to latch
   });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 describe('replay — virtual time drives the streaming debounce', () => {
-  test('advancing the clock matures a pending recalibration, and leaves no armed timer', async () => {
+  // DEC-208 / R-02: the streaming debounce is deleted. Virtual time still drives the lane, and a full day of
+  // readings arms nothing, so nothing matures and no timer is left.
+  test('advancing the clock over a full day arms no pending recalibration, and leaves no armed timer', async () => {
     // BE-016 N10: a Live serve re-reads consent; this lane skips the listener, not the grant a listener holds.
     await grantConsent(userId);
     // `direct` skips the consent listener (and therefore Mongo) so fake timers cannot
@@ -550,9 +555,8 @@ describe('replay — virtual time drives the streaming debounce', () => {
 
     expect(report.virtualTimeAdvanced).toBe(true);
     expect(report.acks).toBe(run.socket.events.length);
-    // The debounce only exists on the streaming lane, so pendings prove we were on it.
-    expect(report.pendings).toBeGreaterThan(0);
-    // Every pending resolved one way or the other — nothing is still waiting.
+    expect(report.pendings).toBe(0);
+    expect(report.playlists).toBe(0);
     expect(report.state.timer).toBeNull();
 
     closeReplaySocket(socket);
