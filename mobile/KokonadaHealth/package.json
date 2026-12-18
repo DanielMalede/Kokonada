@@ -24,7 +24,6 @@
     "react-native-bootsplash": "^7.3.2",
     "react-native-gesture-handler": "3.4.0",
     "react-native-get-random-values": "^1.11.0",
-    "react-native-haptic-feedback": "^3.0.0",
     "react-native-health-connect": "^3.5.3",
     "react-native-keychain": "^10.0.0",
     "react-native-mmkv": "3.3.3",

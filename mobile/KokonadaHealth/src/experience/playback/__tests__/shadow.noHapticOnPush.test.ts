@@ -15,14 +15,17 @@ const settle = async () => { for (let i = 0; i < 10; i += 1) await new Promise((
 describe('shadow · RA-55 · no playlist_ready vibrates the phone', () => {
   it('ten pushed biometric sets and an answered request, with no user input: 0 haptic triggers', async () => {
     mockServer = new FakeSocketServer({ validTokens: ['access-1'] });
-    const haptics = require('react-native-haptic-feedback');
+    const { Vibration } = require('react-native');
+    const vibrate = jest.spyOn(Vibration, 'vibrate').mockImplementation(() => undefined);
+    const fire = jest.spyOn(require('../../../design/haptics'), 'fireHaptic');
     const { authSession } = require('../../../auth/session');
     const { kokoSocket } = require('../playbackServices');
     await authSession.setSession({ access: 'access-1', refresh: 'krt-1' });
     kokoSocket.connect();
     mockServer.flush();
     expect(mockServer.latest().state).toBe('connected');
-    (haptics.trigger as jest.Mock).mockClear();
+    vibrate.mockClear();
+    fire.mockClear();
 
     for (let i = 0; i < 10; i += 1) {
       mockServer.send('playlist_ready', { trigger: 'biometric', mode: 'live', reqId: 0, buffered: true,
@@ -36,7 +39,8 @@ describe('shadow · RA-55 · no playlist_ready vibrates the phone', () => {
 
     expect(delivered.filter((p) => p.event === 'playlist_ready')).toHaveLength(11); // control
     expect(mockServer.dropped).toEqual([]);
-    expect(haptics.trigger).not.toHaveBeenCalled();
+    expect(fire).not.toHaveBeenCalled();
+    expect(vibrate).not.toHaveBeenCalled();
     kokoSocket.disconnect();
   });
 });
