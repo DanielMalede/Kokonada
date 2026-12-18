@@ -69,9 +69,9 @@ describe('with the native module', () => {
     await Outbox.setSignedIn(null);
     expect(mod.setSignedIn).toHaveBeenLastCalledWith(null);
 
-    mod.enqueue.mockResolvedValueOnce({ queued: false, reason: 'not_allowed' });
+    (mod.enqueue as jest.Mock).mockResolvedValueOnce({ queued: false, reason: 'not_allowed' });
     await expect(Outbox.enqueue(D)).resolves.toEqual({ queued: false, reason: 'not_allowed' });
-    mod.enqueue.mockResolvedValueOnce({ queued: true });
+    (mod.enqueue as jest.Mock).mockResolvedValueOnce({ queued: true });
     await expect(Outbox.enqueue(D)).resolves.toEqual({ queued: true });
     expect(mod.enqueue).toHaveBeenLastCalledWith(D); // the item goes through as given
   });
