@@ -179,6 +179,19 @@ describe('H-08 DELETE /api/moments/:id', () => {
     expect(await LearningRow.countDocuments({ userId, momentId: a })).toBe(learned);
   });
 
+  // SEC-379-7: the outbox's erase token opens H-08 only once track 6's active-device check exists; until then it
+  // is refused as a token of the wrong type, and nothing is deleted.
+  test('an erase token is refused (403 WRONG_TOKEN_TYPE) and the moment stays', async () => {
+    const { userId } = await makeUser();
+    const id = await endedSet(userId);
+    const { signTyped } = require('../app/services/auth/typedTokens');
+    const erase = signTyped('erase', { userId }, 600);
+    const r = await request(app).delete(`/api/moments/${id}`).set('Authorization', `Bearer ${erase}`);
+    expect(r.status).toBe(403);
+    expect(r.body).toEqual({ code: 'WRONG_TOKEN_TYPE' });
+    expect(await Moment.exists({ _id: id })).not.toBeNull();
+  });
+
   test('deleting the playing moment stops the set', async () => {
     const { userId, auth } = await makeUser();
     const s = await engine.start({ userId, payload: { v: 3, reqId: ++req, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0, y: 0 }], contextKey: null, lang: 'he' }, deps });
