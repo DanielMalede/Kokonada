@@ -1,10 +1,15 @@
 # Track 2 · screens and state — progress
 
-Branch `feat/bp-t2-screens-state`, slot M03, draft PR #378. Updated 2026-12-17.
+Branch `feat/bp-t2-screens-state`, slot M03, draft PR #378. Updated 2026-12-18.
 
-The v3 app (Pebble & Glass) is a separate root, `src/navigation/v3/PebbleRoot.tsx`, mounted by `App.tsx` only when
-`PEBBLE_APP_ENABLED` (`src/app/flags.ts`) is on. It is **off**: the v3 screens speak only the v3 contract, which
-tracks 3 and 4 serve. With the flag off the app is exactly the v2 app.
+The v3 app (Pebble & Glass) is a separate root, `src/navigation/v3/PebbleRoot.tsx`, entered through
+`src/app/PebbleApp.tsx`. Nothing shipped mounts it yet: `App.tsx` may not reach `src/pages/` before the cutover
+(`scripts/lab/assertPagesBoundary`, J15), so its 51 tested exports sit on the dead list under MB-410 until the cutover
+PR mounts it behind `PEBBLE_APP_ENABLED` (`src/app/flags.ts`, off) and passes
+`productionServices(() => grantConsent(grantProvenance()))` from its mount file. The app is exactly the v2 app.
+
+Hebrew copy uses a plain hyphen where the prototype has a maqaf (U+05BE, e.g. `מ-Spotify`): the font-coverage guard
+(`src/design/__tests__/fontLicence.test.ts`) holds the source's U+05B0–U+05C7 at none today.
 
 ## Built (tests first, all green)
 
@@ -19,7 +24,7 @@ tracks 3 and 4 serve. With the flag off the app is exactly the v2 app.
 | v3 clients (S-01…S-17, H-01…H-11, H-22…H-25) | `src/net/{setClient,offerClient,momentsApi,learnedApi}.ts`, `src/state/v3/consentClient.ts` | `net.clients.test.ts` |
 | App store (zustand) | `src/state/v3/appStore.ts` | `appStore.testerPath`, `appStore.consent`, `appStore.pauseEnd` |
 | Theme module + primitives (48dp, one primary, erasure dialog, no vibration) | `src/app/theme/pebble.ts`, `src/app/ui/*` | `primitives.test.tsx` |
-| Production adapters (wire-3 socket, REST port, App Remote player) | `src/net/socketFactory.ts`, `src/app/{services,productionServices,PebbleApp}.ts(x)`, `src/app/ports/spotifyPlayer.ts` | `adapters`, `services`, `spotifyPlayer`, `productionServices`, `PebbleApp` |
+| Production adapters (wire-3 socket, REST port, App Remote player) | `src/net/socketFactory.ts`, `src/app/{services,productionServices,PebbleApp}.ts(x)`, `src/app/spotifyPlayer.ts`, `src/app/ids.ts` | `adapters`, `services`, `spotifyPlayer`, `productionServices`, `PebbleApp` |
 
 All tests run against a stateful fake server (`src/state/v3/__tests__/__fixtures__/fakeServer.ts`) that enforces the
 contract's rules, and a stateful fake player.
