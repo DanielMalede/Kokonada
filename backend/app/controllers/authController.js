@@ -20,7 +20,7 @@ const crypto = require('crypto');
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const { eraseUserChildData } = require('../services/privacy/erasure');
-const { isPendingSignup, PENDING_FILTER } = require('../services/auth/verifiedFlag');
+const { unverifiedSquatter, claimSquatter } = require('../services/auth/squatter');
 const codes = require('../services/auth/codes');
 
 // The AuthCode key of an address, or undefined when there is none to key.
@@ -59,31 +59,7 @@ const { publicUser } = sessions;
 
 // ── Shared SSO handler ────────────────────────────────────────────────────────
 
-// A password identity of this email that was never verified, and its never-verified account, give way to a
-// provider sign-in that proves the address (pre-account hijack, security F12). The account never had a session:
-// login and verify both refuse it until the code is verified. SEC-382-1: only when BOTH documents carry the new
-// signup's positive marker (`signupPendingAt`, verifiedFlag.js) and neither is verified; every other account is
-// legacy and verified. Its child data is erased before its User goes, and the deletes repeat the pending filter so
-// a concurrent verify is never undone.
-async function unverifiedSquatter(identity) {
-  if (!isPendingSignup(identity)) return null;
-  const owner = await User.findById(identity.userId).select('emailVerified signupPendingAt ssoProvider').lean();
-  if (owner && !(isPendingSignup(owner) && owner.ssoProvider === 'password')) return null;
-  return { identityId: identity._id, userId: identity.userId, ownerExists: Boolean(owner), emailHash: emailHashOf(identity.providerUserId) };
-}
-
-async function replaceUnverifiedPassword(squatter) {
-  if (squatter.ownerExists) {
-    await eraseUserChildData(squatter.userId, { emailHash: squatter.emailHash });
-    await User.deleteOne({ _id: squatter.userId, ssoProvider: 'password', ...PENDING_FILTER });
-  }
-  await Identity.deleteOne({ _id: squatter.identityId, ...PENDING_FILTER });
-}
-
 async function handleSso(provider, profile, { installation } = {}, res) {
-  if (!profile.emailVerified) {
-    return res.status(401).json({ error: 'The provider did not verify this email address' });
-  }
   // Deliberate: accounts are keyed by (provider, ssoId) and are NOT auto-linked by
   // email across providers. Auto-linking on email is an account-takeover footgun
   // here — Apple may return a private relay address, so a matching email is not
@@ -92,6 +68,11 @@ async function handleSso(provider, profile, { installation } = {}, res) {
   let user = await User.findOne({ ssoProvider: provider, ssoId: profile.ssoId });
 
   if (!user) {
+    // RA-15: the provider's verdict on the address matters where the address is used to make or reach an account,
+    // not for a returning (provider, sub) user, who is known by the subject alone.
+    if (!profile.emailVerified) {
+      return res.status(401).json({ error: 'The provider did not verify this email address' });
+    }
     // A provider that doesn't share an email can't create an account here (email is
     // required). Return a clear 422 instead of letting Mongoose throw a 500. (audit F-FB4)
     if (!profile.email) {
@@ -101,9 +82,10 @@ async function handleSso(provider, profile, { installation } = {}, res) {
     }
     const pw = await Identity.findOne({ provider: 'password', providerUserId: String(profile.email).trim().toLowerCase() });
     if (pw) {
+      // A never-verified password signup of this address gives way to a provider that proves it (security F12),
+      // claimed first (services/auth/squatter.js): a verify that landed first is answered, never undone.
       const squatter = await unverifiedSquatter(pw);
-      if (!squatter) return res.status(409).json({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
-      await replaceUnverifiedPassword(squatter);
+      if (!squatter || !(await claimSquatter(squatter))) return res.status(409).json({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
     }
     user = await User.create({
       ssoProvider: provider,
@@ -114,7 +96,7 @@ async function handleSso(provider, profile, { installation } = {}, res) {
       emailVerifiedAt: new Date(),
       // no avatarUrl: it keeps its schema default, no provider's picture is stored (BE-276)
     });
-  } else if (!user.emailVerified) {
+  } else if (!user.emailVerified && profile.emailVerified) {
     await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: new Date() } });
   }
 
