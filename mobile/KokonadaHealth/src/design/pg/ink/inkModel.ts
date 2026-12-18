@@ -3,9 +3,10 @@
 // the canvas draws from: where each blob is at a time, how bright it may be, and nothing about drawing, so reduced
 // motion (one frozen frame) and the text contrast cap are plain tests.
 //
-// The prototype draws the ink as an 82 by 178 cell field of fractal noise; here it is three blurred radial blobs, which
-// the Skia canvas draws on the GPU (the field shader of the old Abyss layer is not ported: OPEN-27).
-import { compositeOver, contrastOn, rgbaString, srgbToHex, type Colour } from '../color/colour';
+// The prototype's ink is an 82 by 178 cell field of fractal noise; inkShader.ts draws it as a Skia runtime shader. The three
+// blurred radial blobs below are what is drawn when the shader cannot be compiled (inkEffect.ts says so), and the model
+// of the field's other rules is here too: its layer opacity, and the strength of the quiet zones that keep text readable.
+import { compositeOver, contrastOn, hexToRgb255, rgbaString, srgbToHex, type Colour } from '../color/colour';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Palette, type Slot, type Theme } from '../color/mood';
 import { PEBBLE } from '../tokens/pebble.generated';
 
@@ -87,4 +88,72 @@ export function inkBlobs({ palette, theme, width, height, tMs, frozen }: InkArgs
 export function quietBands(height: number): Array<{ from: number; to: number }> {
   const { topFraction, bottomFractionFrom } = PEBBLE.layout.quietZones;
   return [{ from: height * topFraction[0], to: height * topFraction[1] }, { from: height * bottomFractionFrom, to: height }];
+}
+
+
+/** The brightest the field is drawn before the layer's opacity (prototype:297: 0.62 at night, 0.5 by day). */
+export const FIELD_PEAK_ALPHA: Readonly<Record<Theme, number>> = { night: 0.62, day: 0.5 };
+
+/** The layer's opacity (prototype:399): the field's own scale per screen, how much colour the screen wears, brighter by day. */
+export function inkOpacity({ theme, mk, fieldOn, ink }: { theme: Theme; mk: number; fieldOn: boolean; ink: number }): number {
+  return (fieldOn ? 1 : 0.55) * ink * (0.55 + 0.45 * mk) * (theme === 'day' ? 1.1 : 1);
+}
+
+/** The prototype's quiet-zone strengths (prototype:404): the least the bands dim the ink by. */
+export const QUIET_FLOOR: Readonly<Record<Theme, number>> = { night: 0.42, day: 0.38 };
+
+const unit = (hex: string): [number, number, number] => hexToRgb255(hex).map((v) => v / 255) as [number, number, number];
+
+/** What the screen shows where the field has colour `col` (0..1 per channel) at `alpha`, with a quiet band dimming it by `qa`: added to the ground at night ('plus'), laid over it by day. */
+export function inkPixel(theme: Theme, col: readonly number[], alpha: number, qa: number, opacity = inkOpacity({ theme, mk: 1, fieldOn: true, ink: 1 })): string {
+  const g = unit(PEBBLE.themes[theme].ground.hex);
+  const a = Math.min(1, alpha * opacity);
+  const px = col.map((v, k) => (theme === 'night' ? Math.min(1, g[k] + v * a) : v * a + g[k] * (1 - a))).map((v, k) => v * (1 - qa) + g[k] * qa);
+  return srgbToHex(px as [number, number, number]);
+}
+
+/** Which palettes a band has to hold text over: every colour the ink can wear, or only the neutral palette (the entry screens and the legal ones). */
+export type QuietScope = 'mood' | 'entry';
+
+const paletteHexes = (theme: Theme, scope: QuietScope): string[] => (scope === 'entry' ? [neutralPalette(theme)] : everyPalette(theme)).flatMap((p) => [p.p, p.s, p.a]);
+
+/** The colour of the scope's palettes that leaves the faintest text the least contrast at the field's peak. */
+export function brightestInk(theme: Theme, scope: QuietScope = 'mood'): string {
+  const t = PEBBLE.themes[theme];
+  let worst = Infinity;
+  let pick = '';
+  for (const hex of paletteHexes(theme, scope)) {
+    const c = contrastOn(t.text[3], { hex: inkPixel(theme, unit(hex), FIELD_PEAK_ALPHA[theme], 0) });
+    if (c < worst) { worst = c; pick = hex; }
+  }
+  return pick;
+}
+
+const quietCache: Partial<Record<string, number>> = {};
+
+/**
+ * How strongly the top and bottom bands dim the ink (T-10, T-25): the prototype's strength, raised only as far as the
+ * faintest text (text.3) needs 4.5:1 on the brightest ink the field can show under it. Found by bisection. The field itself
+ * is not capped: the bands carry the text, and the middle of the screen carries glass tiles. The entry screens, which the
+ * prototype leaves undimmed, wear the neutral palette alone and get the least dimming that holds the same line (often none).
+ */
+export function quietAlpha(theme: Theme, scope: QuietScope = 'mood'): number {
+  const key = `${theme}.${scope}`;
+  const cached = quietCache[key];
+  if (cached !== undefined) return cached;
+  const t = PEBBLE.themes[theme];
+  const ink = unit(brightestInk(theme, scope));
+  const holds = (qa: number) => contrastOn(t.text[3], { hex: inkPixel(theme, ink, FIELD_PEAK_ALPHA[theme], qa) }) >= MIN_TEXT_CONTRAST;
+  let result = scope === 'entry' ? 0 : QUIET_FLOOR[theme];
+  if (!holds(result)) {
+    let lo = result;
+    let hi = 1;
+    for (let i = 0; i < 24; i++) {
+      const mid = (lo + hi) / 2;
+      if (holds(mid)) hi = mid; else lo = mid;
+    }
+    result = hi;
+  }
+  quietCache[key] = result;
+  return result;
 }

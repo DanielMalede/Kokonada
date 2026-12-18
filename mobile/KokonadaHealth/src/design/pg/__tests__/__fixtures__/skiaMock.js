@@ -9,10 +9,10 @@ const element = (name) => {
   return Component;
 };
 
-const names = ['Canvas', 'Group', 'Circle', 'Blur', 'RadialGradient', 'LinearGradient', 'Fill', 'Rect', 'RoundedRect', 'BackdropFilter', 'ColorMatrix', 'Path'];
+const names = ['Canvas', 'Group', 'Circle', 'Blur', 'RadialGradient', 'LinearGradient', 'Fill', 'Rect', 'RoundedRect', 'BackdropFilter', 'ColorMatrix', 'Path', 'Image', 'Oval', 'TwoPointConicalGradient'];
 
 function skiaMock() {
-  const mock = { vec: (x, y) => ({ x, y }), rect: (x, y, width, height) => ({ x, y, width, height }), rrect: (r, rx, ry) => ({ rect: r, rx, ry }), useClock: () => ({ value: 0 }) };
+  const mock = { vec: (x, y) => ({ x, y }), rect: (x, y, width, height) => ({ x, y, width, height }), rrect: (r, rx, ry) => ({ rect: r, rx, ry }), useClock: () => ({ value: 0 }), Skia: { RuntimeEffect: { Make: () => null }, Surface: { MakeOffscreen: () => null }, Paint: () => ({ setDither() {}, setShader() {} }) }, FilterMode: { Nearest: 0, Linear: 1 }, MipmapMode: { None: 0, Nearest: 1, Linear: 2 } };
   for (const name of names) mock[name] = element(name);
   return mock;
 }

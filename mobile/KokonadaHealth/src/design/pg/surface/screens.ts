@@ -31,6 +31,10 @@ export const ALWAYS_NEUTRAL_SCREENS: readonly ScreenId[] = ['lockScreen', 'appLo
 /** The surface wears the neutral palette: a legal screen, or a lock screen. */
 export const isNeutralScreen = (screen: ScreenId): boolean => LEGAL.has(screen) || ALWAYS_NEUTRAL_SCREENS.includes(screen);
 
+/** The entry screens (prototype:383): the screens a person meets before any mood, whose ink has no quiet zone and wears the neutral palette. */
+export const ENTRY_SCREENS: readonly ScreenId[] = ['splash', 'onboarding', 'age', 'ageBlocked', 'signIn', 'emailForm', 'connect', 'consent'];
+export const isEntryScreen = (screen: ScreenId): boolean => ENTRY_SCREENS.includes(screen);
+
 export type PebblePlacement = { cx: number; cy: number; r: number; opacity: number };
 
 /** The placement in the contract's 390 by 844 frame, scaled to this screen (positions by each axis, radius by the smaller). */

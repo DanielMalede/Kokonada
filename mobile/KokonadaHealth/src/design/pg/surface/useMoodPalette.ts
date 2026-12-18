@@ -9,7 +9,10 @@ import type { Ticker } from '../ink/useInkClock';
 
 const realTicker: Ticker = { setInterval: (fn, ms) => setInterval(fn, ms), clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>), now: () => Date.now() };
 
-export function useMoodPalette(target: MoodTarget, theme: Theme, reducedMotion: boolean, ticker: Ticker = realTicker): Palette {
+/** What the surface wears: the palette, how much colour it wears (mk, 0..1: 0 is the neutral ground and the clear lens) and the eased arousal of the user's own tap. */
+export type MoodLook = { palette: Palette; mk: number; arousal: number };
+
+export function useMoodPalette(target: MoodTarget, theme: Theme, reducedMotion: boolean, ticker: Ticker = realTicker): MoodLook {
   const [state, setState] = useState<MoodState>(() => initialMoodState(target));
   const stateRef = useRef(state);
   stateRef.current = state;
@@ -37,7 +40,7 @@ export function useMoodPalette(target: MoodTarget, theme: Theme, reducedMotion: 
     return () => ticker.clearInterval(handle);
   }, [v, a, rec, body, bodySource, colour, reducedMotion, ticker]);
 
-  return paletteOfState(state, body, theme);
+  return { palette: paletteOfState(state, body, theme), mk: state.mk, arousal: state.a };
 }
 
 export type { BodyWord };

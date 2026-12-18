@@ -6,6 +6,7 @@ import { rgbaString } from '../../color/colour';
 import { neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { InkCanvas } from '../InkCanvas';
+import { quietAlpha } from '../inkModel';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
@@ -13,7 +14,7 @@ const rect = { id: 't1', x: 20, y: 100, width: 200, height: 80, radius: 20, usag
 const draw = (theme: 'night' | 'day') => {
   let tree!: renderer.ReactTestRenderer;
   act(() => {
-    tree = renderer.create(<InkCanvas width={390} height={844} theme={theme} palette={neutralPalette(theme)} tMs={0} frozen pebble={null} glass={[rect]} blur />);
+    tree = renderer.create(<InkCanvas width={390} height={844} theme={theme} palette={neutralPalette(theme)} tMs={0} frozen pebble={null} glass={[rect]} blur field={null} entry={false} mk={1} breathing />);
   });
   return tree;
 };
@@ -33,5 +34,70 @@ describe('the glass layer of a tile', () => {
 
   it('day has no base: the backdrop and the sheen only', () => {
     expect(glassGroup(draw('day')).children.map(name)).toEqual(['BackdropFilter', 'RoundedRect']);
+  });
+});
+
+describe('the ink layer', () => {
+  const fieldProps = { effect: { makeShader: () => 'S' } as never, speed: 1.05, opacity: 0.77 };
+  const drawWith = (over: Partial<React.ComponentProps<typeof InkCanvas>> = {}, theme: 'night' | 'day' = 'night') => {
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(<InkCanvas width={390} height={844} theme={theme} palette={neutralPalette(theme)} tMs={0} frozen={false} pebble={null} glass={[]} blur field={fieldProps} entry={false} mk={1} breathing {...over} />);
+    });
+    return tree;
+  };
+  const all = (node: renderer.ReactTestRenderer | renderer.ReactTestInstance, type: string) => ('root' in node ? node.root : node).findAll((n) => n.type === (type as never));
+
+  it('draws the shader field when there is one, and no blobs', () => {
+    const tree = drawWith();
+    expect(all(tree, 'Image')).toHaveLength(1);
+    expect(all(tree, 'Image')[0].props.opacity).toBe(0.77);
+    expect(all(tree, 'Circle').filter((c) => c.props.blendMode === undefined)).toHaveLength(0);
+  });
+
+  it('falls back to the three blobs when the shader could not be compiled', () => {
+    const tree = drawWith({ field: null });
+    expect(all(tree, 'Image')).toHaveLength(0);
+    expect(all(tree, 'Circle')).toHaveLength(3);
+  });
+
+  it('dims the top and bottom bands toward the ground by the strength the faintest text needs', () => {
+    const night = PEBBLE.themes.night;
+    const bands = all(drawWith(), 'RoundedRect').filter((r) => r.props.r === 0);
+    expect(bands).toHaveLength(2);
+    const top = all(bands[0], 'LinearGradient')[0].props;
+    expect(top.colors).toEqual([rgbaString({ hex: night.ground.hex, alpha: quietAlpha('night') }), rgbaString({ hex: night.ground.hex, alpha: 0 })]);
+    expect(top.start.y).toBe(0);
+    expect(top.end.y).toBeCloseTo(844 * 0.3, 8);
+    const bottom = all(bands[1], 'LinearGradient')[0].props;
+    expect(bottom.colors).toEqual([rgbaString({ hex: night.ground.hex, alpha: 0 }), rgbaString({ hex: night.ground.hex, alpha: quietAlpha('night') })]);
+    expect(bottom.start.y).toBeCloseTo(844 * 0.66, 8);
+  });
+
+  it('an entry screen is dimmed only as far as its neutral ink needs, never more than a mood screen', () => {
+    const bands = all(drawWith({ entry: true }), 'RoundedRect').filter((r) => r.props.r === 0);
+    for (const band of bands) {
+      const colors = all(band, 'LinearGradient')[0].props.colors as string[];
+      const alphas = colors.map((c) => Number(c.split(',')[3].replace(')', '')));
+      expect(Math.max(...alphas)).toBeLessThanOrEqual(quietAlpha('night'));
+      expect(Math.max(...alphas)).toBeCloseTo(quietAlpha('night', 'entry'), 5);
+    }
+  });
+
+  it('a vignette darkens the corners at night and there is none by day', () => {
+    const vignette = (tree: renderer.ReactTestRenderer) => all(tree, 'Fill').filter((f) => all(f, 'RadialGradient').length > 0);
+    expect(vignette(drawWith())).toHaveLength(1);
+    expect(vignette(drawWith({}, 'day'))).toHaveLength(0);
+  });
+
+  it('draws the pebble through the Pebble component: its halo and its body', () => {
+    const tree = drawWith({ pebble: { cx: 195, cy: 400, r: 124, opacity: 1 } });
+    expect(all(tree, 'TwoPointConicalGradient')).toHaveLength(1);
+  });
+
+  it('draws the clear lens of a pebble that wears no colour', () => {
+    const tree = drawWith({ pebble: { cx: 195, cy: 400, r: 124, opacity: 1 }, mk: 0 });
+    expect(all(tree, 'TwoPointConicalGradient')).toHaveLength(0);
+    expect(all(tree, 'BackdropFilter')).toHaveLength(1);
   });
 });

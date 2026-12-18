@@ -19,6 +19,12 @@ import { LEGAL_SURFACE_SCREENS, SCREENS, isLegalScreen, placementFor, type Scree
 import { ScreenSurface, type SurfaceMood } from '../ScreenSurface';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
+// The ink effect is a fake that compiled, so the surface draws the shader field it would on a phone; a test that wants the
+// blob fallback says so.
+const mockEffect = jest.fn();
+jest.mock('../../ink/inkEffect', () => ({ ...jest.requireActual('../../ink/inkEffect'), inkEffect: () => mockEffect() }));
+const READY = { status: 'ready', effect: { tag: 'effect' } };
+beforeEach(() => mockEffect.mockReturnValue(READY));
 
 const THEMES = ['night', 'day'] as const;
 const surfaces = PEBBLE.components.legalSurface.surfaces;
@@ -123,10 +129,58 @@ describe('T-15 the canvas is told when to freeze', () => {
     const live = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: false });
     expect(live.root.findByType(InkCanvas).props.frozen).toBe(false);
   });
-  it('low power freezes the ink and turns blur off', () => {
+  it('battery saver slows the field to 0.45 and turns blur off: it does not freeze it', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { lowPower: true });
-    expect(root.findByType(InkCanvas).props.frozen).toBe(true);
-    expect(root.findByType(InkCanvas).props.blur).toBe(false);
+    const canvas = root.findByType(InkCanvas).props;
+    expect(canvas.frozen).toBe(false);
+    expect(canvas.blur).toBe(false);
+    expect(canvas.field.speed).toBeCloseTo(1.05 * 0.45, 10);
+  });
+  it('the field holds still under reduced motion: speed 0, no breath', () => {
+    const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: true });
+    expect(root.findByType(InkCanvas).props.field.speed).toBe(0);
+    expect(root.findByType(InkCanvas).props.breathing).toBe(false);
+    expect(mount(<ScreenSurface screen="session"><View /></ScreenSurface>).root.findByType(InkCanvas).props.breathing).toBe(true);
+  });
+});
+
+describe('the ink field is the shader, driven by the user\'s own tap', () => {
+  const tap = (arousal: number): SurfaceMood => ({ point: { valence: 0.2, arousal }, recency: 0.85 });
+  const speedOf = (mood?: SurfaceMood, env = {}) => mount(<ScreenSurface screen="session" mood={mood}><View /></ScreenSurface>, env).root.findByType(InkCanvas).props.field.speed;
+
+  it('turns at 0.8 plus half the energy of the tap: a calm tap slower than an energetic one, a rest at the middle', () => {
+    expect(speedOf(undefined)).toBeCloseTo(1.05, 10);
+    expect(speedOf(tap(1))).toBeCloseTo(1.3, 10);
+    expect(speedOf(tap(-1))).toBeCloseTo(0.8, 10);
+  });
+
+  it('is slowed by battery saver on top of that', () => {
+    expect(speedOf(tap(1), { lowPower: true })).toBeCloseTo(1.3 * 0.45, 10);
+  });
+
+  it('is the layer opacity of the screen: its own scale, the colour it wears, the day boost', () => {
+    const night = mount(<ScreenSurface screen="receipt"><View /></ScreenSurface>).root.findByType(InkCanvas).props.field;
+    expect(night.opacity).toBeCloseTo(0.8 * 0.55, 10); // the receipt's ink scale 0.8, no colour yet
+    const day = mount(<ScreenSurface screen="receipt"><View /></ScreenSurface>, { theme: 'day' }).root.findByType(InkCanvas).props.field;
+    expect(day.opacity).toBeCloseTo(0.8 * 0.55 * 1.1, 10);
+  });
+
+  it('falls back to the blobs when the shader did not compile, and then the JS clock is the blobs\' own', () => {
+    mockEffect.mockReturnValue({ status: 'fallback', reason: 'x' });
+    expect(mount(<ScreenSurface screen="session"><View /></ScreenSurface>).root.findByType(InkCanvas).props.field).toBeNull();
+  });
+
+  it('tells the canvas whether this is an entry screen, and how much colour the pebble wears', () => {
+    expect(mount(<ScreenSurface screen="splash"><View /></ScreenSurface>).root.findByType(InkCanvas).props.entry).toBe(true);
+    expect(mount(<ScreenSurface screen="vault"><View /></ScreenSurface>).root.findByType(InkCanvas).props.entry).toBe(false);
+    expect(mount(<ScreenSurface screen="session"><View /></ScreenSurface>).root.findByType(InkCanvas).props.mk).toBe(0);
+    expect(mount(<ScreenSurface screen="session" mood={tap(0.4)}><View /></ScreenSurface>, { reducedMotion: true }).root.findByType(InkCanvas).props.mk).toBe(1);
+  });
+
+  it('a screen with no pebble gives the canvas none, and keeps its ink scale', () => {
+    const { root } = mount(<ScreenSurface screen="vault"><View /></ScreenSurface>);
+    expect(root.findByType(InkCanvas).props.pebble).toBeNull();
+    expect(root.findByType(InkCanvas).props.field.opacity).toBeCloseTo(0.7 * 0.55, 10);
   });
 });
 

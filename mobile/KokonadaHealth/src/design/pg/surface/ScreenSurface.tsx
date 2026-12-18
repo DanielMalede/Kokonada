@@ -7,12 +7,15 @@ import type { BodyWord, MoodPoint } from '../color/mood';
 import { PrimaryScope } from '../components/Buttons';
 import { GlassScrollContext, GlassScrollNotifyContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../glass/GlassPanel';
 import { GlassRegistry } from '../glass/glassModel';
-import { InkCanvas } from '../ink/InkCanvas';
+import { InkCanvas, type FieldDraw } from '../ink/InkCanvas';
+import { inkEffect } from '../ink/inkEffect';
+import { inkOpacity } from '../ink/inkModel';
+import { inkSpeed, tapEnergy } from '../ink/inkShader';
 import { ModalLayerContext, OverlaySlotContext, type ModalLayerApi } from './modalLayer';
 import { useInkClock, usePebbleGlide, type Placement, type Ticker } from '../ink/useInkClock';
 import { PaletteScope, usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
-import { isLegalScreen, isNeutralScreen, placementFor, type ScreenId } from './screens';
+import { isEntryScreen, isLegalScreen, isNeutralScreen, placementFor, type ScreenId } from './screens';
 import { useMoodPalette } from './useMoodPalette';
 
 /** What the user's own taps and body say about the colour of this screen. */
@@ -39,7 +42,6 @@ export type ScreenSurfaceProps = {
 };
 
 const DEFAULT_RECENCY = 0.85;
-const NONE: Placement = { cx: 0, cy: 0, r: 0, opacity: 0 };
 
 export function ScreenSurface({ screen, mood, neutral = false, children, overlays, ticker, testID = 'screenSurface' }: ScreenSurfaceProps) {
   const env = usePG();
@@ -54,24 +56,32 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
   // The prototype's colour rule: the body screen wears colour only from a live body reading; any other screen from a tap or a body.
   const bodySource = body !== null && (screen === 'body' || point === null);
   const wantsColour = screen === 'body' ? bodySource : point !== null || body !== null;
-  const palette = useMoodPalette(
+  const { palette, mk, arousal } = useMoodPalette(
     { v: lastPoint.current.valence, a: lastPoint.current.arousal, rec: mood?.recency ?? DEFAULT_RECENCY, body, bodySource, colour: wantsColour && !isNeutralScreen(screen) && !neutral && neutralLayers === 0 },
     env.theme,
     env.reducedMotion,
     ticker,
   );
-  const frozen = env.motion.fieldFrozen || !env.blur;
+  // Reduced motion holds one still frame; battery saver only slows the field to 0.45 and drops the backdrop blur.
+  const frozen = env.motion.fieldFrozen;
+  const effect = useMemo(() => inkEffect(), []);
 
   // The plain pebble of a legal screen is a decoration: 64dp on a small screen, gone at 200% text (T-14).
   const reflow = PEBBLE.typography.rules.reflow;
   const base = placementFor(screen, size.width, size.height);
-  let target: Placement | null = base.r > 0 ? base : null;
-  if (target && legal) {
-    if (env.fontScale >= reflow.decorationDroppedAtFontScale) target = null;
+  let target: Placement = base;
+  if (legal && target.r > 0) {
+    if (env.fontScale >= reflow.decorationDroppedAtFontScale) target = { ...target, r: 0 };
     else if (env.small) target = { ...target, r: Math.min(target.r, reflow.decorationShrinkSmallScreenPebbleDp) };
   }
-  const glided = usePebbleGlide(target ?? NONE, env.motion.pebbleGlideMs);
-  const tMs = useInkClock(frozen);
+  // The placement glides whole: a pebble that is not wanted glides to nothing, and the ink's own scale glides with it.
+  const glided = usePebbleGlide(target, env.motion.pebbleGlideMs);
+  const field = useMemo<FieldDraw | null>(
+    () => (effect.status === 'ready' ? { effect: effect.effect, speed: inkSpeed({ energy: tapEnergy(arousal), saver: env.lowPower, frozen }), opacity: inkOpacity({ theme: env.theme, mk, fieldOn: true, ink: glided.opacity }) } : null),
+    [effect, arousal, env.lowPower, frozen, env.theme, mk, glided.opacity],
+  );
+  // The three-blob fallback is the only thing the JS clock moves; with the shader it never starts.
+  const tMs = useInkClock(frozen || field !== null);
 
   const registry = useRef(new GlassRegistry(size)).current;
   const [glass, setGlass] = useState<ReturnType<GlassRegistry['rects']>>([]);
@@ -116,8 +126,12 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
           theme={env.theme}
           palette={palette}
           tMs={tMs}
+          field={field}
+          entry={isEntryScreen(screen)}
+          mk={mk}
+          breathing={!env.reducedMotion}
           frozen={frozen}
-          pebble={target ? glided : null}
+          pebble={glided.r > 3 ? glided : null}
           glass={glass}
           blur={env.blur}
         />

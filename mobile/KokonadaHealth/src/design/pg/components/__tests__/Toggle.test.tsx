@@ -140,6 +140,6 @@ describe('T-15 / T-16 the slide', () => {
     const m = mount(<Toggle value={false} label="x" onChange={() => undefined} />, { reducedMotion: true, direction: 'ltr' });
     rerender(m, <Toggle value label="x" onChange={() => undefined} />, { reducedMotion: true, direction: 'ltr' });
     expect(timing).not.toHaveBeenCalled();
-    expect(restingLeft(m.root)).toBe(T.widthDp - T.insetDp - T.thumbDp);
+    expect(restingLeft(m.root, 'ltr')).toBe(T.widthDp - T.insetDp - T.thumbDp);
   });
 });

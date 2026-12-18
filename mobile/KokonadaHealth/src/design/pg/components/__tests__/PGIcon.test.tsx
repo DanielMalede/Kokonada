@@ -25,7 +25,7 @@ describe('PGIcon', () => {
   });
   it('the stroke is the token stroke: every bar is that thick', () => {
     const { root } = mount(<PGIcon name="archive" sizeDp={22} strokeDp={1.6} color="rgba(1, 2, 3, 1)" testID="i" />);
-    const bars = root.findAll((n) => typeof n.type === 'string' && String(n.props.testID).startsWith('i.part.') && flat(n.props.style).transform);
+    const bars = root.findAll((n) => typeof n.type === 'string' && String(n.props.testID).startsWith('i.part.') && Boolean(flat(n.props.style).transform));
     for (const b of bars) expect(flat(b.props.style).height).toBe(1.6);
   });
 });
