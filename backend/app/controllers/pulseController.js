@@ -12,8 +12,8 @@ const { isVocab } = require('../contracts/wire');
 //               sample time. Never a heart-rate number, never a taxonomy state, domain, band or confidence.
 //   restingHr — the resting tile: display only, the one place Garmin Connect appears (DEC-211).
 // The old blocks (stateVector, vitals, sleep, affect, morning) left with R-07 and R-16: they carried an
-// inferred state, sleep and Garmin readings that the rulings no longer allow on any wire. A client below wire 3
-// still gets the old keys, EMPTY, so the shipped parser reads the answer (RA-1, below).
+// inferred state, sleep and Garmin readings that the rulings no longer allow on any wire. Every answer
+// still carries the old keys, EMPTY, so the shipped parser reads it (RA-1, RA-21, below).
 
 const NULL_BODY = () => ({ bodyState: null, estimate: true, source: null, sampleAt: null });
 
@@ -35,17 +35,10 @@ function toRestingDTO(r) {
 }
 
 // RA-1: the shipped client's parser (pulseApi.ts parsePulseState) calls an answer without stateVector, vitals and
-// sleep.lastNight malformed. A client below wire 3 therefore also gets those keys, EMPTY (R-07, R-16: nothing
-// inferred, nothing read, no Garmin link claimed), until track 2's H-26 parser reads the body block. A client
-// declares wire 3 in `X-Wire: 3` (the HTTP twin of the socket handshake's `auth.wire`); none, or anything but a
-// small positive integer, is wire 2, what every shipping client is today.
-const LEGACY_WIRE = 2;
-const NEW_WIRE = 3;
-function requestWire(req) {
-  const raw = req?.headers?.['x-wire'];
-  const n = typeof raw === 'string' && /^\d{1,4}$/.test(raw) ? Number(raw) : NaN;
-  return Number.isInteger(n) && n >= 1 ? n : LEGACY_WIRE;
-}
+// sleep.lastNight malformed. Every answer therefore also carries those keys, EMPTY (R-07, R-16: nothing inferred,
+// nothing read, no Garmin link claimed), until the new parser has shipped and one release has passed; BE-451 then
+// removes them (the contracts README rule). RA-21: the superset is additive, so it is served to every client
+// unconditionally and no request header is read.
 const emptyLegacyBlocks = () => ({
   stateVector: { status: null, confidence: null, computedAt: null },
   vitals: { hrv: null, bodyBattery: null, dailyReadiness: null, restingHeartRate: null },
@@ -70,7 +63,7 @@ exports.getPulseState = async (req, res, next) => {
       restingHrDisplay(userId),
     ]);
     const dto = toPulseStateDTO(null, { body, restingHr });
-    res.json(requestWire(req) >= NEW_WIRE ? dto : { ...emptyLegacyBlocks(), ...dto });
+    res.json({ ...emptyLegacyBlocks(), ...dto });
   } catch (err) {
     next(err);
   }

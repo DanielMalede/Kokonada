@@ -151,17 +151,18 @@ describe('MorningState — encryption at rest (audit F3, R9)', () => {
 // H-26 and R-16: /api/pulse/state no longer reads MorningState (this describe used to pin that read and its
 // bucketing). What stands: the endpoint never serves a MorningState magnitude, whatever rows exist.
 describe('MorningState — /api/pulse/state never serves it (H-26, R-16)', () => {
-  it('a user with a full MorningState row is served the body block and the resting tile only', async () => {
+  it('a user with a full MorningState row is served the body block and the resting tile, and nothing of the row', async () => {
     const ctrl = require('../app/controllers/pulseController');
     const userId = new mongoose.Types.ObjectId();
     await MorningState.create({ userId, date: new Date('2026-08-01'), readiness: 0.91, readinessConfidence: 0.9 });
     const res = { body: null, json(b) { this.body = b; return this; }, status() { return this; } };
-    await ctrl.getPulseState({ user: { _id: userId }, headers: { 'x-wire': '3' } }, res, (e) => { throw e; });
-    expect(Object.keys(res.body).sort()).toEqual(['body', 'restingHr']);
-    expect(JSON.stringify(res.body)).not.toMatch(/0\.91|readiness|morning|sleep/);
+    await ctrl.getPulseState({ user: { _id: userId }, headers: {} }, res, (e) => { throw e; });
+    expect(Object.keys(res.body)).toEqual(expect.arrayContaining(['body', 'restingHr']));
+    expect(res.body.morning).toBeNull();
+    expect(JSON.stringify(res.body)).not.toMatch(/0\.91|readiness/);
   });
 
-  it('a client below wire 3 gets the old keys empty (RA-1): the row is still never served', async () => {
+  it('the legacy keys are empty (RA-1, RA-21): the row is still never served', async () => {
     const ctrl = require('../app/controllers/pulseController');
     const userId = new mongoose.Types.ObjectId();
     await MorningState.create({ userId, date: new Date('2026-08-01'), readiness: 0.91, readinessConfidence: 0.9 });
