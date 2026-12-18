@@ -6,6 +6,7 @@
 // default stands in. Never logs the value.
 
 const VitalSample = require('../../models/VitalSample');
+const biometricAudit = require('../../utils/biometricAudit');
 const { generationVitalQuery } = require('../wearable/garminMusicFence');
 
 const RESTING_LOOKBACK_DAYS = 30;
@@ -23,6 +24,8 @@ async function restingBpmFor(userId, { now = Date.now() } = {}) {
       recordedAt: { $gte: new Date(now - RESTING_LOOKBACK_DAYS * 86400_000) },
     }],
   }).sort({ recordedAt: -1 }).exec();
+  // SEC-380-5: an audited biometric access, one record per read; never the value.
+  biometricAudit.logBiometricAccess(userId, 'offers.restingBpm', { count: doc ? 1 : 0 });
   const v = doc ? doc.value : null;
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }

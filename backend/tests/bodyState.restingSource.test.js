@@ -79,3 +79,26 @@ describe('the resting tile (H-26 restingHr): display only, Garmin Connect named 
     expect(await restingHrDisplay(u, { now: NOW })).toBeNull();
   });
 });
+
+// Round 2 (security-auditor at b09ab81), SEC-380-5: each resting read is an audited biometric access, one record
+// per read, naming the user and the purpose and never the value.
+describe('SEC-380-5: every resting read is audited, without its value', () => {
+  const audit = require('../app/utils/biometricAudit');
+  let spy;
+  beforeEach(() => { spy = jest.spyOn(audit, 'logBiometricAccess').mockImplementation(() => ({})); });
+  afterEach(() => spy.mockRestore());
+
+  test.each([
+    ['the body word\'s resting read', (u) => restingBpmFor(u, { now: NOW }), 'offers.restingBpm'],
+    ['the resting tile', (u) => restingHrDisplay(u, { now: NOW }), 'pulse.restingDisplay'],
+  ])('%s: one audit record per read, no value', async (_name, read, purpose) => {
+    const u = uid();
+    await vital(u, 'health_connect', 57, daysAgo(1));
+    await read(u);
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(spy).toHaveBeenCalledWith(u, purpose, { count: 1 });
+    expect(JSON.stringify(spy.mock.calls)).not.toContain('57');
+    await read(uid()); // nothing on file is still a read
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
+});
