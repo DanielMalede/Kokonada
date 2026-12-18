@@ -184,11 +184,15 @@ describe('consent withdrawal reaches the still-open socket (H3b, real Mongo)', (
     expect(await BiometricLog.countDocuments({ userId: user._id })).toBe(0); // the erasure ran too
   });
 
-  it('control — without a withdrawal the same socket records the held heart rate (the fakes are live)', async () => {
+  // DEC-208 (2026-12-17): a generation never stores a heart rate, grant or not. The control now proves the
+  // fakes are live another way: the granted reading was persisted, and the mood session was written.
+  it('control — without a withdrawal the reading is persisted, and the mood session still stores no heart rate', async () => {
     const user = await consentingListener('stays');
     const socket = await openSocketHolding(user, 131);
 
     const session = await nextMoodGeneration(socket, user);
-    expect(session.biometricSnapshot.heartRate).toBe(131);
+    expect(await until(() => BiometricLog.countDocuments({ userId: user._id }), 'the persisted reading')).toBeGreaterThan(0);
+    expect(session.biometricSnapshot.heartRate ?? null).toBeNull();
+    expect(session.biometricSnapshot.activity ?? null).toBeNull();
   });
 });
