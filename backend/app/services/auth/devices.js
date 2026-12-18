@@ -102,8 +102,10 @@ async function activate(user, verified, now = new Date()) {
   await Device.updateOne(
     { userId: user._id, installationId: did },
     {
-      $set: { publicKey: verified.publicKey, model: verified.model || '', activeSince: now, knownAt, revokedAt: null, revokedWhy: null, purgeAt: null },
-      $setOnInsert: { firstSeenAt: now, eraseJti: null },
+      // Round 3 (S3): a (re)activation clears eraseJti, so an erase token the device held before it was signed out
+      // never works again; the session issued next mints its fresh one (mintEraseToken).
+      $set: { publicKey: verified.publicKey, model: verified.model || '', activeSince: now, knownAt, revokedAt: null, revokedWhy: null, purgeAt: null, eraseJti: null },
+      $setOnInsert: { firstSeenAt: now },
     },
     { upsert: true },
   );

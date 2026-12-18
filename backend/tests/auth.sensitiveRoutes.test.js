@@ -330,3 +330,39 @@ describe('SEC-382-10 · a revoked device\'s erase token is refused', () => {
     expect((await request(h25).post('/api/consent/withdraw').set(bearer(eraseToken)).send({})).status).toBe(202);
   });
 });
+
+// Round 3 (S3): a device signed out and then signed in again starts a fresh erase token; the one it held before the
+// sign-out stays dead, though revokedWhy is cleared on re-activation.
+describe('S3 · re-activation rotates the erase token', () => {
+  const requireToken = require('../app/middleware/requireToken');
+  const h25 = express();
+  h25.use(express.json());
+  h25.post('/api/consent/withdraw', requireToken('access', 'erase'), (req, res) => res.status(202).json({}));
+  const sessions = require('../app/services/auth/sessions');
+
+  async function activateOnly(keys) {
+    const { nonce } = await devices.issueNonce();
+    const inst = { installationId: keys.installationId, publicKey: keys.publicKey, model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), keys.privateKey).toString('base64') };
+    const fresh = await User.findById(user._id);
+    return devices.activate(fresh, await devices.verifyInstallation(fresh, inst));
+  }
+  async function signIn(keys) {
+    const { did, ep } = await activateOnly(keys);
+    return sessions.issueFor(await User.findById(user._id), { did, ep });
+  }
+
+  it('revoke-others, re-activate, then the old erase token answers 401 and the new one works', async () => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const keys = { installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), privateKey };
+    const first = await signIn(keys);
+    const here = await phone({ known: true });
+    expect((await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' })).status).toBe(200);
+    // Activation alone, before any new session mints a token: the old one must already be dead.
+    await activateOnly(keys);
+    expect((await request(h25).post('/api/consent/withdraw').set(bearer(first.eraseToken)).send({})).status).toBe(401);
+    const again = await signIn(keys);
+    const old = await request(h25).post('/api/consent/withdraw').set(bearer(first.eraseToken)).send({});
+    expect(old.status).toBe(401);
+    expect((await request(h25).post('/api/consent/withdraw').set(bearer(again.eraseToken)).send({})).status).toBe(202);
+  });
+});
