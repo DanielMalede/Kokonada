@@ -302,3 +302,43 @@ test('stopForDeletion by another user leaves the owner\'s pending and playing se
   expect(ended).toEqual([]);
   expect((await live.get(engine.keyOf.live(a.userId, pending.setId))).status).toBe('playing');
 });
+
+// SEC-379-9: the set_playing idempotency record never holds the offer token. A repeat re-mints one only while the
+// grant the set was built under is still current; after a withdrawal it answers offerToken: null.
+describe('set_playing offer token (SEC-379-9)', () => {
+  const ConsentRecord = require('../app/models/ConsentRecord');
+  const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consent');
+  const grant = (userId) => ConsentRecord.create({
+    userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date(), dataCategories: ['heart_rate'],
+  });
+  const withdraw = (userId) => ConsentRecord.create({
+    userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'withdrawn', withdrawnAt: new Date(),
+  });
+  beforeEach(() => { process.env.HR_OFFERS_ENABLED = 'true'; });
+  afterEach(() => { delete process.env.HR_OFFERS_ENABLED; });
+
+  test('the record holds no token; a repeat under a current grant gets a fresh one; after a withdrawal it gets null', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    await new Promise((r) => setTimeout(r, 5));
+    const s = await engine.start({ userId, payload: startPayload(), deps });
+    const first = await engine.playing({ userId, payload: { v: 3, setId: s.setId } });
+    expect(first.ok).toBe(true);
+    expect(typeof first.offerToken).toBe('string');
+    expect(first.offerToken.length).toBeGreaterThan(20);
+
+    const records = await Promise.all((await live.keys(`idem:${userId}:`)).map((k) => live.get(k)));
+    const stored = JSON.stringify(records);
+    expect(stored).not.toContain(first.offerToken);
+    expect(stored).not.toMatch(/offerToken"\s*:\s*"/);
+
+    const again = await engine.playing({ userId, payload: { v: 3, setId: s.setId } });
+    expect(again).toMatchObject({ ok: true, duplicate: true, momentId: s.setId });
+    expect(typeof again.offerToken).toBe('string');
+
+    await new Promise((r) => setTimeout(r, 5));
+    await withdraw(userId);
+    const late = await engine.playing({ userId, payload: { v: 3, setId: s.setId } });
+    expect(late).toMatchObject({ ok: true, duplicate: true, momentId: s.setId, offerToken: null, offerTokenExp: null });
+  });
+});

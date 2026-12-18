@@ -13,7 +13,6 @@
 // Every key starts with its owner's id, so the erasure registry (utils/userRedisPurge.js) finds them all and
 // another user's set is simply not there (SEC-379-2, SEC-379-8).
 
-const crypto = require('crypto');
 const mongoose = require('mongoose');
 const P = require('./params');
 const line = require('./line');
@@ -54,15 +53,19 @@ function cleanTaps(taps) {
 const isSetId = (v) => typeof v === 'string' && momentRepo.isId(v);
 const isReqKey = (v) => (typeof v === 'string' && v.length > 0 && v.length <= 64) || (Number.isSafeInteger(v) && v >= 0);
 
-async function replayOr(key, ttl, compute) {
+/**
+ * First ack wins. `record(ack)` is what is stored (default: the ack); `replay(stored)` rebuilds a repeat's ack from
+ * it (default: the stored ack), so a secret such as the offer token is never stored and is re-derived instead.
+ */
+async function replayOr(key, ttl, compute, { record = (a) => a, replay = async (r) => r } = {}) {
   const first = await live.get(key);
-  if (first) return { ...first, duplicate: true };
+  if (first) return { ...(await replay(first)), duplicate: true };
   const ack = await compute();
   if (ack && ack.ok) {
-    const won = await live.setNX(key, ack, ttl);
+    const won = await live.setNX(key, record(ack), ttl);
     if (!won) {
       const again = await live.get(key);
-      if (again) return { ...again, duplicate: true };
+      if (again) return { ...(await replay(again)), duplicate: true };
     }
   }
   return ack;
@@ -167,7 +170,8 @@ function mintOfferToken(userId, setId, plan, grantId) {
   // eslint-disable-next-line global-require
   const { signTyped } = require('../auth/typedTokens');
   const ttl = (plan.setLenMin + 30) * 60; // P-22
-  const offerToken = signTyped('offer', { userId: String(userId), sid: setId, jti: crypto.randomUUID() }, ttl);
+  // signTyped mints the jti itself and refuses one in the claims.
+  const offerToken = signTyped('offer', { userId: String(userId), sid: setId }, ttl);
   return { offerToken, offerTokenExp: new Date(Date.now() + ttl * 1000).toISOString() };
 }
 
@@ -199,7 +203,28 @@ async function playing({ userId, payload }) {
     const token = mintOfferToken(uid, setId, plan, grantId);
     setBus.emit(setBus.EVENTS.SET_PLAYING, { userId: uid, setId, plan: publicPlan(plan) });
     return { ok: true, momentId: setId, planVersion, consumed, ...token };
+  }, {
+    // SEC-379-9: the record never holds the offer token. A repeat gets a fresh one only while the set plays under
+    // the grant it was built with; after a withdrawal (or once the set ended) it gets null.
+    record: (ack) => {
+      const rec = { ...ack };
+      delete rec.offerToken;
+      delete rec.offerTokenExp;
+      return rec;
+    },
+    replay: async (rec) => ({ ...rec, ...(await reMintOfferToken(uid, setId)) }),
   });
+}
+
+async function reMintOfferToken(uid, setId) {
+  const none = { offerToken: null, offerTokenExp: null };
+  const s = await live.get(liveKey(uid, setId));
+  if (!s || s.userId !== uid || s.status !== 'playing') return none;
+  const m = await momentRepo.findOwned(uid, setId);
+  const plan = m && m.plan ? (m.plan.toObject ? m.plan.toObject() : m.plan) : null;
+  if (!plan || !plan.consentGrantId) return none;
+  const grantId = await currentGrantId(uid);
+  return mintOfferToken(uid, setId, { ...plan, consentGrantId: String(plan.consentGrantId) }, grantId);
 }
 
 // ── S-04, S-05, S-06 ──────────────────────────────────────────────────────────────────────────────────

@@ -36,7 +36,6 @@ const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$
 function v3Notifier(userId) {
   return (event, payload) => {
     // Lazy: the socket module drags the whole handler chain in (authController does the same).
-    // eslint-disable-next-line global-require
     const io = require('../../sockets/index').getIo();
     if (!io) return undefined;
     return io.in(`user:${String(userId)}`).fetchSockets()
@@ -46,7 +45,7 @@ function v3Notifier(userId) {
 }
 
 async function endLiveSets(userId) {
-  // eslint-disable-next-line global-require
+  // Lazy: the set engine loads the set's repositories and the ledger only when an account is deleted.
   const setEngine = require('../set/setEngine');
   const notify = v3Notifier(userId);
   const pending = [];
