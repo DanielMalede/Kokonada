@@ -32,25 +32,13 @@ const { revokeHealthConsentForDeletion } = require('./consent');
 // An error's class name, or 'Error': never its message (a driver message can quote values).
 const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
 
-// The user's v3 sockets only (socket.md: set_ended reaches sockets whose wire >= 3). No io (a script) → nobody.
-function v3Notifier(userId) {
-  return (event, payload) => {
-    // Lazy: the socket module drags the whole handler chain in (authController does the same).
-    const io = require('../../sockets/index').getIo();
-    if (!io) return undefined;
-    return io.in(`user:${String(userId)}`).fetchSockets()
-      .then((sockets) => { for (const s of sockets) if (Number(s?.data?.wire) >= 3) s.emit(event, payload); })
-      .catch(() => {});
-  };
-}
-
 async function endLiveSets(userId) {
   // Lazy: the set engine loads the set's repositories and the ledger only when an account is deleted.
   const setEngine = require('../set/setEngine');
-  const notify = v3Notifier(userId);
-  const pending = [];
-  await setEngine.eraseUser({ userId, notify: (e, p) => { pending.push(notify(e, p)); } });
-  await Promise.all(pending);
+  const { collectingNotifier } = require('../set/notify');
+  const n = collectingNotifier(userId);
+  await setEngine.eraseUser({ userId, notify: n.notify });
+  await n.settle();
 }
 
 // Deliberately NOT erased: AudioFeature (audiofeatures), TrackEmbedding (trackembeddings)

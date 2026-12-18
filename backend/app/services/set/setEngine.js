@@ -441,15 +441,23 @@ const ID_RE = /^[0-9a-fA-F]{24}$/;
  * account), told through `notify`; its pending set and its idempotency records are dropped. Works on Redis and
  * on the in-process store alike; the Redis registry purge that follows is the backstop.
  */
-async function eraseUser({ userId, notify = null }) {
+/** Every playing set of the user ends through serverEnd with `reason` (S-08). Returns { ended }. */
+async function endUserSets({ userId, reason, notify = null, learn = true }) {
   const uid = String(userId);
-  if (!ID_RE.test(uid)) throw new Error('eraseUser: not a user id');
+  if (!ID_RE.test(uid)) throw new Error('endUserSets: not a user id');
   let ended = 0;
   for (const k of await live.keys(`set:live:${uid}:`)) {
     const setId = k.slice(`set:live:${uid}:`.length);
-    const r = await serverEnd({ userId: uid, setId, reason: 'account_deleted', notify, learn: false });
+    const r = await serverEnd({ userId: uid, setId, reason, notify, learn });
     if (r.ended) ended += 1;
   }
+  return { ended };
+}
+
+async function eraseUser({ userId, notify = null }) {
+  const uid = String(userId);
+  if (!ID_RE.test(uid)) throw new Error('eraseUser: not a user id');
+  const { ended } = await endUserSets({ userId: uid, reason: 'account_deleted', notify, learn: false });
   for (const k of await live.keys(`set:pending:${uid}:`)) await live.del(k);
   for (const k of await live.keys(`idem:${uid}:`)) await live.del(k);
   return { ended };
@@ -457,7 +465,7 @@ async function eraseUser({ userId, notify = null }) {
 
 module.exports = {
   start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
-  eraseUser,
+  eraseUser, endUserSets,
   keyOf: Object.freeze({ pending: pendingKey, live: liveKey }),
   _drain: () => Promise.all([...inflight]),
 };

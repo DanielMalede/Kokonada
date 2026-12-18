@@ -42,20 +42,29 @@ const USER_KEY_NAMESPACES = Object.freeze([
   // artists and genre tags), written only by user-driven events (services/discovery/discoveryCache.js).
   { name: 'discovery-cache', pattern: (id) => `disc:bio:${id}`, scan: 'disc:bio:*', idOf: (key) => key.slice('disc:bio:'.length) },
   // Track 3 (D-07, SEC-379-2): the idempotency records of the set events and the set routes (24 h), the pending
-  // set between set_start and set_playing (15 min) and the playing set (its length + 2 h). Every key starts with
-  // its owner's id (services/set/setEngine.js, services/set/idem.js).
-  { name: 'set-idem',       pattern: (id) => `idem:${id}:*`, scan: 'idem:*', idOf: (key) => key.split(':')[1] },
-  { name: 'set-pending',    pattern: (id) => `set:pending:${id}:*`, scan: 'set:pending:*', idOf: (key) => key.split(':')[2] },
-  { name: 'set-live',       pattern: (id) => `set:live:${id}:*`, scan: 'set:live:*', idOf: (key) => key.split(':')[2] },
+  // set between set_start and set_playing (15 min), the playing set (its length + 2 h) and the user's set index
+  // (services/set/setEngine.js). Every key starts with its owner's id (services/set/setEngine.js, services/set/idem.js).
+  // `scope: 'account'` (RA-1, #379): these hold no health value and no provider content, and they ARE the playing
+  // set, so only an account erasure (purgeUserKeys, the orphan sweep) removes them; a health-consent withdrawal or a
+  // Spotify disconnect (purgeUserKeysStrict with its own scope) leaves them, and a disconnect ends the set through
+  // the engine instead (services/privacy/spotifyErasure.js).
+  { name: 'set-idem',       scope: 'account', pattern: (id) => `idem:${id}:*`, scan: 'idem:*', idOf: (key) => key.split(':')[1] },
+  { name: 'set-pending',    scope: 'account', pattern: (id) => `set:pending:${id}:*`, scan: 'set:pending:*', idOf: (key) => key.split(':')[2] },
+  { name: 'set-live',       scope: 'account', pattern: (id) => `set:live:${id}:*`, scan: 'set:live:*', idOf: (key) => key.split(':')[2] },
 ]);
+
+// Who is purging: 'account' (the account is erased: every namespace), 'health' (a health-consent withdrawal and its
+// sweep) or 'spotify' (a Spotify disconnect and its sweep). The last two skip the account-only namespaces.
+const PURGE_SCOPES = Object.freeze(['account', 'health', 'spotify']);
 
 // J2 (resilience §7 on T12 v2; round 1, L2): both purges build their patterns from the id, so an id holding a
 // SCAN glob character would match other users' keys (`ledger:*:*` reaches everyone). The strict purge throws;
 // the best-effort one, which never throws, answers 0. Either way Redis is sent nothing.
 const GLOB_CHARACTER = /[*?[\]\\]/;
 
-function patternsFor(userId) {
-  return USER_KEY_NAMESPACES.map((ns) => ns.pattern(userId));
+function patternsFor(userId, scope = 'account') {
+  if (!PURGE_SCOPES.includes(scope)) throw new Error('unknown purge scope');
+  return USER_KEY_NAMESPACES.filter((ns) => scope === 'account' || ns.scope !== 'account').map((ns) => ns.pattern(userId));
 }
 
 async function purgeUserKeys(userId) {
@@ -83,9 +92,10 @@ async function purgeUserKeys(userId) {
 // The same registry, deleted STRICTLY (HX-2 M6; shared since BE-016). purgeUserKeys swallows errors,
 // which would let an erasure report itself finished while an 8-day ledger window outlived its promise.
 // A Redis that is configured but unusable is a failed step; a deployment with no Redis has nothing to
-// purge. Callers: spotifyErasure.purgeSpotifyData and sessionHealthErasure.
+// purge. Callers: spotifyErasure.purgeSpotifyData ({ scope: 'spotify' }), sessionHealthErasure ({ scope: 'health' })
+// and the orphan sweep (the default, 'account').
 
-async function purgeUserKeysStrict(userId) {
+async function purgeUserKeysStrict(userId, { scope = 'account' } = {}) {
   const id = String(userId || '').trim();
   if (!id) throw new Error('refusing a Redis purge without a user id');
   if (GLOB_CHARACTER.test(id)) throw new Error('refusing a Redis purge for an id that holds a glob character');
@@ -94,8 +104,9 @@ async function purgeUserKeysStrict(userId) {
     if (process.env.REDIS_URL) throw new Error('Redis is configured but unavailable');
     return 0;
   }
+  const patterns = patternsFor(id, scope);
   let deleted = 0;
-  for (const pattern of patternsFor(id)) {
+  for (const pattern of patterns) {
     // An exact key name (bio:baseline:<id>, bio:affect:<id>) is deleted by name: a SCAN walks the whole
     // keyspace, and this runs inside the withdrawal request (BE-016 round 1, N7).
     if (!pattern.includes('*')) {
@@ -112,4 +123,4 @@ async function purgeUserKeysStrict(userId) {
   return deleted;
 }
 
-module.exports = { purgeUserKeys, purgeUserKeysStrict, patternsFor, USER_KEY_NAMESPACES };
+module.exports = { purgeUserKeys, purgeUserKeysStrict, patternsFor, USER_KEY_NAMESPACES, PURGE_SCOPES };

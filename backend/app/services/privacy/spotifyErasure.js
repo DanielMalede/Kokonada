@@ -50,14 +50,32 @@ function spotifyUnlinkFields(now = new Date()) {
   };
 }
 
+// RA-1 (#379): a set that plays on Spotify cannot go on once Spotify is unlinked. It ends through the set engine's
+// server-end path (S-08 `session_revoked`: the provider session is gone), told to the user's v3 sockets; the Redis
+// purge below never sweeps a set's keys (they are account-only in the registry). Best-effort: ending a set is not an
+// erasure step, so its failure is one fixed line (no id, no message) and the purge carries on.
+async function endPlayingSets(userId) {
+  try {
+    // Lazy: the set engine loads the set's repositories and the ledger only when a set may be playing.
+    const setEngine = require('../set/setEngine');
+    const { collectingNotifier } = require('../set/notify');
+    const n = collectingNotifier(userId);
+    await setEngine.endUserSets({ userId, reason: 'session_revoked', notify: n.notify });
+    await n.settle();
+  } catch (err) {
+    console.error(`[spotifyErasure] set end failed (${typeof err?.name === 'string' && /^[A-Za-z]+$/.test(err.name) ? err.name : 'Error'})`);
+  }
+}
+
 async function purgeSpotifyData(userId, { profile = 'whole' } = {}) {
+  await endPlayingSets(userId);
   const profileFilter = profile === 'spotify-derived' ? { userId, ...SPOTIFY_DERIVED_PROFILE } : { userId };
   const steps = [
     ['sessions', () => purgeProviderData(userId, 'spotify')],
     ['serveEvents', async () => (await ServeEvent.deleteMany({ userId }))?.deletedCount ?? 0],
     ['profiles', async () => (await MusicProfile.deleteOne(profileFilter))?.deletedCount ?? 0],
     ['unclassified', async () => (await UnclassifiedTrack.deleteMany({ userId, 'track.provider': 'spotify' }))?.deletedCount ?? 0],
-    ['redisKeys', () => purgeUserKeysStrict(userId)],
+    ['redisKeys', () => purgeUserKeysStrict(userId, { scope: 'spotify' })],
   ];
 
   const settled = await Promise.allSettled(steps.map(([, run]) => run()));
