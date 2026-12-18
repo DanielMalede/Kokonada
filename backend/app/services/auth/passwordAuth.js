@@ -105,4 +105,4 @@ async function login(input) {
   return { ok: true, user };
 }
 
-module.exports = { signup, login, hashOptions, normalizeEmail };
+module.exports = { signup, login, hashOptions, normalizeEmail, dummyHash };

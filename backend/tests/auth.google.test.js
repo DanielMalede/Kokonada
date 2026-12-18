@@ -78,7 +78,7 @@ async function passwordAccount({ verified }) {
   await request(app).post('/api/auth/signup').send({ email: EMAIL, password: 'violet-harbor-trains', lang: 'he' });
   if (verified) {
     const code = box.sent.filter((m) => m.kind === 'code').pop().vars.code;
-    expect((await request(app).post('/api/auth/verify').send({ email: EMAIL, code, purpose: 'signup' })).status).toBe(200);
+    expect((await request(app).post('/api/auth/verify').send({ email: EMAIL, code, password: 'violet-harbor-trains', purpose: 'signup' })).status).toBe(200);
   }
   delete process.env.EMAIL_ACCOUNTS_ENABLED;
 }
@@ -135,6 +135,36 @@ describe('H-51 · POST /api/auth/google', () => {
 
   // SEC-382-1: a password account made before track 6 stored no `emailVerified` at all (the schema default fills
   // `false` only in memory). It is a real, used account: legacy and verified, never a squatter.
+  // SEC-382-1 round 3: Mongoose writes a default it filled at load on the next save() (gh-2558), and legacy
+  // Identities already store an explicit false (the old Identity.create). Only the new signup's positive marker,
+  // `signupPendingAt` on both documents, makes an account a squatter.
+  it('SEC-382-1: a legacy User saved by an unrelated path, with an Identity that stores emailVerified:false, answers 409 and both survive', async () => {
+    const legacyId = new mongoose.Types.ObjectId();
+    await User.collection.insertOne({ _id: legacyId, ssoProvider: 'password', ssoId: EMAIL, email: EMAIL, displayName: 'Old', createdAt: new Date() });
+    await Identity.collection.insertOne({ userId: legacyId, provider: 'password', providerUserId: EMAIL, passwordHash: 'x', emailVerified: false, createdAt: new Date() });
+    const loaded = await User.findById(legacyId);
+    loaded.displayName = 'Connected Spotify';
+    await loaded.save();
+    googleSays({});
+    const res = await google();
+    expect(res.status).toBe(409);
+    expect(res.body).toEqual({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
+    expect(await User.collection.countDocuments({ _id: legacyId })).toBe(1);
+    expect(await Identity.collection.countDocuments({ userId: legacyId, provider: 'password' })).toBe(1);
+  });
+
+  it('SEC-382-1: a legacy password user can still log in after an unrelated save()', async () => {
+    const legacyId = new mongoose.Types.ObjectId();
+    const passwordHash = await require('../app/services/auth/emailAccounts').hashPassword('violet-harbor-trains');
+    await User.collection.insertOne({ _id: legacyId, ssoProvider: 'password', ssoId: EMAIL, email: EMAIL });
+    await Identity.collection.insertOne({ userId: legacyId, provider: 'password', providerUserId: EMAIL, email: EMAIL, passwordHash, emailVerified: false });
+    const loaded = await User.findById(legacyId);
+    loaded.displayName = 'x';
+    await loaded.save();
+    process.env.EMAIL_ACCOUNTS_ENABLED = 'true';
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: 'violet-harbor-trains' })).status).toBe(200);
+  });
+
   it('SEC-382-1: a legacy password User and Identity with no emailVerified field answer 409, and both survive', async () => {
     const legacyId = new mongoose.Types.ObjectId();
     await User.collection.insertOne({ _id: legacyId, ssoProvider: 'password', ssoId: EMAIL, email: EMAIL, createdAt: new Date() });

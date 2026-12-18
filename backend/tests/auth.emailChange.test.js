@@ -88,7 +88,7 @@ async function installation() {
 
 async function account(email = OLD) {
   await request(app).post('/api/auth/signup').send({ email, password: PW, lang: 'he' });
-  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), purpose: 'signup', installation: await installation() });
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation() });
   expect(res.status).toBe(200);
   return res.body;
 }

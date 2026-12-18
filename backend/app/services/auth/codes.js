@@ -113,7 +113,9 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 
 // → { ok: true, userId, purpose } or { ok: false, code: 'CODE_WRONG' (+ triesLeft) | 'CODE_LOCKED' |
 // 'CODE_EXPIRED' | 'CODE_STALE' }. Only the latest code of the (email, purpose) can verify.
-async function verify({ emailHash: eh, purpose, action = null, code: raw, now = new Date() }) {
+// `accept` (SEC-382-2): a second factor the caller checked (H-31's password). When false, a matching code is
+// answered and counted exactly as a wrong one.
+async function verify({ emailHash: eh, purpose, action = null, code: raw, accept = true, now = new Date() }) {
   assertPurpose(purpose);
   const code = normalizeCode(raw);
   const rows = await recent(eh, purpose, now, DAY_MS);
@@ -125,7 +127,7 @@ async function verify({ emailHash: eh, purpose, action = null, code: raw, now = 
   if ((latest.attempts || 0) >= P.CODE_TRIES) return fail('CODE_LOCKED');
 
   const actionHolds = purpose !== 'step_up' || latest.action === action;
-  if (code && actionHolds && matches(latest, code)) {
+  if (code && actionHolds && accept === true && matches(latest, code)) {
     const claimed = await AuthCode.findOneAndUpdate(
       { _id: latest._id, consumedAt: null, cancelledAt: null, attempts: { $lt: P.CODE_TRIES } },
       { $set: { consumedAt: now } },

@@ -20,7 +20,7 @@ const crypto = require('crypto');
 
 const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const { eraseUserChildData } = require('../services/privacy/erasure');
-const { explicitlyUnverified } = require('../services/auth/verifiedFlag');
+const { isPendingSignup, PENDING_FILTER } = require('../services/auth/verifiedFlag');
 const codes = require('../services/auth/codes');
 
 // The AuthCode key of an address, or undefined when there is none to key.
@@ -61,22 +61,23 @@ const { publicUser } = sessions;
 
 // A password identity of this email that was never verified, and its never-verified account, give way to a
 // provider sign-in that proves the address (pre-account hijack, security F12). The account never had a session:
-// login and verify both refuse it until the code is verified. SEC-382-1: only when BOTH documents explicitly store
-// `emailVerified: false`; a legacy account (no field) is verified. Its child data is erased before its User goes,
-// and the deletes repeat the explicit-false filter so a concurrent verify is never undone.
+// login and verify both refuse it until the code is verified. SEC-382-1: only when BOTH documents carry the new
+// signup's positive marker (`signupPendingAt`, verifiedFlag.js) and neither is verified; every other account is
+// legacy and verified. Its child data is erased before its User goes, and the deletes repeat the pending filter so
+// a concurrent verify is never undone.
 async function unverifiedSquatter(identity) {
-  if (!explicitlyUnverified(identity)) return null;
-  const owner = await User.findById(identity.userId).select('emailVerified ssoProvider').lean();
-  if (owner && !(explicitlyUnverified(owner) && owner.ssoProvider === 'password')) return null;
+  if (!isPendingSignup(identity)) return null;
+  const owner = await User.findById(identity.userId).select('emailVerified signupPendingAt ssoProvider').lean();
+  if (owner && !(isPendingSignup(owner) && owner.ssoProvider === 'password')) return null;
   return { identityId: identity._id, userId: identity.userId, ownerExists: Boolean(owner), emailHash: emailHashOf(identity.providerUserId) };
 }
 
 async function replaceUnverifiedPassword(squatter) {
   if (squatter.ownerExists) {
     await eraseUserChildData(squatter.userId, { emailHash: squatter.emailHash });
-    await User.deleteOne({ _id: squatter.userId, emailVerified: false, ssoProvider: 'password' });
+    await User.deleteOne({ _id: squatter.userId, ssoProvider: 'password', ...PENDING_FILTER });
   }
-  await Identity.deleteOne({ _id: squatter.identityId, emailVerified: false });
+  await Identity.deleteOne({ _id: squatter.identityId, ...PENDING_FILTER });
 }
 
 async function handleSso(provider, profile, { installation } = {}, res) {

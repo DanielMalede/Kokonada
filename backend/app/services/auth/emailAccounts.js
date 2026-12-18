@@ -83,15 +83,17 @@ async function signup({ email: raw, password, lang } = {}) {
   let userId;
   if (identity) {
     userId = identity.userId;
-    // SEC-382-2: a re-signup NEVER changes the password of an unverified identity (H-31 carries no password, so a
-    // replaced one would belong to whoever signed up last). It only sends a code again, under the same limits;
-    // the owner who forgot the password resets it.
+    // SEC-382-2: a re-signup NEVER changes the password of an unverified identity, and H-31 checks the password,
+    // so a second signup can never take the address. It only sends a code again, under the same limits; the owner
+    // who forgot the password resets it.
     return sendAnswer(await issueAndMail({ email, purpose: 'signup', userId, to: email, lang }));
   }
 
-  const user = await User.create({ ssoProvider: 'password', ssoId: email, email, emailVerified: false });
+  // SEC-382-1: the positive marker of a signup that is not verified yet, on both documents.
+  const signupPendingAt = new Date();
+  const user = await User.create({ ssoProvider: 'password', ssoId: email, email, emailVerified: false, signupPendingAt });
   try {
-    await Identity.create({ userId: user._id, provider: 'password', providerUserId: email, email, passwordHash, emailVerified: false });
+    await Identity.create({ userId: user._id, provider: 'password', providerUserId: email, email, passwordHash, emailVerified: false, signupPendingAt });
   } catch (e) {
     await User.deleteOne({ _id: user._id });
     if (e && e.code === 11000) return out(202, {}); // a concurrent signup of the same email won
@@ -103,18 +105,29 @@ async function signup({ email: raw, password, lang } = {}) {
 
 // ── H-31 ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-async function verify({ email: raw, code, purpose, installation } = {}) {
+// SEC-382-2 (H-31 amended): the body carries the password. It is checked against the identity (argon2, one verify on
+// every path) BEFORE the code is spent, anything is marked verified or a session issued; a wrong or missing password
+// answers and counts exactly as a wrong code (codes.verify `accept`).
+async function passwordHolds(identity, password) {
+  const usable = typeof password === 'string' && password.length > 0 && password.length <= P.PASSWORD_MAX;
+  const hash = identity?.passwordHash || await passwordAuth.dummyHash();
+  const ok = usable ? await argon2.verify(hash, password).catch(() => false) : false;
+  return Boolean(identity?.passwordHash) && ok;
+}
+
+async function verify({ email: raw, code, password, purpose, installation } = {}) {
   if (purpose !== 'signup') return err(400, 'BAD_REQUEST');
   const email = passwordAuth.normalizeEmail(raw);
   if (!email) return err(400, 'CODE_EXPIRED');
   const identity = await passwordIdentity(email);
   const user = identity ? await User.findById(identity.userId) : null;
-  const r = await codes.verify({ emailHash: codes.emailHash(email), purpose: 'signup', code });
+  const accept = await passwordHolds(identity, password);
+  const r = await codes.verify({ emailHash: codes.emailHash(email), purpose: 'signup', code, accept });
   if (!r.ok) return err(400, r.code, r.triesLeft !== undefined ? { triesLeft: r.triesLeft } : {});
   if (!identity || !user || user.deletedAt) return err(400, 'CODE_EXPIRED');
   const now = new Date();
-  await Identity.updateOne({ _id: identity._id }, { $set: { emailVerified: true } });
-  await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: now } });
+  await Identity.updateOne({ _id: identity._id }, { $set: { emailVerified: true }, $unset: { signupPendingAt: 1 } });
+  await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: now }, $unset: { signupPendingAt: 1 } });
   const bound = await bindInstallation(user, installation);
   if (!bound) return err(400, 'BAD_REQUEST');
   const fresh = await User.findById(user._id);
@@ -193,8 +206,8 @@ async function resetConfirm({ user, auth }, { newPassword, installation } = {}) 
   const now = new Date();
   // Spend the token first: the epoch bump below is what makes it single use, the denylist is the fast path.
   if (auth.jti) await revoke(auth.jti, Math.max(1, (auth.exp || 0) - Math.floor(Date.now() / 1000)));
-  await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash, emailVerified: true } });
-  await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: user.emailVerifiedAt || now } });
+  await Identity.updateOne({ _id: identity._id }, { $set: { passwordHash, emailVerified: true }, $unset: { signupPendingAt: 1 } });
+  await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: user.emailVerifiedAt || now }, $unset: { signupPendingAt: 1 } });
   const ep = await bumpEpoch(user._id, 'password_reset');
   if (ep === null) return err(401, 'UNAUTHENTICATED');
   await devices.revokeOthers(user._id, null, now);

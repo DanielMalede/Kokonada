@@ -1,16 +1,19 @@
 'use strict';
 
-// SEC-382-1: accounts made before track 6 never stored `emailVerified`. The schemas default it to false, but that
-// default is filled in memory only, so a legacy, real, used account would read as an unverified squatter. The rule,
-// in one place: a document is unverified ONLY when it explicitly stores `emailVerified: false`. Pass a lean document,
-// or a hydrated one (its schema default is then told apart from a stored value).
-function explicitlyUnverified(doc) {
+// SEC-382-1: which password accounts are unverified signups. Not `emailVerified: false`: legacy Identities store an
+// explicit false (the old Identity.create), and Mongoose writes a schema default it filled at load on the next
+// save() (gh-2558). The one positive marker is `signupPendingAt`, written only by the email signup (H-30) on the
+// User and the Identity, and cleared on verify (H-31) or a reset. Everything else is legacy and verified.
+function isPendingSignup(doc) {
   if (!doc) return false;
-  if (typeof doc.$isDefault === 'function' && doc.$isDefault('emailVerified')) return false;
-  const value = typeof doc.get === 'function' ? doc.get('emailVerified') : doc.emailVerified;
-  return value === false;
+  const read = (path) => (typeof doc.get === 'function' ? doc.get(path) : doc[path]);
+  const pending = read('signupPendingAt');
+  return pending !== undefined && pending !== null && read('emailVerified') !== true;
 }
 
-const isVerified = (doc) => Boolean(doc) && !explicitlyUnverified(doc);
+const isVerified = (doc) => Boolean(doc) && !isPendingSignup(doc);
 
-module.exports = { explicitlyUnverified, isVerified };
+// A Mongo filter that matches only a pending signup (for the guarded deletes).
+const PENDING_FILTER = Object.freeze({ signupPendingAt: { $ne: null }, emailVerified: { $ne: true } });
+
+module.exports = { isPendingSignup, isVerified, PENDING_FILTER };

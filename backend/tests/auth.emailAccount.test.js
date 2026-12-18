@@ -83,7 +83,7 @@ async function installation(phone, model = 'Pixel 8') {
 
 async function verifiedAccount(email = EMAIL, password = PW) {
   expect((await request(app).post('/api/auth/signup').send({ email, password, lang: 'he' })).status).toBe(202);
-  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup'), purpose: 'signup', installation: await installation(newPhone()) });
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup'), password, purpose: 'signup', installation: await installation(newPhone()) });
   expect(res.status).toBe(200);
   return res.body;
 }
@@ -155,7 +155,7 @@ describe('H-31 · verify', () => {
   it('the right code answers a Session: a typed access token, a refresh token, an erase token for the installation', async () => {
     await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
     const phone = newPhone();
-    const res = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup', installation: await installation(phone) });
+    const res = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), password: PW, purpose: 'signup', installation: await installation(phone) });
     expect(res.status).toBe(200);
     expect(jwt.decode(res.body.token)).toMatchObject({ typ: 'access', did: phone.installationId });
     expect(res.body.refreshToken).toMatch(/^krt_/);
@@ -171,25 +171,50 @@ describe('H-31 · verify', () => {
   it('a wrong code is 400 CODE_WRONG with the tries left, and no session', async () => {
     await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
     const wrong = String((Number(lastCode('signup')) + 1) % 1000000).padStart(6, '0');
-    const res = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: wrong, purpose: 'signup' });
+    const res = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: wrong, password: PW, purpose: 'signup' });
     expect(res.status).toBe(400);
     expect(res.body).toEqual({ code: 'CODE_WRONG', triesLeft: 4 });
   });
 
-  // SEC-382-2: H-31 carries no password, so a re-signup that replaced the password would let whoever signed up last
-  // own the address once its owner verifies. A re-signup never changes it: it only sends a code again, under the
-  // same limits; the owner who forgot resets.
-  it('SEC-382-2: a later signup before verification never replaces the password; it only re-sends a code', async () => {
-    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: 'first-long-secret', lang: 'he' });
+  // SEC-382-2 (H-31 amended): verify carries the password, checked against the identity before anything is marked
+  // verified, so a second signup's password can never take the address. A re-signup never changes the password either.
+  it('SEC-382-2: A signs up with pwA, B with pwB; verify with the code and pwB is refused with no session, with pwA it is 200, and only pwA logs in', async () => {
+    const PW_A = 'first-long-secret';
+    const PW_B = 'attacker-long-secret';
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW_A, lang: 'he' });
     await AuthCode.updateMany({}, { $set: { createdAt: new Date(Date.now() - 11 * 60 * 1000) } });
     box.sent.length = 0;
-    expect((await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' })).status).toBe(202);
+    expect((await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW_B, lang: 'he' })).status).toBe(202);
     expect(box.sent.map((m) => m.kind)).toEqual(['code']);
     expect(await Identity.countDocuments({ provider: 'password' })).toBe(1);
-    expect(await User.countDocuments()).toBe(1);
-    expect((await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup' })).status).toBe(200);
-    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW })).status).toBe(401);
-    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: 'first-long-secret' })).status).toBe(200);
+    const code = lastCode('signup');
+    const asB = await request(app).post('/api/auth/verify').send({ email: EMAIL, code, password: PW_B, purpose: 'signup' });
+    expect(asB.status).toBe(400);
+    expect(asB.body).toEqual({ code: 'CODE_WRONG', triesLeft: 4 }); // exactly a wrong code's answer, and counted as one
+    expect(asB.body.token).toBeUndefined();
+    expect((await User.findOne({ email: EMAIL }).lean()).emailVerified).not.toBe(true);
+    const asA = await request(app).post('/api/auth/verify').send({ email: EMAIL, code, password: PW_A, purpose: 'signup' });
+    expect(asA.status).toBe(200);
+    expect(asA.body.token).toEqual(expect.any(String));
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW_B })).status).toBe(401);
+    expect((await request(app).post('/api/auth/login').send({ email: EMAIL, password: PW_A })).status).toBe(200);
+  });
+
+  it('SEC-382-2: a wrong password at verify counts against the same limits as a wrong code', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    const code = lastCode('signup');
+    for (let i = 0; i < 4; i += 1) {
+      expect((await request(app).post('/api/auth/verify').send({ email: EMAIL, code, password: `wrong-password-${i}`, purpose: 'signup' })).body.code).toBe('CODE_WRONG');
+    }
+    const fifth = await request(app).post('/api/auth/verify').send({ email: EMAIL, code, password: 'wrong-password-x', purpose: 'signup' });
+    expect(fifth.body).toEqual({ code: 'CODE_LOCKED' });
+    expect((await request(app).post('/api/auth/verify').send({ email: EMAIL, code, password: PW, purpose: 'signup' })).body).toEqual({ code: 'CODE_LOCKED' });
+  });
+
+  it('SEC-382-2: a verify with no password is a wrong try', async () => {
+    await request(app).post('/api/auth/signup').send({ email: EMAIL, password: PW, lang: 'he' });
+    const res = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup' });
+    expect(res.body).toEqual({ code: 'CODE_WRONG', triesLeft: 4 });
   });
 
   it('SEC-382-2: inside the cooldown a re-signup sends nothing and changes nothing', async () => {
@@ -269,7 +294,7 @@ describe('H-32 · resend', () => {
     const limited = await request(app).post('/api/auth/code/resend').send({ email: EMAIL, purpose: 'signup' });
     expect(limited.status).toBe(429);
     expect(limited.body).toEqual({ code: 'SENDS_LIMITED', retryAfterSec: expect.any(Number) });
-    const ok = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), purpose: 'signup' });
+    const ok = await request(app).post('/api/auth/verify').send({ email: EMAIL, code: lastCode('signup'), password: PW, purpose: 'signup' });
     expect(ok.status).toBe(200);
   });
 
