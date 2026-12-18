@@ -270,9 +270,10 @@ function createOfferEngine({
     if (!Number.isInteger(toIndex) || toIndex < 0) return;
     const out = await store.update(String(userId), setId, (st) => {
       if (!st || st.userId !== String(userId)) return { state: undefined, result: null };
-      // RA-7: a boundary moves the set forward only. A replay or a backward index (a reordered or repeated
-      // frame) must neither expire a shown offer, block its direction, nor move the track back.
-      if (toIndex <= st.trackIndex) return { state: undefined, result: null };
+      // RA-7: a replay of the current index (a repeated frame) must neither expire a shown offer nor block its
+      // direction. RA-17: any OTHER index is a boundary, a backward one too: S-05's `cause: previous` moves the
+      // track back and expires a shown offer like a forward one.
+      if (toIndex === st.trackIndex) return { state: undefined, result: null };
       const next = { ...st, trackIndex: toIndex, pending: null };
       const p = st.pending;
       if (!p) return { state: next, result: null };
