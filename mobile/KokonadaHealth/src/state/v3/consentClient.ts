@@ -3,7 +3,7 @@
 // store takes the grantId from that flow's answer and never builds a consent body itself.
 import type { ConsentStatusV3Fields, WithdrawConsentResponse } from '../../net/wire';
 import type { HttpPort, HttpResult } from '../../app/ports/http';
-import { newId } from '../../app/ports/http';
+import { newId } from '../../app/ids';
 
 export class ConsentClient {
   constructor(

@@ -8,7 +8,7 @@ import type {
   SetEndReasonPhone, SetState, Tap, Playback, BoundaryCause,
 } from './wire';
 import type { HttpPort, HttpResult } from '../app/ports/http';
-import { newId } from '../app/ports/http';
+import { newId } from '../app/ids';
 import { ACK_TIMEOUT_MS } from '../app/params';
 import { tapsToWire } from '../state/v3/plate';
 

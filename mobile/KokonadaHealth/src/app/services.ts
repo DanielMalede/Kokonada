@@ -12,7 +12,7 @@ import { MomentsApi } from '../net/momentsApi';
 import { LearnedApi } from '../net/learnedApi';
 import { ConsentClient } from '../state/v3/consentClient';
 import type { AppServices } from '../state/v3/appStore';
-import { spotifyPlayer, type RemoteLike } from './ports/spotifyPlayer';
+import { spotifyPlayer, type RemoteLike } from './spotifyPlayer';
 
 type Rest = {
   get<T>(path: string): Promise<{ ok: true; data: T } | { ok: false; status?: number; code?: string; error: string }>;
@@ -45,7 +45,7 @@ export type ServiceDeps = {
    */
   deviceId: () => string;
   /** The existing grant flow (src/health/consentApi.ts grantConsent, owner (c)) → the new grantId, or null. */
-  grant: () => Promise<string | null>;
+  grant?: () => Promise<string | null>;
 };
 
 export function composeServices(d: ServiceDeps): AppServices {

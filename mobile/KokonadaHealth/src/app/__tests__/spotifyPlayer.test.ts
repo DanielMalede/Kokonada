@@ -2,7 +2,7 @@
 // the boundary (socket.md rule 3): when Spotify moves to a track that is not the one we started (it ran out and
 // auto-played something), the current track ended naturally, and the adapter starts the next one. Our own
 // skip/previous are reported with their cause; the adapter's own playUri is never mistaken for a boundary.
-import { spotifyPlayer, type RemoteLike } from '../ports/spotifyPlayer';
+import { spotifyPlayer, type RemoteLike } from '../spotifyPlayer';
 
 type St = { trackUri: string | null; isPaused: boolean; positionMs?: number; durationMs?: number };
 

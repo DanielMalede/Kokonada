@@ -2,7 +2,7 @@
 // queue lives here. The phone owns the track boundary (socket.md rule 3): when Spotify reports a track other than
 // the one this adapter started, the current track ended on its own (Spotify auto-played past it) — a natural
 // boundary — and the adapter starts the next one. Its own playUri calls are expected, never boundaries.
-import type { PlayerPort, PlayerState, BoundaryCauseOrNull } from './player';
+import type { PlayerPort, PlayerState, BoundaryCauseOrNull } from './ports/player';
 
 export type RemoteState = { trackUri: string | null; isPaused: boolean; positionMs?: number; durationMs?: number };
 

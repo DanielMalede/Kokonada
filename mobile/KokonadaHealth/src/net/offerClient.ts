@@ -5,7 +5,7 @@ import type { AckSocket } from './setClient';
 import { sendAcked } from './setClient';
 import type { Features } from './wire';
 import type { HttpPort } from '../app/ports/http';
-import { newId } from '../app/ports/http';
+import { newId } from '../app/ids';
 import { ACK_TIMEOUT_MS } from '../app/params';
 
 export class OfferClient {

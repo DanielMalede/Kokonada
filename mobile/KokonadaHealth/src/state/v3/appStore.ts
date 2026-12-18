@@ -12,7 +12,7 @@ import type { OfferClient } from '../../net/offerClient';
 import type { MomentsApi } from '../../net/momentsApi';
 import type { LearnedApi } from '../../net/learnedApi';
 import type { PlayerPort, PlayerState } from '../../app/ports/player';
-import { newId } from '../../app/ports/http';
+import { newId } from '../../app/ids';
 import { PAUSE_END_MIN } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';

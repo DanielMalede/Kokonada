@@ -2,7 +2,7 @@
 // and counts; the sentence is the app's (catalog), never the server's.
 import type { Learned } from './wire';
 import type { HttpPort, HttpResult } from '../app/ports/http';
-import { newId } from '../app/ports/http';
+import { newId } from '../app/ids';
 
 export class LearnedApi {
   constructor(private readonly http: HttpPort) {}
