@@ -51,6 +51,7 @@ const USER_KEY_NAMESPACES = Object.freeze([
   { name: 'set-idem',       scope: 'account', pattern: (id) => `idem:${id}:*`, scan: 'idem:*', idOf: (key) => key.split(':')[1] },
   { name: 'set-pending',    scope: 'account', pattern: (id) => `set:pending:${id}:*`, scan: 'set:pending:*', idOf: (key) => key.split(':')[2] },
   { name: 'set-live',       scope: 'account', pattern: (id) => `set:live:${id}:*`, scan: 'set:live:*', idOf: (key) => key.split(':')[2] },
+  { name: 'set-index',      scope: 'account', pattern: (id) => `set:cur:${id}`, scan: 'set:cur:*', idOf: (key) => key.slice('set:cur:'.length) },
 ]);
 
 // Who is purging: 'account' (the account is erased: every namespace), 'health' (a health-consent withdrawal and its
