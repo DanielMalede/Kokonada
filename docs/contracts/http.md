@@ -148,9 +148,13 @@ verification (`authController.js:132,145-155` today answers 409 and issues token
 `WEAK_PASSWORD` · 400 `INVALID_EMAIL`. Behind `EMAIL_ACCOUNTS_ENABLED` (P-31, OPEN-17).
 
 ### H-31 · `POST /api/auth/verify` — NEW · none
-Body `{ "email", "code", "purpose": "signup", "installation": Installation }`. 200 → `Session`. 400 `CODE_WRONG`
-(`triesLeft`) · 400 `CODE_LOCKED` · 400 `CODE_EXPIRED` · 400 `CODE_STALE`. A verified signup replaces an
-unverified password identity for the same email (pre-account hijack, security F12).
+Body `{ "email", "code", "password", "purpose": "signup", "installation": Installation }`. 200 → `Session`. 400 `CODE_WRONG`
+(`triesLeft`) · 400 `CODE_LOCKED` · 400 `CODE_EXPIRED` · 400 `CODE_STALE`. The server checks `password` (argon2)
+against the pending identity before it marks the account verified or issues a session; a wrong password answers
+exactly as `CODE_WRONG` and counts against the same hourly and daily limits. A re-signup of a pending address never
+changes its password (security review of #382, SEC-382-2, which supersedes security F12's "replaces"). A pending
+signup is marked positively (`signupPendingAt` on the User and the Identity); an account without that mark is
+legacy and verified, and a first Google sign-in on its address answers 409 `EMAIL_HAS_PASSWORD_ACCOUNT` (SEC-382-1).
 
 `Installation = { "installationId": "uuid", "publicKey": "base64"?, "model": "…", "nonce": "…", "sig": "base64" }` —
 `publicKey` on first use only; `sig` signs the server nonce from H-34. `Session = { "token": access, "refreshToken", "eraseToken", "user": PublicUser }`.
