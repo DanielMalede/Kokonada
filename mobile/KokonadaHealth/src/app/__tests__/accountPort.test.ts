@@ -2,7 +2,6 @@
 // replaced by an in-memory stand-in with the same outcomes, to prove the port's own translation and that every
 // email route is refused as not built (never silently "ok").
 import { googleAccountPort } from '../accountPort';
-import { currentUserStore } from '../../auth/currentUser';
 
 const mockInstalled: unknown[] = [];
 let mockStep: unknown = { type: 'idToken', stage: 'google', idToken: 'tok' };
@@ -31,28 +30,6 @@ describe('googleAccountPort', () => {
     expect(r).toEqual({ type: 'signedIn', session: { id: 'u'.repeat(24), kind: 'google', email: 'd@example.com', newPhoneUntil: null } });
     expect(mockInstalled).toHaveLength(1);
     expect(p.session()?.email).toBe('d@example.com');
-  });
-
-  it('a v3 sign-in also puts the identity where the app reads it (the mount and the v2 flow route from it)', async () => {
-    currentUserStore.getState().clear();
-    await googleAccountPort().signInGoogle('he');
-    expect(currentUserStore.getState().user?.id).toBe('u'.repeat(24));
-    currentUserStore.getState().clear();
-  });
-
-  it('a session the app already holds (signed in before this store) is the port\'s session until it signs in itself', async () => {
-    const held = { id: 'h'.repeat(24), kind: 'google' as const, email: 'h@example.com', newPhoneUntil: null };
-    let known: typeof held | null = held;
-    const p = googleAccountPort(() => known);
-    expect(p.session()).toEqual(held);
-    known = null;
-    expect(p.session()).toBeNull();
-    await p.signInGoogle('he');
-    expect(p.session()?.email).toBe('d@example.com');
-    await p.signOut();
-    known = held;
-    expect(p.session()).toEqual(held);
-    currentUserStore.getState().clear();
   });
 
   it('a cancelled picker is an outcome, and installs nothing', async () => {

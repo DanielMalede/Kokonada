@@ -103,7 +103,7 @@ describe('every production grant carries its provenance (MB-062)', () => {
   it('outside tests, grantConsent is used only as grantConsent(grantProvenance())', () => {
     const importers = walk(SRC).filter((f) => /\bgrantConsent\b[^;]*from\s*['"][^'"]*consentApi['"]/.test(fs.readFileSync(f, 'utf8')));
     expect(importers.map((f) => path.relative(SRC, f).split(path.sep).join('/')).sort())
-      .toEqual(['app/PebbleEntry.tsx', 'experience/connect/ConnectServicesScreen.tsx', 'experience/profile/ProfileScreen.tsx']);
+      .toEqual(['experience/connect/ConnectServicesScreen.tsx', 'experience/profile/ProfileScreen.tsx']);
     for (const f of importers) {
       const src = fs.readFileSync(f, 'utf8');
       const wrapped = (src.match(/\bgrantConsent\(grantProvenance\(\)\)/g) ?? []).length;

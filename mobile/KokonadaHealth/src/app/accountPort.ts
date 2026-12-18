@@ -10,7 +10,6 @@
 // sends none, and a server that requires them answers `attestationRequired` / `termsOutdated`, which the sign-in screen
 // shows as its own lines.
 import { authSession } from '../auth/session';
-import { currentUserStore } from '../auth/currentUser';
 import { exchangeGoogle, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
 import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
 
@@ -25,15 +24,10 @@ const asKind = (k: string): GoogleFailKind => (FAIL_KINDS as readonly string[]).
 
 const sessionOf = (u: KokonadaUser): AccountSession => ({ id: u.id, kind: 'google', email: u.email, newPhoneUntil: null });
 
-/**
- * `known`: the account the app already holds a session for (signed in before this store, through the v2 flow or a
- * launch that restored it; src/app/sessionWatch.ts). The port answers it until it signs in or out itself.
- */
-export function googleAccountPort(known: () => AccountSession | null = () => null): AccountPort {
+export function googleAccountPort(): AccountPort {
   let current: AccountSession | null = null;
-  let own = false;
   return {
-    session: () => (own ? current : known()),
+    session: () => current,
 
     async signInGoogle(_lang): Promise<GoogleOutcome> {
       const step = await googleStep();
@@ -42,16 +36,12 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       const out = await exchangeGoogle(step.idToken);
       if (out.type === 'failed') return { type: 'failed', kind: asKind(out.kind) };
       await authSession.setSession(out.record);
-      // The identity goes where the app reads it, as the v2 sign-in does: the mount and the v2 flow route from it.
-      currentUserStore.getState().setUser(out.user);
       current = sessionOf(out.user);
-      own = true;
       return { type: 'signedIn', session: current };
     },
 
     async signOut() {
       current = null;
-      own = false;
       await googleSignOut();
     },
 
