@@ -1,0 +1,35 @@
+// A real app store over the stateful fake server and player, mounted for a screen test. Not a test file.
+import React from 'react';
+import { FakeServer, type FakeOptions } from '../../../../state/v3/__tests__/__fixtures__/fakeServer';
+import { FakePlayer } from '../../../../state/v3/__tests__/__fixtures__/fakePlayer';
+import { createAppStore, type AppStore } from '../../../../state/v3/appStore';
+import { SetClient, PlanApi } from '../../../../net/setClient';
+import { OfferClient } from '../../../../net/offerClient';
+import { MomentsApi } from '../../../../net/momentsApi';
+import { LearnedApi } from '../../../../net/learnedApi';
+import { ConsentClient } from '../../../../state/v3/consentClient';
+import { AppProvider } from '../../../AppContext';
+import { render, act, type R } from './rt';
+
+export const flush = async (n = 3) => { for (let i = 0; i < n; i++) await act(() => new Promise((r) => setTimeout(r, 0))); };
+
+export async function harness(opts: FakeOptions & { granted?: boolean; boot?: boolean } = {}) {
+  const srv = new FakeServer(opts);
+  if (opts.granted) srv.consent.grantId = 'g0';
+  const player = new FakePlayer();
+  const store: AppStore = createAppStore({
+    set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
+    moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'device-1'),
+    player,
+    // The existing grant flow (src/health/consentApi.ts) posts H-23; the fake answers with a grantId.
+    grantConsent: async () => {
+      const r = await srv.http.request<{ grantId: string }>('POST', '/api/consent', {});
+      return r.ok ? r.data.grantId : null;
+    },
+  });
+  if (opts.boot !== false) await store.getState().boot();
+  const s = () => store.getState();
+  const mount = async (el: React.ReactElement): Promise<R> => render(<AppProvider store={store}>{el}</AppProvider>);
+  const toPlaying = async () => { s().tapPlate({ x: 0.3, y: -0.4 }); await s().makeSet(); await flush(); };
+  return { srv, player, store, s, mount, toPlaying };
+}

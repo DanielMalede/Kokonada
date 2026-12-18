@@ -1,0 +1,27 @@
+// The card surface of the heart-rate offers (DEC-210; socket.md S-10, S-11; http.md H-22). JS reports only the
+// `card` surface; the notification and lock surfaces are the native layer's (H-20/H-21, one writer per surface).
+// The server counts and caps; this client sends and returns what the server said.
+import type { AckSocket } from './setClient';
+import { sendAcked } from './setClient';
+import type { Features } from './wire';
+import type { HttpPort } from '../app/ports/http';
+import { newId } from '../app/ids';
+import { ACK_TIMEOUT_MS } from '../app/params';
+
+export class OfferClient {
+  constructor(private readonly socket: AckSocket, private readonly http: HttpPort, private readonly timeoutMs = ACK_TIMEOUT_MS) {}
+
+  shown(setId: string, offerId: string) {
+    return sendAcked(this.socket, 'offer_shown', { v: 3, setId, offerId, surface: 'card' }, this.timeoutMs);
+  }
+
+  answer(setId: string, offerId: string, accept: boolean) {
+    return sendAcked(this.socket, 'offer_answer', { v: 3, setId, offerId, accept, surface: 'card', idemKey: newId() }, this.timeoutMs);
+  }
+
+  /** H-22: fails closed — anything but a clear `true` means the offer path stays off and its copy hidden. */
+  async features(): Promise<Features> {
+    const r = await this.http.request<Features>('GET', '/api/features');
+    return { hrOffers: r.ok && r.data?.hrOffers === true };
+  }
+}

@@ -1,0 +1,78 @@
+// P2 the board: the pebble, the plate (up to three points), the AI notice — with the body sentence only while
+// body data is live (DEC-216) — and the one primary button, which appears only after a tap. Body data before a
+// tap sets only the colour and a body word marked as an estimate; a mood word appears only after the user's own
+// tap (DEC-207). "התאם לגוף" (BE-414) is not here: it has no contract yet and stays hidden.
+import React from 'react';
+import { View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
+import { useApp, useActions, useT } from '../../../app/AppContext';
+import { GlassButton, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
+import { Pebble, Plate } from '../../../app/ui/Pebble';
+import { aiNoticeKeys, pebbleFace, sectorOf } from '../../../state/v3/pebbleFace';
+import type { StrKey } from '../../../i18n/v3/t';
+import { space } from '../../../app/theme/pebble';
+
+export function SessionScreen() {
+  const tr = useT();
+  const a = useActions();
+  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase } = useApp(useShallow((s) => ({
+    taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, online: s.online, serverDown: s.serverDown,
+    nextPlan: s.nextPlan, phase: s.set.phase,
+  })));
+  const face = pebbleFace({ taps, bodyState, afterMode });
+  const title: StrKey = afterMode ? 'session.title.after' : taps.length ? 'session.title.now' : face.kind === 'body' ? 'session.title.body' : 'session.title.how';
+  const hint: StrKey | null = afterMode ? 'session.hint.after' : taps.length ? null : face.kind === 'body' ? 'session.hint.body' : 'session.hint.empty';
+  const reachable = online && !serverDown;
+  const canBuild = reachable && !!nextPlan && phase !== 'building' && phase !== 'playing';
+  const last = taps[taps.length - 1];
+
+  let primary: { label: StrKey; onPress: () => void } | null = null;
+  if (taps.length) {
+    if (afterMode) primary = { label: 'session.saveWithMoment', onPress: () => { void a.saveAfter(); } };
+    else if (canBuild) primary = { label: 'session.make', onPress: () => { void a.makeSet(); } };
+    else primary = { label: 'session.saveMoment', onPress: () => { void a.saveMoment(); } };
+  }
+
+  return (
+    <ScreenFrame testID="session">
+      <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
+      <Txt v="voiceM" live>{tr(title)}</Txt>
+      <Pebble face={face} size={124} />
+      <View style={{ alignItems: 'center', gap: space.s4 }}>
+        {face.kind === 'mood' ? (
+          <>
+            <Txt v="voiceS">{tr(`mood.${face.anchor}` as StrKey)}</Txt>
+            {last ? <Txt v="label" tone={2}>{tr(`sect.${sectorOf(last)}` as StrKey)}</Txt> : null}
+            <Txt v="caption" tone={3}>{tr('session.plateCount', { n: taps.length })}</Txt>
+          </>
+        ) : face.kind === 'body' ? (
+          <>
+            <Txt v="voiceS">{tr(`body.${face.bodyState}` as StrKey)}</Txt>
+            <Txt v="caption" tone={3}>{tr('session.plateBody')}</Txt>
+          </>
+        ) : null}
+      </View>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Txt v="caption" tone={3}>{tr('rim.left')}</Txt>
+        <Txt v="caption" tone={3}>{tr('rim.up')}</Txt>
+        <Txt v="caption" tone={3}>{tr('rim.right')}</Txt>
+      </View>
+      <Plate taps={taps} onTap={(p) => a.tapPlate(p)} label={tr('session.plateLabel', { n: taps.length })} />
+      <Txt v="caption" tone={3} style={{ textAlign: 'center' }}>{tr('rim.down')}</Txt>
+      {hint ? <Txt v="label" tone={2}>{tr(hint)}</Txt> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s8 }}>
+        <GlassButton label={tr('session.pick')} onPress={() => a.openSheet({ kind: 'pick' })} />
+        {taps.length ? <QuietButton label={tr('session.undo')} onPress={() => a.undo()} /> : null}
+        {taps.length ? <QuietButton label={tr('session.clear')} onPress={() => a.clear()} /> : null}
+        {!afterMode ? <GlassButton label={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} /> : null}
+        {!afterMode && nextPlan ? (
+          <GlassButton label={tr('session.planPill', { m: nextPlan.persistent.setLenMin })} accessibilityLabel={tr('session.planPillLabel')}
+            onPress={() => a.openSheet({ kind: 'setplan' })} />
+        ) : null}
+      </View>
+      {taps.length && !afterMode && !online ? <Txt v="label" tone={2}>{tr('session.offlineNote')}</Txt> : null}
+      {taps.length && !afterMode && online && serverDown ? <Txt v="label" tone={2}>{tr('session.serverNote')}</Txt> : null}
+      {primary ? <PrimaryButton label={tr(primary.label)} onPress={primary.onPress} /> : null}
+    </ScreenFrame>
+  );
+}

@@ -85,13 +85,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-08
 
 ### M03
-- task: `own:rn-text-rtl-wrap` (own)
-- title: RN text follow-ups on #350: Android UnderlineSpan via onPostProcessSpannable (UI-601), useBoundsForWidth off on SDK 35+ (UI-624), tighter parity tripwire (UI-627)
-- branch: `fix/rn-text-rtl-wrap`
-- paths: `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/text/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/android/app/proguard-rules.pro`, `mobile/KokonadaHealth/__tests__/nativeTextUnderline.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeTextRegistration.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.selectableManagerParity.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.underlineNormalizer.test.ts`, `TASKS.md`
+- task: `own:bp-t2-screens-state` (own)
+- title: Build plan track 2: screens + state (mobile) (docs/contracts on #375)
+- branch: `feat/bp-t2-screens-state`
+- paths: `mobile/KokonadaHealth/src/pages/P1/**`, `mobile/KokonadaHealth/src/pages/P2/**`, `mobile/KokonadaHealth/src/pages/P3/**`, `mobile/KokonadaHealth/src/pages/P4/**`, `mobile/KokonadaHealth/src/pages/P5/**`, `mobile/KokonadaHealth/src/pages/P6/**`, `mobile/KokonadaHealth/src/pages/P7/**`, `mobile/KokonadaHealth/src/pages/P8/**`, `mobile/KokonadaHealth/src/pages/P9/**`, `mobile/KokonadaHealth/src/pages/P10/**`, `mobile/KokonadaHealth/src/pages/P11/**`, `mobile/KokonadaHealth/src/pages/P12/**`, `mobile/KokonadaHealth/src/pages/P13/**`, `mobile/KokonadaHealth/src/pages/P14/**`, `mobile/KokonadaHealth/src/app/**`, `mobile/KokonadaHealth/src/state/**`, `mobile/KokonadaHealth/src/navigation/**`, `mobile/KokonadaHealth/src/splash/**`, `mobile/KokonadaHealth/src/onboarding/**`, `mobile/KokonadaHealth/src/experience/**`, `mobile/KokonadaHealth/src/legal/**`, `mobile/KokonadaHealth/src/i18n/**`, `mobile/KokonadaHealth/src/net/socketClient.ts`, `mobile/KokonadaHealth/src/net/playlistReady.ts`, `mobile/KokonadaHealth/src/net/serverWait.ts`, `mobile/KokonadaHealth/src/net/socketFactory.ts`, `mobile/KokonadaHealth/src/net/wire.ts`, `mobile/KokonadaHealth/src/net/setClient.ts`, `mobile/KokonadaHealth/src/net/offerClient.ts`, `mobile/KokonadaHealth/src/net/momentsApi.ts`, `mobile/KokonadaHealth/src/net/learnedApi.ts`, `mobile/KokonadaHealth/App.tsx`, `mobile/KokonadaHealth/index.js`, `mobile/KokonadaHealth/modules/spotify-remote/**`, `mobile/KokonadaHealth/e2e/maestro/**`, `docs/build-plan/progress/bp-t2-screens-state.md`, `TASKS.md`, `mobile/KokonadaHealth/src/testing/stores.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`
 - resources: none
 - state: claimed
-- started: 2026-12-04
+- started: 2026-12-17
 
 ### M04
 - task: `own:bp-t3-set-learning` (own)
