@@ -55,7 +55,10 @@ function reply(res, result) {
 }
 
 const sets = express.Router({ mergeParams: true });
-const guard = [requireToken('offer', 'access'), scopeToSet];
+// RA-14: the same id rule as the socket doors (a string of 1 to 64 characters), after authentication, before the
+// engine and any store key.
+const requireSetId = (req, res, next) => (isId(req.params.setId) ? next() : bad(res));
+const guard = [requireToken('offer', 'access'), scopeToSet, requireSetId];
 
 sets.post('/:setId/offers/:offerId/shown', ...guard, async (req, res) => {
   const { surface } = req.body || {};

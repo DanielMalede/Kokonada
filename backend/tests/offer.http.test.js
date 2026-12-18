@@ -207,3 +207,28 @@ describe('flag off: H-20, H-21 and H-27 answer FEATURE_OFF', () => {
     }
   });
 });
+
+// RA-14 (resilience audit of #380 at 2720e83): the socket doors refuse a setId that is not an id (a string of 1 to
+// 64 characters); the HTTP doors passed any path segment to the engine and so into a store key.
+describe('RA-14: a setId that is not an id is a 400 on every offer door', () => {
+  const longId = 'x'.repeat(65);
+  test.each([
+    ['shown', (id) => `/api/sets/${id}/offers/o1/shown`, { surface: 'lock' }],
+    ['answer', (id) => `/api/sets/${id}/offers/o1/answer`, { accept: true, surface: 'lock', idemKey: 'k1' }],
+    ['body-match', (id) => `/api/sets/${id}/body-match`, { surface: 'lock', idemKey: 'k1' }],
+  ])('%s refuses a 65-character setId with 400 BAD_REQUEST and never reaches the engine', async (_n, url, body) => {
+    const spy = jest.spyOn(engine, 'shown');
+    const spy2 = jest.spyOn(engine, 'answer');
+    const spy3 = jest.spyOn(engine, 'matchBodyNow');
+    const r = await request(app).post(url(longId)).set(bearer(accessToken(user))).send(body);
+    expect([r.status, r.body]).toEqual([400, { code: 'BAD_REQUEST' }]);
+    expect(spy).not.toHaveBeenCalled();
+    expect(spy2).not.toHaveBeenCalled();
+    expect(spy3).not.toHaveBeenCalled();
+  });
+
+  test('a 64-character setId is still an id: it reaches the engine and reads as not found', async () => {
+    const r = await request(app).post(`/api/sets/${'x'.repeat(64)}/body-match`).set(bearer(accessToken(user))).send({ surface: 'lock', idemKey: 'k1' });
+    expect([r.status, r.body]).toEqual([404, { code: 'SET_NOT_FOUND' }]);
+  });
+});
