@@ -57,6 +57,9 @@ const MomentRow = require('../../models/MomentRow');
 const MomentTracks = require('../../models/MomentTracks');
 const LearningRow = require('../../models/LearningRow');
 const NextPlan = require('../../models/NextPlan');
+const Device = require('../../models/Device');
+const EmailChange = require('../../models/EmailChange');
+const AuthCode = require('../../models/AuthCode');
 const accountExistence = require('./accountExistence');
 const { eraseUserChildData } = require('./erasure');
 const { purgeUserKeysStrict, USER_KEY_NAMESPACES } = require('../../utils/userRedisPurge');
@@ -68,6 +71,7 @@ const CASCADE_MODELS = Object.freeze([
   BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile,
   PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord,
   Moment, MomentRow, MomentTracks, LearningRow, NextPlan,
+  Device, EmailChange, AuthCode,
 ]);
 
 const ORPHAN_SWEEP_CAP = 50;
