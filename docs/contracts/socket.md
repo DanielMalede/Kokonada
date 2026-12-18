@@ -1,0 +1,249 @@
+# Socket contract (wire v3)
+
+**Status:** Proposed · 2026-12-17 · **Index:** [`README.md`](README.md) · **Data:** [`data-model.md`](data-model.md) · **HTTP:** [`http.md`](http.md)
+
+Every socket.io event in both directions for the set, steer, offers, set lifecycle, body state and withdrawal.
+IDs are `S-nn`. Vocabularies: [`README.md` § Vocabularies](README.md#vocabularies). Numbers: [`parameters.md`](parameters.md).
+
+## Versioning against playlist wire v2 (#362)
+
+- **Wire v2** is what `main` has since #362 (C-P2-2, C-P4-1): `playlist_error.reason` and
+  `playlist_building.code` are closed codes (`biometricHandler.js:325-328`), and `playlist_ready` carries the
+  receipt `codes` and `aims` (`biometricHandler.js:203-236`). v1 fields (`message`, `label`, `detail`) stay.
+- **Wire v3** = everything below. The client declares it in the handshake: `io(url, { auth: { token, wire: 3 } })`.
+  The server registers the v3 handlers for every socket, but emits server-initiated v3 events
+  (`offer_candidate`, `body_state`, `offer_withdrawn`, `offer_answered`, `set_ended`, `consent_withdrawn`) only to
+  sockets whose `wire >= 3`.
+- **Additive rule.** A new optional field on an existing payload never bumps the version (that is how v2 grew).
+  A removed or renamed field, a changed meaning, or a new required field bumps to v4, and the server keeps the
+  v3 handlers for one release.
+- Every v3 client→server payload carries `v: 3`. A missing or other `v` is answered with
+  `{ ok: false, code: 'UNSUPPORTED_VERSION' }` (acked events) or `wire_error` (S-18).
+- **Acks.** Client→server requests use socket.io acknowledgements with a client timeout
+  (`socket.timeout(ms).emit(event, payload, cb)`). The ack is the only reply; there is no separate "…_ack" event.
+  Every ack is `{ ok: true, … }` or `{ ok: false, code }` with `code` from the closed list in each row.
+- **Common refusals** (any acked v3 event): `BAD_PAYLOAD`, `UNSUPPORTED_VERSION`, `SET_NOT_FOUND`,
+  `SET_NOT_PLAYING`, `NOT_OWNER`, `RATE_LIMITED`, `SERVER_ERROR`. Text from an exception never reaches a payload.
+
+## Ordering and idempotency (all events)
+
+1. socket.io keeps per-socket order. After a reconnect the server state is authoritative: the phone calls
+   `GET /api/sets/:setId` (H-03) and rebuilds from it before emitting anything for that set.
+2. A set moves `pending → playing → ended`. `steer_set`, `set_boundary`, `set_playback`, `offer_shown` and
+   `offer_answer` for a set that is not `playing` get `SET_NOT_PLAYING`.
+3. **The phone owns the track boundary** (Spotify App Remote `subscribeToPlayerState`), not the server and not
+   a timer (architect F8, developer F12). Every shift requested before boundary *k* applies from track *k+1*,
+   or *k+2* when it arrived less than `LATE_CHANGE_CUTOFF_S` (P-06) before the end of track *k*.
+4. **No JS timer decides anything.** Offer expiry, the start offer's validity and the gap between offers are
+   counted in track boundaries on the server, so a paused JS timer with the screen off cannot break them
+   (developer F13).
+5. Idempotency keys: `set_start` by `reqId` (same user, 15 min); `set_playing` and `set_end` by `setId`;
+   `steer_set` by `reqId`; `offer_shown` by `offerId`; `offer_answer` by `offerId` (first answer wins) plus
+   `idemKey`. A repeat returns the first ack with `duplicate: true`.
+6. One pending offer candidate per set, at most.
+7. A withdrawal (S-16) is applied before any later `src:'hr'` write: an offer answer that arrives after it gets
+   `CONSENT_WITHDRAWN` and writes nothing.
+
+---
+
+## S-01 · `set_start` (client → server, acked) — NEW · track 3 serves, track 2 sends · DEC-208, DEC-209, DEC-215
+
+Replaces `emotion_update` + `request_playlist` for v3 clients.
+
+```json
+{ "v": 3, "reqId": 17,
+  "from": { "kind": "next", "planVersion": 12 },
+  "taps": [ { "x": 0.4, "y": -0.3 } ],
+  "contextKey": "walking",
+  "lang": "he" }
+```
+- `from`: `{ kind: 'next', planVersion }` (build from `NextPlan`, D-06) or `{ kind: 'repeat', momentId }`
+  (copy that moment's `plan`, consuming nothing: "עוד N דק׳ כאלה", "לנגן את הסט האחרון").
+- `taps`: 1–3 points in [-1,1]; optional for `repeat` (default: that moment's taps).
+- `contextKey`: closed, or null. **No `textPrompt`, no heart rate, no body word** (DEC-208, DEC-215).
+
+Ack: `{ ok: true, setId }` · refusals: `PLAN_VERSION_CONFLICT` (the draft moved; re-read H-01), `NO_PROVIDER`,
+`SPOTIFY_NOT_PREMIUM`, `OFFLINE_SERVER`, `SET_ALREADY_PLAYING`.
+
+Server: builds the `PlanSnapshot` (D-02) into `set:pending:<setId>`, draws `fitAskDrawn`, sends Groq only the
+taps, `contextKey`, `styles` and `excludeStyles` (DEC-215), and reports progress and the result on the existing
+v2 events, keyed by `reqId`: `playlist_building` (`code`), `playlist_error` (`reason`), `playlist_ready` (S-02).
+**It does not create a Moment and does not consume one-shot choices.** On a failure the draft is untouched, so
+"לנסות שוב" simply sends `set_start` again (developer F1).
+
+## S-02 · `playlist_ready` (server → client) — CHANGED, additive · track 3 · DEC-209
+
+The v2 payload plus, for a set started by `set_start`:
+```json
+{ "setId": "…", "plan": { "v": 1, "setLenMin": 40, "dir": "auto", "line": { "start": 0.42, "end": 0.42, "shape": "auto" },
+  "styles": ["jazz"], "excludeStyles": [], "noLearn": false, "fitAskDrawn": true, "lang": "he" } }
+```
+`plan` omits `consentGrantId` and `source`. On a v3 set the receipt `codes.basis` is never `heart`
+(DEC-208): `basis` is `mood` or null.
+
+## S-03 · `set_playing` (client → server, acked) — NEW · track 3 · DEC-209, DEC-210
+
+Sent when the first planned track is actually playing (App Remote player state), not when the build finishes.
+
+```json
+{ "v": 3, "setId": "…", "startedAt": "2026-12-17T10:00:00.000Z" }
+```
+Ack:
+```json
+{ "ok": true, "momentId": "…", "planVersion": 13,
+  "consumed": { "styles": true, "noLearn": true },
+  "offerToken": "…", "offerTokenExp": "…" }
+```
+Server: creates the `Moment` (D-01, `status:'playing'`); compare-and-clears the one-shot fields of `NextPlan`
+(D-06); mints the `offer` token (H-46) only when HR offers are on (P-30) and `plan.consentGrantId` is current,
+else `offerToken: null`; emits `setBus 'set_playing'`. Refusals: `SET_EXPIRED` (pending set older than P-29).
+
+## S-04 · `set_playback` (client → server, no ack) — NEW · track 3 records, track 4 reads · DEC-210
+
+`{ "v": 3, "setId": "…", "state": "playing" | "paused" | "ext_paused", "at": "…" }` — feeds the gate's
+"music playing" condition. `ext_paused` = a call, headphones out or another app. After `PAUSE_END_MIN` (P-11)
+in a paused state the phone sends `set_end` with `pause_timeout`.
+
+## S-05 · `set_boundary` (client → server, acked) — NEW · track 3 serves, track 4 subscribes · DEC-209, DEC-210
+
+```json
+{ "v": 3, "setId": "…", "toIndex": 4, "cause": "natural" }
+```
+`cause`: `natural` \| `skip` \| `previous` — one function for all three (spec r19). **`cause` is never stored and
+never learned** (skips are not learned, DEC-213); it lives only in this message. Ack: `{ ok: true, appliedShifts: n }`.
+Server: applies due shifts to the rest of the line and rewrites the provider playlist two tracks ahead; emits
+`setBus 'set_boundary'`, on which the offer engine expires a shown, unanswered offer (row `offer_unanswered`,
+direction blocked) and silently drops an unshown candidate (no count, no row, no block).
+
+## S-06 · `steer_set` (client → server, acked) — NEW · track 3 · DEC-209, DEC-213
+
+```json
+{ "v": 3, "setId": "…", "dir": "softer" | "livelier", "reqId": "uuid", "msToTrackEnd": 41000 }
+```
+Ack: `{ ok: true, appliesFrom: "next" | "after_next", shift: -1 | 1 }` · refusals: `STEER_LIMIT` (the line is
+already `STEER_MAX_CUM` from the plan, P-08). Writes a `MomentRow { src:'user', kind:'steer' }` (D-03); learnable
+(DEC-213) unless `noLearn`. Not available offline (spec r13): the phone shows the offline state and queues nothing.
+A steer while an offer is **shown** withdraws that offer (`offer_withdrawn`, `reason:'steer'`): it stays counted,
+its direction is not blocked. A steer while a candidate is **unshown** drops it silently.
+
+## S-07 · `set_end` (client → server, acked) — NEW · track 3 · DEC-209, DEC-213
+
+```json
+{ "v": 3, "setId": "…", "reason": "completed" | "user_stopped" | "pause_timeout" }
+```
+`completed` = the last planned track ended; Spotify Autoplay after it is not the set (spec r20). Ack:
+`{ ok: true, momentId, fitAsk: boolean }` (`fitAsk` = `plan.fitAskDrawn`). Server writes `endedAt`, the
+`plan` and `steer` learning rows (unless `noLearn`), drops any pending offer, emits `setBus 'set_ended'`.
+End-of-set answers go over HTTP (H-07) so they survive being offline.
+
+## S-08 · `set_ended` (server → client) — NEW · track 3 · DEC-209
+
+`{ "v": 3, "setId": "…", "reason": "other_phone" | "session_revoked" | "account_deleted" }` — an end the phone did
+not ask for. The phone stops the music, the strap and the ongoing notification at once (spec r20).
+
+## S-09 · `offer_candidate` (server → client) — NEW · track 4 · DEC-210
+
+```json
+{ "v": 3, "setId": "…", "offerId": "uuid", "kind": "mid" | "start", "dir": "softer" | "livelier" | "slower_rise",
+  "isLast": false }
+```
+Issued only after the server half of the one gate passes ([ADR-0021](../adr/0021-hr-offer-contract.md)).
+`isLast` = `shownCount === 1` at issue time; exact, because one candidate is pending at most and only `shown`
+moves the count. A `start` candidate (`slower_rise`) is valid only until the first boundary. The phone either
+shows it (and reports S-10 or H-20) or does nothing; an unshown candidate costs nothing.
+
+## S-10 · `offer_shown` (client → server, acked) — NEW · track 4 serves, track 2 sends (surface `card`) · DEC-210
+
+```json
+{ "v": 3, "setId": "…", "offerId": "…", "surface": "card" }
+```
+Ack: `{ ok: true, counted: true, isLast: boolean, duplicate: boolean }` · refusals: `OFFER_EXPIRED`,
+`OFFER_UNKNOWN`. **The card surface is reported only on the socket by JS; the `notif` and `lock` surfaces are
+reported only over HTTP (H-20) by the native layer** — one writer per surface. Counting is idempotent by `offerId`.
+
+## S-11 · `offer_answer` (client → server, acked) — NEW · track 4 · DEC-210, DEC-213
+
+```json
+{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "surface": "card", "idemKey": "uuid" }
+```
+Ack: `{ ok: true, accept: boolean, appliesFrom: "next" | "after_next" | null, duplicate: boolean }` — `accept` is
+the **first** answer received from any surface; a second surface gets it back with `duplicate: true`.
+Refusals: `OFFER_EXPIRED`, `CONSENT_WITHDRAWN`. An answer without a prior `shown` counts it first (an answer
+implies it was shown). `accept:true` → `MomentRow { src:'hr', kind:'offer_accepted' }` and `setBus 'line_shift'`
+(`src:'hr'`); `accept:false` → `offer_declined` and the direction is blocked for the set (`slower_rise` declined
+also blocks `softer`, spec r18). **No answer is ever a learning row** (DEC-213).
+
+## S-12 · `offer_withdrawn` (server → client) — NEW · track 4 · DEC-210
+
+`{ "v": 3, "setId": "…", "offerId": "…", "reason": "boundary" | "source_lost" | "steer" | "consent" | "set_ended" | "gate" }`
+The card and the notification close. `source_lost` on a shown offer: counted, direction **not** blocked (spec r20).
+
+## S-13 · `offer_answered` (server → client) — NEW · track 4 · DEC-210
+
+`{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "appliesFrom": "next" }` — sent to the user's sockets when
+the answer came another way (lock screen, H-21), so the card closes and the toast matches.
+
+## S-14 · `biometric_push` (client → server) — CHANGED · track 3 (handler) feeds track 4 · DEC-207, DEC-208, DEC-211
+
+```json
+{ "source": "ble_strap" | "health_connect", "raw": { "bpm": 72, "sampleAt": "…", "settled": true } }
+```
+- `sampleAt` is the time the device measured the sample (Health Connect record time, strap notification time),
+  never the receive time; the gate's freshness reads it (architect F9).
+- `settled` = the strap's warm-up and signal check passed (P-03).
+- Admitted only with a current grant (today's `admitHealthProcessing`). Its only consumers become
+  `setBus 'hr_sample'` → the offer engine and the body state (track 4). **It never triggers, times or shapes a
+  generation** (DEC-208): `recalibrateForBand`, `request_heart_playlist` and the live regime trigger leave
+  (removals R-02, R-03).
+- Garmin Connect data never arrives here (DEC-211): the phone drops Health Connect records whose data origin is
+  Garmin Connect before this event (R-09).
+
+## S-15 · `body_state` (server → client) — NEW · track 4 · DEC-207
+
+`{ "v": 3, "bodyState": "quiet" | "active" | "slowed" | "brisk" | "steady" | null, "estimate": true, "source": "ble_strap" | "health_connect", "sampleAt": "…" }`
+Sets the pebble colour and the body word, labelled as an estimate, before any tap. Never an emotion word, a stress
+word or a taxonomy state id (DEC-207). `null` when there is no fresh sample or no grant. Never from Garmin Connect.
+
+## S-16 · `consent_withdrawn` (server → client) — NEW · track 4 · DEC-214
+
+`{ "v": 3, "grantId": "…", "at": "…" }` — emitted on every instance through the `kokonada:consent` Redis channel
+(D-07), whether the withdrawal came from this phone, another phone or the web. The phone removes the `src:'hr'`
+rows and dashed lines from the screen, closes any offer and stops screen-off offers. Steer rows stay.
+
+## S-17 · `auth_revoked` (server → client) — NEW · track 6
+
+`{ "v": 3, "reason": "other_phone" | "signed_out_everywhere" | "password_reset" | "email_changed" | "account_deleted" }`,
+then the server disconnects the socket. Sent through the `kokonada:auth` channel to every instance; a 60-second
+sweep (P-28) is the fallback. Replaces nothing: `auth_expired` (`sockets/index.js:96`) stays for an expired token.
+
+## S-18 · `wire_error` (server → client) — NEW · track 6 (loader) · all
+
+`{ "v": 3, "event": "steer_set", "code": "BAD_PAYLOAD" | "UNSUPPORTED_VERSION" }` for an un-acked event that was refused.
+
+## Handshake — CHANGED · track 6 · BE-124
+
+`handshake.auth = { token, wire }`. The token must be `typ:'access'` with `ep === User.authEpoch`
+(`sockets/index.js:40-56` today accepts any JWT the secret verifies). An `offer`, `erase`, `stepup`, `reset` or
+`connect` token opens no socket.
+
+## Events that leave or change for v3 (see [`removals.md`](removals.md))
+
+| Event | Today | v3 | Owner |
+|---|---|---|---|
+| `request_heart_playlist` | builds a set from the heart rate (`biometricHandler.js:2497-2522`) | removed (DEC-208) | track 3 |
+| `live_mode` | turns on HR-driven re-serves (`:2448`) | removed; accepted and ignored for one release | track 3 |
+| `recalibration_pending`, `recalibration_cancelled` | HR auto re-serve progress | removed with `recalibrateForBand` | track 3 |
+| `mix_offer` | not on `main` (#373 only) | never shipped; `offer_candidate` replaces it (OPEN-14) | track 4 |
+| `track_skipped` | feeds learning and a `skip_loop` regeneration (`:2543-2566`) | accepted and ignored; nothing learned, nothing regenerated | track 3 |
+| `playback_event` | feeds `feedbackLoop` learning (`:2533`) | accepted and ignored (ADR-0019) | track 3 |
+| `emotion_update` | carries `textPrompt` (`socketClient.ts:558-563`) | legacy only; the server drops `textPrompt` unread (DEC-215) | track 3 (server) · track 2 (client stops sending) |
+| `request_playlist` | legacy generation | kept for the legacy client until track 2 ships; HR no longer shapes it (R-01) | track 3 |
+
+## setBus (in-process seam, not on the wire) — track 3 owns, track 4 subscribes
+
+`backend/app/services/set/setBus.js` (seam SM-3): a Node `EventEmitter` singleton. Events and payloads:
+`hr_sample { userId, socketId, source, bpm, sampleAt, settled }` · `set_playing { userId, setId, plan }` ·
+`set_playback { userId, setId, state, at }` · `set_boundary { userId, setId, toIndex, msToEndKnown }` ·
+`set_ended { userId, setId, reason }` · `line_shift { userId, setId, d, src: 'user'|'hr', kind, offerId? }`
+(emitted by track 4 for an accepted offer; track 3 applies it). A listener that throws is caught and reported; it
+never breaks the emitter. No payload is logged (T1).

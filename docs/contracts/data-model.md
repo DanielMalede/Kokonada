@@ -1,0 +1,280 @@
+# Data model contract (v3)
+
+**Status:** Proposed · 2026-12-17 · Phase 0 of `docs/build-plan/build-plan.md`
+**Index and rules:** [`README.md`](README.md) · **ADRs:** [0019](../adr/0019-learning-ledger.md), [0020](../adr/0020-moment-split.md), [0021](../adr/0021-hr-offer-contract.md), [0022](../adr/0022-android-background-runtime.md)
+
+Every collection, field, index and retention the six tracks build. Each item has an ID (`D-nn`), one owning
+track, and the DEC it serves. Field types use Mongoose names. "Closed" means the value is one of the frozen
+vocabularies in [`README.md` § Vocabularies](README.md#vocabularies); a value outside it is refused at the
+schema, never coerced.
+
+## Review marks (read before building)
+
+- **T4** (CLAUDE.md content trigger): a new user-data schema path or a new `dataCategories` value. Every
+  field marked **T4** needs `regulatory-researcher`, `architect`, `security-auditor` and the owner's (c) at the
+  PR's head before merge.
+- **T5 · owner (b) at deploy**: every `.index(...)`, every `expireAfterSeconds`, every `*_RETENTION_DAYS`
+  default and every constant in `backend/app/config/retention.js`. The deploy builds them on production, so
+  each one is listed on its PR for the owner's class (b) approval. Nothing below is approved by being written
+  here.
+- **T6 · owner (b)**: every new `deleteMany` / `deleteOne` / `$unset` of user fields in `backend/app/workers/**`,
+  `backend/app/services/privacy/**` or `backend/app/queues/**`.
+- **T7**: models with encrypted fields take no `bulkWrite`, `insertMany` or pipeline update.
+- **T8**: every new collection is a wire contract (`architect`).
+
+## D-01 · `Moment` (collection `moments`) — NEW · track 3 · DEC-209, DEC-213
+
+The durable record of one set (or one note saved without music). For a set, `_id` is the `setId`.
+Lifetime: until the user deletes it, or the account is deleted. **No TTL.** (ADR-0020)
+
+| Field | Type | Rule | Marks |
+|---|---|---|---|
+| `_id` | ObjectId | `momentId`; for `kind:'set'` it equals the `setId` issued by `set_start` | |
+| `userId` | ObjectId | required | |
+| `kind` | String | closed: `set` \| `note` | T4 |
+| `clientId` | String | UUID v4 from the phone; idempotency key for `POST /api/moments` (H-04); unique per user | T4 |
+| `createdAt` | Date | set: the server time of `set_playing` (S-03); note: the phone's `clientAt`, clamped to ±24 h of server time | |
+| `endedAt` | Date \| null | written by `set_end` (S-07) or a server-side end | |
+| `status` | String | closed: `playing` \| `ended` | |
+| `taps` | encryptedString (JSON `[{x,y}]`, 1–3, each in [-1,1]) | the user's own taps; AAD-bound as in ADR-0005 | T4, T7 |
+| `contextKey` | String \| null | closed `contextKey` | T4 |
+| `plan` | `PlanSnapshot` (D-02) \| null | null for `kind:'note'`; frozen at `set_start`, never edited afterwards | T4 |
+| `answers.fit` | String \| null | closed `fit` | T4 |
+| `answers.reasons` | [String] ≤ 3 | closed `reason` (`too_soft`, `too_lively`, `not_style`) | T4 |
+| `answers.howNow` | encryptedString (JSON `{x,y}`) \| null | "ואיך עכשיו?": kept with this moment only, never learned, never compared | T4, T7 |
+| `answers.mode` | String \| null | closed: `asked` \| `volunteered` | |
+| `answers.answeredAt` | Date \| null | | |
+| `offers.shownCount` | Number 0–2 | server counter (ADR-0021); never an HR value | T4 |
+| `offers.declinedDirs` | [String] ≤ 2 | closed `offerDir` | T4 |
+| `offers.lastShownAtTrack` | Number \| null | for the minimum gap (P-02) | |
+| `provider` | String \| null | `spotify` \| null | |
+
+Not a field, by construction: the journal words ("במילים שלך") — they never reach the server (DEC-215); any
+heart-rate value; any skip; any track identity (that is D-04).
+
+Indexes (T5 · owner (b) at deploy): `{ userId: 1, createdAt: -1 }`; `{ userId: 1, clientId: 1 }` unique,
+`partialFilterExpression: { clientId: { $type: 'string' } }`.
+
+## D-02 · `PlanSnapshot` (embedded in `Moment.plan`, and in the pending set, D-07) — NEW · track 3 · DEC-208, DEC-209
+
+| Field | Type | Rule |
+|---|---|---|
+| `v` | Number | `1` |
+| `setLenMin` | Number | closed: 20 \| 40 \| 60 |
+| `dir` | String | closed `planDir`: `auto` \| `stay` \| `down` \| `up` |
+| `line.start` | Number [0,1] | song energy of the first track, derived from the taps and `contextKey` only (DEC-208) |
+| `line.end` | Number [0,1] | derived from `line.start` and `dir` ("an end chosen in music words", DEC-209) |
+| `line.shape` | String | closed: `flat` \| `ease_down` \| `ease_up` \| `auto` |
+| `styles` | [String] ≤ 3 | closed `styleKey`; the set's "יותר מזה" (settings) plus the one-shot "סגנונות לסט הבא" when present (the one-shot replaces, it does not add) |
+| `excludeStyles` | [String] ≤ 3 | closed `styleKey`; disjoint from `styles` |
+| `noLearn` | Boolean | one-shot "לא ללמוד מהסט הבא", copied at build |
+| `fitAskDrawn` | Boolean | drawn by the server at `set_start` (P-12); `false` whenever `noLearn` |
+| `consentGrantId` | ObjectId \| null | the grant current at `set_start` (D-08); offers in this set require it still current |
+| `lang` | String | `he` \| `en` |
+| `source.kind` | String | closed: `next` \| `repeat` |
+| `source.fromMomentId` | ObjectId \| null | for `repeat` ("עוד N דק׳ כאלה", "לנגן את הסט האחרון") |
+| `builtAt` | Date | |
+
+**No field can hold a heart-rate value, a body-state word, an offer or a regulator output.** An accepted start
+offer ("לעלות לאט יותר") is a separate `MomentRow` with `src:'hr'` (D-03), never written into `line`; the receipt
+draws `line` plus the live rows, so a withdrawal returns the receipt to the line the user chose (ADR-0020).
+
+## D-03 · `MomentRow` (collection `momentrows`) — NEW · track 3 (schema, `src:'user'` writes) · track 4 (`src:'hr'` writes, through `momentRepo`) · DEC-209, DEC-210, DEC-213
+
+One row of "מה השתנה בדרך", tagged by source so a withdrawal filters by the tag, never by text (spec r19).
+
+| Field | Type | Rule | Marks |
+|---|---|---|---|
+| `userId` | ObjectId | required | |
+| `momentId` | ObjectId | required | |
+| `src` | String | closed: `user` \| `hr` | T4 |
+| `kind` | String | `src:'user'` ⇒ `steer` only. `src:'hr'` ⇒ one of `offer_accepted`, `offer_declined`, `offer_unanswered`, `start_offer_accepted`, `start_offer_declined`, `source_lost`, `body_state` | T4 |
+| `d` | Number \| null | -1 (softer) \| +1 (livelier) for `steer` and `offer_*`; null otherwise | |
+| `bodyState` | String \| null | closed `bodyState`; only on `kind:'body_state'` (the pebble's word at set start) | T4 |
+| `at` | Date | server time | |
+| `atTrack` | Number | index of the track the change applies from | |
+| `expiresAt` | Date \| absent | `src:'hr'`: `at + HR_ROW_RETENTION_DAYS` (P-16, 30 days); `src:'user'`: absent (lives as long as the moment) | T5 |
+
+The schema validator refuses a `src:'user'` row whose `kind` is not `steer`, and any `src:'hr'` row while the
+user has no current grant (re-read at write, as BE-016's R-A does today).
+
+Indexes (T5 · owner (b) at deploy): `{ userId: 1, momentId: 1, at: 1 }`; `{ userId: 1, src: 1 }`;
+TTL `{ expiresAt: 1 }, { expireAfterSeconds: 0, partialFilterExpression: { src: 'hr' } }`.
+
+Erasure (T6 · owner (b)): a health-consent withdrawal runs `deleteMany({ userId, src: 'hr' })` across **all**
+moments (ADR-0020), through `momentRepo.eraseHrRows({ userId, before })` (D-08 rule for `before`).
+
+## D-04 · `MomentTracks` (collection `momenttracks`) — NEW · track 3 · DEC-209 (receipt "מה התנגן"), DEC-041
+
+| Field | Type | Rule | Marks |
+|---|---|---|---|
+| `userId`, `momentId` | ObjectId | `momentId` unique | |
+| `provider` | String | `spotify` | |
+| `tracks` | [{ `id`, `title`, `artist`, `durMs` }] ≤ 50 | the tracks that played, in order. Spotify Content: never sent to the LLM, never learned from (ADR-0011 §3, ADR-0012) | T4 |
+| `createdAt` | Date | | |
+| `expiresAt` | Date | `createdAt + PROVIDER_CONTENT_MAX_DAYS` (existing constant, 29 days, `backend/app/config/retention.js:8`; `BE-360` may shorten it) | T5 |
+
+Indexes (T5 · owner (b) at deploy): `{ momentId: 1 }` unique; TTL `{ expiresAt: 1 }, { expireAfterSeconds: 0 }`.
+
+## D-05 · `LearningRow` (collection `learningrows`) — NEW · track 3 · DEC-213
+
+The learning ledger (ADR-0019). The model is a pure function of the live rows (fold on read). One moment writes
+a few rows, one per facet it informs.
+
+| Field | Type | Rule | Marks |
+|---|---|---|---|
+| `userId`, `momentId` | ObjectId | required | |
+| `facetKey` | String | closed grammar below | T4 |
+| `value` | Number [-1,1] | the direction this moment says, for this facet | T4 |
+| `weight` | Number (0,1] | `plan` 0.5 · `steer` 1 · `answer` asked 1, volunteered 0.5 (placeholder, P-18) | |
+| `kind` | String | closed: `plan` \| `steer` \| `answer` | |
+| `asked` | Boolean \| null | `answer` only: `true` when drawn (`fitAskDrawn`), `false` when volunteered | |
+| `createdAt` | Date | = the moment's `createdAt` | |
+| `expiresAt` | Date | `createdAt + LEARN_RETENTION_DAYS_ADULT` (365) or `+ LEARN_RETENTION_DAYS_MINOR` (90) when the user is 16–17 at `createdAt` (OPEN-01, OPEN-02) | T5 |
+
+**`facetKey` grammar:** `<cond>.<target>`
+- `cond`: `tap.<pos_low|pos_high|neg_low|neg_high|neutral>` (the quadrant of the taps' centroid) ·
+  `ctx.<contextKey>` · `time.<morning|midday|evening|night>` (the user's home time zone) · `style.<styleKey>` ·
+  `after.<too_soft|too_lively>`
+- `target`: `energy` · `tempo` · `acoustic` · `start` · `fit`
+
+**Never a row, by construction:** heart rate or anything derived from it, an offer or its answer, a skip,
+`not_style` ("לא הסגנון", Spotify III.13), `howNow`, track or artist identity, journal words. The `kind` enum and
+the `facetKey` grammar have no slot for any of them; a test asserts the schema refuses each (ADR-0019).
+
+**Not written at all** when `plan.noLearn` is true.
+
+Indexes (T5 · owner (b) at deploy): `{ userId: 1, facetKey: 1 }`; `{ userId: 1, momentId: 1 }`;
+TTL `{ expiresAt: 1 }, { expireAfterSeconds: 0 }`.
+
+Erasure: forget a moment → `deleteMany({ userId, momentId })`; forget a facet ("לשכוח שורה") →
+`deleteMany({ userId, facetKey })` (OPEN-03); reset → `deleteMany({ userId })`. All three are user-initiated
+routes (H-08, H-10, H-11), not `privacy/**` paths; T6 still applies to any copy in `privacy/**`.
+
+## D-06 · `NextPlan` (collection `nextplans`) — NEW · track 3 · DEC-209
+
+"הסט הבא": the account's draft, carried across phones (architect F11; OPEN-24).
+
+| Field | Type | Rule | Marks |
+|---|---|---|---|
+| `userId` | ObjectId | unique | |
+| `planVersion` | Number | +1 on every write; `If-Match` for H-02 | |
+| `persistent.setLenMin` | Number | 20 \| 40 \| 60, default 40 | T4 |
+| `persistent.dir` | String | closed `planDir`, default `auto` | T4 |
+| `persistent.styles` | [String] ≤ 3 | settings "יותר מזה" | T4 |
+| `persistent.excludeStyles` | [String] ≤ 3 | settings "בלי זה"; disjoint | T4 |
+| `oneShot.styles` | [String] ≤ 3 \| null | "סגנונות לסט הבא"; never in `excludeStyles` | T4 |
+| `oneShot.noLearn` | Boolean | "לא ללמוד מהסט הבא" | T4 |
+| `updatedAt` | Date | | |
+
+**Consumption rule (DEC-209):** one-shot fields are cleared only by `set_playing` (S-03), and only by
+compare-and-clear against the snapshot that started playing: if the user changed them since that build, the
+new values stay. A failed build, a retry and "חזרה ללוח" never consume them.
+
+Index (T5 · owner (b) at deploy): `{ userId: 1 }` unique.
+
+## D-07 · Live set and offer state (Redis) — NEW · tracks 3 and 4 · DEC-209, DEC-210
+
+Live state lives in Redis, never in socket memory, so any instance can serve the lock-screen HTTP answer and a
+withdrawal reaches every instance (closes the BE-260 class).
+
+| Key | Owner | Value | TTL |
+|---|---|---|---|
+| `set:pending:<setId>` | track 3 | `{ userId, reqId, plan: PlanSnapshot }` between `set_start` and `set_playing` | P-29 (15 min) |
+| `set:live:<setId>` | track 3 | `{ userId, status, trackIndex, lineShift, pendingShifts[] , playback }` | `setLenMin + 2 h` |
+| `offer:set:<setId>` | track 4 | `{ pending: { offerId, kind, dir, isLast, issuedAtTrack } \| null, shownCount, declinedDirs, lastShownAtTrack, answers: { <offerId>: accept } }` | `setLenMin + 2 h` |
+| `idem:<userId>:<key>` | each writer | the first response, replayed | 24 h |
+| channel `kokonada:consent` | track 4 | pub/sub: `{ userId, grantId, at }` on withdrawal | — |
+| channel `kokonada:auth` | track 6 | pub/sub: `{ userId, authEpoch, reason }` | — |
+
+`Moment.offers` (D-01) mirrors the counters durably at every `shown` and `answer`.
+
+## D-08 · `ConsentRecord` (exists: `backend/app/models/ConsentRecord.js`) — CHANGED · track 4 · DEC-214, DEC-212
+
+- **grantId** is the `_id` of a `status:'granted'` row. No new field; `POST /api/consent` and
+  `GET /api/consent/status` start returning it (H-23, H-24).
+- New fields on a `status:'withdrawn'` row: `withdrawsGrantId` (ObjectId), `clientAt` (Date), `deviceId`
+  (String), `idemKey` (String), `erasure` (`{ state: 'done'|'pending', at }`). T4.
+- Index (T5 · owner (b) at deploy): `{ withdrawsGrantId: 1 }` unique, `partialFilterExpression:
+  { withdrawsGrantId: { $type: 'objectId' } }` — a grant is withdrawn once; a repeat is idempotent.
+- `dataCategories` under DEC-212: `['heart_rate']`, plus `resting_heart_rate` if OPEN-11 keeps it; `sleep`,
+  `hrv` and `historical` leave. A consent-text change and a `CURRENT_CONSENT_VERSION` bump: T4, T11, owner (c).
+- **Grant binding rule (DEC-214):** a withdrawal names the grant it withdraws. If that grant is still the latest,
+  behaviour is today's full withdrawal. If a newer grant exists, the newer grant stays current, and body data
+  and `src:'hr'` rows recorded **before the newer grant's `grantedAt`** are erased (OPEN-07). Never a blind
+  "withdraw latest".
+- ConsentRecord is kept 3 years after account deletion without the email (spec r11): a T6 change to
+  `erasure.js:99`, owner (b) — a TASKS row, not this build.
+
+## D-09 · `BiometricLog` (exists: `backend/app/models/BiometricLog.js`) — CHANGED · track 4 · DEC-211
+
+- `source` enum (`BiometricLog.js:17`) gains `ble_strap` (BE-031). Any Bluetooth heart-rate device is
+  `ble_strap`. T4.
+- Retention `RETENTION_DAYS = … || 90` (`BiometricLog.js:48`): 30 to match "HR 30 days" (OPEN-13). T5 · owner (b).
+- `VitalSample` (`VitalSample.js:150`, 90 days): same question, OPEN-13.
+
+## D-10 · `User` (exists: `backend/app/models/User.js`) — CHANGED · track 6
+
+| Field | Type | Rule | Marks |
+|---|---|---|---|
+| `authEpoch` | Number, default 0 | carried as `ep` in `access`, `offer` and `stepup` tokens; bumped by every "sign out elsewhere" | T4 |
+| `emailVerified` | Boolean, default false | `true` for Google with `email_verified` | T4 |
+| `emailVerifiedAt` | Date \| null | | T4 |
+| `activeDeviceId` | String \| null | the one active phone (`Device.installationId`) | T4 |
+| `adultFrom` | Date \| null | first day of the month after the 18th birthday month; null for adults (OPEN-23) | T4 |
+| `pushTokens` | — | **removed** (no FCM, no push token; `User.js:79`) | T4 |
+
+## D-11 · `Device` (collection `devices`) — NEW · track 6
+
+| Field | Type | Rule | Marks |
+|---|---|---|---|
+| `userId` | ObjectId | | |
+| `installationId` | String | UUID v4 made on install, kept in Keystore-backed storage | T4 |
+| `publicKey` | String | SPKI base64 of the non-exportable installation key (StrongBox when present) | T4 |
+| `model` | String ≤ 64 | the user-visible model name ("דגם") | T4 |
+| `firstSeenAt`, `activeSince` | Date | | |
+| `knownAt` | Date | `activeSince + NEW_PHONE_KNOWN_AFTER_H` (P-27, 24 h) | |
+| `revokedAt` | Date \| null | | |
+| `eraseJti` | String \| null | the current erase token of this device (H-45) | |
+| `purgeAt` | Date \| null | `revokedAt + 30 days` | T5 |
+
+Indexes (T5 · owner (b) at deploy): `{ userId: 1, installationId: 1 }` unique; TTL `{ purgeAt: 1 }, { expireAfterSeconds: 0 }`.
+
+## D-12 · `AuthCode` (collection `authcodes`) — NEW · track 6
+
+`{ emailHash (HMAC-SHA256 of the normalised email under a server key), purpose: 'signup'|'reset'|'email_change'|'step_up',
+userId|null, codeHash, attempts, createdAt, expiresAt (+10 min), consumedAt|null }`. A code never appears in a log:
+the field is not named `code` (spec r10; `utils/redact.js` passes `code` through). T4.
+Indexes (T5): `{ emailHash: 1, purpose: 1, createdAt: -1 }`; TTL `{ expiresAt: 1 }, { expireAfterSeconds: 0 }`.
+Send and attempt counters: Redis, per (emailHash, purpose) and per IP (P-25).
+
+## D-13 · `EmailChange` (collection `emailchanges`) — NEW · track 6
+
+`{ userId, oldEmail (encryptedString), newEmail (encryptedString), undoTokenHash, createdAt, undoUntil (+7 days, P-26),
+undoneAt|null }`. T4, T7. TTL (T5): `{ undoUntil: 1 }, { expireAfterSeconds: 86400 }`.
+
+## D-14 · `DeletionReceipt` (collection `deletionreceipts`) — NEW · track 6
+
+`{ receiptHash, state: 'pending'|'done', createdAt, expiresAt (+30 days) }`. No userId, no email: it answers only
+"done" or "pending" (spec r11). TTL (T5): `{ expiresAt: 1 }, { expireAfterSeconds: 0 }`; unique `{ receiptHash: 1 }`.
+
+## D-15 · Tokens — CHANGED · track 6 · BE-124
+
+JWTs carry a `typ` claim; opaque tokens are stored only as SHA-256 hashes. Full table: [`http.md` § Tokens](http.md#tokens).
+`RefreshToken` (exists) gains `deviceId` (String, T4); one family per device.
+
+## D-16 · Legacy collections — track that stops the writes
+
+| Collection | Today | v3 | Owner |
+|---|---|---|---|
+| `playlistsessions` (`PlaylistSession.js`) | one doc per generation, HR snapshot, `skipCount`, `recalibrated` | no write for a v3 set; still written by the legacy `request_playlist` until track 2 ships; `GET /api/sessions` unchanged (OPEN-21) | track 3 |
+| `rewardevents`, `personalweights` | learning keyed by HR-derived `stateDomain` | no write (ADR-0019); erased at withdrawal until dropped (OPEN-04) | track 3 (writes) · track 4 (erasure) |
+| `morningstates`, sleep in `MedicalProfile` | sleep consolidation | no write (DEC-212: no sleep); drop under an approved plan, owner (b) | track 4 |
+| `serveevents` | 30-day serve ledger | unchanged | — |
+
+## D-17 · Export and erasure coverage — track 4 · DEC-213, DEC-214
+
+`backend/app/services/privacy/userDataExport.js` (`COLLECTIONS`, line 31) adds `Moment` (taps and `howNow`
+decrypted for the subject), `MomentRow`, `MomentTracks`, `LearningRow`, `NextPlan`, `Device` (model and dates
+only) and the withdrawn-grant fields. Account deletion (`erasure.js`, the orphan sweep's `CASCADE_MODELS`) covers
+every new collection: T6, owner (b). `backend/scripts/gdpr-delete.js` is J17: owner (b), outside the six tracks.
