@@ -90,7 +90,9 @@ describe('set_start (S-01)', () => {
     const a = await engine.start({ userId, payload: startPayload(), deps });
     const b = await engine.start({ userId, payload: { ...startPayload(), heartRate: 170, bpm: 170, textPrompt: 'tired after a run', bodyState: 'brisk' }, deps });
     expect(b.plan.line).toEqual(a.plan.line);
-    expect(JSON.stringify(await live.get(engine.keyOf.pending(userId, b.setId)))).not.toMatch(/170|tired|brisk|heart|prompt/i);
+    // The server's own ids and clock are left out: a random hex id can hold "170" by chance.
+    const { userId: _owner, plan: { builtAt: _at, ...plan }, ...held } = await live.get(engine.keyOf.pending(userId, b.setId));
+    expect(JSON.stringify({ ...held, plan })).not.toMatch(/170|tired|brisk|heart|prompt/i);
   });
 });
 

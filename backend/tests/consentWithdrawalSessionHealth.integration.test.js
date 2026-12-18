@@ -252,7 +252,10 @@ describe('the erasure module on real Mongo (T4) — the operation list', () => {
     const counts = await eraseSessionHealth(a._id, { heartRateBefore: new Date(), targetsBefore: new Date() }, { purgeRedis: true });
 
     expect(counts.redisKeys).toBe(9);
-    expect(scans.mock.calls.map((c) => c[2])).toEqual([`ledger:${a._id}:*`, `pool:${a._id}:*`, `buffer:${a._id}:*`]);
+    // Track 3's set namespaces (SEC-379-2) are wildcard namespaces too: the idem records, the pending and the playing set.
+    expect(scans.mock.calls.map((c) => c[2])).toEqual([
+      `ledger:${a._id}:*`, `pool:${a._id}:*`, `buffer:${a._id}:*`, `idem:${a._id}:*`, `set:pending:${a._id}:*`, `set:live:${a._id}:*`,
+    ]);
     expect(dels.mock.calls.flat()).toEqual(expect.arrayContaining([`bio:baseline:${a._id}`, `bio:affect:${a._id}`, `disc:bio:${a._id}`]));
     expect([...redis.store.keys()].filter((k) => k.includes(String(a._id)))).toEqual([]);
   });
