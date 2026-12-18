@@ -34,7 +34,7 @@ everywhere else (security F13).
 | `oauth_state` | JWT | `uid, provider, jti` | 10 min | OAuth callbacks (existing `purpose:'oauth-state'`) | existing |
 | `reset` | JWT | `userId, jti` | 10 min (P-24), single use | H-37 | H-36 |
 | `stepup` | JWT | `userId, ep, did, act, jti` | 5 min (P-23), one action | the route of `act` (`export`, `delete`, `password`, `email`, `google_link`, `google_unlink`) | H-44 |
-| `offer` | JWT | `userId, ep, did, sid, jti` | `setLenMin + 30 min` (P-22) | H-20, H-21 for `sid` only | S-03 ack |
+| `offer` | JWT | `userId, ep, did, sid, jti` | `setLenMin + 30 min` (P-22) | H-20, H-21 and H-27 for `sid` only (H-27 added by track 4, security review of #380, SEC-380-8) | S-03 ack |
 | `erase` | JWT | `userId, did, jti` (no `ep`: it survives a remote sign-out) | 30 days (P-21) | H-25 always; H-08 and H-47 only while `did` is the active, unrevoked device (OPEN-06) | H-45 |
 | receipt | opaque, hashed (`DeletionReceipt`) | — | 30 days | H-48 | H-47 |
 | undo | opaque, hashed (`EmailChange`) | — | 7 days (P-26), single use | H-41 | H-40 |
