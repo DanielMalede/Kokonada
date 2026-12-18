@@ -42,7 +42,7 @@ class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextB
     val setId = cfg.getString("setId")
     val apiBase = cfg.getString("apiBase")
     val decision = SetStartGate.decide(StartInput(
-      configValid = texts != null && !setId.isNullOrEmpty() && !apiBase.isNullOrEmpty(),
+      configValid = SetStartGate.configValid(texts != null, setId, apiBase, com.kokonadahealth.BuildConfig.DEBUG),
       hasAssociation = StrapModule.hasAssociation(ctx),
       sdkInt = Build.VERSION.SDK_INT,
       bluetoothConnectGranted = Build.VERSION.SDK_INT < 31 ||

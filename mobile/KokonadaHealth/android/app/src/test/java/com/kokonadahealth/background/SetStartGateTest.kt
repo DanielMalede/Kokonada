@@ -1,6 +1,8 @@
 package com.kokonadahealth.background
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -41,6 +43,17 @@ class SetStartGateTest {
 
   @Test fun invalidConfig_isNotAllowed_beforeAnythingElse() {
     assertEquals(StartDecision.NOT_ALLOWED, SetStartGate.decide(ok.copy(configValid = false, hasAssociation = false)))
+  }
+
+  // Security review of #381, F4: the set's API base gets the offer token, so it follows configure's rule.
+  @Test fun anHttpApiBaseInARelease_isAnInvalidConfig_soNotAllowed() {
+    assertFalse(SetStartGate.configValid(textsOk = true, setId = "s1", apiBase = "http://api.example.com", debug = false))
+    assertEquals(StartDecision.NOT_ALLOWED, SetStartGate.decide(ok.copy(configValid = false)))
+    assertTrue(SetStartGate.configValid(textsOk = true, setId = "s1", apiBase = "https://api.example.com", debug = false))
+    assertTrue(SetStartGate.configValid(textsOk = true, setId = "s1", apiBase = "http://10.0.2.2:3000", debug = true))
+    assertFalse(SetStartGate.configValid(textsOk = false, setId = "s1", apiBase = "https://api.example.com", debug = false))
+    assertFalse(SetStartGate.configValid(textsOk = true, setId = "", apiBase = "https://api.example.com", debug = false))
+    assertFalse(SetStartGate.configValid(textsOk = true, setId = "s1", apiBase = null, debug = false))
   }
 
   @Test fun wireValues_areTheFacadesStartResults() {

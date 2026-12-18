@@ -21,6 +21,13 @@ enum class StartDecision(val wire: String) { START("started"), NOT_ALLOWED("not_
 object SetStartGate {
   private const val API_BLUETOOTH_CONNECT = 31
 
+  /**
+   * The start config is usable: texts, a set id, and an API base that follows the outbox's rule (security review
+   * of #381, F4: the service sends the offer token there), https, or http in a debug build only.
+   */
+  fun configValid(textsOk: Boolean, setId: String?, apiBase: String?, debug: Boolean): Boolean =
+    textsOk && !setId.isNullOrEmpty() && com.kokonadahealth.outbox.ApiBasePolicy.allowed(apiBase, debug)
+
   fun decide(i: StartInput): StartDecision = when {
     !i.configValid -> StartDecision.NOT_ALLOWED
     !i.hasAssociation -> StartDecision.NO_STRAP
