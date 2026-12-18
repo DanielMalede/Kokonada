@@ -246,7 +246,7 @@ export type ConsentGrantV3Fields = { grantId: string };
 export type ConsentStatusV3Fields = { grantId: string | null };
 
 // H-25 POST /api/consent/withdraw (access or erase token; + Idempotency-Key)
-export type WithdrawConsentBody = { grantId: string; clientAt: IsoTime; deviceId: string };
+export type WithdrawConsentBody = { purpose: 'health_biometric_processing'; grantId: string; clientAt: IsoTime; deviceId: string };
 export type WithdrawConsentResponse = { status: 'withdrawn'; grantId: string; newerGrantKept: boolean; erasure: 'done' | 'pending' };
 
 // H-26 GET /api/pulse/state (CHANGED): the body block. Garmin Connect appears only as a resting-HR source.

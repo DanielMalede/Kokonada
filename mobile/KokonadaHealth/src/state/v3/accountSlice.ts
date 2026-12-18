@@ -141,6 +141,12 @@ type Ctx = {
   now: () => Date;
   /** Stops the player and clears everything account-bound that the phone holds. */
   wipeLocal: () => Promise<void>;
+  /** A session started: picks up what this account still owes from the encrypted store and sends it (SEC-378-2). */
+  onSignedIn: () => Promise<void>;
+  /** The session ended on this phone: its services (the socket) are closed (SEC-378-1). */
+  closeSession: () => void;
+  /** The account is gone (deleted): what the encrypted store kept for it goes too. */
+  forgetAccount: (accountId: string) => void;
 };
 
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
@@ -162,11 +168,18 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const lang = (): Lang => get().lang;
 
   const startSession = (s: AccountSession) => set({ session: s });
+  /** The account whose data this store holds (the last one signed in here); a relogin keeps it until someone signs in. */
+  let bound: string | null = svc.account?.session()?.id ?? null;
 
-  const signedInTo = (s: AccountSession, toastKey: StrKey) => {
+  const signedInTo = async (s: AccountSession, toastKey: StrKey) => {
+    // SEC-378-1: another account than the one whose moments, deletions and withdrawal this store holds: wipe them
+    // before anything can be sent under the new session.
+    if (bound !== null && bound !== s.id) await c.wipeLocal();
+    bound = s.id;
     startSession(s);
     set({ screen: AFTER_SIGN_IN, sheet: null });
     toast(toastKey);
+    await c.onSignedIn();
   };
 
   /** The one proof a sensitive action carries, or the reason it cannot go on yet. */
@@ -195,7 +208,11 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const wrongOrLocked = (code: string) => (code === 'WRONG_PASSWORD' ? 'wrong_password' : 'locked');
 
   const deletedOnServer = async () => {
+    const id = get().session?.id ?? bound;
     set({ session: null, deletion: IDLE_DELETION, stepUpToken: null });
+    if (id) c.forgetAccount(id);
+    bound = null;
+    c.closeSession();
     await c.wipeLocal();
     set({ screen: 'age', sheet: null });
     toast('del.done');
@@ -249,7 +266,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const r = await p.signInGoogle(lang());
       if (r.type === 'cancelled') return 'cancelled';
       if (r.type === 'failed') return r.kind;
-      signedInTo(r.session, 'toast.googleIn');
+      await signedInTo(r.session, 'toast.googleIn');
       return 'ok';
     },
 
@@ -291,7 +308,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const r = await p.verify(email, code, password);
       if (!r.ok) return fail(r);
       clearSignupSecret();
-      signedInTo(r.data, get().emailEntry.mode === 'signup' ? 'e.toast.created' : 'e.toast.verified');
+      await signedInTo(r.data, get().emailEntry.mode === 'signup' ? 'e.toast.created' : 'e.toast.verified');
       return { ok: true };
     },
 
@@ -315,7 +332,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         if (r.code === 'UNVERIFIED') holdSignupSecret(password);
         return fail(r);
       }
-      signedInTo(r.data, 'e.toast.signedIn');
+      await signedInTo(r.data, 'e.toast.signedIn');
       return { ok: true };
     },
 
@@ -353,7 +370,12 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     async signOut() {
       clearSignupSecret();
+      // What this account still owes (an offline withdrawal, notes, deletions) goes under its own session while it
+      // has one; what cannot be sent now stays owed in the encrypted store for its next sign-in (SEC-378-2).
+      if (reachable()) await get().flushPending();
       await port()?.signOut();
+      c.closeSession();
+      bound = null;
       set({ session: null, remote: null, sheet: null });
       await c.wipeLocal();
       set({ screen: 'age', sheet: null });
@@ -566,6 +588,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const kind: RemoteKind = reason === 'other_phone' ? 'other_phone' : reason === 'account_deleted' ? 'deleted' : 'signed_out';
       clearSignupSecret();
       set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
+      c.closeSession();
+      bound = null;
       void c.wipeLocal();
     },
 
@@ -585,6 +609,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     relogin() {
+      // The moments stay for the same account (`bound`); a sign-in of another one wipes them first (signedInTo).
+      c.closeSession();
       set({ session: null, sheet: null, screen: 'age' });
       toast('expired.note');
     },

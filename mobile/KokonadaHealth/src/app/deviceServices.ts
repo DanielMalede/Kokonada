@@ -19,8 +19,8 @@ export type DeviceDeps = {
   backendUrl: string;
   /** The browser / app launcher and the deep links that come back into the app. */
   links: { open(url: string): Promise<void>; onUrl(cb: (url: string) => void): () => void };
-  /** The phone's own key-value store (not for health data: only these settings and one date). */
-  kv: { get(key: string): string | undefined; set(key: string, value: string): void };
+  /** The phone's own key-value store, encrypted (not for health data: only these settings and one date; SEC-378-5). */
+  kv: { get(key: string): string | undefined; set(key: string, value: string): void; remove(key: string): void };
   strap: {
     supported(): boolean;
     associate(): Promise<{ name: string } | { cancelled: true }>;
@@ -39,6 +39,8 @@ const DISCONNECTED_KEY = 'pebble.spotify.disconnectedAt';
 const RECENT_MS = 5 * 24 * 3_600_000;
 const STORE_PAGE = 'https://play.google.com/store/apps/details?id=com.spotify.music';
 const TIMES: ReminderTime[] = ['morning', 'midday', 'evening'];
+/** SEC-378-4: the only URIs open() hands to the phone; a server-supplied value is never opened as it comes. */
+const SPOTIFY_ITEM = /^spotify:(track|album|playlist):([A-Za-z0-9]+)$/;
 
 function readPrefs(raw: string | undefined): Prefs {
   const base = defaultPrefs();
@@ -118,10 +120,11 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
         return 'done';
       },
       async open(uri) {
+        const m = uri === undefined ? null : SPOTIFY_ITEM.exec(uri);
+        if (uri !== undefined && !m) return; // not a Spotify item: nothing is opened (SEC-378-4)
         try {
-          await deps.links.open(uri ?? 'spotify:');
+          await deps.links.open(m ? m[0] : 'spotify:');
         } catch {
-          const m = uri ? /^spotify:(track|album|playlist):([A-Za-z0-9]+)$/.exec(uri) : null;
           try { await deps.links.open(m ? `https://open.spotify.com/${m[1]}/${m[2]}` : STORE_PAGE); } catch { /* nothing can open it */ }
         }
       },
@@ -155,6 +158,10 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
     prefs: {
       load: async () => readPrefs(deps.kv.get(PREFS_KEY)),
       save: async (p) => { deps.kv.set(PREFS_KEY, JSON.stringify(p)); },
+    },
+    async clearLocal() {
+      deps.kv.remove(PREFS_KEY);
+      deps.kv.remove(DISCONNECTED_KEY);
     },
   };
 }

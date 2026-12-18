@@ -49,7 +49,16 @@ export type AppServices = {
   deviceId?: () => string;
   /** EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts): email sign-up and sign-in. */
   emailAccounts?: boolean;
+  /**
+   * The encrypted on-phone store (src/storage/secureStore, opened by the boot): an owed consent withdrawal per account
+   * (SEC-378-2) and the onboarding mark. Absent: nothing outlives the store.
+   */
+  local?: LocalStore;
+  /** Ends this session's services (the socket); the store calls it when its session ends (SEC-378-1). */
+  close?: () => void;
 };
+/** The shape of src/storage/secureStore.ts's SecureStore the store uses. */
+export type LocalStore = { getItem(key: string): string | null; setItem(key: string, value: string): boolean; removeItem(key: string): void };
 
 export type Screen =
   | 'splash' | 'onb' | 'session' | 'genesis' | 'playing' | 'archive' | 'you' | 'learned' | 'consent' | 'about'
@@ -246,6 +255,10 @@ const safe = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallb
 const HC_SHEET_LIMIT = 2;
 
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
+/** The encrypted store's key for a withdrawal an account still owes the server (SEC-378-2). */
+const owedKey = (accountId: string) => `pebble.wd.${accountId}`;
+/** The device has shown the onboarding (designer must-fix 11); cleared when the account is deleted. */
+export const ONB_SEEN_KEY = 'pebble.onb.seen';
 
 export function createAppStore(svc: AppServices): AppStore {
   const now = svc.now ?? (() => new Date());
@@ -261,6 +274,17 @@ export function createAppStore(svc: AppServices): AppStore {
     const dispatch = (e: SetEvent) => setS((s) => ({ set: setReducer(s.set, e) }));
     const toast = (key: StrKey, vars?: Toast['vars']) => { toastSeq += 1; setS({ toast: { key, vars, id: toastSeq } }); };
     const reachable = () => get().online && !get().serverDown;
+    const accountId = (): string | null => get().session?.id ?? null;
+    /** The withdrawal this account owes, kept in the encrypted store until the server took it. */
+    const owe = (g: string | null) => {
+      const id = accountId();
+      if (!svc.local || !id) return;
+      if (g) svc.local.setItem(owedKey(id), g); else svc.local.removeItem(owedKey(id));
+    };
+    const owed = (): string | null => {
+      const id = accountId();
+      return svc.local && id ? svc.local.getItem(owedKey(id)) : null;
+    };
 
     /** Leaving "ואיך עכשיו?" any way but saving cancels it and puts the board's taps back (prototype go()). */
     const cancelAfter = () => {
@@ -292,20 +316,26 @@ export function createAppStore(svc: AppServices): AppStore {
       if (ack.code === 'PLAN_VERSION_CONFLICT') await reloadPlan();
     };
 
+    const playerDid = async (fn: () => Promise<void>): Promise<boolean> => {
+      try { await fn(); return true; } catch { toast('play.noControl'); return false; }
+    };
+
     const reloadPlan = async () => {
       const r = await svc.plan.get();
       if (r.ok) setS({ nextPlan: r.data });
     };
 
-    const putAnswers = async () => {
+    /** H-07; true only when the server kept the answers (designer 4: no "saved" for an answer that was not). */
+    const putAnswers = async (): Promise<boolean> => {
       const s = get();
       const e = s.set.end;
-      if (!e || !s.set.momentId || !e.fit) return;
+      if (!e || !s.set.momentId || !e.fit) return false;
       const body: PutAnswersBody = {
         fit: e.fit, reasons: e.reasons, howNow: e.afterTaps?.length ? e.afterTaps[e.afterTaps.length - 1] : null,
         mode: e.volunteered ? 'volunteered' : 'asked',
       };
-      await svc.moments.putAnswers(s.set.momentId, body);
+      const r = await svc.moments.putAnswers(s.set.momentId, body);
+      return r.ok;
     };
 
     const sendPlaying = async (setId: string) => {
@@ -438,14 +468,20 @@ export function createAppStore(svc: AppServices): AppStore {
 
       async boot() {
         const [plan, features, consent] = await Promise.all([svc.plan.get(), svc.offers.features(), svc.consent.status()]);
+        const current = consent.ok ? consent.data.grantId ?? null : null;
+        // SEC-378-2: a withdrawal owed from before (an offline withdrawal, then a sign-out, a remote end or a kill):
+        // that grant stays withdrawn on the phone whatever the server still says, until the server took it.
+        const wd = owed();
         setS({
           nextPlan: plan.ok ? plan.data : null,
           features,
-          grantId: consent.ok ? consent.data.grantId ?? null : null,
+          grantId: wd && current === wd ? null : current,
+          withdrawPending: wd,
           serverDown: !plan.ok,
           ready: true,
         });
         void get().loadDevice();
+        if (wd) void get().flushPending();
       },
 
       go(screen) {
@@ -545,12 +581,15 @@ export function createAppStore(svc: AppServices): AppStore {
 
       async flushPending() {
         if (!reachable()) return;
+        // Nobody signed in (an expired sign-in): nothing is sent; it waits for its own account (SEC-378-1).
+        if (svc.account && !get().session) return;
         // Pending moments upload only after a pending withdrawal was answered (H-25, spec r20).
         const g = get().withdrawPending;
         if (g) {
           const r = await svc.consent.withdraw(g);
           if (!r.ok) return;
           setS({ withdrawPending: null });
+          owe(null);
         }
         for (const d of get().pendingDeletes) {
           const r = await svc.moments.remove(d.momentId, { forget: d.forget });
@@ -588,7 +627,8 @@ export function createAppStore(svc: AppServices): AppStore {
 
       async pause() {
         const id = get().set.setId;
-        await svc.player.pause();
+        // Spotify did not answer (App Remote lost its link): nothing changed, so nothing is reported as paused.
+        if (!(await playerDid(() => svc.player.pause()))) return;
         if (!id || get().set.phase !== 'playing') return;
         svc.set.playback(id, 'paused', now().toISOString());
         clearPause();
@@ -600,7 +640,7 @@ export function createAppStore(svc: AppServices): AppStore {
       async resume() {
         const id = get().set.setId;
         clearPause();
-        await svc.player.resume();
+        if (!(await playerDid(() => svc.player.resume()))) return;
         if (id && get().set.phase === 'playing') svc.set.playback(id, 'playing', now().toISOString());
       },
       async next() {
@@ -629,7 +669,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!e) return;
         dispatch({ type: 'fit', fit, volunteered: e.volunteered });
         if (fit === 'yes') {
-          await putAnswers();
+          if (!(await putAnswers())) { toast('end.notSaved'); return; }
           toast(e.noLearn ? 'end.savedMoment' : 'end.savedLearn');
         }
       },
@@ -638,13 +678,13 @@ export function createAppStore(svc: AppServices): AppStore {
 
       async saveReasons() {
         dispatch({ type: 'reasons_done' });
-        await putAnswers();
+        if (!(await putAnswers())) { toast('end.notSaved'); return; }
         toast(get().set.end?.noLearn ? 'end.savedMoment' : 'end.savedLearn');
       },
 
       async skipReasons() {
         dispatch({ type: 'reasons_skip' });
-        await putAnswers();
+        if (!(await putAnswers())) toast('end.notSaved');
       },
 
       startAfter() {
@@ -657,8 +697,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!s.afterMode) return;
         dispatch({ type: 'after_saved', taps: s.taps });
         setS({ afterMode: false, taps: s.boardTaps ?? [], boardTaps: null, screen: 'playing' });
-        await putAnswers();
-        toast('toast.afterSaved');
+        toast((await putAnswers()) ? 'toast.afterSaved' : 'end.notSaved');
       },
 
       async again() {
@@ -735,10 +774,12 @@ export function createAppStore(svc: AppServices): AppStore {
         dispatch({ type: 'consent_withdrawn' });
         setS({ grantId: null, bodyState: null, withdrawPending: g, pulse: { state: 'idle', data: null } });
         if (!g) return 'done';
+        owe(g); // kept in the encrypted store until the server took it: survives a sign-out, a remote end, a kill
         if (!reachable()) { toast('wd.offlineDone'); return 'pending'; }
         const r = await svc.consent.withdraw(g);
         if (!r.ok) { toast(get().online ? 'wd.retryServer' : 'wd.retryOffline'); return 'pending'; }
         setS({ withdrawPending: null });
+        owe(null);
         // An erasure step that failed is owed by the server's sweep; it is never reported as done (spec r15).
         if (r.data.erasure !== 'done') { toast('wd.retryServer'); return 'erasure_pending'; }
         toast('wd.done');
@@ -766,7 +807,8 @@ export function createAppStore(svc: AppServices): AppStore {
       async resetLearned() {
         if (!reachable()) { toast('learned.offline'); return; }
         const r = await svc.learned.reset();
-        if (!r.ok) return;
+        // An erasure request the server did not take is said so, never dropped silently (SEC-378-6).
+        if (!r.ok) { toast('lrnreset.failed'); return; }
         setS({ learned: { state: 'empty', facets: [], resetAt: now().toISOString() }, sheet: null });
         toast('lrnreset.done');
       },
@@ -1053,8 +1095,22 @@ export function createAppStore(svc: AppServices): AppStore {
             taps: [], boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, bodyState: null, tracks: [],
             lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentDetail: null, pendingMoments: [], pendingDeletes: [],
             withdrawPending: null, learned: { state: 'idle', facets: [], resetAt: null },
+            device: { ...get().device, prefs: defaultPrefs() },
           });
+          // An owed withdrawal is not forgotten here: it stays in the encrypted store for its account (SEC-378-2).
+          // The on-phone settings and the Spotify disconnect time are the account's (SEC-378-5).
+          await safe(svc.device?.clearLocal() ?? Promise.resolve(), undefined);
           await svc.player.stop();
+        },
+        onSignedIn: async () => {
+          const wd = owed();
+          if (wd) setS({ withdrawPending: wd, grantId: get().grantId === wd ? null : get().grantId });
+          await get().flushPending();
+        },
+        closeSession: () => { try { svc.close?.(); } catch { /* already closed */ } },
+        forgetAccount: (id) => {
+          svc.local?.removeItem(owedKey(id));
+          svc.local?.removeItem(ONB_SEEN_KEY);
         },
       }),
     };

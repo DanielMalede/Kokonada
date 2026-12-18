@@ -9,7 +9,7 @@ import { authSession } from '../../auth/session';
 import { currentUserStore } from '../../auth/currentUser';
 import { render, texts, act } from '../ui/__tests__/__fixtures__/rt';
 
-const mockState: { srv: any; connects: number; disconnects: number; grants: unknown[] } = { srv: null, connects: 0, disconnects: 0, grants: [] };
+const mockState: { srv: any; connects: number; disconnects: number; grants: unknown[]; secure: any } = { srv: null, connects: 0, disconnects: 0, grants: [], secure: null };
 
 jest.mock('../../net/socketFactory', () => ({
   createV3Socket: () => ({
@@ -35,6 +35,8 @@ jest.mock('../../net/apiClient', () => {
 jest.mock('../../health/consentApi', () => ({
   grantConsent: async (provenance: unknown) => { mockState.grants.push(provenance); return { ok: true, data: { granted: true, grantId: 'g7' } }; },
 }));
+// The boot's encrypted store (src/prodBootstrap.ts bootSecureStore) is native-bound: a stateful stand-in here.
+jest.mock('../../prodBootstrap', () => ({ bootSecureStore: () => mockState.secure }));
 jest.mock('../../../modules/spotify-remote/src', () => ({
   SpotifyRemote: { playUri: async () => undefined, pause: async () => undefined, resume: async () => undefined, onPlayerStateChanged: () => () => undefined },
 }));

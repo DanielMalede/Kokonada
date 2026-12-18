@@ -83,7 +83,7 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const answers: PutAnswersBody = { fit: 'partial', reasons: ['too_soft'], howNow: { x: 0.2, y: 0.1 }, mode: 'asked' };
     const learned: Learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0 }], resetAt: null };
     const features: Features = { hrOffers: false };
-    const wd: WithdrawConsentBody = { grantId: 'g', clientAt: 't', deviceId: 'd' };
+    const wd: WithdrawConsentBody = { purpose: 'health_biometric_processing', grantId: 'g', clientAt: 't', deviceId: 'd' };
     const wdRes: WithdrawConsentResponse = { status: 'withdrawn', grantId: 'g', newerGrantKept: false, erasure: 'pending' };
     const pulse: PulseStateV3 = { body: { bodyState: 'steady', estimate: true, source: 'health_connect', sampleAt: 't' }, restingHr: { bpm: 58, source: 'garmin_connect', at: 't' } };
     expect([next, put, conflict, set, summary, detail, answers, learned, features, wd, wdRes, pulse]).toHaveLength(12);

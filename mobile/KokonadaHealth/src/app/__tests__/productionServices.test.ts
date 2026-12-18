@@ -41,6 +41,32 @@ describe('productionServices', () => {
     expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
   });
 
+  it('SEC-378-1: after close() nothing more reaches that socket (a set_start is refused locally) and close is once', async () => {
+    mockToken = 'tok';
+    mockSocket.disconnect.mockClear();
+    mockSocket.emit.mockClear();
+    mockSocket.emitWithAck.mockClear();
+    const s = productionServices()!;
+    s.close();
+    s.close();
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+    const r = await s.set.start({ source: { kind: 'next' }, planVersion: 1, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' });
+    expect(r.ack).toEqual({ ok: false, code: 'DISCONNECTED' });
+    s.set.playback('s1', 'paused', 't');
+    expect(mockSocket.emitWithAck).not.toHaveBeenCalled();
+    expect(mockSocket.emit).not.toHaveBeenCalled();
+  });
+
+  it('SEC-378-5: the settings and the local store go to the encrypted store it is given, else memory only', () => {
+    mockToken = 'tok';
+    const kept = new Map<string, string>();
+    const secure = { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); return true; }, removeItem: (k: string) => { kept.delete(k); } };
+    const s = productionServices(undefined, { secure: () => secure })!;
+    s.local!.setItem('pebble.onb.seen', '1');
+    expect(kept.get('pebble.onb.seen')).toBe('1');
+    expect(productionServices()!.local!.getItem('pebble.onb.seen')).toBeNull();
+  });
+
   it('the grant passed in maps to its grantId, and to null when there is none or it failed', async () => {
     mockToken = 'tok';
     const s = productionServices(() => mockGrant())!;

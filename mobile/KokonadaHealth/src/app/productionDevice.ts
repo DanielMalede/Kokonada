@@ -1,17 +1,22 @@
 // Binds the device layer (deviceServices.ts) to React Native: the browser and deep links, Android's runtime
-// permissions, the phone's settings page, an MMKV store for the on-phone settings and the strap facade
+// permissions, the phone's settings page, the encrypted store for the on-phone settings and the strap facade
 // (src/native, the JS fallback until track 5). Nothing here reads health data.
+//
+// SEC-378-5: the settings go to the encrypted store the boot opened (src/prodBootstrap.ts bootSecureStore, an
+// AES MMKV whose key lives in the Keystore), never to a plaintext MMKV of their own. When no encrypted store could
+// be opened they are kept in memory only, for this run.
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
-import { MMKV } from 'react-native-mmkv';
 import { Strap } from '../native';
+import type { SecureStore } from '../storage/secureStore';
 import type { DeviceDeps } from './deviceServices';
+
+export type SecureSource = () => Pick<SecureStore, 'getItem' | 'setItem' | 'removeItem'> | null;
 
 const NOTIFICATIONS = 'android.permission.POST_NOTIFICATIONS' as const;
 const LOCATION = 'android.permission.ACCESS_FINE_LOCATION' as const;
 
-export function bindDeviceDeps({ rest, backendUrl }: { rest: DeviceDeps['rest']; backendUrl: string }): DeviceDeps {
-  let store: MMKV | null = null;
-  const kv = () => (store ??= new MMKV({ id: 'kokonada.pebble.settings' }));
+export function bindDeviceDeps({ rest, backendUrl, secure }: { rest: DeviceDeps['rest']; backendUrl: string; secure: SecureSource }): DeviceDeps {
+  const memory = new Map<string, string>();
   const version = () => (typeof Platform.Version === 'number' ? Platform.Version : Number(Platform.Version));
   return {
     rest,
@@ -23,7 +28,11 @@ export function bindDeviceDeps({ rest, backendUrl }: { rest: DeviceDeps['rest'];
         return () => sub.remove();
       },
     },
-    kv: { get: (k) => kv().getString(k), set: (k, v) => kv().set(k, v) },
+    kv: {
+      get: (k) => { const st = secure(); return st ? st.getItem(k) ?? undefined : memory.get(k); },
+      set: (k, v) => { const st = secure(); if (st) st.setItem(k, v); else memory.set(k, v); },
+      remove: (k) => { memory.delete(k); secure()?.removeItem(k); },
+    },
     strap: {
       supported: () => Strap.isSupported(),
       associate: async () => {
