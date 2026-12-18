@@ -87,7 +87,7 @@ async function eraseSessionHealth(userId, windows, { purgeRedis = false } = {}) 
   }
   if (purgeRedis) {
     try {
-      counts.redisKeys = await purgeUserKeysStrict(String(id));
+      counts.redisKeys = await purgeUserKeysStrict(String(id), { scope: 'health' });
     } catch (e) {
       failedSteps.push(`redisKeys:${errorType(e)}`);
     }

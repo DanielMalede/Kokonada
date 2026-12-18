@@ -94,6 +94,15 @@ describe('purgeUserKeys (GDPR Redis erasure)', () => {
     expect(__fake.__keys.has(`buffer:${USER}:bio:calm:resting`)).toBe(false);
     expect(__fake.__keys.has('buffer:u2:bio:calm:resting')).toBe(true);
   });
+
+  // SEC-379-2: track 3's idempotency records, pending sets and playing sets are user-scoped and go with the user.
+  it('purges the set namespaces (idem, set:pending, set:live) of the user and of nobody else', async () => {
+    const mine = [`idem:${USER}:set_start:4`, `idem:${USER}:http:moment_answers:abcdefgh`, `set:pending:${USER}:64b0000000000000000000aa`, `set:live:${USER}:64b0000000000000000000ab`];
+    const theirs = ['idem:u2:set_start:4', 'set:pending:u2:64b0000000000000000000aa', 'set:live:u2:64b0000000000000000000ab'];
+    for (const k of [...mine, ...theirs]) __fake.__keys.add(k);
+    expect(await purgeUserKeys(USER)).toBe(mine.length);
+    expect([...__fake.__keys].sort()).toEqual([...theirs].sort());
+  });
 });
 
 describe('USER_KEY_NAMESPACES registry', () => {
@@ -103,7 +112,7 @@ describe('USER_KEY_NAMESPACES registry', () => {
     // The live-buffer namespace was previously absent from the purge — pin it here so a
     // future user-scoped namespace must register or fail this guard.
     expect(names).toEqual(expect.arrayContaining([
-      'serve-ledger', 'candidate-pool', 'live-buffer', 'bio-baseline', 'discovery-cache',
+      'serve-ledger', 'candidate-pool', 'live-buffer', 'bio-baseline', 'discovery-cache', 'set-idem', 'set-pending', 'set-live',
     ]));
   });
 

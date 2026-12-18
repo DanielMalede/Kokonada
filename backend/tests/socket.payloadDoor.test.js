@@ -203,13 +203,14 @@ describe('every socket door survives a payload the client controls (BE-070, real
     ['live_mode', null, null],
     ['request_playlist', null, null], // its answer is the generation the follow-up below joins
     ['biometric_push', null, 'connection_error'],
-    ['request_heart_playlist', null, 'playlist_error'],
+    // R-03: the heart door is unregistered, so nothing answers it; the socket must simply survive it.
+    ['request_heart_playlist', null, null],
     // An object field a log line interpolates: its own `toString` is a number, not a function.
     ['emotion_update', { taps: { length: { toString: 1 } } }, null],
     ['emotion_update', { mode: { toString: 1 } }, null],
     ['request_playlist', { reqId: { toString: 1 } }, null],
     ['request_playlist', { mode: [{ toString: 1 }] }, null],
-    ['request_heart_playlist', { reqId: { toString: 1 } }, 'playlist_error'],
+    ['request_heart_playlist', { reqId: { toString: 1 } }, null],
   ])('%s with %j: the process stays up and the same socket still gets playlist_ready', async (event, payload, answer) => {
     const client = await connect();
     const doorAnswer = answer ? nextEvent(client, [answer]) : null;
@@ -227,7 +228,7 @@ describe('every socket door survives a payload the client controls (BE-070, real
     expect(held.lastReqId).toBe(reqId);
     expect(typeof held.lastMode).toBe('string');
     expect(held.lastEmotionTaps).toEqual([{ x: 0.3, y: 0.4 }]);
-    expect(held.lastTextPrompt).toBe('after the storm');
+    expect(held.lastTextPrompt).toBe(''); // R-24: the note is dropped unread at the door, never held
   });
 
   it('every null door on ONE socket, each answered or normalized, then a real request on it gets playlist_ready', async () => {
@@ -248,10 +249,10 @@ describe('every socket door survives a payload the client controls (BE-070, real
     expect(held.lastActivity).toBeNull();
     expect(held.liveMode).toBe(false);
 
-    // A heart request with no heart rate anywhere answers with an error, not silence.
-    const heartAnswer = nextEvent(client, ['playlist_error']);
+    // R-03: the heart request is gone; the server registers no listener, so it answers nothing at all.
+    const heartAnswer = nextEvent(client, ['playlist_error', 'playlist_ready', 'playlist_building'], { timeoutMs: 300 });
     client.emit('request_heart_playlist', null);
-    expect((await heartAnswer).payload.message).toMatch(/No heart-rate data yet/);
+    await expect(heartAnswer).rejects.toThrow(/within 300 ms/);
 
     // A null request is a request with no fields: it generates, and answers.
     const nullAnswer = nextEvent(client, ['playlist_ready', 'playlist_error', 'playlist_building']);

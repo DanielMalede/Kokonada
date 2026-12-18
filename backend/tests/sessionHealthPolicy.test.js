@@ -82,8 +82,10 @@ describe('DT-1b′ O1 — an activity is kept on a trimmed mood row only when it
     for (const value of seen) expect(WATCH_VOCABULARY).toContain(value);
   });
 
-  it('every chip-only value is a chip the app offers or once offered (the retired Working and Focus)', () => {
-    const everOffered = new Set([...CHIP_ACTIVITY_KEYS, 'working', 'focus']);
+  it('every chip-only value is a chip the app offers or once offered (the retired Working, Focus and Winding down)', () => {
+    // R-25 (spec r20, OPEN-25): "winding down" left the offered list; rows stored with it stay provably a chip.
+    expect(CHIP_ACTIVITY_KEYS).not.toContain('winding down');
+    const everOffered = new Set([...CHIP_ACTIVITY_KEYS, 'working', 'focus', 'winding down']);
     for (const value of CHIP_ONLY_ACTIVITIES) expect(everOffered.has(value)).toBe(true);
     // the three values a chip and a watch share are NOT proof of a chip
     for (const shared of ['running', 'resting', 'walking']) expect(CHIP_ONLY_ACTIVITIES).not.toContain(shared);

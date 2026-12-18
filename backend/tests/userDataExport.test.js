@@ -22,6 +22,12 @@ const Identity        = require('../app/models/Identity');
 const RefreshToken    = require('../app/models/RefreshToken');
 const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
 const ConsentRecord   = require('../app/models/ConsentRecord');
+// Track 3 (DEC-209, ADR-0019): the moments with their rows and tracks, the learning ledger, the next-set draft.
+const Moment          = require('../app/models/Moment');
+const MomentRow       = require('../app/models/MomentRow');
+const MomentTracks    = require('../app/models/MomentTracks');
+const LearningRow     = require('../app/models/LearningRow');
+const NextPlan        = require('../app/models/NextPlan');
 const User            = require('../app/models/User');
 const { exportUserData } = require('../app/services/privacy/userDataExport');
 
@@ -80,6 +86,12 @@ beforeEach(() => {
   stubFind(RefreshToken, [new RefreshToken({ userId: OID, tokenHash: 'sha256-secret', familyId: 'fam-1', expiresAt: new Date() })]);
   stubFind(UnclassifiedTrack, []);
   stubFind(ConsentRecord, [new ConsentRecord({ userId: OID, purpose: 'health_biometric_processing', consentVersion: 1, status: 'granted', grantedAt: new Date() })]);
+  // Real documents for the two track 3 models with encrypted fields, so their getters run (SEC-379-6).
+  stubFind(Moment, [new Moment({ userId: OID, kind: 'note', clientId: 'c-1', status: 'ended', taps: [{ x: 0.25, y: -0.5 }] })]);
+  stubFind(MomentRow, [new MomentRow({ userId: OID, momentId: OID, src: 'hr', kind: 'body_state', bodyState: 'brisk', atTrack: 1 })]);
+  stubFind(MomentTracks, []);
+  stubFind(LearningRow, []); // its facet naming is proven on a real Mongo in learning.ledger.test.js
+  stubFind(NextPlan, []);
   jest.spyOn(User, 'findById').mockResolvedValue(new User({
     ssoProvider: 'google', ssoId: 's', email: 'me@x.c', garminUserId: 'garmin-1',
     pushTokens: [{ token: 'fcm-secret', platform: 'android' }], spotifyToken: { blob: 'oauth-secret' },
@@ -91,7 +103,8 @@ afterEach(() => jest.restoreAllMocks());
 describe('exportUserData', () => {
   it('scopes every collection query to the subject userId (never another user)', async () => {
     await exportUserData(OID);
-    for (const model of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord]) {
+    for (const model of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord,
+      Moment, MomentRow, MomentTracks, LearningRow, NextPlan]) {
       expect(model.find).toHaveBeenCalledWith({ userId: OID });
     }
     expect(User.findById).toHaveBeenCalledWith(OID);
@@ -103,6 +116,8 @@ describe('exportUserData', () => {
     expect(out.collections.healthsamples[0].value).toBe(71);           // decrypted authoritative sample
     expect(out.collections.vitalsamples[0].value).toBe(63);            // decrypted (W4-004, S5)
     expect(out.collections.playlistsessions[0].contextPrompt).toBe('private note'); // decrypted
+    expect(JSON.parse(out.collections.moments[0].taps)).toEqual([{ x: 0.25, y: -0.5 }]); // decrypted (track 3)
+    expect(out.collections.momentrows[0].bodyState).toBe('brisk');                     // decrypted (SEC-379-6)
   });
 
   it('redacts credential secrets (password hash, refresh-token hash)', async () => {
@@ -133,6 +148,7 @@ describe('exportUserData', () => {
       'biometriclogs', 'consentrecords', 'healthsamples', 'identities', 'medicalprofiles', 'morningstates', 'musicprofiles',
       'vitalsamples', 'rewardevents', 'personalweights',
       'playlistsessions', 'refreshtokens', 'serveevents', 'unclassifiedtracks',
+      'moments', 'momentrows', 'momenttracks', 'learningrows', 'nextplans',
     ].sort());
   });
 
