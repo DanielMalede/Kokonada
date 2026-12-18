@@ -270,6 +270,9 @@ function createOfferEngine({
     if (!Number.isInteger(toIndex) || toIndex < 0) return;
     const out = await store.update(String(userId), setId, (st) => {
       if (!st || st.userId !== String(userId)) return { state: undefined, result: null };
+      // RA-7: a boundary moves the set forward only. A replay or a backward index (a reordered or repeated
+      // frame) must neither expire a shown offer, block its direction, nor move the track back.
+      if (toIndex <= st.trackIndex) return { state: undefined, result: null };
       const next = { ...st, trackIndex: toIndex, pending: null };
       const p = st.pending;
       if (!p) return { state: next, result: null };
@@ -489,8 +492,14 @@ function createOfferEngine({
   // scope 'older': a queued withdrawal of a grant a newer grant already replaced (OPEN-07) — the sockets are told
   // (the phone drops that grant's rows from the screen) but the live set, which runs under the newer grant, stays.
   // scope 'erase': the account is being erased (SEC-380-2) — every offer key of the user goes, nobody is told.
-  async function onConsentMessage({ userId, grantId, at, scope }) {
+  const handled = new Set(); // message ids this instance already applied (RA-10: it applies its own before it publishes)
+  async function onConsentMessage({ userId, grantId, at, scope, mid }) {
     if (!userId) return;
+    if (mid) {
+      if (handled.has(mid)) return;
+      handled.add(mid);
+      if (handled.size > 256) handled.delete(handled.values().next().value);
+    }
     const k = String(userId);
     if (scope !== 'older') {
       epochs.set(k, epochOf(k) + 1);
@@ -507,10 +516,16 @@ function createOfferEngine({
   }
 
   const SCOPES = ['current', 'older', 'erase'];
-  function publishConsentWithdrawn({ userId, grantId, at, scope = 'current' }) {
-    return bus.publish(CONSENT_CHANNEL, {
+  // RA-10: this instance applies the message to itself BEFORE it publishes: the held vitals, the epoch, the cached
+  // grant and (on erasure) the user's offer keys go whether or not the bus is reachable. A failed publish still
+  // rejects, so the caller records the other instances' half as owed (their state self-expires, ADR-0021).
+  async function publishConsentWithdrawn({ userId, grantId, at, scope = 'current' }) {
+    const msg = {
       userId: String(userId), grantId: grantId ? String(grantId) : null, at, scope: SCOPES.includes(scope) ? scope : 'current',
-    });
+      mid: crypto.randomUUID(),
+    };
+    await onConsentMessage(msg);
+    return bus.publish(CONSENT_CHANNEL, msg);
   }
 
   /** Account erasure: every instance drops the user's held state and the user's offer keys go (SEC-380-2). */
