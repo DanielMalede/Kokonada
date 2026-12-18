@@ -129,12 +129,12 @@ describe('T-15 the canvas is told when to freeze', () => {
     const live = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: false });
     expect(live.root.findByType(InkCanvas).props.frozen).toBe(false);
   });
-  it('battery saver slows the field to 0.45 and turns blur off: it does not freeze it', () => {
+  it('battery saver makes the field one static frame (speed 0, blobs frozen) and turns blur off, per the contract lowPowerFallback', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { lowPower: true });
     const canvas = root.findByType(InkCanvas).props;
-    expect(canvas.frozen).toBe(false);
+    expect(canvas.frozen).toBe(true);
     expect(canvas.blur).toBe(false);
-    expect(canvas.field.speed).toBeCloseTo(1.05 * 0.45, 10);
+    expect(canvas.field.speed).toBe(0);
   });
   it('the field holds still under reduced motion: speed 0, no breath', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: true });
@@ -154,8 +154,8 @@ describe('the ink field is the shader, driven by the user\'s own tap', () => {
     expect(speedOf(tap(-1))).toBeCloseTo(0.8, 10);
   });
 
-  it('is slowed by battery saver on top of that', () => {
-    expect(speedOf(tap(1), { lowPower: true })).toBeCloseTo(1.3 * 0.45, 10);
+  it('is still in battery saver, whatever the tap', () => {
+    expect(speedOf(tap(1), { lowPower: true })).toBe(0);
   });
 
   it('is the layer opacity of the screen: its own scale, the colour it wears, the day boost', () => {

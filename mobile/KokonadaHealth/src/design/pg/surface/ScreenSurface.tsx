@@ -62,8 +62,9 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
     env.reducedMotion,
     ticker,
   );
-  // Reduced motion holds one still frame; battery saver only slows the field to 0.45 and drops the backdrop blur.
-  const frozen = env.motion.fieldFrozen;
+  // Reduced motion and battery saver both hold the field to one still frame (the contract's lowPowerFallback: redrawn only when
+  // the colour changes); battery saver also drops the backdrop blur.
+  const frozen = env.motion.fieldFrozen || env.lowPower;
   const effect = useMemo(() => inkEffect(), []);
 
   // The plain pebble of a legal screen is a decoration: 64dp on a small screen, gone at 200% text (T-14).

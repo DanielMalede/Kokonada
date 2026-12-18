@@ -31,7 +31,7 @@ export type PGEnv = {
   readonly small: boolean;
   /** Glass may blur: false in low-power mode or when blur is turned off (T-20). */
   readonly blur: boolean;
-  /** The OS battery saver is on: the glass does not blur and the ink moves at 0.45 speed. */
+  /** The OS battery saver is on: the glass does not blur and the ink is one static frame. */
   readonly lowPower: boolean;
   /** The window's system insets in dp (status bar, navigation bar, cutout), zero where no adapter measures them. */
   readonly insets: Insets;
