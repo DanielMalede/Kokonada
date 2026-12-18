@@ -8,6 +8,22 @@ const { getRedis } = require('../../config/redis');
 
 const memory = new Map(); // key -> { v: string, exp: ms | null }
 
+// RA-11 (#379): an entry is dropped when it is read after its expiry, and by a sweep, so keys nobody reads again
+// (an ended set's idempotency records) do not pile up. The timer starts with the first entry and is unref'd.
+const SWEEP_MS = 60 * 1000;
+let sweepTimer = null;
+function sweep() {
+  const now = Date.now();
+  for (const [k, e] of memory) if (e.exp != null && e.exp <= now) memory.delete(k);
+}
+function memSet(k, entry) {
+  memory.set(k, entry);
+  if (!sweepTimer) {
+    sweepTimer = setInterval(sweep, SWEEP_MS);
+    sweepTimer.unref();
+  }
+}
+
 function memAlive(k) {
   const e = memory.get(k);
   if (e && e.exp != null && e.exp <= Date.now()) {
@@ -19,7 +35,21 @@ function memAlive(k) {
 
 const parse = (s) => (s == null ? null : JSON.parse(s));
 
-const client = () => getRedis();
+/**
+ * The Redis client, or null for the in-process map. RA-11: REDIS_URL set means a deployment with Redis, perhaps
+ * several instances; with its client gone (config/redis.js answers null after a failed connect) the map would hold
+ * a set no other instance can see, so every call throws SERVER_ERROR instead. No REDIS_URL: a single-instance dev box.
+ */
+function client() {
+  const r = getRedis();
+  if (r) return r;
+  if (process.env.REDIS_URL) {
+    const err = new Error('liveStore: Redis is configured but unavailable');
+    err.code = 'SERVER_ERROR';
+    throw err;
+  }
+  return null;
+}
 
 async function get(key) {
   const r = client();
@@ -34,7 +64,7 @@ async function set(key, value, ttlSec) {
     await r.set(key, s, 'EX', Math.max(1, Math.ceil(ttlSec)));
     return;
   }
-  memory.set(key, { v: s, exp: Date.now() + ttlSec * 1000 });
+  memSet(key, { v: s, exp: Date.now() + ttlSec * 1000 });
 }
 
 /** Set only when absent. True when this call wrote it. */
@@ -43,7 +73,7 @@ async function setNX(key, value, ttlSec) {
   const r = client();
   if (r) return (await r.set(key, s, 'EX', Math.max(1, Math.ceil(ttlSec)), 'NX')) === 'OK';
   if (memAlive(key)) return false;
-  memory.set(key, { v: s, exp: Date.now() + ttlSec * 1000 });
+  memSet(key, { v: s, exp: Date.now() + ttlSec * 1000 });
   return true;
 }
 
@@ -80,7 +110,7 @@ async function update(key, fn, ttlSec, { retries = 8 } = {}) {
   const r = client();
   if (!r) {
     const next = fn(parse(memAlive(key)?.v ?? null));
-    if (next !== undefined) memory.set(key, { v: JSON.stringify(next), exp: Date.now() + ttlSec * 1000 });
+    if (next !== undefined) memSet(key, { v: JSON.stringify(next), exp: Date.now() + ttlSec * 1000 });
     return next;
   }
   const ttl = Math.max(1, Math.ceil(ttlSec));
@@ -118,4 +148,13 @@ async function keys(prefix) {
   return [...memory.keys()].filter((k) => k.startsWith(prefix) && memAlive(k));
 }
 
-module.exports = { get, set, setNX, del, update, keys, CAS_SCRIPT, _resetMemory: () => memory.clear() };
+function resetMemory() {
+  memory.clear();
+  if (sweepTimer) clearInterval(sweepTimer);
+  sweepTimer = null;
+}
+
+module.exports = {
+  get, set, setNX, del, update, keys, CAS_SCRIPT, SWEEP_MS,
+  _resetMemory: resetMemory, _memorySize: () => memory.size, _sweepTimer: () => sweepTimer,
+};
