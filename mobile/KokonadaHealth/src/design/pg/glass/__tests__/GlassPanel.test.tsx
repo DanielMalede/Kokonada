@@ -8,13 +8,17 @@ import { saturateMatrix } from '../glassModel';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { byTestId, flat, mount } from '../../__tests__/__fixtures__/render';
 import { PGProvider } from '../../theme/PGProvider';
-import { flatten } from '../../components/glassStyle';
+import { flatten, glassLook } from '../../components/glassStyle';
 import { GlassPanel, GlassScrollContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../GlassPanel';
 import { SW } from '../../__tests__/__fixtures__/swatches';
 
 describe('GlassPanel', () => {
-  it('blur on: the canvas draws the fill, so the View itself is transparent with the border', () => {
-    const { root } = mount(<GlassPanel usage="tiles" radius={PEBBLE.radius.tile} testID="g"><Text>x</Text></GlassPanel>, { blur: true });
+  it('blur on, taken by the surface: the canvas draws the fill, so the View itself is transparent with the border', () => {
+    const sink: GlassSink = { set: () => true, remove: () => undefined, origin: () => ({ x: 0, y: 0 }) };
+    const { root } = mount(<GlassSinkContext.Provider value={sink}><GlassPanel usage="tiles" radius={PEBBLE.radius.tile} testID="g"><Text>x</Text></GlassPanel></GlassSinkContext.Provider>, { blur: true });
+    const view = root.findAll((n) => n.props?.testID === 'g' && n.instance && typeof n.instance.measureInWindow === 'function')[0];
+    view.instance.measureInWindow = (cb: (x: number, y: number) => void) => cb(0, 0);
+    act(() => byTestId(root, 'g').props.onLayout({ nativeEvent: { layout: { width: 200, height: 80 } } }));
     const s = flat(byTestId(root, 'g').props.style);
     expect(s.backgroundColor).toBe('transparent');
     expect(s.borderColor).toBe(rgbaString(PEBBLE.themes.night.controlBorder));
@@ -174,5 +178,77 @@ describe('text stays readable on the glass (T-10): text.1, text.2 and text.3 at 
       const opaque: Colour = { hex: srgbToHex(compositeOver(t.glass.fallbackSheetFill, back)) };
       for (const n of ['1', '2', '3'] as const) expect(contrastOn(t.text[n], opaque)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+// 5b: a tile keeps its fallback fill until the surface has taken it. The canvas draws the glass only for a tile the registry
+// accepted, so a tile that is refused (a background-sized panel), that has no surface, or that has not been measured yet would
+// otherwise be a transparent box with text on the raw ink.
+describe('a tile is transparent only once the canvas draws it (5b)', () => {
+  const layout = (tree: renderer.ReactTestRenderer, w = 300, h = 100) => {
+    const host = tree.root.findAll((n) => n.props?.testID === 'g' && typeof n.type === 'string')[0];
+    const view = tree.root.findAll((n) => n.props?.testID === 'g' && n.instance && typeof n.instance.measureInWindow === 'function')[0];
+    view.instance.measureInWindow = (cb: (x: number, y: number) => void) => cb(40, 90);
+    act(() => host.props.onLayout({ nativeEvent: { layout: { width: w, height: h } } }));
+    return host;
+  };
+  const make = (sink: GlassSink | null, theme: 'night' | 'day' = 'night') => {
+    let tree!: renderer.ReactTestRenderer;
+    act(() => {
+      tree = renderer.create(
+        <PGProvider theme={theme} direction="rtl" reducedMotion={false} fontScale={1} widthDp={390} blur>
+          <GlassSinkContext.Provider value={sink}><GlassPanel usage="tiles" radius={20} testID="g"><View /></GlassPanel></GlassSinkContext.Provider>
+        </PGProvider>,
+      );
+    });
+    return tree;
+  };
+  const bg = (tree: renderer.ReactTestRenderer) => String(flat(tree.root.findAll((n) => n.props?.testID === 'g' && typeof n.type === 'string')[0].props.style).backgroundColor);
+
+  it('before the first measurement it paints the fallback fill, not nothing', () => {
+    const tree = make({ set: () => true, remove: () => undefined, origin: () => ({ x: 0, y: 0 }) });
+    expect(bg(tree)).not.toBe('transparent');
+    expect(bg(tree)).toBe(String(flat(glassLook({ t: PEBBLE.themes.night, blur: false }, 20)).backgroundColor));
+    act(() => tree.unmount());
+  });
+
+  it('once the registry accepts it, the canvas draws it and the View lets it through', () => {
+    const tree = make({ set: () => true, remove: () => undefined, origin: () => ({ x: 0, y: 0 }) });
+    layout(tree);
+    expect(bg(tree)).toBe('transparent');
+    act(() => tree.unmount());
+  });
+
+  it('a tile the registry refuses keeps the fallback fill', () => {
+    const set = jest.fn(() => false);
+    const tree = make({ set, remove: () => undefined, origin: () => ({ x: 0, y: 0 }) });
+    layout(tree, 390, 844);
+    expect(set).toHaveBeenCalled();
+    expect(bg(tree)).toBe(String(flat(glassLook({ t: PEBBLE.themes.night, blur: false }, 20)).backgroundColor));
+    act(() => tree.unmount());
+  });
+
+  it('a tile with no surface at all keeps the fallback fill', () => {
+    const tree = make(null);
+    layout(tree);
+    expect(bg(tree)).not.toBe('transparent');
+    act(() => tree.unmount());
+  });
+
+  it('a tile the registry took and then refuses on a new size goes back to the fallback fill', () => {
+    let accept = true;
+    const tree = make({ set: () => accept, remove: () => undefined, origin: () => ({ x: 0, y: 0 }) });
+    layout(tree);
+    expect(bg(tree)).toBe('transparent');
+    accept = false;
+    layout(tree, 390, 844);
+    expect(bg(tree)).not.toBe('transparent');
+    act(() => tree.unmount());
+  });
+
+  it('day too', () => {
+    const tree = make(null, 'day');
+    expect(bg(tree)).toBe(String(flat(glassLook({ t: PEBBLE.themes.day, blur: false }, 20)).backgroundColor));
+    act(() => tree.unmount());
   });
 });

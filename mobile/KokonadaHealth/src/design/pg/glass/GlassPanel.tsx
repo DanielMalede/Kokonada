@@ -1,15 +1,17 @@
 // A glass panel: a tile, the secondary CTA, the tab bar, a sheet, a dialog. A tile registers its rectangle with the surface's
 // glass registry, so the ink canvas can draw the blurred backdrop behind it (and measures again whenever the list it is in
 // scrolls or its layout changes); a sheet, a dialog and the tab bar never use the canvas, they paint their own sheet fill.
-// When blur is off it is a plain View with the fallback fill (T-20).
-import React, { createContext, useCallback, useContext, useEffect, useId, useRef } from 'react';
+// When blur is off it is a plain View with the fallback fill (T-20); so it is until the surface has accepted the tile (before its
+// first measurement, with no surface, or when the surface refuses it), because only an accepted tile is drawn by the canvas.
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { glassLook, overlayLook } from '../components/glassStyle';
 import { usePG } from '../theme/PGProvider';
 import { glassSpec, type GlassRect, type GlassUsage } from './glassModel';
 
-export type GlassSink = { set(id: string, rect: GlassRect): void; remove(id: string): void; origin(): { x: number; y: number } };
+/** Where a tile reports its rectangle. `set` says whether the surface took it: only a tile it took is drawn by the canvas. */
+export type GlassSink = { set(id: string, rect: GlassRect): boolean; remove(id: string): void; origin(): { x: number; y: number } };
 export const GlassSinkContext = createContext<GlassSink | null>(null);
 
 /** A scroll signal: a list in the surface tells the tiles in it that they moved. */
@@ -42,6 +44,7 @@ export function GlassPanel({ usage, radius, style, testID, children }: GlassPane
   const ref = useRef<View>(null);
   const size = useRef<{ width: number; height: number } | null>(null);
   const registers = spec.kind === 'blur';
+  const [accepted, setAccepted] = useState(false);
 
   const measure = useCallback(() => {
     const node = ref.current;
@@ -49,7 +52,7 @@ export function GlassPanel({ usage, radius, style, testID, children }: GlassPane
     if (!sink || !registers || !last || !node || typeof node.measureInWindow !== 'function') return;
     node.measureInWindow((x, y) => {
       const o = sink.origin();
-      sink.set(id, { x: x - o.x, y: y - o.y, width: last.width, height: last.height, radius, usage });
+      setAccepted(sink.set(id, { x: x - o.x, y: y - o.y, width: last.width, height: last.height, radius, usage }) === true);
     });
   }, [sink, registers, id, radius, usage]);
 
@@ -63,8 +66,10 @@ export function GlassPanel({ usage, radius, style, testID, children }: GlassPane
     measure();
   };
 
-  // A tile with blur: the canvas draws the fill, the View draws only the border and its children. An overlay: its own sheet fill.
-  const look = spec.kind === 'solid' ? overlayLook(env, radius) : glassLook(env, radius);
+  // A tile the canvas draws: the canvas paints the fill, the View only the border and its children. Any other tile keeps the
+  // fallback fill. An overlay: its own sheet fill.
+  const drawnByCanvas = registers && accepted;
+  const look = spec.kind === 'solid' ? overlayLook(env, radius) : glassLook(drawnByCanvas ? env : { t: env.t, blur: false }, radius);
   return (
     <View
       ref={ref}
@@ -72,7 +77,7 @@ export function GlassPanel({ usage, radius, style, testID, children }: GlassPane
       onLayout={onLayout}
       style={[
         look,
-        registers ? { backgroundColor: 'transparent' } : null,
+        drawnByCanvas ? { backgroundColor: 'transparent' } : null,
         env.theme === 'night' ? shadowFor(env.t.glass.shadow) : null,
         styles.clip,
         style,

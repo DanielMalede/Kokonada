@@ -1,6 +1,6 @@
 // A screen: the ink canvas behind, the pebble where the contract places it for this screen, and the screen's one primary
 // button slot. A legal or entry screen resolves its colours from the neutral palette whatever mood is passed (T-08).
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { rgbaString } from '../color/colour';
 import type { BodyWord, MoodPoint } from '../color/mood';
@@ -28,6 +28,12 @@ export type SurfaceMood = {
   body?: BodyWord | null;
 };
 
+/** The frame clock the tiles' writes ride on: the next display frame. A test steps its own. */
+export type FrameScheduler = { request(callback: () => void): unknown; cancel(handle: unknown): void };
+const realFrame: FrameScheduler = { request: (callback) => requestAnimationFrame(callback), cancel: (handle) => cancelAnimationFrame(handle as number) };
+
+const sameRects = (a: ReadonlyArray<object>, b: ReadonlyArray<object>): boolean => a.length === b.length && a.every((r, i) => JSON.stringify(r) === JSON.stringify(b[i]));
+
 export type ScreenSurfaceProps = {
   screen: ScreenId;
   mood?: SurfaceMood;
@@ -38,12 +44,14 @@ export type ScreenSurfaceProps = {
   overlays?: React.ReactNode;
   /** A test's stepped clock for the palette transitions. */
   ticker?: Ticker;
+  /** A test's frame clock for the glass tiles' writes (default: requestAnimationFrame). */
+  frame?: FrameScheduler;
   testID?: string;
 };
 
 const DEFAULT_RECENCY = 0.85;
 
-export function ScreenSurface({ screen, mood, neutral = false, children, overlays, ticker, testID = 'screenSurface' }: ScreenSurfaceProps) {
+export function ScreenSurface({ screen, mood, neutral = false, children, overlays, ticker, frame = realFrame, testID = 'screenSurface' }: ScreenSurfaceProps) {
   const env = usePG();
   const window = useWindowDimensions();
   const [size, setSize] = useState({ width: env.widthDp, height: window.height });
@@ -101,11 +109,27 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
   const scrollers = useRef(new Set<() => void>()).current;
   const scrollBus = useMemo<GlassScrollBus>(() => ({ subscribe(listener) { scrollers.add(listener); return () => { scrollers.delete(listener); }; } }), [scrollers]);
   const notifyScroll = useCallback(() => { scrollers.forEach((l) => l()); }, [scrollers]);
+  // Tiles report from native measure callbacks, one by one, and a scroll makes every tile report: the registry takes each at
+  // once (and answers whether it took it), but the canvas hears of them once a frame.
+  const frameRef = useRef(frame);
+  frameRef.current = frame;
+  const scheduled = useRef<unknown>(null);
+  const flushGlass = useCallback(() => {
+    scheduled.current = null;
+    const next = registry.rects();
+    setGlass((prev) => (sameRects(prev, next) ? prev : next));
+  }, [registry]);
+  const queueGlass = useCallback(() => {
+    if (scheduled.current === null) scheduled.current = frameRef.current.request(flushGlass);
+  }, [flushGlass]);
+  useEffect(() => () => {
+    if (scheduled.current !== null) frameRef.current.cancel(scheduled.current);
+  }, []);
   const sink = useMemo<GlassSink>(() => ({
-    set(id, rect) { registry.set(id, rect); setGlass(registry.rects()); },
-    remove(id) { registry.remove(id); setGlass(registry.rects()); },
+    set(id, rect) { const taken = registry.set(id, rect); queueGlass(); return taken; },
+    remove(id) { registry.remove(id); queueGlass(); },
     origin: () => origin.current,
-  }), [registry]);
+  }), [registry, queueGlass]);
 
   return (
     <PrimaryScope>
