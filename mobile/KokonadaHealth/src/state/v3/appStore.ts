@@ -73,7 +73,7 @@ export type DeviceView = {
   hcDenials: number;
   /** Access was removed in the phone's settings after it was given. */
   hcLost: boolean;
-  strap: { name: string | null; state: 'idle' | 'searching' | 'notFound' };
+  strap: { name: string | null; state: 'idle' | 'searching' | 'notFound' | 'unsupported' };
   notif: { enabled: boolean; channelBlocked: boolean; denied: boolean };
   prefs: Prefs;
 };
@@ -195,6 +195,9 @@ export type AppState = {
   refreshPulse(): Promise<void>;
   openReceipt(momentId: string, back: 'playing' | 'archive'): Promise<void>;
   deletePending(clientId: string): void;
+  /** The consent screen, opened from `from`; "חזרה" returns there. */
+  openConsent(from: Screen): void;
+  openNotifSettings(): Promise<void>;
 };
 export type SpotifyDisconnectOutcome = 'done' | 'queued' | 'failed';
 
@@ -906,7 +909,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (typeof r === 'object') {
           setDevice({ strap: { name: r.name, state: 'idle' } });
           toast('connect.strap.toast');
-        } else setDevice({ strap: { name: get().device.strap.name, state: r === 'unsupported' ? 'idle' : 'notFound' } });
+        } else setDevice({ strap: { name: get().device.strap.name, state: r === 'unsupported' ? 'unsupported' : 'notFound' } });
       },
 
       async strapLocationOk() {
@@ -1007,6 +1010,10 @@ export function createAppStore(svc: AppServices): AppStore {
         if (r.ok) setS({ momentDetail: r.data, receipt: { momentId, back, state: 'ready' } });
         else setS({ receipt: { momentId, back, state: r.status === 404 || r.code === 'NOT_FOUND' ? 'gone' : 'error' } });
       },
+
+      openConsent(from) { setS({ consentFrom: from, consentIntent: null, screen: 'consent', sheet: null }); },
+
+      async openNotifSettings() { await safe(svc.device?.notifications.openSettings() ?? Promise.resolve(), undefined); },
 
       deletePending(clientId) {
         setS((st) => ({ pendingMoments: st.pendingMoments.filter((m) => m.clientId !== clientId), sheet: null }));

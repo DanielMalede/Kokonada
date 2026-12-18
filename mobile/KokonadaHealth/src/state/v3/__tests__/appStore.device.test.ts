@@ -292,6 +292,14 @@ describe('device — the strap (DEC-211: any Bluetooth heart-rate device)', () =
     expect(env.s().device.strap).toMatchObject({ name: null, state: 'notFound' });
   });
 
+  it('a phone that cannot connect a strap says so, once, and offers nothing to press', async () => {
+    const env = await setup({}, { granted: true, device: (d) => { d.strapSupported = false; } });
+    await env.s().strapLink();
+    await env.s().strapPicked('pick');
+    expect(env.s().device.strap).toMatchObject({ name: null, state: 'unsupported' });
+    expect(env.s().toast).toBeNull();
+  });
+
   it('on Android 8 to 11 the location sheet comes first, and "להמשיך" asks, then searches', async () => {
     const env = await setup({}, { granted: true, device: (d) => { d.androidApi = 29; } });
     await env.s().strapLink();

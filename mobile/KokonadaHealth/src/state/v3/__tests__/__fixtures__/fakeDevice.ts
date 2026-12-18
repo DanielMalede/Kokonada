@@ -33,6 +33,8 @@ export class FakeDevice implements DeviceServices {
   androidApi = 34;
   locationOk = false;
   strapAsked = 0;
+  /** A phone without the native strap layer: association answers 'unsupported'. */
+  strapSupported = true;
 
   // Notifications
   ntf = { enabled: false, channelBlocked: false, asked: 0, settingsOpened: 0 };
@@ -84,6 +86,7 @@ export class FakeDevice implements DeviceServices {
     requestLocation: async () => { this.locationOk = true; return true; },
     associate: async (decision?: 'pick' | 'cancel'): Promise<StrapResult> => {
       this.strapAsked += 1;
+      if (!this.strapSupported) return 'unsupported';
       if (this.systemDialogs === 'illustrated' && decision !== 'pick') return 'cancelled';
       this.strapNow = { name: this.strapDevice };
       return this.strapNow;
