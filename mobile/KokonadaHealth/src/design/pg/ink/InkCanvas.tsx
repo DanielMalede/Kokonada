@@ -65,15 +65,16 @@ export function InkCanvas({ width, height, theme, palette, tMs, frozen, pebble, 
   );
 }
 
-/** One panel's glass: the backdrop blurred and saturated inside its rounded rectangle, then the sheen gradient on top. */
+/** One panel's glass: the backdrop blurred and saturated inside its rounded rectangle, then the base colour, then the sheen gradient on top (a gradient over a colour, as the prototype stacks them). */
 function GlassSheen({ g, env }: { g: GlassRect & { id: string }; env: Parameters<typeof glassSpec>[0] }) {
   const spec = glassSpec(env, g.usage);
   if (spec.kind !== 'blur') return null;
-  const fill = spec.fill as { gradient?: { from: { hex: string; alpha?: number }; to: { hex: string; alpha?: number }; angleDeg: number } };
+  const fill = spec.fill as { gradient?: { from: { hex: string; alpha?: number }; to: { hex: string; alpha?: number }; angleDeg: number }; base?: { hex: string; alpha?: number } };
   const clip = rrect(rect(g.x, g.y, g.width, g.height), g.radius, g.radius);
   return (
     <Group clip={clip}>
       <BackdropFilter filter={<Blur blur={spec.blurDp}><ColorMatrix matrix={saturateMatrix(spec.saturate)} /></Blur>} />
+      {fill.base ? <RoundedRect x={g.x} y={g.y} width={g.width} height={g.height} r={g.radius} color={rgbaString(fill.base)} /> : null}
       {fill.gradient ? (
         <RoundedRect x={g.x} y={g.y} width={g.width} height={g.height} r={g.radius}>
           <LinearGradient start={vec(g.x, g.y)} end={vec(g.x + g.width * GLASS_ANGLE_RATIO, g.y + g.height)} colors={[rgbaString(fill.gradient.from), rgbaString(fill.gradient.to)]} />

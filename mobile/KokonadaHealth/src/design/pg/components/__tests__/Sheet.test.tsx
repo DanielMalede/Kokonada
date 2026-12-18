@@ -135,3 +135,14 @@ describe('T-16 motion and T-15 reduced motion', () => {
     expect(m.tree.toJSON()).toBeNull();
   });
 });
+
+describe('A2 the sheet paints its own sheet fill, never the canvas glass', () => {
+  it.each([['night', 0.94], ['day', 0.97]] as const)('%s: the panel background alpha is %s with blur on and off', (theme, alpha) => {
+    for (const blur of [true, false]) {
+      const { root } = mount(sheet(), { theme, blur });
+      const s = flat(byTestId(root, 'sheet.panel').props.style);
+      expect(s.backgroundColor).toBe(rgbaString(PEBBLE.themes[theme].glass.fallbackSheetFill));
+      expect(PEBBLE.themes[theme].glass.fallbackSheetFill.alpha).toBe(alpha);
+    }
+  });
+});

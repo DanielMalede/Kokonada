@@ -2,7 +2,7 @@
 // saturate 1.3 over the ink) is drawn in the ink's Skia canvas (GlassLayer); this is the fill, border and highlight a
 // View carries on top of it, and the whole look when blur is off (low power, or a device without it): the fallback fill (T-20).
 import type { ViewStyle } from 'react-native';
-import { rgbaString, type Colour } from '../color/colour';
+import { hexToRgb255, rgbaString, srgbToHex, type Colour } from '../color/colour';
 import type { PGEnv } from '../theme/PGProvider';
 import { BORDER_DP } from './metrics';
 
@@ -11,25 +11,49 @@ type Fill = Colour | Gradient;
 
 const isGradient = (fill: Fill): fill is Gradient => 'gradient' in fill;
 
-/** The middle of a fill, as a colour: a gradient's two ends averaged over its base (a View cannot draw an angled gradient). */
+/**
+ * The middle of a fill as one colour: the sheen (a gradient's two ends averaged) composited over its base, the way the
+ * prototype stacks them (a gradient over a colour; a View cannot draw an angled gradient). a = as + ab(1 - as), and
+ * rgb = (as*cs + ab(1 - as)*cb) / a, so a dark base under a faint white sheen stays dark and is not a white wash.
+ */
 export function flatten(fill: Fill): Colour {
   if (!isGradient(fill)) return fill;
   const { from, to } = fill.gradient;
-  const alpha = ((from.alpha ?? 1) + (to.alpha ?? 1)) / 2;
+  const as = ((from.alpha ?? 1) + (to.alpha ?? 1)) / 2;
   const base = fill.base;
-  if (!base) return { hex: from.hex, alpha };
-  // Base under the sheen: the sheen's own alpha over the base's, collapsed to one colour.
-  return { hex: from.hex, alpha: 1 - (1 - alpha) * (1 - (base.alpha ?? 1)) };
+  if (!base) return { hex: from.hex, alpha: as };
+  const ab = base.alpha ?? 1;
+  const a = as + ab * (1 - as);
+  const cs = hexToRgb255(from.hex);
+  const cb = hexToRgb255(base.hex);
+  const rgb = cs.map((c, i) => (as * c + ab * (1 - as) * cb[i]) / a / 255);
+  return { hex: srgbToHex([rgb[0], rgb[1], rgb[2]]), alpha: a };
 }
 
-/** The glass look of a panel or pill: the blurred look when the device blurs, the fallback fill when it does not. */
-export function glassLook(env: Pick<PGEnv, 't' | 'blur'>, radius: number): ViewStyle {
+export type GlassKind = 'panel' | 'button';
+
+/**
+ * The glass look of a panel or pill: the blurred look when the device blurs, the fallback fill when it does not. A panel
+ * carries the glass border (white 13% at night, white 85% by day); a button or pill carries the control border (white 13%
+ * at night, ink 55% by day, the 3:1 non-text contrast of a control edge).
+ */
+export function glassLook(env: Pick<PGEnv, 't' | 'blur'>, radius: number, kind: GlassKind = 'panel'): ViewStyle {
   const { t } = env;
   const fill = env.blur ? t.glass.fill : t.glass.fallbackFill;
   return {
     backgroundColor: rgbaString(flatten(fill as Fill)),
-    borderColor: rgbaString(t.controlBorder),
+    borderColor: rgbaString(kind === 'button' ? t.controlBorder : t.glass.border),
     borderWidth: BORDER_DP,
     borderRadius: radius,
   };
+}
+
+/**
+ * The look of a layer that sits over scrolling content or other panels: a sheet, a dialog, the tab bar. It paints its own
+ * fallback sheet fill (0.94 at night, 0.97 by day) whatever blur says, so its legibility never depends on a blurred
+ * backdrop that was measured somewhere else (a sheet that rises from off screen has no measure to blur behind).
+ */
+export function overlayLook(env: Pick<PGEnv, 't' | 'blur'>, radius: number): ViewStyle {
+  const { t } = env;
+  return { backgroundColor: rgbaString(t.glass.fallbackSheetFill), borderColor: rgbaString(t.glass.border), borderWidth: BORDER_DP, borderRadius: radius };
 }

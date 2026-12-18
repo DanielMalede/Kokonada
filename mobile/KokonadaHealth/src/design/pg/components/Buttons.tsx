@@ -84,7 +84,7 @@ export type SecondaryButtonProps = ButtonBase & { disabled?: boolean };
 export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint }: SecondaryButtonProps) {
   const env = usePG();
   return (
-    <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={label} accessibilityHint={accessibilityHint} disabled={disabled} visualStyle={[styles.secondary, glassLook(env, PILL)]}>
+    <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={label} accessibilityHint={accessibilityHint} disabled={disabled} visualStyle={[styles.secondary, glassLook(env, PILL, 'button')]}>
       <PGText step="label" tone={1}>{label}</PGText>
     </Pressable48>
   );

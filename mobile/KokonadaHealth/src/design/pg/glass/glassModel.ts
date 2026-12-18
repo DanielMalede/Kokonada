@@ -15,8 +15,13 @@ export const GLASS_USAGES = [
 ] as const;
 export type GlassUsage = (typeof GLASS_USAGES)[number]['id'];
 
+/** The layers that sit over scrolling content or over other panels. They paint their own sheet fill and never the canvas. */
+export const OVERLAY_USAGES: readonly GlassUsage[] = ['sheets', 'dialogs', 'tabBar'];
+export const isOverlayUsage = (usage: GlassUsage): boolean => OVERLAY_USAGES.includes(usage);
+
 export type GlassSpec = {
-  kind: 'blur' | 'fallback';
+  /** blur: the canvas blurs the backdrop behind the panel. fallback: a flat translucent fill. solid: an overlay's own sheet fill. */
+  kind: 'blur' | 'fallback' | 'solid';
   blurDp: number;
   saturate: number;
   fill: PGEnv['t']['glass']['fill'] | PGEnv['t']['glass']['fallbackFill'];
@@ -26,6 +31,7 @@ export type GlassSpec = {
 export function glassSpec(env: Pick<PGEnv, 't' | 'blur'>, usage: GlassUsage): GlassSpec {
   if (!GLASS_USAGES.some((u) => u.id === usage)) throw new Error(`glass is not used on "${usage}": only on ${PEBBLE.elevation.glassOnlyOn.join(', ')}`);
   const g = env.t.glass;
+  if (isOverlayUsage(usage)) return { kind: 'solid', blurDp: 0, saturate: 1, fill: g.fallbackFill, sheetFill: g.fallbackSheetFill };
   if (!env.blur) return { kind: 'fallback', blurDp: 0, saturate: 1, fill: g.fallbackFill, sheetFill: g.fallbackSheetFill };
   return { kind: 'blur', blurDp: PEBBLE.elevation.glassBlur.radiusDp, saturate: PEBBLE.elevation.glassBlur.saturate, fill: g.fill, sheetFill: g.fallbackSheetFill };
 }
@@ -43,13 +49,13 @@ export function saturateMatrix(s: number): number[] {
 export type GlassRect = { x: number; y: number; width: number; height: number; radius: number; usage: GlassUsage };
 type Screen = { width: number; height: number };
 
-/** A tile or pill that covers (nearly) the whole screen is a background. Sheets and dialogs may be large. */
+/** A tile or pill that covers (nearly) the whole screen is a background. */
 const BACKGROUND_COVER = 0.85;
 export function isFullScreenBackground(rect: Pick<GlassRect, 'x' | 'y' | 'width' | 'height'>, screen: Screen): boolean {
   return rect.width >= screen.width * BACKGROUND_COVER && rect.height >= screen.height * BACKGROUND_COVER;
 }
 
-/** The panels the ink canvas must draw glass behind, by id. A background-sized panel is refused; the View keeps its fallback. */
+/** The panels the ink canvas must draw glass behind, by id. A background-sized panel or an overlay is refused; the View keeps its own fill. */
 export class GlassRegistry {
   private readonly map = new Map<string, GlassRect>();
   constructor(private screen: Screen) {}
@@ -59,8 +65,7 @@ export class GlassRegistry {
   }
 
   set(id: string, rect: GlassRect): boolean {
-    const large = rect.usage === 'sheets' || rect.usage === 'dialogs';
-    if (!large && isFullScreenBackground(rect, this.screen)) {
+    if (isOverlayUsage(rect.usage) || isFullScreenBackground(rect, this.screen)) {
       this.map.delete(id);
       return false;
     }

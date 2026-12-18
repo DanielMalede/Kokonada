@@ -2,6 +2,8 @@
 // the ink and the pebble sit where the contract puts them for each screen.
 import React from 'react';
 import { View } from 'react-native';
+import { act } from 'react-test-renderer';
+import { GlassPanel, useGlassScroll } from '../../glass/GlassPanel';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Palette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { PrimaryButton } from '../../components/Buttons';
@@ -119,5 +121,23 @@ describe('T-15 the canvas is told when to freeze', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { lowPower: true });
     expect(root.findByType(InkCanvas).props.frozen).toBe(true);
     expect(root.findByType(InkCanvas).props.blur).toBe(false);
+  });
+});
+
+describe('a list in the surface tells the glass tiles in it that it scrolled (A2)', () => {
+  it('a scroll re-measures the tile, so its blur follows it', () => {
+    function List() {
+      const scroll = useGlassScroll();
+      return <View testID="list" {...scroll}><GlassPanel usage="tiles" radius={20} testID="tile"><View /></GlassPanel></View>;
+    }
+    const { root } = mount(<ScreenSurface screen="session"><List /></ScreenSurface>, { blur: true });
+    const view = root.findAll((n) => n.props?.testID === 'tile' && n.instance && typeof n.instance.measureInWindow === 'function')[0];
+    const measured = jest.fn((cb: (x: number, y: number) => void) => cb(0, 10));
+    view.instance.measureInWindow = measured;
+    const tile = root.findAll((n) => n.props?.testID === 'tile' && typeof n.type === 'string')[0];
+    act(() => tile.props.onLayout({ nativeEvent: { layout: { width: 200, height: 60 } } }));
+    expect(measured).toHaveBeenCalledTimes(1);
+    act(() => root.findAll((n) => n.props?.testID === 'list' && typeof n.type === 'string')[0].props.onScroll());
+    expect(measured).toHaveBeenCalledTimes(2);
   });
 });

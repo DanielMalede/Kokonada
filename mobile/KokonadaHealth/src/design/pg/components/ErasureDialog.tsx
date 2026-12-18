@@ -104,7 +104,7 @@ function DialogButton({ id, label, onPress, disabled, stack }: { id: string; lab
         accessibilityLabel={label}
         disabled={disabled}
         style={styles.stretch}
-        visualStyle={[styles.button, glassLook(env, PILL)]}
+        visualStyle={[styles.button, glassLook(env, PILL, 'button')]}
       >
         <PGText step="label" weight={PEBBLE.typography.scale.label.weights[1]}>{label}</PGText>
       </Pressable48>

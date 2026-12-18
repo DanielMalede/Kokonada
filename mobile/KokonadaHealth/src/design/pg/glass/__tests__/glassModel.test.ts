@@ -75,9 +75,9 @@ describe('never a full-screen background', () => {
     expect(registry.set('bg', { x: 0, y: 0, width: screen.width, height: screen.height, radius: 0, usage: 'tiles' })).toBe(false);
     expect(registry.rects().map((r) => r.id)).toEqual(['a']);
   });
-  it('a full-height dialog scrim host is not a background either: only sheets and dialogs may be large', () => {
+  it('a full-height sheet is not registered either: an overlay never uses the canvas (A2)', () => {
     const registry = new GlassRegistry(screen);
-    expect(registry.set('sheet', { x: 0, y: 0, width: screen.width, height: screen.height, radius: 0, usage: 'sheets' })).toBe(true);
+    expect(registry.set('sheet', { x: 0, y: 0, width: screen.width, height: screen.height, radius: 0, usage: 'sheets' })).toBe(false);
   });
   it('removes and replaces by id', () => {
     const registry = new GlassRegistry(screen);
@@ -87,5 +87,25 @@ describe('never a full-screen background', () => {
     expect(registry.rects()[0].x).toBe(5);
     registry.remove('a');
     expect(registry.rects()).toHaveLength(0);
+  });
+});
+
+describe('overlays are solid, never the canvas (A2)', () => {
+  it.each(['sheets', 'dialogs', 'tabBar'] as const)('%s: a solid spec carrying the sheet fill, blur on or off', (usage) => {
+    for (const blur of [true, false]) {
+      const spec = glassSpec({ t: PEBBLE.themes.night, blur }, usage);
+      expect(spec.kind).toBe('solid');
+      expect(spec.blurDp).toBe(0);
+      expect(spec.sheetFill).toBe(PEBBLE.themes.night.glass.fallbackSheetFill);
+    }
+  });
+  it('a tile and the secondary CTA are the only blur uses', () => {
+    expect(glassSpec({ t: PEBBLE.themes.day, blur: true }, 'tiles').kind).toBe('blur');
+    expect(glassSpec({ t: PEBBLE.themes.day, blur: true }, 'secondaryCta').kind).toBe('blur');
+  });
+  it('the registry refuses an overlay it is handed', () => {
+    const reg = new GlassRegistry({ width: 390, height: 844 });
+    expect(reg.set('a', { x: 0, y: 0, width: 300, height: 100, radius: 20, usage: 'sheets' })).toBe(false);
+    expect(reg.rects()).toEqual([]);
   });
 });

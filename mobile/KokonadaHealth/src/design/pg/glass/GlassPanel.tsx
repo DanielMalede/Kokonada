@@ -1,15 +1,29 @@
-// A glass panel: a tile, the tab bar, a sheet, a dialog. It registers its rectangle with the surface's glass registry, so
-// the ink canvas can draw the blurred backdrop behind it, and carries the border and children itself. When blur is off it
-// is a plain View with the fallback fill (T-20).
-import React, { createContext, useContext, useEffect, useId, useRef } from 'react';
+// A glass panel: a tile, the secondary CTA, the tab bar, a sheet, a dialog. A tile registers its rectangle with the surface's
+// glass registry, so the ink canvas can draw the blurred backdrop behind it (and measures again whenever the list it is in
+// scrolls or its layout changes); a sheet, a dialog and the tab bar never use the canvas, they paint their own sheet fill.
+// When blur is off it is a plain View with the fallback fill (T-20).
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
-import { glassLook } from '../components/glassStyle';
+import { glassLook, overlayLook } from '../components/glassStyle';
 import { usePG } from '../theme/PGProvider';
 import { glassSpec, type GlassRect, type GlassUsage } from './glassModel';
 
 export type GlassSink = { set(id: string, rect: GlassRect): void; remove(id: string): void; origin(): { x: number; y: number } };
 export const GlassSinkContext = createContext<GlassSink | null>(null);
+
+/** A scroll signal: a list in the surface tells the tiles in it that they moved. */
+export type GlassScrollBus = { subscribe(listener: () => void): () => void };
+export const GlassScrollContext = createContext<GlassScrollBus | null>(null);
+/** What a list calls when it scrolls (the surface provides it): every tile in the surface measures again. */
+export const GlassScrollNotifyContext = createContext<(() => void) | null>(null);
+
+/** The props a ScrollView in a screen spreads, so the glass tiles in it follow the scroll: <ScrollView {...useGlassScroll()} />. */
+export function useGlassScroll(): { onScroll: () => void; scrollEventThrottle: number } {
+  const notify = useContext(GlassScrollNotifyContext);
+  return { onScroll: notify ?? (() => undefined), scrollEventThrottle: SCROLL_THROTTLE_MS };
+}
+const SCROLL_THROTTLE_MS = 16;
 
 export type GlassPanelProps = {
   usage: GlassUsage;
@@ -23,25 +37,34 @@ export function GlassPanel({ usage, radius, style, testID, children }: GlassPane
   const env = usePG();
   const spec = glassSpec(env, usage);
   const sink = useContext(GlassSinkContext);
+  const scroll = useContext(GlassScrollContext);
   const id = useId();
   const ref = useRef<View>(null);
+  const size = useRef<{ width: number; height: number } | null>(null);
+  const registers = spec.kind === 'blur';
+
+  const measure = useCallback(() => {
+    const node = ref.current;
+    const last = size.current;
+    if (!sink || !registers || !last || !node || typeof node.measureInWindow !== 'function') return;
+    node.measureInWindow((x, y) => {
+      const o = sink.origin();
+      sink.set(id, { x: x - o.x, y: y - o.y, width: last.width, height: last.height, radius, usage });
+    });
+  }, [sink, registers, id, radius, usage]);
 
   useEffect(() => () => sink?.remove(id), [sink, id]);
+  // A panel in a list moves when the list scrolls: measure again on every signal.
+  useEffect(() => (registers && scroll ? scroll.subscribe(measure) : undefined), [registers, scroll, measure]);
 
   const onLayout = (e: LayoutChangeEvent) => {
-    if (!sink || spec.kind !== 'blur') return;
     const { width, height } = e.nativeEvent.layout;
-    const node = ref.current;
-    if (node && typeof node.measureInWindow === 'function') {
-      node.measureInWindow((x, y) => {
-        const o = sink.origin();
-        sink.set(id, { x: x - o.x, y: y - o.y, width, height, radius, usage });
-      });
-    }
+    size.current = { width, height };
+    measure();
   };
 
-  // In blur mode the canvas draws the fill; the View draws only the border and its children. Without blur, the fallback fill.
-  const look = glassLook(env, radius);
+  // A tile with blur: the canvas draws the fill, the View draws only the border and its children. An overlay: its own sheet fill.
+  const look = spec.kind === 'solid' ? overlayLook(env, radius) : glassLook(env, radius);
   return (
     <View
       ref={ref}
@@ -49,7 +72,7 @@ export function GlassPanel({ usage, radius, style, testID, children }: GlassPane
       onLayout={onLayout}
       style={[
         look,
-        spec.kind === 'blur' ? { backgroundColor: 'transparent' } : null,
+        registers ? { backgroundColor: 'transparent' } : null,
         env.theme === 'night' ? shadowFor(env.t.glass.shadow) : null,
         styles.clip,
         style,

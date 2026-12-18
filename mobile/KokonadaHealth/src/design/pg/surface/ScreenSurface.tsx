@@ -1,11 +1,11 @@
 // A screen: the ink canvas behind, the pebble where the contract places it for this screen, and the screen's one primary
 // button slot. A legal or entry screen resolves its colours from the neutral palette whatever mood is passed (T-08).
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { neutralPalette, type Palette } from '../color/mood';
 import { PrimaryScope } from '../components/Buttons';
-import { GlassSinkContext, type GlassSink } from '../glass/GlassPanel';
+import { GlassScrollContext, GlassScrollNotifyContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../glass/GlassPanel';
 import { GlassRegistry } from '../glass/glassModel';
 import { InkCanvas } from '../ink/InkCanvas';
 import { useInkClock, usePebbleGlide, type Placement } from '../ink/useInkClock';
@@ -39,6 +39,10 @@ export function ScreenSurface({ screen, mood, children, testID = 'screenSurface'
   const registry = useRef(new GlassRegistry(size)).current;
   const [glass, setGlass] = useState<ReturnType<GlassRegistry['rects']>>([]);
   const origin = useRef({ x: 0, y: 0 });
+  // The scroll signal: a list calls notify (useGlassScroll) and every tile measures again.
+  const scrollers = useRef(new Set<() => void>()).current;
+  const scrollBus = useMemo<GlassScrollBus>(() => ({ subscribe(listener) { scrollers.add(listener); return () => { scrollers.delete(listener); }; } }), [scrollers]);
+  const notifyScroll = useCallback(() => { scrollers.forEach((l) => l()); }, [scrollers]);
   const sink = useMemo<GlassSink>(() => ({
     set(id, rect) { registry.set(id, rect); setGlass(registry.rects()); },
     remove(id) { registry.remove(id); setGlass(registry.rects()); },
@@ -55,6 +59,7 @@ export function ScreenSurface({ screen, mood, children, testID = 'screenSurface'
           if (width !== size.width || height !== size.height) {
             registry.resize({ width, height });
             setSize({ width, height });
+            notifyScroll(); // the surface moved: every tile measures again
           }
         }}
       >
@@ -70,7 +75,11 @@ export function ScreenSurface({ screen, mood, children, testID = 'screenSurface'
           blur={env.blur}
         />
         <GlassSinkContext.Provider value={sink}>
-          <PaletteScope palette={palette}>{children}</PaletteScope>
+          <GlassScrollContext.Provider value={scrollBus}>
+            <GlassScrollNotifyContext.Provider value={notifyScroll}>
+              <PaletteScope palette={palette}>{children}</PaletteScope>
+            </GlassScrollNotifyContext.Provider>
+          </GlassScrollContext.Provider>
         </GlassSinkContext.Provider>
       </View>
     </PrimaryScope>

@@ -150,3 +150,17 @@ describe('the dialog itself', () => {
     timing.mockRestore();
   });
 });
+
+describe('A2 the dialog paints its own sheet fill, never the canvas glass', () => {
+  it.each([['night', 0.94], ['day', 0.97]] as const)('%s: the panel background alpha is %s with blur on and off', (theme, alpha) => {
+    for (const blur of [true, false]) {
+      const { root } = render('delete moment', { theme, blur });
+      expect(flat(byTestId(root, 'erasure.panel').props.style).backgroundColor).toBe(rgbaString(PEBBLE.themes[theme].glass.fallbackSheetFill));
+      expect(PEBBLE.themes[theme].glass.fallbackSheetFill.alpha).toBe(alpha);
+    }
+  });
+  it.each(THEMES)('%s: both buttons carry the control border (ink 55% by day)', (theme) => {
+    const { root } = render('delete moment', { theme });
+    for (const id of ['erasure.cancel', 'erasure.confirm']) expect(visualOf(root, id).borderColor).toBe(rgbaString(PEBBLE.themes[theme].controlBorder));
+  });
+});
