@@ -209,5 +209,5 @@ dependencies {
 
     // JVM unit tests of the native layer (android/app/src/test). org.json replaces android.jar's stubs there.
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260719")
 }
