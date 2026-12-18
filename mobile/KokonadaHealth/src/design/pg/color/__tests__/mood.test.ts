@@ -4,7 +4,7 @@ import { PEBBLE } from '../../tokens/pebble.generated';
 import { oklabToOklch, srgbToOklab } from '../../../v2/color/oklab';
 import { srgb01 } from '../colour';
 import {
-  BODY_WORDS, MOOD_ANCHORS, bodyPalette, mixPalettes, moodPalette, neutralPalette, oklchToHex, readMood,
+  BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, oklchToHex, readMood,
   type Palette, type Theme,
 } from '../mood';
 import { PALETTE_TRANSITIONS, simulateTransition, stepToward } from '../transitions';
@@ -81,24 +81,6 @@ describe('T-09 never red', () => {
             for (const hex of hexesOf(moodPalette(v, a, rec, theme))) {
               const { h, C } = hueAndChroma(hex);
               if (!Number.isNaN(h) && inForbiddenBand(h) && C > chromaCapInForbiddenBand) offenders.push(`${theme} v${v} a${a} rec${rec} ${hex}`);
-            }
-          }
-        }
-      }
-    }
-    expect(offenders.slice(0, 5)).toEqual([]);
-  });
-
-  it('11 body-to-mood mix steps, every body word, every anchor point, both themes: still never red', () => {
-    const offenders: string[] = [];
-    for (const theme of THEMES) {
-      for (const w of BODY_WORDS) {
-        for (const anchor of MOOD_ANCHORS) {
-          const mood = moodPalette(anchor.valence, anchor.arousal, 1, theme);
-          for (let k = 0; k <= 10; k++) {
-            for (const hex of hexesOf(mixPalettes(bodyPalette(w, theme), mood, k / 10))) {
-              const { h, C } = hueAndChroma(hex);
-              if (!Number.isNaN(h) && inForbiddenBand(h) && C > chromaCapInForbiddenBand) offenders.push(`${theme} ${w}->${anchor.id} k${k} ${hex}`);
             }
           }
         }

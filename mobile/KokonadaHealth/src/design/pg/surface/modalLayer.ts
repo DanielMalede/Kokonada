@@ -4,7 +4,11 @@
 import { createContext, useContext, useEffect } from 'react';
 import { BackHandler } from 'react-native';
 
-export type ModalLayerApi = { open(): () => void };
+export type ModalLayerOptions = {
+  /** A legal layer (consent, a document): the field behind it turns neutral for as long as it is open. */
+  neutral?: boolean;
+};
+export type ModalLayerApi = { open(options?: ModalLayerOptions): () => void };
 /** Provided by ScreenSurface: how a layer says it is open. Null outside a surface (a layer then hides nothing). */
 export const ModalLayerContext = createContext<ModalLayerApi | null>(null);
 /** True inside the surface's overlays part. */
@@ -14,11 +18,12 @@ export const OverlaySlotContext = createContext(false);
  * Register an open layer with the surface for as long as `open` holds, and, in development, refuse a layer that is open
  * in the content part of the surface: it would hide itself along with the content (render it in the `overlays` prop).
  */
-export function useModalLayer(open: boolean, name: string): void {
+export function useModalLayer(open: boolean, name: string, options: ModalLayerOptions = {}): void {
   const api = useContext(ModalLayerContext);
   const inOverlays = useContext(OverlaySlotContext);
   if (__DEV__ && open && api && !inOverlays) throw new Error(`${name} is open in the content of a ScreenSurface: render it in the surface's overlays prop, so the content behind it can be hidden from TalkBack without hiding it too`);
-  useEffect(() => (open && api ? api.open() : undefined), [open, api]);
+  const neutral = options.neutral === true;
+  useEffect(() => (open && api ? api.open({ neutral }) : undefined), [open, api, neutral]);
 }
 
 /**

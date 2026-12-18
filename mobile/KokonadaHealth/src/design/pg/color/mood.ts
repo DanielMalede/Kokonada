@@ -7,10 +7,10 @@
 // ("denominator 0.035", not a Gaussian with sigma 0.035: the dev-spec wording is the one that is wrong), the weighted
 // mean is taken over L, C and h as numbers, chroma is scaled by cs = 0.6 + 0.4 * recency and capped at 0.24. A mean of
 // hue NUMBERS stays between the anchors' own hues (62 and 340), so a blend cannot enter the red band 345..55; the sweep
-// in mood.test.ts (T-09) keeps it so.
-import { oklabToOklch, oklabToSrgb, oklchToOklab, srgbToOklab } from '../../v2/color/oklab';
+// in mood.test.ts (T-09) keeps it so. Moving from one palette to another over time is moodField.ts.
+import { oklabToSrgb, oklchToOklab } from '../../v2/color/oklab';
 import { PEBBLE } from '../tokens/pebble.generated';
-import { srgb01, srgbToHex } from './colour';
+import { srgbToHex } from './colour';
 
 export type Theme = 'night' | 'day';
 export type Slot = 'p' | 's' | 'a';
@@ -75,26 +75,6 @@ export function bodyPalette(word: BodyWord, theme: Theme): Palette {
 export function neutralPalette(theme: Theme): Palette {
   const n = PEBBLE.themes[theme].neutralPalette;
   return { p: n.p.hex, s: n.s.hex, a: n.a.hex };
-}
-
-/**
- * The mix of two palettes, slot by slot, in OKLCH with the hue as a plain number (never the short way round the
- * circle). The short arc between an orange (hue 68) and a blue (hue 255) runs through the red band (T-09 caught a
- * straight OKLab line doing exactly that); the numeric hue stays between the two ends, and every end is outside the
- * band, so a mix is too. A colour with no hue (grey) takes the other end's. t = 0 is `from`, t = 1 is `to`, exactly.
- */
-export function mixPalettes(from: Palette, to: Palette, t: number): Palette {
-  if (t <= 0) return from;
-  if (t >= 1) return to;
-  const lch = (hex: string) => oklabToOklch(srgbToOklab(srgb01({ hex })));
-  const mix = (x: string, y: string) => {
-    const a = lch(x);
-    const b = lch(y);
-    const h0 = Number.isNaN(a.h) ? b.h : a.h;
-    const h1 = Number.isNaN(b.h) ? a.h : b.h;
-    return oklchToHex(a.L + (b.L - a.L) * t, a.C + (b.C - a.C) * t, h0 + (h1 - h0) * t);
-  };
-  return { p: mix(from.p, to.p), s: mix(from.s, to.s), a: mix(from.a, to.a) };
 }
 
 export type MoodReading =

@@ -3,34 +3,63 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { rgbaString } from '../color/colour';
-import { neutralPalette, type Palette } from '../color/mood';
+import type { BodyWord, MoodPoint } from '../color/mood';
 import { PrimaryScope } from '../components/Buttons';
 import { GlassScrollContext, GlassScrollNotifyContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../glass/GlassPanel';
 import { GlassRegistry } from '../glass/glassModel';
 import { InkCanvas } from '../ink/InkCanvas';
 import { ModalLayerContext, OverlaySlotContext, type ModalLayerApi } from './modalLayer';
-import { useInkClock, usePebbleGlide, type Placement } from '../ink/useInkClock';
+import { useInkClock, usePebbleGlide, type Placement, type Ticker } from '../ink/useInkClock';
 import { PaletteScope, usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
-import { isLegalScreen, placementFor, type ScreenId } from './screens';
+import { isLegalScreen, isNeutralScreen, placementFor, type ScreenId } from './screens';
+import { useMoodPalette } from './useMoodPalette';
+
+/** What the user's own taps and body say about the colour of this screen. */
+export type SurfaceMood = {
+  /** The mood point the taps mean (their mean), or absent before any tap. */
+  point?: MoodPoint | null;
+  /** 0..1, how fresh it is: 0.85 with a live reading, 0.65 without (the prototype's). Default 0.85. */
+  recency?: number;
+  /** The body word colouring the pebble before a tap. */
+  body?: BodyWord | null;
+};
 
 export type ScreenSurfaceProps = {
   screen: ScreenId;
-  mood?: Palette;
+  mood?: SurfaceMood;
+  /** Turn the field neutral whatever the screen (a legal layer the screen shows itself). A legal Sheet does this on its own. */
+  neutral?: boolean;
   children?: React.ReactNode;
   /** Layers over the screen (a Sheet, an ErasureDialog): drawn above the content, which is hidden from TalkBack while one is open. */
   overlays?: React.ReactNode;
+  /** A test's stepped clock for the palette transitions. */
+  ticker?: Ticker;
   testID?: string;
 };
 
+const DEFAULT_RECENCY = 0.85;
 const NONE: Placement = { cx: 0, cy: 0, r: 0, opacity: 0 };
 
-export function ScreenSurface({ screen, mood, children, overlays, testID = 'screenSurface' }: ScreenSurfaceProps) {
+export function ScreenSurface({ screen, mood, neutral = false, children, overlays, ticker, testID = 'screenSurface' }: ScreenSurfaceProps) {
   const env = usePG();
   const window = useWindowDimensions();
   const [size, setSize] = useState({ width: env.widthDp, height: window.height });
   const legal = isLegalScreen(screen);
-  const palette = legal ? neutralPalette(env.theme) : (mood ?? neutralPalette(env.theme));
+  const [neutralLayers, setNeutralLayers] = useState(0);
+  const point = mood?.point ?? null;
+  const body = mood?.body ?? null;
+  const lastPoint = useRef<MoodPoint>({ valence: 0, arousal: 0 });
+  if (point) lastPoint.current = point;
+  // The prototype's colour rule: the body screen wears colour only from a live body reading; any other screen from a tap or a body.
+  const bodySource = body !== null && (screen === 'body' || point === null);
+  const wantsColour = screen === 'body' ? bodySource : point !== null || body !== null;
+  const palette = useMoodPalette(
+    { v: lastPoint.current.valence, a: lastPoint.current.arousal, rec: mood?.recency ?? DEFAULT_RECENCY, body, bodySource, colour: wantsColour && !isNeutralScreen(screen) && !neutral && neutralLayers === 0 },
+    env.theme,
+    env.reducedMotion,
+    ticker,
+  );
   const frozen = env.motion.fieldFrozen || !env.blur;
 
   // The plain pebble of a legal screen is a decoration: 64dp on a small screen, gone at 200% text (T-14).
@@ -49,7 +78,14 @@ export function ScreenSurface({ screen, mood, children, overlays, testID = 'scre
   const origin = useRef({ x: 0, y: 0 });
   // Open layers over the content: while any is open the content is hidden from TalkBack.
   const [layers, setLayers] = useState(0);
-  const layerApi = useMemo<ModalLayerApi>(() => ({ open() { setLayers((n) => n + 1); return () => setLayers((n) => n - 1); } }), []);
+  const layerApi = useMemo<ModalLayerApi>(() => ({
+    open(options) {
+      const isNeutral = options?.neutral === true;
+      setLayers((n) => n + 1);
+      if (isNeutral) setNeutralLayers((n) => n + 1);
+      return () => { setLayers((n) => n - 1); if (isNeutral) setNeutralLayers((n) => n - 1); };
+    },
+  }), []);
   // The scroll signal: a list calls notify (useGlassScroll) and every tile measures again.
   const scrollers = useRef(new Set<() => void>()).current;
   const scrollBus = useMemo<GlassScrollBus>(() => ({ subscribe(listener) { scrollers.add(listener); return () => { scrollers.delete(listener); }; } }), [scrollers]);

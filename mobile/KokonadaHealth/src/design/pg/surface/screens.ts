@@ -26,6 +26,11 @@ export const LEGAL_SURFACE_SCREENS: Readonly<Record<SurfaceName, readonly Screen
 const LEGAL = new Set<ScreenId>(Object.values(LEGAL_SURFACE_SCREENS).flat());
 export const isLegalScreen = (screen: ScreenId): boolean => LEGAL.has(screen);
 
+/** Screens that are not legal surfaces of the contract but never wear a mood: what the phone shows to anyone who picks it up (prototype:382). */
+export const ALWAYS_NEUTRAL_SCREENS: readonly ScreenId[] = ['lockScreen', 'appLock'];
+/** The surface wears the neutral palette: a legal screen, or a lock screen. */
+export const isNeutralScreen = (screen: ScreenId): boolean => LEGAL.has(screen) || ALWAYS_NEUTRAL_SCREENS.includes(screen);
+
 export type PebblePlacement = { cx: number; cy: number; r: number; opacity: number };
 
 /** The placement in the contract's 390 by 844 frame, scaled to this screen (positions by each axis, radius by the smaller). */

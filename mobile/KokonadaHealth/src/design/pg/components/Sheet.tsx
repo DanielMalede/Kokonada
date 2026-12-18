@@ -30,6 +30,8 @@ export type SheetProps = {
   title?: string;
   /** The sticky bar under the body (the one primary button of the sheet). */
   actionBar?: React.ReactNode;
+  /** A legal sheet (consent, a document): the field behind it turns neutral while it is open, over any screen. */
+  legal?: boolean;
   /** An action is under way: the back button, the scrim and the handle do not close it. */
   busy?: boolean;
   /** Full screen on a small screen and at 200% text (the consent sheet). */
@@ -38,7 +40,7 @@ export type SheetProps = {
   testID?: string;
 };
 
-export function Sheet({ visible, onClose, title, actionBar, busy = false, fullScreenOnSmall = false, children, testID = 'sheet' }: SheetProps) {
+export function Sheet({ visible, onClose, title, actionBar, busy = false, legal = false, fullScreenOnSmall = false, children, testID = 'sheet' }: SheetProps) {
   const env = usePG();
   const { t, motion, insets } = env;
   const window = useWindowDimensions();
@@ -65,7 +67,7 @@ export function Sheet({ visible, onClose, title, actionBar, busy = false, fullSc
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const close = useCallback(() => { if (!busyRef.current) onCloseRef.current(); }, []);
-  useModalLayer(visible, 'Sheet');
+  useModalLayer(visible, 'Sheet', { neutral: legal });
   useBackToClose(visible, close, busy);
   const responder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
