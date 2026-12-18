@@ -68,3 +68,26 @@ test('RA-5: with no grant in between, the bound withdrawal of the current grant 
   expect(status.granted).toBe(false);
   expect(status.grantId).toBeNull();
 });
+
+// RA-20 (resilience audit of #380 at bb1d9bd): the RA-5 query matched ANY grant created between the target and the
+// withdrawal row, so a grant the user had himself withdrawn since (g2, withdrawn before g1 is) read as "a grant
+// that raced in": the g1 withdrawal was marked superseded and took the older-grant path (a partial erasure)
+// although nothing is current. Only a grant created after the state was read, and not itself withdrawn, counts.
+test('RA-20: grant g1, grant g2, withdraw g2, withdraw g1: nothing is current and the g1 withdrawal is an ordinary one', async () => {
+  const info = jest.spyOn(console, 'info').mockImplementation(() => {});
+  const gap = () => new Promise((r) => setTimeout(r, 5));
+  const user = await User.create({ ssoProvider: 'google', ssoId: `ra20-${Date.now()}`, email: 'ra20@example.test' });
+  const first = await recordConsent(user._id, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
+  await gap();
+  const second = await recordConsent(user._id, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
+  await gap();
+  await withdrawConsent(user._id, HEALTH_CONSENT_PURPOSE, { grantId: String(second.record._id) });
+  await gap();
+  await withdrawConsent(user._id, HEALTH_CONSENT_PURPOSE, { grantId: String(first.record._id) });
+  info.mockRestore();
+  const status = await getConsentStatusWithGrant(user._id, HEALTH_CONSENT_PURPOSE);
+  expect(status.granted).toBe(false);
+  const w1 = await ConsentRecord.findOne({ withdrawsGrantId: first.record._id }).lean();
+  expect(w1).not.toBeNull();
+  expect(w1.supersededTarget).not.toBe(true);
+});
