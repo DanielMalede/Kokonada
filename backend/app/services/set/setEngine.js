@@ -506,11 +506,6 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
 
 const ID_RE = /^[0-9a-fA-F]{24}$/;
 
-/**
- * The account is being deleted: its playing set ends with `account_deleted` (no learning: the ledger goes with the
- * account), told through `notify`; its pending set and its idempotency records are dropped. Works on Redis and
- * on the in-process store alike; the Redis registry purge that follows is the backstop.
- */
 /** Every playing set of the user ends through serverEnd with `reason` (S-08). Returns { ended }. */
 async function endUserSets({ userId, reason, notify = null, learn = true }) {
   const uid = String(userId);
@@ -522,6 +517,11 @@ async function endUserSets({ userId, reason, notify = null, learn = true }) {
   return { ended: r.ended ? 1 : 0 };
 }
 
+/**
+ * The account is being deleted: its playing set ends with `account_deleted` (no learning: the ledger goes with the
+ * account), told through `notify`; its pending set and its idempotency records are dropped. Works on Redis and
+ * on the in-process store alike; the Redis registry purge that follows is the backstop.
+ */
 async function eraseUser({ userId, notify = null }) {
   const uid = String(userId);
   if (!ID_RE.test(uid)) throw new Error('eraseUser: not a user id');

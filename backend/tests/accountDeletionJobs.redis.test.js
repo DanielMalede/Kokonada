@@ -121,7 +121,7 @@ describeRealRedis('DELETE /api/auth/account and the job queue', (url) => {
     expect(seen).toEqual([0]);
   });
 
-  it('with the job queue unreachable, the account is still deleted and one fixed line is logged', async () => {
+  it('with the job queue unreachable, the account is still deleted and each Redis step logs one fixed line', async () => {
     const a = await listener('a');
     await seedLearning(a);
     process.env.REDIS_URL = 'redis://127.0.0.1:1';
@@ -138,7 +138,13 @@ describeRealRedis('DELETE /api/auth/account and the job queue', (url) => {
     expect(reply.json).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/permanently deleted/i) }));
     expect(await User.exists({ _id: a._id })).toBeNull();
     expect(await RewardEvent.countDocuments({ userId: a._id })).toBe(0);
-    expect(logged).toEqual(['[account-deletion] learning-jobs purge failed (Error)']);
+    // Redis configured but unreachable: every Redis step of the cascade reports itself, by a fixed line, and the
+    // Mongo deletes still run. Track 3 (#379) adds two such steps: the erasing tombstone (RA-4) and the live set end.
+    expect(logged).toEqual([
+      '[account-deletion] erasing mark failed (Error)',
+      '[account-deletion] learning-jobs purge failed (Error)',
+      '[account-deletion] live set end failed (Error)',
+    ]);
     expect(await jobsOf(a)).toHaveLength(1); // the job could not be reached: it runs, then the queue deletes it
   });
 });
