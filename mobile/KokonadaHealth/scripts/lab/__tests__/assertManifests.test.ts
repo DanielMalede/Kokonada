@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { checkLabManifest, checkUploadManifest, findMergedManifests, manifestFacts, parseXml } from '../assertManifests.mjs';
+import { checkBackgroundRuntime, checkLabManifest, checkUploadManifest, findMergedManifests, manifestFacts, parseXml } from '../assertManifests.mjs';
 
 // The merged-manifest half of the Design Lab exclusion (MB-084). The merged manifest is what an
 // APK or an AAB of a variant actually declares, after every library manifest is folded in, so it
@@ -37,6 +37,8 @@ const RELEASE = `<?xml version="1.0" encoding="utf-8"?>
                 <data android:scheme="kokonadahealth" android:host="spotify-callback" />
             </intent-filter>
         </activity>
+        <service android:name="com.kokonadahealth.background.SetService" android:exported="false" android:foregroundServiceType="connectedDevice" />
+        <receiver android:name="com.kokonadahealth.background.OfferActionReceiver" android:exported="false" />
     </application>
 </manifest>`;
 
@@ -68,7 +70,10 @@ describe('parseXml / manifestFacts', () => {
   it('reads the package, activities, launchers, permissions, schemes and cleartext flag', () => {
     const facts = manifestFacts(RELEASE);
     expect(facts.package).toBe('com.kokonadahealth');
-    expect(facts.components.map((c: { name: string }) => c.name)).toEqual(['com.kokonadahealth.MainActivity', 'com.spotify.sdk.android.auth.LoginActivity']);
+    expect(facts.components.map((c: { name: string }) => c.name)).toEqual([
+      'com.kokonadahealth.MainActivity', 'com.spotify.sdk.android.auth.LoginActivity',
+      'com.kokonadahealth.background.SetService', 'com.kokonadahealth.background.OfferActionReceiver',
+    ]);
     expect(facts.launchers).toEqual(['com.kokonadahealth.MainActivity']);
     expect(facts.permissions).toEqual(['android.permission.INTERNET', 'android.permission.health.READ_HEART_RATE']);
     expect(facts.schemes.sort()).toEqual(['kokonada', 'kokonadahealth']);
@@ -178,5 +183,67 @@ describe('findMergedManifests and the CLI', () => {
     const r = cli();
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/release/);
+  });
+});
+
+// N-06 / R-27 (ADR-0022): every uploadable variant carries the set's foreground service, of type
+// connectedDevice, and the notification-action receiver, both unreachable from other apps; the receiver has
+// no intent filter, so only the app's own explicit, immutable PendingIntents reach it.
+describe('the background runtime in an uploadable manifest (N-06, R-27)', () => {
+  const T5 = fs.readFileSync(path.join(__dirname, '../__fixtures__/merged-release-manifest-t5.xml'), 'utf8');
+  const SERVICE = '<service android:name="com.kokonadahealth.background.SetService" android:exported="false" android:foregroundServiceType="connectedDevice" />';
+  const RECEIVER = '<receiver android:name="com.kokonadahealth.background.OfferActionReceiver" android:exported="false" />';
+  const swap = (find: string, replace: string) => {
+    if (!RELEASE.includes(find)) throw new Error(`fixture anchor missing: ${find}`);
+    return RELEASE.replace(find, replace);
+  };
+
+  it('the real merged release manifest of track 5 passes, and so does the synthetic one', () => {
+    expect(checkBackgroundRuntime(T5)).toEqual([]);
+    expect(checkBackgroundRuntime(RELEASE)).toEqual([]);
+  });
+
+  it.each([
+    ['no service', swap(SERVICE, ''), /SetService is not declared/],
+    ['an exported service', swap(SERVICE, SERVICE.replace('exported="false"', 'exported="true"')), /SetService must be exported="false"/],
+    ['a service with no exported attribute', swap(SERVICE, SERVICE.replace(' android:exported="false"', '')), /SetService must be exported="false"/],
+    ['another service type', swap(SERVICE, SERVICE.replace('connectedDevice', 'dataSync')), /SetService must have foregroundServiceType="connectedDevice"/],
+    ['no receiver', swap(RECEIVER, ''), /OfferActionReceiver is not declared/],
+    ['an exported receiver', swap(RECEIVER, RECEIVER.replace('exported="false"', 'exported="true"')), /OfferActionReceiver must be exported="false"/],
+    ['a receiver with an intent filter', swap(RECEIVER, '<receiver android:name="com.kokonadahealth.background.OfferActionReceiver" android:exported="false"><intent-filter><action android:name="com.kokonadahealth.action.OFFER_ACCEPT" /></intent-filter></receiver>'), /OfferActionReceiver has an intent filter/],
+  ])('fails with %s', (_label, xml, why) => {
+    const problems = checkBackgroundRuntime(xml);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(why);
+  });
+
+  it('the track 5 merged manifest declares the permissions the service needs, and no READ_SLEEP', () => {
+    const perms = manifestFacts(T5).permissions;
+    expect(perms).toEqual(expect.arrayContaining([
+      'android.permission.POST_NOTIFICATIONS', 'android.permission.FOREGROUND_SERVICE',
+      'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
+    ]));
+    expect(perms).not.toContain('android.permission.health.READ_SLEEP');
+  });
+
+  it('the lab refuses the background permissions (they are not on its allow-list)', () => {
+    const lab = plantInLab(APP_OPEN, `<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />${APP_OPEN}`);
+    expect(checkLabManifest(lab).join('\n')).toMatch(/FOREGROUND_SERVICE_CONNECTED_DEVICE/);
+  });
+
+  it('the CLI exits 1 when a release manifest lacks the service', () => {
+    const build = fs.mkdtempSync(path.join(os.tmpdir(), 'bg-runtime-'));
+    try {
+      for (const [variant, xml] of [['release', swap(SERVICE, '')], ['lab', LAB]] as const) {
+        const dir = path.join(build, 'intermediates', 'merged_manifest', variant, 'x');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'AndroidManifest.xml'), xml);
+      }
+      const r = spawnSync(process.execPath, [path.resolve(__dirname, '../assertManifests.mjs'), '--build-dir', build], { encoding: 'utf8' });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/SetService is not declared/);
+    } finally {
+      fs.rmSync(build, { recursive: true, force: true });
+    }
   });
 });

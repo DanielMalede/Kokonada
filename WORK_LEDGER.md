@@ -130,13 +130,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-08
 
 ### M08
-- task: `own:be053-spotify-revocation-v2` (own)
-- title: BE-053 (CMP-139): erase Spotify data after a refusal on Spotify's side (marker, day-3 re-check, breaker bounded at day 4, daily spotify-token-health job), settle before relink (BE-064 server half), erasedAfterRefusal status field, privacy declarations. Replaces #364.
-- branch: `fix/be053-spotify-revocation-v2`
-- paths: `backend/app/services/spotify.js`, `backend/app/models/User.js`, `backend/app/services/privacy/spotifyErasure.js`, `backend/app/services/privacy/spotifyRevocation.js`, `backend/app/controllers/integrationsController.js`, `backend/app/queues/definitions.js`, `backend/app/workers/index.js`, `backend/app/workers/spotifyTokenHealth.worker.js`, `backend/app/index.js`, `backend/.env.example`, `docs/PRIVACY_DECLARATIONS.md`, `backend/tests/spotifyRevocation*.test.js`, `backend/tests/spotifyTokenHealth.worker.test.js`, `backend/tests/spotifyReconnectSettle.integration.test.js`, `backend/tests/spotifyRefreshNoPurge.integration.test.js`, `backend/tests/spotifyService.test.js`, `backend/tests/queues.test.js`, `backend/tests/spotifyRefreshAfterDisconnect.integration.test.js`, `backend/tests/spotifyStatus*.test.js`, `backend/tests/integrationsController.test.js`, `backend/tests/youtubeDeclarations.test.js`, `TASKS.md`
+- task: `own:bp-t5-android-native` (own)
+- title: Build plan track 5: Android native (Kotlin) (docs/contracts on #375)
+- branch: `feat/bp-t5-android-native`
+- paths: `mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml`, `mobile/KokonadaHealth/android/app/build.gradle`, `mobile/KokonadaHealth/android/app/proguard-rules.pro`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/background/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/outbox/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/security/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/strap/**`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainActivity.kt`, `mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/MainApplication.kt`, `mobile/KokonadaHealth/android/app/src/main/res/xml/**`, `mobile/KokonadaHealth/android/app/src/main/res/drawable/ic_notification*.xml`, `mobile/KokonadaHealth/src/native/**`, `mobile/KokonadaHealth/src/health/**`, `mobile/src/health/**`, `mobile/native-snippets/**`, `mobile/KokonadaHealth/scripts/lab/assertManifests.mjs`, `mobile/KokonadaHealth/android/app/src/test/**`, `docs/build-plan/progress/bp-t5-android-native.md`, `TASKS.md`, `mobile/KokonadaHealth/scripts/lab/uploadPermissions.mjs`, `mobile/KokonadaHealth/scripts/lab/__tests__/uploadPermissions.test.ts`, `mobile/KokonadaHealth/scripts/lab/__tests__/assertManifests.test.ts`, `mobile/KokonadaHealth/scripts/lab/__fixtures__/merged-release-manifest-t5.xml`, `mobile/KokonadaHealth/src/testing/__tests__/permissions.test.ts`, `mobile/KokonadaHealth/android/app/src/lab/AndroidManifest.xml`, `mobile/KokonadaHealth/src/health/__tests__/**`, `mobile/KokonadaHealth/src/__tests__/shadow.liveHrSendsOnlyWhenLive.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeLifecycle.test.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.nativeLifecycleWiring.test.ts`
 - resources: none
-- state: in-review · PR #365
-- started: 2026-12-09
+- state: claimed
+- started: 2026-12-17
 
 ### M09
 - task: `own:v2-boot-contract` (own)
@@ -166,13 +166,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-29
 
 ### M12
-- task: `own:v2-f10-b2` (own)
-- title: Design v2 F10 for B2: CoverArt, AttributionSlot, LinkBack, TrackMeta, TrackRow, Transport, ProgressTrack, SourceTag, NowPlayingStrip, MedicalDisclaimer, NumberText, EmptyState, Toggle, RadioGroup, ListRow, and C-P2-5's ctaState pin (PR-F10-B2)
-- branch: `feat/v2-f10-b2`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/CoverArt/**`, `mobile/KokonadaHealth/src/design/v2/components/AttributionSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/LinkBack/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackMeta/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackRow/**`, `mobile/KokonadaHealth/src/design/v2/components/Transport/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressTrack/**`, `mobile/KokonadaHealth/src/design/v2/components/SourceTag/**`, `mobile/KokonadaHealth/src/design/v2/components/NowPlayingStrip/**`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/v2/components/NumberText/**`, `mobile/KokonadaHealth/src/design/v2/components/EmptyState/**`, `mobile/KokonadaHealth/src/design/v2/components/Toggle/**`, `mobile/KokonadaHealth/src/design/v2/components/RadioGroup/**`, `mobile/KokonadaHealth/src/design/v2/components/ListRow/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/assets/brand/spotify/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`
+- task: `own:build-plan-seams` (own)
+- title: Build plan seams SM-1 to SM-8: shared interfaces for the parallel tracks (flags off, stubs)
+- branch: `feat/build-plan-seams`
+- paths: `backend/app/routes/mounts.d/**`, `backend/app/index.js`, `backend/app/sockets/handlers.d/**`, `backend/app/sockets/index.js`, `backend/app/services/set/setBus.js`, `backend/app/services/auth/typedTokens.js`, `backend/app/middleware/requireToken.js`, `backend/app/config/features.js`, `backend/app/contracts/wire.js`, `backend/app/services/account/ageBand.js`, `backend/.env.example`, `backend/tests/seams.*.test.js`, `mobile/KokonadaHealth/src/native/**`, `mobile/KokonadaHealth/src/net/wire.ts`, `mobile/KokonadaHealth/src/auth/wire.ts`, `mobile/KokonadaHealth/src/__tests__/seams.*.test.ts`, `TASKS.md`, `backend/app/middleware/auth.js`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-17
 
 ## Bedrack
 
