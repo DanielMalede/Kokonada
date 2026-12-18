@@ -36,3 +36,16 @@ describe('RA-8: a store failure never rejects a promise the facade ignores', () 
     expect(methods.filter((m) => !/\btry\s*\{|runCatching\s*\{/.test(m[2])).map((m) => m[1])).toEqual([]);
   });
 });
+
+describe('RA-22: a removed device lock is never discarded', () => {
+  it('every watch.observe(...) in AppLockModule has its answer used (an if or an assignment)', () => {
+    const lines = strip(read('security/AppLockModule.kt')).split('\n').filter((l) => /watch\.observe\(/.test(l));
+    expect(lines.length).toBeGreaterThanOrEqual(1);
+    expect(lines.filter((l) => !/(\bif\s*\(|=)[^\n]*watch\.observe\(/.test(l))).toEqual([]);
+  });
+  it('the resume and the pause both observe through the one reporting function', () => {
+    const src = strip(read('security/AppLockModule.kt'));
+    expect(src).toMatch(/override\s+fun\s+onHostResume\s*\(\s*\)\s*\{\s*observeDeviceLock\(\)\s*\}/);
+    expect(src).toMatch(/override\s+fun\s+onHostPause\s*\(\s*\)\s*\{\s*observeDeviceLock\(\)\s*\}/);
+  });
+});

@@ -23,6 +23,10 @@ sealed class QueueRead {
  * read as empty and never overwritten: it is moved aside to `<name>.unreadable-<n>`, intact, and a queue found
  * so is reported once through [onUnreadable] (the app re-queues what it still needs). Writes go to a temp file
  * that atomically replaces the old one.
+ *
+ * RA-17: [onUnreadable] is a live event, and the first reader of an unreadable file is often WorkManager's
+ * cold-start worker, with no React instance to hear it. So every report is also kept (encrypted, under [dir],
+ * so never backed up) until JS takes it with [takeUnreadable]; a report is cleared only by that take.
  */
 class OutboxStore(
   private val dir: File,
@@ -41,6 +45,7 @@ class OutboxStore(
   private fun tFile(acc: String) = File(dir, "t-" + keyOf(acc))
   private val index = File(dir, "accounts")
   private val signedInFile = File(dir, "s")
+  private val reportsFile = File(dir, "unreadable-reports")
 
   private sealed class Raw {
     object Absent : Raw()
@@ -84,10 +89,34 @@ class OutboxStore(
     val read = read(index, "accounts")
     // RA-11: the index failed to decrypt (moved aside by read): no work key maps back to an account any more.
     // Report it with a sentinel, the index belonging to no account, so the app re-queues what it still needs.
-    if (read is Raw.Unreadable) onUnreadable(INDEX_UNREADABLE)
+    if (read is Raw.Unreadable) report(INDEX_UNREADABLE)
     val raw = textOf(read) ?: return emptySet()
     val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptySet()
     return (0 until arr.length()).map { arr.getString(it) }.toSet()
+  }
+
+  /** Keeps the report for JS (RA-17), then tells the live listener. A store that cannot keep it still tells it. */
+  private fun report(accountId: String) {
+    runCatching { write(reportsFile, REPORTS_AAD, JSONArray((pendingReports() + accountId).sorted()).toString()) }
+    onUnreadable(accountId)
+  }
+
+  private fun pendingReports(): Set<String> = when (val r = open(reportsFile, REPORTS_AAD)) {
+    Raw.Absent -> emptySet()
+    // The list itself failed to decrypt: whose queue it named is lost, so every account is to be re-queued.
+    Raw.Unreadable -> setOf(INDEX_UNREADABLE)
+    is Raw.Text -> runCatching { JSONArray(r.text).let { a -> (0 until a.length()).map { a.getString(it) }.toSet() } }
+      .getOrDefault(setOf(INDEX_UNREADABLE))
+  }
+
+  /**
+   * RA-17: the unreadable reports (an account id, or [INDEX_UNREADABLE]) not yet handed to JS, each exactly once:
+   * they are cleared here, by this take, and by nothing else.
+   */
+  fun takeUnreadable(): List<String> = synchronized(lock) {
+    val pending = pendingReports().sorted()
+    if (pending.isNotEmpty()) reportsFile.delete()
+    pending
   }
 
   /** The account whose [keyOf] is [key], among the accounts with a queue (the worker's input carries only the key). */
@@ -100,7 +129,7 @@ class OutboxStore(
   fun queue(accountId: String): QueueRead = synchronized(lock) {
     when (val r = read(qFile(accountId), "q:$accountId")) {
       Raw.Absent -> QueueRead.Items(emptyList())
-      Raw.Unreadable -> { onUnreadable(accountId); QueueRead.Unreadable }
+      Raw.Unreadable -> { report(accountId); QueueRead.Unreadable }
       is Raw.Text -> {
         val arr = runCatching { JSONArray(r.text) }.getOrNull() ?: JSONArray()
         QueueRead.Items((0 until arr.length()).mapNotNull { runCatching { OutboxItem.fromJson(arr.getJSONObject(it)) }.getOrNull() }
@@ -185,5 +214,6 @@ class OutboxStore(
   companion object {
     /** The `accountId` of an outboxUnreadable event for the accounts index itself, which belongs to no account. */
     const val INDEX_UNREADABLE = "*"
+    private const val REPORTS_AAD = "unreadable-reports"
   }
 }

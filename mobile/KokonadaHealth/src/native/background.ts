@@ -47,8 +47,12 @@ export type BackgroundEvents = {
   offerShown: { offerId: string; surface: NativeSurface };
   offerAnswered: { offerId: string; accept: boolean; surface: NativeSurface; result: 'ok' | 'expired' | 'consent' | 'error' };
   offersStopped: { setId: string };
-  /** 'user': a pause or stop; 'system': the strap's link stayed down past the grace; 'not_allowed': refused or too late. */
-  serviceStopped: { reason: 'user' | 'system' | 'not_allowed' };
+  /**
+   * 'user': a pause or stop; 'system': the strap's link stayed down past the grace; 'not_allowed': refused or too late;
+   * 'strap_never_connected': the service started and the strap did not connect within the start window (RA-18; not in
+   * contract N-01 yet, a TASKS row amends it).
+   */
+  serviceStopped: { reason: 'user' | 'system' | 'not_allowed' | 'strap_never_connected' };
   /** BE-414: the user tapped "match my body now" on the notification (never fired under Kokonada lock). */
   matchBodyRequested: { setId: string };
 };

@@ -73,6 +73,16 @@ class AppLockPolicyTest {
     assertFalse(cold.observe(nowSecure = false)) // reported once
   }
 
+  // RA-22: a removal seen by an observation is reported by THAT observation only; the next one finds the stored
+  // state already updated and says nothing. So whoever observes (the module does on pause as well as on resume)
+  // must act on the answer: the watch never hands the same removal out twice.
+  @Test fun aRemovalSeenOnThePause_isNotSeenAgainOnTheResume() {
+    val m = Memory().also { it.value = true }
+    val watch = DeviceLockWatch({ m.value }, { m.value = it })
+    assertTrue(watch.observe(nowSecure = false)) // the pause saw the lock gone
+    assertFalse(watch.observe(nowSecure = false)) // the resume has nothing left to report
+  }
+
   @Test fun deviceLockStillThere_onAColdStart_isQuiet() {
     val m = Memory().also { it.value = true }
     assertFalse(DeviceLockWatch({ m.value }, { m.value = it }).observe(nowSecure = true))

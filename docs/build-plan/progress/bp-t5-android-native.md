@@ -78,6 +78,22 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
   - RA-15 (for the contract, MB-426): the N-04 caller of `elapsedRealtime()` must treat `delta < 0`, or a stamp taken in
     another boot, as "lock now": the clock restarts at 0 on every boot. `docs/contracts` is not on this branch.
   - RA-16: real-phone ACL broadcasts, MB-425.
+- Resilience audit round 3 (fbb83fe):
+  - RA-17 (S1): an unreadable report is kept (encrypted, in the outbox dir, never backed up) until JS takes it with
+    `OutboxModule.takeUnreadable` (`OutboxStore.takeUnreadable`: each report once, cleared only by the take); a report made
+    with no React instance survives the process. The facade has `takeUnreadable()` (fallback `[]`), on the dead list under
+    MB-428 (JS calls it on attach and after each event); the lost-answer residual is MB-431.
+  - RA-18 (S2): the start window is `StrapLink.START_GRACE_MS` (60 s) with the reason `strap_never_connected`, apart from the
+    30 s drop grace and `system`; N-01 does not have either yet: MB-429.
+  - RA-19 (S3): a REFRESH or OFFER_POSTED reaching a stopped service stops it by its start id; `finish` reports
+    `serviceStopped` and leaves the foreground only when the service was running.
+  - RA-20 (S3): the dead list holds 298 + 1 (`takeUnreadable`) = 299, ceiling 299, the comment arithmetic corrected.
+  - RA-21 (S3): `shadow.nativeLifecycleWiring.test.ts` pins the service wiring.
+  - RA-22 (S3): the app lock reports a removal seen on the pause too (`observeDeviceLock`).
+  - RA-23 (S3): the timers stop late in deep sleep, never early: MB-430.
+- Verification (2026-12-18, round 3): Kotlin unit tests 144/144 in 19 suites (a mutation that stops `OutboxStore` keeping its reports
+  fails 5); the new `shadow.nativeLifecycleWiring` guard was red on RA-19 (2 cases) and RA-17 before the fixes; the 20 seam
+  pins of QA-116 stay red until the integration branch lists them (RA-5).
 - Verification (2026-12-18): Kotlin unit tests 111/111 in 18 suites (a mutation of each fix fails 9 of them);
   `npx jest src/native seams.native` 46/46; `tsc` 38 (unchanged).
 - Verification (2026-12-17, after the compliance fixes): Kotlin unit tests 94/94 in 16 suites (a mutation of the
@@ -117,7 +133,8 @@ Branch `feat/bp-t5-android-native` · draft PR #381 · slot M08. Contracts: `doc
 - Outbox (security review): the native module gains `setSignedIn(accountId | null)` and `forgetAccount(accountId)`,
   and emits `outboxUnreadable { accountId }`; `list()` without an account is `[]` (the contract had "every
   account"); unique work is `outbox-<hashed key>`, not `outbox-<accountId>`.
-- `serviceStopped` reasons stay the contract's three: a pause is 'user', the strap lost is 'system'.
+- `serviceStopped` reasons are the contract's three (a pause is 'user', the strap lost is 'system') plus 'strap_never_connected'
+  (RA-18: the strap did not connect within the 60 s start window; MB-429 amends N-01).
 - C7 (channel names from the catalog): `NotificationChannels.ensure(names)` accepts them, but the facade has no
   field for them (`NotifTexts` has none), so channels are still named by id; not done here (the coordinator files
   the row).

@@ -103,10 +103,13 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
   @ReactMethod fun addListener(@Suppress("UNUSED_PARAMETER") eventName: String) {}
   @ReactMethod fun removeListeners(@Suppress("UNUSED_PARAMETER") count: Double) {}
 
-  override fun onHostResume() {
+  // RA-22: the watch reports a removal once, to whichever observation sees it; the pause must say so as well.
+  private fun observeDeviceLock() {
     if (watch.observe(deviceSecure())) NativeEvents.emit("deviceLockRemoved", emptyMap())
   }
-  override fun onHostPause() { watch.observe(deviceSecure()) }
+
+  override fun onHostResume() { observeDeviceLock() }
+  override fun onHostPause() { observeDeviceLock() }
   override fun onHostDestroy() {}
 
   override fun invalidate() {

@@ -42,6 +42,7 @@ type Native = {
   list(accountId: string | null): Promise<Array<OutboxItem & { state: OutboxState }>>;
   setSignedIn(accountId: string | null): Promise<void>;
   forgetAccount(accountId: string): Promise<boolean>;
+  takeUnreadable(): Promise<string[]>;
 };
 
 const NAME = 'KokonadaOutbox';
@@ -93,6 +94,20 @@ export async function forgetAccount(accountId: string): Promise<boolean> {
   const m = mod();
   if (!m) return false;
   return (await call(() => m.forgetAccount(accountId), false)) === true;
+}
+
+/**
+ * RA-17: the unreadable reports (an account id, or `*` for every account) made while no React instance could hear
+ * the live `outboxUnreadable` event, as WorkManager's cold-start worker is often the first reader. Each report is
+ * handed over once and then cleared natively. Call it when the app attaches, and after each `outboxUnreadable`
+ * event (which does not clear its report); a report seen both ways is harmless, re-queuing is idempotent. [] when
+ * the module is missing or rejects.
+ */
+export async function takeUnreadable(): Promise<string[]> {
+  const m = mod();
+  if (!m) return [];
+  const r = await call(() => m.takeUnreadable(), [] as string[]);
+  return Array.isArray(r) ? r.filter((x): x is string => typeof x === 'string') : [];
 }
 
 export function addListener<E extends keyof OutboxEvents>(

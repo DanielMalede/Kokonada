@@ -26,6 +26,11 @@ class SetLifetimeTest {
     assertEquals("system", SetLifetime.STRAP_LOST)
   }
 
+  // RA-18: a strap that never connected after the start is told apart from one whose link dropped.
+  @Test fun aStrapThatNeverConnected_hasItsOwnReason() {
+    assertEquals("strap_never_connected", SetLifetime.STRAP_NEVER_CONNECTED)
+  }
+
   // RA-14: the system destroying a running service (a crash, a kill, the background limits) is a stop JS must
   // hear about, or its set keeps believing the feed is held. A service that already stopped says nothing twice.
   @Test fun theSystemDestroyingARunningService_isReportedAsTheSystems() {

@@ -167,6 +167,74 @@ class OutboxCryptoStoreTest {
     assertEquals(OutboxWork.Target.Unresolved, OutboxWork.target(reopened, k))
   }
 
+  // RA-17: the first reader of an unreadable queue is often WorkManager's cold-start worker, with no React
+  // instance to hear an event. The report must outlive that process and reach JS exactly once, when it takes it.
+  private fun otherKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
+
+  @Test fun anUnreadableReport_madeWithNoListener_survivesANewStore_andIsTakenExactlyOnce() {
+    store.add(withdraw("acc-A", "1"))
+    val newKey = otherKey()
+    val noListener = OutboxStore(dir, AesGcm { newKey }) // the default listener drops the event, as NativeEvents does with no React
+    assertEquals(QueueRead.Unreadable, noListener.queue("acc-A"))
+    // the process dies; a new one starts and JS attaches
+    val next = OutboxStore(dir, AesGcm { newKey })
+    assertEquals(listOf("acc-A"), next.takeUnreadable())
+    assertEquals(emptyList<String>(), next.takeUnreadable())
+    assertEquals(emptyList<String>(), OutboxStore(dir, AesGcm { newKey }).takeUnreadable())
+  }
+
+  @Test fun anUnreadableAccountsIndex_isKeptForJsToo_asTheSentinel() {
+    store.add(withdraw("acc-A", "1"))
+    val newKey = otherKey()
+    OutboxStore(dir, AesGcm { newKey }).accountForKey(store.keyOf("acc-A"))
+    assertEquals(listOf(OutboxStore.INDEX_UNREADABLE), OutboxStore(dir, AesGcm { newKey }).takeUnreadable())
+  }
+
+  @Test fun reports_areDeduplicated_andAccumulateUntilTaken_andReportingStillCallsTheListener() {
+    store.add(withdraw("acc-A", "1"))
+    store.add(withdraw("acc-B", "2"))
+    val newKey = otherKey()
+    val heard = mutableListOf<String>()
+    val swapped = OutboxStore(dir, AesGcm { newKey }) { heard += it }
+    swapped.queue("acc-B")
+    swapped.queue("acc-A")
+    assertEquals(listOf("acc-B", "acc-A"), heard)
+    assertEquals(listOf("acc-A", "acc-B"), OutboxStore(dir, AesGcm { newKey }).takeUnreadable())
+  }
+
+  @Test fun reports_madeAfterATake_arriveWithTheNextTake() {
+    store.add(withdraw("acc-A", "1"))
+    store.add(withdraw("acc-B", "2"))
+    val newKey = otherKey()
+    val swapped = OutboxStore(dir, AesGcm { newKey })
+    swapped.queue("acc-A")
+    assertEquals(listOf("acc-A"), swapped.takeUnreadable())
+    swapped.queue("acc-B")
+    assertEquals(listOf("acc-B"), swapped.takeUnreadable())
+  }
+
+  @Test fun theReportFile_holdsNoPlainAccountId_andIsNotNamedByIt() {
+    store.add(withdraw("acc-SECRET-ID", "1"))
+    val swapped = OutboxStore(dir, AesGcm { otherKey() })
+    swapped.queue("acc-SECRET-ID")
+    val files = dir.listFiles()!!.filter { it.isFile }
+    assertTrue(files.none { it.name.contains("SECRET") })
+    assertTrue(files.none { String(it.readBytes(), Charsets.ISO_8859_1).contains("acc-SECRET-ID") })
+  }
+
+  @Test fun aReportFileThatCannotBeRead_isNotLost_itBecomesTheSentinel() {
+    store.add(withdraw("acc-A", "1"))
+    val k1 = otherKey()
+    OutboxStore(dir, AesGcm { k1 }).queue("acc-A") // reported under k1
+    val k2 = otherKey()
+    assertEquals(listOf(OutboxStore.INDEX_UNREADABLE), OutboxStore(dir, AesGcm { k2 }).takeUnreadable())
+  }
+
+  @Test fun nothingUnreadable_nothingToTake() {
+    store.add(withdraw("acc-A", "1"))
+    assertEquals(emptyList<String>(), store.takeUnreadable())
+  }
+
   @Test fun theWorkTarget_isTheAccount_orNothing_orUnresolvedWhenAQueueFileExists() {
     store.add(withdraw("acc-A", "1"))
     val k = store.keyOf("acc-A")
