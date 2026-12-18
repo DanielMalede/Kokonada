@@ -13,7 +13,7 @@ import { PILL, RING_DP } from './metrics';
 const T = PEBBLE.components.toggle;
 const [ANNOUNCE_ON, ANNOUNCE_OFF] = T.stateAnnounced;
 
-/** The thumb's physical left edge (from the track's outer left edge) at rest on its start side: the left in English, the right in Hebrew. */
+/** The thumb's physical left edge (from the track's outer left edge) at rest on its start side: the left in English, the right in Hebrew. (The component places it with `start`, which React Native resolves by the device's direction; this is where that lands.) */
 export function thumbBase(direction: Direction): number {
   return direction === 'rtl' ? T.widthDp - T.insetDp - T.thumbDp : T.insetDp;
 }
@@ -73,7 +73,7 @@ export function Toggle({ value, onChange, label, description, testID = 'toggle' 
       >
         <Animated.View
           testID={`${testID}.thumb`}
-          style={[styles.thumb, { left: thumbBase(direction) - RING_DP, backgroundColor: rgbaString(value ? tk.thumbOn : tk.thumbOff), transform: [{ translateX: x }] }]}
+          style={[styles.thumb, { start: T.insetDp - RING_DP, backgroundColor: rgbaString(value ? tk.thumbOn : tk.thumbOff), transform: [{ translateX: x }] }]}
         />
       </View>
     </Pressable48>

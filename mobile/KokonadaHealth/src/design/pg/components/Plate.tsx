@@ -48,6 +48,8 @@ export type PlateProps = {
 export function Plate({ dots, onChange, listAlternative, testID = 'plate' }: PlateProps) {
   if (!listAlternative) throw new Error('the plate needs its list alternative: it is always shown');
   const { t, widthDp, direction } = usePG();
+  // The board is physical: a touch point is measured from the left, and the dots are placed by left and top, which React Native
+  // would mirror under a right-to-left device. Only the wrapper (the list button under it) follows the language.
   const diameter = plateDiameter(widthDp - 2 * PEBBLE.layout.screenPadding.x);
   const r = diameter / 2;
 
@@ -63,7 +65,7 @@ export function Plate({ dots, onChange, listAlternative, testID = 'plate' }: Pla
         accessible
         accessibilityRole="adjustable"
         accessibilityLabel={plateLabel(dots.length)}
-        style={[styles.board, { width: diameter, height: diameter, borderRadius: r, borderColor: rgbaString(t.hairline), backgroundColor: rgbaString(t.glass.fallbackFill.gradient.to) }]}
+        style={[styles.board, { direction: 'ltr', width: diameter, height: diameter, borderRadius: r, borderColor: rgbaString(t.hairline), backgroundColor: rgbaString(t.glass.fallbackFill.gradient.to) }]}
       >
         <Pressable testID={`${testID}.press`} onPress={onPress} accessible={false} style={StyleSheet.absoluteFill} />
         {dots.map((d, i) => (

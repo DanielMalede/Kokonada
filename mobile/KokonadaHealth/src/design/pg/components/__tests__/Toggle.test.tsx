@@ -15,12 +15,16 @@ const track = (root: ReturnType<typeof mount>['root']) => flat(root.findAll((n) 
 const thumbNode = (root: ReturnType<typeof mount>['root']) => root.findAll((n) => n.props?.testID === 'toggle.thumb' && n.type === Animated.View)[0] ?? root.findAll((n) => n.props?.testID === 'toggle.thumb')[0];
 const thumbStyle = (root: ReturnType<typeof mount>['root']) => flat(thumbNode(root).props.style);
 /** The thumb's final physical left edge: its base left plus the translateX it rests at. */
-const restingLeft = (root: ReturnType<typeof mount>['root']) => {
+const restingLeft = (root: ReturnType<typeof mount>['root'], direction: 'rtl' | 'ltr') => {
   const s = thumbStyle(root);
   const tx = (s.transform as Array<{ translateX: Animated.Value | number }>)[0].translateX;
   const x = typeof tx === 'number' ? tx : (tx as unknown as { __getValue(): number }).__getValue();
-  // the thumb is absolutely placed inside the track's border, so its outer-edge offset is left plus the ring
-  return (s.left as number) + PEBBLE.components.selectedState.ringWidthDp + x;
+  const ring = PEBBLE.components.selectedState.ringWidthDp;
+  // The thumb is placed from the logical start of the track's inner edge (`start`), so on a right-to-left device the start is
+  // the right edge (React Native resolves it; the jest renderer has no layout, so this resolves it by the declared direction).
+  const start = s.start as number;
+  const base = direction === 'rtl' ? T.widthDp - ring - start - T.thumbDp : start + ring;
+  return base + x;
 };
 
 describe('T-17 size', () => {
@@ -67,17 +71,38 @@ describe('T-17 right to left: the thumb on the left means on', () => {
     expect(thumbLeft(true, 'rtl')).toBe(T.insetDp);
   });
   it('Hebrew: on is the thumb at the left edge, off is at the right edge', () => {
+    const DIR = 'rtl' as const;
     const on = mount(<Toggle value label="x" onChange={() => undefined} />, { direction: 'rtl' });
     const off = mount(<Toggle value={false} label="x" onChange={() => undefined} />, { direction: 'rtl' });
-    expect(restingLeft(on.root)).toBe(T.insetDp);
-    expect(restingLeft(off.root)).toBe(T.widthDp - T.insetDp - T.thumbDp);
-    expect(restingLeft(on.root)).toBeLessThan(restingLeft(off.root));
+    expect(restingLeft(on.root, DIR)).toBe(T.insetDp);
+    expect(restingLeft(off.root, DIR)).toBe(T.widthDp - T.insetDp - T.thumbDp);
+    expect(restingLeft(on.root, DIR)).toBeLessThan(restingLeft(off.root, DIR));
   });
   it('English: on is the thumb at the right edge', () => {
+    const DIR = 'ltr' as const;
     const on = mount(<Toggle value label="x" onChange={() => undefined} />, { direction: 'ltr' });
     const off = mount(<Toggle value={false} label="x" onChange={() => undefined} />, { direction: 'ltr' });
-    expect(restingLeft(on.root)).toBeGreaterThan(restingLeft(off.root));
-    expect(restingLeft(on.root)).toBe(T.widthDp - T.insetDp - T.thumbDp);
+    expect(restingLeft(on.root, DIR)).toBeGreaterThan(restingLeft(off.root, DIR));
+    expect(restingLeft(on.root, DIR)).toBe(T.widthDp - T.insetDp - T.thumbDp);
+  });
+});
+
+describe('A3 the thumb is placed from the logical start, never from a physical left', () => {
+  it.each(['rtl', 'ltr'] as const)('%s: start is the 3dp inset (less the ring), there is no left, and the travel is 18 toward the logical end', (direction) => {
+    const off = mount(<Toggle value={false} label="x" onChange={() => undefined} />, { direction });
+    const on = mount(<Toggle value label="x" onChange={() => undefined} />, { direction });
+    for (const m of [off, on]) {
+      const s = thumbStyle(m.root);
+      expect(s.start).toBe(T.insetDp - PEBBLE.components.selectedState.ringWidthDp);
+      expect(s.left).toBeUndefined();
+      expect(s.right).toBeUndefined();
+    }
+    const tx = (m: typeof on) => {
+      const v = (thumbStyle(m.root).transform as Array<{ translateX: Animated.Value | number }>)[0].translateX;
+      return typeof v === 'number' ? v : (v as unknown as { __getValue(): number }).__getValue();
+    };
+    expect(tx(off)).toBe(0);
+    expect(tx(on)).toBe(direction === 'rtl' ? -T.travelDp : T.travelDp);
   });
 });
 

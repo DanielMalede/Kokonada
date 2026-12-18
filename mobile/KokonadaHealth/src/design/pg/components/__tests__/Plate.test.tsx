@@ -94,6 +94,28 @@ describe('the plate component', () => {
     const bad = { dots: [], onChange: () => undefined } as unknown as React.ComponentProps<typeof Plate>;
     expect(() => mount(<Plate {...bad} />)).toThrow(/list/i);
   });
+  it('A3 the board is always left to right (a touch point is physical), so the dots are too', () => {
+    for (const direction of ['rtl', 'ltr'] as const) {
+      const { root } = render([{ valence: 0.5, arousal: 0.5 }], jest.fn(), { direction });
+      expect(flat(byTestId(root, 'plate.board').props.style).direction).toBe('ltr');
+    }
+  });
+  it('A3 Hebrew: a tap at the top right puts the dot at the top right', () => {
+    const d = plateDiameter(390 - 2 * PEBBLE.layout.screenPadding.x);
+    const onChange = jest.fn();
+    const m = render([], onChange, { direction: 'rtl' });
+    const press = m.root.findAll((n) => n.props?.testID === 'plate.press' && typeof n.props.onPress === 'function')[0];
+    act(() => press.props.onPress({ nativeEvent: { locationX: d * 0.85, locationY: d * 0.15 } }));
+    const dots = onChange.mock.calls[0][0] as PlateDot[];
+    expect(dots[0].valence).toBeGreaterThan(0);
+    expect(dots[0].arousal).toBeGreaterThan(0);
+    const again = render(dots, jest.fn(), { direction: 'rtl' });
+    const dot = flat(byTestId(again.root, 'plate.dot.0').props.style);
+    // physical left/top inside an LTR board: right of the centre, above the centre
+    expect(Number(dot.left)).toBeGreaterThan(d / 2);
+    expect(Number(dot.top)).toBeLessThan(d / 2);
+    expect(Number(dot.left) + P.dotSizeDp / 2).toBeCloseTo(d * 0.85, 0);
+  });
   it('the board itself is a press target', () => {
     const { root } = render([]);
     expect(root.findAllByType(Pressable).length + root.findAll((n) => n.props?.testID === 'plate.press').length).toBeGreaterThan(0);
