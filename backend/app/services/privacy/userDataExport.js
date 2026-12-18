@@ -30,6 +30,7 @@ const LearningRow       = require('../../models/LearningRow');
 const NextPlan          = require('../../models/NextPlan');
 const User              = require('../../models/User');
 const { logBiometricAccess } = require('../../utils/biometricAudit');
+const { facetKeyOf: learningFacetKeyOf } = require('../../repositories/learningRepo');
 
 // Same collections erasure cascades over. `redact` strips credential secrets from the export
 // (the row is still represented — only the secret field is removed).
@@ -53,7 +54,8 @@ const COLLECTIONS = [
   { model: Moment },
   { model: MomentRow },
   { model: MomentTracks },
-  { model: LearningRow },
+  // The facet is stored as a per-user pseudonym (SEC-379-5); the subject's own export names it again.
+  { model: LearningRow, transform: (obj, userId) => ({ ...obj, facetKey: learningFacetKeyOf(userId, obj.facetKey) }) },
   { model: NextPlan },
 ];
 
@@ -81,13 +83,13 @@ async function exportUserData(userId) {
   logBiometricAccess(String(userId), 'gdpr-export');
 
   const collections = {};
-  for (const { model, redact } of COLLECTIONS) {
+  for (const { model, redact, transform } of COLLECTIONS) {
     // NOT .lean(): the encrypted getters must run so the subject's own health data decrypts.
     const docs = await model.find({ userId });
     collections[model.collection.name] = docs.map((d) => {
       const obj = d.toObject({ getters: true });
       if (redact) for (const key of redact) delete obj[key];
-      return obj;
+      return transform ? transform(obj, userId) : obj;
     });
   }
 

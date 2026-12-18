@@ -23,6 +23,12 @@ const FACET_RE = new RegExp(
 
 const isFacetKey = (k) => typeof k === 'string' && FACET_RE.test(k);
 
+/** Every facet key the grammar allows: the closed set a stored pseudonym is mapped back through (SEC-379-5). */
+const ALL_FACET_KEYS = Object.freeze([
+  ...QUADRANTS.map((q) => `tap.${q}`), ...VOCAB.contextKey.map((c) => `ctx.${c}`), ...TIMES.map((t) => `time.${t}`),
+  ...VOCAB.styleKey.map((s) => `style.${s}`), ...AFTER.map((a) => `after.${a}`),
+].flatMap((cond) => TARGETS.map((t) => `${cond}.${t}`)).filter(isFacetKey));
+
 const NEUTRAL_R = 0.2;
 
 function tapQuadrant(taps) {
@@ -60,4 +66,4 @@ function copyKeyOf(facetKey, value) {
   return `learned.${facetKey}.${word}`;
 }
 
-module.exports = { FACET_RE, isFacetKey, tapQuadrant, timeBucket, condsOf, copyKeyOf, QUADRANTS, TIMES, TARGETS };
+module.exports = { FACET_RE, isFacetKey, ALL_FACET_KEYS, tapQuadrant, timeBucket, condsOf, copyKeyOf, QUADRANTS, TIMES, TARGETS };

@@ -19,6 +19,7 @@ const live = require('../app/services/set/liveStore');
 const P = require('../app/services/set/params');
 const Moment = require('../app/models/Moment');
 const LearningRow = require('../app/models/LearningRow');
+const learningRepo = require('../app/repositories/learningRepo');
 
 jest.setTimeout(120000);
 
@@ -60,11 +61,13 @@ test('H-10 forgets one facet in every moment; H-11 resets all and keeps the mome
   const other = await makeUser();
   await steeredSet(other.userId);
   const total = await LearningRow.countDocuments({ userId });
-  const n = await LearningRow.countDocuments({ userId, facetKey: 'ctx.walking.energy' });
+  const facetRows = async (u) => (await learningRepo.rowsOf(u)).filter((x) => x.facetKey === 'ctx.walking.energy').length;
+  const n = await facetRows(userId);
+  expect(n).toBeGreaterThan(0);
   const r = await request(app).delete('/api/learned/facets/ctx.walking.energy').set('Authorization', auth);
   expect(r.status).toBe(204);
   expect(await LearningRow.countDocuments({ userId })).toBe(total - n);
-  expect(await LearningRow.countDocuments({ userId: other.userId, facetKey: 'ctx.walking.energy' })).toBe(1);
+  expect(await facetRows(other.userId)).toBe(1);
   expect((await request(app).delete('/api/learned/facets/heart.rate').set('Authorization', auth)).status).toBe(400);
 
   const reset = await request(app).post('/api/learned/reset').set('Authorization', auth).set('Idempotency-Key', crypto.randomUUID()).send({});

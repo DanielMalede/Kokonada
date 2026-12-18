@@ -22,6 +22,7 @@ const Moment = require('../app/models/Moment');
 const MomentRow = require('../app/models/MomentRow');
 const MomentTracks = require('../app/models/MomentTracks');
 const LearningRow = require('../app/models/LearningRow');
+const learningRepo = require('../app/repositories/learningRepo');
 
 jest.setTimeout(120000);
 
@@ -118,15 +119,18 @@ describe('H-07 PUT /api/moments/:id/answers', () => {
     const a = await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).set('Idempotency-Key', key).send(body);
     expect(a.status).toBe(200);
     expect(a.body).toEqual({ momentId: id, answers: { fit: 'partial', reasons: ['too_soft', 'not_style'], howNow: { x: 0.3, y: 0.3 }, mode: 'asked' } });
-    const rows = await LearningRow.find({ userId, momentId: id, kind: 'answer' }).lean();
+    const rows = await learningRepo.rowsOf(userId, { momentId: id, kind: 'answer' }); // facets named (SEC-379-5)
     expect(rows.length).toBeGreaterThan(0);
+    expect(rows).toHaveLength(await LearningRow.countDocuments({ userId, momentId: id, kind: 'answer' }));
     expect(rows.every((r) => /\.(fit|energy)$/.test(r.facetKey) && !/not_style/.test(r.facetKey))).toBe(true);
     const again = await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).set('Idempotency-Key', key).send(body);
     expect(again.body).toEqual(a.body);
     expect(await LearningRow.countDocuments({ userId, momentId: id, kind: 'answer' })).toBe(rows.length);
     // a changed answer replaces the answer rows, it does not add to them
     await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).set('Idempotency-Key', crypto.randomUUID()).send({ fit: 'yes', reasons: [], howNow: null, mode: 'volunteered' });
-    const after = await LearningRow.find({ userId, momentId: id, kind: 'answer' }).lean();
+    const after = await learningRepo.rowsOf(userId, { momentId: id, kind: 'answer' });
+    expect(after.length).toBeGreaterThan(0);
+    expect(after).toHaveLength(await LearningRow.countDocuments({ userId, momentId: id, kind: 'answer' }));
     expect(after.every((r) => r.facetKey.endsWith('.fit') && r.value === 1 && r.asked === false)).toBe(true);
     expect((await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).send({ ...body, fit: 'meh' })).status).toBe(400);
   });

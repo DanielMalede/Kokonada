@@ -13,6 +13,7 @@ const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 
 const LearningRow = require('../app/models/LearningRow');
+const learningRepo = require('../app/repositories/learningRepo');
 const Moment = require('../app/models/Moment');
 const ledger = require('../app/services/learning/ledger');
 const { fold } = require('../app/services/learning/fold');
@@ -56,11 +57,48 @@ async function makeMoment(userId, over = {}) {
 const steer = (d, n = 1) => Array.from({ length: n }, () => ({ src: 'user', kind: 'steer', d }));
 
 describe('learning ledger (ADR-0019)', () => {
+  // SEC-379-5: the facet key says which mood quadrant, context and hour a user's music moved with. At rest it is a
+  // keyed pseudonym, per user, so a raw read of the collection names no condition; the ledger still groups by it.
+  test('a raw read of the collection holds no facet key in clear; two users\' same facet are stored apart', async () => {
+    const a = oid();
+    const b = oid();
+    await ledger.writeSetEnd({ moment: await makeMoment(a), rows: steer(-1, 2) });
+    await ledger.writeAnswer({ moment: await makeMoment(a), answers: { fit: 'no', reasons: ['too_soft'], mode: 'asked' } });
+    await ledger.writeSetEnd({ moment: await makeMoment(b), rows: [] });
+    const raw = await LearningRow.collection.find({}).toArray();
+    expect(raw.length).toBeGreaterThan(0);
+    const text = JSON.stringify(raw);
+    expect(text).not.toMatch(/tap\.|ctx\.|time\.|style\.|after\.|\.energy|\.fit|walking|jazz|pos_high/);
+    const tagsOf = (u) => new Set(raw.filter((r) => String(r.userId) === String(u)).map((r) => r.facetKey));
+    for (const t of tagsOf(a)) expect(tagsOf(b).has(t)).toBe(false);
+    // The ledger still reads it: the folded facets come back by name.
+    const bias = await ledger.energyBias({ userId: a, conds: ['ctx.walking'], now: T0 });
+    expect(bias).toBeLessThan(0);
+  });
+
+  test('the subject\'s own export names each facet, never the stored tag (SEC-379-5)', async () => {
+    const { exportUserData } = require('../app/services/privacy/userDataExport');
+    const userId = oid();
+    await ledger.writeSetEnd({ moment: await makeMoment(userId), rows: [] });
+    const errors = jest.spyOn(console, 'log').mockImplementation(() => {});
+    let out;
+    try {
+      out = await exportUserData(userId);
+    } finally {
+      errors.mockRestore();
+    }
+    const exported = out.collections.learningrows;
+    expect(exported.length).toBe(await LearningRow.countDocuments({ userId }));
+    expect(exported.map((r) => r.facetKey)).toEqual(expect.arrayContaining(['ctx.walking.energy', 'style.jazz.energy']));
+    expect(exported.every((r) => facets.isFacetKey(r.facetKey))).toBe(true);
+  });
+
   test('a set end writes plan rows and steer rows for each condition the moment had', async () => {
     const userId = oid();
     const m = await makeMoment(userId);
     await ledger.writeSetEnd({ moment: m, rows: steer(-1, 2) });
-    const rows = await LearningRow.find({ userId }).lean();
+    const rows = await learningRepo.rowsOf(userId); // facets named again (stored as pseudonyms, SEC-379-5)
+    expect(rows).toHaveLength(await LearningRow.countDocuments({ userId }));
     const keys = rows.map((r) => `${r.kind}:${r.facetKey}`).sort();
     const conds = facets.condsOf({ taps: m.tapsList(), contextKey: 'walking', styles: ['jazz'], createdAt: T0 });
     expect(conds).toEqual(expect.arrayContaining(['tap.pos_high', 'ctx.walking', 'style.jazz']));
@@ -104,10 +142,11 @@ describe('learning ledger (ADR-0019)', () => {
     await ledger.writeSetEnd({ moment: b, rows: [] });
     const total = await LearningRow.countDocuments({ userId });
     const target = 'ctx.walking.energy';
-    const n = await LearningRow.countDocuments({ userId, facetKey: target });
+    const facetRows = async () => (await learningRepo.rowsOf(userId)).filter((r) => r.facetKey === target).length;
+    const n = await facetRows();
     expect(n).toBe(2);
     await ledger.forgetFacet({ userId, facetKey: target });
-    expect(await LearningRow.countDocuments({ userId, facetKey: target })).toBe(0);
+    expect(await facetRows()).toBe(0);
     expect(await LearningRow.countDocuments({ userId })).toBe(total - n);
   });
 
@@ -139,8 +178,9 @@ describe('learning ledger (ADR-0019)', () => {
       moment: m,
       answers: { fit: 'partial', reasons: ['not_style', 'too_lively'], howNow: { x: 0.9, y: 0.9 }, mode: 'asked' },
     });
-    const rows = await LearningRow.find({ userId }).lean();
+    const rows = await learningRepo.rowsOf(userId);
     expect(rows.length).toBeGreaterThan(0);
+    expect(rows).toHaveLength(await LearningRow.countDocuments({ userId }));
     expect(rows.every((r) => r.kind === 'answer')).toBe(true);
     const keys = rows.map((r) => r.facetKey);
     expect(keys.some((k) => /not_style|style\.\w+\.fit$/.test(k) && k.includes('not_style'))).toBe(false);
@@ -161,25 +201,31 @@ describe('learning ledger (ADR-0019)', () => {
         { kind: 'skip' },
       ],
     });
-    const m2rows = await LearningRow.find({ userId, momentId: m2._id }).lean();
+    const m2rows = await learningRepo.rowsOf(userId, { momentId: m2._id });
     expect(m2rows.every((r) => r.kind === 'plan')).toBe(true);
     expect(await LearningRow.countDocuments({ userId })).toBe(before + m2rows.length);
   });
 
   test('the schema refuses every never-learned facet and kind', async () => {
     const base = { userId: oid(), momentId: oid(), value: 0.5, weight: 1, createdAt: T0, expiresAt: T0 };
+    // The grammar is enforced at the ledger's only door, before a facet is pseudonymized (SEC-379-5).
     for (const facetKey of [
       'hr.high.energy', 'body.brisk.energy', 'offer.softer.energy', 'skip.energy', 'tap.pos_low.not_style',
       'after.not_style.energy', 'howNow.energy', 'track.abc.energy', 'artist.x.energy', 'ctx.winding down.energy',
       'style.jazz.heart', 'ctx.walking',
     ]) {
+      await expect(learningRepo.insertRows([{ ...base, facetKey, kind: 'plan' }])).rejects.toThrow();
+    }
+    // The model refuses any facet key in clear, valid or not: only a pseudonym is ever stored.
+    for (const facetKey of ['ctx.walking.energy', 'tap.neg_low.energy', 'hr.high.energy']) {
       await expect(LearningRow.create({ ...base, facetKey, kind: 'plan' })).rejects.toThrow();
     }
     for (const kind of ['offer', 'skip', 'hr', 'howNow', 'not_style']) {
-      await expect(LearningRow.create({ ...base, facetKey: 'ctx.walking.energy', kind })).rejects.toThrow();
+      await expect(learningRepo.insertRows([{ ...base, facetKey: 'ctx.walking.energy', kind }])).rejects.toThrow();
     }
-    await expect(LearningRow.create({ ...base, facetKey: 'ctx.walking.energy', kind: 'plan', value: 2 })).rejects.toThrow();
-    await expect(LearningRow.create({ ...base, facetKey: 'ctx.walking.energy', kind: 'plan', weight: 0 })).rejects.toThrow();
+    await expect(learningRepo.insertRows([{ ...base, facetKey: 'ctx.walking.energy', kind: 'plan', value: 2 }])).rejects.toThrow();
+    await expect(learningRepo.insertRows([{ ...base, facetKey: 'ctx.walking.energy', kind: 'plan', weight: 0 }])).rejects.toThrow();
+    expect(await LearningRow.countDocuments({ userId: base.userId })).toBe(0);
     const paths = Object.keys(LearningRow.schema.paths).join(' ');
     expect(paths).not.toMatch(/heart|bpm|offer|skip|track|artist|note|howNow/i);
   });
