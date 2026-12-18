@@ -44,10 +44,11 @@ const USER_KEY_NAMESPACES = Object.freeze([
   // Track 3 (D-07, SEC-379-2): the idempotency records of the set events and the set routes (24 h), the pending
   // set between set_start and set_playing (15 min), the playing set (its length + 2 h) and the user's set index
   // (services/set/setEngine.js). Every key starts with its owner's id (services/set/setEngine.js, services/set/idem.js).
-  // `scope: 'account'` (RA-1, #379): these hold no health value and no provider content, and they ARE the playing
-  // set, so only an account erasure (purgeUserKeys, the orphan sweep) removes them; a health-consent withdrawal or a
-  // Spotify disconnect (purgeUserKeysStrict with its own scope) leaves them, and a disconnect ends the set through
-  // the engine instead (services/privacy/spotifyErasure.js).
+  // `scope: 'account'` (RA-1, #379): these ARE the playing set, so only an account erasure (purgeUserKeys, the
+  // orphan sweep) removes them by pattern; a health-consent withdrawal or a Spotify disconnect (purgeUserKeysStrict
+  // with its own scope) leaves them. They hold no health value. A pending set does hold provider content (a Spotify
+  // build's track ids, titles and artists), so a Spotify disconnect ends a Spotify set and drops a Spotify pending set
+  // through the engine instead (services/privacy/spotifyErasure.js, SEC-379-R3-1).
   { name: 'set-idem',       scope: 'account', pattern: (id) => `idem:${id}:*`, scan: 'idem:*', idOf: (key) => key.split(':')[1] },
   { name: 'set-pending',    scope: 'account', pattern: (id) => `set:pending:${id}:*`, scan: 'set:pending:*', idOf: (key) => key.split(':')[2] },
   { name: 'set-live',       scope: 'account', pattern: (id) => `set:live:${id}:*`, scan: 'set:live:*', idOf: (key) => key.split(':')[2] },

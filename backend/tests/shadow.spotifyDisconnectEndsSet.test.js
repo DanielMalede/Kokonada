@@ -27,6 +27,7 @@ const engine = require('../app/services/set/setEngine');
 const setBus = require('../app/services/set/setBus');
 const Moment = require('../app/models/Moment');
 const { purgeSpotifyData } = require('../app/services/privacy/spotifyErasure');
+const MomentTracks = require('../app/models/MomentTracks');
 
 jest.setTimeout(120000);
 let stop;
@@ -64,4 +65,17 @@ test('a Spotify disconnect ends the playing set through the engine and tells the
   // The other user's set plays on.
   expect(mockRedis.client.__value(engine.keyOf.live(other.userId, o.setId))).not.toBeNull();
   expect((await Moment.findById(o.setId)).status).toBe('playing');
+});
+
+// SEC-379-R3-1 (#379 round 2): the pending set of a Spotify build holds Spotify track ids, titles and artists. A
+// disconnect drops it, so a set_playing after the erasure reported complete writes no MomentTracks.
+test('a Spotify disconnect drops the pending Spotify set; a later set_playing writes no tracks', async () => {
+  const { userId } = await makeUser();
+  const s = await engine.start({ userId, payload: { v: 3, reqId: 2, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' }, deps });
+  await engine.recordBuilt(userId, s.setId, [{ id: 'spotify:track:t1', title: 'T', artist: 'A', durMs: 1000 }]);
+  expect(mockRedis.client.__value(engine.keyOf.pending(userId, s.setId))).not.toBeNull();
+  await purgeSpotifyData(userId);
+  expect(mockRedis.client.__value(engine.keyOf.pending(userId, s.setId))).toBeNull();
+  expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(false);
+  expect(await MomentTracks.countDocuments({ userId })).toBe(0);
 });

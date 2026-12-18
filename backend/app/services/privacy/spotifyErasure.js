@@ -51,17 +51,20 @@ function spotifyUnlinkFields(now = new Date()) {
 }
 
 // RA-1 (#379): a set that plays on Spotify cannot go on once Spotify is unlinked. It ends through the set engine's
-// server-end path (S-08 `session_revoked`: the provider session is gone), told to the user's v3 sockets; the Redis
-// purge below never sweeps a set's keys (they are account-only in the registry). Best-effort: ending a set is not an
-// erasure step, so its failure is one fixed line (no id, no message) and the purge carries on.
+// server-end path (S-08 `session_revoked`: the provider session is gone), told to the user's v3 sockets; a set on
+// another provider plays on (RA-18). The pending set of a Spotify build holds Spotify track data, so it is dropped
+// (SEC-379-R3-1). The Redis purge below never sweeps a set's keys (they are account-only in the registry).
+// Best-effort: ending a set is not an erasure step, so its failure is one fixed line (no id, no message) and the
+// purge carries on.
 async function endPlayingSets(userId) {
   try {
     // Lazy: the set engine loads the set's repositories and the ledger only when a set may be playing.
     const setEngine = require('../set/setEngine');
     const { collectingNotifier } = require('../set/notify');
     const n = collectingNotifier(userId);
-    await setEngine.endUserSets({ userId, reason: 'session_revoked', notify: n.notify });
+    await setEngine.endUserSets({ userId, reason: 'session_revoked', notify: n.notify, provider: 'spotify' });
     await n.settle();
+    await setEngine.dropPendingSet({ userId, provider: 'spotify' });
   } catch (err) {
     console.error(`[spotifyErasure] set end failed (${typeof err?.name === 'string' && /^[A-Za-z]+$/.test(err.name) ? err.name : 'Error'})`);
   }
