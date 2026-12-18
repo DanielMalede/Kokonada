@@ -148,6 +148,37 @@ describe('momentRepo for track 4', () => {
     await expect(momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_accepted', d: -1, bodyState: 'quiet', atTrack: 4 })).rejects.toThrow();
   });
 
+  // SEC-379-11: taps and "how now" are bound to their owner. The owner's id decrypts them; no AAD and another
+  // user's id do not, and a ciphertext lifted into another user's moment reads as nothing there.
+  test('Moment taps and answers.howNow decrypt only under the owner\'s id', async () => {
+    const { decrypt } = require('../app/utils/encryption');
+    const a = await makeUser();
+    const b = await makeUser();
+    const m = await setMoment(a.userId);
+    await momentRepo.setAnswers(a.userId, m._id, { fit: 'yes', reasons: [], howNow: { x: 0.25, y: -0.5 }, mode: 'volunteered' });
+    const raw = await Moment.collection.findOne({ _id: m._id });
+    expect(JSON.stringify(raw)).not.toMatch(/0\.25|-0\.5/);
+    for (const blob of [raw.taps, raw.answers.howNow]) {
+      expect(typeof blob).toBe('string');
+      expect(() => decrypt(blob, false, a.userId)).not.toThrow();
+      expect(() => decrypt(blob, false, b.userId)).toThrow();
+      expect(() => decrypt(blob)).toThrow();
+    }
+    expect(JSON.parse(decrypt(raw.answers.howNow, false, a.userId))).toEqual({ x: 0.25, y: -0.5 });
+
+    // A row swap: A's ciphertexts written into B's moment decrypt to nothing there.
+    const mb = await setMoment(b.userId);
+    await Moment.collection.updateOne({ _id: mb._id }, { $set: { taps: raw.taps, 'answers.howNow': raw.answers.howNow } });
+    const errors = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const swapped = await Moment.findById(mb._id);
+      expect(swapped.tapsList()).toEqual([]);
+      expect(swapped.howNowValue()).toBeNull();
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   // SEC-379-10: a setId alone never reaches another user's moment or its tracks.
   test('createSetMoment and saveTracks are scoped to the owner: another user\'s setId yields nothing of theirs and writes nothing', async () => {
     const a = await makeUser();
