@@ -440,11 +440,11 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     async saveExport() {
       const h = get().exportView.handle;
-      return h && svc.device ? svc.device.saveExport(h) : 'unsupported';
+      return h && svc.phone ? svc.phone.saveExport(h) : 'unsupported';
     },
     async shareExport() {
       const h = get().exportView.handle;
-      return h && svc.device ? svc.device.shareExport(h) : 'unsupported';
+      return h && svc.phone ? svc.phone.shareExport(h) : 'unsupported';
     },
 
     requestStepUp(action, back, again) {
@@ -600,7 +600,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async shareMoment(momentId, how, opts) {
-      const d = svc.device;
+      const d = svc.phone;
       if (!d) return 'unsupported';
       const m = get().moments.items.find((x) => x.momentId === momentId);
       const word = opts.word && m?.taps.length ? t(`mood.${moodAnchorOf(m.taps)}` as StrKey, lang()) : null;
@@ -622,7 +622,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       return 'sent';
     },
 
-    async openPhoneSettings() { await svc.device?.openSettings(); },
+    async openPhoneSettings() { await svc.phone?.openSettings(); },
 
     termsDecline() { set({ sheet: null, screen: 'termsno' }); },
     termsAccept() { set({ sheet: null }); },
@@ -631,14 +631,14 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const addr = t('support.address', lang());
       const subject = t(kind === 'abuse' ? 'support.subjectAbuse' : kind === 'rights' ? 'rights.subject' : 'support.subject', lang());
       // The owner's address is not set yet (a bracketed placeholder): it is never handed to a mail app.
-      const sent = !addr.startsWith('[') && svc.device ? await svc.device.openMail(addr, subject, svc.device.supportDetails()) : false;
+      const sent = !addr.startsWith('[') && svc.phone ? await svc.phone.openMail(addr, subject, svc.phone.supportDetails()) : false;
       if (!sent) set({ sheet: { kind: 'nomail' } });
       return sent;
     },
 
     async copySupport(what) {
-      if (!svc.device) return;
-      const ok = await svc.device.copy(what === 'address' ? t('support.address', lang()) : svc.device.supportDetails());
+      if (!svc.phone) return;
+      const ok = await svc.phone.copy(what === 'address' ? t('support.address', lang()) : svc.phone.supportDetails());
       if (ok) toast('nomail.copied');
     },
   };

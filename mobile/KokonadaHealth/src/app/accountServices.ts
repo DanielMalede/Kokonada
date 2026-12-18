@@ -35,10 +35,10 @@ export function phoneDevicePort(): DevicePort {
   };
 }
 
-export function accountServices(): Pick<AppServices, 'account' | 'device' | 'appLock' | 'outbox' | 'emailAccounts'> {
+export function accountServices(): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
   return {
     account: googleAccountPort(),
-    device: phoneDevicePort(),
+    phone: phoneDevicePort(),
     appLock: AppLock,
     outbox: { enqueue: (item) => Outbox.enqueue(item) },
     emailAccounts: EMAIL_ACCOUNTS_ENABLED,
