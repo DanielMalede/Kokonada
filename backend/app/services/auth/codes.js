@@ -55,15 +55,23 @@ function randomCode() {
 }
 
 const windowMs = (purpose) => (purpose === 'step_up' ? DAY_MS : HOUR_MS);
-const wrongLimit = (purpose) => (purpose === 'step_up' ? P.STEPUP_WRONG_PER_DAY : P.CODE_WRONG_PER_HOUR);
+// Wrong guesses per (email, purpose): step-up counts a rolling day; the others count both a rolling hour and,
+// SEC-382-7, a rolling day. → true when the next guess must be refused.
+function overWrongLimits(rows, now, extra = 0) {
+  const sum = (list) => list.reduce((n, r) => n + (r.attempts || 0), 0) + extra;
+  const day = rows.filter((r) => now.getTime() - new Date(r.createdAt).getTime() < DAY_MS);
+  if (rows.length && rows[0].purpose === 'step_up') return sum(day) >= P.STEPUP_WRONG_PER_DAY;
+  const hour = day.filter((r) => now.getTime() - new Date(r.createdAt).getTime() < HOUR_MS);
+  return sum(hour) >= P.CODE_WRONG_PER_HOUR || sum(day) >= P.CODE_WRONG_PER_DAY;
+}
 
 function assertPurpose(purpose) {
   if (!PURPOSES.includes(purpose)) throw new TypeError('unknown code purpose');
 }
 
-async function recent(emailHashValue, purpose, now) {
+async function recent(emailHashValue, purpose, now, spanMs = windowMs(purpose)) {
   return AuthCode.find({
-    emailHash: emailHashValue, purpose, createdAt: { $gt: new Date(now.getTime() - windowMs(purpose)) },
+    emailHash: emailHashValue, purpose, createdAt: { $gt: new Date(now.getTime() - spanMs) },
   }).sort({ createdAt: -1 }).lean();
 }
 
@@ -108,11 +116,10 @@ const fail = (code, extra = {}) => ({ ok: false, code, ...extra });
 async function verify({ emailHash: eh, purpose, action = null, code: raw, now = new Date() }) {
   assertPurpose(purpose);
   const code = normalizeCode(raw);
-  const rows = await recent(eh, purpose, now);
+  const rows = await recent(eh, purpose, now, DAY_MS);
   const latest = rows[0];
   if (!latest) return fail('CODE_EXPIRED');
-  const wrongSoFar = rows.reduce((n, r) => n + (r.attempts || 0), 0);
-  if (wrongSoFar >= wrongLimit(purpose)) return fail('CODE_LOCKED');
+  if (overWrongLimits(rows, now)) return fail('CODE_LOCKED');
   if (latest.cancelledAt || latest.consumedAt) return fail('CODE_STALE');
   if (new Date(latest.expiresAt).getTime() <= now.getTime()) return fail('CODE_EXPIRED');
   if ((latest.attempts || 0) >= P.CODE_TRIES) return fail('CODE_LOCKED');
@@ -136,7 +143,7 @@ async function verify({ emailHash: eh, purpose, action = null, code: raw, now = 
     { new: true },
   ).lean();
   if (!counted) return fail('CODE_LOCKED');
-  if (wrongSoFar + 1 >= wrongLimit(purpose) || counted.attempts >= P.CODE_TRIES) return fail('CODE_LOCKED');
+  if (overWrongLimits(rows, now, 1) || counted.attempts >= P.CODE_TRIES) return fail('CODE_LOCKED');
   return fail('CODE_WRONG', { triesLeft: P.CODE_TRIES - counted.attempts });
 }
 

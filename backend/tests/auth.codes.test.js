@@ -132,6 +132,27 @@ describe('verify', () => {
     expect((await codes.verify({ emailHash: eh(), purpose: 'signup', code: s.code, now: at(124) })).ok).toBe(true);
   });
 
+  // SEC-382-7: the hourly cap alone let 10 guesses through every hour, 240 a day. Signup, reset and email_change
+  // also have a daily cap, like step-up: past it, the (email, purpose) is locked for the rest of the rolling day.
+  it.each(['signup', 'reset', 'email_change'])('SEC-382-7 · %s: wrong guesses spread over separate hours hit the daily cap, then CODE_LOCKED all day', async (purpose) => {
+    const HOUR = 3600;
+    expect(P.CODE_WRONG_PER_DAY).toBe(10);
+    for (let h = 0; h < P.CODE_WRONG_PER_DAY - 1; h += 1) {
+      const c = await codes.issue({ emailHash: eh(), purpose, now: at(h * HOUR) });
+      expect(c.issued).toBe(true);
+      expect((await codes.verify({ emailHash: eh(), purpose, code: otherCode(c.code), now: at(h * HOUR + 1) })).code).toBe('CODE_WRONG');
+    }
+    // The tenth wrong guess of the day, in its own hour (one wrong try that hour): the daily cap locks.
+    const tenth = await codes.issue({ emailHash: eh(), purpose, now: at(9 * HOUR) });
+    expect(await codes.verify({ emailHash: eh(), purpose, code: otherCode(tenth.code), now: at(9 * HOUR + 1) })).toEqual({ ok: false, code: 'CODE_LOCKED' });
+    // The eleventh guess, hours later and with a fresh code, the right one: still locked.
+    const fresh = await codes.issue({ emailHash: eh(), purpose, now: at(15 * HOUR) });
+    expect(await codes.verify({ emailHash: eh(), purpose, code: fresh.code, now: at(15 * HOUR + 1) })).toEqual({ ok: false, code: 'CODE_LOCKED' });
+    // A day after the first guesses have aged out, a fresh code verifies again.
+    const nextDay = await codes.issue({ emailHash: eh(), purpose, now: at(34 * HOUR) });
+    expect((await codes.verify({ emailHash: eh(), purpose, code: nextDay.code, now: at(34 * HOUR + 1) })).ok).toBe(true);
+  });
+
   it('cancelAll cancels every open code of the email: a cancelled code is stale', async () => {
     const { code } = await codes.issue({ emailHash: eh(), purpose: 'signup', now: T0 });
     await codes.cancelAll({ emailHash: eh(), now: at(1) });

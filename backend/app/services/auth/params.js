@@ -22,6 +22,7 @@ module.exports = Object.freeze({
   CODE_TRIES: 5,
   CODE_SENDS_PER_HOUR: 5,
   CODE_WRONG_PER_HOUR: 10,
+  CODE_WRONG_PER_DAY: 10, // SEC-382-7: signup, reset and email_change also cap wrong guesses per rolling day
   CODE_RESEND_COOLDOWN_S: 30,
   STEPUP_SENDS_PER_HOUR: 5,
   STEPUP_SENDS_PER_DAY: 10,
