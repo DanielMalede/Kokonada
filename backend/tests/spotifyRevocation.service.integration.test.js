@@ -24,6 +24,8 @@ jest.mock('../app/config/redis', () => {
     __keys: keys,
     scan: async (_c, _m, pattern) => ['0', [...keys].filter((k) => globToRegex(pattern).test(k))],
     del: async (...args) => args.reduce((n, k) => n + (keys.delete(k) ? 1 : 0), 0),
+    // The keys here hold no values; a disconnect first reads the user's set index (RA-1, #379), and no set plays.
+    get: async () => null,
   };
   return { getRedis: () => fake, __fake: fake };
 });
