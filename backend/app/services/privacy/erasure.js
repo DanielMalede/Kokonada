@@ -65,11 +65,7 @@ async function eraseUserChildData(userId) {
   // account (set_start, set_playing, the plan, a note, a change row, a learning row, an answer), so nothing is
   // written back into a collection after the delete below empties it. Best-effort like the steps below: a store
   // outage must not block the deletion; one fixed line, no id.
-  try {
-    await require('../set/erasing').markErasing(userId);
-  } catch (err) {
-    console.error(`[account-deletion] erasing mark failed (${errorType(err)})`);
-  }
+  let erasingMark = await markErasingLogged(userId);
   // J1 (BE-074): the account's learning jobs waiting in the job queue (`bull:reward-ingest:`) go FIRST,
   // so a waiting job cannot run after the deletes below and write learned preferences back. J2 (T4): so do
   // its state-recompute jobs (`bull:state-vector-recompute:`), which would write its health data again.
@@ -148,6 +144,22 @@ async function eraseUserChildData(userId) {
   // health data it covers stayed. Before the Redis purge, so the cascade still reads as one list.
   await ConsentRecord.deleteMany({ userId });
   await purgeUserKeys(userId);
+  // RA-23 (#379): the tombstone again, so its full TTL stands from here, past the caller's User delete however long
+  // the deletes above took. A failed mark (either time) is reported to the caller and logged (no id).
+  if ((await markErasingLogged(userId)) === 'failed') erasingMark = 'failed';
+  return { erasingMark };
+}
+
+// RA-4, RA-23 (#379): writes the erasing tombstone; 'written' or 'failed' (one fixed line, no id). Best-effort: a
+// store outage must not block the deletion.
+async function markErasingLogged(userId) {
+  try {
+    await require('../set/erasing').markErasing(userId);
+    return 'written';
+  } catch (err) {
+    console.error(`[account-deletion] erasing mark failed (${errorType(err)})`);
+    return 'failed';
+  }
 }
 
 module.exports = { eraseUserChildData };
