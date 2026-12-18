@@ -113,6 +113,41 @@ describe('momentRepo for track 4', () => {
     await expect(momentRepo.mirrorOffers({ userId, momentId: m._id }, { declinedDirs: ['sideways'] })).rejects.toThrow();
   });
 
+  // SEC-379-6: what the body said (bodyState) and which way a row moved the line (d) are encrypted at rest, bound to
+  // the owner; the rows read back hydrated and decrypted.
+  test('a MomentRow stores bodyState and d as ciphertext bound to the owner; rowsOf reads them back', async () => {
+    const { decrypt } = require('../app/utils/encryption');
+    const { userId } = await makeUser();
+    const other = await makeUser();
+    const m = await setMoment(userId);
+    await grant(userId);
+    expect((await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'body_state', bodyState: 'brisk', atTrack: 1 })).ok).toBe(true);
+    expect((await momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_accepted', d: -1, atTrack: 2 })).ok).toBe(true);
+    expect((await momentRepo.appendRow({ userId, momentId: m._id, src: 'user', kind: 'steer', d: 1, atTrack: 3 })).ok).toBe(true);
+
+    const raw = await MomentRow.collection.find({ momentId: m._id }).sort({ atTrack: 1 }).toArray();
+    expect(raw).toHaveLength(3);
+    expect(JSON.stringify(raw)).not.toMatch(/brisk/);
+    for (const r of raw.filter((x) => x.d != null)) {
+      expect(typeof r.d).toBe('string');
+      expect(['-1', '1']).not.toContain(r.d);
+      expect(decrypt(r.d, false, userId)).toMatch(/^-?1$/);
+      expect(() => decrypt(r.d, false, other.userId)).toThrow();
+    }
+    expect(decrypt(raw[0].bodyState, false, userId)).toBe('brisk');
+    expect(() => decrypt(raw[0].bodyState, false, other.userId)).toThrow();
+
+    const rows = await momentRepo.rowsOf(userId, m._id);
+    expect(rows.map((r) => [r.src, r.kind, r.d, r.bodyState, r.atTrack])).toEqual([
+      ['hr', 'body_state', null, 'brisk', 1],
+      ['hr', 'offer_accepted', -1, null, 2],
+      ['user', 'steer', 1, null, 3],
+    ]);
+    await expect(momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'body_state', bodyState: 'elated', atTrack: 4 })).rejects.toThrow();
+    await expect(momentRepo.appendRow({ userId, momentId: m._id, src: 'user', kind: 'steer', d: 2, atTrack: 4 })).rejects.toThrow();
+    await expect(momentRepo.appendRow({ userId, momentId: m._id, src: 'hr', kind: 'offer_accepted', d: -1, bodyState: 'quiet', atTrack: 4 })).rejects.toThrow();
+  });
+
   // SEC-379-10: a setId alone never reaches another user's moment or its tracks.
   test('createSetMoment and saveTracks are scoped to the owner: another user\'s setId yields nothing of theirs and writes nothing', async () => {
     const a = await makeUser();

@@ -161,7 +161,8 @@ describe('steer and boundaries (S-05, S-06)', () => {
     }
     expect(await engine.steer({ userId, payload: { v: 3, setId, dir: 'softer', reqId: 'over', msToTrackEnd: 60000 } }))
       .toEqual({ ok: false, code: 'STEER_LIMIT' });
-    const rows = await MomentRow.find({ userId, momentId: setId }).lean();
+    // Through the repository: d is encrypted at rest (SEC-379-6) and only the hydrated read decrypts it.
+    const rows = await require('../app/repositories/momentRepo').rowsOf(userId, setId);
     expect(rows).toHaveLength(presses);
     expect(rows.every((r) => r.src === 'user' && r.kind === 'steer' && r.d === -1 && r.atTrack === 1)).toBe(true);
   });

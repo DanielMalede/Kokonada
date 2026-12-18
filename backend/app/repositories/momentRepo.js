@@ -58,8 +58,17 @@ async function endMoment(userId, momentId, endedAt = new Date()) {
   return Moment.findOneAndUpdate({ _id: momentId, userId }, { $set: { status: 'ended', endedAt } }, { new: true });
 }
 
-/** The change rows of a moment, oldest first. */
-const rowsOf = (userId, momentId) => MomentRow.find({ userId, momentId }).sort({ at: 1, _id: 1 }).lean();
+/**
+ * The change rows of a moment, oldest first, decrypted. Hydrated, never .lean(): bodyState and d are ciphertext
+ * at rest and only the model's getters decrypt them (SEC-379-6).
+ */
+async function rowsOf(userId, momentId) {
+  const docs = await MomentRow.find({ userId, momentId }).sort({ at: 1, _id: 1 });
+  return docs.map((r) => ({
+    _id: r._id, userId: r.userId, momentId: r.momentId, src: r.src, kind: r.kind,
+    d: r.d ?? null, bodyState: r.bodyState ?? null, at: r.at, atTrack: r.atTrack,
+  }));
+}
 
 /**
  * One row of "מה השתנה בדרך". A src:'hr' row needs a current grant, re-read at write; without one nothing is
