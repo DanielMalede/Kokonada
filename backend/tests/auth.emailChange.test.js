@@ -12,6 +12,7 @@ process.env.AUTH_ARGON_TIME = '1';
 // signs out everywhere and sends a reset code to the restored address. "Not me" also starts a reset.
 // Real: MongoDB in memory, argon2, the auth router, the memory mail transport.
 
+const crypto = require('crypto');
 const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
@@ -36,6 +37,7 @@ const EmailChange = require('../app/models/EmailChange');
 const mail = require('../app/services/mail');
 const tokenService = require('../app/services/auth/tokenService');
 const P = require('../app/services/auth/params');
+const devices = require('../app/services/auth/devices');
 const { createAuthRouter } = require('../app/routes/auth');
 
 jest.setTimeout(180000);
@@ -73,9 +75,20 @@ const NEW = 'new@example.test';
 const PW = 'violet-harbor-trains';
 const lastCode = (purpose, to) => box.sent.filter((m) => m.kind === 'code' && m.vars.purpose === purpose && (!to || m.to === to)).pop()?.vars.code;
 
+// The account's first phone, signed up with its installation: known at once (D-11), so these flows need no step-up
+// (SEC-382-4 makes a session with no phone step up while mail is deliverable; auth.sensitiveRoutes covers that).
+async function installation() {
+  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const { nonce } = await devices.issueNonce();
+  return {
+    installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
+    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), privateKey).toString('base64'),
+  };
+}
+
 async function account(email = OLD) {
   await request(app).post('/api/auth/signup').send({ email, password: PW, lang: 'he' });
-  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), purpose: 'signup' });
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), purpose: 'signup', installation: await installation() });
   expect(res.status).toBe(200);
   return res.body;
 }

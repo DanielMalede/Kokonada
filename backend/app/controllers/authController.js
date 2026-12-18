@@ -321,7 +321,7 @@ exports.stepUpCode = async (req, res, next) => {
 };
 exports.stepUpVerify = async (req, res, next) => {
   try {
-    const { status, body } = await stepUp.verifyCode(req.user, stepUp.didOf(req), req.body?.action, req.body?.code);
+    const { status, body } = await stepUp.verifyCode(req.user, stepUp.bindingOf(req), req.body?.action, req.body?.code);
     return res.status(status).json(body);
   } catch (err) { next(err); }
 };

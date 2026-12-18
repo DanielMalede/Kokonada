@@ -235,3 +235,44 @@ describe('H-43, H-44 · step-up', () => {
     expect((await request(app).get('/api/auth/account/export').set(bearer(p.token)).set('X-Step-Up-Token', foreign)).status).toBe(403);
   });
 });
+
+// SEC-382-4: a session with no installation (no `did`: today's clients) is not a known phone. While mail can be
+// delivered it steps up like a new phone, and its approval is bound to its own access token (the jti) instead.
+describe('SEC-382-4 · a did-less session steps up while mail is deliverable', () => {
+  async function didless() {
+    const sessions = require('../app/services/auth/sessions');
+    return (await sessions.issueFor(await User.findById(user._id), {})).token;
+  }
+
+  it('export answers 403 STEP_UP_REQUIRED, and 200 with an approval bound to that access token', async () => {
+    const token = await didless();
+    expect(jwt.decode(token).did ?? null).toBeNull();
+    const res = await request(app).get('/api/auth/account/export').set(bearer(token));
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ code: 'STEP_UP_REQUIRED' });
+    const approval = await stepUpToken(token, 'export');
+    expect(jwt.decode(approval)).toMatchObject({ typ: 'stepup', act: 'export', sid: jwt.decode(token).jti });
+    expect((await request(app).get('/api/auth/account/export').set(bearer(token)).set('X-Step-Up-Token', approval)).status).toBe(200);
+  });
+
+  it('an approval minted under another access token does not open this one', async () => {
+    const other = await didless();
+    const approval = await stepUpToken(other, 'export');
+    const mine = await didless();
+    expect((await request(app).get('/api/auth/account/export').set(bearer(mine)).set('X-Step-Up-Token', approval)).status).toBe(403);
+  });
+
+  it('delete from a did-less session demands a step-up too', async () => {
+    const token = await didless();
+    const res = await request(app).delete('/api/auth/account').set(bearer(token)).send({ clientAt: new Date().toISOString() });
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ code: 'STEP_UP_REQUIRED' });
+    expect(mockErase).not.toHaveBeenCalled();
+  });
+
+  it('with no deliverable mail a did-less session is not asked (deletion stays possible)', async () => {
+    mail.resetTransportForTests();
+    const token = await didless();
+    expect((await request(app).get('/api/auth/account/export').set(bearer(token))).status).toBe(200);
+  });
+});
