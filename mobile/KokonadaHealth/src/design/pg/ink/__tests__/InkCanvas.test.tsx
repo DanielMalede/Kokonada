@@ -6,7 +6,7 @@ import { rgbaString } from '../../color/colour';
 import { neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { InkCanvas } from '../InkCanvas';
-import { quietAlpha } from '../inkModel';
+import { qaAt, quietAlpha } from '../inkModel';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
@@ -61,17 +61,32 @@ describe('the ink layer', () => {
     expect(all(tree, 'Circle')).toHaveLength(3);
   });
 
-  it('dims the top and bottom bands toward the ground by the strength the faintest text needs', () => {
+  // The alpha a band's gradient draws at y: its stops are the ground at an alpha each, laid out at positions between start and end.
+  const drawnAlpha = (grad: { start: { y: number }; end: { y: number }; colors: string[]; positions?: number[] }, y: number): number => {
+    const alphas = grad.colors.map((c) => Number(c.split(',')[3].replace(')', '')));
+    const pos = grad.positions ?? alphas.map((_, i) => i / (alphas.length - 1));
+    const k = Math.min(1, Math.max(0, (y - grad.start.y) / (grad.end.y - grad.start.y)));
+    for (let i = 1; i < pos.length; i++) if (k <= pos[i]) return alphas[i - 1] + ((alphas[i] - alphas[i - 1]) * (k - pos[i - 1])) / (pos[i] - pos[i - 1] || 1);
+    return alphas[alphas.length - 1];
+  };
+
+  it('draws the bands as the quiet profile: the full strength across the text boxes, ramping to nothing by 30% and by 66%', () => {
     const night = PEBBLE.themes.night;
     const bands = all(drawWith(), 'RoundedRect').filter((r) => r.props.r === 0);
     expect(bands).toHaveLength(2);
+    const qa = quietAlpha('night');
     const top = all(bands[0], 'LinearGradient')[0].props;
-    expect(top.colors).toEqual([rgbaString({ hex: night.ground.hex, alpha: quietAlpha('night') }), rgbaString({ hex: night.ground.hex, alpha: 0 })]);
+    const bottom = all(bands[1], 'LinearGradient')[0].props;
+    const groundRgb = rgbaString({ hex: night.ground.hex }, 0).replace(/0\)$/, '');
+    for (const c of [...top.colors, ...bottom.colors] as string[]) expect(c.startsWith(groundRgb)).toBe(true);
     expect(top.start.y).toBe(0);
     expect(top.end.y).toBeCloseTo(844 * 0.3, 8);
-    const bottom = all(bands[1], 'LinearGradient')[0].props;
-    expect(bottom.colors).toEqual([rgbaString({ hex: night.ground.hex, alpha: 0 }), rgbaString({ hex: night.ground.hex, alpha: quietAlpha('night') })]);
     expect(bottom.start.y).toBeCloseTo(844 * 0.66, 8);
+    expect(bottom.end.y).toBe(844);
+    // Every y the canvas draws a band at is what the contrast oracle (qaAt) says it is.
+    for (let y = 0; y <= top.end.y; y += 4) expect(drawnAlpha(top, y)).toBeCloseTo(qaAt(y, 844, qa), 6);
+    for (let y = bottom.start.y; y <= 844; y += 4) expect(drawnAlpha(bottom, y)).toBeCloseTo(qaAt(y, 844, qa), 6);
+    for (const y of [40, 120, 200, 640, 720, 800]) expect(drawnAlpha(y < 400 ? top : bottom, y)).toBeCloseTo(qa, 6);
   });
 
   it('an entry screen is dimmed only as far as its neutral ink needs, never more than a mood screen', () => {

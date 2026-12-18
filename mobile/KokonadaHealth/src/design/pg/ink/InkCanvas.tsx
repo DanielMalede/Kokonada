@@ -9,7 +9,7 @@ import type { Palette, Theme } from '../color/mood';
 import { glassSpec, saturateMatrix, type GlassRect } from '../glass/glassModel';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { InkField } from './InkField';
-import { inkBlobs, quietAlpha, quietBands } from './inkModel';
+import { inkBlobs, quietAlpha, quietBandStops } from './inkModel';
 import { Pebble } from './Pebble';
 import { VIGNETTE_BLACK } from './pebbleColours';
 
@@ -51,7 +51,7 @@ export function InkCanvas({ width, height, theme, palette, field, entry, mk, bre
   const t = PEBBLE.themes[theme];
   const blobs = field ? [] : inkBlobs({ palette, theme, width, height, tMs, frozen });
   const qa = quietAlpha(theme, entry ? 'entry' : 'mood');
-  const bands = quietBands(height);
+  const bands = quietBandStops(height, qa);
   const ground = rgbaString(t.ground);
   const env = { t, blur };
   return (
@@ -66,11 +66,7 @@ export function InkCanvas({ width, height, theme, palette, field, entry, mk, bre
       ))}
       {qa > 0 ? bands.map((band, i) => (
         <RoundedRect key={i} x={0} y={band.from} width={width} height={band.to - band.from} r={0}>
-          <LinearGradient
-            start={vec(0, band.from)}
-            end={vec(0, band.to)}
-            colors={i === 0 ? [rgbaString({ hex: t.ground.hex, alpha: qa }), rgbaString({ hex: t.ground.hex, alpha: 0 })] : [rgbaString({ hex: t.ground.hex, alpha: 0 }), rgbaString({ hex: t.ground.hex, alpha: qa })]}
-          />
+          <LinearGradient start={vec(0, band.from)} end={vec(0, band.to)} colors={band.alphas.map((alpha) => rgbaString({ hex: t.ground.hex, alpha }))} positions={band.positions} />
         </RoundedRect>
       )) : null}
       {pebble && pebble.r > 3 ? <Pebble cx={pebble.cx} cy={pebble.cy} r={pebble.r} theme={theme} palette={palette} mk={mk} breathing={breathing} blur={blur} /> : null}

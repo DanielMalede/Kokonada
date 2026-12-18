@@ -7,7 +7,7 @@ import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, typ
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { isEntryScreen } from '../../surface/screens';
 import { INK_CELLS } from '../inkShader';
-import { FIELD_PEAK_ALPHA, QUIET_FLOOR, brightestInk, inkPixel as shown, quietAlpha } from '../inkModel';
+import { FIELD_PEAK_ALPHA, QUIET_FLOOR, brightestInk, inkPixel as shown, qaAt, quietAlpha } from '../inkModel';
 import { inkCell, ramp } from './__fixtures__/inkFieldReference';
 
 const MIN = 4.5;
@@ -32,6 +32,32 @@ describe('the quiet zone strength', () => {
   });
 });
 
+// The oracle is the drawn profile: the band the canvas draws holds the full strength across the text boxes, from the edge to
+// y 200 at the top and from y 620 to the edge at the bottom, and ramps to nothing by 30% and by 66% of the height.
+describe('the drawn quiet profile (qaAt)', () => {
+  const qa = 0.5;
+  it('holds the full strength across both text boxes, edge to edge', () => {
+    for (let y = 0; y <= 200; y += 5) expect(qaAt(y, H, qa)).toBe(qa);
+    for (let y = 620; y <= H; y += 5) expect(qaAt(y, H, qa)).toBe(qa);
+  });
+  it('is gone by 30% from the top and by 66%, and nothing dims the middle', () => {
+    expect(qaAt(H * 0.3, H, qa)).toBe(0);
+    expect(qaAt(H * 0.66, H, qa)).toBe(0);
+    for (let y = H * 0.3; y <= H * 0.66; y += 5) expect(qaAt(y, H, qa)).toBe(0);
+  });
+  it('ramps down linearly between the hold and the end, and back up at the bottom', () => {
+    const topEnd = H * 0.3;
+    expect(qaAt((200 + topEnd) / 2, H, qa)).toBeCloseTo(qa / 2, 8);
+    const botStart = H * 0.66;
+    expect(qaAt((botStart + 620) / 2, H, qa)).toBeCloseTo(qa / 2, 8);
+    let prev = qa;
+    for (let y = 200; y <= topEnd; y += 1) { const v = qaAt(y, H, qa); expect(v).toBeLessThanOrEqual(prev + 1e-12); prev = v; }
+  });
+  it('never exceeds the strength it was given, on a short phone too (the ramp cannot start after it ends)', () => {
+    for (const h of [568, 640, 760, 844, 932]) for (let y = 0; y <= h; y += 4) { const v = qaAt(y, h, qa); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(qa); }
+  });
+});
+
 describe.each(['night', 'day'] as Theme[])('%s: the text boxes over the raw ink', (theme) => {
   const t = PEBBLE.themes[theme];
   const qa = quietAlpha(theme);
@@ -43,20 +69,20 @@ describe.each(['night', 'day'] as Theme[])('%s: the text boxes over the raw ink'
     let worst = Infinity;
     for (const pebble of pebbles) {
       for (const tt of [0, 61]) {
-        const cells: { ph: number; al: number }[] = [];
+        const cells: { ph: number; al: number; y: number }[] = [];
         for (let j = 0; j < INK_CELLS.height; j += 2) {
           for (let i = 0; i < INK_CELLS.width; i += 2) {
             const X = (i + 0.5) * sx;
             const Y = (j + 0.5) * sy;
             if (X < x0 || X > x1 || Y < y0 || Y > y1) continue;
             const c = inkCell(X, Y, { cx: pebble.cx, cy: pebble.cy, tt, ro: pebble.r > 3 ? pebble.r + 18 : -40, floor: pebble.r > 3 ? 0.62 : 0.8, dark: theme === 'night', p: [0, 0, 0], s: [0, 0, 0], a: [0, 0, 0] });
-            cells.push({ ph: c.phase, al: c.alpha });
+            cells.push({ ph: c.phase, al: c.alpha, y: Y });
           }
         }
         for (const p of palettes(theme)) {
           const cols = { p: unit(p.p), s: unit(p.s), a: unit(p.a) };
           for (const c of cells) {
-            const bg = { hex: shown(theme, ramp(cols, c.ph), c.al, qa) };
+            const bg = { hex: shown(theme, ramp(cols, c.ph), c.al, qaAt(c.y, H, qa)) };
             for (const k of [1, 2, 3] as const) worst = Math.min(worst, contrastOn(t.text[k], bg));
           }
         }
