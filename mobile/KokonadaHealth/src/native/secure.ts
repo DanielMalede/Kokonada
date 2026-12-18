@@ -1,5 +1,5 @@
 // N-03 Secure — window FLAG_SECURE and the recents screenshot (docs/contracts/native.md N-03).
-// Android: com.kokonadahealth.security.SecureModule ("KokonadaSecure"). Without it isSupported() is false and
+// Android: the Kotlin SecureModule (Android package `security`) ("KokonadaSecure"). Without it isSupported() is false and
 // both switches do nothing; neither ever throws.
 //   setSecure(on): FLAG_SECURE while a sensitive screen is shown (the moment sheet, the body screen, the
 //     vault, export, the consent record).

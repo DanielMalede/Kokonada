@@ -1,5 +1,5 @@
 // N-04 AppLock — BiometricPrompt for Kokonada lock (docs/contracts/native.md N-04).
-// Android: com.kokonadahealth.security.AppLockModule ("KokonadaAppLock"). Without it, or when it fails,
+// Android: the Kotlin AppLockModule (Android package `security`) ("KokonadaAppLock"). Without it, or when it fails,
 // authenticate() answers 'error', never 'ok': nothing unlocks by default. An answer outside the contract is
 // 'error' too.
 

@@ -1,4 +1,4 @@
-// N-01 facade over com.kokonadahealth.background.BackgroundModule. Without the module (jest default, iOS, a
+// N-01 facade over the Kotlin BackgroundModule (Android package `background`). Without the module (jest default, iOS, a
 // build without it) every call resolves to "not available" and never throws; with it, calls pass through
 // unchanged and the module's events reach listeners; a module that rejects still never throws to track 2.
 import { Platform } from 'react-native';

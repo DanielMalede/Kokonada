@@ -1,5 +1,5 @@
 // N-02 Outbox — the queued withdrawal and deletions, sent by WorkManager (docs/contracts/native.md N-02).
-// Android: com.kokonadahealth.outbox.OutboxModule ("KokonadaOutbox"). The store is an AES-GCM file under
+// Android: the Kotlin OutboxModule (Android package `outbox`) ("KokonadaOutbox"). The store is an AES-GCM file under
 // noBackupFilesDir with its key in AndroidKeyStore, split per account; the erase token is handed straight to
 // it and never held in JS. Without the module, isSupported() is false and nothing is queued; a module that
 // rejects falls back to the same answers, never a throw.
@@ -28,7 +28,10 @@ export type EnqueueResult = { queued: true } | { queued: false; reason: 'not_all
 
 export type OutboxEvents = {
   outboxSent: { id: string; kind: OutboxItem['kind']; result: 'done' | 'not_found' | 'needs_sign_in' };
-  /** F2: the account's queue failed to decrypt; it was set aside intact, never overwritten. Re-queue what is still needed. */
+  /**
+   * F2: the account's queue failed to decrypt; it was set aside intact, never overwritten. Re-queue what is still needed.
+   * `accountId` is `*` when the accounts index itself failed to decrypt (RA-11): re-queue for every account.
+   */
   outboxUnreadable: { accountId: string };
 };
 

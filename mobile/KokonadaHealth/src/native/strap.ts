@@ -1,5 +1,5 @@
 // N-05 Strap — the CompanionDeviceManager picker for a Bluetooth heart-rate device (docs/contracts/native.md N-05).
-// Android: com.kokonadahealth.strap.StrapModule ("KokonadaStrap"). The picker filters on the Heart Rate
+// Android: the Kotlin StrapModule (Android package `strap`) ("KokonadaStrap"). The picker filters on the Heart Rate
 // Service 0x180D: any Bluetooth heart-rate device is a strap (DEC-211). Without the module, or when it
 // fails, associate() reads as cancelled and there are no associations.
 

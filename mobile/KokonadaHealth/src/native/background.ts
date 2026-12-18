@@ -1,5 +1,5 @@
 // N-01 Background — the set's foreground service and ongoing notification (docs/contracts/native.md N-01).
-// Android: com.kokonadahealth.background.BackgroundModule ("KokonadaBackground"). Without it (iOS, jest, a
+// Android: the Kotlin BackgroundModule (Android package `background`) ("KokonadaBackground"). Without it (iOS, jest, a
 // build without the module) isSupported() is false; nothing starts, nothing is posted, nothing throws, and a
 // module that rejects falls back to the same "not available" answers.
 //

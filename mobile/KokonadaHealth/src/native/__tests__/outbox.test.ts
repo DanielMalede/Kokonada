@@ -1,4 +1,4 @@
-// N-02 facade over com.kokonadahealth.outbox.OutboxModule. The erase token goes to the native store and is
+// N-02 facade over the Kotlin OutboxModule (Android package `outbox`). The erase token goes to the native store and is
 // never kept in JS; the module learns the API base once (BACKEND_URL), before the first write.
 import { Platform } from 'react-native';
 import * as Outbox from '../outbox';
@@ -57,19 +57,23 @@ describe('with the native module', () => {
       .resolves.toEqual({ queued: false, reason: 'not_allowed' });
   });
 
-  // F1: the erase token outlives a sign-out (r19); the signed-in marker does not, and account_delete needs it.
-  it('setSignedIn marks the account; after setSignedIn(null) the deletion is refused and the withdrawal still queues', async () => {
-    const { mod, s } = fakeOutbox();
+  // F1 pass-through. The rule itself (account_delete needs the erase token and the signed-in marker, a withdrawal
+  // never does) is native, pinned in OutboxSecurityTest.kt; here the facade only forwards: the marker as given,
+  // and whatever the module answers, unchanged.
+  it('setSignedIn forwards the account (or null) to the module, and the module\'s answer to enqueue comes back unchanged', async () => {
+    const { mod } = fakeOutbox();
     install('KokonadaOutbox', mod);
     const D = { kind: 'account_delete' as const, id: 'd1', accountId: 'acc-1', clientAt: 'c', deviceId: 'd' };
-    await Outbox.setEraseToken('acc-1', 'erase', '2027-01-16T00:00:00.000Z');
     await Outbox.setSignedIn('acc-1');
-    expect(s.signedIn).toBe('acc-1');
-    await expect(Outbox.enqueue(D)).resolves.toEqual({ queued: true });
+    expect(mod.setSignedIn).toHaveBeenLastCalledWith('acc-1');
     await Outbox.setSignedIn(null);
     expect(mod.setSignedIn).toHaveBeenLastCalledWith(null);
-    await expect(Outbox.enqueue({ ...D, id: 'd2' })).resolves.toEqual({ queued: false, reason: 'not_allowed' });
-    await expect(Outbox.enqueue(W)).resolves.toEqual({ queued: true });
+
+    mod.enqueue.mockResolvedValueOnce({ queued: false, reason: 'not_allowed' });
+    await expect(Outbox.enqueue(D)).resolves.toEqual({ queued: false, reason: 'not_allowed' });
+    mod.enqueue.mockResolvedValueOnce({ queued: true });
+    await expect(Outbox.enqueue(D)).resolves.toEqual({ queued: true });
+    expect(mod.enqueue).toHaveBeenLastCalledWith(D); // the item goes through as given
   });
 
   it('forgetAccount answers the module\'s boolean, and false when it is missing or rejects', async () => {
