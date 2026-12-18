@@ -48,6 +48,15 @@ jest.mock('../app/queues/userJobPurge', () => ({
     removed: 0, inFlight: 0, byQueue: { 'reward-ingest': { removed: 0, inFlight: 0 }, 'state-vector-recompute': { removed: 0, inFlight: 0 } },
   }),
 }));
+// Track 3's momentRepo is present at the build-plan integration, so a withdrawal now erases the `src:'hr'` rows
+// through it (track 4's port). This unit suite has no database, like every other erasure module it mocks; the
+// real erasure is proved against Mongo by withdraw.grantBinding and withdraw.otherPhone.
+jest.mock('../app/services/offers/momentPort', () => ({
+  present: true,
+  appendRow: jest.fn().mockResolvedValue({ ok: true }),
+  eraseHrRows: jest.fn().mockResolvedValue({ deleted: 0 }),
+  mirrorOffers: jest.fn().mockResolvedValue(undefined),
+}));
 
 const ConsentRecord = require('../app/models/ConsentRecord');
 const User = require('../app/models/User');

@@ -14,7 +14,9 @@ jest.mock('../app/config/redis', () => ({ getRedis: () => null }));
 
 const fs = require('fs');
 const path = require('path');
-const { buildEmotionPlaylist, adjustBiometricPlaylist } = require('../app/services/geminiEngine');
+const geminiEngine = require('../app/services/geminiEngine');
+
+const { buildEmotionPlaylist } = geminiEngine;
 const { createMemoryStore } = require('../app/services/offers/offerStore');
 const { createMemoryBus } = require('../app/services/offers/instanceBus');
 const { createOfferEngine } = require('../app/services/offers/offerEngine');
@@ -53,9 +55,12 @@ test('the emotion pipeline: the outbound body carries no heart-rate value, word 
   for (const m of HR_MARKERS) expect(body.toLowerCase()).not.toContain(m.toLowerCase());
 });
 
-test('the heart-rate pipeline makes no Groq call at all', async () => {
-  await adjustBiometricPlaylist({ musicProfile: { topGenres: ['pop'] }, biometric: HR_CONTEXT, fetchTracks: async () => [] });
-  expect(mockPost).not.toHaveBeenCalled();
+// Integration of tracks 3 and 4 (2026-12-18): DEC-208 deleted the heart-rate pipeline, so there is no
+// adjustBiometricPlaylist left to call Groq; the engine's only prompt builder is the taps-only one above.
+test('the heart-rate pipeline is gone: the engine exports no heart-rate builder that could call Groq', () => {
+  expect(geminiEngine.adjustBiometricPlaylist).toBeUndefined();
+  const exported = Object.keys(geminiEngine).filter((k) => typeof geminiEngine[k] === 'function');
+  expect(exported.filter((k) => /biometric|heart|hr(?![a-z])|pulse|vital/i.test(k))).toEqual([]);
 });
 
 test('an offer, an answer and a "match my body now" tap make no outbound call', async () => {

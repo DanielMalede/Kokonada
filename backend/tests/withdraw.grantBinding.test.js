@@ -35,6 +35,8 @@ const User = require('../app/models/User');
 const ConsentRecord = require('../app/models/ConsentRecord');
 const BiometricLog = require('../app/models/BiometricLog');
 const { signTyped } = require('../app/services/auth/typedTokens');
+const Device = require('../app/models/Device');
+const { mintEraseToken } = require('../app/services/auth/devices');
 const { HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
 const consentRouter = require('../app/routes/consent');
 
@@ -59,11 +61,17 @@ beforeEach(async () => {
   infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {});
   await Promise.all([User.deleteMany({}), ConsentRecord.deleteMany({}), BiometricLog.deleteMany({}), mockMomentRows().deleteMany({})]);
   user = await User.create({ ssoProvider: 'google', ssoId: `w-${Date.now()}-${Math.random()}`, email: 'w@example.test' });
+  // Track 6 (H-45, SEC-382-10): an erase token works only as its registered device's current one, so the phone is
+  // registered and its token minted the way the server mints it.
+  await Device.deleteMany({});
+  await Device.create({ userId: user._id, installationId: 'phone-1', publicKey: 'test-key', firstSeenAt: new Date(), activeSince: new Date() });
+  eraseToken = (await mintEraseToken(user._id, 'phone-1')).eraseToken;
 });
 afterEach(() => infoSpy.mockRestore());
 
 const access = () => ({ Authorization: `Bearer ${signTyped('access', { userId: String(user._id) }, 3600)}` });
-const erase = () => ({ Authorization: `Bearer ${signTyped('erase', { userId: String(user._id), did: 'phone-1' }, 3600)}` });
+let eraseToken;
+const erase = () => ({ Authorization: `Bearer ${eraseToken}` });
 
 async function grant() {
   const r = await request(app).post('/api/consent').set(access()).send({ purpose: PURPOSE, dataCategories: ['heart_rate'] });

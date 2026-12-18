@@ -118,7 +118,9 @@ describe('W4-D58 · tripwire — no module may read a kill-switch its own way', 
     // llmBandFromStateDisabled() and the band-context gate in biometricHandler's generation. Pinned
     // exactly at the count that remains, so a scanner that silently stops resolving the
     // bracket/import forms fails here, and so does a site added without this pin being updated.
-    expect(reads.length).toBe(14);
+    // 13 at the build-plan integration (2026-12-18): track 4's H-26 rewrite (#380) serves the pulse superset to
+    // every client, so pulseController's read of WAVE4_PULSE_SUPERSET_DISABLED went with the switch it gated.
+    expect(reads.length).toBe(13);
     expect(reads.map((r) => r.key)).not.toContain('WAVE4_LLM_BAND_FROM_STATE_DISABLED');
     expect(new Set(reads.map((r) => r.file)).size).toBeGreaterThanOrEqual(10);
   });

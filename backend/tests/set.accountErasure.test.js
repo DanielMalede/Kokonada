@@ -116,7 +116,12 @@ describe('deleteAccount erases track 3\'s live state (SEC-379-2)', () => {
     expect(trackKeysOf(a.userId)).toEqual([]);
     expect(trackKeysOf(b.userId).sort()).toEqual(bKeysBefore);
     expect(ended).toEqual([{ userId: a.userId, setId: playingA, reason: 'account_deleted' }]);
-    expect(v3.got).toEqual([['set_ended', { v: 3, setId: playingA, reason: 'account_deleted' }]]);
+    // At the build-plan integration track 6's S-17 also reaches the wire-3 socket: the set ends first, then the
+    // session is revoked with the same reason.
+    expect(v3.got).toEqual([
+      ['set_ended', { v: 3, setId: playingA, reason: 'account_deleted' }],
+      ['auth_revoked', { v: 3, reason: 'account_deleted' }],
+    ]);
     expect(v2.got).toEqual([]);
     // B's set plays on.
     expect((await engine.steer({ userId: b.userId, payload: { v: 3, setId: playingB, dir: 'livelier', reqId: 'r2', msToTrackEnd: 60000 } })).ok).toBe(true);

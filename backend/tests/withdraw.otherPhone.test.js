@@ -25,6 +25,8 @@ const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const User = require('../app/models/User');
 const { signTyped } = require('../app/services/auth/typedTokens');
+const Device = require('../app/models/Device');
+const { mintEraseToken } = require('../app/services/auth/devices');
 const setBus = require('../app/services/set/setBus');
 const { HR_TRIGGER } = require('../app/services/offers/params');
 const runtime = require('../app/services/offers');
@@ -76,7 +78,9 @@ test('the old phone withdraws; the playing phone hears it and its offer is close
   expect((await engine.shown({ userId: uid, setId: 'set-1', offerId: cand.p.offerId, surface: 'card' })).counted).toBe(true);
 
   // The other (old) phone's outbox sends the withdrawal with its erase token.
-  const erase = { Authorization: `Bearer ${signTyped('erase', { userId: uid, did: 'old-phone' }, 3600)}` };
+  // Track 6 (H-45): the old phone is a registered device and its erase token is its current one, minted as the server does.
+  await Device.create({ userId: user._id, installationId: 'old-phone', publicKey: 'test-key', firstSeenAt: new Date(), activeSince: new Date() });
+  const erase = { Authorization: `Bearer ${(await mintEraseToken(user._id, 'old-phone')).eraseToken}` };
   const w = await request(app).post('/api/consent/withdraw').set(erase).set('Idempotency-Key', 'k1')
     .send({ purpose: HEALTH_CONSENT_PURPOSE, grantId, clientAt: new Date().toISOString(), deviceId: 'old-phone' });
   expect(w.status).toBe(200);

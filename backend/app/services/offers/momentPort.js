@@ -18,20 +18,30 @@ function load() {
   }
 }
 
-const repo = load();
+// Loaded on first use, never at require time: momentRepo → healthConsentGate → privacy/consent → this port is a
+// require cycle, and a port that loaded the repo at its own require time handed consent.js (or the gate) a
+// half-built module, so a withdrawal's `src:'hr'` erasure threw and was recorded 'pending' (build-plan integration).
+let cached;
+function repo() {
+  if (cached === undefined) cached = load();
+  return cached;
+}
 
 module.exports = {
-  present: !!repo,
+  get present() { return !!repo(); },
   async appendRow(row) {
-    if (!repo) throw new Error('momentRepo is not available');
-    return repo.appendRow(row);
+    const r = repo();
+    if (!r) throw new Error('momentRepo is not available');
+    return r.appendRow(row);
   },
   async eraseHrRows(args) {
-    if (!repo) return { deleted: 0 };
-    return repo.eraseHrRows(args);
+    const r = repo();
+    if (!r) return { deleted: 0 };
+    return r.eraseHrRows(args);
   },
   async mirrorOffers(owner, offers) {
-    if (!repo) return undefined;
-    return repo.mirrorOffers(owner, offers);
+    const r = repo();
+    if (!r) return undefined;
+    return r.mirrorOffers(owner, offers);
   },
 };
