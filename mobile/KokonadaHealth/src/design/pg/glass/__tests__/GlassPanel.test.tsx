@@ -10,6 +10,7 @@ import { byTestId, flat, mount } from '../../__tests__/__fixtures__/render';
 import { PGProvider } from '../../theme/PGProvider';
 import { flatten } from '../../components/glassStyle';
 import { GlassPanel, GlassScrollContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../GlassPanel';
+import { SW } from '../../__tests__/__fixtures__/swatches';
 
 describe('GlassPanel', () => {
   it('blur on: the canvas draws the fill, so the View itself is transparent with the border', () => {
@@ -31,9 +32,9 @@ describe('GlassPanel', () => {
 
   it('a day panel carries the white 85% glass border, a night one the white 13%', () => {
     const day = mount(<GlassPanel usage="tiles" radius={20} testID="g"><View /></GlassPanel>, { theme: 'day' });
-    expect(flat(byTestId(day.root, 'g').props.style).borderColor).toBe('rgba(255, 255, 255, 0.85)');
+    expect(flat(byTestId(day.root, 'g').props.style).borderColor).toBe(SW.WHITE_85);
     const night = mount(<GlassPanel usage="tiles" radius={20} testID="g2"><View /></GlassPanel>, { theme: 'night' });
-    expect(flat(byTestId(night.root, 'g2').props.style).borderColor).toBe('rgba(255, 255, 255, 0.13)');
+    expect(flat(byTestId(night.root, 'g2').props.style).borderColor).toBe(SW.WHITE_13);
   });
 
   it.each(['sheets', 'dialogs', 'tabBar'] as const)('%s never use the canvas: they paint the sheet fill (0.94 night, 0.97 day), blur on or off, and register nothing', (usage) => {

@@ -3,6 +3,7 @@
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { hexToRgb255, rgbaString } from '../../color/colour';
 import { flatten, glassLook, overlayLook } from '../glassStyle';
+import { SW } from '../../__tests__/__fixtures__/swatches';
 
 const THEMES = ['night', 'day'] as const;
 
@@ -33,12 +34,12 @@ describe('flatten composites a sheen over its base (a = as + ab(1-as); rgb = (as
   it('day has no base: the sheen alone, white at the average of its two ends', () => {
     const f = PEBBLE.themes.day.glass.fill;
     const out = flatten(PEBBLE.themes.day.glass.fill);
-    expect(out.hex.toLowerCase()).toBe('#ffffff');
+    expect(out.hex.toLowerCase()).toBe(SW.WHITE);
     expect(out.alpha).toBeCloseTo((f.gradient.from.alpha + f.gradient.to.alpha) / 2, 6);
   });
 
   it('a plain colour comes back as it is', () => {
-    expect(flatten({ hex: '#123456', alpha: 0.5 })).toEqual({ hex: '#123456', alpha: 0.5 });
+    expect(flatten({ hex: SW.PLAIN, alpha: 0.5 })).toEqual({ hex: SW.PLAIN, alpha: 0.5 });
   });
 });
 
@@ -47,12 +48,12 @@ describe('the border of a glass surface follows its kind (B4)', () => {
   it('day: a panel has the white 85% border, a button or pill the ink 55%', () => {
     expect(glassLook(env('day'), 20, 'panel').borderColor).toBe(rgbaString(PEBBLE.themes.day.glass.border));
     expect(glassLook(env('day'), 20, 'button').borderColor).toBe(rgbaString(PEBBLE.themes.day.controlBorder));
-    expect(rgbaString(PEBBLE.themes.day.glass.border)).toBe('rgba(255, 255, 255, 0.85)');
-    expect(rgbaString(PEBBLE.themes.day.controlBorder)).toBe('rgba(14, 27, 37, 0.55)');
+    expect(rgbaString(PEBBLE.themes.day.glass.border)).toBe(SW.WHITE_85);
+    expect(rgbaString(PEBBLE.themes.day.controlBorder)).toBe(SW.INK_55);
   });
   it('night: both are the white 13%', () => {
-    expect(glassLook(env('night'), 20, 'panel').borderColor).toBe('rgba(255, 255, 255, 0.13)');
-    expect(glassLook(env('night'), 20, 'button').borderColor).toBe('rgba(255, 255, 255, 0.13)');
+    expect(glassLook(env('night'), 20, 'panel').borderColor).toBe(SW.WHITE_13);
+    expect(glassLook(env('night'), 20, 'button').borderColor).toBe(SW.WHITE_13);
   });
   it('a panel is the default', () => {
     expect(glassLook(env('day'), 20).borderColor).toBe(rgbaString(PEBBLE.themes.day.glass.border));

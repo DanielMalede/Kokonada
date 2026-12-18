@@ -6,6 +6,7 @@ import { TabBar } from '../TabBar';
 import fs from 'node:fs';
 import path from 'node:path';
 import { PGIcon, TAB_GLYPHS } from '../PGIcon';
+import { SW } from '../../__tests__/__fixtures__/swatches';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
@@ -14,7 +15,7 @@ const items = [{ id: 'a', label: 'עכשיו', icon: 'session' as const }, { id:
 
 describe('PGIcon', () => {
   it.each(['session', 'archive', 'person'] as const)('%s: a %sdp box, drawn in the ink given, hidden from TalkBack', (name) => {
-    const { root } = mount(<PGIcon name={name} sizeDp={TB.iconDp} strokeDp={TB.iconStrokeDp} color="rgba(1, 2, 3, 1)" testID="i" />);
+    const { root } = mount(<PGIcon name={name} sizeDp={TB.iconDp} strokeDp={TB.iconStrokeDp} color={SW.ICON} testID="i" />);
     const box = byTestId(root, 'i');
     expect(flat(box.props.style).width).toBe(TB.iconDp);
     expect(flat(box.props.style).height).toBe(TB.iconDp);
@@ -24,7 +25,7 @@ describe('PGIcon', () => {
     expect(parts.length).toBeGreaterThan(0);
   });
   it('the stroke is the token stroke: every bar is that thick', () => {
-    const { root } = mount(<PGIcon name="archive" sizeDp={22} strokeDp={1.6} color="rgba(1, 2, 3, 1)" testID="i" />);
+    const { root } = mount(<PGIcon name="archive" sizeDp={22} strokeDp={1.6} color={SW.ICON} testID="i" />);
     const bars = root.findAll((n) => typeof n.type === 'string' && String(n.props.testID).startsWith('i.part.') && Boolean(flat(n.props.style).transform));
     for (const b of bars) expect(flat(b.props.style).height).toBe(1.6);
   });

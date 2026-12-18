@@ -6,6 +6,7 @@ import { PEBBLE } from '../../tokens/pebble.generated';
 import { srgb01 } from '../colour';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Palette } from '../mood';
 import { initialMoodState, keepOutOfRed, mixSrgbHex, moodTauMs, paletteOfState, settled, stepMood, type MoodState, type MoodTarget } from '../moodField';
+import { SW } from '../../__tests__/__fixtures__/swatches';
 
 const TR = PEBBLE.color.mood.transitions;
 const THEMES = ['night', 'day'] as const;
@@ -67,18 +68,18 @@ describe('the palette is the mood point\'s, then the body\'s, then the neutral\'
     for (const w of BODY_WORDS) expect(paletteOfState({ v: 0.3, a: -0.2, rec: 0.7, bk: 1, mk: 1 }, w, theme)).toEqual(bodyPalette(w, theme));
   });
   it('the halfway colour is the sRGB mean of the two ends, per channel, rounded as the prototype does', () => {
-    expect(mixSrgbHex('#000000', '#ffffff', 0.5)).toBe('#808080');
-    expect(mixSrgbHex('#102030', '#304050', 0)).toBe('#102030');
-    expect(mixSrgbHex('#102030', '#304050', 1)).toBe('#304050');
-    expect(mixSrgbHex('#ff0000', '#0000ff', 0.5)).toBe('#800080');
+    expect(mixSrgbHex(SW.BLACK, SW.WHITE, 0.5)).toBe(SW.GREY);
+    expect(mixSrgbHex(SW.NAVY, SW.SLATE, 0)).toBe(SW.NAVY);
+    expect(mixSrgbHex(SW.NAVY, SW.SLATE, 1)).toBe(SW.SLATE);
+    expect(mixSrgbHex(SW.RED, SW.BLUE, 0.5)).toBe(SW.PURPLE);
   });
   it('a mix that lands in the red band keeps its lightness and gives up chroma down to the cap; nothing else is touched', () => {
     const hc = (hex: string) => oklabToOklch(srgbToOklab(srgb01({ hex })));
-    const fixed = keepOutOfRed('#a69196');
-    expect(hc('#a69196').C).toBeGreaterThan(PEBBLE.color.mood.blend.chromaCapInForbiddenBand);
+    const fixed = keepOutOfRed(SW.MUD);
+    expect(hc(SW.MUD).C).toBeGreaterThan(PEBBLE.color.mood.blend.chromaCapInForbiddenBand);
     expect(hc(fixed).C).toBeLessThanOrEqual(PEBBLE.color.mood.blend.chromaCapInForbiddenBand);
-    expect(Math.abs(hc(fixed).L - hc('#a69196').L)).toBeLessThan(0.02);
-    for (const clear of ['#4a6fa5', '#6f9aa5', '#79a7e2', '#030c15']) expect(keepOutOfRed(clear)).toBe(clear);
+    expect(Math.abs(hc(fixed).L - hc(SW.MUD).L)).toBeLessThan(0.02);
+    for (const clear of [SW.CLEAR_BLUE, SW.CLEAR_TEAL, SW.CLEAR_SKY, SW.GROUND]) expect(keepOutOfRed(clear)).toBe(clear);
   });
   it('the point is interpolated, not the palettes: halfway between two moods is the palette AT the halfway point', () => {
     const mid = { v: (joy.valence + calm.valence) / 2, a: (joy.arousal + calm.arousal) / 2 };
@@ -147,7 +148,7 @@ describe('T-09 never red, over every mix the surface can show (the numeric-hue m
   });
 
   it('the sweep can fail: a red palette is caught by the same check', () => {
-    expect(red('#d03030')).toBe(true);
-    expect(reds({ p: '#d03030', s: '#4a6fa5', a: '#6f9aa5' })).toEqual(['#d03030']);
+    expect(red(SW.DEEP_RED)).toBe(true);
+    expect(reds({ p: SW.DEEP_RED, s: SW.CLEAR_BLUE, a: SW.CLEAR_TEAL })).toEqual([SW.DEEP_RED]);
   });
 });
