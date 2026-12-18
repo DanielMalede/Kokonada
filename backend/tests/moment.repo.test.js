@@ -105,10 +105,24 @@ describe('momentRepo for track 4', () => {
   test('mirrorOffers writes the counters durably and refuses values outside the contract', async () => {
     const { userId } = await makeUser();
     const m = await setMoment(userId);
-    expect(await momentRepo.mirrorOffers(m._id, { shownCount: 1, declinedDirs: ['softer'], lastShownAtTrack: 3 })).toEqual({ matched: 1 });
+    expect(await momentRepo.mirrorOffers({ userId, momentId: m._id }, { shownCount: 1, declinedDirs: ['softer'], lastShownAtTrack: 3 })).toEqual({ matched: 1 });
     const back = await Moment.findById(m._id).lean();
     expect(back.offers).toEqual({ shownCount: 1, declinedDirs: ['softer'], lastShownAtTrack: 3 });
-    await expect(momentRepo.mirrorOffers(m._id, { shownCount: 3 })).rejects.toThrow();
-    await expect(momentRepo.mirrorOffers(m._id, { declinedDirs: ['sideways'] })).rejects.toThrow();
+    await expect(momentRepo.mirrorOffers({ userId, momentId: m._id }, { shownCount: 3 })).rejects.toThrow();
+    await expect(momentRepo.mirrorOffers({ userId, momentId: m._id }, { declinedDirs: ['sideways'] })).rejects.toThrow();
+  });
+
+  // SEC-379-3: the filter carries the owner, so a momentId alone never reaches another user's moment.
+  test('mirrorOffers on another user\'s moment matches nothing and leaves its counters as they were', async () => {
+    const { userId } = await makeUser();
+    const other = await makeUser();
+    const m = await setMoment(userId);
+    await momentRepo.mirrorOffers({ userId, momentId: m._id }, { shownCount: 1, declinedDirs: ['softer'], lastShownAtTrack: 3 });
+    expect(await momentRepo.mirrorOffers({ userId: other.userId, momentId: m._id }, { shownCount: 2, declinedDirs: ['softer', 'livelier'], lastShownAtTrack: 9 }))
+      .toEqual({ matched: 0 });
+    expect((await Moment.findById(m._id).lean()).offers).toEqual({ shownCount: 1, declinedDirs: ['softer'], lastShownAtTrack: 3 });
+    // The old positional form (a bare momentId) is refused, so a caller not yet adapted fails loudly, never silently.
+    await expect(momentRepo.mirrorOffers(m._id, { shownCount: 2 })).rejects.toThrow();
+    expect((await Moment.findById(m._id).lean()).offers.shownCount).toBe(1);
   });
 });

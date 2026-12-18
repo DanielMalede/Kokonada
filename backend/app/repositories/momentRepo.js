@@ -77,14 +77,21 @@ async function eraseHrRows({ userId, before = null }) {
   return { deleted: r.deletedCount };
 }
 
-/** D-07: the offer counters, mirrored durably at every `shown` and `answer`. */
-async function mirrorOffers(momentId, { shownCount, declinedDirs, lastShownAtTrack }) {
+/**
+ * D-07: the offer counters, mirrored durably at every `shown` and `answer`. Scoped to the owner (SEC-379-3): a
+ * momentId alone never reaches another user's moment. The first argument must be `{ userId, momentId }`.
+ */
+async function mirrorOffers(owner, { shownCount, declinedDirs, lastShownAtTrack } = {}) {
+  if (!owner || typeof owner !== 'object' || !('userId' in owner) || !('momentId' in owner)) {
+    throw new TypeError('mirrorOffers({ userId, momentId }, counters)');
+  }
+  const { userId, momentId } = owner;
   const set = {};
   if (shownCount !== undefined) set['offers.shownCount'] = shownCount;
   if (declinedDirs !== undefined) set['offers.declinedDirs'] = declinedDirs;
   if (lastShownAtTrack !== undefined) set['offers.lastShownAtTrack'] = lastShownAtTrack;
-  if (!Object.keys(set).length || !isId(momentId)) return { matched: 0 };
-  const r = await Moment.updateOne({ _id: momentId }, { $set: set }, { runValidators: true });
+  if (!Object.keys(set).length || !isId(momentId) || !isId(userId)) return { matched: 0 };
+  const r = await Moment.updateOne({ _id: momentId, userId }, { $set: set }, { runValidators: true });
   return { matched: r.matchedCount };
 }
 
