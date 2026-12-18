@@ -57,3 +57,18 @@ S-18, handshake, D-10…D-15, R-29…R-34, P-21…P-31).
 - New indexes and TTLs (T5, owner (b)) and new User fields `authEpoch`, `emailVerified`, `emailVerifiedAt`,
   `activeDeviceId` (T4).
 - Mobile: the erase token's expiry is read from its unverified `exp` claim, only to tell the outbox when to drop it.
+
+## Security round (security-auditor BLOCK at 5680ebb)
+
+| ID | State |
+|---|---|
+| SEC-382-1 legacy password account deleted by a first SSO sign-in | FIXED (029e3aa) |
+| SEC-382-2 re-signup replaced an unverified password | FIXED (2d645d0); the H-31 note above no longer applies |
+| SEC-382-3 Device, EmailChange, AuthCode missing from the erasure cascade | FIXED (0d8a089); export and gdpr-delete.js are BE-470 |
+| SEC-382-4 a did-less session skipped step-up | FIXED (3edac5b) |
+| SEC-382-5 X-Step-Up-Token reached Sentry | FIXED (675cd80) |
+| SEC-382-7 no daily cap on signup, reset and email-change guesses | FIXED (d58d358) |
+| SEC-382-9 the login throttle failed open on a Redis error | FIXED (217b674); per-instance bound is BE-473 |
+| SEC-382-10 a revoked device's erase token still worked | FIXED (bd194e1); the contract note is BE-472 |
+| mobile install() refused a null erase token | FIXED (b0db975) |
+| SEC-382-6, SEC-382-8, S3 notes, leads | the coordinator files them |
