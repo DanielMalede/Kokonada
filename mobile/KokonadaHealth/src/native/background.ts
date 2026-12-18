@@ -1,6 +1,6 @@
 // N-01 Background — the set's foreground service and ongoing notification (docs/contracts/native.md N-01).
 // Seam SM-6: the JS fallback. isSupported() is false; nothing starts, nothing is posted, nothing throws. Track 5
-// wires com.kokonadahealth.background.BackgroundModule behind these signatures.
+// wires the Kotlin BackgroundModule (package background) behind these signatures.
 
 import type { AppliesFrom, OfferDir } from '../net/wire';
 import { inertSubscription, type Subscription } from './subscription';

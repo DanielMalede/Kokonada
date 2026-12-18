@@ -1,6 +1,6 @@
 // N-02 Outbox — the queued withdrawal and deletions, sent by WorkManager (docs/contracts/native.md N-02).
 // Seam SM-6: the JS fallback. isSupported() is false; nothing is queued, and the erase token is never held in
-// JS. Track 5 wires com.kokonadahealth.outbox.OutboxModule behind these signatures.
+// JS. Track 5 wires the Kotlin OutboxModule (package outbox) behind these signatures.
 
 import type { IsoTime } from '../net/wire';
 import { inertSubscription, type Subscription } from './subscription';
