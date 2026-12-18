@@ -66,16 +66,19 @@ export function createAccountApi(deps: AccountApiDeps) {
     try { await outbox.setEraseToken(accountId, token, expiresAt); } catch { /* the outbox asks again (H-45) */ }
   }
 
-  // Installs a Session answer; a malformed one is refused and nothing changes.
+  // Installs a Session answer; a malformed one is refused and nothing changes. The erase token is null for a session
+  // asked with no installation (the server binds it to a phone): the session is installed, the outbox gets nothing.
   async function install(result: ApiResult<Session>): Promise<ApiResult<PublicUser>> {
     if (!result.ok) return result;
-    const s = result.data as Partial<Session> | null;
+    const s = result.data as (Omit<Partial<Session>, 'eraseToken'> & { eraseToken?: unknown }) | null;
     const uid = (s?.user as { id?: unknown } | undefined)?.id;
-    if (!s || !isText(s.token) || !isText(s.refreshToken) || !isText(s.eraseToken) || typeof uid !== 'string' || !SESSION_UID_PATTERN.test(uid)) {
+    const erase = s?.eraseToken;
+    const eraseOk = erase === null || erase === undefined || isText(erase);
+    if (!s || !isText(s.token) || !isText(s.refreshToken) || !eraseOk || typeof uid !== 'string' || !SESSION_UID_PATTERN.test(uid)) {
       return { ok: false, malformed: true, error: 'invalid session' };
     }
     await session.setSession({ v: 2, access: s.token, refresh: s.refreshToken, uid });
-    await handErase(uid, s.eraseToken, eraseTokenExpiry(s.eraseToken));
+    if (isText(erase)) await handErase(uid, erase, eraseTokenExpiry(erase));
     return { ok: true, data: s.user as PublicUser };
   }
 

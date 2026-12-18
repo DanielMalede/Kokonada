@@ -70,6 +70,21 @@ describe('public calls (no session token)', () => {
     expect(h.session.hasSession()).toBe(false);
   });
 
+  // A session asked with no installation (every client until the native installation key exists) carries
+  // eraseToken: null: it is still a session, installed; the outbox simply gets nothing.
+  it.each([null, undefined])('an erase token of %p still installs the session, and the outbox gets nothing', async (eraseToken) => {
+    const h = harness({ 'POST /api/auth/login': { status: 200, body: { ...SESSION, eraseToken } } });
+    expect(await h.account.login({ email: 'a@x.io', password: 'pw', installation: INST })).toEqual({ ok: true, data: SESSION.user });
+    expect(h.store.value).toEqual({ v: 2, access: 'acc-1', refresh: 'krt_1', uid: UID });
+    expect(h.erase).toEqual([]);
+  });
+
+  it('an erase token that is not a string is malformed', async () => {
+    const h = harness({ 'POST /api/auth/login': { status: 200, body: { ...SESSION, eraseToken: 42 } } });
+    expect(await h.account.login({ email: 'a@x.io', password: 'pw', installation: INST })).toEqual({ ok: false, malformed: true, error: 'invalid session' });
+    expect(h.session.hasSession()).toBe(false);
+  });
+
   it('an unreadable erase token still installs the session, and the outbox gets nothing', async () => {
     const h = harness({ 'POST /api/auth/login': { status: 200, body: { ...SESSION, eraseToken: 'not-a-jwt' } } });
     expect((await h.account.login({ email: 'a@x.io', password: 'pw', installation: INST })).ok).toBe(true);

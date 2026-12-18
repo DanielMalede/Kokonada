@@ -8,7 +8,8 @@ export type PublicUser = KokonadaUser;
 
 /** `publicKey` on first use only; `sig` signs the server nonce from H-34. */
 export type Installation = { installationId: string; publicKey?: string; model: string; nonce: string; sig: string };
-export type Session = { token: string; refreshToken: string; eraseToken: string; user: PublicUser };
+/** `eraseToken` is null when the session was asked with no installation (the server binds it to a phone). */
+export type Session = { token: string; refreshToken: string; eraseToken: string | null; user: PublicUser };
 
 export type StepUpAction = 'export' | 'delete' | 'password' | 'email' | 'google_link' | 'google_unlink';
 
