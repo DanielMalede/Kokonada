@@ -35,8 +35,9 @@ import java.util.concurrent.Executors
  * the notification or the lock screen over H-20 (the native layer is the only reporter for those surfaces).
  * Started only from the visible app (BackgroundModule.startSetService); never restarted by the system. It runs
  * only while needed (Play's foreground-service policy, compliance review of #381, C2): a pause stops it
- * (BackgroundModule), and so does the associated strap's link staying down past [StrapLink.GRACE_MS], read from
- * the strap's real GATT state when the grace ends.
+ * (BackgroundModule), and so does the associated strap's link staying down past [StrapLink.GRACE_MS], or never
+ * coming up within [StrapLink.START_GRACE_MS] of the start (RA-18), read from the strap's real GATT state when the
+ * grace ends.
  */
 class SetService : Service() {
   private val io = Executors.newSingleThreadExecutor()
@@ -60,9 +61,9 @@ class SetService : Service() {
         BluetoothDevice.ACTION_ACL_DISCONNECTED -> link.disconnected(address, associated, SystemClock.elapsedRealtime())?.let { token ->
           main.postDelayed({
             if (SetState.running && link.shouldStop(token, SystemClock.elapsedRealtime(), gattConnected(address!!))) {
-              finish(SetLifetime.STRAP_LOST)
+              finish(link.stopReason())
             }
-          }, StrapLink.GRACE_MS)
+          }, link.delayMs(SystemClock.elapsedRealtime()))
         }
       }
     }
@@ -127,9 +128,9 @@ class SetService : Service() {
     val token = link.armed(SystemClock.elapsedRealtime(), associated.isNotEmpty(), connected) ?: return
     main.postDelayed({
       if (SetState.running && link.shouldStop(token, SystemClock.elapsedRealtime(), associated.any { gattConnected(it) })) {
-        finish(SetLifetime.STRAP_LOST)
+        finish(link.stopReason())
       }
-    }, StrapLink.GRACE_MS)
+    }, link.delayMs(SystemClock.elapsedRealtime()))
   }
 
   private fun refresh() {
