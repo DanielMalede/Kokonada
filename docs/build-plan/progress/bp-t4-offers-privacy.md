@@ -165,3 +165,15 @@ Defects found and fixed on the way (each with a failing test first):
 - `telemetry.js` SOURCES lacked `ble_strap` (drift guard in `anomalyFilter`).
 - On a degraded run a movement state claiming exertion spoke its explain line from an activity prior alone;
   `explain.js` now withholds any line claiming a heart-rate axis on a degraded run (`hrPath.explainDegraded`).
+
+## Round 3: the resilience audit (RA-1 to RA-16, at 2720e83)
+
+Each fix has a test that failed first. Closed: RA-1 (H-26 below wire 3 also carries the legacy keys, empty;
+`X-Wire: 3` gets exactly `{ body, restingHr }`), RA-2 (the Garmin callback mocks name `requestRestingHrBackfill`;
+the consent gate was proved by deleting the `if`), RA-3 and RA-4 (an HR row needs the current grant before and
+after the append; the fake momentRepo refuses nothing), RA-5 (a grant that lands during a bound withdrawal stays
+current), RA-6 and RA-11 (`bodyNow` degrades on a store error, honours a withdrawal, holds no state), RA-7
+(a boundary moves forward only), RA-8 and RA-9 (pins), RA-10 (a withdrawal or an erasure acts locally before it
+publishes), RA-13 (a sample not newer than the held one is dropped), RA-14 (the HTTP doors refuse a setId that is
+not an id), RA-16 (the trigger comment). Rows: BE-451 (RA-1's follow-up in track 2), BE-452 (RA-12), BE-453
+(RA-15), BE-454, BE-455, BE-456 (RA-10's other instances), BE-457 (RA-3's coarse erase), BE-458 (RA-5's window).
