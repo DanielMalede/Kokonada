@@ -87,6 +87,7 @@ function captionArgs(src) {
   return code.slice(at, code.indexOf('});', at) + 3);
 }
 const ARG_BANS = /hrBand|targets|latestActivity|stableHR/;
+const NOTE_READS = /(?<![\w$])(intent|textPrompt|note|extractIntent)(?![\w$])/;
 // BE-229: the emotion prompt builder's body, comments stripped. Inside it the note's intent
 // activity may appear only as the argument of promptSafeActivity, the filter that withholds a
 // sleep intent; a bare `intent.activity` is the unfiltered tag reaching the prompt.
@@ -113,7 +114,8 @@ describe('the Groq egress surface is exactly the allow-list', () => {
 
   it('not vacuous: a second _callLlm in the real geminiEngine.js changes its count', () => {
     const real = read('services/geminiEngine.js');
-    const mutated = inject(real, '  const params = buildBioParams(ctx, musicProfile);', '  await _callLlm(String(ctx.heartRate));\n');
+    // The heart-rate builder this anchored on is deleted (DEC-208); the one remaining call site is the anchor.
+    const mutated = inject(real, '  const rawParams = await _callLlm(prompt);', '  await _callLlm(String(points.length));\n');
     expect(references(real)).toEqual(ALLOWED['services/geminiEngine.js']);
     expect(references(mutated)).not.toEqual(ALLOWED['services/geminiEngine.js']);
   });
@@ -146,21 +148,23 @@ describe('the health-derived inputs are gone from the prompt builders', () => {
     expect(args).not.toMatch(ARG_BANS);
   });
 
-  // BE-261: the filtered tag is extractIntent's promptActivity (the first non-withheld lexicon match,
-  // through promptSafeActivity), so the builder names no intent.activity at all, filtered or not: a
-  // filtered FIRST match would let the sleep row mask a later row.
-  it('_buildEmotionPrompt reads the note\'s intent activity only as the sleep-filtered promptActivity (BE-229, BE-261)', () => {
+  // DEC-215 / R-20, R-21 (stronger than BE-229, BE-261): the builder reads no note at all, so no intent of any kind,
+  // filtered or not, and its only parameters are the four choices.
+  it('_buildEmotionPrompt takes exactly the four choices and reads no note or intent (DEC-215)', () => {
     const body = emotionPromptBody(read('services/geminiEngine.js'));
     expect(body).not.toBeNull();
+    expect(body.startsWith('function _buildEmotionPrompt({ taps = [], contextKey = null, styles = [], excludeStyles = [] } = {})')).toBe(true);
     expect(unfilteredIntentActivity(body)).toEqual({ all: 0, filtered: 0 });
-    expect(body).toMatch(/(?<![\w$])intent\.promptActivity(?![\w$])/);
+    expect(body).not.toMatch(NOTE_READS);
   });
 
   it('not vacuous: a bare intent.activity pasted into the real _buildEmotionPrompt is found', () => {
     const real = emotionPromptBody(read('services/geminiEngine.js'));
-    const mutated = inject(real, '  return `You are an expert musicologist.', '  const leak = intent.activity;\n');
+    const mutated = inject(real, '  return `You are an expert musicologist choosing', '  const leak = intent.activity;\n');
     const { all, filtered } = unfilteredIntentActivity(mutated);
     expect(all).toBe(filtered + 1);
+    expect(mutated).toMatch(NOTE_READS);
+    expect(inject(real, '  return `You are an expert musicologist choosing', '  const n = textPrompt;\n')).toMatch(NOTE_READS);
   });
 
   it('not vacuous: each check fails on a mutated copy of the real file', () => {

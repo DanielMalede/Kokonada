@@ -22,6 +22,12 @@
 // This suite pins the seam from both ends: that regulation genuinely happens for a strained
 // listener, and that NOTHING changes for everybody else — no affect, low confidence, either kill
 // switch, or any failure at all leaves the pre-wave `targets` object exactly as it was.
+//
+// R-04 (2026-12-17): `buildTargets` reads the listener's choices only. The seam above is gone from
+// the serving path: no baselines, profile or heart rate are read, no posterior is peeked or saved,
+// no regulator decorates and no explain line is attached. The pins that asserted the seam did
+// something now assert, on the same inputs, that it does nothing: the target is the choices-only
+// target, field for field. The pins that already asserted "nothing changes" keep their meaning.
 
 process.env.NODE_ENV = 'test';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
@@ -41,7 +47,6 @@ const MedicalProfile = require('../app/models/MedicalProfile');
 const { peekBaselines } = require('../app/services/biosonic/baselines');
 const affectCache = require('../app/services/biosonic/affectCache');
 const { computeBaselineBlob } = require('../app/agents/runtime/physiology/baselineEngine');
-const { STATES } = require('../app/agents/runtime/knowledge/stateTaxonomy');
 const regulator = require('../app/agents/runtime/translation/wellbeingRegulator');
 const { buildTargets } = require('../app/services/generation/targetsBuilder');
 
@@ -107,6 +112,20 @@ const profileDoc = (over = {}) => ({
 });
 
 /** The 13 keys §0.2.5 freezes. Every consumer in the tree pins some subset of these. */
+/** What a listener with only these choices gets: translate() over the activity and mood alone. */
+function choicesOnly({ activity = null, moodKey = null } = {}) {
+  const { translate } = require('../app/services/biosonic/translate');
+  const { resolveHourContext } = require('../app/services/generation/targetsBuilder');
+  const { hourOfDay } = resolveHourContext(NOW, null);
+  return {
+    ...translate({ live: { activity }, baselines: {}, sleep: {}, state: {}, hourOfDay, moodKey }),
+    hourOfDay, healthInputs: false, healthShaped: false,
+  };
+}
+
+const SEAM_KEYS = ['stateId', 'trajectory', 'regulator', 'explain', 'explainKey', 'confidenceWord', 'telemetry'];
+const expectUndecorated = (t) => { for (const k of SEAM_KEYS) expect(t[k]).toBeUndefined(); };
+
 const LEGACY_TARGET_KEYS = [
   'bpmCenter', 'bpmWidth', 'energyFloor', 'energyCeiling', 'valenceTarget',
   'acousticnessBias', 'instrumentalBias', 'tempoBand', 'confidence',
@@ -115,8 +134,8 @@ const LEGACY_TARGET_KEYS = [
 
 // ── the seam does something ─────────────────────────────────────────────────────────────────
 
-describe('the affect layer reaches the serving path', () => {
-  test('a resting listener with real baselines gets a state id and a trajectory on their targets', async () => {
+describe('the affect layer no longer reaches the serving path (R-04)', () => {
+  test('a resting listener with real baselines gets no state id, trajectory, regulator or explain line', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
 
@@ -124,33 +143,20 @@ describe('the affect layer reaches the serving path', () => {
       userId: 'u1', live: { heartRate: 60, activity: 'resting' }, now: NOW,
     });
 
-    // This is the assertion the whole task exists to make true. Before this commit the affect
-    // engine had no caller at all, so `stateId` could not appear on a target under any input.
-    expect(typeof targets.stateId).toBe('string');
-    expect(STATES.some((s) => s.id === targets.stateId)).toBe(true);
-    expect(targets.trajectory).toMatchObject({
-      v: expect.any(Number),
-      archetype: expect.any(String),
-      direction: expect.any(Number),
-      start: { energy: expect.any(Number), bpm: expect.any(Number) },
-      end: { energy: expect.any(Number), bpm: expect.any(Number) },
-    });
+    // Before R-04 this pinned a state id and a trajectory on the target.
+    expectUndecorated(targets);
+    expect(peekBaselines).not.toHaveBeenCalled();
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
   });
 
-  test('the trajectory endpoints live INSIDE the hard band the filters already enforce', async () => {
+  test('the baselines, the profile and the reading move nothing: the target is the choices-only target', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
 
     const t = await buildTargets({ userId: 'u1', live: { heartRate: 64, activity: 'resting' }, now: NOW });
 
-    // An arc asking for a tempo `biosonicBand.withinBand` has already discarded is not an arc,
-    // it is an unsatisfiable constraint W4-008 would have to silently ignore.
-    for (const point of [t.trajectory.start, t.trajectory.end]) {
-      expect(point.bpm).toBeGreaterThanOrEqual(t.bpmCenter - t.bpmWidth);
-      expect(point.bpm).toBeLessThanOrEqual(t.bpmCenter + t.bpmWidth);
-      expect(point.energy).toBeGreaterThanOrEqual(t.energyFloor);
-      expect(point.energy).toBeLessThanOrEqual(t.energyCeiling);
-    }
+    // Before R-04 this pinned the trajectory's endpoints inside the hard band; there is no trajectory.
+    expect(t).toEqual(choicesOnly({ activity: 'resting' }));
   });
 
   test('regulation only ever TIGHTENS: the decorated target is never louder than translate()\'s', async () => {
@@ -173,17 +179,20 @@ describe('the affect layer reaches the serving path', () => {
     expect(regulated.valenceTarget).toBe(plain.valenceTarget);
   });
 
-  test('a depleted, strained listener is measurably regulated rather than merely annotated', async () => {
+  test('a depleted, strained listener gets exactly what a rested one gets (no health input regulates a set)', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc({
       bodyBattery: 8, dailyReadiness: 10, hrv: 22, lastNightSleep: { deep: 10, light: 90, rem: 20 },
     }));
+    const strained = await buildTargets({ userId: 'u1', live: { heartRate: 92, activity: 'resting' }, now: NOW });
 
-    const t = await buildTargets({ userId: 'u1', live: { heartRate: 92, activity: 'resting' }, now: NOW });
+    MedicalProfile.findOne.mockResolvedValue(profileDoc());
+    const rested = await buildTargets({ userId: 'u1', live: { heartRate: 58, activity: 'resting' }, now: NOW });
 
-    // Not "a trajectory object exists" — an actual demand was computed from actual strain.
-    expect(t.regulator.demand).toBeGreaterThan(0);
-    expect(t.trajectory.intensityScale).toBeLessThan(1);
+    // Before R-04: a regulator demand above 0 and a trajectory scaled below 1.
+    expect(strained).toEqual(rested);
+    expect(strained.regulator).toBeUndefined();
+    expect(strained.trajectory).toBeUndefined();
   });
 });
 
@@ -243,14 +252,16 @@ describe('§0.2.5 — the targets object stays a strict superset', () => {
     expect(t.hourOfDay).toBeLessThan(24);
   });
 
-  test('the published hour is the one translate() actually reasoned with, not a second reading', async () => {
+  test('the published hour is the one translate() actually reasoned with: the server\'s, never the baselines\' (R-04)', async () => {
     peekBaselines.mockResolvedValue({ ...personalBaselines(), tzOffsetMinutes: 720 });
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
 
     const t = await buildTargets({ userId: 'u1', live: { heartRate: 70, activity: 'resting' }, now: NOW });
-    const { hourOfDay } = require('../app/services/biosonic/affectService')
-      .resolveHourContext(NOW, { tzOffsetMinutes: 720 });
-    expect(t.hourOfDay).toBe(hourOfDay);
+    const { resolveHourContext } = require('../app/services/biosonic/affectService');
+    // Before R-04 the offset declared in the baselines set the hour; the baselines are health data
+    // and are no longer read, so the hour is the server's.
+    expect(t.hourOfDay).toBe(resolveHourContext(NOW, null).hourOfDay);
+    expect(t).toEqual(choicesOnly({ activity: 'resting' }));
   });
 
   test('a confident-sounding guess buys nothing — below the confidence floor there is no decoration', async () => {
@@ -279,19 +290,20 @@ describe('S11 kill switches restore the previous behaviour without a revert', ()
     expect(affectCache.saveAffectState).not.toHaveBeenCalled();
   });
 
-  test('WAVE4_TRAJECTORY_DISABLED stops the DECORATION but keeps the posterior advancing', async () => {
+  test('WAVE4_TRAJECTORY_DISABLED changes nothing: there is no decoration and no posterior to advance (R-04)', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
+    const live = { heartRate: 70, activity: 'resting' };
+
+    const on = await buildTargets({ userId: 'u1', live, now: NOW });
     process.env.WAVE4_TRAJECTORY_DISABLED = '1';
+    const t = await buildTargets({ userId: 'u1', live, now: NOW });
 
-    const t = await buildTargets({ userId: 'u1', live: { heartRate: 70, activity: 'resting' }, now: NOW });
-
-    // The two flags are deliberately NOT the same switch. This one turns off what the listener
-    // hears; the temporal layer keeps running, so W4-009's transition detector and the soak still
-    // have a live posterior to read, and re-enabling does not start everyone from a cold prior.
-    expect(t.trajectory).toBeUndefined();
-    expect(t.stateId).toBeUndefined();
-    expect(affectCache.saveAffectState).toHaveBeenCalled();
+    // Before R-04 the posterior kept advancing under this flag; the serving path holds none now.
+    expect(t).toEqual(on);
+    expectUndecorated(t);
+    expect(affectCache.peekAffectState).not.toHaveBeenCalled();
+    expect(affectCache.saveAffectState).not.toHaveBeenCalled();
   });
 
   test('both switches together are still just the pre-wave target', async () => {
@@ -304,16 +316,18 @@ describe('S11 kill switches restore the previous behaviour without a revert', ()
     expect(t.trajectory).toBeUndefined();
   });
 
-  test('the flags are read per call, not latched at require time', async () => {
+  test('toggling the flags per call changes nothing on the serving path (R-04)', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
     const live = { heartRate: 70, activity: 'resting' };
 
     process.env.WAVE4_AFFECT_DISABLED = '1';
-    expect((await buildTargets({ userId: 'u1', live, now: NOW })).stateId).toBeUndefined();
+    const off = await buildTargets({ userId: 'u1', live, now: NOW });
     delete process.env.WAVE4_AFFECT_DISABLED;
-    // A kill switch that needs a redeploy to take effect is not an escape hatch (S11).
-    expect((await buildTargets({ userId: 'u1', live, now: NOW })).stateId).toBeDefined();
+    const on = await buildTargets({ userId: 'u1', live, now: NOW });
+    // Before R-04 clearing the flag brought a state id back on the next call.
+    expect(on.stateId).toBeUndefined();
+    expect(on).toEqual(off);
   });
 });
 
@@ -376,55 +390,48 @@ describe('every new dependency is best-effort (the file\'s standing contract)', 
 
 // ── the temporal layer is genuinely temporal ────────────────────────────────────────────────
 
-describe('the carried posterior actually carries', () => {
-  test('the state written back is the state the engine produced, and it advances', async () => {
+describe('the serving path carries no posterior (R-04)', () => {
+  test('nothing is peeked or written back, across consecutive generations', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
     const live = { heartRate: 70, activity: 'resting' };
 
-    await buildTargets({ userId: 'u1', live, now: NOW });
-    const first = affectCache.saveAffectState.mock.calls[0][1];
-    expect(first.updates).toBe(1);
-    expect(Array.isArray(first.alpha)).toBe(true);
-    expect(first.alpha).toHaveLength(STATES.length);
+    const first = await buildTargets({ userId: 'u1', live, now: NOW });
+    const second = await buildTargets({ userId: 'u1', live, now: NOW + 60_000 });
 
-    affectCache.peekAffectState.mockResolvedValue(first);
-    await buildTargets({ userId: 'u1', live, now: NOW + 60_000 });
-    const second = affectCache.saveAffectState.mock.calls[1][1];
-
-    // Without this the temporal layer is decorative: every generation would restart from a
-    // uniform prior and §M.5's sticky transitions, dwell priors and hysteresis would never bind.
-    expect(second.updates).toBe(2);
-    expect(second.lastAtMs).toBe(NOW + 60_000);
+    // Before R-04 the second generation advanced the saved posterior (updates 1 → 2).
+    expect(affectCache.peekAffectState).not.toHaveBeenCalled();
+    expect(affectCache.saveAffectState).not.toHaveBeenCalled();
+    expect(second).toEqual(first);
   });
 
-  test('the posterior is saved under the generating user, with the peek scoped the same way', async () => {
+  test('no posterior is read or saved under the generating user either', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
 
     await buildTargets({ userId: 'user-abc', live: { heartRate: 70 }, now: NOW });
 
-    expect(affectCache.peekAffectState).toHaveBeenCalledWith('user-abc', { now: NOW });
-    expect(affectCache.saveAffectState).toHaveBeenCalledWith('user-abc', expect.any(Object));
+    expect(affectCache.peekAffectState).not.toHaveBeenCalled();
+    expect(affectCache.saveAffectState).not.toHaveBeenCalled();
   });
 });
 
 // ── D13's serving-path half: the hour is the LISTENER's, not the server's ───────────────────
 
-describe('hour-of-day comes from the user\'s habitual timezone when it is known (D13)', () => {
-  test('a user whose baselines carry a tz offset is evaluated at THEIR local hour', async () => {
-    // 14:00 UTC is mid-afternoon; at +600 minutes it is midnight, deep in translate()'s
-    // wind-down window. The two must not produce the same target.
+describe('hour-of-day on the serving path is the server\'s; the resolver still honours a declared offset (D13, R-04)', () => {
+  test('a tz offset carried by the baselines no longer moves the target: the baselines are not read', async () => {
     peekBaselines.mockResolvedValue({ ...personalBaselines(), tzOffsetMinutes: 600 });
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
-    process.env.WAVE4_AFFECT_DISABLED = '1'; // isolate the hour from the regulator
+    process.env.WAVE4_AFFECT_DISABLED = '1';
 
     const east = await buildTargets({ userId: 'u1', live: { heartRate: 60, activity: 'resting' }, now: NOW });
 
     peekBaselines.mockResolvedValue({ ...personalBaselines(), tzOffsetMinutes: 0 });
     const utc = await buildTargets({ userId: 'u1', live: { heartRate: 60, activity: 'resting' }, now: NOW });
 
-    expect(east.energyCeiling).toBeLessThan(utc.energyCeiling);
+    // Before R-04 the +600 listener sat in the wind-down window and got a lower energy ceiling.
+    expect(east).toEqual(utc);
+    expect(peekBaselines).not.toHaveBeenCalled();
   });
 
   test('the unknown-offset fallback is the SERVER\'s offset, not zero', () => {
@@ -444,10 +451,7 @@ describe('hour-of-day comes from the user\'s habitual timezone when it is known 
     expect(resolveHourContext(NOW, { tzOffsetMinutes: 0 }).hourOfDay).toBe(14);
   });
 
-  test('a user with NO tz data keeps today\'s server-hour behaviour exactly', async () => {
-    // Every shipped client sends null today (W4-004 carried this forward), so this is the path
-    // real users are on. Changing it silently — e.g. by defaulting the offset to 0, which is UTC
-    // and not the server's hour — would move every existing user's wind-down window.
+  test('a user with NO tz data keeps the server-hour behaviour, over the choices alone (R-04)', async () => {
     const blob = personalBaselines();
     delete blob.tzOffsetMinutes;
     peekBaselines.mockResolvedValue(blob);
@@ -458,22 +462,16 @@ describe('hour-of-day comes from the user\'s habitual timezone when it is known 
 
     const { translate } = require('../app/services/biosonic/translate');
     const expected = translate({
-      live: { heartRate: 60, activity: 'resting' },
-      baselines: blob,
-      sleep: { lastNight: { deep: 45, light: 200, rem: 70 } },
-      state: { hrv: 52, bodyBattery: 70, dailyReadiness: 68 },
+      live: { activity: 'resting' },
+      baselines: {},
+      sleep: {},
+      state: {},
       hourOfDay: new Date(NOW).getHours(), // the server hour, as it has always been
       moodKey: null,
     });
-    // DELIBERATE RE-PIN (W4-011 wiring half): `buildTargets` now PUBLISHES the hour it resolved,
-    // additively, so an exact match against translate's output alone would fail on the new key
-    // rather than on the behaviour this test exists to guard. Re-pinned as a superset with the
-    // hour asserted explicitly, which is strictly stronger than the original: every
-    // translate-owned key is still byte-identical AND the published hour is proven to be the
-    // server's on the no-tz-data path. BE-227 (#279) publishes one more additive key, the same way:
-    // `healthInputs`, true here because a baseline, a profile and a live heart rate were all read.
-    // C-P4-1 (B2 P4 charter §2) publishes `healthShaped` the same way: true for the same reads.
-    expect(t).toEqual({ ...expected, hourOfDay: new Date(NOW).getHours(), healthInputs: true, healthShaped: true });
+    // Before R-04 translate() also read the baselines, the profile's last night and scalars and the
+    // heart rate, and healthInputs and healthShaped were true. Now it reads the activity alone.
+    expect(t).toEqual({ ...expected, hourOfDay: new Date(NOW).getHours(), healthInputs: false, healthShaped: false });
   });
 });
 
@@ -496,42 +494,36 @@ describe('zero-knowledge', () => {
     expect(json).not.toMatch(/"bodyBattery"/);
   });
 
-  test('the regulator telemetry line carries tokens and ratios, never a vital', async () => {
+  test('no regulator telemetry line is attached at all (R-04)', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc({ bodyBattery: 9, dailyReadiness: 11, hrv: 21 }));
 
     const t = await buildTargets({ userId: 'u1', live: { heartRate: 143, activity: 'resting' }, now: NOW });
 
-    expect(typeof t.telemetry).toBe('string');
-    expect(t.telemetry).not.toMatch(/\b143\b/);
-    expect(t.telemetry).not.toMatch(/\b21\b/);
-    for (const word of ['bpm', 'rmssd', 'heartRate', 'hrv']) {
-      expect(t.telemetry.toLowerCase()).not.toContain(word.toLowerCase());
-    }
+    // Before R-04: a telemetry string of tokens and ratios. There is no regulator run to describe.
+    expect(t.telemetry).toBeUndefined();
+    expect(JSON.stringify(t)).not.toMatch(/\b143\b|\b21\b/);
   });
 });
 
 // ── declared mood reaches the engine ────────────────────────────────────────────────────────
 
 describe('emotion taps are threaded through to the engine', () => {
-  test('taps move the valence axis, which is declared-only by design (§0.2.4)', async () => {
+  test('taps reach no engine on the serving path, and leave the target unchanged (R-04)', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
     const live = { heartRate: 70, activity: 'resting' };
 
-    await buildTargets({ userId: 'u1', live, now: NOW });
-    const withoutTaps = affectCache.saveAffectState.mock.calls[0][1];
-
-    await buildTargets({
+    const without = await buildTargets({ userId: 'u1', live, now: NOW });
+    const withTaps = await buildTargets({
       userId: 'u1', live, now: NOW,
       taps: [{ x: -0.8, y: -0.2 }, { x: -0.75, y: -0.25 }, { x: -0.85, y: -0.15 }],
     });
-    const withTaps = affectCache.saveAffectState.mock.calls[1][1];
 
-    // Without this thread the valence axis abstains forever, and every state whose only
-    // separation from a rival is valence becomes unreachable at serve time — the pure core found
-    // exactly that failure mode between `creative-flow` and `deep-focus`.
-    expect(withTaps.alpha).not.toEqual(withoutTaps.alpha);
+    // Before R-04 the taps moved the saved posterior's valence. The mood reaches the set through
+    // the mood key and the engine prompt, not through an affect posterior here.
+    expect(affectCache.saveAffectState).not.toHaveBeenCalled();
+    expect(withTaps).toEqual(without);
   });
 
   test('both real call sites actually pass them (a parameter nobody supplies is a dead parameter)', () => {
@@ -561,17 +553,16 @@ describe('emotion taps are threaded through to the engine', () => {
 // ── S13: the explain line is resolved where the evidence is ─────────────────────────────────
 
 describe('the explain line is attached at the seam, not at the DTO', () => {
-  test('a decorated target carries a line drawn from its own state', async () => {
+  test('no target carries an explain line or key, whatever was held (R-04)', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
 
     const t = await buildTargets({ userId: 'u1', live: { heartRate: 66, activity: 'resting' }, now: NOW });
 
-    expect(typeof t.explain).toBe('string');
-    // It is that state's own sentence, not a generic one — and never the state's name (HITL H6).
-    const { byId } = require('../app/agents/runtime/knowledge/stateTaxonomy');
-    expect(t.explain).toBe(byId(t.stateId).explainTemplate.text);
-    expect(t.explain).not.toContain(t.stateId);
+    // Before R-04: the decorated state's own sentence. Nothing is decorated now.
+    expect(t.explain).toBeUndefined();
+    expect(t.explainKey).toBeUndefined();
+    expect(t.stateId).toBeUndefined();
   });
 
   test('an UNDECORATED target never carries one', async () => {
@@ -590,79 +581,36 @@ describe('the explain line is attached at the seam, not at the DTO', () => {
     expect(t.explain).toBeUndefined();
   });
 
-  test('a line is withheld when the claimed axes of a state are not all evidenced', async () => {
+  test('a full run and a degraded run both carry no line (R-04)', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc());
     const live = { heartRate: 66, activity: 'resting' };
 
     const full = await buildTargets({ userId: 'u1', live, now: NOW });
-    expect(full.explain).toBeDefined();
+    const degraded = await buildTargets({ userId: 'u1', live: { ...live, degraded: 'mood-only' }, now: NOW });
 
-    // Same reading, but the sensor is reporting a degraded run — every HR-derived axis withholds
-    // its value, so any sentence claiming one becomes a fabrication.
-    const degraded = await buildTargets({
-      userId: 'u1', live: { ...live, degraded: 'mood-only' }, now: NOW,
-    });
-    if (degraded.stateId) {
-      const { byId } = require('../app/agents/runtime/knowledge/stateTaxonomy');
-      const claims = byId(degraded.stateId).explainTemplate.claims;
-      const hrDerived = ['arousal', 'stress', 'exertion'];
-      // Either the surviving state claims no HR-derived axis (and may speak), or it does and
-      // must not. Asserted as the implication rather than as a fixed outcome, because WHICH
-      // state survives a degraded run is the engine's business, not this test's.
-      if (claims.some((c) => hrDerived.includes(c))) expect(degraded.explain).toBeUndefined();
-    }
+    // Before R-04 the full run spoke and the degraded run withheld an HR-claiming line.
+    expect(full.explain).toBeUndefined();
+    expect(degraded.explain).toBeUndefined();
+    expect(degraded).toEqual(full);
   });
 });
 
 // ── the regulator is reached with what it needs ─────────────────────────────────────────────
 
-describe('the seam hands the regulator a real AffectState, not a stub', () => {
-  test('the decoration matches applying the regulator directly to the same inputs', async () => {
+describe('the regulator is not reached from the serving path (R-04)', () => {
+  test('the target is the undecorated choices-only target, and regulator.apply is never called', async () => {
     peekBaselines.mockResolvedValue(personalBaselines());
     MedicalProfile.findOne.mockResolvedValue(profileDoc({ bodyBattery: 15, dailyReadiness: 18, hrv: 28 }));
     const live = { heartRate: 84, activity: 'resting' };
+    const apply = jest.spyOn(regulator, 'apply');
 
     const seam = await buildTargets({ userId: 'u1', live, now: NOW });
+    apply.mockRestore();
 
-    process.env.WAVE4_AFFECT_DISABLED = '1';
-    const plain = await buildTargets({ userId: 'u1', live, now: NOW });
-    delete process.env.WAVE4_AFFECT_DISABLED;
-
-    // Reconstruct the affect the seam must have produced, then apply the SAME pure decorator.
-    //
-    // The offset comes from the builder's OWN `resolveHourContext` rather than a literal 0. A
-    // hardcoded 0 made this test pass on a UTC+3 box by coincidence — the two hours happened to
-    // land in bins that produced the same posterior — which is the "green for the wrong reason"
-    // class this run keeps finding. Using the real resolver makes the equivalence exact by
-    // construction and keeps the test honest on any machine.
-    const { updateAffect } = require('../app/agents/runtime/physiology/affectEngine');
-    const { resolveHourContext } = require('../app/services/generation/targetsBuilder');
-    const blob = personalBaselines();
-    const { affect } = updateAffect(null, {
-      live,
-      baselines: blob,
-      state: { hrv: 28, bodyBattery: 15, dailyReadiness: 18 },
-      sleep: { lastNight: { deep: 45, light: 200, rem: 70 } },
-      taps: null,
-      tzOffsetMinutes: resolveHourContext(NOW, blob).tzOffsetMinutes,
-    }, { now: NOW, states: STATES });
-
-    // The seam is the regulator PLUS S13's explain line, and nothing else. Written out rather
-    // than loosened to `objectContaining`, so a future field appearing on the serving path
-    // without a decision behind it fails here instead of shipping.
-    // C-P4-1 (B2 P4 charter §2) adds three decided fields on a decorated target: `healthShaped`, the
-    // estimate's `confidenceWord` (never its number) and the explain line's opaque `explainKey`.
-    const { explainFor, explainKeyFor } = require('../app/agents/runtime/knowledge/explain');
-    const { confidenceWordOf } = require('../app/services/generation/targetsBuilder');
-    const decorated = regulator.apply(plain, affect, {});
-    const explain = explainFor(affect);
-    const word = confidenceWordOf(affect.confidence);
-    expect(seam).toEqual({
-      ...decorated,
-      healthShaped: true,
-      ...(word ? { confidenceWord: word } : {}),
-      ...(explain ? { explain, explainKey: explainKeyFor(affect) } : {}),
-    });
+    // Before R-04 the seam equalled regulator.apply over the real AffectState, plus the explain
+    // line and the confidence word, with healthShaped true.
+    expect(apply).not.toHaveBeenCalled();
+    expect(seam).toEqual(choicesOnly({ activity: 'resting' }));
   });
 });

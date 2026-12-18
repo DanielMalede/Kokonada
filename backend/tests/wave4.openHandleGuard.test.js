@@ -392,18 +392,32 @@ describe('_resetDebounceState — release and clear are ONE operation', () => {
     return { heartRate, activityType: 0, startTimeLocal: new Date(RAW_BASE_MS + rawSeq * RAW_STEP_MS).toISOString() };
   };
 
-  // Arms the streaming lane's real 60 s debounce: a baseline reading, then one past the gate.
+  // DEC-208 / R-02 (2026-12-17): the streaming lane's 60 s debounce is deleted, so no reading arms a
+  // timer any more (pinned below). The release seam stays: the socket's state is made by real readings,
+  // then a 60 s timer is planted in its `timer` slot, the one clearTimer releases, so the reset is still
+  // proven against a handle that really holds the event loop open.
   const armDebounce = (id) => {
     const socket = socketFor(id);
     handleBiometricReading(socket, 'garmin', RAW(60));
     handleBiometricReading(socket, 'garmin', RAW(78));
+    _debounceMap.get(socket.id).timer = setTimeout(() => {}, 60_000);
     return socket;
   };
 
   beforeEach(() => { _resetDebounceState(); });
   afterEach(()  => { _resetDebounceState(); });
 
-  it('arming the streaming debounce really does hold the event loop open', () => {
+  it('a reading past every old gate arms no timer: the leak class is gone at its source (DEC-208)', () => {
+    const before = liveTimeouts();
+    const socket = socketFor('w4d06-none');
+    handleBiometricReading(socket, 'garmin', RAW(60));
+    handleBiometricReading(socket, 'garmin', RAW(78));
+    handleBiometricReading(socket, 'garmin', RAW(130));
+    expect(_debounceMap.get(socket.id).timer).toBeNull();
+    expect(liveTimeouts()).toBe(before);
+  });
+
+  it('a timer held in a socket\'s state really does hold the event loop open', () => {
     const before = liveTimeouts();
     const socket = armDebounce('w4d06-arm');
     expect(_debounceMap.get(socket.id).timer).not.toBeNull();

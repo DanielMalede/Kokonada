@@ -22,7 +22,8 @@ jest.mock('../app/models/MusicProfile',    () => ({ findOne: jest.fn(() => { con
 jest.mock('../app/models/PlaylistSession', () => ({ create: jest.fn().mockResolvedValue({}) }));
 jest.mock('../app/services/spotify',       () => ({ getValidToken: jest.fn(), getRecommendations: jest.fn() }));
 jest.mock('../app/services/youtube',       () => ({ getValidToken: jest.fn(), searchRecommendations: jest.fn() }));
-jest.mock('../app/services/geminiEngine',  () => ({ buildEmotionPlaylist: jest.fn(), adjustBiometricPlaylist: jest.fn() }));
+// DEC-208: adjustBiometricPlaylist is deleted; the mock carries only what the engine still exports.
+jest.mock('../app/services/geminiEngine',  () => ({ buildEmotionPlaylist: jest.fn() }));
 jest.mock('../app/services/playlistMixer', () => ({ mixPlaylist: jest.fn() }));
 // W4-003: handleBiometricReading now fire-and-forgets a D10 persistence attempt against
 // BiometricLog. This suite never connects to Mongo (it is a state-machine test over the
@@ -257,8 +258,11 @@ describe('biometricHandler — normalize + ack', () => {
     registerBiometricHandler(held);
     await held._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 75, activityType: 1, startTimeLocal: recent(120_000) } });
     const state = _debounceMap.get('sock-held');
-    expect(state.stableHR).toBe(75);
-    expect(state.latestActivity).toBe('running');
+    // DEC-208 / R-02: a granted reading confirms no heart rate and no watch activity; what the socket
+    // holds from it is the anomaly filter's trace, which the denied push below must withhold.
+    expect(state.stableHR).toBeNull();
+    expect(state.latestActivity).toBeNull();
+    expect(state.filterState.acceptedCount).toBe(1);
 
     getConsentStatus.mockResolvedValueOnce({ granted: false, currentVersion: 1, staleVersion: false });
     await held._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 140, activityType: 1, startTimeLocal: recent(60_000) } });
@@ -288,8 +292,14 @@ describe('biometricHandler — normalize + ack', () => {
   });
 });
 
-describe('biometricHandler — 60-second debounce', () => {
+// DEC-208 / R-02 (2026-12-17): the 60-second debounce and the recalibration it confirmed are deleted. A
+// reading is acked and persisted; no rise, however large or sustained, arms a timer, emits a
+// recalibration event or starts a generation.
+describe('biometricHandler — no debounce, no recalibration (DEC-208)', () => {
   const { registerBiometricHandler, _debounceMap, _resetDebounceState } = require('../app/sockets/biometricHandler');
+  const { buildEmotionPlaylist } = require('../app/services/geminiEngine');
+  const RECAL_EVENTS = ['recalibration_pending', 'recalibration_cancelled', 'playlist_recalibration', 'playlist_ready', 'playlist_error'];
+  const recalEmits = (socket) => socket.emit.mock.calls.filter(([e]) => RECAL_EVENTS.includes(e));
 
   function makeMockSocket(userId = 'user-debounce') {
     const handlers = {};
@@ -301,11 +311,6 @@ describe('biometricHandler — 60-second debounce', () => {
     };
   }
 
-  // W4-003: the socket lane now runs every reading through the anomaly filter, so a fixed
-  // historical date (>90 days stale against a real clock) is rejected outright rather than
-  // being inert. Recent + 6-minute spacing keeps the Kalman gain near pass-through (the
-  // filter's own documented behaviour at watch cadence), so these state-machine pins keep
-  // testing the debounce/trigger mechanics rather than the filter's math.
   const GARMIN_RAW_BASE_MS = Date.now() - 3 * 3600_000;
   const GARMIN_RAW_STEP_MS = 6 * 60_000;
   let garminRawSeq = 0;
@@ -322,104 +327,75 @@ describe('biometricHandler — 60-second debounce', () => {
 
   beforeEach(() => {
     jest.useFakeTimers();
-    _resetDebounceState(); // W4-D06: releases armed 60 s timers, then clears
+    _resetDebounceState();
+    buildEmotionPlaylist.mockClear();
   });
 
   afterEach(() => {
     jest.useRealTimers();
-    _resetDebounceState(); // W4-D06: releases armed 60 s timers, then clears
+    _resetDebounceState();
   });
 
-  it('does NOT emit recalibration_pending when delta < 10 BPM', async () => {
-    const socket = makeMockSocket();
-    registerBiometricHandler(socket);
-
-    await socket._trigger('biometric_push', GARMIN_RAW(70)); // sets stableHR = 70
-    await socket._trigger('biometric_push', GARMIN_RAW(75)); // delta = 5, below threshold
-
-    const pendingCall = socket.emit.mock.calls.find(([e]) => e === 'recalibration_pending');
-    expect(pendingCall).toBeUndefined();
-  });
-
-  it('emits recalibration_pending when delta >= 10 BPM', async () => {
+  it('a 5 bpm rise emits nothing but the acks', async () => {
     const socket = makeMockSocket();
     registerBiometricHandler(socket);
 
     await socket._trigger('biometric_push', GARMIN_RAW(70));
-    await socket._trigger('biometric_push', GARMIN_RAW(85)); // delta ≈ 15
+    await socket._trigger('biometric_push', GARMIN_RAW(75));
 
-    // W4-003: delta is computed from the FILTERED estimate, not the raw value — at this
-    // fixture's 6-minute cadence the Kalman gain is near but not exactly 1, so the pin
-    // tolerates a fraction of a bpm rather than pinning bit-exact raw arithmetic.
-    const call = socket.emit.mock.calls.find(([e]) => e === 'recalibration_pending');
-    expect(call).toBeDefined();
-    expect(call[1].delta).toBeCloseTo(15, 0);
-    expect(call[1].secondsRemaining).toBe(60);
+    expect(socket.emit.mock.calls.map(([e]) => e)).toEqual(['biometric_ack', 'biometric_ack']);
   });
 
-  it('does NOT start a second timer if one is already running', async () => {
-    const socket = makeMockSocket();
-    registerBiometricHandler(socket);
-
-    await socket._trigger('biometric_push', GARMIN_RAW(70));
-    await socket._trigger('biometric_push', GARMIN_RAW(85)); // starts timer
-    await socket._trigger('biometric_push', GARMIN_RAW(90)); // should be ignored
-
-    const pendingCalls = socket.emit.mock.calls.filter(([e]) => e === 'recalibration_pending');
-    expect(pendingCalls).toHaveLength(1); // only one timer ever started
-  });
-
-  it('triggers playlist generation after 60 seconds of sustained change', async () => {
-    const { adjustBiometricPlaylist } = require('../app/services/geminiEngine');
+  it('a 15 bpm rise emits no recalibration_pending and arms no timer', async () => {
     const socket = makeMockSocket();
     registerBiometricHandler(socket);
 
     await socket._trigger('biometric_push', GARMIN_RAW(70));
     await socket._trigger('biometric_push', GARMIN_RAW(85));
 
-    jest.advanceTimersByTime(60_000);
-
-    // generateAndEmitPlaylist is called (pipeline starts); full output tested in biometricHandler.pipeline.test.js
-    // MusicProfile.findOne returns null so the pipeline short-circuits with playlist_error — that's fine here
-    // W4-003: delta is the FILTERED estimate (see the previous test) — close to but not
-    // bit-exact vs the raw 15 bpm jump.
-    const call = socket.emit.mock.calls.find(([e]) => e === 'recalibration_pending');
-    expect(call).toBeDefined();
-    expect(call[1].delta).toBeCloseTo(15, 0);
+    expect(recalEmits(socket)).toEqual([]);
+    expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('emits recalibration_cancelled and clears timer when HR returns below threshold', async () => {
+  it('a rise held for a full minute starts no generation', async () => {
     const socket = makeMockSocket();
     registerBiometricHandler(socket);
 
     await socket._trigger('biometric_push', GARMIN_RAW(70));
-    await socket._trigger('biometric_push', GARMIN_RAW(85)); // starts timer
-    await socket._trigger('biometric_push', GARMIN_RAW(72)); // delta = 2, below threshold
+    await socket._trigger('biometric_push', GARMIN_RAW(85));
+    await socket._trigger('biometric_push', GARMIN_RAW(90));
 
-    // Timer was cancelled — advancing 60s should NOT emit recalibration
     jest.advanceTimersByTime(60_000);
+    await Promise.resolve();
 
-    expect(socket.emit).toHaveBeenCalledWith('recalibration_cancelled', { reason: 'change_reverted' });
-    const recalCalls = socket.emit.mock.calls.filter(([e]) => e === 'playlist_recalibration');
-    expect(recalCalls).toHaveLength(0);
+    expect(recalEmits(socket)).toEqual([]);
+    expect(buildEmotionPlaylist).not.toHaveBeenCalled();
   });
 
-  it('clears the timer and deletes state on disconnect — no event fires after', async () => {
+  it('a rise and a fall back emit no recalibration_cancelled, because nothing was pending', async () => {
+    const socket = makeMockSocket();
+    registerBiometricHandler(socket);
+
+    await socket._trigger('biometric_push', GARMIN_RAW(70));
+    await socket._trigger('biometric_push', GARMIN_RAW(85));
+    await socket._trigger('biometric_push', GARMIN_RAW(72));
+    jest.advanceTimersByTime(60_000);
+
+    expect(recalEmits(socket)).toEqual([]);
+  });
+
+  it('deletes state on disconnect — no event fires after', async () => {
     const socket = makeMockSocket('user-disconnect-test');
     registerBiometricHandler(socket);
 
     await socket._trigger('biometric_push', GARMIN_RAW(70));
-    await socket._trigger('biometric_push', GARMIN_RAW(85)); // starts timer
+    await socket._trigger('biometric_push', GARMIN_RAW(85));
 
     socket._trigger('disconnect');
 
     jest.advanceTimersByTime(60_000);
 
-    // No recalibration or cancelled event after disconnect
-    const recalCalls = socket.emit.mock.calls.filter(
-      ([e]) => e === 'playlist_recalibration' || e === 'recalibration_cancelled'
-    );
-    expect(recalCalls).toHaveLength(0);
+    expect(recalEmits(socket)).toEqual([]);
     expect(_debounceMap.has('user-disconnect-test')).toBe(false);
   });
 });
@@ -447,90 +423,57 @@ describe('biometricHandler — skip loop', () => {
     _resetDebounceState(); // W4-D06: releases armed 60 s timers, then clears
   });
 
-  it('does NOT recalibrate on a single skip', () => {
+  // DEC-213 / R-05 (2026-12-17): skips are never learned and never regenerate a set. The skip loop is
+  // deleted; track_skipped is accepted and ignored for one release.
+  const { buildEmotionPlaylist } = require('../app/services/geminiEngine');
+  beforeEach(() => { buildEmotionPlaylist.mockClear(); });
+
+  it('a single skip emits nothing and starts nothing', () => {
     const socket = makeMockSocket();
     registerBiometricHandler(socket);
 
     socket._trigger('track_skipped', {});
 
-    const recalCalls = socket.emit.mock.calls.filter(([e]) => e === 'playlist_recalibration');
-    expect(recalCalls).toHaveLength(0);
+    expect(socket.emit).not.toHaveBeenCalled();
+    expect(buildEmotionPlaylist).not.toHaveBeenCalled();
   });
 
-  it('triggers playlist generation on two consecutive skips (skip counter resets)', () => {
+  it('any number of consecutive skips emits nothing and starts no generation', async () => {
+    const socket = makeMockSocket();
+    registerBiometricHandler(socket);
+
+    for (let i = 0; i < 6; i += 1) socket._trigger('track_skipped', {});
+    jest.advanceTimersByTime(60_000);
+    await Promise.resolve();
+
+    expect(socket.emit).not.toHaveBeenCalled();
+    expect(buildEmotionPlaylist).not.toHaveBeenCalled();
+  });
+
+  it('skips hold no counter on the socket', () => {
+    const socket = { ...makeMockSocket(), id: 'sock-skip-state' };
+    registerBiometricHandler(socket);
+
+    socket._trigger('track_skipped', {});
+    socket._trigger('track_skipped', {});
+
+    expect(_debounceMap.has('sock-skip-state')).toBe(false);
+  });
+
+  it('skips around biometric pushes still emit nothing but the acks', async () => {
     const socket = makeMockSocket();
     registerBiometricHandler(socket);
 
     socket._trigger('track_skipped', {});
-    socket._trigger('track_skipped', {}); // skip counter hits 2 → pipeline fires + resets to 0
-
-    // A third skip alone must NOT re-trigger (counter was reset to 0)
-    socket.emit.mockClear();
-    socket._trigger('track_skipped', {}); // counter = 1, below threshold
-
-    // No playlist-related emit from the third skip (only one track_skipped event, counter = 1)
-    const playlistEmits = socket.emit.mock.calls.filter(([e]) => e === 'playlist_ready' || e === 'playlist_error');
-    expect(playlistEmits).toHaveLength(0);
-  });
-
-  it('resets skip counter after two skips so a third pair is needed for another recalibration', () => {
-    const socket = makeMockSocket();
-    registerBiometricHandler(socket);
-
-    socket._trigger('track_skipped', {});
-    socket._trigger('track_skipped', {}); // fires recalibration, resets counter to 0
-
-    socket.emit.mockClear();
-
-    socket._trigger('track_skipped', {}); // counter = 1, no recalibration yet
-
-    const recalCalls = socket.emit.mock.calls.filter(([e]) => e === 'playlist_recalibration');
-    expect(recalCalls).toHaveLength(0);
-  });
-
-  it('resets skip counter on biometric_push so skips must be consecutive', async () => {
-    const socket = makeMockSocket();
-    registerBiometricHandler(socket);
-
-    socket._trigger('track_skipped', {}); // counter = 1
-    // biometric_push resets the counter (await so the gate resolves before the next skip)
     await socket._trigger('biometric_push', {
       source: 'garmin',
-      raw: { heartRate: 70, activityType: 0, startTimeLocal: '2026-01-01T10:00:00' },
+      raw: { heartRate: 70, activityType: 0, startTimeLocal: new Date(Date.now() - 60_000).toISOString() },
     });
-    socket._trigger('track_skipped', {}); // counter back to 1, not 2
-
-    const recalCalls = socket.emit.mock.calls.filter(([e]) => e === 'playlist_recalibration');
-    expect(recalCalls).toHaveLength(0);
-  });
-
-  it('two consecutive skips cancel any running debounce timer', async () => {
-    const { adjustBiometricPlaylist } = require('../app/services/geminiEngine');
-    const socket = makeMockSocket();
-    registerBiometricHandler(socket);
-
-    // Start a debounce timer
-    await socket._trigger('biometric_push', {
-      source: 'garmin',
-      raw: { heartRate: 70, activityType: 0, startTimeLocal: '2026-01-01T10:00:00' },
-    });
-    await socket._trigger('biometric_push', {
-      source: 'garmin',
-      raw: { heartRate: 85, activityType: 1, startTimeLocal: '2026-01-01T10:00:01' },
-    });
-    // Timer is now running
-
     socket._trigger('track_skipped', {});
-    socket._trigger('track_skipped', {}); // fires skip_loop pipeline + clears timer
+    socket._trigger('track_skipped', {});
+    jest.advanceTimersByTime(60_000);
 
-    // Record how many times emit was called from the skip_loop trigger
-    const emitCountAfterSkips = socket.emit.mock.calls.length;
-    socket.emit.mockClear();
-
-    jest.advanceTimersByTime(60_000); // biometric timer was cancelled — no second pipeline call
-
-    // No new playlist-related events should fire (timer was cleared)
-    const newEmits = socket.emit.mock.calls.filter(([e]) => e !== 'biometric_ack');
-    expect(newEmits).toHaveLength(0);
+    expect(socket.emit.mock.calls.filter(([e]) => e !== 'biometric_ack')).toEqual([]);
+    expect(buildEmotionPlaylist).not.toHaveBeenCalled();
   });
 });

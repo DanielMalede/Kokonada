@@ -1,0 +1,463 @@
+'use strict';
+
+// The set engine (S-01…S-08; DEC-208, DEC-209, DEC-213). Socket-agnostic: the handlers in sockets/handlers.d/set.js
+// call these with the authenticated userId and the raw payload, and send back what they return as the ack.
+//
+// What it reads to build a set: the NextPlan draft (or a past moment's plan for a repeat), the taps, the context,
+// and the learning ledger's fold over those same choices. It reads NO heart rate, body word or offer: there is no
+// parameter for one, and hr_sample is not subscribed (DEC-208). An accepted HR offer reaches it only as a
+// line_shift that the user accepted (track 4), which moves the rest of the line like one press.
+//
+// Live state is in the live store (D-07): set:pending:<userId>:<setId> between set_start and set_playing,
+// set:live:<userId>:<setId> while it plays, and idem:<userId>:<event>:<key> for repeated requests (first ack wins).
+// Every key starts with its owner's id, so the erasure registry (utils/userRedisPurge.js) finds them all and
+// another user's set is simply not there (SEC-379-2, SEC-379-8).
+
+const mongoose = require('mongoose');
+const P = require('./params');
+const line = require('./line');
+const live = require('./liveStore');
+const setBus = require('./setBus');
+const { buildPlanSnapshot, buildRepeatSnapshot, publicPlan } = require('./planSnapshot');
+const { isVocab, VOCAB } = require('../../contracts/wire');
+const nextPlanRepo = require('../../repositories/nextPlanRepo');
+const momentRepo = require('../../repositories/momentRepo');
+const ledger = require('../learning/ledger');
+const facets = require('../learning/facets');
+const features = require('../../config/features');
+const { captureException } = require('../../config/sentry');
+
+const pendingKey = (userId, setId) => `set:pending:${userId}:${setId}`;
+const liveKey = (userId, setId) => `set:live:${userId}:${setId}`;
+const idemKey = (userId, event, key) => `idem:${userId}:${event}:${key}`;
+
+const fail = (code) => ({ ok: false, code });
+const liveTtl = (setLenMin) => setLenMin * 60 + P.LIVE_SET_GRACE_S;
+
+function validV(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'BAD_PAYLOAD';
+  if (payload.v !== 3) return 'UNSUPPORTED_VERSION';
+  return null;
+}
+
+const isAxis = (n) => typeof n === 'number' && Number.isFinite(n) && n >= -1 && n <= 1;
+function cleanTaps(taps) {
+  if (!Array.isArray(taps) || taps.length < 1 || taps.length > 3) return null;
+  const out = [];
+  for (const t of taps) {
+    if (!t || !isAxis(t.x) || !isAxis(t.y)) return null;
+    out.push({ x: t.x, y: t.y });
+  }
+  return out;
+}
+const isSetId = (v) => typeof v === 'string' && momentRepo.isId(v);
+const isReqKey = (v) => (typeof v === 'string' && v.length > 0 && v.length <= 64) || (Number.isSafeInteger(v) && v >= 0);
+
+/**
+ * First ack wins. `record(ack)` is what is stored (default: the ack); `replay(stored)` rebuilds a repeat's ack from
+ * it (default: the stored ack), so a secret such as the offer token is never stored and is re-derived instead.
+ */
+async function replayOr(key, ttl, compute, { record = (a) => a, replay = async (r) => r } = {}) {
+  const first = await live.get(key);
+  if (first) return { ...(await replay(first)), duplicate: true };
+  const ack = await compute();
+  if (ack && ack.ok) {
+    const won = await live.setNX(key, record(ack), ttl);
+    if (!won) {
+      const again = await live.get(key);
+      if (again) return { ...(await replay(again)), duplicate: true };
+    }
+  }
+  return ack;
+}
+
+async function currentGrantId(userId) {
+  try {
+    // Read through the module objects at call time (healthConsentGate's own rule), never destructured.
+    // eslint-disable-next-line global-require
+    const gate = require('../privacy/healthConsentGate');
+    if (!(await gate.admitHealthProcessing(userId))) return null;
+    // eslint-disable-next-line global-require
+    const ConsentRecord = require('../../models/ConsentRecord');
+    // eslint-disable-next-line global-require
+    const { HEALTH_CONSENT_PURPOSE } = require('../privacy/consent');
+    const latest = await ConsentRecord.latestFor(userId, HEALTH_CONSENT_PURPOSE);
+    return latest && latest.status === 'granted' ? String(latest._id) : null;
+  } catch {
+    return null; // fail closed: no grant, no offers in this set
+  }
+}
+
+// ── S-01 ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * set_start. deps.resolveProvider(userId) → 'spotify' | 'youtube' | null. Builds the frozen snapshot into a
+ * pending set. Creates no Moment and consumes nothing: a failed build leaves the draft as it was.
+ */
+async function start({ userId, payload, deps = {} }) {
+  const bad = validV(payload);
+  if (bad) return fail(bad);
+  const { reqId, from, contextKey = null, lang = 'he' } = payload;
+  if (!Number.isSafeInteger(reqId) || reqId < 0) return fail('BAD_PAYLOAD');
+  if (!from || (from.kind !== 'next' && from.kind !== 'repeat')) return fail('BAD_PAYLOAD');
+  if (contextKey !== null && !isVocab('contextKey', contextKey)) return fail('BAD_PAYLOAD');
+  if (lang !== 'he' && lang !== 'en') return fail('BAD_PAYLOAD');
+
+  return replayOr(idemKey(userId, 'set_start', reqId), P.PENDING_SET_TTL_S, async () => {
+    const uid = String(userId);
+    // One set at a time (SEC-379-4): none while one plays; a newer pending set replaces an older one below, so a
+    // build that failed never locks the user out ("לנסות שוב" is a new set_start).
+    for (const k of await live.keys(`set:live:${uid}:`)) {
+      const s = await live.get(k);
+      if (s && s.userId === uid && s.status === 'playing') return fail('SET_ALREADY_PLAYING');
+    }
+    const provider = await (deps.resolveProvider ? deps.resolveProvider(userId) : null);
+    if (!provider) return fail('NO_PROVIDER');
+
+    let snapshot;
+    let taps;
+    let built;
+    const now = deps.now ? deps.now() : new Date();
+    const consentGrantId = await currentGrantId(userId);
+
+    if (from.kind === 'next') {
+      taps = cleanTaps(payload.taps);
+      if (!taps) return fail('BAD_PAYLOAD');
+      const draft = await nextPlanRepo.getOrCreate(userId);
+      if (from.planVersion !== draft.planVersion) return fail('PLAN_VERSION_CONFLICT');
+      const styles = draft.oneShot.styles ?? draft.persistent.styles;
+      const conds = facets.condsOf({ taps, contextKey, styles, createdAt: now });
+      const learnedBias = await ledger.energyBias({ userId, conds, now });
+      const fitAskDrawn = await ledger.drawFitAsk({ userId, noLearn: draft.oneShot.noLearn, rng: deps.rng, now });
+      snapshot = buildPlanSnapshot({ nextPlan: draft, taps, contextKey, lang, consentGrantId, fitAskDrawn, learnedBias, now });
+      built = { styles: draft.oneShot.styles, noLearn: draft.oneShot.noLearn };
+    } else {
+      const m = await momentRepo.findOwned(userId, from.momentId);
+      if (!m || !m.plan) return fail('NOT_FOUND');
+      taps = payload.taps === undefined ? m.tapsList() : cleanTaps(payload.taps);
+      if (!taps) return fail('BAD_PAYLOAD');
+      const fitAskDrawn = await ledger.drawFitAsk({ userId, noLearn: false, rng: deps.rng, now });
+      snapshot = buildRepeatSnapshot({ plan: m.plan.toObject ? m.plan.toObject() : m.plan, momentId: String(m._id), lang, consentGrantId, fitAskDrawn, now });
+      built = { styles: null, noLearn: false };
+    }
+
+    const setId = new mongoose.Types.ObjectId().toString();
+    for (const k of await live.keys(`set:pending:${uid}:`)) await live.del(k);
+    await live.set(pendingKey(uid, setId), {
+      userId: String(userId), reqId, plan: snapshot, taps, contextKey, provider, built, tracks: null,
+    }, P.PENDING_SET_TTL_S);
+    return { ok: true, setId, plan: publicPlan(snapshot) };
+  });
+}
+
+/** The full (internal) snapshot of a pending set, for the generation. Null when it expired or is not the user's. */
+async function pendingOf(userId, setId) {
+  const p = await live.get(pendingKey(String(userId), setId));
+  return p && p.userId === String(userId) ? p : null;
+}
+
+/** The build's playable tracks, held with the pending set until set_playing stores them (D-04). */
+async function recordBuilt(userId, setId, tracks) {
+  await live.update(pendingKey(String(userId), setId), (p) => (p ? { ...p, tracks: (tracks || []).slice(0, 50) } : undefined), P.PENDING_SET_TTL_S);
+}
+
+// ── S-03 ───────────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * No pending set under this user. A setId is an ObjectId the server minted at set_start, so its own timestamp says
+ * whether a pending set could still be alive: older than the pending window → SET_EXPIRED, else SET_NOT_FOUND.
+ * Another user's set reads exactly like an id that names no set (SEC-379-8): the answer depends on the id alone.
+ */
+function pendingGone(setId) {
+  const born = new mongoose.Types.ObjectId(setId).getTimestamp().getTime();
+  return Date.now() - born > P.PENDING_SET_TTL_S * 1000 ? 'SET_EXPIRED' : 'SET_NOT_FOUND';
+}
+
+function mintOfferToken(userId, setId, plan, grantId) {
+  if (!features.hrOffersEnabled() || !plan.consentGrantId || grantId !== plan.consentGrantId) return { offerToken: null, offerTokenExp: null };
+  // eslint-disable-next-line global-require
+  const { signTyped } = require('../auth/typedTokens');
+  const ttl = (plan.setLenMin + 30) * 60; // P-22
+  // signTyped mints the jti itself and refuses one in the claims.
+  const offerToken = signTyped('offer', { userId: String(userId), sid: setId }, ttl);
+  return { offerToken, offerTokenExp: new Date(Date.now() + ttl * 1000).toISOString() };
+}
+
+async function playing({ userId, payload }) {
+  const bad = validV(payload);
+  if (bad) return fail(bad);
+  const { setId } = payload;
+  if (!isSetId(setId)) return fail('BAD_PAYLOAD');
+  const uid = String(userId);
+  return replayOr(idemKey(uid, 'set_playing', setId), P.IDEM_TTL_S, async () => {
+    const pending = await live.get(pendingKey(uid, setId));
+    if (!pending || pending.userId !== uid) return fail(pendingGone(setId));
+    const { plan } = pending;
+    const made = await momentRepo.createSetMoment({
+      setId, userId: uid, plan, taps: pending.taps, contextKey: pending.contextKey, provider: pending.provider, createdAt: new Date(),
+    });
+    if (!made.moment) return fail('SET_NOT_FOUND'); // the id is another user's moment: nothing of theirs is touched
+    const { consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built);
+    await live.set(liveKey(uid, setId), {
+      userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, pendingShifts: [], playback: 'playing',
+      setLenMin: plan.setLenMin, noLearn: plan.noLearn, fitAskDrawn: plan.fitAskDrawn,
+    }, liveTtl(plan.setLenMin));
+    if (pending.tracks) {
+      await momentRepo.saveTracks({ userId: uid, momentId: setId, provider: pending.provider, tracks: pending.tracks })
+        .catch((err) => captureException(err, { scope: 'set.saveTracks' }));
+    }
+    await live.del(pendingKey(uid, setId));
+    const grantId = plan.consentGrantId ? await currentGrantId(uid) : null;
+    const token = mintOfferToken(uid, setId, plan, grantId);
+    setBus.emit(setBus.EVENTS.SET_PLAYING, { userId: uid, setId, plan: publicPlan(plan) });
+    return { ok: true, momentId: setId, planVersion, consumed, ...token };
+  }, {
+    // SEC-379-9: the record never holds the offer token. A repeat gets a fresh one only while the set plays under
+    // the grant it was built with; after a withdrawal (or once the set ended) it gets null.
+    record: (ack) => {
+      const rec = { ...ack };
+      delete rec.offerToken;
+      delete rec.offerTokenExp;
+      return rec;
+    },
+    replay: async (rec) => ({ ...rec, ...(await reMintOfferToken(uid, setId)) }),
+  });
+}
+
+async function reMintOfferToken(uid, setId) {
+  const none = { offerToken: null, offerTokenExp: null };
+  const s = await live.get(liveKey(uid, setId));
+  if (!s || s.userId !== uid || s.status !== 'playing') return none;
+  const m = await momentRepo.findOwned(uid, setId);
+  const plan = m && m.plan ? (m.plan.toObject ? m.plan.toObject() : m.plan) : null;
+  if (!plan || !plan.consentGrantId) return none;
+  const grantId = await currentGrantId(uid);
+  return mintOfferToken(uid, setId, { ...plan, consentGrantId: String(plan.consentGrantId) }, grantId);
+}
+
+// ── S-04, S-05, S-06 ──────────────────────────────────────────────────────────────────────────────────
+
+async function livePlaying(uid, setId) {
+  const s = await live.get(liveKey(uid, setId));
+  // Keys are per user, so another user's set is simply not here: SET_NOT_FOUND, never NOT_OWNER (SEC-379-8).
+  if (!s || s.userId !== uid) return { err: (await momentRepo.findOwned(uid, setId)) ? 'SET_NOT_PLAYING' : 'SET_NOT_FOUND' };
+  if (s.status !== 'playing') return { err: 'SET_NOT_PLAYING' };
+  return { s };
+}
+
+async function playback({ userId, payload }) {
+  const bad = validV(payload);
+  if (bad) return fail(bad);
+  const { setId, state, at } = payload;
+  if (!isSetId(setId) || !isVocab('playback', state)) return fail('BAD_PAYLOAD');
+  const uid = String(userId);
+  const { s, err } = await livePlaying(uid, setId);
+  if (err) return fail(err);
+  await live.update(liveKey(uid, setId), (cur) => (cur ? { ...cur, playback: state } : undefined), liveTtl(s.setLenMin));
+  setBus.emit(setBus.EVENTS.SET_PLAYBACK, { userId: uid, setId, state, at: typeof at === 'string' ? at : new Date().toISOString() });
+  return { ok: true };
+}
+
+const totalShift = (s) => s.lineShift + s.pendingShifts.reduce((a, p) => a + p.delta, 0);
+
+/**
+ * A shift of the rest of the line (a steer press, or an accepted offer): capped at STEER_MAX_CUM from the
+ * planned line; lands from the next track, or the one after inside the late cutoff.
+ */
+async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin }) {
+  let result;
+  await live.update(liveKey(uid, setId), (cur) => {
+    if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
+    const r = line.applySteer(totalShift(cur), dir, step);
+    if (!r.ok) { result = r; return undefined; }
+    const appliesFrom = line.appliesFrom(msToTrackEnd);
+    const fromIndex = cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
+    result = { ok: true, appliesFrom, shift: r.d, fromIndex };
+    return { ...cur, pendingShifts: [...cur.pendingShifts, { delta: r.d * step, fromIndex, src }] };
+  }, liveTtl(setLenMin));
+  return result || fail('SET_NOT_PLAYING');
+}
+
+async function steer({ userId, payload }) {
+  const bad = validV(payload);
+  if (bad) return fail(bad);
+  const { setId, dir, reqId, msToTrackEnd } = payload;
+  if (!isSetId(setId) || !isVocab('steerDir', dir) || !isReqKey(reqId)) return fail('BAD_PAYLOAD');
+  if (msToTrackEnd !== undefined && !(Number.isFinite(msToTrackEnd) && msToTrackEnd >= 0)) return fail('BAD_PAYLOAD');
+  const uid = String(userId);
+  return replayOr(idemKey(uid, 'steer_set', `${setId}:${reqId}`), P.IDEM_TTL_S, async () => {
+    const { s, err } = await livePlaying(uid, setId);
+    if (err) return fail(err);
+    const r = await shiftLine(uid, setId, { dir, step: P.STEER_STEP, msToTrackEnd, src: 'user', setLenMin: s.setLenMin });
+    if (!r.ok) return r;
+    await momentRepo.appendRow({ userId: uid, momentId: setId, src: 'user', kind: 'steer', d: r.shift, atTrack: r.fromIndex });
+    // Track 4 withdraws a shown offer (and drops an unshown candidate) on the user's own steer (S-06).
+    setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId: uid, setId, d: r.shift, src: 'user', kind: 'steer' });
+    return { ok: true, appliesFrom: r.appliesFrom, shift: r.shift };
+  });
+}
+
+async function boundary({ userId, payload }) {
+  const bad = validV(payload);
+  if (bad) return fail(bad);
+  const { setId, toIndex, cause } = payload;
+  // `cause` is validated and then dropped: it is never stored and never learned (DEC-213).
+  if (!isSetId(setId) || !Number.isSafeInteger(toIndex) || toIndex < 0 || !isVocab('boundaryCause', cause)) return fail('BAD_PAYLOAD');
+  const uid = String(userId);
+  const { s, err } = await livePlaying(uid, setId);
+  if (err) return fail(err);
+  let applied = 0;
+  await live.update(liveKey(uid, setId), (cur) => {
+    if (!cur) return undefined;
+    const due = cur.pendingShifts.filter((p) => p.fromIndex <= toIndex);
+    applied = due.length;
+    return {
+      ...cur,
+      trackIndex: toIndex,
+      lineShift: Math.round((cur.lineShift + due.reduce((a, p) => a + p.delta, 0)) * 1000) / 1000,
+      pendingShifts: cur.pendingShifts.filter((p) => p.fromIndex > toIndex),
+    };
+  }, liveTtl(s.setLenMin));
+  // The provider playlist is rewritten two tracks ahead once #371's /items endpoint is on main (blocked; see
+  // docs/build-plan/progress/bp-t3-set-learning.md). Until then the shift is held in the live state and H-03.
+  setBus.emit(setBus.EVENTS.SET_BOUNDARY, { userId: uid, setId, toIndex, msToEndKnown: false });
+  return { ok: true, appliedShifts: applied };
+}
+
+// ── S-07, S-08 ─────────────────────────────────────────────────────────────────────────────────────────
+
+async function finish(uid, setId, reason) {
+  const m = await momentRepo.endMoment(uid, setId, new Date());
+  await live.del(liveKey(uid, setId));
+  if (m && !(m.plan && m.plan.noLearn)) {
+    const rows = await momentRepo.rowsOf(uid, setId);
+    await ledger.writeSetEnd({ moment: m, rows });
+  }
+  setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason });
+  return m;
+}
+
+async function end({ userId, payload }) {
+  const bad = validV(payload);
+  if (bad) return fail(bad);
+  const { setId, reason } = payload;
+  if (!isSetId(setId) || !VOCAB.setEndReasonPhone.includes(reason)) return fail('BAD_PAYLOAD');
+  const uid = String(userId);
+  return replayOr(idemKey(uid, 'set_end', setId), P.IDEM_TTL_S, async () => {
+    const { err } = await livePlaying(uid, setId);
+    if (err) return fail(err);
+    const m = await finish(uid, setId, reason);
+    return { ok: true, momentId: setId, fitAsk: !!(m && m.plan && m.plan.fitAskDrawn) };
+  });
+}
+
+/**
+ * An end the phone did not ask for (S-08): another phone, a revoked session, a deleted account, or the moment
+ * deleted while it plays. `notify(event, payload)` reaches the user's v3 sockets. Writes no learning for a moment
+ * that is being deleted (`learn: false`).
+ */
+async function serverEnd({ userId, setId, reason, notify = null, learn = true }) {
+  if (!VOCAB.setEndReasonServer.includes(reason)) throw new Error('serverEnd: unknown reason');
+  const uid = String(userId);
+  const s = await live.get(liveKey(uid, setId));
+  if (!s || s.userId !== uid) return { ended: false };
+  if (learn) await finish(uid, setId, reason);
+  else {
+    await live.del(liveKey(uid, setId));
+    setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason });
+  }
+  if (notify) notify('set_ended', { v: 3, setId, reason });
+  return { ended: true };
+}
+
+/**
+ * H-08 on the playing moment: the set stops, and nothing is learned from a moment that is being deleted. The
+ * contract has no S-08 reason for this case (socket.md S-08 lists other_phone, session_revoked, account_deleted),
+ * so no set_ended reaches the phone; its next set event is refused (SET_NOT_FOUND). setBus carries
+ * 'user_stopped', which is what happened.
+ */
+async function stopForDeletion({ userId, setId }) {
+  const uid = String(userId);
+  // The owner is checked before anything is deleted (SEC-379-10); the keys are the owner's own as well.
+  const p = await live.get(pendingKey(uid, setId));
+  if (p && p.userId === uid) await live.del(pendingKey(uid, setId));
+  const s = await live.get(liveKey(uid, setId));
+  if (!s || s.userId !== uid) return { stopped: false };
+  await live.del(liveKey(uid, setId));
+  setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason: 'user_stopped' });
+  return { stopped: true };
+}
+
+/** H-03: pending | playing | ended, with the frozen plan, the position, the change rows and the offer counter. */
+async function getSetView({ userId, setId, hrRowsVisible = null }) {
+  const uid = String(userId);
+  if (!isSetId(setId)) return null;
+  const pending = await pendingOf(uid, setId);
+  if (pending) {
+    return { setId, status: 'pending', plan: publicPlan(pending.plan), trackIndex: 0, shifts: [], offers: { shownCount: 0, pendingOfferId: null } };
+  }
+  const m = await momentRepo.findOwned(uid, setId);
+  if (!m) return null;
+  const s = await live.get(liveKey(uid, setId));
+  const status = s && s.status === 'playing' ? 'playing' : 'ended';
+  const showHr = hrRowsVisible ?? !!(await currentGrantId(uid));
+  const rows = (await momentRepo.rowsOf(uid, setId)).filter((r) => r.src === 'user' || showHr);
+  const offerState = await live.get(`offer:set:${setId}`).catch(() => null);
+  const plan = m.plan.toObject ? m.plan.toObject() : m.plan;
+  return {
+    setId,
+    status,
+    plan: publicPlan({ ...plan, line: { ...plan.line } }),
+    trackIndex: s ? s.trackIndex : null,
+    shifts: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, atTrack: r.atTrack, at: r.at })),
+    offers: { shownCount: m.offers?.shownCount ?? 0, pendingOfferId: offerState?.pending?.offerId ?? null },
+  };
+}
+
+// ── setBus: an accepted HR offer moves the line like one press (track 4 emits, track 3 applies) ──────────
+
+const inflight = new Set();
+function track(p) {
+  inflight.add(p);
+  p.finally(() => inflight.delete(p));
+  return p;
+}
+
+setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
+  if (!e || e.src !== 'hr' || (e.d !== 1 && e.d !== -1) || !isSetId(e.setId)) return undefined;
+  return track((async () => {
+    const s = await live.get(liveKey(String(e.userId), e.setId));
+    if (!s || s.userId !== String(e.userId) || s.status !== 'playing') return;
+    await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin });
+  })());
+});
+
+// ── Account deletion (S-08 account_deleted; SEC-379-2) ─────────────────────────────────────────────────
+
+const ID_RE = /^[0-9a-fA-F]{24}$/;
+
+/**
+ * The account is being deleted: its playing set ends with `account_deleted` (no learning: the ledger goes with the
+ * account), told through `notify`; its pending set and its idempotency records are dropped. Works on Redis and
+ * on the in-process store alike; the Redis registry purge that follows is the backstop.
+ */
+async function eraseUser({ userId, notify = null }) {
+  const uid = String(userId);
+  if (!ID_RE.test(uid)) throw new Error('eraseUser: not a user id');
+  let ended = 0;
+  for (const k of await live.keys(`set:live:${uid}:`)) {
+    const setId = k.slice(`set:live:${uid}:`.length);
+    const r = await serverEnd({ userId: uid, setId, reason: 'account_deleted', notify, learn: false });
+    if (r.ended) ended += 1;
+  }
+  for (const k of await live.keys(`set:pending:${uid}:`)) await live.del(k);
+  for (const k of await live.keys(`idem:${uid}:`)) await live.del(k);
+  return { ended };
+}
+
+module.exports = {
+  start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
+  eraseUser,
+  keyOf: Object.freeze({ pending: pendingKey, live: liveKey }),
+  _drain: () => Promise.all([...inflight]),
+};

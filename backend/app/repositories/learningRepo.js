@@ -1,0 +1,88 @@
+'use strict';
+
+// The learning ledger's only door to Mongo (D-05). Every erasure is exact: by moment, by facet, or all of a
+// user's rows. All three are user-initiated (H-08, H-10, H-11).
+//
+// SEC-379-5: a facet key ("tap.neg_low.energy") says which mood quadrant, context and hour a user's music moved with,
+// so it is never stored in clear. This door stores a keyed pseudonym of "<userId>:<facet>" (utils/encryption.js
+// keyedPseudonym: HMAC-SHA256 under an HKDF subkey of the primary key), deterministic per user, so the ledger still
+// groups, folds and forgets by key; two users' same facet are stored apart. Reads map a tag back through the closed
+// facet grammar (facets.ALL_FACET_KEYS). Rotating ENCRYPTION_KEY changes every tag: rows written before a rotation
+// no longer map back and count for nothing until they expire (TASKS row BE-471).
+
+const LearningRow = require('../models/LearningRow');
+const { keyedPseudonym } = require('../utils/encryption');
+const facets = require('../services/learning/facets');
+
+const TAG_INFO = 'kokonada:learning-facet:v1';
+
+const tagOf = (userId, facetKey) => keyedPseudonym(TAG_INFO, `${String(userId)}:${facetKey}`);
+
+// The last user's tag → facet table (an export maps every row of one user). Keyed by the user and by a probe tag, so
+// a changed key never serves a stale table.
+let cached = { id: null, probe: null, map: null };
+function tagMap(userId) {
+  const id = String(userId);
+  const probe = tagOf(id, '');
+  if (cached.id === id && cached.probe === probe) return cached.map;
+  const map = new Map();
+  for (const k of facets.ALL_FACET_KEYS) map.set(tagOf(id, k), k);
+  cached = { id, probe, map };
+  return map;
+}
+
+/** The facet a stored tag names for this user, or null. */
+function facetKeyOf(userId, tag) {
+  return tagMap(userId).get(tag) ?? null;
+}
+
+// Rows with their facet named again; a tag that maps to no facet is left out (it can teach nothing).
+function named(userId, rows) {
+  const m = tagMap(userId);
+  const out = [];
+  for (const r of rows) {
+    const facetKey = m.get(r.facetKey);
+    if (facetKey) out.push({ ...r, facetKey });
+  }
+  return out;
+}
+
+async function insertRows(rows) {
+  if (!rows.length) return 0;
+  const stored = rows.map((r) => {
+    if (!facets.isFacetKey(r.facetKey)) throw new TypeError('learningRepo: not a facet key');
+    return { ...r, facetKey: tagOf(r.userId, r.facetKey) };
+  });
+  // LearningRow has no encrypted field, so a batched insert is safe here (T7 applies to encrypted models only).
+  const out = await LearningRow.insertMany(stored, { ordered: true });
+  return out.length;
+}
+
+const liveRows = async (userId, now = new Date()) => named(userId, await LearningRow.find({ userId, expiresAt: { $gt: now } }).lean());
+
+/** Every row of the user (expired ones too), facets named, narrowed by `filter` (momentId, kind). */
+const rowsOf = async (userId, filter = {}) => named(userId, await LearningRow.find({ ...filter, userId }).lean());
+
+async function deleteByMoment(userId, momentId) {
+  const r = await LearningRow.deleteMany({ userId, momentId });
+  return { deleted: r.deletedCount };
+}
+
+async function deleteByFacet(userId, facetKey) {
+  if (!facets.isFacetKey(facetKey)) return { deleted: 0 };
+  const r = await LearningRow.deleteMany({ userId, facetKey: tagOf(userId, facetKey) });
+  return { deleted: r.deletedCount };
+}
+
+/** A changed end-of-set answer replaces the moment's answer rows (H-07). */
+async function deleteAnswers(userId, momentId) {
+  const r = await LearningRow.deleteMany({ userId, momentId, kind: 'answer' });
+  return { deleted: r.deletedCount };
+}
+
+async function deleteAll(userId) {
+  const r = await LearningRow.deleteMany({ userId });
+  return { deleted: r.deletedCount };
+}
+
+module.exports = { insertRows, liveRows, rowsOf, facetKeyOf, deleteByMoment, deleteByFacet, deleteAnswers, deleteAll };

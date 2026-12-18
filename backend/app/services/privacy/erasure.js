@@ -20,12 +20,38 @@ const Identity = require('../../models/Identity');
 const RefreshToken = require('../../models/RefreshToken');
 const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
 const ConsentRecord = require('../../models/ConsentRecord');
+const Moment = require('../../models/Moment');
+const MomentRow = require('../../models/MomentRow');
+const MomentTracks = require('../../models/MomentTracks');
+const LearningRow = require('../../models/LearningRow');
+const NextPlan = require('../../models/NextPlan');
 const { purgeUserKeys } = require('../../utils/userRedisPurge');
 const { purgeUserJobs } = require('../../queues/userJobPurge');
 const { revokeHealthConsentForDeletion } = require('./consent');
 
 // An error's class name, or 'Error': never its message (a driver message can quote values).
 const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
+
+// The user's v3 sockets only (socket.md: set_ended reaches sockets whose wire >= 3). No io (a script) → nobody.
+function v3Notifier(userId) {
+  return (event, payload) => {
+    // Lazy: the socket module drags the whole handler chain in (authController does the same).
+    const io = require('../../sockets/index').getIo();
+    if (!io) return undefined;
+    return io.in(`user:${String(userId)}`).fetchSockets()
+      .then((sockets) => { for (const s of sockets) if (Number(s?.data?.wire) >= 3) s.emit(event, payload); })
+      .catch(() => {});
+  };
+}
+
+async function endLiveSets(userId) {
+  // Lazy: the set engine loads the set's repositories and the ledger only when an account is deleted.
+  const setEngine = require('../set/setEngine');
+  const notify = v3Notifier(userId);
+  const pending = [];
+  await setEngine.eraseUser({ userId, notify: (e, p) => { pending.push(notify(e, p)); } });
+  await Promise.all(pending);
+}
 
 // Deliberately NOT erased: AudioFeature (audiofeatures), TrackEmbedding (trackembeddings)
 // and TrackCatalog (trackcatalogs) are GLOBAL, cross-user caches keyed only by recordingKey
@@ -61,6 +87,14 @@ async function eraseUserChildData(userId) {
   } catch (err) {
     console.error(`[account-deletion] consent withdrawal failed (${errorType(err)})`);
   }
+  // Track 3 (S-08, SEC-379-2): the playing set ends with `account_deleted`, told to the user's v3 sockets, and
+  // writes no learning; the pending set and the idempotency records go. Before the deletes, so no set writes
+  // after them. Best-effort like the purge (which also covers these keys): one fixed line, no id.
+  try {
+    await endLiveSets(userId);
+  } catch (err) {
+    console.error(`[account-deletion] live set end failed (${errorType(err)})`);
+  }
   await Promise.all([
     BiometricLog.deleteMany({ userId }),
     // Authoritative Apple Health / Health Connect samples and deletion tombstones.
@@ -88,6 +122,12 @@ async function eraseUserChildData(userId) {
     Identity.deleteMany({ userId }),
     RefreshToken.deleteMany({ userId }),
     UnclassifiedTrack.deleteMany({ userId }),
+    // Track 3 (DEC-209, ADR-0019): the moments with their rows and tracks, the learning ledger, the next-set draft.
+    Moment.deleteMany({ userId }),
+    MomentRow.deleteMany({ userId }),
+    MomentTracks.deleteMany({ userId }),
+    LearningRow.deleteMany({ userId }),
+    NextPlan.deleteMany({ userId }),
   ]);
   // Art.9 consent history is fully erased with the account (audit H-9, decision 3: no
   // anonymized retention ledger). Its lockstep with userDataExport.js's COLLECTIONS and

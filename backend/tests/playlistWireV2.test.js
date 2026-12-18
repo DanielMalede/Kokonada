@@ -128,7 +128,7 @@ const { buildTargets, confidenceWordOf } = require('../app/services/generation/t
 const handler = require('../app/sockets/biometricHandler');
 
 const {
-  generateAndEmitPlaylist, recalibrateForBand, registerBiometricHandler,
+  generateAndEmitPlaylist, registerBiometricHandler,
   _resetDebounceState, _settleDiscoveryRefreshes, _debounceMap,
   PLAYLIST_ERROR_REASONS, PROGRESS_CODES,
 } = handler;
@@ -353,13 +353,14 @@ describe('C-P2-2: every playlist_error carries a closed reason, and keeps its v1
     expect(e).toEqual({ reqId: 41, reason: 'TIMEOUT', message: 'Generation timed out — please try again' });
   });
 
-  it('NO_HEART_RATE when a heart request finds no reading', async () => {
+  // DEC-208 / R-03 (2026-12-17): the heart request is deleted, so nothing emits NO_HEART_RATE any more. The
+  // reason stays in the closed vocabulary the installed clients parse; no door is registered to send it.
+  it('NO_HEART_RATE stays in the closed vocabulary, and no heart request is registered to emit it', async () => {
+    expect(PLAYLIST_ERROR_REASONS).toContain('NO_HEART_RATE');
     const socket = makeSocket();
     registerBiometricHandler(socket);
-    await socket._trigger('request_heart_playlist', { reqId: 9 });
-    const e = onlyError(socket);
-    expect(e.reason).toBe('NO_HEART_RATE');
-    expect(e.reqId).toBe(9);
+    expect(socket.on.mock.calls.map(([event]) => event)).not.toContain('request_heart_playlist');
+    expect(socket.emit).not.toHaveBeenCalled();
   });
 
   it('the always-on [gen] error line names the reason', async () => {
@@ -400,12 +401,15 @@ describe('C-P2-2: every progress signal carries a closed code, and keeps its v1 
     expect(events(socket, 'playlist_building')[0]).toEqual({ reqId: 5, code: 'WARMING_UP', message: expect.any(String) });
   });
 
-  it('ASSEMBLING: a Live band change with a cold buffer', async () => {
+  // DEC-208 / R-02 (2026-12-17): the Live band serve that assembled a cold buffer is deleted. ASSEMBLING stays
+  // in the closed vocabulary; a run on a Live socket holding a heart rate never emits live_assembling.
+  it('ASSEMBLING stays in the vocabulary, and a Live socket holding a heart rate never assembles', async () => {
+    expect(PROGRESS_CODES).toContain('ASSEMBLING');
     const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 120, latestActivity: 'walking' }));
-    expect(events(socket, 'live_assembling')).toEqual([
-      { code: 'ASSEMBLING', message: 'assembling your live biometric soundscape' },
-    ]);
+    await generateAndEmitPlaylist(socket, 'emotion', makeState({ liveMode: true, stableHR: 120, latestActivity: 'walking', lastEmotionTaps: [TAP_A] }));
+    expect(ready(socket)).toHaveLength(1);
+    expect(events(socket, 'live_assembling')).toEqual([]);
+    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
   });
 });
 
@@ -595,23 +599,27 @@ describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', ()
     expect(p.aims).not.toHaveProperty('valenceTarget');
   });
 
-  it('a mood set while a heart rate is held: no scalar (a health input reached the targets)', async () => {
-    const p = await moodRun({ stableHR: 92 });
-    expectAimsShape(p.aims);
-    for (const k of SCALARS) expect(p.aims).not.toHaveProperty(k);
+  // DEC-208 (2026-12-17): a held heart rate no longer reaches the targets, so it changes nothing about the
+  // set: the aims, scalars included, equal those of the same run without it.
+  it('a mood set while a heart rate is held: the same aims as without it, nothing reading-shaped', async () => {
+    const held = await moodRun({ stableHR: 92 });
+    const plain = await moodRun({ stableHR: null });
+    expectAimsShape(held.aims);
+    expect(held.aims.shapedByReadings).toBe(false);
+    expect(held.aims).toEqual(plain.aims);
   });
 
-  it('a heart set: heart basis, no tempo number, coarse codes only, the watch activity', async () => {
+  it('a run on the old heart trigger: never a heart basis, never the watch activity, nothing reading-shaped', async () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'heart', makeState({ stableHR: 137, latestActivity: 'walking', lastReqId: 4 }));
     const [p] = ready(socket);
     for (const t of p.tracks) {
       expectCodesShape(t.receipt.codes);
-      expect(t.receipt.codes).toMatchObject({ basis: 'heart', targetBpm: null, activitySource: 'watch' });
+      expect(t.receipt.codes.basis).not.toBe('heart');
+      expect(t.receipt.codes.activitySource).not.toBe('watch');
     }
     expectAimsShape(p.aims);
-    expect(p.aims).toMatchObject({ shapedByReadings: true, cadenceLocked: true, liveSource: null });
-    expect(BANDS).toContain(p.aims.tempoBand);
+    expect(p.aims).toMatchObject({ shapedByReadings: false, liveSource: null });
   });
 
   it('(shadow.aimsNoVital) a heart run at HR 137 puts no number within 2 of 0.85·137 + 12.5 in its aims or codes', async () => {
@@ -627,7 +635,7 @@ describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', ()
     walk(p.aims);
     for (const t of p.tracks) walk(t.receipt.codes);
     for (const n of numbers) expect(Math.abs(n - vital)).toBeGreaterThan(2);
-    expect(p.aims.shapedByReadings).toBe(true);
+    expect(p.aims.shapedByReadings).toBe(false); // DEC-208: the reading shaped nothing
   });
 
   it('a heart request without a current grant: no heart basis, nothing reading-shaped claimed', async () => {
@@ -638,9 +646,10 @@ describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', ()
     expect(p.aims.shapedByReadings).toBe(false);
   });
 
-  it('the note\'s activity is `note` only under a current grant', async () => {
+  // R-24 (2026-12-17): the note never reaches a set, so its activity is never `note`, granted or not.
+  it('a note left on the state never sets the activity source, with or without a current grant', async () => {
     let p = await moodRun({ lastTextPrompt: 'going for a run' });
-    for (const t of p.tracks) expect(t.receipt.codes.activitySource).toBe('note');
+    for (const t of p.tracks) expect(t.receipt.codes.activitySource).toBeNull();
     noGrant();
     p = await moodRun({ lastTextPrompt: 'going for a run' });
     for (const t of p.tracks) expect(t.receipt.codes.activitySource).toBeNull();
@@ -659,19 +668,19 @@ describe('C-P4-1: per-track receipt.codes and per-set aims on the main path', ()
   });
 });
 
-describe('C-P4-1: the estimate (confidenceWord and whyKey) only with a current grant', () => {
+// DEC-208 / R-04 (2026-12-17): the affect estimate no longer shapes or decorates a set's targets, so the word
+// and the why key are null on every set, a current grant included, and the estimate is not even resolved.
+describe('C-P4-1: the estimate (confidenceWord and whyKey) never rides a set (DEC-208)', () => {
   beforeEach(() => {
     affectService.resolveAffect.mockResolvedValue(estimate('post-exertion-recovery', 0.9));
   });
 
-  it('an estimate-shaped set with a current grant carries the word and the opaque why key', async () => {
+  it('with an estimate available and a current grant: no word, no key, no estimate read', async () => {
     const p = await moodRun();
-    expect(p.aims.confidenceWord).toBe('high');
-    const key = byId('post-exertion-recovery').explainTemplate.key;
-    for (const t of p.tracks) expect(t.receipt.codes.whyKey).toBe(key);
-    // The v1 explain text still rides in receipt.why for v1 (unchanged), never in aims.
-    expect(JSON.stringify(p.aims)).not.toMatch(/Coming down/);
-    for (const k of SCALARS) expect(p.aims).not.toHaveProperty(k);
+    expect(p.aims.confidenceWord).toBeNull();
+    for (const t of p.tracks) expect(t.receipt.codes.whyKey).toBeNull();
+    expect(JSON.stringify(p)).not.toMatch(/Coming down/);
+    expect(affectService.resolveAffect).not.toHaveBeenCalled();
   });
 
   it('without a current grant both are null', async () => {
@@ -737,32 +746,20 @@ describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sen
     for (const t of p.tracks) expectCodesShape(t.receipt.codes);
   });
 
-  it('the buffered Live serve: coarse codes from the stored targets, reading-shaped, no word', async () => {
+  // DEC-208 / R-02 (2026-12-17): the buffered Live serve is deleted with recalibrateForBand. A warm buffer is
+  // never read, so it can never answer a run in place of a build.
+  it('a warm Live buffer is never served: the run builds, reads no buffer, and answers unbuffered', async () => {
     shadowBufferRepo.getBuffer.mockResolvedValue({
       tracks: [{ id: 'b1', uri: 'spotify:track:b1', title: 'B', artist: 'A', recordingKey: null, receipt: { detail: 'Tuned to your heart rate' } }],
       familiar: 1, discovery: 0,
       targets: { tempoBand: 'active', cadenceLocked: false, activityDriven: true, energyCeiling: 0.7, confidenceWord: 'high', bpmCenter: 118 },
       builtAt: Date.now(),
     });
-    const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 120, latestActivity: 'walking' }));
-    const [p] = ready(socket);
-    expect(p.buffered).toBe(true);
-    expect(p.aims).toEqual({
-      tempoBand: 'active', cadenceLocked: false, activityDriven: true,
-      confidenceWord: null, shapedByReadings: true, liveSource: null,
-    });
-  });
-
-  it('an old buffer with no targets still serves, with aims null', async () => {
-    shadowBufferRepo.getBuffer.mockResolvedValue({
-      tracks: [{ id: 'b1', uri: 'spotify:track:b1', title: 'B', artist: 'A', recordingKey: null, receipt: {} }],
-      familiar: 1, discovery: 0, builtAt: Date.now(),
-    });
-    const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 120, latestActivity: 'walking' }));
-    const [p] = ready(socket);
-    expect(p.aims).toBeNull();
+    const p = await moodRun({ liveMode: true, stableHR: 120, latestActivity: 'walking' });
+    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
+    expect(p.buffered).toBeUndefined();
+    expect(p.tracks.map((t) => t.id)).not.toContain('b1');
+    expect(p.aims.shapedByReadings).toBe(false);
   });
 });
 
@@ -792,7 +789,7 @@ describe('C-P4-1: the opaque why key (stateTaxonomy, explain)', () => {
   });
 });
 
-describe('C-P4-1: targetsBuilder publishes the word only for a set the estimate shaped', () => {
+describe('C-P4-1: targetsBuilder publishes no estimate word (DEC-208)', () => {
   it('confidenceWordOf maps a confidence to its word, never a number', () => {
     expect(confidenceWordOf(0.3)).toBe('low');
     expect(confidenceWordOf(0.5)).toBe('medium');
@@ -803,11 +800,14 @@ describe('C-P4-1: targetsBuilder publishes the word only for a set the estimate 
     expect(confidenceWordOf(undefined)).toBeNull();
   });
 
-  it('decorated targets carry confidenceWord and explainKey; undecorated carry neither', async () => {
+  // DEC-208 / R-04 (2026-12-17): buildTargets reads the choices only; the estimate never decorates it.
+  it('targets carry neither confidenceWord nor explainKey, with an estimate available or not, and say no health input', async () => {
     affectService.resolveAffect.mockResolvedValue(estimate('post-exertion-recovery', 0.6));
     const t = await buildTargets({ userId: 'user-123', live: {}, moodKey: null });
-    expect(t.confidenceWord).toBe('medium');
-    expect(t.explainKey).toBe(byId('post-exertion-recovery').explainTemplate.key);
+    expect(t).not.toHaveProperty('confidenceWord');
+    expect(t).not.toHaveProperty('explainKey');
+    expect(t).toMatchObject({ healthInputs: false, healthShaped: false });
+    expect(affectService.resolveAffect).not.toHaveBeenCalled();
     affectService.resolveAffect.mockResolvedValue(null);
     const u = await buildTargets({ userId: 'user-123', live: {}, moodKey: null });
     expect(u).not.toHaveProperty('confidenceWord');

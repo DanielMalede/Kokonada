@@ -113,9 +113,13 @@ function disableFlagReads() {
 describe('W4-D58 · tripwire — no module may read a kill-switch its own way', () => {
   it('finds the kill-switch read sites at all (the scanner is not vacuously green)', () => {
     const reads = disableFlagReads();
-    // 17 sites when this landed; a floor keeps the guard honest as sites are added, and catches a
-    // scanner that has silently stopped resolving the bracket/import forms.
-    expect(reads.length).toBeGreaterThanOrEqual(15);
+    // 17 sites when this landed. DEC-208 (track 3, 2026-12-17) deleted the W4-016 LLM band context,
+    // and with it both reads of WAVE4_LLM_BAND_FROM_STATE_DISABLED: geminiEngine's
+    // llmBandFromStateDisabled() and the band-context gate in biometricHandler's generation. Pinned
+    // exactly at the count that remains, so a scanner that silently stops resolving the
+    // bracket/import forms fails here, and so does a site added without this pin being updated.
+    expect(reads.length).toBe(14);
+    expect(reads.map((r) => r.key)).not.toContain('WAVE4_LLM_BAND_FROM_STATE_DISABLED');
     expect(new Set(reads.map((r) => r.file)).size).toBeGreaterThanOrEqual(10);
   });
 

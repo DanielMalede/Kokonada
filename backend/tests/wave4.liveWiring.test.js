@@ -52,11 +52,13 @@ beforeEach(() => {
 });
 afterEach(() => { _resetDebounceState(); delete process.env[ANOMALY_FILTER_FLAG]; });
 
-describe('W4-003 wiring — the debounce/trigger machinery consumes the FILTERED estimate', () => {
-  it('the first reading seeds the filter and the confirmed HR exactly (no smoothing to seed against)', () => {
+// DEC-208 / R-02 (2026-12-17): the confirmed heart rate (stableHR) fed the deleted recalibration. The
+// filter still runs, for the persisted trace; no reading ever confirms a heart rate on the socket.
+describe('W4-003 wiring — the filter runs, and no reading confirms a heart rate (DEC-208)', () => {
+  it('the first reading seeds the filter and confirms no heart rate', () => {
     const socket = makeSocket('lw-1');
     handleBiometricReading(socket, 'garmin', RAW_OK(72), { now: T0 });
-    expect(_debounceMap.get(socket.id).stableHR).toBe(72);
+    expect(_debounceMap.get(socket.id).stableHR).toBeNull();
     expect(_debounceMap.get(socket.id).filterState.acceptedCount).toBe(1);
   });
 
@@ -76,12 +78,13 @@ describe('W4-003 — S11 kill-switch restores W4-001 behaviour without a revert'
     expect(mockInsertMany).not.toHaveBeenCalled();
   });
 
-  it('the SAME future-dated reading drives stableHR RAW when the flag is set (byte-for-byte W4-001)', () => {
+  it('the SAME future-dated reading bypasses the filter when the flag is set, and still confirms no heart rate (DEC-208)', () => {
     process.env[ANOMALY_FILTER_FLAG] = 'true';
     const socket = makeSocket('lw-kill-on');
     const future = { heartRate: 90, activityType: 6, startTimeLocal: new Date(T0 + 3600_000).toISOString() };
     handleBiometricReading(socket, 'garmin', future, { now: T0 });
-    expect(_debounceMap.get(socket.id).stableHR).toBe(90); // raw, unfiltered — the pre-W4-003 path
+    expect(socket.emit).toHaveBeenCalledWith('biometric_ack', expect.anything());
+    expect(_debounceMap.get(socket.id).stableHR).toBeNull(); // the raw path no longer confirms anything
     expect(_debounceMap.get(socket.id).filterState).toBeNull(); // filter never engaged
   });
 
@@ -90,7 +93,8 @@ describe('W4-003 — S11 kill-switch restores W4-001 behaviour without a revert'
     const socket = makeSocket('lw-kill-1');
     const future = { heartRate: 90, activityType: 6, startTimeLocal: new Date(T0 + 3600_000).toISOString() };
     handleBiometricReading(socket, 'garmin', future, { now: T0 });
-    expect(_debounceMap.get(socket.id).stableHR).toBe(90);
+    expect(_debounceMap.get(socket.id).filterState).toBeNull(); // '1' disables the filter like 'true'
+    expect(_debounceMap.get(socket.id).stableHR).toBeNull();
   });
 
   it('the disabled flag also suppresses D10 persistence (no kill-switch half-measure)', async () => {

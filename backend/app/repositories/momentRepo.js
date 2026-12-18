@@ -1,0 +1,158 @@
+'use strict';
+
+// The Moment split's door to Mongo (D-01, D-03, D-04; ADR-0020). Track 4 writes its src:'hr' rows only through
+// appendRow, erases them only through eraseHrRows, and mirrors its offer counters through mirrorOffers
+// (docs/contracts/README.md § Interfaces a track ships for another).
+
+const mongoose = require('mongoose');
+const Moment = require('../models/Moment');
+const MomentRow = require('../models/MomentRow');
+const MomentTracks = require('../models/MomentTracks');
+const { admitHealthProcessing } = require('../services/privacy/healthConsentGate');
+
+const isId = (v) => mongoose.isValidObjectId(v) && String(new mongoose.Types.ObjectId(String(v))) === String(v);
+
+/**
+ * S-03: the Moment of a set, keyed by its setId. Idempotent: a second call returns the first document. Scoped to
+ * the owner (SEC-379-10): a setId that is another user's moment yields { moment: null }, never their document.
+ */
+async function createSetMoment({ setId, userId, plan, taps, contextKey, provider, createdAt = new Date() }) {
+  const existing = await Moment.findOne({ _id: setId, userId });
+  if (existing) return { moment: existing, created: false };
+  try {
+    const moment = await Moment.create({
+      _id: setId, userId, kind: 'set', createdAt, status: 'playing', taps, contextKey: contextKey ?? null,
+      plan: { ...plan, consentGrantId: plan.consentGrantId ?? null, builtAt: new Date(plan.builtAt) },
+      provider: provider === 'spotify' ? 'spotify' : null,
+    });
+    return { moment, created: true };
+  } catch (err) {
+    if (err && err.code === 11000) return { moment: await Moment.findOne({ _id: setId, userId }), created: false };
+    throw err;
+  }
+}
+
+/** H-04: a note saved without music; idempotent by the phone's clientId. */
+async function createNote({ userId, clientId, clientAt, taps, contextKey }) {
+  const found = await Moment.findOne({ userId, clientId });
+  if (found) return { moment: found, created: false };
+  const now = Date.now();
+  const at = new Date(clientAt).getTime();
+  const DAY = 86400000;
+  const createdAt = new Date(Number.isFinite(at) ? Math.min(now + DAY, Math.max(now - DAY, at)) : now);
+  try {
+    const moment = await Moment.create({ userId, kind: 'note', clientId, createdAt, endedAt: createdAt, status: 'ended', taps, contextKey: contextKey ?? null });
+    return { moment, created: true };
+  } catch (err) {
+    if (err && err.code === 11000) return { moment: await Moment.findOne({ userId, clientId }), created: false };
+    throw err;
+  }
+}
+
+async function findOwned(userId, momentId) {
+  if (!isId(momentId)) return null;
+  return Moment.findOne({ _id: momentId, userId });
+}
+
+async function endMoment(userId, momentId, endedAt = new Date()) {
+  return Moment.findOneAndUpdate({ _id: momentId, userId }, { $set: { status: 'ended', endedAt } }, { new: true });
+}
+
+/**
+ * The change rows of a moment, oldest first, decrypted. Hydrated, never .lean(): bodyState and d are ciphertext
+ * at rest and only the model's getters decrypt them (SEC-379-6).
+ */
+async function rowsOf(userId, momentId) {
+  const docs = await MomentRow.find({ userId, momentId }).sort({ at: 1, _id: 1 });
+  return docs.map((r) => ({
+    _id: r._id, userId: r.userId, momentId: r.momentId, src: r.src, kind: r.kind,
+    d: r.d ?? null, bodyState: r.bodyState ?? null, at: r.at, atTrack: r.atTrack,
+  }));
+}
+
+/**
+ * One row of "מה השתנה בדרך". A src:'hr' row needs a current grant, re-read at write; without one nothing is
+ * written ({ ok:false, code:'CONSENT_WITHDRAWN' }). The moment must be the user's.
+ */
+async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyState = null, at = new Date() }) {
+  if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return { ok: false, code: 'NOT_FOUND' };
+  if (src === 'hr' && !(await admitHealthProcessing(userId))) return { ok: false, code: 'CONSENT_WITHDRAWN' };
+  const row = await MomentRow.create({ userId, momentId, src, kind, d, bodyState, at, atTrack });
+  return { ok: true, rowId: String(row._id) };
+}
+
+/** A withdrawal erases the src:'hr' rows in every moment (ADR-0020); `before` bounds it (D-08 rule). */
+async function eraseHrRows({ userId, before = null }) {
+  const filter = { userId, src: 'hr' };
+  if (before) filter.at = { $lt: new Date(before) };
+  const r = await MomentRow.deleteMany(filter);
+  return { deleted: r.deletedCount };
+}
+
+/**
+ * D-07: the offer counters, mirrored durably at every `shown` and `answer`. Scoped to the owner (SEC-379-3): a
+ * momentId alone never reaches another user's moment. The first argument must be `{ userId, momentId }`.
+ */
+async function mirrorOffers(owner, { shownCount, declinedDirs, lastShownAtTrack } = {}) {
+  if (!owner || typeof owner !== 'object' || !('userId' in owner) || !('momentId' in owner)) {
+    throw new TypeError('mirrorOffers({ userId, momentId }, counters)');
+  }
+  const { userId, momentId } = owner;
+  const set = {};
+  if (shownCount !== undefined) set['offers.shownCount'] = shownCount;
+  if (declinedDirs !== undefined) set['offers.declinedDirs'] = declinedDirs;
+  if (lastShownAtTrack !== undefined) set['offers.lastShownAtTrack'] = lastShownAtTrack;
+  if (!Object.keys(set).length || !isId(momentId) || !isId(userId)) return { matched: 0 };
+  const r = await Moment.updateOne({ _id: momentId, userId }, { $set: set }, { runValidators: true });
+  return { matched: r.matchedCount };
+}
+
+/** D-04: the tracks that played (at most 50), written once per moment, and only for the owner's own moment. */
+async function saveTracks({ userId, momentId, provider, tracks }) {
+  if (provider !== 'spotify' || !Array.isArray(tracks) || tracks.length === 0) return null;
+  if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return null;
+  const clean = tracks.slice(0, 50).map((t) => ({
+    id: String(t.id ?? ''), title: String(t.title ?? ''), artist: String(t.artist ?? ''), durMs: Number.isFinite(t.durMs) ? t.durMs : null,
+  })).filter((t) => t.id);
+  try {
+    return await MomentTracks.create({ userId, momentId, provider, tracks: clean });
+  } catch (err) {
+    if (err && err.code === 11000) return MomentTracks.findOne({ userId, momentId });
+    throw err;
+  }
+}
+
+const tracksOf = (userId, momentId) => MomentTracks.findOne({ userId, momentId, expiresAt: { $gt: new Date() } }).lean();
+
+async function setAnswers(userId, momentId, { fit, reasons, howNow, mode }) {
+  const m = await findOwned(userId, momentId);
+  if (!m) return null;
+  m.set('answers.fit', fit);
+  m.set('answers.reasons', reasons);
+  m.set('answers.howNow', howNow ?? null);
+  m.set('answers.mode', mode);
+  m.set('answers.answeredAt', new Date());
+  await m.save();
+  return m;
+}
+
+/** H-08: the moment, its rows and its tracks. A moment that is not there is already deleted. */
+async function deleteMoment(userId, momentId) {
+  if (!isId(momentId)) return { deleted: 0 };
+  const r = await Moment.deleteOne({ _id: momentId, userId });
+  await MomentRow.deleteMany({ userId, momentId });
+  await MomentTracks.deleteMany({ userId, momentId });
+  return { deleted: r.deletedCount };
+}
+
+/** H-05: newest first, before `before`. */
+async function list(userId, { before = null, limit = 20 } = {}) {
+  const filter = { userId };
+  if (before) filter.createdAt = { $lt: new Date(before) };
+  return Moment.find(filter).sort({ createdAt: -1, _id: -1 }).limit(limit);
+}
+
+module.exports = {
+  createSetMoment, createNote, findOwned, endMoment, rowsOf, appendRow, eraseHrRows, mirrorOffers,
+  saveTracks, tracksOf, setAnswers, deleteMoment, list, isId,
+};
