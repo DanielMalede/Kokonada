@@ -2,7 +2,10 @@ const express = require('express');
 const ctl = require('../controllers/authController');
 // GDPR data export lives in a separate controller (T3.4).
 const { exportAccountData } = require('../controllers/gdprExportController');
-const { authLimiter, refreshLimiter: defaultRefreshLimiter } = require('../middleware/rateLimiter');
+const {
+  authLimiter, refreshLimiter: defaultRefreshLimiter, nonceLimiter: defaultNonceLimiter,
+  statusLimiter: defaultStatusLimiter, undoLimiter: defaultUndoLimiter,
+} = require('../middleware/rateLimiter');
 const auth = require('../middleware/auth');
 const requireToken = require('../middleware/requireToken');
 const { emailAccountsEnabled } = require('../config/features');
@@ -13,7 +16,10 @@ const emailOnly = (req, res, next) => (emailAccountsEnabled() ? next() : res.sta
 
 // The account and security routes (docs/contracts/http.md H-30…H-53), mounted at /api/auth by app/index.js.
 // The limiters are injectable so a test can drive a flow end to end; production uses the defaults.
-function createAuthRouter({ publicLimiter = authLimiter, refreshLimiter = defaultRefreshLimiter } = {}) {
+function createAuthRouter({
+  publicLimiter = authLimiter, refreshLimiter = defaultRefreshLimiter,
+  nonceLimiter = defaultNonceLimiter, statusLimiter = defaultStatusLimiter, undoLimiter = defaultUndoLimiter,
+} = {}) {
   const router = express.Router();
 
   // Mobile-first: clients send their provider token, backend verifies and issues JWT
@@ -34,7 +40,7 @@ function createAuthRouter({ publicLimiter = authLimiter, refreshLimiter = defaul
   router.post('/password/change',      emailOnly, requireToken('access'), requireStepUp('password'), ctl.passwordChange);
   router.post('/email/change/request', emailOnly, requireToken('access'), requireStepUp('email'), ctl.emailChangeRequest);
   router.post('/email/change/confirm', emailOnly, requireToken('access'), ctl.emailChangeConfirm);
-  router.post('/email/change/undo',    publicLimiter, ctl.emailChangeUndo);
+  router.post('/email/change/undo',    undoLimiter, ctl.emailChangeUndo);
 
   // Refresh-token rotation, on its own budget.
   router.post('/refresh',  refreshLimiter, ctl.refresh);
@@ -46,13 +52,13 @@ function createAuthRouter({ publicLimiter = authLimiter, refreshLimiter = defaul
   router.delete('/account', requireToken('access', 'erase'), requireToken.eraseDeviceGate({ known: true }),
     requireStepUp('delete'), ctl.deleteAccount);
   // H-48: the deletion receipt's state.
-  router.get('/account/deletion-status', publicLimiter, ctl.deletionStatus);
+  router.get('/account/deletion-status', statusLimiter, ctl.deletionStatus);
   // H-49: GDPR data export (Art. 15/20), access (+ step-up on a phone not yet known); every export mails the owner.
   router.get('/account/export', requireToken('access'), requireStepUp('export'), ctl.exportMail, exportAccountData);
   router.get('/me', auth, ctl.me);
 
   // H-34: the installation nonce.
-  router.post('/nonce', publicLimiter, ctl.nonce);
+  router.post('/nonce', nonceLimiter, ctl.nonce);
 
   // H-43…H-45: step-up and the erase token.
   router.post('/step-up/code', requireToken('access'), ctl.stepUpCode);

@@ -26,6 +26,11 @@ const noopTransport = Object.freeze({
 
 let transport = noopTransport;
 
+// RA-19: a provider that never answers must not hold a request open: every flow awaits the send, so the send is cut
+// at a deadline and answers { sent: false } like any other failure. A real provider answers in well under this.
+const DELIVER_DEADLINE_MS = 10000;
+let deadlineMs = DELIVER_DEADLINE_MS;
+
 function isTestEnv() {
   return process.env.NODE_ENV === 'test';
 }
@@ -39,18 +44,28 @@ function isDeliverable() {
   return current().deliverable === true;
 }
 
+const TIMED_OUT = Symbol('mail deliver timed out');
+
 async function send(kind, { to, lang = 'he', vars = {} } = {}) {
   if (!KINDS.includes(kind)) throw new TypeError('unknown mail kind');
   if (typeof to !== 'string' || to.length === 0) throw new TypeError('mail needs an address');
   const t = current();
+  let timer;
   try {
-    const delivered = await t.deliver({ kind, to, lang, vars: { ...vars } });
+    const deadline = new Promise((resolve) => { timer = setTimeout(() => resolve(TIMED_OUT), deadlineMs); });
+    const delivered = await Promise.race([t.deliver({ kind, to, lang, vars: { ...vars } }), deadline]);
+    if (delivered === TIMED_OUT) {
+      console.warn(`[mail] deliver outcome=timeout kind=${kind}`);
+      return { sent: false };
+    }
     return { sent: delivered === true };
   } catch (err) {
     // The error's class only: a transport message can quote the address.
     const name = typeof err?.name === 'string' && /^[A-Za-z]+$/.test(err.name) ? err.name : 'Error';
     console.warn(`[mail] deliver outcome=failed kind=${kind} error=${name}`);
     return { sent: false };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -70,8 +85,14 @@ function setTransportForTests(t) {
   transport = t;
 }
 
-function resetTransportForTests() {
-  transport = noopTransport;
+function setDeadlineForTests(ms) {
+  if (!isTestEnv()) throw new Error('a mail deadline is set only under NODE_ENV=test');
+  deadlineMs = ms;
 }
 
-module.exports = { KINDS, send, isDeliverable, createMemoryTransport, setTransportForTests, resetTransportForTests };
+function resetTransportForTests() {
+  transport = noopTransport;
+  deadlineMs = DELIVER_DEADLINE_MS;
+}
+
+module.exports = { KINDS, send, isDeliverable, createMemoryTransport, setTransportForTests, setDeadlineForTests, resetTransportForTests, DELIVER_DEADLINE_MS };
