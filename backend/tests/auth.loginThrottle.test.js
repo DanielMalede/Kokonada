@@ -5,13 +5,25 @@ process.env.NODE_ENV = 'test';
 // H-33 (security F11): wrong logins count per (email, IP) and per IP, in shared storage. Past the free allowance
 // each next try waits a delay that doubles per wrong try, capped at 15 minutes; there is never a hard per-email
 // lock: another IP is not slowed by this pair, and a success clears the pair. The store is a stateful fake with
-// Redis's get/set-with-expiry semantics.
+// Redis's hash and MULTI semantics.
 
+// RA-7: a counter is a Redis hash {n, last} changed by one MULTI (HINCRBY, HSET, EXPIRE); `get` outages fail the
+// reads, `set` outages fail the writes. A command takes effect atomically when it runs, as on a real server.
 const mockStore = new Map();
 const mockOutage = { get: false, set: false };
 const mockRedis = {
-  async set(k, v) { if (mockOutage.set) throw new Error('ECONNRESET'); mockStore.set(k, v); return 'OK'; },
-  async get(k) { if (mockOutage.get) throw new Error('ECONNRESET'); return mockStore.has(k) ? mockStore.get(k) : null; },
+  async hgetall(k) { if (mockOutage.get) throw new Error('ECONNRESET'); return mockStore.has(k) ? Object.fromEntries(mockStore.get(k)) : {}; },
+  async del(k) { if (mockOutage.set) throw new Error('ECONNRESET'); return mockStore.delete(k) ? 1 : 0; },
+  multi() {
+    const ops = [];
+    const chain = {
+      hincrby(k, f, by) { ops.push(() => { const h = mockStore.get(k) || new Map(); h.set(f, String(Number(h.get(f) || 0) + by)); mockStore.set(k, h); return Number(h.get(f)); }); return chain; },
+      hset(k, f, v) { ops.push(() => { const h = mockStore.get(k) || new Map(); h.set(f, String(v)); mockStore.set(k, h); return 1; }); return chain; },
+      expire() { ops.push(() => 1); return chain; },
+      async exec() { if (mockOutage.set) throw new Error('ECONNRESET'); return ops.map((op) => [null, op()]); },
+    };
+    return chain;
+  },
 };
 jest.mock('../app/config/redis', () => ({ getRedis: () => mockRedis }));
 

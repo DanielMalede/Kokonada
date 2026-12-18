@@ -36,6 +36,8 @@ function writeMemory(key, val) {
   }
 }
 
+// RA-7: one Redis hash per counter, {n, last}, changed only by one MULTI (HINCRBY n, HSET last, EXPIRE), so parallel
+// wrong logins on any instance each count: a read-modify-write of a JSON string lost all but one of N parallel tries.
 async function read(key) {
   const local = readMemory(key);
   const redis = getRedis();
@@ -43,25 +45,31 @@ async function read(key) {
   try {
     // Redis is authoritative while it answers (a success on another instance clears it there); the map, which
     // mirrors every write, answers only when it errors.
-    const raw = await redis.get(key);
-    return raw ? JSON.parse(raw) : null;
+    const h = await redis.hgetall(key);
+    return h && h.n !== undefined ? { n: Number(h.n), last: Number(h.last) } : null;
   } catch {
     return local;
   }
 }
 
-async function write(key, val) {
-  writeMemory(key, val);
+// The map first, in one synchronous step with no await before it, so parallel tries of this process never see
+// the same count (the in-memory path of RA-7); then Redis, atomically.
+async function bump(key, now) {
+  const e = readMemory(key) || { n: 0, last: 0 };
+  writeMemory(key, { n: e.n + 1, last: now });
   const redis = getRedis();
   if (!redis) return;
-  try { await redis.set(key, JSON.stringify(val), 'EX', WINDOW_S); } catch { /* the map holds it */ }
+  try {
+    const results = await redis.multi().hincrby(key, 'n', 1).hset(key, 'last', now).expire(key, WINDOW_S).exec();
+    if (!Array.isArray(results) || results.some((r) => r && r[0])) throw new Error('multi failed');
+  } catch { /* the map holds it */ }
 }
 
 async function clear(key) {
   memory.delete(key);
   const redis = getRedis();
   if (!redis) return;
-  try { await redis.set(key, JSON.stringify({ n: 0, last: 0 }), 'EX', 1); } catch { /* best effort */ }
+  try { await redis.del(key); } catch { /* best effort */ }
 }
 
 const pairKey = (eh, ip) => `auth:login:pair:${eh}:${ip || '-'}`;
@@ -82,10 +90,8 @@ async function check({ emailHash, ip, now = Date.now() }) {
 }
 
 async function fail({ emailHash, ip, now = Date.now() }) {
-  for (const key of [pairKey(emailHash, ip), ipKey(ip)]) {
-    const e = (await read(key)) || { n: 0, last: 0 };
-    await write(key, { n: e.n + 1, last: now });
-  }
+  // Both counters are bumped in the map before the first await; Redis then takes the two in parallel.
+  await Promise.all([pairKey(emailHash, ip), ipKey(ip)].map((key) => bump(key, now)));
 }
 
 async function succeed({ emailHash, ip }) {

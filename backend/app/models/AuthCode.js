@@ -17,6 +17,9 @@ const authCodeSchema = new mongoose.Schema({
   expiresAt:   { type: Date, required: true },
   consumedAt:  { type: Date, default: null },
   cancelledAt: { type: Date, default: null },
+  // RA-8: the send's place in its (emailHash, purpose) chain: 1 + the highest gen seen. A unique index on the chain
+  // lets exactly one of N parallel sends take a place, so the cooldown and the send caps hold under concurrency.
+  gen:         { type: Number, min: 1 },
 }, { timestamps: false });
 
 // T5 (owner (b) at deploy): the per-(email, purpose) window lookup, and the purge. The send and wrong-try limits
@@ -26,5 +29,8 @@ const authCodeSchema = new mongoose.Schema({
 // here instead.)
 authCodeSchema.index({ emailHash: 1, purpose: 1, createdAt: -1 });
 authCodeSchema.index({ createdAt: 1 }, { expireAfterSeconds: 86400 });
+// T5 (owner (b) at deploy): RA-8's chain. Partial, so a row without a `gen` never takes part; the collection is new in
+// this release, so the build on production is of an empty collection.
+authCodeSchema.index({ emailHash: 1, purpose: 1, gen: 1 }, { unique: true, partialFilterExpression: { gen: { $type: 'number' } } });
 
 module.exports = mongoose.model('AuthCode', authCodeSchema);
