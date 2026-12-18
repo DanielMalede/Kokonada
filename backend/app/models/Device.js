@@ -16,6 +16,8 @@ const deviceSchema = new mongoose.Schema({
   activeSince:    { type: Date, default: null },
   knownAt:        { type: Date, default: null },
   revokedAt:      { type: Date, default: null },
+  // SEC-382-10: 'signed_out' (its erase token stops) or 'replaced' (a new sign-in; it may still withdraw, OPEN-06).
+  revokedWhy:     { type: String, enum: ['signed_out', 'replaced', null], default: null },
   eraseJti:       { type: String, default: null },
   purgeAt:        { type: Date, default: null },
 }, { timestamps: false });

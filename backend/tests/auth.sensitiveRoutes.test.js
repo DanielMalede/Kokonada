@@ -276,3 +276,57 @@ describe('SEC-382-4 · a did-less session steps up while mail is deliverable', (
     expect((await request(app).get('/api/auth/account/export').set(bearer(token))).status).toBe(200);
   });
 });
+
+// SEC-382-10: "sign out every other phone" revokes those devices; the erase token a revoked device still holds
+// must not withdraw consent (H-25) or erase (H-47, H-08) any more. H-25 is mounted by track 4 with
+// requireToken('access', 'erase') alone; the stand-in below is mounted exactly so.
+describe('SEC-382-10 · a revoked device\'s erase token is refused', () => {
+  const requireToken = require('../app/middleware/requireToken');
+  const h25 = express();
+  h25.use(express.json());
+  h25.post('/api/consent/withdraw', requireToken('access', 'erase'), (req, res) => res.status(202).json({}));
+
+  it('revoke-others, then H-25 with the old erase token answers 401; before it, the same token works', async () => {
+    const old = await phone({ known: true });
+    expect((await request(h25).post('/api/consent/withdraw').set(bearer(old.eraseToken)).send({})).status).toBe(202);
+    const here = await phone({ known: true });
+    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' });
+    expect(res.status).toBe(200);
+    expect((await Device.findOne({ userId: user._id, installationId: old.did }).lean()).revokedAt).toBeTruthy();
+    const after = await request(h25).post('/api/consent/withdraw').set(bearer(old.eraseToken)).send({});
+    expect(after.status).toBe(401);
+    expect(after.body).toEqual({ code: 'UNAUTHENTICATED' });
+  });
+
+  it('and H-47 with that token answers 401, erasing nothing', async () => {
+    const old = await phone({ known: true });
+    const here = await phone({ known: true });
+    await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' });
+    const res = await request(app).delete('/api/auth/account').set(bearer(old.eraseToken)).send({ clientAt: new Date().toISOString() });
+    expect(res.status).toBe(401);
+    expect(mockErase).not.toHaveBeenCalled();
+  });
+
+  it('OPEN-06 still holds: a phone merely replaced by a new sign-in can withdraw (H-25), but never erase', async () => {
+    const old = await phone({ known: true });
+    await phone({ known: true }); // the new sign-in replaces it
+    expect((await request(h25).post('/api/consent/withdraw').set(bearer(old.eraseToken)).send({})).status).toBe(202);
+    const del = await request(app).delete('/api/auth/account').set(bearer(old.eraseToken)).send({});
+    expect(del.status).toBe(403);
+    expect(mockErase).not.toHaveBeenCalled();
+  });
+
+  it('a password reset signs every phone out: their erase tokens stop too', async () => {
+    const old = await phone({ known: true });
+    await devices.revokeOthers(user._id, null, new Date(), 'signed_out');
+    expect((await request(h25).post('/api/consent/withdraw').set(bearer(old.eraseToken)).send({})).status).toBe(401);
+  });
+
+  it('the phone that stayed keeps its own erase token', async () => {
+    await phone({ known: true });
+    const here = await phone({ known: true });
+    const res = await request(app).post('/api/auth/sessions/revoke-others').set(bearer(here.token)).send({ reason: 'user' });
+    const eraseToken = res.body.eraseToken || here.eraseToken;
+    expect((await request(h25).post('/api/consent/withdraw').set(bearer(eraseToken)).send({})).status).toBe(202);
+  });
+});

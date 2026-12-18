@@ -102,13 +102,13 @@ async function activate(user, verified, now = new Date()) {
   await Device.updateOne(
     { userId: user._id, installationId: did },
     {
-      $set: { publicKey: verified.publicKey, model: verified.model || '', activeSince: now, knownAt, revokedAt: null, purgeAt: null },
+      $set: { publicKey: verified.publicKey, model: verified.model || '', activeSince: now, knownAt, revokedAt: null, revokedWhy: null, purgeAt: null },
       $setOnInsert: { firstSeenAt: now, eraseJti: null },
     },
     { upsert: true },
   );
   await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
-  await revokeOthers(user._id, did, now);
+  await revokeOthers(user._id, did, now, 'replaced');
   const ep = await require('./epoch').bumpEpoch(user._id, 'other_phone', { keepDid: did });
   return { did, ep };
 }
@@ -131,9 +131,14 @@ async function isActive(userId, did) {
 }
 
 // H-45: the erase token presented is this device's current one (a newer one replaces it).
+// SEC-382-10: never on a device that was signed out (H-42 "sign out every other phone", a password reset, "not
+// me"). A device merely replaced by a new sign-in keeps it (OPEN-06: a signed-out phone can still withdraw); its
+// deletions are stopped by eraseDeviceGate, which wants the active device.
 async function eraseTokenCurrent(claims) {
   if (!claims?.did || !claims?.jti || !claims?.userId) return false;
-  return Boolean(await Device.exists({ userId: claims.userId, installationId: claims.did, eraseJti: claims.jti }));
+  return Boolean(await Device.exists({
+    userId: claims.userId, installationId: claims.did, eraseJti: claims.jti, revokedWhy: { $ne: 'signed_out' },
+  }));
 }
 
 // H-45: a fresh erase token for this device; the previous one stops working (Device.eraseJti rotates).
@@ -154,12 +159,16 @@ async function mintEraseToken(userId, did, now = new Date()) {
 // Revokes every device of the account but `keepDid` ("sign out every other phone", a reset, "not me"): their
 // known status is gone, and their rows are purged 30 days later. An erase token they hold still withdraws
 // consent (OPEN-06) until the row is purged.
-async function revokeOthers(userId, keepDid = null, now = new Date()) {
-  const filter = { userId, revokedAt: null };
-  if (keepDid) filter.installationId = { $ne: keepDid };
-  await Device.updateMany(filter, {
-    $set: { revokedAt: now, activeSince: null, knownAt: null, purgeAt: new Date(now.getTime() + P.DEVICE_PURGE_DAYS * DAY_MS) },
+// `why`: 'signed_out' (the default: H-42, a password reset, "not me") or 'replaced' (a new sign-in, activate()).
+// A replaced device that is later signed out becomes 'signed_out'.
+async function revokeOthers(userId, keepDid = null, now = new Date(), why = 'signed_out') {
+  if (why !== 'signed_out' && why !== 'replaced') throw new TypeError('unknown revoke reason');
+  const others = { userId };
+  if (keepDid) others.installationId = { $ne: keepDid };
+  await Device.updateMany({ ...others, revokedAt: null }, {
+    $set: { revokedAt: now, revokedWhy: why, activeSince: null, knownAt: null, purgeAt: new Date(now.getTime() + P.DEVICE_PURGE_DAYS * DAY_MS) },
   });
+  if (why === 'signed_out') await Device.updateMany({ ...others, revokedWhy: 'replaced' }, { $set: { revokedWhy: 'signed_out' } });
 }
 
 module.exports = {

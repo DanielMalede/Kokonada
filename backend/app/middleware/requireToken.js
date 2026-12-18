@@ -15,7 +15,8 @@ const { USER_PROJECTION } = require('./auth');
 const { epochHolds } = require('../services/auth/epoch');
 
 // The types bound to the account epoch (http.md § Tokens: access, offer and stepup carry `ep`). An erase token
-// carries none: it survives a remote sign-out (OPEN-06), and its own rule is the device's current eraseJti.
+// carries none: it survives a token refresh and an epoch bump (OPEN-06); its own rule is the device's current
+// eraseJti on a device that is not revoked (SEC-382-10: a phone signed out by another phone loses it).
 const EPOCH_BOUND = new Set(['access', 'offer', 'stepup']);
 
 const deny = (res, status, code) => res.status(status).json({ code });
