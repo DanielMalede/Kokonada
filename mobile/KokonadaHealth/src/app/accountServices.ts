@@ -10,7 +10,7 @@ import { AppLock, Outbox } from '../native';
 import { APP_VERSION } from '../appVersion';
 import { EMAIL_ACCOUNTS_ENABLED } from './flags';
 import { googleAccountPort } from './accountPort';
-import type { DevicePort } from '../state/v3/accountPort';
+import type { AccountSession, DevicePort } from '../state/v3/accountPort';
 import type { AppServices } from '../state/v3/appStore';
 
 export function phoneDevicePort(): DevicePort {
@@ -35,9 +35,10 @@ export function phoneDevicePort(): DevicePort {
   };
 }
 
-export function accountServices(): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
+/** `known`: the account the app already holds a session for (the mount passes it; see googleAccountPort). */
+export function accountServices(known?: () => AccountSession | null): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
   return {
-    account: googleAccountPort(),
+    account: googleAccountPort(known),
     phone: phoneDevicePort(),
     appLock: AppLock,
     outbox: { enqueue: (item) => Outbox.enqueue(item) },
