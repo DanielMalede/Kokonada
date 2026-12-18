@@ -40,11 +40,7 @@ describe('restHttpPort', () => {
   const client = () => {
     const calls: string[] = [];
     const ok = (m: string) => async (path: string, body?: unknown) => { calls.push(`${m} ${path}${body ? ' ' + JSON.stringify(body) : ''}`); return { ok: true as const, data: { m } }; };
-    const send = async (m: string, path: string, o: { body?: unknown; headers?: Record<string, string> }) => {
-      calls.push(`send ${m} ${path} ${JSON.stringify(o.headers ?? {})}`);
-      return { ok: true as const, data: { m } };
-    };
-    return { calls, api: { get: ok('GET'), post: ok('POST'), delete: ok('DELETE'), send } };
+    return { calls, api: { get: ok('GET'), post: ok('POST'), delete: ok('DELETE') } };
   };
 
   it('GET, POST and DELETE go through the REST client', async () => {
@@ -56,12 +52,12 @@ describe('restHttpPort', () => {
     expect(c.calls).toEqual(['GET /api/plan/next', 'POST /api/moments {"a":1}', 'DELETE /api/moments/m1?forget=true']);
   });
 
-  it('a PUT or a call that needs a header goes through send() with its headers, never without them', async () => {
+  it('a PUT or a call that needs a header is refused, never sent without it', async () => {
     const c = client();
     const port = restHttpPort(c.api as any);
-    expect(await port.request('PUT', '/api/plan/next', {}, { 'If-Match': '3' })).toEqual({ ok: true, data: { m: 'PUT' } });
-    expect(await port.request('POST', '/api/learned/reset', {}, { 'Idempotency-Key': 'k' })).toEqual({ ok: true, data: { m: 'POST' } });
-    expect(c.calls).toEqual(['send PUT /api/plan/next {"If-Match":"3"}', 'send POST /api/learned/reset {"Idempotency-Key":"k"}']);
+    expect(await port.request('PUT', '/api/plan/next', {}, { 'If-Match': '3' })).toMatchObject({ ok: false, code: 'CLIENT_UNSUPPORTED' });
+    expect(await port.request('POST', '/api/learned/reset', {}, { 'Idempotency-Key': 'k' })).toMatchObject({ ok: false, code: 'CLIENT_UNSUPPORTED' });
+    expect(c.calls).toEqual([]);
   });
 
   it('a REST failure keeps its status and code', async () => {
