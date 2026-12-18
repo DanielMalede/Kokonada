@@ -36,6 +36,11 @@ const P = Object.freeze({
   LIVE_SET_GRACE_S: 2 * 3600,
   // Idempotency replay window (D-07 idem:*)
   IDEM_TTL_S: 24 * 3600,
+  // RA-3 · the claim a first delivery holds while it acts, how long a repeat waits for its record, and how often it
+  // looks (not in parameters.md: engineering bounds, not product values)
+  IDEM_CLAIM_TTL_S: 30,
+  IDEM_WAIT_MS: 5000,
+  IDEM_POLL_MS: 20,
   // SEC-379-4 · the set doors' token buckets, per socket and per user: `burst` requests at once, refilled at `perSec`
   // (socket.md: RATE_LIMITED; placeholder, not in parameters.md yet)
   SOCKET_RATE: Object.freeze({ burst: 20, perSec: 5 }),

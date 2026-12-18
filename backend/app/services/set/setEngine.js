@@ -17,6 +17,7 @@ const mongoose = require('mongoose');
 const P = require('./params');
 const line = require('./line');
 const live = require('./liveStore');
+const idemClaim = require('./idemClaim');
 const setBus = require('./setBus');
 const { buildPlanSnapshot, buildRepeatSnapshot, publicPlan } = require('./planSnapshot');
 const { isVocab, VOCAB } = require('../../contracts/wire');
@@ -54,21 +55,21 @@ const isSetId = (v) => typeof v === 'string' && momentRepo.isId(v);
 const isReqKey = (v) => (typeof v === 'string' && v.length > 0 && v.length <= 64) || (Number.isSafeInteger(v) && v >= 0);
 
 /**
- * First ack wins. `record(ack)` is what is stored (default: the ack); `replay(stored)` rebuilds a repeat's ack from
+ * First ack wins, claimed first (RA-3): a repeat that arrives while the first is still running waits for its ack
+ * and replays it. `record(ack)` is what is stored (default: the ack); `replay(stored)` rebuilds a repeat's ack from
  * it (default: the stored ack), so a secret such as the offer token is never stored and is re-derived instead.
+ * A refusal is not stored. A repeat whose first never finished in time answers SERVER_ERROR.
  */
 async function replayOr(key, ttl, compute, { record = (a) => a, replay = async (r) => r } = {}) {
-  const first = await live.get(key);
-  if (first) return { ...(await replay(first)), duplicate: true };
-  const ack = await compute();
-  if (ack && ack.ok) {
-    const won = await live.setNX(key, record(ack), ttl);
-    if (!won) {
-      const again = await live.get(key);
-      if (again) return { ...(await replay(again)), duplicate: true };
-    }
+  let r;
+  try {
+    r = await idemClaim.once(key, ttl, compute, { keep: (ack) => !!(ack && ack.ok), record });
+  } catch (err) {
+    if (err instanceof idemClaim.IdemWaitTimeout) return fail('SERVER_ERROR');
+    throw err;
   }
-  return ack;
+  if (r.first) return r.out;
+  return { ...(await replay(r.stored)), duplicate: true };
 }
 
 async function currentGrantId(userId) {
