@@ -41,7 +41,7 @@ export function GlassPanel({ usage, radius, style, testID, children }: GlassPane
   const sink = useContext(GlassSinkContext);
   const scroll = useContext(GlassScrollContext);
   const id = useId();
-  const ref = useRef<View>(null);
+  const ref = useRef<React.ComponentRef<typeof View>>(null);
   const size = useRef<{ width: number; height: number } | null>(null);
   const registers = spec.kind === 'blur';
   const [accepted, setAccepted] = useState(false);
