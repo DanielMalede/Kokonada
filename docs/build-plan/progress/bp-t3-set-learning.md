@@ -1,6 +1,6 @@
 # Track 3 · set and learning (backend) — progress
 
-Branch `feat/bp-t3-set-learning` · draft PR #379 · slot M04. Not pushed beyond the rescope commit.
+Branch `feat/bp-t3-set-learning` · draft PR #379 · slot M04. Pushed to `a17eae5` and the 2026-12-18 rescope; the SEC-379 commits are local.
 
 ## Done
 
@@ -25,29 +25,42 @@ Branch `feat/bp-t3-set-learning` · draft PR #379 · slot M04. Not pushed beyond
 
 ## In progress
 
-Full backend suite (one run, 2026-12-17): 82 suites failed, 331 passed, 9 skipped. Re-run of the infrastructure
-failures with 3 workers: 30 of 35 pass; 2 still fail on MongoMemoryServer start (healthSampleProjection,
-shadow.dbNameBootGuard). The rest are outside this claim's paths and need a rescope plus a pin inversion each:
+The `security-auditor` BLOCK on #379 at `a17eae5` (SEC-379-1 to SEC-379-11), fixed on this branch on 2026-12-18:
 
-- Pins of the removed heart-rate path (DEC-208, R-01..R-04): biometricHandler.pipeline, websocket, wave4.bugfix,
-  wave4.bandHysteresis, wave4.liveWiring, wave4.liveLogZeroKnowledge, wave4.openHandleGuard, sim.replay.integration
-  (Live), sim.stateCoverage.soak, sim.fullStackSoak, playlistWireV2 (NO_HEART_RATE, ASSEMBLING),
-  shadow.playlistWireV2Gaps, shadow.generationFaultReply (heart door), heartConsentGate.integration,
-  consentWithdrawalLiveState.integration, sessionHealthRace.integration, youtubeEgressSeam.integration (heart
-  branch), garminMusicFence.integration, discoveryHealthEgress (+ .structural), shadow.discoveryRefreshStorm,
-  captionPipeline, shadow.captionHealthShapedTargets, shadow.healthShapedTerms, wave4.affectSeam,
-  wave4.sleepHistory, orchestrator, art9GateClass.structural (handler count), wave4.killSwitchSpelling (site floor).
-- Pins of the note (R-24): socket.payloadDoor, emotionUpdatePayloadDoor.integration, noteConsentStorage.integration,
-  llmHealthEgress (+ .structural), geminiEngine, geminiEngine.llm, geminiEngine.egress.
-- Pins of the reward lane (R-05, R-17): rewardDispatch, personalWeights.wiring, noveltyBandit.wiring.
-- "winding down" (R-25): sessionHealthPolicy, emotionUpdateRetiredActivity.integration; mobile activities.drift.
-- R-22: globalIngest (default genre path no longer calls the LLM).
-- Owner (c) declarations: sessionHealthDeclarations (cites the bio:affect: writes the targets no longer make).
-- Registries that must list the five new models (real gaps, other tracks' files): shadow.qa4.crypto (erasure
-  cascade services/privacy/erasure.js and scripts/gdpr-delete.js), consentPrivacyLockstep (export registry),
-  wave4.retentionDocs (retention table), wave4.aadUpdateBinding (add Moment.js to the encrypted-leaf list).
-- Seams (M12): seams.handlers and seams.mounts pin empty arrays; seams.mounts also pins exactly three files in
-  mounts.d, and this track's four router files sit there (move them to routes/set/, rescope needed).
+- SEC-379-1: `orphanSweep.js` `CASCADE_MODELS` names the five new models; the lockstep pins read 19.
+- SEC-379-2: live state is keyed by user (`set:pending:<userId>:<setId>`, `set:live:<userId>:<setId>`); the
+  erasure registry holds `set-idem` (`idem:<id>:*`), `set-pending` and `set-live`; `deleteAccount` ends the playing
+  set with `account_deleted` (v3 sockets only), drops the pending set and the idem records (`setEngine.eraseUser`,
+  through `erasure.js`) before any delete; the H-07 idem record holds `{ status, momentId }` and a repeat re-reads
+  the answers; H-08 drops every idem record naming the moment.
+- SEC-379-3: `momentRepo.mirrorOffers({ userId, momentId }, { shownCount, declinedDirs, lastShownAtTrack })`, filter
+  `{ _id: momentId, userId }`; the old positional form throws a `TypeError`. **Track 4 adapts at integration:**
+  `offerEngine.js:135` and `momentPort.js:33-35` must pass `{ userId, momentId }` (TASKS `BE-478`).
+- SEC-379-4: a token bucket per socket (`SOCKET_RATE` 20, 5/s) and per user (`USER_RATE` 40, 10/s) before every set
+  door (`RATE_LIMITED`; `set_playback` answers `wire_error`); `set_start` while a set plays is
+  `SET_ALREADY_PLAYING`, and a newer pending set replaces an older one.
+- SEC-379-5: `LearningRow.facetKey` is stored as `keyedPseudonym('kokonada:learning-facet:v1', '<userId>:<facet>')`;
+  `learningRepo` is the only door, maps tags back through `facets.ALL_FACET_KEYS`, and the export names the facet.
+- SEC-379-6: `MomentRow.bodyState` and `d` are encrypted (owner-bound, values checked before encryption); `rowsOf`
+  reads hydrated; `MomentRow.js` is in the `wave4.aadUpdateBinding` list.
+- SEC-379-7: H-08 takes the access token only (re-enable the erase token with track 6's device check: `BE-466`).
+- SEC-379-8: another user's set answers `SET_NOT_FOUND` at every door; `set_playing` with no pending set answers
+  `SET_EXPIRED` only when the setId's own timestamp is older than P-29, else `SET_NOT_FOUND`.
+- SEC-379-9: the `set_playing` idem record holds no offer token; a repeat re-mints one only while the set plays under
+  a current grant. Found on the way: the mint passed `jti`, which `signTyped` refuses, so every `set_playing` with
+  offers on and a grant threw; fixed.
+- SEC-379-10: the H-07 idem slot names the moment; `createSetMoment` and `saveTracks` read and write the owner's
+  moment only; `stopForDeletion` checks the owner before it deletes.
+- SEC-379-11: a test proves taps and `answers.howNow` decrypt only under the owner's id.
+- Red suites caused by the five models, fixed: `accountDeletion`, `userDataExport`, `shadow.auth` (ObjectId ids).
+  Left red, owner (c): `sessionHealthDeclarations` (`BE-476`), `wave4.retentionDocs` (`BE-477`).
+
+Full backend suite (one run, 2026-12-18, at `460c9bb`, 3 workers): 5 suites failed, 409 passed, 9 skipped (14
+tests failed, 7732 passed). Two are the owner (c) rows above. Three were this branch's own and are fixed in the
+next commit, proven by their targeted runs (144 tests green): `art9GateClass.structural` (the doors had lost the
+`acked('<event>', handler)` shape its scanner reads), `consentWithdrawalSessionHealth.integration` (its purge-list
+pin, rescoped in, now names the three set namespaces) and `set.engine` (its "never read" pin matched `170` inside a
+random ObjectId; it now leaves the server's ids out). The full suite was not re-run after that commit.
 
 ## Blocked
 
@@ -62,7 +75,8 @@ shadow.dbNameBootGuard). The rest are outside this claim's paths and need a resc
 
 ## Next
 
-- Invert the legacy pins (rescope first, the files are outside this claim), full suite green, eslint.
+- The `security-auditor` delta re-review of SEC-379-1..11; push the SEC-379 commits.
+- Owner (c): `BE-476`, `BE-477`. Track 4 at integration: `BE-478` (`mirrorOffers`). Track 6: `BE-466`.
 
 ## Owner (b) at deploy
 
@@ -80,5 +94,10 @@ shadow.dbNameBootGuard). The rest are outside this claim's paths and need a resc
 - Deleting a moment that is playing stops it with no `set_ended` to the phone: no S-08 server reason fits; the
   bus carries `user_stopped`. Needs a contract reason (e.g. `moment_deleted`).
 - Time-of-day facets use the server's offset; the contract has no client time zone field yet.
+- H-07's repeat answers with the moment's stored answers (re-read), not a stored copy of the first response: the
+  idem record may not hold the answers (SEC-379-2).
+- `MomentRow.d` is encrypted on every row, not only on `src:'hr'` rows: one field has one type.
+- The rate-limit sizes (`SOCKET_RATE`, `USER_RATE`) are placeholders, not in parameters.md yet; the user bucket is
+  per instance (`BE-474`).
 - `GET /api/sessions` and the `PlaylistSession` schema are unchanged (data-model.md OPEN-21); R-06 is met by having
   no writer, not by dropping the two schema paths.
