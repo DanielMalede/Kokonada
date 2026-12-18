@@ -1,0 +1,27 @@
+# The first run's account part (build plan track 2, lane B): onboarding → the age check → sign-in with its terms box.
+# Written, not run this round. Needs: PEBBLE_APP_ENABLED on and a build with the account services merged in (the
+# Google picker itself is the phone's own and is not driven here). Email accounts are off (EMAIL_ACCOUNTS_ENABLED),
+# so only Google is offered. Ports the prototype's age and sign-in assertions; the under-16 dead end is portable,
+# the Google account chooser is not.
+appId: com.kokonadahealth
+name: v3 age check and sign-in
+---
+- launchApp:
+    clearState: true
+- assertVisible: "מתי נולדת?"
+- assertVisible: "חודש"
+# the continue button stays off until a month, a year and the consent are given
+- tapOn: "חודש לידה"
+- tapOn: "ינואר"
+- tapOn: "שנת לידה"
+- scroll
+- tapOn: "2000"
+- tapOn: "הסכמה לשמירת תוצאת הבדיקה ותאריך המעבר שלה"
+- tapOn: "המשך"
+# sign-in: Google is the one primary; the terms box comes first
+- assertVisible: "המשך עם Google"
+- assertNotVisible: "הרשמה עם מייל"
+- tapOn: "המשך עם Google"
+- assertVisible: "צריך לסמן את התיבה לפני הכניסה."
+- tapOn: "אישור תנאי השימוש"
+- assertNotVisible: "צריך לסמן את התיבה לפני הכניסה."
