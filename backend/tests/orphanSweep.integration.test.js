@@ -109,7 +109,8 @@ const NAMESPACE_KEYS = (id) => [`ledger:${id}:served`, `pool:${id}:calm`, `buffe
 async function seedEverywhere(id) {
   const userId = new mongoose.Types.ObjectId(String(id));
   for (const model of CASCADE_MODELS) {
-    await model.collection.insertOne({ userId, providerUserId: `p-${id}`, tokenHash: `h-${id}`, seeded: true });
+    // momentId: momenttracks holds one row per moment (a unique index), so each seeded row names its own.
+    await model.collection.insertOne({ userId, momentId: new mongoose.Types.ObjectId(), providerUserId: `p-${id}`, tokenHash: `h-${id}`, seeded: true });
   }
   for (const key of NAMESPACE_KEYS(id)) redis.store.set(key, 'x');
 }
@@ -137,8 +138,35 @@ describe('the discovery list is the cascade (lockstep with erasure.js)', () => {
     const src = fs.readFileSync(ERASURE_SRC, 'utf8');
     const body = src.slice(src.indexOf('async function eraseUserChildData'), src.indexOf('await purgeUserKeys'));
     const parsed = [...body.matchAll(/(\w+)\.deleteMany\(\s*\{\s*userId\s*\}/g)].map((m) => m[1]);
-    expect(parsed).toHaveLength(14);
+    expect(parsed).toHaveLength(19);
     expect(CASCADE_MODELS.map((m) => m.modelName).sort()).toEqual([...parsed].sort());
+  });
+});
+
+// SEC-379-1: track 3's five collections are in the cascade, so the sweep finds and erases them. Real documents
+// through the real models (the taps encrypted, AAD-bound to the owner), not raw inserts.
+describe('track 3 (moments, learning ledger, next-set draft): the rows of a deleted account are swept', () => {
+  it('a Moment, a LearningRow and a NextPlan under a deleted id are erased; those of a live account stay', async () => {
+    const Moment = require('../app/models/Moment');
+    const LearningRow = require('../app/models/LearningRow');
+    const NextPlan = require('../app/models/NextPlan');
+    const live = await account();
+    await arm();
+    const gone = oid();
+    const seed = async (userId) => {
+      const m = await Moment.create({ userId, kind: 'note', clientId: crypto.randomUUID(), status: 'ended', taps: [{ x: 0.1, y: 0.2 }] });
+      await LearningRow.collection.insertOne({ userId, momentId: m._id, facetKey: 'seeded', value: 0.5, weight: 1, kind: 'plan', createdAt: new Date(), expiresAt: new Date(Date.now() + 86400000) });
+      await NextPlan.collection.insertOne({ userId, planVersion: 0 });
+    };
+    await seed(gone);
+    await seed(live._id);
+    const counts = (userId) => Promise.all([Moment, LearningRow, NextPlan].map((m) => m.collection.countDocuments({ userId })));
+    expect(await counts(gone)).toEqual([1, 1, 1]);
+
+    await expect(sweepDeletedAccountOrphans()).resolves.toEqual({ count: 1, backlog: 0, failed: 0 });
+
+    expect(await counts(gone)).toEqual([0, 0, 0]);
+    expect(await counts(live._id)).toEqual([1, 1, 1]);
   });
 });
 

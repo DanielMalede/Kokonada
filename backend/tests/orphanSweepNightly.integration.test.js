@@ -100,7 +100,7 @@ it('no marker: the nightly run through processJob reads only, changes nothing an
   for (const id of [live._id, gone]) {
     for (const model of CASCADE_MODELS) {
       await model.collection.insertOne({
-        userId: id, createdAt: now, servedAt: now, recordedAt: now, date: now, updatedAt: now,
+        userId: id, momentId: new mongoose.Types.ObjectId(), createdAt: now, servedAt: now, recordedAt: now, date: now, updatedAt: now,
         providerUserId: `p-${id}`, tokenHash: `h-${id}`, seeded: true,
       });
     }
