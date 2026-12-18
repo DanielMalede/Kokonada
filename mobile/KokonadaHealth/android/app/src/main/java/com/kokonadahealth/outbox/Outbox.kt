@@ -8,6 +8,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.kokonadahealth.background.NativeEvents
 import java.io.File
 import java.util.concurrent.TimeUnit
 
@@ -18,7 +19,10 @@ object Outbox {
   @Volatile private var store: OutboxStore? = null
 
   fun store(c: Context): OutboxStore = store ?: synchronized(this) {
-    store ?: OutboxStore(File(c.applicationContext.noBackupFilesDir, "outbox"), AesGcm { KeystoreKey.get() }).also { store = it }
+    store ?: OutboxStore(File(c.applicationContext.noBackupFilesDir, "outbox"), AesGcm { KeystoreKey.get() }) { accountId ->
+      // F2: a queue that failed to decrypt was moved aside; the app re-queues what it still needs.
+      NativeEvents.emit("outboxUnreadable", mapOf("accountId" to accountId))
+    }.also { store = it }
   }
 
   fun apiBase(c: Context): String? = c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_API_BASE, null)
@@ -27,14 +31,18 @@ object Outbox {
     c.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_API_BASE, base).apply()
   }
 
-  /** Unique work `outbox-<accountId>`, network required, exponential backoff from 30 s (N-02). */
+  /**
+   * Unique work per account, network required, exponential backoff from 30 s (N-02). Its name and input carry the
+   * store's hashed key, never the account id (F5); the worker maps the key back through the encrypted index.
+   */
   fun schedule(c: Context, accountId: String) {
+    val spec = OutboxWork.spec(store(c), accountId)
     val req = OneTimeWorkRequestBuilder<OutboxWorker>()
       .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
       .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-      .setInputData(workDataOf(OutboxWorker.KEY_ACCOUNT to accountId))
+      .setInputData(workDataOf(*spec.input.toList().toTypedArray()))
       .build()
     WorkManager.getInstance(c.applicationContext)
-      .enqueueUniqueWork(OutboxPolicy.workName(accountId), ExistingWorkPolicy.APPEND_OR_REPLACE, req)
+      .enqueueUniqueWork(spec.name, ExistingWorkPolicy.APPEND_OR_REPLACE, req)
   }
 }

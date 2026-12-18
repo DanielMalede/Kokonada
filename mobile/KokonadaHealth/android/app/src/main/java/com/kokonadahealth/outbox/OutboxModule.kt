@@ -12,7 +12,8 @@ import com.kokonadahealth.background.NativeEvents
 
 /**
  * N-02 for JS ("KokonadaOutbox", src/native/outbox.ts). The erase token is stored here, encrypted, and never
- * handed back to JS. A sign-out (by the user or remote) never clears a queued withdrawal or its token (spec r19).
+ * handed back to JS. A sign-out (by the user or remote) never clears a queued withdrawal or its token (spec r19);
+ * it clears the signed-in marker ([setSignedIn]), which account_delete needs (security review of #381, F1).
  */
 class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx) {
   init { NativeEvents.attach(ctx) }
@@ -22,22 +23,18 @@ class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
   /** The API base the worker sends to (BACKEND_URL). https only; plain http only in a debug build. */
   @ReactMethod
   fun configure(apiBase: String, promise: Promise) {
-    if (apiBase.startsWith("https://") || (BuildConfig.DEBUG && apiBase.startsWith("http://"))) Outbox.setApiBase(ctx, apiBase)
+    if (ApiBasePolicy.allowed(apiBase, BuildConfig.DEBUG)) Outbox.setApiBase(ctx, apiBase)
     promise.resolve(null)
   }
 
   @ReactMethod
   fun enqueue(map: ReadableMap, promise: Promise) {
     val item = OutboxItem.fromMap(map.toHashMap()) ?: return promise.resolve(refused())
-    val store = Outbox.store(ctx)
-    if (item.kind == OutboxKind.ACCOUNT_DELETE) {
-      val installedAt = runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).firstInstallTime }.getOrDefault(Long.MAX_VALUE)
-      if (!OutboxPolicy.mayQueueAccountDelete(installedAt, System.currentTimeMillis(), store.token(item.accountId) != null)) {
-        return promise.resolve(refused())
-      }
-    }
+    val intake = OutboxIntake(Outbox.store(ctx), installedAtMs = {
+      runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).firstInstallTime }.getOrDefault(Long.MAX_VALUE)
+    }, nowMs = System::currentTimeMillis)
     try {
-      store.add(item)
+      if (!intake.enqueue(item)) return promise.resolve(refused())
       Outbox.schedule(ctx, item.accountId)
       promise.resolve(Arguments.createMap().apply { putBoolean("queued", true) })
     } catch (e: Exception) {
@@ -55,12 +52,24 @@ class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
     promise.resolve(null)
   }
 
+  /** F1: the account the app is signed in as; null on every sign-out (the user's or remote). */
+  @ReactMethod
+  fun setSignedIn(accountId: String?, promise: Promise) {
+    Outbox.store(ctx).setSignedIn(accountId?.ifEmpty { null })
+    promise.resolve(null)
+  }
+
+  /** F6: forget the account's erase token (and marker); false, nothing deleted, while anything of it is queued. */
+  @ReactMethod
+  fun forgetAccount(accountId: String, promise: Promise) {
+    promise.resolve(Outbox.store(ctx).forgetAccount(accountId))
+  }
+
+  /** F3: one account's items; without an account, none. */
   @ReactMethod
   fun list(accountId: String?, promise: Promise) {
-    val store = Outbox.store(ctx)
-    val accounts = if (accountId != null) listOf(accountId) else store.accounts().toList()
     val out = Arguments.createArray()
-    for (acc in accounts) for (item in store.items(acc)) out.pushMap(toWritable(item.toMap()))
+    for (item in Outbox.store(ctx).listFor(accountId)) out.pushMap(toWritable(item.toMap()))
     promise.resolve(out)
   }
 
