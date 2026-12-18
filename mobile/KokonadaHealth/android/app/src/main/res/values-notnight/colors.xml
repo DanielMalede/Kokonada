@@ -1,0 +1,4 @@
+<resources>
+    <!-- The system splash in a light phone (OPEN-7): the day ground. A dark phone reads values-night. values/colors.xml keeps the v1 fallback no phone reaches. -->
+    <color name="bootsplash_background">#F3F6FA</color>
+</resources>

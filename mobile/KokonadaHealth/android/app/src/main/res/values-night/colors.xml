@@ -1,0 +1,4 @@
+<resources>
+    <!-- The system splash in a dark phone (OPEN-7): the night ground. -->
+    <color name="bootsplash_background">#030C15</color>
+</resources>
