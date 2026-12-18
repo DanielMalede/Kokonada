@@ -103,13 +103,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-03
 
 ### M05
-- task: `own:be-vector-discovery-timeout` (own)
-- title: fix: vector discovery retries a timed-out cold $vectorSearch within the generation budget and warms the index at boot (BE-381)
-- branch: `fix/be-vector-discovery-timeout`
-- paths: `backend/app/services/discovery/discoveryVectorService.js`, `backend/app/services/discovery/withVectorBudget.js`, `backend/app/services/vector/vectorIndex.js`, `backend/app/services/vector/mongoAtlasVectorAdapter.js`, `backend/app/workers/index.js`, `backend/tests/discoveryVectorTimeoutRetry.test.js`, `backend/tests/discoveryVectorService.test.js`, `backend/tests/withVectorBudget.test.js`, `backend/tests/mongoAtlasVectorAdapter.test.js`, `backend/tests/inProcessWorkers.test.js`, `TASKS.md`, `backend/tests/shadow.be381RetryBudget.test.js`, `backend/tests/spotifyRevocation.pacing.test.js`
+- task: `own:bp-t4-offers-privacy` (own)
+- title: Build plan track 4: offers + privacy backend (docs/contracts on #375)
+- branch: `feat/bp-t4-offers-privacy`
+- paths: `backend/app/services/offers/**`, `backend/app/services/body/bodyState.js`, `backend/app/sockets/handlers.d/offers.js`, `backend/app/routes/mounts.d/offers.js`, `backend/app/routes/mounts.d/features.js`, `backend/app/services/privacy/**`, `backend/app/services/wearable/**`, `backend/app/agents/runtime/physiology/**`, `backend/app/agents/runtime/knowledge/stateTaxonomy.js`, `backend/app/agents/runtime/knowledge/explain.js`, `backend/app/services/biosonic/**`, `backend/app/controllers/consentController.js`, `backend/app/controllers/pulseController.js`, `backend/app/controllers/integrationsController.js`, `backend/app/routes/consent.js`, `backend/app/routes/pulse.js`, `backend/app/models/BiometricLog.js`, `backend/app/models/VitalSample.js`, `backend/app/models/ConsentRecord.js`, `backend/app/models/MedicalProfile.js`, `backend/app/models/MorningState.js`, `backend/app/queues/userJobPurge.js`, `backend/app/workers/stateVector.worker.js`, `backend/app/workers/dailyAnalysis.worker.js`, `backend/app/workers/biometricBuffer.worker.js`, `backend/app/config/features.js`, `backend/app/config/retention.js`, `backend/tests/offer.*.test.js`, `backend/tests/gate.*.test.js`, `backend/tests/bodyState.*.test.js`, `backend/tests/hrPath.*.test.js`, `backend/tests/withdraw.*.test.js`, `backend/tests/garminScope.*.test.js`, `backend/tests/groqEgress.*.test.js`, `backend/tests/biometricLog.*.test.js`, `docs/build-plan/progress/bp-t4-offers-privacy.md`, `TASKS.md`, `backend/app/services/body/restingDisplay.js`, `backend/app/agents/runtime/_shared/dto/telemetry.js`, `backend/sim/generator.js`, `backend/tests/anomalyFilter.test.js`, `backend/tests/consentController.test.js`, `backend/tests/consentGrantBuildLocale.integration.test.js`, `backend/tests/dailyAnalysis.worker.test.js`, `backend/tests/garmin*.test.js`, `backend/tests/healthStore.test.js`, `backend/tests/healthStoreAdapter.test.js`, `backend/tests/medicalProfileEncryptionRoundTrip.integration.test.js`, `backend/tests/metricStore.test.js`, `backend/tests/morningState.integration.test.js`, `backend/tests/pulse.test.js`, `backend/tests/seams.handlers.test.js`, `backend/tests/seams.mounts.test.js`, `backend/tests/shadow.a11.test.js`, `backend/tests/shadow.garmin*.test.js`, `backend/tests/sim.generator.test.js`, `backend/tests/sim.replay.integration.test.js`, `backend/tests/sleepSemantics.test.js`, `backend/tests/wave4.aadUpdateBinding.test.js`, `backend/tests/wave4.affectSeam.test.js`, `backend/tests/wave4.pulseSuperset.test.js`, `backend/tests/wave4.stateSeam.test.js`, `backend/tests/wave4.vitalIngest.test.js`, `backend/tests/wearableErasure.test.js`, `backend/tests/pulse.legacyWire.test.js`, `backend/tests/integrationsController.test.js`, `backend/tests/integrations.test.js`, `backend/tests/shadow.offerRowAfterWithdrawal.test.js`, `backend/tests/shadow.withdrawGrantRace.test.js`, `backend/tests/shadow.pulseRedisDown.test.js`, `backend/tests/shadow.offerBodyNow.test.js`, `backend/tests/shadow.offerEngineBounds.test.js`, `backend/tests/shadow.offerSocketWindow.test.js`, `backend/tests/shadow.offerBoundaryPrevious.test.js`, `backend/tests/shadow.offerSampleClock.test.js`, `backend/tests/shadow.offerPublishAfterLocalFailure.test.js`, `backend/tests/shadow.offerHandledAge.test.js`, `backend/tests/score.v2.golden.test.js`
 - resources: none
-- state: in-review · PR #367
-- started: 2026-12-09
+- state: claimed
+- started: 2026-12-17
 
 ### M06
 - task: `own:c-p2-2-c-p4-1-playlist-wire` (own)
@@ -166,13 +166,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-29
 
 ### M12
-- task: `own:v2-f10-b2` (own)
-- title: Design v2 F10 for B2: CoverArt, AttributionSlot, LinkBack, TrackMeta, TrackRow, Transport, ProgressTrack, SourceTag, NowPlayingStrip, MedicalDisclaimer, NumberText, EmptyState, Toggle, RadioGroup, ListRow, and C-P2-5's ctaState pin (PR-F10-B2)
-- branch: `feat/v2-f10-b2`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/CoverArt/**`, `mobile/KokonadaHealth/src/design/v2/components/AttributionSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/LinkBack/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackMeta/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackRow/**`, `mobile/KokonadaHealth/src/design/v2/components/Transport/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressTrack/**`, `mobile/KokonadaHealth/src/design/v2/components/SourceTag/**`, `mobile/KokonadaHealth/src/design/v2/components/NowPlayingStrip/**`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/v2/components/NumberText/**`, `mobile/KokonadaHealth/src/design/v2/components/EmptyState/**`, `mobile/KokonadaHealth/src/design/v2/components/Toggle/**`, `mobile/KokonadaHealth/src/design/v2/components/RadioGroup/**`, `mobile/KokonadaHealth/src/design/v2/components/ListRow/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/assets/brand/spotify/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`
+- task: `own:build-plan-seams` (own)
+- title: Build plan seams SM-1 to SM-8: shared interfaces for the parallel tracks (flags off, stubs)
+- branch: `feat/build-plan-seams`
+- paths: `backend/app/routes/mounts.d/**`, `backend/app/index.js`, `backend/app/sockets/handlers.d/**`, `backend/app/sockets/index.js`, `backend/app/services/set/setBus.js`, `backend/app/services/auth/typedTokens.js`, `backend/app/middleware/requireToken.js`, `backend/app/config/features.js`, `backend/app/contracts/wire.js`, `backend/app/services/account/ageBand.js`, `backend/.env.example`, `backend/tests/seams.*.test.js`, `mobile/KokonadaHealth/src/native/**`, `mobile/KokonadaHealth/src/net/wire.ts`, `mobile/KokonadaHealth/src/auth/wire.ts`, `mobile/KokonadaHealth/src/__tests__/seams.*.test.ts`, `TASKS.md`, `backend/app/middleware/auth.js`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-17
 
 ## Bedrack
 

@@ -162,10 +162,7 @@ const HEALTH_METRIC_MAP = {
   heart_rate:         { metric: 'heartRate',        unit: 'bpm' },
   resting_heart_rate: { metric: 'restingHeartRate', unit: 'bpm' },
   hrv:                { metric: 'hrv',              unit: 'ms' },
-  // Sleep stage durations (minutes per session) → MedicalProfile.sleepStages.*
-  sleep_deep:         { metric: 'sleepDeep',        unit: 'min' },
-  sleep_light:        { metric: 'sleepLight',       unit: 'min' },
-  sleep_rem:          { metric: 'sleepRem',         unit: 'min' },
+  // R-16 (DEC-212): sleep stages are no longer read; a sleep sample is an unrecognised type and is dropped.
 };
 
 const HEALTH_PLATFORM_SOURCE = {
@@ -239,97 +236,18 @@ const RANGES = {
   // sentinels on the SAME series; the range is what keeps those out of the data. (D16)
   stressLevel:      [0, 100],
   steps:            [0, 200000],
-  sleepDeep:        [0, 960],
-  sleepLight:       [0, 960],
-  sleepRem:         [0, 960],
 };
-
-// Metrics where 0 is a genuine reading rather than a missing one. `isPos` is the right default
-// for a heart rate (0 bpm is not a measurement), and exactly wrong for a stress index or a step
-// count on a rest day.
-const ZERO_IS_VALID = new Set(['stressLevel', 'steps']);
 
 function inRange(metric, value) {
   const r = RANGES[metric];
   return !r || (value >= r[0] && value <= r[1]);
 }
 
-// Emit one canonical record per entry of a Garmin {offsetSeconds: value} map,
-// dropping (and counting via `drop`) physiologically implausible values. Entries are read in
-// time order, and one whose offset is not a number cannot be placed in time, so it is skipped.
-//
-// `perMinute` (F10) keeps only the FIRST admissible reading of each minute of the summary's
-// timeline. Garmin samples heart rate every 15 seconds while the live lane stores at most one
-// reading a minute; the kept record is always a real reading, its own value at its own time,
-// never an average or a synthesised point. Every out-of-range reading is still counted.
-function fromOffsetMap(map, startSec, metric, unit, out, drop, tzOffsetMinutes = null, { perMinute = false } = {}) {
-  const admits = ZERO_IS_VALID.has(metric)
-    ? (v) => Number.isFinite(v) && v >= 0
-    : isPos;
-  const entries = Object.entries(map || {})
-    .map(([offset, raw]) => [Number(offset), raw])
-    .filter(([offset]) => Number.isFinite(offset))
-    .sort((a, b) => a[0] - b[0]);
-  const minutesKept = new Set();
-  for (const [offset, raw] of entries) {
-    const value = Number(raw);
-    if (!admits(value)) continue;
-    if (!inRange(metric, value)) { drop.count += 1; continue; }
-    if (perMinute) {
-      const minute = Math.floor(offset / 60);
-      if (minutesKept.has(minute)) continue;
-      minutesKept.add(minute);
-    }
-    out.push({
-      metric, value, unit, recordedAt: SECONDS(startSec + offset), source: 'garmin', tzOffsetMinutes,
-    });
-  }
-}
-
-// A night, or a night's HRV window, ends at start + durationInSeconds. A duration that is
-// missing, not a positive number, or longer than a day is not the end of a night.
-const MAX_WINDOW_SECONDS = 24 * 60 * 60;
-
-function windowEndSec(startSec, durationSec) {
-  const d = Number(durationSec);
-  return Number.isFinite(d) && d > 0 && d <= MAX_WINDOW_SECONDS ? startSec + d : null;
-}
-
-// Where the duration is silent, the night's own timeline says where it ends: the latest segment
-// end in Garmin's sleepLevelsMap ({ deep|light|rem|awake: [{ startTimeInSeconds, endTimeInSeconds }] }),
-// within a day of the start.
-function lastSleepLevelEndSec(startSec, levels) {
-  let last = null;
-  for (const segments of Object.values(levels || {})) {
-    if (!Array.isArray(segments)) continue;
-    for (const segment of segments) {
-      const end = Number(segment?.endTimeInSeconds);
-      if (end > startSec && end <= startSec + MAX_WINDOW_SECONDS && (last === null || end > last)) last = end;
-    }
-  }
-  return last;
-}
-
-// Where a night-type summary ends, or null when it carries no end: a sleeps summary by its duration, else
-// by its sleep timeline; an hrv summary by its duration. The normaliser below stamps a night there, and at
-// its start when this is null (the webhook lane's fallback, BE-217).
-function garminNightEndSec(type, s) {
-  const start = s?.startTimeInSeconds;
-  if (!Number.isFinite(start)) return null;
-  if (type === 'sleeps') return windowEndSec(start, s.durationInSeconds) ?? lastSleepLevelEndSec(start, s.sleepLevelsMap);
-  if (type === 'hrv') return windowEndSec(start, s.durationInSeconds);
-  return null;
-}
-
-// Garmin computes HRV as RMSSD; `lastNightAvg` is the night's mean of its 5-minute RMSSD values.
-// VitalSample keeps the method so it is never pooled with Apple's SDNN.
-const GARMIN_HRV_METHOD = 'rmssd';
-
 /**
  * Normalize one Garmin Health API summary into canonical metric records.
- * @param {'sleeps'|'dailies'|'hrv'|'stressDetails'|'respiration'|'pulseox'} type
+ * @param {string} type  the Garmin summary type; only 'dailies' yields anything (its resting heart rate)
  * @param {object} s  the summary object
- * @returns {Array<{metric,value,unit,recordedAt,source,tzOffsetMinutes,hrvMethod?}>}  (empty for unknown types)
+ * @returns {Array<{metric,value,unit,recordedAt,source,tzOffsetMinutes}>}  (empty for every other type)
  */
 function normalizeGarminSummaries(type, s) {
   if (!s || !Number.isFinite(s.startTimeInSeconds)) return [];
@@ -349,56 +267,16 @@ function normalizeGarminSummaries(type, s) {
     out.push({ metric, value, unit, recordedAt: at, source: 'garmin', tzOffsetMinutes: tz, ...stamp });
   };
 
+  // DEC-211, ADR-0018, R-11: Garmin Connect is display only, and only its resting heart rate. Every other
+  // summary type and every other field of `dailies` (per-minute heart rate, steps) is dropped here, at the one
+  // door the Garmin lane has, whatever capability flags say: no sleep, HRV, stress, body battery, respiration or
+  // SpO2 is ever stored from Garmin.
   switch (type) {
-    case 'sleeps': {
-      // A night belongs to the moment it ENDS: computeLastNightSleep files nights under the UTC
-      // date of recordedAt, and the Health Connect lane already stamps sleep at endDate. Stamped
-      // at its start, a night that began before UTC midnight was filed under the day before.
-      const end = SECONDS(garminNightEndSec('sleeps', s) ?? start);
-      const push = (metric, secs) => {
-        const m = Math.round(Number(secs) / 60);
-        if (isPos(m)) add(metric, m, 'min', { recordedAt: end });
-      };
-      push('sleepDeep', s.deepSleepDurationInSeconds);
-      push('sleepLight', s.lightSleepDurationInSeconds);
-      push('sleepRem', s.remSleepInSeconds ?? s.remSleepDurationInSeconds);
-      break;
-    }
     case 'dailies': {
       const rhr = Number(s.restingHeartRateInBeatsPerMinute);
       if (isPos(rhr)) add('restingHeartRate', rhr, 'bpm');
-      fromOffsetMap(s.timeOffsetHeartRateSamples, start, 'heartRate', 'bpm', out, drop, tz, { perMinute: true });
-      // Dormant (consent v2): steps are an activity signal the affect engine's exertion axis
-      // would use as a prior. Normalized here so the lane is proven, OFF until consented.
-      if (consentV2Enabled('steps')) {
-        const steps = Number(s.steps);
-        if (Number.isFinite(steps) && steps >= 0) add('steps', steps, 'count');
-      }
       break;
     }
-    case 'hrv': {
-      // The night's HRV, stamped where its window ends (as the night itself is) and named by the
-      // statistic Garmin computes.
-      const v = Number(s.lastNightAvg);
-      const end = SECONDS(garminNightEndSec('hrv', s) ?? start);
-      if (isPos(v)) add('hrv', v, 'ms', { recordedAt: end, hrvMethod: GARMIN_HRV_METHOD });
-      break;
-    }
-    case 'respiration':
-      fromOffsetMap(s.timeOffsetEpochToBreaths, start, 'respirationRate', 'brpm', out, drop, tz);
-      break;
-    case 'pulseox':
-      fromOffsetMap(s.timeOffsetSpo2Values, start, 'spO2', '%', out, drop, tz);
-      break;
-    case 'stressDetails':
-      fromOffsetMap(s.timeOffsetBodyBatteryValues, start, 'bodyBattery', 'score', out, drop, tz);
-      // D16: the SAME payload carries Garmin's own stress index and this adapter read only the
-      // body-battery half of it, discarding a directly-measured stress signal the whole affect
-      // engine has to infer from HRV instead. Normalized now, dormant until consent v2.
-      if (consentV2Enabled('stressLevel')) {
-        fromOffsetMap(s.timeOffsetStressLevelValues, start, 'stressLevel', 'score', out, drop, tz);
-      }
-      break;
     default:
       return []; // unhandled type — skip (Garmin pushes many types)
   }
@@ -416,8 +294,6 @@ module.exports = {
   // shared with metricStore so the capability gate has ONE definition, not two that drift; the offset band
   // also sets how far the store reads around a Garmin night (RA-1 of #275)
   consentV2Enabled, sanitizeTzOffset, TZ_MIN_MINUTES, TZ_MAX_MINUTES,
-  // where a Garmin night ends, the one definition the normaliser stamps a night by
-  garminNightEndSec,
   // shared with the Health Connect contract and the store's future cap
   MAX_FUTURE_SKEW_MS,
 };

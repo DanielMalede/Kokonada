@@ -109,6 +109,7 @@ const VITAL_READ_ALLOW = [
   { match: /^services\/wearable\/metricStore\.js$/, why: 'the store\'s own dedupe read before a write' },
   { match: /^services\/wearable\/healthSampleProjection\.js$/, why: 'the Health Connect projection lane: writes and deletes its own rows' },
   { match: /^services\/wearable\/healthSampleReconciliation\.js$/, why: 'the Health Connect projection sweep: deletes orphaned rows' },
+  { match: /^services\/body\/restingDisplay\.js$/, why: 'the resting tile on /api/pulse/state (H-26): display only, never a body word, an offer or a generation (DEC-211)' },
 ];
 const VITAL_MODEL_FILE = 'models/VitalSample.js';
 
@@ -374,7 +375,7 @@ function mutate(file, from, to) {
 describe('R1 — every generation reader of VitalSample applies generationVitalQuery()', () => {
   it('holds on the shipped code, and it found today\'s two generation readers', () => {
     const { readers, violations, staleAllow } = vitalReaderViolations();
-    expect(readers).toEqual(expect.arrayContaining(['services/biosonic/baselines.js', 'workers/dailyAnalysis.worker.js']));
+    expect(readers).toEqual(expect.arrayContaining(['services/biosonic/baselines.js', 'workers/dailyAnalysis.worker.js', 'services/offers/restingHr.js']));
     expect(violations).toEqual([]);
     expect(staleAllow).toEqual([]);
   });
