@@ -19,6 +19,8 @@ import type { ConsentClient } from './consentClient';
 import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { applyConsumed, endAgainChoice } from './planDraft';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
+import { createAccountSlice, type AccountSlice } from './accountSlice';
+import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './accountPort';
 
 export type AppServices = {
   set: SetClient;
@@ -31,13 +33,30 @@ export type AppServices = {
   /** The existing grant flow (src/health/consentApi.ts, H-23, owner (c)); resolves to the new grantId or null. */
   grantConsent?: () => Promise<string | null>;
   now?: () => Date;
+  // ── lane B: sign-in, account and privacy (accountPort.ts). All optional: a store built without them has no account.
+  account?: AccountPort;
+  device?: DevicePort;
+  appLock?: AppLockPort;
+  outbox?: OutboxPort;
+  /** The device id the outbox items carry (H-25). */
+  deviceId?: () => string;
+  /** EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts): email sign-up and sign-in. */
+  emailAccounts?: boolean;
 };
 
 export type Screen =
-  | 'splash' | 'onb' | 'session' | 'genesis' | 'playing' | 'archive' | 'you' | 'learned' | 'consent' | 'about';
+  | 'splash' | 'onb' | 'session' | 'genesis' | 'playing' | 'archive' | 'you' | 'learned' | 'consent' | 'about'
+  // lane B
+  | 'signin' | 'email' | 'age' | 'blocked' | 'vault' | 'lock' | 'applock' | 'doc' | 'delpend' | 'remote' | 'termsno';
 export type Sheet =
   | { kind: 'moment'; momentId: string }
-  | { kind: 'pick' } | { kind: 'context' } | { kind: 'setplan' } | { kind: 'why' } | { kind: 'upnext' };
+  | { kind: 'pick' } | { kind: 'context' } | { kind: 'setplan' } | { kind: 'why' } | { kind: 'upnext' }
+  // lane B
+  | { kind: 'logout' } | { kind: 'del' } | { kind: 'wdheldel' } | { kind: 'share'; momentId: string } | { kind: 'photodeny'; momentId: string }
+  | { kind: 'exp' } | { kind: 'expauth'; then: 'export' | 'delete' } | { kind: 'expired' } | { kind: 'stepup'; back: Sheet | null }
+  | { kind: 'pwchg' } | { kind: 'emchg' } | { kind: 'nomail' } | { kind: 'notme' } | { kind: 'notme2' } | { kind: 'lost' }
+  | { kind: 'remotewd' } | { kind: 'rights' } | { kind: 'support' } | { kind: 'bio'; for: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }
+  | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport' } | { kind: 'agepk'; which: 'm' | 'y' };
 export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: number };
 export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null };
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };
@@ -47,7 +66,7 @@ export type GrantResult = 'ok' | 'offline' | 'error';
 export type DeleteResult = 'done' | 'queued' | 'failed';
 export type LearnedView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; facets: LearnedFacet[]; resetAt: string | null };
 
-export type AppState = {
+type CoreState = {
   ready: boolean;
   lang: Lang;
   screen: Screen;
@@ -130,6 +149,8 @@ export type AppState = {
   deleteMoment(momentId: string, opts?: { forget?: boolean }): Promise<DeleteResult>;
 };
 
+export type AppState = CoreState & AccountSlice;
+
 export type AppStore = StoreApi<AppState>;
 
 const BUILD_FAILURE: Record<string, BuildFailure> = {
@@ -138,7 +159,7 @@ const BUILD_FAILURE: Record<string, BuildFailure> = {
   PLAN_VERSION_CONFLICT: 'plan_conflict',
 };
 /** Where "חזרה" leads from each screen (the prototype's back:* targets). */
-const PARENT: Partial<Record<Screen, Screen>> = { learned: 'you', consent: 'you', about: 'you', you: 'session', archive: 'session', playing: 'session' };
+const PARENT: Partial<Record<Screen, Screen>> = { learned: 'you', consent: 'you', about: 'you', you: 'session', archive: 'session', playing: 'session', vault: 'you', doc: 'you', lock: 'you', signin: 'age', email: 'signin' };
 
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
 
@@ -240,6 +261,7 @@ export function createAppStore(svc: AppServices): AppStore {
       offerAnswered: (e) => dispatch({ type: 'offer_answered', offerId: e.offerId, accept: e.accept }),
       bodyState: (e) => setS({ bodyState: get().grantId ? e.bodyState : null }),
       consentWithdrawn: () => { dispatch({ type: 'consent_withdrawn' }); setS({ grantId: null, bodyState: null }); },
+      authRevoked: (e) => get().endedRemotely(e.reason),
     });
 
     return {
@@ -308,7 +330,7 @@ export function createAppStore(svc: AppServices): AppStore {
       onbNext() {
         const s = get();
         if (s.onbStep < 2) setS({ onbStep: s.onbStep + 1 });
-        else setS({ screen: 'session', sheet: null });
+        else setS({ screen: svc.account && !get().session ? 'age' : 'session', sheet: null });
       },
 
       tapPlate(t) { setS((s) => ({ taps: addTap(s.taps, t) })); },
@@ -620,6 +642,21 @@ export function createAppStore(svc: AppServices): AppStore {
         toast(forget ? 'mdel.doneForgot' : 'mdel.done');
         return 'done';
       },
+
+      // ── lane B: sign-in, account and privacy (accountSlice.ts) ──
+      ...createAccountSlice({
+        svc, set: setS, get, toast, reachable, now,
+        wipeLocal: async () => {
+          clearPause();
+          dispatch({ type: 'reset' });
+          setS({
+            taps: [], boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, bodyState: null, tracks: [],
+            lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentDetail: null, pendingMoments: [], pendingDeletes: [],
+            withdrawPending: null, learned: { state: 'idle', facets: [], resetAt: null },
+          });
+          await svc.player.stop();
+        },
+      }),
     };
   });
   return store;

@@ -8,6 +8,8 @@
 // `{name}` is a value inserted at runtime. Legal copy (consent, withdrawal, notices) changes only with the owner's
 // class (c) approval.
 
+import { ACCOUNT_STRINGS } from './strings.account';
+
 export type Str = { he: string; en: string; enStatus?: 'pending' | 'drafted' | 'open' };
 
 export const STRINGS = {
@@ -372,6 +374,8 @@ export const STRINGS = {
   'banner.serverDownPlaying': { he: 'השרת לא עונה. הסט ממשיך לנגן כמו שנבנה.', en: "The server isn't answering. The set keeps playing as it was built.", enStatus: 'drafted' },
   'banner.serverDownSession': { he: 'השרת לא עונה. רגעים נשמרים בטלפון ויעלו כשהוא יחזור.', en: "The server isn't answering. Moments are saved on the phone and upload when it's back.", enStatus: 'drafted' },
   'saving.wait': { he: 'עוד רגע, שומרים…', en: 'One moment, saving…', enStatus: 'drafted' },
+  // ── lane B: sign-in, account and privacy (strings.account.ts) ──
+  ...ACCOUNT_STRINGS,
 } satisfies Record<string, Str>;
 
 export type StrKey = keyof typeof STRINGS;
