@@ -36,7 +36,10 @@ beforeEach(async () => {
   await Promise.all([LearningRow.deleteMany({}), Moment.deleteMany({})]);
 });
 
-const T0 = new Date('2026-12-17T08:30:00Z');
+// RA-3: from the clock, never a calendar day (the suite builds the real TTL index; shadow.learningLedgerClock.test.js).
+// Half past the hour, an hour ago: in the past, inside every window, and the moments a test spreads over a few
+// minutes share one hour bucket.
+const T0 = new Date(Math.floor(Date.now() / 3600e3) * 3600e3 - 3600e3 + 30 * 60e3);
 const oid = () => new mongoose.Types.ObjectId();
 
 function plan(over = {}) {

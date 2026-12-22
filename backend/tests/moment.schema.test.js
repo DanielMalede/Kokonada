@@ -102,7 +102,7 @@ describe('MomentRow (D-03)', () => {
   });
 
   test('only HR rows carry an expiry, HR_ROW_RETENTION_DAYS after the row', async () => {
-    const at = new Date('2026-12-17T10:00:00Z');
+    const at = new Date(Date.now() - 3600e3); // RA-3: from the clock, never a calendar day
     const base = { userId: uid(), momentId: uid(), at, atTrack: 1 };
     const u = await MomentRow.create({ ...base, src: 'user', kind: 'steer', d: 1 });
     const h = await MomentRow.create({ ...base, src: 'hr', kind: 'offer_unanswered', d: -1 });
@@ -115,7 +115,7 @@ describe('MomentRow (D-03)', () => {
 
 describe('MomentTracks (D-04)', () => {
   test('expires PROVIDER_CONTENT_MAX_DAYS after it was written, one per moment', async () => {
-    const createdAt = new Date('2026-12-17T10:00:00Z');
+    const createdAt = new Date(Date.now() - 3600e3); // RA-3: from the clock, never a calendar day
     const momentId = uid();
     const t = await MomentTracks.create({ userId: uid(), momentId, provider: 'spotify', tracks: [{ id: 'a' }], createdAt });
     expect(t.expiresAt.getTime()).toBe(createdAt.getTime() + PROVIDER_CONTENT_MAX_DAYS * 86400000);
