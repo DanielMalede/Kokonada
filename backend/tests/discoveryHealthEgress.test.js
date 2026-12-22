@@ -121,7 +121,7 @@ jest.mock('../app/services/privacy/consent', () => ({
 const crypto = require('crypto');
 
 const SPOTIFY_API = 'https://api.spotify.com/v1';
-const DISCOVERY_PATH = /^\/(recommendations|search|artists|playlists\/[^/]+\/tracks)$/;
+const DISCOVERY_PATH = /^\/(recommendations|search|artists|playlists\/[^/]+\/(tracks|items))$/;
 
 // The modules a world is made of. The main world is the real module graph; the isolated world of the
 // fail-closed test swaps the generation core for one that forgets the query.
@@ -153,10 +153,13 @@ const PARAMS = {
   target_bpm: 110, target_energy: 0.6, target_valence: 0.5, target_acousticness: 0.3,
   seed_artists: [], seed_genres: ['electronic'], mood_keywords: ['calm', 'warm'],
 };
+// `playlistQueries` set: the fake model also answers with vibe-playlist queries (RA-2's run).
+const groqPlan = { playlistQueries: null };
 function installFakeGroq(axios) {
   axios.post.mockImplementation(async (url) => {
     if (String(url).startsWith(SPOTIFY_API)) throw new Error(`unexpected Spotify POST ${url}`);
-    return { status: 200, data: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(PARAMS) } }] } };
+    const answer = groqPlan.playlistQueries ? { ...PARAMS, playlist_queries: groqPlan.playlistQueries } : PARAMS;
+    return { status: 200, data: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(answer) } }] } };
   });
 }
 
@@ -180,9 +183,12 @@ function installFakeSpotify(axios) {
       return { data: { tracks: [1, 2, 3].map((i) => track(`rec-${tag(p)}-${i}`)) } };
     }
     if (route === '/search' && p.type === 'track') return { data: { tracks: { items: [1, 2].map((i) => track(`s-${tag(p.q)}-${i}`)) } } };
-    if (route === '/search' && p.type === 'playlist') return { data: { playlists: { items: [{ id: `pl-${tag(p.q)}` }] } } };
-    const pl = route.match(/^\/playlists\/([^/]+)\/tracks$/);
-    if (pl) return { data: { items: [1, 2].map((i) => ({ track: track(`p-${pl[1]}-${i}`) })) } };
+    if (route === '/search' && p.type === 'playlist') return { data: { playlists: { items: [{ id: `pl-${tag(p.q)}`, owner: { id: 'someone' } }] } } };
+    // Since February 2026: /playlists/{id}/tracks is removed (403), /items replaces it and a
+    // playlist entry holds its object under `item` (spotifyFeb2026Api.test.js models the same).
+    const pl = route.match(/^\/playlists\/([^/]+)\/(tracks|items)$/);
+    if (pl && pl[2] === 'tracks') throw httpError(403);
+    if (pl) return { data: { items: [1, 2].map((i) => ({ added_at: '2026-01-01T00:00:00Z', is_local: false, item: track(`p-${pl[1]}-${i}`) })), next: null } };
     if (route === '/artists') return { data: { artists: String(p.ids).split(',').map((id) => ({ id, genres: ['pop'] })) } };
     throw httpError(404);
   });
@@ -282,6 +288,7 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
   for (const k of ENV_KEYS) delete process.env[k];
+  groqPlan.playlistQueries = null;
 });
 
 describe.each([200, 403])('with /recommendations answering %i', (status) => {
@@ -731,5 +738,22 @@ describe('the handler\'s Spotify closure fails closed without a query', () => {
     process.env.VECTOR_DISCOVERY = 'true';
     await run(iso, 'emotion', state());
     expect(iso.discoveryFetch.vectorDiscoveryFetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ── RA-2: vibe-playlist sourcing on the current API ─────────────────────────────────────────────
+// The fake serves /playlists/{id}/items in the `item` shape and answers 403 on the removed /tracks,
+// as Spotify does since February 2026. A run whose model answer carries playlist_queries must read
+// /items, send no audio target, and serve a playlist track.
+
+describe('RA-2 · vibe-playlist sourcing reads /playlists/{id}/items', () => {
+  it.each([200, 403])('with /recommendations answering %i: the emotion branch reads /items and serves a playlist track', async (status) => {
+    fake.recommendationsStatus = status;
+    groqPlan.playlistQueries = ['peaceful piano'];
+    const r = await run(W, 'emotion', state());
+    expect(r.all.some((l) => /^\/playlists\/pl-[0-9a-f]+\/items /.test(l))).toBe(true);
+    expect(r.all.some((l) => /^\/playlists\/[^/]+\/tracks/.test(l))).toBe(false);
+    for (const l of r.all) expect(l).not.toMatch(AUDIO_KEY);
+    expect(JSON.stringify(r.ready.tracks)).toMatch(/"id":"p-pl-[0-9a-f]+-\d"/);
   });
 });

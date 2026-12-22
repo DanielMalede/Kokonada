@@ -315,7 +315,9 @@ describe('getVibePlaylistTracks', () => {
 });
 
 describe('fetchVibeDiscovery', () => {
-  beforeEach(() => jest.clearAllMocks());
+  // RA-6: spotify.js keeps process state (the /recommendations flag, the pauses, the logged set); a
+  // test that leaves it set changes which call is first in the next one.
+  beforeEach(() => { jest.clearAllMocks(); spotify._resetProcessState(); });
   afterEach(() => { delete process.env.VIBE_PLAYLIST_SOURCING; });
 
   const reject404 = () => Promise.reject(Object.assign(new Error('gone'), { response: { status: 404 } }));
@@ -329,6 +331,8 @@ describe('fetchVibeDiscovery', () => {
     });
     const out = await spotify.fetchVibeDiscovery('tok', { seed_genres: ['metal'], mood_keywords: ['heavy'], playlist_queries: ['beast mode'] }, { limit: 2 });
     expect(out.map((t) => t.id)).toEqual(['t1', 't2']);
+    // the sequence: playlist search, then the playlist's /items (not the removed /tracks), nothing else
+    expect(axios.get.mock.calls.map((c) => c[0].replace('https://api.spotify.com/v1', ''))).toEqual(['/search', '/playlists/p1/items']);
   });
 
   it('falls back to genre search when there are no playlist_queries (HR branch)', async () => {
@@ -337,6 +341,10 @@ describe('fetchVibeDiscovery', () => {
       .mockResolvedValue({ data: { tracks: { items: [{ id: 'g1' }, { id: 'g2' }] } } }); // genre /search
     const out = await spotify.fetchVibeDiscovery('tok', { seed_genres: ['pop'], mood_keywords: [] }, { limit: 5 });
     expect(out.map((t) => t.id)).toEqual(['g1', 'g2']);
+    // the sequence: /recommendations (dead) first, then the genre search, no playlist call
+    expect(axios.get.mock.calls[0][0]).toMatch(/\/recommendations$/);
+    expect(axios.get.mock.calls[1][0]).toMatch(/\/search$/);
+    expect(axios.get.mock.calls[1][1].params.type).toBe('track');
     const hitPlaylistSearch = axios.get.mock.calls.some((c) => c[1]?.params?.type === 'playlist');
     expect(hitPlaylistSearch).toBe(false);
   });
@@ -348,6 +356,9 @@ describe('fetchVibeDiscovery', () => {
       .mockResolvedValue({ data: { tracks: { items: [{ id: 'g9' }] } } });
     const out = await spotify.fetchVibeDiscovery('tok', { seed_genres: ['pop'], playlist_queries: ['beast mode'] }, { limit: 5 });
     expect(out.map((t) => t.id)).toEqual(['g9']);
+    expect(axios.get.mock.calls[0][0]).toMatch(/\/recommendations$/);
+    expect(axios.get.mock.calls[1][0]).toMatch(/\/search$/);
+    expect(axios.get.mock.calls[1][1].params.type).toBe('track');
     const hitPlaylistSearch = axios.get.mock.calls.some((c) => c[1]?.params?.type === 'playlist');
     expect(hitPlaylistSearch).toBe(false);
   });

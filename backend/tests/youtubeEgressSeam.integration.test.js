@@ -194,6 +194,7 @@ afterAll(async () => {
   await mem.stop();
 });
 
+const PINNED_NOW = Date.now();
 let http;      // every outbound HTTP request: { verb, url, body }
 let llmFails;  // force the fallback by failing the LLM transport (emotion) or Spotify discovery (heart)
 beforeEach(async () => {
@@ -203,6 +204,11 @@ beforeEach(async () => {
   spotify.__fail.discovery = false;
   http = [];
   llmFails = false;
+  // RA-3 (a flake that showed under a loaded machine): the AI step's soft budget is 18 s and a
+  // blown one calls markDiscoveryUnavailable, which skips the discovery this file asserts on. The
+  // budget is out of reach here, and the clock is held so a token's hour cannot lapse mid-test.
+  process.env.GENERATION_AI_BUDGET_MS = '600000';
+  jest.spyOn(Date, 'now').mockReturnValue(PINNED_NOW);
   for (const level of ['log', 'info', 'warn', 'error']) jest.spyOn(console, level).mockImplementation(() => {});
   // (1) The transport under llmCall — and under everything else that could reach the network.
   jest.spyOn(axios, 'post').mockImplementation(async (url, body) => {
@@ -341,6 +347,9 @@ describe('DT-B5 seam: no YouTube sentinel leaves through generation, on any bran
       expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalled();
       expect(llmCall.chatJson).toHaveBeenCalled();
       expect(http.some((h) => h.url === LLM_URL)).toBe(true);
+      // RA-3: a generation that blows its budget under load trips the discovery-skip gate, and the
+      // vector branch then never reaches searchTrackUri. Say so here, not as a missing call below.
+      expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
       if (vector) {
         expect(vectorDiscoveryFetch).toHaveBeenCalled();
         expect(spotify.__calls.some((c) => c.name === 'searchTrackUri' && c.args[1].title === 'Catalogue Find')).toBe(true);

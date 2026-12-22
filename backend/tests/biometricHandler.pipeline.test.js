@@ -39,6 +39,8 @@ jest.mock('../app/services/spotify', () => ({
   getArtistsGenres:     jest.fn(),
   artistGenresAvailable: jest.fn(() => true),
   markDiscoveryUnavailable: jest.fn(),
+  searchPaused: jest.fn(() => false),
+  searchTrackUri: jest.fn(),
 }));
 
 jest.mock('../app/services/youtube', () => ({
@@ -1426,6 +1428,37 @@ describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
     expect(ready[1].fallback).toBe(true);
     expect(ready[1].tracks.length).toBeGreaterThan(0);
     expect(socket.emit).not.toHaveBeenCalledWith('playlist_error', expect.anything());
+  });
+
+  // RA-4 (pin only, no wire change): a 429 pauses every Spotify search (spotify.searchPaused). With
+  // the REAL translateToSpotify, no non-Spotify track can be resolved while it holds, so a user
+  // whose library holds only non-Spotify tracks is served exactly one playlist_error, never a
+  // playlist_ready that carries a URI the Spotify sink cannot play, and the run does not hang.
+  it('RA-4: search paused + a library of only non-spotify tracks → exactly one playlist_error, no playlist_ready, no hang', async () => {
+    const nonSpotify = [
+      { id: 'yt-a', provider: 'youtube_music', name: 'Song A', artist: 'X', genres: ['pop'], uri: null },
+      { id: 'yt-b', provider: 'youtube_music', name: 'Song B', artist: 'Y', genres: ['pop'], uri: null },
+    ];
+    MusicProfile.findOne.mockReturnValue(musicProfileQuery(makeMusicProfile({ library: nonSpotify })));
+    orchestrator.generateV2.mockResolvedValueOnce({
+      familiar: nonSpotify, discovery: [], merged: nonSpotify,
+      telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+    });
+    crossPlatform.translateToSpotify.mockImplementationOnce(jest.requireActual('../app/services/crossPlatform').translateToSpotify);
+    spotify.searchPaused.mockReturnValue(true);
+    try {
+      const socket = makeSocket();
+      await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }], lastReqId: 303 }));
+
+      expect(spotify.searchTrackUri).not.toHaveBeenCalled();
+      const errors = socket.emit.mock.calls.filter((c) => c[0] === 'playlist_error');
+      expect(errors).toHaveLength(1);
+      const readies = socket.emit.mock.calls.filter((c) => c[0] === 'playlist_ready');
+      for (const r of readies) for (const t of r[1].tracks ?? []) expect(String(t.uri ?? '')).toMatch(/^spotify:/);
+      expect(readies).toHaveLength(0);
+    } finally {
+      spotify.searchPaused.mockReturnValue(false);
+    }
   });
 
   it('Fork 3: zero personal history → a soft, retryable playlist_error (never the global corpus)', async () => {
