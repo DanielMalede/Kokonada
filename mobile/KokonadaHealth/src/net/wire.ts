@@ -213,7 +213,8 @@ export type MomentRowView = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1
 export type MomentDetail = Omit<MomentSummary, 'plan'> & {
   plan: PlanSnapshot | null;
   trail: MomentRowView[];
-  tracks: Array<{ id: string; title: string; artist: string }> | null;
+  /** Spotify track IDs only (BE-571): the app fetches each title and artist from Spotify by ID (MB-487). */
+  tracks: Array<{ id: string }> | null;
   tracksExpired: boolean;
 };
 
