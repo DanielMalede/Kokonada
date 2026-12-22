@@ -54,8 +54,7 @@ jest.mock('../app/models/ServeEvent',    () => ({ deleteMany: jest.fn().mockReso
 jest.mock('../app/models/PlaylistSession', () => ({ updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }) }));
 jest.mock('../app/models/UnclassifiedTrack', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
 // BE-560: the disconnect purge also erases the Spotify tracks listed in History (proven on real Mongo in
-// moment.spotifyErasure.integration.test.js). The real model would cast this file's 'user-123' to an ObjectId and
-// fail the purge step, so it is stubbed like its siblings.
+// moment.spotifyErasure.integration.test.js); stubbed here like its siblings.
 jest.mock('../app/models/MomentTracks', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
 // The namespace registry stays real (patternsFor): the Spotify disconnect deletes those keys strictly
 // through it (HX-2 M6), against the small stateful Redis below.
@@ -137,47 +136,52 @@ const nextTick = () => new Promise(r => setImmediate(r));
 // ── Tests ──────────────────────────────────────────────────────────────────────
 
 describe('spotifyDisconnect', () => {
+  // BE-570: the purge takes one account's id only, so these users carry a real one (an ObjectId's 24 hex), and each
+  // delete filter carries it as an ObjectId.
+  const UID = '64b0000000000000000a0123';
+  const OID = new (require('mongoose').Types.ObjectId)(UID);
+  const spotifyUser = () => buildUser({ _id: UID, spotifyToken: { blob: 'x' }, musicProvider: 'spotify' });
   beforeEach(() => jest.clearAllMocks());
 
   it('clears the token and deletes the cached MusicProfile (Spotify data-handling)', async () => {
-    const user = buildUser({ spotifyToken: { blob: 'x' }, musicProvider: 'spotify' });
+    const user = spotifyUser();
     const res = buildRes();
     await ctrl.spotifyDisconnect({ user }, res, jest.fn());
 
     expect(user.spotifyToken).toBeNull();
     expect(user.musicProvider).toBeNull();
-    expect(MusicProfile.deleteOne).toHaveBeenCalledWith({ userId: 'user-123' });
+    expect(MusicProfile.deleteOne).toHaveBeenCalledWith({ userId: OID });
     expect(res.json).toHaveBeenCalledWith({ message: 'Spotify disconnected' });
   });
 
   it('erases the personalized serve history and user Redis state (Spotify retention containment)', async () => {
-    const user = buildUser({ spotifyToken: { blob: 'x' }, musicProvider: 'spotify' });
+    const user = spotifyUser();
     const res = buildRes();
-    redisFake.__keys.add('ledger:user-123:served');
+    redisFake.__keys.add(`ledger:${UID}:served`);
     redisFake.__keys.add('ledger:someone-else:served');
     await ctrl.spotifyDisconnect({ user }, res, jest.fn());
 
-    expect(ServeEvent.deleteMany).toHaveBeenCalledWith({ userId: 'user-123' });
+    expect(ServeEvent.deleteMany).toHaveBeenCalledWith({ userId: OID });
     // HX-2: observed on the Redis state itself rather than on the best-effort purgeUserKeys spy —
     // the disconnect now deletes these keys strictly (a Redis failure is a failed erasure, M6).
-    expect(redisFake.__keys.has('ledger:user-123:served')).toBe(false);
+    expect(redisFake.__keys.has(`ledger:${UID}:served`)).toBe(false);
     expect(redisFake.__keys.has('ledger:someone-else:served')).toBe(true);
   });
 
   it('erases only the Spotify tracks listed in History, and answers only after they are gone (BE-560)', async () => {
-    const user = buildUser({ spotifyToken: { blob: 'x' }, musicProvider: 'spotify' });
+    const user = spotifyUser();
     const res = buildRes();
     const next = jest.fn();
     await ctrl.spotifyDisconnect({ user }, res, next);
 
-    expect(MomentTracks.deleteMany).toHaveBeenCalledWith({ userId: 'user-123', provider: 'spotify' });
+    expect(MomentTracks.deleteMany).toHaveBeenCalledWith({ userId: OID, provider: 'spotify' });
     expect(next).not.toHaveBeenCalled();
     expect(res.json).toHaveBeenCalledWith({ message: 'Spotify disconnected' });
   });
 
   it('a failed History erasure fails the disconnect instead of reporting success (BE-560)', async () => {
     MomentTracks.deleteMany.mockRejectedValueOnce(Object.assign(new Error('down'), { name: 'MongoNetworkError' }));
-    const user = buildUser({ spotifyToken: { blob: 'x' }, musicProvider: 'spotify' });
+    const user = spotifyUser();
     const res = buildRes();
     const next = jest.fn();
     await ctrl.spotifyDisconnect({ user }, res, next);
