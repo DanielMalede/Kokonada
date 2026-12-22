@@ -59,7 +59,7 @@ describe('SEC-378-2: an owed withdrawal is never dropped', () => {
     const a = await grantedA(local);
     goOffline(a);
     await a.s().withdrawConsent();
-    a.s().endedRemotely('signed_out');
+    a.s().endedRemotely('signed_out_everywhere');
     await flush();
     a.srv.online = true;
     await accountHarness({ srv: a.srv, local, signedIn: 'uA' });

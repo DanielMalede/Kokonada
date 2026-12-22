@@ -9,6 +9,7 @@ import { OfferClient } from '../../../net/offerClient';
 import { MomentsApi } from '../../../net/momentsApi';
 import { LearnedApi } from '../../../net/learnedApi';
 import { ConsentClient } from '../consentClient';
+import type { HttpMethod } from '../../../app/ports/http';
 
 const flush = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
 
@@ -186,7 +187,7 @@ describe('RA-11: a late moment answer never fills another moment\'s sheet', () =
     const real = env.srv.http.request.bind(env.srv.http);
     let releaseA!: () => void;
     const heldA = new Promise<void>((r) => { releaseA = r; });
-    env.srv.http.request = (async (method: string, path: string, body?: unknown, h?: Record<string, string>) => {
+    env.srv.http.request = (async (method: HttpMethod, path: string, body?: unknown, h?: Record<string, string>) => {
       if (method === 'GET' && path.endsWith(`/${a}`)) await heldA; // A's answer comes late
       return real(method, path, body, h);
     }) as typeof env.srv.http.request;

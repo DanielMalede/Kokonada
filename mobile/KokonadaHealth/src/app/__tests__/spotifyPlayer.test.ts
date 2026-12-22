@@ -103,7 +103,8 @@ describe('spotifyPlayer — RA-7 dispose', () => {
     await old.play(URIS);
     const count = () => (remote as unknown as { cbs: Set<unknown> }).cbs.size;
     expect(count()).toBe(1);
-    old.dispose();
+    expect(old.dispose).toBeDefined();
+    old.dispose!();
     expect(count()).toBe(0);
     const fresh = spotifyPlayer(remote);
     expect(count()).toBe(1);
