@@ -153,6 +153,8 @@ type CoreState = {
   closeSheet(): void;
   setLang(lang: Lang): void;
   onbNext(): void;
+  /** Leaves onboarding ("להתחיל" or "דילוג"): marks it seen and goes on (designer must-fix 11). */
+  onbFinish(): void;
   tapPlate(t: Tap): void;
   pickTap(t: Tap): void;
   undo(): void;
@@ -489,7 +491,9 @@ export function createAppStore(svc: AppServices): AppStore {
         if (wd) void get().flushPending();
       },
 
-      go(screen) {
+      go(to) {
+        // Onboarding seen on this phone (the encrypted store): the splash goes to the board instead.
+        const screen: Screen = to === 'onb' && svc.local?.getItem(ONB_SEEN_KEY) ? 'session' : to;
         if (screen !== 'session') cancelAfter();
         setS({ screen, sheet: null });
         if (screen === 'connect' || screen === 'music' || screen === 'notif') void get().loadDevice();
@@ -519,7 +523,16 @@ export function createAppStore(svc: AppServices): AppStore {
       onbNext() {
         const s = get();
         if (s.onbStep < 2) setS({ onbStep: s.onbStep + 1 });
-        else setS({ screen: svc.account && !get().session ? 'age' : 'session', sheet: null });
+        else get().onbFinish();
+      },
+
+      onbFinish() {
+        svc.local?.setItem(ONB_SEEN_KEY, '1');
+        // The prototype's order: onboarding -> (sign-in) -> connect while Spotify is not connected -> the board.
+        const sp = get().device.spotify;
+        const next: Screen = svc.account && !get().session ? 'age' : svc.device && sp !== 'connected' ? 'connect' : 'session';
+        setS({ screen: next, sheet: null });
+        if (next === 'connect') void get().loadDevice();
       },
 
       tapPlate(t) { setS((s) => ({ taps: addTap(s.taps, t) })); },
