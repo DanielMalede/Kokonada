@@ -28,7 +28,7 @@ import { NotifScreen } from '../../pages/P9/v3/NotifScreen';
 import { BgIntroSheet, NtfAskSheet, NtfSysSheet } from '../../pages/P9/v3/NotifSheets';
 import { HcEntryScreen } from '../../pages/P1/v3/HcEntryScreen';
 import { TrackFullSheet, UpNextSheet } from '../../pages/P3/v3/PlayingSheets';
-import type { Screen } from '../../state/v3/appStore';
+import { GATE_SCREENS, type Screen } from '../../state/v3/appStore';
 import { accountScreen } from './accountRoutes';
 import { AccountSheets } from './AccountSheets';
 import { ScreenSurface } from '../../design/pg/surface/ScreenSurface';
@@ -93,12 +93,13 @@ function CoverWhileOpen({ open }: { open: boolean }) {
   return null;
 }
 
-/** Android's back: the store's back (a sheet first, then the screen's parent); on the board with nothing open the phone
- *  handles it (leaves the app). */
+/** Android's back: the store's back (a sheet first, then the screen's parent); on the board and on the gate screens (the
+ *  age check, the lock, a remote end, the terms refusal, a pending deletion: N1) with nothing open the phone handles it
+ *  (leaves the app), so a gate is never left for the board. */
 function useAndroidBack(a: ReturnType<typeof useActions>, screen: Screen, sheetOpen: boolean) {
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (screen === 'session' && !sheetOpen) return false;
+      if (!sheetOpen && (screen === 'session' || GATE_SCREENS.includes(screen))) return false;
       a.back();
       return true;
     });

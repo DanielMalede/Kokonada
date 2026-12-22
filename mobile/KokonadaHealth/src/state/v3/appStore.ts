@@ -255,6 +255,12 @@ const PARENT: Partial<Record<Screen, Screen>> = {
   connect: 'session', music: 'you', notif: 'you', body: 'session', receipt: 'archive',
   vault: 'you', doc: 'you', lock: 'you', signin: 'age', email: 'signin',
 };
+/**
+ * The gate screens (designer round 2, N1): the splash, onboarding, the age check and its block, the app lock, the remote end
+ * of a session, the terms refusal and a pending deletion have no parent. Back never leaves them for the board; Android's
+ * back leaves the app from them (PebbleRoot).
+ */
+export const GATE_SCREENS: readonly Screen[] = ['splash', 'onb', 'age', 'blocked', 'applock', 'remote', 'termsno', 'delpend'];
 const initialDevice = (): DeviceView => ({
   loaded: false, spotify: 'unknown', spotifyRecent: false, spotifyFlow: 'idle', hcAvailability: 'unknown', hcGrant: 'unknown',
   hcDenied: false, hcDenials: 0, hcLost: false, strap: { name: null, state: 'idle' }, notif: { enabled: false, channelBlocked: false, denied: false },
@@ -663,7 +669,12 @@ export function createAppStore(svc: AppServices): AppStore {
         cancelAfter();
         if (s.screen === 'receipt') { setS({ screen: s.receipt.back }); return; }
         if (s.screen === 'consent' && s.consentFrom) { setS({ screen: s.consentFrom, consentFrom: null, consentIntent: null }); return; }
-        setS({ screen: PARENT[s.screen] ?? 'session' });
+        if (s.screen === 'doc') { setS({ screen: s.doc.back }); return; }
+        if (GATE_SCREENS.includes(s.screen)) return;
+        const parent = PARENT[s.screen];
+        // With an account and nobody signed in, the board is not a place to fall back to (N1).
+        if (!parent && svc.account && !s.session) return;
+        setS({ screen: parent ?? 'session' });
       },
 
       openSheet(sheet) { setS({ sheet }); },
