@@ -36,25 +36,13 @@ const { revokeHealthConsentForDeletion } = require('./consent');
 // An error's class name, or 'Error': never its message (a driver message can quote values).
 const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
 
-// The user's v3 sockets only (socket.md: set_ended reaches sockets whose wire >= 3). No io (a script) → nobody.
-function v3Notifier(userId) {
-  return (event, payload) => {
-    // Lazy: the socket module drags the whole handler chain in (authController does the same).
-    const io = require('../../sockets/index').getIo();
-    if (!io) return undefined;
-    return io.in(`user:${String(userId)}`).fetchSockets()
-      .then((sockets) => { for (const s of sockets) if (Number(s?.data?.wire) >= 3) s.emit(event, payload); })
-      .catch(() => {});
-  };
-}
-
 async function endLiveSets(userId) {
   // Lazy: the set engine loads the set's repositories and the ledger only when an account is deleted.
   const setEngine = require('../set/setEngine');
-  const notify = v3Notifier(userId);
-  const pending = [];
-  await setEngine.eraseUser({ userId, notify: (e, p) => { pending.push(notify(e, p)); } });
-  await Promise.all(pending);
+  const { collectingNotifier } = require('../set/notify');
+  const n = collectingNotifier(userId);
+  await setEngine.eraseUser({ userId, notify: n.notify });
+  await n.settle();
 }
 
 // Deliberately NOT erased: AudioFeature (audiofeatures), TrackEmbedding (trackembeddings)
@@ -70,9 +58,20 @@ async function endLiveSets(userId) {
 // one-time script backend/scripts/purgeSpotifyCorpus.js — the correct axis for a ToS breach —
 // while the (youtube:/mbid:) rows legitimately stay as a shared cache. The corpus write paths
 // (catalog/hydration/embedding) now refuse Spotify Content, so no new spotify: rows accrue.
+// RA-4 (#379): the user's sockets are disconnected before the first delete, so no set door is left open on them.
+// Lazy: the socket module drags the whole handler chain in. No io (a script, the orphan sweep) → nothing to close.
+function disconnectSockets(userId) {
+  require('../../sockets/index').getIo()?.in(`user:${String(userId)}`).disconnectSockets(true);
+}
+
 // `emailHash` (optional, services/auth/codes.js emailHash of the account's address): AuthCode rows of that address
 // that carry no userId yet (a reset or signup code) go too.
 async function eraseUserChildData(userId, { emailHash } = {}) {
+  // RA-4 (#379): FIRST the tombstone (services/set/erasing.js): from here on every track-3 write door refuses this
+  // account (set_start, set_playing, the plan, a note, a change row, a learning row, an answer), so nothing is
+  // written back into a collection after the delete below empties it. Best-effort like the steps below: a store
+  // outage must not block the deletion; one fixed line, no id.
+  let erasingMark = await markErasingLogged(userId);
   // J1 (BE-074): the account's learning jobs waiting in the job queue (`bull:reward-ingest:`) go FIRST,
   // so a waiting job cannot run after the deletes below and write learned preferences back. J2 (T4): so do
   // its state-recompute jobs (`bull:state-vector-recompute:`), which would write its health data again.
@@ -94,12 +93,20 @@ async function eraseUserChildData(userId, { emailHash } = {}) {
     console.error(`[account-deletion] consent withdrawal failed (${errorType(err)})`);
   }
   // Track 3 (S-08, SEC-379-2): the playing set ends with `account_deleted`, told to the user's v3 sockets, and
-  // writes no learning; the pending set and the idempotency records go. Before the deletes, so no set writes
-  // after them. Best-effort like the purge (which also covers these keys): one fixed line, no id.
+  // writes no learning; the pending set and the idempotency records go. Then the sockets close. What keeps a set
+  // door from writing after the deletes is the tombstone above, not this order: a request on another instance is
+  // refused at its door by the tombstone, and one already past its door check when the tombstone landed finds it on
+  // the second check each repository door makes after its write, and removes what it wrote (SEC-379-R3-3,
+  // erasing.recheckAfterWrite). Best-effort like the purge (which also covers these keys): one fixed line, no id.
   try {
     await endLiveSets(userId);
   } catch (err) {
     console.error(`[account-deletion] live set end failed (${errorType(err)})`);
+  }
+  try {
+    disconnectSockets(userId);
+  } catch (err) {
+    console.error(`[account-deletion] socket disconnect failed (${errorType(err)})`);
   }
   await Promise.all([
     BiometricLog.deleteMany({ userId }),
@@ -157,6 +164,22 @@ async function eraseUserChildData(userId, { emailHash } = {}) {
     await require('../offers/consentChannel').publishAccountErased(userId);
   } catch (err) {
     console.error(`[account-deletion] offer state purge failed (${errorType(err)})`);
+  }
+  // RA-23 (#379): the tombstone again, so its full TTL stands from here, past the caller's User delete however long
+  // the deletes above took. A failed mark (either time) is reported to the caller and logged (no id).
+  if ((await markErasingLogged(userId)) === 'failed') erasingMark = 'failed';
+  return { erasingMark };
+}
+
+// RA-4, RA-23 (#379): writes the erasing tombstone; 'written' or 'failed' (one fixed line, no id). Best-effort: a
+// store outage must not block the deletion.
+async function markErasingLogged(userId) {
+  try {
+    await require('../set/erasing').markErasing(userId);
+    return 'written';
+  } catch (err) {
+    console.error(`[account-deletion] erasing mark failed (${errorType(err)})`);
+    return 'failed';
   }
 }
 

@@ -39,8 +39,8 @@ async function makeUser(email = `u${Date.now()}${Math.random()}@example.test`) {
 
 /**
  * A stateful Redis fake with the semantics the live store and the erasure registry use: string values, a TTL per
- * key (EX), set-if-absent (NX), DEL of many keys, SCAN MATCH with real glob semantics, and WATCH/MULTI/EXEC that
- * aborts when the watched key was written in between. `__keys()` lists what is alive.
+ * key (EX), set-if-absent (NX), DEL of many keys, SCAN MATCH with real glob semantics, and the live store's compare-and-set
+ * script (EVAL), which writes only while the key still holds the value read. `__keys()` lists what is alive.
  */
 function fakeRedis() {
   const m = new Map(); // key -> { v, exp }
@@ -50,8 +50,6 @@ function fakeRedis() {
     return m.get(k);
   };
   const glob = (p) => new RegExp(`^${p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
-  let watched = null;
-  let dirty = false;
   const c = {
     async get(k) { return alive(k)?.v ?? null; },
     async set(k, v, ...args) {
@@ -59,14 +57,12 @@ function fakeRedis() {
       const exIdx = args.indexOf('EX');
       if (nx && alive(k)) return null;
       m.set(k, { v: String(v), exp: exIdx >= 0 ? Date.now() + Number(args[exIdx + 1]) * 1000 : null });
-      if (watched === k) dirty = true;
       return 'OK';
     },
     async del(...keys) {
       let n = 0;
       for (const k of keys.flat()) {
         if (alive(k) && m.delete(k)) n += 1;
-        if (watched === k) dirty = true;
       }
       return n;
     },
@@ -75,20 +71,13 @@ function fakeRedis() {
       const re = glob(pattern);
       return ['0', [...m.keys()].filter((k) => alive(k) && re.test(k))];
     },
-    async watch(k) { watched = k; dirty = false; return 'OK'; },
-    async unwatch() { watched = null; return 'OK'; },
-    multi() {
-      const ops = [];
-      const tx = {
-        set(...a) { ops.push(a); return tx; },
-        async exec() {
-          if (dirty) { watched = null; return null; }
-          watched = null;
-          for (const a of ops) await c.set(...a);
-          return ops.map(() => [null, 'OK']);
-        },
-      };
-      return tx;
+    // liveStore.update's compare-and-set script (services/set/liveStore.js CAS_SCRIPT), atomic as one Redis call is:
+    // SET with its EX only while the key still holds the value read (ARGV[1] '0': it was absent).
+    async eval(_script, _n, k, had, expected, next, ttl) {
+      const cur = alive(k)?.v ?? null;
+      if (had === '0' ? cur !== null : cur !== expected) return 0;
+      m.set(k, { v: String(next), exp: Date.now() + Number(ttl) * 1000 });
+      return 1;
     },
     __keys: () => [...m.keys()].filter((k) => alive(k)),
     __value: (k) => alive(k)?.v ?? null,

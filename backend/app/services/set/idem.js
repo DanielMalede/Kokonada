@@ -9,6 +9,7 @@
 
 const live = require('./liveStore');
 const P = require('./params');
+const { once } = require('./idemClaim');
 
 const KEY_RE = /^[A-Za-z0-9-]{8,64}$/;
 const ID_RE = /^[0-9a-fA-F]{24}$/;
@@ -28,13 +29,11 @@ function idempotent(route, handler, { record = (out) => out, replay = null } = {
       // The slot names the moment a route acts on (SEC-379-10): one key on two moments is two requests.
       const target = req.params && ID_RE.test(String(req.params.momentId ?? '')) ? `${String(req.params.momentId).toLowerCase()}:` : '';
       const slot = key ? `idem:${String(req.user._id)}:http:${route}:${target}${key}` : null;
-      if (slot) {
-        const first = await live.get(slot);
-        if (first) return send(res, replay ? await replay(req, first) : first);
-      }
-      const out = await handler(req);
-      if (slot && out.status < 400) await live.setNX(slot, record(out), P.IDEM_TTL_S);
-      return send(res, out);
+      if (!slot) return send(res, await handler(req));
+      // Claimed first (RA-3): a repeat that arrives while the first runs waits for its response and replays it.
+      const r = await once(slot, P.IDEM_TTL_S, () => handler(req), { keep: (out) => out.status < 400, record });
+      if (r.first) return send(res, r.out);
+      return send(res, replay ? await replay(req, r.stored) : r.stored);
     } catch (err) {
       return next(err);
     }

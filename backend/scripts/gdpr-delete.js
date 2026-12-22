@@ -43,6 +43,8 @@ const { purgeUserJobs, countUserJobs } = require('../app/queues/userJobPurge');
 const { closeQueues } = require('../app/queues/queue');
 const { revokeHealthConsentForDeletion, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
 const { emailHash: emailHashOf } = require('../app/services/auth/codes');
+const { markErasing } = require('../app/services/set/erasing');
+const setEngine = require('../app/services/set/setEngine');
 
 // An error's class name, or 'Error': never its message (a driver message can quote values).
 const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
@@ -184,13 +186,24 @@ async function main() {
       // J2 (T4): the purge also reaches the state-recompute jobs; each queue is reported and audited on its own.
       let learningJobs;
       let stateJobs;
+      let erasingMark;
       if (!process.env.REDIS_URL) {
+        erasingMark = 'not-reached';
         // The purge answers zero without REDIS_URL because the app then enqueues nothing; this script runs
         // elsewhere, so here it only means the job queue was never looked at.
         learningJobs = 'not-reached';
         stateJobs = 'not-reached';
         console.log(`  ${JOB_QUEUE}: not reached (REDIS_URL is not set)`);
       } else {
+        try {
+          await connectRedis();
+          await markErasing(userId); // throws when the client did not connect (liveStore: configured but unavailable)
+          erasingMark = 'written';
+          console.log('  Track 3: the erasing mark is written; set writes are refused from here');
+        } catch (e) {
+          erasingMark = 'failed';
+          console.log(`  Track 3: the erasing mark could not be written (${errorType(e)})`);
+        }
         try {
           const jobs = await purgeUserJobs(userId);
           learningJobs = jobs.byQueue['reward-ingest'].removed;
@@ -213,6 +226,20 @@ async function main() {
       } catch (e) {
         consentRevoked = 'failed';
         console.log(`  ConsentRecord: the withdrawal could not be recorded (${errorType(e)})`);
+      }
+
+      // RA-19 (#379): as in services/privacy/erasure.js, track 3's write doors close before the first delete: the
+      // erasing tombstone (services/set/erasing.js, written above, before the job purge), then the playing
+      // set ends (`account_deleted`, no learning) and the pending set and the idempotency records go. Best-effort:
+      // reported and audited, and the deletion carries on.
+      let liveSets;
+      try {
+        const { ended } = await setEngine.eraseUser({ userId: String(userId) });
+        liveSets = ended;
+        console.log(`  Track 3: ended ${ended} playing set(s); pending set and idempotency records dropped`);
+      } catch (e) {
+        liveSets = 'failed';
+        console.log(`  Track 3: the live set end failed (${errorType(e)})`);
       }
 
       const biometricResult = await BiometricLog.deleteMany({ userId });
@@ -296,7 +323,7 @@ async function main() {
       const consentResult = await ConsentRecord.deleteMany({ userId });
       console.log(`  ConsentRecord: deleted ${consentResult.deletedCount} document(s)`);
 
-      await connectRedis();
+      if (!getRedis()) await connectRedis(); // connected above unless that failed
       const redisKeys = await purgeUserKeys(userId);
       console.log(`  Redis: purged ${redisKeys} user-scoped key(s)`);
 
@@ -313,6 +340,8 @@ async function main() {
           learningJobs,
           stateJobs,
           consentRevoked,
+          erasingMark,
+          liveSets,
           biometricLogs:    biometricResult.deletedCount,
           healthSamples:    healthSampleResult.deletedCount,
           vitalSamples:     vitalResult.deletedCount,

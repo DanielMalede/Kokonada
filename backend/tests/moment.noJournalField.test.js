@@ -9,7 +9,6 @@ process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 const FREE_TEXT = /prompt|journal|note|comment|words?$|(^|\.)text|freetext/i; // "contextKey" is a closed key, not text
 
 test.each(['Moment', 'MomentRow', 'MomentTracks', 'LearningRow', 'NextPlan'])('%s has no free-text path', (name) => {
-  // eslint-disable-next-line import/no-dynamic-require
   const Model = require(`../app/models/${name}`);
   expect(Object.keys(Model.schema.paths).filter((p) => FREE_TEXT.test(p))).toEqual([]);
 });

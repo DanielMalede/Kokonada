@@ -12,8 +12,6 @@ const live = require('../app/services/set/liveStore');
 function fakeRedis() {
   const m = new Map(); // key -> { v, exp }
   const alive = (k) => { const e = m.get(k); if (e && e.exp && e.exp <= Date.now()) m.delete(k); return m.get(k); };
-  let watched = null;
-  let dirty = false;
   const c = {
     async get(k) { return alive(k)?.v ?? null; },
     async set(k, v, ...args) {
@@ -21,7 +19,6 @@ function fakeRedis() {
       const exIdx = args.indexOf('EX');
       if (nx && alive(k)) return null;
       m.set(k, { v, exp: exIdx >= 0 ? Date.now() + args[exIdx + 1] * 1000 : null });
-      if (watched === k) dirty = true;
       return 'OK';
     },
     async del(k) { return m.delete(k) ? 1 : 0; },
@@ -29,20 +26,12 @@ function fakeRedis() {
       const re = new RegExp(`^${pattern.split('*').map((p) => p.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
       return ['0', [...m.keys()].filter((k) => alive(k) && re.test(k))];
     },
-    async watch(k) { watched = k; dirty = false; return 'OK'; },
-    async unwatch() { watched = null; return 'OK'; },
-    multi() {
-      const ops = [];
-      const tx = {
-        set(...a) { ops.push(a); return tx; },
-        async exec() {
-          if (dirty) { watched = null; return null; }
-          watched = null;
-          for (const a of ops) await c.set(...a);
-          return ops.map(() => [null, 'OK']);
-        },
-      };
-      return tx;
+    // liveStore.update's compare-and-set script, atomic as one Redis call is (RA-2, #379).
+    async eval(_script, _n, k, had, expected, next, ttl) {
+      const cur = alive(k)?.v ?? null;
+      if (had === '0' ? cur !== null : cur !== expected) return 0;
+      m.set(k, { v: next, exp: Date.now() + Number(ttl) * 1000 });
+      return 1;
     },
   };
   return c;

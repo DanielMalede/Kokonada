@@ -70,6 +70,8 @@ async function writeSetEnd({ moment, rows = [], isMinorAt = null }) {
     const net = steers.reduce((s, r) => s + r.d, 0);
     if (net !== 0) out.push(...rowsFor(facts, expiresAt, 'steer', 'energy', net / STEER_FULL, P.LEARN_WEIGHTS.steer));
   }
+  // RA-8: idempotent. A retried set_end replaces this moment's set-end rows instead of adding a second copy.
+  await repo.deleteSetEnd(facts.userId, facts.momentId);
   return { written: await repo.insertRows(out) };
 }
 
