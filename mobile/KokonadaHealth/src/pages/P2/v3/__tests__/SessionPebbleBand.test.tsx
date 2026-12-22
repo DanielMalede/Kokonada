@@ -64,8 +64,9 @@ describe('P2 the pebble band does not scroll (N2)', () => {
     expect(scrolls[0].findAll((n: any) => n.props.accessibilityLabel === 'בחירה מרשימה').length).toBeGreaterThanOrEqual(1);
     // Bounded: the ScrollView fills what is left between the band and the footer, inside a frame that fills the screen.
     expect(StyleSheet.flatten(scrolls[0].props.style)?.flex).toBe(1);
-    let frame = scrolls[0].parent;
+    let frame: any = scrolls[0].parent;
     while (frame && typeof frame.type !== 'string') frame = frame.parent;
+    expect(frame).toBeTruthy();
     expect(StyleSheet.flatten(frame.props.style)?.flex).toBe(1);
   });
 
