@@ -1067,6 +1067,13 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const bandTargets = DISCOVERY_BAND_AWARE()
       ? await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps })
       : null;
+    // BE-584: a set's track choice reads its plan's line: the energy window centres on the line's start plus the
+    // pending hrBias (BE-583). Selection only: discovery keeps the band above, and buildEmotionPlaylist below gets
+    // neither, so the Groq prompt is the same whatever the line (DEC-208). Outside a set, the band (or null).
+    const lineCenter = set ? _lineCenterOf(set) : null;
+    const selectionTargets = lineCenter != null
+      ? await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps, energyCenter: lineCenter })
+      : bandTargets;
     let fetchTracks;
     let spotifyToken = null; // hoisted so the post-mix Spotify translation step can reuse it
     try {
@@ -1247,7 +1254,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         userId, musicProfile,
         taps:    state.lastEmotionTaps,
         moodKey, provider,
-        targets: bandTargets,
+        targets: selectionTargets,
         crossPlatform: provider === 'spotify' && !!spotifyToken,
         live:    { activity: effectiveActivity },
         now:     Date.now(),
@@ -1297,7 +1304,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           aiParams: {},
           discoveryTracks: [],
           live: { activity: effectiveActivity },
-          targets: bandTargets,
+          targets: selectionTargets,
           crossPlatform: false, // no Spotify sink to translate onto
         });
         familiarTracks = toClientTracks(familiarPlaylist?.merged, provider, {
@@ -1386,7 +1393,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       live: { activity: effectiveActivity },
       // The SAME band discovery filtered against (band-aware ON), so the pipeline enforces an
       // identical window — no second translate, no drift. Null when OFF ⇒ generateV2 recomputes.
-      targets: bandTargets,
+      targets: selectionTargets,
       // Spotify sink + a live token ⇒ the post-mix translation step runs, so familiar
       // cross-provider (YouTube) tracks must survive selection to be resolved to Spotify.
       crossPlatform: provider === 'spotify' && !!spotifyToken,
@@ -1941,6 +1948,15 @@ function _admitHrSample(raw) {
  * which reports on the v2 events under `reqId` and answers playlist_ready with the setId and the public plan.
  * Creates no Moment and consumes no one-shot choice: set_playing does both.
  */
+// BE-584: the energy a set's track choice centres on — its line's start plus the pending hrBias — or null when the
+// plan carries no finite start (the targets then stay the plain ones).
+function _lineCenterOf(set) {
+  const start = set?.plan?.line?.start;
+  if (typeof start !== 'number' || !Number.isFinite(start)) return null;
+  const hrBias = typeof set.hrBias === 'number' && Number.isFinite(set.hrBias) ? set.hrBias : 0;
+  return start + hrBias;
+}
+
 async function startSetGeneration(socket, { setId, reqId }) {
   const userId = socket?.data?.user?._id;
   if (!userId) return;
@@ -1952,7 +1968,7 @@ async function startSetGeneration(socket, { setId, reqId }) {
   state.lastActivity    = _admitChipActivity(pending.contextKey);
   state.lastReqId       = reqId;
   await generateAndEmitPlaylist(socket, 'emotion', state, {
-    set: { userId: String(userId), setId, plan: pending.plan, contextKey: pending.contextKey ?? null },
+    set: { userId: String(userId), setId, plan: pending.plan, contextKey: pending.contextKey ?? null, hrBias: pending.hrBias ?? 0 },
   });
 }
 

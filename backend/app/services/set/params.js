@@ -32,6 +32,9 @@ const P = Object.freeze({
   DIR_DELTA: 0.3,
   // How far the learned energy bias may move a set's start, either way (placeholder, not in parameters.md yet)
   LEARN_BIAS_MAX: 0.12,
+  // BE-584 · half the width of the energy window a set's track choice reads around its line (placeholder, OPEN;
+  // the discovery measurement's band uses the same 0.15)
+  LINE_TARGET_HALF_WIDTH: 0.15,
   // Live set state lives this long past the set's own length (D-07: setLenMin + 2 h)
   LIVE_SET_GRACE_S: 2 * 3600,
   // Idempotency replay window (D-07 idem:*)
