@@ -97,7 +97,8 @@ describe('SEC-380-5: every resting read is audited, without its value', () => {
     await read(u);
     expect(spy).toHaveBeenCalledTimes(1);
     expect(spy).toHaveBeenCalledWith(u, purpose, { count: 1 });
-    expect(JSON.stringify(spy.mock.calls)).not.toContain('57');
+    // The user id is masked first: a random ObjectId's hex can hold "57" (seen at a92c31b), which is not the value.
+    expect(JSON.stringify(spy.mock.calls).split(String(u)).join('<uid>')).not.toContain('57');
     await read(uid()); // nothing on file is still a read
     expect(spy).toHaveBeenCalledTimes(2);
   });
