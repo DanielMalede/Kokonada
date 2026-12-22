@@ -1,6 +1,6 @@
 # Kokonada — Google Play Health Connect Declaration + Data Safety (copy-paste draft)
 
-> **DRAFT. Not for filing or publication while any `PENDING CODE FIX` marker stands in this file or in `docs/PRIVACY_DECLARATIONS.md`.** A marker names the TASKS row that closes it and marks a sentence that states a rule the owner decided (owner ruling 2026-12-22) which the code does not follow yet. Section 6 lists the rows that must be closed at the filing SHA.
+> **DRAFT. Not for filing or publication while any `PENDING CODE FIX` or `PENDING COPY FIX` marker stands in this file or in `docs/PRIVACY_DECLARATIONS.md`.** A marker names the TASKS row that closes it and marks a sentence that states a rule the owner decided (owner ruling 2026-12-22) which the code (`CODE`) or the in-app copy (`COPY`) does not follow yet. **The first filing covers the v3 app only (owner ruling 2026-12-22):** the v2 client is not part of the filed build, and no typed-text declaration is made. Section 6 lists the rows that must be closed at the filing SHA.
 
 > **What this is:** ready-to-paste text for the Google Play Console **Health apps declaration
 > form** and the **Data Safety** section, for the Android app that reads Health Connect data.
@@ -14,8 +14,8 @@
 > screen (`docs/SCREENS.md` §11). Any drift between them is a rejection risk. <!-- verified rationale wiring: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:70-95 -->
 >
 > **Do not submit until:** the Groq DPA is executed + Zero-Data-Retention enabled (see the
-> "Shared: No" caveat), and the consent screen + server consent gate are live; every `PENDING CODE FIX`
-> marker closed and the rows of section 6 closed at the filing SHA (NF-A is decided, owner ruling
+> "Shared: No" caveat), and the consent screen + server consent gate are live; every `PENDING CODE FIX` and
+> `PENDING COPY FIX` marker closed and the rows of section 6 closed at the filing SHA (NF-A is decided, owner ruling
 > 2026-12-22, and every Health and fitness answer re-checked against it); `DAN-050`'s sweep record
 > (the 'within a day' answers and the `MedicalProfile` E-3 count); the sub-processor list complete
 > (Sentry, `DAN-018`; the Atlas region).
@@ -26,7 +26,7 @@ Kokonada generates music from the mood the listener taps and the context the lis
 and may offer a change when the listener's heart rate moves. It reads **heart rate and resting
 heart rate only** from Health Connect (DEC-212: no HRV, no sleep, no history permission). A
 set's own targets read no heart rate, baseline, stored profile, night or state estimate
-(`backend/app/services/generation/targetsBuilder.js:20-31`). Heart rate is used for three
+(`backend/app/services/generation/targetsBuilder.js:20-31`). Heart rate is used for four
 things: (1) **the body word**, one of five closed words (slowed, quiet, steady, brisk, active)
 that the server computes from a fresh reading and the personal resting heart rate and shows on
 the Pulse screen (`backend/app/services/body/bodyState.js`); (2) **heart-rate offers**: a
@@ -36,7 +36,10 @@ only while the server flag `HR_OFFERS_ENABLED` is on, default off,
 `backend/app/config/features.js:12`), where an accepted offer is kept as a `src:'hr'` change row
 for 30 days and as a shift in the playing set's cache keys until the set ends or the key
 expires; (3) **the stored profile** (a baseline and a state estimate) that the server's
-state and nightly jobs compute. Health data is transmitted to Kokonada's own backend
+state and nightly jobs compute; (4) **personalization**: the learning reward that
+adjusts later sets can be derived from the heart-rate slope
+(`backend/app/services/learning/rewardDispatch.js:30-31`), and holds no heart-rate
+value (owner ruling 2026-12-22). Health data is transmitted to Kokonada's own backend
 (encrypted in transit and at rest); the offer state keeps the body word, never the number
 (`backend/app/services/offers/offerStore.js:33`); raw biometric values are never sent to any
 advertiser, and never sent to the third-party inference provider. <!-- verified: backend/app/services/geminiEngine.js:158-193 (_buildEmotionPrompt), 233-238 (buildEmotionPlaylist); backend/app/services/offers/restingHr.js:15-26 (the resting heart rate's reader) -->
@@ -52,12 +55,12 @@ build that declares any of them (`DEC_212_REMOVED`). <!-- verified permission se
 
 | Health Connect permission | Data type | Why the app needs it (user benefit) |
 | :--- | :--- | :--- |
-| `READ_HEART_RATE` | Heart rate | The body word and the heart-rate offers. The server turns a fresh reading, against the personal resting heart rate, into one of five closed words (slowed, quiet, steady, brisk, active) shown on the Pulse screen, and a sustained rise or fall may *offer* the listener livelier or softer music, which changes only if the listener accepts. A Health Connect sample counts as fresh for 120 seconds (`backend/app/services/offers/params.js:13-15`). The 30-day history the app reads on connect is stored on the server for the user's own profile and nightly analysis; a set's targets read none of it (`backend/app/services/generation/targetsBuilder.js:20-31`). <!-- verified the upload and its consent gate: backend/app/routes/integrations.js:88 (medical-profile backfill) --> |
+| `READ_HEART_RATE` | Heart rate | The body word and the heart-rate offers. The server turns a fresh reading, against the personal resting heart rate, into one of five closed words (slowed, quiet, steady, brisk, active) shown on the Pulse screen, and a sustained rise or fall may *offer* the listener livelier or softer music, which changes only if the listener accepts. A Health Connect sample counts as fresh for 120 seconds (`backend/app/services/offers/params.js:13-15`). The 30-day history the app reads on connect is stored on the server for the user's own profile and nightly analysis; a set's targets read none of it (`backend/app/services/generation/targetsBuilder.js:20-31`). The learning reward that personalizes later sets can be derived from the heart-rate slope (`backend/app/services/learning/rewardDispatch.js:30-31`, owner ruling 2026-12-22). <!-- verified the upload and its consent gate: backend/app/routes/integrations.js:88 (medical-profile backfill) --> |
 | `READ_RESTING_HEART_RATE` | Resting heart rate | The personal baseline the body word is measured against (`backend/app/services/offers/restingHr.js:15-26`: Health Connect source only, the last 30 days), so a live heart rate reads as "elevated *for this user*", and the resting tile on the body screen. |
 
 Heart rate also feeds what the offers leave behind: a `src:'hr'` change row for an offer that was accepted, declined or left unanswered, and for a body-word change (30 days), the body word kept in the offer state while a set plays (`offer:hr:`, at most 120 seconds), and a shift in the playing set's cache keys until the set ends or the key expires. A consent withdrawal does not yet erase every one of these (see `docs/PRIVACY_DECLARATIONS.md`, **PENDING CODE FIX BE-567**: a withdrawal will erase every heart-rate-derived trace, read broadly, owner ruling 2026-12-22).
 
-**Common purpose statement (reuse verbatim; the in-app rationale and the consent screen must change with it, TASKS `MB-467`):** "Kokonada reads your heart rate and resting heart rate solely to show you one word about your body, to offer you a change to the music that happens only if you accept it, and to keep your own baseline. The data is used for no other purpose, is never used for advertising, and is never sold or shared with third parties for their own use."
+**Common purpose statement (reuse verbatim).** **PENDING COPY FIX MB-467: the in-app rationale and the consent screen will carry this statement, with the personalization purpose (owner ruling 2026-12-22); true only once MB-467 lands.** "Kokonada reads your heart rate and resting heart rate solely to show you one word about your body, to offer you a change to the music that happens only if you accept it, to keep your own baseline, and to personalize later sets from how you respond. The data is used for no other purpose, is never used for advertising, and is never sold or shared with third parties for their own use."
 
 ## 2. Special permission — `READ_HEALTH_DATA_IN_BACKGROUND` — NOT REQUESTED
 
@@ -87,10 +90,10 @@ historic-access justification is filed. Health Connect counts those 30 days from
 | Field | Answer |
 | :--- | :--- |
 | Data collected | **Yes.** |
-| Data type (health) | **Health and fitness → Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): both values under both categories (owner ruling 2026-12-22). SpO₂ and respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). |
-| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation's public key and the phone's model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user), and a push token (**collected, processed ephemerally**, owner ruling 2026-12-22: the sign-in receives one and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`). |
+| Data type (health) | **Health and fitness → Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): both values under both categories (owner ruling 2026-12-22), with the purposes **App functionality** and **Personalization** (the learning reward can be derived from the heart-rate slope; see the common purpose statement in section 1). SpO₂ and respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). |
+| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation's public key and the phone's model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user), and a push token (**collected, processed ephemerally**, owner ruling 2026-12-22: the server accepts a device token in the sign-in body and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`; the shipped app sends none). |
 | Data shared with third parties | **No.** Derived, non-identifying tokens are processed by Groq as a service provider under a DPA + Zero-Data-Retention; OAuth calls go to the user's chosen providers at their direction — neither is "sharing" per Google's definition. **This answer is conditional on the Groq DPA being executed + ZDR enabled** (business action — confirm before submission). |
-| Is data collection optional? | **Yes**, for the mood-only path only: the app has a "mood only" path that works without any wearable and collects nothing from a health source. Where the user turns health data on, the consent gate stays, and the 2-hour state estimate (`bio:affect:`) is health data (NF-A decided, owner ruling 2026-12-22). |
+| Is data collection optional? | **Yes** (select "Optional" in the Console for Health info and Fitness info), for the mood-only path only: the app has a "mood only" path that works without any wearable and collects nothing from a health source. Where the user turns health data on, the consent gate stays, and the 2-hour state estimate (`bio:affect:`) is health data (NF-A decided, owner ruling 2026-12-22). |
 | Encrypted in transit | **Yes** (HTTPS/TLS on every network call). |
 | Encrypted at rest | **Yes** — AES-256-GCM field-level encryption of biometric and OAuth fields (ADR 0005). |
 | Retention of moments | A moment (the mood taps, the plan, the answers) is kept until the user deletes it or the account (owner ruling 2026-12-22: no time limit for now; a limit is decided before an EU/UK launch, TASKS `DAN-166`). |
@@ -108,6 +111,8 @@ are declared on no Android version. The Bluetooth library's own API 23+ location
 (rxandroidble, with no cap) are removed in the app's manifest, and CI checks the merged manifest that
 the uploaded build declares (MB-093) — **no location is read, stored, or transmitted.** <!-- verified: the merged release manifest (android/app/build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml, a build output), checked by mobile/KokonadaHealth/scripts/lab/assertManifests.mjs with scripts/lab/uploadPermissions.mjs; the cap and the removal: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:28-33 -->
 
+**Other permissions the manifest declares** (none is a Health Connect scope). `INTERNET`: every call to Kokonada's own backend. `POST_NOTIFICATIONS`: the ongoing notification of a playing set and its actions, asked in context; it is not push messaging, because Kokonada sends no push and stores no push token (R-31), and the permission collects nothing. `FOREGROUND_SERVICE` and `FOREGROUND_SERVICE_CONNECTED_DEVICE`: the set's foreground service of type `connectedDevice`, kept up only while a set plays with a paired heart-rate strap (the strap is chosen in the system's companion-device picker); it reads nothing beyond the Bluetooth heart rate described above. `USE_BIOMETRIC`: the Kokonada lock, which uses the operating system's `BiometricPrompt`; the fingerprint or face stays with the operating system and the app stores no biometric template. <!-- verified: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:33-39,93-96 (ADR-0022) --> <!-- NEEDS VERIFICATION: the Play Console's foreground service permissions declaration (type `connectedDevice`: the task description and the video) is behind the Console login; the owner confirms it matches the manifest before the upload. -->
+
 ## 5. In-app rationale copy — single source of truth (requirement, not drafted here)
 
 The permission-rationale screen reached via `PermissionsRationaleActivity` (Android ≤13) and
@@ -119,9 +124,14 @@ declaration **and** the consent screen. **PENDING CODE FIX BE-566:** the consent
 
 - [ ] Groq DPA executed + ZDR enabled + Groq listed as sub-processor (blocks the "Shared: No" answer).
 - [ ] Every Health and fitness answer re-checked against the NF-A ruling (owner ruling 2026-12-22: the 2-hour state estimate is health data; "Optional: Yes" for the mood-only path only).
-- [ ] No `PENDING CODE FIX` marker stands: `grep -nE "PENDING CODE FIX B[E]-" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.
-- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `MB-415`, `MB-467`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).
-- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` in the same release; `backend/tests/moment.spotifyErasure.integration.test.js` is green on the release SHA.
+- [ ] No marker stands: `grep -nE "PENDING (CODE|COPY) FIX (B[E]|M[B])-" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.
+- [ ] No open verification or owner placeholder stands: `grep -nE "NEEDS VERIFICAT[I]ON|⟨OWNE[R]" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing, each hit having been resolved by the record that closes it (`DAN-050`, `DAN-018`, the Groq DPA, the Console's foreground service declaration and the owner's mailbox facts).
+- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `MB-415`, `MB-467`, `MB-488`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).
+- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release; `backend/tests/moment.spotifyErasure.integration.test.js` is green on the release SHA.
+- [ ] Spotify has answered in writing (TASKS `DAN-167`) whether IDs only, for up to 29 days, is within its terms; 29 days is treated as a maximum until it does.
+- [ ] A retention limit for moments is decided (TASKS `DAN-166`) before any EU/UK launch.
+- [ ] The standing treatment of every heart-rate-derived trace as health data in every market (owner ruling 2026-12-22) is the one this filing relies on, and the legal question is with counsel (TASKS `BE-565`).
+- [ ] The build uploaded is the v3 app; the v2 client is not part of it, and no typed-text declaration is made (owner ruling 2026-12-22).
 - [ ] "Shared: No" stays conditional on the Groq DPA and Zero-Data-Retention (first item above).
 - [ ] `DAN-050`'s sweep record on file (the 'within a day' answers and the `MedicalProfile` E-3 count).
 - [ ] The sub-processor list complete (Sentry, `DAN-018`; the Atlas region).
