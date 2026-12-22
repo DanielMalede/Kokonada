@@ -25,7 +25,7 @@ const mockCol = (name) => require('mongoose').connection.collection(name);
 jest.mock('../app/repositories/momentRepo', () => {
   const { ObjectId } = require('mongodb');
   const repo = {
-    calls: { mirrorOffers: 0 },
+    calls: { mirrorOffers: 0, maxListLimit: 0 },
     failMirror: false,
     async appendRow() { return { ok: true }; },
     async eraseHrRows({ userId, before = null }) {
@@ -34,6 +34,7 @@ jest.mock('../app/repositories/momentRepo', () => {
       return { deleted: (await mockCol('momentrows').deleteMany(filter)).deletedCount };
     },
     async list(userId, { before = null, limit = 20 } = {}) {
+      repo.calls.maxListLimit = Math.max(repo.calls.maxListLimit, limit);
       const filter = { userId: new ObjectId(String(userId)) };
       if (before) filter.createdAt = { $lt: new Date(before) };
       return mockCol('moments').find(filter).sort({ createdAt: -1, _id: -1 }).limit(limit).toArray();
@@ -107,6 +108,7 @@ beforeEach(async () => {
   consentChannel.bindEngine(() => null);
   momentRepo.failMirror = false;
   momentRepo.calls.mirrorOffers = 0;
+  momentRepo.calls.maxListLimit = 0;
   await mockCol('moments').deleteMany({});
   await mockCol('momentrows').deleteMany({});
 });
@@ -202,6 +204,32 @@ test('a user with no heart-rate data loses nothing they entered', async () => {
   expect(await mockCol('momentrows').find({ userId: String(u) }).toArray()).toEqual(rowsBefore);
   expect(engine.live.get(String(u))).toEqual(userOnly);
   expect(momentRepo.calls.mirrorOffers).toBe(0); // counters already at zero: nothing is rewritten
+});
+
+// Resilience lead on #380 (momentPort.js:72-86): a page that brings nothing new (a run of equal createdAt values
+// longer than the page) is read again twice as long. The doubling has a ceiling (OFFERS_PAGE_CEILING, 1600): past it
+// the step fails and the withdrawal records 'moment-offers' as owed, never a read that grows without bound.
+test('a tie run longer than the page ceiling stops at the ceiling and records moment-offers as owed', async () => {
+  const u = new mongoose.Types.ObjectId();
+  const tie = new Date(Date.UTC(2026, 11, 5));
+  await seedMoments(u, 1700, { createdAt: () => tie });
+  const grantId = await grant(u);
+  const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
+  const row = await ConsentRecord.findOne({ withdrawsGrantId: grantId }).lean();
+  expect(out.erasureFailures).toEqual(['moment-offers']);
+  expect([row.erasure.state, row.erasure.failed]).toEqual(['pending', ['moment-offers']]);
+  expect(momentRepo.calls.maxListLimit).toBe(1600);
+});
+
+test('a tie run that fits under the ceiling is still read whole', async () => {
+  const u = new mongoose.Types.ObjectId();
+  const tie = new Date(Date.UTC(2026, 11, 6));
+  await seedMoments(u, 1500, { createdAt: () => tie });
+  const grantId = await grant(u);
+  const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
+  expect(out.erasureFailures).toEqual([]);
+  expect(await mockCol('moments').countDocuments({ userId: u, 'offers.shownCount': { $ne: 0 } })).toBe(0);
+  expect(momentRepo.calls.maxListLimit).toBe(1600);
 });
 
 describe('a failed step is recorded under its own token, and a repeat withdrawal retries it', () => {

@@ -43,6 +43,9 @@ function repo() {
 }
 
 const OFFERS_PAGE = 100;
+// The doubled page never grows past this (resilience lead on #380): a longer run of one instant fails the step, which
+// the withdrawal records as owed ('moment-offers'), instead of a read that grows without bound.
+const OFFERS_PAGE_CEILING = 1600;
 const zeroOffers = () => ({ shownCount: 0, declinedDirs: [], lastShownAtTrack: null });
 const hasOffers = (m) => {
   const o = m && m.offers;
@@ -58,7 +61,7 @@ const hasOffers = (m) => {
  * `before` is exclusive and a page can end inside a run of equal `createdAt` values (notes take the phone's clock),
  * so the next page is read from just after the last instant seen and the moments already seen are skipped; a page
  * that brings nothing new (a run longer than the page) is read again twice as long, so no moment is ever passed
- * over. Returns { cleared }.
+ * over, up to OFFERS_PAGE_CEILING; a run longer than that throws, so the step is recorded as owed. Returns { cleared }.
  */
 async function eraseOffers({ userId, before = null }) {
   const r = repo();
@@ -79,7 +82,11 @@ async function eraseOffers({ userId, before = null }) {
       cleared += 1;
     }
     if (page.length < limit) return { cleared };
-    if (!fresh.length) { limit *= 2; continue; }
+    if (!fresh.length) {
+      if (limit >= OFFERS_PAGE_CEILING) throw new Error('moment offers: a run of one instant exceeds the page ceiling');
+      limit = Math.min(limit * 2, OFFERS_PAGE_CEILING);
+      continue;
+    }
     limit = OFFERS_PAGE;
     const lastAt = new Date(page[page.length - 1].createdAt).getTime();
     cursor = new Date(bound ? Math.min(lastAt + 1, bound.getTime()) : lastAt + 1);
