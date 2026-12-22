@@ -129,3 +129,70 @@ describe('SEC-378-1: the session\'s services and what it left behind', () => {
     expect(a.s().pendingMoments).toEqual([]);
   });
 });
+
+describe('RA-5: what waits for the connection is driven by the socket and outlives the store', () => {
+  it('the socket drops: building is off; it comes back: the board can build and the queue is sent', async () => {
+    const a = await grantedA();
+    a.srv.push('disconnect' as never, 'transport close');
+    expect(a.s().serverDown).toBe(true);
+    a.s().tapPlate({ x: 0.2, y: 0.3 });
+    expect(a.s().canBuild()).toBe(false);
+    await a.s().saveMoment();
+    expect(a.s().pendingMoments).toHaveLength(1);
+    a.srv.push('connect' as never, undefined);
+    await flush();
+    expect(a.s().serverDown).toBe(false);
+    expect(notes(a.srv)).toHaveLength(1);
+    expect(a.s().pendingMoments).toEqual([]);
+  });
+
+  it('a boot during a blip does not leave the server "down" for the whole run: the next connect clears it and reads the plan', async () => {
+    const srv = new FakeServer();
+    srv.online = false;
+    const a = await accountHarness({ srv, local: new FakeLocal(), signedIn: 'uA' });
+    expect(a.s().serverDown).toBe(true);
+    expect(a.s().nextPlan).toBeNull();
+    srv.online = true;
+    srv.push('connect' as never, undefined);
+    await flush();
+    expect(a.s().serverDown).toBe(false);
+    expect(a.s().nextPlan?.planVersion).toBe(1);
+  });
+
+  it('offline notes and deletions survive a sign-out and a restart, and are sent under the same account only', async () => {
+    const local = new FakeLocal();
+    const a = await grantedA(local);
+    goOffline(a);
+    a.s().tapPlate({ x: 0.2, y: 0.3 });
+    await a.s().saveMoment();
+    await a.s().deleteMoment('m-old', { forget: true });
+    await a.s().signOut();
+    a.srv.online = true;
+    await accountHarness({ srv: a.srv, local, signedIn: 'uB' });
+    await flush();
+    expect(notes(a.srv)).toHaveLength(0);
+    await accountHarness({ srv: a.srv, local, signedIn: 'uA' });
+    await flush();
+    expect(notes(a.srv)).toHaveLength(1);
+    expect(a.srv.log.filter((l) => l.event === 'DELETE /api/moments/m-old?forget=true')).toHaveLength(1);
+    expect(local.getItem('pebble.pending.uA')).toBeNull();
+  });
+});
+
+describe('RA-6: after a reconnect the live set is read again (H-03) before anything is sent for it', () => {
+  it('a set the server ended while the socket was down ends here and the music stops', async () => {
+    const a = await grantedA();
+    a.s().tapPlate({ x: 0.2, y: 0.3 });
+    await a.s().makeSet();
+    await flush();
+    expect(a.s().set.phase).toBe('playing');
+    const setId = a.s().set.setId!;
+    a.srv.push('disconnect' as never, 'transport close');
+    a.srv.sets.get(setId)!.status = 'ended';
+    a.srv.push('connect' as never, undefined);
+    await flush();
+    expect(a.srv.log.some((l) => l.event === `GET /api/sets/${setId}`)).toBe(true);
+    expect(a.s().set.phase).toBe('ended');
+    expect(a.player.playing).toBe(false);
+  });
+});

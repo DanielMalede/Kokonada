@@ -51,7 +51,8 @@ function closable(socket: AckSocket & { disconnect(): void }): { socket: AckSock
 export function productionServices(grantFlow?: GrantFlow, opts: ProductionOptions = {}): (AppServices & { close(): void }) | null {
   const token = authSession.getAccessToken();
   if (!token) return null;
-  const raw = createV3Socket(token);
+  // RA-6: every handshake reads the session's current token (a refresh rotates it); until then, the one read here.
+  const raw = createV3Socket(() => authSession.getAccessToken() ?? token);
   raw.connect();
   const { socket, close } = closable(raw);
   const secure: SecureSource = opts.secure ?? (() => null);

@@ -48,15 +48,17 @@ export function createBackendSocket(token: string): SocketLike {
  * use. Acks go through socket.io's own `timeout(ms).emitWithAck`, which rejects when the server never answers;
  * sendAcked turns that into CLIENT_TIMEOUT. The caller owns connect().
  */
-export function createV3Socket(token: string): import('./setClient').AckSocket & { connect(): void; disconnect(): void } {
+export function createV3Socket(token: () => string | null): import('./setClient').AckSocket & { connect(): void; disconnect(): void } {
   const socket = io(BACKEND_URL, {
     transports: ['polling', 'websocket'],
-    auth: { token, wire: 3 },
+    // RA-6: read at every handshake, so a reconnect after a refresh carries the current token, never the first one.
+    auth: (cb: (a: object) => void) => cb({ token: token() ?? '', wire: 3 }),
     autoConnect: false,
     reconnection: true,
-    reconnectionAttempts: 5,
+    // RA-6: a set can outlast any blip; the socket keeps trying (capped backoff) until the session closes it.
+    reconnectionAttempts: Infinity,
     reconnectionDelay: 1000,
-    reconnectionDelayMax: 8000,
+    reconnectionDelayMax: 30_000,
   });
   return {
     on: (event, cb) => { socket.on(event, cb as any); },

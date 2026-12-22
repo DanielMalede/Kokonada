@@ -56,6 +56,9 @@ export type SetHandlers = Partial<{
   bodyState: (e: BodyStateEvent) => void;
   consentWithdrawn: (e: ConsentWithdrawnEvent) => void;
   authRevoked: (e: AuthRevokedEvent) => void;
+  /** The socket is (re)connected / dropped (RA-5, RA-6). */
+  connected: () => void;
+  disconnected: () => void;
 }>;
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -129,6 +132,9 @@ export class SetClient {
       ['body_state', (p) => { if (p?.v === 3) h.bodyState?.(p); }],
       ['consent_withdrawn', (p) => { if (p?.v === 3) h.consentWithdrawn?.(p); }],
       ['auth_revoked', (p) => { if (p?.v === 3) h.authRevoked?.(p); }],
+      // RA-5, RA-6: socket.io's own connection events (a reconnect after a drop fires 'connect' again).
+      ['connect', () => { h.connected?.(); }],
+      ['disconnect', () => { h.disconnected?.(); }],
     ];
     for (const [e, cb] of pairs) this.socket.on(e, cb);
     return () => { for (const [e, cb] of pairs) this.socket.off(e, cb); };

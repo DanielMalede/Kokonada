@@ -262,6 +262,8 @@ const SERVER_END_REASONS: readonly string[] = ['other_phone', 'session_revoked',
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
 /** The encrypted store's key for a withdrawal an account still owes the server (SEC-378-2). */
 const owedKey = (accountId: string) => `pebble.wd.${accountId}`;
+/** RA-5: the notes and deletions an account saved offline, kept until the server took them. */
+const pendingKey = (accountId: string) => `pebble.pending.${accountId}`;
 /** The device has shown the onboarding (designer must-fix 11); cleared when the account is deleted. */
 export const ONB_SEEN_KEY = 'pebble.onb.seen';
 
@@ -289,6 +291,39 @@ export function createAppStore(svc: AppServices): AppStore {
     const owed = (): string | null => {
       const id = accountId();
       return svc.local && id ? svc.local.getItem(owedKey(id)) : null;
+    };
+    /** RA-5: writes this account's offline queue to the encrypted store (removes it when empty). */
+    const keepPending = () => {
+      const id = accountId();
+      if (!svc.local || !id) return;
+      const { pendingMoments, pendingDeletes } = get();
+      if (!pendingMoments.length && !pendingDeletes.length) svc.local.removeItem(pendingKey(id));
+      else svc.local.setItem(pendingKey(id), JSON.stringify({ moments: pendingMoments, deletes: pendingDeletes }));
+    };
+    /** RA-5: this account's offline queue from the encrypted store, merged with what the store holds. */
+    const loadPending = () => {
+      const id = accountId();
+      const raw = svc.local && id ? svc.local.getItem(pendingKey(id)) : null;
+      if (!raw) return;
+      try {
+        const q = JSON.parse(raw) as { moments?: PendingMoment[]; deletes?: Array<{ momentId: string; forget: boolean }> };
+        setS((st) => ({
+          pendingMoments: st.pendingMoments.concat((q.moments ?? []).filter((m) => !st.pendingMoments.some((x) => x.clientId === m.clientId))),
+          pendingDeletes: st.pendingDeletes.concat((q.deletes ?? []).filter((d) => !st.pendingDeletes.some((x) => x.momentId === d.momentId))),
+        }));
+      } catch { /* unreadable: kept as it is, never sent half */ }
+    };
+    /** RA-6 (socket.md rule 1): after a reconnect, the live set is read again before anything is sent for it. */
+    const resyncSet = async () => {
+      const st = get().set;
+      if ((st.phase !== 'playing' && st.phase !== 'ready') || !st.setId) return;
+      const r = await svc.plan.set(st.setId);
+      if (!r.ok || get().set.setId !== st.setId) return;
+      if (r.data.status === 'ended') {
+        clearPause();
+        dispatch({ type: 'ended', fitAsk: false });
+        await safe(svc.player.stop(), undefined);
+      }
     };
 
     /** Leaving "ואיך עכשיו?" any way but saving cancels it and puts the board's taps back (prototype go()). */
@@ -455,6 +490,15 @@ export function createAppStore(svc: AppServices): AppStore {
       bodyState: (e) => setS({ bodyState: get().grantId ? e.bodyState : null }),
       consentWithdrawn: () => { dispatch({ type: 'consent_withdrawn' }); setS({ grantId: null, bodyState: null, pulse: { state: 'idle', data: null } }); },
       authRevoked: (e) => get().endedRemotely(e.reason),
+      // RA-5: the socket is the app's line to the server; while it is down nothing can be built or sent.
+      disconnected: () => setS({ serverDown: true }),
+      connected: () => {
+        void (async () => {
+          await resyncSet();
+          if (!get().nextPlan) await reloadPlan();
+          get().setServerDown(false);
+        })();
+      },
     });
 
     const setDevice = (patch: Partial<DeviceView>) => setS((st) => ({ device: { ...st.device, ...patch } }));
@@ -540,6 +584,7 @@ export function createAppStore(svc: AppServices): AppStore {
         // SEC-378-2: a withdrawal owed from before (an offline withdrawal, then a sign-out, a remote end or a kill):
         // that grant stays withdrawn on the phone whatever the server still says, until the server took it.
         const wd = owed();
+        loadPending();
         setS({
           nextPlan: plan.ok ? plan.data : null,
           features,
@@ -549,7 +594,7 @@ export function createAppStore(svc: AppServices): AppStore {
           ready: true,
         });
         void get().loadDevice();
-        if (wd) void get().flushPending();
+        if (wd || get().pendingMoments.length || get().pendingDeletes.length) void get().flushPending();
       },
 
       go(to) {
@@ -655,6 +700,7 @@ export function createAppStore(svc: AppServices): AppStore {
           if (r.ok) { toast('toast.savedOnline'); return; }
         }
         setS((st) => ({ pendingMoments: st.pendingMoments.concat(item) }));
+        keepPending();
         toast('toast.savedOffline');
       },
 
@@ -672,11 +718,11 @@ export function createAppStore(svc: AppServices): AppStore {
         }
         for (const d of get().pendingDeletes) {
           const r = await svc.moments.remove(d.momentId, { forget: d.forget });
-          if (r.ok) setS((st) => ({ pendingDeletes: st.pendingDeletes.filter((x) => x.momentId !== d.momentId) }));
+          if (r.ok) { setS((st) => ({ pendingDeletes: st.pendingDeletes.filter((x) => x.momentId !== d.momentId) })); keepPending(); }
         }
         for (const item of get().pendingMoments) {
           const r = await svc.moments.saveNote(item);
-          if (r.ok) setS((st) => ({ pendingMoments: st.pendingMoments.filter((x) => x.clientId !== item.clientId) }));
+          if (r.ok) { setS((st) => ({ pendingMoments: st.pendingMoments.filter((x) => x.clientId !== item.clientId) })); keepPending(); }
         }
       },
 
@@ -922,6 +968,7 @@ export function createAppStore(svc: AppServices): AppStore {
         };
         if (!reachable()) {
           setS((st) => ({ pendingDeletes: st.pendingDeletes.concat({ momentId, forget }) }));
+          keepPending(); // an erasure request: kept in the encrypted store until it is sent (RA-5)
           await finish();
           toast('mdel.offline');
           return 'queued';
@@ -1174,6 +1221,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
       deletePending(clientId) {
         setS((st) => ({ pendingMoments: st.pendingMoments.filter((m) => m.clientId !== clientId), sheet: null }));
+        keepPending();
         toast('pm.done');
       },
       // ── lane B: sign-in, account and privacy (accountSlice.ts) ──
@@ -1196,11 +1244,13 @@ export function createAppStore(svc: AppServices): AppStore {
         onSignedIn: async () => {
           const wd = owed();
           if (wd) setS({ withdrawPending: wd, grantId: get().grantId === wd ? null : get().grantId });
+          loadPending();
           await get().flushPending();
         },
         closeSession: () => { try { svc.close?.(); } catch { /* already closed */ } },
         forgetAccount: (id) => {
           svc.local?.removeItem(owedKey(id));
+          svc.local?.removeItem(pendingKey(id));
           svc.local?.removeItem(ONB_SEEN_KEY);
         },
       }),

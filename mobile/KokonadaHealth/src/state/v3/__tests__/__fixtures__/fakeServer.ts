@@ -254,6 +254,12 @@ export class FakeServer {
       this.nextPlan = { planVersion: this.nextPlan.planVersion + 1, persistent: body.persistent, oneShot: body.oneShot };
       return ok(this.nextPlan);
     }
+    const hs = path.match(/^\/api\/sets\/([^/?]+)$/);
+    if (method === 'GET' && hs) { // H-03: a set's state, read after a reconnect (socket.md rule 1)
+      const st = this.sets.get(decodeURIComponent(hs[1]));
+      if (!st) return fail(404, 'SET_NOT_FOUND');
+      return ok({ setId: hs[1], status: st.status, plan: st.plan, trackIndex: st.trackIndex, shifts: [], offers: { shownCount: st.shown.length, pendingOfferId: st.pendingOffer } });
+    }
     if (method === 'GET' && path === '/api/pulse/state') return this.failPulse ? fail(500, 'INTERNAL') : ok(this.pulse);
     if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
     if (method === 'GET' && path.startsWith('/api/moments?')) {

@@ -17,16 +17,18 @@ describe('createV3Socket', () => {
   afterEach(() => { for (const s of mockBuilt.splice(0)) s.disconnect(); });
 
   it('declares wire 3 with the token in the handshake and does not connect by itself', () => {
-    createV3Socket('tok');
+    createV3Socket(() => 'tok');
     const raw = mockBuilt[0];
-    expect(raw.auth).toEqual({ token: 'tok', wire: 3 });
+    let handshake: unknown;
+    raw.auth((a: unknown) => { handshake = a; }); // read at every handshake (RA-6)
+    expect(handshake).toEqual({ token: 'tok', wire: 3 });
     expect(raw.connected).toBe(false);
   });
 
   it('an ack the server never answers settles as CLIENT_TIMEOUT', async () => {
     jest.useFakeTimers();
     try {
-      const sock = createV3Socket('tok');
+      const sock = createV3Socket(() => 'tok');
       const p = sendAcked(sock, 'set_end', { v: 3, setId: 's1', reason: 'user_stopped' }, 50);
       await jest.advanceTimersByTimeAsync(60);
       await expect(p).resolves.toEqual({ ok: false, code: 'CLIENT_TIMEOUT' });

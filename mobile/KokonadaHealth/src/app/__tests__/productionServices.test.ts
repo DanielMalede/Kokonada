@@ -7,7 +7,8 @@ let mockToken: string | null = null;
 const mockGrant = jest.fn();
 
 jest.mock('../../auth/session', () => ({ authSession: { getAccessToken: () => mockToken } }));
-jest.mock('../../net/socketFactory', () => ({ createV3Socket: (t: string) => mockCreate(t) }));
+// The socket reads its token at every handshake (RA-6): the mock records what the first handshake would carry.
+jest.mock('../../net/socketFactory', () => ({ createV3Socket: (t: () => string) => mockCreate(t()) }));
 jest.mock('../../net/apiClient', () => ({ apiClient: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
 jest.mock('../../../modules/spotify-remote/src', () => ({
   SpotifyRemote: { playUri: jest.fn(), pause: jest.fn(), resume: jest.fn(), onPlayerStateChanged: jest.fn(() => () => undefined) },
