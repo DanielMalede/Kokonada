@@ -124,7 +124,7 @@ describeRealRedis('J2 T11: the #verify, literally (slow)', (url) => {
   // the live biometric lane's `peekBaselines` (sockets/biometricHandler.js), whatever the consent; the cases then
   // queue it that way and run it to the end, and show the gate keeps it from reading or writing any health data.
   // The job is promoted instead of waiting out its 5 seconds.
-  describe('NF-A: a playlist for an account without a current grant', () => {
+  describe('NF-A: an account without a current grant (a playlist queues no recompute since R-04; one the live lane queues is gated)', () => {
     const IORedis = require('ioredis');
     const { Queue } = require('bullmq');
     const MorningState = require('../app/models/MorningState');
@@ -186,7 +186,7 @@ describeRealRedis('J2 T11: the #verify, literally (slow)', (url) => {
       ]);
     }
 
-    it('4. never granted: the playlist queues one job, which runs and writes no health data', async () => {
+    it('4. never granted: the playlist queues no recompute; a recompute queued by the live lane runs and writes no health data', async () => {
       const user = await User.create({ ssoProvider: 'google', ssoId: 'sso-nfa-never', email: 'nfa-never@example.com' });
       expect(await ConsentRecord.countDocuments({ userId: user._id })).toBe(0);
       expect(await MedicalProfile.countDocuments({ userId: user._id })).toBe(0);
@@ -197,7 +197,7 @@ describeRealRedis('J2 T11: the #verify, literally (slow)', (url) => {
       await expectNothingRead(user, run);
     });
 
-    it('5. granted, then withdrawn: the playlist that follows leaves the profile count as the withdrawal left it', async () => {
+    it('5. granted, then withdrawn: the playlist that follows queues no recompute, and one the live lane queues leaves the profile count as the withdrawal left it', async () => {
       const user = await User.create({ ssoProvider: 'google', ssoId: 'sso-nfa-withdrawn', email: 'nfa-withdrawn@example.com' });
       await ConsentRecord.create({ userId: user._id, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date() });
       await MedicalProfile.create({ userId: user._id, fitnessLevel: 'active' });
