@@ -624,3 +624,82 @@ describe('CMP-590-3 · one write per user action', () => {
     expect(fake.requests).toHaveLength(1);
   });
 });
+
+describe('NEW-1 · a 429 on /search pauses every track search, in this run and in the next', () => {
+  const { translateToSpotify } = require('../app/services/crossPlatform');
+  const tracksOf = (n) => Array.from({ length: n }, (_, i) => ({ name: `Song ${i}`, artist: `Artist ${i}`, provider: 'other' }));
+  const searches = () => axios.get.mock.calls.filter(([u]) => u === `${B}/search`).length;
+  const rateLimitAll = (retryAfter = 120) => axios.get.mockImplementation(async () => { throw rateLimited(retryAfter); });
+
+  it('searchTrackUri: after one 429 it returns null without a request until Retry-After has passed', async () => {
+    const now = 1_800_000_000_000;
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    rateLimitAll(120);
+    expect(await spotify.searchTrackUri(SECRET_TOKEN, { title: 'A', artist: 'B' })).toBeNull();
+    expect(searches()).toBe(1); // the 429 itself stops the other query forms
+    expect(await spotify.searchTrackUri(SECRET_TOKEN, { title: 'C', artist: 'D' })).toBeNull();
+    spy.mockReturnValue(now + 119_000);
+    expect(await spotify.searchTrackUri(SECRET_TOKEN, { title: 'C', artist: 'D' })).toBeNull();
+    expect(searches()).toBe(1);
+    spy.mockReturnValue(now + 121_000);
+    axios.get.mockImplementation(async () => ({ data: { tracks: { items: [{ id: 'h', uri: 'spotify:track:h', name: 'C', artists: [{ name: 'D' }] }] } } }));
+    expect(await spotify.searchTrackUri(SECRET_TOKEN, { title: 'C', artist: 'D' })).toMatchObject({ uri: 'spotify:track:h' });
+    expect(searches()).toBe(2);
+  });
+
+  it('the pause is its own marker: it does not need the /artists gate, and a reset of the gate clears both', async () => {
+    rateLimitAll(60);
+    await spotify.searchTrackUri(SECRET_TOKEN, { title: 'A', artist: 'B' });
+    expect(spotify.searchPaused()).toBe(true);
+    spotify._resetArtistGenresCache();
+    expect(spotify.searchPaused()).toBe(false);
+  });
+
+  it('translateToSpotify, one worker: a 429 on track 1 means no further /search in the run (11 tracks missed)', async () => {
+    rateLimitAll(120);
+    const out = await translateToSpotify(tracksOf(12), SECRET_TOKEN, { concurrency: 1 });
+    expect(searches()).toBe(1);
+    expect(out).toMatchObject({ translated: 0, missed: 12 });
+  });
+
+  it('translateToSpotify, four workers: only the first burst is in flight; none starts after the 429, in this run or the next', async () => {
+    rateLimitAll(120);
+    const out = await translateToSpotify(tracksOf(40), SECRET_TOKEN);
+    expect(searches()).toBeLessThanOrEqual(4);
+    expect(out.translated).toBe(0);
+    const before = searches();
+    await translateToSpotify(tracksOf(40).map((t) => ({ ...t, name: `Other ${t.name}` })), SECRET_TOKEN);
+    expect(searches()).toBe(before);
+  });
+
+  it('translateToSpotify stops on a custom searchFn too when the pause is set, and still serves spotify tracks', async () => {
+    rateLimitAll(120);
+    await spotify.searchTrackUri(SECRET_TOKEN, { title: 'A', artist: 'B' });
+    const searchFn = jest.fn();
+    const out = await translateToSpotify([{ uri: 'spotify:track:keep', name: 'k' }, ...tracksOf(3)], SECRET_TOKEN, { searchFn });
+    expect(searchFn).not.toHaveBeenCalled();
+    expect(out.tracks.map((t) => t.uri)).toEqual(['spotify:track:keep']);
+  });
+});
+
+describe('NEW-2 · a short Retry-After never shortens a longer pause', () => {
+  it('markDiscoveryUnavailable keeps the later of the current and the new deadline', () => {
+    const now = 1_800_000_000_000;
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    spotify.markDiscoveryUnavailable(120_000);
+    spotify.markDiscoveryUnavailable(10_000);
+    spy.mockReturnValue(now + 119_000);
+    expect(spotify.artistGenresAvailable()).toBe(false);
+    spy.mockReturnValue(now + 121_000);
+    expect(spotify.artistGenresAvailable()).toBe(true);
+  });
+
+  it('a longer one extends it', () => {
+    const now = 1_800_000_000_000;
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    spotify.markDiscoveryUnavailable(10_000);
+    spotify.markDiscoveryUnavailable(120_000);
+    spy.mockReturnValue(now + 119_000);
+    expect(spotify.artistGenresAvailable()).toBe(false);
+  });
+});

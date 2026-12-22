@@ -404,13 +404,20 @@ async function getRecentlyPlayed(accessToken, limit = 50) {
 // fetch enough to trip the client timeout. `artistGenresAvailable()` lets the
 // generation pipeline skip the whole (then-useless) discovery-tagging layer.
 let _artistGenres403Until = 0;
+// A 429 on a Spotify search pauses EVERY search for the Retry-After it carried (a marker of its own,
+// not the /artists one: translateToSpotify and searchTrackUri read it, and the /artists gate stays
+// the discovery-tagging switch). It replaces the wait withRetry used to do, which is what throttled
+// the cross-platform translation loop.
+let _searchPausedUntil = 0;
+function searchPaused() { return Date.now() < _searchPausedUntil; }
 function artistGenresAvailable() { return Date.now() >= _artistGenres403Until; }
-function _resetArtistGenresCache() { _artistGenres403Until = 0; } // test hook
+function _resetArtistGenresCache() { _artistGenres403Until = 0; _searchPausedUntil = 0; } // test hook
 // The generation pipeline trips this when a discovery fetch blows its time budget (a 429
 // Retry-After storm, not a literal 403) — the SAME remedy applies: skip the Spotify
 // discovery/tagging layer for a while so later generations stay fast instead of re-stalling.
 // Survives only in-process; resets on restart, which is correct (the rate window recovers).
-function markDiscoveryUnavailable(ttlMs = 3_600_000) { _artistGenres403Until = Date.now() + ttlMs; }
+// A later deadline is never replaced by an earlier one: a short Retry-After cannot shorten a longer pause.
+function markDiscoveryUnavailable(ttlMs = 3_600_000) { _artistGenres403Until = Math.max(_artistGenres403Until, Date.now() + ttlMs); }
 
 async function getArtistsGenres(accessToken, ids) {
   const unique = [...new Set((ids || []).filter(Boolean))];
@@ -476,6 +483,7 @@ function abortOnRateLimit(err, partial) {
   const sec = parseInt(err.response.headers?.['retry-after'], 10);
   const ms = Number.isFinite(sec) && sec > 0 ? Math.min(sec * 1000, RATE_LIMIT_MAX_MS) : RATE_LIMIT_DEFAULT_MS;
   markDiscoveryUnavailable(ms);
+  _searchPausedUntil = Math.max(_searchPausedUntil, Date.now() + ms);
   throw Object.assign(new Error('Spotify rate limited — discovery paused'), { code: 'spotify_rate_limited', statusCode: 429, retryAfterMs: ms, partial });
 }
 const isRateLimitedAbort = (err) => err?.code === 'spotify_rate_limited';
@@ -694,6 +702,7 @@ async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = 
 async function searchTrackUri(accessToken, { title, artist } = {}) {
   const t = (title || '').trim();
   if (!t) return null;
+  if (searchPaused()) return null; // a 429 holds every search until its Retry-After has passed
   const a = (artist || '').trim();
   // Most precise query first (field-scoped), then progressively looser free-text so a
   // slightly-off YouTube title/channel still resolves.
@@ -971,7 +980,7 @@ module.exports = {
   artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
   searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache,
-  playTracks, getActiveDevice,
+  playTracks, getActiveDevice, searchPaused,
   saveTracks, removeSavedTracks, areTracksSaved, LIBRARY_WRITE_SCOPE, LIBRARY_READ_SCOPE,
   LIBRARY_MAX_IDS_PER_WRITE: LIBRARY_URIS_PER_REQUEST,
 };

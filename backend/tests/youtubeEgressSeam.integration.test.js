@@ -90,6 +90,7 @@ jest.mock('../app/services/spotify', () => {
     __fail: fail,
     getValidToken: jest.fn(async () => 'spotify-access-token'),
     artistGenresAvailable: jest.fn(() => true),
+    searchPaused: jest.fn(() => false),
     markDiscoveryUnavailable: jest.fn(),
     fetchVibeDiscovery: rec('fetchVibeDiscovery', () => {
       if (fail.discovery) throw Object.assign(new Error('Request failed with status code 503'), { response: { status: 503 } });
