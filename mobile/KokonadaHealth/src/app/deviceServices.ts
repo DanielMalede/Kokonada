@@ -32,6 +32,8 @@ export type DeviceDeps = {
   androidApi(): number;
   now(): number;
   connectTimeoutMs?: number;
+  /** RA-18: the app came back to the foreground (AppState 'active'); returns the unsubscribe. */
+  onActive?(cb: () => void): () => void;
 };
 
 const PREFS_KEY = 'pebble.prefs.v1';
@@ -62,7 +64,8 @@ function readPrefs(raw: string | undefined): Prefs {
 }
 
 export function createDeviceServices(deps: DeviceDeps): DeviceServices {
-  const timeoutMs = deps.connectTimeoutMs ?? 30_000;
+  // RA-18: a Spotify login can take minutes; the wait ends on the way back, a cancel, or this long.
+  const timeoutMs = deps.connectTimeoutMs ?? 5 * 60_000;
   let leave: (() => void) | null = null;
 
   const status = async () => {
@@ -83,11 +86,13 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
         return new Promise<SpotifyConnectResult>((resolve) => {
           let done = false;
           let unsub: () => void = () => undefined;
+          let unActive: () => void = () => undefined;
           let timer: ReturnType<typeof setTimeout> | undefined;
           const finish = (r: SpotifyConnectResult) => {
             if (done) return;
             done = true;
             unsub();
+            unActive();
             if (timer) clearTimeout(timer);
             if (leave === quit) leave = null;
             resolve(r);
@@ -103,6 +108,8 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
             status().then((s) => finish(s.status === 'connected' ? 'connected' : 'error'), () => finish('error'));
           });
           timer = setTimeout(() => finish('no_answer'), timeoutMs);
+          // RA-18: the way back may never arrive (a browser that drops it): back in the app, ask the server.
+          unActive = deps.onActive?.(() => { status().then((s) => { if (s.status === 'connected') finish('connected'); }, () => undefined); }) ?? unActive;
           (async () => {
             const t = await deps.rest.post<{ connectToken?: string }>('/api/integrations/connect-token');
             const token = t.ok ? t.data.connectToken : undefined;

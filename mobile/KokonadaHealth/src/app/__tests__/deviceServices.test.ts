@@ -126,6 +126,25 @@ describe('device services — Spotify', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  it('RA-18: a slow approval is not cut at 30 s by default; coming back to the app re-reads the link from the server', async () => {
+    jest.useFakeTimers();
+    try {
+      const actives: Array<() => void> = [];
+      const e = env({ connectTimeoutMs: undefined, onActive: (cb) => { actives.push(cb); return () => { actives.splice(actives.indexOf(cb), 1); }; } });
+      let answer: string | null = null;
+      void e.d.spotify.connect().then((r) => { answer = r; });
+      await tick();
+      jest.advanceTimersByTime(60_000);
+      await tick();
+      expect(answer).toBeNull();
+      e.server.spotifyConnected = true; // the approval finished, but the way back never reached the app
+      actives.slice().forEach((cb) => cb());
+      await tick();
+      expect(answer).toBe('connected');
+      expect(actives).toHaveLength(0);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('no token, or no browser to open: an error', async () => {
     const e = env();
     e.server.tokenFails = true;

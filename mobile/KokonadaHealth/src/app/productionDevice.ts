@@ -5,7 +5,7 @@
 // SEC-378-5: the settings go to the encrypted store the boot opened (src/prodBootstrap.ts bootSecureStore, an
 // AES MMKV whose key lives in the Keystore), never to a plaintext MMKV of their own. When no encrypted store could
 // be opened they are kept in memory only, for this run.
-import { Linking, PermissionsAndroid, Platform } from 'react-native';
+import { AppState, Linking, PermissionsAndroid, Platform } from 'react-native';
 import { Strap } from '../native';
 import type { SecureStore } from '../storage/secureStore';
 import type { DeviceDeps } from './deviceServices';
@@ -56,6 +56,10 @@ export function bindDeviceDeps({ rest, backendUrl, secure }: { rest: DeviceDeps[
     location: {
       has: () => PermissionsAndroid.check(LOCATION),
       request: async () => (await PermissionsAndroid.request(LOCATION)) === PermissionsAndroid.RESULTS.GRANTED,
+    },
+    onActive: (cb) => {
+      const sub = AppState.addEventListener('change', (s) => { if (s === 'active') cb(); });
+      return () => sub.remove();
     },
     androidApi: version,
     now: () => Date.now(),
