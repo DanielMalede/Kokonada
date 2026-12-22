@@ -3,17 +3,17 @@
 const mongoose = require('mongoose');
 const { PROVIDER_CONTENT_MAX_DAYS } = require('../config/retention');
 
-// D-04 · the tracks that played in a moment, in order ("מה התנגן"). Spotify Content: never sent to the LLM,
-// never learned from (ADR-0011 §3, ADR-0012). Expires PROVIDER_CONTENT_MAX_DAYS after it was written (DEC-041).
+// D-04 · the tracks that played in a moment, in order ("מה התנגן"), as Spotify track IDs ONLY (owner ruling
+// 2026-12-22, round 2; Spotify Developer Terms IV.3.1.1): no title, artist or length is kept, and the app fetches
+// those from Spotify by ID when History shows them. Never sent to the LLM, never learned from (ADR-0011 §3,
+// ADR-0012). Expires PROVIDER_CONTENT_MAX_DAYS after it was written (DEC-041), and a Spotify disconnect erases it
+// (BE-560).
 
 const DAY_MS = 86400000;
 
 const trackSchema = new mongoose.Schema({
   id: { type: String, required: true },
-  title: { type: String, default: '' },
-  artist: { type: String, default: '' },
-  durMs: { type: Number, default: null },
-}, { _id: false });
+}, { _id: false, strict: 'throw' });
 
 const momentTracksSchema = new mongoose.Schema({
   userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },

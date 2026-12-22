@@ -86,7 +86,8 @@ async function getOne(req, res, next) {
       ...summary(m),
       plan: plan ? publicPlan(plan) : null,
       trail: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, bodyState: r.bodyState ?? null, atTrack: r.atTrack, at: r.at })),
-      tracks: t ? t.tracks.map((x) => ({ id: x.id, title: x.title, artist: x.artist })) : null,
+      // IDs only (owner ruling 2026-12-22, round 2): the app fetches each title and artist from Spotify by ID.
+      tracks: t ? t.tracks.map((x) => ({ id: x.id })) : null,
       tracksExpired: m.kind === 'set' && !t,
     });
   } catch (err) {
