@@ -147,7 +147,10 @@ rewardEventSchema.index(
 
 // Staleness eviction — see the header. Env-tunable so an operator can shorten it without a
 // code change (and so a shorter window is a deployment decision, not a redeploy).
-const RETENTION_DAYS = Number(process.env.REWARD_EVENT_RETENTION_DAYS) || 90;
+// The env may shorten the window, never lengthen it past the declared 90 days (security-auditor on #379, S3).
+const MAX_RETENTION_DAYS = 90;
+const envDays = Number(process.env.REWARD_EVENT_RETENTION_DAYS);
+const RETENTION_DAYS = Number.isFinite(envDays) && envDays > 0 ? Math.min(envDays, MAX_RETENTION_DAYS) : MAX_RETENTION_DAYS;
 rewardEventSchema.index({ updatedAt: 1 }, { expireAfterSeconds: RETENTION_DAYS * 24 * 3600 });
 
 // ── Track B ─────────────────────────────────────────────────────────────────────────────────

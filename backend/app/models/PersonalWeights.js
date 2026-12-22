@@ -95,7 +95,10 @@ const personalWeightsSchema = new mongoose.Schema({
 
 // Staleness eviction — see the header. Env-tunable so shortening it is a deployment decision
 // rather than a redeploy (the `RewardEvent` convention).
-const RETENTION_DAYS = Number(process.env.PERSONAL_WEIGHTS_RETENTION_DAYS) || 90;
+// The env may shorten the window, never lengthen it past the declared 90 days (security-auditor on #379, S3).
+const MAX_RETENTION_DAYS = 90;
+const envDays = Number(process.env.PERSONAL_WEIGHTS_RETENTION_DAYS);
+const RETENTION_DAYS = Number.isFinite(envDays) && envDays > 0 ? Math.min(envDays, MAX_RETENTION_DAYS) : MAX_RETENTION_DAYS;
 personalWeightsSchema.index({ updatedAt: 1 }, { expireAfterSeconds: RETENTION_DAYS * 24 * 3600 });
 
 const PersonalWeights = mongoose.model('PersonalWeights', personalWeightsSchema);
