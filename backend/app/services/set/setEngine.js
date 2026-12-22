@@ -275,7 +275,7 @@ async function playing({ userId, payload }) {
       if (made.moment) {
         ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));
         await live.set(liveKey(uid, setId), {
-          userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, pendingShifts: [], playback: 'playing',
+          userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, hrFolded: 0, pendingShifts: [], playback: 'playing',
           setLenMin: plan.setLenMin, noLearn: plan.noLearn, fitAskDrawn: plan.fitAskDrawn, provider: pending.provider ?? null,
         }, liveTtl(plan.setLenMin));
       }
@@ -345,6 +345,7 @@ async function playback({ userId, payload }) {
 }
 
 const totalShift = (s) => s.lineShift + s.pendingShifts.reduce((a, p) => a + p.delta, 0);
+const round3 = (n) => Math.round(n * 1000) / 1000;
 
 /**
  * A shift of the rest of the line (a steer press, or an accepted offer): capped at STEER_MAX_CUM from the
@@ -401,7 +402,9 @@ async function boundary({ userId, payload }) {
       ...cur,
       // RA-7: a boundary that arrives late (an older one after a newer one) never moves the position back.
       trackIndex: Math.max(cur.trackIndex, toIndex),
-      lineShift: Math.round((cur.lineShift + due.reduce((a, p) => a + p.delta, 0)) * 1000) / 1000,
+      lineShift: round3(cur.lineShift + due.reduce((a, p) => a + p.delta, 0)),
+      // BE-567: the heart-rate part of lineShift, so a withdrawal can take it out and leave the user's presses.
+      hrFolded: round3((cur.hrFolded ?? 0) + due.filter((p) => p.src === 'hr').reduce((a, p) => a + p.delta, 0)),
       pendingShifts: cur.pendingShifts.filter((p) => p.fromIndex > toIndex),
     };
   }, liveTtl(s.setLenMin));
@@ -595,9 +598,35 @@ async function eraseUser({ userId, notify = null }) {
   return { ended };
 }
 
+/**
+ * BE-567 (owner ruling 2026-12-22): a health-consent withdrawal erases every heart-rate trace, so the user's playing
+ * set loses its accepted-offer shifts: the pending ones (`src:'hr'`) and the part already folded into `lineShift`
+ * (`hrFolded`). The user's own presses stay as they were, and the set plays on. Called by track 4's
+ * services/offers/setPort.js in this signature, `eraseHrShifts({ userId }) → { erased }`, where `erased` counts the
+ * sets that held a heart-rate shift (0 or 1: one set plays at a time). A failure throws, for the caller to record.
+ */
+async function eraseHrShifts({ userId }) {
+  const uid = typeof userId === 'string' || userId instanceof mongoose.Types.ObjectId ? String(userId) : '';
+  if (!ID_RE.test(uid)) throw new Error('eraseHrShifts: not a user id');
+  const { live: setId } = await curOf(uid);
+  if (!setId) return { erased: 0 };
+  const s = await live.get(liveKey(uid, setId));
+  if (!s || s.userId !== uid) return { erased: 0 };
+  let erased = 0;
+  await live.update(liveKey(uid, setId), (cur) => {
+    if (!cur || cur.userId !== uid) return undefined;
+    const hrFolded = cur.hrFolded ?? 0;
+    const pendingShifts = cur.pendingShifts.filter((p) => p.src !== 'hr');
+    if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length) return undefined;
+    erased = 1;
+    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts };
+  }, liveTtl(s.setLenMin));
+  return { erased };
+}
+
 module.exports = {
   start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
-  eraseUser, endUserSets, dropPendingSet,
+  eraseUser, endUserSets, dropPendingSet, eraseHrShifts,
   keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey }),
   _drain: () => Promise.all([...inflight]),
 };
