@@ -28,11 +28,11 @@ const { PERSONAL_TERMS, DELTA_LIMIT } = require('../agents/runtime/learning/pers
  * ── RETENTION: A STALENESS EVICTION, AND ALSO THE COLD START ────────────────────────────────
  *
  * The TTL is keyed to `updatedAt`, so a listener who keeps playing never expires — every
- * observation pushes their expiry out. What expires is an overlay nobody has reinforced for a
- * year, and expiry is not a loss: a missing row means cold start, which means global weights,
- * which is precisely where §M.15's shrink-to-global was taking that row anyway. 365 days matches
- * `RewardEvent` for the same reason it was chosen there — this is a slowly-accumulating statistic
- * whose sparse cases are the informative ones, not a raw sample stream to be minimized to 90 days.
+ * observation pushes their expiry out. What expires is an overlay nobody has reinforced for 90
+ * days, and expiry is not a loss: a missing row means cold start, which means global weights,
+ * which is precisely where §M.15's shrink-to-global was taking that row anyway. 90 days of
+ * inactivity matches `RewardEvent` and the learning ledger (owner ruling 2026-12-22, round 2; it
+ * was 365, argued as a slowly-accumulating statistic whose sparse cases are the informative ones).
  *
  * ── ZERO-KNOWLEDGE (§0.2.2) ─────────────────────────────────────────────────────────────────
  *
@@ -95,7 +95,7 @@ const personalWeightsSchema = new mongoose.Schema({
 
 // Staleness eviction — see the header. Env-tunable so shortening it is a deployment decision
 // rather than a redeploy (the `RewardEvent` convention).
-const RETENTION_DAYS = Number(process.env.PERSONAL_WEIGHTS_RETENTION_DAYS) || 365;
+const RETENTION_DAYS = Number(process.env.PERSONAL_WEIGHTS_RETENTION_DAYS) || 90;
 personalWeightsSchema.index({ updatedAt: 1 }, { expireAfterSeconds: RETENTION_DAYS * 24 * 3600 });
 
 const PersonalWeights = mongoose.model('PersonalWeights', personalWeightsSchema);

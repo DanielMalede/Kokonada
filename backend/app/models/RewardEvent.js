@@ -34,11 +34,14 @@ const { HOUR_BINS } = require('../agents/runtime/learning/feedbackLoop');
  *
  * `RewardEvent`'s TTL is keyed to `updatedAt`, not to a creation date, so a bucket a person
  * still listens in NEVER expires — every play pushes its own expiry out. What does expire is a
- * bucket nobody has visited for a year: learning about a context the person has left. That makes
+ * bucket nobody has visited for 90 days: learning about a context the person has left. That makes
  * the window both data-minimization (§0.4 S5) and correct behaviour.
  *
- * The window is 365 days rather than this repo's usual 90 because the two are answering
- * different questions. 90 days is right for SAMPLES (`BiometricLog`, `VitalSample`,
+ * The window is 90 days of inactivity, the same as every other learned record (owner ruling
+ * 2026-12-22, round 2; it was 365). The case that argued for 365 is kept below because it is the
+ * cost accepted: a sparse bucket now ages out sooner, and the learner falls back to its prior.
+ * The old argument: 365 and 90 answer different questions. 90 days is right for SAMPLES
+ * (`BiometricLog`, `VitalSample`,
  * `MorningState`) — raw special-category readings, minimized aggressively, with the longest
  * reader being a 30-day baseline. A bucket is a slowly-accumulating count, and the sparse ones
  * are the informative ones: a person who trains on Saturday mornings visits
@@ -144,7 +147,7 @@ rewardEventSchema.index(
 
 // Staleness eviction — see the header. Env-tunable so an operator can shorten it without a
 // code change (and so a shorter window is a deployment decision, not a redeploy).
-const RETENTION_DAYS = Number(process.env.REWARD_EVENT_RETENTION_DAYS) || 365;
+const RETENTION_DAYS = Number(process.env.REWARD_EVENT_RETENTION_DAYS) || 90;
 rewardEventSchema.index({ updatedAt: 1 }, { expireAfterSeconds: RETENTION_DAYS * 24 * 3600 });
 
 // ── Track B ─────────────────────────────────────────────────────────────────────────────────
