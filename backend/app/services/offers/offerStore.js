@@ -18,7 +18,10 @@
 //
 // `update(userId, setId, fn)` is read-modify-write under a per-set lock: a local promise chain serializes this
 // process, and a Redis SET NX PX lock serializes instances. `fn(current)` returns `{ state, result }`; a null
-// `state` deletes the key. A throwing `fn` writes nothing.
+// `state` deletes the key. A throwing `fn` writes nothing. The Redis lock is a lease (LOCK_MS) and `fn` may await
+// (offerEngine reads the consent grant inside it), so the write is FENCED (SEC-380 S3): one Lua script writes only
+// while the lock still holds this update's token; a lapsed lease fails the update ('offer store lock lost') and
+// writes nothing, so a late writer can never overwrite the instance that took the lock after it.
 //
 // `scrubUser(userId)` (BE-567, owner ruling 2026-12-22) is the health-consent withdrawal's erasure: every set state
 // of the user loses what the heart rate produced (HR_DERIVED below: the counter, the declined directions, the
@@ -159,28 +162,36 @@ function createMemoryStore({ now = Date.now } = {}) {
 }
 
 const RELEASE_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+// KEYS[1] the lock, KEYS[2] the set key; ARGV[1] the token, ARGV[2] 'del' or 'set', ARGV[3] the value, ARGV[4] the
+// TTL in seconds. -1 when the lock no longer holds the token (nothing written).
+const FENCED_WRITE_LUA = [
+  "if redis.call('get', KEYS[1]) ~= ARGV[1] then return -1 end",
+  "if ARGV[2] == 'del' then redis.call('del', KEYS[2]) else redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[4]) end",
+  'return 1',
+].join(' ');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The cross-instance per-set lock: SET NX PX, released only by its own token.
-async function lockOnce(redis, lock, task) {
+async function lockOnce(redis, lock, task, lockMs = LOCK_MS) {
   const token = crypto.randomUUID();
   const deadline = Date.now() + LOCK_WAIT_MS;
-  while ((await redis.set(lock, token, 'PX', LOCK_MS, 'NX')) !== 'OK') {
+  while ((await redis.set(lock, token, 'PX', lockMs, 'NX')) !== 'OK') {
     if (Date.now() > deadline) throw new Error('offer store lock timeout');
     await sleep(LOCK_RETRY_MS);
   }
   try {
-    return await task();
+    return await task(token);
   } finally {
     await redis.eval(RELEASE_LUA, 1, lock, token).catch(() => {});
   }
 }
 
-function createRedisStore(redis) {
+/** `lockMs` is the lease (LOCK_MS); a test shortens it to run the lapse race in real time. */
+function createRedisStore(redis, { lockMs = LOCK_MS } = {}) {
   const serialize = localSerializer();
 
-  const withLock = (lock, task) => lockOnce(redis, lock, task);
+  const withLock = (lock, task) => lockOnce(redis, lock, task, lockMs);
 
   const readJson = async (key) => {
     const raw = await redis.get(key);
@@ -192,10 +203,15 @@ function createRedisStore(redis) {
     async get(userId, setId) { return readJson(setKey(userId, setId)); },
     async update(userId, setId, fn, { ttlSec }) {
       const key = setKey(userId, setId);
-      return serialize(key, () => withLock(lockKey(userId, setId), async () => {
+      const lock = lockKey(userId, setId);
+      return serialize(key, () => withLock(lock, async (token) => {
         const out = await fn(await readJson(key));
-        if (out.state === null) await redis.del(key);
-        else if (out.state !== undefined) await redis.set(key, JSON.stringify(out.state), 'EX', ttlSec);
+        if (out.state !== undefined) {
+          const wrote = out.state === null
+            ? await redis.eval(FENCED_WRITE_LUA, 2, lock, key, token, 'del', '', 0)
+            : await redis.eval(FENCED_WRITE_LUA, 2, lock, key, token, 'set', JSON.stringify(out.state), ttlSec);
+          if (Number(wrote) !== 1) throw new Error('offer store lock lost');
+        }
         return out.result;
       }));
     },
