@@ -493,7 +493,7 @@ function createOfferEngine({
   }
 
   // Every instance: drop this user's held vitals and cached grant, tell this instance's sockets (S-16), close the
-  // pending offer and erase the live sample. The HR rows themselves are erased by the consent service.
+  // pending offer, erase the live samples and scrub every set state of the user (BE-567). The HR rows themselves are erased by the consent service.
   // scope 'older': a queued withdrawal of a grant a newer grant already replaced (OPEN-07) — the sockets are told
   // (the phone drops that grant's rows from the screen) but the live set, which runs under the newer grant, stays.
   // scope 'erase': the account is being erased (SEC-380-2) — every offer key of the user goes, nobody is told.
@@ -520,9 +520,13 @@ function createOfferEngine({
     await deliverLocal(k, 'consent_withdrawn', v3({ grantId: grantId ?? null, at: at ?? null }));
     if (scope === 'older') return;
     const setId = await store.getUserSet(k);
-    if (!setId) return;
-    await store.delSample(k, setId);
-    await withdrawPending(k, setId, 'consent');
+    if (setId) {
+      await store.delSample(k, setId);
+      await withdrawPending(k, setId, 'consent');
+    }
+    // BE-567 (owner ruling 2026-12-22): every heart-rate-derived trace goes, in every set of the user, on every
+    // instance that hears the withdrawal (an offer another instance issued on a stale grant read is caught too).
+    await store.scrubUser(k);
   }
 
   const SCOPES = ['current', 'older', 'erase'];
@@ -540,6 +544,11 @@ function createOfferEngine({
     try { await onConsentMessage(msg); } catch (err) { localErr = err; }
     await bus.publish(CONSENT_CHANNEL, msg);
     if (localErr) throw localErr;
+  }
+
+  /** BE-567: the consent service's own scrub step (the offer state of every set of the user, through this store). */
+  function scrubOfferState(userId) {
+    return store.scrubUser(String(userId));
   }
 
   /** Account erasure: every instance drops the user's held state and the user's offer keys go (SEC-380-2). */
@@ -592,7 +601,7 @@ function createOfferEngine({
 
   return {
     onSetPlaying, onPlayback, onHrSample, onBoundary, onLineShift, onSetEnded,
-    shown, answer, matchBodyNow, sweepSourceLoss, publishConsentWithdrawn, publishAccountErased, heldVitals, bodyNow,
+    shown, answer, matchBodyNow, sweepSourceLoss, publishConsentWithdrawn, publishAccountErased, scrubOfferState, heldVitals, bodyNow,
     localSize: () => local.size,
   };
 }

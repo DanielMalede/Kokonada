@@ -19,6 +19,14 @@ jest.mock('../app/services/offers/momentPort', () => ({
     return { deleted: (await mockCol('momentrows').deleteMany(filter)).deletedCount };
   },
   async mirrorOffers() {},
+  // BE-567: the port zeroes every moment's durable offer counters (raw documents in their own collection).
+  async eraseOffers({ userId, before = null }) {
+    const filter = { userId: new (require('mongodb').ObjectId)(String(userId)) };
+    if (before) filter.createdAt = { $lt: new Date(before) };
+    const r = await require('mongoose').connection.collection('moments')
+      .updateMany(filter, { $set: { 'offers.shownCount': 0, 'offers.declinedDirs': [], 'offers.lastShownAtTrack': null } });
+    return { cleared: r.modifiedCount };
+  },
 }));
 jest.mock('../app/config/redis', () => ({ getRedis: () => null, createConnection: () => { throw new Error('no redis'); } }));
 

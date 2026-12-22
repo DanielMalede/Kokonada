@@ -11,7 +11,10 @@ const BiometricLog = require('../../models/BiometricLog');
 const VitalSample = require('../../models/VitalSample');
 const HealthSample = require('../../models/HealthSample');
 const momentPort = require('../offers/momentPort');
-const { publishConsentWithdrawn } = require('../offers/consentChannel');
+const setPort = require('../offers/setPort');
+const offerChannel = require('../offers/consentChannel');
+
+const { publishConsentWithdrawn } = offerChannel;
 const { captureException } = require('../../config/sentry');
 const { WEARABLE_PROVIDERS, eraseWearableProvider } = require('./wearableErasure');
 const { purgeLearnedPersonalization } = require('./learningErasure');
@@ -251,6 +254,20 @@ async function eraseOnWithdrawal(userId, purpose, { hadGrantOnFile, grantId, rec
     } catch {
       erasureFailures.push('hr-rows');
     }
+    // BE-567 (owner ruling 2026-12-22): every other heart-rate-derived trace goes too, each step under its own
+    // token: the HR offer shifts of the playing set (pending and folded), the offer state of every set (counters,
+    // answers, body-match words, samples), and the durable offer counters of every moment.
+    for (const [token, run] of [
+      ['set-hr-shifts', () => setPort.eraseHrShifts({ userId })],
+      ['offer-state', () => offerChannel.scrubOfferState(userId)],
+      ['moment-offers', () => momentPort.eraseOffers({ userId, before: null })],
+    ]) {
+      try {
+        await run();
+      } catch {
+        erasureFailures.push(token);
+      }
+    }
   }
 
   // GDPR Art.5(2) accountability: the controller must be able to DEMONSTRATE the erasure ran.
@@ -291,12 +308,14 @@ async function recordErasureState(record, erasureFailures) {
   }
 }
 
-// Body data and `src:'hr'` rows recorded before `before` (a newer grant's grantedAt), for a withdrawal of a grant
-// a newer grant already replaced (OPEN-07). T6, owner (b).
+// Body data, `src:'hr'` rows and the offer counters of the moments created before `before` (a newer grant's
+// grantedAt), for a withdrawal of a grant a newer grant already replaced (OPEN-07; BE-567). The live set and its
+// offer state run under the newer grant and stay. T6, owner (b).
 async function eraseBefore(userId, before) {
   const failures = [];
   const steps = [
     ['hr-rows', () => momentPort.eraseHrRows({ userId, before })],
+    ['moment-offers', () => momentPort.eraseOffers({ userId, before })],
     ['biometric-logs', () => BiometricLog.deleteMany({ userId, recordedAt: { $lt: before } })],
     ['vital-samples', () => VitalSample.deleteMany({ userId, recordedAt: { $lt: before } })],
     ['health-samples', () => HealthSample.deleteMany({ userId, createdAt: { $lt: before } })],

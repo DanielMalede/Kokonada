@@ -5,6 +5,8 @@
 //   appendRow({ userId, momentId, src:'hr', kind, d, atTrack, bodyState })
 //   eraseHrRows({ userId, before }) → { deleted }
 //   mirrorOffers(momentId, { shownCount, declinedDirs, lastShownAtTrack })
+//   list(userId, { before, limit }) → moments newest first (BE-567 reads it to zero every moment's offer counters,
+//   through track 3's owner-scoped mirrorOffers({ userId, momentId }, counters))
 // Until track 3's file exists on this branch, the port is ABSENT: a row write throws (the engine reports it and
 // the offer still stands), erasure finds nothing to erase (there is no momentrows collection to hold a row), and
 // mirroring is skipped. Literal require only (the YouTube seal guard follows every module).
@@ -18,20 +20,75 @@ function load() {
   }
 }
 
-const repo = load();
+// Loaded on first use, never at require time: momentRepo → healthConsentGate → privacy/consent → this port is a
+// require cycle once track 3's repo is on the branch, and a port that loaded the repo at its own require time
+// handed consent.js (or the gate) a half-built module.
+let cached;
+function repo() {
+  if (cached === undefined) cached = load();
+  return cached;
+}
+
+const OFFERS_PAGE = 100;
+const zeroOffers = () => ({ shownCount: 0, declinedDirs: [], lastShownAtTrack: null });
+const hasOffers = (m) => {
+  const o = m && m.offers;
+  return !!o && ((Number(o.shownCount) || 0) > 0
+    || (Array.isArray(o.declinedDirs) && o.declinedDirs.length > 0)
+    || (o.lastShownAtTrack !== null && o.lastShownAtTrack !== undefined));
+};
+
+/**
+ * BE-567 (owner ruling 2026-12-22): the durable offer counters (`Moment.offers.*`, no TTL) of every moment of the
+ * user, or of those created before `before` (a withdrawal of a grant a newer grant replaced), are zeroed through
+ * track 3's own doors: `list` pages the user's moments newest first, `mirrorOffers` writes the zeros, owner-scoped.
+ * `before` is exclusive and a page can end inside a run of equal `createdAt` values (notes take the phone's clock),
+ * so the next page is read from just after the last instant seen and the moments already seen are skipped; a page
+ * that brings nothing new (a run longer than the page) is read again twice as long, so no moment is ever passed
+ * over. Returns { cleared }.
+ */
+async function eraseOffers({ userId, before = null }) {
+  const r = repo();
+  if (!r) return { cleared: 0 };
+  const uid = String(userId);
+  const bound = before ? new Date(before) : null;
+  const seen = new Set();
+  let cursor = bound;
+  let limit = OFFERS_PAGE;
+  let cleared = 0;
+  for (;;) {
+    const page = await r.list(uid, { before: cursor, limit });
+    const fresh = page.filter((m) => !seen.has(String(m._id)));
+    for (const m of fresh) {
+      seen.add(String(m._id));
+      if (!hasOffers(m)) continue;
+      await r.mirrorOffers({ userId: uid, momentId: String(m._id) }, zeroOffers());
+      cleared += 1;
+    }
+    if (page.length < limit) return { cleared };
+    if (!fresh.length) { limit *= 2; continue; }
+    limit = OFFERS_PAGE;
+    const lastAt = new Date(page[page.length - 1].createdAt).getTime();
+    cursor = new Date(bound ? Math.min(lastAt + 1, bound.getTime()) : lastAt + 1);
+  }
+}
 
 module.exports = {
-  present: !!repo,
+  get present() { return !!repo(); },
   async appendRow(row) {
-    if (!repo) throw new Error('momentRepo is not available');
-    return repo.appendRow(row);
+    const r = repo();
+    if (!r) throw new Error('momentRepo is not available');
+    return r.appendRow(row);
   },
   async eraseHrRows(args) {
-    if (!repo) return { deleted: 0 };
-    return repo.eraseHrRows(args);
+    const r = repo();
+    if (!r) return { deleted: 0 };
+    return r.eraseHrRows(args);
   },
   async mirrorOffers(momentId, offers) {
-    if (!repo) return undefined;
-    return repo.mirrorOffers(momentId, offers);
+    const r = repo();
+    if (!r) return undefined;
+    return r.mirrorOffers(momentId, offers);
   },
+  eraseOffers,
 };

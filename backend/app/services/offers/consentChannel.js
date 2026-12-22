@@ -13,7 +13,7 @@
 
 const { getRedis } = require('../../config/redis');
 const { CONSENT_CHANNEL } = require('./instanceBus');
-const { purgeOfferKeys } = require('./offerStore');
+const { purgeOfferKeys, scrubOfferKeys } = require('./offerStore');
 
 let peekEngine = () => null;
 function bindEngine(peek) { peekEngine = typeof peek === 'function' ? peek : () => null; }
@@ -56,4 +56,17 @@ async function publishAccountErased(userId) {
   return 'skipped';
 }
 
-module.exports = { publishConsentWithdrawn, publishAccountErased, bindEngine };
+// BE-567 (owner ruling 2026-12-22): the withdrawal's own scrub of the user's offer state, every set of the user
+// (offerStore.scrubUser). Every engine that hears the withdrawal scrubs as well; this step is the one that does not
+// depend on an engine being up anywhere. Through this process's engine when it has one; else straight on Redis;
+// else there is no shared store and no engine here, so nothing holds offer state. Returns the count of keys
+// rewritten or deleted, or 'skipped'; throws on a failure so the caller records 'offer-state'.
+async function scrubOfferState(userId) {
+  const engine = peekEngine();
+  if (engine) return engine.scrubOfferState(String(userId));
+  const redis = getRedis();
+  if (redis && typeof redis.scan === 'function') return scrubOfferKeys(redis, String(userId));
+  return 'skipped';
+}
+
+module.exports = { publishConsentWithdrawn, publishAccountErased, scrubOfferState, bindEngine };

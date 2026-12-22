@@ -20,6 +20,13 @@
 // process, and a Redis SET NX PX lock serializes instances. `fn(current)` returns `{ state, result }`; a null
 // `state` deletes the key. A throwing `fn` writes nothing.
 //
+// `scrubUser(userId)` (BE-567, owner ruling 2026-12-22) is the health-consent withdrawal's erasure: every set state
+// of the user loses what the heart rate produced (HR_DERIVED below: the counter, the declined directions, the
+// shown / answered / closed offer ids, the body-match results that hold the body word, the start-offer flag, the
+// pending offer and the steer mark) and every live sample key goes. The rest of the set state stays, so the set
+// keeps playing and a late answer is still refused CONSENT_WITHDRAWN; so does the user's live-set pointer (a set
+// id). Each set is rewritten under its own lock. Returns the count of keys it rewrote or deleted.
+//
 // Two implementations of one contract: Redis, and an in-memory store with the same semantics (TTL included)
 // for a single process with no Redis and for tests. Nothing here logs.
 
@@ -32,6 +39,21 @@ const LOCK_RETRY_MS = 15;
 // What a stored live sample may hold: never `bpm`, never a reference rate.
 const SAMPLE_FIELDS = Object.freeze(['source', 'sampleAt', 'settled', 'bodyState']);
 const OFFER_KEY_KINDS = Object.freeze(['set', 'hr', 'lock']);
+
+// What scrubUser resets in a set state: every field the heart rate (an offer, its answer, a body match) wrote.
+const HR_DERIVED = Object.freeze({
+  pending: null,
+  shownCount: 0,
+  declinedDirs: [],
+  lastShownAtTrack: null,
+  steerAtTrack: null,
+  shown: {},
+  answers: {},
+  closed: {},
+  matches: {},
+  startOffered: false,
+});
+const scrubbed = (st) => ({ ...st, ...JSON.parse(JSON.stringify(HR_DERIVED)) });
 
 // A user id is the key's owner segment, so it may hold neither a SCAN glob character nor the separator.
 const BAD_USER_ID = /[*?[\]\\:]/;
@@ -113,6 +135,24 @@ function createMemoryStore({ now = Date.now } = {}) {
       }
       return deleted;
     },
+    async scrubUser(userId) {
+      const setPrefix = `offer:set:${uid(userId)}:`;
+      const hrPrefix = `offer:hr:${uid(userId)}:`;
+      let touched = 0;
+      for (const key of [...data.keys()]) {
+        if (key.startsWith(hrPrefix)) { data.delete(key); touched += 1; }
+      }
+      for (const key of [...data.keys()].filter((k) => k.startsWith(setPrefix))) {
+        // Under the set's lock; the key keeps the expiry it had (a scrub never extends a set's life).
+        touched += await serialize(key, async () => {
+          const st = read(key);
+          if (!st) return 0;
+          data.set(key, { value: JSON.stringify(scrubbed(st)), exp: data.get(key).exp });
+          return 1;
+        });
+      }
+      return touched;
+    },
     /** Test seam: the names of every live key (never a value). */
     keys() { return [...data.keys()].filter((k) => read(k) !== null); },
   };
@@ -120,23 +160,27 @@ function createMemoryStore({ now = Date.now } = {}) {
 
 const RELEASE_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// The cross-instance per-set lock: SET NX PX, released only by its own token.
+async function lockOnce(redis, lock, task) {
+  const token = crypto.randomUUID();
+  const deadline = Date.now() + LOCK_WAIT_MS;
+  while ((await redis.set(lock, token, 'PX', LOCK_MS, 'NX')) !== 'OK') {
+    if (Date.now() > deadline) throw new Error('offer store lock timeout');
+    await sleep(LOCK_RETRY_MS);
+  }
+  try {
+    return await task();
+  } finally {
+    await redis.eval(RELEASE_LUA, 1, lock, token).catch(() => {});
+  }
+}
+
 function createRedisStore(redis) {
   const serialize = localSerializer();
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  async function withLock(lock, task) {
-    const token = crypto.randomUUID();
-    const deadline = Date.now() + LOCK_WAIT_MS;
-    while ((await redis.set(lock, token, 'PX', LOCK_MS, 'NX')) !== 'OK') {
-      if (Date.now() > deadline) throw new Error('offer store lock timeout');
-      await sleep(LOCK_RETRY_MS);
-    }
-    try {
-      return await task();
-    } finally {
-      await redis.eval(RELEASE_LUA, 1, lock, token).catch(() => {});
-    }
-  }
+  const withLock = (lock, task) => lockOnce(redis, lock, task);
 
   const readJson = async (key) => {
     const raw = await redis.get(key);
@@ -166,7 +210,47 @@ function createRedisStore(redis) {
     async getSample(userId, setId) { return readJson(sampleKey(userId, setId)); },
     async delSample(userId, setId) { await redis.del(sampleKey(userId, setId)); },
     async purgeUser(userId) { return purgeOfferKeys(redis, userId); },
+    async scrubUser(userId) { return scrubOfferKeys(redis, userId, { withLock, serialize }); },
   };
+}
+
+async function scanKeys(redis, pattern) {
+  const found = [];
+  let cursor = '0';
+  do {
+    const [next, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 200);
+    cursor = next;
+    found.push(...keys);
+  } while (cursor !== '0');
+  return found;
+}
+
+/**
+ * BE-567: scrubUser straight on Redis (the withdrawal on a process with no engine passes no lock helpers and takes
+ * the same SET NX PX lock itself). Each set state is rewritten under its lock with the expiry it had; every live
+ * sample key goes.
+ */
+async function scrubOfferKeys(redis, userId, locks = null) {
+  const id = uid(userId);
+  const run = locks || { serialize: (key, task) => task(), withLock: (lock, task) => lockOnce(redis, lock, task) };
+  let touched = 0;
+  const samples = await scanKeys(redis, `offer:hr:${id}:*`);
+  if (samples.length) touched += await redis.del(...samples);
+  const setPrefix = `offer:set:${id}:`;
+  for (const key of await scanKeys(redis, `${setPrefix}*`)) {
+    const setId = key.slice(setPrefix.length);
+    touched += await run.serialize(key, () => run.withLock(lockKey(id, setId), async () => {
+      const raw = await redis.get(key);
+      if (raw === null) return 0;
+      const pttl = await redis.pttl(key);
+      const value = JSON.stringify(scrubbed(JSON.parse(raw)));
+      if (pttl > 0) await redis.set(key, value, 'PX', pttl);
+      else if (pttl === -1) await redis.set(key, value);
+      else return 0; // expired between the read and the TTL read
+      return 1;
+    }));
+  }
+  return touched;
 }
 
 /** Deletes every offer key of one user straight from Redis (account erasure on a process with no engine). */
@@ -186,5 +270,5 @@ async function purgeOfferKeys(redis, userId) {
 }
 
 module.exports = {
-  createMemoryStore, createRedisStore, purgeOfferKeys, setKey, userKey, sampleKey, lockKey, userPatterns, SAMPLE_FIELDS,
+  createMemoryStore, createRedisStore, purgeOfferKeys, scrubOfferKeys, setKey, userKey, sampleKey, lockKey, userPatterns, SAMPLE_FIELDS, HR_DERIVED,
 };
