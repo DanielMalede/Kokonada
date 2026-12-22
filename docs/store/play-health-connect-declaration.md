@@ -19,31 +19,42 @@
 
 ## 0. App summary (for the declaration intro)
 
-Kokonada generates music that continuously adapts to the listener's real-time physiological
-and emotional state ("your body and mind → music"). It reads a small set of Health Connect
-biometric signals to steer the tempo, energy, and mood of the soundtrack it generates. Health
-data is transmitted to Kokonada's own backend (encrypted in transit and at rest) where it is
-reduced to an **abstract physiological intensity band**; raw biometric values are never sent
-to any advertiser, and never sent to the third-party inference provider. <!-- verified: backend/app/services/geminiEngine.js:231-239,296-299 -->
+Kokonada generates music from the mood the listener taps and the context the listener chooses,
+and may offer a change when the listener's heart rate moves. It reads **heart rate and resting
+heart rate only** from Health Connect (DEC-212: no HRV, no sleep, no history permission). A
+set's own targets read no heart rate, baseline, stored profile, night or state estimate
+(`backend/app/services/generation/targetsBuilder.js:20-31`). Heart rate is used for three
+things: (1) **the body word**, one of five closed words (slowed, quiet, steady, brisk, active)
+that the server computes from a fresh reading and the personal resting heart rate and shows on
+the Pulse screen (`backend/app/services/body/bodyState.js`); (2) **heart-rate offers**: a
+sustained rise or fall may *offer* livelier or softer music, and the music changes only when the
+listener taps to accept (`backend/app/services/offers/offerEngine.js` header; the offers exist
+only while the server flag `HR_OFFERS_ENABLED` is on, default off,
+`backend/app/config/features.js:12`), where an accepted offer is kept as a `src:'hr'` change row
+for 30 days and as a shift in the playing set's cache keys until the set ends or the key
+expires; (3) **the stored profile** (a baseline and a state estimate) that the server's
+state and nightly jobs compute. Health data is transmitted to Kokonada's own backend
+(encrypted in transit and at rest); the offer state keeps the body word, never the number
+(`backend/app/services/offers/offerStore.js:33`); raw biometric values are never sent to any
+advertiser, and never sent to the third-party inference provider. <!-- verified: backend/app/services/geminiEngine.js:158-193 (_buildEmotionPrompt), 233-238 (buildEmotionPlaylist); backend/app/services/offers/restingHr.js:15-26 (the resting heart rate's reader) -->
 
 ## 1. Health Connect data types read — and why (one line each)
 
-All are **read-only**, requested in the **foreground only**, and **scope-minimized**: only
-record types with a real reader in the shipped feature are requested (PR #152, T3 — SpO₂,
-respiratory rate, and background access were dropped after confirming zero readers anywhere
-in the app). <!-- verified permission set: mobile/KokonadaHealth/src/health/permissions.ts; mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:6-14 -->
+The manifest declares **exactly two** Health Connect permissions. Both are **read-only**,
+requested in the **foreground only**, and **scope-minimized**: only record types with a real
+reader in the shipped feature are requested. The app asks for heart rate only (DEC-212, R-14 and
+R-15, the owner's ruling of 2026-12-17); it does not request `READ_HEART_RATE_VARIABILITY`,
+`READ_SLEEP` or `READ_HEALTH_DATA_HISTORY`, and `scripts/lab/uploadPermissions.mjs` refuses a
+build that declares any of them (`DEC_212_REMOVED`). <!-- verified permission set: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:4-12 (the two declarations at :11-12); mobile/KokonadaHealth/src/health/permissions.ts:3-14; mobile/KokonadaHealth/scripts/lab/uploadPermissions.mjs (DEC_212_REMOVED); DEC-212 is DECIDED in docs/design-v2/DECISIONS.md -->
 
 | Health Connect permission | Data type | Why the app needs it (user benefit) |
 | :--- | :--- | :--- |
-| `READ_HEART_RATE` | Heart rate | Primary live signal: current physiological intensity drives the tempo/energy of the generated music in real time. |
-| `READ_HEART_RATE_VARIABILITY` | Heart rate variability | Autonomic recovery/stress signal: distinguishes "stressed/energized" from "recovered/calm" so the soundtrack matches state, not just pace. |
-| `READ_SLEEP` | Sleep sessions | Recovery/readiness context: calibrates morning and wind-down music to how the user actually slept. |
-| `READ_RESTING_HEART_RATE` | Resting heart rate | Personal baseline: lets the app read a live heart rate as "elevated *for this user*" instead of against a population average. |
+| `READ_HEART_RATE` | Heart rate | The body word and the heart-rate offers. The server turns a fresh reading, against the personal resting heart rate, into one of five closed words (slowed, quiet, steady, brisk, active) shown on the Pulse screen, and a sustained rise or fall may *offer* the listener livelier or softer music, which changes only if the listener accepts. A Health Connect sample counts as fresh for 120 seconds (`backend/app/services/offers/params.js:13-15`). The 30-day history the app reads on connect is stored on the server for the user's own profile and nightly analysis; a set's targets read none of it (`backend/app/services/generation/targetsBuilder.js:20-31`). <!-- verified the upload and its consent gate: backend/app/routes/integrations.js:88 (medical-profile backfill) --> |
+| `READ_RESTING_HEART_RATE` | Resting heart rate | The personal baseline the body word is measured against (`backend/app/services/offers/restingHr.js:15-26`: Health Connect source only, the last 30 days), so a live heart rate reads as "elevated *for this user*", and the resting tile on the body screen. |
 
-**Common purpose statement (reuse verbatim):** "Kokonada reads this data solely to generate
-and continuously re-tune music that matches your current physiological and emotional state.
-The data is used for no other purpose, is never used for advertising, and is never sold or
-shared with third parties for their own use."
+Heart rate also feeds what the offers leave behind: a `src:'hr'` change row for an offer that was accepted, declined or left unanswered, and for a body-word change (30 days), the body word kept in the offer state while a set plays (`offer:hr:`, at most 120 seconds), and a shift in the playing set's cache keys until the set ends or the key expires. A consent withdrawal does not yet erase every one of these (see `docs/PRIVACY_DECLARATIONS.md`, **PENDING CODE FIX BE-567**).
+
+**Common purpose statement (reuse verbatim; the in-app rationale and the consent screen must change with it, TASKS `MB-467`):** "Kokonada reads your heart rate and resting heart rate solely to show you one word about your body, to offer you a change to the music that happens only if you accept it, and to keep your own baseline. The data is used for no other purpose, is never used for advertising, and is never sold or shared with third parties for their own use."
 
 ## 2. Special permission — `READ_HEALTH_DATA_IN_BACKGROUND` — NOT REQUESTED
 
@@ -51,7 +62,7 @@ Kokonada does **not** request background Health Connect access. Every read happe
 app is in the foreground (the on-demand backfill and the live-poll fallback only run while a
 screen is mounted); the scope was confirmed to have zero readers and was removed rather than
 requested-and-unused (PR #152, T3). No background-read justification or demo video is needed
-for this declaration. <!-- verified: mobile/KokonadaHealth/src/health/permissions.ts (comment: "background-read scope intentionally NOT requested"); mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:6-14 -->
+for this declaration. <!-- verified: mobile/KokonadaHealth/src/health/permissions.ts:11-14 (the background read is not requested); mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:4-12 -->
 
 **Separate live-HR lane (not Health Connect, flag honestly if asked):** the app also reads
 live heart rate over Bluetooth LE from a paired Garmin "Broadcast Heart Rate" device
@@ -62,31 +73,25 @@ device token's resolved user) — H-9 is fully closed, see `docs/PRIVACY_DECLARA
 GDPR Art.9 section. It remains outside the scope of *this* Health Connect declaration (it is
 not a Health Connect permission), but is consent-gated identically.
 
-## 3. Special permission — `READ_HEALTH_DATA_HISTORY` (historic / >30-day reads)
+## 3. Special permission — `READ_HEALTH_DATA_HISTORY` — NOT REQUESTED
 
-**Justification (paste into the form):**
-
-> On first connect (and periodic re-baselining), Kokonada reads up to ~6 months of historical
-> heart rate, HRV, resting heart rate, and sleep to compute a **personal physiological
-> baseline** — the user's typical resting ranges, characteristic HRV, and sleep patterns. This
-> calibration is what lets the app interpret a live reading as elevated, recovered, or resting
-> *relative to that individual*, which materially improves how well the generated music matches
-> their state. Historic access is used for one-time baseline establishment plus occasional
-> re-baselining — not continuous bulk history retrieval. <!-- verified backfill use case: backend/app/routes/integrations.js:88 (medical-profile backfill) -->
+Kokonada does **not** request the historic-read permission (DEC-212, R-14). The history window
+is 30 days (`HISTORY_DAYS`), which Health Connect grants without `READ_HEALTH_DATA_HISTORY`, so no
+historic-access justification is filed. <!-- verified: mobile/KokonadaHealth/src/health/config.ts:19-21; mobile/KokonadaHealth/src/health/permissions.ts:3-15; mobile/KokonadaHealth/scripts/lab/uploadPermissions.mjs (DEC_212_REMOVED) -->
 
 ## 4. Data Safety form answers (Android app)
 
 | Field | Answer |
 | :--- | :--- |
 | Data collected | **Yes.** |
-| Data type (health) | **Health and fitness → Health info** (heart rate, HRV) + **Fitness info** (resting heart rate, sleep). SpO₂ and respiratory rate are **not** collected. |
-| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → push token. |
+| Data type (health) | **Health and fitness → Health info** (heart rate) + **Fitness info** (resting heart rate). SpO₂ and respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). |
+| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation's public key and the phone's model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user), and a push token (the sign-in receives one and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`; whether to keep that answer is the owner's call). |
 | Data shared with third parties | **No.** Derived, non-identifying tokens are processed by Groq as a service provider under a DPA + Zero-Data-Retention; OAuth calls go to the user's chosen providers at their direction — neither is "sharing" per Google's definition. **This answer is conditional on the Groq DPA being executed + ZDR enabled** (business action — confirm before submission). |
-| Is data collection optional? | **Yes** for health/fitness — the app has a "mood only" path that works without any wearable. <!-- NEEDS VERIFICATION: the state estimate (bio:affect:, Retention, the user-scoped cache row) is written for every user who generates a playlist and kept 2 hours, which is not ephemeral processing; if the owner's NF-A decision (DAN015-Q3) classes it as health data, Health info is collected from every such user and "Optional" no longer holds. File no Health and fitness answer before that decision. --> |
+| Is data collection optional? | **Yes** for health/fitness — the app has a "mood only" path that works without any wearable. <!-- NEEDS VERIFICATION: NF-A, owner decision pending (DAN015-Q3 restated): the state estimate (bio:affect:, Retention, the user-scoped cache row) is written only by the consent-gated state recompute job, for an account with a current health-data grant, and kept 2 hours; whether it is health data collected, and so whether "Optional" holds for it, is the owner's decision and is not made here. File no Health and fitness answer before that decision. --> |
 | Encrypted in transit | **Yes** (HTTPS/TLS on every network call). |
 | Encrypted at rest | **Yes** — AES-256-GCM field-level encryption of biometric and OAuth fields (ADR 0005). |
-| Users can request deletion | **Yes** — in-app **Delete account** (`DELETE /api/auth/account`) hard-deletes all user-owned data (incl. `BiometricLog`, `MedicalProfile`, `ConsentRecord`) + user-scoped Redis, plus a documented deletion URL. <!-- verified: backend/app/controllers/authController.js:211-244; backend/app/services/privacy/erasure.js:69-157 --> |
-| Users can access/export their data | **Yes** — authenticated `GET /api/auth/account/export` returns the subject's own records (health decrypted, credentials redacted). <!-- verified: backend/app/services/privacy/userDataExport.js:42-68,87-113; backend/app/routes/auth.js:24 --> |
+| Users can request deletion | **Yes** — in-app **Delete account** (`DELETE /api/auth/account`) hard-deletes all user-owned data (incl. `BiometricLog`, `MedicalProfile`, `ConsentRecord`) + user-scoped Redis (the heart-rate offer keys, best-effort), plus a documented deletion URL. <!-- verified: backend/app/controllers/authController.js:211-244; backend/app/services/privacy/erasure.js:69-172 --> |
+| Users can access/export their data | **Yes** — authenticated `GET /api/auth/account/export` returns the subject's own records (health decrypted, credentials redacted); on a phone the account does not yet know it first needs a step-up code sent by email, and every export sends a mail to the account's address. <!-- verified: backend/app/services/privacy/userDataExport.js:42-68,87-113; backend/app/routes/auth.js:57; backend/app/services/auth/stepUp.js:1-9,38-42; backend/app/controllers/authController.js:258-271 --> |
 | Purposes | App functionality; Personalization. **Not** advertising, **not** tracking. |
 | Third-party SDK collection | None — no ad/analytics SDKs. |
 
