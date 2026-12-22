@@ -129,7 +129,7 @@ describe('MomentTracks (D-04)', () => {
   test('holds track IDs only: a title, an artist or a length is refused, and a stored track has no other field', async () => {
     for (const extra of [{ title: 'T' }, { artist: 'A' }, { durMs: 1000 }]) {
       await expect(MomentTracks.create({ userId: uid(), momentId: uid(), provider: 'spotify', tracks: [{ id: 'a', ...extra }] }))
-        .rejects.toThrow();
+        .rejects.toThrow(/strict ?mode|not in schema/i); // RA-6: refused by the schema, not by anything else
     }
     const t = await MomentTracks.create({ userId: uid(), momentId: uid(), provider: 'spotify', tracks: [{ id: 'a' }, { id: 'b' }] });
     const raw = await MomentTracks.collection.findOne({ _id: t._id });
