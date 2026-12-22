@@ -168,6 +168,9 @@ async function undoEmailChange({ undoToken } = {}) {
   // RA-5: whichever undo link is spent first, the account goes back to the address it had before the EARLIEST change
   // that can still be undone. Each later change was made from an address the earlier one handed over (A->B->C: the
   // undo of B->C goes to B), so spending the later link first would hand the account to the one who holds B.
+  // RA-28 (two links spent at the same moment) is NOT handled here: reading spent rows too (the round-2 attempt) let
+  // a row an earlier, finished undo spent redirect a later undo to an address that undo left behind (RA-38,
+  // SEC-382-15). Only still-open rows count; the race is a TASKS row with the settle-marker design.
   const live = await EmailChange.find({ userId, confirmedAt: { $ne: null }, undoneAt: null, undoUntil: { $gt: now }, _id: { $ne: row._id } });
   const earliest = [row, ...live].sort((x, y) => x.createdAt - y.createdAt)[0];
   const target = earliest.oldEmail;

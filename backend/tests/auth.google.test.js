@@ -20,12 +20,9 @@ const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 
-const mockStore = new Map();
-const mockRedis = {
-  async set(k, v) { mockStore.set(k, v); return 'OK'; },
-  async get(k) { return mockStore.has(k) ? mockStore.get(k) : null; },
-  async publish() { return 0; },
-};
+// RA-33: a client with the string and hash commands the auth services call (tests/helpers/redisHashFake.js).
+const mockRedis = require('./helpers/redisHashFake').createRedisFake();
+const mockStore = mockRedis.store;
 jest.mock('../app/config/redis', () => ({ getRedis: () => mockRedis, connectRedis: async () => {}, createConnection: () => null }));
 jest.mock('../app/config/sentry', () => ({ captureException: jest.fn() }));
 const mockVerifyIdToken = jest.fn();
@@ -122,6 +119,20 @@ describe('H-51 · POST /api/auth/google', () => {
     expect(again.status).toBe(200);
     expect(again.body.user.id).toBe(first.body.user.id);
     expect((await User.findOne({ ssoProvider: 'google' }).lean()).emailVerified).toBe(false);
+    // RA-31: the Identity says what the User says: a provider that did not verify the address does not verify it there.
+    const identity = await Identity.findOne({ provider: 'google', providerUserId: 'g-sub-1' }).lean();
+    expect(identity.emailVerified).toBe(false);
+  });
+
+  it('RA-31: a returning user whose provider now verifies the address is verified on both documents', async () => {
+    googleSays({});
+    await google();
+    await User.updateOne({ ssoProvider: 'google' }, { $set: { emailVerified: false } });
+    await Identity.updateOne({ provider: 'google' }, { $set: { emailVerified: false } });
+    googleSays({});
+    expect((await google()).status).toBe(200);
+    expect((await User.findOne({ ssoProvider: 'google' }).lean()).emailVerified).toBe(true);
+    expect((await Identity.findOne({ provider: 'google' }).lean()).emailVerified).toBe(true);
   });
 
   it('an email with a verified password account: 409 EMAIL_HAS_PASSWORD_ACCOUNT, no second account', async () => {
