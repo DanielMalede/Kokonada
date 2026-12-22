@@ -17,6 +17,7 @@ const PlaylistSession = require('../../models/PlaylistSession');
 const ServeEvent = require('../../models/ServeEvent');
 const MusicProfile = require('../../models/MusicProfile');
 const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
+const MomentTracks = require('../../models/MomentTracks');
 const { purgeUserKeysStrict } = require('../../utils/userRedisPurge');
 const { purgeProviderData, HOLDS_PROVIDER_CONTENT } = require('./providerContentErasure');
 
@@ -80,6 +81,9 @@ async function purgeSpotifyData(userId, { profile = 'whole' } = {}) {
     ['serveEvents', async () => (await ServeEvent.deleteMany({ userId }))?.deletedCount ?? 0],
     ['profiles', async () => (await MusicProfile.deleteOne(profileFilter))?.deletedCount ?? 0],
     ['unclassified', async () => (await UnclassifiedTrack.deleteMany({ userId, 'track.provider': 'spotify' }))?.deletedCount ?? 0],
+    // BE-560: the tracks listed in History ("the Spotify tracks listed in History" of the confirm copy). Only the track
+    // list goes; the Moment and its rows are Kokonada's own record and stay.
+    ['momentTracks', async () => (await MomentTracks.deleteMany({ userId, provider: 'spotify' }))?.deletedCount ?? 0],
     ['redisKeys', () => purgeUserKeysStrict(userId, { scope: 'spotify' })],
   ];
 
@@ -112,6 +116,7 @@ async function _usersOwingErasure(limit) {
     ...await PlaylistSession.distinct('userId', { musicProvider: 'spotify', ...HOLDS_PROVIDER_CONTENT }),
     ...await MusicProfile.distinct('userId', { 'library.provider': 'spotify' }),
     ...await UnclassifiedTrack.distinct('userId', { 'track.provider': 'spotify' }),
+    ...await MomentTracks.distinct('userId', { provider: 'spotify' }),
   ];
   const unlinked = await User.find({
     spotifyToken: null,
