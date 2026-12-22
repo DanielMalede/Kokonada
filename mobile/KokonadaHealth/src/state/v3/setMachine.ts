@@ -60,6 +60,8 @@ export type SetEvent =
   | { type: 'offer_shown'; offerId: string; isLast: boolean }
   | { type: 'offer_answered'; offerId: string; accept: boolean }
   | { type: 'offer_withdrawn'; offerId: string; reason: OfferWithdrawnReason }
+  /** RA-19: the phone's own clearing of an offer the server refused (OFFER_EXPIRED); not one of S-12's reasons. */
+  | { type: 'offer_cleared'; offerId: string }
   | { type: 'consent_withdrawn' }
   | { type: 'ended'; fitAsk: boolean }
   | { type: 'ended_by_server'; reason: SetEndReasonServer }
@@ -173,6 +175,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       }
       return { ...base, trail, blockedDirs: addBlock(s.blockedDirs, o.dir) };
     }
+    case 'offer_cleared':
     case 'offer_withdrawn':
       if (!s.offer || s.offer.offerId !== e.offerId) return s;
       return { ...s, offer: null };

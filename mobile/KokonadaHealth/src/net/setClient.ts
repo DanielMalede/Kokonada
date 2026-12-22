@@ -78,6 +78,7 @@ function parseReady(raw: unknown): SetReadyEvent | null {
 
 export class SetClient {
   private reqSeq = 0;
+  private lastReqId = 0;
   private readonly timeoutMs: number;
 
   constructor(private readonly socket: AckSocket, opts?: { ackTimeoutMs?: number }) {
@@ -87,7 +88,9 @@ export class SetClient {
   /** Unique per user for 15 min across restarts (the server idempotency window): time-based, under 2^53. */
   newReqId(): number {
     this.reqSeq += 1;
-    return Date.now() * 1000 + (this.reqSeq % 1000);
+    // RA-17: never below the last one, so a clock set back cannot repeat a reqId inside the server's window.
+    this.lastReqId = Math.max(Date.now() * 1000 + (this.reqSeq % 1000), this.lastReqId + 1);
+    return this.lastReqId;
   }
 
   /** `reqId` lets the caller bind the build to its state before the server's progress events can arrive. */

@@ -267,3 +267,44 @@ describe('RA-15: a pause the app did not make (a call, headphones out) is report
     expect(env.srv.log.filter((l) => l.event === 'set_playback').map((l) => (l.payload as { state: string }).state)).toEqual(['paused']);
   });
 });
+
+describe('RA-17: a build whose result never arrives does not hold genesis forever', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('after the watchdog the build failed as a timeout, the points kept, and a retry can go', async () => {
+    jest.useFakeTimers();
+    const env = await setup();
+    env.srv.dropResult = true;
+    env.s().tapPlate({ x: 0.35, y: -0.6 });
+    const made = env.s().makeSet();
+    await jest.advanceTimersByTimeAsync(10);
+    await made;
+    expect(env.s().set.phase).toBe('building');
+    await jest.advanceTimersByTimeAsync(120_000);
+    expect(env.s().set.phase).toBe('failed');
+    expect(env.s().set.failure).toBe('timeout');
+    expect(env.s().taps).toHaveLength(1);
+  });
+
+  it('reqIds only go up, even when the clock goes back', () => {
+    const env = { client: new SetClient({ on() {}, off() {}, emit() {}, emitWithAck: async () => ({}) }) };
+    const real = Date.now;
+    try {
+      Date.now = () => 2_000_000;
+      const a = env.client.newReqId();
+      Date.now = () => 1_000_000; // the clock was set back
+      const b = env.client.newReqId();
+      expect(b).toBeGreaterThan(a);
+    } finally {
+      Date.now = real;
+    }
+  });
+});
+
+describe('RA-19: no unchecked casts for an expired offer', () => {
+  it('an offer refused as OFFER_EXPIRED on shown is cleared through its own event', async () => {
+    const src = require('fs').readFileSync(require('path').join(__dirname, '../appStore.ts'), 'utf8') as string;
+    expect(src).not.toMatch(/'expired' as never/);
+    expect(src).not.toMatch(/reason as never/);
+  });
+});

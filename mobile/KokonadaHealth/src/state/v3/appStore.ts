@@ -14,7 +14,7 @@ import type { LearnedApi } from '../../net/learnedApi';
 import type { PulseClient } from './pulseClient';
 import type { PlayerPort, PlayerState } from '../../app/ports/player';
 import { newId } from '../../app/ids';
-import { PAUSE_END_MIN, SET_PLAYING_RETRY_MS } from '../../app/params';
+import { BUILD_WATCHDOG_MS, PAUSE_END_MIN, SET_PLAYING_RETRY_MS } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';
 import { defaultPrefs, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyStatus } from './deviceServices';
@@ -280,6 +280,9 @@ export function createAppStore(svc: AppServices): AppStore {
   /** S-04: a pause longer than PAUSE_END_MIN ends the set (pause_timeout). */
   let pauseTimer: ReturnType<typeof setTimeout> | null = null;
   const clearPause = () => { if (pauseTimer) { clearTimeout(pauseTimer); pauseTimer = null; } };
+  /** RA-17: the build watchdog of the build in progress. */
+  let watchdog: ReturnType<typeof setTimeout> | null = null;
+  const clearWatchdog = () => { if (watchdog) { clearTimeout(watchdog); watchdog = null; } };
   /** The wait for Spotify's answer the person is in; leaving it makes a late answer stale. */
   let spotifyWait = 0;
 
@@ -370,9 +373,17 @@ export function createAppStore(svc: AppServices): AppStore {
       dispatch({ type: 'build_requested', reqId, source });
       if (get().set.reqId !== reqId) return;
       setS({ tracks: [] });
+      // RA-17: the result comes on playlist_ready / playlist_error; a drop mid-build must not hold genesis forever.
+      clearWatchdog();
+      watchdog = setTimeout(() => {
+        watchdog = null;
+        const st = get().set;
+        if (st.phase === 'building' && st.reqId === reqId) buildFailed(reqId, 'timeout');
+      }, BUILD_WATCHDOG_MS);
       const taps = source.kind === 'next' ? s.taps : [];
       const { ack } = await svc.set.start({ reqId, source, planVersion: s.nextPlan?.planVersion ?? 0, taps, contextKey: s.contextKey, lang: s.lang });
       if (ack.ok) return;
+      if (get().set.reqId === reqId) clearWatchdog();
       buildFailed(reqId, failureOf(ack.code));
       // The draft moved under us: re-read it, so the next try sends the current version (S-01).
       if (ack.code === 'PLAN_VERSION_CONFLICT') await reloadPlan();
@@ -480,8 +491,9 @@ export function createAppStore(svc: AppServices): AppStore {
     const unPlayer = svc.player.subscribe(onPlayer);
     const unSet = svc.set.subscribe({
       building: (e) => dispatch({ type: 'build_progress', reqId: e.reqId, code: e.code ?? '' }),
-      error: (e) => buildFailed(e.reqId, failureOf(e.reason)),
+      error: (e) => { if (e.reqId === get().set.reqId) clearWatchdog(); buildFailed(e.reqId, failureOf(e.reason)); },
       ready: (e) => {
+        if (e.reqId === get().set.reqId) clearWatchdog();
         dispatch({ type: 'ready', reqId: e.reqId, setId: e.setId, plan: e.plan });
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
@@ -793,6 +805,7 @@ export function createAppStore(svc: AppServices): AppStore {
         unPlayer();
         unSet();
         clearPause();
+        clearWatchdog();
         try { svc.player.dispose?.(); } catch { /* already released */ }
         try { svc.close?.(); } catch { /* already closed */ }
       },
@@ -894,7 +907,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!o || o.shown || !s.set.setId) return;
         const ack = await svc.offers.shown(s.set.setId, o.offerId);
         if (ack.ok) dispatch({ type: 'offer_shown', offerId: o.offerId, isLast: ack.isLast });
-        else if (ack.code === 'OFFER_EXPIRED') dispatch({ type: 'offer_withdrawn', offerId: o.offerId, reason: 'expired' as never });
+        else if (ack.code === 'OFFER_EXPIRED') dispatch({ type: 'offer_cleared', offerId: o.offerId }); // RA-19
       },
 
       async answerOffer(accept) {
@@ -902,7 +915,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const o = s.set.offer;
         if (!o || !s.set.setId) return;
         const ack = await svc.offers.answer(s.set.setId, o.offerId, accept);
-        if (!ack.ok) { dispatch({ type: 'offer_withdrawn', offerId: o.offerId, reason: 'expired' as never }); return; }
+        if (!ack.ok) { dispatch({ type: 'offer_cleared', offerId: o.offerId }); return; }
         dispatch({ type: 'offer_answered', offerId: o.offerId, accept: ack.accept });
         const start = o.dir === 'slower_rise';
         if (ack.accept) toast(start ? 'offer.toast.startOk' : 'offer.toast.ok');

@@ -40,6 +40,8 @@ export class FakeServer {
   failPulse = false;
   /** H-07 (the end-of-set answers) and H-11 (the learned reset) refuse with a 500. */
   failAnswers = false;
+  /** The build's result never reaches the phone (the socket dropped mid-build after the ack). */
+  dropResult = false;
   failLearnedReset = false;
   opts: FakeOptions;
   log: Array<{ event: string; payload: any }> = [];
@@ -119,6 +121,7 @@ export class FakeServer {
     this.sets.set(setId, { status: 'pending', from: p.from.kind, plan, reqId: p.reqId, momentId: null, cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, taps });
     // Progress and the result arrive on the v2 events, keyed by reqId.
     queueMicrotask(() => {
+      if (this.dropResult) return;
       this.push('playlist_building', { reqId: p.reqId, code: 'ASSEMBLING' });
       if (this.opts.failBuild) {
         this.sets.delete(setId);

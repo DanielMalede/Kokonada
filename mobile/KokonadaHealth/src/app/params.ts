@@ -10,6 +10,8 @@ export const REDUCED_MOTION_CROSSFADE_MS = 200;
 export const PAUSE_END_MIN = 15;
 /** RA-2: the waits before set_playing is sent again (same setId, S-03 is idempotent by setId); then the set failed. */
 export const SET_PLAYING_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
+/** RA-17: a build with no playlist_ready or playlist_error by then has failed as a timeout (the points are kept). */
+export const BUILD_WATCHDOG_MS = 90_000;
 /** Socket ack deadline for the v3 set events (client side). */
 export const ACK_TIMEOUT_MS = 10_000;
 /** A-03: every hit box is at least this many dp. */
