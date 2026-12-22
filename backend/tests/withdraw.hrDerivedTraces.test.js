@@ -57,6 +57,21 @@ jest.mock('../app/repositories/momentRepo', () => {
   };
   return repo;
 }, { virtual: true });
+// Track 3's learningRepo with the owner-approved plan's `deleteHr(userId)` (ids only, kind 'hr' rows): a stateful
+// stand-in over a raw `learningrows` collection (virtual: the repo is not on this branch).
+jest.mock('../app/repositories/learningRepo', () => {
+  const { ObjectId } = require('mongodb');
+  const repo = {
+    failHr: false,
+    async deleteHr(userId) {
+      if (repo.failHr) throw new Error('mongo down');
+      if (typeof userId !== 'string' || !/^[0-9a-f]{24}$/i.test(userId)) return { deleted: 0 };
+      const r = await mockCol('learningrows').deleteMany({ userId: new ObjectId(userId), kind: 'hr' });
+      return { deleted: r.deletedCount };
+    },
+  };
+  return repo;
+}, { virtual: true });
 jest.mock('../app/config/redis', () => ({ getRedis: () => null, createConnection: () => { throw new Error('no redis'); } }));
 
 const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -66,6 +81,7 @@ const { recordConsent, withdrawConsent, HEALTH_CONSENT_PURPOSE } = require('../a
 const setPort = require('../app/services/offers/setPort');
 const consentChannel = require('../app/services/offers/consentChannel');
 const momentRepo = require('../app/repositories/momentRepo');
+const learningRepo = require('../app/repositories/learningRepo');
 
 jest.setTimeout(120000);
 
@@ -109,6 +125,8 @@ beforeEach(async () => {
   momentRepo.failMirror = false;
   momentRepo.calls.mirrorOffers = 0;
   momentRepo.calls.maxListLimit = 0;
+  learningRepo.failHr = false;
+  await mockCol('learningrows').deleteMany({});
   await mockCol('moments').deleteMany({});
   await mockCol('momentrows').deleteMany({});
 });
@@ -232,6 +250,20 @@ test('a tie run that fits under the ceiling is still read whole', async () => {
   expect(momentRepo.calls.maxListLimit).toBe(1600);
 });
 
+// Owner-approved heart-rate learning plan (T5): the learning ledger stays except kind 'hr', which the withdrawal
+// erases through track 3's learningRepo.deleteHr (token 'hr-learning'). Another user's rows and every other kind stay.
+test('the user\'s kind-hr learning rows go; their other kinds and another user\'s rows stay', async () => {
+  const u = new mongoose.Types.ObjectId();
+  const other = new mongoose.Types.ObjectId();
+  const row = (userId, kind) => ({ _id: new mongoose.Types.ObjectId(), userId, kind, facetKey: `tag-${kind}`, d: 0.1 });
+  const keep = [row(u, 'plan'), row(u, 'steer'), row(u, 'answer'), row(other, 'hr')];
+  await mockCol('learningrows').insertMany([...keep, row(u, 'hr'), row(u, 'hr')]);
+  const grantId = await grant(u);
+  const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
+  expect(out.erasureFailures).toEqual([]);
+  expect(await mockCol('learningrows').find({}).sort({ _id: 1 }).toArray()).toEqual(keep.sort((a, b) => String(a._id).localeCompare(String(b._id))));
+});
+
 describe('a failed step is recorded under its own token, and a repeat withdrawal retries it', () => {
   async function withdrawFailing(arrange, restore) {
     const u = new mongoose.Types.ObjectId();
@@ -262,6 +294,14 @@ describe('a failed step is recorded under its own token, and a repeat withdrawal
     expect([r.row.erasure.state, r.row.erasure.failed]).toEqual(['pending', ['moment-offers']]);
     expect(r.retried.erasure.state).toBe('done');
     for (const d of await mockCol('moments').find({ userId: r.u }).toArray()) expect(d.offers).toEqual(ZERO);
+  });
+
+  test('hr-learning', async () => {
+    const r = await withdrawFailing(() => { learningRepo.failHr = true; }, () => { learningRepo.failHr = false; });
+    expect(r.out.erasureFailures).toEqual(['hr-learning']);
+    expect([r.row.erasure.state, r.row.erasure.failed]).toEqual(['pending', ['hr-learning']]);
+    expect(r.retry.erasureFailures).toEqual([]);
+    expect(r.retried.erasure.state).toBe('done');
   });
 
   test('offer-state', async () => {

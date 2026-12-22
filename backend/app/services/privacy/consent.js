@@ -18,6 +18,7 @@ const offerChannel = require('../offers/consentChannel');
 const { publishConsentWithdrawn } = offerChannel;
 const { captureException } = require('../../config/sentry');
 const { userLogId: withdrawalLogId } = require('./logId');
+const { eraseHrLearning } = require('./hrLearningPort');
 const { WEARABLE_PROVIDERS, eraseWearableProvider } = require('./wearableErasure');
 const { purgeLearnedPersonalization } = require('./learningErasure');
 const { purgeUserJobs } = require('../../queues/userJobPurge');
@@ -243,7 +244,8 @@ async function eraseOnWithdrawal(userId, purpose, { hadGrantOnFile, grantId, rec
 
   // ADR-0021 / ADR-0020 (track 4): every instance drops this user's live offer state and held vitals and tells
   // the user's sockets (kokonada:consent, S-16), then the `src:'hr'` MomentRows go in EVERY moment, through
-  // track 3's momentRepo. Steer rows and the learning ledger stay (DEC-213, R-18). Their own failure tokens;
+  // track 3's momentRepo. Steer rows and the learning ledger stay (DEC-213, R-18), except the ledger's kind 'hr'
+  // rows (the owner-approved heart-rate learning plan, 'hr-learning' below). Their own failure tokens;
   // their record is the withdrawal row's `erasure` field below, so the line after this stays as pinned.
   if (purpose === HEALTH_CONSENT_PURPOSE) {
     try {
@@ -266,6 +268,7 @@ async function eraseOnWithdrawal(userId, purpose, { hadGrantOnFile, grantId, rec
       ['moment-offers', () => momentPort.eraseOffers({ userId, before: null })],
       ['bio-affect', () => eraseAffect(userId)],
       ['hr-pools', () => eraseHrPools(userId)],
+      ['hr-learning', () => eraseHrLearning({ userId })],
     ]) {
       try {
         await run();
