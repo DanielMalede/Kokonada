@@ -200,7 +200,9 @@ describe('W4-013 · the stored shape is CLOSED and self-expiring', () => {
     const ttl = idx.find((i) => i.expireAfterSeconds != null);
     expect(ttl).toBeTruthy();
     expect(ttl.key).toEqual({ updatedAt: 1 });
-    expect(ttl.expireAfterSeconds).toBe(RETENTION_DAYS * 24 * 3600);
+    // Owner ruling 2026-12-22 (round 2): 90 days of inactivity, the learning window (was 365).
+    expect(RETENTION_DAYS).toBe(90);
+    expect(ttl.expireAfterSeconds).toBe(90 * 24 * 3600);
     const unique = idx.find((i) => i.unique);
     expect(unique.key).toEqual({ userId: 1 });
   });

@@ -141,7 +141,8 @@ describe('W4-011 · RewardEvent (ADR-0012 Track A — context buckets, all users
     const ttl = RewardEvent.schema.indexes().find(([, o]) => o && o.expireAfterSeconds != null);
     expect(ttl).toBeTruthy();
     expect(ttl[0]).toEqual({ updatedAt: 1 });
-    expect(ttl[1].expireAfterSeconds).toBe(365 * 24 * 3600);
+    // Owner ruling 2026-12-22 (round 2): 90 days of inactivity, the learning window (was 365).
+    expect(ttl[1].expireAfterSeconds).toBe(90 * 24 * 3600);
   });
 });
 
