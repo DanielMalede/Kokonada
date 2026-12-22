@@ -123,7 +123,9 @@ async function saveTracks({ userId, momentId, provider, tracks }) {
   await assertNotErasing(userId);
   if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return null;
   // IDs only (owner ruling 2026-12-22, round 2): the title, artist and length the set engine holds are dropped here.
-  const clean = tracks.slice(0, 50).map((t) => ({ id: String(t?.id ?? '') })).filter((t) => t.id);
+  // RA-8: only a non-empty string is an id; anything else (an object would read "[object Object]") is left out.
+  const clean = tracks.slice(0, 50).filter((t) => t && typeof t.id === 'string' && t.id).map((t) => ({ id: t.id }));
+  if (clean.length === 0) return null;
   try {
     const doc = await MomentTracks.create({ userId, momentId, provider, tracks: clean });
     await recheckAfterWrite(userId, () => MomentTracks.deleteOne({ _id: doc._id, userId }));
