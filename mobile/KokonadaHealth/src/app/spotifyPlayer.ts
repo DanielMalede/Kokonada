@@ -27,7 +27,11 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
     subs.forEach((cb) => cb(s, cause));
   };
 
+  /** RA-7: SpotifyRemote is one module for the whole app; an adapter left behind by a rebuilt store must not act. */
+  let disposed = false;
+
   const start = async (i: number): Promise<boolean> => {
+    if (disposed) return false;
     index = i;
     if (i >= uris.length) {
       expected = null;
@@ -46,7 +50,8 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
     }
   };
 
-  remote.onPlayerStateChanged((st) => {
+  const unsubscribe = remote.onPlayerStateChanged((st) => {
+    if (disposed) return;
     if (typeof st.positionMs === 'number' && typeof st.durationMs === 'number') msToTrackEnd = Math.max(0, st.durationMs - st.positionMs);
     if (index < 0 || index >= uris.length) return;
     if (expected && st.trackUri && st.trackUri !== expected && !uris.includes(st.trackUri)) {
@@ -64,6 +69,7 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
 
   return {
     async play(list) {
+      if (disposed) return false;
       uris = list.slice();
       const ok = await start(0);
       if (!ok) { uris = []; index = -1; return false; }
@@ -91,6 +97,13 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
     subscribe(cb) {
       subs.add(cb);
       return () => { subs.delete(cb); };
+    },
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      unsubscribe();
+      subs.clear();
+      uris = []; index = -1; expected = null; playing = false;
     },
   };
 }

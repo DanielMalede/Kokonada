@@ -173,6 +173,8 @@ type CoreState = {
   editPlan(fn: (p: NextPlan) => NextPlan): Promise<EditResult>;
   steer(dir: -1 | 1): Promise<void>;
   pause(): Promise<void>;
+  /** RA-7: lets go of every subscription, the pause timer, the player adapter and the session's socket. */
+  dispose(): void;
   resume(): Promise<void>;
   next(): Promise<void>;
   previous(): Promise<void>;
@@ -378,9 +380,34 @@ export function createAppStore(svc: AppServices): AppStore {
       }));
     };
 
+    /** RA-15: the store's own pause or resume is in progress (so a change it causes is not taken for an outside one). */
+    let ownControl = false;
+    let extPaused = false;
+    const startPauseTimer = (id: string) => {
+      clearPause();
+      pauseTimer = setTimeout(() => {
+        pauseTimer = null;
+        if (get().set.setId === id && get().set.phase === 'playing') void get().endSet('pause_timeout');
+      }, PAUSE_END_MIN * 60_000);
+    };
+
     const onPlayer = (p: PlayerState, cause: 'natural' | 'skip' | 'previous' | null) => {
+      const before = get().player;
       setS({ player: p });
       const st = get().set;
+      // RA-15: Spotify paused or resumed on its own (a call, headphones out, another app): S-04 ext_paused and the
+      // P-11 timer, as for the person's own pause.
+      if (st.phase === 'playing' && st.setId && cause === null && !ownControl && p.index === before.index) {
+        if (before.playing && !p.playing) {
+          extPaused = true;
+          svc.set.playback(st.setId, 'ext_paused', now().toISOString());
+          startPauseTimer(st.setId);
+        } else if (!before.playing && p.playing && extPaused) {
+          extPaused = false;
+          clearPause();
+          svc.set.playback(st.setId, 'playing', now().toISOString());
+        }
+      }
       if (st.phase === 'ready' && st.setId && p.playing && p.index === 0 && playingSentFor !== st.setId) {
         playingSentFor = st.setId;
         void sendPlaying(st.setId);
@@ -392,8 +419,8 @@ export function createAppStore(svc: AppServices): AppStore {
       void svc.set.boundary(st.setId, p.index, cause);
     };
 
-    svc.player.subscribe(onPlayer);
-    svc.set.subscribe({
+    const unPlayer = svc.player.subscribe(onPlayer);
+    const unSet = svc.set.subscribe({
       building: (e) => dispatch({ type: 'build_progress', reqId: e.reqId, code: e.code ?? '' }),
       error: (e) => buildFailed(e.reqId, failureOf(e.reason)),
       ready: (e) => {
@@ -682,19 +709,28 @@ export function createAppStore(svc: AppServices): AppStore {
       async pause() {
         const id = get().set.setId;
         // Spotify did not answer (App Remote lost its link): nothing changed, so nothing is reported as paused.
-        if (!(await playerDid(() => svc.player.pause()))) return;
+        ownControl = true;
+        const done = await playerDid(() => svc.player.pause()).finally(() => { ownControl = false; });
+        if (!done) return;
         if (!id || get().set.phase !== 'playing') return;
+        extPaused = false;
         svc.set.playback(id, 'paused', now().toISOString());
+        startPauseTimer(id);
+      },
+      dispose() {
+        unPlayer();
+        unSet();
         clearPause();
-        pauseTimer = setTimeout(() => {
-          pauseTimer = null;
-          if (get().set.setId === id && get().set.phase === 'playing') void get().endSet('pause_timeout');
-        }, PAUSE_END_MIN * 60_000);
+        try { svc.player.dispose?.(); } catch { /* already released */ }
+        try { svc.close?.(); } catch { /* already closed */ }
       },
       async resume() {
         const id = get().set.setId;
         clearPause();
-        if (!(await playerDid(() => svc.player.resume()))) return;
+        ownControl = true;
+        const done = await playerDid(() => svc.player.resume()).finally(() => { ownControl = false; });
+        if (!done) return;
+        extPaused = false;
         if (id && get().set.phase === 'playing') svc.set.playback(id, 'playing', now().toISOString());
       },
       async next() {

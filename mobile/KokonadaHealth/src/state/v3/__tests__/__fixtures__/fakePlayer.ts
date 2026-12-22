@@ -33,6 +33,9 @@ export class FakePlayer implements PlayerPort {
   /** The current track ends on its own. */
   finishTrack() { this.index += 1; this.emit('natural'); }
 
+  /** How many listeners are subscribed (RA-7: a disposed store leaves none). */
+  listeners() { return this.subs.size; }
+
   subscribe(cb: (s: PlayerState, cause: BoundaryCauseOrNull) => void) {
     this.subs.add(cb);
     return () => { this.subs.delete(cb); };

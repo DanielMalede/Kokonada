@@ -224,3 +224,46 @@ describe('RA-12: a start offer that arrives before the set_playing ack is kept',
     expect(env.s().set.offer?.dir).toBe('slower_rise');
   });
 });
+
+describe('RA-7: the store lets go of everything when it is disposed', () => {
+  it('no socket listener, no player listener, the session closed, the pause timer cleared', async () => {
+    let closed = 0;
+    const env = await setup({}, { close: () => { closed += 1; } });
+    await env.build();
+    const events = ['playlist_ready', 'playlist_error', 'playlist_building', 'set_ended', 'offer_candidate', 'consent_withdrawn', 'auth_revoked', 'body_state'];
+    expect(events.every((e) => env.srv.listenerCount(e) === 1)).toBe(true);
+    env.s().dispose();
+    expect(events.map((e) => env.srv.listenerCount(e))).toEqual(events.map(() => 0));
+    expect(closed).toBe(1);
+    const before = env.s().player;
+    await env.player.next();
+    expect(env.s().player).toBe(before); // the player no longer reaches this store
+  });
+});
+
+describe('RA-15: a pause the app did not make (a call, headphones out) is reported and timed', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('playing -> paused from outside: set_playback ext_paused, then pause_timeout after PAUSE_END_MIN; resumed: playing', async () => {
+    const env = await setup();
+    await env.build();
+    jest.useFakeTimers();
+    await env.player.pause(); // Spotify paused on its own (not the store's pause())
+    await jest.advanceTimersByTimeAsync(0);
+    const states = () => env.srv.log.filter((l) => l.event === 'set_playback').map((l) => (l.payload as { state: string }).state);
+    expect(states()).toEqual(['ext_paused']);
+    await env.player.resume();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(states()).toEqual(['ext_paused', 'playing']);
+    await env.player.pause();
+    await jest.advanceTimersByTimeAsync(16 * 60_000);
+    expect(env.srv.log.filter((l) => l.event === 'set_end').map((l) => (l.payload as { reason: string }).reason)).toEqual(['pause_timeout']);
+  });
+
+  it('the store\'s own pause is "paused", never "ext_paused"', async () => {
+    const env = await setup();
+    await env.build();
+    await env.s().pause();
+    expect(env.srv.log.filter((l) => l.event === 'set_playback').map((l) => (l.payload as { state: string }).state)).toEqual(['paused']);
+  });
+});

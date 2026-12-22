@@ -69,4 +69,31 @@ describe('PebbleApp', () => {
     await act(async () => { r.unmount(); });
     expect(closed).toEqual(['1:u', '2:u']);
   });
+
+  it('RA-7: a rebuild or an unmount disposes the old store: no socket or player listener of it is left', async () => {
+    const srv = new FakeServer();
+    let key: string | null = '1:u';
+    const listeners = new Set<() => void>();
+    const source = { key: () => key, subscribe: (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; } };
+    const move = async (k: string | null) => { key = k; await act(async () => { for (const l of [...listeners]) l(); }); };
+    const players: FakePlayer[] = [];
+    const makeServices = () => {
+      if (key === null) return null;
+      const player = new FakePlayer();
+      players.push(player);
+      return {
+        set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
+        moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'd'),
+        player,
+      };
+    };
+    const r = await render(<PebbleApp makeServices={makeServices} fallback={<Text>v2</Text>} signedIn={source} />);
+    expect(srv.listenerCount('playlist_ready')).toBe(1);
+    await move('2:u');
+    expect(srv.listenerCount('playlist_ready')).toBe(1); // the new store's only
+    expect(players[0].listeners()).toBe(0);
+    await act(async () => { r.unmount(); });
+    expect(srv.listenerCount('playlist_ready')).toBe(0);
+    expect(players[1].listeners()).toBe(0);
+  });
 });
