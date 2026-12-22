@@ -703,3 +703,51 @@ describe('NEW-2 · a short Retry-After never shortens a longer pause', () => {
     expect(spotify.artistGenresAvailable()).toBe(false);
   });
 });
+
+describe('NEW-4 · searchTrackUri re-checks the pause between its query forms', () => {
+  it('a 200 with no hit on one call that overlaps a 429 on another sends no further form after the pause', async () => {
+    let releaseA;
+    const gateA = new Promise((resolve) => { releaseA = resolve; });
+    const queries = [];
+    axios.get.mockImplementation(async (url, cfg) => {
+      queries.push(cfg.params.q);
+      if (cfg.params.q.includes('Bee')) throw rateLimited(120);
+      await gateA; // call A's first form is in flight while B's 429 lands
+      return { data: { tracks: { items: [] } } }; // 200, no hit: A would go on to its next form
+    });
+    const a = spotify.searchTrackUri(SECRET_TOKEN, { title: 'Ay', artist: 'Ar' });
+    const b = spotify.searchTrackUri(SECRET_TOKEN, { title: 'Bee', artist: 'Br' });
+    expect(await b).toBeNull();
+    expect(spotify.searchPaused()).toBe(true);
+    releaseA();
+    expect(await a).toBeNull();
+    expect(queries).toHaveLength(2); // A's first form and B's first form, nothing after the pause
+  });
+});
+
+describe('NEW-5 · the /artists 403 cache never shortens a longer pause', () => {
+  it('a 403 that lands after a 24 h rate-limit pause was set keeps the 24 h pause', async () => {
+    const now = 1_800_000_000_000;
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    axios.get.mockImplementation(async () => { await gate; throw httpError(403, 'Forbidden'); });
+    const pending = spotify.getArtistsGenres(SECRET_TOKEN, ['a1']); // the gate was open when it started
+    spotify.markDiscoveryUnavailable(86_400_000); // a 429 elsewhere pauses discovery for a day meanwhile
+    release();
+    expect(await pending).toEqual({});
+    spy.mockReturnValue(now + 2 * 3_600_000);
+    expect(spotify.artistGenresAvailable()).toBe(false);
+  });
+
+  it('a 403 with no longer pause still caches for one hour', async () => {
+    const now = 1_800_000_000_000;
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(now);
+    axios.get.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+    await spotify.getArtistsGenres(SECRET_TOKEN, ['a1']);
+    spy.mockReturnValue(now + 3_599_000);
+    expect(spotify.artistGenresAvailable()).toBe(false);
+    spy.mockReturnValue(now + 3_601_000);
+    expect(spotify.artistGenresAvailable()).toBe(true);
+  });
+});

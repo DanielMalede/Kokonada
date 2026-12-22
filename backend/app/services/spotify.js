@@ -442,7 +442,7 @@ async function getArtistsGenres(accessToken, ids) {
     }
   } catch (err) {
     if (err.response?.status === 403) {
-      _artistGenres403Until = Date.now() + 3_600_000; // cache unavailability for 1h
+      markDiscoveryUnavailable(3_600_000); // cache unavailability for 1h, never shortening a longer pause
       return {};
     }
     throw err;
@@ -457,7 +457,7 @@ function authHeader(accessToken) {
 }
 
 // BE-590: a best-effort read that swallows a failure must not swallow it silently — a silent 400
-// emptied every discovery set. A 4xx other than 429 (withRetry owns 429) is logged once per
+// emptied every discovery set. A 4xx other than 429 (a 429 ends the discovery pass through abortOnRateLimit) is logged once per
 // status and endpoint template for the life of the process: the status and the template only,
 // never the query, an id, Spotify's message or the token.
 const _loggedRejections = new Set();
@@ -702,7 +702,6 @@ async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = 
 async function searchTrackUri(accessToken, { title, artist } = {}) {
   const t = (title || '').trim();
   if (!t) return null;
-  if (searchPaused()) return null; // a 429 holds every search until its Retry-After has passed
   const a = (artist || '').trim();
   // Most precise query first (field-scoped), then progressively looser free-text so a
   // slightly-off YouTube title/channel still resolves.
@@ -710,6 +709,9 @@ async function searchTrackUri(accessToken, { title, artist } = {}) {
     ? [`track:"${t}" artist:"${a}"`, `${t} ${a}`, t]
     : [`track:"${t}"`, t];
   for (const q of queries) {
+    // A 429 holds every search until its Retry-After has passed. Checked before each form, not only
+    // at entry: another call's 429 can land while this one's earlier form was in flight.
+    if (searchPaused()) return null;
     try {
       const { data } = await axios.get(`${BASE_API}/search`, {
         headers: authHeader(accessToken),
