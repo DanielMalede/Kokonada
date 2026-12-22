@@ -188,6 +188,8 @@ type CoreState = {
   toggleReason(r: Reason): void;
   saveReasons(): Promise<void>;
   skipReasons(): Promise<void>;
+  /** Sends the end-of-set answers again after H-07 refused them (the card's "לנסות שוב"). */
+  retryAnswers(): Promise<void>;
   startAfter(): void;
   saveAfter(): Promise<void>;
   again(): Promise<void>;
@@ -402,13 +404,17 @@ export function createAppStore(svc: AppServices): AppStore {
     const putAnswers = async (): Promise<boolean> => {
       const s = get();
       const e = s.set.end;
-      if (!e || !s.set.momentId || !e.fit) return false;
+      if (!e) return false;
+      if (!s.set.momentId || !e.fit) { dispatch({ type: 'answers_result', ok: false }); return false; }
       const body: PutAnswersBody = {
         fit: e.fit, reasons: e.reasons, howNow: e.afterTaps?.length ? e.afterTaps[e.afterTaps.length - 1] : null,
         mode: e.volunteered ? 'volunteered' : 'asked',
       };
-      const r = await svc.moments.putAnswers(s.set.momentId, body);
-      return r.ok;
+      // The card's claim follows this outcome (item 4): pending while the request is out, ok only when the server kept it.
+      dispatch({ type: 'answers_sending' });
+      const ok = await svc.moments.putAnswers(s.set.momentId, body).then((r) => r.ok, () => false);
+      if (get().set.momentId === s.set.momentId) dispatch({ type: 'answers_result', ok });
+      return ok;
     };
 
     /** RA-12: an offer for the ready set that came before the set_playing ack (the server sends it while playing). */
@@ -871,6 +877,13 @@ export function createAppStore(svc: AppServices): AppStore {
       async skipReasons() {
         dispatch({ type: 'reasons_skip' });
         if (!(await putAnswers())) toast('end.notSaved');
+      },
+
+      async retryAnswers() {
+        const e = get().set.end;
+        if (!e || e.saved !== 'failed') return;
+        if (!(await putAnswers())) { toast('end.notSaved'); return; }
+        toast(e.noLearn ? 'end.savedMoment' : 'end.savedLearn');
       },
 
       startAfter() {

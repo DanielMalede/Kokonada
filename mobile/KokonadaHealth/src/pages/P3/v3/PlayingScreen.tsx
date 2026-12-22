@@ -71,7 +71,7 @@ function EndCard() {
         </View>
       </>
     );
-  } else if (end.fit) head = <Txt v="voiceS">{tr('end.thanks')}</Txt>;
+  } else if (end.fit) head = <Txt v="voiceS">{tr(end.saved === 'ok' ? 'end.thanks' : 'end.plain')}</Txt>;
   else {
     head = (
       <>
@@ -92,7 +92,14 @@ function EndCard() {
   return (
     <View testID="end-card" accessibilityLiveRegion="polite" style={{ gap: space.s12 }}>
       {head}
-      {end.afterTaps ? <Txt v="label" tone={2}>{tr('end.afterSaved')}</Txt> : (
+      {/* Item 4: "saved" is said only once the server kept the answers; a refusal says so and offers the same answers again. */}
+      {end.saved === 'failed' ? (
+        <View testID="end-not-saved" style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.s8 }}>
+          <Txt v="label" tone={2}>{tr('end.notSaved')}</Txt>
+          {end.fit ? <QuietButton label={tr('common.tryAgain')} onPress={() => { void a.retryAnswers(); }} /> : null}
+        </View>
+      ) : null}
+      {end.afterTaps ? (end.saved === 'ok' ? <Txt v="label" tone={2}>{tr('end.afterSaved')}</Txt> : null) : (
         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
           <GlassButton label={tr('end.after')} onPress={() => a.startAfter()} />
           <Txt v="caption" tone={3}>{tr('end.afterHint')}</Txt>
