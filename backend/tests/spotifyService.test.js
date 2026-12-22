@@ -84,7 +84,10 @@ describe('withFreshToken', () => {
       op: 'POST /users/{id}/playlists',
       spotifyError: body,
     });
-    await expect(spotify.withFreshToken(user, fn)).rejects.toThrow(/You cannot create a playlist for another user/);
+    // R3 F-2: the message reaches the client, so Spotify's own text stays on `spotifyError` only.
+    const typed = await spotify.withFreshToken(user, fn).catch((e) => e);
+    expect(typed.message).not.toMatch(/You cannot create a playlist for another user/);
+    expect(typed.spotifyError).toEqual(body);
   });
 
   it('rethrows non-401/403 errors unchanged', async () => {
@@ -516,11 +519,13 @@ describe('getArtistsGenres', () => {
 // ── Saved tracks (Bug 7 — Like / Liked Songs) ──────────────────────────────────
 
 describe('saveTracks / removeSavedTracks / areTracksSaved', () => {
+  // a Spotify track id is exactly 22 base-62 characters
+  const T = (label) => String(label).padStart(22, 'x');
   beforeEach(() => jest.clearAllMocks());
 
   it('saveTracks PUTs track URIs to /me/library as a query, batched in groups of 40 (BE-593)', async () => {
     axios.put.mockResolvedValue({ data: '' });
-    const ids = Array.from({ length: 120 }, (_, i) => `id${i}`);
+    const ids = Array.from({ length: 120 }, (_, i) => T(`id${i}`));
     await spotify.saveTracks('tok', ids);
     expect(axios.put).toHaveBeenCalledTimes(3); // 40 + 40 + 40
     expect(axios.put.mock.calls[0][0]).toContain('/me/library');
@@ -534,7 +539,7 @@ describe('saveTracks / removeSavedTracks / areTracksSaved', () => {
 
   it('removeSavedTracks DELETEs URIs from /me/library (in the query, no body), batched by 40', async () => {
     axios.delete.mockResolvedValue({ data: '' });
-    const ids = Array.from({ length: 60 }, (_, i) => `id${i}`);
+    const ids = Array.from({ length: 60 }, (_, i) => T(`id${i}`));
     await spotify.removeSavedTracks('tok', ids);
     expect(axios.delete).toHaveBeenCalledTimes(2);
     expect(axios.delete.mock.calls[0][0]).toContain('/me/library');
@@ -544,10 +549,10 @@ describe('saveTracks / removeSavedTracks / areTracksSaved', () => {
 
   it('areTracksSaved GETs /me/library/contains with URIs and returns an id→bool map', async () => {
     axios.get.mockResolvedValue({ data: [true, false] });
-    const out = await spotify.areTracksSaved('tok', ['a', 'b']);
+    const out = await spotify.areTracksSaved('tok', [T('a'), T('b')]);
     expect(axios.get.mock.calls[0][0]).toContain('/me/library/contains');
-    expect(axios.get.mock.calls[0][1].params.uris).toBe('spotify:track:a,spotify:track:b');
-    expect(out).toEqual({ a: true, b: false });
+    expect(axios.get.mock.calls[0][1].params.uris).toBe(`spotify:track:${T('a')},spotify:track:${T('b')}`);
+    expect(out).toEqual({ [T('a')]: true, [T('b')]: false });
   });
 
   it('areTracksSaved returns {} for empty ids without calling the API', async () => {

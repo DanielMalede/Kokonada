@@ -302,7 +302,7 @@ async function withFreshToken(user, fn, { requiredScope } = {}) {
     if (status === 403) {
       // Preserve Spotify's OWN reason — a generic "permission missing" made a real 403 (e.g.
       // "You cannot create a playlist for another user", "Insufficient client scope", a
-      // dev-mode restriction) undiagnosable. Surface it in the message + attach the raw body.
+      // dev-mode restriction) undiagnosable. Attach the raw body to the error (`spotifyError`) for server-side use; the message stays a fixed text, because the error handler sends a 4xx message to the client.
       const detail =
         err.response?.data?.error?.message ||
         (typeof err.response?.data?.error === 'string' ? err.response.data.error : '') ||
@@ -310,12 +310,14 @@ async function withFreshToken(user, fn, { requiredScope } = {}) {
       const granted = String(user?.spotifyScopes || '').split(/\s+/).filter(Boolean);
       if (requiredScope && granted.includes(requiredScope) && !/scope/i.test(detail)) {
         throw Object.assign(
-          new Error(`Spotify endpoint rejected ${err.op ?? 'the request'} (403) with ${requiredScope} granted${detail ? ` [spotify: ${detail}]` : ''}`),
+          // The message reaches the client (the error handler sends a 4xx message as is): a fixed text,
+          // never Spotify's own. Their body stays on `spotifyError`, for server-side use only.
+          new Error(`Spotify endpoint rejected ${err.op ?? 'the request'} (403) with ${requiredScope} granted`),
           { statusCode: 403, code: 'endpoint_rejected', spotifyError: err.response?.data ?? null, op: err.op ?? null },
         );
       }
       throw Object.assign(
-        new Error(`Spotify permission missing — reconnect Spotify to grant playlist access${detail ? ` [spotify: ${detail}]` : ''}`),
+        new Error('Spotify permission missing — reconnect Spotify to grant access'),
         { statusCode: 403, code: 'insufficient_scope', spotifyError: err.response?.data ?? null, op: err.op ?? null },
       );
     }
@@ -409,8 +411,17 @@ let _artistGenres403Until = 0;
 // the discovery-tagging switch). It replaces the wait withRetry used to do, which is what throttled
 // the cross-platform translation loop.
 let _searchPausedUntil = 0;
-function searchPaused() { return Date.now() < _searchPausedUntil; }
-function artistGenresAvailable() { return Date.now() >= _artistGenres403Until; }
+function searchPaused() {
+  _searchPausedUntil = clampedUntil(_searchPausedUntil);
+  return Date.now() < _searchPausedUntil;
+}
+// RA-8: a pause is never longer than 24 h from now, so a backward clock step cannot park it for days.
+const PAUSE_MAX_MS = 86_400_000;
+function clampedUntil(until) { return Math.min(until, Date.now() + PAUSE_MAX_MS); }
+function artistGenresAvailable() {
+  _artistGenres403Until = clampedUntil(_artistGenres403Until);
+  return Date.now() >= _artistGenres403Until;
+}
 function _resetArtistGenresCache() { _artistGenres403Until = 0; _searchPausedUntil = 0; } // test hook
 // The generation pipeline trips this when a discovery fetch blows its time budget (a 429
 // Retry-After storm, not a literal 403) — the SAME remedy applies: skip the Spotify
@@ -470,6 +481,13 @@ function logRejectionOnce(err, endpoint) {
   console.warn(`[spotify] ${endpoint} rejected with ${status}`);
 }
 function _resetLoggedRejections() { _loggedRejections.clear(); } // test hook
+// RA-7: the one test seam for all process state in this file (the /artists gate, the search pause,
+// the /recommendations flag, the logged-rejection set). Never called from app code.
+function _resetProcessState() {
+  _resetArtistGenresCache();
+  _resetRecommendationsCache();
+  _resetLoggedRejections();
+}
 
 // CMP-590-2: a 429 ends the whole discovery pass. A discovery call is best effort, and every call
 // after a 429 spends the Development Mode quota (Developer Terms IV.2.4.2) on a request Spotify has
@@ -477,11 +495,22 @@ function _resetLoggedRejections() { _loggedRejections.clear(); } // test hook
 // generations), and the first 429 marks discovery unavailable for the Retry-After it carried, then
 // throws a typed error every loop above lets through. QUOTA_EXCEEDED carries Retry-After too.
 const RATE_LIMIT_DEFAULT_MS = 3_600_000;
+const RATE_LIMIT_MIN_MS = 1000;
 const RATE_LIMIT_MAX_MS = 86_400_000;
+// RA-1: Retry-After is delay-seconds or an HTTP-date. A finite value of 0 or more is a value, with a
+// 1 s floor; a date is Date.parse(h) - Date.now(); a missing or unreadable header is one hour. The
+// result never exceeds 24 h.
+function retryAfterMs(headers) {
+  const h = String(headers?.['retry-after'] ?? '').trim();
+  let ms = null;
+  if (/^\d+(\.\d+)?$/.test(h)) ms = Number(h) * 1000;
+  else if (/[A-Za-z]{3}/.test(h)) { const at = Date.parse(h); if (Number.isFinite(at)) ms = at - Date.now(); } // an HTTP-date names its day and month
+  if (ms === null || !Number.isFinite(ms)) return RATE_LIMIT_DEFAULT_MS;
+  return Math.min(Math.max(ms, RATE_LIMIT_MIN_MS), RATE_LIMIT_MAX_MS);
+}
 function abortOnRateLimit(err, partial) {
   if (err?.response?.status !== 429) return;
-  const sec = parseInt(err.response.headers?.['retry-after'], 10);
-  const ms = Number.isFinite(sec) && sec > 0 ? Math.min(sec * 1000, RATE_LIMIT_MAX_MS) : RATE_LIMIT_DEFAULT_MS;
+  const ms = retryAfterMs(err.response.headers);
   markDiscoveryUnavailable(ms);
   _searchPausedUntil = Math.max(_searchPausedUntil, Date.now() + ms);
   throw Object.assign(new Error('Spotify rate limited — discovery paused'), { code: 'spotify_rate_limited', statusCode: 429, retryAfterMs: ms, partial });
@@ -671,7 +700,7 @@ async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = 
           });
           items = data.tracks?.items ?? [];
         } catch (err) {
-          abortOnRateLimit(err);
+          abortOnRateLimit(err, collected);
           logRejectionOnce(err, 'GET /search');
           break; // try the next query form / genre
         }
@@ -819,6 +848,20 @@ async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50
  * with no lists, sends no request and returns [].
  * @returns {Promise<SpotifyTrack[]>}
  */
+// RA-5: `base` then `extra`, de-duplicated by track id and capped at `limit`. A 429 mid-pass hands
+// back what it had gathered; the caller serves that, not nothing.
+function mergeTracks(base, extra, limit) {
+  const seen = new Set();
+  const out = [];
+  for (const t of [...(base || []), ...(extra || [])]) {
+    if (out.length >= limit) break;
+    if (!t?.id || seen.has(t.id)) continue;
+    seen.add(t.id);
+    out.push(t);
+  }
+  return out;
+}
+
 async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10 } = {}) {
   const query       = toDiscoveryQuery(discoveryQuery);
   const queries     = query.playlist_queries;
@@ -827,7 +870,7 @@ async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10 } = 
 
   if (!sourcingOn || queries.length === 0) {
     // CMP-590-2: a 429 ends the pass; discovery is already marked unavailable.
-    return genreSearch(limit).catch((err) => { if (isRateLimitedAbort(err)) return []; throw err; });
+    return genreSearch(limit).catch((err) => { if (isRateLimitedAbort(err)) return mergeTracks([], err.partial, limit); throw err; });
   }
 
   let pool = [];
@@ -836,7 +879,7 @@ async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10 } = 
     if (ids.length) pool = await getVibePlaylistTracks(accessToken, ids, { limit });
   } catch (err) {
     // CMP-590-2: a 429 ends the pass, the genre top-up included.
-    if (isRateLimitedAbort(err)) return err.partial ?? pool;
+    if (isRateLimitedAbort(err)) return mergeTracks(pool, err.partial, limit);
     console.warn(`[spotify] vibe-playlist sourcing failed — falling back to genre search: ${err.message}`);
   }
 
@@ -845,18 +888,14 @@ async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10 } = 
   // Top up to `limit` with genre search, de-duped against the playlist pool. Request
   // the FULL limit (not just the shortfall): the genre search caps its own result
   // before we de-dup, so overlap with the playlist pool would otherwise starve the fill.
-  const seen = new Set(pool.map((t) => t.id));
   let topUp = [];
   try {
     topUp = await genreSearch(limit);
   } catch (err) {
-    if (!isRateLimitedAbort(err)) console.warn(`[spotify] genre top-up failed: ${err.message}`);
+    if (isRateLimitedAbort(err)) topUp = err.partial; // RA-5: keep what the 429 interrupted
+    else console.warn(`[spotify] genre top-up failed: ${err.message}`);
   }
-  for (const t of topUp || []) {
-    if (pool.length >= limit) break;
-    if (t?.id && !seen.has(t.id)) { seen.add(t.id); pool.push(t); }
-  }
-  return pool;
+  return mergeTracks(pool, topUp, limit);
 }
 
 /**
@@ -907,7 +946,8 @@ const LIBRARY_READ_SCOPE = { requiredScope: 'user-library-read' };
 const LIBRARY_URIS_PER_REQUEST = 40;
 // A heart-state read asks about the tracks on screen; 200 ids is five requests at most.
 const LIBRARY_CHECK_MAX_IDS = 200;
-const SPOTIFY_TRACK_ID_RE = /^[A-Za-z0-9]+$/;
+// A Spotify track id is exactly 22 base-62 characters (utils/spotifyUri.js holds the same rule).
+const SPOTIFY_TRACK_ID_RE = /^[A-Za-z0-9]{22}$/;
 
 // Bare track ids and `spotify:track:` URIs in; track URIs out, de-duplicated, in order. Anything
 // else is dropped, so a comma or another URI type in a client-supplied id never reaches the query
@@ -981,7 +1021,7 @@ module.exports = {
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
   artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
-  searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache,
+  searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache, _resetProcessState,
   playTracks, getActiveDevice, searchPaused,
   saveTracks, removeSavedTracks, areTracksSaved, LIBRARY_WRITE_SCOPE, LIBRARY_READ_SCOPE,
   LIBRARY_MAX_IDS_PER_WRITE: LIBRARY_URIS_PER_REQUEST,

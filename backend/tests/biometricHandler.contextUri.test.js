@@ -271,6 +271,33 @@ describe('D-1 contextUri attach', () => {
     expect(ready[1].tracks.length).toBeGreaterThanOrEqual(2);
   });
 
+  // L-3: the attach logs name the call (op) and the status, never a playlist id or Spotify's own text.
+  it('logs a failed attach with its op and status only: no playlist id, no Spotify error body, no message', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const err = Object.assign(new Error('playlist PLAYLISTID-abc123 refused: SPOTIFY-BODY-TEXT'), {
+      statusCode: 403, op: 'PUT /playlists/{id}/items',
+      spotifyError: { error: { status: 403, message: 'SPOTIFY-BODY-TEXT' } },
+    });
+    sessionPlaylist.writeSessionPlaylist.mockRejectedValue(err);
+    await generateAndEmitPlaylist(makeSocket(), 'biometric', makeState());
+    const lines = warn.mock.calls.map((c) => c.join(' ')).filter((l) => l.includes('[sessionPlaylist]'));
+    warn.mockRestore();
+    expect(lines.length).toBeGreaterThan(0);
+    const all = lines.join('\n');
+    expect(all).toMatch(/attach failed op=PUT \/playlists\/\{id\}\/items status=403/);
+    expect(all).not.toMatch(/PLAYLISTID|abc123|SPOTIFY-BODY-TEXT|refused/);
+  });
+
+  it('logs a successful attach without the playlist id or the context URI', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    sessionPlaylist.writeSessionPlaylist.mockResolvedValue({ playlistId: 'SECRETPLAYLISTID', contextUri: 'spotify:playlist:SECRETPLAYLISTID' });
+    await generateAndEmitPlaylist(makeSocket(), 'biometric', makeState());
+    const lines = warn.mock.calls.map((c) => c.join(' ')).filter((l) => l.includes('[sessionPlaylist]'));
+    warn.mockRestore();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join('\n')).not.toMatch(/SECRETPLAYLISTID|spotify:playlist:/);
+  });
+
   it('does NOT call writeSessionPlaylist and attaches no contextUri when fewer than 2 track URIs exist', async () => {
     // A single-track playlist: a context buys nothing for 0-1 tracks, so the write is skipped.
     const solo = { id: 'solo', name: 'Solo' };

@@ -754,16 +754,15 @@ async function attachSessionContext(socket, payload) {
     if (!user || !user.spotifyToken) return payload;
     const sessionPlaylist = require('../services/spotifySessionPlaylist');
     const hasScope = (user.spotifyScopes || '').includes('playlist-modify-private');
-    console.warn(`[sessionPlaylist] attaching tracks=${uris.length} playlist-modify-private=${hasScope} existingId=${user.spotifySessionPlaylistId ?? '(none)'}`);
+    console.warn(`[sessionPlaylist] attaching tracks=${uris.length} playlist-modify-private=${hasScope}`);
     const { contextUri } = await sessionPlaylist.writeSessionPlaylist(user, uris);
-    console.warn(`[sessionPlaylist] context attached ${contextUri} tracks=${uris.length}`);
+    console.warn(`[sessionPlaylist] context attached tracks=${uris.length}`);
     return { ...payload, contextUri };
   } catch (e) {
-    // Fail-open — playback continues with loose track URIs. Log EVERYTHING needed to
-    // root-cause a real Spotify 403: which call (op), the HTTP status, and Spotify's own
-    // error body (the generic message alone was undiagnosable on-device).
-    const detail = e?.spotifyError ? ` spotify=${JSON.stringify(e.spotifyError)}` : '';
-    console.warn(`[sessionPlaylist] attach failed op=${e?.op ?? '?'} status=${e?.statusCode ?? ''} — falling back to track playback: ${e?.message ?? e}${detail}`);
+    // Fail-open — playback continues with loose track URIs. The log names the call (op, a template
+    // such as `PUT /playlists/{id}/items`) and the HTTP status, nothing else: no playlist id, no
+    // message and no Spotify error body (the error object keeps that for a server-side debugger).
+    console.warn(`[sessionPlaylist] attach failed op=${e?.op ?? '?'} status=${e?.statusCode ?? ''} — falling back to track playback`);
     return payload;
   }
 }

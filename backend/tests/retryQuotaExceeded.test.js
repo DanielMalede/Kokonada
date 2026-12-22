@@ -43,3 +43,47 @@ describe('withRetry and QUOTA_EXCEEDED', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 });
+
+// RA-9 / L-2 — in production withRetry really sleeps for Retry-After. A provider that answers with
+// a large one (Spotify sends hours) must not park a request, a socket handler or a worker for that
+// long: above 30 s the 429 is rethrown at once, so the caller's own fallback runs. A short one is
+// still waited out and retried.
+describe('withRetry and a large Retry-After (NODE_ENV=production, fake timers)', () => {
+  const realEnv = process.env.NODE_ENV;
+  beforeEach(() => { process.env.NODE_ENV = 'production'; jest.useFakeTimers(); });
+  afterEach(() => { process.env.NODE_ENV = realEnv; jest.useRealTimers(); });
+  const with429 = (retryAfter) => Object.assign(new Error('429'), {
+    response: { status: 429, headers: { 'retry-after': String(retryAfter) }, data: { error: { status: 429 } } },
+  });
+
+  it('rethrows at once when Retry-After is above 30 s: one call, no timer', async () => {
+    const fn = jest.fn().mockRejectedValue(with429(31));
+    await expect(withRetry(fn)).rejects.toMatchObject({ response: { status: 429 } });
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('rethrows at once for an hours-long Retry-After', async () => {
+    const fn = jest.fn().mockRejectedValue(with429(7200));
+    await expect(withRetry(fn)).rejects.toBeDefined();
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('a Retry-After of exactly 30 s is still waited out and retried', async () => {
+    const fn = jest.fn().mockRejectedValueOnce(with429(30)).mockResolvedValueOnce('ok');
+    const p = withRetry(fn);
+    await Promise.resolve();
+    expect(fn).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(1);
+    await jest.advanceTimersByTimeAsync(30_400);
+    await expect(p).resolves.toBe('ok');
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('a short Retry-After is waited and retried', async () => {
+    const fn = jest.fn().mockRejectedValueOnce(with429(2)).mockResolvedValueOnce('ok');
+    const p = withRetry(fn);
+    await jest.advanceTimersByTimeAsync(2_400);
+    await expect(p).resolves.toBe('ok');
+  });
+});
