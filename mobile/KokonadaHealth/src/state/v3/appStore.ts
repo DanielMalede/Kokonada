@@ -746,10 +746,11 @@ export function createAppStore(svc: AppServices): AppStore {
         const g = get().withdrawPending;
         if (g) {
           const r = await svc.consent.withdraw(g);
-          // SEC-378-11: a 404 is the server saying it holds no such grant (GRANT_NOT_FOUND): there is nothing left to
-          // withdraw, so the debt is settled and the queue goes on. 401, 5xx and no network stay owed and wait; so does
-          // any other answer, since nothing in this queue settles a refusal it cannot read.
-          if (!r.ok && r.status !== 404) return;
+          // SEC-378-11: a 404 GRANT_NOT_FOUND is the server saying it holds no such grant: there is nothing left to
+          // withdraw, so the debt is settled and the queue goes on. SEC-378-12: only that typed answer settles it; a
+          // 404 without it (an unmounted route, a proxy, an older server) stays owed. 401, 5xx and no network stay owed
+          // and wait; so does any other answer, since nothing in this queue settles a refusal it cannot read.
+          if (!r.ok && !(r.status === 404 && r.code === 'GRANT_NOT_FOUND')) return;
           setS({ withdrawPending: null });
           owe(null);
         }

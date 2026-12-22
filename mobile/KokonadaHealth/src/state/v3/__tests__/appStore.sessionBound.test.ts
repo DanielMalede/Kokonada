@@ -219,6 +219,21 @@ describe('SEC-378-11: an owed withdrawal the server cannot take never blocks the
     expect(notes(a.srv)).toHaveLength(1);
   });
 
+  it.each([
+    ['another code', { status: 404, code: 'NOT_FOUND' }],
+    ['no code (a proxy or an unmounted route)', { status: 404, code: undefined as unknown as string }],
+  ])('SEC-378-12: a 404 with %s keeps it owed; only GRANT_NOT_FOUND settles it', async (_label, answer) => {
+    const { local, a } = await owedWithNote();
+    a.srv.withdrawFails = answer;
+    a.srv.online = true;
+    a.s().setOnline(true);
+    await flush(8);
+    expect(withdrawals(a.srv).length).toBeGreaterThanOrEqual(1);
+    expect([...local.disk.keys()].filter((k) => k.startsWith('pebble.wd.'))).toHaveLength(1);
+    expect(a.s().withdrawPending).not.toBeNull();
+    expect(notes(a.srv)).toHaveLength(0);
+  });
+
   it('a 401 keeps it owed (the sign-in is what is wrong, not the withdrawal)', async () => {
     const { local, a } = await owedWithNote();
     a.srv.withdrawFails = { status: 401, code: 'UNAUTHORIZED' };
