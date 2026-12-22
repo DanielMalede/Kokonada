@@ -25,7 +25,7 @@ const P = Object.freeze({
   FIT_STABLE_WINDOW: 10,
   // P-18 · contributing moments before a facet shows, and the row weights (placeholder)
   LEARN_MIN_N: 3,
-  LEARN_WEIGHTS: Object.freeze({ plan: 0.5, steer: 1, answerAsked: 1, answerVolunteered: 0.5 }),
+  LEARN_WEIGHTS: Object.freeze({ plan: 0.5, steer: 1, answerAsked: 1, answerVolunteered: 0.5, hr: 0.5 }),
   // P-29 · s between set_start and set_playing (placeholder)
   PENDING_SET_TTL_S: 900,
   // How far the end of a `down` / `up` line moves from its start (placeholder, not in parameters.md yet)
@@ -35,6 +35,18 @@ const P = Object.freeze({
   // BE-584 · half the width of the energy window a set's track choice reads around its line (placeholder, OPEN;
   // the discovery measurement's band uses the same 0.15)
   LINE_TARGET_HALF_WIDTH: 0.15,
+  // BE-583 · heart-rate learning (owner 2026-12-22, B1/A2/C2; all placeholders, OPEN). A track's window counts
+  // from HR_LEARN_MIN_SAMPLES samples over HR_LEARN_MIN_SPAN_S s; a set's value from HR_LEARN_MIN_TRACKS such
+  // tracks. A heart rate moving HR_SLOPE_REF bpm/min the chosen way is a full follow. Only `down` / `up` sets,
+  // only with no context or `resting`. The learned hrBias moves a later set's start by LEARN_HR_BIAS_MAX at most
+  // and never takes |bias + hrBias| past LEARN_BIAS_MAX. Its rows keep HR_ROW_RETENTION_DAYS (30).
+  HR_LEARN_MIN_SAMPLES: 6,
+  HR_LEARN_MIN_SPAN_S: 60,
+  HR_LEARN_MIN_TRACKS: 3,
+  HR_SLOPE_REF: 2,
+  HR_LEARN_DIRS: Object.freeze(['down', 'up']),
+  HR_LEARN_CONTEXTS: Object.freeze([null, 'resting']),
+  LEARN_HR_BIAS_MAX: 0.06,
   // Live set state lives this long past the set's own length (D-07: setLenMin + 2 h)
   LIVE_SET_GRACE_S: 2 * 3600,
   // Idempotency replay window (D-07 idem:*)
