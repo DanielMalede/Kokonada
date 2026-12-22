@@ -135,7 +135,7 @@ describe('app store — consent withdrawal (DEC-214)', () => {
     expect(env.s().set.trail.every((x) => x.src === 'user')).toBe(true);
     expect(env.s().toast?.key).toBe('wd.done');
     const call = env.srv.log.find((l) => l.event === 'POST /api/consent/withdraw')!;
-    expect(call.payload.body).toEqual({ grantId: 'g0', clientAt: expect.any(String), deviceId: 'device-1' });
+    expect(call.payload.body).toEqual({ purpose: 'health_biometric_processing', grantId: 'g0', clientAt: expect.any(String), deviceId: 'device-1' });
   });
 
   it('offline: readings stop on the phone at once, the withdrawal waits and is sent when the connection is back', async () => {

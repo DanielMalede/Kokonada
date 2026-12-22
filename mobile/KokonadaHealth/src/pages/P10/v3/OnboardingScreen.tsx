@@ -1,5 +1,6 @@
-// P10 onboarding: three lines, the AI notice under each (DEC-216), one primary button. "דילוג" and "להתחיל" lead
-// to the board; the age check the prototype puts in between is not built yet (see the progress file).
+// P10 onboarding: three lines, the AI notice under each (DEC-216), one primary button. "דילוג" and "להתחיל" mark it
+// seen and lead on (the store's onbFinish: connect while Spotify is not connected, else the board); the screen
+// scrolls so the notice is never clipped at a large font scale (designer must-fix 11).
 import React from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
@@ -16,9 +17,9 @@ export function OnboardingScreen() {
   const a = useActions();
   const { c } = useUi();
   return (
-    <ScreenFrame testID="onboarding" scroll={false}>
+    <ScreenFrame testID="onboarding">
       <View style={{ alignItems: 'flex-start' }}>
-        <QuietButton label={tr('onb.skip')} onPress={() => a.go('session')} />
+        <QuietButton label={tr('onb.skip')} onPress={() => a.onbFinish()} />
       </View>
       <View style={{ marginTop: space.s80 + space.s40 }}>
         <PebbleSpace />

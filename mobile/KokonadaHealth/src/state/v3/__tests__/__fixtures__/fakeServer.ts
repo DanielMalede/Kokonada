@@ -14,6 +14,8 @@ type Listener = (payload: any) => void;
 
 export type FakeOptions = { failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | null; fitAskDrawn?: boolean; hrOffers?: boolean };
 
+/** backend/app/services/privacy/consentState.js HEALTH_CONSENT_PURPOSE. */
+const HEALTH_PURPOSE = 'health_biometric_processing';
 const STEER_STEP = 0.08;
 const STEER_MAX_CUM = 0.24;
 
@@ -36,6 +38,11 @@ export class FakeServer {
   /** H-26: the body block and the resting heart rate; `failPulse` answers a 500. */
   pulse: PulseStateV3 = { body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null };
   failPulse = false;
+  /** H-07 (the end-of-set answers) and H-11 (the learned reset) refuse with a 500. */
+  failAnswers = false;
+  /** The build's result never reaches the phone (the socket dropped mid-build after the ack). */
+  dropResult = false;
+  failLearnedReset = false;
   opts: FakeOptions;
   log: Array<{ event: string; payload: any }> = [];
   private startAcks = new Map<number, ClientAcksV3['set_start']>();
@@ -114,6 +121,7 @@ export class FakeServer {
     this.sets.set(setId, { status: 'pending', from: p.from.kind, plan, reqId: p.reqId, momentId: null, cum: 0, trackIndex: 0, shown: [], answered: new Map(), pendingOffer: null, taps });
     // Progress and the result arrive on the v2 events, keyed by reqId.
     queueMicrotask(() => {
+      if (this.dropResult) return;
       this.push('playlist_building', { reqId: p.reqId, code: 'ASSEMBLING' });
       if (this.opts.failBuild) {
         this.sets.delete(setId);
@@ -249,6 +257,12 @@ export class FakeServer {
       this.nextPlan = { planVersion: this.nextPlan.planVersion + 1, persistent: body.persistent, oneShot: body.oneShot };
       return ok(this.nextPlan);
     }
+    const hs = path.match(/^\/api\/sets\/([^/?]+)$/);
+    if (method === 'GET' && hs) { // H-03: a set's state, read after a reconnect (socket.md rule 1)
+      const st = this.sets.get(decodeURIComponent(hs[1]));
+      if (!st) return fail(404, 'SET_NOT_FOUND');
+      return ok({ setId: hs[1], status: st.status, plan: st.plan, trackIndex: st.trackIndex, shifts: [], offers: { shownCount: st.shown.length, pendingOfferId: st.pendingOffer } });
+    }
     if (method === 'GET' && path === '/api/pulse/state') return this.failPulse ? fail(500, 'INTERNAL') : ok(this.pulse);
     if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
     if (method === 'GET' && path.startsWith('/api/moments?')) {
@@ -262,6 +276,7 @@ export class FakeServer {
       const m = this.moments.find((x) => x.momentId === mm[1]);
       if (method === 'GET') return m ? ok((({ learnRows: _l, ...rest }) => rest)(m)) : fail(404, 'NOT_FOUND');
       if (method === 'PUT' && mm[2]) {
+        if (this.failAnswers) return fail(500, 'INTERNAL');
         if (!m) return fail(404, 'NOT_FOUND');
         if (m.plan?.noLearn && body.mode === 'asked') return fail(409, 'NO_LEARN_SET');
         m.answers = { fit: body.fit, reasons: body.reasons, howNow: body.howNow };
@@ -285,15 +300,21 @@ export class FakeServer {
       return ok(null, 204);
     }
     if (method === 'POST' && path === '/api/learned/reset') {
+      if (this.failLearnedReset) return fail(500, 'INTERNAL');
       this.learned = { facets: [], resetAt: new Date(0).toISOString() };
       return ok(null, 204);
     }
-    if (method === 'GET' && path === '/api/consent/status') return ok({ grantId: this.consent.grantId });
+    // backend/app/controllers/consentController.js: status and withdraw answer 400 without the purpose.
+    if (method === 'GET' && path.split('?')[0] === '/api/consent/status') {
+      if (new URLSearchParams(path.split('?')[1] ?? '').get('purpose') !== HEALTH_PURPOSE) return fail(400, 'purpose is required');
+      return ok({ grantId: this.consent.grantId });
+    }
     if (method === 'POST' && path === '/api/consent') {
       this.consent.grantId = this.id('g');
       return ok({ grantId: this.consent.grantId }, 201);
     }
     if (method === 'POST' && path === '/api/consent/withdraw') {
+      if (body?.purpose !== HEALTH_PURPOSE) return fail(400, 'purpose is required');
       if (body.grantId !== this.consent.grantId) return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: !!this.consent.grantId, erasure: 'done' });
       this.consent.grantId = null;
       for (const m of this.moments) m.trail = m.trail.filter((r) => r.src === 'user');

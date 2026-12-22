@@ -19,8 +19,8 @@ export type DeviceDeps = {
   backendUrl: string;
   /** The browser / app launcher and the deep links that come back into the app. */
   links: { open(url: string): Promise<void>; onUrl(cb: (url: string) => void): () => void };
-  /** The phone's own key-value store (not for health data: only these settings and one date). */
-  kv: { get(key: string): string | undefined; set(key: string, value: string): void };
+  /** The phone's own key-value store, encrypted (not for health data: only these settings and one date; SEC-378-5). */
+  kv: { get(key: string): string | undefined; set(key: string, value: string): void; remove(key: string): void };
   strap: {
     supported(): boolean;
     associate(): Promise<{ name: string } | { cancelled: true }>;
@@ -32,6 +32,8 @@ export type DeviceDeps = {
   androidApi(): number;
   now(): number;
   connectTimeoutMs?: number;
+  /** RA-18: the app came back to the foreground (AppState 'active'); returns the unsubscribe. */
+  onActive?(cb: () => void): () => void;
 };
 
 const PREFS_KEY = 'pebble.prefs.v1';
@@ -39,6 +41,8 @@ const DISCONNECTED_KEY = 'pebble.spotify.disconnectedAt';
 const RECENT_MS = 5 * 24 * 3_600_000;
 const STORE_PAGE = 'https://play.google.com/store/apps/details?id=com.spotify.music';
 const TIMES: ReminderTime[] = ['morning', 'midday', 'evening'];
+/** SEC-378-4: the only URIs open() hands to the phone; a server-supplied value is never opened as it comes. */
+const SPOTIFY_ITEM = /^spotify:(track|album|playlist):([A-Za-z0-9]+)$/;
 
 function readPrefs(raw: string | undefined): Prefs {
   const base = defaultPrefs();
@@ -60,7 +64,8 @@ function readPrefs(raw: string | undefined): Prefs {
 }
 
 export function createDeviceServices(deps: DeviceDeps): DeviceServices {
-  const timeoutMs = deps.connectTimeoutMs ?? 30_000;
+  // RA-18: a Spotify login can take minutes; the wait ends on the way back, a cancel, or this long.
+  const timeoutMs = deps.connectTimeoutMs ?? 5 * 60_000;
   let leave: (() => void) | null = null;
 
   const status = async () => {
@@ -81,11 +86,13 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
         return new Promise<SpotifyConnectResult>((resolve) => {
           let done = false;
           let unsub: () => void = () => undefined;
+          let unActive: () => void = () => undefined;
           let timer: ReturnType<typeof setTimeout> | undefined;
           const finish = (r: SpotifyConnectResult) => {
             if (done) return;
             done = true;
             unsub();
+            unActive();
             if (timer) clearTimeout(timer);
             if (leave === quit) leave = null;
             resolve(r);
@@ -101,6 +108,8 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
             status().then((s) => finish(s.status === 'connected' ? 'connected' : 'error'), () => finish('error'));
           });
           timer = setTimeout(() => finish('no_answer'), timeoutMs);
+          // RA-18: the way back may never arrive (a browser that drops it): back in the app, ask the server.
+          unActive = deps.onActive?.(() => { status().then((s) => { if (s.status === 'connected') finish('connected'); }, () => undefined); }) ?? unActive;
           (async () => {
             const t = await deps.rest.post<{ connectToken?: string }>('/api/integrations/connect-token');
             const token = t.ok ? t.data.connectToken : undefined;
@@ -118,11 +127,14 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
         return 'done';
       },
       async open(uri) {
+        // RA-8 / MB-437: with no item, Spotify's Play listing (never the bare scheme HX-4 M1 retired).
+        if (uri === undefined) { try { await deps.links.open(STORE_PAGE); } catch { /* nothing can open it */ } return; }
+        const m = SPOTIFY_ITEM.exec(uri);
+        if (!m) return; // not a Spotify item: nothing is opened (SEC-378-4)
         try {
-          await deps.links.open(uri ?? 'spotify:');
+          await deps.links.open(m[0]);
         } catch {
-          const m = uri ? /^spotify:(track|album|playlist):([A-Za-z0-9]+)$/.exec(uri) : null;
-          try { await deps.links.open(m ? `https://open.spotify.com/${m[1]}/${m[2]}` : STORE_PAGE); } catch { /* nothing can open it */ }
+          try { await deps.links.open(`https://open.spotify.com/${m[1]}/${m[2]}`); } catch { /* nothing can open it */ }
         }
       },
     },
@@ -155,6 +167,10 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
     prefs: {
       load: async () => readPrefs(deps.kv.get(PREFS_KEY)),
       save: async (p) => { deps.kv.set(PREFS_KEY, JSON.stringify(p)); },
+    },
+    async clearLocal() {
+      deps.kv.remove(PREFS_KEY);
+      deps.kv.remove(DISCONNECTED_KEY);
     },
   };
 }

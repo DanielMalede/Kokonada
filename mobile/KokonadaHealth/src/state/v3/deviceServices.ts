@@ -77,4 +77,7 @@ export interface DeviceServices {
     load(): Promise<Prefs>;
     save(p: Prefs): Promise<void>;
   };
+  /** Forgets what this layer keeps on the phone for the account (the settings, the Spotify disconnect time): a
+   *  sign-out, a remote end or a deletion (SEC-378-5). */
+  clearLocal(): Promise<void>;
 }

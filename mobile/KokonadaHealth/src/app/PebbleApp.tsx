@@ -35,7 +35,9 @@ export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE }: {
   useEffect(() => {
     if (built.key !== key) setBuilt(build(makeServices, key));
   }, [key, built.key, makeServices]);
-  useEffect(() => () => built.services?.close?.(), [built]);
+  // RA-7: the old store lets go of everything (its socket and player listeners, its timer, the session's socket);
+  // without a store, the services alone are closed.
+  useEffect(() => () => { if (built.store) built.store.getState().dispose(); else built.services?.close?.(); }, [built]);
 
   // Between a change and its rebuild (one commit): a sign-out shows the fallback at once; a new sign-in waits for its
   // own store, never drawing the old one's or remounting the fallback.

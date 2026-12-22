@@ -3,9 +3,38 @@
 // settings page and the strap facade. The RN modules are replaced by fakes that keep their own state.
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 import { bindDeviceDeps } from '../productionDevice';
+import { SecureStore } from '../../storage/secureStore';
+import type { KVBackend } from '../../platform/kvBackend';
+
+// SEC-378-5: every MMKV the binding opens is recorded, so a plaintext store is caught.
+const mockMmkvOpened: Array<{ id?: string; encryptionKey?: string }> = [];
+jest.mock('react-native-mmkv', () => ({
+  MMKV: class {
+    _m = new Map();
+    constructor(o: { id?: string; encryptionKey?: string } = {}) { mockMmkvOpened.push(o); }
+    getString(k: string) { return this._m.get(k); }
+    set(k: string, v: string) { this._m.set(k, v); }
+    delete(k: string) { this._m.delete(k); }
+    getAllKeys() { return [...this._m.keys()]; }
+    clearAll() { this._m.clear(); }
+  },
+}));
+
+/** The encrypted store the boot opened (src/prodBootstrap.ts bootSecureStore): an encrypted backend that keeps state. */
+function encryptedStore() {
+  const disk = new Map<string, string>();
+  const backend: KVBackend = {
+    encrypted: true,
+    getString: (k) => disk.get(k), set: (k, v) => { disk.set(k, v); }, delete: (k) => { disk.delete(k); },
+    getAllKeys: () => [...disk.keys()], clearAll: () => disk.clear(),
+  };
+  const cipher = { encrypt: (v: string) => `enc:${v}`, decrypt: (v: string) => v.replace(/^enc:/, '') };
+  return { disk, store: new SecureStore({ backend, cipher }) };
+}
 
 const rest = { get: jest.fn(), post: jest.fn(), delete: jest.fn() };
-const bind = () => bindDeviceDeps({ rest: rest as never, backendUrl: 'https://api.example.test' });
+let mockSecure: SecureStore | null = null;
+const bind = () => bindDeviceDeps({ rest: rest as never, backendUrl: 'https://api.example.test', secure: () => mockSecure });
 
 describe('production device bindings', () => {
   // Platform's fields are getters; a value defined on it stands in for the phone's Android version.
@@ -47,7 +76,32 @@ describe('production device bindings', () => {
     expect(await d.strap.current()).toBeNull();
   });
 
+  it('SEC-378-5: the settings live in the encrypted store the boot opened, never in a plaintext MMKV, and can be removed', () => {
+    const enc = encryptedStore();
+    mockSecure = enc.store;
+    mockMmkvOpened.length = 0;
+    const d = bind();
+    d.kv.set('pebble.prefs.v1', '{"reminder":true}');
+    expect(d.kv.get('pebble.prefs.v1')).toBe('{"reminder":true}');
+    expect(enc.disk.get('pebble.prefs.v1')).toBe('enc:{"reminder":true}');
+    d.kv.remove('pebble.prefs.v1');
+    expect(d.kv.get('pebble.prefs.v1')).toBeUndefined();
+    expect(enc.disk.has('pebble.prefs.v1')).toBe(false);
+    expect(mockMmkvOpened).toEqual([]);
+  });
+
+  it('SEC-378-5: with no encrypted store opened, the settings stay in memory only (nothing written in plaintext)', () => {
+    mockSecure = null;
+    mockMmkvOpened.length = 0;
+    const d = bind();
+    d.kv.set('k', 'v');
+    expect(d.kv.get('k')).toBe('v');
+    expect(mockMmkvOpened).toEqual([]);
+    expect(bind().kv.get('k')).toBeUndefined();
+  });
+
   it('links open through Linking, and the key-value store keeps what it is given', () => {
+    mockSecure = encryptedStore().store;
     const d = bind();
     d.kv.set('k', 'v');
     expect(d.kv.get('k')).toBe('v');

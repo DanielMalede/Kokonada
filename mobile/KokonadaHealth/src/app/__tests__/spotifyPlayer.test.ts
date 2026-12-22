@@ -95,3 +95,24 @@ describe('spotifyPlayer', () => {
     expect(last).toBe(10_000);
   });
 });
+
+describe('spotifyPlayer — RA-7 dispose', () => {
+  it('dispose releases the remote listener; the old adapter plays nothing afterwards; a fresh one is the only listener', async () => {
+    const remote = new FakeRemote();
+    const old = spotifyPlayer(remote);
+    await old.play(URIS);
+    const count = () => (remote as unknown as { cbs: Set<unknown> }).cbs.size;
+    expect(count()).toBe(1);
+    expect(old.dispose).toBeDefined();
+    old.dispose!();
+    expect(count()).toBe(0);
+    const fresh = spotifyPlayer(remote);
+    expect(count()).toBe(1);
+    await fresh.play(['spotify:track:x']);
+    remote.autoplay();
+    await tick();
+    // Only the fresh adapter moves on (to the end of its one-track set); the old set's next track is never started.
+    expect(remote.played).not.toContain('spotify:track:b');
+    expect(await old.play(URIS)).toBe(false);
+  });
+});

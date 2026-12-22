@@ -109,4 +109,12 @@ export class FakeDevice implements DeviceServices {
     load: async () => ({ ...this.stored }),
     save: async (p) => { this.stored = { ...p }; this.saves += 1; },
   };
+
+  /** What the phone keeps for the account is forgotten: the settings and the Spotify disconnect time. */
+  cleared = 0;
+  async clearLocal() {
+    this.cleared += 1;
+    this.stored = defaultPrefs();
+    this.sp.recentlyDisconnected = false;
+  }
 }

@@ -37,7 +37,7 @@ function env(over: Partial<DeviceDeps> = {}) {
       open: async (u) => { if (state.openFails.has(u.split('?')[0])) throw new Error('no handler'); opened.push(u); },
       onUrl: (cb) => { urls.push(cb); return () => { const i = urls.indexOf(cb); if (i >= 0) urls.splice(i, 1); }; },
     },
-    kv: { get: (k) => kv.get(k), set: (k, v) => { kv.set(k, v); } },
+    kv: { get: (k) => kv.get(k), set: (k, v) => { kv.set(k, v); }, remove: (k) => { kv.delete(k); } },
     strap: {
       supported: () => state.strapSupported,
       associate: async () => (state.strapName ? { name: state.strapName } : { cancelled: true as const }),
@@ -126,6 +126,25 @@ describe('device services — Spotify', () => {
     } finally { jest.useRealTimers(); }
   });
 
+  it('RA-18: a slow approval is not cut at 30 s by default; coming back to the app re-reads the link from the server', async () => {
+    jest.useFakeTimers();
+    try {
+      const actives: Array<() => void> = [];
+      const e = env({ connectTimeoutMs: undefined, onActive: (cb) => { actives.push(cb); return () => { actives.splice(actives.indexOf(cb), 1); }; } });
+      let answer: string | null = null;
+      void e.d.spotify.connect().then((r) => { answer = r; });
+      await tick();
+      jest.advanceTimersByTime(60_000);
+      await tick();
+      expect(answer).toBeNull();
+      e.server.spotifyConnected = true; // the approval finished, but the way back never reached the app
+      actives.slice().forEach((cb) => cb());
+      await tick();
+      expect(answer).toBe('connected');
+      expect(actives).toHaveLength(0);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('no token, or no browser to open: an error', async () => {
     const e = env();
     e.server.tokenFails = true;
@@ -163,15 +182,27 @@ describe('device services — Spotify', () => {
     expect((await e.d.spotify.status()).recentlyDisconnected).toBe(false);
   });
 
-  it('open: the item in the app, or Spotify itself, or the store page when nothing opens', async () => {
+  it('open: the item in the app, its web page when the app cannot open it; with no item, Spotify\'s Play listing (RA-8, never the bare scheme)', async () => {
     const e = env();
     await e.d.spotify.open('spotify:track:abc');
     await e.d.spotify.open();
-    expect(e.opened).toEqual(['spotify:track:abc', 'spotify:']);
+    expect(e.opened).toEqual(['spotify:track:abc', 'https://play.google.com/store/apps/details?id=com.spotify.music']);
     const e2 = env();
     e2.state.openFails.add('spotify:track:abc');
     await e2.d.spotify.open('spotify:track:abc');
     expect(e2.opened).toEqual(['https://open.spotify.com/track/abc']);
+  });
+
+  it('SEC-378-4: open() takes only a Spotify track, album or playlist URI; anything else opens nothing', async () => {
+    const e = env();
+    for (const bad of [
+      'https://evil.example/phish', 'intent://scan/#Intent;scheme=zxing;package=com.evil;end', 'spotify:user:abc',
+      'spotify:track:abc?x=1', 'spotify:track:', 'javascript:alert(1)', 'market://details?id=com.evil', 'SPOTIFY:TRACK:abc',
+    ]) await e.d.spotify.open(bad);
+    expect(e.opened).toEqual([]);
+    await e.d.spotify.open('spotify:album:A1b2');
+    await e.d.spotify.open('spotify:playlist:37i9dQZF1DX');
+    expect(e.opened).toEqual(['spotify:album:A1b2', 'spotify:playlist:37i9dQZF1DX']);
   });
 });
 
@@ -229,5 +260,17 @@ describe('device services — notifications and settings', () => {
     expect(await e.d.prefs.load()).toEqual(defaultPrefs());
     e.kv.set('pebble.prefs.v1', JSON.stringify({ reminder: 'yes', reminderTime: 'noon', bgOffers: true }));
     expect(await e.d.prefs.load()).toEqual({ ...defaultPrefs(), bgOffers: true });
+  });
+
+  it('SEC-378-5: clearLocal() forgets the settings and the Spotify disconnect time (a sign-out or a deletion)', async () => {
+    const e = env();
+    await e.d.prefs.save({ ...defaultPrefs(), reminder: true, bgOffers: true });
+    e.server.spotifyConnected = true;
+    await e.d.spotify.disconnect();
+    expect((await e.d.spotify.status()).recentlyDisconnected).toBe(true);
+    await e.d.clearLocal();
+    expect([...e.kv.keys()]).toEqual([]);
+    expect(await e.d.prefs.load()).toEqual(defaultPrefs());
+    expect((await e.d.spotify.status()).recentlyDisconnected).toBe(false);
   });
 });

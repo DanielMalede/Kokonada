@@ -56,6 +56,9 @@ export type SetHandlers = Partial<{
   bodyState: (e: BodyStateEvent) => void;
   consentWithdrawn: (e: ConsentWithdrawnEvent) => void;
   authRevoked: (e: AuthRevokedEvent) => void;
+  /** The socket is (re)connected / dropped (RA-5, RA-6). */
+  connected: () => void;
+  disconnected: () => void;
 }>;
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -75,6 +78,7 @@ function parseReady(raw: unknown): SetReadyEvent | null {
 
 export class SetClient {
   private reqSeq = 0;
+  private lastReqId = 0;
   private readonly timeoutMs: number;
 
   constructor(private readonly socket: AckSocket, opts?: { ackTimeoutMs?: number }) {
@@ -84,7 +88,9 @@ export class SetClient {
   /** Unique per user for 15 min across restarts (the server idempotency window): time-based, under 2^53. */
   newReqId(): number {
     this.reqSeq += 1;
-    return Date.now() * 1000 + (this.reqSeq % 1000);
+    // RA-17: never below the last one, so a clock set back cannot repeat a reqId inside the server's window.
+    this.lastReqId = Math.max(Date.now() * 1000 + (this.reqSeq % 1000), this.lastReqId + 1);
+    return this.lastReqId;
   }
 
   /** `reqId` lets the caller bind the build to its state before the server's progress events can arrive. */
@@ -129,6 +135,9 @@ export class SetClient {
       ['body_state', (p) => { if (p?.v === 3) h.bodyState?.(p); }],
       ['consent_withdrawn', (p) => { if (p?.v === 3) h.consentWithdrawn?.(p); }],
       ['auth_revoked', (p) => { if (p?.v === 3) h.authRevoked?.(p); }],
+      // RA-5, RA-6: socket.io's own connection events (a reconnect after a drop fires 'connect' again).
+      ['connect', () => { h.connected?.(); }],
+      ['disconnect', () => { h.disconnected?.(); }],
     ];
     for (const [e, cb] of pairs) this.socket.on(e, cb);
     return () => { for (const [e, cb] of pairs) this.socket.off(e, cb); };

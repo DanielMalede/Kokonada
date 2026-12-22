@@ -9,7 +9,8 @@ export const TOGGLE_RADIUS = 0.02;
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 export function addTap(taps: readonly Tap[], tap: Tap): Tap[] {
-  if (Math.hypot(tap.x, tap.y) > 1) return taps as Tap[];
+  // RA-13: a tap without real coordinates (an accessibility activation has no locationX) is never a point.
+  if (!Number.isFinite(tap.x) || !Number.isFinite(tap.y) || Math.hypot(tap.x, tap.y) > 1) return taps as Tap[];
   const next = taps.slice();
   if (next.length >= MAX_TAPS) next.shift();
   next.push({ x: round3(tap.x), y: round3(tap.y) });

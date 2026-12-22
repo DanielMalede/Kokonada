@@ -16,6 +16,7 @@ import { currentUserStore } from '../auth/currentUser';
 import { grantConsent } from '../health/consentApi';
 import { grantProvenance } from '../health/grantProvenance';
 import { Outbox } from '../native';
+import { bootSecureStore } from '../prodBootstrap';
 import { productionServices } from './productionServices';
 import { accountServices } from './accountServices';
 import { PebbleApp, type MountServices } from './PebbleApp';
@@ -28,7 +29,8 @@ const nativeOutbox = { setSignedIn: (accountId: string | null) => Outbox.setSign
 export function pebbleServices(): MountServices | null {
   const who = signedIn.current();
   if (!who) return null;
-  const session = productionServices(() => grantConsent(grantProvenance()));
+  // SEC-378-5: the settings, an owed withdrawal and the onboarding mark go to the encrypted store the boot opened.
+  const session = productionServices(() => grantConsent(grantProvenance()), { secure: bootSecureStore });
   if (!session) return null;
   const known = () => {
     const now = signedIn.current();

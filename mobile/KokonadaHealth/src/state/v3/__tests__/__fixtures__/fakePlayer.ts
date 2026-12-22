@@ -23,13 +23,18 @@ export class FakePlayer implements PlayerPort {
     this.emit(null);
     return true;
   }
-  async pause() { this.playing = false; this.emit(null); }
-  async resume() { this.playing = true; this.emit(null); }
+  /** App Remote lost its link to Spotify: pause and resume reject, and nothing changes. */
+  controlsFail = false;
+  async pause() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = false; this.emit(null); }
+  async resume() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = true; this.emit(null); }
   async next() { if (this.index < this.uris.length) { this.index += 1; this.emit('skip'); } }
   async previous() { if (this.index > 0) { this.index -= 1; this.emit('previous'); } }
   async stop() { this.playing = false; this.uris = []; this.index = -1; this.emit(null); }
   /** The current track ends on its own. */
   finishTrack() { this.index += 1; this.emit('natural'); }
+
+  /** How many listeners are subscribed (RA-7: a disposed store leaves none). */
+  listeners() { return this.subs.size; }
 
   subscribe(cb: (s: PlayerState, cause: BoundaryCauseOrNull) => void) {
     this.subs.add(cb);

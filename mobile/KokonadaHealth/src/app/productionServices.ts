@@ -8,29 +8,71 @@ import { createV3Socket } from '../net/socketFactory';
 import { SpotifyRemote } from '../../modules/spotify-remote/src';
 import { BACKEND_URL } from '../health/config';
 import { createDeviceServices } from './deviceServices';
-import { bindDeviceDeps } from './productionDevice';
+import { bindDeviceDeps, type SecureSource } from './productionDevice';
 import { composeServices } from './services';
-import type { AppServices } from '../state/v3/appStore';
+import type { AckSocket } from '../net/setClient';
+import type { AppServices, LocalStore } from '../state/v3/appStore';
 
 export type GrantFlow = () => Promise<{ ok: boolean; data?: unknown }>;
+export type ProductionOptions = {
+  /** The encrypted store the boot opened (src/prodBootstrap.ts bootSecureStore); none: memory only (SEC-378-5). */
+  secure?: SecureSource;
+};
 
-/** `close()` disconnects the socket these services opened; the mount calls it when the sign-in changes. */
-export function productionServices(grantFlow?: GrantFlow): (AppServices & { close(): void }) | null {
+/** A store that lives only as long as this run: what is kept when no encrypted store could be opened. */
+function memoryStore(): LocalStore {
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, v); return true; }, removeItem: (k) => { m.delete(k); } };
+}
+
+/**
+ * SEC-378-1: the socket these services hand out stops at close(): it is disconnected once, and anything the old
+ * store still tries afterwards (a set_start, a steer, an offer answer) is refused here, so nothing of the person who
+ * signed out is sent on it and nothing reaches the next person's account through it.
+ */
+function closable(socket: AckSocket & { disconnect(): void }): { socket: AckSocket; close(): void } {
+  let closed = false;
+  return {
+    socket: {
+      on: (e, cb) => socket.on(e, cb),
+      off: (e, cb) => socket.off(e, cb),
+      emit: (e, p) => { if (!closed) socket.emit(e, p); },
+      emitWithAck: (e, p, t) => (closed ? Promise.reject(new Error('closed')) : socket.emitWithAck(e, p, t)),
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      socket.disconnect();
+    },
+  };
+}
+
+/** `close()` disconnects the socket these services opened; the store calls it when its session ends, the mount when the sign-in changes. */
+export function productionServices(grantFlow?: GrantFlow, opts: ProductionOptions = {}): (AppServices & { close(): void }) | null {
   const token = authSession.getAccessToken();
   if (!token) return null;
-  const socket = createV3Socket(token);
-  socket.connect();
+  // RA-6: every handshake reads the session's current token (a refresh rotates it); until then, the one read here.
+  const raw = createV3Socket(() => authSession.getAccessToken() ?? token);
+  raw.connect();
+  const { socket, close } = closable(raw);
+  const secure: SecureSource = opts.secure ?? (() => null);
+  const fallback = memoryStore();
+  const local: LocalStore = {
+    getItem: (k) => { const st = secure(); return st ? st.getItem(k) : fallback.getItem(k); },
+    setItem: (k, v) => { const st = secure(); return st ? st.setItem(k, v) : fallback.setItem(k, v); },
+    removeItem: (k) => { fallback.removeItem(k); secure()?.removeItem(k); },
+  };
   const services = composeServices({
     socket,
     rest: apiClient,
     remote: SpotifyRemote,
-    deviceId: () => '', // MB-413: the phone keeps no installation or device id yet
-    device: createDeviceServices(bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL })),
+    deviceId: () => '', // MB-413: the phone keeps no installation or device id yet; the server stores none for ''
+    device: createDeviceServices(bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure })),
     grant: grantFlow && (async () => {
       const r = await grantFlow();
       const id = r.ok ? (r.data as { grantId?: unknown } | undefined)?.grantId : null;
       return typeof id === 'string' && id ? id : null;
     }),
   });
-  return { ...services, close: () => socket.disconnect() };
+  return { ...services, local, close };
 }

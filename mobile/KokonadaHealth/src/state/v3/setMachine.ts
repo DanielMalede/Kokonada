@@ -52,12 +52,16 @@ export type SetEvent =
   | { type: 'build_failed'; reqId: number; failure: BuildFailure }
   | { type: 'ready'; reqId: number; setId: string; plan: PlanSnapshot }
   | { type: 'playing_ack'; setId: string; momentId: string }
+  /** RA-1: the set was ready but the player could not start it (Spotify did not play). */
+  | { type: 'play_failed'; setId: string; failure?: BuildFailure }
   | { type: 'boundary'; toIndex: number }
   | { type: 'steer_applied'; dir: -1 | 1; appliesFrom: AppliesFrom }
   | { type: 'offer_candidate'; offer: Omit<PendingOffer, 'shown'> }
   | { type: 'offer_shown'; offerId: string; isLast: boolean }
   | { type: 'offer_answered'; offerId: string; accept: boolean }
   | { type: 'offer_withdrawn'; offerId: string; reason: OfferWithdrawnReason }
+  /** RA-19: the phone's own clearing of an offer the server refused (OFFER_EXPIRED); not one of S-12's reasons. */
+  | { type: 'offer_cleared'; offerId: string }
   | { type: 'consent_withdrawn' }
   | { type: 'ended'; fitAsk: boolean }
   | { type: 'ended_by_server'; reason: SetEndReasonServer }
@@ -112,6 +116,8 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
     case 'ready':
       if (s.phase !== 'building' || e.reqId !== s.reqId) return s;
       return { ...s, ...perSet(), phase: 'ready', setId: e.setId, plan: Object.freeze({ ...e.plan }), momentId: null };
+    case 'play_failed':
+      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'failed', failure: e.failure ?? 'no_provider' } : s;
     case 'playing_ack':
       return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId } : s;
     case 'boundary': {
@@ -169,6 +175,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       }
       return { ...base, trail, blockedDirs: addBlock(s.blockedDirs, o.dir) };
     }
+    case 'offer_cleared':
     case 'offer_withdrawn':
       if (!s.offer || s.offer.offerId !== e.offerId) return s;
       return { ...s, offer: null };

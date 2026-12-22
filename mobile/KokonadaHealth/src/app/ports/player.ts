@@ -15,4 +15,6 @@ export interface PlayerPort {
   previous(): Promise<void>;
   stop(): Promise<void>;
   subscribe(cb: (s: PlayerState, cause: BoundaryCauseOrNull) => void): () => void;
+  /** RA-7: lets go of the native player (its listener); a disposed adapter plays nothing more. */
+  dispose?(): void;
 }
