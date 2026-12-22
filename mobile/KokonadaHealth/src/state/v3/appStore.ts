@@ -189,6 +189,8 @@ type CoreState = {
   toggleReason(r: Reason): void;
   saveReasons(): Promise<void>;
   skipReasons(): Promise<void>;
+  /** Sends the end-of-set answers again after H-07 refused them (the card's "לנסות שוב"). */
+  retryAnswers(): Promise<void>;
   startAfter(): void;
   saveAfter(): Promise<void>;
   again(): Promise<void>;
@@ -254,6 +256,12 @@ const PARENT: Partial<Record<Screen, Screen>> = {
   connect: 'session', music: 'you', notif: 'you', body: 'session', receipt: 'archive',
   vault: 'you', doc: 'you', lock: 'you', signin: 'age', email: 'signin',
 };
+/**
+ * The gate screens (designer round 2, N1): the splash, onboarding, the age check and its block, the app lock, the remote end
+ * of a session, the terms refusal and a pending deletion have no parent. Back never leaves them for the board; Android's
+ * back leaves the app from them (PebbleRoot).
+ */
+export const GATE_SCREENS: readonly Screen[] = ['splash', 'onb', 'age', 'blocked', 'applock', 'remote', 'termsno', 'delpend'];
 const initialDevice = (): DeviceView => ({
   loaded: false, spotify: 'unknown', spotifyRecent: false, spotifyFlow: 'idle', hcAvailability: 'unknown', hcGrant: 'unknown',
   hcDenied: false, hcDenials: 0, hcLost: false, strap: { name: null, state: 'idle' }, notif: { enabled: false, channelBlocked: false, denied: false },
@@ -398,13 +406,17 @@ export function createAppStore(svc: AppServices): AppStore {
     const putAnswers = async (): Promise<boolean> => {
       const s = get();
       const e = s.set.end;
-      if (!e || !s.set.momentId || !e.fit) return false;
+      if (!e) return false;
+      if (!s.set.momentId || !e.fit) { dispatch({ type: 'answers_result', ok: false }); return false; }
       const body: PutAnswersBody = {
         fit: e.fit, reasons: e.reasons, howNow: e.afterTaps?.length ? e.afterTaps[e.afterTaps.length - 1] : null,
         mode: e.volunteered ? 'volunteered' : 'asked',
       };
-      const r = await svc.moments.putAnswers(s.set.momentId, body);
-      return r.ok;
+      // The card's claim follows this outcome (item 4): pending while the request is out, ok only when the server kept it.
+      dispatch({ type: 'answers_sending' });
+      const ok = await svc.moments.putAnswers(s.set.momentId, body).then((r) => r.ok, () => false);
+      if (get().set.momentId === s.set.momentId) dispatch({ type: 'answers_result', ok });
+      return ok;
     };
 
     /** RA-12: an offer for the ready set that came before the set_playing ack (the server sends it while playing). */
@@ -653,7 +665,12 @@ export function createAppStore(svc: AppServices): AppStore {
         cancelAfter();
         if (s.screen === 'receipt') { setS({ screen: s.receipt.back }); return; }
         if (s.screen === 'consent' && s.consentFrom) { setS({ screen: s.consentFrom, consentFrom: null, consentIntent: null }); return; }
-        setS({ screen: PARENT[s.screen] ?? 'session' });
+        if (s.screen === 'doc') { setS({ screen: s.doc.back }); return; }
+        if (GATE_SCREENS.includes(s.screen)) return;
+        const parent = PARENT[s.screen];
+        // With an account and nobody signed in, the board is not a place to fall back to (N1).
+        if (!parent && svc.account && !s.session) return;
+        setS({ screen: parent ?? 'session' });
       },
 
       openSheet(sheet) { setS({ sheet }); },
@@ -871,6 +888,13 @@ export function createAppStore(svc: AppServices): AppStore {
       async skipReasons() {
         dispatch({ type: 'reasons_skip' });
         if (!(await putAnswers())) toast('end.notSaved');
+      },
+
+      async retryAnswers() {
+        const e = get().set.end;
+        if (!e || e.saved !== 'failed') return;
+        if (!(await putAnswers())) { toast('end.notSaved'); return; }
+        toast(e.noLearn ? 'end.savedMoment' : 'end.savedLearn');
       },
 
       startAfter() {

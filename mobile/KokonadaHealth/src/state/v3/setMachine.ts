@@ -24,6 +24,9 @@ export type EndState = {
   reasons: Reason[];
   reasonsDone: boolean;
   afterTaps: Tap[] | null;
+  /** H-07's outcome for the answers last sent (designer round 2, item 4): null before any was sent; the card claims
+   *  "saved" only on ok. */
+  saved: 'pending' | 'ok' | 'failed' | null;
 };
 
 export type SetState = {
@@ -71,6 +74,8 @@ export type SetEvent =
   | { type: 'reasons_done' }
   | { type: 'reasons_skip' }
   | { type: 'after_saved'; taps: Tap[] }
+  | { type: 'answers_sending' }
+  | { type: 'answers_result'; ok: boolean }
   | { type: 'reset' };
 
 /** The per-set fields RESETSET zeroes (prototype L1362). */
@@ -186,14 +191,14 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       const noLearn = !!s.plan?.noLearn;
       return {
         ...s, phase: 'ended', offer: null,
-        end: { fitAsk: e.fitAsk && !noLearn, noLearn, fit: null, volunteered: false, reasons: [], reasonsDone: false, afterTaps: null },
+        end: { fitAsk: e.fitAsk && !noLearn, noLearn, fit: null, volunteered: false, reasons: [], reasonsDone: false, afterTaps: null, saved: null },
       };
     }
     case 'ended_by_server':
       if (s.phase !== 'playing' && s.phase !== 'ready') return s;
       return {
         ...s, phase: 'ended', offer: null, endedBy: e.reason,
-        end: { fitAsk: false, noLearn: !!s.plan?.noLearn, fit: null, volunteered: false, reasons: [], reasonsDone: false, afterTaps: null },
+        end: { fitAsk: false, noLearn: !!s.plan?.noLearn, fit: null, volunteered: false, reasons: [], reasonsDone: false, afterTaps: null, saved: null },
       };
     case 'fit_volunteer':
       return s.end && !s.end.noLearn ? { ...s, end: { ...s.end, fitAsk: true, volunteered: true } } : s;
@@ -210,6 +215,10 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       return s.end ? { ...s, end: { ...s.end, reasonsDone: true, reasons: [] } } : s;
     case 'after_saved':
       return s.end ? { ...s, end: { ...s.end, afterTaps: e.taps.map((t) => ({ x: t.x, y: t.y })) } } : s;
+    case 'answers_sending':
+      return s.end ? { ...s, end: { ...s.end, saved: 'pending' } } : s;
+    case 'answers_result':
+      return s.end ? { ...s, end: { ...s.end, saved: e.ok ? 'ok' : 'failed' } } : s;
     case 'reset':
       return initialSetState();
     default:
