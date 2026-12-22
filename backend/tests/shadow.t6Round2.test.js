@@ -7,7 +7,7 @@ process.env.GOOGLE_CLIENT_ID = 'google-client-id';
 process.env.AUTH_ARGON_MEMORY_KIB = '1024';
 process.env.AUTH_ARGON_TIME = '1';
 
-// #382 resilience round 2 (RA-27, RA-28, RA-29, RA-34). Real Mongo, real argon2, the real router; the races are made
+// #382 resilience round 2 (RA-27, RA-29, RA-34; the RA-28 case went with its reverted fix, see BE-539). Real Mongo, real argon2, the real router; the races are made
 // deterministic by hooks placed exactly where the auditor found the gap.
 const crypto = require('crypto');
 const express = require('express');
@@ -141,37 +141,6 @@ describe('RA-27 · a verify that lands while a Google sign-in claims the squatte
       expect(google.status).toBe(200);
       expect(await Identity.countDocuments({ provider: 'password', providerUserId: A })).toBe(0);
     }
-  });
-});
-
-describe('RA-28 · two undos spent at the same moment end at the owner\'s address', () => {
-  it('the owner\'s A->B link and the later B->C link, both past their claim: the account ends at A, and no reset code goes to B', async () => {
-    const here = await account(A);
-    const s1 = await change(here.token, B);
-    const undoA = undoFor(A);
-    await change(s1.token, C);
-    const undoB = undoFor(B);
-
-    // Both requests claim their own row, then wait at the read of the other live links until both have got there.
-    const realFind = EmailChange.find.bind(EmailChange);
-    let arrived = 0;
-    const both = deferred();
-    jest.spyOn(EmailChange, 'find').mockImplementation((...args) => {
-      const q = realFind(...args);
-      arrived += 1;
-      if (arrived === 2) both.resolve();
-      return Promise.race([both.promise, new Promise((r) => setTimeout(r, 3000))]).then(() => q);
-    });
-    const [r1, r2] = await Promise.all([
-      request(app).post('/api/auth/email/change/undo').send({ undoToken: undoA }),
-      request(app).post('/api/auth/email/change/undo').send({ undoToken: undoB }),
-    ]);
-    jest.restoreAllMocks();
-
-    expect([r1.status, r2.status].every((s) => s === 200 || s === 410)).toBe(true);
-    expect((await User.findById(here.user.id).lean()).email).toBe(A);
-    expect(box.sent.filter((m) => m.kind === 'code' && m.vars.purpose === 'reset' && m.to === B)).toHaveLength(0);
-    expect(await Identity.countDocuments({ provider: 'password', providerUserId: A })).toBe(1);
   });
 });
 

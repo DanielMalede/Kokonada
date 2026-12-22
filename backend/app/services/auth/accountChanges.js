@@ -168,14 +168,11 @@ async function undoEmailChange({ undoToken } = {}) {
   // RA-5: whichever undo link is spent first, the account goes back to the address it had before the EARLIEST change
   // that can still be undone. Each later change was made from an address the earlier one handed over (A->B->C: the
   // undo of B->C goes to B), so spending the later link first would hand the account to the one who holds B.
-  // RA-28: the window is read WITHOUT the filter on `undoneAt`. Two links spent at the same moment have each set
-  // `undoneAt` on their own row before either reads the other's, so a read of only the still-open rows would give each
-  // its own address; read this way both find the earliest row and both go to ITS address (a move to the address the account
-  // already holds changes nothing). A row an earlier, finished undo spent is in the window too and gives the same answer, the account
-  // having been put back to that row's own old address.
-  const windowRows = await EmailChange.find({ userId, confirmedAt: { $ne: null }, undoUntil: { $gt: now } });
-  const inWindow = windowRows.some((r) => String(r._id) === String(row._id)) ? windowRows : [row, ...windowRows];
-  const earliest = [...inWindow].sort((x, y) => x.createdAt - y.createdAt)[0];
+  // RA-28 (two links spent at the same moment) is NOT handled here: reading spent rows too (the round-2 attempt) let
+  // a row an earlier, finished undo spent redirect a later undo to an address that undo left behind (RA-38,
+  // SEC-382-15). Only still-open rows count; the race is a TASKS row with the settle-marker design.
+  const live = await EmailChange.find({ userId, confirmedAt: { $ne: null }, undoneAt: null, undoUntil: { $gt: now }, _id: { $ne: row._id } });
+  const earliest = [row, ...live].sort((x, y) => x.createdAt - y.createdAt)[0];
   const target = earliest.oldEmail;
 
   if (current.email !== target) {
@@ -198,7 +195,7 @@ async function undoEmailChange({ undoToken } = {}) {
   await bumpEpoch(userId, 'email_changed');
   await devices.revokeOthers(userId, null, now);
   await User.updateOne({ _id: userId }, { $set: { activeDeviceId: null } });
-  for (const r of inWindow) await codes.cancelAll({ emailHash: codes.emailHash(r.newEmail), userId, now });
+  for (const r of [row, ...live]) await codes.cancelAll({ emailHash: codes.emailHash(r.newEmail), userId, now });
   const issued = await codes.issue({ emailHash: codes.emailHash(target), purpose: 'reset', userId, now });
   if (issued.issued) await mail.send('code', { to: target, vars: { purpose: 'reset', code: issued.code } });
   return out(200, { restored: true });
