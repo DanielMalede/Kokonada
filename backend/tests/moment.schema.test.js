@@ -117,10 +117,22 @@ describe('MomentTracks (D-04)', () => {
   test('expires PROVIDER_CONTENT_MAX_DAYS after it was written, one per moment', async () => {
     const createdAt = new Date('2026-12-17T10:00:00Z');
     const momentId = uid();
-    const t = await MomentTracks.create({ userId: uid(), momentId, provider: 'spotify', tracks: [{ id: 'a', title: 'T', artist: 'A', durMs: 1000 }], createdAt });
+    const t = await MomentTracks.create({ userId: uid(), momentId, provider: 'spotify', tracks: [{ id: 'a' }], createdAt });
     expect(t.expiresAt.getTime()).toBe(createdAt.getTime() + PROVIDER_CONTENT_MAX_DAYS * 86400000);
     await expect(MomentTracks.create({ userId: uid(), momentId, provider: 'spotify', tracks: [] })).rejects.toThrow(/duplicate/i);
-    const many = Array.from({ length: 51 }, (_, i) => ({ id: String(i), title: 't', artist: 'a', durMs: 1 }));
+    const many = Array.from({ length: 51 }, (_, i) => ({ id: String(i) }));
     await expect(MomentTracks.create({ userId: uid(), momentId: uid(), provider: 'spotify', tracks: many })).rejects.toThrow();
+  });
+
+  // Owner ruling 2026-12-22 (round 2), Spotify Developer Terms IV.3.1.1: a moment keeps the track IDs only. The title,
+  // the artist and the length are Spotify Content; the app fetches them from Spotify by ID when History shows them.
+  test('holds track IDs only: a title, an artist or a length is refused, and a stored track has no other field', async () => {
+    for (const extra of [{ title: 'T' }, { artist: 'A' }, { durMs: 1000 }]) {
+      await expect(MomentTracks.create({ userId: uid(), momentId: uid(), provider: 'spotify', tracks: [{ id: 'a', ...extra }] }))
+        .rejects.toThrow();
+    }
+    const t = await MomentTracks.create({ userId: uid(), momentId: uid(), provider: 'spotify', tracks: [{ id: 'a' }, { id: 'b' }] });
+    const raw = await MomentTracks.collection.findOne({ _id: t._id });
+    expect(raw.tracks).toEqual([{ id: 'a' }, { id: 'b' }]);
   });
 });

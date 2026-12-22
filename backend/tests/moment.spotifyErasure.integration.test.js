@@ -79,11 +79,22 @@ async function seedUser({ linked = true, markedDaysAgo = null } = {}) {
   return user._id;
 }
 
-// A set moment with one user row and a Spotify track list, as History serves them.
+// A set moment with one user row and a Spotify track list, as History serves them. The first moment of each user has a
+// track list of today's shape (IDs only, owner ruling 2026-12-22, round 2); the others hold a row written before it,
+// with a title, an artist and a length, which the schema now refuses and which may still sit in a database: the purge
+// must erase both, and its line must carry none of them.
 async function momentWithTracks(userId) {
   const moment = await Moment.create({ userId, kind: 'note', clientId: `c-${++seq}`, status: 'ended', taps: [{ x: 0.3, y: 0.3 }] });
   await MomentRow.create({ userId, momentId: moment._id, src: 'user', kind: 'steer', d: 1, atTrack: 1, at: new Date() });
-  await MomentTracks.create({ userId, momentId: moment._id, provider: 'spotify', tracks: [{ id: 'trk1', title: TITLE, artist: ARTIST, durMs: 1000 }] });
+  if (!(await MomentTracks.exists({ userId }))) {
+    await MomentTracks.create({ userId, momentId: moment._id, provider: 'spotify', tracks: [{ id: 'trk1' }] });
+  } else {
+    const createdAt = new Date();
+    await MomentTracks.collection.insertOne({
+      userId, momentId: moment._id, provider: 'spotify', tracks: [{ id: 'trk1', title: TITLE, artist: ARTIST, durMs: 1000 }],
+      createdAt, expiresAt: new Date(createdAt.getTime() + 29 * DAY),
+    });
+  }
   return moment._id;
 }
 

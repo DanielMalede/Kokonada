@@ -103,7 +103,8 @@ describe('H-05, H-06 GET /api/moments', () => {
     expect(one.status).toBe(200);
     expect(one.body.plan).toMatchObject({ v: 1, line: expect.any(Object), fitAskDrawn: true });
     expect(one.body.trail).toEqual([expect.objectContaining({ src: 'user', kind: 'steer', d: 1 })]);
-    expect(one.body.tracks).toEqual([{ id: 'spotify:track:1', title: 'One', artist: 'A' }]);
+    // IDs only (owner ruling 2026-12-22, round 2): the app fetches the title and artist from Spotify by ID.
+    expect(one.body.tracks).toEqual([{ id: 'spotify:track:1' }]);
     expect(one.body.tracksExpired).toBe(false);
     const other = await makeUser();
     expect((await request(app).get(`/api/moments/${ids[0]}`).set('Authorization', other.auth)).status).toBe(404);
