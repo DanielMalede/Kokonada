@@ -232,7 +232,7 @@ describe('spotifyDisconnect — logs carry counts only (M10)', () => {
     await spotifyDisconnect({ user: await authUser(userId) }, makeRes(), jest.fn());
 
     const erasure = lines.filter((l) => l.includes('[spotifyErasure]'));
-    expect(erasure).toEqual([expect.stringMatching(/^\[spotifyErasure\] sessions=2 serveEvents=3 profiles=1 unclassified=1 redisKeys=5$/)]);
+    expect(erasure).toEqual([expect.stringMatching(/^\[spotifyErasure\] sessions=2 serveEvents=3 profiles=1 unclassified=1 momentTracks=0 redisKeys=5$/)]);
     const all = lines.join('\n');
     for (const secret of [...CONTENT, String(userId)]) expect(all).not.toContain(secret);
   });
