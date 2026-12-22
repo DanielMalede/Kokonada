@@ -67,8 +67,9 @@ const lastCode = (purpose, to) => box.sent.filter((m) => m.kind === 'code' && m.
 const undoFor = (to) => box.sent.filter((m) => m.kind === 'email_changed' && m.to === to).pop()?.vars.undoToken;
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 
-// One phone: the same installation id and key each time, with a fresh nonce, so a later sign-in is from the phone the
-// account already knows and needs no step-up.
+// One phone: the same installation id and key each time, with a fresh nonce. An undo signs every phone out ("not me",
+// devices.revokeOthers), so a later sign-in from this same phone is unknown again for 24 hours and its email change
+// needs the step-up (RA-42).
 function phone() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   return { installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), privateKey };
