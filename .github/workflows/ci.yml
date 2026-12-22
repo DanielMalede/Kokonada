@@ -236,6 +236,7 @@ jobs:
     name: Mobile — Android compile check
     runs-on: ubuntu-24.04
     # Only when Android-native surface could break — jest already gates JS/TS on every PR.
+    # Compiles the Android surface and runs its Kotlin unit tests (:app:testDebugUnitTest, OPS-717).
     # Catches the class of failure jest cannot: manifest-merge errors and unresolved resource
     # refs (e.g. a missing R.style.BootTheme) that crash MainActivity.onCreate() at launch
     # (PR #103 Resilience Audit, HIGH). Deliberately NOT a full `assembleDebug` — resource
@@ -299,6 +300,13 @@ jobs:
         # gradlew is committed without the execute bit (authored on Windows), so actions/checkout
         # lays it down non-executable → exit 126. chmod it before invoking.
         run: chmod +x gradlew && ./gradlew :app:processDebugResources :app:compileDebugKotlin :app:compileDebugJavaWithJavac --console=plain
+        working-directory: mobile/KokonadaHealth/android
+      # OPS-717 (RA-2 of the resilience audit of #381): run the Kotlin unit tests (app/src/test), which this job
+      # used to leave unrun, so a native regression stayed green. Same gate and working directory as the compile
+      # step; no continue-on-error, so a failing test turns the job red. Pinned by backend/tests/ciKotlinUnitTests.test.js.
+      - name: Gradle — Kotlin unit tests
+        if: steps.changes.outputs.android == 'true'
+        run: chmod +x gradlew && ./gradlew :app:testDebugUnitTest --console=plain
         working-directory: mobile/KokonadaHealth/android
       # MB-084: merge the release and lab manifests and compile both variants' Kotlin, then check that
       # release declares and compiles no Design Lab, and that the lab declares none of the real app
