@@ -20,14 +20,14 @@ const SCOPES = [
   // for. Their only reader was the taste-profile build, and the server builds no profile from
   // Spotify data (Spotify Developer Policy §III.13). A token granted before keeps them until the
   // next reconnect; nothing calls the endpoints they open.
-  // Required for the Like path: GET /me/tracks/contains (areTracksSaved) reads whether a track
-  // is already in Liked Songs.
+  // Required for the Like path: GET /me/library/contains (areTracksSaved) reads whether a track
+  // is already in the library (Liked Songs).
   'user-library-read',
   // OPS-587 / BE-310: playlist-read-private and playlist-read-collaborative are no longer asked for
   // either. The user's own playlists (/me/playlists) were read only by the taste-profile build,
   // which reads no Spotify data now; getVibePlaylistTracks reads searched PUBLIC playlists, which
   // need neither scope. A token granted before keeps them until the next reconnect.
-  // Required to save/remove "Liked Songs" (PUT/DELETE /me/tracks) for the Like
+  // Required to save/remove "Liked Songs" (PUT/DELETE /me/library) for the Like
   // button. Another scope add → existing users must reconnect once; the save
   // endpoint detects the 403 and prompts a reconnect.
   'user-library-modify',
@@ -850,54 +850,85 @@ async function getActiveDevice(accessToken) {
   return chosen ? chosen.id : null;
 }
 
-// /me/tracks PUT/DELETE/contains all cap at 50 ids per request.
-const SAVED_TRACKS_BATCH = 50;
+// BE-593: the Like path lives on /me/library. Spotify's February 2026 update removed PUT /me/tracks,
+// DELETE /me/tracks and GET /me/tracks/contains (each now answers 403) and replaced them with
+// PUT /me/library, DELETE /me/library and GET /me/library/contains
+// (developer.spotify.com/documentation/web-api/references/changes/february-2026 and
+// .../reference/save-library-items, remove-library-items, check-library-contains). The three take
+// no body: `uris` is a comma-separated query parameter of Spotify URIs, at most 40 per request.
+// Saving and removing a track need user-library-modify, the contains check needs user-library-read.
+// The callers pass these as withFreshToken's options, so a 403 with the scope granted is the
+// endpoint refusing the app (endpoint_rejected), never a reconnect prompt.
+const LIBRARY_WRITE_SCOPE = { requiredScope: 'user-library-modify' };
+const LIBRARY_READ_SCOPE = { requiredScope: 'user-library-read' };
+const LIBRARY_URIS_PER_REQUEST = 40;
+// A heart-state read asks about the tracks on screen; 200 ids is five requests at most.
+const LIBRARY_CHECK_MAX_IDS = 200;
+const SPOTIFY_TRACK_ID_RE = /^[A-Za-z0-9]+$/;
+
+// Bare track ids and `spotify:track:` URIs in; track URIs out, de-duplicated, in order. Anything
+// else is dropped, so a comma or another URI type in a client-supplied id never reaches the query
+// (an artist or user URI on this endpoint would follow, not save).
+function toTrackUris(ids) {
+  const out = new Map();
+  for (const raw of Array.isArray(ids) ? ids : []) {
+    if (typeof raw !== 'string') continue;
+    const id = raw.startsWith('spotify:track:') ? raw.slice('spotify:track:'.length) : raw;
+    if (SPOTIFY_TRACK_ID_RE.test(id)) out.set(id, `spotify:track:${id}`);
+  }
+  return [...out.entries()].map(([id, uri]) => ({ id, uri }));
+}
+
+// Names the failing endpoint (its template, never the ids or the token) so a 403 is diagnosable.
+function tagLibraryOp(op) {
+  return (err) => { if (err && !err.op) err.op = op; throw err; };
+}
 
 /**
- * Saves track ids to the user's "Liked Songs" (PUT /me/tracks). Idempotent on
- * Spotify's side. Batched by 50. Requires the user-library-modify scope.
+ * Saves tracks to the user's library (PUT /me/library). Idempotent on Spotify's side. Batched by 40
+ * URIs. Needs user-library-modify; pass LIBRARY_WRITE_SCOPE to withFreshToken.
  */
 async function saveTracks(accessToken, ids) {
-  const list = (ids || []).filter(Boolean);
-  for (let i = 0; i < list.length; i += SAVED_TRACKS_BATCH) {
-    const batch = list.slice(i, i + SAVED_TRACKS_BATCH);
+  const uris = toTrackUris(ids).map((t) => t.uri);
+  for (let i = 0; i < uris.length; i += LIBRARY_URIS_PER_REQUEST) {
     await axios.put(
-      `${BASE_API}/me/tracks`,
-      { ids: batch },
-      { headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, timeout: 8_000 },
-    );
+      `${BASE_API}/me/library`,
+      undefined,
+      { headers: { Authorization: `Bearer ${accessToken}` }, params: { uris: uris.slice(i, i + LIBRARY_URIS_PER_REQUEST).join(',') }, timeout: 8_000 },
+    ).catch(tagLibraryOp('PUT /me/library'));
   }
 }
 
 /**
- * Removes track ids from the user's "Liked Songs" (DELETE /me/tracks). The ids go
- * in the request BODY (axios `data`). Batched by 50. Requires user-library-modify.
+ * Removes tracks from the user's library (DELETE /me/library); the URIs go in the query, not a
+ * body. Batched by 40. Needs user-library-modify; pass LIBRARY_WRITE_SCOPE to withFreshToken.
  */
 async function removeSavedTracks(accessToken, ids) {
-  const list = (ids || []).filter(Boolean);
-  for (let i = 0; i < list.length; i += SAVED_TRACKS_BATCH) {
-    const batch = list.slice(i, i + SAVED_TRACKS_BATCH);
+  const uris = toTrackUris(ids).map((t) => t.uri);
+  for (let i = 0; i < uris.length; i += LIBRARY_URIS_PER_REQUEST) {
     await axios.delete(
-      `${BASE_API}/me/tracks`,
-      { headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, data: { ids: batch }, timeout: 8_000 },
-    );
+      `${BASE_API}/me/library`,
+      { headers: { Authorization: `Bearer ${accessToken}` }, params: { uris: uris.slice(i, i + LIBRARY_URIS_PER_REQUEST).join(',') }, timeout: 8_000 },
+    ).catch(tagLibraryOp('DELETE /me/library'));
   }
 }
 
 /**
- * Checks which of the given track ids are in the user's "Liked Songs"
- * (GET /me/tracks/contains). Returns an id→boolean map. Only reads the first 50.
+ * Checks which tracks are in the user's library (GET /me/library/contains). Returns an id->boolean
+ * map. Batched by 40, at most 200 ids per call. Needs user-library-read; pass LIBRARY_READ_SCOPE.
  */
 async function areTracksSaved(accessToken, ids) {
-  const list = (ids || []).filter(Boolean).slice(0, SAVED_TRACKS_BATCH);
-  if (list.length === 0) return {};
-  const { data } = await axios.get(`${BASE_API}/me/tracks/contains`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    params: { ids: list.join(',') },
-    timeout: 8_000,
-  });
+  const tracks = toTrackUris(ids).slice(0, LIBRARY_CHECK_MAX_IDS);
   const out = {};
-  list.forEach((id, i) => { out[id] = Boolean(Array.isArray(data) ? data[i] : false); });
+  for (let i = 0; i < tracks.length; i += LIBRARY_URIS_PER_REQUEST) {
+    const batch = tracks.slice(i, i + LIBRARY_URIS_PER_REQUEST);
+    const { data } = await axios.get(`${BASE_API}/me/library/contains`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      params: { uris: batch.map((t) => t.uri).join(',') },
+      timeout: 8_000,
+    }).catch(tagLibraryOp('GET /me/library/contains'));
+    batch.forEach((t, j) => { out[t.id] = Boolean(Array.isArray(data) ? data[j] : false); });
+  }
   return out;
 }
 
@@ -909,5 +940,5 @@ module.exports = {
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
   searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections,
   playTracks, getActiveDevice,
-  saveTracks, removeSavedTracks, areTracksSaved,
+  saveTracks, removeSavedTracks, areTracksSaved, LIBRARY_WRITE_SCOPE, LIBRARY_READ_SCOPE,
 };

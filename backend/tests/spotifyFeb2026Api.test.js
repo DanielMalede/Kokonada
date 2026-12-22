@@ -217,3 +217,228 @@ describe('BE-592 · a 403 on a granted scope is an endpoint rejection, not a rec
     expect(err).toMatchObject({ code: 'insufficient_scope' });
   });
 });
+
+// BE-593 — the Like path on /me/library. Since the February 2026 update PUT|DELETE /me/tracks and
+// GET /me/tracks/contains are removed (403); PUT|DELETE /me/library and GET /me/library/contains
+// replace them. Per developer.spotify.com/documentation/web-api/reference/save-library-items,
+// remove-library-items and check-library-contains: no body, `uris` is a comma-separated query
+// parameter of Spotify URIs, at most 40 per request; saving and removing need user-library-modify,
+// the contains check needs user-library-read.
+function makeFakeLibrary({ saved = [] } = {}) {
+  const library = new Set(saved);
+  const requests = [];
+  const urisOf = (cfg) => {
+    const raw = cfg?.params?.uris;
+    if (typeof raw !== 'string' || raw === '') throw httpError(400, 'Missing required field: uris');
+    const uris = raw.split(',');
+    if (uris.length > 40) throw httpError(400, 'Too many URIs: maximum 40');
+    for (const u of uris) if (!/^spotify:track:[0-9A-Za-z]+$/.test(u)) throw httpError(400, 'Invalid URI');
+    return uris;
+  };
+  const removedTracks = (url) => /\/me\/(tracks|tracks\/contains)$/.test(url);
+  axios.put.mockImplementation(async (url, body, cfg) => {
+    requests.push({ method: 'PUT', url, body, cfg });
+    if (removedTracks(url)) throw httpError(403, 'Forbidden');
+    if (url === `${B}/me/library`) {
+      if (body !== undefined && body !== null) throw httpError(400, 'Unexpected body');
+      urisOf(cfg).forEach((u) => library.add(u));
+      return { data: '' };
+    }
+    throw httpError(404, 'Not found');
+  });
+  axios.delete.mockImplementation(async (url, cfg) => {
+    requests.push({ method: 'DELETE', url, cfg });
+    if (removedTracks(url)) throw httpError(403, 'Forbidden');
+    if (url === `${B}/me/library`) {
+      if (cfg?.data !== undefined) throw httpError(400, 'Unexpected body');
+      urisOf(cfg).forEach((u) => library.delete(u));
+      return { data: '' };
+    }
+    throw httpError(404, 'Not found');
+  });
+  axios.get.mockImplementation(async (url, cfg) => {
+    requests.push({ method: 'GET', url, cfg });
+    if (removedTracks(url)) throw httpError(403, 'Forbidden');
+    if (url === `${B}/me/library/contains`) return { data: urisOf(cfg).map((u) => library.has(u)) };
+    throw httpError(404, 'Not found');
+  });
+  return { library, requests };
+}
+
+describe('BE-593 · Like path on /me/library', () => {
+  const ids = (n, p = 'id') => Array.from({ length: n }, (_, i) => `${p}${i}`);
+
+  it('the fake behaves like Spotify: the old /me/tracks paths answer 403', async () => {
+    makeFakeLibrary();
+    await expect(axios.put(`${B}/me/tracks`, { ids: ['a'] })).rejects.toMatchObject({ response: { status: 403 } });
+    await expect(axios.delete(`${B}/me/tracks`, { data: { ids: ['a'] } })).rejects.toMatchObject({ response: { status: 403 } });
+    await expect(axios.get(`${B}/me/tracks/contains`, { params: { ids: 'a' } })).rejects.toMatchObject({ response: { status: 403 } });
+  });
+
+  it('saveTracks saves track URIs through PUT /me/library with no body, then areTracksSaved sees them', async () => {
+    const fake = makeFakeLibrary();
+    await spotify.saveTracks(SECRET_TOKEN, ['a1', 'b2']);
+    expect([...fake.library]).toEqual(['spotify:track:a1', 'spotify:track:b2']);
+    const put = fake.requests.find((r) => r.method === 'PUT');
+    expect(put.url).toBe(`${B}/me/library`);
+    expect(put.body).toBeUndefined();
+    expect(put.cfg.params.uris).toBe('spotify:track:a1,spotify:track:b2');
+    expect(put.cfg.headers.Authorization).toBe(`Bearer ${SECRET_TOKEN}`);
+    expect(await spotify.areTracksSaved(SECRET_TOKEN, ['a1', 'zz', 'b2'])).toEqual({ a1: true, zz: false, b2: true });
+  });
+
+  it('removeSavedTracks removes through DELETE /me/library with the URIs in the query, not a body', async () => {
+    const fake = makeFakeLibrary({ saved: ['spotify:track:a1', 'spotify:track:b2'] });
+    await spotify.removeSavedTracks(SECRET_TOKEN, ['a1']);
+    expect([...fake.library]).toEqual(['spotify:track:b2']);
+    const del = fake.requests.find((r) => r.method === 'DELETE');
+    expect(del.url).toBe(`${B}/me/library`);
+    expect(del.cfg.data).toBeUndefined();
+    expect(del.cfg.params.uris).toBe('spotify:track:a1');
+  });
+
+  it('batches saves and removes at the documented 40 URIs per request (120 ids -> 3 calls)', async () => {
+    const fake = makeFakeLibrary();
+    await spotify.saveTracks(SECRET_TOKEN, ids(120));
+    expect(fake.requests.filter((r) => r.method === 'PUT').map((r) => r.cfg.params.uris.split(',').length)).toEqual([40, 40, 40]);
+    expect(fake.library.size).toBe(120);
+    await spotify.removeSavedTracks(SECRET_TOKEN, ids(81));
+    expect(fake.requests.filter((r) => r.method === 'DELETE').map((r) => r.cfg.params.uris.split(',').length)).toEqual([40, 40, 1]);
+    expect(fake.library.size).toBe(39);
+  });
+
+  it('areTracksSaved checks 40 per request and answers every id it was given up to the cap', async () => {
+    const fake = makeFakeLibrary({ saved: ['spotify:track:id5', 'spotify:track:id95'] });
+    const out = await spotify.areTracksSaved(SECRET_TOKEN, ids(100));
+    expect(fake.requests.filter((r) => r.method === 'GET').map((r) => r.cfg.params.uris.split(',').length)).toEqual([40, 40, 20]);
+    expect(Object.keys(out)).toHaveLength(100);
+    expect(out.id5).toBe(true);
+    expect(out.id95).toBe(true);
+    expect(out.id6).toBe(false);
+  });
+
+  it('bounds the request volume: at most 200 ids are checked per call', async () => {
+    const fake = makeFakeLibrary();
+    const out = await spotify.areTracksSaved(SECRET_TOKEN, ids(500));
+    expect(fake.requests.filter((r) => r.method === 'GET')).toHaveLength(5);
+    expect(Object.keys(out)).toHaveLength(200);
+  });
+
+  it('no-ops without calling Spotify on empty input', async () => {
+    const fake = makeFakeLibrary();
+    await spotify.saveTracks(SECRET_TOKEN, []);
+    await spotify.removeSavedTracks(SECRET_TOKEN, [null, '']);
+    expect(await spotify.areTracksSaved(SECRET_TOKEN, [])).toEqual({});
+    expect(fake.requests).toHaveLength(0);
+  });
+
+  it('only track ids reach the URI list: an id carrying a comma or another URI type is dropped', async () => {
+    const fake = makeFakeLibrary();
+    await spotify.saveTracks(SECRET_TOKEN, ['ok1', 'x,spotify:artist:Z', 'spotify:artist:Z', 'bad id']);
+    expect([...fake.library]).toEqual(['spotify:track:ok1']);
+  });
+
+  it('accepts a full spotify:track: URI as well as a bare id', async () => {
+    const fake = makeFakeLibrary();
+    await spotify.saveTracks(SECRET_TOKEN, ['spotify:track:u1', 'u2']);
+    expect([...fake.library]).toEqual(['spotify:track:u1', 'spotify:track:u2']);
+  });
+
+  it('tags a rejected call with its endpoint template, never the ids or the token', async () => {
+    axios.put.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+    axios.delete.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+    axios.get.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+    const e1 = await spotify.saveTracks(SECRET_TOKEN, ['a']).catch((e) => e);
+    const e2 = await spotify.removeSavedTracks(SECRET_TOKEN, ['a']).catch((e) => e);
+    const e3 = await spotify.areTracksSaved(SECRET_TOKEN, ['a']).catch((e) => e);
+    expect([e1.op, e2.op, e3.op]).toEqual(['PUT /me/library', 'DELETE /me/library', 'GET /me/library/contains']);
+  });
+
+  describe('a 403 with the library scope granted is an endpoint rejection, not a reconnect', () => {
+    const FUTURE = () => Date.now() + 3_600_000;
+    const makeUser = (scopes) => ({
+      _id: 'u1', spotifyScopes: scopes, spotifyToken: { blob: 'b' },
+      getToken: () => ({ accessToken: 'good', refreshToken: 'r', expiresAt: FUTURE() }),
+    });
+    const reject403 = () => {
+      axios.put.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+      axios.delete.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+      axios.get.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+    };
+
+    it('save and remove, via the scope the controller passes', async () => {
+      reject403();
+      const user = makeUser('user-library-modify user-library-read');
+      const e1 = await spotify.withFreshToken(user, (t) => spotify.saveTracks(t, ['a']), spotify.LIBRARY_WRITE_SCOPE).catch((e) => e);
+      const e2 = await spotify.withFreshToken(user, (t) => spotify.removeSavedTracks(t, ['a']), spotify.LIBRARY_WRITE_SCOPE).catch((e) => e);
+      expect(e1).toMatchObject({ statusCode: 403, code: 'endpoint_rejected', op: 'PUT /me/library' });
+      expect(e2).toMatchObject({ statusCode: 403, code: 'endpoint_rejected', op: 'DELETE /me/library' });
+      expect(e1.message).not.toMatch(/reconnect/i);
+    });
+
+    it('contains, with user-library-read', async () => {
+      reject403();
+      const user = makeUser('user-library-read');
+      const err = await spotify.withFreshToken(user, (t) => spotify.areTracksSaved(t, ['a']), spotify.LIBRARY_READ_SCOPE).catch((e) => e);
+      expect(err).toMatchObject({ code: 'endpoint_rejected', op: 'GET /me/library/contains' });
+    });
+
+    it('a user whose grant lacks the scope still gets insufficient_scope (reconnect)', async () => {
+      reject403();
+      const user = makeUser('streaming');
+      const err = await spotify.withFreshToken(user, (t) => spotify.saveTracks(t, ['a']), spotify.LIBRARY_WRITE_SCOPE).catch((e) => e);
+      expect(err).toMatchObject({ code: 'insufficient_scope' });
+    });
+  });
+});
+
+describe('BE-593 · the Like controllers', () => {
+  const controller = require('../app/controllers/integrationsController');
+  const FUTURE = () => Date.now() + 3_600_000;
+  const res = () => { const r = {}; r.status = jest.fn(() => r); r.json = jest.fn(() => r); r.end = jest.fn(() => r); return r; };
+  const user = (scopes) => ({
+    _id: 'u1', spotifyScopes: scopes, spotifyToken: { blob: 'b' },
+    getToken: () => ({ accessToken: 'good', refreshToken: 'r', expiresAt: FUTURE() }),
+  });
+  const User = require('../app/models/User');
+  const withUser = (scopes) => { User.findById.mockResolvedValue(user(scopes)); };
+
+  it('save on a granted scope that Spotify rejects reaches next() as a 403 endpoint_rejected, not a 409 reconnect', async () => {
+    withUser('user-library-modify user-library-read');
+    axios.put.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+    const r = res(); const next = jest.fn();
+    await controller.saveSpotifyTracks({ user: { _id: 'u1' }, body: { ids: ['a'] } }, r, next);
+    expect(r.status).not.toHaveBeenCalledWith(409);
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'endpoint_rejected', statusCode: 403 }));
+  });
+
+  it('save with the scope missing from the grant is still the 409 reconnect_required', async () => {
+    withUser('streaming');
+    axios.put.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+    const r = res(); const next = jest.fn();
+    await controller.saveSpotifyTracks({ user: { _id: 'u1' }, body: { ids: ['a'] } }, r, next);
+    expect(r.status).toHaveBeenCalledWith(409);
+    expect(r.json).toHaveBeenCalledWith(expect.objectContaining({ reason: 'reconnect_required' }));
+  });
+
+  it('remove and the heart-state read pass their own scope and return the real answers', async () => {
+    withUser('user-library-modify user-library-read');
+    const fake = makeFakeLibrary({ saved: ['spotify:track:a', 'spotify:track:b'] });
+    const r1 = res(); const n1 = jest.fn();
+    await controller.removeSpotifyTracks({ user: { _id: 'u1' }, body: { ids: ['a'] } }, r1, n1);
+    expect(r1.status).toHaveBeenCalledWith(204);
+    const r2 = res();
+    await controller.getSpotifyTracksSaved({ user: { _id: 'u1' }, query: { ids: 'a,b' } }, r2, jest.fn());
+    expect(r2.json).toHaveBeenCalledWith({ saved: { a: false, b: true } });
+    expect([...fake.library]).toEqual(['spotify:track:b']);
+  });
+
+  it('a rejected heart-state read on a granted user is not a reconnect', async () => {
+    withUser('user-library-read');
+    axios.get.mockImplementation(async () => { throw httpError(403, 'Forbidden'); });
+    const r = res(); const next = jest.fn();
+    await controller.getSpotifyTracksSaved({ user: { _id: 'u1' }, query: { ids: 'a' } }, r, next);
+    expect(r.status).not.toHaveBeenCalledWith(409);
+    expect(next).toHaveBeenCalledWith(expect.objectContaining({ code: 'endpoint_rejected' }));
+  });
+});
