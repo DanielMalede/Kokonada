@@ -138,14 +138,33 @@ function createOfferEngine({
       report(err, 'appendRow');
     }
   }
+  // The counters are mirrored through track 3's owner-scoped door (SEC-379-3: never a bare momentId). SEC-380 S2:
+  // only while the set's grant is current, and the grant is read again after the write: a withdrawal whose
+  // 'moment-offers' erasure ran in between would otherwise get the counters back, so they are zeroed again.
   async function mirror(st) {
+    const owner = { userId: String(st.userId), momentId: String(st.setId) };
     try {
-      await momentRepo.mirrorOffers(st.setId, {
+      const plan = st.planGrantId ? String(st.planGrantId) : null;
+      if (!plan || (await freshGrant(st.userId)) !== plan) return;
+      await momentRepo.mirrorOffers(owner, {
         shownCount: st.shownCount, declinedDirs: st.declinedDirs, lastShownAtTrack: st.lastShownAtTrack,
       });
+      if ((await freshGrant(st.userId)) !== plan) {
+        await momentRepo.mirrorOffers(owner, { shownCount: 0, declinedDirs: [], lastShownAtTrack: null });
+      }
     } catch (err) {
       report(err, 'mirrorOffers');
     }
+  }
+
+  // SEC-380 S2: an `src:'hr'` line shift goes to the set engine only while the set's grant is still current, read
+  // after every write before it; nothing awaits between that read and the emit.
+  async function emitHrShift(planGrantId, payload) {
+    try {
+      const plan = planGrantId ? String(planGrantId) : null;
+      if (!plan || (await freshGrant(payload.userId)) !== plan) return;
+      emitLineShift(payload);
+    } catch (err) { report(err, 'lineShift'); }
   }
 
   // Reads the set for a client request and applies the common refusals.
@@ -369,10 +388,13 @@ function createOfferEngine({
     // SEC-380-4: the set and its owner first; only a request on the user's own set reads the consent ledger.
     const bad = check(await store.get(String(userId), setId), userId);
     if (bad) return bad;
-    const grantId = await freshGrant(userId);
-    const out = await store.update(String(userId), setId, (st) => {
+    if ((await freshGrant(userId)) === null) return refuse('CONSENT_WITHDRAWN'); // no grant at all: refused early
+    // SEC-380 S2: the grant is read again INSIDE the per-set lock. A withdrawal's scrub takes the same lock, so a
+    // read made before it can never let this write land after it.
+    const out = await store.update(String(userId), setId, async (st) => {
       const bad = check(st, userId);
       if (bad) return { state: undefined, result: bad };
+      const grantId = await freshGrant(userId);
       if (!grantId || grantId !== st.planGrantId) return { state: undefined, result: refuse('CONSENT_WITHDRAWN') };
       const first = st.answers[offerId];
       if (first) return { state: undefined, result: { ok: true, accept: first.accept, appliesFrom: first.appliesFrom, duplicate: true } };
@@ -405,9 +427,7 @@ function createOfferEngine({
     const from = accept ? atTrack + (out.appliesFrom === 'after_next' ? 2 : 1) : atTrack;
     await writeRow({ userId: String(userId), momentId: String(setId), kind, d: DIR_D[p.dir], atTrack: from }, st.planGrantId);
     if (accept) {
-      try {
-        emitLineShift({ userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId });
-      } catch (err) { report(err, 'lineShift'); }
+      await emitHrShift(st.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId });
     }
     await mirror(st);
     await fanout(userId, 'offer_answered', v3({ setId: String(setId), offerId, accept, appliesFrom: out.appliesFrom }));
@@ -435,10 +455,13 @@ function createOfferEngine({
     const appliesFrom = dir ? appliesFromOf(msToTrackEnd) : null;
     const result = { ok: true, applied: !!dir, dir, bodyState: word, appliesFrom };
 
-    const out = await store.update(String(userId), setId, (st) => {
+    const out = await store.update(String(userId), setId, async (st) => {
       const again = check(st, userId);
       if (again) return { state: undefined, result: again };
       if (st.matches[idemKey]) return { state: undefined, result: { ...st.matches[idemKey], duplicate: true } };
+      // SEC-380 S2: the grant again, inside the lock the withdrawal's scrub takes (the body word is health data).
+      const held = await freshGrant(userId);
+      if (!held || held !== st.planGrantId) return { state: undefined, result: refuse('CONSENT_WITHDRAWN') };
       const next = { ...st, matches: trimKeys({ ...st.matches, [idemKey]: result }) };
       let withdrawn = null;
       if (dir) {
@@ -459,9 +482,7 @@ function createOfferEngine({
     if (dir) {
       const from = atTrack + (appliesFrom === 'after_next' ? 2 : 1);
       await writeRow({ userId: String(userId), momentId: String(setId), kind: BODY_MATCH_ROW_KIND, d: DIR_D[dir], atTrack: from }, pre.planGrantId);
-      try {
-        emitLineShift({ userId: String(userId), setId: String(setId), d: DIR_D[dir], src: 'hr', kind: 'body_match' });
-      } catch (err) { report(err, 'lineShift'); }
+      await emitHrShift(pre.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[dir], src: 'hr', kind: 'body_match' });
       await fanout(userId, 'body_matched', v3({ setId: String(setId), dir, appliesFrom }));
     }
     if (withdrawn) await fanout(userId, 'offer_withdrawn', v3({ setId: String(setId), offerId: withdrawn.offerId, reason: 'steer' }));
