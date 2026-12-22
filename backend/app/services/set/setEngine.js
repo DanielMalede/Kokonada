@@ -5,8 +5,11 @@
 //
 // What it reads to build a set: the NextPlan draft (or a past moment's plan for a repeat), the taps, the context,
 // and the learning ledger's fold over those same choices. It reads NO heart rate, body word or offer: there is no
-// parameter for one, and hr_sample is not subscribed (DEC-208). An accepted HR offer reaches it only as a
-// line_shift that the user accepted (track 4), which moves the rest of the line like one press.
+// parameter for one, and the engine does not subscribe to hr_sample (DEC-208). An accepted HR offer reaches it only
+// as a line_shift that the user accepted (track 4), which moves the rest of the line like one press. BE-583: the
+// learning tap (services/learning/hrLearnTap.js, installed below) holds a track's samples in process and hands this
+// engine one follow value per track (recordHrFollow), kept in the live state's hrLearn {sum, n}; the playing set's
+// line, shifts and tracks never read it.
 //
 // Live state is in the live store (D-07): set:pending:<userId>:<setId> between set_start and set_playing,
 // set:live:<userId>:<setId> while it plays, and idem:<userId>:<event>:<key> for repeated requests (first ack wins).
@@ -27,6 +30,8 @@ const momentRepo = require('../../repositories/momentRepo');
 const ledger = require('../learning/ledger');
 const facets = require('../learning/facets');
 const features = require('../../config/features');
+const hrResponse = require('../learning/hrResponse');
+const hrLearnTap = require('../learning/hrLearnTap');
 const { captureException } = require('../../config/sentry');
 
 const pendingKey = (userId, setId) => `set:pending:${userId}:${setId}`;
@@ -275,7 +280,7 @@ async function playing({ userId, payload }) {
       if (made.moment) {
         ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));
         await live.set(liveKey(uid, setId), {
-          userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, hrFolded: 0, pendingShifts: [], playback: 'playing',
+          userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, hrFolded: 0, hrLearn: { sum: 0, n: 0 }, pendingShifts: [], playback: 'playing',
           setLenMin: plan.setLenMin, noLearn: plan.noLearn, fitAskDrawn: plan.fitAskDrawn, provider: pending.provider ?? null,
         }, liveTtl(plan.setLenMin));
       }
@@ -546,6 +551,29 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
   })());
 });
 
+/**
+ * BE-583 T3: one track's heart-rate follow (hrResponse.trackFollow, in [-1, 1]) folded into the playing set's
+ * hrLearn {sum, n}. Only with HR_LEARNING_ENABLED, only while the set plays, and only while the user's current
+ * health grant is the one the set was built with (plan.consentGrantId; BE-579's rule): a follow after a withdrawal,
+ * a newer grant or a grant on an older consent version is dropped. Returns { recorded: 0 | 1 }.
+ */
+async function recordHrFollow({ userId, setId, follow }) {
+  const none = { recorded: 0 };
+  const uid = String(userId);
+  if (!features.hrLearningEnabled() || !isSetId(setId) || typeof follow !== 'number' || !Number.isFinite(follow) || follow < -1 || follow > 1) return none;
+  const s = await live.get(liveKey(uid, setId));
+  if (!s || s.userId !== uid || s.status !== 'playing') return none;
+  const built = (await momentRepo.findOwned(uid, setId))?.plan?.consentGrantId ?? null;
+  if (!built || (await currentGrantId(uid)) !== String(built)) return none;
+  let recorded = 0;
+  await live.update(liveKey(uid, setId), (cur) => {
+    if (!cur || cur.userId !== uid || cur.status !== 'playing') return undefined;
+    recorded = 1;
+    return { ...cur, hrLearn: hrResponse.add(cur.hrLearn, follow) };
+  }, liveTtl(s.setLenMin));
+  return { recorded };
+}
+
 // ── Account deletion (S-08 account_deleted; SEC-379-2) ─────────────────────────────────────────────────
 
 const ID_RE = /^[0-9a-fA-F]{24}$/;
@@ -613,6 +641,7 @@ async function eraseUser({ userId, notify = null }) {
 async function eraseHrShifts({ userId }) {
   const uid = typeof userId === 'string' || userId instanceof mongoose.Types.ObjectId ? String(userId) : '';
   if (!ID_RE.test(uid)) throw new Error('eraseHrShifts: not a user id');
+  hrLearnTap.forgetUser(uid); // BE-583: the in-process heart-rate window goes first
   const { live: setId } = await curOf(uid);
   if (!setId) return { erased: 0 };
   const s = await live.get(liveKey(uid, setId));
@@ -631,7 +660,10 @@ async function eraseHrShifts({ userId }) {
 
 module.exports = {
   start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
-  eraseUser, endUserSets, dropPendingSet, eraseHrShifts,
+  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, recordHrFollow,
   keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey }),
   _drain: () => Promise.all([...inflight]),
 };
+
+// BE-583: the heart-rate learning tap listens on setBus wherever the engine runs (it is off unless HR_LEARNING_ENABLED).
+hrLearnTap.install();

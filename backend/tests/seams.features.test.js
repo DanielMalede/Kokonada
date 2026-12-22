@@ -11,6 +11,8 @@ const features = require('../app/config/features');
 const FLAGS = [
   ['HR_OFFERS_ENABLED', 'hrOffersEnabled'],
   ['EMAIL_ACCOUNTS_ENABLED', 'emailAccountsEnabled'],
+  // BE-583: the kill switch of heart-rate learning in v3 (owner 2026-12-22), off until switched on.
+  ['HR_LEARNING_ENABLED', 'hrLearningEnabled'],
 ];
 
 describe('SM-5 config/features.js', () => {
@@ -47,12 +49,12 @@ describe('SM-5 config/features.js', () => {
   });
 
   it('exports the flag names as frozen constants', () => {
-    expect(features.FLAG_NAMES).toEqual(['HR_OFFERS_ENABLED', 'EMAIL_ACCOUNTS_ENABLED']);
+    expect(features.FLAG_NAMES).toEqual(['HR_OFFERS_ENABLED', 'EMAIL_ACCOUNTS_ENABLED', 'HR_LEARNING_ENABLED']);
     expect(Object.isFrozen(features.FLAG_NAMES)).toBe(true);
     expect(Object.isFrozen(features)).toBe(true);
   });
 
-  it('backend/.env.example lists both flags, set to false', () => {
+  it('backend/.env.example lists every flag, set to false', () => {
     const example = fs.readFileSync(path.join(__dirname, '..', '.env.example'), 'utf8');
     for (const [env] of FLAGS) {
       const lines = example.split(/\r?\n/).filter((l) => l.startsWith(`${env}=`));
