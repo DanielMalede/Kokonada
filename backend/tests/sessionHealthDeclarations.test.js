@@ -111,6 +111,7 @@ describe('the user-scoped cache row is the registry, with the windows the code s
   const product = (expr) => expr.split('*').map((s) => Number(s.trim())).reduce((a, b) => a * b, 1);
   // The prefix a namespace's keys start with, as the declaration names it.
   const prefix = (ns) => ns.pattern('<user>').split('<user>')[0];
+  const SET = require('../app/services/set/params');
   const WINDOWS = {
     'serve-ledger': () => `${Number(defaultOf('services/ledger/serveLedger.js', /LEDGER_HOT_DAYS \|\| '(\d+)'/))} days after its last write (default; \`LEDGER_HOT_DAYS\`)`,
     'candidate-pool': () => `${words(product(defaultOf('services/selection/candidatePool.js', /SELECTION_POOL_TTL_S \|\| String\(([\d *]+)\)/)))} (default; \`SELECTION_POOL_TTL_S\`)`,
@@ -118,6 +119,11 @@ describe('the user-scoped cache row is the registry, with the windows the code s
     'bio-baseline': () => words(require('../app/services/biosonic/baselines').CACHE_TTL_S),
     'bio-affect': () => words(require('../app/services/biosonic/affectCache').AFFECT_TTL_S),
     'discovery-cache': () => words(require('../app/services/discovery/discoveryCache').DISCOVERY_CACHE_TTL_S),
+    // Track 3 (D-07): the set's keys. Their windows are the set engine's own constants (services/set/params.js).
+    'set-idem': () => words(SET.IDEM_TTL_S),
+    'set-pending': () => words(SET.PENDING_SET_TTL_S),
+    'set-live': () => `the set's length + ${words(SET.LIVE_SET_GRACE_S)}`,
+    'set-index': () => words(SET[defaultOf('services/set/setEngine.js', /const CUR_TTL_S = P\.(\w+);/)]),
   };
   const cacheRow = () => retentionRows().find((l) => l.startsWith('| User-scoped cache (Redis)'));
 
@@ -127,6 +133,16 @@ describe('the user-scoped cache row is the registry, with the windows the code s
 
   it.each(USER_KEY_NAMESPACES.map((ns) => [ns.name, ns]))('%s: its prefix and its window, from the code', (name, ns) => {
     expect(cacheRow()).toContain(`\`${prefix(ns)}\` ${WINDOWS[name]()}`);
+  });
+
+  // RA-4 (#379): the erasing mark is deliberately outside the registry (no purge lifts it), so the registry test
+  // above never asks for it; its window is read from the code here.
+  it('the erasing mark: outside the registry, with its prefix and window from the code', () => {
+    const erasing = src('services/set/erasing.js');
+    const mark = erasing.match(/const keyOf = \(userId\) => `(erasing:)\$\{keyedPseudonym\(/);
+    expect(mark).toBeTruthy();
+    expect(USER_KEY_NAMESPACES.some((ns) => prefix(ns) === mark[1])).toBe(false);
+    expect(cacheRow()).toContain(`\`${mark[1]}\` ${words(Number(defaultOf('services/set/erasing.js', /const ERASING_TTL_S = (\d+);/)))}`);
   });
 
   it('is erased on account deletion, Spotify disconnect and withdrawal, and names the in-flight window', () => {
@@ -349,20 +365,29 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
   const src = (rel) => fs.readFileSync(path.join(APP, rel), 'utf8');
   const cacheRow = () => retentionRows().find((l) => l.startsWith('| User-scoped cache (Redis)'));
 
-  it('D-1: the cache row says every playlist generation writes `bio:affect:`, with no consent check on that path', () => {
-    expect(cacheRow()).toContain('that key expires within 2 hours. Every playlist generation also writes `bio:affect:` for every user, including one with no current health-data grant');
+  it('D-1: the cache row says a playlist generation no longer writes `bio:affect:`; the state recompute job writes it, behind its start gate', () => {
+    expect(cacheRow()).toContain('that key expires within 2 hours. A playlist generation no longer writes `bio:affect:`');
+    expect(cacheRow()).toContain('What writes the key is the state recompute job (`workers/stateVector.worker.js` `refresh`, through `services/biosonic/affectService.js` `resolveAffect`), which starts only for an account whose start gate admits it');
     expect(cacheRow()).toContain('Nothing is written while `WAVE4_AFFECT_DISABLED` is set (`affectService.js` `affectDisabled`) or while the cache cannot be reached.');
     expect(cacheRow()).toContain('Whether an estimate made without health data is health-derived data is an owner decision (NF-A, DAN015-Q3); the policy discloses it either way.');
-    const targets = src('services/generation/targetsBuilder.js');
-    expect(targets).toContain('const affect = await resolveAffect({');
-    // RA-5: no consent check anywhere on the path that writes the estimate: the builder, the service and the cache.
-    const CONSENT_CHECK = /healthWriteFence|healthConsentGate|getConsentStatus|privacy\/consent|consentState|getConsentState/;
-    expect(targets).not.toMatch(CONSENT_CHECK);
-    const affect = src('services/biosonic/affectService.js');
-    expect(affect).not.toMatch(CONSENT_CHECK);
-    expect(src('services/biosonic/affectCache.js')).not.toMatch(CONSENT_CHECK);
-    expect(affect).toContain('const affectDisabled = () => disabled(process.env.WAVE4_AFFECT_DISABLED);');
-    expect(affect).toContain("tzOffsetMinutes = 0, now, persist = 'background',"); // saved without waiting
+    // R-04: nothing on the generation path or the socket layer reads or writes the estimate.
+    const AFFECT_STORE = /resolveAffect\(|saveAffectState|peekAffectState|affectCache/;
+    const walk = (dir) => fs.readdirSync(path.join(APP, dir), { withFileTypes: true })
+      .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+      .filter((f) => f.endsWith('.js'));
+    const scanned = [...walk('services/generation'), ...walk('sockets')];
+    expect(scanned.length).toBeGreaterThanOrEqual(5); // the scan is not vacuous
+    expect(scanned.filter((f) => AFFECT_STORE.test(src(f)))).toEqual([]);
+    expect(src('services/generation/targetsBuilder.js')).toContain('async function buildTargets({ userId, live = {}, moodKey = null, taps = null, now = Date.now() } = {}) {');
+    // The writer: the state recompute job, which runs `refresh` (the one resolveAffect call) only after its start gate admits the account.
+    const worker = src('workers/stateVector.worker.js');
+    expect(worker).toContain('const affect = await resolveAffect({');
+    expect(worker).toContain("persist: 'await',");
+    const run = worker.slice(worker.indexOf('async function process(job) {'));
+    expect(run.indexOf('const start = await healthWriteFence(userId);')).toBeGreaterThan(-1);
+    expect(run.indexOf('if (!start.admitted) {')).toBeGreaterThan(run.indexOf('const start = await healthWriteFence(userId);'));
+    expect(run.indexOf('await refresh(userId, run);')).toBeGreaterThan(run.indexOf('if (!start.admitted) {'));
+    expect(src('services/biosonic/affectService.js')).toContain('const affectDisabled = () => disabled(process.env.WAVE4_AFFECT_DISABLED);');
   });
 
   it('OPS-173: the MorningState row names the withdrawal and the HealthKit lane among what re-applies the profile rule', () => {
@@ -544,8 +569,12 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     expect(bullet).not.toContain('before any parsing or write;');
     expect(bullet).not.toContain('previously the one gap');
     const bh = src('sockets/biometricHandler.js');
-    const push = bh.slice(bh.indexOf("socket.on('biometric_push', async (payload) => {"), bh.indexOf("socket.on('biometric_push', async (payload) => {") + 600);
-    expect(push).toMatch(/if \(!\(await admitHealthProcessing\(uid\)\)\) \{[\s\S]*?return;\s*\}\s*handleBiometricReading\(socket, source, raw\);/);
+    // S-14 (DEC-207, DEC-208): behind that check a strap or Health Connect sample goes to the set bus, any other reading
+    // to handleBiometricReading; the current-grant check comes first and returns, before either.
+    const pushAt = bh.indexOf("socket.on('biometric_push', async (payload) => {");
+    expect(pushAt).toBeGreaterThan(-1);
+    const push = bh.slice(pushAt, bh.indexOf("socket.on('live_mode'", pushAt));
+    expect(push).toMatch(/if \(!\(await admitHealthProcessing\(uid\)\)\) \{[\s\S]*?return;\s*\}[\s\S]*?setBus\.emit\(setBus\.EVENTS\.HR_SAMPLE[\s\S]*?handleBiometricReading\(socket, source, raw\);/);
     expect(bullet).toContain('backend/app/controllers/integrationsController.js suuntoWebhook');
     expect(bullet).toContain('backend/tests/suuntoConsentGate.test.js');
     expect(bullet).not.toContain('All three special-category ingestion routes');
