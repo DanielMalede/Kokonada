@@ -587,6 +587,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     endedRemotely(reason) {
       const kind: RemoteKind = reason === 'other_phone' ? 'other_phone' : reason === 'account_deleted' ? 'deleted' : 'signed_out';
       clearSignupSecret();
+      // SEC-378-9: the server ended the account itself; what this phone kept for it (the owed withdrawal, the offline
+      // notes, the set mark) goes with it, as after a deletion made here. Any other end keeps them for a sign-in again.
+      const gone = reason === 'account_deleted' ? (get().session?.id ?? bound) : null;
+      if (gone) c.forgetAccount(gone);
       set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
       c.closeSession();
       bound = null;

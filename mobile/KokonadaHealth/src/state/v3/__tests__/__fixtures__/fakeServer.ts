@@ -33,6 +33,10 @@ export class FakeServer {
   online = true;
   /** H-25 answers erasure:'pending' (a step failed; the sweep owes it). */
   erasurePending = false;
+  /** The server no longer knows the grant a withdrawal names: 404 GRANT_NOT_FOUND (consentController.js withdraw). */
+  withdrawGrantNotFound = false;
+  /** A withdrawal answered with this status instead (a permanent 4xx, a 5xx), with its code. */
+  withdrawFails: { status: number; code: string } | null = null;
   /** H-08 fails with a 500. */
   failDelete = false;
   /** H-26: the body block and the resting heart rate; `failPulse` answers a 500. */
@@ -315,6 +319,8 @@ export class FakeServer {
     }
     if (method === 'POST' && path === '/api/consent/withdraw') {
       if (body?.purpose !== HEALTH_PURPOSE) return fail(400, 'purpose is required');
+      if (this.withdrawFails) return fail(this.withdrawFails.status, this.withdrawFails.code);
+      if (this.withdrawGrantNotFound) return fail(404, 'GRANT_NOT_FOUND');
       if (body.grantId !== this.consent.grantId) return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: !!this.consent.grantId, erasure: 'done' });
       this.consent.grantId = null;
       for (const m of this.moments) m.trail = m.trail.filter((r) => r.src === 'user');

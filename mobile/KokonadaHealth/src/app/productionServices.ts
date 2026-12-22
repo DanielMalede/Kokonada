@@ -51,10 +51,19 @@ function closable(socket: AckSocket & { disconnect(): void }): { socket: AckSock
 export function productionServices(grantFlow?: GrantFlow, opts: ProductionOptions = {}): (AppServices & { close(): void }) | null {
   const token = authSession.getAccessToken();
   if (!token) return null;
-  // RA-6: every handshake reads the session's current token (a refresh rotates it); until then, the one read here.
-  const raw = createV3Socket(() => authSession.getAccessToken() ?? token);
+  // SEC-378-10: this socket belongs to the account it was opened for. RA-6: every handshake reads the session's
+  // current token (a refresh rotates it), but only while that session is still this account's: after a switch or a
+  // sign-out the handshake carries none and the socket closes, never B's token on A's socket nor A's last token.
+  const uid = authSession.getSessionUid();
+  let closeSocket = () => {};
+  const raw = createV3Socket(() => {
+    if (authSession.getSessionUid() === uid) return authSession.getAccessToken();
+    void Promise.resolve().then(closeSocket);
+    return null;
+  });
   raw.connect();
   const { socket, close } = closable(raw);
+  closeSocket = close;
   const secure: SecureSource = opts.secure ?? (() => null);
   const fallback = memoryStore();
   const local: LocalStore = {

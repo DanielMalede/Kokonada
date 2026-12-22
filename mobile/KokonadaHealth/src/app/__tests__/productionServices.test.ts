@@ -4,11 +4,13 @@
 const mockSocket = { on: jest.fn(), off: jest.fn(), emit: jest.fn(), emitWithAck: jest.fn(), connect: jest.fn(), disconnect: jest.fn() };
 const mockCreate = jest.fn((_token: string) => mockSocket);
 let mockToken: string | null = null;
+let mockUid: string | null = null;
+let mockReader: (() => string | null) | null = null;
 const mockGrant = jest.fn();
 
-jest.mock('../../auth/session', () => ({ authSession: { getAccessToken: () => mockToken } }));
+jest.mock('../../auth/session', () => ({ authSession: { getAccessToken: () => mockToken, getSessionUid: () => mockUid } }));
 // The socket reads its token at every handshake (RA-6): the mock records what the first handshake would carry.
-jest.mock('../../net/socketFactory', () => ({ createV3Socket: (t: () => string) => mockCreate(t()) }));
+jest.mock('../../net/socketFactory', () => ({ createV3Socket: (t: () => string | null) => { mockReader = t; return mockCreate(t() as string); } }));
 jest.mock('../../net/apiClient', () => ({ apiClient: { get: jest.fn(), post: jest.fn(), delete: jest.fn() } }));
 jest.mock('../../../modules/spotify-remote/src', () => ({
   SpotifyRemote: { playUri: jest.fn(), pause: jest.fn(), resume: jest.fn(), onPlayerStateChanged: jest.fn(() => () => undefined) },
@@ -66,6 +68,33 @@ describe('productionServices', () => {
     s.local!.setItem('pebble.onb.seen', '1');
     expect(kept.get('pebble.onb.seen')).toBe('1');
     expect(productionServices()!.local!.getItem('pebble.onb.seen')).toBeNull();
+  });
+
+  // SEC-378-10: the handshake token belongs to the account the socket was opened for.
+  it("SEC-378-10: opened as A, a session of B is never authenticated on A's socket, and the socket closes", async () => {
+    mockToken = 'tokA'; mockUid = 'uA';
+    mockSocket.disconnect.mockClear();
+    const s = productionServices()!;
+    expect(mockReader!()).toBe('tokA'); // A's own refreshed token is still read at every handshake
+    mockToken = 'tokA2';
+    expect(mockReader!()).toBe('tokA2');
+    mockToken = 'tokB'; mockUid = 'uB'; // the account switched
+    expect(mockReader!()).not.toBe('tokB');
+    expect(mockReader!()).toBeNull();
+    await Promise.resolve();
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+    s.close();
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1); // closed once
+  });
+
+  it('SEC-378-10: after the session is cleared the socket carries no token (no fallback to the first one) and closes', async () => {
+    mockToken = 'tokA'; mockUid = 'uA';
+    mockSocket.disconnect.mockClear();
+    productionServices();
+    mockToken = null; mockUid = null;
+    expect(mockReader!()).toBeNull();
+    await Promise.resolve();
+    expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
   });
 
   it('the grant passed in maps to its grantId, and to null when there is none or it failed', async () => {

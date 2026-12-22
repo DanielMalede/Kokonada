@@ -21,6 +21,7 @@ import { defaultPrefs, type Decision, type DeviceServices, type HcAvailability, 
 import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { applyConsumed, endAgainChoice } from './planDraft';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
+import { owedKey, pendingKey, setKey } from './accountKeys';
 import { createAccountSlice, type AccountSlice } from './accountSlice';
 import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './accountPort';
 
@@ -264,12 +265,7 @@ const HC_SHEET_LIMIT = 2;
 
 const SERVER_END_REASONS: readonly string[] = ['other_phone', 'session_revoked', 'account_deleted'] satisfies readonly SetEndReasonServer[];
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
-/** The encrypted store's key for a withdrawal an account still owes the server (SEC-378-2). */
-const owedKey = (accountId: string) => `pebble.wd.${accountId}`;
-/** RA-5: the notes and deletions an account saved offline, kept until the server took them. */
-const pendingKey = (accountId: string) => `pebble.pending.${accountId}`;
-/** RA-3: the set this account has playing, so an app kill mid-set can be recovered. */
-const setKey = (accountId: string) => `pebble.set.${accountId}`;
+// The per-account keys (owedKey, pendingKey, setKey) live in ./accountKeys, where the deletion teardown reads their prefixes.
 /** The device has shown the onboarding (designer must-fix 11); cleared when the account is deleted. */
 export const ONB_SEEN_KEY = 'pebble.onb.seen';
 
@@ -750,7 +746,11 @@ export function createAppStore(svc: AppServices): AppStore {
         const g = get().withdrawPending;
         if (g) {
           const r = await svc.consent.withdraw(g);
-          if (!r.ok) return;
+          // SEC-378-11: a 404 GRANT_NOT_FOUND is the server saying it holds no such grant: there is nothing left to
+          // withdraw, so the debt is settled and the queue goes on. SEC-378-12: only that typed answer settles it; a
+          // 404 without it (an unmounted route, a proxy, an older server) stays owed. 401, 5xx and no network stay owed
+          // and wait; so does any other answer, since nothing in this queue settles a refusal it cannot read.
+          if (!r.ok && !(r.status === 404 && r.code === 'GRANT_NOT_FOUND')) return;
           setS({ withdrawPending: null });
           owe(null);
         }
