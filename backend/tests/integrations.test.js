@@ -96,6 +96,10 @@ jest.mock('../app/models/ServeEvent', () => ({ deleteMany: jest.fn().mockResolve
 // (proven on real Mongo in spotifyDisconnectErasure.integration.test.js); stubbed here like its siblings.
 jest.mock('../app/models/PlaylistSession', () => ({ updateMany: jest.fn().mockResolvedValue({ modifiedCount: 0 }) }));
 jest.mock('../app/models/UnclassifiedTrack', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
+// BE-560: the disconnect purge also erases the Spotify tracks listed in History (proven on real Mongo in
+// moment.spotifyErasure.integration.test.js). The real model would cast this file's 'user-123' to an ObjectId and
+// fail the purge step, so it is stubbed like its siblings.
+jest.mock('../app/models/MomentTracks', () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) }));
 // patternsFor stays real: the Spotify disconnect deletes the registered namespaces strictly (HX-2).
 jest.mock('../app/utils/userRedisPurge', () => ({
   ...jest.requireActual('../app/utils/userRedisPurge'),
