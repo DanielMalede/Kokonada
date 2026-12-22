@@ -5,7 +5,7 @@ const mongoose = require('mongoose');
 // D-05 · the learning ledger (ADR-0019): one row per facet a moment informs. The model is a pure fold of the
 // live rows. No field and no facet slot for a heart rate or anything derived from it, an offer or its answer,
 // a skip, "לא הסגנון", "ואיך עכשיו?", a track or an artist, or journal words. Each row expires on its own
-// clock: createdAt (= the moment's) + 365 days, or + 90 days for a row written while the user was 16–17.
+// clock: createdAt (= the moment's) + LEARN_RETENTION_DAYS (90), one window for everyone.
 // SEC-379-5: `facetKey` is stored as a keyed pseudonym of "<userId>:<facet>" (HMAC under an HKDF subkey, base64url),
 // never in clear: the facet names a mood quadrant, a context and an hour. Only learningRepo writes and reads it, and
 // it enforces the facet grammar (services/learning/facets.js) before it pseudonymizes; a clear key is refused here.

@@ -75,12 +75,14 @@ async function writeSetEnd({ moment, rows = [] }) {
 
 /**
  * At an end-of-set answer (H-07): `fit` and `too_soft`/`too_lively` only. Never `not_style` (Spotify III.13),
- * never `howNow`. `asked` per the answer's mode. Nothing for a noLearn set.
+ * never `howNow`. `asked` per the answer's mode. Nothing for a noLearn set, and nothing once the moment's window
+ * has passed (owner ruling 2026-12-22, round 2): the answer stays on the moment for display and teaches nothing.
  */
-async function writeAnswer({ moment, answers }) {
+async function writeAnswer({ moment, answers, now = new Date() }) {
   const facts = momentFacts(moment);
   if (facts.plan.noLearn || !answers) return { written: 0 };
   const expiresAt = expiryFor(facts);
+  if (expiresAt.getTime() <= new Date(now).getTime()) return { written: 0 };
   const asked = answers.mode === 'asked';
   const weight = asked ? P.LEARN_WEIGHTS.answerAsked : P.LEARN_WEIGHTS.answerVolunteered;
   const out = [];
