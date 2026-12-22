@@ -1070,10 +1070,14 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // BE-584: a set's track choice reads its plan's line: the energy window centres on the line's start plus the
     // pending hrBias (BE-583). Selection only: discovery keeps the band above, and buildEmotionPlaylist below gets
     // neither, so the Groq prompt is the same whatever the line (DEC-208). Outside a set, the band (or null).
+    // BE-583: when an hrBias moved the centre, the targets say they were health-shaped (fail closed: no discovery
+    // caption, and the receipt's aims read it).
     const lineCenter = set ? _lineCenterOf(set) : null;
-    const selectionTargets = lineCenter != null
-      ? await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps, energyCenter: lineCenter })
-      : bandTargets;
+    let selectionTargets = bandTargets;
+    if (lineCenter) {
+      selectionTargets = await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps, energyCenter: lineCenter.center });
+      if (lineCenter.hrShaped) selectionTargets = { ...selectionTargets, healthInputs: true, healthShaped: true };
+    }
     let fetchTracks;
     let spotifyToken = null; // hoisted so the post-mix Spotify translation step can reuse it
     try {
@@ -1949,12 +1953,13 @@ function _admitHrSample(raw) {
  * Creates no Moment and consumes no one-shot choice: set_playing does both.
  */
 // BE-584: the energy a set's track choice centres on — its line's start plus the pending hrBias — or null when the
-// plan carries no finite start (the targets then stay the plain ones).
+// plan carries no finite start (the targets then stay the plain ones). BE-583: the hrBias counts only on a plan built
+// under a grant (set_start computes it only then; this is the second lock), and `hrShaped` says it moved the centre.
 function _lineCenterOf(set) {
   const start = set?.plan?.line?.start;
   if (typeof start !== 'number' || !Number.isFinite(start)) return null;
-  const hrBias = typeof set.hrBias === 'number' && Number.isFinite(set.hrBias) ? set.hrBias : 0;
-  return start + hrBias;
+  const hrBias = set.plan.consentGrantId && typeof set.hrBias === 'number' && Number.isFinite(set.hrBias) ? set.hrBias : 0;
+  return { center: start + hrBias, hrShaped: hrBias !== 0 };
 }
 
 async function startSetGeneration(socket, { setId, reqId }) {

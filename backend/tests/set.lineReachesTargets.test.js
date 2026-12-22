@@ -147,13 +147,13 @@ describe('buildTargets energyCenter', () => {
   });
 });
 
-async function setRun({ start, hrBias }) {
+async function setRun({ start, hrBias, consentGrantId = 'grant-1' }) {
   live._resetMemory();
   mockPosts.length = 0;
   mockGen.length = 0;
   const setId = '64b0000000000000000000bb';
   const plan = { v: 1, setLenMin: 40, dir: 'auto', line: { start, end: start, shape: 'auto' }, styles: ['jazz'], excludeStyles: [],
-    noLearn: false, fitAskDrawn: false, lang: 'he', consentGrantId: 'grant-1', source: 'next', builtAt: '2026-12-17T09:00:00.000Z' };
+    noLearn: false, fitAskDrawn: false, lang: 'he', consentGrantId, source: 'next', builtAt: '2026-12-17T09:00:00.000Z' };
   const pending = { userId: 'user-hr', reqId: 9, plan, taps: [{ x: 0.2, y: 0.3 }], contextKey: 'walking', provider: 'spotify', built: {}, tracks: null };
   if (hrBias !== undefined) pending.hrBias = hrBias;
   await live.set(keyOf.pending('user-hr', setId), pending, 900);
@@ -175,6 +175,21 @@ describe('a set selects around its line', () => {
   test('pending.hrBias moves the centre: start + hrBias', async () => {
     const t = (await setRun({ start: 0.5, hrBias: 0.06 })).gen.targets;
     expect([t.energyFloor, t.energyCeiling]).toEqual([r3(0.56 - P.LINE_TARGET_HALF_WIDTH), r3(0.56 + P.LINE_TARGET_HALF_WIDTH)]);
+  });
+
+  test('BE-583: targets an hrBias moved say so (healthInputs, healthShaped), failing closed for the captions and the aims', async () => {
+    const moved = (await setRun({ start: 0.5, hrBias: 0.04 })).gen.targets;
+    expect([moved.healthInputs, moved.healthShaped]).toEqual([true, true]);
+    for (const hrBias of [undefined, 0]) {
+      const plain = (await setRun({ start: 0.5, hrBias })).gen.targets;
+      expect([plain.healthInputs, plain.healthShaped]).toEqual([false, false]);
+    }
+  });
+
+  test('BE-583: an hrBias on a plan built with no grant is never applied', async () => {
+    const t = (await setRun({ start: 0.5, hrBias: 0.06, consentGrantId: null })).gen.targets;
+    expect([t.energyFloor, t.energyCeiling]).toEqual([r3(0.5 - P.LINE_TARGET_HALF_WIDTH), r3(0.5 + P.LINE_TARGET_HALF_WIDTH)]);
+    expect(t.healthShaped).toBe(false);
   });
 
   test('the Groq prompt and the LLM params are byte-identical whatever the line and the hrBias (DEC-208)', async () => {

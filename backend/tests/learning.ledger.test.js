@@ -6,7 +6,8 @@ process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 // ADR-0019 / DEC-213 / D-05 against a REAL Mongo: the learning is a ledger of rows, one per facet per moment,
 // and the model is a pure fold of the live rows. Forgetting a moment removes exactly what it taught; forgetting
 // a facet removes that facet's rows only; a reset removes every row and keeps the moments. Never learned, by
-// construction: heart rate, offers and their answers, skips, "לא הסגנון", "ואיך עכשיו?". A noLearn set writes
+// construction: offers and their answers, skips, "לא הסגנון", "ואיך עכשיו?". Heart rate only as BE-583's `hr` row
+// (learning.hrLedger.test.js): one per condition per set, 30 days, never a raw value. A noLearn set writes
 // nothing. A row past its expiry counts for nothing, before the TTL monitor removes it.
 
 const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -75,7 +76,7 @@ describe('learning ledger (ADR-0019)', () => {
     const tagsOf = (u) => new Set(raw.filter((r) => String(r.userId) === String(u)).map((r) => r.facetKey));
     for (const t of tagsOf(a)) expect(tagsOf(b).has(t)).toBe(false);
     // The ledger still reads it: the folded facets come back by name.
-    const bias = await ledger.energyBias({ userId: a, conds: ['ctx.walking'], now: T0 });
+    const { bias } = await ledger.energyBias({ userId: a, conds: ['ctx.walking'], now: T0 });
     expect(bias).toBeLessThan(0);
   });
 
@@ -224,7 +225,8 @@ describe('learning ledger (ADR-0019)', () => {
     for (const facetKey of ['ctx.walking.energy', 'tap.neg_low.energy', 'hr.high.energy']) {
       await expect(LearningRow.create({ ...base, facetKey, kind: 'plan' })).rejects.toThrow();
     }
-    for (const kind of ['offer', 'skip', 'hr', 'howNow', 'not_style']) {
+    // BE-583: 'hr' is a kind now, and its own rules are pinned in learning.hrLedger.test.js.
+    for (const kind of ['offer', 'skip', 'howNow', 'not_style', 'heart', 'bpm']) {
       await expect(learningRepo.insertRows([{ ...base, facetKey: 'ctx.walking.energy', kind }])).rejects.toThrow();
     }
     await expect(learningRepo.insertRows([{ ...base, facetKey: 'ctx.walking.energy', kind: 'plan', value: 2 }])).rejects.toThrow();
@@ -304,9 +306,11 @@ describe('learning ledger (ADR-0019)', () => {
     }
     const match = await ledger.energyBias({ userId, conds: ['ctx.walking'], now: T0 });
     const none = await ledger.energyBias({ userId, conds: ['ctx.running'], now: T0 });
-    expect(match).toBeGreaterThan(0);
-    expect(match).toBeLessThanOrEqual(P.LEARN_BIAS_MAX);
-    expect(none).toBe(0);
+    expect(match.bias).toBeGreaterThan(0);
+    expect(match.bias).toBeLessThanOrEqual(P.LEARN_BIAS_MAX);
+    expect(none).toEqual({ bias: 0, hrBias: 0 });
+    // BE-583: no `hr` rows, or no `hr: true`, is no hrBias
+    expect(match.hrBias).toBe(0);
   });
   test('"התאים?" is drawn always before answers are stable, one set in three after, never with noLearn (P-12, P-13)', async () => {
     const userId = oid();

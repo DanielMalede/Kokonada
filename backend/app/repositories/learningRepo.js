@@ -95,10 +95,20 @@ async function deleteAnswers(userId, momentId) {
   return { deleted: r.deletedCount };
 }
 
-/** The rows a set's end wrote (its plan and its steer presses), replaced when the set's end is written again (RA-8). */
+/** The rows a set's end wrote (its plan, its steer presses and its hr rows), replaced when the set's end is written again (RA-8). */
 async function deleteSetEnd(userId, momentId) {
   if (!isId(userId) || !isId(momentId)) return { ...NONE };
-  const r = await LearningRow.deleteMany({ userId, momentId, kind: { $in: ['plan', 'steer'] } });
+  const r = await LearningRow.deleteMany({ userId, momentId, kind: { $in: ['plan', 'steer', 'hr'] } });
+  return { deleted: r.deletedCount };
+}
+
+/**
+ * BE-583: a health-consent withdrawal erases every heart-rate trace (owner 2026-12-22): the user's `hr` rows go; what
+ * the user's own taps, presses and answers taught stays. Called by the withdrawal's `hr-learning` step (track 4).
+ */
+async function deleteHr(userId) {
+  if (!isId(userId)) return { ...NONE };
+  const r = await LearningRow.deleteMany({ userId, kind: 'hr' });
   return { deleted: r.deletedCount };
 }
 
@@ -108,4 +118,4 @@ async function deleteAll(userId) {
   return { deleted: r.deletedCount };
 }
 
-module.exports = { insertRows, liveRows, rowsOf, facetKeyOf, deleteByMoment, deleteByFacet, deleteAnswers, deleteSetEnd, deleteAll };
+module.exports = { insertRows, liveRows, rowsOf, facetKeyOf, deleteByMoment, deleteByFacet, deleteAnswers, deleteSetEnd, deleteHr, deleteAll };

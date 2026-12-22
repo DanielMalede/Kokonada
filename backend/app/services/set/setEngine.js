@@ -186,6 +186,9 @@ async function start({ userId, payload, deps = {} }) {
     let snapshot;
     let taps;
     let built;
+    // BE-583 (owner C2): the heart-rate part of the learned start, held apart from the plan line, in the pending and
+    // the live state only. Read only with the switch on and under a current grant (the one this set is built with).
+    let hrBias = 0;
     const now = deps.now ? deps.now() : new Date();
     const consentGrantId = await currentGrantId(userId);
 
@@ -196,9 +199,10 @@ async function start({ userId, payload, deps = {} }) {
       if (from.planVersion !== draft.planVersion) return fail('PLAN_VERSION_CONFLICT');
       const styles = draft.oneShot.styles ?? draft.persistent.styles;
       const conds = facets.condsOf({ taps, contextKey, styles, createdAt: now });
-      const learnedBias = await ledger.energyBias({ userId, conds, now });
+      const learned = await ledger.energyBias({ userId, conds, now, hr: features.hrLearningEnabled() && !!consentGrantId });
+      hrBias = learned.hrBias;
       const fitAskDrawn = await ledger.drawFitAsk({ userId, noLearn: draft.oneShot.noLearn, rng: deps.rng, now });
-      snapshot = buildPlanSnapshot({ nextPlan: draft, taps, contextKey, lang, consentGrantId, fitAskDrawn, learnedBias, now });
+      snapshot = buildPlanSnapshot({ nextPlan: draft, taps, contextKey, lang, consentGrantId, fitAskDrawn, learnedBias: learned.bias, now });
       built = { styles: draft.oneShot.styles, noLearn: draft.oneShot.noLearn };
     } else {
       const m = await momentRepo.findOwned(userId, from.momentId);
@@ -212,7 +216,7 @@ async function start({ userId, payload, deps = {} }) {
 
     const setId = new mongoose.Types.ObjectId().toString();
     await live.set(pendingKey(uid, setId), {
-      userId: String(userId), reqId, plan: snapshot, taps, contextKey, provider, built, tracks: null,
+      userId: String(userId), reqId, plan: snapshot, taps, contextKey, provider, built, tracks: null, hrBias,
     }, P.PENDING_SET_TTL_S);
     let replaced = null;
     await live.update(curKey(uid), (c) => {
@@ -280,7 +284,8 @@ async function playing({ userId, payload }) {
       if (made.moment) {
         ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));
         await live.set(liveKey(uid, setId), {
-          userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, hrFolded: 0, hrLearn: { sum: 0, n: 0 }, pendingShifts: [], playback: 'playing',
+          userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, hrFolded: 0, hrLearn: { sum: 0, n: 0 }, hrBias: pending.hrBias ?? 0,
+          pendingShifts: [], playback: 'playing',
           setLenMin: plan.setLenMin, noLearn: plan.noLearn, fitAskDrawn: plan.fitAskDrawn, provider: pending.provider ?? null,
         }, liveTtl(plan.setLenMin));
       }
@@ -429,16 +434,31 @@ async function boundary({ userId, payload }) {
  * after the insert, its rows go too.
  */
 async function finish(uid, setId, reason) {
+  const s = await live.get(liveKey(uid, setId));
   const m = await momentRepo.endMoment(uid, setId, new Date());
   if (m && !(m.plan && m.plan.noLearn)) {
     const rows = await momentRepo.rowsOf(uid, setId);
-    await ledger.writeSetEnd({ moment: m, rows });
+    await ledger.writeSetEnd({ moment: m, rows, hr: await hrValueAtEnd(uid, s, m) });
     if (!(await momentRepo.findOwned(uid, setId))) await ledger.forgetMoment({ userId: uid, momentId: setId });
   }
   await live.del(liveKey(uid, setId));
   await clearCur(uid, 'live', setId);
   setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason });
   return m;
+}
+
+/**
+ * BE-583: the set's heart-rate value for the ledger (hrResponse.setValue of its hrLearn), or null: the switch is off,
+ * too few tracks told anything, or the user's current grant is not the one the set was built with (a withdrawal, a
+ * newer grant, a grant on an older consent version: T0).
+ */
+async function hrValueAtEnd(uid, s, m) {
+  if (!features.hrLearningEnabled() || !s || s.userId !== uid) return null;
+  const value = hrResponse.setValue(s.hrLearn);
+  if (value == null) return null;
+  const built = m?.plan?.consentGrantId ?? null;
+  if (!built || (await currentGrantId(uid)) !== String(built)) return null;
+  return value;
 }
 
 async function end({ userId, payload }) {
@@ -635,25 +655,36 @@ async function eraseUser({ userId, notify = null }) {
  * BE-567 (owner ruling 2026-12-22): a health-consent withdrawal erases every heart-rate trace, so the user's playing
  * set loses its accepted-offer shifts: the pending ones (`src:'hr'`) and the part already folded into `lineShift`
  * (`hrFolded`). The user's own presses stay as they were, and the set plays on. Called by track 4's
- * services/offers/setPort.js in this signature, `eraseHrShifts({ userId }) → { erased }`, where `erased` counts the
- * sets that held a heart-rate shift (0 or 1: one set plays at a time). A failure throws, for the caller to record.
+ * services/offers/setPort.js in this signature, `eraseHrShifts({ userId }) → { erased }`, where `erased` is 1 when a
+ * set held a heart-rate trace (one set plays at a time) and 0 otherwise. A failure throws, for the caller to record.
+ * BE-583: the traces are also the in-process window of the learning tap, the playing set's hrLearn and hrBias, and a
+ * pending set's hrBias. The `hr` learning rows go through learningRepo.deleteHr (the withdrawal's `hr-learning` step).
  */
 async function eraseHrShifts({ userId }) {
   const uid = typeof userId === 'string' || userId instanceof mongoose.Types.ObjectId ? String(userId) : '';
   if (!ID_RE.test(uid)) throw new Error('eraseHrShifts: not a user id');
   hrLearnTap.forgetUser(uid); // BE-583: the in-process heart-rate window goes first
-  const { live: setId } = await curOf(uid);
-  if (!setId) return { erased: 0 };
-  const s = await live.get(liveKey(uid, setId));
-  if (!s || s.userId !== uid) return { erased: 0 };
+  const { live: setId, pending: pendingId } = await curOf(uid);
   let erased = 0;
+  // BE-583: a pending set's hrBias goes too, so the build that follows selects without it.
+  if (pendingId) {
+    await live.update(pendingKey(uid, pendingId), (p) => {
+      if (!p || p.userId !== uid || !p.hrBias) return undefined;
+      erased = 1;
+      return { ...p, hrBias: 0 };
+    }, P.PENDING_SET_TTL_S);
+  }
+  if (!setId) return { erased };
+  const s = await live.get(liveKey(uid, setId));
+  if (!s || s.userId !== uid) return { erased };
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur || cur.userId !== uid) return undefined;
     const hrFolded = cur.hrFolded ?? 0;
     const pendingShifts = cur.pendingShifts.filter((p) => p.src !== 'hr');
-    if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length) return undefined;
+    const learnt = !!(cur.hrLearn && cur.hrLearn.n) || !!cur.hrBias;
+    if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length && !learnt) return undefined;
     erased = 1;
-    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts };
+    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts, hrLearn: { sum: 0, n: 0 }, hrBias: 0 };
   }, liveTtl(s.setLenMin));
   return { erased };
 }
