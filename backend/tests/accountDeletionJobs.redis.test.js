@@ -139,11 +139,13 @@ describeRealRedis('DELETE /api/auth/account and the job queue', (url) => {
     expect(await User.exists({ _id: a._id })).toBeNull();
     expect(await RewardEvent.countDocuments({ userId: a._id })).toBe(0);
     // Redis configured but unreachable: every Redis step of the cascade reports itself, by a fixed line, and the
-    // Mongo deletes still run. Track 3 (#379) adds two such steps: the erasing tombstone (RA-4) and the live set end.
+    // Mongo deletes still run. Track 3 (#379) adds three such steps: the erasing tombstone (RA-4), the live set end,
+    // and the tombstone marked again after the deletes (RA-23), which reports itself by the same fixed line.
     expect(logged).toEqual([
       '[account-deletion] erasing mark failed (Error)',
       '[account-deletion] learning-jobs purge failed (Error)',
       '[account-deletion] live set end failed (Error)',
+      '[account-deletion] erasing mark failed (Error)',
     ]);
     expect(await jobsOf(a)).toHaveLength(1); // the job could not be reached: it runs, then the queue deletes it
   });
