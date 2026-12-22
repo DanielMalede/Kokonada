@@ -65,7 +65,9 @@ random ObjectId; it now leaves the server's ids out). The full suite was not re-
 ## Blocked
 
 - Provider-side rewrite of the remaining queue at a boundary (a steer applied to tracks already queued on Spotify):
-  needs the playlist items endpoint of #371. Today the shift is applied to the live line and the next build.
+  needs the playlist items endpoint of #371. Today a shift moves the live line H-03 draws and nothing else: the
+  tracks of a playing set were chosen at its build. (An earlier version of this note said the shift reached "the
+  next build"; it never did, `BE-586`. Since `BE-584` the plan's start reaches a set's track choice at its build.)
 - R-22 full removal of `inferArtistGenres`: its one sealed caller (musicProfileService backfill) is cited by
   `docs/PRIVACY_DECLARATIONS.md` (owner (c)); kept, sealed, re-pinned. `globalIngest` no longer calls it.
 - Erase-token device-active check on DELETE /api/moments/:id: track 6.
