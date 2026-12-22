@@ -389,8 +389,9 @@ function createOfferEngine({
     const bad = check(await store.get(String(userId), setId), userId);
     if (bad) return bad;
     if ((await freshGrant(userId)) === null) return refuse('CONSENT_WITHDRAWN'); // no grant at all: refused early
-    // SEC-380 S2: the grant is read again INSIDE the per-set lock. A withdrawal's scrub takes the same lock, so a
-    // read made before it can never let this write land after it.
+    // SEC-380 S2: the grant is read again INSIDE the per-set lock, which a withdrawal's scrub also takes. The lock is
+    // a lease (offerStore LOCK_MS): if this read outlives it, the store's fenced write refuses the update ('offer store
+    // lock lost', SEC-380 S3 / RA-26) rather than letting it land after a scrub that took the lock in the meantime.
     const out = await store.update(String(userId), setId, async (st) => {
       const bad = check(st, userId);
       if (bad) return { state: undefined, result: bad };
@@ -459,7 +460,8 @@ function createOfferEngine({
       const again = check(st, userId);
       if (again) return { state: undefined, result: again };
       if (st.matches[idemKey]) return { state: undefined, result: { ...st.matches[idemKey], duplicate: true } };
-      // SEC-380 S2: the grant again, inside the lock the withdrawal's scrub takes (the body word is health data).
+      // SEC-380 S2: the grant again, inside the lock the withdrawal's scrub takes (the body word is health data); a
+      // read that outlives the lease fails the fenced write instead of landing after the scrub (SEC-380 S3 / RA-26).
       const held = await freshGrant(userId);
       if (!held || held !== st.planGrantId) return { state: undefined, result: refuse('CONSENT_WITHDRAWN') };
       const next = { ...st, matches: trimKeys({ ...st.matches, [idemKey]: result }) };
