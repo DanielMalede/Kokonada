@@ -5,7 +5,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
   PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, NextPlan, PutAnswersBody, Reason,
-  SetEndReasonPhone, Tap,
+  SetEndReasonPhone, SetEndReasonServer, Tap,
 } from '../../net/wire';
 import type { SetClient, PlanApi, SetSourceWire } from '../../net/setClient';
 import type { OfferClient } from '../../net/offerClient';
@@ -14,7 +14,7 @@ import type { LearnedApi } from '../../net/learnedApi';
 import type { PulseClient } from './pulseClient';
 import type { PlayerPort, PlayerState } from '../../app/ports/player';
 import { newId } from '../../app/ids';
-import { PAUSE_END_MIN } from '../../app/params';
+import { PAUSE_END_MIN, SET_PLAYING_RETRY_MS } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';
 import { defaultPrefs, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyStatus } from './deviceServices';
@@ -81,7 +81,7 @@ export type Sheet =
   | { kind: 'remotewd' } | { kind: 'rights' } | { kind: 'support' } | { kind: 'bio'; for: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }
   | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport'; sentence: string };
 export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: number };
-export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null };
+export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null; clientAt?: string };
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };
 export type EditResult = 'ok' | 'conflict' | 'error';
 export type WithdrawResult = 'done' | 'pending' | 'erasure_pending';
@@ -256,6 +256,7 @@ const safe = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallb
 /** The room Android gives the Health Connect sheet: it is not shown a third time. */
 const HC_SHEET_LIMIT = 2;
 
+const SERVER_END_REASONS: readonly string[] = ['other_phone', 'session_revoked', 'account_deleted'] satisfies readonly SetEndReasonServer[];
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
 /** The encrypted store's key for a withdrawal an account still owes the server (SEC-378-2). */
 const owedKey = (accountId: string) => `pebble.wd.${accountId}`;
@@ -340,11 +341,35 @@ export function createAppStore(svc: AppServices): AppStore {
       return r.ok;
     };
 
+    /** RA-12: an offer for the ready set that came before the set_playing ack (the server sends it while playing). */
+    let earlyOffer: { setId: string; offer: Omit<NonNullable<SetState['offer']>, 'shown'> } | null = null;
+    /** RA-9: the steer press in flight; a second press of the same direction sends nothing more. */
+    let steering: -1 | 1 | null = null;
+
     const sendPlaying = async (setId: string) => {
-      const ack = await svc.set.playing(setId, now().toISOString());
-      if (!ack.ok) return;
+      const startedAt = now().toISOString();
+      const still = () => get().set.phase === 'ready' && get().set.setId === setId;
+      let ack = await svc.set.playing(setId, startedAt);
+      // RA-2: a lost ack is sent again with the same setId (idempotent, S-03) on a bounded backoff; a refusal, or no
+      // answer after the last wait, stops the music and the set has failed (never music with no set behind it).
+      for (const wait of SET_PLAYING_RETRY_MS) {
+        if (ack.ok || !still()) break;
+        if (ack.code !== 'CLIENT_TIMEOUT' && ack.code !== 'DISCONNECTED') break;
+        await new Promise((r) => setTimeout(r, wait));
+        if (!still()) return;
+        ack = await svc.set.playing(setId, startedAt);
+      }
+      if (!ack.ok) {
+        if (!still()) return;
+        dispatch({ type: 'play_failed', setId, failure: 'server' });
+        earlyOffer = null;
+        await safe(svc.player.stop(), undefined);
+        return;
+      }
       dispatch({ type: 'playing_ack', setId, momentId: ack.momentId });
       if (get().set.momentId !== ack.momentId) return;
+      if (earlyOffer?.setId === setId) { dispatch({ type: 'offer_candidate', offer: earlyOffer.offer }); }
+      earlyOffer = null;
       setS((st) => ({
         nextPlan: st.nextPlan ? applyConsumed(st.nextPlan, ack) : st.nextPlan,
         screen: st.screen === 'genesis' ? 'playing' : st.screen,
@@ -383,10 +408,19 @@ export function createAppStore(svc: AppServices): AppStore {
           if (now.setId !== e.setId) void svc.player.stop();
         });
       },
-      ended: (e) => { if (e.setId === get().set.setId) dispatch({ type: 'ended_by_server', reason: e.reason as never }); },
+      ended: (e) => {
+        // RA-4: another phone, a revoked session or a deleted account ended this set: it ends here and the music stops.
+        const st = get().set;
+        if (e.setId !== st.setId || (st.phase !== 'playing' && st.phase !== 'ready')) return;
+        if (!SERVER_END_REASONS.includes(e.reason)) return;
+        clearPause();
+        dispatch({ type: 'ended_by_server', reason: e.reason });
+        void safe(svc.player.stop(), undefined);
+      },
       offerCandidate: (e) => {
         const s = get();
         if (!s.features.hrOffers || !s.grantId || e.setId !== s.set.setId) return;
+        if (s.set.phase === 'ready') { earlyOffer = { setId: e.setId, offer: { offerId: e.offerId, kind: e.kind, dir: e.dir, isLast: e.isLast } }; return; }
         dispatch({ type: 'offer_candidate', offer: { offerId: e.offerId, kind: e.kind, dir: e.dir, isLast: e.isLast } });
       },
       offerWithdrawn: (e) => dispatch({ type: 'offer_withdrawn', offerId: e.offerId, reason: e.reason }),
@@ -587,7 +621,7 @@ export function createAppStore(svc: AppServices): AppStore {
       async saveMoment() {
         const s = get();
         if (!s.taps.length) return;
-        const item: PendingMoment = { clientId: newId(), taps: s.taps, contextKey: s.contextKey };
+        const item: PendingMoment = { clientId: newId(), taps: s.taps, contextKey: s.contextKey, clientAt: now().toISOString() };
         setS({ taps: [], firstRun: false });
         if (reachable()) {
           const r = await svc.moments.saveNote(item);
@@ -634,7 +668,9 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!s.online) { toast('steer.offline'); return; }
         if (s.serverDown) { toast('steer.server'); return; }
         if (s.set.steer.waiting === dir) { toast('steer.already'); return; }
-        const ack = await svc.set.steer(s.set.setId, dir, s.player.msToTrackEnd);
+        if (steering === dir) return;
+        steering = dir;
+        const ack = await svc.set.steer(s.set.setId, dir, s.player.msToTrackEnd).finally(() => { if (steering === dir) steering = null; });
         if (!ack.ok) {
           if (ack.code === 'CLIENT_TIMEOUT' || ack.code === 'DISCONNECTED') toast('steer.server');
           return;
@@ -764,7 +800,8 @@ export function createAppStore(svc: AppServices): AppStore {
       async openMoment(momentId) {
         setS({ sheet: { kind: 'moment', momentId }, momentDetail: null });
         const r = await svc.moments.get(momentId);
-        if (r.ok && get().sheet?.kind === 'moment') setS({ momentDetail: r.data });
+        const sh = get().sheet;
+        if (r.ok && sh?.kind === 'moment' && sh.momentId === momentId) setS({ momentDetail: r.data }); // RA-11
       },
 
       showToast(key, vars) { toast(key, vars); },

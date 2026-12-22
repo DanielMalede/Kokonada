@@ -53,7 +53,7 @@ export type SetEvent =
   | { type: 'ready'; reqId: number; setId: string; plan: PlanSnapshot }
   | { type: 'playing_ack'; setId: string; momentId: string }
   /** RA-1: the set was ready but the player could not start it (Spotify did not play). */
-  | { type: 'play_failed'; setId: string }
+  | { type: 'play_failed'; setId: string; failure?: BuildFailure }
   | { type: 'boundary'; toIndex: number }
   | { type: 'steer_applied'; dir: -1 | 1; appliesFrom: AppliesFrom }
   | { type: 'offer_candidate'; offer: Omit<PendingOffer, 'shown'> }
@@ -115,7 +115,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
       if (s.phase !== 'building' || e.reqId !== s.reqId) return s;
       return { ...s, ...perSet(), phase: 'ready', setId: e.setId, plan: Object.freeze({ ...e.plan }), momentId: null };
     case 'play_failed':
-      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'failed', failure: 'no_provider' } : s;
+      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'failed', failure: e.failure ?? 'no_provider' } : s;
     case 'playing_ack':
       return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId } : s;
     case 'boundary': {
