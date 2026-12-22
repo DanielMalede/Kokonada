@@ -9,6 +9,7 @@ import { PGProvider } from '../../design/pg/theme/PGProvider';
 import { GlassPanel } from '../../design/pg/glass/GlassPanel';
 import { PEBBLE } from '../../design/pg/tokens/pebble.generated';
 import { PrimaryScope } from '../../design/pg/components/Buttons';
+import { SQUARE_CORNER } from '../../design/pg/components/metrics';
 import { PGText } from '../../design/pg/components/PGText';
 import type { Step } from '../../design/pg/type/typeScale';
 
@@ -172,7 +173,7 @@ export function Sheet({ onClose, children, testID, actions }: { onClose: () => v
     <View style={StyleSheet.absoluteFill} testID={testID}>
       <Pressable testID="scrim" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onPress={onClose}
         style={[StyleSheet.absoluteFill, { backgroundColor: rgba(c.scrim) }]} />
-      <GlassPanel usage="sheets" radius={radius.sheetTop} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%', borderBottomLeftRadius: 0, borderBottomRightRadius: 0, paddingTop: spacing.sheet.padTop }}>
+      <GlassPanel usage="sheets" radius={radius.sheetTop} style={{ position: 'absolute', left: 0, right: 0, bottom: 0, maxHeight: '88%', borderBottomLeftRadius: SQUARE_CORNER, borderBottomRightRadius: SQUARE_CORNER, paddingTop: spacing.sheet.padTop }}>
         <PrimaryScope>
           <View accessibilityViewIsModal style={{ flexShrink: 1 }}>
             <View style={{ alignSelf: 'center', width: HANDLE.width, height: HANDLE.height, borderRadius: HANDLE.height / 2, backgroundColor: rgba(c.text3), marginBottom: spacing.sheet.gap }} />
