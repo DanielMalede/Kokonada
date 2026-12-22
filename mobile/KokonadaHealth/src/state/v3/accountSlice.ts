@@ -19,8 +19,9 @@ import type {
 } from './accountPort';
 import type { AppServices, AppState, Screen, Sheet, Toast } from './appStore';
 
-/** Where sign-in leads. TODO(lane A): the prototype goes to `connect` first; it is not built in this lane. */
-const AFTER_SIGN_IN: Screen = 'session';
+/** Where sign-in leads (designer round 2, item 11): connect while the phone has the device layer and Spotify is not
+ *  connected (the rule onboarding's end uses), so the first set does not fail for want of a provider; else the board. */
+const afterSignIn = (svc: AppServices, st: AppState): Screen => (svc.device && st.device.spotify !== 'connected' ? 'connect' : 'session');
 
 export type EmailMode = 'signup' | 'login' | 'reset';
 export type EmailEntry = { mode: EmailMode; step: 'form' | 'code'; lockEmail: string | null; relog: boolean };
@@ -177,7 +178,9 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     if (bound !== null && bound !== s.id) await c.wipeLocal();
     bound = s.id;
     startSession(s);
-    set({ screen: AFTER_SIGN_IN, sheet: null });
+    const next = afterSignIn(svc, get());
+    set({ screen: next, sheet: null });
+    if (next === 'connect') void get().loadDevice();
     toast(toastKey);
     await c.onSignedIn();
   };
