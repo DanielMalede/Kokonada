@@ -14,7 +14,7 @@ const mongoose = require('mongoose');
 const LearningRow = require('../models/LearningRow');
 const { keyedPseudonym } = require('../utils/encryption');
 const facets = require('../services/learning/facets');
-const { assertNotErasing } = require('../services/set/erasing');
+const { assertNotErasing, recheckAfterWrite } = require('../services/set/erasing');
 
 const TAG_INFO = 'kokonada:learning-facet:v1';
 
@@ -65,6 +65,9 @@ async function insertRows(rows) {
   });
   // LearningRow has no encrypted field, so a batched insert is safe here (T7 applies to encrypted models only).
   const out = await LearningRow.insertMany(stored, { ordered: true });
+  for (const id of new Set(rows.map((r) => String(r.userId)))) {
+    await recheckAfterWrite(id, () => LearningRow.deleteMany({ _id: { $in: out.map((d) => d._id) } }));
+  }
   return out.length;
 }
 

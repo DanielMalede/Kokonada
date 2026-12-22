@@ -40,4 +40,16 @@ async function assertNotErasing(userId) {
   if (await isErasing(userId)) throw new AccountErasingError();
 }
 
-module.exports = { markErasing, isErasing, assertNotErasing, AccountErasingError, ERASING_TTL_S, keyOf };
+/**
+ * SEC-379-R3-3: the check before a write is not atomic with it. A write that passed its check just before the cascade
+ * wrote the tombstone can land after the cascade's delete; so each write door checks again once its write landed and,
+ * when the account is being erased, `undo()`es what it wrote and throws. A write that lands before the tombstone is
+ * there is older than the cascade's deletes, which run after the tombstone, so they remove it.
+ */
+async function recheckAfterWrite(userId, undo) {
+  if (!(await isErasing(userId))) return;
+  await undo();
+  throw new AccountErasingError();
+}
+
+module.exports = { markErasing, isErasing, assertNotErasing, recheckAfterWrite, AccountErasingError, ERASING_TTL_S, keyOf };

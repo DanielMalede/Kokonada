@@ -9,7 +9,7 @@ const Moment = require('../models/Moment');
 const MomentRow = require('../models/MomentRow');
 const MomentTracks = require('../models/MomentTracks');
 const { admitHealthProcessing } = require('../services/privacy/healthConsentGate');
-const { assertNotErasing } = require('../services/set/erasing');
+const { assertNotErasing, recheckAfterWrite } = require('../services/set/erasing');
 
 const isId = (v) => mongoose.isValidObjectId(v) && String(new mongoose.Types.ObjectId(String(v))) === String(v);
 
@@ -28,6 +28,7 @@ async function createSetMoment({ setId, userId, plan, taps, contextKey, provider
       plan: { ...plan, consentGrantId: plan.consentGrantId ?? null, builtAt: new Date(plan.builtAt) },
       provider: provider === 'spotify' ? 'spotify' : null,
     });
+    await recheckAfterWrite(userId, () => Moment.deleteOne({ _id: moment._id, userId }));
     return { moment, created: true };
   } catch (err) {
     if (err && err.code === 11000) return { moment: await Moment.findOne({ _id: setId, userId }), created: false };
@@ -46,6 +47,7 @@ async function createNote({ userId, clientId, clientAt, taps, contextKey }) {
   const createdAt = new Date(Number.isFinite(at) ? Math.min(now + DAY, Math.max(now - DAY, at)) : now);
   try {
     const moment = await Moment.create({ userId, kind: 'note', clientId, createdAt, endedAt: createdAt, status: 'ended', taps, contextKey: contextKey ?? null });
+    await recheckAfterWrite(userId, () => Moment.deleteOne({ _id: moment._id, userId }));
     return { moment, created: true };
   } catch (err) {
     if (err && err.code === 11000) return { moment: await Moment.findOne({ userId, clientId }), created: false };
@@ -85,6 +87,7 @@ async function appendRow({ userId, momentId, src, kind, d = null, atTrack, bodyS
   if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return { ok: false, code: 'NOT_FOUND' };
   if (src === 'hr' && !(await admitHealthProcessing(userId))) return { ok: false, code: 'CONSENT_WITHDRAWN' };
   const row = await MomentRow.create({ userId, momentId, src, kind, d, bodyState, at, atTrack });
+  await recheckAfterWrite(userId, () => MomentRow.deleteOne({ _id: row._id, userId }));
   return { ok: true, rowId: String(row._id) };
 }
 
@@ -123,7 +126,9 @@ async function saveTracks({ userId, momentId, provider, tracks }) {
     id: String(t.id ?? ''), title: String(t.title ?? ''), artist: String(t.artist ?? ''), durMs: Number.isFinite(t.durMs) ? t.durMs : null,
   })).filter((t) => t.id);
   try {
-    return await MomentTracks.create({ userId, momentId, provider, tracks: clean });
+    const doc = await MomentTracks.create({ userId, momentId, provider, tracks: clean });
+    await recheckAfterWrite(userId, () => MomentTracks.deleteOne({ _id: doc._id, userId }));
+    return doc;
   } catch (err) {
     if (err && err.code === 11000) return MomentTracks.findOne({ userId, momentId });
     throw err;

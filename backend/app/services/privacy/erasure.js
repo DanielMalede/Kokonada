@@ -88,9 +88,10 @@ async function eraseUserChildData(userId) {
   }
   // Track 3 (S-08, SEC-379-2): the playing set ends with `account_deleted`, told to the user's v3 sockets, and
   // writes no learning; the pending set and the idempotency records go. Then the sockets close. What keeps a set
-  // door from writing after the deletes is the tombstone above, not this order: a request already past its door
-  // check, or one on another instance, is refused at its write by the tombstone. Best-effort like the purge (which
-  // also covers these keys): one fixed line, no id.
+  // door from writing after the deletes is the tombstone above, not this order: a request on another instance is
+  // refused at its door by the tombstone, and one already past its door check when the tombstone landed finds it on
+  // the second check each repository door makes after its write, and removes what it wrote (SEC-379-R3-3,
+  // erasing.recheckAfterWrite). Best-effort like the purge (which also covers these keys): one fixed line, no id.
   try {
     await endLiveSets(userId);
   } catch (err) {

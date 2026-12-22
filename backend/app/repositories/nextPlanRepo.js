@@ -5,7 +5,7 @@
 
 const NextPlan = require('../models/NextPlan');
 const { isVocab } = require('../contracts/wire');
-const { assertNotErasing } = require('../services/set/erasing');
+const { assertNotErasing, recheckAfterWrite } = require('../services/set/erasing');
 
 class PlanError extends Error {
   constructor(code, status = 400) {
@@ -41,6 +41,7 @@ async function getOrCreate(userId) {
     { $setOnInsert: { userId } },
     { upsert: true, new: true, setDefaultsOnInsert: true },
   ).lean();
+  await recheckAfterWrite(userId, () => NextPlan.deleteOne({ userId }));
   return view(doc);
 }
 
