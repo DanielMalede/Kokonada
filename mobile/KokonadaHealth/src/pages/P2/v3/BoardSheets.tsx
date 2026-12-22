@@ -72,7 +72,7 @@ export function SetPlanSheet() {
   };
 
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="setplan-sheet">
+    <Sheet onClose={() => a.closeSheet()} testID="setplan-sheet" actions={<PrimaryButton label={tr('plan.save')} busy={saving} onPress={() => { void save(); }} />}>
       <Txt v="voiceS">{tr('plan.title')}</Txt>
       <Txt v="label" tone={2}>{tr('plan.length')}</Txt>
       <View style={{ flexDirection: 'row', gap: spacing.chip.gap }}>
@@ -93,7 +93,6 @@ export function SetPlanSheet() {
       <Txt v="caption" tone={2}>{tr('plan.oneShotNote')}</Txt>
       <GlassButton label={tr('plan.noLearn')} selected={draft.oneShot.noLearn} onPress={() => setDraft(toggleNoLearn(draft))} />
       {draft.oneShot.noLearn ? <Txt v="caption" tone={2}>{tr('plan.noLearnNote')}</Txt> : null}
-      <PrimaryButton label={tr('plan.save')} busy={saving} onPress={() => { void save(); }} />
     </Sheet>
   );
 }

@@ -6,7 +6,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Pebble } from '../../../app/ui/Pebble';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
 import { Field } from '../../../app/ui/forms';
 import { space } from '../../../app/theme/pebble';
@@ -126,7 +126,7 @@ export function EmailScreen() {
         <QuietButton label={tr('common.back')} onPress={() => { if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
       </View>
       {!online ? <Txt v="label" live testID="entry-offline">{tr('banner.entryOffline')}</Txt> : null}
-      <Pebble face={{ kind: 'empty' }} size={44} legal />
+      <PebbleSpace />
       <Txt v="voiceM">{tr(title)}</Txt>
 
       {step === 'form' ? (

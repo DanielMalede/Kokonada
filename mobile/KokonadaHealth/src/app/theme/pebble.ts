@@ -1,7 +1,8 @@
-// Pebble & Glass tokens for the v3 screens: values copied from the token contract
-// (docs/contracts/tokens/pebble-glass.tokens.json, 1.0.0-contract). Track 1 generates the real module; until it
-// lands, the v3 screens import only from here, so re-pointing this file is the whole switch. Do not hand-edit values:
-// regenerate from the contract.
+// Pebble & Glass tokens for the v3 screens, read from track 1's generated module (src/design/pg/tokens/pebble.generated.ts,
+// generated from design-tokens/pebble.tokens.json, the token contract). This file holds no value of its own (MB-412): it
+// gives the screens the flat names they were built against, each one a token, so the module and the contract cannot drift.
+import { rgbaString } from '../../design/pg/color/colour';
+import { PEBBLE } from '../../design/pg/tokens/pebble.generated';
 import type { BodyState } from '../../net/wire';
 import type { MoodAnchor } from '../../state/v3/pebbleFace';
 
@@ -9,390 +10,91 @@ export type Rgba = string | { hex: string; alpha: number };
 export type ThemeName = 'night' | 'day';
 export type Tri = { p: string; s: string; a: string };
 
-export const themes = {
-  "night": {
-    "ground": "#030C15",
-    "text1": "#EAF1F3",
-    "text2": {
-      "hex": "#EAF1F3",
-      "alpha": 0.84
-    },
-    "text3": {
-      "hex": "#EAF1F3",
-      "alpha": 0.72
-    },
-    "hairline": {
-      "hex": "#FFFFFF",
-      "alpha": 0.12
-    },
-    "scrim": {
-      "hex": "#030A12",
-      "alpha": 0.55
-    },
-    "glassBorder": {
-      "hex": "#FFFFFF",
-      "alpha": 0.13
-    },
-    "sheetFill": {
-      "hex": "#0E1A24",
-      "alpha": 0.94
-    },
-    "controlBorder": {
-      "hex": "#FFFFFF",
-      "alpha": 0.13
-    },
-    "focusRing": "#EAF1F3",
-    "primaryFill": "#E1EEF2",
-    "primaryText": "#0B1620",
-    "primaryDisabledBorder": {
-      "hex": "#FFFFFF",
-      "alpha": 0.18
-    },
-    "primaryDisabledText": {
-      "hex": "#EAF1F3",
-      "alpha": 0.72
-    },
-    "chipFill": {
-      "hex": "#EAF1F3",
-      "alpha": 0.14
-    },
-    "selectedRing": "#EAF1F3",
-    "noticeFill": {
-      "hex": "#030A12",
-      "alpha": 0.62
-    },
-    "noticeText": "#EAF1F3",
-    "noticeBorder": {
-      "hex": "#FFFFFF",
-      "alpha": 0.1
-    },
-    "coachFill": {
-      "hex": "#0A141C",
-      "alpha": 0.985
-    },
-    "neutral": {
-      "p": "#7692AC",
-      "s": "#566A88",
-      "a": "#BCCCDE"
-    }
-  },
-  "day": {
-    "ground": "#F3F6FA",
-    "text1": "#0E1B25",
-    "text2": {
-      "hex": "#0E1B25",
-      "alpha": 0.78
-    },
-    "text3": {
-      "hex": "#0E1B25",
-      "alpha": 0.64
-    },
-    "hairline": {
-      "hex": "#0E1B25",
-      "alpha": 0.17
-    },
-    "scrim": {
-      "hex": "#EBF0F5",
-      "alpha": 0.55
-    },
-    "glassBorder": {
-      "hex": "#FFFFFF",
-      "alpha": 0.85
-    },
-    "sheetFill": {
-      "hex": "#FAFCFD",
-      "alpha": 0.97
-    },
-    "controlBorder": {
-      "hex": "#0E1B25",
-      "alpha": 0.55
-    },
-    "focusRing": "#0E1B25",
-    "primaryFill": "#0E1B25",
-    "primaryText": "#FFFFFF",
-    "primaryDisabledBorder": {
-      "hex": "#0E1B25",
-      "alpha": 0.3
-    },
-    "primaryDisabledText": {
-      "hex": "#0E1B25",
-      "alpha": 0.64
-    },
-    "chipFill": {
-      "hex": "#0E1B25",
-      "alpha": 0.08
-    },
-    "selectedRing": "#0E1B25",
-    "noticeFill": {
-      "hex": "#FFFFFF",
-      "alpha": 0.88
-    },
-    "noticeText": "#0E1B25",
-    "noticeBorder": {
-      "hex": "#FFFFFF",
-      "alpha": 0.1
-    },
-    "coachFill": {
-      "hex": "#FCFDFE",
-      "alpha": 0.985
-    },
-    "neutral": {
-      "p": "#A8B8CA",
-      "s": "#96A6BC",
-      "a": "#CED8E6"
-    }
-  }
+type Colour = { readonly hex: string; readonly alpha?: number };
+/** A token colour as the screens read it: '#RRGGBB' when opaque, {hex, alpha} when not. */
+const col = (c: Colour): Rgba => (c.alpha === undefined ? c.hex : { hex: c.hex, alpha: c.alpha });
+const hexOf = (c: Colour): string => c.hex;
+
+function themeOf(name: ThemeName) {
+  const t = PEBBLE.themes[name];
+  return {
+    ground: hexOf(t.ground),
+    text1: col(t.text[1]),
+    text2: col(t.text[2]),
+    text3: col(t.text[3]),
+    hairline: col(t.hairline),
+    scrim: col(t.scrim),
+    glassBorder: col(t.glass.border),
+    sheetFill: col(t.glass.fallbackSheetFill),
+    controlBorder: col(t.controlBorder),
+    focusRing: col(t.focusRing),
+    primaryFill: col(t.primary.fill),
+    primaryText: col(t.primary.text),
+    primaryDisabledBorder: col(t.primary.disabled.border),
+    primaryDisabledText: col(t.primary.disabled.text),
+    chipFill: col(t.selected.chipFill),
+    selectedRing: col(t.selected.ring),
+    noticeFill: col(t.disclosureNotice.fill),
+    noticeText: col(t.disclosureNotice.text),
+    noticeBorder: col(t.disclosureNotice.border),
+    coachFill: col(t.coach.fill),
+    neutral: { p: hexOf(t.neutralPalette.p), s: hexOf(t.neutralPalette.s), a: hexOf(t.neutralPalette.a) },
+  };
+}
+
+export const themes = { night: themeOf('night'), day: themeOf('day') } as const;
+
+function trisOf<K extends string>(table: Record<K, Record<ThemeName, Tri>>, theme: ThemeName): Record<K, Tri> {
+  const out = {} as Record<K, Tri>;
+  for (const k of Object.keys(table) as K[]) out[k] = table[k][theme];
+  return out;
+}
+const ANCHORS = PEBBLE.color.mood.anchors as unknown as Record<MoodAnchor, Record<ThemeName, Tri>>;
+const BODY = PEBBLE.color.mood.body as unknown as Record<BodyState, Record<ThemeName, Tri>>;
+
+export const moodColors: Record<ThemeName, Record<MoodAnchor, Tri>> = { night: trisOf(ANCHORS, 'night'), day: trisOf(ANCHORS, 'day') };
+export const bodyColors: Record<ThemeName, Record<BodyState, Tri>> = { night: trisOf(BODY, 'night'), day: trisOf(BODY, 'day') };
+
+const L = PEBBLE.layout;
+const SP = PEBBLE.spacing;
+const R = PEBBLE.radius;
+const SCALE = SP.scale;
+const TYPE = PEBBLE.typography;
+const size = (step: keyof typeof TYPE.scale) => TYPE.scale[step].sizeSp['100%'];
+
+export const layout = {
+  touchTargetMin: L.touchTargetMin, ctaMinHeight: L.cta.minHeightDp, screenTop: L.screenPadding.top, screenX: L.screenPadding.x,
+  screenXSmall: L.screenPadding.xSmall, gap: L.screenPadding.gap, plateMin: L.plate.minDiameterDp, plateMax: L.plate.maxDiameterDp,
+  dotSize: L.plate.dotSizeDp, tabBarBottom: L.tabBar.bottomDp, tabBarWidth: L.tabBar.widthDp, tabBarHeight: L.tabBar.heightDp,
 } as const;
-
-export const moodColors: Record<ThemeName, Record<MoodAnchor, Tri>> = {
-  "night": {
-    "stress": {
-      "p": "#D355D8",
-      "s": "#8954E5",
-      "a": "#F7B1DF"
-    },
-    "alertness": {
-      "p": "#5379FD",
-      "s": "#00B3D4",
-      "a": "#C6CCFF"
-    },
-    "energy": {
-      "p": "#ABE841",
-      "s": "#00D3CB",
-      "a": "#B8FBC5"
-    },
-    "excitement": {
-      "p": "#FB6CD8",
-      "s": "#CA71F3",
-      "a": "#FED5FE"
-    },
-    "tension": {
-      "p": "#AC70E9",
-      "s": "#635FC2",
-      "a": "#E5C2F6"
-    },
-    "restlessness": {
-      "p": "#58AFE0",
-      "s": "#39ABAC",
-      "a": "#B8DCFD"
-    },
-    "focus": {
-      "p": "#47CF79",
-      "s": "#25B4E2",
-      "a": "#A0F2D5"
-    },
-    "joy": {
-      "p": "#FFC06E",
-      "s": "#FAA453",
-      "a": "#FFEBCA"
-    },
-    "sadness": {
-      "p": "#0072C6",
-      "s": "#724EA0",
-      "a": "#96BAEB"
-    },
-    "indifference": {
-      "p": "#5D9BBB",
-      "s": "#7D7EC1",
-      "a": "#A7D3E1"
-    },
-    "contentment": {
-      "p": "#66E6BA",
-      "s": "#83C575",
-      "a": "#B1F5E6"
-    },
-    "ease": {
-      "p": "#DEA5F0",
-      "s": "#A698E4",
-      "a": "#F0E0FF"
-    },
-    "heaviness": {
-      "p": "#394EAA",
-      "s": "#004985",
-      "a": "#9A9FD6"
-    },
-    "tiredness": {
-      "p": "#816EA9",
-      "s": "#3D7BA4",
-      "a": "#B6B3D6"
-    },
-    "calm": {
-      "p": "#54CEC2",
-      "s": "#5FB28B",
-      "a": "#B0EBEB"
-    },
-    "serenity": {
-      "p": "#73E2C8",
-      "s": "#A39ADF",
-      "a": "#C9F1D0"
-    },
-    "balance": {
-      "p": "#8FD7F0",
-      "s": "#768EDC",
-      "a": "#BBECED"
-    }
-  },
-  "day": {
-    "stress": {
-      "p": "#C547CB",
-      "s": "#8954E5",
-      "a": "#BB79A5"
-    },
-    "alertness": {
-      "p": "#5379FD",
-      "s": "#008DAD",
-      "a": "#888DC3"
-    },
-    "energy": {
-      "p": "#629A00",
-      "s": "#00938D",
-      "a": "#63A471"
-    },
-    "excitement": {
-      "p": "#D044B1",
-      "s": "#A44BCB",
-      "a": "#A984A9"
-    },
-    "tension": {
-      "p": "#A064DB",
-      "s": "#6E6BCF",
-      "a": "#A583B4"
-    },
-    "restlessness": {
-      "p": "#3690BF",
-      "s": "#008C8E",
-      "a": "#7496B5"
-    },
-    "focus": {
-      "p": "#00A24F",
-      "s": "#0088B4",
-      "a": "#53A48A"
-    },
-    "joy": {
-      "p": "#B97515",
-      "s": "#B36300",
-      "a": "#A38F70"
-    },
-    "sadness": {
-      "p": "#168BE1",
-      "s": "#8965BA",
-      "a": "#7294C3"
-    },
-    "indifference": {
-      "p": "#508FAE",
-      "s": "#7172B4",
-      "a": "#709AA8"
-    },
-    "contentment": {
-      "p": "#009E77",
-      "s": "#4D8C3E",
-      "a": "#5FA194"
-    },
-    "ease": {
-      "p": "#A46EB5",
-      "s": "#7C6DB6",
-      "a": "#9A8BAB"
-    },
-    "heaviness": {
-      "p": "#647EE0",
-      "s": "#3C7EBE",
-      "a": "#888DC3"
-    },
-    "tiredness": {
-      "p": "#8D7AB6",
-      "s": "#4381AA",
-      "a": "#918DAF"
-    },
-    "calm": {
-      "p": "#009B90",
-      "s": "#388D68",
-      "a": "#659E9E"
-    },
-    "serenity": {
-      "p": "#1C9B84",
-      "s": "#7A6FB1",
-      "a": "#789D7F"
-    },
-    "balance": {
-      "p": "#4991A9",
-      "s": "#5F75C1",
-      "a": "#6E9C9D"
-    }
-  }
-};
-
-export const bodyColors: Record<ThemeName, Record<BodyState, Tri>> = {
-  "night": {
-    "quiet": {
-      "p": "#79A7E2",
-      "s": "#6F83C3",
-      "a": "#BFDBF8"
-    },
-    "active": {
-      "p": "#00D4D5",
-      "s": "#0FB89A",
-      "a": "#ADF3F7"
-    },
-    "slowed": {
-      "p": "#6F7BBC",
-      "s": "#5E5A9A",
-      "a": "#B7C3E5"
-    },
-    "brisk": {
-      "p": "#40D9C1",
-      "s": "#60BA8D",
-      "a": "#BBF6ED"
-    },
-    "steady": {
-      "p": "#71C5DF",
-      "s": "#5DA1C8",
-      "a": "#C0EEFA"
-    }
-  },
-  "day": {
-    "quiet": {
-      "p": "#5C88C1",
-      "s": "#6377B6",
-      "a": "#7B95B0"
-    },
-    "active": {
-      "p": "#00A0A2",
-      "s": "#009276",
-      "a": "#5B9FA3"
-    },
-    "slowed": {
-      "p": "#7581C2",
-      "s": "#7471B3",
-      "a": "#8691B2"
-    },
-    "brisk": {
-      "p": "#009F89",
-      "s": "#308E63",
-      "a": "#679F97"
-    },
-    "steady": {
-      "p": "#3C93AC",
-      "s": "#3E83A8",
-      "a": "#6F9AA5"
-    }
-  }
-};
-
-export const layout = { touchTargetMin: 48, ctaMinHeight: 50, screenTop: 58, screenX: 22, screenXSmall: 18, gap: 12, plateMin: 220, plateMax: 236, dotSize: 8, tabBarBottom: 20, tabBarWidth: 278, tabBarHeight: 62 } as const;
-export const spacing = { row: { padX: 17, padY: 12, minHeight: 52, gap: 12 }, sheet: { padTop: 12, padX: 24, padBottom: 30, gap: 12 }, dialog: { pad: 24, marginX: 22, gap: 12 }, chip: { padX: 16, gap: 6 } } as const;
-export const radius = { pill: 9999, sheetTop: 30, dialog: 28, group: 21, tile: 20, toast: 20, note: 16, banner: 16, notice: 14, focusRing: 12, checkbox: 7 } as const;
+export const spacing = {
+  row: { padX: SP.row.padXDp, padY: SP.row.padYDp, minHeight: SP.row.minHeightDp, gap: SP.row.gapDp },
+  sheet: { padTop: SP.sheet.padTopDp, padX: SP.sheet.padXDp, padBottom: SP.sheet.padBottomDp, gap: SP.sheet.gapDp },
+  dialog: { pad: SP.dialog.padDp, marginX: SP.dialog.marginXDp, gap: SP.dialog.gapDp },
+  chip: { padX: SP.chip.padXDp, gap: SP.chip.gapBetweenDp },
+} as const;
+export const radius = {
+  pill: R.pill, sheetTop: R.sheetTop, dialog: R.dialog, group: R.group, tile: R.tile, toast: R.toast, note: R.note,
+  banner: R.offlineBanner, notice: R.disclosureNotice, focusRing: R.focusRing, checkbox: R.checkbox,
+} as const;
 /** spacing.scale [0,2,4,8,12,16,20,24,32,40,48,64,80], by value. */
-export const space = { s2: 2, s4: 4, s8: 8, s12: 12, s16: 16, s20: 20, s24: 24, s32: 32, s40: 40, s48: 48, s64: 64, s80: 80 } as const;
-/** Line widths: a hairline and a glass edge (1), the selected ring (selected.ringWidth 1.5), the pebble's rim (2). */
-export const stroke = { hairline: 1, ring: 1.5, pebble: 2 } as const;
-/** The bottom inset a scrolling screen keeps clear of the tab bar (tabBar.bottomDp + heightDp + a gap). */
-export const tabBarClearance = 20 + 62 + 38;
-export const type = { caption: 12, label: 14, body: 16, title: 20, voiceS: 24, voiceM: 32, voiceL: 40, notice: 13, rowCaption: 13, legalList: 14, families: { ui: 'Heebo', voice: 'Bellefair' } } as const;
-export const motion = { toastMinVisibleMs: 4000, reducedScreenCrossfadeMs: 200 } as const;
+export const space = {
+  s2: SCALE[1], s4: SCALE[2], s8: SCALE[3], s12: SCALE[4], s16: SCALE[5], s20: SCALE[6], s24: SCALE[7], s32: SCALE[8],
+  s40: SCALE[9], s48: SCALE[10], s64: SCALE[11], s80: SCALE[12],
+} as const;
+/** Line widths: a hairline and a glass edge (the chip border's 1px), the selected ring. */
+export const stroke = { hairline: parseFloat(PEBBLE.components.chip.border), ring: PEBBLE.components.selectedState.ringWidthDp } as const;
+/** The bottom inset a scrolling screen keeps clear of the tab bar: tabBar.bottomDp + heightDp + a 40dp gap (spacing.scale). */
+export const tabBarClearance = L.tabBar.bottomDp + L.tabBar.heightDp + SCALE[9];
+export const type = {
+  caption: size('caption'), label: size('label'), body: size('body'), title: size('title'), voiceS: size('voice.s'),
+  voiceM: size('voice.m'), voiceL: size('voice.l'), notice: TYPE.extra.disclosureNotice, rowCaption: TYPE.extra.rowCaption,
+  legalList: TYPE.extra.legalList, families: { ui: TYPE.families.ui, voice: TYPE.families.voice },
+} as const;
+export const motion = { toastMinVisibleMs: PEBBLE.motion.toast.minVisibleMs, reducedScreenCrossfadeMs: PEBBLE.motion.reducedMotion.screenTransition.durationMs } as const;
 
 /** '#RRGGBB' or {hex, alpha} → a colour React Native accepts. */
 export function rgba(c: Rgba): string {
   if (typeof c === 'string') return c;
-  const n = parseInt(c.hex.slice(1), 16);
-  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${c.alpha})`;
+  return rgbaString(c, c.alpha);
 }

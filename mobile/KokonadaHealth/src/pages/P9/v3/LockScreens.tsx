@@ -9,7 +9,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Pebble } from '../../../app/ui/Pebble';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
 
@@ -22,7 +22,6 @@ export function LockPreviewScreen() {
   return (
     <ScreenFrame testID="lock">
       <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
-      <Pebble face={{ kind: 'empty' }} size={30} legal />
       <Txt v="label" tone={2}>{tr('lock.date')}</Txt>
       <View style={{ gap: space.s8 }} testID="lock-card">
         <Txt v="body" bold>{tr(inSet ? 'lock.active' : 'lock.remind')}</Txt>
@@ -44,7 +43,7 @@ export function AppLockScreen() {
   };
   return (
     <ScreenFrame testID="applock" scroll={false}>
-      <Pebble face={{ kind: 'empty' }} size={84} legal />
+      <PebbleSpace />
       <Txt v="voiceM">{tr('applock.title')}</Txt>
       <Txt v="body" tone={2}>{tr('applock.sub')}{playing ? ` ${tr('applock.music')}` : ''}</Txt>
       <PrimaryButton label={tr('applock.open')} onPress={() => { void open(); }} />

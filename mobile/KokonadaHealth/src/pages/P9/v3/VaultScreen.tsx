@@ -8,7 +8,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
 import { ListRow } from '../../../app/ui/forms';
-import { Pebble } from '../../../app/ui/Pebble';
 import { Secure } from '../../../native';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
@@ -34,7 +33,6 @@ export function VaultScreen() {
   return (
     <ScreenFrame testID="vault">
       <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
-      <Pebble face={{ kind: 'empty' }} size={44} legal />
       <Txt v="voiceM">{tr('vault.title')}</Txt>
 
       <Txt v="title">{tr('vault.consent')}</Txt>

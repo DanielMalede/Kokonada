@@ -2,7 +2,7 @@
 import React from 'react';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Pebble } from '../../../app/ui/Pebble';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import type { StrKey } from '../../../i18n/v3/t';
 
 const COPY: Record<'deleted' | 'signed_out' | 'other_phone', { title: StrKey; body: StrKey; go: StrKey; notme?: StrKey }> = {
@@ -18,7 +18,7 @@ export function RemoteScreen() {
   const c = COPY[kind];
   return (
     <ScreenFrame testID="remote">
-      <Pebble face={{ kind: 'empty' }} size={84} legal />
+      <PebbleSpace />
       <Txt v="voiceM">{tr(c.title)}</Txt>
       <Txt v="body" tone={2}>{tr(c.body)}</Txt>
       <PrimaryButton label={tr(c.go)} onPress={() => a.leaveRemote()} />
@@ -33,7 +33,7 @@ export function TermsNoScreen() {
   const a = useActions();
   return (
     <ScreenFrame testID="termsno">
-      <Pebble face={{ kind: 'empty' }} size={84} legal />
+      <PebbleSpace />
       <Txt v="voiceM">{tr('termsno.title')}</Txt>
       <Txt v="body" tone={2}>{tr('termsno.body')}</Txt>
       <PrimaryButton label={tr('termsno.read')} onPress={() => a.openSheet({ kind: 'termschg' })} />

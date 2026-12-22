@@ -3,7 +3,6 @@
 import React from 'react';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { press, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
-import { themes } from '../../../../app/theme/pebble';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { Secure } from '../../../../native';
 import { VaultScreen } from '../VaultScreen';
@@ -12,6 +11,8 @@ import { AboutScreen } from '../AboutScreen';
 import { AppLockScreen, LockPreviewScreen } from '../LockScreens';
 import { RemoteScreen, TermsNoScreen } from '../RemoteScreens';
 import { DelPendScreen } from '../DelPendScreen';
+import { isNeutralScreen } from '../../../../design/pg/surface/screens';
+import { surfaceScreenOf } from '../../../../navigation/v3/surface';
 
 const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
 const hostsById = (root: Node, id: string) => root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
@@ -45,8 +46,8 @@ describe('P9 vault', () => {
     const h = await accountMount();
     h.s().tapPlate({ x: 0.7, y: 0.6 });
     const r = await h.mount(<VaultScreen />);
-    const peb = r.root.findAll((n) => n.props.testID === 'pebble')[0];
-    expect(peb.props.style.backgroundColor).toBe(themes.night.neutral.p);
+    expect(r.root.findAll((n) => n.props.testID === 'pebble')).toHaveLength(0);
+    expect(isNeutralScreen(surfaceScreenOf('vault'))).toBe(true);
   });
 
   it('a new phone shows the 24 h note; the rows open the rights, export, deletion and sign-out sheets', async () => {
@@ -130,7 +131,8 @@ describe('P9 lock surfaces: always neutral', () => {
     const h = await accountMount();
     h.s().tapPlate({ x: 0.7, y: 0.6 });
     const r = await h.mount(<LockPreviewScreen />);
-    expect(r.root.findAll((n) => n.props.testID === 'pebble')[0].props.style.backgroundColor).toBe(themes.night.neutral.p);
+    expect(r.root.findAll((n) => n.props.testID === 'pebble')).toHaveLength(0);
+    expect(isNeutralScreen(surfaceScreenOf('lock'))).toBe(true);
     // it never names a state word, a number or a track
     expect(texts(r.root)).not.toMatch(/\d{2,3}\s?(bpm|פעימות)/i);
   });
@@ -140,7 +142,8 @@ describe('P9 lock surfaces: always neutral', () => {
     h.lock.answer = 'ok';
     h.s().go('applock');
     const r = await h.mount(<AppLockScreen />);
-    expect(r.root.findAll((n) => n.props.testID === 'pebble')[0].props.style.backgroundColor).toBe(themes.night.neutral.p);
+    expect(r.root.findAll((n) => n.props.testID === 'pebble')).toHaveLength(0);
+    expect(isNeutralScreen(surfaceScreenOf('applock'))).toBe(true);
     await press(r.root, he('applock.open'));
     await flushAll();
     expect(h.lock.asked).toHaveLength(1);

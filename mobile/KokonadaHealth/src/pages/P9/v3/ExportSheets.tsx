@@ -8,7 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt } from '../../../app/ui/primitives';
 import { CheckRow, Dialog, Field } from '../../../app/ui/forms';
-import { Pebble } from '../../../app/ui/Pebble';
+import { MomentPebble } from '../../../app/ui/Pebble';
 import { pebbleFace } from '../../../state/v3/pebbleFace';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
@@ -135,7 +135,7 @@ export function ShareSheet({ momentId }: { momentId: string }) {
     <Sheet onClose={() => a.closeSheet()} testID="share-sheet">
       <Txt v="voiceS">{tr('share.title')}</Txt>
       <View accessibilityLabel={tr('share.preview')} testID="share-preview" style={{ alignItems: 'center', gap: space.s8 }}>
-        <Pebble face={face} size={96} />
+        <MomentPebble taps={moment.taps} size={96} />
         {word && wordText ? <Txt v="voiceS" testID="share-word">{wordText}</Txt> : null}
         {date ? <Txt v="caption" tone={2} testID="share-date">{dateLabel(moment.createdAt, lang)}</Txt> : null}
       </View>

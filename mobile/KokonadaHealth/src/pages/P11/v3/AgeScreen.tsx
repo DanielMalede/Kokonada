@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Pebble } from '../../../app/ui/Pebble';
+import { PebbleSpace } from '../../../app/ui/Pebble';
 import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { CheckRow } from '../../../app/ui/forms';
 import { layout, rgba, space, spacing, stroke } from '../../../app/theme/pebble';
@@ -37,9 +37,9 @@ export function AgeScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenFrame testID="age">
+      <ScreenFrame testID="age" covered={picker !== null}>
         {!online ? <Txt v="label" live testID="entry-offline">{tr('banner.entryOffline')}</Txt> : null}
-        <Pebble face={{ kind: 'empty' }} size={84} legal />
+        <PebbleSpace />
         <Txt v="voiceM">{tr('age.title')}</Txt>
         <Txt v="body" tone={2}>{tr('age.sub')}</Txt>
         <View style={{ flexDirection: 'row', gap: space.s12 }}>
