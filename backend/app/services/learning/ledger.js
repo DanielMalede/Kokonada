@@ -115,13 +115,19 @@ const forgetMoment = ({ userId, momentId }) => repo.deleteByMoment(userId, momen
 const forgetFacet = ({ userId, facetKey }) => repo.deleteByFacet(userId, facetKey);
 const reset = ({ userId }) => repo.deleteAll(userId);
 
-/** H-09: the folded facets with at least LEARN_MIN_N contributing moments, as copy keys. */
+/**
+ * H-09: the folded facets with at least LEARN_MIN_N contributing moments, as copy keys. BE-583 (owner D): `fromHeart`
+ * says a live `hr` row informs the facet, so the app can say part of it came from the heart rate.
+ */
 async function learned({ userId, now = new Date() }) {
-  const folded = fold(await repo.liveRows(userId, now), now);
+  const rows = await repo.liveRows(userId, now);
+  const folded = fold(rows, now);
+  const nowMs = new Date(now).getTime();
+  const heart = new Set(rows.filter((r) => r.kind === 'hr' && new Date(r.expiresAt).getTime() > nowMs).map((r) => r.facetKey));
   const out = [];
   for (const [facetKey, f] of Object.entries(folded)) {
     if (f.fromMoments < P.LEARN_MIN_N) continue;
-    out.push({ facetKey, copyKey: facets.copyKeyOf(facetKey, f.value), fromMoments: f.fromMoments, fromAnswers: f.fromAnswers });
+    out.push({ facetKey, copyKey: facets.copyKeyOf(facetKey, f.value), fromMoments: f.fromMoments, fromAnswers: f.fromAnswers, fromHeart: heart.has(facetKey) });
   }
   return { facets: out, resetAt: null };
 }

@@ -201,3 +201,30 @@ describe('learningRepo.deleteHr', () => {
     expect(await LearningRow.countDocuments({ userId: b, kind: 'hr' })).toBeGreaterThan(0);
   });
 });
+
+describe('H-09 fromHeart (owner D, 2026-12-22)', () => {
+  test('a facet a live hr row informs says fromHeart: true; the others false', async () => {
+    const userId = oid();
+    for (let i = 0; i < P.LEARN_MIN_N; i += 1) await ledger.writeSetEnd({ moment: await makeMoment(userId), rows: [], hr: 1 });
+    const other = oid();
+    for (let i = 0; i < P.LEARN_MIN_N; i += 1) await ledger.writeSetEnd({ moment: await makeMoment(other), rows: [] });
+    const withHr = (await ledger.learned({ userId, now: T0 })).facets;
+    const without = (await ledger.learned({ userId: other, now: T0 })).facets;
+    expect(withHr.length).toBeGreaterThan(0);
+    expect(withHr.every((f) => f.fromHeart === true)).toBe(true);
+    expect(without.length).toBeGreaterThan(0);
+    expect(without.every((f) => f.fromHeart === false)).toBe(true);
+    expect(Object.keys(withHr[0]).sort()).toEqual(['copyKey', 'facetKey', 'fromAnswers', 'fromHeart', 'fromMoments']);
+  });
+
+  test('once the hr rows are gone (deleteHr, or past 30 days) the facet says fromHeart: false', async () => {
+    const userId = oid();
+    for (let i = 0; i < P.LEARN_MIN_N; i += 1) await ledger.writeSetEnd({ moment: await makeMoment(userId), rows: [], hr: 1 });
+    const later = new Date(T0.getTime() + P.HR_ROW_RETENTION_DAYS * DAY + 1);
+    expect((await ledger.learned({ userId, now: later })).facets.every((f) => f.fromHeart === false)).toBe(true);
+    await learningRepo.deleteHr(String(userId));
+    const now = (await ledger.learned({ userId, now: T0 })).facets;
+    expect(now.length).toBeGreaterThan(0);
+    expect(now.every((f) => f.fromHeart === false)).toBe(true);
+  });
+});

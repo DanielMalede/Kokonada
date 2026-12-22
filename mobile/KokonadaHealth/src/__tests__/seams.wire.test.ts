@@ -81,7 +81,11 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const summary: MomentSummary = { momentId: 'm', kind: 'note', createdAt: 't', endedAt: null, taps: [{ x: 0, y: 0 }], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null } };
     const detail: MomentDetail = { ...summary, plan: null, trail: [], tracks: null, tracksExpired: true };
     const answers: PutAnswersBody = { fit: 'partial', reasons: ['too_soft'], howNow: { x: 0.2, y: 0.1 }, mode: 'asked' };
-    const learned: Learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0 }], resetAt: null };
+    // BE-583 (owner D, 2026-12-22): a facet a heart-rate row informs says so.
+    const learned: Learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0, fromHeart: true }], resetAt: null };
+    // @ts-expect-error fromHeart is required on every facet
+    const noHeartFlag: Learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0 }], resetAt: null };
+    expect(noHeartFlag.facets).toHaveLength(1);
     const features: Features = { hrOffers: false };
     const wd: WithdrawConsentBody = { grantId: 'g', clientAt: 't', deviceId: 'd' };
     const wdRes: WithdrawConsentResponse = { status: 'withdrawn', grantId: 'g', newerGrantKept: false, erasure: 'pending' };

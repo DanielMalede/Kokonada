@@ -227,7 +227,9 @@ export type PutAnswersError = 'NO_LEARN_SET';
 export type DeleteMomentQuery = { forget?: boolean };
 
 // H-09 GET /api/learned · H-10 DELETE /api/learned/facets/:facetKey → 204 · H-11 POST /api/learned/reset → 204
-export type LearnedFacet = { facetKey: string; copyKey: string; fromMoments: number; fromAnswers: number };
+// BE-583 (owner D, 2026-12-22): fromHeart says a heart-rate learning row informs the facet; the screen then shows the
+// held note `learned.fromHeart.note` (owner (c) words it).
+export type LearnedFacet = { facetKey: string; copyKey: string; fromMoments: number; fromAnswers: number; fromHeart: boolean };
 export type Learned = { facets: LearnedFacet[]; resetAt: IsoTime | null };
 export type ResetLearnedBody = Record<string, never>;
 

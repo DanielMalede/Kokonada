@@ -295,7 +295,7 @@ describe('learning ledger (ADR-0019)', () => {
     await ledger.writeSetEnd({ moment: m, rows: steer(-1) });
     const { facets: shown } = await ledger.learned({ userId, now: T0 });
     const walking = shown.find((f) => f.facetKey === 'ctx.walking.energy');
-    expect(walking).toEqual({ facetKey: 'ctx.walking.energy', copyKey: 'learned.ctx.walking.energy.softer', fromMoments: P.LEARN_MIN_N, fromAnswers: 0 });
+    expect(walking).toEqual({ facetKey: 'ctx.walking.energy', copyKey: 'learned.ctx.walking.energy.softer', fromMoments: P.LEARN_MIN_N, fromAnswers: 0, fromHeart: false });
   });
 
   test('the energy bias for a new set folds the matching conditions only, capped', async () => {

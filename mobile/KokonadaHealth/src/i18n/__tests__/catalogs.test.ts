@@ -68,7 +68,9 @@ describe('PR-SEAMS · the copy catalogs', () => {
     const r = ['age.title', 'age.notice', 'age.controller', 'age.consent.label', 'age.blocked.title', 'age.blocked.body',
       'age.blocked.mistake', 'shell.notice.accountDeleted', 'shell.notice.policyChanged', 'legal.reader.online', 'legal.reader.hint',
       'signIn.tagline', 'signIn.parental', 'signIn.terms.label', 'signIn.notice.firstLayer.who', 'signIn.notice.firstLayer.recipients',
-      'signIn.notice.firstLayer.choice', 'legal.aiDisclosure.short', 'legal.medical.disclaimer', 'legal.medical.consult', 'session.heart.explain'];
+      'signIn.notice.firstLayer.choice', 'legal.aiDisclosure.short', 'legal.medical.disclaimer', 'legal.medical.consult', 'session.heart.explain',
+      // BE-583 (owner D, 2026-12-22): the note on a learned facet a heart rate informed; health copy, owner (c)
+      'learned.fromHeart.note'];
     for (const key of n) expect({ key, n: key in CATALOG_EN }).toEqual({ key, n: true });
     for (const key of r) expect({ key, held: key in HELD_EN }).toEqual({ key, held: true });
   });
