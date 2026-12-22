@@ -63,7 +63,7 @@ describe('learning ledger (ADR-0019)', () => {
     const a = oid();
     const b = oid();
     await ledger.writeSetEnd({ moment: await makeMoment(a), rows: steer(-1, 2) });
-    await ledger.writeAnswer({ moment: await makeMoment(a), answers: { fit: 'no', reasons: ['too_soft'], mode: 'asked' } });
+    await ledger.writeAnswer({ moment: await makeMoment(a), answers: { fit: 'no', reasons: ['too_soft'], mode: 'asked' }, now: T0 });
     await ledger.writeSetEnd({ moment: await makeMoment(b), rows: [] });
     const raw = await LearningRow.collection.find({}).toArray();
     expect(raw.length).toBeGreaterThan(0);
@@ -122,7 +122,7 @@ describe('learning ledger (ADR-0019)', () => {
     const b = await makeMoment(userId, { plan: { dir: 'up', line: { start: 0.5, end: 0.8, shape: 'ease_up' } } });
     await ledger.writeSetEnd({ moment: a, rows: steer(-1, 3) });
     await ledger.writeSetEnd({ moment: b, rows: steer(1, 1) });
-    await ledger.writeAnswer({ moment: b, answers: { fit: 'yes', reasons: [], mode: 'asked' } });
+    await ledger.writeAnswer({ moment: b, answers: { fit: 'yes', reasons: [], mode: 'asked' }, now: T0 });
 
     const bRowsBefore = await LearningRow.find({ userId, momentId: b._id }).sort({ _id: 1 }).lean();
     const onlyB = fold(bRowsBefore, T0);
@@ -167,7 +167,7 @@ describe('learning ledger (ADR-0019)', () => {
     const userId = oid();
     const m = await makeMoment(userId, { plan: { noLearn: true, fitAskDrawn: false } });
     await ledger.writeSetEnd({ moment: m, rows: steer(-1, 2) });
-    await ledger.writeAnswer({ moment: m, answers: { fit: 'no', reasons: ['too_soft'], mode: 'volunteered' } });
+    await ledger.writeAnswer({ moment: m, answers: { fit: 'no', reasons: ['too_soft'], mode: 'volunteered' }, now: T0 });
     expect(await LearningRow.countDocuments({ userId })).toBe(0);
   });
 
@@ -177,6 +177,7 @@ describe('learning ledger (ADR-0019)', () => {
     await ledger.writeAnswer({
       moment: m,
       answers: { fit: 'partial', reasons: ['not_style', 'too_lively'], howNow: { x: 0.9, y: 0.9 }, mode: 'asked' },
+      now: T0,
     });
     const rows = await learningRepo.rowsOf(userId);
     expect(rows.length).toBeGreaterThan(0);
@@ -244,13 +245,27 @@ describe('learning ledger (ADR-0019)', () => {
     const userId = oid();
     const m = await makeMoment(userId);
     await ledger.writeSetEnd({ moment: m, rows: steer(1) });
-    await ledger.writeAnswer({ moment: m, answers: { fit: 'yes', reasons: [], mode: 'asked' } });
+    await ledger.writeAnswer({ moment: m, answers: { fit: 'yes', reasons: [], mode: 'asked' }, now: T0 });
     const rows = await LearningRow.find({ userId }).lean();
     expect(rows.length).toBeGreaterThan(0);
     expect(new Set(rows.map((r) => r.kind)).size).toBeGreaterThan(1);
     for (const r of rows) {
       expect(r.expiresAt.getTime()).toBe(T0.getTime() + 90 * 86400000);
     }
+  });
+
+  // Owner ruling 2026-12-22 (round 2): an answer given after its moment's 90-day window is kept on the moment for
+  // display, and teaches nothing: the row it would write would already be expired.
+  test('an answer given after its moment\'s window writes no learning row; one inside the window still does', async () => {
+    const userId = oid();
+    const m = await makeMoment(userId);
+    const edge = T0.getTime() + P.LEARN_RETENTION_DAYS * 86400000;
+    const late = await ledger.writeAnswer({ moment: m, answers: { fit: 'no', reasons: ['too_soft'], mode: 'asked' }, now: new Date(edge) });
+    expect(late).toEqual({ written: 0 });
+    expect(await LearningRow.countDocuments({ userId })).toBe(0);
+    const inTime = await ledger.writeAnswer({ moment: m, answers: { fit: 'no', reasons: ['too_soft'], mode: 'asked' }, now: new Date(edge - 1) });
+    expect(inTime.written).toBeGreaterThan(0);
+    expect(await LearningRow.countDocuments({ userId, kind: 'answer' })).toBe(inTime.written);
   });
 
   test('there is no 16–17 window: no age seam is read and no minor retention constant exists', async () => {
@@ -296,11 +311,11 @@ describe('learning ledger (ADR-0019)', () => {
     expect(await ledger.drawFitAsk({ userId, noLearn: false, rng: () => 0.99 })).toBe(true);
     for (let i = 0; i < P.FIT_STABLE_MIN_ASKED; i += 1) {
       const m = await makeMoment(userId, { doc: { createdAt: new Date(T0.getTime() + i * 60000) } });
-      await ledger.writeAnswer({ moment: m, answers: { fit: 'yes', reasons: [], mode: 'asked' } });
+      await ledger.writeAnswer({ moment: m, answers: { fit: 'yes', reasons: [], mode: 'asked' }, now: T0 });
     }
     // volunteered answers never count toward stability
     const v = await makeMoment(userId);
-    await ledger.writeAnswer({ moment: v, answers: { fit: 'no', reasons: [], mode: 'volunteered' } });
+    await ledger.writeAnswer({ moment: v, answers: { fit: 'no', reasons: [], mode: 'volunteered' }, now: T0 });
     expect(await ledger.drawFitAsk({ userId, noLearn: false, rng: () => P.FIT_ASK_RATE_STABLE + 0.01, now: T0 })).toBe(false);
     expect(await ledger.drawFitAsk({ userId, noLearn: false, rng: () => P.FIT_ASK_RATE_STABLE - 0.01, now: T0 })).toBe(true);
   });

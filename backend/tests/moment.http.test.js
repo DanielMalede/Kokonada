@@ -134,6 +134,25 @@ describe('H-07 PUT /api/moments/:id/answers', () => {
     expect(after.every((r) => r.facetKey.endsWith('.fit') && r.value === 1 && r.asked === false)).toBe(true);
     expect((await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).send({ ...body, fit: 'meh' })).status).toBe(400);
   });
+
+  // Owner ruling 2026-12-22 (round 2): past the moment's LEARN_RETENTION_DAYS window the answer is kept for display,
+  // and teaches nothing; an earlier answer's rows still go (they are replaced, and nothing replaces them).
+  test('an answer to a moment older than the learning window is stored and writes no learning row', async () => {
+    const { userId, auth } = await makeUser();
+    const id = await endedSet(userId);
+    await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).set('Idempotency-Key', crypto.randomUUID())
+      .send({ fit: 'yes', reasons: [], howNow: null, mode: 'volunteered' });
+    expect(await LearningRow.countDocuments({ userId, momentId: id, kind: 'answer' })).toBeGreaterThan(0);
+    const P = require('../app/services/set/params');
+    const old = new Date(Date.now() - (P.LEARN_RETENTION_DAYS * 86400000 + 60000));
+    await Moment.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: { createdAt: old } });
+    const r = await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).set('Idempotency-Key', crypto.randomUUID())
+      .send({ fit: 'no', reasons: ['too_soft'], howNow: null, mode: 'volunteered' });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ momentId: id, answers: { fit: 'no', reasons: ['too_soft'], howNow: null, mode: 'volunteered' } });
+    expect((await Moment.findById(id)).answers.fit).toBe('no');
+    expect(await LearningRow.countDocuments({ userId, momentId: id, kind: 'answer' })).toBe(0);
+  });
 });
 
 // SEC-379-10: the idempotency slot names the moment, so one key reused on another moment is a new request there,
