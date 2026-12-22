@@ -198,7 +198,8 @@ export const DIALOG_MAX_WIDTH = PEBBLE.layout.contentMaxWidth.dialogsMaxDp;
  *  screen's one primary button) is pinned outside the scroll, above the tab bar, so it shows the moment it appears.
  *  `covered`: a dialog of the screen is open over it, so TalkBack does not read what is behind the dialog. */
 export function ScreenFrame({ children, testID, scroll = true, footer, covered = false }: { children: React.ReactNode; testID?: string; scroll?: boolean; footer?: React.ReactNode; covered?: boolean }) {
-  const inner = <View style={{ paddingTop: layout.screenTop, paddingHorizontal: layout.screenX, paddingBottom: footer ? layout.gap : tabBarClearance, gap: layout.gap }}>{children}</View>;
+  // Without the frame's scroll the content fills the screen above the footer, so a screen can bound its own ScrollView (N2).
+  const inner = <View style={{ flex: scroll ? undefined : 1, paddingTop: layout.screenTop, paddingHorizontal: layout.screenX, paddingBottom: footer ? layout.gap : tabBarClearance, gap: layout.gap }}>{children}</View>;
   return (
     <View testID={testID} style={{ flex: 1 }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
       {scroll ? <ScrollView keyboardShouldPersistTaps="handled">{inner}</ScrollView> : inner}
