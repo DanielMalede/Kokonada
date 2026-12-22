@@ -51,7 +51,7 @@ const {
   eraseSessionHealth, eraseSessionHealthOnWithdrawal, undoRunWrites,
 } = require('../app/services/privacy/sessionHealthErasure');
 const { signToken } = require('../app/utils/jwt');
-const { withdrawConsent } = require('../app/services/privacy/consent');
+const { withdrawConsent, withdrawalLogId } = require('../app/services/privacy/consent');
 const consentController = require('../app/controllers/consentController');
 const consentRouter = require('../app/routes/consent');
 const sessionsRouter = require('../app/routes/sessions');
@@ -540,7 +540,7 @@ function withdrawOverHttp(user) {
 }
 
 // The ONE accountability line: the BE-015 tokens, then BE-016's. Closed tokens and counts only.
-const WITHDRAWAL_LINE = /^\[consent-withdrawal\] user=[0-9a-f]{24} purpose=health_biometric_processing providerErasureFailures=\d+ learningJobs=(?:\d+|skipped|failed) learning=(?:purged|skipped|failed) rewardEvents=\d+ personalWeights=\d+ sessionHealth=(?:purged|skipped|failed) sessions=\d+ sessionTargets=\d+ serveEvents=\d+ redisKeys=\d+ sessionHealthFailed=(?:none|[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*(?:,[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*)*) stateJobs=(?:\d+|skipped|failed)$/;
+const WITHDRAWAL_LINE = /^\[consent-withdrawal\] user=u-[A-Za-z0-9_-]{22} purpose=health_biometric_processing providerErasureFailures=\d+ learningJobs=(?:\d+|skipped|failed) learning=(?:purged|skipped|failed) rewardEvents=\d+ personalWeights=\d+ sessionHealth=(?:purged|skipped|failed) sessions=\d+ sessionTargets=\d+ serveEvents=\d+ redisKeys=\d+ sessionHealthFailed=(?:none|[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*(?:,[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*)*) stateJobs=(?:\d+|skipped|failed)$/;
 
 let lines;
 function captureLogs() {
@@ -584,7 +584,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
 
     // bio:baseline and bio:affect go first, in the wearable erasure; the strict purge takes the other four.
     expect(withdrawalLines()).toEqual([
-      `[consent-withdrawal] user=${a._id} purpose=${PURPOSE} providerErasureFailures=0 learningJobs=0 learning=purged rewardEvents=0 personalWeights=0 sessionHealth=purged sessions=4 sessionTargets=3 serveEvents=2 redisKeys=4 sessionHealthFailed=none stateJobs=0`,
+      `[consent-withdrawal] user=${withdrawalLogId(a._id)} purpose=${PURPOSE} providerErasureFailures=0 learningJobs=0 learning=purged rewardEvents=0 personalWeights=0 sessionHealth=purged sessions=4 sessionTargets=3 serveEvents=2 redisKeys=4 sessionHealthFailed=none stateJobs=0`,
     ]);
   });
 
@@ -710,7 +710,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
   });
 
   it('the line is closed tokens and counts only: no heart rate, band, activity, time or note', async () => {
-    // OPS-092: the line names the user by a random 24-hex ObjectId, which can itself contain "131",
+    // OPS-092: the line names the user by a keyed pseudonym of a random id, which can itself contain "131",
     // "88" or "77" (the HX-3 merge run failed on user=6abe859a17f0e775a7fbe7e7). This id carries all
     // three, so the scan below is decided by what the line says, never by the id it happened to get.
     const a = await listener('a', new mongoose.Types.ObjectId('77a88b131c6abe859a17f0e7'));
@@ -722,7 +722,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
     expect(line).toMatch(WITHDRAWAL_LINE);
     // The user id is the line's one random token and WITHDRAWAL_LINE already pins its shape, so it is
     // masked before the scan; every other character of every line is still searched.
-    const all = lines.join('\n').replace(/user=[0-9a-f]{24}\b/g, 'user=<id>');
+    const all = lines.join('\n').replace(/user=u-[A-Za-z0-9_-]{22} /g, 'user=<id> ').replace(/user=[0-9a-f]{24}\b/g, 'user=<id>');
     for (const secret of ['131', '88', '77', 'running', 'peak', 'winding down', 'long day', 'edm', 'isrc:']) expect(all).not.toContain(secret);
     expect(all).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
