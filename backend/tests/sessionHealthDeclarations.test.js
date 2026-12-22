@@ -474,12 +474,12 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
   it('OPS-172 (round 3): the Health and fitness answer, here and in the Play declaration, is the NF-A ruling of 2026-12-22', () => {
     // Owner ruling 2026-12-22 (items 4 and 8): heart rate and resting heart rate under both Health info and Fitness
     // info; "Optional: Yes" only for the mood-only path; the 2-hour state estimate is health data; the consent gate stays.
-    const HF = '  - **Health and fitness** → **Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): the two values are declared under both categories (owner ruling 2026-12-22). Purpose: App functionality. Linked to user. **Optional: Yes**, for the mood-only path only: the app works without a wearable on the "Try with mood only" path, and nothing from a health source is collected on it. Where the user turns health data on, the collection stands behind the consent gate (`requireConsent`), and the 2-hour state estimate (`bio:affect:`) is health data too (NF-A decided, owner ruling 2026-12-22). SpO₂/respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). **PENDING CODE FIX BE-566:** the consent screen still lists `hrv`, `sleep` and `historical_access_182d` (`mobile/KokonadaHealth/src/health/consentApi.ts:25-31`).';
+    const HF = "  - **Health and fitness** → **Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): the two values are declared under both categories (owner ruling 2026-12-22). Purposes: App functionality and Personalization (owner ruling 2026-12-22: the learning reward is derived from the heart-rate slope, `backend/app/services/learning/rewardDispatch.js:30-31`). **PENDING COPY FIX MB-467: the consent screen and the in-app rationale will name personalization among the purposes; true only once MB-467 lands.** Linked to user. **Optional: Yes** (in the Console, select \"Optional\" for both types), for the mood-only path only: the app works without a wearable on the \"Try with mood only\" path, and nothing from a health source is collected on it. Where the user turns health data on, the collection stands behind the consent gate (`requireConsent`), and the 2-hour state estimate (`bio:affect:`) is health data too (NF-A decided, owner ruling 2026-12-22). SpO₂/respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). **PENDING CODE FIX BE-566:** the consent screen still lists `hrv`, `sleep` and `historical_access_182d` (`mobile/KokonadaHealth/src/health/consentApi.ts:25-31`).";
     expect(doc().split('\n')).toContain(HF);
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
     const row = store.split('\n').find((l) => l.startsWith('| Is data collection optional?'));
-    expect(row).toBe('| Is data collection optional? | **Yes**, for the mood-only path only: the app has a "mood only" path that works without any wearable and collects nothing from a health source. Where the user turns health data on, the consent gate stays, and the 2-hour state estimate (`bio:affect:`) is health data (NF-A decided, owner ruling 2026-12-22). |');
-    expect(store.split('\n').find((l) => l.startsWith('| Data type (health) |'))).toContain('**Health and fitness → Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): both values under both categories (owner ruling 2026-12-22).');
+    expect(row).toBe("| Is data collection optional? | **Yes** (select \"Optional\" in the Console for Health info and Fitness info), for the mood-only path only: the app has a \"mood only\" path that works without any wearable and collects nothing from a health source. Where the user turns health data on, the consent gate stays, and the 2-hour state estimate (`bio:affect:`) is health data (NF-A decided, owner ruling 2026-12-22). |");
+    expect(store.split('\n').find((l) => l.startsWith('| Data type (health) |'))).toContain("**Health and fitness → Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): both values under both categories (owner ruling 2026-12-22), with the purposes **App functionality** and **Personalization**");
     // Nothing in either file still says the decision is pending.
     for (const text of [doc(), store]) expect(text).not.toMatch(/owner decision pending|DAN015-Q3|File no Health and fitness answer/);
     // The code fact the "mood only" claim rests on: every special-category ingestion route is behind the consent gate (H-9).
@@ -502,9 +502,9 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     expect(src('controllers/integrationsController.js')).toContain('user.garminUserId = garminUserId;');
     // C287-2, R287-2, round 2 (compliance P3): the Play declaration's Data safety row declares the same User IDs, the Garmin ID included.
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
-    expect(store.split('\n').find((l) => l.startsWith('| Other data types collected |'))).toBe('| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation\'s public key and the phone\'s model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user), and a push token (**collected, processed ephemerally**, owner ruling 2026-12-22: the sign-in receives one and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`). |');
+    expect(store.split('\n').find((l) => l.startsWith('| Other data types collected |'))).toBe("| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation's public key and the phone's model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user), and a push token (**collected, processed ephemerally**, owner ruling 2026-12-22: the server accepts a device token in the sign-in body and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`; the shipped app sends none). |");
     // The push-token statement in the Data safety list of the privacy declarations says the same.
-    expect(doc().split('\n').find((l) => l.startsWith('  - Device or other IDs →'))).toContain('Also a push token (App functionality — messaging), declared as **collected and processed ephemerally** (owner ruling 2026-12-22): the sign-in still receives one from the app and stores none since R-31 (`backend/tests/auth.noPushTokens.test.js`).');
+    expect(doc().split('\n').find((l) => l.startsWith('  - Device or other IDs →'))).toContain("Also a push token (App functionality — messaging), declared as **collected and processed ephemerally** (owner ruling 2026-12-22): the server accepts a device token in the sign-in body and stores none since R-31 (`backend/app/controllers/authController.js:103`, `backend/tests/auth.noPushTokens.test.js`), and the shipped app sends none (no push library and no `deviceToken` field in `mobile/KokonadaHealth/src`).");
     expect(fs.existsSync(path.join(__dirname, 'auth.noPushTokens.test.js'))).toBe(true);
   });
 
@@ -513,19 +513,19 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const start = store.indexOf('> **Do not submit until:**');
     expect(start).toBeGreaterThan(-1);
     const hold = store.slice(start, store.indexOf('\n\n', start)).replace(/\n> /g, ' ');
-    expect(hold).toContain('every `PENDING CODE FIX` marker closed and the rows of section 6 closed at the filing SHA (NF-A is decided, owner ruling 2026-12-22, and every Health and fitness answer re-checked against it); `DAN-050`\'s sweep record (the \'within a day\' answers and the `MedicalProfile` E-3 count); the sub-processor list complete (Sentry, `DAN-018`; the Atlas region).');
+    expect(hold).toContain("every `PENDING CODE FIX` and `PENDING COPY FIX` marker closed and the rows of section 6 closed at the filing SHA (NF-A is decided, owner ruling 2026-12-22, and every Health and fitness answer re-checked against it); `DAN-050`'s sweep record (the 'within a day' answers and the `MedicalProfile` E-3 count); the sub-processor list complete (Sentry, `DAN-018`; the Atlas region).");
     const gate = section(store, '6. Pre-submission gate').split('\n');
     expect(gate).toContain('- [ ] Every Health and fitness answer re-checked against the NF-A ruling (owner ruling 2026-12-22: the 2-hour state estimate is health data; "Optional: Yes" for the mood-only path only).');
-    expect(gate).toContain('- [ ] No `PENDING CODE FIX` marker stands: `grep -nE "PENDING CODE FIX B[E]-" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.');
-    expect(gate).toContain('- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3\'s row; `BE-516` is the same defect\'s earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `MB-415`, `MB-467`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).');
-    expect(gate).toContain('- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` in the same release; `backend/tests/moment.spotifyErasure.integration.test.js` is green on the release SHA.');
+    expect(gate).toContain("- [ ] No marker stands: `grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.");
+    expect(gate).toContain("- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `MB-415`, `MB-467`, `MB-488`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
+    expect(gate).toContain("- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release; `backend/tests/moment.spotifyErasure.integration.test.js` is green on the release SHA.");
     expect(gate).toContain('- [ ] `DAN-050`\'s sweep record on file (the \'within a day\' answers and the `MedicalProfile` E-3 count).');
     expect(gate).toContain('- [ ] The sub-processor list complete (Sentry, `DAN-018`; the Atlas region).');
     const checklist = section(doc(), 'Cross-store consistency checklist').split('\n');
     expect(checklist).toContain('- [ ] Sub-processor list complete (Sentry/DAN-018, Atlas region/DAN-018). The Health and fitness Data safety answers are the ones under **Google Play — Data Safety Form** above (NF-A decided, owner ruling 2026-12-22).');
-    expect(checklist).toContain('- [ ] No `PENDING CODE FIX` marker stands: `grep -nE "PENDING CODE FIX B[E]-" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.');
-    expect(checklist).toContain('- [ ] These rows are closed at the filing SHA, each by its own test and not by this document: `BE-560` (track 3\'s row, with `backend/tests/moment.spotifyErasure.integration.test.js` green on the release SHA; `BE-516` is the same defect\'s earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `MB-415`, `MB-467`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).');
-    expect(checklist).toContain('- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` in the same release.');
+    expect(checklist).toContain("- [ ] No marker stands: `grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.");
+    expect(checklist).toContain("- [ ] These rows are closed at the filing SHA, each by its own test and not by this document: `BE-560` (track 3's row, with `backend/tests/moment.spotifyErasure.integration.test.js` green on the release SHA; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `MB-415`, `MB-467`, `MB-488`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
+    expect(checklist).toContain("- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release.");
     expect(checklist).toContain('- [ ] The Apple label is a DRAFT and stays unfiled while iOS is frozen.');
     expect(checklist).toContain('- [ ] A retention limit for moments is decided (TASKS `DAN-166`) before any EU/UK launch.');
   });
@@ -682,8 +682,8 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
   it('both files open with the DRAFT banner and carry the grep item', () => {
     for (const rel of DOCS) {
       const text = read(rel);
-      expect(text).toContain('> **DRAFT. Not for filing or publication while any `PENDING CODE FIX` marker stands in this file or in');
-      expect(text).toContain('grep -nE "PENDING CODE FIX B[E]-" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md');
+      expect(text).toContain("> **DRAFT. Not for filing or publication while any `PENDING CODE FIX` or `PENDING COPY FIX` marker stands in this file or in");
+      expect(text).toContain("grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md");
     }
   });
 
@@ -750,7 +750,7 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
 
   it('item 1: Kokonada never deletes the playlist; the declarations say so and the code has no way to', () => {
     const privacy = doc();
-    expect(privacy).toContain('Kokonada never deletes it, on a disconnect, on a refusal on Spotify\'s side or on an account deletion (owner ruling 2026-12-22); the in-app copy says it stays in the user\'s Spotify and that the user can delete it there (TASKS `MB-467`).');
+    expect(privacy).toContain("Kokonada never deletes it, on a disconnect, on a refusal on Spotify's side or on an account deletion (owner ruling 2026-12-22). **PENDING COPY FIX MB-467: the in-app copy will say that the playlist stays in the user's Spotify and that the user can delete it there; today it says \"we will try to remove it\" (`spotify.intro`, `spoff.body`, `del.spotify`); true only once MB-467 lands.**");
     const playlist = app('services/spotifySessionPlaylist.js');
     expect(Object.keys(require('../app/services/spotifySessionPlaylist')).sort()).toEqual(['PLAYLIST_NAME', 'writeSessionPlaylist']);
     expect(playlist).not.toMatch(/followers|\.delete\(|method:\s*'DELETE'/);
@@ -770,12 +770,12 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
     const bullet = withdrawalBullet();
     for (const phrase of [
       'a withdrawal will erase every heart-rate-derived trace, read broadly (owner ruling 2026-12-22)',
-      'the Live mark (`bio:`) in a session\'s `moodKey`, `bio:affect:`, and the `pool:` heart-rate-band keys',
-      'It keeps the learning ledger, which holds no heart rate, and the consent grant ID in a moment\'s plan, as proof of consent.',
-      'Left over, and disclosed here: application logs, database backups, and the event-log entries of the state recompute jobs (2 days).',
+      "the whole `moodKey` of a heart-rate session (null, so the Live mark `bio:` goes too, and the marks that earlier withdrawals left are cleared), `bio:affect:`, and the `pool:` heart-rate-band keys",
+      "It keeps the learning ledger, which holds no heart rate, and the consent grant ID in a moment's plan, as proof of consent. The activity chips the user chose stay, being the user's own choice (owner ruling 2026-12-22), and a profile a stopped job left is closed through `BE-027` and `BE-029`.",
+      "Left over, and disclosed here: application logs (the `[consent-withdrawal]` line, `backend/app/services/privacy/consent.js:262-272`, names the user ID and counts), the `ConsentRecord` rows of the grant and of the withdrawal (kept until the account is deleted), database backups and the Atlas and Railway snapshots (their retention is unrecorded), and the event-log entries of the state recompute jobs (2 days).",
     ]) expect(bullet).toContain(phrase);
     const row = tasks().split('\n').find((l) => l.startsWith('- [ ] `BE-567`'));
-    for (const phrase of ['read broadly (owner ruling 2026-12-22)', '`bio:`', '`bio:affect:`', '`pool:`', '`plan.consentGrantId`', 'application logs, database backups']) expect(row).toContain(phrase);
+    for (const phrase of ['read broadly (owner ruling 2026-12-22)', '`bio:`', '`bio:affect:`', '`pool:`', '`plan.consentGrantId`', 'application logs (the `[consent-withdrawal]` line', 'the Atlas and Railway snapshots', 'the `ConsentRecord` rows of the grant and of the withdrawal']) expect(row).toContain(phrase);
   });
 
   it('item 3: MomentTracks will hold IDs only (BE-571); the 29-day window is the code\'s today', () => {
@@ -787,7 +787,7 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
 
   it('items 5 and 6: one learning number, 90 days from the set it came from; an answer past it writes no row', () => {
     const row = retentionRows().find((l) => l.startsWith('| Learning ledger'));
-    expect(row).toContain('**PENDING CODE FIX BE-568: one window, 90 days from the set it came from, for everyone (owner ruling 2026-12-22), as a single constant `LEARN_RETENTION_DAYS` (`backend/app/services/set/params.js:50` on track 3, `feat/bp-t3-set-learning`); true only once BE-568 lands.**');
+    expect(row).toContain('**PENDING CODE FIX BE-568: one window, 90 days from the set it came from, for everyone (owner ruling 2026-12-22), as a single constant `LEARN_RETENTION_DAYS` (`backend/app/services/set/params.js` on track 3, `feat/bp-t3-set-learning`); true only once BE-568 lands.**');
     expect(row).toContain('**PENDING CODE FIX BE-572:** an answer to a moment older than this window is kept on the moment, and no learning row is written for it (owner ruling 2026-12-22)');
     for (const model of ['RewardEvent', 'PersonalWeights']) {
       const r = retentionRows().find((l) => l.includes(`(\`${model}\`)`));
