@@ -61,6 +61,8 @@ export function SetPlanSheet() {
   const { nextPlan } = useApp(useShallow((s) => ({ nextPlan: s.nextPlan })));
   const [draft, setDraft] = useState<NextPlan | null>(nextPlan);
   const [saving, setSaving] = useState(false);
+  // Designer must-fix 4: a save the server did not take is said so, on the sheet itself.
+  const [failed, setFailed] = useState<'error' | 'conflict' | null>(null);
   if (!draft) return null;
   const one = draft.oneShot.styles;
 
@@ -68,6 +70,7 @@ export function SetPlanSheet() {
     setSaving(true);
     const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion }));
     setSaving(false);
+    setFailed(r === 'ok' ? null : r);
     if (r === 'ok') a.closeSheet();
   };
 
@@ -93,6 +96,7 @@ export function SetPlanSheet() {
       <Txt v="caption" tone={2}>{tr('plan.oneShotNote')}</Txt>
       <GlassButton label={tr('plan.noLearn')} selected={draft.oneShot.noLearn} onPress={() => setDraft(toggleNoLearn(draft))} />
       {draft.oneShot.noLearn ? <Txt v="caption" tone={2}>{tr('plan.noLearnNote')}</Txt> : null}
+      {failed ? <Txt v="caption" live>{tr(failed === 'conflict' ? 'plan.conflict' : 'plan.notSaved')}</Txt> : null}
       <PrimaryButton label={tr('plan.save')} busy={saving} onPress={() => { void save(); }} />
     </Sheet>
   );

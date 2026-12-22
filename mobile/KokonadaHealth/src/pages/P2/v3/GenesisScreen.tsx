@@ -14,6 +14,8 @@ import type { StrKey } from '../../../i18n/v3/t';
 function failureCopy(f: BuildFailure | null, hasLast: boolean): [StrKey, StrKey] {
   if (f === 'offline') return ['gen.fail.offline.title', 'gen.fail.offline.sub'];
   if (f === 'already_playing') return ['gen.fail.busy.title', 'gen.fail.busy.sub'];
+  // Designer must-fix 10, RA-1: the set was built and Spotify did not start it.
+  if (f === 'no_provider') return ['gen.fail.noProvider.title', 'gen.fail.noProvider.sub'];
   if (f === 'timeout') return ['gen.fail.timeout.title', hasLast ? 'gen.fail.last' : 'gen.fail.first'];
   return ['gen.fail.title', hasLast ? 'gen.fail.last' : 'gen.fail.first'];
 }
@@ -35,6 +37,7 @@ export function GenesisScreen() {
         <Txt v="voiceS" live>{tr(title)}</Txt>
         <Txt v="body" tone={2}>{tr(sub)}</Txt>
         <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void a.retryBuild(); }} />
+        {failure === 'no_provider' ? <GlassButton label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(); }} /> : null}
         {lastSetMomentId ? <GlassButton label={tr('gen.playLast')} onPress={() => { void a.playLastSet(); }} /> : null}
         <GlassButton label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
         <QuietButton label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />

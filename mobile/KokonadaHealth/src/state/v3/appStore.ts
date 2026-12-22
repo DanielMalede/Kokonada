@@ -374,7 +374,12 @@ export function createAppStore(svc: AppServices): AppStore {
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
         setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist })) });
-        void svc.player.play(e.tracks.map((t) => t.uri)).then((ok) => { if (!ok) dispatch({ type: 'build_failed', reqId: e.reqId, failure: 'no_provider' }); });
+        void svc.player.play(e.tracks.map((t) => t.uri)).then((ok) => {
+          const now = get().set;
+          if (!ok) { dispatch({ type: 'play_failed', setId: e.setId }); return; }
+          // RA-1: the person left this set before the music started: nothing plays for a set the phone left.
+          if (now.setId !== e.setId) void svc.player.stop();
+        });
       },
       ended: (e) => { if (e.setId === get().set.setId) dispatch({ type: 'ended_by_server', reason: e.reason as never }); },
       offerCandidate: (e) => {
@@ -548,7 +553,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
       backToBoard() {
         const ph = get().set.phase;
-        if (ph === 'building' || ph === 'failed') dispatch({ type: 'reset' });
+        if (ph === 'building' || ph === 'failed' || ph === 'ready') dispatch({ type: 'reset' });
         setS({ screen: 'session', sheet: null });
       },
 
