@@ -53,3 +53,13 @@ test('a Spotify disconnect leaves a YouTube set playing and tells nobody', async
   expect((await Moment.findById(s.setId)).status).toBe('playing');
   expect(mockRedis.client.__value(engine.keyOf.live(userId, s.setId))).not.toBeNull();
 });
+
+// RA-29 (#379 resilience round 3): a mutation guard for dropPendingSet's provider filter (setEngine.js:575).
+test('a Spotify disconnect leaves a pending YouTube set, which then plays', async () => {
+  const { userId } = await makeUser();
+  const s = await engine.start({ userId, payload: { v: 3, reqId: 2, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' }, deps });
+  expect(s.ok).toBe(true);
+  await purgeSpotifyData(userId);
+  expect(mockRedis.client.__value(engine.keyOf.pending(userId, s.setId))).not.toBeNull();
+  expect(await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).toMatchObject({ ok: true, momentId: s.setId });
+});
