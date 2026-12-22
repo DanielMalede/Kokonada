@@ -201,7 +201,7 @@ describe('getActiveDevice', () => {
 });
 
 describe('getRecommendations', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); spotify._resetRecommendationsCache(); spotify._resetArtistGenresCache(); });
 
   const PARAMS = {
     seed_genres: ['pop'], target_bpm: 120, target_energy: 0.5,

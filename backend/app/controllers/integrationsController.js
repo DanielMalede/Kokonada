@@ -324,6 +324,7 @@ exports.saveSpotifyTracks = async (req, res, next) => {
   try {
     const ids = Array.isArray(req.body.ids) ? req.body.ids.filter(Boolean) : [];
     if (ids.length === 0) return res.status(400).json({ error: 'ids must be a non-empty array' });
+    if (ids.length > spotify.LIBRARY_MAX_IDS_PER_WRITE) return res.status(400).json({ error: `at most ${spotify.LIBRARY_MAX_IDS_PER_WRITE} ids per request` });
     const user = await loadUserWithTokens(req);
     await spotify.withFreshToken(user, (token) => spotify.saveTracks(token, ids), spotify.LIBRARY_WRITE_SCOPE);
     res.status(204).end();
@@ -338,6 +339,7 @@ exports.removeSpotifyTracks = async (req, res, next) => {
   try {
     const ids = Array.isArray(req.body.ids) ? req.body.ids.filter(Boolean) : [];
     if (ids.length === 0) return res.status(400).json({ error: 'ids must be a non-empty array' });
+    if (ids.length > spotify.LIBRARY_MAX_IDS_PER_WRITE) return res.status(400).json({ error: `at most ${spotify.LIBRARY_MAX_IDS_PER_WRITE} ids per request` });
     const user = await loadUserWithTokens(req);
     await spotify.withFreshToken(user, (token) => spotify.removeSavedTracks(token, ids), spotify.LIBRARY_WRITE_SCOPE);
     res.status(204).end();

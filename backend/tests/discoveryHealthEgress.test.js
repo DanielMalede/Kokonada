@@ -260,6 +260,9 @@ function arrange(m) {
 // One generate run through the real handler. Returns the Spotify discovery request log, the full
 // Spotify request log and what the run served.
 async function run(m, trigger, st) {
+  // CMP-590-1: spotify.js remembers a 404/403 from /recommendations for the process; each run here
+  // starts as a fresh process would, so its request log is comparable with the others.
+  m.spotify._resetRecommendationsCache();
   m.axios.get.mockClear();
   m.axios.post.mockClear();
   const s = socket();
