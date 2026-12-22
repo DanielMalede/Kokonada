@@ -1,8 +1,8 @@
 // The v3 root (mounted by App.tsx behind PEBBLE_APP_ENABLED): one screen at a time from the store, the tab bar
 // on the main screens, the board's sheets drawn here (not in a Modal) and the toast. Everything sits on track 1's
 // Pebble & Glass surface (ScreenSurface): the ink field and the pebble behind every screen, neutral on the entry, legal
-// and lock screens, mood-coloured elsewhere from the store's taps and body word (surface.ts). Screens cross-fade in
-// 200 ms under reduced motion (A-02); no other screen motion is drawn yet (see the progress file).
+// and lock screens, mood-coloured elsewhere from the store's taps and body word (surface.ts). No screen transition is
+// drawn yet: A-02's 200 ms cross-fade is open as UI-722.
 import React, { useEffect, useMemo } from 'react';
 import { BackHandler, Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
