@@ -67,3 +67,14 @@ test('the counts stay on the line', async () => {
     + 'providerErasureFailures=\\d+ learningJobs=\\S+ learning=\\S+ rewardEvents=\\d+ personalWeights=\\d+ '
     + 'sessionHealth=\\S+ sessions=\\d+ sessionTargets=\\d+ serveEvents=\\d+ redisKeys=\\d+ sessionHealthFailed=\\S+ stateJobs=\\S+$'));
 });
+
+// SEC-380 S3 (security-auditor at 8b29441): a missing id must not hash the words "null" or "undefined" into a
+// pseudonym that looks like a real user's; it names nobody, as `u-none`.
+test('a missing user id names nobody: u-none, never a hash of "null" or "undefined"', () => {
+  const { userLogId } = require('../app/services/privacy/logId');
+  expect(userLogId(null)).toBe('u-none');
+  expect(userLogId(undefined)).toBe('u-none');
+  expect(userLogId('')).toBe('u-none');
+  expect(userLogId('   ')).toBe('u-none');
+  expect(userLogId('null')).toMatch(/^u-[A-Za-z0-9_-]{22}$/);
+});
