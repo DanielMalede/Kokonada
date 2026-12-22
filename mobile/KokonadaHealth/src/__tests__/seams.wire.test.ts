@@ -92,7 +92,11 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const badReason: PutAnswersBody = { ...answers, reasons: ['too_slow'] };
     // @ts-expect-error Garmin Connect is never a live body source (DEC-211)
     const garminBody: PulseStateV3 = { ...pulse, body: { ...pulse.body, source: 'garmin_connect' } };
-    expect([badReason, garminBody]).toHaveLength(2);
+    // BE-571 (owner ruling 2026-12-22): a moment keeps Spotify track IDs only; the app fetches title and artist by ID.
+    const ids: MomentDetail = { ...detail, tracks: [{ id: 'spotify:track:1' }], tracksExpired: false };
+    // @ts-expect-error H-06 serves no title or artist
+    const titled: MomentDetail = { ...detail, tracks: [{ id: 'spotify:track:1', title: 'T', artist: 'A' }], tracksExpired: false };
+    expect([badReason, garminBody, ids, titled]).toHaveLength(4);
   });
 
   it('HTTP H-30…H-53', () => {
