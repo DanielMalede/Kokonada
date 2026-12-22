@@ -175,6 +175,22 @@ describe('shadow · C9 account deletion in the prod composition (PR #321)', () =
     expect(out.keys.has(gate().owedWithdrawKey(UID_A))).toBe(true);
   });
 
+  // SEC-378-9: the v3 store's per-account keys (the owed withdrawal, the offline notes, the playing set)
+  // are the account's own: a deletion removes A's under the prefixes and keeps B's.
+  it("a deletion removes A's v3 keys (owed withdrawal, offline notes, set mark) and keeps B's", async () => {
+    const v3 = require('../state/v3/accountKeys');
+    const w = load();
+    await signedIn(w);
+    const families = [v3.owedKey, v3.pendingKey, v3.setKey] as ((id: string) => string)[];
+    for (const uid of [UID_A, UID_B]) for (const k of families) w.keys.set(k(uid), 'x');
+    for (const k of families) expect(w.accountKeyPrefixes(UID_A).some((p) => k(UID_A).startsWith(p))).toBe(true);
+
+    await w.profileController.deleteAccount();
+
+    expect([...w.keys.keys()].filter((k) => k.includes(UID_A))).toEqual([]);
+    for (const k of families) expect(w.keys.has(k(UID_B))).toBe(true);
+  });
+
   it('a logout while the deletion is in flight still revokes before it signs out', async () => {
     const w = load();
     await signedIn(w);

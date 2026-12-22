@@ -1,0 +1,17 @@
+// The v3 store's per-account keys in the encrypted on-phone store (SEC-378-2, RA-5, RA-3). They are the account's
+// own: kept through a logout and an involuntary end, removed with the account (SEC-378-9).
+// Each key ends `.<uid>.v1`, the shape of every other per-account family (profileServices accountKeyPrefixes:
+// the prefix is the family and the uid and a dot, so no other account's key shares it). A key that ended at the uid
+// would be reachable only by a prefix without the dot, which cannot tell one account from another.
+
+/** The family prefixes, ahead of the uid. */
+export const OWED_KEY_PREFIX = 'pebble.wd';
+export const PENDING_KEY_PREFIX = 'pebble.pending';
+export const SET_KEY_PREFIX = 'pebble.set';
+
+/** A withdrawal an account still owes the server (SEC-378-2). */
+export const owedKey = (accountId: string): string => `${OWED_KEY_PREFIX}.${accountId}.v1`;
+/** RA-5: the notes and deletions an account saved offline, kept until the server took them. */
+export const pendingKey = (accountId: string): string => `${PENDING_KEY_PREFIX}.${accountId}.v1`;
+/** RA-3: the set this account has playing, so an app kill mid-set can be recovered. */
+export const setKey = (accountId: string): string => `${SET_KEY_PREFIX}.${accountId}.v1`;

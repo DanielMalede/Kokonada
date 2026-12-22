@@ -5,6 +5,7 @@
 // Over the stateful fake server, account and on-phone store; a "new store" over the same FakeLocal is an app restart.
 import { accountHarness, FakeLocal } from './__fixtures__/accountHarness';
 import { FakeServer } from './__fixtures__/fakeServer';
+import { owedKey, pendingKey, setKey } from '../accountKeys';
 
 const flush = async (n = 4) => { for (let i = 0; i < n; i++) await new Promise((r) => setTimeout(r, 0)); };
 const withdrawals = (srv: FakeServer) => srv.log.filter((l) => l.event === 'POST /api/consent/withdraw');
@@ -79,7 +80,7 @@ describe('SEC-378-2: an owed withdrawal is never dropped', () => {
     await flush();
     expect(withdrawals(a.srv)).toHaveLength(before);
     expect(b.s().withdrawPending).toBeNull();
-    expect(local.getItem('pebble.wd.uA')).toBe('gA');
+    expect(local.getItem(owedKey('uA'))).toBe('gA');
   });
 });
 
@@ -175,7 +176,87 @@ describe('RA-5: what waits for the connection is driven by the socket and outliv
     await flush();
     expect(notes(a.srv)).toHaveLength(1);
     expect(a.srv.log.filter((l) => l.event === 'DELETE /api/moments/m-old?forget=true')).toHaveLength(1);
-    expect(local.getItem('pebble.pending.uA')).toBeNull();
+    expect(local.getItem(pendingKey('uA'))).toBeNull();
+  });
+});
+
+describe('SEC-378-11: an owed withdrawal the server cannot take never blocks the queue behind it', () => {
+  async function owedWithNote() {
+    const local = new FakeLocal();
+    const a = await grantedA(local);
+    goOffline(a);
+    await a.s().withdrawConsent();
+    a.s().tapPlate({ x: 0.2, y: 0.3 });
+    await a.s().saveMoment();
+    expect([...local.disk.keys()].some((k) => k.startsWith('pebble.wd.'))).toBe(true);
+    return { local, a };
+  }
+
+  it('404 GRANT_NOT_FOUND settles it: the owed key is gone and the queued note is posted', async () => {
+    const { local, a } = await owedWithNote();
+    a.srv.withdrawGrantNotFound = true;
+    a.srv.online = true;
+    a.s().setOnline(true);
+    await flush(8);
+    expect(withdrawals(a.srv).length).toBeGreaterThanOrEqual(1);
+    expect([...local.disk.keys()].filter((k) => k.startsWith('pebble.wd.'))).toEqual([]);
+    expect(a.s().withdrawPending).toBeNull();
+    expect(notes(a.srv)).toHaveLength(1);
+  });
+
+  it('a 5xx keeps it owed and keeps the queue waiting; it is retried at the next reconnect', async () => {
+    const { local, a } = await owedWithNote();
+    a.srv.withdrawFails = { status: 503, code: 'UNAVAILABLE' };
+    a.srv.online = true;
+    a.s().setOnline(true);
+    await flush(8);
+    expect([...local.disk.keys()].filter((k) => k.startsWith('pebble.wd.'))).toHaveLength(1);
+    expect(notes(a.srv)).toHaveLength(0);
+    a.srv.withdrawFails = null;
+    a.s().setOnline(true);
+    await flush(8);
+    expect([...local.disk.keys()].filter((k) => k.startsWith('pebble.wd.'))).toEqual([]);
+    expect(notes(a.srv)).toHaveLength(1);
+  });
+
+  it('a 401 keeps it owed (the sign-in is what is wrong, not the withdrawal)', async () => {
+    const { local, a } = await owedWithNote();
+    a.srv.withdrawFails = { status: 401, code: 'UNAUTHORIZED' };
+    a.srv.online = true;
+    a.s().setOnline(true);
+    await flush(8);
+    expect([...local.disk.keys()].filter((k) => k.startsWith('pebble.wd.'))).toHaveLength(1);
+    expect(notes(a.srv)).toHaveLength(0);
+  });
+});
+
+describe('SEC-378-9: a remote account deletion leaves nothing of the account on the phone', () => {
+  const keysOf = (local: FakeLocal, uid: string) => [...local.disk.keys()].filter((k) => k.startsWith('pebble.') && k.includes(uid));
+
+  it("endedRemotely('account_deleted') removes the owed withdrawal, the offline notes and the set mark of that account", async () => {
+    const local = new FakeLocal();
+    const a = await grantedA(local);
+    a.s().tapPlate({ x: 0.2, y: 0.3 });
+    await a.s().makeSet();
+    await flush();
+    goOffline(a);
+    await a.s().withdrawConsent();
+    a.s().tapPlate({ x: 0.2, y: 0.3 });
+    await a.s().saveMoment();
+    expect(keysOf(local, 'uA').length).toBeGreaterThanOrEqual(3); // wd, pending, set: the guard is not vacuous
+    a.s().endedRemotely('account_deleted');
+    await flush();
+    expect(keysOf(local, 'uA')).toEqual([]);
+  });
+
+  it("endedRemotely('other_phone') keeps them (only a deletion forgets the account)", async () => {
+    const local = new FakeLocal();
+    const a = await grantedA(local);
+    goOffline(a);
+    await a.s().withdrawConsent();
+    a.s().endedRemotely('other_phone');
+    await flush();
+    expect([...local.disk.keys()].filter((k) => k.startsWith('pebble.wd.') && k.includes('uA'))).toHaveLength(1);
   });
 });
 
@@ -205,7 +286,7 @@ describe('RA-3: a set left playing (an app kill mid-set) is never a dead end', (
     await a.s().makeSet();
     await flush();
     const setId = a.s().set.setId!;
-    expect(local.getItem('pebble.set.uA')).toBe(setId);
+    expect(local.getItem(setKey('uA'))).toBe(setId);
     // The app is killed; a new store on the same phone and account.
     const b = await accountHarness({ srv: a.srv, local, signedIn: 'uA' });
     await flush();
@@ -218,7 +299,7 @@ describe('RA-3: a set left playing (an app kill mid-set) is never a dead end', (
     await flush();
     expect(a.srv.sets.get(setId)!.status).toBe('ended');
     expect(b.s().orphanSet).toBeNull();
-    expect(local.getItem('pebble.set.uA')).toBeNull();
+    expect(local.getItem(setKey('uA'))).toBeNull();
     await b.s().retryBuild();
     await flush();
     expect(b.s().set.phase).toBe('playing');
@@ -231,11 +312,11 @@ describe('RA-3: a set left playing (an app kill mid-set) is never a dead end', (
     await a.s().makeSet();
     await flush();
     await a.s().endSet('user_stopped');
-    expect(local.getItem('pebble.set.uA')).toBeNull();
-    local.setItem('pebble.set.uA', a.s().set.setId!); // as if the end had not been recorded
+    expect(local.getItem(setKey('uA'))).toBeNull();
+    local.setItem(setKey('uA'), a.s().set.setId!); // as if the end had not been recorded
     const b = await accountHarness({ srv: a.srv, local, signedIn: 'uA' });
     await flush();
     expect(b.s().orphanSet).toBeNull();
-    expect(local.getItem('pebble.set.uA')).toBeNull();
+    expect(local.getItem(setKey('uA'))).toBeNull();
   });
 });
