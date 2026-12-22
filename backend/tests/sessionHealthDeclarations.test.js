@@ -567,11 +567,11 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const ROUTES = 'backend/app/routes/integrations.js';
     const d = doc();
     const cites = [
-      [`${EXPORT}:43 `, () => expect(span(EXPORT, 43)).toContain("redact: ['passwordHash']")],
-      [`${EXPORT}:49-51;`, () => expect(span(EXPORT, 49, 51)).toContain('Deliberately excludes OAuth token blobs\n// (spotifyToken/youtubeMusicToken/wearableToken)')],
-      [`exported ${EXPORT}:25,46 `, () => { expect(span(EXPORT, 25)).toContain("require('../../models/ConsentRecord')"); expect(span(EXPORT, 46)).toContain('{ model: ConsentRecord },'); }],
-      [`erased ${ERASURE}:22,99;`, () => { expect(span(ERASURE, 22)).toContain("require('../../models/ConsentRecord')"); expect(span(ERASURE, 99)).toContain('await ConsentRecord.deleteMany({ userId });'); }],
-      [`${EXPORT}:31-47,66-87`, () => { expect(span(EXPORT, 31, 47)).toMatch(/^const COLLECTIONS = \[[\s\S]*\{ model: ConsentRecord \}[\s\S]*\];$/); expect(span(EXPORT, 66, 87)).toMatch(/^async function exportUserData\(userId\) \{/); }],
+      [`${EXPORT}:54 `, () => expect(span(EXPORT, 54)).toContain("redact: ['passwordHash']")],
+      [`${EXPORT}:70-72;`, () => expect(span(EXPORT, 70, 72)).toContain('Deliberately excludes OAuth token blobs\n// (spotifyToken/youtubeMusicToken/wearableToken)')],
+      [`exported ${EXPORT}:25,57 `, () => { expect(span(EXPORT, 25)).toContain("require('../../models/ConsentRecord')"); expect(span(EXPORT, 57)).toContain('{ model: ConsentRecord },'); }],
+      [`erased ${ERASURE}:22,157;`, () => { expect(span(ERASURE, 22)).toContain("require('../../models/ConsentRecord')"); expect(span(ERASURE, 157)).toContain('await ConsentRecord.deleteMany({ userId });'); }],
+      [`${EXPORT}:42-68,87-113`, () => { expect(span(EXPORT, 42, 68)).toMatch(/^const COLLECTIONS = \[[\s\S]*\{ model: ConsentRecord \}[\s\S]*\];$/); expect(span(EXPORT, 87, 113)).toMatch(/^async function exportUserData\(userId\) \{/); }],
       [`${ROUTES}:84,88 (requireConsent`, () => { expect(span(ROUTES, 84)).toContain('requireConsent(HEALTH_CONSENT), appleHealthPush'); expect(span(ROUTES, 88)).toContain('requireConsent(HEALTH_CONSENT), healthBatchIngest'); }],
       [`${ROUTES}:22,84,88;`, () => expect(span(ROUTES, 22)).toContain("const requireConsent = require('../middleware/requireConsent');")],
     ];
@@ -579,7 +579,7 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
       expect(d).toContain(cite);
       holds();
     }
-    expect(d.split(`${EXPORT}:31-47,66-87`)).toHaveLength(3); // the Export bullet and the Play access answer
+    expect(d.split(`${EXPORT}:42-68,87-113`)).toHaveLength(3); // the Export bullet and the Play access answer
     for (const stale of [`${EXPORT}:32 `, `${EXPORT}:38-40`, `${EXPORT}:23,41`, `${ERASURE}:21,96`, `${EXPORT}:26-79`, `${ROUTES}:79,83`, `${ROUTES}:21-24,79,83`]) {
       expect(d).not.toContain(stale);
     }
@@ -588,9 +588,9 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
     const storeCites = [
       [`${ROUTES}:88 (medical-profile backfill)`, () => expect(span(ROUTES, 88)).toContain('requireConsent(HEALTH_CONSENT), healthBatchIngest')],
-      [`${AUTH}:216-240;`, () => { expect(span(AUTH, 216)).toBe('exports.deleteAccount = async (req, res, next) => {'); expect(span(AUTH, 240)).toBe('};'); }],
-      [`${ERASURE}:43-99 `, () => { expect(span(ERASURE, 43)).toBe('async function eraseUserChildData(userId) {'); expect(span(ERASURE, 99)).toContain('await ConsentRecord.deleteMany({ userId });'); }],
-      [`${EXPORT}:31-47,66-87;`, () => { expect(span(EXPORT, 31)).toBe('const COLLECTIONS = ['); expect(span(EXPORT, 66)).toBe('async function exportUserData(userId) {'); }],
+      [`${AUTH}:211-244;`, () => { expect(span(AUTH, 211)).toBe('exports.deleteAccount = async (req, res, next) => {'); expect(span(AUTH, 244)).toBe('};'); }],
+      [`${ERASURE}:69-157 `, () => { expect(span(ERASURE, 69)).toBe('async function eraseUserChildData(userId, { emailHash } = {}) {'); expect(span(ERASURE, 157)).toContain('await ConsentRecord.deleteMany({ userId });'); }],
+      [`${EXPORT}:42-68,87-113;`, () => { expect(span(EXPORT, 42)).toBe('const COLLECTIONS = ['); expect(span(EXPORT, 87)).toBe('async function exportUserData(userId) {'); }],
     ];
     for (const [cite, holds] of storeCites) {
       expect(store).toContain(cite);
