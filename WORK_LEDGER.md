@@ -139,13 +139,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-12-09
 
 ### M09
-- task: `own:v2-boot-contract` (own)
-- title: Design v2 B1 G7 boot contract C2: the local-first ignition in prodBootstrap (PR-BOOT)
-- branch: `feat/v2-boot-contract`
-- paths: `mobile/KokonadaHealth/src/prodBootstrap.ts`, `mobile/KokonadaHealth/src/__tests__/prodBootstrap.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.sessionEndBridge.test.ts`, `mobile/KokonadaHealth/src/__tests__/shadow.healthLane.test.ts`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`, `mobile/KokonadaHealth/src/__tests__/shadow.completeSignInOwnership.test.ts`
+- task: `own:bp-t6-account-security` (own)
+- title: Build plan track 6: account + security (docs/contracts on #375)
+- branch: `feat/bp-t6-account-security`
+- paths: `backend/app/services/auth/**`, `backend/app/services/mail/**`, `backend/app/services/account/**`, `backend/app/controllers/authController.js`, `backend/app/routes/auth.js`, `backend/app/middleware/auth.js`, `backend/app/middleware/rateLimiter.js`, `backend/app/middleware/requireToken.js`, `backend/app/utils/jwt.js`, `backend/app/utils/tokenDenylist.js`, `backend/app/utils/timingSafeEqual.js`, `backend/app/utils/redact.js`, `backend/app/models/User.js`, `backend/app/models/Identity.js`, `backend/app/models/RefreshToken.js`, `backend/app/models/Device.js`, `backend/app/models/AuthCode.js`, `backend/app/models/EmailChange.js`, `backend/app/models/DeletionReceipt.js`, `backend/app/index.js`, `backend/app/sockets/index.js`, `backend/package.json`, `backend/package-lock.json`, `mobile/KokonadaHealth/src/auth/**`, `mobile/KokonadaHealth/src/net/apiClient.ts`, `mobile/KokonadaHealth/src/storage/**`, `mobile/KokonadaHealth/src/pages/account/**`, `backend/tests/auth.*.test.js`, `docs/build-plan/progress/bp-t6-account-security.md`, `TASKS.md`, `backend/app/routes/mounts.d/account.js`, `backend/app/sockets/handlers.d/account.js`, `backend/tests/accountDeletion.test.js`, `backend/tests/seams.handlers.test.js`, `backend/tests/seams.requireToken.test.js`, `backend/tests/shadow.auth.test.js`, `backend/tests/wave4.aadUpdateBinding.test.js`, `backend/tests/sentryWire.integration.test.js`, `backend/app/services/privacy/erasure.js`, `backend/app/config/sentry.js`, `backend/tests/sentryScrub.test.js`, `backend/scripts/gdpr-delete.js`, `backend/app/services/privacy/userDataExport.js`, `backend/app/services/privacy/orphanSweep.js`, `backend/tests/orphanSweep.integration.test.js`, `backend/tests/accountDeletionConsentMark.integration.test.js`, `backend/tests/shadow.t6*.test.js`, `backend/tests/helpers/redisHashFake.js`, `backend/tests/userDataExport.test.js`, `backend/tests/userJobPurge.guards.test.js`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-17
 
 ### M10
 - task: `own:v2-f10-b1-chrome` (own)
@@ -166,13 +166,13 @@ Hold `res:prod-deploy` while production must not change (a recount, a migration,
 - started: 2026-11-29
 
 ### M12
-- task: `own:v2-f10-b2` (own)
-- title: Design v2 F10 for B2: CoverArt, AttributionSlot, LinkBack, TrackMeta, TrackRow, Transport, ProgressTrack, SourceTag, NowPlayingStrip, MedicalDisclaimer, NumberText, EmptyState, Toggle, RadioGroup, ListRow, and C-P2-5's ctaState pin (PR-F10-B2)
-- branch: `feat/v2-f10-b2`
-- paths: `mobile/KokonadaHealth/src/design/v2/components/CoverArt/**`, `mobile/KokonadaHealth/src/design/v2/components/AttributionSlot/**`, `mobile/KokonadaHealth/src/design/v2/components/LinkBack/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackMeta/**`, `mobile/KokonadaHealth/src/design/v2/components/TrackRow/**`, `mobile/KokonadaHealth/src/design/v2/components/Transport/**`, `mobile/KokonadaHealth/src/design/v2/components/ProgressTrack/**`, `mobile/KokonadaHealth/src/design/v2/components/SourceTag/**`, `mobile/KokonadaHealth/src/design/v2/components/NowPlayingStrip/**`, `mobile/KokonadaHealth/src/design/v2/components/MedicalDisclaimer/**`, `mobile/KokonadaHealth/src/design/v2/components/NumberText/**`, `mobile/KokonadaHealth/src/design/v2/components/EmptyState/**`, `mobile/KokonadaHealth/src/design/v2/components/Toggle/**`, `mobile/KokonadaHealth/src/design/v2/components/RadioGroup/**`, `mobile/KokonadaHealth/src/design/v2/components/ListRow/**`, `mobile/KokonadaHealth/src/design/v2/components/CommitCTA/**`, `mobile/KokonadaHealth/src/design/v2/components/index.ts`, `mobile/KokonadaHealth/assets/brand/spotify/**`, `mobile/KokonadaHealth/src/design/v2/components/Icon/iconSet.ts`, `mobile/KokonadaHealth/src/design/v2/components/Icon/__tests__/iconSet.test.ts`, `design-tokens/icons/**`, `mobile/KokonadaHealth/src/__contracts__/deadList.ts`, `mobile/KokonadaHealth/src/__contracts__/__tests__/pinnedCallers.test.ts`, `TASKS.md`
+- task: `own:build-plan-seams` (own)
+- title: Build plan seams SM-1 to SM-8: shared interfaces for the parallel tracks (flags off, stubs)
+- branch: `feat/build-plan-seams`
+- paths: `backend/app/routes/mounts.d/**`, `backend/app/index.js`, `backend/app/sockets/handlers.d/**`, `backend/app/sockets/index.js`, `backend/app/services/set/setBus.js`, `backend/app/services/auth/typedTokens.js`, `backend/app/middleware/requireToken.js`, `backend/app/config/features.js`, `backend/app/contracts/wire.js`, `backend/app/services/account/ageBand.js`, `backend/.env.example`, `backend/tests/seams.*.test.js`, `mobile/KokonadaHealth/src/native/**`, `mobile/KokonadaHealth/src/net/wire.ts`, `mobile/KokonadaHealth/src/auth/wire.ts`, `mobile/KokonadaHealth/src/__tests__/seams.*.test.ts`, `TASKS.md`, `backend/app/middleware/auth.js`
 - resources: none
 - state: claimed
-- started: 2026-12-01
+- started: 2026-12-17
 
 ## Bedrack
 

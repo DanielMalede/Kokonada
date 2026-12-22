@@ -2,24 +2,47 @@ const { OAuth2Client } = require('google-auth-library');
 const appleSignin = require('apple-signin-auth');
 const User = require('../models/User');
 const Identity = require('../models/Identity');
-const { signToken } = require('../utils/jwt');
 const { revoke } = require('../utils/tokenDenylist');
-const passwordAuth = require('../services/auth/passwordAuth');
+const emailAccounts = require('../services/auth/emailAccounts');
 const tokenService = require('../services/auth/tokenService');
 const { resolveEntitlements } = require('../services/entitlements/entitlements');
+const { currentEpoch, bumpEpoch } = require('../services/auth/epoch');
+const devices = require('../services/auth/devices');
+const sessions = require('../services/auth/sessions');
+const stepUp = require('../services/auth/stepUp');
+const accountChanges = require('../services/auth/accountChanges');
+const authChannel = require('../services/auth/authChannel');
+const authParams = require('../services/auth/params');
+const mail = require('../services/mail');
+const Device = require('../models/Device');
+const DeletionReceipt = require('../models/DeletionReceipt');
+const crypto = require('crypto');
+
+const sha256 = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const { eraseUserChildData } = require('../services/privacy/erasure');
+const { unverifiedSquatter, claimSquatter } = require('../services/auth/squatter');
+const codes = require('../services/auth/codes');
+
+// The AuthCode key of an address, or undefined when there is none to key.
+const emailHashOf = (email) => {
+  const normalized = typeof email === 'string' ? codes.normalizeEmail(email) : null;
+  return normalized ? codes.emailHash(normalized) : undefined;
+};
 
 const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
 
 // ── Provider token verifiers ──────────────────────────────────────────────────
 
+// H-51: Google's own verdict on the address (`email_verified`) travels with the profile; an unverified address
+// never makes or reaches an account (security F12).
 async function verifyGoogleToken(idToken) {
   const ticket = await googleClient.verifyIdToken({
     idToken,
     audience: process.env.GOOGLE_CLIENT_ID,
   });
   const p = ticket.getPayload();
-  return { ssoId: p.sub, email: p.email, displayName: p.name }; // `picture` is never read (BE-276)
+  // `picture` is never read (BE-276)
+  return { ssoId: p.sub, email: p.email, displayName: p.name, emailVerified: p.email_verified === true };
 }
 
 async function verifyAppleToken(identityToken) {
@@ -27,31 +50,29 @@ async function verifyAppleToken(identityToken) {
     audience: process.env.APPLE_CLIENT_ID,
     ignoreExpiration: false,
   });
-  // Apple only sends name on first sign-in; email may be a relay address
-  return { ssoId: p.sub, email: p.email || '', displayName: '' };
+  // Apple only sends name on first sign-in; email may be a relay address. Apple sends email_verified as a
+  // boolean or the string "true".
+  return { ssoId: p.sub, email: p.email || '', displayName: '', emailVerified: p.email_verified === true || p.email_verified === 'true' };
 }
 
-function publicUser(user) {
-  return {
-    id: user._id,
-    displayName: user.displayName,
-    avatarUrl: user.avatarUrl,
-    email: user.email,
-    wearableProvider: user.wearableProvider,
-  };
-}
+const { publicUser } = sessions;
 
 // ── Shared SSO handler ────────────────────────────────────────────────────────
 
-async function handleSso(provider, profile, { deviceToken, platform, client } = {}, res) {
+async function handleSso(provider, profile, { installation } = {}, res) {
   // Deliberate: accounts are keyed by (provider, ssoId) and are NOT auto-linked by
   // email across providers. Auto-linking on email is an account-takeover footgun
   // here — Apple may return a private relay address, so a matching email is not
-  // proof of the same human. The cost is a possible duplicate account per provider;
-  // the benefit is no silent cross-provider takeover. (audit F15)
+  // proof of the same human. (audit F15) A verified password account of the same email is answered, never
+  // duplicated (H-51).
   let user = await User.findOne({ ssoProvider: provider, ssoId: profile.ssoId });
 
   if (!user) {
+    // RA-15: the provider's verdict on the address matters where the address is used to make or reach an account,
+    // not for a returning (provider, sub) user, who is known by the subject alone.
+    if (!profile.emailVerified) {
+      return res.status(401).json({ error: 'The provider did not verify this email address' });
+    }
     // A provider that doesn't share an email can't create an account here (email is
     // required). Return a clear 422 instead of letting Mongoose throw a 500. (audit F-FB4)
     if (!profile.email) {
@@ -59,117 +80,93 @@ async function handleSso(provider, profile, { deviceToken, platform, client } = 
         error: 'Your account did not share an email address, which is required to sign up.',
       });
     }
+    const pw = await Identity.findOne({ provider: 'password', providerUserId: String(profile.email).trim().toLowerCase() });
+    if (pw) {
+      // A never-verified password signup of this address gives way to a provider that proves it (security F12),
+      // claimed first (services/auth/squatter.js): a verify that landed first is answered, never undone.
+      const squatter = await unverifiedSquatter(pw);
+      if (!squatter || !(await claimSquatter(squatter))) return res.status(409).json({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
+    }
     user = await User.create({
       ssoProvider: provider,
       ssoId: profile.ssoId,
       email: profile.email,
       displayName: profile.displayName,
+      emailVerified: true,
+      emailVerifiedAt: new Date(),
       // no avatarUrl: it keeps its schema default, no provider's picture is stored (BE-276)
     });
+  } else if (!user.emailVerified && profile.emailVerified) {
+    await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: new Date() } });
   }
 
-  // Register device push token if provided (mobile native only)
-  if (deviceToken && platform) {
-    const already = user.pushTokens.some(t => t.token === deviceToken);
-    if (!already) {
-      user.pushTokens.push({ token: deviceToken, platform });
-      await user.save();
-    }
-  }
+  // R-31: no push token is stored (no FCM); a device token in the body is ignored.
 
   // Keep the provider-agnostic Identity ledger current (auth source of truth
   // going forward; legacy User.ssoProvider/ssoId fields stay mirrored).
   await Identity.updateOne(
     { provider, providerUserId: profile.ssoId },
-    { $set: { userId: user._id, email: user.email, lastLoginAt: new Date() } },
+    { $set: { userId: user._id, email: user.email, lastLoginAt: new Date(), emailVerified: Boolean(user.emailVerified) || profile.emailVerified === true } }, // RA-31: never more than the User holds
     { upsert: true },
   );
 
-  // New clients opt into the short-lived access + rotating refresh session;
-  // everything else keeps the legacy 7d cookie token untouched.
-  if (client === 'mobile') {
-    const session = await tokenService.issueSession(user._id);
-    return res.status(200).json({
-      token: session.token,
-      refreshToken: session.refreshToken,
-      user: publicUser(user),
-    });
-  }
+  // H-51: the installation (when sent) makes this phone the account's one active phone.
+  const bound = await emailAccounts.bindInstallation(user, installation);
+  if (!bound) return res.status(400).json({ code: 'BAD_REQUEST' });
 
-  const jwt = signToken({ userId: user._id });
-
-  // BE-009 — no auth cookie is issued. It existed for the web/PWA client, which is gone.
-
-  // The token travels in the body; clients store it themselves and send it as a Bearer.
-  return res.status(200).json({ token: jwt, user: publicUser(user) });
+  // R-30: every caller gets the short-lived typed access token and a rotating refresh family; the legacy 7-day
+  // token for callers without client:'mobile' is gone. BE-009: no cookie.
+  const fresh = await User.findById(user._id);
+  const session = await sessions.issueFor(fresh, { did: bound.did, ...(bound.ep !== undefined ? { ep: bound.ep } : {}) });
+  return res.status(200).json(session);
 }
 
 // ── Route handlers ────────────────────────────────────────────────────────────
 
 exports.googleAuth = async (req, res, next) => {
   try {
-    const { idToken, deviceToken, platform, client } = req.body;
+    const { idToken, installation } = req.body || {};
     if (!idToken) return res.status(400).json({ error: 'idToken is required' });
     const profile = await verifyGoogleToken(idToken);
-    await handleSso('google', profile, { deviceToken, platform, client }, res);
+    await handleSso('google', profile, { installation }, res);
   } catch (err) { next(err); }
 };
 
+// H-52: removed once the DEC exists (R-34, OPEN-18); until then it keeps working, under the same rules.
 exports.appleAuth = async (req, res, next) => {
   try {
-    const { identityToken, deviceToken, platform, client } = req.body;
+    const { identityToken, installation } = req.body || {};
     if (!identityToken) return res.status(400).json({ error: 'identityToken is required' });
     const profile = await verifyAppleToken(identityToken);
-    await handleSso('apple', profile, { deviceToken, platform, client }, res);
+    await handleSso('apple', profile, { installation }, res);
   } catch (err) { next(err); }
 };
 
-// ── Email/password flow (Identity collection, argon2id) ──────────────────────
+// ── Email/password flow (H-30…H-37; services/auth/emailAccounts.js), behind EMAIL_ACCOUNTS_ENABLED ─────────
 
-const SIGNUP_ERRORS = {
-  'invalid-email':    [400, 'A valid email address is required'],
-  'invalid-password': [400, 'Password must be 10-128 characters'],
-  'email-taken':      [409, 'An account with this email already exists'],
-};
-
-async function respondWithSession(res, status, user) {
-  const session = await tokenService.issueSession(user._id);
-  // BE-009 — no cookie is issued. See handleSso above.
-  return res.status(status).json({
-    token: session.token,
-    refreshToken: session.refreshToken,
-    user: publicUser(user),
-  });
-}
-
-exports.signup = async (req, res, next) => {
+// Runs one emailAccounts flow and answers its { status, body }.
+const flow = (fn, pick = (req) => [req.body || {}]) => async (req, res, next) => {
   try {
-    const { email, password } = req.body || {};
-    const result = await passwordAuth.signup({ email, password });
-    if (!result.ok) {
-      const [status, message] = SIGNUP_ERRORS[result.reason] || [400, 'Invalid signup request'];
-      return res.status(status).json({ error: message });
-    }
-    return respondWithSession(res, 201, result.user);
+    const { status, body } = await fn(...pick(req));
+    return res.status(status).json(body);
   } catch (err) { next(err); }
 };
 
-exports.login = async (req, res, next) => {
-  try {
-    const { email, password } = req.body || {};
-    const result = await passwordAuth.login({ email, password });
-    if (!result.ok) {
-      // One generic body for every failure mode — no account enumeration.
-      return res.status(401).json({ error: 'Invalid email or password' });
-    }
-    return respondWithSession(res, 200, result.user);
-  } catch (err) { next(err); }
-};
+exports.signup = flow(emailAccounts.signup);
+exports.verify = flow(emailAccounts.verify);
+exports.resendCode = flow(emailAccounts.resend);
+exports.login = flow(emailAccounts.login, (req) => [req.body || {}, { ip: req.ip }]);
+exports.resetRequest = flow(emailAccounts.resetRequest);
+exports.resetVerify = flow(emailAccounts.resetVerify);
+exports.resetConfirm = flow(emailAccounts.resetConfirm, (req) => [{ user: req.user, auth: req.auth }, req.body || {}]);
 
 exports.refresh = async (req, res, next) => {
   try {
-    const rotated = await tokenService.rotate(req.body?.refreshToken);
+    // H-50: the family's epoch is checked against the account's; a family signed out elsewhere answers
+    // SESSION_REVOKED and is revoked whole.
+    const rotated = await tokenService.rotate(req.body?.refreshToken, new Date(), { currentEpoch });
     if (!rotated.ok) {
+      if (rotated.reason === 'revoked') return res.status(401).json({ error: 'Session revoked', code: 'SESSION_REVOKED' });
       return res.status(401).json({ error: 'Invalid refresh token' });
     }
     // BE-009 — refresh used to set the cookie on EVERY rotation; it no longer touches one.
@@ -207,26 +204,32 @@ exports.logout = async (req, res) => {
   res.json({ message: 'Logged out successfully' });
 };
 
-// DELETE /api/auth/account  (auth required)
-// GDPR right-to-erasure: PERMANENTLY hard-deletes the user and every piece of data
-// keyed to them. This is a true delete (not the soft-delete `deletedAt` flag) — once
-// it completes, nothing about the user remains in the database. All encrypted OAuth
-// token blobs (Spotify/YouTube/wearable) live on the User doc, so removing it also
-// destroys those. The presented JWT is revoked so it can't be replayed post-deletion.
+// DELETE /api/auth/account — H-47: access (+ a delete step-up on a phone not yet known), or the outbox's erase
+// token from the active, known phone. GDPR right-to-erasure: PERMANENTLY hard-deletes the user and every piece of
+// data keyed to them (not the soft-delete `deletedAt` flag). All encrypted OAuth token blobs live on the User
+// doc, so removing it also destroys those. Answers 202 with a receipt (D-14) whose status is all H-48 tells.
 exports.deleteAccount = async (req, res, next) => {
   try {
     const userId = req.user._id;
+    const receipt = `kdr_${crypto.randomBytes(32).toString('base64url')}`;
+    const now = new Date();
+    await DeletionReceipt.create({
+      receiptHash: sha256(receipt), state: 'pending', createdAt: now,
+      expiresAt: new Date(now.getTime() + authParams.DELETION_RECEIPT_DAYS * 86400000),
+    });
 
     // Purge every user-owned collection + user-scoped Redis state first, then the
     // User doc LAST. If a child delete throws, the account still exists and the
     // request can be safely retried rather than leaving an orphaned, un-loginable
     // User with dangling data. (Cascade shared with scripts/gdpr-delete.js.)
-    await eraseUserChildData(userId);
+    await eraseUserChildData(userId, { emailHash: emailHashOf(req.user.email) });
     await User.deleteOne({ _id: userId });
 
-    // Kill any live sockets — the handshake only checks deletedAt once, so an open
-    // connection would otherwise keep serving a user who no longer exists. Lazy
-    // require: the socket module drags the whole handler chain in. (audit S8-3)
+    // Every socket of the account, on every instance, is told why and closed (S-17 account_deleted), best effort:
+    // the account is already gone. Then this instance's sockets are closed whatever that did — the handshake only
+    // checks deletedAt once, so an open connection would otherwise keep serving a user who no longer exists.
+    // Lazy require: the socket module drags the whole handler chain in. (audit S8-3)
+    await authChannel.publish({ userId, ep: null, reason: 'account_deleted' }).catch(() => {});
     require('../sockets/index').getIo()?.in(`user:${userId}`).disconnectSockets(true);
 
     // Revoke the caller's JWT (self-expiring denylist entry) so the now-deleted
@@ -235,6 +238,89 @@ exports.deleteAccount = async (req, res, next) => {
       const ttl = req.auth.exp ? req.auth.exp - Math.floor(Date.now() / 1000) : 7 * 24 * 3600;
       await revoke(req.auth.jti, Math.max(ttl, 1));
     }
-    res.json({ message: 'Account and all associated data permanently deleted' });
+    await DeletionReceipt.updateOne({ receiptHash: sha256(receipt) }, { $set: { state: 'done' } });
+    res.status(202).json({ receipt, message: 'Account and all associated data permanently deleted' });
   } catch (err) { next(err); }
 };
+
+// H-48 GET /api/auth/account/deletion-status (Bearer = the receipt): { state } and nothing else.
+exports.deletionStatus = async (req, res, next) => {
+  try {
+    const header = req.headers.authorization;
+    const receipt = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : '';
+    if (!/^kdr_[A-Za-z0-9_-]{20,100}$/.test(receipt)) return res.status(404).json({ code: 'NOT_FOUND' });
+    const row = await DeletionReceipt.findOne({ receiptHash: sha256(receipt) }).select('state').lean();
+    if (!row) return res.status(404).json({ code: 'NOT_FOUND' });
+    return res.status(200).json({ state: row.state });
+  } catch (err) { next(err); }
+};
+
+// H-49: mail 10 "a copy of your data was prepared" after every export that answered 200 (security F8): the
+// device model and the time, no health word, no link.
+exports.exportMail = (req, res, next) => {
+  const to = req.user?.email;
+  const did = stepUp.didOf(req);
+  res.on('finish', () => {
+    if (res.statusCode !== 200 || !to) return;
+    (async () => {
+      const row = did ? await Device.findOne({ userId: req.user._id, installationId: did }).select('model').lean() : null;
+      await mail.send('export_prepared', { to, vars: { at: new Date().toISOString(), model: row?.model || '' } });
+    })().catch(() => {});
+  });
+  next();
+};
+
+// ── Track 6 routes (docs/contracts/http.md H-30…H-53): errors are { code } ─────────────────────────────────
+
+const bad = (res, status, code, extra = {}) => res.status(status).json({ code, ...extra });
+
+// H-42 POST /api/auth/sessions/revoke-others (access). Every other phone and the website sign out (S-17); this
+// phone gets a fresh session at the new epoch. 'not_me' on an email account also starts a reset (security F4).
+exports.revokeOthers = async (req, res, next) => {
+  try {
+    const reason = req.body?.reason;
+    if (reason !== 'user' && reason !== 'not_me') return bad(res, 400, 'BAD_REQUEST');
+    const userId = req.user._id;
+    const did = req.auth.claims?.did ?? null;
+    const ep = await bumpEpoch(userId, 'signed_out_everywhere', { keepDid: did, keepJti: req.auth.jti });
+    if (ep === null) return bad(res, 401, 'UNAUTHENTICATED');
+    await devices.revokeOthers(userId, did);
+    if (reason === 'not_me') await accountChanges.startNotMeReset(req.user);
+    return res.status(200).json(await sessions.issueFor(req.user, { did, ep }));
+  } catch (err) { next(err); }
+};
+
+// H-34 POST /api/auth/nonce (public): a single-use nonce for the installation signature, 2 minutes.
+exports.nonce = async (req, res, next) => {
+  try { return res.status(200).json(await devices.issueNonce()); } catch (err) { next(err); }
+};
+
+// H-43 POST /api/auth/step-up/code (access) · H-44 POST /api/auth/step-up/verify (access).
+exports.stepUpCode = async (req, res, next) => {
+  try {
+    const { status, body } = await stepUp.requestCode(req.user, stepUp.didOf(req), req.body?.action, req.body?.lang);
+    return res.status(status).json(body);
+  } catch (err) { next(err); }
+};
+exports.stepUpVerify = async (req, res, next) => {
+  try {
+    const { status, body } = await stepUp.verifyCode(req.user, stepUp.bindingOf(req), req.body?.action, req.body?.code);
+    return res.status(status).json(body);
+  } catch (err) { next(err); }
+};
+
+// H-45 POST /api/auth/erase-token (access): a fresh erase token for this phone; the previous one stops working.
+exports.eraseToken = async (req, res, next) => {
+  try {
+    const minted = await devices.mintEraseToken(req.user._id, stepUp.didOf(req));
+    if (!minted) return bad(res, 409, 'CONFLICT');
+    return res.status(200).json(minted);
+  } catch (err) { next(err); }
+};
+
+// H-38…H-41: change password, change email, undo (services/auth/accountChanges.js).
+const who = (req) => ({ user: req.user, did: stepUp.didOf(req), jti: req.auth?.jti ?? null, ip: req.ip });
+exports.passwordChange = flow(accountChanges.changePassword, (req) => [who(req), req.body || {}]);
+exports.emailChangeRequest = flow(accountChanges.requestEmailChange, (req) => [who(req), req.body || {}]);
+exports.emailChangeConfirm = flow(accountChanges.confirmEmailChange, (req) => [who(req), req.body || {}]);
+exports.emailChangeUndo = flow(accountChanges.undoEmailChange);

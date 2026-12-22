@@ -28,6 +28,30 @@ exports.authLimiter = rateLimit({
   message: { error: 'Too many authentication attempts — please try again in 15 minutes' },
 });
 
+// Refresh gets its own budget (security F15: it shared authLimiter with sign-in, so a phone refreshing every 15
+// minutes behind a shared NAT spent the sign-in budget of everyone behind it).
+exports.refreshLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many authentication attempts — please try again in 15 minutes' },
+});
+
+// RA-10: the three public routes that are not sign-in each get a budget of their own, so receipt polling, installation
+// nonces and an undo page never spend the sign-in budget (authLimiter, 10 an IP and 15 minutes) of everyone behind
+// the same address. Each is its own limiter instance, and so its own counter.
+const publicBudget = (max) => rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many requests — please try again in 15 minutes' },
+});
+exports.nonceLimiter = publicBudget(60);     // H-34: one nonce per installation proof
+exports.statusLimiter = publicBudget(120);   // H-48: the deletion receipt's poll
+exports.undoLimiter = publicBudget(20);      // H-41: the undo page, a 32-byte single-use token
+
 // Watch HR ingest: a low-frequency stream — one ping per ~5 minutes (0.2/min)
 // to preserve watch battery. Keyed on a hash of the device token (NOT IP —
 // testers share carrier NAT). 5/min is far above the expected rate but still

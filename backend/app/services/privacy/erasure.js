@@ -20,6 +20,10 @@ const Identity = require('../../models/Identity');
 const RefreshToken = require('../../models/RefreshToken');
 const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
 const ConsentRecord = require('../../models/ConsentRecord');
+// Track 6 (SEC-382-3): the account's phones, its email-change history and its one-time codes.
+const Device = require('../../models/Device');
+const EmailChange = require('../../models/EmailChange');
+const AuthCode = require('../../models/AuthCode');
 const { purgeUserKeys } = require('../../utils/userRedisPurge');
 const { purgeUserJobs } = require('../../queues/userJobPurge');
 const { revokeHealthConsentForDeletion } = require('./consent');
@@ -40,7 +44,9 @@ const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$
 // one-time script backend/scripts/purgeSpotifyCorpus.js — the correct axis for a ToS breach —
 // while the (youtube:/mbid:) rows legitimately stay as a shared cache. The corpus write paths
 // (catalog/hydration/embedding) now refuse Spotify Content, so no new spotify: rows accrue.
-async function eraseUserChildData(userId) {
+// `emailHash` (optional, services/auth/codes.js emailHash of the account's address): AuthCode rows of that address
+// that carry no userId yet (a reset or signup code) go too.
+async function eraseUserChildData(userId, { emailHash } = {}) {
   // J1 (BE-074): the account's learning jobs waiting in the job queue (`bull:reward-ingest:`) go FIRST,
   // so a waiting job cannot run after the deletes below and write learned preferences back. J2 (T4): so do
   // its state-recompute jobs (`bull:state-vector-recompute:`), which would write its health data again.
@@ -88,6 +94,11 @@ async function eraseUserChildData(userId) {
     Identity.deleteMany({ userId }),
     RefreshToken.deleteMany({ userId }),
     UnclassifiedTrack.deleteMany({ userId }),
+    Device.deleteMany({ userId }),
+    EmailChange.deleteMany({ userId }),
+    AuthCode.deleteMany({ userId }),
+    // RA-3: the address filter is its own call, so the lockstep parsers of this list see every model above.
+    ...(typeof emailHash === 'string' && emailHash ? [AuthCode.deleteMany({ emailHash })] : []),
   ]);
   // Art.9 consent history is fully erased with the account (audit H-9, decision 3: no
   // anonymized retention ledger). Its lockstep with userDataExport.js's COLLECTIONS and
