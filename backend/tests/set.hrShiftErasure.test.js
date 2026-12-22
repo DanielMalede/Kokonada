@@ -17,6 +17,8 @@ const engine = require('../app/services/set/setEngine');
 const live = require('../app/services/set/liveStore');
 const setBus = require('../app/services/set/setBus');
 const P = require('../app/services/set/params');
+const ConsentRecord = require('../app/models/ConsentRecord');
+const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consent');
 
 jest.setTimeout(120000);
 let stop;
@@ -26,7 +28,9 @@ beforeEach(() => live._resetMemory());
 
 const deps = { resolveProvider: async () => 'spotify' };
 let req = 0;
+// A heart-rate shift applies only under the grant its set was built with (shadow.setHrShiftConsent.test.js).
 async function playingSet(userId) {
+  await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date(), dataCategories: ['heart_rate'] });
   const s = await engine.start({ userId, payload: { v: 3, reqId: ++req, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' }, deps });
   expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
   return s.setId;

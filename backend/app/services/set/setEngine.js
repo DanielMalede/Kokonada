@@ -537,6 +537,11 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
   return track((async () => {
     const s = await live.get(liveKey(String(e.userId), e.setId));
     if (!s || s.userId !== String(e.userId) || s.status !== 'playing') return;
+    // security-auditor on track 4 (BE-567): a heart-rate shift applies only while the user's current health grant is
+    // the one the set was built under, read from the same source as the set's offer token (currentGrantId). A late
+    // offer after a withdrawal or a new grant moves nothing; the user's own presses never pass here.
+    const built = (await momentRepo.findOwned(String(e.userId), e.setId))?.plan?.consentGrantId ?? null;
+    if (!built || (await currentGrantId(String(e.userId))) !== String(built)) return;
     await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin });
   })());
 });
