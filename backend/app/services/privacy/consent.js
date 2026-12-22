@@ -17,7 +17,7 @@ const offerChannel = require('../offers/consentChannel');
 
 const { publishConsentWithdrawn } = offerChannel;
 const { captureException } = require('../../config/sentry');
-const { userLogId: withdrawalLogId } = require('./logId');
+const { userLogId: withdrawalLogId, closedErrorType } = require('./logId');
 const { eraseHrLearning } = require('./hrLearningPort');
 const { WEARABLE_PROVIDERS, eraseWearableProvider } = require('./wearableErasure');
 const { purgeLearnedPersonalization } = require('./learningErasure');
@@ -100,8 +100,6 @@ function grantProvenance({ appVersion, locale }) {
 //
 // It ALSO erases the learned personalization (BE-015 / ADR-0015) and the heart-rate snapshot and
 // the values derived from it on every session and serve event (BE-016, DEC-111) — see the blocks below.
-// An error's class name, or 'Error': never its message.
-const closedErrorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
 
 async function withdrawConsent(userId, purpose, bound) {
   // H-25 (DEC-214): a body that names its grant is bound to it (withdrawBoundGrant); a legacy body without one

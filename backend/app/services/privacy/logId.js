@@ -22,4 +22,7 @@ function userLogId(userId) {
   }
 }
 
-module.exports = { userLogId };
+// An error's class name, or 'Error': never its message (a driver or adapter message can quote an id or a value).
+const closedErrorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
+
+module.exports = { userLogId, closedErrorType };

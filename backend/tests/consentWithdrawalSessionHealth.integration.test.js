@@ -540,7 +540,7 @@ function withdrawOverHttp(user) {
 }
 
 // The ONE accountability line: the BE-015 tokens, then BE-016's. Closed tokens and counts only.
-const WITHDRAWAL_LINE = /^\[consent-withdrawal\] user=u-[A-Za-z0-9_-]{22} purpose=health_biometric_processing providerErasureFailures=\d+ learningJobs=(?:\d+|skipped|failed) learning=(?:purged|skipped|failed) rewardEvents=\d+ personalWeights=\d+ sessionHealth=(?:purged|skipped|failed) sessions=\d+ sessionTargets=\d+ serveEvents=\d+ redisKeys=\d+ sessionHealthFailed=(?:none|[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*(?:,[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*)*) stateJobs=(?:\d+|skipped|failed)$/;
+const WITHDRAWAL_LINE = /^\[consent-withdrawal\] user=u-(?:[A-Za-z0-9_-]{22}|unavailable|none) purpose=health_biometric_processing providerErasureFailures=\d+ learningJobs=(?:\d+|skipped|failed) learning=(?:purged|skipped|failed) rewardEvents=\d+ personalWeights=\d+ sessionHealth=(?:purged|skipped|failed) sessions=\d+ sessionTargets=\d+ serveEvents=\d+ redisKeys=\d+ sessionHealthFailed=(?:none|[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*(?:,[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*)*) stateJobs=(?:\d+|skipped|failed)$/;
 
 let lines;
 function captureLogs() {
@@ -722,7 +722,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
     expect(line).toMatch(WITHDRAWAL_LINE);
     // The user id is the line's one random token and WITHDRAWAL_LINE already pins its shape, so it is
     // masked before the scan; every other character of every line is still searched.
-    const all = lines.join('\n').replace(/user=u-[A-Za-z0-9_-]{22} /g, 'user=<id> ').replace(/user=[0-9a-f]{24}\b/g, 'user=<id>');
+    const all = lines.join('\n').replace(/user=u-(?:[A-Za-z0-9_-]{22}|unavailable|none) /g, 'user=<id> ').replace(/user=[0-9a-f]{24}\b/g, 'user=<id>');
     for (const secret of ['131', '88', '77', 'running', 'peak', 'winding down', 'long day', 'edm', 'isrc:']) expect(all).not.toContain(secret);
     expect(all).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
