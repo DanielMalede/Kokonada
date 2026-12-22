@@ -4,124 +4,22 @@
 //
 // WHY THIS EXISTS. The `mobile-android-compile` job compiled the Android surface and never ran
 // `./gradlew :app:testDebugUnitTest`, so the native tests under `mobile/KokonadaHealth/android/app/src/test`
-// (129 of them on the build-plan branch) guarded nothing on a pull request: a regression in a native module
-// stayed green until someone ran Gradle by hand. This pin keeps the step in the job, in the right place and
-// with the same gate as the steps beside it.
+// guarded nothing on a pull request: a regression in a native module stayed green until someone ran Gradle by
+// hand. This pin keeps the step in the job, in the right place and with the same gate as the steps beside it.
 //
 // It reads ci.yml the way ciWorkflowPermissions.test.js does: line by line, by indentation, with no YAML
 // library. The checker is a function over the workflow's text, so the last block can show it fails on a
 // workflow that lacks the step (a guard that parses nothing passes vacuously).
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const { spawnSync } = require('child_process');
 
 const CI = path.join(__dirname, '..', '..', '.github', 'workflows', 'ci.yml');
-const JOB = 'mobile-android-compile';
-const GATE = "steps.changes.outputs.android == 'true'";
-const WORKING_DIRECTORY = 'mobile/KokonadaHealth/android';
-
-const indentOf = (line) => line.match(/^ */)[0].length;
-const isSkippable = (line) => /^\s*(#.*)?$/.test(line);
-const unquote = (value) => value.replace(/^(['"])(.*)\1$/, '$2');
-const keyOf = (line) => (line.match(/^\s*([\w-]+):/) || [])[1];
-const inlineOf = (line) => line.replace(/^\s*[\w-]+:\s*/, '').replace(/\s+#.*$/, '').trim();
-
-// Every line below `headerIdx` indented deeper than it; `-1` is the document root.
-function blockIndices(lines, headerIdx) {
-  const headerIndent = headerIdx < 0 ? -1 : indentOf(lines[headerIdx]);
-  const out = [];
-  for (let i = headerIdx + 1; i < lines.length; i += 1) {
-    if (isSkippable(lines[i])) continue;
-    if (indentOf(lines[i]) <= headerIndent) break;
-    out.push(i);
-  }
-  return out;
-}
-
-function directChildIndices(lines, headerIdx) {
-  const inner = blockIndices(lines, headerIdx);
-  if (inner.length === 0) return [];
-  const childIndent = indentOf(lines[inner[0]]);
-  return inner.filter((i) => indentOf(lines[i]) === childIndent);
-}
-
-const findDirectKey = (lines, headerIdx, key) => (
-  headerIdx === undefined ? undefined
-    : directChildIndices(lines, headerIdx).find((i) => keyOf(lines[i]) === key)
-);
-
-// A `run: |` script as the runner receives it: dedented, comments and blank lines kept.
-function blockScalar(lines, keyIdx) {
-  const keyIndent = indentOf(lines[keyIdx]);
-  const body = [];
-  for (let i = keyIdx + 1; i < lines.length; i += 1) {
-    if (lines[i].trim() !== '' && indentOf(lines[i]) <= keyIndent) break;
-    body.push(lines[i]);
-  }
-  while (body.length > 0 && body[body.length - 1].trim() === '') body.pop();
-  const depth = Math.min(...body.filter((l) => l.trim() !== '').map(indentOf));
-  return body.map((l) => l.slice(depth)).join('\n');
-}
-
-function parseStep(stepLines) {
-  // `- key: value` becomes `  key: value`, so the step reads as an ordinary mapping.
-  const lines = stepLines.map((l, i) => (i === 0 ? l.replace(/^(\s*)- /, '$1  ') : l));
-  const step = {};
-  for (const i of directChildIndices(lines, -1)) {
-    const key = keyOf(lines[i]);
-    const inline = inlineOf(lines[i]);
-    step[key] = /^[|>][+-]?$/.test(inline) ? blockScalar(lines, i) : unquote(inline);
-  }
-  return step;
-}
-
-// The steps of one job, in order.
-function stepsOf(text, jobId) {
-  const lines = text.split(/\r?\n/);
-  const jobIdx = findDirectKey(lines, findDirectKey(lines, -1, 'jobs'), jobId);
-  const stepsIdx = findDirectKey(lines, jobIdx, 'steps');
-  if (stepsIdx === undefined) return [];
-  const starts = directChildIndices(lines, stepsIdx);
-  const end = blockIndices(lines, stepsIdx).pop() + 1;
-  return starts.map((s, k) => parseStep(lines.slice(s, k + 1 < starts.length ? starts[k + 1] : end)));
-}
-
-// The shell commands of a `run:` script, comments and blanks dropped.
-const commandsOf = (run) => run.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
-const runsUnitTests = (step) => typeof step.run === 'string'
-  && commandsOf(step.run).some((c) => /(^|[\s;&|])\.\/gradlew\s[^#]*:app:testDebugUnitTest(\s|$)/.test(c));
-
-// Everything wrong with the job's Kotlin unit-test step; [] when it is as OPS-717 requires.
-function kotlinUnitTestFailures(text) {
-  const steps = stepsOf(text, JOB);
-  if (steps.length === 0) return [`job ${JOB} was not found or has no steps`];
-  const at = steps.findIndex(runsUnitTests);
-  if (at < 0) return [`${JOB} has no step that runs ./gradlew :app:testDebugUnitTest`];
-
-  const step = steps[at];
-  const failures = [];
-  if (step.if !== GATE) failures.push(`the unit-test step's if is ${JSON.stringify(step.if)}, not ${JSON.stringify(GATE)}`);
-  if (step['working-directory'] !== WORKING_DIRECTORY) {
-    failures.push(`the unit-test step runs in ${JSON.stringify(step['working-directory'])}, not ${WORKING_DIRECTORY}`);
-  }
-  if (step['continue-on-error'] !== undefined && step['continue-on-error'] !== 'false') {
-    failures.push(`the unit-test step is continue-on-error: ${step['continue-on-error']}, so a failing test cannot turn the job red`);
-  }
-
-  // What the Gradle run needs first: Node, Java, the Android SDK and the JS dependencies (autolinking reads them).
-  const needs = [
-    ['actions/setup-node', (s) => /^actions\/setup-node(@|$)/.test(s.uses || '')],
-    ['actions/setup-java', (s) => /^actions\/setup-java(@|$)/.test(s.uses || '')],
-    ['android-actions/setup-android', (s) => /^android-actions\/setup-android(@|$)/.test(s.uses || '')],
-    ['npm ci', (s) => typeof s.run === 'string' && commandsOf(s.run).some((c) => /^npm ci(\s|$)/.test(c))],
-  ];
-  for (const [label, matches] of needs) {
-    const first = steps.findIndex(matches);
-    if (first < 0) failures.push(`the job has no ${label} step`);
-    else if (first > at) failures.push(`${label} comes after the unit-test step`);
-  }
-  return failures;
-}
+const {
+  JOB, GATE, WORKING_DIRECTORY, TEST_COUNT_FLOOR, COUNT_CHECK_COMMANDS, stepsOf, unitTestStepOf, kotlinUnitTestFailures, syntheticWorkflow,
+} = require('./helpers/ciKotlinUnitTests');
 
 const CI_TEXT = fs.readFileSync(CI, 'utf8');
 
@@ -139,27 +37,81 @@ describe(`CI runs the Kotlin unit tests (OPS-717, RA-2 of #381)`, () => {
     expect(compile['working-directory']).toBe(WORKING_DIRECTORY);
   });
 
+  // RA-12: Gradle can exit 0 having run no test, so the step counts what ran. The tests below run the step's own script
+  // (taken from ci.yml, not a copy) in bash, against a fake gradlew and fake result files, so the counting is proven on
+  // real shell semantics and not read off the text.
+  describe('the step counts the tests that ran (RA-12)', () => {
+    const script = () => unitTestStepOf(CI_TEXT).run;
+
+    it(`carries the count check with a floor of ${TEST_COUNT_FLOOR}, in the pinned text`, () => {
+      expect(TEST_COUNT_FLOOR).toBe(144);
+      const run = script();
+      expect(run.split('\n')[0]).toBe('set -euo pipefail');
+      for (const line of COUNT_CHECK_COMMANDS) expect(run).toContain(line);
+    });
+
+    // A work directory with a gradlew that exits `gradleExit` and `files` result files holding the given XML.
+    function runStep({ gradleExit = 0, files }) {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kotlin-unit-'));
+      try {
+        fs.writeFileSync(path.join(dir, 'gradlew'), `#!/bin/sh\nexit ${gradleExit}\n`);
+        const results = path.join(dir, 'app', 'build', 'test-results', 'testDebugUnitTest');
+        fs.mkdirSync(results, { recursive: true });
+        files.forEach((xml, i) => fs.writeFileSync(path.join(results, `TEST-suite${i}.xml`), xml));
+        const run = spawnSync('bash', ['-c', script()], { cwd: dir, encoding: 'utf8' });
+        return { status: run.status, out: `${run.stdout}${run.stderr}` };
+      } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    }
+    // `n` passing testcases split over two suites.
+    const suites = (n, extra = '') => {
+      const cases = (from, to) => Array.from({ length: to - from }, (_, i) => `  <testcase name="t${from + i}" classname="C" time="0.001"/>`).join('\n');
+      const half = Math.floor(n / 2);
+      return [
+        `<testsuite name="A" tests="${half}">\n${cases(0, half)}\n</testsuite>`,
+        `<testsuite name="B" tests="${n - half}">\n${cases(half, n)}\n${extra}</testsuite>`,
+      ];
+    };
+
+    it('passes with exactly the floor of testcases and prints the count', () => {
+      const run = runStep({ files: suites(144) });
+      expect(run.status).toBe(0);
+      expect(run.out).toContain('Kotlin unit tests run: 144 (floor 144)');
+    });
+
+    it('passes above the floor', () => {
+      expect(runStep({ files: suites(150) }).status).toBe(0);
+    });
+
+    it('fails one testcase below the floor', () => {
+      const run = runStep({ files: suites(143) });
+      expect(run.status).not.toBe(0);
+      expect(run.out).toContain('only 143 Kotlin unit tests ran, below the floor of 144');
+    });
+
+    it('fails when a testcase has a failure, with 144 testcases in all', () => {
+      const run = runStep({ files: suites(143, '  <testcase name="bad" classname="C"><failure message="x">trace</failure></testcase>\n') });
+      expect(run.status).not.toBe(0);
+      expect(run.out).toContain('reported a failure or an error');
+    });
+
+    it('fails when a testcase has an error, with 144 testcases in all', () => {
+      const run = runStep({ files: suites(143, '  <testcase name="bad" classname="C"><error message="x">trace</error></testcase>\n') });
+      expect(run.status).not.toBe(0);
+    });
+
+    it('fails when no result file was written', () => {
+      expect(runStep({ files: [] }).status).not.toBe(0);
+    });
+
+    it('fails when Gradle itself fails, whatever the result files say', () => {
+      expect(runStep({ gradleExit: 1, files: suites(144) }).status).not.toBe(0);
+    });
+  });
+
   describe('the checker is not passing vacuously', () => {
-    const workflow = (extraStep) => [
-      'on: pull_request',
-      'jobs:',
-      `  ${JOB}:`,
-      '    runs-on: ubuntu-24.04',
-      '    steps:',
-      '      - uses: actions/checkout@v4',
-      '      - id: changes',
-      '        uses: dorny/paths-filter@v3',
-      '      - uses: actions/setup-node@v4',
-      '      - uses: actions/setup-java@v4',
-      '      - uses: android-actions/setup-android@v4',
-      '      - name: Install JS dependencies',
-      '        run: npm ci',
-      '      - name: Gradle compile',
-      `        if: ${GATE}`,
-      '        run: ./gradlew :app:compileDebugKotlin',
-      `        working-directory: ${WORKING_DIRECTORY}`,
-      ...extraStep,
-    ].join('\n');
+    const workflow = (extraStep) => syntheticWorkflow(extraStep);
 
     const good = [
       '      - name: Gradle unit tests',
