@@ -151,7 +151,10 @@ describe('the user-scoped cache row is the registry, with the windows the code s
     expect(row).toMatch(/\*\*Disconnect Spotify\*\*/);
     expect(row).toMatch(WITHDRAWAL_REMOVES);
     expect(row).toMatch(/`redisKeys=`/);
-    expect(row).toMatch(/already being processed[^|]*`bio:affect:`[^|]*within 2 hours/);
+    // Round 2: no live lane writes `bio:affect:` at this head, so the old "a reading already being processed can write it
+    // again" sentence is gone; the code fact the new sentence rests on is pinned in the DAN-015 D-1 test below.
+    expect(row).not.toMatch(/heart-rate reading already being processed/);
+    expect(row).toContain('No live heart-rate lane writes `bio:affect:` at this head');
   });
 
   it('never claims the whole of the user\'s Redis data: the job queue is outside the registry', () => {
@@ -366,10 +369,18 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
   const cacheRow = () => retentionRows().find((l) => l.startsWith('| User-scoped cache (Redis)'));
 
   it('D-1: the cache row says a playlist generation no longer writes `bio:affect:`; the state recompute job writes it, behind its start gate', () => {
-    expect(cacheRow()).toContain('that key expires within 2 hours. A playlist generation no longer writes `bio:affect:`');
+    expect(cacheRow()).toContain('is imported by nothing in `backend/app`, so a reading already being processed when consent is withdrawn writes no estimate (TASKS `BE-562` guards that). A playlist generation no longer writes `bio:affect:`');
+    // The true statement rests on this: nothing in backend/app imports liveStateAdapter (the one live-reading caller of resolveAffect).
+    const importers = (function walkAll(dir) {
+      return fs.readdirSync(path.join(APP, dir), { withFileTypes: true })
+        .flatMap((e) => (e.isDirectory() ? walkAll(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+        .filter((f) => f.endsWith('.js'));
+    }('.')).filter((f) => /require\([^)]*liveStateAdapter['"]\)/.test(src(f)));
+    expect(importers).toEqual([]);
+    expect(src('agents/runtime/physiology/liveStateAdapter.js')).toContain('const affect = await resolveAffect({');
     expect(cacheRow()).toContain('What writes the key is the state recompute job (`workers/stateVector.worker.js` `refresh`, through `services/biosonic/affectService.js` `resolveAffect`), which starts only for an account whose start gate admits it');
     expect(cacheRow()).toContain('Nothing is written while `WAVE4_AFFECT_DISABLED` is set (`affectService.js` `affectDisabled`) or while the cache cannot be reached.');
-    expect(cacheRow()).toContain('Whether an estimate made without health data is health-derived data is an owner decision (NF-A, DAN015-Q3); the policy discloses it either way.');
+    expect(cacheRow()).toContain('NF-A, owner decision pending (DAN015-Q3 restated): the estimate is written only by the consent-gated state recompute job, for an account with a current health-data grant; whether it is health-derived data is the owner\'s to decide, and the policy discloses it either way.');
     // R-04: nothing on the generation path or the socket layer reads or writes the estimate.
     const AFFECT_STORE = /resolveAffect\(|saveAffectState|peekAffectState|affectCache/;
     const walk = (dir) => fs.readdirSync(path.join(APP, dir), { withFileTypes: true })
@@ -459,7 +470,7 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
   });
 
   it('OPS-172: the Health and fitness answer, here and in the Play declaration, waits on the NF-A decision', () => {
-    const NOTE = '<!-- NEEDS VERIFICATION: the state estimate (bio:affect:, Retention, the user-scoped cache row) is written for every user who generates a playlist and kept 2 hours, which is not ephemeral processing; if the owner\'s NF-A decision (DAN015-Q3) classes it as health data, Health info is collected from every such user and "Optional" no longer holds. File no Health and fitness answer before that decision. -->';
+    const NOTE = '<!-- NEEDS VERIFICATION: NF-A, owner decision pending (DAN015-Q3 restated): the state estimate (bio:affect:, Retention, the user-scoped cache row) is written only by the consent-gated state recompute job, for an account with a current health-data grant, and kept 2 hours; whether it is health data collected, and so whether "Optional" holds for it, is the owner\'s decision and is not made here. File no Health and fitness answer before that decision. -->';
     const line = doc().split('\n').find((l) => l.startsWith('  - **Health and fitness** → **Health info**'));
     expect(line).toBeTruthy();
     expect(line.endsWith(` ${NOTE}`)).toBe(true);
@@ -484,7 +495,7 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     expect(src('controllers/integrationsController.js')).toContain('user.garminUserId = garminUserId;');
     // C287-2, R287-2, round 2 (compliance P3): the Play declaration's Data safety row declares the same User IDs, the Garmin ID included.
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
-    expect(store.split('\n').find((l) => l.startsWith('| Other data types collected |'))).toBe('| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → push token. |');
+    expect(store.split('\n').find((l) => l.startsWith('| Other data types collected |'))).toBe('| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation\'s public key and the phone\'s model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user), and a push token (the sign-in receives one and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`; whether to keep that answer is the owner\'s call). |');
   });
 
   it('C287-1: the holds on the store answers are visible, not only in comments', () => {
@@ -618,14 +629,14 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const storeCites = [
       [`${ROUTES}:88 (medical-profile backfill)`, () => expect(span(ROUTES, 88)).toContain('requireConsent(HEALTH_CONSENT), healthBatchIngest')],
       [`${AUTH}:211-244;`, () => { expect(span(AUTH, 211)).toBe('exports.deleteAccount = async (req, res, next) => {'); expect(span(AUTH, 244)).toBe('};'); }],
-      [`${ERASURE}:69-157 `, () => { expect(span(ERASURE, 69)).toBe('async function eraseUserChildData(userId, { emailHash } = {}) {'); expect(span(ERASURE, 157)).toContain('await ConsentRecord.deleteMany({ userId });'); }],
+      [`${ERASURE}:69-172 `, () => { expect(span(ERASURE, 69)).toBe('async function eraseUserChildData(userId, { emailHash } = {}) {'); expect(span(ERASURE, 157)).toContain('await ConsentRecord.deleteMany({ userId });'); expect(span(ERASURE, 158)).toContain('await purgeUserKeys(userId);'); expect(span(ERASURE, 163, 167)).toContain('publishAccountErased(userId)'); expect(span(ERASURE, 172)).toBe("}"); }],
       [`${EXPORT}:42-68,87-113;`, () => { expect(span(EXPORT, 42)).toBe('const COLLECTIONS = ['); expect(span(EXPORT, 87)).toBe('async function exportUserData(userId) {'); }],
     ];
     for (const [cite, holds] of storeCites) {
       expect(store).toContain(cite);
       holds();
     }
-    for (const stale of [`${ROUTES}:81`, `${AUTH}:220-245`, `${ERASURE}:33-49`, `${EXPORT}:26-79`]) {
+    for (const stale of [`${ROUTES}:81`, `${AUTH}:220-245`, `${ERASURE}:33-49`, `${EXPORT}:26-79`, `${ERASURE}:69-157`, 'routes/auth.js:24']) {
       expect(store).not.toContain(stale);
     }
   });
