@@ -11,11 +11,24 @@
 // the offer still stands), erasure finds nothing to erase (there is no momentrows collection to hold a row), and
 // mirroring is skipped. Literal require only (the YouTube seal guard follows every module).
 
+const REPO_SPECIFIER = '../../repositories/momentRepo';
+
+// SEC-380 re-review (S2): the repo is ABSENT only when the specifier Node could not resolve is the repo itself (the
+// first line of the error names it). A repo that is there but fails to load (a dependency inside it is missing:
+// MODULE_NOT_FOUND with the repo only in the require stack, or any other throw) is rethrown, so an erasure step
+// that needed it is recorded as owed, never as an erasure of nothing.
+function isRepoItselfMissing(err) {
+  if (!err || err.code !== 'MODULE_NOT_FOUND') return false;
+  const first = String(err.message).split(/\r?\n/, 1)[0];
+  // Node: `Cannot find module '<specifier>'`; Jest's resolver adds ` from '<requiring file>'`.
+  return first === `Cannot find module '${REPO_SPECIFIER}'` || first.startsWith(`Cannot find module '${REPO_SPECIFIER}' from '`);
+}
+
 function load() {
   try {
     return require('../../repositories/momentRepo');
   } catch (err) {
-    if (err && err.code === 'MODULE_NOT_FOUND' && String(err.message).includes('momentRepo')) return null;
+    if (isRepoItselfMissing(err)) return null;
     throw err;
   }
 }
