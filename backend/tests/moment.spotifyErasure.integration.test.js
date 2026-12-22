@@ -1,8 +1,9 @@
 'use strict';
 
 // BE-560 — Spotify Developer Terms V.8 / Appendix A §5: what we hold from a user's Spotify account is deleted within
-// five days of a disconnection or a revocation. MomentTracks (up to 50 Spotify tracks per moment: id, title, artist,
-// length; History serves them) were never part of the purge, so they survived up to 29 days. Real MongoDB, the real
+// five days of a disconnection or a revocation. MomentTracks (up to 50 Spotify track IDs per moment since BE-571; a row
+// written before it also holds title, artist and length; History serves them) were never part of the purge, so they
+// survived up to 29 days. Real MongoDB, the real
 // controller, the real purge and the real revocation service. Only Spotify's token endpoint (axios) and Redis (a
 // key set) are faked. The Moment itself and its rows are Kokonada's own record and stay.
 
