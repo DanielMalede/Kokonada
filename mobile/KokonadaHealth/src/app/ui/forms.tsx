@@ -38,7 +38,7 @@ export function Field({ label, value, onChangeText, secure, error, hint, testID,
         secureTextEntry={secure} editable={editable} maxLength={maxLength} keyboardType={keyboard}
         autoCapitalize="none" autoCorrect={false} spellCheck={false}
         placeholderTextColor={rgba(c.text3)}
-        style={{ minHeight: layout.touchTargetMin, borderRadius: radius.note, borderWidth: stroke.hairline, borderColor: rgba(error ? c.selectedRing : c.glassBorder), paddingHorizontal: space.s16, color: rgba(c.text1), fontSize: typeScale.body, fontFamily: typeScale.families.ui, textAlign: rtl ? 'right' : 'left', writingDirection: secure || keyboard === 'email-address' || keyboard === 'number-pad' ? 'ltr' : rtl ? 'rtl' : 'ltr' }}
+        style={{ minHeight: layout.touchTargetMin, borderRadius: radius.note, borderWidth: stroke.hairline, borderColor: rgba(error ? c.selectedRing : c.glassBorder), paddingHorizontal: space.s16, color: rgba(c.text1), fontSize: typeScale.body, fontFamily: typeScale.families.ui, textAlign: 'left', writingDirection: secure || keyboard === 'email-address' || keyboard === 'number-pad' ? 'ltr' : rtl ? 'rtl' : 'ltr' }}
       />
       {error ? <Txt v="label" live testID="field-error">{error}</Txt> : hint ? <Txt v="caption" tone={2}>{hint}</Txt> : null}
     </View>
@@ -49,7 +49,7 @@ export function Field({ label, value, onChangeText, secure, error, hint, testID,
 export function CheckRow({ label, checked, onChange, disabled, testID, children }: {
   label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; testID?: string; children?: React.ReactNode;
 }) {
-  const { c, rtl } = useUi();
+  const { c } = useUi();
   return (
     <Pressable testID={testID ?? 'check'} accessibilityRole="checkbox" accessibilityLabel={label}
       accessibilityState={{ checked, disabled: !!disabled }} disabled={disabled} onPress={() => onChange(!checked)}
@@ -57,7 +57,7 @@ export function CheckRow({ label, checked, onChange, disabled, testID, children 
       <View style={{ width: 24, height: 24, borderRadius: radius.checkbox, borderWidth: stroke.ring, borderColor: rgba(checked ? c.selectedRing : c.glassBorder), backgroundColor: checked ? rgba(c.chipFill) : 'transparent', alignItems: 'center', justifyContent: 'center' }}>
         {checked ? <Text style={{ color: rgba(c.text1), fontSize: typeScale.label }}>✓</Text> : null}
       </View>
-      <View style={{ flex: 1, alignItems: rtl ? 'flex-end' : 'flex-start' }}>{children ?? <Txt v="label">{label}</Txt>}</View>
+      <View style={{ flex: 1, alignItems: 'flex-start' }}>{children ?? <Txt v="label">{label}</Txt>}</View>
     </Pressable>
   );
 }

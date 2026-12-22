@@ -129,7 +129,8 @@ export function PlayingScreen() {
       ) : null}
       {!ended ? (
         <>
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.s16 }}>
+          {/* The transport reads left to right in both languages (previous, play, next), like the media controls of the phone. */}
+          <View testID="transport-row" style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'center', gap: space.s16 }}>
             <GlassButton label="‹‹" accessibilityLabel={tr('play.prev')} onPress={() => { void a.previous(); }} />
             {playing
               ? <GlassButton label="II" accessibilityLabel={tr('play.pause')} onPress={() => { void a.pause(); }} />

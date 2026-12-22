@@ -9,6 +9,11 @@ import { PGProvider } from '../../design/pg/theme/PGProvider';
 import { GlassPanel } from '../../design/pg/glass/GlassPanel';
 import { PEBBLE } from '../../design/pg/tokens/pebble.generated';
 import { PrimaryScope } from '../../design/pg/components/Buttons';
+import { PGText } from '../../design/pg/components/PGText';
+import type { Step } from '../../design/pg/type/typeScale';
+
+/** The notice's line height (typography.rules.lineHeightsOpen: notice 1.3). */
+const NOTICE_LINE = 1.3;
 
 type Ui = { theme: ThemeName; lang: Lang };
 const UiContext = createContext<Ui>({ theme: 'night', lang: 'he' });
@@ -29,26 +34,26 @@ export function useUi() {
 }
 
 type TxtVariant = 'caption' | 'label' | 'body' | 'title' | 'voiceS' | 'voiceM' | 'voiceL' | 'notice';
-const SIZE: Record<TxtVariant, number> = {
-  caption: typeScale.caption, label: typeScale.label, body: typeScale.body, title: typeScale.title,
-  voiceS: typeScale.voiceS, voiceM: typeScale.voiceM, voiceL: typeScale.voiceL, notice: typeScale.notice,
+const STEP: Record<TxtVariant, Step> = {
+  caption: 'caption', label: 'label', body: 'body', title: 'title', voiceS: 'voice.s', voiceM: 'voice.m', voiceL: 'voice.l', notice: 'caption',
 };
+/** typography.extra.disclosureNotice: the notice line is 13sp on the caption face. */
+const NOTICE_STYLE: TextStyle = { fontSize: PEBBLE.typography.extra.disclosureNotice, lineHeight: PEBBLE.typography.extra.disclosureNotice * NOTICE_LINE };
+/** Text starts at the logical start of the root's direction (textAlign 'left' is drawn at the right edge of a right-to-left
+ *  layout), never a hard-coded 'right' for Hebrew, which Android swaps back to the left under a right-to-left layout. */
+const START: TextStyle = { textAlign: 'left' };
+const BOLD: TextStyle = { fontWeight: '700' };
 
+/** The v3 text: a thin adapter over track 1's PGText (its type steps, its theme text colours, its night text shadow and its
+ *  direction), aligned to the logical start. */
 export function Txt({ v = 'body', tone = 1, bold, style, children, testID, live }: {
   v?: TxtVariant; tone?: 1 | 2 | 3; bold?: boolean; style?: StyleProp<TextStyle>; children: React.ReactNode; testID?: string; live?: boolean;
 }) {
-  const { c, rtl } = useUi();
-  const color = rgba(tone === 1 ? c.text1 : tone === 2 ? c.text2 : c.text3);
-  const voice = v.startsWith('voice');
   return (
-    <Text
-      testID={testID}
-      accessibilityLiveRegion={live ? 'polite' : undefined}
-      maxFontSizeMultiplier={v === 'voiceM' || v === 'voiceL' ? 1.5 : undefined}
-      style={[{ color, fontSize: SIZE[v], fontFamily: voice ? typeScale.families.voice : typeScale.families.ui, writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }, bold ? { fontWeight: '700' } : null, style]}
-    >
+    <PGText step={STEP[v]} tone={tone} testID={testID} accessibilityLiveRegion={live ? 'polite' : undefined}
+      style={[START, v === 'notice' ? NOTICE_STYLE : null, bold ? BOLD : null, style]}>
       {children}
-    </Text>
+    </PGText>
   );
 }
 
@@ -115,7 +120,7 @@ export function Notice({ text, testID }: { text: string; testID?: string }) {
   const { c, rtl } = useUi();
   return (
     <View style={{ backgroundColor: rgba(c.noticeFill), borderColor: rgba(c.noticeBorder), borderWidth: stroke.hairline, borderRadius: radius.notice, paddingHorizontal: space.s12, paddingVertical: space.s8 }}>
-      <Text testID={testID ?? 'notice'} style={{ color: rgba(c.noticeText), fontSize: typeScale.notice, lineHeight: typeScale.notice * 1.3, writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }}>
+      <Text testID={testID ?? 'notice'} style={{ color: rgba(c.noticeText), ...NOTICE_STYLE, writingDirection: rtl ? 'rtl' : 'ltr', ...START }}>
         {text}
       </Text>
     </View>

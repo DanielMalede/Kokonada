@@ -163,13 +163,14 @@ function useSurfaceMood(screen: Screen) {
 export function PebbleRoot() {
   const tr = useT();
   const a = useActions();
-  const { screen, sheet, ready } = useApp(useShallow((s) => ({ screen: s.screen, sheet: s.sheet, ready: s.ready })));
+  const { screen, sheet, ready, lang } = useApp(useShallow((s) => ({ screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang })));
   useEffect(() => { if (!ready) void a.boot(); }, [a, ready]);
   useAndroidBack(a, screen, sheet !== null);
   const mood = useSurfaceMood(screen);
   const surface = surfaceScreenOf(screen);
 
   return (
+    <View testID="v3-root" style={{ flex: 1, direction: lang === 'he' ? 'rtl' : 'ltr' }}>
     <SurfaceScreenContext.Provider value={surface}>
     <ScreenSurface
       screen={surface}
@@ -197,5 +198,6 @@ export function PebbleRoot() {
       {TABBED.includes(screen) ? <TabBar /> : null}
     </ScreenSurface>
     </SurfaceScreenContext.Provider>
+    </View>
   );
 }
