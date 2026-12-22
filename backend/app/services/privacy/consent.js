@@ -17,7 +17,7 @@ const offerChannel = require('../offers/consentChannel');
 
 const { publishConsentWithdrawn } = offerChannel;
 const { captureException } = require('../../config/sentry');
-const { keyedPseudonym } = require('../../utils/encryption');
+const { userLogId: withdrawalLogId } = require('./logId');
 const { WEARABLE_PROVIDERS, eraseWearableProvider } = require('./wearableErasure');
 const { purgeLearnedPersonalization } = require('./learningErasure');
 const { purgeUserJobs } = require('../../queues/userJobPurge');
@@ -281,7 +281,7 @@ async function eraseOnWithdrawal(userId, purpose, { hadGrantOnFile, grantId, rec
   // anywhere that the promised erasure happened. ONE line, COUNTS ONLY — never a value, never a
   // bucket coordinate (ADR-0005: biometrics are never logged), on the same footing as
   // utils/biometricAudit's values-free access record. The user is named by a keyed pseudonym (owner ruling
-  // 2026-12-22), never the id: see withdrawalLogId.
+  // 2026-12-22), never the id: see ./logId.
   console.info(
     `[consent-withdrawal] user=${withdrawalLogId(userId)} purpose=${purpose} `
     + `providerErasureFailures=${providerErasureFailures} learningJobs=${learningJobs} learning=${learning} `
@@ -293,21 +293,6 @@ async function eraseOnWithdrawal(userId, purpose, { hadGrantOnFile, grantId, rec
 
   await recordErasureState(record, erasureFailures);
   return erasureFailures;
-}
-
-// Owner ruling 2026-12-22: the withdrawal line names the user by a keyed pseudonym, never the raw id. `u-` plus
-// the first 22 base64url characters (132 bits) of an HMAC-SHA256 under a subkey HKDF derives from ENCRYPTION_KEY
-// for this one purpose (utils/encryption.keyedPseudonym; no new env var, the key itself is never printed). The
-// same user always reads the same, so an operator can follow one account's withdrawals; only the server, holding
-// the key, can link it back. base64url never holds a 24-hex run. Without a usable key the line still prints,
-// naming nobody (`u-unavailable`): the accountability record must not be lost to a key fault.
-const WITHDRAWAL_LOG_ID_INFO = 'kokonada:log-id:consent-withdrawal:v1';
-function withdrawalLogId(userId) {
-  try {
-    return `u-${keyedPseudonym(WITHDRAWAL_LOG_ID_INFO, String(userId)).slice(0, 22)}`;
-  } catch {
-    return 'u-unavailable';
-  }
 }
 
 // D-08: the withdrawal row carries the erasure it triggered ('done', or 'pending' with the failed step tokens), so

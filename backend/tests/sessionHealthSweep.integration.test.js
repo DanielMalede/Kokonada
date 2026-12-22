@@ -33,6 +33,7 @@ const ServeEvent = require('../app/models/ServeEvent');
 const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
 const { __fake: redis } = require('../app/config/redis');
 const { sweepOwedHealthErasures } = require('../app/services/privacy/sessionHealthSweep');
+const { userLogId } = require('../app/services/privacy/logId');
 const { latestIsWithdrawn } = require('../app/services/privacy/sessionHealthPolicy');
 const { process: runJob } = require('../app/workers/sessionTrim.worker');
 
@@ -240,8 +241,10 @@ describe('the owed record (F1): a withdrawal whose erasure did not finish', () =
     expect(await pendingOf(good)).toBeNull();
     // N6 (round 1): one closed line per failed account names the steps and their types, never a message.
     expect(errors.mock.calls.map((c) => c.map(String).join(' '))).toEqual([
-      `[sessionHealth] sweep failed user=${bad._id} steps=serveBioKeys:MongoServerError,serveBands:MongoServerError`,
+      `[sessionHealth] sweep failed user=${userLogId(bad._id)} steps=serveBioKeys:MongoServerError,serveBands:MongoServerError`,
     ]);
+    // Owner ruling 2026-12-22 (BE-598): the keyed pseudonym, never the user id.
+    expect(errors.mock.calls.flat().map(String).join(' ')).not.toMatch(/[0-9a-fA-F]{24}/);
   });
 });
 
