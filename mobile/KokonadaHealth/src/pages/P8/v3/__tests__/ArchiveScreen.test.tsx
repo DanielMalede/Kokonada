@@ -1,14 +1,28 @@
 // P8 archive: empty, error and list states; the moment sheet; deleting a moment through the erasure dialog
-// (equal buttons, "אי אפשר לשחזר", forget ticked by default; prototype A.mdelgo).
+// (equal buttons, "אי אפשר לשחזר", forget ticked by default; prototype A.mdelgo). The moment sheet and its dialogs are
+// drawn in the root's layer above the tab bar (PebbleRoot), so the screen is mounted here with that layer, as the root
+// draws it.
 import React from 'react';
 import { act, press, texts, byTestId, button } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
-import { ArchiveScreen } from '../ArchiveScreen';
+import { useApp } from '../../../../app/AppContext';
+import { ArchiveScreen, MomentSheet, PendingDialog } from '../ArchiveScreen';
+
+function ArchiveWithLayer() {
+  const sheet = useApp((s) => s.sheet);
+  return (
+    <>
+      <ArchiveScreen />
+      {sheet?.kind === 'moment' ? <MomentSheet momentId={sheet.momentId} /> : null}
+      {sheet?.kind === 'pmoment' ? <PendingDialog clientId={sheet.clientId} /> : null}
+    </>
+  );
+}
 
 describe('P8 archive', () => {
   it('empty: the waiting line and one primary that opens the board', async () => {
     const h = await harness();
-    const r = await h.mount(<ArchiveScreen />);
+    const r = await h.mount(<ArchiveWithLayer />);
     await flush();
     expect(texts(r.root)).toContain('הרגעים שלך יחכו כאן.');
     expect(byTestId(r.root, 'primary')).toHaveLength(1);
@@ -19,7 +33,7 @@ describe('P8 archive', () => {
   it('error: says the moments are safe and offers a retry', async () => {
     const h = await harness();
     h.srv.online = false;
-    const r = await h.mount(<ArchiveScreen />);
+    const r = await h.mount(<ArchiveWithLayer />);
     await flush();
     expect(texts(r.root)).toContain('הארכיון לא נטען.');
     h.srv.online = true;
@@ -33,7 +47,7 @@ describe('P8 archive', () => {
     await h.toPlaying();
     await h.s().endSet('user_stopped');
     await h.s().answerFit('yes');
-    const r = await h.mount(<ArchiveScreen />);
+    const r = await h.mount(<ArchiveWithLayer />);
     await flush();
     const row = byTestId(r.root, 'moment-row');
     expect(row).toHaveLength(1);
@@ -48,7 +62,7 @@ describe('P8 archive', () => {
     const h = await harness();
     h.s().tapPlate({ x: 0.2, y: 0.2 });
     await h.s().saveMoment();
-    const r = await h.mount(<ArchiveScreen />);
+    const r = await h.mount(<ArchiveWithLayer />);
     await flush();
     await act(() => byTestId(r.root, 'moment-row')[0].props.onPress());
     await flush();
@@ -67,7 +81,7 @@ describe('P8 archive', () => {
     const h = await harness();
     h.s().tapPlate({ x: 0.2, y: 0.2 });
     await h.s().saveMoment();
-    const r = await h.mount(<ArchiveScreen />);
+    const r = await h.mount(<ArchiveWithLayer />);
     await flush();
     await act(() => byTestId(r.root, 'moment-row')[0].props.onPress());
     await flush();
