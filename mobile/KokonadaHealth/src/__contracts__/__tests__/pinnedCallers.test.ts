@@ -29,8 +29,13 @@ const TASKS = path.resolve(APP_ROOT, '../../TASKS.md');
 // uncalled ignition exports, startAppLocalFirst under MB-290 and completeSignIn under MB-291, and removed getSessionUid,
 // which prodBootstrap now calls; 284: #338 listed C-P3-4's parsePlaylistReady under MB-322; 293: #342 listed the B3
 // lane's 9 uncalled pins under UI-520: ConsentChoicePair, ConsentDocument, PreviewMarker, ScrollCue, moreBelow, Dialog,
-// MarkChip, MomentMark and Skeleton).
-const DEAD_LIST_CEILING = 293;
+// MarkChip, MomentMark and Skeleton; 298: #381 (track 5) removed summarizeSleep's entry with the function and listed six
+// uncalled exports, `isSupported` in appLock, background, outbox and secure under MB-382 and Outbox.setSignedIn and
+// forgetAccount under MB-383, so 293 - 1 + 6 = 298 (the 299 written here before was one too many, RA-20);
+// 299: round 3 of #381 listed Outbox.takeUnreadable under MB-428 until the app calls it, RA-17;
+// 318: round 4 of #381 (RA-10) listed the 19 native exports the track adds that have no production caller until track 2 wires
+// them, under MB-382: appLock's four, background's seven, outbox's four, secure's two and strap's two, so 299 + 19 = 318).
+const DEAD_LIST_CEILING = 318;
 // A floor under the pin count, near the 212 measured on 2026-11-18 (after the class and require() pins
 // were counted): a scan that silently loses most of its pins fails here, not just a scan over nothing.
 const PINNED_FLOOR = 200;

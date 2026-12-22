@@ -1,5 +1,6 @@
 import { initialize, readRecords } from 'react-native-health-connect';
 import { isPlausibleHr } from './hrMeasurement';
+import { isGarminOrigin } from './mapToBackend';
 import type { LiveHrCallbacks, LiveHrSender } from './bleHeartRate';
 import { healthReadAllowed, subscribeHealthReadGate } from './healthReadGate';
 import { getCurrentUserId } from '../auth/currentUser';
@@ -26,7 +27,7 @@ export interface FallbackOptions {
 
 /**
  * Read the single most-recent HeartRate sample Health Connect holds within the last couple of fallback
- * windows: its BPM and its time (epoch ms, Health Connect's wall clock), or null if none. With the gate
+ * windows, of any origin but Garmin Connect (DEC-211, R-09): its BPM and its time (epoch ms, Health Connect's wall clock), or null if none. With the gate
  * closed it reads nothing and returns null.
  */
 export async function readLatestHealthConnectSample(
@@ -45,6 +46,7 @@ export async function readLatestHealthConnectSample(
 
   let latest: { at: number; bpm: number } | null = null;
   for (const rec of (records as any[]) ?? []) {
+    if (isGarminOrigin(rec)) continue; // R-09: Garmin Connect is display-only, never pushed live
     for (const s of rec.samples ?? []) {
       const at = new Date(s.time).getTime();
       const bpm = s.beatsPerMinute;

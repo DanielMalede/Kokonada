@@ -10,6 +10,7 @@
 type Listener = (err: unknown, characteristic: { value: string } | null) => void;
 
 class FakeDevice {
+  id = 'AA:BB:CC:DD:EE:FF'; // the associated strap (R-08: the feed connects to nothing else)
   connectGate!: (d: FakeDevice) => void;
   discoverGate!: (d: FakeDevice) => void;
   monitored: Listener | null = null;
@@ -34,6 +35,8 @@ jest.mock('react-native-ble-plx', () => ({
 import { startBleHeartRate } from '../bleHeartRate';
 
 const settle = () => new Promise((r) => setImmediate(r));
+// R-08: the feed connects only to the CompanionDeviceManager association.
+const ASSOCIATED = { associated: async () => ['AA:BB:CC:DD:EE:FF'] };
 // 0x2A37 payload: flags 0 (8-bit HR), 72 bpm → base64 of [0x00, 0x48].
 const HR_72 = Buffer.from([0x00, 72]).toString('base64');
 
@@ -52,7 +55,8 @@ beforeEach(() => {
 });
 
 async function monitored(onHr: (hr: number) => void = () => {}) {
-  const ctrl = startBleHeartRate(sender, { onHr });
+  const ctrl = startBleHeartRate(sender, { onHr }, ASSOCIATED);
+  await settle();
   const dev = new FakeDevice();
   mockManager.scanCb!(null, dev);
   dev.connectGate(dev);
@@ -65,7 +69,8 @@ async function monitored(onHr: (hr: number) => void = () => {}) {
 describe('startBleHeartRate — a stop() during connect/discover never leaves a live link', () => {
   it('control: an uninterrupted connect is monitored and a reading reaches onHr and the push', async () => {
     const onHr = jest.fn();
-    const ctrl = startBleHeartRate(sender, { onHr });
+    const ctrl = startBleHeartRate(sender, { onHr }, ASSOCIATED);
+    await settle();
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     dev.connectGate(dev);
@@ -82,7 +87,8 @@ describe('startBleHeartRate — a stop() during connect/discover never leaves a 
 
   it('stop() while connect() is pending: the device is cancelled when it resolves and never monitored', async () => {
     const onHr = jest.fn();
-    const ctrl = startBleHeartRate(sender, { onHr });
+    const ctrl = startBleHeartRate(sender, { onHr }, ASSOCIATED);
+    await settle();
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     expect(dev.connect).toHaveBeenCalledTimes(1);
@@ -99,7 +105,8 @@ describe('startBleHeartRate — a stop() during connect/discover never leaves a 
   });
 
   it('stop() while services are being discovered: the device is cancelled and never monitored', async () => {
-    const ctrl = startBleHeartRate(sender, {});
+    const ctrl = startBleHeartRate(sender, {}, ASSOCIATED);
+    await settle();
     const dev = new FakeDevice();
     mockManager.scanCb!(null, dev);
     dev.connectGate(dev);

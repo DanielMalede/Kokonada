@@ -63,15 +63,18 @@ const nameOf = (el: El | null) => el?.attrs['android:name'];
 const SOURCE_PERMISSIONS = [
   'android.permission.INTERNET',
   'android.permission.health.READ_HEART_RATE',
-  'android.permission.health.READ_HEART_RATE_VARIABILITY',
-  'android.permission.health.READ_SLEEP',
   'android.permission.health.READ_RESTING_HEART_RATE',
-  'android.permission.health.READ_HEALTH_DATA_HISTORY',
   'android.permission.BLUETOOTH_SCAN usesPermissionFlags=neverForLocation',
   'android.permission.BLUETOOTH_CONNECT',
   'android.permission.BLUETOOTH maxSdkVersion=30',
   'android.permission.BLUETOOTH_ADMIN maxSdkVersion=30',
   'android.permission.ACCESS_FINE_LOCATION maxSdkVersion=30',
+  // ADR-0022 (N-06): the set's connectedDevice foreground service, its ongoing notification, and the
+  // Kokonada lock. DEC-212 removed sleep, HRV and the >30-day history permission above.
+  'android.permission.POST_NOTIFICATIONS',
+  'android.permission.FOREGROUND_SERVICE',
+  'android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE',
+  'android.permission.USE_BIOMETRIC',
 ];
 const permissionsOf = (root: El) => named(root, 'uses-permission').map((p) =>
   [nameOf(p), ...Object.entries(p.attrs).filter(([k]) => k !== 'android:name').map(([k, v]) => `${k.replace('android:', '')}=${v}`)].join(' '));
@@ -164,12 +167,13 @@ describe.each([
   // The capped legacy BLE permissions imply required classic Bluetooth and location hardware, which
   // Play filters devices on; the app requires neither (it works mood-only, with no wearable). The
   // artifact check is `aapt2 dump badging`: both show as uses-feature-not-required.
-  it('declares Bluetooth LE, classic Bluetooth and location hardware as not required', () => {
+  it('declares Bluetooth LE, classic Bluetooth, location hardware and the companion picker (N-05) as not required', () => {
     const features = named(root, 'uses-feature').map((f) => `${nameOf(f)} required=${f.attrs['android:required']}`);
     expect(features).toEqual([
       'android.hardware.bluetooth_le required=false',
       'android.hardware.bluetooth required=false',
       'android.hardware.location required=false',
+      'android.software.companion_device_setup required=false',
     ]);
   });
 });

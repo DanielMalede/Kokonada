@@ -12,10 +12,7 @@
 
     <!-- No health data. -->
     <uses-permission android:name="android.permission.health.READ_HEART_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_SLEEP" tools:node="remove" />
     <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" tools:node="remove" />
-    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" tools:node="remove" />
 
     <!-- No Bluetooth heart rate. -->
     <uses-permission android:name="android.permission.BLUETOOTH_SCAN" tools:node="remove" />
@@ -27,6 +24,14 @@
     <!-- rxandroidble (under react-native-ble-plx) declares location for API 23+ as a separate element. -->
     <uses-permission-sdk-23 android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove" />
     <uses-permission-sdk-23 android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove" />
+    <!-- No set, so no foreground service, no ongoing notification and no background outbox (ADR-0022). WorkManager
+         brings the last three; the lab never schedules work. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" tools:node="remove" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" tools:node="remove" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" tools:node="remove" />
 
     <application>
       <!-- The real app's entry and its kokonada:// OAuth return: the lab must never catch either. -->
@@ -39,6 +44,9 @@
       <!-- The Health Connect privacy-policy screen and its Android 14 alias belong to the real app. -->
       <activity android:name=".PermissionsRationaleActivity" tools:node="remove" />
       <activity-alias android:name="ViewPermissionUsageActivity" tools:node="remove" />
+      <!-- The set's service and its notification receiver belong to the real app (N-01). -->
+      <service android:name=".background.SetService" tools:node="remove" />
+      <receiver android:name=".background.OfferActionReceiver" tools:node="remove" />
 
       <!-- The only way in: an explicit intent with launch arguments (adb or the capture harness).
            No VIEW / BROWSABLE filter, so no link can open it. -->

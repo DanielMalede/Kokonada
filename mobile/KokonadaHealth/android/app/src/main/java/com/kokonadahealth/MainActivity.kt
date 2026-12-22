@@ -9,6 +9,7 @@ import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate
 import com.facebook.react.defaults.DefaultNewArchitectureEntryPoint.fabricEnabled
 import com.facebook.react.defaults.DefaultReactActivityDelegate
+import com.kokonadahealth.security.SecureModule
 import com.swmansion.rnscreens.fragment.restoration.RNScreensFragmentFactory
 import com.zoontek.rnbootsplash.RNBootSplash
 import dev.matinzd.healthconnect.permissions.HealthConnectPermissionDelegate
@@ -27,6 +28,8 @@ class MainActivity : ReactActivity() {
     super.onCreate(savedInstanceState)
     // Required so Health Connect permission-contract results route back to RN.
     HealthConnectPermissionDelegate.setPermissionDelegate(this)
+    // N-03: a recreated window gets the secure flags JS set (FLAG_SECURE, the recents screenshot).
+    SecureModule.apply(this)
   }
 
   /**

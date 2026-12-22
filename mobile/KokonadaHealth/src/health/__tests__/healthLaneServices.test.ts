@@ -13,8 +13,14 @@ export {};
 
 const mockPlatform = { OS: 'android', Version: 31 as number | string };
 const mockBleGrants = new Map<string, boolean>();
+// R-08: the Bluetooth feed connects only to the strap associated through the CompanionDeviceManager
+// picker, which the Strap facade reads from the KokonadaStrap module.
+const MOCK_STRAP_ADDRESS = 'AA:BB:CC:DD:EE:01';
 jest.mock('react-native', () => ({
   get Platform() { return mockPlatform; },
+  NativeModules: {
+    KokonadaStrap: { associations: async () => [{ associationId: 1, address: MOCK_STRAP_ADDRESS, name: 'HRM' }] },
+  },
   PermissionsAndroid: {
     PERMISSIONS: { BLUETOOTH_SCAN: 'scan', BLUETOOTH_CONNECT: 'connect', ACCESS_FINE_LOCATION: 'loc' },
     RESULTS: { GRANTED: 'granted', DENIED: 'denied' },
@@ -612,16 +618,19 @@ describe('compliance B6 — withdraw, Disconnect and logout end the feed for goo
     running = w.svc.healthLane;
     w.svc.healthLane.setPushDemand(true); // Live on: the feed sends
     await w.svc.healthLane.evaluate({ allowStart: true });
+    await settle(); // the association is read before the scan starts (R-08)
     const manager = mockBleManagers[0] as unknown as { startDeviceScan: jest.Mock; destroy: jest.Mock };
     const onScan = manager.startDeviceScan.mock.calls[0][2];
 
     let onReading: (err: unknown, ch: { value: string } | null) => Promise<void> = async () => {};
     interface FakeStrap {
+      id: string;
       connect: jest.Mock; discoverAllServicesAndCharacteristics: jest.Mock;
       monitorCharacteristicForService: jest.Mock; cancelConnection: jest.Mock;
     }
     const makeStrap = (): FakeStrap => {
       const strap: FakeStrap = {
+        id: MOCK_STRAP_ADDRESS,
         connect: jest.fn(async () => strap),
         discoverAllServicesAndCharacteristics: jest.fn(async () => strap),
         monitorCharacteristicForService: jest.fn((_s: string, _c: string, listener: typeof onReading) => {
