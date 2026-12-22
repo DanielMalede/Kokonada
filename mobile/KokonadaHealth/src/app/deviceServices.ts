@@ -120,12 +120,14 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
         return 'done';
       },
       async open(uri) {
-        const m = uri === undefined ? null : SPOTIFY_ITEM.exec(uri);
-        if (uri !== undefined && !m) return; // not a Spotify item: nothing is opened (SEC-378-4)
+        // RA-8 / MB-437: with no item, Spotify's Play listing (never the bare scheme HX-4 M1 retired).
+        if (uri === undefined) { try { await deps.links.open(STORE_PAGE); } catch { /* nothing can open it */ } return; }
+        const m = SPOTIFY_ITEM.exec(uri);
+        if (!m) return; // not a Spotify item: nothing is opened (SEC-378-4)
         try {
-          await deps.links.open(m ? m[0] : 'spotify:');
+          await deps.links.open(m[0]);
         } catch {
-          try { await deps.links.open(m ? `https://open.spotify.com/${m[1]}/${m[2]}` : STORE_PAGE); } catch { /* nothing can open it */ }
+          try { await deps.links.open(`https://open.spotify.com/${m[1]}/${m[2]}`); } catch { /* nothing can open it */ }
         }
       },
     },

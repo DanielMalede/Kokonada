@@ -163,11 +163,11 @@ describe('device services — Spotify', () => {
     expect((await e.d.spotify.status()).recentlyDisconnected).toBe(false);
   });
 
-  it('open: the item in the app, or Spotify itself, or the store page when nothing opens', async () => {
+  it('open: the item in the app, its web page when the app cannot open it; with no item, Spotify\'s Play listing (RA-8, never the bare scheme)', async () => {
     const e = env();
     await e.d.spotify.open('spotify:track:abc');
     await e.d.spotify.open();
-    expect(e.opened).toEqual(['spotify:track:abc', 'spotify:']);
+    expect(e.opened).toEqual(['spotify:track:abc', 'https://play.google.com/store/apps/details?id=com.spotify.music']);
     const e2 = env();
     e2.state.openFails.add('spotify:track:abc');
     await e2.d.spotify.open('spotify:track:abc');
