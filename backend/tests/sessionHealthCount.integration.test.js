@@ -134,6 +134,8 @@ async function seed() {
   await consentAt(A, 'withdrawn', ago(10 * DAY));
   await heart(A, ago(12 * DAY)); // heart-sessions
   await heart(A, ago(1 * DAY)); // made after the withdrawal (a race survivor): heart-sessions
+  // BE-567: the Live mark an erasure made before the owner's ruling of 2026-12-22 left: live-marks
+  await session(A, ago(13 * DAY), { moodKey: 'bio:', targetBpm: null, targetEnergy: null, targetValence: null });
   await session(A, ago(11 * DAY), { biometricSnapshot: { heartRate: 88, activity: 'running' } }); // heart-rates
   // older than the trim (sessionTrim nulled the heart rate and the note): its activity may be the watch's
   await session(A, ago(40 * DAY), { contextPrompt: null, biometricSnapshot: { heartRate: null, activity: 'running' } }); // trimmed-activities AND targets
@@ -187,12 +189,12 @@ const EXPECTED = [
   'S1 account-2 status=re-granted owed-record=yes',
   'S1 account-3 status=no-grant-before-withdrawal owed-record=no',
   'S1 account-4 status=no-withdrawal owed-record=no',
-  'S2 account-1 playlistsessions heart-sessions=2 heart-rates=1 trimmed-activities=1 targets=2',
+  'S2 account-1 playlistsessions heart-sessions=2 live-marks=1 heart-rates=1 trimmed-activities=1 targets=2',
   'S2 account-1 serveevents bio-keys=1 bands=1',
-  'S2 account-2 playlistsessions heart-sessions=2 heart-rates=0 trimmed-activities=0 targets=0',
+  'S2 account-2 playlistsessions heart-sessions=2 live-marks=0 heart-rates=0 trimmed-activities=0 targets=0',
   'S2 account-2 serveevents bio-keys=1 bands=0',
   'S2 account-3 playlistsessions=n/a serveevents=n/a',
-  'S2 account-4 playlistsessions heart-sessions=1 heart-rates=0 trimmed-activities=0 targets=0',
+  'S2 account-4 playlistsessions heart-sessions=1 live-marks=0 heart-rates=0 trimmed-activities=0 targets=0',
   'S2 account-4 serveevents bio-keys=1 bands=0',
   'S3 account-1 redis keys=0 band-named=0',
   'S3 account-2 redis keys=4 band-named=2',
@@ -206,7 +208,7 @@ const CLOSED_LINES = [
   /^S0 withdrawn-accounts=\d+ listed-without-withdrawal=\d+$/,
   /^S0 account-\d+ operator=(?:yes|no)$/,
   /^S1 account-\d+ status=(?:withdrawn|re-granted|no-grant-before-withdrawal|no-withdrawal) owed-record=(?:yes|no)$/,
-  /^S2 account-\d+ playlistsessions heart-sessions=\d+ heart-rates=\d+ trimmed-activities=\d+ targets=\d+$/,
+  /^S2 account-\d+ playlistsessions heart-sessions=\d+ live-marks=\d+ heart-rates=\d+ trimmed-activities=\d+ targets=\d+$/,
   /^S2 account-\d+ serveevents bio-keys=\d+ bands=\d+$/,
   /^S2 account-\d+ playlistsessions=n\/a serveevents=n\/a$/,
   /^S3 account-\d+ (?:redis keys=\d+ band-named=\d+|redis=n\/a|redis=unavailable)$/,
@@ -304,7 +306,7 @@ describe('S0–S3 counts on a seeded history (real Mongo)', () => {
 
     const { lines } = await count([String(E)]);
 
-    expect(lines).toContain('S2 account-1 playlistsessions heart-sessions=1 heart-rates=0 trimmed-activities=0 targets=0');
+    expect(lines).toContain('S2 account-1 playlistsessions heart-sessions=1 live-marks=0 heart-rates=0 trimmed-activities=0 targets=0');
     expect(lines[lines.length - 1]).toBe('RESULT all-zero');
   });
 
@@ -316,7 +318,7 @@ describe('S0–S3 counts on a seeded history (real Mongo)', () => {
     const { lines } = await count([String(A)]);
 
     expect(lines).toContain('S1 account-1 status=withdrawn owed-record=yes');
-    expect(lines).toContain('S2 account-1 playlistsessions heart-sessions=0 heart-rates=0 trimmed-activities=0 targets=0');
+    expect(lines).toContain('S2 account-1 playlistsessions heart-sessions=0 live-marks=0 heart-rates=0 trimmed-activities=0 targets=0');
     expect(lines[lines.length - 1]).toBe('RESULT non-zero');
   });
 });
@@ -327,9 +329,9 @@ describe('it is the sweep\'s dry run: the same rule, the same rows', () => {
     const { lines } = await count();
     const totals = (n) => {
       const nums = (re) => lines.find((l) => re.test(l)).match(/=\d+/g).map((s) => Number(s.slice(1)));
-      const [hs, hr, ta, tg] = nums(new RegExp(`^S2 account-${n} playlistsessions `));
+      const [hs, lm, hr, ta, tg] = nums(new RegExp(`^S2 account-${n} playlistsessions `));
       const [bk, bd] = nums(new RegExp(`^S2 account-${n} serveevents `));
-      return { sessions: hs + hr + ta, sessionTargets: tg, serveEvents: bk + bd };
+      return { sessions: hs + lm + hr + ta, sessionTargets: tg, serveEvents: bk + bd };
     };
     const expected = { 1: totals(1), 2: totals(2) };
 
@@ -348,7 +350,7 @@ describe('it is the sweep\'s dry run: the same rule, the same rows', () => {
     const { lines } = await count();
     expect(lines).toContain('S1 account-2 status=re-granted owed-record=no');
     for (const n of [1, 2]) {
-      expect(lines).toContain(`S2 account-${n} playlistsessions heart-sessions=0 heart-rates=0 trimmed-activities=0 targets=0`);
+      expect(lines).toContain(`S2 account-${n} playlistsessions heart-sessions=0 live-marks=0 heart-rates=0 trimmed-activities=0 targets=0`);
       expect(lines).toContain(`S2 account-${n} serveevents bio-keys=0 bands=0`);
     }
     expect(lines).toContain('S3 account-2 redis keys=0 band-named=0'); // the owed record's strict purge

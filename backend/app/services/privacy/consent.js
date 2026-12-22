@@ -12,6 +12,7 @@ const VitalSample = require('../../models/VitalSample');
 const HealthSample = require('../../models/HealthSample');
 const momentPort = require('../offers/momentPort');
 const setPort = require('../offers/setPort');
+const { eraseAffect, eraseHrPools } = require('./hrCacheErasure');
 const offerChannel = require('../offers/consentChannel');
 
 const { publishConsentWithdrawn } = offerChannel;
@@ -256,11 +257,14 @@ async function eraseOnWithdrawal(userId, purpose, { hadGrantOnFile, grantId, rec
     }
     // BE-567 (owner ruling 2026-12-22): every other heart-rate-derived trace goes too, each step under its own
     // token: the HR offer shifts of the playing set (pending and folded), the offer state of every set (counters,
-    // answers, body-match words, samples), and the durable offer counters of every moment.
+    // answers, body-match words, samples), the durable offer counters of every moment, the affect posterior and
+    // the band-named candidate pools (round 2; the Live mark is the session-health step's, sessionHealthPolicy).
     for (const [token, run] of [
       ['set-hr-shifts', () => setPort.eraseHrShifts({ userId })],
       ['offer-state', () => offerChannel.scrubOfferState(userId)],
       ['moment-offers', () => momentPort.eraseOffers({ userId, before: null })],
+      ['bio-affect', () => eraseAffect(userId)],
+      ['hr-pools', () => eraseHrPools(userId)],
     ]) {
       try {
         await run();
