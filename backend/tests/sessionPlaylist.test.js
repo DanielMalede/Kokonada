@@ -41,7 +41,9 @@ describe('writeSessionPlaylist (D-1 Option A transport)', () => {
     expect(user.spotifySessionPlaylistId).toBe('pl-123');
     expect(user.save).toHaveBeenCalled();
     expect(axios.put).toHaveBeenCalledWith(
-      expect.stringContaining('/playlists/pl-123/tracks'),
+      // BE-592: PUT /playlists/{id}/tracks was removed in Spotify's February 2026 update (403);
+      // Update Playlist Items is PUT /playlists/{id}/items.
+      'https://api.spotify.com/v1/playlists/pl-123/items',
       { uris: URIS },
       expect.anything(),
     );
@@ -81,6 +83,28 @@ describe('writeSessionPlaylist (D-1 Option A transport)', () => {
     const many = Array.from({ length: 150 }, (_, i) => `spotify:track:${i}`);
     await writeSessionPlaylist(user, many);
     expect(axios.put.mock.calls[0][1].uris).toHaveLength(100);
+  });
+
+  it('BE-592: writes through Update Playlist Items, never the removed /tracks path', async () => {
+    const user = makeUser({ spotifySessionPlaylistId: 'pl-x' });
+    // Stateful fake of the current API: /tracks answers 403, /items stores the body.
+    const stored = {};
+    axios.put.mockImplementation(async (url, body) => {
+      if (url.endsWith('/tracks')) throw Object.assign(new Error('forbidden'), { response: { status: 403 } });
+      stored[url] = body.uris;
+      return { data: { snapshot_id: 's' } };
+    });
+    await writeSessionPlaylist(user, URIS);
+    expect(stored['https://api.spotify.com/v1/playlists/pl-x/items']).toEqual(URIS);
+  });
+
+  it('BE-592: asks the token wrapper to classify a 403 against the playlist-modify-private grant', async () => {
+    const spotify = require('../app/services/spotify');
+    await writeSessionPlaylist(makeUser({ spotifySessionPlaylistId: 'pl-x' }), URIS);
+    for (const call of spotify.withFreshToken.mock.calls) {
+      expect(call[2]).toEqual({ requiredScope: 'playlist-modify-private' });
+    }
+    expect(spotify.withFreshToken).toHaveBeenCalled();
   });
 
   it('rejects an empty uri list outright', async () => {

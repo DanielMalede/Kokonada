@@ -13,7 +13,10 @@ const spotify = require('./spotify');
 const BASE_API = 'https://api.spotify.com/v1';
 const PLAYLIST_NAME = 'Kokonada Session';
 const PLAYLIST_DESCRIPTION = 'Your current Kokonada soundscape — managed automatically, updates with every generation.';
-const MAX_URIS = 100; // Spotify PUT /tracks replace limit (we send 50)
+const MAX_URIS = 100; // Spotify PUT /items replace limit (we send 50)
+// BE-592: the grant this writer needs. A 403 while it is granted is the endpoint refusing the app,
+// not a missing permission (withFreshToken types it endpoint_rejected).
+const WRITE_SCOPE = { requiredScope: 'playlist-modify-private' };
 
 // Tag whichever step failed so a fail-open in the caller is diagnosable (which Spotify
 // call 403'd — profile-read vs create vs replace all surface as the same typed error).
@@ -35,19 +38,21 @@ async function createSessionPlaylist(user) {
       )
       .catch((e) => tagOp('POST /me/playlists', e));
     return playlist.id;
-  });
+  }, WRITE_SCOPE);
 }
 
 async function replaceTracks(user, playlistId, uris) {
   return spotify.withFreshToken(user, async (token) => {
+    // BE-592: Update Playlist Items is PUT /playlists/{id}/items since Spotify's February 2026
+    // update; PUT /playlists/{id}/tracks was removed and answers 403.
     await axios
       .put(
-        `${BASE_API}/playlists/${encodeURIComponent(playlistId)}/tracks`,
+        `${BASE_API}/playlists/${encodeURIComponent(playlistId)}/items`,
         { uris: uris.slice(0, MAX_URIS) },
         { headers: { Authorization: `Bearer ${token}` } },
       )
-      .catch((e) => tagOp('PUT /playlists/{id}/tracks', e));
-  });
+      .catch((e) => tagOp('PUT /playlists/{id}/items', e));
+  }, WRITE_SCOPE);
 }
 
 /**
