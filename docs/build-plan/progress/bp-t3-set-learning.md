@@ -83,8 +83,9 @@ random ObjectId; it now leaves the server's ids out). The full suite was not re-
 - New indexes and TTLs: `moments` {userId, createdAt:-1}, {userId, clientId} unique partial; `momentrows`
   {userId, momentId}, TTL on `expiresAt` partial `src:'hr'`; `momenttracks` unique {momentId}, TTL `expiresAt`;
   `learningrows` {userId, facetKey}, {userId, momentId}, TTL `expiresAt`; `nextplans` unique {userId}.
-- New retention constants P-14..P-16 in `services/set/params.js`: LEARN_RETENTION_DAYS_ADULT 365,
-  LEARN_RETENTION_DAYS_MINOR 90, HR_ROW_RETENTION_DAYS 30 (not in `config/retention.js`, which is track 4's).
+- New retention constants P-14, P-16 in `services/set/params.js`: LEARN_RETENTION_DAYS 90 for everyone (owner ruling
+  2026-12-22, BE-568: the 16–17 window P-15 is dropped), HR_ROW_RETENTION_DAYS 30 (not in `config/retention.js`,
+  which is track 4's).
 - OPEN-22: notes already stored in `PlaylistSession.contextPrompt` stay until an approved purge plan.
 
 ## Deviations from the contract

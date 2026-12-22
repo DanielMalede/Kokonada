@@ -112,7 +112,7 @@ describe('learning ledger (ADR-0019)', () => {
     expect(rows.find((r) => r.kind === 'plan').weight).toBe(P.LEARN_WEIGHTS.plan);
     for (const r of rows) {
       expect(r.createdAt.getTime()).toBe(T0.getTime());
-      expect(r.expiresAt.getTime()).toBe(T0.getTime() + P.LEARN_RETENTION_DAYS_ADULT * 86400000);
+      expect(r.expiresAt.getTime()).toBe(T0.getTime() + P.LEARN_RETENTION_DAYS * 86400000);
     }
   });
 
@@ -239,12 +239,29 @@ describe('learning ledger (ADR-0019)', () => {
     expect(f['ctx.walking.energy']).toEqual({ value: -1, weight: 1, fromMoments: 1, fromAnswers: 0 });
   });
 
-  test('ages 16–17: rows expire LEARN_RETENTION_DAYS_MINOR after the moment', async () => {
+  test('every row expires LEARN_RETENTION_DAYS (90) after its moment, for an adult, from a set end and from an answer (owner ruling 2026-12-22)', async () => {
+    expect(P.LEARN_RETENTION_DAYS).toBe(90);
     const userId = oid();
     const m = await makeMoment(userId);
+    await ledger.writeSetEnd({ moment: m, rows: steer(1) });
+    await ledger.writeAnswer({ moment: m, answers: { fit: 'yes', reasons: [], mode: 'asked' } });
+    const rows = await LearningRow.find({ userId }).lean();
+    expect(rows.length).toBeGreaterThan(0);
+    expect(new Set(rows.map((r) => r.kind)).size).toBeGreaterThan(1);
+    for (const r of rows) {
+      expect(r.expiresAt.getTime()).toBe(T0.getTime() + 90 * 86400000);
+    }
+  });
+
+  test('there is no 16–17 window: no age seam is read and no minor retention constant exists', async () => {
+    expect(P.LEARN_RETENTION_DAYS_ADULT).toBeUndefined();
+    expect(P.LEARN_RETENTION_DAYS_MINOR).toBeUndefined();
+    const userId = oid();
+    const m = await makeMoment(userId);
+    // a stray isMinorAt (the old injection point) is ignored: every row is 90 days
     await ledger.writeSetEnd({ moment: m, rows: [], isMinorAt: async () => true });
     const r = await LearningRow.findOne({ userId }).lean();
-    expect(r.expiresAt.getTime()).toBe(T0.getTime() + P.LEARN_RETENTION_DAYS_MINOR * 86400000);
+    expect(r.expiresAt.getTime()).toBe(T0.getTime() + 90 * 86400000);
   });
 
   test('"מה Kokonada למדה" shows a facet only from LEARN_MIN_N moments, with a copy key and no sentence', async () => {

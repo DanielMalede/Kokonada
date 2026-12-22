@@ -82,8 +82,7 @@ describe('energy line (D-02)', () => {
     expect(P.LEARN_MIN_N).toBe(3);
     expect(P.LEARN_WEIGHTS).toEqual({ plan: 0.5, steer: 1, answerAsked: 1, answerVolunteered: 0.5 });
     expect(P.PENDING_SET_TTL_S).toBe(900);
-    expect(P.LEARN_RETENTION_DAYS_ADULT).toBe(365);
-    expect(P.LEARN_RETENTION_DAYS_MINOR).toBe(90);
+    expect(P.LEARN_RETENTION_DAYS).toBe(90);
     expect(P.HR_ROW_RETENTION_DAYS).toBe(30);
   });
 });

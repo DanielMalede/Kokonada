@@ -12,7 +12,6 @@ const P = require('../set/params');
 const facets = require('./facets');
 const { fold } = require('./fold');
 const repo = require('../../repositories/learningRepo');
-const ageBand = require('../account/ageBand');
 
 const DAY_MS = 86400000;
 const DIR_VALUE = Object.freeze({ down: -1, up: 1, stay: 0 });
@@ -33,10 +32,9 @@ function momentFacts(moment) {
   };
 }
 
-async function expiryFor(facts, isMinorAt) {
-  const minor = await (isMinorAt || ageBand.isMinorAt)(facts.userId, facts.createdAt);
-  const days = minor ? P.LEARN_RETENTION_DAYS_MINOR : P.LEARN_RETENTION_DAYS_ADULT;
-  return new Date(facts.createdAt.getTime() + days * DAY_MS);
+// One window for everyone (owner ruling 2026-12-22): the server holds no age, so no 16–17 special case.
+function expiryFor(facts) {
+  return new Date(facts.createdAt.getTime() + P.LEARN_RETENTION_DAYS * DAY_MS);
 }
 
 function rowsFor(facts, expiresAt, kind, target, value, weight, asked = null) {
@@ -57,10 +55,10 @@ function rowsFor(facts, expiresAt, kind, target, value, weight, asked = null) {
  * At set_end (S-07): the plan's direction and the user's steer presses, one row per condition. `rows` are the
  * moment's change rows; only `src:'user'` steer rows are read. Nothing is written for a noLearn set.
  */
-async function writeSetEnd({ moment, rows = [], isMinorAt = null }) {
+async function writeSetEnd({ moment, rows = [] }) {
   const facts = momentFacts(moment);
   if (facts.plan.noLearn) return { written: 0 };
-  const expiresAt = await expiryFor(facts, isMinorAt);
+  const expiresAt = expiryFor(facts);
   const out = [];
   if (Object.prototype.hasOwnProperty.call(DIR_VALUE, facts.plan.dir)) {
     out.push(...rowsFor(facts, expiresAt, 'plan', 'energy', DIR_VALUE[facts.plan.dir], P.LEARN_WEIGHTS.plan));
@@ -79,10 +77,10 @@ async function writeSetEnd({ moment, rows = [], isMinorAt = null }) {
  * At an end-of-set answer (H-07): `fit` and `too_soft`/`too_lively` only. Never `not_style` (Spotify III.13),
  * never `howNow`. `asked` per the answer's mode. Nothing for a noLearn set.
  */
-async function writeAnswer({ moment, answers, isMinorAt = null }) {
+async function writeAnswer({ moment, answers }) {
   const facts = momentFacts(moment);
   if (facts.plan.noLearn || !answers) return { written: 0 };
-  const expiresAt = await expiryFor(facts, isMinorAt);
+  const expiresAt = expiryFor(facts);
   const asked = answers.mode === 'asked';
   const weight = asked ? P.LEARN_WEIGHTS.answerAsked : P.LEARN_WEIGHTS.answerVolunteered;
   const out = [];

@@ -45,9 +45,9 @@ const P = Object.freeze({
   // (socket.md: RATE_LIMITED; placeholder, not in parameters.md yet)
   SOCKET_RATE: Object.freeze({ burst: 20, perSec: 5 }),
   USER_RATE: Object.freeze({ burst: 40, perSec: 10 }),
-  // P-14, P-15, P-16 · T5, owner (b) at deploy
-  LEARN_RETENTION_DAYS_ADULT: 365,
-  LEARN_RETENTION_DAYS_MINOR: 90,
+  // P-14, P-16 · T5, owner (b) at deploy. P-15 (the 16–17 window) is dropped: one 90-day window for everyone
+  // (owner ruling 2026-12-22, BE-568).
+  LEARN_RETENTION_DAYS: 90,
   HR_ROW_RETENTION_DAYS: 30,
 });
 
