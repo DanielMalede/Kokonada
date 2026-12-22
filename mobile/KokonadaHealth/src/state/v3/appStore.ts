@@ -136,6 +136,8 @@ type CoreState = {
   momentDetail: MomentDetail | null;
   pendingMoments: PendingMoment[];
   pendingDeletes: Array<{ momentId: string; forget: boolean }>;
+  /** RA-3: a set this account left playing (an app kill mid-set) that the server still has playing; it can be ended. */
+  orphanSet: string | null;
   /** A withdrawn grant the server has not confirmed yet: readings stopped on the phone already (DEC-214). */
   withdrawPending: string | null;
   learned: LearnedView;
@@ -179,6 +181,8 @@ type CoreState = {
   next(): Promise<void>;
   previous(): Promise<void>;
   endSet(reason: SetEndReasonPhone): Promise<void>;
+  /** RA-3: ends the set left playing before (orphanSet), so a new one can start. */
+  endOrphan(): Promise<void>;
   volunteerFit(): void;
   answerFit(fit: Fit): Promise<void>;
   toggleReason(r: Reason): void;
@@ -264,6 +268,8 @@ const failureOf = (code: string | null | undefined): BuildFailure => (code && BU
 const owedKey = (accountId: string) => `pebble.wd.${accountId}`;
 /** RA-5: the notes and deletions an account saved offline, kept until the server took them. */
 const pendingKey = (accountId: string) => `pebble.pending.${accountId}`;
+/** RA-3: the set this account has playing, so an app kill mid-set can be recovered. */
+const setKey = (accountId: string) => `pebble.set.${accountId}`;
 /** The device has shown the onboarding (designer must-fix 11); cleared when the account is deleted. */
 export const ONB_SEEN_KEY = 'pebble.onb.seen';
 
@@ -291,6 +297,21 @@ export function createAppStore(svc: AppServices): AppStore {
     const owed = (): string | null => {
       const id = accountId();
       return svc.local && id ? svc.local.getItem(owedKey(id)) : null;
+    };
+    /** RA-3: remembers (or forgets) the set this account has playing. */
+    const rememberSet = (setId: string | null) => {
+      const id = accountId();
+      if (!svc.local || !id) return;
+      if (setId) svc.local.setItem(setKey(id), setId); else svc.local.removeItem(setKey(id));
+    };
+    /** RA-3: a set left playing before this store: the server's word (H-03) decides whether there is one to end. */
+    const findOrphan = async () => {
+      const id = accountId();
+      const left = svc.local && id ? svc.local.getItem(setKey(id)) : null;
+      if (!left) return;
+      const r = await svc.plan.set(left);
+      if (r.ok && r.data.status === 'playing') setS({ orphanSet: left });
+      else if (r.ok || r.status === 404) rememberSet(null);
     };
     /** RA-5: writes this account's offline queue to the encrypted store (removes it when empty). */
     const keepPending = () => {
@@ -320,6 +341,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const r = await svc.plan.set(st.setId);
       if (!r.ok || get().set.setId !== st.setId) return;
       if (r.data.status === 'ended') {
+        rememberSet(null);
         clearPause();
         dispatch({ type: 'ended', fitAsk: false });
         await safe(svc.player.stop(), undefined);
@@ -405,6 +427,7 @@ export function createAppStore(svc: AppServices): AppStore {
       }
       dispatch({ type: 'playing_ack', setId, momentId: ack.momentId });
       if (get().set.momentId !== ack.momentId) return;
+      rememberSet(setId);
       if (earlyOffer?.setId === setId) { dispatch({ type: 'offer_candidate', offer: earlyOffer.offer }); }
       earlyOffer = null;
       setS((st) => ({
@@ -477,6 +500,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!SERVER_END_REASONS.includes(e.reason)) return;
         clearPause();
         dispatch({ type: 'ended_by_server', reason: e.reason });
+        rememberSet(null);
         void safe(svc.player.stop(), undefined);
       },
       offerCandidate: (e) => {
@@ -571,6 +595,7 @@ export function createAppStore(svc: AppServices): AppStore {
       pendingMoments: [],
       pendingDeletes: [],
       withdrawPending: null,
+      orphanSet: null,
       learned: { state: 'idle', facets: [], resetAt: null },
       device: initialDevice(),
       pulse: { state: 'idle', data: null },
@@ -594,6 +619,7 @@ export function createAppStore(svc: AppServices): AppStore {
           ready: true,
         });
         void get().loadDevice();
+        await findOrphan();
         if (wd || get().pendingMoments.length || get().pendingDeletes.length) void get().flushPending();
       },
 
@@ -795,7 +821,18 @@ export function createAppStore(svc: AppServices): AppStore {
         clearPause();
         const ack = await svc.set.end(s.set.setId, reason);
         dispatch({ type: 'ended', fitAsk: ack.ok ? ack.fitAsk : false });
+        if (ack.ok) rememberSet(null);
         if (reason !== 'completed') await svc.player.stop();
+      },
+
+      async endOrphan() {
+        const left = get().orphanSet;
+        if (!left) return;
+        const ack = await svc.set.end(left, 'user_stopped');
+        if (!ack.ok && ack.code !== 'SET_NOT_FOUND') { toast('play.noEnd'); return; }
+        rememberSet(null);
+        setS({ orphanSet: null });
+        toast('play.endedOther');
       },
 
       volunteerFit() { dispatch({ type: 'fit_volunteer' }); },
@@ -1233,7 +1270,7 @@ export function createAppStore(svc: AppServices): AppStore {
           setS({
             taps: [], boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, bodyState: null, tracks: [],
             lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentDetail: null, pendingMoments: [], pendingDeletes: [],
-            withdrawPending: null, learned: { state: 'idle', facets: [], resetAt: null },
+            withdrawPending: null, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },
             device: { ...get().device, prefs: defaultPrefs() },
           });
           // An owed withdrawal is not forgotten here: it stays in the encrypted store for its account (SEC-378-2).
@@ -1251,6 +1288,7 @@ export function createAppStore(svc: AppServices): AppStore {
         forgetAccount: (id) => {
           svc.local?.removeItem(owedKey(id));
           svc.local?.removeItem(pendingKey(id));
+          svc.local?.removeItem(setKey(id));
           svc.local?.removeItem(ONB_SEEN_KEY);
         },
       }),

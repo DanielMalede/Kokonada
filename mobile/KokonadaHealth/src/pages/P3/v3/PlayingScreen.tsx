@@ -154,6 +154,8 @@ export function PlayingScreen() {
         {!ended ? <QuietButton label={tr('play.upNext')} onPress={() => a.openSheet({ kind: 'upnext' })} /> : null}
         {momentId ? <QuietButton label={tr(ended ? 'play.whatWas' : 'play.why')} onPress={() => { void a.openReceipt(momentId, 'playing'); }} /> : null}
       </View>
+      {/* RA-3: a quiet way to end the set (not in the prototype; reported to the owner). */}
+      {phase === 'playing' ? <QuietButton label={tr('play.endSet')} onPress={() => { void a.endSet('user_stopped'); }} /> : null}
     </ScreenFrame>
   );
 }

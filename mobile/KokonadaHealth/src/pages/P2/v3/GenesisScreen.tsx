@@ -23,9 +23,9 @@ function failureCopy(f: BuildFailure | null, hasLast: boolean): [StrKey, StrKey]
 export function GenesisScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, failure, buildCode, firstRun, lastSetMomentId, taps } = useApp(useShallow((s) => ({
+  const { phase, failure, buildCode, firstRun, lastSetMomentId, taps, orphanSet } = useApp(useShallow((s) => ({
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
-    lastSetMomentId: s.lastSetMomentId, taps: s.taps,
+    lastSetMomentId: s.lastSetMomentId, taps: s.taps, orphanSet: s.orphanSet,
   })));
   const face = pebbleFace({ taps, bodyState: null, afterMode: false });
 
@@ -37,6 +37,7 @@ export function GenesisScreen() {
         <Txt v="voiceS" live>{tr(title)}</Txt>
         <Txt v="body" tone={2}>{tr(sub)}</Txt>
         <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void a.retryBuild(); }} />
+        {failure === 'already_playing' && orphanSet ? <GlassButton label={tr('play.endOther')} onPress={() => { void a.endOrphan(); }} /> : null}
         {failure === 'no_provider' ? <GlassButton label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(); }} /> : null}
         {lastSetMomentId ? <GlassButton label={tr('gen.playLast')} onPress={() => { void a.playLastSet(); }} /> : null}
         <GlassButton label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />

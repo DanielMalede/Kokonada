@@ -196,3 +196,46 @@ describe('RA-6: after a reconnect the live set is read again (H-03) before anyth
     expect(a.player.playing).toBe(false);
   });
 });
+
+describe('RA-3: a set left playing (an app kill mid-set) is never a dead end', () => {
+  it('the playing set is remembered; after a restart the server still has it playing: the phone offers to end it, and ending it frees the next build', async () => {
+    const local = new FakeLocal();
+    const a = await grantedA(local);
+    a.s().tapPlate({ x: 0.2, y: 0.3 });
+    await a.s().makeSet();
+    await flush();
+    const setId = a.s().set.setId!;
+    expect(local.getItem('pebble.set.uA')).toBe(setId);
+    // The app is killed; a new store on the same phone and account.
+    const b = await accountHarness({ srv: a.srv, local, signedIn: 'uA' });
+    await flush();
+    expect(b.s().orphanSet).toBe(setId);
+    b.s().tapPlate({ x: 0.2, y: 0.3 });
+    await b.s().makeSet();
+    await flush();
+    expect(b.s().set.failure).toBe('already_playing');
+    await b.s().endOrphan();
+    await flush();
+    expect(a.srv.sets.get(setId)!.status).toBe('ended');
+    expect(b.s().orphanSet).toBeNull();
+    expect(local.getItem('pebble.set.uA')).toBeNull();
+    await b.s().retryBuild();
+    await flush();
+    expect(b.s().set.phase).toBe('playing');
+  });
+
+  it('a set the person ended is forgotten; one the server already ended is not offered', async () => {
+    const local = new FakeLocal();
+    const a = await grantedA(local);
+    a.s().tapPlate({ x: 0.2, y: 0.3 });
+    await a.s().makeSet();
+    await flush();
+    await a.s().endSet('user_stopped');
+    expect(local.getItem('pebble.set.uA')).toBeNull();
+    local.setItem('pebble.set.uA', a.s().set.setId!); // as if the end had not been recorded
+    const b = await accountHarness({ srv: a.srv, local, signedIn: 'uA' });
+    await flush();
+    expect(b.s().orphanSet).toBeNull();
+    expect(local.getItem('pebble.set.uA')).toBeNull();
+  });
+});
