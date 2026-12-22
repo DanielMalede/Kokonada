@@ -10,6 +10,7 @@ import { Pebble } from '../../../app/ui/Pebble';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { DocId } from '../../../state/v3/accountSlice';
 import { space } from '../../../app/theme/pebble';
+import { FONT_NOTICES } from './fontNotices.generated';
 
 const SECTIONS: Record<Exclude<DocId, 'what'>, { title: StrKey; parts: Array<[StrKey, StrKey]> }> = {
   privacy: {
@@ -31,6 +32,24 @@ const CONSENT: Array<[StrKey, StrKey]> = [
   ['consent.s.when', 'consent.s.when.body'], ['consent.s.why', 'consent.s.why.body'], ['consent.s.sees', 'consent.s.sees.body'],
   ['consent.s.keep', 'consent.s.keep.body'], ['consent.s.how', 'consent.s.how.body'],
 ];
+
+// CMP-117: each bundled font family's copyright line and its full OFL text, generated from assets/fonts. The licence is
+// English, so it is laid out left to right even in the Hebrew UI.
+const LTR = { writingDirection: 'ltr', textAlign: 'left' } as const;
+
+function FontNotices() {
+  return (
+    <>
+      {FONT_NOTICES.map((n) => (
+        <View key={n.family} style={{ gap: space.s4 }} testID={`font-notice-${n.family}`}>
+          <Txt v="label" style={LTR}>{`${n.family} ${n.version}`}</Txt>
+          <Txt v="caption" tone={2} style={LTR}>{n.copyright}</Txt>
+          <Txt v="caption" tone={2} style={LTR} testID={`font-licence-${n.family}`}>{n.licence}</Txt>
+        </View>
+      ))}
+    </>
+  );
+}
 
 export function DocScreen() {
   const tr = useT();
@@ -71,6 +90,7 @@ export function DocScreen() {
         <View key={h} style={{ gap: space.s4 }}>
           <Txt v="title">{tr(h)}</Txt>
           <Txt v="body" tone={2}>{tr(b)}</Txt>
+          {h === 'doc.s.fonts' ? <FontNotices /> : null}
         </View>
       ))}
       <Txt v="caption" tone={2}>{tr('doc.lastUpdated')}: {tr('doc.date')}</Txt>
