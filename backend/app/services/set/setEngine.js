@@ -432,13 +432,20 @@ async function boundary({ userId, payload }) {
  * and steer rows), so a ledger write that fails leaves the set playing and endable, and the retry learns once.
  * RA-15: an H-08 delete can land between the read of the moment and the insert of its rows; when the moment is gone
  * after the insert, its rows go too.
+ * RA-19 (SEC-379-T3-5): a withdrawal (with its own hr erasure) can land between hrValueAtEnd's grant read and the
+ * insert of the hr rows. When the set carried an hr value, the grant is read again after the write; if it is no
+ * longer the set's, the moment's hr rows go.
  */
 async function finish(uid, setId, reason) {
   const s = await live.get(liveKey(uid, setId));
   const m = await momentRepo.endMoment(uid, setId, new Date());
   if (m && !(m.plan && m.plan.noLearn)) {
     const rows = await momentRepo.rowsOf(uid, setId);
-    await ledger.writeSetEnd({ moment: m, rows, hr: await hrValueAtEnd(uid, s, m) });
+    const hr = await hrValueAtEnd(uid, s, m);
+    await ledger.writeSetEnd({ moment: m, rows, hr });
+    if (hr != null && (await currentGrantId(uid)) !== String(m.plan.consentGrantId)) {
+      await ledger.forgetHrOfMoment({ userId: uid, momentId: setId });
+    }
     if (!(await momentRepo.findOwned(uid, setId))) await ledger.forgetMoment({ userId: uid, momentId: setId });
   }
   await live.del(liveKey(uid, setId));
@@ -568,7 +575,10 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
     // offer after a withdrawal or a new grant moves nothing; the user's own presses never pass here.
     const built = (await momentRepo.findOwned(String(e.userId), e.setId))?.plan?.consentGrantId ?? null;
     if (!built || (await currentGrantId(String(e.userId))) !== String(built)) return;
-    await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin });
+    const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin });
+    // SEC-379-T3-6: a withdrawal (and its erasure) can land between the check above and the write. Read the grant
+    // again; if it moved, the set's heart-rate shifts go, as the withdrawal's own erasure takes them (RA-10's rule).
+    if (r && r.ok && (await currentGrantId(String(e.userId))) !== String(built)) await dropHrShifts(String(e.userId), e.setId, s.setLenMin);
   })());
 });
 
@@ -667,6 +677,20 @@ async function eraseUser({ userId, notify = null }) {
  * BE-583: the traces are also the in-process window of the learning tap, the playing set's hrLearn and hrBias, and a
  * pending set's hrBias. The `hr` learning rows go through learningRepo.deleteHr (the withdrawal's `hr-learning` step).
  */
+// The live set's heart-rate shifts, pending and folded; the user's own presses stay. 1 when there was one, else 0.
+async function dropHrShifts(uid, setId, setLenMin) {
+  let erased = 0;
+  await live.update(liveKey(uid, setId), (cur) => {
+    if (!cur || cur.userId !== uid) return undefined;
+    const hrFolded = cur.hrFolded ?? 0;
+    const pendingShifts = cur.pendingShifts.filter((p) => p.src !== 'hr');
+    if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length) return undefined;
+    erased = 1;
+    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts };
+  }, liveTtl(setLenMin));
+  return erased;
+}
+
 async function eraseHrShifts({ userId }) {
   const uid = typeof userId === 'string' || userId instanceof mongoose.Types.ObjectId ? String(userId) : '';
   if (!ID_RE.test(uid)) throw new Error('eraseHrShifts: not a user id');

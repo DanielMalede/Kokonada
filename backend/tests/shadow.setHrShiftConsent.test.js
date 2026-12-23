@@ -83,3 +83,60 @@ test('a set built with no grant takes no heart-rate shift', async () => {
   await hrOffer(userId, setId);
   expect(await pending(userId, setId)).toEqual([]);
 });
+
+// SEC-379-T3-6: the check and the write are two steps. A withdrawal (with its own erasure of the set's heart-rate
+// traces) can land between them; the write that follows must not leave a heart-rate shift behind. The grant is read
+// again after the write, and the shift is taken out when it moved.
+describe('SEC-379-T3-6: a withdrawal between the grant check and the shift\'s write', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  async function raced(userId, setId, { erase }) {
+    const realUpdate = live.update.bind(live);
+    let armed = true;
+    jest.spyOn(live, 'update').mockImplementation(async (...a) => {
+      if (armed && a[0] === engine.keyOf.live(userId, setId)) {
+        armed = false;
+        await withdraw(userId);
+        if (erase) await engine.eraseHrShifts({ userId });
+      }
+      return realUpdate(...a);
+    });
+    await hrOffer(userId, setId);
+    jest.restoreAllMocks();
+    return live.get(engine.keyOf.live(userId, setId));
+  }
+
+  test('with the withdrawal\'s erasure already run, no heart-rate shift is left pending', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    const s = await raced(userId, setId, { erase: true });
+    expect(s.pendingShifts).toEqual([]);
+    expect(s.hrFolded ?? 0).toBe(0);
+  });
+
+  test('before the erasure runs, still no heart-rate shift is left pending', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    const s = await raced(userId, setId, { erase: false });
+    expect(s.pendingShifts).toEqual([]);
+  });
+
+  test('a press made before the race stays: only the heart-rate shift is taken out', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    expect((await engine.steer({ userId, payload: { v: 3, setId, dir: 'softer', reqId: 'p-race', msToTrackEnd: 60000 } })).ok).toBe(true);
+    const s = await raced(userId, setId, { erase: true });
+    expect(s.pendingShifts).toEqual([{ delta: -P.STEER_STEP, fromIndex: 1, src: 'user' }]);
+  });
+
+  test('control: with no withdrawal the shift stays', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    await hrOffer(userId, setId);
+    expect(await pending(userId, setId)).toEqual([{ delta: -P.OFFER_STEP, fromIndex: 1, src: 'hr' }]);
+  });
+});

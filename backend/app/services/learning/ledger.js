@@ -112,6 +112,8 @@ async function writeAnswer({ moment, answers, now = new Date() }) {
 }
 
 const forgetMoment = ({ userId, momentId }) => repo.deleteByMoment(userId, momentId);
+/** RA-19: a set end whose grant moved during its write takes its own `hr` rows back. */
+const forgetHrOfMoment = ({ userId, momentId }) => repo.deleteHrOfMoment(userId, momentId);
 const forgetFacet = ({ userId, facetKey }) => repo.deleteByFacet(userId, facetKey);
 const reset = ({ userId }) => repo.deleteAll(userId);
 
@@ -178,4 +180,4 @@ async function drawFitAsk({ userId, noLearn, rng = Math.random, now = new Date()
   return rng() < P.FIT_ASK_RATE_STABLE;
 }
 
-module.exports = { writeSetEnd, writeAnswer, forgetMoment, forgetFacet, reset, learned, energyBias, drawFitAsk };
+module.exports = { writeSetEnd, writeAnswer, forgetMoment, forgetHrOfMoment, forgetFacet, reset, learned, energyBias, drawFitAsk };

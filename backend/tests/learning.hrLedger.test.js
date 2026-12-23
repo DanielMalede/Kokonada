@@ -229,10 +229,10 @@ describe('learningRepo.deleteHr(userId, { before }) (track 4\'s replaced-grant w
   });
 
   test.each([['a string', 'yesterday'], ['an invalid Date', new Date('nope')], ['a number', 0], ['an object', { $gt: 0 }], ['null', null]])(
-    '`before` as %s deletes nothing (fails closed)', async (_n, before) => {
+    '`before` as %s deletes nothing and throws DELETE_HR_BAD_BEFORE, so the erasure step cannot pass silently (RA-22)', async (_n, before) => {
       const a = oid();
       await learningRepo.insertRows([row(a, t(-3))]);
-      expect(await learningRepo.deleteHr(String(a), { before })).toEqual({ deleted: 0 });
+      await expect(learningRepo.deleteHr(String(a), { before })).rejects.toMatchObject({ code: 'DELETE_HR_BAD_BEFORE' });
       expect(await LearningRow.countDocuments({ userId: a, kind: 'hr' })).toBe(1);
     },
   );
@@ -241,6 +241,36 @@ describe('learningRepo.deleteHr(userId, { before }) (track 4\'s replaced-grant w
     const a = oid();
     await learningRepo.insertRows([row(a, t(-3)), row(a, t(-1))]);
     expect(await learningRepo.deleteHr(String(a), {})).toEqual({ deleted: 2 });
+  });
+});
+
+describe('learningRepo.deleteHrOfMoment (RA-19: a set end whose grant moved during its write)', () => {
+  const row = (userId, momentId, kind = 'hr') => ({
+    userId, momentId, facetKey: 'ctx.walking.energy', value: 0.5, weight: 0.5, kind, createdAt: T0,
+    expiresAt: new Date(T0.getTime() + (kind === 'hr' ? P.HR_ROW_RETENTION_DAYS : P.LEARN_RETENTION_DAYS) * DAY),
+  });
+
+  test('only that moment\'s hr rows of that user go: its plan rows, the user\'s other moments and another user stay', async () => {
+    const a = oid();
+    const b = oid();
+    const m1 = oid();
+    const m2 = oid();
+    await learningRepo.insertRows([row(a, m1), row(a, m1), row(a, m1, 'plan'), row(a, m2), row(b, m1)]);
+    expect(await learningRepo.deleteHrOfMoment(String(a), String(m1))).toEqual({ deleted: 2 });
+    expect(await LearningRow.countDocuments({ userId: a, momentId: m1, kind: 'hr' })).toBe(0);
+    expect(await LearningRow.countDocuments({ userId: a, momentId: m1, kind: 'plan' })).toBe(1);
+    expect(await LearningRow.countDocuments({ userId: a, momentId: m2, kind: 'hr' })).toBe(1);
+    expect(await LearningRow.countDocuments({ userId: b, kind: 'hr' })).toBe(1);
+  });
+
+  test.each([[undefined, 'm'], ['nope', 'm'], ['u', undefined], ['u', { $ne: null }]])('ids that are not ObjectIds (%p, %p) delete nothing', async (u, m) => {
+    const a = oid();
+    const m1 = oid();
+    await learningRepo.insertRows([row(a, m1)]);
+    const uid = u === 'u' ? String(a) : u;
+    const mid = m === 'm' ? String(m1) : m;
+    expect(await learningRepo.deleteHrOfMoment(uid, mid)).toEqual({ deleted: 0 });
+    expect(await LearningRow.countDocuments({ userId: a, kind: 'hr' })).toBe(1);
   });
 });
 
