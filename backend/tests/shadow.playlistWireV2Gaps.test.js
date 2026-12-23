@@ -25,7 +25,7 @@ jest.mock('../app/services/spotify', () => ({
   getRecommendations:       jest.fn(),
   fetchVibeDiscovery:       jest.fn(),
   getArtistsGenres:         jest.fn(),
-  artistGenresAvailable:    jest.fn(() => true),
+  artistGenresAvailable:    jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn(), searchRecommendations: jest.fn() }));

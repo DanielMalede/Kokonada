@@ -40,7 +40,7 @@ jest.mock('../app/services/spotify', () => ({
   getValidToken: jest.fn(async () => 'tok'),
   fetchVibeDiscovery: jest.fn(async () => []),
   getArtistsGenres: jest.fn(async () => ({})),
-  artistGenresAvailable: jest.fn(() => true),
+  artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/crossPlatform', () => ({

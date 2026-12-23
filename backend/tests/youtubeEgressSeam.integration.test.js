@@ -89,7 +89,7 @@ jest.mock('../app/services/spotify', () => {
     __calls: calls,
     __fail: fail,
     getValidToken: jest.fn(async () => 'spotify-access-token'),
-    artistGenresAvailable: jest.fn(() => true),
+    artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
     searchPaused: jest.fn(() => false),
     markDiscoveryUnavailable: jest.fn(),
     fetchVibeDiscovery: rec('fetchVibeDiscovery', () => {
