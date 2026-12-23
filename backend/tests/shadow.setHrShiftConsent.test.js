@@ -210,3 +210,91 @@ describe('ARCH-2: eraseHrShifts({ userId, grantId })', () => {
     expect(await pending(userId, setId)).toHaveLength(1);
   });
 });
+
+// ── #379 round 5 at 849ff75 ──────────────────────────────────────────────────────────────────────────────────────
+
+const startPayload = () => ({ v: 3, reqId: ++req, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' });
+
+// B. RA-38 / SEC-379-T3-9: an erasure that runs while set_playing is in flight finds no pending id and no live key;
+// the live state must not then take the pending set's hrBias. Nothing reads hrBias in the live state, so it is no
+// longer copied there.
+test('RA-38: a withdrawal while set_playing is in flight leaves no hrBias in the live set', async () => {
+  const momentRepo = require('../app/repositories/momentRepo');
+  const { userId } = await makeUser();
+  await grant(userId);
+  const s = await engine.start({ userId, payload: startPayload(), deps });
+  await live.update(engine.keyOf.pending(userId, s.setId), (p) => ({ ...p, hrBias: -0.05 }), P.PENDING_SET_TTL_S);
+  const real = momentRepo.createSetMoment;
+  jest.spyOn(momentRepo, 'createSetMoment').mockImplementationOnce(async (...a) => {
+    await withdraw(userId);
+    await engine.eraseHrShifts({ userId });
+    return real(...a);
+  });
+  expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
+  jest.restoreAllMocks();
+  expect((await live.get(engine.keyOf.live(userId, s.setId))).hrBias ?? 0).toBe(0);
+});
+
+// RA-38, set_start's half: an erasure that runs between set_start's grant read and its pending write finds no
+// pending id; set_start reads the grant again after the write and drops the hrBias when the grant moved.
+test('RA-38: a withdrawal between set_start\'s grant read and its pending write leaves no hrBias', async () => {
+  const ledger = require('../app/services/learning/ledger');
+  const { userId } = await makeUser();
+  await grant(userId);
+  jest.spyOn(ledger, 'energyBias').mockImplementationOnce(async () => ({ bias: 0, hrBias: -0.05 }));
+  // the withdrawal and its erasure land just before the pending set is written
+  const realSet = live.set.bind(live);
+  const prefix = engine.keyOf.pending(userId, '');
+  let erasedBefore = null;
+  jest.spyOn(live, 'set').mockImplementation(async (k, ...a) => {
+    if (erasedBefore == null && String(k).startsWith(prefix)) {
+      await withdraw(userId);
+      erasedBefore = await engine.eraseHrShifts({ userId });
+    }
+    return realSet(k, ...a);
+  });
+  const s = await engine.start({ userId, payload: startPayload(), deps });
+  expect(erasedBefore).toEqual({ erased: 0 });
+  jest.restoreAllMocks();
+  expect(s.ok).toBe(true);
+  expect((await engine.pendingOf(userId, s.setId)).hrBias).toBe(0);
+});
+
+test('RA-38 control: with the grant unchanged, set_start keeps its hrBias', async () => {
+  const ledger = require('../app/services/learning/ledger');
+  const { userId } = await makeUser();
+  await grant(userId);
+  jest.spyOn(ledger, 'energyBias').mockImplementationOnce(async () => ({ bias: 0, hrBias: -0.05 }));
+  const s = await engine.start({ userId, payload: startPayload(), deps });
+  jest.restoreAllMocks();
+  expect((await engine.pendingOf(userId, s.setId)).hrBias).toBe(-0.05);
+});
+
+// SEC-379-T3-10: the grant id is compared lower-cased, and a plan or Moment that cannot be read counts as built
+// under the erased grant (fail toward erasure).
+describe('SEC-379-T3-10: eraseHrShifts({ userId, grantId }) matching', () => {
+  test('an upper-case grantId names the same grant', async () => {
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    const setId = await playingSet(userId);
+    await hrOffer(userId, setId);
+    expect(await engine.eraseHrShifts({ userId, grantId: String(g1._id).toUpperCase() })).toEqual({ erased: 1 });
+    expect(await pending(userId, setId)).toEqual([]);
+  });
+
+  test.each([
+    ['a Moment read that fails', () => Promise.reject(new Error('store down'))],
+    ['no Moment', () => Promise.resolve(null)],
+    ['a Moment with no plan', () => Promise.resolve({ plan: null })],
+  ])('%s counts as a match', async (_n, read) => {
+    const momentRepo = require('../app/repositories/momentRepo');
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    const setId = await playingSet(userId);
+    await hrOffer(userId, setId);
+    jest.spyOn(momentRepo, 'findOwned').mockImplementationOnce(read);
+    expect(await engine.eraseHrShifts({ userId, grantId: String(g1._id) })).toEqual({ erased: 1 });
+    jest.restoreAllMocks();
+    expect(await pending(userId, setId)).toEqual([]);
+  });
+});
