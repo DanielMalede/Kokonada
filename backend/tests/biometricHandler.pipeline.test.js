@@ -37,7 +37,7 @@ jest.mock('../app/services/spotify', () => ({
   getRecommendations:   jest.fn(),
   fetchVibeDiscovery:   jest.fn(),
   getArtistsGenres:     jest.fn(),
-  artistGenresAvailable: jest.fn(() => true),
+  artistGenresAvailable: jest.fn(() => true), artistTagsAvailable: jest.fn(() => true), discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
   searchPaused: jest.fn(() => false),
   searchTrackUri: jest.fn(),
@@ -2434,5 +2434,136 @@ describe('withholdSocketBiometrics (H3b)', () => {
 
     expect(withholdSocketBiometrics('socket-that-never-connected')).toBe(false);
     expect(_debounceMap.has('socket-that-never-connected')).toBe(false);
+  });
+});
+
+// ── Round 7 (RA-25 to RA-29): who is blamed for a missed budget, and what is recorded as served ──────────
+describe('round 7 · the AI budget, the served record and the two discovery states', () => {
+  const orch = require('../app/services/generation/orchestrator');
+  const serveLedger = require('../app/services/ledger/serveLedger');
+  const DEFAULT_GEN_V2 = orch.generateV2.getMockImplementation();
+  const LATE_QUERY = Object.freeze({ seed_genres: ['pop'], mood_keywords: [], playlist_queries: ['calm'] });
+  const llmAnswersAfter = (ms) => async ({ fetchTracks }) => {
+    await new Promise((r) => setTimeout(r, ms));
+    return { params: AI_PARAMS, tracks: await fetchTracks(AI_PARAMS, LATE_QUERY) };
+  };
+  afterEach(() => { jest.useRealTimers(); orch.generateV2.mockImplementation(DEFAULT_GEN_V2); spotify.artistGenresAvailable.mockReturnValue(true); });
+
+  describe('with the stored library read as is', () => {
+    readStoredLibraryAsIs();
+
+    it('RA-25: a healthy Spotify reached late by a slow LLM does not pause discovery', async () => {
+      jest.useFakeTimers();
+      spotify.getArtistsGenres.mockResolvedValue({});
+      spotify.fetchVibeDiscovery.mockImplementation(() => new Promise((r) => setTimeout(() => r(DISCOVERY_TRACKS), 2_000)));
+      geminiEngine.buildEmotionPlaylist.mockImplementation(llmAnswersAfter(17_500));
+      generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 51 }));
+      await jest.advanceTimersByTimeAsync(19_000);
+      expect(spotify.fetchVibeDiscovery).toHaveBeenCalled();
+      expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(3_000);
+    });
+
+    it('RA-25: a Spotify request that has been pending for 8 s or more when the budget ends does pause discovery', async () => {
+      jest.useFakeTimers();
+      spotify.fetchVibeDiscovery.mockImplementation(() => new Promise(() => {}));
+      geminiEngine.buildEmotionPlaylist.mockImplementation(llmAnswersAfter(9_000));
+      generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 56 }));
+      await jest.advanceTimersByTimeAsync(19_000);
+      expect(spotify.markDiscoveryUnavailable).toHaveBeenCalledTimes(1);
+      expect(spotify.markDiscoveryUnavailable.mock.calls[0][0]).toBeGreaterThanOrEqual(60_000);
+    });
+
+    it('RA-26: a run that missed its budget sends no Spotify discovery afterwards', async () => {
+      jest.useFakeTimers();
+      spotify.fetchVibeDiscovery.mockClear();
+      spotify.fetchVibeDiscovery.mockResolvedValue(DISCOVERY_TRACKS);
+      geminiEngine.buildEmotionPlaylist.mockImplementation(llmAnswersAfter(20_000));
+      generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 52 }));
+      await jest.advanceTimersByTimeAsync(23_000);
+      expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+    });
+
+    it('RA-28: a run the wall clock abandoned records nothing as served', async () => {
+      jest.useFakeTimers();
+      serveLedger.recordServes.mockClear();
+      PlaylistSession.create.mockClear();
+      geminiEngine.buildEmotionPlaylist.mockResolvedValue({ params: AI_PARAMS, tracks: DISCOVERY_TRACKS });
+      orch.generateV2.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r({
+        familiar: [], discovery: DISCOVERY_TRACKS, merged: DISCOVERY_TRACKS, telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+      }), 31_000)));
+      const socket = makeSocket();
+      generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 53 }));
+      await jest.advanceTimersByTimeAsync(32_000);
+      expect(socket.emit).toHaveBeenCalledWith('playlist_error', expect.objectContaining({ reason: 'TIMEOUT' }));
+      expect(socket.emit).not.toHaveBeenCalledWith('playlist_ready', expect.anything());
+      expect(serveLedger.recordServes).not.toHaveBeenCalled();
+      expect(PlaylistSession.create).not.toHaveBeenCalled();
+    });
+
+    it('RA-28: an abandoned deterministic fallback records nothing as served either', async () => {
+      jest.useFakeTimers();
+      serveLedger.recordServes.mockClear();
+      PlaylistSession.create.mockClear();
+      geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Groq 500')); // → deterministic fallback
+      const good = { id: '7ouMYWpwJ422jRcDASZB7P', uri: 'spotify:track:7ouMYWpwJ422jRcDASZB7P', provider: 'spotify', name: 'G', artist: 'A', canonicalKey: 'at:a|g' };
+      orch.generateV2.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r({
+        familiar: [good], discovery: [], merged: [good], telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+      }), 31_000)));
+      const socket = makeSocket();
+      generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 57 }));
+      await jest.advanceTimersByTimeAsync(33_000);
+      expect(socket.emit).not.toHaveBeenCalledWith('playlist_ready', expect.anything());
+      expect(serveLedger.recordServes).not.toHaveBeenCalled();
+      expect(PlaylistSession.create).not.toHaveBeenCalled();
+    });
+
+    it('RA-29: a /artists 403 with a taste to filter by still skips discovery; the pause still does with no taste', async () => {
+      spotify.artistGenresAvailable.mockReturnValue(false);
+      spotify.artistTagsAvailable.mockReturnValue(false);
+      spotify.fetchVibeDiscovery.mockClear();
+      geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => ({ params: AI_PARAMS, tracks: await fetchTracks(AI_PARAMS, LATE_QUERY) }));
+      await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 58 }));
+      expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+      spotify.artistTagsAvailable.mockReturnValue(true);
+      spotify.discoveryPaused.mockReturnValue(true);
+      await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 59 }));
+      expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+      spotify.discoveryPaused.mockReturnValue(false);
+    });
+  });
+
+  it('RA-27: the no-playback path records only the tracks it sent', async () => {
+    const { vectorDiscoveryFetch } = require('../app/services/discovery/discoveryFetch');
+    User.findById.mockResolvedValue(YOUTUBE_USER);
+    youtube.getValidToken.mockResolvedValue('youtube-token');
+    vectorDiscoveryFetch.mockResolvedValue([]);
+    const good = { id: 'lib-yt-1', uri: 'youtube:libyt1', name: 'Familiar YT', artist: 'A', provider: 'youtube_music', canonicalKey: 'at:a|good' };
+    const bad  = { id: 'yt-vid-1', provider: 'youtube_music', name: 'No uri', artist: 'B', canonicalKey: 'at:b|bad' };
+    orch.generateV2.mockResolvedValueOnce({ familiar: [good, bad], discovery: [], merged: [good, bad], telemetry: { stageMs: {} }, targets: null });
+    const socket = makeSocket();
+    await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.2 }], lastReqId: 54 }));
+    const ready = socket.emit.mock.calls.find(([e]) => e === 'playlist_ready');
+    expect(ready[1].tracks.map((t) => t.id)).toEqual([good.id]);
+    const session = PlaylistSession.create.mock.calls.at(-1)[0];
+    expect(session.trackIds).toEqual([good.id]);
+    expect(serveLedger.recordServes.mock.calls.at(-1)[0].entries.map((e) => e.canonicalKey)).toEqual(['at:a|good']);
+  });
+
+  it('RA-29: missing artist genres do not switch discovery off for a listener with no taste to filter by', async () => {
+    spotify.artistGenresAvailable.mockReturnValue(false); // the combined gate: a /artists 403
+    spotify.artistTagsAvailable.mockReturnValue(false);
+    spotify.fetchVibeDiscovery.mockClear();
+    spotify.fetchVibeDiscovery.mockResolvedValue(DISCOVERY_TRACKS);
+    geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => ({
+      params: AI_PARAMS,
+      tracks: await fetchTracks(AI_PARAMS, Object.freeze({ seed_genres: ['pop'], mood_keywords: [], playlist_queries: [] })),
+    }));
+    try {
+      await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 55 }));
+      expect(spotify.fetchVibeDiscovery).toHaveBeenCalled();
+    } finally {
+      spotify.artistTagsAvailable.mockReturnValue(true);
+    }
   });
 });
