@@ -400,12 +400,19 @@ async function getRecentlyPlayed(accessToken, limit = 50) {
  * @param {string[]} ids
  * @returns {Promise<Record<string, string[]>>} map of artistId → genres
  */
-// This app's /artists calls 403 (genre data not served). Once we see that, cache it
-// for an hour and short-circuit: every generation otherwise wastes 1-2 round-trips
-// (latency) AND burns the limited Dev-Mode rate budget, which slows the discovery
-// fetch enough to trip the client timeout. `artistGenresAvailable()` lets the
-// generation pipeline skip the whole (then-useless) discovery-tagging layer.
-let _artistGenres403Until = 0;
+// TWO STATES THAT LOOK ALIKE AND ARE NOT (RA-29):
+//   * ARTIST TAGS UNAVAILABLE: this app's /artists calls 403 (genre data not served). Once we see that,
+//     we cache it for an hour and stop asking: every generation otherwise wastes 1-2 round-trips and burns
+//     the limited Dev-Mode rate budget. Untagged tracks are only a problem for a listener who has a taste
+//     to filter by (playlistMixer.personalizeWhitelist passes everything when there is none), so the
+//     generation pipeline skips discovery for missing tags ONLY in that case. `artistTagsAvailable()`.
+//   * DISCOVERY PAUSED: Spotify asked for quiet (a 429, whose Retry-After sets the length) or a request
+//     stalled past its budget. Nothing is sent to Spotify's search or tagging until it ends, whoever the
+//     listener is. `discoveryPaused()`.
+// `artistGenresAvailable()` is the old combined gate (tags available AND not paused), kept for the
+// callers that mean "may I send a discovery request at all".
+let _artistTagsDownUntil = 0;
+let _discoveryPausedUntil = 0;
 // A 429 on a Spotify search pauses EVERY search for the Retry-After it carried (a marker of its own,
 // not the /artists one: translateToSpotify and searchTrackUri read it, and the /artists gate stays
 // the discovery-tagging switch). It replaces the wait withRetry used to do, which is what throttled
@@ -418,22 +425,29 @@ function searchPaused() {
 // RA-8: a pause is never longer than 24 h from now, so a backward clock step cannot park it for days.
 const PAUSE_MAX_MS = 86_400_000;
 function clampedUntil(until) { return Math.min(until, Date.now() + PAUSE_MAX_MS); }
-function artistGenresAvailable() {
-  _artistGenres403Until = clampedUntil(_artistGenres403Until);
-  return Date.now() >= _artistGenres403Until;
+function artistTagsAvailable() {
+  _artistTagsDownUntil = clampedUntil(_artistTagsDownUntil);
+  return Date.now() >= _artistTagsDownUntil;
 }
-function _resetArtistGenresCache() { _artistGenres403Until = 0; _searchPausedUntil = 0; } // test hook
+function discoveryPaused() {
+  _discoveryPausedUntil = clampedUntil(_discoveryPausedUntil);
+  return Date.now() < _discoveryPausedUntil;
+}
+function artistGenresAvailable() { return artistTagsAvailable() && !discoveryPaused(); }
+function _resetArtistGenresCache() { _artistTagsDownUntil = 0; _discoveryPausedUntil = 0; _searchPausedUntil = 0; } // test hook
 // The generation pipeline trips this when a discovery fetch blows its time budget (a 429
 // Retry-After storm, not a literal 403) — the SAME remedy applies: skip the Spotify
 // discovery/tagging layer for a while so later generations stay fast instead of re-stalling.
 // Survives only in-process; resets on restart, which is correct (the rate window recovers).
 // A later deadline is never replaced by an earlier one: a short Retry-After cannot shorten a longer pause.
-function markDiscoveryUnavailable(ttlMs = 3_600_000) { _artistGenres403Until = Math.max(_artistGenres403Until, Date.now() + ttlMs); }
+function markDiscoveryUnavailable(ttlMs = 3_600_000) { _discoveryPausedUntil = Math.max(_discoveryPausedUntil, Date.now() + ttlMs); }
+// The /artists 403: the tags (not discovery) are unavailable for the hour; never shortens a longer mark.
+function markArtistTagsUnavailable(ttlMs = 3_600_000) { _artistTagsDownUntil = Math.max(_artistTagsDownUntil, Date.now() + ttlMs); }
 
 async function getArtistsGenres(accessToken, ids) {
   const unique = [...new Set((ids || []).filter(Boolean))];
   if (!unique.length) return {};
-  if (!artistGenresAvailable()) return {}; // known-403 — skip the wasted call
+  if (!artistGenresAvailable()) return {}; // known-403 or paused — skip the wasted call
 
   const BATCH = 50;
   const map = {};
@@ -453,9 +467,12 @@ async function getArtistsGenres(accessToken, ids) {
     }
   } catch (err) {
     if (err.response?.status === 403) {
-      markDiscoveryUnavailable(3_600_000); // cache unavailability for 1h, never shortening a longer pause
+      markArtistTagsUnavailable(3_600_000); // the tags, not discovery: cached for 1h, never shortening a longer mark
       return {};
     }
+    // SEC-R6-4: a 429 here is Spotify asking the app to hold: the shared pause is set through the same
+    // reader as every other 429 (Retry-After, or an hour), then the error goes up as before.
+    if (err.response?.status === 429) pauseOnRateLimit(err);
     throw err;
   }
   return map;
@@ -504,11 +521,16 @@ function retryAfterMs(headers) {
   if (ms === null) return RATE_LIMIT_DEFAULT_MS;
   return Math.min(ms, RATE_LIMIT_MAX_MS);
 }
-function abortOnRateLimit(err, partial) {
-  if (err?.response?.status !== 429) return;
+// Sets the shared discovery and search pauses for a 429's Retry-After (an hour when it carries none).
+function pauseOnRateLimit(err) {
   const ms = retryAfterMs(err.response.headers);
   markDiscoveryUnavailable(ms);
   _searchPausedUntil = Math.max(_searchPausedUntil, Date.now() + ms);
+  return ms;
+}
+function abortOnRateLimit(err, partial) {
+  if (err?.response?.status !== 429) return;
+  const ms = pauseOnRateLimit(err);
   throw Object.assign(new Error('Spotify rate limited — discovery paused'), { code: 'spotify_rate_limited', statusCode: 429, retryAfterMs: ms, partial });
 }
 const isRateLimitedAbort = (err) => err?.code === 'spotify_rate_limited';
@@ -1015,7 +1037,7 @@ module.exports = {
   getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, classifyRefreshError,
   refreshStoredToken, _setTokenWriteBackoff,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
-  artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
+  artistGenresAvailable, artistTagsAvailable, discoveryPaused, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
   searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache, _resetProcessState,
   playTracks, getActiveDevice, searchPaused,
