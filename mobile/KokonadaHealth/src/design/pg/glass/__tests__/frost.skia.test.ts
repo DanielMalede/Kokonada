@@ -3,8 +3,9 @@
 import { Skia, type SkImage } from '@shopify/react-native-skia';
 import { compositeOver, contrastOn, hexToRgb255, srgbToHex, type Colour } from '../../color/colour';
 import { SW } from '../../__tests__/__fixtures__/swatches';
-import { moodPalette } from '../../color/mood';
+import { moodPalette, neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
+import { saturateMatrix } from '../glassModel';
 import { FROST_CELL_DP, extremeUnder, frostScrim, makeFrost, type FrostSkia } from '../frost';
 
 const skia = Skia as unknown as FrostSkia;
@@ -51,13 +52,20 @@ describe('makeFrost', () => {
     const want = compositeOver(night.scrim, { hex: SW.WHITE });
     at(f, 60, 100).forEach((v, i) => expect(Math.abs(v / 255 - want[i])).toBeLessThan(0.02));
   });
-  it('saturates by 1.3', () => {
-    const { p } = moodPalette(0.7, 0.5, 1, 'night');
-    const plain = hexToRgb255(p);
-    const spread = (c: number[]) => Math.max(...c) - Math.min(...c);
-    expect(spread(plain)).toBeGreaterThan(20);
-    const f = makeFrost(skia, screen(p, []), { pixelRatio: PR, ground: night.ground, scrim: null })!;
-    expect(Math.abs(spread(at(f, 60, 100)) - 1.3 * spread(plain))).toBeLessThan(3);
+  it('saturates by 1.3, channel by channel, held to what a screen can show', () => {
+    const m = saturateMatrix(1.3);
+    const mood = moodPalette(0.7, 0.5, 1, 'night'); // its channels pass 0 and 255 when saturated; the neutral ones do not
+    const calm = neutralPalette('night');
+    let unclipped = 0;
+    for (const hex of [mood.p, mood.s, mood.a, calm.p, calm.s]) {
+      const c = hexToRgb255(hex);
+      const want = [0, 5, 10].map((r) => m[r] * c[0] + m[r + 1] * c[1] + m[r + 2] * c[2]);
+      if (want.every((v) => v >= 0 && v <= 255)) unclipped++;
+      const f = makeFrost(skia, screen(hex, []), { pixelRatio: PR, ground: night.ground, scrim: null })!;
+      at(f, 60, 100).forEach((v, i) => expect(Math.abs(v - Math.min(255, Math.max(0, want[i])))).toBeLessThanOrEqual(2));
+      expect(Math.max(...want.map((v, i) => Math.abs(v - c[i])))).toBeGreaterThan(5); // the colour is not a grey, which no saturation changes
+    }
+    expect(unclipped).toBeGreaterThan(0);
   });
   it('answers null when no target can be made', () => {
     expect(makeFrost({ ...skia, Surface: { MakeOffscreen: () => null } } as unknown as FrostSkia, screen('white', []), { pixelRatio: PR, ground: night.ground, scrim: null })).toBeNull();

@@ -1,48 +1,14 @@
-// How a glass surface is painted as a View style: the composite of a sheen over a base (not a white wash), and the
-// border by kind (A1, B4).
+// How a glass surface is painted as a View style: the sheen, the base and its scrim, and the border by kind (A1, B4).
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { hexToRgb255, rgbaString } from '../../color/colour';
-import { actionBarLook, flatten, frostLook, glassLook, overlayLook } from '../glassStyle';
+import { compositeOver, contrastOn, hexToRgb255, rgbaString, srgbToHex } from '../../color/colour';
+import { actionBarLook, frostLook, glassLook, overlayLook } from '../glassStyle';
 import { glassScrim } from '../../glass/glassModel';
+import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Palette, type Theme } from '../../color/mood';
+import { paletteOfState } from '../../color/moodField';
+import { FIELD_PEAK_ALPHA, inkPixel } from '../../ink/inkModel';
 import { SW } from '../../__tests__/__fixtures__/swatches';
 
 const THEMES = ['night', 'day'] as const;
-
-describe('flatten composites a sheen over its base (a = as + ab(1-as); rgb = (as*cs + ab(1-as)*cb) / a)', () => {
-  it('night fallback fill: the base colour shows through, it is not a white wash', () => {
-    const f = PEBBLE.themes.night.glass.fallbackFill;
-    const as = (f.gradient.from.alpha + f.gradient.to.alpha) / 2;
-    const ab = f.base.alpha;
-    const a = as + ab * (1 - as);
-    const cs = hexToRgb255(f.gradient.from.hex);
-    const cb = hexToRgb255(f.base.hex);
-    const out = flatten(PEBBLE.themes.night.glass.fallbackFill);
-    expect(out.alpha).toBeCloseTo(a, 6);
-    const rgb = hexToRgb255(out.hex);
-    for (let i = 0; i < 3; i++) expect(Math.abs(rgb[i] - (as * cs[i] + ab * (1 - as) * cb[i]) / a)).toBeLessThanOrEqual(1);
-    // far darker than the milky white the old code returned
-    expect(rgb[0]).toBeLessThan(60);
-  });
-
-  it('night blur fill (sheen over the 26% base) composites the same way', () => {
-    const f = PEBBLE.themes.night.glass.fill;
-    const as = (f.gradient.from.alpha + f.gradient.to.alpha) / 2;
-    const out = flatten(PEBBLE.themes.night.glass.fill);
-    expect(out.alpha).toBeCloseTo(as + f.base.alpha * (1 - as), 6);
-    expect(hexToRgb255(out.hex)[0]).toBeLessThan(120);
-  });
-
-  it('day has no base: the sheen alone, white at the average of its two ends', () => {
-    const f = PEBBLE.themes.day.glass.fill;
-    const out = flatten(PEBBLE.themes.day.glass.fill);
-    expect(out.hex.toLowerCase()).toBe(SW.WHITE);
-    expect(out.alpha).toBeCloseTo((f.gradient.from.alpha + f.gradient.to.alpha) / 2, 6);
-  });
-
-  it('a plain colour comes back as it is', () => {
-    expect(flatten({ hex: SW.PLAIN, alpha: 0.5 })).toEqual({ hex: SW.PLAIN, alpha: 0.5 });
-  });
-});
 
 describe('the border of a glass surface follows its kind (B4)', () => {
   const env = (theme: (typeof THEMES)[number]) => ({ t: PEBBLE.themes[theme], blur: false });
@@ -112,5 +78,43 @@ describe('a sticky action bar fades the content under it into the panel (prototy
   it.each([['night', 'dialog', 0.985, '22%'], ['night', 'sheet', 0.985, '26%'], ['day', 'dialog', 0.95, '26%'], ['day', 'sheet', 0.95, '26%']] as const)('%s %s', (theme, where, alpha, at) => {
     const panel = PEBBLE.themes[theme].dialogActionBar.gradient.to;
     expect(stops(theme, where)).toEqual({ type: 'linear-gradient', direction: 'to bottom', colorStops: [{ color: rgbaString(panel, 0) }, { color: rgbaString(panel, alpha), positions: [at] }] });
+  });
+});
+
+describe('glass the canvas does not draw behind: its flat scrim is sized for the palette on screen (UI-754)', () => {
+  const half = (theme: Theme): Palette[] => MOOD_ANCHORS.map((m, i) => { const n = MOOD_ANCHORS[(i + 1) % MOOD_ANCHORS.length]; return paletteOfState({ v: (m.valence + n.valence) / 2, a: (m.arousal + n.arousal) / 2, rec: 1, bk: 0, mk: i % 2 ? 1 : 0.5 }, null, theme); });
+  const palettes = (theme: Theme): Palette[] => [...MOOD_ANCHORS.map((m) => moodPalette(m.valence, m.arousal, 1, theme)), ...BODY_WORDS.map((w) => bodyPalette(w, theme)), neutralPalette(theme), ...half(theme)];
+  const alphaOf = (css: string) => (css === 'transparent' ? 0 : Number(css.split(',')[3].replace(')', '')));
+  const colour = (css: string) => { const [r, g, b, a] = css.replace(/rgba\(|\)/g, '').split(',').map(Number); return { hex: srgbToHex([r / 255, g / 255, b / 255]), alpha: a }; };
+  const worst = (theme: Theme, palette: Palette, blur: boolean, kind: 'panel' | 'button') => {
+    const t = PEBBLE.themes[theme];
+    const s = glassLook({ t, blur, palette }, 20, kind) as unknown as { backgroundColor: string; experimental_backgroundImage: { colorStops: { color: string }[] }[] };
+    const base = s.backgroundColor === 'transparent' ? { hex: SW.WHITE, alpha: 0 } : colour(s.backgroundColor);
+    return Math.min(...[palette.p, palette.s, palette.a].flatMap((hex) => {
+      const ink = { hex: inkPixel(theme, hexToRgb255(hex).map((v) => v / 255), FIELD_PEAK_ALPHA[theme], 0) };
+      const under = { hex: srgbToHex(compositeOver(base, ink)) };
+      return s.experimental_backgroundImage[0].colorStops.flatMap((stop) => {
+        const top = { hex: srgbToHex(compositeOver(colour(stop.color), under)) };
+        return (kind === 'button' ? ([1, 2] as const) : ([1, 2, 3] as const)).map((k) => contrastOn(t.text[k], top));
+      });
+    }));
+  };
+  it.each(THEMES)('%s: 4.5:1 over the brightest ink of every palette and half way through every change, panel and button, blur on and off', (theme) => {
+    for (const p of palettes(theme)) for (const blur of [true, false]) for (const kind of ['panel', 'button'] as const) expect({ p, blur, kind, holds: worst(theme, p, blur, kind) >= 4.48 }).toEqual({ p, blur, kind, holds: true });
+  });
+  it('follows the palette: next to nothing on the neutral ink, less on a dark mood than on a bright one, and less on a button, which carries no text at level 3', () => {
+    const of = (palette: Palette, kind: 'panel' | 'button' = 'panel') => alphaOf(String(glassLook({ t: PEBBLE.themes.night, blur: true, palette }, 20, kind).backgroundColor));
+    const own = PEBBLE.themes.night.glass.fill.base.alpha;
+    const scrims = MOOD_ANCHORS.map((m) => of(moodPalette(m.valence, m.arousal, 1, 'night')));
+    expect(of(neutralPalette('night'))).toBeLessThan(own + 0.03);
+    expect(Math.max(...scrims) - Math.min(...scrims)).toBeGreaterThan(0.1);
+    for (const m of MOOD_ANCHORS) { const p = moodPalette(m.valence, m.arousal, 1, 'night'); expect(of(p, 'button')).toBeLessThan(of(p)); }
+  });
+  it.each(THEMES)('%s: on the canvas it paints the prototype\'s fill and no scrim: the canvas holds the light down', (theme) => {
+    for (const blur of [true, false]) {
+      const g = PEBBLE.themes[theme].glass;
+      const fill = (blur ? g.fill : g.fallbackFill) as { base?: { hex: string; alpha: number } };
+      expect(glassLook({ t: PEBBLE.themes[theme], blur }, 20, 'panel', true).backgroundColor).toBe(fill.base ? rgbaString(fill.base) : 'transparent');
+    }
   });
 });

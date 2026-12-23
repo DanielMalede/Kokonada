@@ -4,7 +4,7 @@ import renderer, { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { saturateMatrix } from '../../glass/glassModel';
+import { ceilingEdge } from '../../glass/ceiling';
 import { InkCanvas } from '../InkCanvas';
 import { GenesisRing, TapBeads, TapBlooms } from '../LiveLayers';
 import { LivePebble } from '../LivePebble';
@@ -12,6 +12,9 @@ import { useInkBeads } from '../inkSignals';
 import { qaAt, quietAlpha } from '../inkModel';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
+
+const mockCeiling = jest.fn((): object | null => null);
+jest.mock('../../glass/ceiling', () => ({ ...jest.requireActual('../../glass/ceiling'), ceilingEffect: () => mockCeiling() }));
 
 const rect = { id: 't1', x: 20, y: 100, width: 200, height: 80, radius: 20, usage: 'tiles' as const };
 const draw = (theme: 'night' | 'day') => {
@@ -26,12 +29,12 @@ const name = (n: renderer.ReactTestInstance | string): string => (typeof n === '
 const glassGroup = (tree: renderer.ReactTestRenderer) => tree.root.findAll((n) => n.type === ('Group' as never) && n.props.clip && n.children.some((c) => name(c) === 'BackdropFilter'))[0]; // the lens clips too
 
 describe('the glass layer', () => {
-  it.each(['night', 'day'] as const)('%s: only the blurred, saturated backdrop; the fill, the sheen and the border are the tile\'s own View\'s (prototype:40)', (theme) => {
+  it.each(['night', 'day'] as const)('%s: only the blurred backdrop; the fill, the sheen and the border are the tile\'s own View\'s (prototype:40)', (theme) => {
     const group = glassGroup(draw(theme));
     expect(group.children.map(name)).toEqual(['BackdropFilter']);
     const filter = (group.children[0] as renderer.ReactTestInstance).props.filter;
     expect(filter.props.blur).toBe(18);
-    expect(filter.props.children.props.matrix).toEqual(saturateMatrix(1.3));
+    expect(filter.props.children).toBeUndefined(); // Skia drops a colour filter inside a Blur: the saturation is the shader's, below
   });
 
   it('is one blur for all the tiles, clipped to every one of them', () => {
@@ -44,7 +47,25 @@ describe('the glass layer', () => {
     expect(glassGroup(tree).props.clip.value.rrects.map((r: { rect: { y: number } }) => r.rect.y)).toEqual(many.map((m) => m.y));
   });
 
-  it('draws nothing with no tiles, and nothing with blur off', () => {
+  it.each([['night', 0], ['day', 1]] as const)('%s: the saturation and the light ceiling run last, over the blur; with blur off it runs alone', (theme, day) => {
+    const shader = { name: 'ceiling' };
+    mockCeiling.mockReturnValue(shader);
+    try {
+      const filterOf = (blur: boolean) => {
+        let tree!: renderer.ReactTestRenderer;
+        act(() => { tree = renderer.create(<InkCanvas width={390} height={844} theme={theme} palette={neutralPalette(theme)} tMs={0} frozen pebble={null} glass={[rect]} blur={blur} field={null} entry={false} mk={1} breathing />); });
+        return (glassGroup(tree).children[0] as renderer.ReactTestInstance).props.filter;
+      };
+      const on = filterOf(true);
+      expect(on.props).toMatchObject({ source: shader, uniforms: { edge: ceilingEdge(theme, 'blur'), day, vivid: 1.3 } });
+      expect(on.props.children.props.blur).toBe(18);
+      const off = filterOf(false);
+      expect(off.props).toMatchObject({ source: shader, uniforms: { edge: ceilingEdge(theme, 'fallback'), day, vivid: 1 } });
+      expect(off.props.children).toBeNull();
+    } finally { mockCeiling.mockReturnValue(null); }
+  });
+
+  it('draws nothing with no tiles, and nothing with blur off where the ceiling cannot be drawn either', () => {
     for (const over of [{ glass: [], blur: true }, { glass: [rect], blur: false }]) {
       let tree!: renderer.ReactTestRenderer;
       act(() => {

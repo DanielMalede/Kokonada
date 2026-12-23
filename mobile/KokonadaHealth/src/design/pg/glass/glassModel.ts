@@ -3,7 +3,7 @@
 // off (battery saver, a device that cannot) the panel keeps its look with a fallback fill and no blur at all.
 import type { Skia, SkPath } from '@shopify/react-native-skia';
 import { compositeOver, contrastOn, hexToRgb255, srgbToHex, type Colour } from '../color/colour';
-import type { Theme } from '../color/mood';
+import type { Palette, Theme } from '../color/mood';
 import { FIELD_PEAK_ALPHA, inkPixel, paletteHexes } from '../ink/inkModel';
 import type { PGEnv } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
@@ -29,12 +29,12 @@ export type GlassSpec = {
   saturate: number;
   fill: PGEnv['t']['glass']['fill'] | PGEnv['t']['glass']['fallbackFill'];
   sheetFill: Colour;
-  /** The ground colour laid under the fill, at the least alpha that keeps text.3 at 4.5:1 over the brightest ink (0 for an overlay, which paints its own sheet). */
+  /** The flat ground scrim for a panel the canvas does not draw behind: the least alpha that keeps text.3 at 4.5:1 over the brightest ink of the palette (0 for an overlay, which paints its own sheet). */
   scrim: Colour;
 };
 
 export type Fill = { base?: Colour; gradient?: { from: Colour; to: Colour } };
-type LookName = 'blur' | 'fallback';
+export type LookName = 'blur' | 'fallback';
 
 /** The 4 by 5 colour matrix of an SVG/CSS saturate(s), row-major as Skia reads it. */
 export function saturateMatrix(s: number): number[] {
@@ -47,74 +47,88 @@ export function saturateMatrix(s: number): number[] {
 }
 
 const themeOf = (t: PGEnv['t']): Theme => (t === PEBBLE.themes.day ? 'day' : 'night');
-const scrimCache: Partial<Record<string, number>> = {};
 const MIN_TEXT_CONTRAST = 4.5;
-const SCRIM_STEPS = 24;
+const SCRIM_STEPS = 14;
 
 type Rgb = readonly [number, number, number];
 const unit01 = (hex: string): Rgb => { const c = hexToRgb255(hex); return [c[0] / 255, c[1] / 255, c[2] / 255]; };
 
+/** The text levels a surface carries: 1, 2 and 3 on a panel, 1 and 2 on a button or a pill (no label is at 3). */
+export type TextLevels = readonly (1 | 2 | 3)[];
+const PANEL_TEXT: TextLevels = [3, 2, 1];
+export const BUTTON_TEXT: TextLevels = [2, 1];
+
 /**
- * The least alpha of the ground colour that, laid under a fill's base and sheen, keeps text.1, .2 and .3 at 4.5:1 over every
- * backdrop given, at both ends of the sheen. Found by bisection; 0 when none is needed.
+ * The least alpha of the ground colour that, laid under a fill's base and sheen, keeps the text levels at 4.5:1 over every
+ * backdrop given, at both ends of the sheen. Found by bisection, one backdrop after the other; 0 when none is needed.
  */
-export function leastScrim(t: PGEnv['t'], fill: Fill, backdrops: readonly Rgb[]): number {
+export function leastScrim(t: PGEnv['t'], fill: Fill, backdrops: readonly Rgb[], levels: TextLevels = PANEL_TEXT): number {
   const ends = fill.gradient ? [fill.gradient.from, fill.gradient.to] : [null];
-  const holds = (alpha: number): boolean => backdrops.every((rgb) => {
+  const holds = (alpha: number, rgb: Rgb): boolean => {
     let under: Colour = { hex: srgbToHex(rgb) };
     if (alpha > 0) under = { hex: srgbToHex(compositeOver({ hex: t.ground.hex, alpha }, under)) };
     if (fill.base) under = { hex: srgbToHex(compositeOver(fill.base, under)) };
     return ends.every((end) => {
       const top = end ? { hex: srgbToHex(compositeOver(end, under)) } : under;
-      return ([1, 2, 3] as const).every((k) => contrastOn(t.text[k], top) >= MIN_TEXT_CONTRAST);
+      return levels.every((k) => contrastOn(t.text[k], top) >= MIN_TEXT_CONTRAST);
     });
-  });
-  if (holds(0)) return 0;
-  let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < SCRIM_STEPS; i++) {
-    const mid = (lo + hi) / 2;
-    if (holds(mid)) hi = mid; else lo = mid;
+  };
+  let least = 0;
+  for (const rgb of backdrops) {
+    if (holds(least, rgb)) continue;
+    let lo = least;
+    let hi = 1;
+    for (let i = 0; i < SCRIM_STEPS; i++) {
+      const mid = (lo + hi) / 2;
+      if (holds(mid, rgb)) hi = mid; else lo = mid;
+    }
+    least = hi;
   }
-  return hi;
+  return least;
 }
 
+const scrimCache = new Map<string, number>();
+/** A colour change passes through a new palette on every step; the cache need only hold the ones on screen. */
+const SCRIM_CACHE_MAX = 64;
+
 /**
- * The ground scrim under a glass tile (T-10, text on glass): a tile is translucent, so over the brightest ink the field can
- * show (every colour of every palette, at the field's peak, outside the quiet bands) its text would fall under 4.5:1. The
- * blur look is held over the ink both raw and saturated, because the View paints its fill before (and whether or not) the
- * canvas blurs what is behind it.
+ * The flat ground scrim, for glass the canvas does not draw behind (a button that is no GlassPanel, a panel outside a surface,
+ * a phone whose ceiling shader does not compile): the least the brightest ink of the palette on screen needs, at the field's
+ * peak and outside the quiet bands. Without a palette it is sized for every palette. The blur look is held over the ink both
+ * raw and saturated. A tile on the ink canvas has none: the light ceiling (ceiling.ts) does it there, where it is needed.
  */
-function scrimAlpha(t: PGEnv['t'], look: LookName, fill: Fill): number {
+function scrimAlpha(t: PGEnv['t'], look: LookName, fill: Fill, palette: Palette | undefined, levels: TextLevels): number {
   const theme = themeOf(t);
-  const key = `${theme}.${look}`;
-  const cached = scrimCache[key];
+  const hexes = palette ? [palette.p, palette.s, palette.a] : paletteHexes(theme, 'mood');
+  const key = `${theme}.${look}.${levels.length}.${palette ? hexes.join('') : 'every'}`;
+  const cached = scrimCache.get(key);
   if (cached !== undefined) return cached;
   const m = saturateMatrix(PEBBLE.elevation.glassBlur.saturate);
   const backdrops: Rgb[] = [];
-  for (const hex of paletteHexes(theme, 'mood')) {
+  for (const hex of hexes) {
     const ink = unit01(inkPixel(theme, unit01(hex) as [number, number, number], FIELD_PEAK_ALPHA[theme], 0));
     backdrops.push(ink);
     const row = (r: number) => Math.min(1, Math.max(0, m[r * 5] * ink[0] + m[r * 5 + 1] * ink[1] + m[r * 5 + 2] * ink[2]));
     if (look === 'blur') backdrops.push([row(0), row(1), row(2)]);
   }
-  const result = leastScrim(t, fill, backdrops);
-  scrimCache[key] = result;
+  const result = leastScrim(t, fill, backdrops, levels);
+  if (scrimCache.size >= SCRIM_CACHE_MAX) scrimCache.clear();
+  scrimCache.set(key, result);
   return result;
 }
 
-/** The scrim colour of a look (the blur fill or the fallback fill) in a theme: the ground at the least alpha that holds text. */
-export function glassScrim(t: PGEnv['t'], look: LookName): Colour {
+/** The scrim colour of a look (the blur fill or the fallback fill) in a theme: the ground at the least alpha that holds text over this palette's ink. */
+export function glassScrim(t: PGEnv['t'], look: LookName, palette?: Palette, levels: TextLevels = PANEL_TEXT): Colour {
   const fill = (look === 'blur' ? t.glass.fill : t.glass.fallbackFill) as Fill;
-  return { hex: t.ground.hex, alpha: scrimAlpha(t, look, fill) };
+  return { hex: t.ground.hex, alpha: scrimAlpha(t, look, fill, palette, levels) };
 }
 
-export function glassSpec(env: Pick<PGEnv, 't' | 'blur'>, usage: GlassUsage): GlassSpec {
+export function glassSpec(env: Pick<PGEnv, 't' | 'blur'> & { palette?: Palette }, usage: GlassUsage): GlassSpec {
   if (!GLASS_USAGES.some((u) => u.id === usage)) throw new Error(`glass is not used on "${usage}": only on ${PEBBLE.elevation.glassOnlyOn.join(', ')}`);
   const g = env.t.glass;
   if (isOverlayUsage(usage)) return { kind: 'solid', blurDp: 0, saturate: 1, fill: g.fallbackFill, sheetFill: g.fallbackSheetFill, scrim: { hex: env.t.ground.hex, alpha: 0 } };
-  if (!env.blur) return { kind: 'fallback', blurDp: 0, saturate: 1, fill: g.fallbackFill, sheetFill: g.fallbackSheetFill, scrim: glassScrim(env.t, 'fallback') };
-  return { kind: 'blur', blurDp: PEBBLE.elevation.glassBlur.radiusDp, saturate: PEBBLE.elevation.glassBlur.saturate, fill: g.fill, sheetFill: g.fallbackSheetFill, scrim: glassScrim(env.t, 'blur') };
+  if (!env.blur) return { kind: 'fallback', blurDp: 0, saturate: 1, fill: g.fallbackFill, sheetFill: g.fallbackSheetFill, scrim: glassScrim(env.t, 'fallback', env.palette) };
+  return { kind: 'blur', blurDp: PEBBLE.elevation.glassBlur.radiusDp, saturate: PEBBLE.elevation.glassBlur.saturate, fill: g.fill, sheetFill: g.fallbackSheetFill, scrim: glassScrim(env.t, 'blur', env.palette) };
 }
 
 /** The live offset of the list a tile is in. `toJSON` is its id: the surface compares tiles as JSON, and an offset is not a change of the tile. */

@@ -1,6 +1,6 @@
 // The one Skia canvas behind a screen: the ground, the ink, the dimmed quiet bands, the pebble, and the glass drawn over
 // whatever is behind each registered panel (OPEN-21: blur 18 and saturate 1.3 in the same canvas as the ink, so there is
-// something to blur). With blur off (battery saver) the glass layer draws nothing and the panels keep their fallback fill.
+// something to blur). With blur off (battery saver) nothing is blurred: the glass layer only holds the light behind text down.
 import React, { useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { Blur, Canvas, Circle, Fill, Group, LinearGradient, Paint, RadialGradient, RoundedRect, vec, type SkRuntimeEffect } from '@shopify/react-native-skia';
@@ -52,7 +52,7 @@ export type InkCanvasProps = {
   frozen: boolean;
   pebble: PebbleDraw | null;
   glass: ReadonlyArray<GlassRect & { id: string }>;
-  /** False in low-power mode: no backdrop blur is drawn. */
+  /** False in low-power mode: no backdrop blur is drawn, only the light ceiling behind the tiles. */
   blur: boolean;
 };
 
@@ -129,7 +129,7 @@ export function InkCanvas({ scene, saver = false, width, height, theme, palette,
           <RadialGradient c={vec(width / 2, VIGNETTE_Y * (height / BASE_HEIGHT))} r={VIGNETTE_OUTER * (height / BASE_HEIGHT)} colors={[rgbaString({ hex: VIGNETTE_BLACK, alpha: 0 }), rgbaString({ hex: VIGNETTE_BLACK, alpha: 0.3 })]} positions={[VIGNETTE_INNER / VIGNETTE_OUTER, 1]} />
         </Fill>
       ) : null}
-      {blur ? <GlassLayer tiles={glass} /> : null}
+      <GlassLayer tiles={glass} theme={theme} blur={blur} />
       </Group>
     </Canvas>
   );

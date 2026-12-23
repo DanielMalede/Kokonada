@@ -2,7 +2,7 @@ import React from 'react';
 import { Text, View } from 'react-native';
 import renderer, { act } from 'react-test-renderer';
 import { compositeOver, contrastOn, rgbaString, srgbToHex, type Colour } from '../../color/colour';
-import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette } from '../../color/mood';
+import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Palette } from '../../color/mood';
 import { inkAlphaCap } from '../../ink/inkModel';
 import { saturateMatrix } from '../glassModel';
 import { PEBBLE } from '../../tokens/pebble.generated';
@@ -12,6 +12,8 @@ import { glassLook } from '../../components/glassStyle';
 import { GlassPanel, GlassScrollContext, GlassSinkContext, type GlassScrollBus, type GlassSink } from '../GlassPanel';
 const mockCapture = jest.fn();
 const mockMakeFrost = jest.fn();
+const mockCeiling = jest.fn((): object | null => null);
+jest.mock('../ceiling', () => ({ ...jest.requireActual('../ceiling'), ceilingEffect: () => mockCeiling() }));
 jest.mock('@shopify/react-native-skia', () => ({ ...require('../../__tests__/__fixtures__/skiaMock').skiaMock(), makeImageFromView: (ref: unknown) => mockCapture(ref) }));
 jest.mock('../frost', () => ({ ...jest.requireActual('../frost'), makeFrost: (...args: unknown[]) => mockMakeFrost(...args) }));
 import { SW } from '../../__tests__/__fixtures__/swatches';
@@ -22,7 +24,7 @@ describe('GlassPanel', () => {
       const sink: GlassSink = { set: jest.fn(() => taken), remove: () => undefined, origin: () => ({ x: 0, y: 0 }) };
       const { root } = mount(<GlassSinkContext.Provider value={sink}><GlassPanel usage="tiles" radius={PEBBLE.radius.tile} testID="g"><Text>x</Text></GlassPanel></GlassSinkContext.Provider>, { blur: true, theme });
       const before = flat(byTestId(root, 'g').props.style);
-      expect(before).toMatchObject(glassLook({ t: PEBBLE.themes[theme], blur: true }, PEBBLE.radius.tile) as object);
+      expect(before).toMatchObject(glassLook({ t: PEBBLE.themes[theme], blur: true, palette: neutralPalette(theme) }, PEBBLE.radius.tile) as object);
       const view = root.findAll((n) => n.props?.testID === 'g' && n.instance && typeof n.instance.measureInWindow === 'function')[0];
       view.instance.measureInWindow = (cb: (x: number, y: number) => void) => cb(0, 0);
       act(() => byTestId(root, 'g').props.onLayout({ nativeEvent: { layout: { width: 200, height: 80 } } }));
@@ -120,7 +122,7 @@ describe('GlassPanel', () => {
     expect(sink.remove).toHaveBeenCalled();
   });
 
-  it('with blur off it registers nothing: there is no backdrop to draw', () => {
+  it('with blur off and no ceiling shader it registers nothing: there is nothing to draw behind it', () => {
     const sink: GlassSink = { set: jest.fn(), remove: jest.fn(), origin: () => ({ x: 0, y: 0 }) };
     let tree!: renderer.ReactTestRenderer;
     act(() => {
@@ -137,6 +139,39 @@ describe('GlassPanel', () => {
   });
 });
 
+describe('where the canvas holds the light down (ceiling.ts), the panel paints no scrim', () => {
+  beforeEach(() => { mockCeiling.mockReturnValue({}); });
+  afterEach(() => { mockCeiling.mockReturnValue(null); });
+  const ownFill = rgbaString(PEBBLE.themes.night.glass.fill.base);
+  const panel = (sink: GlassSink | null, env = {}) => {
+    const m = mount(<GlassSinkContext.Provider value={sink}><GlassPanel usage="tiles" radius={20} testID="g"><View /></GlassPanel></GlassSinkContext.Provider>, { theme: 'night', blur: true, ...env });
+    const view = m.root.findAll((n) => n.props?.testID === 'g' && n.instance && typeof n.instance.measureInWindow === 'function')[0];
+    view.instance.measureInWindow = (cb: (x: number, y: number) => void) => cb(0, 0);
+    const lay = () => act(() => byTestId(m.root, 'g').props.onLayout({ nativeEvent: { layout: { width: 200, height: 80 } } }));
+    return { lay, fill: () => flat(byTestId(m.root, 'g').props.style).backgroundColor };
+  };
+  const sinkThat = (taken: boolean): GlassSink => ({ set: jest.fn(() => taken), remove: jest.fn(), origin: () => ({ x: 0, y: 0 }) });
+  it('from the first frame and after it is measured: nothing jumps', () => {
+    const p = panel(sinkThat(true));
+    expect(p.fill()).toBe(ownFill);
+    p.lay();
+    expect(p.fill()).toBe(ownFill);
+  });
+  it('with battery saver it registers too, for the ceiling alone', () => {
+    const sink = sinkThat(true);
+    const p = panel(sink, { lowPower: true });
+    p.lay();
+    expect(sink.set).toHaveBeenCalled();
+    expect(p.fill()).toBe(rgbaString(PEBBLE.themes.night.glass.fallbackFill.base));
+  });
+  it('a panel the surface refuses, and one with no surface, paint the flat scrim: no text is left without either', () => {
+    const p = panel(sinkThat(false));
+    p.lay();
+    expect(parseRgba(String(p.fill())).alpha).toBeGreaterThan(PEBBLE.themes.night.glass.fill.base.alpha);
+    expect(parseRgba(String(panel(null).fill())).alpha).toBeGreaterThan(PEBBLE.themes.night.glass.fill.base.alpha);
+  });
+});
+
 function parseRgba(css: string): Colour & { alpha: number } {
   const m = /^rgba\((\d+), (\d+), (\d+), ([\d.]+)\)$/.exec(css);
   if (!m) throw new Error(`not an rgba(): ${css}`);
@@ -147,11 +182,11 @@ type Style = Record<string, unknown>;
 const baseOf = (s: Style) => (s.backgroundColor === 'transparent' ? { hex: SW.WHITE, alpha: 0 } : parseRgba(String(s.backgroundColor)));
 const sheenOf = (s: Style) => (s.experimental_backgroundImage as { colorStops: { color: string }[] }[])[0].colorStops.map((c) => parseRgba(c.color));
 
-// The backdrops a glass panel can sit on: the ground, and every colour of every palette the ink can wear at the brightest
-// the ink is allowed to be drawn (inkAlphaCap), in every case the one that is worst for the text.
-function backdrops(theme: 'night' | 'day'): Colour[] {
+// The backdrops a glass panel can sit on: the ground, and every colour of the palette on screen at the brightest the ink is
+// allowed to be drawn (inkAlphaCap). A panel sizes its scrim for that palette, so each palette is mounted with its own panel.
+const palettesOf = (theme: 'night' | 'day'): Palette[] => [...MOOD_ANCHORS.map((a) => moodPalette(a.valence, a.arousal, 1, theme)), ...BODY_WORDS.map((w) => bodyPalette(w, theme)), neutralPalette(theme)];
+function backdrops(theme: 'night' | 'day', palettes: Palette[] = palettesOf(theme)): Colour[] {
   const t = PEBBLE.themes[theme];
-  const palettes = [...MOOD_ANCHORS.map((a) => moodPalette(a.valence, a.arousal, 1, theme)), ...BODY_WORDS.map((w) => bodyPalette(w, theme)), neutralPalette(theme)];
   const cap = inkAlphaCap(theme);
   const out: Colour[] = [t.ground];
   for (const p of palettes) for (const hex of [p.p, p.s, p.a]) out.push({ hex: srgbToHex(compositeOver({ hex, alpha: cap }, t.ground)) });
@@ -169,13 +204,13 @@ function saturated(c: Colour): Colour {
 describe('text stays readable on the glass (T-10): text.1, text.2 and text.3 at 4.5:1 over the composited glass', () => {
   it.each(['night', 'day'] as const)('%s, blur on and off, over the ground and over the brightest ink', (theme) => {
     const t = PEBBLE.themes[theme];
-    for (const blur of [true, false]) {
-      const { root } = mount(<GlassPanel usage="tiles" radius={20} testID="g"><View /></GlassPanel>, { theme, blur });
+    for (const palette of palettesOf(theme)) for (const blur of [true, false]) {
+      const { root } = mount(<GlassPanel usage="tiles" radius={20} testID="g"><View /></GlassPanel>, { theme, blur, palette });
       const style = flat(byTestId(root, 'g').props.style);
       // What the View paints over the backdrop: its base, then its sheen, each end of which is checked.
       const base = baseOf(style);
       const sheen = sheenOf(style);
-      for (const back of backdrops(theme)) {
+      for (const back of backdrops(theme, [palette])) {
         const under = blur ? saturated(back) : back;
         for (const end of sheen) {
           const opaque: Colour = { hex: srgbToHex(compositeOver(end, { hex: srgbToHex(compositeOver(base, under)) })) };
@@ -253,7 +288,7 @@ describe('an overlay frosts the screen behind it', () => {
     expect(solid.sink.set).not.toHaveBeenCalled();
     const clear = await open({ usage: 'tabBar', over: 'ink' });
     expect(clear.sink.set).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ x: 22, y: 200, width: 346, height: 300, usage: 'tiles' }));
-    expect(flat(byTestId(clear.root, 'g').props.style)).toMatchObject(glassLook({ t: PEBBLE.themes.night, blur: true }, 28) as object);
+    expect(flat(byTestId(clear.root, 'g').props.style)).toMatchObject(glassLook({ t: PEBBLE.themes.night, blur: true, palette: neutralPalette('night') }, 28) as object);
   });
   it('glass inside an overlay asks the ink canvas for nothing', async () => {
     const { root, sink } = await open();

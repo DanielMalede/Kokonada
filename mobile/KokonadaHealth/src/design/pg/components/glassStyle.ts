@@ -3,7 +3,8 @@
 // its tile in the same frame and looks the same before and after the canvas knows where the tile is.
 import type { BoxShadowValue, ViewStyle } from 'react-native';
 import { hexToRgb255, rgbaString, srgbToHex, type Colour } from '../color/colour';
-import { glassScrim } from '../glass/glassModel';
+import type { Palette } from '../color/mood';
+import { BUTTON_TEXT, glassScrim } from '../glass/glassModel';
 import type { PGEnv } from '../theme/PGProvider';
 import { BORDER_DP } from './metrics';
 
@@ -11,25 +12,6 @@ type Gradient = { gradient: { angleDeg: number; from: Colour; to: Colour }; base
 type Fill = Colour | Gradient;
 
 const isGradient = (fill: Fill): fill is Gradient => 'gradient' in fill;
-
-/**
- * The middle of a fill as one colour: the sheen (a gradient's two ends averaged) composited over its base, the way the
- * prototype stacks them (a gradient over a colour), for a check or a surface that can only take one colour. a = as + ab(1 - as), and
- * rgb = (as*cs + ab(1 - as)*cb) / a, so a dark base under a faint white sheen stays dark and is not a white wash.
- */
-export function flatten(fill: Fill): Colour {
-  if (!isGradient(fill)) return fill;
-  const { from, to } = fill.gradient;
-  const as = ((from.alpha ?? 1) + (to.alpha ?? 1)) / 2;
-  const base = fill.base;
-  if (!base) return { hex: from.hex, alpha: as };
-  const ab = base.alpha ?? 1;
-  const a = as + ab * (1 - as);
-  const cs = hexToRgb255(from.hex);
-  const cb = hexToRgb255(base.hex);
-  const rgb = cs.map((c, i) => (as * c + ab * (1 - as) * cb[i]) / a / 255);
-  return { hex: srgbToHex([rgb[0], rgb[1], rgb[2]]), alpha: a };
-}
 
 /** A fill with the ground scrim laid under it: the scrim becomes (or sits under) the base, so a flat View shows the same stack the canvas draws. */
 export function withScrim(fill: Fill, scrim: Colour): Fill {
@@ -78,12 +60,14 @@ export function glassShadow(t: PGEnv['t']): BoxShadowValue[] {
  * border, the top highlight and the shadow. The ink canvas adds only the blur behind it. A panel carries the glass border
  * (white 13% at night, white 85% by day); a button or pill the control border (white 13% at night, ink 55% by day, the 3:1
  * non-text contrast of a control edge). With blur off the fill is the fallback one, the rest is the same (prototype:102).
+ * The scrim is sized for the palette in `env` (usePG gives the one on screen) and the text the kind carries. `onCanvas`: the
+ * ink canvas holds the light behind this glass down itself (GlassPanel says so), and no scrim is painted.
  */
-export function glassLook(env: Pick<PGEnv, 't' | 'blur'>, radius: number, kind: GlassKind = 'panel'): ViewStyle {
+export function glassLook(env: Pick<PGEnv, 't' | 'blur'> & { palette?: Palette }, radius: number, kind: GlassKind = 'panel', onCanvas = false): ViewStyle {
   const { t } = env;
   const fill = env.blur ? t.glass.fill : t.glass.fallbackFill;
   return {
-    ...fillStyle(withScrim(fill as Fill, glassScrim(t, env.blur ? 'blur' : 'fallback'))),
+    ...fillStyle(onCanvas ? (fill as Fill) : withScrim(fill as Fill, glassScrim(t, env.blur ? 'blur' : 'fallback', env.palette, kind === 'button' ? BUTTON_TEXT : undefined))),
     borderColor: rgbaString(kind === 'button' ? t.controlBorder : t.glass.border),
     borderWidth: BORDER_DP,
     borderRadius: radius,

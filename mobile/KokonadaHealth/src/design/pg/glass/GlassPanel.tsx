@@ -4,8 +4,9 @@
 // changes only how sharp the backdrop is: the fill, the sheen, the border and the shadow are there from the first frame.
 import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
 import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
-import { glassLook, overlayLook } from '../components/glassStyle';
+import { glassLook, overlayLook, type GlassKind } from '../components/glassStyle';
 import { usePG } from '../theme/PGProvider';
+import { ceilingEffect } from './ceiling';
 import { FrostLayer } from './FrostLayer';
 import { glassSpec, isOverlayUsage, type GlassRect, type GlassScrollLink, type GlassUsage } from './glassModel';
 
@@ -67,12 +68,14 @@ export type GlassPanelProps = {
   over?: 'ink' | 'content';
   /** False for an overlay with no scrim behind it (a toast). Default true. */
   dimmed?: boolean;
+  /** A button or a pill has the control border and no text at level 3. Default 'panel'. */
+  kind?: GlassKind;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   children?: React.ReactNode;
 };
 
-export function GlassPanel({ usage, radius, over, dimmed = true, style, testID, children }: GlassPanelProps) {
+export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel', style, testID, children }: GlassPanelProps) {
   const env = usePG();
   // An overlay that says it is over the ink is a tile to the canvas.
   const drawnAs: GlassUsage = over === 'ink' && isOverlayUsage(usage) ? 'tiles' : usage;
@@ -83,7 +86,10 @@ export function GlassPanel({ usage, radius, over, dimmed = true, style, testID, 
   const id = useId();
   const ref = useRef<HostNode>(null);
   const size = useRef<{ width: number; height: number } | null>(null);
-  const onInk = spec.kind === 'blur';
+  // The canvas works behind the panel: it blurs, and it holds the light down to what the text can stand (alone, with blur off).
+  const ceiling = ceilingEffect() !== null;
+  const onInk = spec.kind === 'blur' || (spec.kind === 'fallback' && ceiling);
+  const [refused, setRefused] = useState(false);
   const frosted = env.blur && spec.kind === 'solid' && (usage !== 'tabBar' || over === 'content');
   const source = frosted ? sink?.backdrop?.() ?? null : null;
   const [rest, setRest] = useState<Box | null>(null);
@@ -98,14 +104,14 @@ export function GlassPanel({ usage, radius, over, dimmed = true, style, testID, 
     }
     if (!onInk) return;
     if (!list) {
-      placeOnSurface(node, sink, last, (box) => { sink.set(id, { ...box, radius, usage: drawnAs }); });
+      placeOnSurface(node, sink, last, (box) => { setRefused(sink.set(id, { ...box, radius, usage: drawnAs }) === false); });
       return;
     }
     const content = list.content();
     const box = list.box();
     if (!content || !box) return; // the list tells its tiles when it knows its own place
     node.measureLayout(content, (x, y, width, height) => {
-      sink.set(id, { x: box.x + x, y: box.y + y, width, height, radius, usage: drawnAs, link: list.link, clipTop: box.y, clipBottom: box.y + box.height });
+      setRefused(sink.set(id, { x: box.x + x, y: box.y + y, width, height, radius, usage: drawnAs, link: list.link, clipTop: box.y, clipBottom: box.y + box.height }) === false);
     }, noop);
   }, [sink, list, onInk, frosted, id, radius, drawnAs]);
 
@@ -123,7 +129,7 @@ export function GlassPanel({ usage, radius, over, dimmed = true, style, testID, 
 
   const overlay = spec.kind === 'solid';
   return (
-    <View ref={ref} testID={testID} onLayout={onLayout} style={[overlay ? overlayLook(env, radius) : glassLook(env, radius), styles.clip, style]}>
+    <View ref={ref} testID={testID} onLayout={onLayout} style={[overlay ? overlayLook(env, radius) : glassLook(env, radius, kind, onInk && ceiling && sink !== null && !refused), styles.clip, style]}>
       {source ? <FrostLayer source={source} panel={rest} dimmed={dimmed} corners={cornersOf(radius, style)} /> : null}
       {/* Glass inside an overlay lies over the overlay, not over the ink: it must not ask the canvas for a blur behind it. */}
       {overlay ? <GlassSinkContext.Provider value={null}>{children}</GlassSinkContext.Provider> : children}
@@ -135,9 +141,8 @@ const CORNERS = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLef
 /** The panel's corners with its style's own over them (a sheet squares its bottom ones). */
 function cornersOf(radius: number, style: StyleProp<ViewStyle>): ViewStyle {
   const own = StyleSheet.flatten(style) ?? {};
-  const out: ViewStyle = { borderRadius: own.borderRadius ?? radius };
-  for (const k of CORNERS) if (own[k] !== undefined) out[k] = own[k] as number;
-  return out;
+  const squared = CORNERS.filter((k) => own[k] !== undefined).map((k) => [k, own[k]]);
+  return { borderRadius: own.borderRadius ?? radius, ...(Object.fromEntries(squared) as ViewStyle) };
 }
 
 const styles = StyleSheet.create({ clip: { overflow: 'hidden' } });

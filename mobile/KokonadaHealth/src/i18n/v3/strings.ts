@@ -9,6 +9,7 @@
 // class (c) approval.
 
 import { ACCOUNT_STRINGS } from './strings.account';
+import { SYSTEM_STRINGS } from './strings.system';
 
 export type Str = { he: string; en: string; enStatus?: 'pending' | 'drafted' | 'open' };
 
@@ -649,6 +650,8 @@ export const STRINGS = {
   'bgi.yes': { he: 'גם כשהמסך כבוי', en: 'Also with the screen off' },
   'bgi.toastYes': { he: 'ההצעות ימשיכו גם כשהמסך כבוי.', en: 'Offers will continue with the screen off too.' },
   'bgi.toastNo': { he: 'ההצעות יחכו עד שחוזרים לאפליקציה.', en: 'Offers will wait until you return to the app.' },
+  // ── lane system (P13): crash, update required, server down (strings.system.ts) ──
+  ...SYSTEM_STRINGS,
   // ── lane B: sign-in, account and privacy (strings.account.ts) ──
   ...ACCOUNT_STRINGS,
 } satisfies Record<string, Str>;
