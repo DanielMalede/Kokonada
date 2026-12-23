@@ -40,7 +40,12 @@ export function accountServices(known?: () => AccountSession | null): Pick<AppSe
   return {
     account: googleAccountPort(known),
     phone: phoneDevicePort(),
-    appLock: AppLock,
+    appLock: {
+      canAuthenticate: AppLock.canAuthenticate,
+      authenticate: AppLock.authenticate,
+      elapsedRealtime: AppLock.elapsedRealtime,
+      onDeviceLockRemoved: (cb) => { const sub = AppLock.addListener('deviceLockRemoved', cb); return () => sub.remove(); },
+    },
     outbox: { enqueue: (item) => Outbox.enqueue(item) },
     emailAccounts: EMAIL_ACCOUNTS_ENABLED,
   };

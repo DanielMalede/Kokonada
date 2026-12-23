@@ -26,17 +26,22 @@ export interface SignedInSource {
   /** The current sign-in's key, or null: a primitive, so React can compare it. */
   key(): string | null;
   current(): SignedIn | null;
+  /** Nobody is signed in because the server refused the last sign-in for good (a dead refresh), not by a sign-out or a revoke. */
+  expired(): boolean;
   /** Calls back whenever the key may have moved; returns the unsubscribe. */
   subscribe(onChange: () => void): () => void;
 }
 
 export function signedInSource(session: SessionSide, users: CurrentUserStore): SignedInSource {
+  let dead = false;
   return {
     key: () => signedInOf(session, users)?.key ?? null,
     current: () => signedInOf(session, users),
+    expired: () => dead && signedInOf(session, users) === null,
     subscribe(onChange) {
       const unUsers = users.subscribe(() => onChange());
-      const unSession = session.subscribe(() => {
+      const unSession = session.subscribe((e) => {
+        dead = e.type === 'ended' && e.reason === 'dead';
         users.getState().clear();
         onChange();
       });

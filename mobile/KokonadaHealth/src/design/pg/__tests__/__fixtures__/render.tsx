@@ -38,6 +38,12 @@ export function byTestId(root: ReactTestInstance, id: string): ReactTestInstance
   return hits[0];
 }
 
+/** The opacity a host is drawn at now, animated or plain. */
+export function opacityOf(root: ReactTestInstance, id: string): number {
+  const o = flat(byTestId(root, id).props.style).opacity;
+  return typeof o === 'number' ? o : (o as { __getValue(): number }).__getValue();
+}
+
 /** All text rendered under an instance, joined. */
 export function textOf(node: ReactTestInstance): string {
   return node

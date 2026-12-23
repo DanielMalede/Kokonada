@@ -7,11 +7,12 @@
 //   v3 socket   the AckSocket the v3 clients emit through (set, offers), under the real app store
 //   v3 HTTP     the HttpPort the v3 clients call (plan, moments, learned, consent, pulse), under the real app store
 //   REST        the real ApiClient behind restHttpPort, with a recording fetch: URL, headers and body as sent
-// TEXT_STORES (below) lists every place the app keeps text a person typed; C1-C4 type the canary into each one before they
-// drive their clients. Today that is one store, emotion.textPrompt (the cold slice). The session port declares a note
-// (`SessionPort.note()` / `setNote()`, src/app/ports/session.ts) that no adapter implements, so there is nothing to type
-// into; a structural case below fails the day an adapter appears, until it is listed. C0b plants a v3 client that adds a
-// `note` field to POST /api/moments and expects the closed key-list check to fail.
+// TEXT_STORES (below) lists the slices that keep text a person typed; C1-C4 type the canary into each one before they drive
+// their clients. The person's own words about a moment (src/storage/wordsStore.ts; DEC-215) are typed by the v3 cases
+// themselves, through the store's setOwnWords. A new place that keeps typed text belongs in one of the two. The session
+// port declares a note (`SessionPort.note()` / `setNote()`, src/app/ports/session.ts) that no adapter implements; a
+// structural case below fails the day an adapter appears, until it is listed. C0b plants a v3 client that adds a `note`
+// field to POST /api/moments and expects the closed key-list check to fail.
 export {};
 
 import { FakeSocketServer } from '../testing/socket';
@@ -182,18 +183,28 @@ describe('runtime canary — typed text reaches no outbound client', () => {
       },
     };
     const player = new FakePlayer();
+    const { FakeAccount } = require('../state/v3/__tests__/__fixtures__/fakeAccount');
+    const { FakeLocal } = require('../state/v3/__tests__/__fixtures__/accountHarness');
+    const account = new FakeAccount();
+    account.current = { id: 'u1', kind: 'google', email: 'g@example.com', newPhoneUntil: null };
+    const local = new FakeLocal();
     const store = createAppStore({
       set: new SetClient(socket), plan: new PlanApi(http), offers: new OfferClient(socket, http), moments: new MomentsApi(http),
       learned: new LearnedApi(http), consent: new ConsentClient(http, () => 'device-1'), pulse: new PulseClient(http), player,
+      account, local,
     });
+    const onPhone = () => hasCanary([...local.disk.values()].join());
     const s = () => store.getState();
     const flush = async (n = 3) => { for (let i = 0; i < n; i += 1) await new Promise((r) => setTimeout(r, 0)); };
 
     await s().boot();
     await s().editPlan((p: any) => ({ ...p, persistent: { ...p.persistent, setLenMin: 40 } }));
     s().tapPlate({ x: 0.3, y: -0.4 });
+    s().setOwnWords(CANARY);
+    expect(s().ownWords.read()).toContain('kn-canary'); // the canary is really in the field
     await s().makeSet();
     await flush();
+    expect(onPhone()).toBe(true); // and really kept on the phone with the set's moment
     srv.push('body_state', { v: 3, bodyState: 'quiet', estimate: true, source: 'ble_strap', sampleAt: null });
     await s().steer(1);
     player.finishTrack(); // the steer is "now"; an offer is never made while one waits
@@ -214,10 +225,13 @@ describe('runtime canary — typed text reaches no outbound client', () => {
     srv.opts.failBuild = 'GENERIC'; // a set that cannot be built is saved as a note: POST /api/moments
     s().backToBoard();
     s().tapPlate({ x: -0.2, y: 0.5 });
+    expect(onPhone()).toBe(false); // the deleted moment took its words
+    s().setOwnWords(CANARY);
     await s().makeSet();
     await flush();
     await s().saveWithoutMusic();
     await flush();
+    expect(onPhone()).toBe(true); // kept with the uploaded note, and not in its upload
     await s().withdrawConsent();
     await flush();
 

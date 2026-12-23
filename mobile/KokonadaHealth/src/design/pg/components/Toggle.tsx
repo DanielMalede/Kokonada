@@ -1,10 +1,10 @@
 // The switch (T-17): 46 by 28dp, a 22dp thumb, neutral colours (never the mood). On Android's Hebrew layout the thumb
 // moves toward the logical end, so in Hebrew "on" is the thumb at the left edge and a thumb at the right is off. The
 // state is announced as "פועל" or "כבוי". The row is a 48dp pressable; the label and description are the page's copy.
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { rgbaString } from '../color/colour';
-import { run } from '../motion/anim';
+import { useFollow } from '../motion/anim';
 import { usePG, type Direction } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
@@ -38,13 +38,7 @@ export const toggleValueText = (value: boolean): string => (value ? ANNOUNCE_ON 
 export function SwitchTrack({ value, testID = 'toggle' }: { value: boolean; testID?: string }) {
   const { t, direction, motion } = usePG();
   const tk = t.toggle;
-  const p = useRef(new Animated.Value(value ? 1 : 0)).current;
-  const shown = useRef(value);
-  useEffect(() => {
-    if (shown.current === value) return;
-    shown.current = value;
-    run(p, value ? 1 : 0, motion.toggleSlideMs);
-  }, [value, motion.toggleSlideMs, p]);
+  const p = useFollow(value, motion.toggleSlideMs);
   const on = rgbaString(tk.trackOn);
   return (
     <View testID={`${testID}.track`} style={[styles.track, { backgroundColor: rgbaString(tk.trackOff), borderColor: rgbaString(tk.trackOffRing) }]}>

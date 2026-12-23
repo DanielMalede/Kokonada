@@ -25,7 +25,7 @@ describe('accountServices', () => {
     expect(await d.openMail('a@b.co', 's', 'b')).toBe(false);
     expect(await d.copy('x')).toBe(false);
     expect(await d.saveCard({ momentId: 'm', word: null, date: null })).toBe('unsupported');
-    expect(await d.saveExport('h')).toBe('unsupported');
+    expect(await d.saveExport('h', [])).toBe('unsupported');
     expect(d.supportDetails()).toMatch(/^Kokonada .+ · Android /);
   });
 

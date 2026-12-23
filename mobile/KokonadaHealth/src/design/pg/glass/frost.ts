@@ -15,9 +15,12 @@ export type FrostSkia = Pick<typeof Skia, 'Surface' | 'Paint' | 'Color' | 'XYWHR
 
 export const FROST_CELL_DP = 4;
 
+/** The only address a frosted picture can have: the PNG itself, in memory. Never a file and never a remote address, so showing it loads nothing. */
+export const OWN_PICTURE = 'data:image/png;base64,';
+
 export type Frost = {
   /** The picture as a PNG data URI. */
-  uri: string;
+  uri: `${typeof OWN_PICTURE}${string}`;
   /** The size it covers, in dp: the whole surface. */
   width: number;
   height: number;
@@ -62,7 +65,7 @@ export function makeFrost(skia: FrostSkia, source: SkImage, { pixelRatio, ground
   const small = target.makeImageSnapshot().makeNonTextureImage();
   const pixels = small?.readPixels(0, 0, { width: cols, height: rows, colorType: ColorType.RGBA_8888, alphaType: AlphaType.Unpremul });
   if (!small || !pixels) return null;
-  return { uri: `data:image/png;base64,${small.encodeToBase64()}`, width, height, cols, rows, pixels: pixels as Uint8Array };
+  return { uri: `${OWN_PICTURE}${small.encodeToBase64()}`, width, height, cols, rows, pixels: pixels as Uint8Array };
 }
 
 const BYTE = 255;

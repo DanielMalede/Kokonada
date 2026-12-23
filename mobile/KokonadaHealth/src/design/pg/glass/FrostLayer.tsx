@@ -7,7 +7,7 @@ import { makeImageFromView, Skia, type SkImage } from '@shopify/react-native-ski
 import { frostLook } from '../components/glassStyle';
 import { BORDER_DP } from '../components/metrics';
 import { usePG } from '../theme/PGProvider';
-import { extremeUnder, frostScrim, makeFrost, type Frost } from './frost';
+import { OWN_PICTURE, extremeUnder, frostScrim, makeFrost, type Frost } from './frost';
 
 export type FrostLayerProps = {
   /** The view to picture: the screen, without the overlays. */
@@ -46,6 +46,8 @@ export function FrostLayer({ source, panel, dimmed, corners }: FrostLayerProps) 
 
   const scrim = useMemo(() => (frost && panel ? frostScrim(t, extremeUnder(frost, panel, theme)) : null), [frost, panel, t, theme]);
   if (!frost || !panel || !scrim) return null;
+  // This Image shows our own picture and can load nothing else (outboundInventory.test.ts exempts it on that ground).
+  if (!frost.uri.startsWith(OWN_PICTURE)) return null;
   const show = () => Animated.timing(opacity, { toValue: 1, duration: motion.scrimFadeMs * FADE_RATIO, useNativeDriver: true }).start();
   // The picture is the size of the screen; the overlay is a window on it. All four edges are given, and no width, because a
   // right to left layout swaps left and right.

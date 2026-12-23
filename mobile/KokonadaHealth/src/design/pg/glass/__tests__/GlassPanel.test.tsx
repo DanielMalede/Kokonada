@@ -257,6 +257,14 @@ describe('an overlay frosts the screen behind it', () => {
     expect(flat(byTestId(root, 'glass.frost.picture').props.style)).toMatchObject({ left: -23, right: -23, top: -201, bottom: -(844 - 500 + 1) });
     expect(flat(byTestId(root, 'glass.frost.fill').props.style)).toMatchObject({ borderRadius: dialog, backgroundColor: rgbaString(PEBBLE.themes.night.glass.fill.base) });
   });
+  it('shows the picture made in memory and refuses any other address: this Image can never load from the network or a file', async () => {
+    const { root } = await open();
+    expect(byTestId(root, 'glass.frost.picture').props.source).toEqual({ uri: frosted.uri });
+    for (const uri of ['https://example.test/a.png', 'http://example.test/a.png', '//example.test/a.png', 'file:///a.png', 'content://a/1', 'data:text/html,a']) {
+      mockMakeFrost.mockReturnValueOnce({ ...frosted, uri });
+      expect(frostOf((await open()).root)).toHaveLength(0);
+    }
+  });
   it('is out of sight until its picture is ready, over a solid fill that is there from the start', async () => {
     const { root } = await open();
     expect(flat(frostOf(root)[0].props.style).opacity).toBe(0);

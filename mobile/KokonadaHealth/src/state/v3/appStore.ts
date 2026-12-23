@@ -5,7 +5,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
   PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, NextPlan, PutAnswersBody, Reason,
-  SetEndReasonPhone, SetEndReasonServer, Tap,
+  SetEndReasonPhone, SetEndReasonServer, StyleKey, Tap,
 } from '../../net/wire';
 import type { SetClient, PlanApi, SetSourceWire } from '../../net/setClient';
 import type { OfferClient } from '../../net/offerClient';
@@ -19,11 +19,16 @@ import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';
 import { defaultPrefs, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyStatus } from './deviceServices';
 import { addTap, clearTaps, toggleTap, undoTap } from './plate';
-import { applyConsumed, endAgainChoice } from './planDraft';
+import { applyConsumed, endAgainChoice, toggleLike, toggleNo, withDir } from './planDraft';
+import { lastSetOf } from './boardHeader';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
 import { owedKey, pendingKey, setKey } from './accountKeys';
 import { createAccountSlice, type AccountSlice } from './accountSlice';
 import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './accountPort';
+import { NO_WORDS, OnPhoneWords, WordsStore, type WordsView } from '../../storage/wordsStore';
+import { LockTimer, readAppLock, writeAppLock, type AppLockView, type LockAfter } from './appLockGate';
+import type { LiveHr } from './bodyReading';
+import type { ReturnPoint } from './returnPoint';
 
 export type AppServices = {
   set: SetClient;
@@ -57,6 +62,17 @@ export type AppServices = {
   local?: LocalStore;
   /** Ends this session's services (the socket); the store calls it when its session ends (SEC-378-1). */
   close?: () => void;
+  // ── design round 3 ──
+  /** The app came to the front (true) or left the screen (false): the Kokonada lock's trigger. */
+  foreground?: (cb: (active: boolean) => void) => () => void;
+  /** N-03 setRecentsHidden: with the Kokonada lock on, the recents picture shows nothing. */
+  hideRecents?: (on: boolean) => void;
+  /** This phone's own live strap reading (the warm lane). `ageMs`: how old the held one is. Display only. */
+  liveHr?: { current(): { bpm: number; ageMs: number } | null; subscribe(cb: (bpm: number | null) => void): () => void };
+  /** The phone's language tag ("he_IL"), for "like the phone". */
+  systemLang?: () => string;
+  /** The same person signed in again after their sign-in expired: start where they were (AC-relogin). */
+  returnTo?: ReturnPoint;
 };
 /** The shape of src/storage/secureStore.ts's SecureStore the store uses. */
 export type LocalStore = { getItem(key: string): string | null; setItem(key: string, value: string): boolean; removeItem(key: string): void };
@@ -70,6 +86,7 @@ export type Screen =
 export type NtfAfter = 'none' | 'bg' | 'remind' | 'req' | 'ready';
 export type Sheet =
   | { kind: 'moment'; momentId: string }
+  | { kind: 'genres' } | { kind: 'lang' }
   | { kind: 'pick' } | { kind: 'context' } | { kind: 'setplan' } | { kind: 'why' } | { kind: 'upnext' }
   | { kind: 'spotify' } | { kind: 'nopremium' } | { kind: 'spnotlisted' } | { kind: 'spreconn' } | { kind: 'spotoff' }
   | { kind: 'trackfull' } | { kind: 'pmoment'; clientId: string }
@@ -111,6 +128,14 @@ export type DeviceView = {
 };
 export type PulseView = { state: 'idle' | 'loading' | 'ready' | 'error'; data: PulseStateV3 | null };
 export type ReceiptView = { momentId: string | null; back: 'playing' | 'archive'; state: 'idle' | 'loading' | 'ready' | 'gone' | 'error' };
+/** `gone`: the server no longer has this moment (prototype L430). */
+export type MomentViewState = 'idle' | 'loading' | 'ready' | 'gone' | 'error';
+/** Changing the fit answer from the moment sheet (prototype L1311). */
+export type FitEdit = { momentId: string; fit: Fit | null; reasons: Reason[]; saving: boolean };
+export type LangChoice = 'sys' | Lang;
+/** The playing track's clock at `at` (ms, the store's clock); null when the player does not report it. */
+export type PlayClock = { positionMs: number | null; durationMs: number | null; at: number };
+export type StartDown = 'no' | 'down' | 'retrying';
 export type LearnedView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; facets: LearnedFacet[]; resetAt: string | null };
 
 type CoreState = {
@@ -131,7 +156,8 @@ type CoreState = {
   grantId: string | null;
   nextPlan: NextPlan | null;
   set: SetState;
-  tracks: Array<{ uri: string; title: string | null; artist: string | null }>;
+  /** `art`: always null today, the server's set carries no cover (playlist_ready v2). */
+  tracks: Array<{ uri: string; title: string | null; artist: string | null; art: string | null }>;
   player: PlayerState;
   lastSetMomentId: string | null;
   toast: Toast | null;
@@ -152,6 +178,25 @@ type CoreState = {
   /** Where the consent screen came from, and what to do once it is given (Health Connect or the strap). */
   consentFrom: Screen | null;
   consentIntent: 'hc' | 'strap' | null;
+  // ── design round 3 ──
+  langChoice: LangChoice;
+  /** The words typed for the next moment: on this phone only (DEC-215); an object, never a string. */
+  ownWords: OnPhoneWords;
+  /** The words kept with the moment that is open, and the days they have left. */
+  momentWords: WordsView | null;
+  momentView: MomentViewState;
+  fitEdit: FitEdit | null;
+  playClock: PlayClock;
+  /** The phone had no room for a moment that has to wait: the points are still on the board. */
+  saveBlocked: boolean;
+  /** The Kokonada lock (native.md N-04). `locked`: the lock screen is up and nothing but the phone's yes leaves it. */
+  appLock: AppLockView;
+  locked: boolean;
+  /** This phone's strap reading, with the consent only. Read it through bodyReading(); never a mood, a motion or a request. */
+  liveHr: LiveHr | null;
+  coachDone: boolean;
+  coachAck: number;
+  startDown: StartDown;
 
   boot(): Promise<void>;
   go(screen: Screen): void;
@@ -244,6 +289,30 @@ type CoreState = {
   /** The consent screen, opened from `from`; "חזרה" returns there. */
   openConsent(from: Screen): void;
   openNotifSettings(): Promise<void>;
+  // ── design round 3 ──
+  chooseLang(k: LangChoice): void;
+  setOwnWords(text: string): void;
+  retune(momentId: string): Promise<'ok' | 'no_points' | 'gone'>;
+  fitEditOpen(momentId: string): void;
+  fitEditPick(fit: Fit): Promise<void>;
+  fitEditReason(r: Reason): void;
+  fitEditSave(): Promise<void>;
+  fitEditClose(): void;
+  likeStyle(k: StyleKey): Promise<EditResult>;
+  excludeStyle(k: StyleKey): Promise<EditResult>;
+  toggleAppLock(): Promise<void>;
+  setLockAfter(k: LockAfter): void;
+  retrySave(): Promise<void>;
+  /** The deletions the server still owes, tried now; says how it went (L809). */
+  retryDeletes(): Promise<void>;
+  /** Leaves "ואיך עכשיו?" without saving (L1314). */
+  cancelAfterMode(): void;
+  /** "לכבות" on the reminder's own notification (AC-remoff). */
+  reminderOff(): Promise<void>;
+  coachNext(): void;
+  coachSkip(): void;
+  retryStart(): Promise<void>;
+  continueWithoutServer(): void;
 };
 export type SpotifyDisconnectOutcome = 'done' | 'queued' | 'failed';
 
@@ -284,6 +353,18 @@ const failureOf = (code: string | null | undefined): BuildFailure => (code && BU
 // The per-account keys (owedKey, pendingKey, setKey) live in ./accountKeys, where the deletion teardown reads their prefixes.
 /** The device has shown the onboarding (designer must-fix 11); cleared when the account is deleted. */
 export const ONB_SEEN_KEY = 'pebble.onb.seen';
+/** The board's first-run coach was finished or skipped on this phone. */
+export const COACH_DONE_KEY = 'pebble.coach.done';
+/** The person's language choice on this phone: 'sys' | 'he' | 'en'. */
+export const LANG_KEY = 'pebble.lang.v1';
+/** L916: the server that did not answer at the start is asked again on its own after this. */
+const START_RETRY_MS = 60_000;
+/** The dialogs the person must answer with their own button: neither back nor the scrim closes them. */
+const MUST_ANSWER: readonly Sheet['kind'][] = ['expired', 'remotewd'];
+
+/** "כמו בטלפון" (L1021): Hebrew on a Hebrew phone (its old tag is iw), else English; with no way to know, Hebrew. */
+const langOf = (choice: LangChoice, systemLang: (() => string) | undefined): Lang =>
+  choice !== 'sys' ? choice : !systemLang?.() || /^(he|iw)\b|^(he|iw)[_-]/i.test(systemLang()) ? 'he' : 'en';
 
 export function createAppStore(svc: AppServices): AppStore {
   const now = svc.now ?? (() => new Date());
@@ -298,7 +379,106 @@ export function createAppStore(svc: AppServices): AppStore {
   /** The wait for Spotify's answer the person is in; leaving it makes a late answer stale. */
   let spotifyWait = 0;
 
-  const store = createStore<AppState>()((setS, get) => {
+  // ── the Kokonada lock ──
+  const lockClock = svc.appLock?.elapsedRealtime ? () => svc.appLock!.elapsedRealtime!() : () => Date.now();
+  const timer = new LockTimer(lockClock);
+  const lockAtStart = readAppLock(svc.local);
+  const startLocked = lockAtStart.on && !svc.returnTo?.unlocked && (!svc.account || !!svc.account.session());
+  /** What is behind the lock screen: every move the app makes while locked lands here, and unlocking shows it. */
+  let behind: { screen: Screen; sheet: Sheet | null } = { screen: svc.returnTo?.screen ?? 'splash', sheet: null };
+  if (lockAtStart.on) svc.hideRecents?.(true);
+  const savedLang = svc.local?.getItem(LANG_KEY);
+  const langChoice: LangChoice = savedLang === 'he' || savedLang === 'en' ? savedLang : 'sys';
+
+  const store = createStore<AppState>()((rawSet, get) => {
+    /** The state as the person would see it without the lock. */
+    const seen = (): AppState => { const s = get(); return s.locked ? { ...s, ...behind } : s; };
+    /**
+     * Every write of the store goes through here. While locked, a change of screen or sheet waits behind the lock screen
+     * (only the phone's own confirmation dialog for the unlock may show), so no action, event or late answer opens the app.
+     */
+    const setS = (partial: Partial<AppState> | ((s: AppState) => Partial<AppState>)): void => {
+      if (!get().locked) { rawSet(partial); return; }
+      const next = { ...(typeof partial === 'function' ? partial(seen()) : partial) };
+      if (next.screen !== undefined) {
+        if (next.screen !== 'applock') behind = { screen: next.screen, sheet: next.sheet ?? null };
+        delete next.screen;
+        delete next.sheet;
+        if (get().sheet) next.sheet = null;
+      } else if (next.sheet !== undefined) {
+        const sh = next.sheet;
+        if (sh === null) { if (!get().sheet) { behind = { ...behind, sheet: null }; delete next.sheet; } }
+        else if (!(sh.kind === 'bio' && sh.for === 'unlock')) { behind = { ...behind, sheet: sh }; delete next.sheet; }
+      }
+      rawSet(next);
+    };
+    const lockNow = () => {
+      const s = get();
+      if (s.locked || !s.appLock.on || (svc.account && !s.session)) return;
+      behind = { screen: s.screen === 'applock' ? 'session' : s.screen, sheet: s.sheet };
+      rawSet({ locked: true, screen: 'applock', sheet: null });
+    };
+    const unlockNow = () => {
+      if (!get().locked) return;
+      const screen = behind.screen === 'splash' || behind.screen === 'applock' ? 'session' : behind.screen;
+      rawSet({ locked: false, screen, sheet: behind.sheet });
+    };
+    /** Writes the lock's setting; a phone that did not keep it keeps the old one, and nothing claims otherwise. */
+    const keepLock = (v: AppLockView): boolean => {
+      if (!writeAppLock(svc.local, v)) return false;
+      rawSet({ appLock: v });
+      svc.hideRecents?.(v.on);
+      return true;
+    };
+    const deviceLockGone = () => {
+      const cur = get().appLock;
+      if (!cur.on) return;
+      const v: AppLockView = { on: false, after: cur.after, gone: true };
+      // The contract's word is that the lock is off; a write that failed is tried again at the next start's unlock.
+      if (!keepLock(v)) { rawSet({ appLock: v }); svc.hideRecents?.(false); }
+      unlockNow();
+    };
+    const unForeground = svc.foreground?.((active) => {
+      const { after } = get().appLock;
+      if (active ? timer.back(after) : timer.left(after)) lockNow();
+    });
+    const unLockRemoved = svc.appLock?.onDeviceLockRemoved?.(deviceLockGone);
+
+    // ── the person's own words (DEC-215) ──
+    let wordsBox: { id: string; store: WordsStore } | null = null;
+    const kept = (): WordsStore | null => {
+      const id = get().session?.id ?? null;
+      if (!svc.local || !id) return null;
+      if (wordsBox?.id !== id) wordsBox = { id, store: WordsStore.open(svc.local, id, () => now().getTime()) };
+      return wordsBox.store;
+    };
+    /** The words of the build in progress: attached to its moment once the server gave it an id. */
+    let wordsOf: { reqId: number; words: OnPhoneWords } | null = null;
+    const attachWords = (id: string, words: OnPhoneWords) => {
+      if (words.isEmpty()) return;
+      const ok = kept()?.attach(id, words) ?? false;
+      if (ok && get().ownWords === words) rawSet({ ownWords: NO_WORDS }); // not kept: they stay in the field
+    };
+    const closeWords = () => { wordsOf = null; rawSet({ ownWords: NO_WORDS }); };
+
+    // ── the live reading: display only, and only with the consent ──
+    const mayRead = () => { const s = get(); return !!s.grantId && !s.withdrawPending; };
+    const takeLive = () => {
+      const r = mayRead() ? svc.liveHr?.current() ?? null : null;
+      rawSet({ liveHr: r ? { bpm: r.bpm, at: now().getTime() - r.ageMs } : null });
+    };
+    const unLive = svc.liveHr?.subscribe((bpm) => {
+      if (!mayRead()) { if (get().liveHr) rawSet({ liveHr: null }); return; }
+      rawSet({ liveHr: bpm === null ? null : { bpm, at: now().getTime() } });
+    });
+
+    // ── the server that does not answer at the start ──
+    let startTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearStart = () => { if (startTimer) { clearTimeout(startTimer); startTimer = null; } };
+    const armStart = () => {
+      clearStart();
+      startTimer = setTimeout(() => { startTimer = null; if (!disposed && get().startDown === 'down') void get().boot(); }, START_RETRY_MS);
+    };
     const dispatch = (e: SetEvent) => setS((s) => ({ set: setReducer(s.set, e) }));
     const toast = (key: StrKey, vars?: Toast['vars']) => { toastSeq += 1; setS({ toast: { key, vars, id: toastSeq } }); };
     const reachable = () => get().online && !get().serverDown;
@@ -340,12 +520,12 @@ export function createAppStore(svc: AppServices): AppStore {
       if (svc.local && id && svc.local.getItem(setKey(id)) === setId) rememberSet(null);
     };
     /** RA-5: writes this account's offline queue to the encrypted store (removes it when empty). */
-    const keepPending = () => {
+    const keepPending = (): boolean => {
       const id = accountId();
-      if (!svc.local || !id) return;
+      if (!svc.local || !id) return true;
       const { pendingMoments, pendingDeletes } = get();
-      if (!pendingMoments.length && !pendingDeletes.length) svc.local.removeItem(pendingKey(id));
-      else svc.local.setItem(pendingKey(id), JSON.stringify({ moments: pendingMoments, deletes: pendingDeletes }));
+      if (!pendingMoments.length && !pendingDeletes.length) { svc.local.removeItem(pendingKey(id)); return true; }
+      return svc.local.setItem(pendingKey(id), JSON.stringify({ moments: pendingMoments, deletes: pendingDeletes }));
     };
     /** RA-5: this account's offline queue from the encrypted store, merged with what the store holds. */
     const loadPending = () => {
@@ -405,7 +585,11 @@ export function createAppStore(svc: AppServices): AppStore {
       }
       for (const item of get().pendingMoments) {
         const r = await svc.moments.saveNote(item);
-        if (r.ok) { setS((st) => ({ pendingMoments: st.pendingMoments.filter((x) => x.clientId !== item.clientId) })); keepPending(); }
+        if (r.ok) {
+          kept()?.move(item.clientId, r.data.momentId);
+          setS((st) => ({ pendingMoments: st.pendingMoments.filter((x) => x.clientId !== item.clientId) }));
+          keepPending();
+        }
       }
     };
     /** RA-24: what is owed is sent again on a bounded backoff with jitter while the server is reachable, not only at
@@ -461,6 +645,8 @@ export function createAppStore(svc: AppServices): AppStore {
         if (st.phase === 'building' && st.reqId === reqId) buildFailed(reqId, 'timeout');
       }, BUILD_WATCHDOG_MS);
       const taps = source.kind === 'next' ? s.taps : [];
+      // The board's own set takes the words typed for it; a repeat takes none. They stay out of the request (DEC-215).
+      wordsOf = source.kind === 'next' && s.grantId ? { reqId, words: s.ownWords } : null;
       const { ack } = await svc.set.start({ reqId, source, planVersion: s.nextPlan?.planVersion ?? 0, taps, contextKey: s.contextKey, lang: s.lang });
       if (ack.ok) return;
       if (get().set.reqId === reqId) clearWatchdog();
@@ -540,6 +726,9 @@ export function createAppStore(svc: AppServices): AppStore {
       dispatch({ type: 'playing_ack', setId, momentId: ack.momentId });
       if (get().set.momentId !== ack.momentId) return;
       rememberSet(setId);
+      if (wordsOf && wordsOf.reqId === get().set.reqId) attachWords(ack.momentId, wordsOf.words);
+      wordsOf = null;
+      finishCoach();
       if (earlyOffer?.setId === setId) { dispatch({ type: 'offer_candidate', offer: earlyOffer.offer }); }
       earlyOffer = null;
       setS((st) => ({
@@ -548,6 +737,43 @@ export function createAppStore(svc: AppServices): AppStore {
         firstRun: false,
         lastSetMomentId: ack.momentId,
       }));
+    };
+
+    const finishCoach = () => { if (!get().coachDone) { svc.local?.setItem(COACH_DONE_KEY, '1'); rawSet({ coachDone: true }); } };
+
+    /** H-07 for the moment sheet's changed answer: the end-of-set point stays, and only the server's yes shows it. */
+    const saveFitEdit = async () => {
+      const e = get().fitEdit;
+      if (!e || !e.fit || e.saving) return;
+      const { momentId, fit, reasons } = e;
+      const d = get().momentDetail?.momentId === momentId ? get().momentDetail : null;
+      const item = get().moments.items.find((m) => m.momentId === momentId);
+      setS({ fitEdit: { ...e, saving: true } });
+      const howNow = (d ?? item)?.answers.howNow ?? null;
+      const ok = reachable() && await svc.moments.putAnswers(momentId, { fit, reasons, howNow, mode: 'volunteered' }).then((r) => r.ok, () => false);
+      const mine = get().fitEdit?.momentId === momentId;
+      if (!ok) {
+        if (mine) setS({ fitEdit: { ...e, saving: false } });
+        toast('end.notSaved');
+        return;
+      }
+      const answers = { fit, reasons, howNow };
+      setS((st) => ({
+        fitEdit: mine ? null : st.fitEdit,
+        momentDetail: st.momentDetail?.momentId === momentId ? { ...st.momentDetail, answers } : st.momentDetail,
+        moments: { ...st.moments, items: st.moments.items.map((m) => (m.momentId === momentId ? { ...m, answers } : m)) },
+      }));
+      // L1308: only an answer that teaches says the next set takes it.
+      const teaches = !d?.plan?.noLearn && (fit === 'yes' || reasons.some((r) => r !== 'not_style'));
+      toast(teaches ? 'end.savedLearn' : 'end.savedMoment');
+    };
+
+    const editStyles = async (fn: (p: NextPlan) => NextPlan): Promise<EditResult> => {
+      const cur = get().nextPlan;
+      if (!cur) return 'error';
+      const next = fn(cur);
+      if (JSON.stringify(next) === JSON.stringify(cur)) return 'ok'; // a full list, or a style of the other one
+      return get().editPlan(fn);
     };
 
     /** RA-15: the store's own pause or resume is in progress (so a change it causes is not taken for an outside one). */
@@ -563,7 +789,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
     const onPlayer = (p: PlayerState, cause: 'natural' | 'skip' | 'previous' | null) => {
       const before = get().player;
-      setS({ player: p });
+      setS({ player: p, playClock: { positionMs: p.positionMs ?? null, durationMs: p.durationMs ?? null, at: now().getTime() } });
       const st = get().set;
       // RA-15: Spotify paused or resumed on its own (a call, headphones out, another app): S-04 ext_paused and the
       // P-11 timer, as for the person's own pause.
@@ -602,7 +828,7 @@ export function createAppStore(svc: AppServices): AppStore {
         dispatch({ type: 'ready', reqId: e.reqId, setId: e.setId, plan: e.plan });
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
-        setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist })) });
+        setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist, art: null })) });
         void svc.player.play(e.tracks.map((t) => t.uri)).then((ok) => {
           const now = get().set;
           if (!ok) { dispatch({ type: 'play_failed', setId: e.setId }); return; }
@@ -635,7 +861,22 @@ export function createAppStore(svc: AppServices): AppStore {
       offerWithdrawn: (e) => dispatch({ type: 'offer_withdrawn', offerId: e.offerId, reason: e.reason }),
       offerAnswered: (e) => dispatch({ type: 'offer_answered', offerId: e.offerId, accept: e.accept }),
       bodyState: (e) => setS({ bodyState: get().grantId ? e.bodyState : null }),
-      consentWithdrawn: () => { dispatch({ type: 'consent_withdrawn' }); setS({ grantId: null, bodyState: null, pulse: { state: 'idle', data: null } }); },
+      consentWithdrawn: () => {
+        const had = !!get().grantId; // this phone's own withdrawal cleared it already: its echo says nothing new
+        dispatch({ type: 'consent_withdrawn' });
+        closeWords();
+        setS({ grantId: null, bodyState: null, liveHr: null, pulse: { state: 'idle', data: null } });
+        if (!had) return;
+        // Withdrawn on another phone (L1011): what the body said about the open moment goes, reading stops here too.
+        setS((st) => ({
+          momentDetail: st.momentDetail ? { ...st.momentDetail, trail: st.momentDetail.trail.filter((r) => r.src === 'user') } : null,
+          sheet: st.sheet?.kind === 'expired' ? st.sheet : { kind: 'remotewd' },
+        }));
+        if (svc.device) {
+          void safe(svc.device.healthConnect.disconnect(), false);
+          setDevice({ hcGrant: 'none', hcLost: false, hcDenied: false, hcDenials: 0 });
+        }
+      },
       authRevoked: (e) => get().endedRemotely(e.reason),
       // RA-5: the socket is the app's line to the server; while it is down nothing can be built or sent.
       disconnected: () => setS({ serverDown: true }),
@@ -664,10 +905,10 @@ export function createAppStore(svc: AppServices): AppStore {
       // C2: a status that could not be read is asked again on the next press, never shown as unsupported.
       if (av === 'unknown') { toast('connect.hc.error'); return; }
       // Not installed or too old: Health Connect's page in the store; there is nothing to ask yet.
-      if (av === 'notInstalled' || av === 'needsUpdate') { await d.healthConnect.openSettings(); return; }
+      if (av === 'notInstalled' || av === 'needsUpdate') { timer.mark(); await d.healthConnect.openSettings(); return; }
       if (av !== 'available') return;
       // Android shows its sheet at most twice; after that only Health Connect's own settings can grant it.
-      if (get().device.hcDenials >= HC_SHEET_LIMIT) { await d.healthConnect.openSettings(); return; }
+      if (get().device.hcDenials >= HC_SHEET_LIMIT) { timer.mark(); await d.healthConnect.openSettings(); return; }
       if (d.systemDialogs === 'illustrated') { setS({ sheet: { kind: 'os' } }); return; }
       await get().hcAnswer(undefined);
     };
@@ -696,15 +937,28 @@ export function createAppStore(svc: AppServices): AppStore {
 
     return {
       ready: false,
-      lang: 'he',
-      screen: 'splash',
+      langChoice,
+      lang: langOf(langChoice, svc.systemLang),
+      ownWords: svc.returnTo?.words ?? NO_WORDS,
+      momentWords: null,
+      momentView: 'idle',
+      fitEdit: null,
+      playClock: { positionMs: null, durationMs: null, at: 0 },
+      saveBlocked: false,
+      appLock: lockAtStart,
+      locked: startLocked,
+      liveHr: null,
+      coachDone: !!svc.local?.getItem(COACH_DONE_KEY),
+      coachAck: 0,
+      startDown: 'no',
+      screen: startLocked ? 'applock' : svc.returnTo?.screen ?? 'splash',
       sheet: null,
       onbStep: 0,
       firstRun: true,
-      taps: [],
+      taps: svc.returnTo?.taps ?? [],
       afterMode: false,
       boardTaps: null,
-      contextKey: null,
+      contextKey: svc.returnTo?.contextKey ?? null,
       bodyState: null,
       online: true,
       serverDown: false,
@@ -732,6 +986,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
       async boot() {
         const connectsBefore = connects;
+        kept(); // another account's words go, and what is past its 30 days
         const [plan, features, consent] = await Promise.all([svc.plan.get(), svc.offers.features(), svc.consent.status()]);
         const current = consent.ok ? consent.data.grantId ?? null : null;
         // SEC-378-2: a withdrawal owed from before (an offline withdrawal, then a sign-out, a remote end or a kill):
@@ -750,6 +1005,11 @@ export function createAppStore(svc: AppServices): AppStore {
           serverDown: plan.ok ? false : reconnected ? get().serverDown : true,
           ready: true,
         });
+        // P: the server gave no answer (a 5xx, or nothing at all) while the phone believes it has a connection.
+        const silent = !plan.ok && (plan.status === undefined || plan.status >= 500) && get().serverDown && get().online;
+        setS({ startDown: silent ? 'down' : 'no' });
+        if (silent) armStart(); else clearStart();
+        takeLive();
         void get().loadDevice();
         await findOrphan();
         if (wd || get().pendingMoments.length || get().pendingDeletes.length) void get().flushPending();
@@ -766,7 +1026,8 @@ export function createAppStore(svc: AppServices): AppStore {
 
       back() {
         const s = get();
-        if (s.sheet) { setS({ sheet: null }); return; }
+        if (s.locked) { if (s.sheet) setS({ sheet: null }); return; }
+        if (s.sheet) { if (!MUST_ANSWER.includes(s.sheet.kind)) get().closeSheet(); return; }
         if (s.screen === 'genesis' && s.set.phase === 'building') {
           dispatch({ type: 'reset' });
           setS({ screen: 'session' });
@@ -786,8 +1047,21 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       openSheet(sheet) { setS({ sheet }); },
-      closeSheet() { setS({ sheet: null }); },
-      setLang(lang) { setS({ lang }); },
+      closeSheet() {
+        const s = get();
+        // L821: leaving the wait for Spotify, by the scrim or by back, cancels it.
+        if (s.sheet?.kind === 'spotify' && s.device.spotifyFlow === 'waiting') { get().spotifyCancel(); return; }
+        setS({ sheet: null });
+      },
+      setLang(lang) { setS({ lang, langChoice: lang }); },
+      chooseLang(k) {
+        const s = get();
+        // L1072: the language of a set does not change under it.
+        if ((s.set.phase === 'playing' || s.set.phase === 'ready') && k !== s.langChoice) { toast('lang.afterSet'); return; }
+        svc.local?.setItem(LANG_KEY, k);
+        setS({ langChoice: k, lang: langOf(k, svc.systemLang), sheet: null });
+      },
+      setOwnWords(text) { if (get().grantId) setS({ ownWords: text ? new OnPhoneWords(text) : NO_WORDS }); },
 
       onbNext() {
         const s = get();
@@ -807,11 +1081,14 @@ export function createAppStore(svc: AppServices): AppStore {
       tapPlate(t) { setS((s) => ({ taps: addTap(s.taps, t) })); },
       pickTap(t) { setS((s) => ({ taps: toggleTap(s.taps, t) })); },
       undo() { setS((s) => ({ taps: undoTap(s.taps) })); },
-      clear() { setS({ taps: clearTaps() }); },
+      clear() { setS({ taps: clearTaps(), saveBlocked: false }); },
       setContext(k) { setS({ contextKey: k }); },
 
       setOnline(v) { setS({ online: v }); if (v) void get().flushPending(); },
-      setServerDown(v) { setS({ serverDown: v }); if (!v) void get().flushPending(); },
+      setServerDown(v) {
+        setS(v ? { serverDown: true } : { serverDown: false, startDown: 'no' });
+        if (!v) { clearStart(); void get().flushPending(); }
+      },
 
       canBuild() {
         const s = get();
@@ -848,8 +1125,9 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       async playLastSet() {
-        const id = get().lastSetMomentId;
+        const id = lastSetOf(get());
         if (!id) return;
+        if (!reachable()) { toast(get().online ? 'last.server' : 'last.offline'); return; }
         toast('toast.playingLast');
         setS({ screen: 'genesis' });
         await startBuild({ kind: 'repeat', momentId: id });
@@ -859,15 +1137,42 @@ export function createAppStore(svc: AppServices): AppStore {
         const s = get();
         if (!s.taps.length) return;
         const item: PendingMoment = { clientId: newId(), taps: s.taps, contextKey: s.contextKey, clientAt: now().toISOString() };
+        const words = s.grantId ? s.ownWords : NO_WORDS;
+        const again = s.saveBlocked;
         setS({ taps: [], firstRun: false });
+        finishCoach();
         if (reachable()) {
           const r = await svc.moments.saveNote(item);
-          if (r.ok) { toast('toast.savedOnline'); return; }
+          if (r.ok) {
+            attachWords(r.data.momentId, words);
+            setS({ saveBlocked: false });
+            toast(again ? 'save.done' : 'toast.savedOnline');
+            return;
+          }
         }
         setS((st) => ({ pendingMoments: st.pendingMoments.concat(item) }));
-        keepPending();
+        if (!keepPending()) {
+          // L913, L1369: the phone has no room, so the moment would be lost with the app: it is not called saved, and the
+          // points go back on the board.
+          setS((st) => ({
+            pendingMoments: st.pendingMoments.filter((m) => m.clientId !== item.clientId),
+            taps: st.taps.length ? st.taps : item.taps, saveBlocked: true,
+          }));
+          toast(again ? 'save.stillNoSpace' : 'save.noSpace');
+          return;
+        }
+        attachWords(item.clientId, words);
+        setS({ saveBlocked: false });
         owedNow();
-        toast('toast.savedOffline');
+        toast(again ? 'save.done' : 'toast.savedOffline');
+      },
+
+      async retrySave() { if (get().saveBlocked) await get().saveMoment(); },
+
+      async retryDeletes() {
+        if (!get().pendingDeletes.length) return;
+        await get().flushPending();
+        toast(get().pendingDeletes.length ? 'mdel.notYet' : 'mdel.serverToo');
       },
 
       async flushPending() {
@@ -914,6 +1219,10 @@ export function createAppStore(svc: AppServices): AppStore {
         startPauseTimer(id);
       },
       dispose() {
+        unForeground?.();
+        unLockRemoved?.();
+        unLive?.();
+        clearStart();
         unPlayer();
         unSet();
         clearPause();
@@ -934,7 +1243,7 @@ export function createAppStore(svc: AppServices): AppStore {
       },
       async next() {
         if (get().set.phase !== 'playing') return;
-        toast('play.skipToast');
+        toast(get().online ? 'play.skipToast' : 'play.skipOffline');
         await svc.player.next();
       },
       async previous() {
@@ -1061,22 +1370,82 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       async openMoment(momentId) {
-        setS({ sheet: { kind: 'moment', momentId }, momentDetail: null });
+        setS({ sheet: { kind: 'moment', momentId }, momentDetail: null, momentView: 'loading', momentWords: kept()?.get(momentId) ?? null, fitEdit: null });
         const r = await svc.moments.get(momentId);
-        const sh = get().sheet;
-        if (r.ok && sh?.kind === 'moment' && sh.momentId === momentId) setS({ momentDetail: r.data }); // RA-11
+        const sh = seen().sheet;
+        if (sh?.kind !== 'moment' || sh.momentId !== momentId) return; // RA-11
+        if (r.ok) setS({ momentDetail: r.data, momentView: 'ready' });
+        else setS({ momentView: r.status === 404 || r.code === 'NOT_FOUND' ? 'gone' : 'error' });
       },
+
+      async retune(momentId) {
+        const st = get();
+        const known = st.momentDetail?.momentId === momentId ? st.momentDetail : st.moments.items.find((m) => m.momentId === momentId);
+        const got = known ? null : await svc.moments.get(momentId);
+        const m = known ?? (got?.ok ? got.data : null);
+        if (!m) return 'gone';
+        if (!m.taps.length) return 'no_points';
+        cancelAfter();
+        setS({ taps: m.taps.slice(), contextKey: m.contextKey, screen: 'session', sheet: null });
+        // L814: the direction is Kokonada's again and the one-time styles go; said only once the server kept it.
+        const reset = (p: NextPlan): NextPlan => ({ ...withDir(p, 'auto'), oneShot: { ...p.oneShot, styles: null } });
+        let r = await editStyles(reset);
+        if (r === 'conflict') r = await editStyles(reset);
+        toast(r === 'ok' ? 'moment.retuned' : 'plan.notSaved');
+        return 'ok';
+      },
+
+      fitEditOpen(momentId) { setS({ fitEdit: { momentId, fit: null, reasons: [], saving: false } }); },
+      async fitEditPick(fit) {
+        const e = get().fitEdit;
+        if (!e || e.saving) return;
+        setS({ fitEdit: { ...e, fit, reasons: [] } });
+        if (fit === 'yes') await saveFitEdit();
+      },
+      fitEditReason(r) {
+        const e = get().fitEdit;
+        if (!e || e.saving) return;
+        setS({ fitEdit: { ...e, reasons: e.reasons.includes(r) ? e.reasons.filter((x) => x !== r) : e.reasons.concat(r) } });
+      },
+      async fitEditSave() { await saveFitEdit(); },
+      fitEditClose() { setS({ fitEdit: null }); },
+
+      async likeStyle(k) { return editStyles((p) => (p.persistent.excludeStyles.includes(k) ? p : toggleLike(p, k))); },
+      async excludeStyle(k) { return editStyles((p) => (p.persistent.styles.includes(k) ? p : toggleNo(p, k))); },
+
+      async toggleAppLock() { await get().confirmDevice(get().appLock.on ? 'lockoff' : 'lockon'); },
+      setLockAfter(k) { keepLock({ ...get().appLock, after: k }); },
+
+      cancelAfterMode() {
+        if (!get().afterMode) return;
+        cancelAfter();
+        setS({ screen: 'playing', sheet: null });
+        toast('toast.afterCancelled');
+      },
+      async reminderOff() { await get().setPrefs({ reminder: false }); toast('notif.reminderOff'); },
+
+      coachNext() { if (get().coachAck >= 2) finishCoach(); else setS({ coachAck: 2 }); },
+      coachSkip() { finishCoach(); },
+
+      async retryStart() {
+        if (get().startDown !== 'down') return;
+        setS({ startDown: 'retrying' });
+        await get().boot();
+        if (get().startDown === 'down') toast('down.stillDown');
+      },
+      continueWithoutServer() { clearStart(); setS({ startDown: 'no' }); },
 
       showToast(key, vars) { toast(key, vars); },
       clearToast(id) { if (get().toast?.id === id) setS({ toast: null }); },
 
-      setGrant(grantId) { setS({ grantId }); },
+      setGrant(grantId) { setS({ grantId }); takeLive(); },
 
       async giveConsent() {
         if (!reachable()) return 'offline';
         const g = svc.grantConsent ? await svc.grantConsent() : null;
         if (!g) { toast('consent.notSaved'); return 'error'; }
         setS({ grantId: g });
+        takeLive();
         // The consent was asked for by Health Connect or the strap: go back to where it started and go on.
         const { consentIntent: intent, consentFrom: from } = get();
         if (intent) {
@@ -1090,7 +1459,10 @@ export function createAppStore(svc: AppServices): AppStore {
         const g = get().grantId ?? get().withdrawPending;
         // Readings stop on the phone at once, whatever the network says (prototype A.wdnext, PURGEHR).
         dispatch({ type: 'consent_withdrawn' });
-        setS({ grantId: null, bodyState: null, withdrawPending: g, pulse: { state: 'idle', data: null } });
+        // L657: the words already kept with a moment stay their 30 days (they are not health data the server has); the field
+        // closes, and what was typed and not kept goes.
+        closeWords();
+        setS({ grantId: null, bodyState: null, liveHr: null, withdrawPending: g, pulse: { state: 'idle', data: null } });
         if (!g) return 'done';
         owe(g); // kept in the encrypted store until the server took it: survives a sign-out, a remote end, a kill
         if (!reachable()) { toast('wd.offlineDone'); return 'pending'; }
@@ -1134,8 +1506,10 @@ export function createAppStore(svc: AppServices): AppStore {
       async deleteMoment(momentId, opts) {
         const forget = opts?.forget ?? true;
         const finish = async () => {
-          const st = get();
+          const st = seen();
+          kept()?.remove(momentId); // the words kept with it go with it (L1251)
           setS({
+            momentWords: null, fitEdit: st.fitEdit?.momentId === momentId ? null : st.fitEdit,
             moments: { ...st.moments, items: st.moments.items.filter((m) => m.momentId !== momentId) },
             sheet: st.sheet?.kind === 'moment' && st.sheet.momentId === momentId ? null : st.sheet,
             lastSetMomentId: st.lastSetMomentId === momentId ? null : st.lastSetMomentId,
@@ -1205,7 +1579,7 @@ export function createAppStore(svc: AppServices): AppStore {
         spotifyWait += 1;
         const mine = spotifyWait;
         setDevice({ spotifyFlow: 'waiting' });
-        const r = await safe(d.spotify.connect(), 'error' as const);
+        const r = await timer.during(() => safe(d.spotify.connect(), 'error' as const));
         if (mine !== spotifyWait) return; // the person left the wait; a late answer is dropped
         if (r === 'connected') {
           setDevice({ spotify: 'connected', spotifyRecent: false, spotifyFlow: 'idle' });
@@ -1253,7 +1627,7 @@ export function createAppStore(svc: AppServices): AppStore {
         return r;
       },
 
-      async spotifyOpenApp(uri) { await svc.device?.spotify.open(uri); },
+      async spotifyOpenApp(uri) { timer.mark(); await svc.device?.spotify.open(uri); },
 
       async spotifyWake() {
         // A pressed connect wakes Spotify and may show its one-time sign-in (MB-478); linked, the set is built and
@@ -1262,11 +1636,11 @@ export function createAppStore(svc: AppServices): AppStore {
         if (get().spotifyWaking) return;
         setS({ spotifyWaking: true });
         try {
-          const r = svc.player.connect ? await safe(svc.player.connect({ interactive: true }), 'failed' as const) : 'failed';
+          const r = svc.player.connect ? await timer.during(() => safe(svc.player.connect!({ interactive: true }), 'failed' as const)) : 'failed';
           if (r === 'connected') { await get().retryBuild(); return; }
           // A3: each answer its own line; the Play listing only after saying Spotify is not on this phone.
           if (r === 'needs_sign_in') { toast('play.wake.signIn'); return; }
-          if (r === 'not_installed') { toast('play.wake.notInstalled'); await svc.device?.spotify.open(); return; }
+          if (r === 'not_installed') { toast('play.wake.notInstalled'); timer.mark(); await svc.device?.spotify.open(); return; }
           toast('play.noControl');
         } finally {
           setS({ spotifyWaking: false });
@@ -1282,7 +1656,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const d = svc.device;
         if (!d) return;
         setS({ sheet: null });
-        const g = await safe(d.healthConnect.request(decision), 'error' as HcGrant);
+        const g = await timer.during(() => safe(d.healthConnect.request(decision), 'error' as HcGrant));
         // C3: a request that failed is not a refusal: nothing is counted toward Android's two sheets.
         if (g === 'error') { toast('connect.hc.error'); return; }
         if (g === 'none') setDevice({ hcGrant: 'none', hcDenied: true, hcDenials: get().device.hcDenials + 1 });
@@ -1312,7 +1686,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!d) return;
         setS({ sheet: null });
         setDevice({ strap: { ...get().device.strap, state: 'searching' } });
-        const r = await safe(d.strap.associate(decision), 'cancelled' as const);
+        const r = await timer.during(() => safe(d.strap.associate(decision), 'cancelled' as const));
         if (typeof r === 'object') {
           setDevice({ strap: { name: r.name, state: 'idle' } });
           toast('connect.strap.toast');
@@ -1322,7 +1696,7 @@ export function createAppStore(svc: AppServices): AppStore {
       async strapLocationOk() {
         const d = svc.device;
         if (!d) return;
-        const ok = await safe(d.strap.requestLocation(), false);
+        const ok = await timer.during(() => safe(d.strap.requestLocation(), false));
         setS({ sheet: null });
         if (ok) await searchStrap();
       },
@@ -1347,7 +1721,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const d = svc.device;
         if (!d) return;
         const after = afterOf();
-        const granted = await safe(d.notifications.request(decision), false);
+        const granted = await timer.during(() => safe(d.notifications.request(decision), false));
         const st = await safe(d.notifications.state(), { enabled: granted, channelBlocked: false });
         setDevice({ notif: { enabled: st.enabled, channelBlocked: st.channelBlocked, denied: !granted } });
         setS({ sheet: null });
@@ -1420,11 +1794,12 @@ export function createAppStore(svc: AppServices): AppStore {
 
       openConsent(from) { setS({ consentFrom: from, consentIntent: null, screen: 'consent', sheet: null }); },
 
-      async openNotifSettings() { await safe(svc.device?.notifications.openSettings() ?? Promise.resolve(), undefined); },
+      async openNotifSettings() { timer.mark(); await safe(svc.device?.notifications.openSettings() ?? Promise.resolve(), undefined); },
 
       deletePending(clientId) {
         setS((st) => ({ pendingMoments: st.pendingMoments.filter((m) => m.clientId !== clientId), sheet: null }));
         keepPending();
+        kept()?.remove(clientId);
         toast('pm.done');
       },
       // ── lane B: sign-in, account and privacy (accountSlice.ts) ──
@@ -1433,7 +1808,11 @@ export function createAppStore(svc: AppServices): AppStore {
         wipeLocal: async () => {
           clearPause();
           dispatch({ type: 'reset' });
+          closeWords();
+          wordsBox = null;
+          if (svc.local) WordsStore.eraseAll(svc.local, null); // logout.body, remote.out.body: the words leave this phone
           setS({
+            momentWords: null, momentView: 'idle', fitEdit: null, saveBlocked: false, liveHr: null,
             taps: [], boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, bodyState: null, tracks: [],
             lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentDetail: null, pendingMoments: [], pendingDeletes: [],
             withdrawPending: null, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },
@@ -1456,7 +1835,21 @@ export function createAppStore(svc: AppServices): AppStore {
           svc.local?.removeItem(pendingKey(id));
           svc.local?.removeItem(setKey(id));
           svc.local?.removeItem(ONB_SEEN_KEY);
+          svc.local?.removeItem(COACH_DONE_KEY);
+          if (svc.local) WordsStore.eraseAll(svc.local, id);
         },
+        whereNow: () => {
+          const s = seen();
+          // A gate, the build and the playing set belong to the session that ended: from them, the board.
+          const screen: Screen = GATE_SCREENS.includes(s.screen) || s.screen === 'genesis' || s.screen === 'playing' ? 'session' : s.screen;
+          return { screen, taps: s.afterMode ? s.boardTaps ?? [] : s.taps, contextKey: s.contextKey, words: s.ownWords, unlocked: !s.locked };
+        },
+        goBackTo: (p) => setS({ screen: p.screen, sheet: null }),
+        during: (run) => timer.during(run),
+        setLock: (on) => keepLock({ on, after: get().appLock.after, gone: false }),
+        unlock: unlockNow,
+        deviceLockGone,
+        wordsForExport: () => kept()?.forExport() ?? [],
       }),
     };
   });

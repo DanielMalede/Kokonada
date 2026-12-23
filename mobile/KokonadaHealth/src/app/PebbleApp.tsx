@@ -5,6 +5,11 @@
 // `signedIn`: who is signed in (src/app/sessionWatch.ts). When its key moves (a sign-in, a sign-out, another account)
 // the services are made again and the store with them, so a sign-in brings the v3 app up without a restart; the old
 // services are closed (their socket disconnected). Without it the services are made once.
+//
+// A sign-in the server refused for good (`signedIn.expired`) is not a sign-out (prototype L687): the store stays with its
+// "expired" dialog over the screen, the person signs in again inside it, and the new store starts where they were when
+// the same account comes back. An app that starts with a dead session has no store to keep: the fallback signs in.
+// `boundary`: wraps the v3 root (the crash screen's error boundary).
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { useColorScheme } from 'react-native';
 import { createAppStore, type AppServices, type AppStore } from '../state/v3/appStore';
@@ -12,40 +17,47 @@ import { AppProvider } from './AppContext';
 import { PebbleRoot } from '../navigation/v3/PebbleRoot';
 
 export type MountServices = AppServices & { close?: () => void };
-type KeySource = { key(): string | null; subscribe(onChange: () => void): () => void };
+type KeySource = { key(): string | null; expired?(): boolean; subscribe(onChange: () => void): () => void };
 type Built = { id: number; key: string | null; services: MountServices | null; store: AppStore | null };
 
 const NO_SOURCE: KeySource = { key: () => null, subscribe: () => () => undefined };
 let builds = 0;
 
-function build(makeServices: () => MountServices | null, key: string | null): Built {
+function build(makeServices: () => MountServices | null, key: string | null, from?: AppStore | null): Built {
   const services = makeServices();
   builds += 1;
-  return { id: builds, key, services, store: services ? createAppStore(services) : null };
+  const back = from?.getState().returnPoint() ?? null;
+  const same = !!back && back.accountId === services?.account?.session()?.id;
+  return { id: builds, key, services, store: services ? createAppStore(same ? { ...services, returnTo: back } : services) : null };
 }
+const NoBoundary = ({ children }: { children: React.ReactNode }) => <>{children}</>;
 
-export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE }: {
+export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE, boundary: Boundary = NoBoundary }: {
   makeServices: () => MountServices | null;
   fallback: React.ReactElement;
   signedIn?: KeySource;
+  boundary?: React.ComponentType<{ children: React.ReactNode }>;
 }) {
   const scheme = useColorScheme();
   const key = useSyncExternalStore(signedIn.subscribe, signedIn.key);
   const [built, setBuilt] = useState<Built>(() => build(makeServices, key));
+  const expired = key === null && !!built.store && !!signedIn.expired?.();
   useEffect(() => {
-    if (built.key !== key) setBuilt(build(makeServices, key));
-  }, [key, built.key, makeServices]);
+    if (built.key === key) return;
+    if (expired) built.store?.getState().sessionExpired();
+    else setBuilt(build(makeServices, key, built.store));
+  }, [key, built, expired, makeServices]);
   // RA-7: the old store lets go of everything (its socket and player listeners, its timer, the session's socket);
   // without a store, the services alone are closed.
   useEffect(() => () => { if (built.store) built.store.getState().dispose(); else built.services?.close?.(); }, [built]);
 
   // Between a change and its rebuild (one commit): a sign-out shows the fallback at once; a new sign-in waits for its
   // own store, never drawing the old one's or remounting the fallback.
-  if (built.key !== key) return key === null ? fallback : null;
+  if (built.key !== key && !expired) return key === null ? fallback : null;
   if (!built.store) return fallback;
   return (
     <AppProvider key={built.id} store={built.store} theme={scheme === 'light' ? 'day' : 'night'}>
-      <PebbleRoot />
+      <Boundary><PebbleRoot /></Boundary>
     </AppProvider>
   );
 }

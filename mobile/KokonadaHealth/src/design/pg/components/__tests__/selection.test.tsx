@@ -5,7 +5,7 @@ import { Animated, Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { byTestId, findPressables, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
+import { byTestId, findPressables, flat, mount, opacityOf, rerender, textOf } from '../../__tests__/__fixtures__/render';
 import { fontStyleFor } from '../../type/typeScale';
 import { Chip, Segmented, StepBar, selectionLook } from '../Selection';
 
@@ -46,8 +46,9 @@ describe('Chip', () => {
     const selectedVisual = visuals(on.root)[0];
     expect(selectedVisual.borderWidth).toBe(PEBBLE.components.selectedState.ringWidthDp);
     expect(selectedVisual.borderColor).toBe(rgbaString(t.selected.ring));
-    expect(selectedVisual.backgroundColor).toBe(rgbaString(t.selected.chipFill));
-    expect(selectedVisual.backgroundColor).not.toBe(rgbaString(t.primary.fill));
+    expect(flat(byTestId(on.root, 'chip.fill').props.style).backgroundColor).toBe(rgbaString(t.selected.chipFill));
+    expect([opacityOf(on.root, 'chip.fill'), opacityOf(off.root, 'chip.fill')]).toEqual([1, 0]);
+    expect(visuals(on.root).some((v) => v.backgroundColor === rgbaString(t.primary.fill))).toBe(false);
     expect(visuals(off.root)[0].borderColor).toBe(rgbaString(t.hairline));
   });
   it('is a pill, 48dp high, a pressable of 48dp, and says it is selected', () => {
@@ -79,7 +80,8 @@ describe('Segmented (set length, direction)', () => {
     const rings = visuals(root).filter((v) => v.borderWidth === PEBBLE.components.selectedState.ringWidthDp);
     expect(rings).toHaveLength(1);
     expect(rings[0].borderColor).toBe(rgbaString(t.selected.ring));
-    expect(rings[0].backgroundColor).toBe(rgbaString(t.selected.segmentFill));
+    expect(flat(byTestId(root, 'segmented.b.fill').props.style).backgroundColor).toBe(rgbaString(t.selected.segmentFill));
+    expect(items.map((i) => opacityOf(root, `segmented.${i.id}.fill`))).toEqual([0, 1, 0]);
     expect(visuals(root).some((v) => v.backgroundColor === rgbaString(t.primary.fill))).toBe(false);
   });
 
@@ -89,6 +91,20 @@ describe('Segmented (set length, direction)', () => {
     const track = [byTestId(root, 'segmented.track')];
     expect(flat(track[0].props.style).paddingHorizontal).toBe(PEBBLE.components.segmented.padDp);
     expect(flat(track[0].props.style).minHeight).toBe(PEBBLE.components.segmented.heightDp);
+  });
+
+  it('the chosen fill fades over .2 s from one part to the other (prototype :116), and jumps under reduced motion', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    for (const [reducedMotion, runs] of [[false, 2], [true, 0]] as const) {
+      const seg = (value: string) => <Segmented items={items} value={value} onChange={() => undefined} />;
+      const m = mount(seg('a'), { reducedMotion });
+      timing.mockClear();
+      rerender(m, seg('b'), { reducedMotion });
+      expect(timing).toHaveBeenCalledTimes(runs);
+      if (runs) expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 200, useNativeDriver: true }));
+      else expect(items.map((i) => opacityOf(m.root, `segmented.${i.id}.fill`))).toEqual([0, 1, 0]);
+    }
+    timing.mockRestore();
   });
 
   it('two or three columns only', () => {

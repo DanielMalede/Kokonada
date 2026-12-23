@@ -12,8 +12,10 @@ export class FakePlayer implements PlayerPort {
   silent = false;
   private subs = new Set<(s: PlayerState, cause: BoundaryCauseOrNull) => void>();
 
+  /** Spotify's own position and length of the track; null: this report did not carry them. */
+  clock: { positionMs: number; durationMs: number } | null = null;
   private emit(cause: BoundaryCauseOrNull) {
-    const s: PlayerState = { index: this.index, playing: this.playing, msToTrackEnd: 120_000, count: this.uris.length };
+    const s: PlayerState = { index: this.index, playing: this.playing, msToTrackEnd: 120_000, count: this.uris.length, ...(this.clock ?? {}) };
     this.subs.forEach((cb) => cb(s, cause));
   }
 

@@ -2,7 +2,7 @@
 // client (PUT and headed calls through its send()), the player is Spotify App Remote, and consent is granted
 // through the existing flow (src/health/consentApi.ts, owner (c)), whose answer carries the v3 grantId (H-23).
 // The mount site passes that flow in as () => grantConsent(grantProvenance()) (MB-062): this file never imports it.
-import { AppState } from 'react-native';
+import { AppState, I18nManager } from 'react-native';
 import { authSession } from '../auth/session';
 import { apiClient } from '../net/apiClient';
 import { createV3Socket } from '../net/socketFactory';
@@ -16,6 +16,10 @@ import { bindDeviceDeps, type SecureSource } from './productionDevice';
 import { composeServices } from './services';
 import type { AckSocket } from '../net/setClient';
 import type { AppServices, LocalStore } from '../state/v3/appStore';
+import { Secure } from '../native';
+import { warmStore } from '../state/store';
+import { monotonicNow } from '../state/warm/warmStore';
+import { freshLiveHr } from '../health/liveHrLimits';
 
 export type GrantFlow = () => Promise<{ ok: boolean; data?: unknown }>;
 export type ProductionOptions = {
@@ -37,6 +41,29 @@ const v3Remote: RemoteLike = {
   isConnected: () => SpotifyRemote.isConnected(),
   isInstalled: () => SpotifyRemote.isSpotifyInstalled(),
   getPlayerState: () => SpotifyRemote.getPlayerState(), // RA-27: the one read when no report of a start came
+};
+
+/** The app in front or away (the Kokonada lock's trigger). */
+const foreground: NonNullable<AppServices['foreground']> = (cb) => {
+  const sub = AppState.addEventListener('change', (st) => { if (st === 'active') cb(true); else if (st === 'background') cb(false); });
+  return () => sub?.remove(); // the test preset's AppState mock returns no subscription
+};
+
+/**
+ * This phone's live strap reading, for the board's pill and the Body screen only. A Health Connect sample in the warm
+ * lane is left out: the lane does not keep when it was measured, so it cannot be called live.
+ */
+const liveHr: NonNullable<AppServices['liveHr']> = {
+  current() {
+    const w = warmStore.getState();
+    const t = monotonicNow();
+    const bpm = w.biometricSource === 'ble' ? freshLiveHr(w, t) : null;
+    return bpm === null || w.liveHrAt === null ? null : { bpm, ageMs: t - w.liveHrAt };
+  },
+  subscribe: (cb) => warmStore.subscribe((s, prev) => {
+    if (s.liveHrAt === prev.liveHrAt && s.biometricSource === prev.biometricSource) return;
+    cb(s.biometricSource === 'ble' ? s.liveHr : null);
+  }),
 };
 
 /** A store that lives only as long as this run: what is kept when no encrypted store could be opened. */
@@ -117,5 +144,9 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
       return typeof id === 'string' && id ? id : null;
     }),
   });
-  return { ...services, local, close };
+  return {
+    ...services, local, close, foreground, liveHr,
+    hideRecents: (on) => Secure.setRecentsHidden(on),
+    systemLang: () => String(I18nManager.getConstants?.()?.localeIdentifier ?? ''),
+  };
 }

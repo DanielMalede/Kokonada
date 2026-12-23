@@ -6,6 +6,7 @@ import type { Lang } from '../../../../net/wire';
 import type {
   AccountPort, AccountSession, DevicePort, DeviceResult, GoogleOutcome, PortResult, Proof, PurposeOfCode, ShareCard, StepUpAction,
 } from '../../accountPort';
+import type { OnPhoneExport } from '../../../../storage/wordsStore';
 
 type Code = { code: string; at: number; tries: number; locked: boolean };
 type Row = { password: string; verified: boolean; code: Code | null; sends: number; failedLogins: number };
@@ -255,7 +256,14 @@ export class FakeDevice implements DevicePort {
   async openSettings() { this.settingsOpened += 1; }
   async saveCard(card: ShareCard): Promise<DeviceResult> { if (this.photos === 'ok') this.saved.push(card); return this.photos; }
   async shareCard(card: ShareCard): Promise<DeviceResult> { this.shared.push(card); return 'ok'; }
-  async saveExport(handle: string): Promise<DeviceResult> { this.exportSaved.push(handle); return 'ok'; }
-  async shareExport(handle: string): Promise<DeviceResult> { this.exportShared.push(handle); return 'ok'; }
+  /** What the file written on the phone would hold of the person's own words (read here, as the writer does). */
+  exportWords: Array<{ momentId: string; text: string }> = [];
+  exportSpace = true;
+  private keep(onPhone: OnPhoneExport) { this.exportWords = onPhone.map((r) => ({ momentId: r.momentId, text: r.words.read() })); }
+  async saveExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult> {
+    if (!this.exportSpace) return 'no_space';
+    this.exportSaved.push(handle); this.keep(onPhone); return 'ok';
+  }
+  async shareExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult> { this.exportShared.push(handle); this.keep(onPhone); return 'ok'; }
   supportDetails() { return 'Kokonada 1.0 · Pixel 8 · Android 15'; }
 }

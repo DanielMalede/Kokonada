@@ -6,7 +6,7 @@ import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { bidiIsolate } from '../../type/typeScale';
-import { byTestId, findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
+import { byTestId, opacityOf, findPressables, flat, mount, textOf } from '../../__tests__/__fixtures__/render';
 import { ProgressBar, RangeText } from '../Numbers';
 import { TabBar } from '../TabBar';
 import { TAB_ON } from '../paint';
@@ -40,7 +40,8 @@ describe('TabBar', () => {
     expect(ps).toHaveLength(3);
     for (const p of ps) expect(flat(p.props.style).minHeight).toBeGreaterThanOrEqual(PEBBLE.layout.touchTargetMin);
     expect(ps.map((p) => p.props.accessibilityState.selected)).toEqual([false, true, false]);
-    const pill = flat(byTestId(root, 'tabBar.b.visual').props.style);
+    const pill = flat(byTestId(root, 'tabBar.b.fill').props.style);
+    expect(['a', 'b', 'c'].map((id) => opacityOf(root, `tabBar.${id}.fill`))).toEqual([0, 1, 0]);
     expect(pill.backgroundColor).toBe(TAB_ON.night); // white at 12% (:59)
     expect(pill.backgroundColor).not.toBe(rgbaString(PEBBLE.themes.night.primary.fill));
   });

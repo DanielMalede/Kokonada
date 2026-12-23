@@ -442,7 +442,7 @@ describe('"this was not me" and the remote end of a session', () => {
     h.s().go('vault');
     expect(await h.s().notMe()).toBe('ok');
     expect(h.s().screen).toBe('vault');
-    expect(h.s().toast?.key).toBe('notme.done');
+    expect(h.s().toast?.key).toBe('notme.doneWeb'); // prototype L907: the Google account's own words
   });
 
   it('the server\'s auth_revoked wipes the phone and shows what happened', async () => {

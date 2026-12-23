@@ -10,6 +10,7 @@
 // Every call answers `{ ok: true, data }` or `{ ok: false, code }` and never throws; the screens render from `code`
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
 import type { Lang } from '../../net/wire';
+import type { OnPhoneExport } from '../../storage/wordsStore';
 
 export type AccountKind = 'google' | 'email';
 
@@ -75,7 +76,7 @@ export interface AccountPort {
 }
 
 /** The phone's own side doors the account screens use (mail app, clipboard, settings, share). */
-export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled';
+export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space';
 export interface DevicePort {
   /** Opens the mail app with the address, subject and body; false when there is none. */
   openMail(to: string, subject: string, body: string): Promise<boolean>;
@@ -84,9 +85,12 @@ export interface DevicePort {
   /** The share card of a moment (colour and points, optional word and date), saved to photos or shared. */
   saveCard(card: ShareCard): Promise<DeviceResult>;
   shareCard(card: ShareCard): Promise<DeviceResult>;
-  /** The export's two files: saved to a folder the person picks, or shared. */
-  saveExport(handle: string): Promise<DeviceResult>;
-  shareExport(handle: string): Promise<DeviceResult>;
+  /**
+   * The export's two files: saved to a folder the person picks, or shared. `onPhone`: the person's own words, which the
+   * server never had (DEC-215); the writer adds them to the file on this phone, and they go nowhere else.
+   */
+  saveExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult>;
+  shareExport(handle: string, onPhone: OnPhoneExport): Promise<DeviceResult>;
   /** Version, phone model and Android version for the support mail (no health data, no moments). */
   supportDetails(): string;
 }
@@ -97,6 +101,10 @@ export type ShareCard = { momentId: string; word: string | null; date: string | 
 export interface AppLockPort {
   canAuthenticate(): Promise<'ok' | 'none_enrolled' | 'no_device_lock' | 'unsupported'>;
   authenticate(texts: { title: string; cancel: string }): Promise<'ok' | 'cancel' | 'error'>;
+  /** The lock timer's clock: it runs in deep sleep and never goes back (SystemClock.elapsedRealtime). */
+  elapsedRealtime?(): number;
+  /** N-04 deviceLockRemoved: the phone's own screen lock was removed. */
+  onDeviceLockRemoved?(cb: () => void): () => void;
 }
 export interface OutboxPort {
   /** N-02: queues the account deletion for WorkManager; `not_allowed` when the device may not queue one (spec r11, r12). */

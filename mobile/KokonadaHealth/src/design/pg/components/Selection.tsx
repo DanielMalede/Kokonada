@@ -1,13 +1,14 @@
 // "Selected" in one place (R-03, T-04): a 1.5dp ring plus a translucent fill, bold (600), never the primary fill. Chip,
 // segmented control (set length, direction) draw it through selectionLook; the five-step diversity bar is
 // the prototype's own stepped track, a filled line and a dot that grows.
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { GlassPanel } from '../glass/GlassPanel';
-import { run } from '../motion/anim';
+import { useFollow } from '../motion/anim';
 import { usePG, type PGEnv } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
+import { ChosenFill } from './ChosenFill';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { STEP_OFF } from './paint';
@@ -27,12 +28,17 @@ export type SelectionLook = {
   fontWeight: number | undefined;
 };
 
+/** The chosen fill, whether or not it is chosen now: ChosenFill fades it. */
+const chosenFill = (t: ThemeTokens, kind: Kind): string => rgbaString(t.selected[kind === 'chip' ? 'chipFill' : 'segmentFill']);
+/** The ring and nothing else: the fill is ChosenFill's. */
+const ringOf = (look: SelectionLook) => ({ borderWidth: look.borderWidth, borderColor: look.borderColor });
+
 export function selectionLook(t: ThemeTokens, kind: Kind, selected: boolean): SelectionLook {
   if (selected) {
     return {
       borderWidth: RING_DP,
       borderColor: rgbaString(t.selected.ring),
-      backgroundColor: rgbaString(t.selected[kind === 'chip' ? 'chipFill' : 'segmentFill']),
+      backgroundColor: chosenFill(t, kind),
       fontWeight: WEIGHT_STRONG,
     };
   }
@@ -52,7 +58,8 @@ export function Chip({ label, selected, onPress, testID = 'chip', multi = false,
   const look = selectionLook(t, 'chip', selected);
   const mark = exclude ? NO : multi && selected ? CHECK : null;
   return (
-    <Pressable48 testID={testID} onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected }} style={style} visualStyle={[styles.chip, look, disabled ? styles.off : null]}>
+    <Pressable48 testID={testID} onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected }} style={style} visualStyle={[styles.chip, ringOf(look), disabled ? styles.off : null]}>
+      <ChosenFill testID={`${testID}.fill`} on={selected} color={chosenFill(t, 'chip')} radius={PILL} borderWidth={look.borderWidth} />
       <View style={styles.chipRow}>
         {mark ? <PGText testID={`${testID}.check`} step="label" weight={exclude ? undefined : look.fontWeight} importantForAccessibility="no" accessibilityElementsHidden style={exclude && !selected ? styles.faint : null}>{mark}</PGText> : null}
         <PGText step="label" weight={look.fontWeight} style={styles.centred}>{label}</PGText>
@@ -105,8 +112,9 @@ export function Segmented({ items, value, onChange, kind = 'choice', disabled, a
               accessibilityLabel={item.accessibilityLabel ?? (item.sub ? `${item.label}, ${item.sub}` : item.label)}
               accessibilityState={{ selected }}
               disabled={off}
-              visualStyle={[steer ? styles.steer : styles.segment, look, { borderRadius: corner }, item.disabled ? styles.off : null]}
+              visualStyle={[steer ? styles.steer : styles.segment, ringOf(look), { borderRadius: corner }, item.disabled ? styles.off : null]}
             >
+              <ChosenFill testID={`${testID}.${item.id}.fill`} on={selected} color={chosenFill(t, 'segment')} radius={corner} borderWidth={look.borderWidth} />
               <PGText step="label" tone={selected || steer ? 1 : 2} weight={look.fontWeight ?? (steer ? WEIGHT_MEDIUM : undefined)} style={[styles.centred, steer ? styles.steerText : null]}>{item.label}</PGText>
               {item.sub ? <PGText step="caption" tone={2} style={styles.centred}>{item.sub}</PGText> : null}
             </Pressable48>
@@ -143,13 +151,7 @@ export function StepBar({ steps, value, onChange, accessibilityLabel, stepLabels
 /** The chosen dot grows out of the small one in .2 s, and shrinks back into it when another is chosen. */
 function StepDot({ on, offFill, ring, full, testID }: { on: boolean; offFill: string; ring: string; full: string; testID: string }) {
   const { motion } = usePG();
-  const p = useRef(new Animated.Value(on ? 1 : 0)).current;
-  const shown = useRef(on);
-  useEffect(() => {
-    if (shown.current === on) return;
-    shown.current = on;
-    run(p, on ? 1 : 0, motion.stepDotMs);
-  }, [on, motion.stepDotMs, p]);
+  const p = useFollow(on, motion.stepDotMs);
   return (
     <View testID={testID} style={styles.dotBox}>
       <View style={[styles.smallDot, { backgroundColor: offFill, borderColor: ring }]} />

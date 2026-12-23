@@ -18,6 +18,8 @@ import type {
   AccountKind, AccountPort, AccountSession, DeviceResult, GoogleFailKind, PortFail, PortResult, Proof, PurposeOfCode, StepUpAction,
 } from './accountPort';
 import type { AppServices, AppState, Screen, Sheet, Toast } from './appStore';
+import type { ReturnPoint } from './returnPoint';
+import type { OnPhoneExport } from '../../storage/wordsStore';
 
 /** Where sign-in leads (designer round 2, item 11): connect while the phone has the device layer and Spotify is not
  *  connected (the rule onboarding's end uses), so the first set does not fail for want of a provider; else the board. */
@@ -117,6 +119,10 @@ export type AccountActions = {
   setWdHeld(v: WdHeld | null): void;
   keepHeldData(): void;
   deleteHeldNow(): Promise<'ok' | 'failed' | 'unavailable'>;
+  /** The server refused this sign-in for good (a dead refresh, never a single 401): the "expired" dialog over the screen. */
+  sessionExpired(): void;
+  /** Where that person was, for the same person's next sign-in (AC-relogin); null when nothing expired. */
+  returnPoint(): ReturnPoint | null;
   /** The sign-in expired: back to the age check with the moments kept (the phone is not wiped). */
   relogin(): void;
   /** The phone's own confirmation (screen lock / fingerprint), with the reason's words. */
@@ -148,6 +154,19 @@ type Ctx = {
   closeSession: () => void;
   /** The account is gone (deleted): what the encrypted store kept for it goes too. */
   forgetAccount: (accountId: string) => void;
+  /** Where the person is now, behind the app lock too. */
+  whereNow: () => Omit<ReturnPoint, 'accountId'>;
+  /** Goes back there. */
+  goBackTo: (p: ReturnPoint) => void;
+  /** A system screen the app itself opened: the app lock does not take the way there for an exit. */
+  during: <T>(run: () => Promise<T>) => Promise<T>;
+  /** The Kokonada lock's switch after the phone confirmed it; false when the phone could not keep it. */
+  setLock: (on: boolean) => boolean;
+  unlock: () => void;
+  /** The phone has no screen lock any more (N-04): the Kokonada lock turns off and says why. */
+  deviceLockGone: () => void;
+  /** The words kept on this phone, for the export file only. */
+  wordsForExport: () => OnPhoneExport;
 };
 
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
@@ -167,6 +186,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   let resetToken: string | null = null;
   const newPhone = () => isNewPhone(get().session, now().getTime());
   const lang = (): Lang => get().lang;
+  let returnTo: ReturnPoint | null = null;
+  /** The phone's own confirmation; the prompt can put the app in the background, which is not leaving it. */
+  const askPhone = (lock: NonNullable<AppServices['appLock']>, titleKey: StrKey) =>
+    c.during(() => lock.authenticate({ title: t(titleKey, lang()), cancel: t('bio.cancel', lang()) }));
 
   const startSession = (s: AccountSession) => set({ session: s });
   /** The account whose data this store holds (the last one signed in here); a relogin keeps it until someone signs in. */
@@ -178,9 +201,15 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     if (bound !== null && bound !== s.id) await c.wipeLocal();
     bound = s.id;
     startSession(s);
+    // Kept for the mount, which builds this account's new store right after this and reads it there; nobody else gets it.
+    if (returnTo?.accountId !== s.id) returnTo = null;
+    const back = returnTo;
     const next = afterSignIn(svc, get());
-    set({ screen: next, sheet: null });
-    if (next === 'connect') void get().loadDevice();
+    if (back) c.goBackTo(back);
+    else {
+      set({ screen: next, sheet: null });
+      if (next === 'connect') void get().loadDevice();
+    }
     toast(toastKey);
     await c.onSignedIn();
   };
@@ -200,7 +229,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     const lock = svc.appLock ? await svc.appLock.canAuthenticate() : 'unsupported';
     set({ deviceLock: lock === 'ok' ? 'ok' : 'none' });
     if (lock === 'ok' && svc.appLock) {
-      const r = await svc.appLock.authenticate({ title: t(action === 'delete' ? 'bio.del' : 'bio.exp', lang()), cancel: t('bio.cancel', lang()) });
+      const r = await askPhone(svc.appLock, action === 'delete' ? 'bio.del' : 'bio.exp');
       return r === 'ok' ? { proof: {} } : { stop: r === 'cancel' ? 'cancelled' : 'failed' };
     }
     if (!reachable()) return { stop: 'no_lock_offline' };
@@ -266,7 +295,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const p = port();
       if (!p) return 'unknown';
       if (!reachable()) return 'network';
-      const r = await p.signInGoogle(lang());
+      const r = await c.during(() => p.signInGoogle(lang()));
       if (r.type === 'cancelled') return 'cancelled';
       if (r.type === 'failed') return r.kind;
       await signedInTo(r.session, 'toast.googleIn');
@@ -379,6 +408,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       await port()?.signOut();
       c.closeSession();
       bound = null;
+      returnTo = null;
       set({ session: null, remote: null, sheet: null });
       await c.wipeLocal();
       set({ screen: 'age', sheet: null });
@@ -399,7 +429,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         if (newPhone()) return 'needs_connection';
         const lock = svc.appLock ? await svc.appLock.canAuthenticate() : 'unsupported';
         if (lock !== 'ok' || !svc.appLock) return 'no_lock_offline';
-        const ok = await svc.appLock.authenticate({ title: t('bio.del', lang()), cancel: t('bio.cancel', lang()) });
+        const ok = await askPhone(svc.appLock, 'bio.del');
         if (ok !== 'ok') return ok === 'cancel' ? 'cancelled' : 'failed';
         const q = svc.outbox
           ? await svc.outbox.enqueue({ kind: 'account_delete', id: newId(), accountId: sess.id, clientAt: now().toISOString(), deviceId: svc.deviceId?.() ?? '' })
@@ -452,24 +482,37 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const p = port();
       if (!p) return 'failed';
       if (!reachable()) { set({ exportView: { phase: 'idle', handle: null, sizeLabel: null } }); return 'offline'; }
+      // L817: a file that is ready after its sheet was closed is said in a toast; the sheet is not opened again.
+      const wasOpen = get().sheet?.kind === 'exp';
       const got = await proofFor('export', { kind: 'exp' }, opts, () => get().exportAll(opts));
       if ('stop' in got) return got.stop === 'needs_connection' || got.stop === 'no_lock_offline' ? 'offline' : got.stop === 'failed' ? 'failed' : got.stop;
       set({ exportView: { phase: 'busy', handle: null, sizeLabel: null } });
       const r = await p.exportData(got.proof);
       set({ stepUpToken: null });
-      if (r.ok) { set({ exportView: { phase: 'ready', handle: r.data.handle, sizeLabel: r.data.sizeLabel }, sheet: { kind: 'exp' } }); return 'ready'; }
+      if (r.ok) {
+        const closed = wasOpen && get().sheet?.kind !== 'exp';
+        set({ exportView: { phase: 'ready', handle: r.data.handle, sizeLabel: r.data.sizeLabel }, ...(closed ? {} : { sheet: { kind: 'exp' } as Sheet }) });
+        if (closed) toast('exp.readyLater');
+        return 'ready';
+      }
       if (r.code === 'WRONG_PASSWORD' || r.code === 'RATE_LIMITED') { set({ exportView: { phase: 'idle', handle: null, sizeLabel: null } }); return wrongOrLocked(r.code) as ExportOutcome; }
       set({ exportView: { phase: 'failed', handle: null, sizeLabel: null } });
       return 'failed';
     },
 
     async saveExport() {
-      const h = get().exportView.handle;
-      return h && svc.phone ? svc.phone.saveExport(h) : 'unsupported';
+      const { handle, sizeLabel } = get().exportView;
+      const phone = svc.phone;
+      if (!handle || !phone) return 'unsupported';
+      const r = await c.during(() => phone.saveExport(handle, c.wordsForExport()));
+      if (r === 'ok') { set({ sheet: null }); toast('exp.savedWhere'); }
+      if (r === 'no_space') toast('exp.noSpace', { size: sizeLabel ?? '' });
+      return r;
     },
     async shareExport() {
       const h = get().exportView.handle;
-      return h && svc.phone ? svc.phone.shareExport(h) : 'unsupported';
+      const phone = svc.phone;
+      return h && phone ? c.during(() => phone.shareExport(h, c.wordsForExport())) : 'unsupported';
     },
 
     requestStepUp(action, back, again) {
@@ -486,7 +529,11 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const r = await p.stepUpCode(su.action);
       const cur = get().stepUp;
       if (!cur) return;
-      if (r.ok) { set({ stepUp: { ...cur, sent: true, sendErr: null, err: null } }); return; }
+      if (r.ok) {
+        set({ stepUp: { ...cur, sent: true, sendErr: null, err: null } });
+        if (su.sent) toast('su.resent'); // a second code; the first one goes without a word
+        return;
+      }
       set({ stepUp: { ...cur, sendErr: r.code === 'NETWORK' ? 'offline' : r.code === 'SENDS_LIMITED' ? 'limited' : 'server' } });
     },
 
@@ -518,6 +565,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const sh = get().sheet;
       resume = null;
       set({ stepUp: null, stepUpToken: null, sheet: sh?.kind === 'stepup' ? sh.back : null });
+      toast('su.nothing');
     },
 
     async changePassword(current, next) {
@@ -573,6 +621,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     async notMe() {
       const p = port();
       const sess = get().session;
+      if (!get().online) { toast('notme.offline'); return 'failed'; }
       if (!p || !sess || !reachable()) { toast('notme.failed'); return 'failed'; }
       const r = await p.revokeOthers('not_me');
       if (!r.ok) { toast('notme.failed'); return 'failed'; }
@@ -583,7 +632,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         return 'ok';
       }
       set({ sheet: null });
-      toast('notme.done');
+      toast('notme.doneWeb');
       return 'ok';
     },
 
@@ -592,6 +641,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       clearSignupSecret();
       // SEC-378-9: the server ended the account itself; what this phone kept for it (the owed withdrawal, the offline
       // notes, the set mark) goes with it, as after a deletion made here. Any other end keeps them for a sign-in again.
+      returnTo = null;
       const gone = reason === 'account_deleted' ? (get().session?.id ?? bound) : null;
       if (gone) c.forgetAccount(gone);
       set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
@@ -603,7 +653,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     leaveRemote() { set({ remote: null, screen: 'age', sheet: null }); },
 
     setWdHeld(v) { set({ wdHeld: v }); },
-    keepHeldData() { set({ wdHeld: null }); },
+    keepHeldData() { set({ wdHeld: null }); toast('wd.kept'); },
     async deleteHeldNow() {
       const p = port();
       if (!p?.deleteHeldHealthData) return 'unavailable';
@@ -615,6 +665,14 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       return 'ok';
     },
 
+    sessionExpired() {
+      const id = get().session?.id;
+      if (!id || get().sheet?.kind === 'expired') return;
+      returnTo = { accountId: id, ...c.whereNow() };
+      set({ sheet: { kind: 'expired' } });
+    },
+    returnPoint() { return returnTo; },
+
     relogin() {
       // The moments stay for the same account (`bound`); a sign-in of another one wipes them first (signedInTo).
       c.closeSession();
@@ -623,8 +681,31 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async confirmDevice(reason) {
-      if (!svc.appLock) return 'error';
-      const r = await svc.appLock.authenticate({ title: t(`bio.${reason}` as StrKey, lang()), cancel: t('bio.cancel', lang()) });
+      const lock = svc.appLock;
+      const turning = reason === 'lockon' || reason === 'lockoff';
+      if (!lock) { if (turning) toast('applock.toast.needPhoneLock'); return 'error'; }
+      if (turning) {
+        // L1069: without the phone's own screen lock there is nothing to turn on, and nothing is asked.
+        const can = await lock.canAuthenticate();
+        if (can !== 'ok') {
+          if (reason === 'lockoff' && can === 'no_device_lock') c.deviceLockGone();
+          else toast('applock.toast.needPhoneLock');
+          return 'error';
+        }
+        const r = await askPhone(lock, `bio.${reason}` as StrKey);
+        const on = reason === 'lockon';
+        const kept = r === 'ok' && c.setLock(on);
+        if (r === 'ok') set({ sheet: null });
+        toast(kept ? (on ? 'applock.toast.on' : 'applock.toast.off') : on ? 'applock.toast.notOn' : 'applock.toast.stillOn');
+        return r === 'ok' && !kept ? 'error' : r;
+      }
+      const r = await askPhone(lock, `bio.${reason}` as StrKey);
+      if (reason === 'unlock' && get().locked) {
+        if (r === 'ok') c.unlock();
+        // N-04: a phone with no screen lock can never answer 'ok'; only its own word for that opens the app.
+        else if ((await lock.canAuthenticate()) === 'no_device_lock') c.deviceLockGone();
+        return r;
+      }
       if (r === 'ok') {
         const ph = get().set.phase;
         set({ sheet: null, ...(reason === 'unlock' ? { screen: (ph === 'playing' || ph === 'ended' ? 'playing' : 'session') as Screen } : {}) });

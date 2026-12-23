@@ -31,6 +31,18 @@ export function useMountProgress(durationMs: number, curve: Curve = EASE, delayM
   return p;
 }
 
+/** 1 while `on`, 0 while not: it starts where it is and runs only when `on` changes. */
+export function useFollow(on: boolean, durationMs: number): Animated.Value {
+  const p = useRef(new Animated.Value(on ? 1 : 0)).current;
+  const shown = useRef(on);
+  useEffect(() => {
+    if (shown.current === on) return;
+    shown.current = on;
+    run(p, on ? 1 : 0, durationMs);
+  }, [on, durationMs, p]);
+  return p;
+}
+
 /** The prototype's `pop`: it fades in while it rises 8 dp and grows from .97. */
 export function popStyle(p: Animated.Value, from: { translateYDp: number; scale: number }): Animated.WithAnimatedValue<ViewStyle> {
   return {

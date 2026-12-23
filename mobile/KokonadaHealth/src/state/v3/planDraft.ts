@@ -48,6 +48,26 @@ export function toggleNo(p: NextPlan, k: StyleKey): NextPlan {
   return { ...p, persistent: { ...p.persistent, styles, excludeStyles }, oneShot: { ...p.oneShot, styles: one.length ? one : null } };
 }
 
+/** The styles in the order the wire lists them (src/net/wire.ts StyleKey). */
+export const STYLE_KEYS: readonly StyleKey[] = [
+  'pop', 'rock', 'indie', 'elec', 'hiphop', 'rnb', 'jazz', 'class', 'amb', 'folk', 'isr', 'mizr', 'latin', 'metal', 'world',
+];
+export type StyleRow = { key: StyleKey; liked: boolean; excluded: boolean; likeDisabled: boolean; excludeDisabled: boolean };
+/** The styles sheet's rows (prototype L1277-L1283): each list holds three, and a style in one is closed in the other. */
+export function stylesView(p: NextPlan | null): StyleRow[] {
+  const like = p?.persistent.styles ?? [];
+  const no = p?.persistent.excludeStyles ?? [];
+  return STYLE_KEYS.map((key) => {
+    const liked = like.includes(key);
+    const excluded = no.includes(key);
+    return {
+      key, liked, excluded,
+      likeDisabled: !p || excluded || (!liked && like.length >= MAX_STYLES),
+      excludeDisabled: !p || liked || (!excluded && no.length >= MAX_STYLES),
+    };
+  });
+}
+
 export function toPutBody(p: NextPlan): PutNextPlanBody {
   return { persistent: p.persistent, oneShot: p.oneShot };
 }

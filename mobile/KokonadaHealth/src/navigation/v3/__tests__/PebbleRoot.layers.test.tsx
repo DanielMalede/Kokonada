@@ -92,8 +92,11 @@ describe('the tab bar', () => {
     expect(selected).toHaveLength(1);
     expect(selected[0].props.accessibilityLabel).toBe('עכשיו');
     // The pill is drawn inside the 48dp press.
-    const fill = (t: any) => (StyleSheet.flatten(t.findAll((n: any) => typeof n.type === 'string' && String(n.props.testID).endsWith('.visual'))[0].props.style) as any)?.backgroundColor;
-    expect(fill(selected[0])).toBeTruthy();
+    const fill = (t: any) => {
+      const s = StyleSheet.flatten(t.findAll((n: any) => typeof n.type === 'string' && String(n.props.testID).endsWith('.fill'))[0].props.style) as any;
+      return (typeof s.opacity === 'number' ? s.opacity : s.opacity.__getValue()) > 0 ? s.backgroundColor : 'transparent';
+    };
+    expect(fill(selected[0])).not.toBe('transparent');
     expect(tabs.filter((t: any) => !t.props.accessibilityState?.selected).map(fill).every((f: unknown) => !f || f === 'transparent')).toBe(true);
     await press(r.root, 'ארכיון');
     await flush();

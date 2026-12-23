@@ -4,7 +4,8 @@
 import type { BoundaryCause } from '../../net/wire';
 
 export type BoundaryCauseOrNull = BoundaryCause | null;
-export type PlayerState = { index: number; playing: boolean; msToTrackEnd: number; count: number };
+/** `positionMs`, `durationMs`: the player's own clock for the current track, when it reports them. */
+export type PlayerState = { index: number; playing: boolean; msToTrackEnd: number; count: number; positionMs?: number; durationMs?: number };
 /** What came of opening the link to the player (MB-478): Spotify's own sign-in is needed, or it is not installed. */
 export type PlayerLink = 'connected' | 'needs_sign_in' | 'not_installed' | 'failed';
 

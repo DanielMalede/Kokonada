@@ -727,7 +727,7 @@ export const STRINGS = {
   'genres.full': { he: "בחרת 3. כדי לבחור אחר, מורידים אחד.", en: "You chose 3. To choose another, remove one." },
   'genres.disclosure': { he: "הסגנונות עוברים לשירות ה-AI שמציע שירים, יחד עם הנקודות וההקשר. Kokonada לא לומדת מהם דבר. שיר יכול להיות על הגבול בין שני סגנונות, וכשהסגנון של אמן לא ידוע, השיר יכול להיכנס גם אם סימנת \"בלי זה\".", en: "Styles go to the AI service that suggests songs, together with your points and context. Kokonada learns nothing from them. A song can sit on the line between two styles, and when an artist's style is unknown, the song can get in even if you marked \"Not these\"." },
   'genres.done': { he: "סיום", en: "Done" },
-  'genres.notSaved': { he: "השינוי לא נשמר. אפשר לנסות שוב.", en: "The change wasn't saved. You can try again."  enStatus: 'drafted' },
+  'genres.notSaved': { he: "השינוי לא נשמר. אפשר לנסות שוב.", en: "The change wasn't saved. You can try again.", enStatus: 'drafted' },
 
   // ── notifications (V.notif, SH.ntfask, ntfsys, bgintro; N-08) ─────────────────────────────────────────────
   'notif.title': { he: 'התראות', en: 'Notifications' },
@@ -772,6 +772,31 @@ export const STRINGS = {
   'bgi.yes': { he: 'גם כשהמסך כבוי', en: 'Also with the screen off' },
   'bgi.toastYes': { he: 'ההצעות ימשיכו גם כשהמסך כבוי.', en: 'Offers will continue with the screen off too.' },
   'bgi.toastNo': { he: 'ההצעות יחכו עד שחוזרים לאפליקציה.', en: 'Offers will wait until you return to the app.' },
+  // ── design round 3, state lane: toasts and state messages, word for word from the prototype (the line is beside each) ──
+  'applock.toast.needPhoneLock': { he: 'צריך קודם להגדיר נעילת מסך בטלפון.', en: 'First set up a screen lock on the phone.' }, // L1069
+  'applock.toast.on': { he: 'הנעילה פעילה.', en: 'Lock on.' }, // L1075
+  'applock.toast.off': { he: 'הנעילה כבויה.', en: 'Lock off.' }, // L1075
+  'applock.toast.notOn': { he: 'הנעילה לא הופעלה.', en: "Lock wasn't turned on." }, // L1076
+  'applock.toast.stillOn': { he: 'הנעילה נשארה פעילה.', en: 'Lock stays on.' }, // L1076
+  'moment.retuned': { he: 'הנקודות וההקשר של הרגע נטענו ללוח. הכיוון חזר ל"Kokonada בוחרת".', en: 'The moment\'s points and context are on the board. Direction is back to "Kokonada chooses".' }, // L814
+  'lang.afterSet': { he: 'אפשר להחליף שפה אחרי שהסט נגמר.', en: 'You can change the language after the set ends.' }, // L1072
+  'last.offline': { he: 'אין חיבור. אפשר להמשיך את הסט כשהחיבור יחזור.', en: 'No connection. You can continue the set when the connection is back.' }, // L1367
+  'last.server': { he: 'השרת לא עונה. אפשר להמשיך את הסט כשהוא יחזור.', en: "The server isn't answering. You can continue the set when it's back." }, // L1367
+  'play.skipOffline': { he: 'אין חיבור. השיר הבא מהסט שכבר נטען.', en: 'No connection. The next song is from the set already loaded.' }, // L1295
+  'save.noSpace': { he: 'אין מקום בטלפון, הרגע לא נשמר.', en: "No space on the phone. The moment wasn't saved." }, // L1369
+  'save.stillNoSpace': { he: 'עדיין אין מקום בטלפון. אפשר לפנות מקום ולנסות שוב.', en: 'Still no space on the phone. Free up space and try again.' }, // L913
+  'save.done': { he: 'הרגע נשמר.', en: 'Moment saved.' }, // L913
+  'mdel.notYet': { he: 'עוד לא הצליח. ננסה שוב לבד.', en: "Not yet. We'll try again on our own." }, // L809
+  'mdel.serverToo': { he: 'מחיקת הרגע הושלמה גם בשרת.', en: 'The moment was deleted on the server too.' }, // L809
+  'exp.readyLater': { he: 'הקובץ מוכן. הוא מחכה לך באזור האישי, תחת ייצוא.', en: "The file is ready. It's waiting in your personal area, under Export." }, // L817
+  'exp.savedWhere': { he: 'הקובץ נשמר במקום שבחרת.', en: 'The file was saved where you chose.' }, // L1370
+  'exp.noSpace': { he: 'אין מספיק מקום בטלפון לקובץ. צריך בערך {size} פנויים. אפשר לפנות מקום ולנסות שוב.', en: "There isn't enough space on the phone for the file. It needs about {size} free. Free up space and try again." }, // L1370
+  'notme.offline': { he: 'אין חיבור כרגע. אפשר לנסות שוב בעוד רגע.', en: 'No connection right now. You can try again in a moment.' }, // L907
+  'notme.doneWeb': { he: 'החשבון יצא מכל טלפון אחר ומהאתר.', en: 'The account was signed out of any other phone and the website.' }, // L907
+  'su.nothing': { he: 'הפעולה לא בוצעה.', en: 'Nothing was changed.' }, // AC-subk
+  'su.resent': { he: 'נשלח קוד חדש. הקוד הקודם בוטל.', en: 'A new code was sent. The previous code was cancelled.' }, // AC-suresend
+  'wd.kept': { he: 'הנתונים נשמרו. ההסכמה עדיין בטלה.', en: 'The data was kept. Consent is still withdrawn.' }, // AC-wdkeep
+  'notif.reminderOff': { he: 'התזכורת כבויה.', en: 'Reminder off.' }, // AC-remoff
   // ── lane system (P13): crash, update required, server down (strings.system.ts) ──
   ...SYSTEM_STRINGS,
   // ── lane B: sign-in, account and privacy (strings.account.ts) ──

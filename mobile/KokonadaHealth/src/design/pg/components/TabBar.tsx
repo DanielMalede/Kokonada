@@ -6,6 +6,7 @@ import { GlassPanel } from '../glass/GlassPanel';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PGGlyph, type GlyphName } from './PGGlyph';
+import { ChosenFill } from './ChosenFill';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { TAB_ON } from './paint';
@@ -42,8 +43,9 @@ export function TabBar({ items, value, onChange, accessibilityLabel, testID = 't
                 accessibilityLabel={item.label}
                 accessibilityState={{ selected }}
                 style={styles.stretch}
-                visualStyle={[styles.pill, selected ? { backgroundColor: TAB_ON[theme] } : null]}
+                visualStyle={styles.pill}
               >
+                <ChosenFill testID={`${testID}.${item.id}.fill`} on={selected} color={TAB_ON[theme]} radius={PILL} />
                 <PGGlyph testID={`${testID}.${item.id}.icon`} name={item.icon} sizeDp={TB.iconDp} tone={selected ? 1 : 2} />
                 <PGText testID={`${testID}.${item.id}.label`} step="caption" weight={selected ? WEIGHT_STRONG : undefined} tone={selected ? 1 : 2}>{item.label}</PGText>
               </Pressable48>

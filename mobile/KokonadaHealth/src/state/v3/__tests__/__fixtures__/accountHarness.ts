@@ -14,8 +14,38 @@ export class FakeAppLock implements AppLockPort {
   can: 'ok' | 'none_enrolled' | 'no_device_lock' | 'unsupported' = 'unsupported';
   answer: 'ok' | 'cancel' | 'error' = 'ok';
   asked: Array<{ title: string; cancel: string }> = [];
+  /** Runs while the phone's prompt is up (a device-credential screen puts the app in the background). */
+  whileAsking: (() => void) | null = null;
   async canAuthenticate() { return this.can; }
-  async authenticate(texts: { title: string; cancel: string }) { this.asked.push(texts); return this.answer; }
+  async authenticate(texts: { title: string; cancel: string }) { this.asked.push(texts); this.whileAsking?.(); return this.answer; }
+  /** SystemClock.elapsedRealtime. */
+  clock = 1_000;
+  elapsedRealtime() { return this.clock; }
+  private removed = new Set<() => void>();
+  onDeviceLockRemoved(cb: () => void) { this.removed.add(cb); return () => { this.removed.delete(cb); }; }
+  /** The person removes the phone's own screen lock. */
+  removeDeviceLock() { this.can = 'no_device_lock'; this.removed.forEach((cb) => cb()); }
+  removalListeners() { return this.removed.size; }
+}
+
+/** The app leaving the screen and coming back (AppState). */
+export class FakeForeground {
+  private subs = new Set<(active: boolean) => void>();
+  readonly subscribe = (cb: (active: boolean) => void) => { this.subs.add(cb); return () => { this.subs.delete(cb); }; };
+  leave() { this.subs.forEach((cb) => cb(false)); }
+  back() { this.subs.forEach((cb) => cb(true)); }
+  listeners() { return this.subs.size; }
+}
+
+/** This phone's own live heart-rate lane (the warm store in production): it holds the last reading and tells of each. */
+export class FakeLiveHr implements NonNullable<AppServices['liveHr']> {
+  bpm: number | null = null;
+  private subs = new Set<(bpm: number | null) => void>();
+  ageMs = 0;
+  current() { return this.bpm === null ? null : { bpm: this.bpm, ageMs: this.ageMs }; }
+  subscribe(cb: (bpm: number | null) => void) { this.subs.add(cb); return () => { this.subs.delete(cb); }; }
+  read(bpm: number | null) { this.bpm = bpm; this.subs.forEach((cb) => cb(bpm)); }
+  listeners() { return this.subs.size; }
 }
 
 export class FakeOutbox implements OutboxPort {
@@ -32,13 +62,16 @@ export class FakeOutbox implements OutboxPort {
 /** The encrypted on-phone store: survives the store (a sign-out, a remote end, an app kill), like the phone's disk. */
 export class FakeLocal implements LocalStore {
   disk = new Map<string, string>();
+  /** The phone has no space left: a write is refused and the prior value stays (SecureStore.setItem). */
+  full = false;
   getItem(k: string) { return this.disk.get(k) ?? null; }
-  setItem(k: string, v: string) { this.disk.set(k, v); return true; }
+  setItem(k: string, v: string) { if (this.full) return false; this.disk.set(k, v); return true; }
   removeItem(k: string) { this.disk.delete(k); }
 }
 
 export async function accountHarness(opts: FakeOptions & {
   boot?: boolean; emailAccounts?: boolean; signedIn?: boolean | string; srv?: FakeServer; local?: LocalStore; device?: AppServices['device'];
+  systemLang?: string; returnTo?: AppServices['returnTo'];
 } = {}) {
   const srv = opts.srv ?? new FakeServer(opts);
   const account = new FakeAccount();
@@ -46,6 +79,9 @@ export async function accountHarness(opts: FakeOptions & {
   const phone = new FakeDevice();
   const lock = new FakeAppLock();
   const outbox = new FakeOutbox();
+  const fg = new FakeForeground();
+  const recents: boolean[] = [];
+  const live = new FakeLiveHr();
   const player = new FakePlayer();
   if (opts.signedIn) account.current = { id: typeof opts.signedIn === 'string' ? opts.signedIn : 'u1', kind: 'google', email: 'g@example.com', newPhoneUntil: null };
   const svc: AppServices = {
@@ -54,11 +90,13 @@ export async function accountHarness(opts: FakeOptions & {
     player, account, phone, appLock: lock, outbox, emailAccounts: !!opts.emailAccounts,
     now: () => new Date(account.clock),
     local: opts.local, device: opts.device, close: () => { closed.count += 1; },
+    foreground: fg.subscribe, hideRecents: (on) => { recents.push(on); }, liveHr: live, returnTo: opts.returnTo,
+    ...(opts.systemLang ? { systemLang: () => opts.systemLang! } : {}),
   };
   const store: AppStore = createAppStore(svc);
   if (opts.boot !== false) await store.getState().boot();
   const s = () => store.getState();
   /** Signs the fake account in and tells the store (a session that exists before the app opens). */
   const signIn = (session: NonNullable<FakeAccount['current']>) => { account.current = session; store.setState({ session }); };
-  return { srv, account, phone, lock, outbox, player, store, s, signIn, closed };
+  return { srv, account, phone, fg, recents, live, svc, lock, outbox, player, store, s, signIn, closed };
 }
