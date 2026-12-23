@@ -3,7 +3,7 @@
 // Track 3's set engine, for the one thing a health-consent withdrawal needs from it (BE-567, owner ruling
 // 2026-12-22): the heart-rate offer shifts of the user's playing set are erased, the pending ones (`src:'hr'` in
 // `pendingShifts`) and the ones already folded into `lineShift`.
-//   eraseHrShifts({ userId }) → { erased }
+//   eraseHrShifts({ userId, grantId? }) → { erased }
 //
 // RA-31: the engine module exports eraseHrShifts and nothing calls bind() on it, so this port resolves the engine itself
 // on first use (services/privacy/optionalModule; loaded at call time, never at require time, so the engine's closure
@@ -23,12 +23,16 @@ function bind(engine) {
   impl = engine && typeof engine.eraseHrShifts === 'function' ? engine : null;
 }
 
-async function eraseHrShifts({ userId }) {
-  if (impl) return impl.eraseHrShifts({ userId: String(userId) });
+// BE-672 / ARCH-2: `grantId` (a replaced grant withdrawn) limits the engine to a set built under it; it is forwarded
+// only when given, as the stored grant's id, and the engine refuses one that is not an id (the step is then owed).
+async function eraseHrShifts({ userId, grantId = null }) {
+  const args = { userId: String(userId) };
+  if (grantId !== null && grantId !== undefined) args.grantId = String(grantId);
+  if (impl) return impl.eraseHrShifts(args);
   const engine = loadOptional(() => require('../set/setEngine'), ENGINE_SPECIFIER);
   if (!engine) return { erased: 0 };
   if (typeof engine.eraseHrShifts !== 'function') throw new Error('the set engine exports no eraseHrShifts: the heart-rate shift erasure is owed');
-  return engine.eraseHrShifts({ userId: String(userId) });
+  return engine.eraseHrShifts(args);
 }
 
 module.exports = { bind, eraseHrShifts };

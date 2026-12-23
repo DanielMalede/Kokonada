@@ -316,11 +316,17 @@ async function recordErasureState(record, erasureFailures) {
 }
 
 // Body data, `src:'hr'` rows and the offer counters of the moments created before `before` (a newer grant's
-// grantedAt), for a withdrawal of a grant a newer grant already replaced (OPEN-07; BE-567). The live set and its
-// offer state run under the newer grant and stay. T6, owner (b).
-async function eraseBefore(userId, before) {
+// grantedAt), for a withdrawal of a grant a newer grant already replaced (OPEN-07; BE-567). T6, owner (b).
+// BE-672 / ARCH-2: a set still playing or pending may have been built under the WITHDRAWN grant, before the re-grant;
+// it does not run under the newer one. So its heart-rate shifts, learned response and tap window (track 3's
+// eraseHrShifts) and its offer state (scrubOfferState) go too, both limited to the sets whose plan names `grantId`,
+// the STORED grant's id (never the request's string, SEC-379-T3-10). A set built under the newer grant keeps its own.
+// `set-hr-shifts` runs before `hr-learning` (the architect's contract at 849ff75).
+async function eraseBefore(userId, before, grantId) {
   const failures = [];
   const steps = [
+    ['set-hr-shifts', () => setPort.eraseHrShifts({ userId, grantId })],
+    ['offer-state', () => offerChannel.scrubOfferState(userId, { grantId })],
     ['hr-rows', () => momentPort.eraseHrRows({ userId, before })],
     ['moment-offers', () => momentPort.eraseOffers({ userId, before })],
     ['biometric-logs', () => BiometricLog.deleteMany({ userId, recordedAt: { $lt: before } })],
@@ -404,7 +410,7 @@ async function withdrawBoundGrant(userId, purpose, { grantId, clientAt, deviceId
 
   let erasureFailures;
   if (replacedBy) {
-    erasureFailures = await eraseBefore(userId, replacedBy.grantedAt || replacedBy.createdAt);
+    erasureFailures = await eraseBefore(userId, replacedBy.grantedAt || replacedBy.createdAt, String(target._id));
     try {
       await publishConsentWithdrawn({ userId, grantId: target._id, scope: 'older' });
     } catch {

@@ -28,7 +28,9 @@ jest.mock('../app/repositories/momentRepo', () => {
     calls: { mirrorOffers: 0, maxListLimit: 0 },
     failMirror: false,
     async appendRow() { return { ok: true }; },
+    onEraseHrRows: null,
     async eraseHrRows({ userId, before = null }) {
+      if (repo.onEraseHrRows) await repo.onEraseHrRows(userId);
       const filter = { userId: String(userId), src: 'hr' };
       if (before) filter.at = { $lt: new Date(before) };
       return { deleted: (await mockCol('momentrows').deleteMany(filter)).deletedCount };
@@ -100,19 +102,28 @@ function makeSetEngine() {
     live,
     fail: false,
     onErase: null,
-    async eraseHrShifts({ userId }) {
+    calls: [],
+    // Track 3 at 849ff75 (ARCH-2): with a grantId, only a set built under that grant is touched; a grantId that is
+    // not an id throws before anything is erased. A state's `grantId` is its plan.consentGrantId.
+    async eraseHrShifts({ userId, grantId = null }) {
+      this.calls.push(grantId === null ? { userId } : { userId, grantId });
       if (this.onErase) await this.onErase(userId);
       if (this.fail) throw new Error('redis down');
+      if (grantId !== null && !/^[0-9a-f]{24}$/i.test(String(grantId))) throw new Error('eraseHrShifts: not a grant id');
       const s = live.get(String(userId));
       if (!s) return { erased: 0 };
+      if (grantId !== null && s.grantId !== String(grantId)) return { erased: 0 };
       const hrPending = s.pendingShifts.filter((p) => p.src === 'hr').length;
       const erased = hrPending + (s.hrFolded ? 1 : 0);
-      live.set(String(userId), {
+      const next = {
         ...s,
         lineShift: Math.round((s.lineShift - s.hrFolded) * 1000) / 1000,
         hrFolded: 0,
         pendingShifts: s.pendingShifts.filter((p) => p.src !== 'hr'),
-      });
+      };
+      if ('hrLearn' in s) next.hrLearn = 0; // track 3's learned heart-rate response of the set
+      if ('tapWindow' in s) next.tapWindow = null; // track 3's in-process raw window
+      live.set(String(userId), next);
       return { erased };
     },
   };
@@ -132,6 +143,7 @@ beforeEach(async () => {
   setPort.bind(engine);
   consentChannel.bindEngine(() => null);
   momentRepo.failMirror = false;
+  momentRepo.onEraseHrRows = null;
   momentRepo.calls.mirrorOffers = 0;
   momentRepo.calls.maxListLimit = 0;
   learningRepo.failHr = false;
@@ -436,4 +448,177 @@ test('a coded DELETE_HR_BAD_BEFORE from deleteHr records hr-learning pending, an
   const retry = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
   expect(retry.erasureFailures).toEqual([]);
   expect(await mockCol('learningrows').countDocuments({ userId: u })).toBe(0);
+});
+
+// BE-674 (track 4's half): the legacy door (a withdrawal that names no grant) keeps the same order as the bound door:
+// the withdrawn ConsentRecord is on file before any erase runs (track 3's RA-10 / RA-19 re-read the grant after
+// each write).
+test('the legacy door (no grantId): the withdrawal row is on file before every erase', async () => {
+  const u = new mongoose.Types.ObjectId();
+  engine.live.set(String(u), { lineShift: -0.05, hrFolded: -0.05, pendingShifts: [] });
+  await grant(u);
+  const seen = {};
+  const rowOnFile = async () => !!(await ConsentRecord.findOne({ userId: u, status: 'withdrawn' }).lean());
+  momentRepo.onEraseHrRows = async () => { seen.hrRows = await rowOnFile(); };
+  engine.onErase = async () => { seen.shifts = await rowOnFile(); };
+  learningRepo.onDeleteHr = async () => { seen.learning = await rowOnFile(); };
+  const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE);
+  expect(out.erasureFailures).toEqual([]);
+  expect(seen).toEqual({ hrRows: true, shifts: true, learning: true });
+});
+
+// BE-672 / ARCH-2 (track 4's half): a withdrawal of a grant a newer one already replaced also erases the traces of a
+// set built under the WITHDRAWN grant (it does not run under the newer one): its heart-rate shifts, learned response
+// and tap window through track 3's eraseHrShifts({ userId, grantId }), and its offer state through
+// scrubOfferState(userId, { grantId }). A set built under the newer grant keeps its own (hrBias is not asserted:
+// track 3 zeroes it on every set, SEC-379-T3-8). Withdrawing the CURRENT grant passes no grantId, so a set built
+// under the older one is cleared too. The engine and the offer engine are stand-ins here (the offer state is a real
+// memory store); the same pins on track 3's real modules need the merged tree (BE-644).
+describe('a replaced grant withdrawn: the set built under it loses its traces', () => {
+  const { createMemoryStore } = require('../app/services/offers/offerStore');
+  let offers;
+  let scrubs;
+  beforeEach(() => {
+    offers = createMemoryStore();
+    scrubs = [];
+    consentChannel.bindEngine(() => ({
+      async publishConsentWithdrawn() {},
+      async scrubOfferState(userId, opts) { scrubs.push(opts === undefined ? [userId] : [userId, opts]); return offers.scrubUser(userId, opts); },
+    }));
+  });
+
+  async function replaced(u) {
+    const g1 = await grant(u);
+    await ConsentRecord.updateOne({ _id: g1 }, { $set: { grantedAt: new Date(Date.UTC(2026, 10, 1)) } });
+    return g1;
+  }
+  const HR = {
+    lineShift: -0.05, hrFolded: -0.05, hrLearn: 0.4, tapWindow: { n: 12 },
+    pendingShifts: [{ delta: -0.02, fromIndex: 3, src: 'hr' }, { delta: 0.01, fromIndex: 3, src: 'user' }],
+  };
+  const ERASED = { lineShift: 0, hrFolded: 0, hrLearn: 0, tapWindow: null, pendingShifts: [{ delta: 0.01, fromIndex: 3, src: 'user' }] };
+  const OFFER = { planGrantId: null, shownCount: 2, declinedDirs: ['softer'], matches: { k1: { bodyState: 'quiet' } }, trackIndex: 3 };
+  const OFFER_SCRUBBED = { shownCount: 0, declinedDirs: [], matches: {} };
+  async function setUnder(u, grantId) {
+    engine.live.set(String(u), { ...HR, grantId: String(grantId) });
+    await offers.update(String(u), 'set-1', () => ({ state: { ...OFFER, planGrantId: String(grantId) } }), { ttlSec: 600 });
+  }
+  const offerOf = async (u) => offers.get(String(u), 'set-1');
+
+  test('a set built under G1, then G2 granted, then G1 withdrawn: its shifts, learning, tap window and offer state go', async () => {
+    const u = new mongoose.Types.ObjectId();
+    const g1 = await replaced(u);
+    await setUnder(u, g1);
+    await grant(u); // G2
+    const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: g1 });
+    expect(out.newerGrantKept).toBe(true);
+    expect(out.erasureFailures).toEqual([]);
+    expect(engine.calls).toEqual([{ userId: String(u), grantId: g1 }]);
+    expect(scrubs).toEqual([[String(u), { grantId: g1 }]]);
+    expect(engine.live.get(String(u))).toEqual({ ...ERASED, grantId: g1 });
+    expect(await offerOf(u)).toEqual(expect.objectContaining({ ...OFFER_SCRUBBED, planGrantId: g1, trackIndex: 3 }));
+  });
+
+  test('a set built under G2, then G1 withdrawn: the set keeps its shifts, learning and offer state', async () => {
+    const u = new mongoose.Types.ObjectId();
+    const g1 = await replaced(u);
+    const g2 = await grant(u);
+    await setUnder(u, g2);
+    const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: g1 });
+    expect(out.erasureFailures).toEqual([]);
+    const st = engine.live.get(String(u));
+    expect([st.hrLearn, st.hrFolded, st.pendingShifts]).toEqual([HR.hrLearn, HR.hrFolded, HR.pendingShifts]);
+    expect(await offerOf(u)).toEqual({ ...OFFER, planGrantId: g2 });
+  });
+
+  test('a set built under G1, then G2 granted, then G2 (the current grant) withdrawn: everything goes, no grantId sent', async () => {
+    const u = new mongoose.Types.ObjectId();
+    const g1 = await replaced(u);
+    await setUnder(u, g1);
+    const g2 = await grant(u);
+    const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: g2 });
+    expect(out.newerGrantKept).toBeFalsy();
+    expect(out.erasureFailures).toEqual([]);
+    expect(engine.calls).toEqual([{ userId: String(u) }]);
+    expect(scrubs).toEqual([[String(u)]]);
+    expect(engine.live.get(String(u))).toEqual({ ...ERASED, grantId: g1 });
+    expect(await offerOf(u)).toEqual(expect.objectContaining({ ...OFFER_SCRUBBED, planGrantId: g1 }));
+  });
+
+  // SEC-379-T3-10: the id sent is the STORED grant's, never the request's string; an upper-case id would pass a format
+  // check, match no stored (lower-case) id and answer { erased: 0 } as if done.
+  test('an upper-case grant id in the request still erases: the stored grant\'s lower-case id is what is sent', async () => {
+    const u = new mongoose.Types.ObjectId();
+    const g1 = await replaced(u);
+    await setUnder(u, g1);
+    await grant(u);
+    const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: g1.toUpperCase() });
+    expect(out.erasureFailures).toEqual([]);
+    expect(engine.calls).toEqual([{ userId: String(u), grantId: g1 }]);
+    expect(scrubs).toEqual([[String(u), { grantId: g1 }]]);
+    expect(engine.live.get(String(u))).toEqual({ ...ERASED, grantId: g1 });
+  });
+
+  test.each([['set-hr-shifts', () => { engine.fail = true; }, () => { engine.fail = false; }],
+    ['offer-state', () => { offers.scrubUser = async () => { throw new Error('redis down'); }; }, () => { delete offers.scrubUser; }]])(
+    'the %s step failing is recorded pending and a repeat withdrawal retries it', async (token, arrange, restore) => {
+      const realScrub = offers.scrubUser;
+      const u = new mongoose.Types.ObjectId();
+      const g1 = await replaced(u);
+      await setUnder(u, g1);
+      await grant(u);
+      arrange();
+      const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: g1 });
+      const row = await ConsentRecord.findOne({ withdrawsGrantId: g1 }).lean();
+      expect(out.erasureFailures).toEqual([token]);
+      expect([row.erasure.state, row.erasure.failed]).toEqual(['pending', [token]]);
+      restore();
+      if (!offers.scrubUser) offers.scrubUser = realScrub;
+      const retry = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: g1 });
+      expect(retry.erasureFailures).toEqual([]);
+      expect((await ConsentRecord.findOne({ withdrawsGrantId: g1 }).lean()).erasure.state).toBe('done');
+      expect(engine.live.get(String(u))).toEqual({ ...ERASED, grantId: g1 });
+      expect(await offerOf(u)).toEqual(expect.objectContaining({ ...OFFER_SCRUBBED, planGrantId: g1 }));
+    },
+  );
+
+  test('in a replaced grant\'s withdrawal set-hr-shifts runs before hr-learning', async () => {
+    const u = new mongoose.Types.ObjectId();
+    const g1 = await replaced(u);
+    await setUnder(u, g1);
+    await grant(u);
+    const order = [];
+    engine.onErase = async () => { order.push('set-hr-shifts'); };
+    learningRepo.onDeleteHr = async () => { order.push('hr-learning'); };
+    await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: g1 });
+    expect(order).toEqual(['set-hr-shifts', 'hr-learning']);
+  });
+});
+
+// Security lead at 849ff75 (consent.js, the replaced-grant cut): the bound is the newer grant's grantedAt, exclusive. A
+// row of a moment created 1 ms before it goes; one created at it stays with the newer grant. A moment created inside
+// the milliseconds between G2's grantedAt and its commit, under G1, would keep its rows: BE-648 owes a grant-scoped
+// erasure for that edge (track 3's deleteHrOfMoment for the moments whose plan names the withdrawn grant).
+test('the replaced-grant cut is the newer grant\'s grantedAt, exclusive', async () => {
+  const u = new mongoose.Types.ObjectId();
+  const g1 = await grant(u);
+  await ConsentRecord.updateOne({ _id: g1 }, { $set: { grantedAt: new Date(Date.UTC(2026, 10, 1)) } });
+  const g2 = await grant(u);
+  const cut = (await ConsentRecord.findById(g2).lean()).grantedAt;
+  const seenBefore = [];
+  learningRepo.onDeleteHr = async () => {};
+  const realDelete = learningRepo.deleteHr;
+  learningRepo.deleteHr = async function deleteHr(userId, opts) { seenBefore.push(opts && opts.before); return realDelete.call(this, userId, opts); };
+  try {
+    const row = (createdAt) => ({ _id: new mongoose.Types.ObjectId(), userId: u, kind: 'hr', facetKey: 't', d: 0.1, createdAt });
+    const justBefore = row(new Date(cut.getTime() - 1));
+    const atCut = row(new Date(cut.getTime()));
+    await mockCol('learningrows').insertMany([justBefore, atCut]);
+    const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: g1 });
+    expect(out.erasureFailures).toEqual([]);
+    expect(seenBefore.map((d) => d.getTime())).toEqual([cut.getTime()]);
+    expect((await mockCol('learningrows').find({ userId: u }).toArray()).map((r) => String(r._id))).toEqual([String(atCut._id)]);
+  } finally {
+    learningRepo.deleteHr = realDelete;
+  }
 });

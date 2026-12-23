@@ -67,6 +67,18 @@ test('the engine module\'s own eraseHrShifts runs with no bind(), with the user 
   expect(calls).toEqual([{ userId: String(u) }]);
 });
 
+// BE-672 / ARCH-2: a grantId is forwarded as given (track 3 checks it is an id); none is never sent as a key.
+test('a grantId is forwarded; without one the engine gets the user id alone', async () => {
+  const calls = [];
+  const port = loadPort(() => ({ async eraseHrShifts(args) { calls.push(args); return { erased: 0 }; } }));
+  const g = 'b1b2c3d4e5f60718293a4b5c';
+  await port.eraseHrShifts({ userId: ID, grantId: g });
+  await port.eraseHrShifts({ userId: ID });
+  await port.eraseHrShifts({ userId: ID, grantId: null });
+  expect(calls).toEqual([{ userId: ID, grantId: g }, { userId: ID }, { userId: ID }]);
+  expect(Object.keys(calls[1])).toEqual(['userId']);
+});
+
 test('a bound engine runs first and the module is not consulted', async () => {
   const port = loadPort(() => { throw new TypeError('must not load'); });
   const calls = [];
