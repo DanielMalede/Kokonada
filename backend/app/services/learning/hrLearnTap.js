@@ -21,20 +21,27 @@ const P = require('../set/params');
 // One strap at 1 Hz for a 30-minute track. The oldest sample goes first past it.
 const MAX_SAMPLES = 1800;
 
-// The most arrival − sampleAt lags kept to estimate a device's clock offset (RA-23): a few minutes of a 1 Hz strap.
+// The most arrival − sampleAt lags kept to estimate a phone's clock offset (RA-23): a few minutes of a 1 Hz strap.
 const MAX_LAGS = 120;
+// RA-27: how often the tap's own sweep frees windows past their deadline (an unref'd timer, alive only while a
+// window is).
+const SWEEP_MS = 60 * 1000;
 
-// userId -> { setId, dir, contextKey, paused, index, cutoff, deadline, lags, samples: [{ bpm, at }] }
+// userId -> { setId, dir, contextKey, paused, index, cutoff, deadline, lags, samples: [{ bpm, at, arr, strap }] }
 //  - index: the track the window is on; only a boundary to a later track folds it (RA-12);
 //  - cutoff (server time): a sample at or before it is late and dropped (RA-11): the boundary time for a later
 //    track, the opening minus HR_LEARN_OPEN_LAG_S for the first;
-//  - lags: the last MAX_LAGS (arrival − sampleAt) in ms. A sample's time is the device's; its least lag is the
-//    device's offset plus the least delay, so a sample counts at sampleAt + that offset on the server's clock
-//    (RA-23). A late sample has a larger lag and cannot lower it; one dated over HR_LEARN_MAX_SKEW_S ahead is
-//    refused before it can;
+//  - lags: the last MAX_LAGS (arrival − sampleAt) in ms of live `ble_strap` samples only (architect ruling 2). A
+//    strap sample's time is the phone's: its offset is the SECOND-least lag once there are two (one sample dated
+//    ahead cannot set it, RA-28), and the sample counts at sampleAt + offset on the server's clock (RA-23). A
+//    `health_connect` sample carries the record's own time, which another device's clock may have stamped, so it
+//    is judged at offset 0 always (RA-26). One dated over HR_LEARN_MAX_SKEW_S ahead is refused;
+//  - each sample keeps its arrival (`arr`): one whose server-clock time is more than HR_LEARN_LEAD_S after it
+//    arrived is an outlier and goes (RA-28);
 //  - deadline: the set's own end plus its grace (setLenMin · 60 + LIVE_SET_GRACE_S from set_playing); past it the
-//    window is gone (RA-9).
+//    window is gone, at the user's next event or the sweep, whichever is first (RA-9, RA-27).
 const windows = new Map();
+let sweepTimer = null;
 // userId -> the open token of the set_playing whose read is in flight (RA-20). A window is built only while its
 // token is still the user's: a set_ended, a forgetUser (RA-10) or a newer set_playing replaces or removes it. The
 // entry lives only while that read does (RA-25 / SEC-379-T3-7).
@@ -63,6 +70,7 @@ function windowOf(userId) {
   if (!w) return null;
   if (Date.now() > w.deadline) {
     windows.delete(userId);
+    stopSweepIfIdle();
     return null;
   }
   return w;
@@ -73,6 +81,7 @@ function onPlaying(e) {
   windows.delete(e.userId);
   if (!features.hrLearningEnabled()) {
     opening.delete(e.userId);
+    stopSweepIfIdle();
     return undefined;
   }
   const token = { setId: e.setId };
@@ -102,11 +111,29 @@ function onPlaying(e) {
       lags: [],
       samples: [],
     });
+    startSweep();
   })());
 }
 
-// The device's offset to the server's clock, in ms (RA-23): the least lag seen.
-const offsetOf = (w) => (w.lags.length ? Math.min(...w.lags) : 0);
+// The phone's strap offset to the server's clock, in ms: the second-least lag once there are two (RA-28), the one
+// lag before that, 0 with none.
+function offsetOf(w) {
+  if (!w.lags.length) return 0;
+  if (w.lags.length === 1) return w.lags[0];
+  let a = Infinity;
+  let b = Infinity;
+  for (const l of w.lags) {
+    if (l < a) { b = a; a = l; } else if (l < b) b = l;
+  }
+  return b;
+}
+
+// Does a held sample count? On the server's clock it falls after the cutoff, and no more than HR_LEARN_LEAD_S after
+// its own arrival.
+function counts(w, x, offset) {
+  const t = x.at + (x.strap ? offset : 0);
+  return t > w.cutoff && t <= x.arr + P.HR_LEARN_LEAD_S * 1000;
+}
 
 function onSample(e) {
   if (!e || typeof e.userId !== 'string' || !features.hrLearningEnabled()) return;
@@ -114,16 +141,20 @@ function onSample(e) {
   if (!w || w.paused) return;
   const at = msOf(e.sampleAt);
   if (at == null) return;
-  const lag = Date.now() - at;
-  if (lag < -P.HR_LEARN_MAX_SKEW_S * 1000) return; // dated too far ahead: no clock to trust
-  const before = offsetOf(w);
-  w.lags.push(lag);
-  if (w.lags.length > MAX_LAGS) w.lags.shift();
-  const offset = offsetOf(w);
-  // a fresher sample shows held ones late: they go now (RA-11 on the server's clock)
-  if (w.lags.length > 1 && offset < before) w.samples = w.samples.filter((x) => x.at + offset > w.cutoff);
-  if (at + offset <= w.cutoff) return;
-  w.samples.push({ bpm: e.bpm, at });
+  const arr = Date.now();
+  const strap = e.source === 'ble_strap';
+  if (at - arr > P.HR_LEARN_MAX_SKEW_S * 1000) return; // dated too far ahead: no clock to trust
+  if (strap) {
+    const before = offsetOf(w);
+    w.lags.push(arr - at);
+    if (w.lags.length > MAX_LAGS) w.lags.shift();
+    const offset = offsetOf(w);
+    // a new offset judges the held strap samples again (RA-11 on the server's clock)
+    if (offset !== before) w.samples = w.samples.filter((x) => !x.strap || counts(w, x, offset));
+  }
+  const x = { bpm: e.bpm, at, arr, strap };
+  if (!counts(w, x, offsetOf(w))) return;
+  w.samples.push(x);
   if (w.samples.length > MAX_SAMPLES) w.samples.shift();
 }
 
@@ -138,7 +169,8 @@ function onBoundary(e) {
   const w = e && windowOf(e.userId);
   if (!w || w.setId !== e.setId) return undefined;
   if (!(Number.isSafeInteger(e.toIndex) && w.index < e.toIndex)) return undefined; // a repeated or older boundary
-  const samples = w.samples;
+  const offset = offsetOf(w);
+  const samples = w.samples.filter((x) => counts(w, x, offset)).map((x) => ({ bpm: x.bpm, at: x.at }));
   w.samples = [];
   w.index = e.toIndex;
   w.cutoff = Date.now();
@@ -148,10 +180,32 @@ function onBoundary(e) {
   return track(engine().recordHrFollow({ userId: e.userId, setId: e.setId, follow }));
 }
 
+/** RA-27: frees every window past its deadline, and every window with the switch off; the timer goes with the last. */
+function sweep() {
+  const off = !features.hrLearningEnabled();
+  const now = Date.now();
+  for (const [uid, w] of windows) if (off || now > w.deadline) windows.delete(uid);
+  stopSweepIfIdle();
+}
+
+function startSweep() {
+  if (sweepTimer || windows.size === 0) return;
+  sweepTimer = setInterval(sweep, SWEEP_MS);
+  if (typeof sweepTimer.unref === 'function') sweepTimer.unref(); // never holds the process open
+}
+
+function stopSweepIfIdle() {
+  if (windows.size === 0 && sweepTimer) {
+    clearInterval(sweepTimer);
+    sweepTimer = null;
+  }
+}
+
 function onEnded(e) {
   if (!e) return;
   const w = windows.get(e.userId);
   if (w && w.setId === e.setId) windows.delete(e.userId);
+  stopSweepIfIdle();
   const t = opening.get(e.userId);
   if (t && t.setId === e.setId) opening.delete(e.userId); // RA-20: its set_playing read builds nothing
 }
@@ -161,6 +215,7 @@ function forgetUser(userId) {
   const uid = String(userId);
   windows.delete(uid);
   opening.delete(uid);
+  stopSweepIfIdle();
 }
 
 let installed = false;
@@ -185,5 +240,7 @@ module.exports = {
   _drain: () => Promise.all([...inflight]),
   _held: () => [...windows.values()].reduce((a, w) => a + w.samples.length, 0), // samples held in process
   _bookkeeping: () => opening.size, // per-user entries held for in-flight set_playing reads
-  _reset: () => { windows.clear(); opening.clear(); },
+  _sweep: sweep,
+  _sweepTimer: () => sweepTimer,
+  _reset: () => { windows.clear(); opening.clear(); stopSweepIfIdle(); },
 };

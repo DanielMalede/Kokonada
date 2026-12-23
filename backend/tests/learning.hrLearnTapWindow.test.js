@@ -56,7 +56,7 @@ async function playingSet(userId, setLenMin = 20) {
   await tap._drain();
   return s.setId;
 }
-const sample = (userId, bpm, at) => setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 's', source: 'health_connect', bpm, sampleAt: new Date(at).toISOString(), settled: true });
+const sample = (userId, bpm, at, source = 'health_connect') => setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 's', source, bpm, sampleAt: new Date(at).toISOString(), settled: true });
 // One track on the virtual clock: 8 samples over 120 s at `slope` bpm/min, each dated when it is taken, the first
 // a second after the track began.
 function play(userId, { slope = -2 } = {}) {
@@ -116,8 +116,8 @@ test('RA-11: on the first track, samples older than the opening by more than HR_
   // a Health Connect batch from before the set: rising, which would read as -1
   for (let i = 0; i < 8; i += 1) sample(userId, 80 + i * 4, opened - P.HR_LEARN_OPEN_LAG_S * 1000 - (8 - i) * 15000);
   sample(userId, 80, opened - P.HR_LEARN_OPEN_LAG_S * 1000); // at the cutoff: late too
-  // RA-23: with no fresher sample yet the device's clock is unknown, so the batch is judged by the first fresh one,
-  // and goes as soon as it arrives: what is held then is the track's own 8 samples
+  // RA-26 (architect ruling 2): a Health Connect sample is judged at offset 0, so the batch is refused on arrival
+  expect(tap._held()).toBe(0);
   play(userId, { slope: -2 });
   expect(tap._held()).toBe(8);
   await boundary(userId, setId, 1);
@@ -221,14 +221,15 @@ test('SEC-379-T3-3: a failing engine step raises no unhandled rejection either',
   }
 });
 
-// RA-23: the cutoff is server time and a sample's time is the device's. The device's clock offset is estimated from
-// the freshest samples (the least arrival − sampleAt), and a sample is judged at its time on the server's clock.
-describe.each([[90], [-90]])('RA-23: a device clock %p s off the server', (skewS) => {
+// RA-23: the cutoff is server time and a strap sample's time is the phone's. The phone's clock offset is estimated
+// from its live strap samples (the second-least arrival − sampleAt, RA-28), and a sample is judged at its time on
+// the server's clock. Health Connect samples are judged at offset 0 (RA-26, architect ruling 2).
+describe.each([[90], [-90]])('RA-23: a phone clock %p s off the server, on a strap', (skewS) => {
   const dev = (ms) => ms + skewS * 1000;
   function playSkewed(userId, slope = -2) {
     for (let i = 0; i < 8; i += 1) {
       clock += i === 0 ? 1000 : (120 / 7) * 1000;
-      sample(userId, 90 + (slope * (120 * i) / 7) / 60, dev(clock));
+      sample(userId, 90 + (slope * (120 * i) / 7) / 60, dev(clock), 'ble_strap');
     }
   }
 
@@ -241,7 +242,7 @@ describe.each([[90], [-90]])('RA-23: a device clock %p s off the server', (skewS
     expect(await hrLearn(userId, setId)).toEqual({ sum: 1, n: 1 });
     const cut = clock;
     // the first track's tail arrives late (rising: -1 if it counted), dated in device time before the boundary
-    for (let i = 0; i < 8; i += 1) sample(userId, 80 + i * 5, dev(cut - (8 - i) * 15000));
+    for (let i = 0; i < 8; i += 1) sample(userId, 80 + i * 5, dev(cut - (8 - i) * 15000), 'ble_strap');
     expect(tap._held()).toBe(0);
     playSkewed(userId);
     await boundary(userId, setId, 2);
@@ -254,7 +255,7 @@ test('RA-23: a sample dated beyond HR_LEARN_MAX_SKEW_S in the future is dropped 
   const { userId } = await makeUser();
   await grant(userId);
   const setId = await playingSet(userId);
-  sample(userId, 200, clock + (P.HR_LEARN_MAX_SKEW_S + 1) * 1000);
+  sample(userId, 200, clock + (P.HR_LEARN_MAX_SKEW_S + 1) * 1000, 'ble_strap');
   expect(tap._held()).toBe(0);
   play(userId, { slope: -2 });
   await boundary(userId, setId, 1);
@@ -310,4 +311,51 @@ test('RA-25 / SEC-379-T3-7: no per-user bookkeeping outlives a set_playing read 
   setBus.emit(setBus.EVENTS.SET_ENDED, { userId: String(userId), setId, reason: 'user_stopped' });
   await tap._drain();
   expect(tap._bookkeeping()).toBe(0);
+});
+
+// RA-28 (architect ruling 2): one strap sample dated ahead (here +200 s, inside HR_LEARN_MAX_SKEW_S) must not set the
+// offset (the second-least lag is the offset once there are two), and the outlier itself goes at the boundary (its
+// time on the server's clock is more than HR_LEARN_LEAD_S after it arrived).
+describe.each([['first'], ['mid-track']])('RA-28: one strap sample dated 200 s ahead, %s', (where) => {
+  function playStrap(userId, { aheadAt = -1 } = {}) {
+    for (let i = 0; i < 8; i += 1) {
+      clock += i === 0 ? 1000 : (120 / 7) * 1000;
+      if (i === aheadAt) sample(userId, 200, clock + 200000, 'ble_strap');
+      sample(userId, 90 + (-2 * (120 * i) / 7) / 60, clock, 'ble_strap');
+    }
+  }
+
+  test('the track it falls in, and the normal track after it, each fold exactly once at +1', async () => {
+    expect(P.HR_LEARN_LEAD_S).toBeGreaterThan(0);
+    expect(P.HR_LEARN_LEAD_S).toBeLessThan(60);
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    playStrap(userId, { aheadAt: where === 'first' ? 0 : 4 });
+    await boundary(userId, setId, 1);
+    expect(await hrLearn(userId, setId)).toEqual({ sum: 1, n: 1 });
+    playStrap(userId);
+    expect(tap._held()).toBe(8);
+    await boundary(userId, setId, 2);
+    expect(await hrLearn(userId, setId)).toEqual({ sum: 2, n: 2 });
+  });
+});
+
+test('RA-26: a Health Connect sample is judged at offset 0 even when the strap gives an offset', async () => {
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId);
+  // a strap on a phone clock 90 s behind: its offset is +90 s
+  for (let i = 0; i < 8; i += 1) {
+    clock += i === 0 ? 1000 : (120 / 7) * 1000;
+    sample(userId, 90 + (-2 * (120 * i) / 7) / 60, clock - 90000, 'ble_strap');
+  }
+  const cut = clock;
+  await boundary(userId, setId, 1);
+  // a Health Connect record of the first track (rising: -1 if it counted), arriving 60 s after the boundary and
+  // stamped by its own device 80 to 45 s before it: each lag (105 s or more) exceeds the strap's 90 s, so on the
+  // strap's offset it would land after the boundary; at offset 0 it is late
+  clock += 60000;
+  for (let i = 0; i < 8; i += 1) sample(userId, 80 + i * 5, cut - 80000 + i * 5000);
+  expect(tap._held()).toBe(0);
 });

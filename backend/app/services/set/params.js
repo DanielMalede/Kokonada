@@ -49,6 +49,9 @@ const P = Object.freeze({
   // RA-23 · a sample dated more than this many seconds ahead of the server's clock is refused: the device's clock
   // offset is estimated from the freshest samples, and none that far ahead is trusted (placeholder, OPEN)
   HR_LEARN_MAX_SKEW_S: 300,
+  // RA-28 (architect ruling 2) · a sample whose time on the server's clock is more than this many seconds after it
+  // arrived is an outlier and never counts (placeholder, OPEN)
+  HR_LEARN_LEAD_S: 5,
   HR_SLOPE_REF: 2,
   HR_LEARN_DIRS: Object.freeze(['down', 'up']),
   HR_LEARN_CONTEXTS: Object.freeze([null, 'resting']),
