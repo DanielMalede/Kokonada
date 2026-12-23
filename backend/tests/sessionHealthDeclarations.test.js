@@ -1752,8 +1752,7 @@ describe('round 7: Spotify guidelines, the shot list, the approved use case, the
       'Play Console Help 12991134',
       '"strictly limited to apps providing clear user benefit within specific, approved use cases"',
       'Fitness, wellness and coaching; Rewards; Corporate wellness; Medical care; Human-subjects research; Health-integrated games',
-      '⟨OWNER DECISION: use case⟩',
-      'recommendation: Fitness, wellness and coaching',
+      'Approved use case: **Fitness, wellness and coaching** (owner ruling 2026-12-23)',
       'heart rate is a user-facing wellness feature',
       'no other use case is claimed',
       'The owner confirms the option\'s exact text in the Console',
@@ -1763,9 +1762,11 @@ describe('round 7: Spotify guidelines, the shot list, the approved use case, the
     expect(play.indexOf('**Approved use case.**')).toBeLessThan(play.indexOf('## 2. Special permission'));
     // The placeholder is not a checklist line (the grep token is for the filing gate), and the gate item greps it.
     for (const l of play.split('\n').filter((x) => x.startsWith('- [ ]'))) expect(l).not.toContain('⟨OWNER DECISION: use case⟩');
+    expect(play).not.toContain('⟨OWNER DECISION: use case⟩');
     const row = anyRow('MB-522');
     expect(row).toMatch(/^- \[ \] `MB-522` `P1`/);
-    for (const phrase of ['approved use case', '12991134', 'Fitness, wellness and coaching', '⟨OWNER DECISION: use case⟩', '`compliance-auditor`', 'G5']) expect(row).toContain(phrase);
+    for (const phrase of ['approved use case', '12991134', 'Fitness, wellness and coaching', '`compliance-auditor`', 'G5']) expect(row).toContain(phrase);
+    expect(row).not.toContain('⟨OWNER DECISION: use case⟩');
   });
 
   // C6-4: the v2 screens that stay reachable.
@@ -1823,12 +1824,52 @@ describe('round 7: Spotify guidelines, the shot list, the approved use case, the
 
   // Personalization is never filed ahead of its code.
   it('Personalization: if BE-651 is not in the filing SHA it comes out of every Console answer and the common purpose statement', () => {
-    const line = '- [ ] If `BE-651` is not in the filing SHA, remove Personalization from every Console answer and from the common purpose statement; never file it ahead.';
+    const line = '- [ ] If `BE-651` is not in the filing SHA, remove Personalization from every Console answer and from the common purpose statement; never file it ahead (owner ruling 2026-12-23: Personalization goes into the first filing only if `BE-651` is in the filing SHA).';
     expect(read(PLAY).split('\n')).toContain(line);
     expect(read(PLAY).indexOf(line)).toBeGreaterThan(read(PLAY).indexOf('## 6. Pre-submission gate'));
     // The two places the line names do carry Personalization today (so the line has something to remove).
     expect(read(PLAY)).toContain('| Purposes | App functionality; Personalization. **Not** advertising, **not** tracking. |');
     expect(read(PLAY)).toMatch(/\*\*Common purpose statement \(reuse verbatim\)\.\*\*[^\n]*personalization/i);
     expect(anyRow('BE-651')).toMatch(/^- \[ \] `BE-651`/);
+  });
+});
+
+// Round 8: the owner's answers of 2026-12-23 are written in as decisions; his (c) approval at a SHA is separate, so all stays DRAFT.
+describe('round 8: the owner rulings of 2026-12-23', () => {
+  const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  const PLAY = 'docs/store/play-health-connect-declaration.md';
+  const anyRow = (id) => {
+    const lines = read('TASKS.md').split('\n');
+    const i = lines.findIndex((l) => l.startsWith(`- [ ] \`${id}\``) || l.startsWith(`- [x] \`${id}\``));
+    if (i < 0) return null;
+    const out = [lines[i]];
+    for (let j = i + 1; j < lines.length && lines[j].startsWith('  - '); j += 1) out.push(lines[j]);
+    return out.join('\n');
+  };
+
+  it('1: the approved use case is Fitness, wellness and coaching (owner ruling 2026-12-23); the option text is still the owner\'s to confirm', () => {
+    const play = read(PLAY);
+    expect(play).toContain('Approved use case: **Fitness, wellness and coaching** (owner ruling 2026-12-23). Justification: heart rate is a user-facing wellness feature');
+    expect(play).toContain('The owner confirms the option\'s exact text in the Console (`MB-522`).');
+    expect(play).not.toContain('⟨OWNER DECISION: use case⟩');
+    expect(play).not.toContain('recommendation: Fitness');
+    const row = anyRow('MB-522');
+    expect(row).toContain('The owner decided on 2026-12-23 (owner ruling 2026-12-23): Fitness, wellness and coaching');
+    expect(row).toContain('the Console\'s exact option text is still to be confirmed');
+    expect(row).toContain('the owner (c) has confirmed the option\'s exact text in the Console');
+    expect(row).not.toContain('until the owner decides');
+  });
+
+  it('2: Personalization goes into the first filing only if BE-651 is in the filing SHA, never declared ahead (owner ruling 2026-12-23)', () => {
+    expect(read(PLAY).split('\n')).toContain('- [ ] If `BE-651` is not in the filing SHA, remove Personalization from every Console answer and from the common purpose statement; never file it ahead (owner ruling 2026-12-23: Personalization goes into the first filing only if `BE-651` is in the filing SHA).');
+    // Declared ahead in the draft only: BE-651's own marker stands exactly while the learning is unwired.
+    expect(anyRow('BE-651')).toMatch(/^- \[ \] `BE-651`/);
+  });
+
+  it('3: the 20-item cap is asked of Spotify in the DAN-167 letter, and the receipt shows at most 20 until it answers (owner ruling 2026-12-23)', () => {
+    expect(anyRow('MB-519')).toContain('show at most 20 until Spotify answers (the question is in the written ask, `DAN-167`) (owner ruling 2026-12-23)');
+    const ask = anyRow('DAN-167');
+    expect(ask).toContain('until it answers, the receipt shows at most 20 (owner ruling 2026-12-23)');
+    expect(ask).toContain('whether the Design Guidelines\' 20-item cap per content set applies to the session receipt, which lists up to 50 tracks (`MB-519`)');
   });
 });
