@@ -21,15 +21,24 @@ const P = require('../set/params');
 // One strap at 1 Hz for a 30-minute track. The oldest sample goes first past it.
 const MAX_SAMPLES = 1800;
 
-// userId -> { setId, dir, contextKey, paused, index, cutoff, deadline, samples: [{ bpm, at }] }
+// The most arrival − sampleAt lags kept to estimate a device's clock offset (RA-23): a few minutes of a 1 Hz strap.
+const MAX_LAGS = 120;
+
+// userId -> { setId, dir, contextKey, paused, index, cutoff, deadline, lags, samples: [{ bpm, at }] }
 //  - index: the track the window is on; only a boundary to a later track folds it (RA-12);
-//  - cutoff: a sample dated at or before it is late and dropped (RA-11): the boundary time for a later track, the
-//    opening minus HR_LEARN_OPEN_LAG_S for the first;
+//  - cutoff (server time): a sample at or before it is late and dropped (RA-11): the boundary time for a later
+//    track, the opening minus HR_LEARN_OPEN_LAG_S for the first;
+//  - lags: the last MAX_LAGS (arrival − sampleAt) in ms. A sample's time is the device's; its least lag is the
+//    device's offset plus the least delay, so a sample counts at sampleAt + that offset on the server's clock
+//    (RA-23). A late sample has a larger lag and cannot lower it; one dated over HR_LEARN_MAX_SKEW_S ahead is
+//    refused before it can;
 //  - deadline: the set's own end plus its grace (setLenMin · 60 + LIVE_SET_GRACE_S from set_playing); past it the
 //    window is gone (RA-9).
 const windows = new Map();
-// userId -> erase epoch: forgetUser bumps it, so a set_playing whose read was in flight sets no window (RA-10).
-const epochs = new Map();
+// userId -> the open token of the set_playing whose read is in flight (RA-20). A window is built only while its
+// token is still the user's: a set_ended, a forgetUser (RA-10) or a newer set_playing replaces or removes it. The
+// entry lives only while that read does (RA-25 / SEC-379-T3-7).
+const opening = new Map();
 
 const inflight = new Set();
 function track(p) {
@@ -62,12 +71,22 @@ function windowOf(userId) {
 function onPlaying(e) {
   if (!e || typeof e.userId !== 'string' || typeof e.setId !== 'string') return undefined;
   windows.delete(e.userId);
-  if (!features.hrLearningEnabled()) return undefined;
-  const epoch = epochs.get(e.userId) ?? 0;
+  if (!features.hrLearningEnabled()) {
+    opening.delete(e.userId);
+    return undefined;
+  }
+  const token = { setId: e.setId };
+  opening.set(e.userId, token);
   const openedAt = Date.now();
   return track((async () => {
-    const m = await momentRepo().findOwned(e.userId, e.setId);
-    if ((epochs.get(e.userId) ?? 0) !== epoch) return; // erased while the moment was read
+    let m;
+    try {
+      m = await momentRepo().findOwned(e.userId, e.setId);
+    } finally {
+      // ended, erased or replaced by a newer set_playing while the moment was read: no window
+      if (opening.get(e.userId) === token) opening.delete(e.userId);
+      else m = null;
+    }
     const plan = m && m.plan ? m.plan : null;
     if (!plan || plan.noLearn || !plan.consentGrantId) return;
     if (!hrResponse.admits({ dir: plan.dir, contextKey: m.contextKey ?? null })) return;
@@ -80,17 +99,30 @@ function onPlaying(e) {
       index: 0,
       cutoff: openedAt - P.HR_LEARN_OPEN_LAG_S * 1000,
       deadline: openedAt + (setLenMin * 60 + P.LIVE_SET_GRACE_S) * 1000,
+      lags: [],
       samples: [],
     });
   })());
 }
+
+// The device's offset to the server's clock, in ms (RA-23): the least lag seen.
+const offsetOf = (w) => (w.lags.length ? Math.min(...w.lags) : 0);
 
 function onSample(e) {
   if (!e || typeof e.userId !== 'string' || !features.hrLearningEnabled()) return;
   const w = windowOf(e.userId);
   if (!w || w.paused) return;
   const at = msOf(e.sampleAt);
-  if (at == null || at <= w.cutoff) return;
+  if (at == null) return;
+  const lag = Date.now() - at;
+  if (lag < -P.HR_LEARN_MAX_SKEW_S * 1000) return; // dated too far ahead: no clock to trust
+  const before = offsetOf(w);
+  w.lags.push(lag);
+  if (w.lags.length > MAX_LAGS) w.lags.shift();
+  const offset = offsetOf(w);
+  // a fresher sample shows held ones late: they go now (RA-11 on the server's clock)
+  if (w.lags.length > 1 && offset < before) w.samples = w.samples.filter((x) => x.at + offset > w.cutoff);
+  if (at + offset <= w.cutoff) return;
   w.samples.push({ bpm: e.bpm, at });
   if (w.samples.length > MAX_SAMPLES) w.samples.shift();
 }
@@ -117,15 +149,18 @@ function onBoundary(e) {
 }
 
 function onEnded(e) {
-  const w = e && windows.get(e.userId);
+  if (!e) return;
+  const w = windows.get(e.userId);
   if (w && w.setId === e.setId) windows.delete(e.userId);
+  const t = opening.get(e.userId);
+  if (t && t.setId === e.setId) opening.delete(e.userId); // RA-20: its set_playing read builds nothing
 }
 
-/** A withdrawal (or an account's erasure): the user's in-process window goes now. */
+/** A withdrawal (or an account's erasure): the user's in-process window goes now, and one being opened never opens. */
 function forgetUser(userId) {
   const uid = String(userId);
   windows.delete(uid);
-  epochs.set(uid, (epochs.get(uid) ?? 0) + 1);
+  opening.delete(uid);
 }
 
 let installed = false;
@@ -149,5 +184,6 @@ module.exports = {
   forgetUser,
   _drain: () => Promise.all([...inflight]),
   _held: () => [...windows.values()].reduce((a, w) => a + w.samples.length, 0), // samples held in process
-  _reset: () => { windows.clear(); epochs.clear(); },
+  _bookkeeping: () => opening.size, // per-user entries held for in-flight set_playing reads
+  _reset: () => { windows.clear(); opening.clear(); },
 };

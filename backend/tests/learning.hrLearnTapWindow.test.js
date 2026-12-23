@@ -77,12 +77,24 @@ test('RA-9: past its deadline a window holds nothing and folds nothing', async (
   await grant(userId);
   const setId = await playingSet(userId, 20);
   clock += (20 * 60 + P.LIVE_SET_GRACE_S) * 1000 + 1;
+  const fold = jest.spyOn(engine, 'recordHrFollow');
   play(userId);
   expect(tap._held()).toBe(0);
   await boundary(userId, setId, 1);
-  // the live state's own TTL ran out at the same clock: nothing is left to fold into either way
-  const s = await live.get(engine.keyOf.live(userId, setId));
-  expect(s == null || s.hrLearn.n === 0).toBe(true);
+  expect(fold).not.toHaveBeenCalled();
+  // the live state's own TTL ran out at the same clock (setLenMin·60 + LIVE_SET_GRACE_S from its last write)
+  expect(await live.get(engine.keyOf.live(userId, setId))).toBeNull();
+});
+
+test('RA-24: LIVE_SET_GRACE_S is the deadline\'s grace: halfway into it the window still folds', async () => {
+  expect(P.LIVE_SET_GRACE_S).toBeGreaterThan(300);
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId, 20);
+  clock += (20 * 60 + P.LIVE_SET_GRACE_S / 2) * 1000;
+  play(userId);
+  await boundary(userId, setId, 1);
+  expect(await hrLearn(userId, setId)).toEqual({ sum: 1, n: 1 });
 });
 
 test('RA-9: just inside the deadline the window still counts', async () => {
@@ -104,8 +116,10 @@ test('RA-11: on the first track, samples older than the opening by more than HR_
   // a Health Connect batch from before the set: rising, which would read as -1
   for (let i = 0; i < 8; i += 1) sample(userId, 80 + i * 4, opened - P.HR_LEARN_OPEN_LAG_S * 1000 - (8 - i) * 15000);
   sample(userId, 80, opened - P.HR_LEARN_OPEN_LAG_S * 1000); // at the cutoff: late too
-  expect(tap._held()).toBe(0);
+  // RA-23: with no fresher sample yet the device's clock is unknown, so the batch is judged by the first fresh one,
+  // and goes as soon as it arrives: what is held then is the track's own 8 samples
   play(userId, { slope: -2 });
+  expect(tap._held()).toBe(8);
   await boundary(userId, setId, 1);
   expect(await hrLearn(userId, setId)).toEqual({ sum: 1, n: 1 });
 });
@@ -205,4 +219,95 @@ test('SEC-379-T3-3: a failing engine step raises no unhandled rejection either',
   } finally {
     process.off('unhandledRejection', onUnhandled);
   }
+});
+
+// RA-23: the cutoff is server time and a sample's time is the device's. The device's clock offset is estimated from
+// the freshest samples (the least arrival − sampleAt), and a sample is judged at its time on the server's clock.
+describe.each([[90], [-90]])('RA-23: a device clock %p s off the server', (skewS) => {
+  const dev = (ms) => ms + skewS * 1000;
+  function playSkewed(userId, slope = -2) {
+    for (let i = 0; i < 8; i += 1) {
+      clock += i === 0 ? 1000 : (120 / 7) * 1000;
+      sample(userId, 90 + (slope * (120 * i) / 7) / 60, dev(clock));
+    }
+  }
+
+  test('each track still folds once, and the earlier track\'s late tail does not count for the next', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    playSkewed(userId);
+    await boundary(userId, setId, 1);
+    expect(await hrLearn(userId, setId)).toEqual({ sum: 1, n: 1 });
+    const cut = clock;
+    // the first track's tail arrives late (rising: -1 if it counted), dated in device time before the boundary
+    for (let i = 0; i < 8; i += 1) sample(userId, 80 + i * 5, dev(cut - (8 - i) * 15000));
+    expect(tap._held()).toBe(0);
+    playSkewed(userId);
+    await boundary(userId, setId, 2);
+    expect(await hrLearn(userId, setId)).toEqual({ sum: 2, n: 2 });
+  });
+});
+
+test('RA-23: a sample dated beyond HR_LEARN_MAX_SKEW_S in the future is dropped and moves no estimate', async () => {
+  expect(P.HR_LEARN_MAX_SKEW_S).toBeGreaterThanOrEqual(90);
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId);
+  sample(userId, 200, clock + (P.HR_LEARN_MAX_SKEW_S + 1) * 1000);
+  expect(tap._held()).toBe(0);
+  play(userId, { slope: -2 });
+  await boundary(userId, setId, 1);
+  expect(await hrLearn(userId, setId)).toEqual({ sum: 1, n: 1 });
+});
+
+test('RA-20: an older set_playing whose read resolves after a newer one\'s opens nothing; the newer window stands', async () => {
+  const { userId } = await makeUser();
+  await grant(userId);
+  const older = await playingSet(userId);
+  expect((await engine.end({ userId, payload: { v: 3, setId: older, reason: 'user_stopped' } })).ok).toBe(true);
+  const real = momentRepo.findOwned;
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  let calls = 0;
+  let othersOpen = 0;
+  jest.spyOn(momentRepo, 'findOwned').mockImplementation(async (...a) => {
+    calls += 1;
+    if (calls === 1) {
+      const m = await real(...a);
+      await gate; // the older read is held until the newer set_playing has been read
+      return m;
+    }
+    othersOpen += 1;
+    try { return await real(...a); } finally { othersOpen -= 1; }
+  });
+  // a replayed set_playing of the older set, read first and answered last
+  setBus.emit(setBus.EVENTS.SET_PLAYING, { userId: String(userId), setId: older, plan: {} });
+  const draft = await nextPlanRepo.getOrCreate(userId);
+  const put = await nextPlanRepo.put(userId, draft.planVersion, { persistent: { setLenMin: 20, dir: 'down', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } });
+  const s = await engine.start({ userId, payload: { v: 3, reqId: ++req, from: { kind: 'next', planVersion: put.planVersion ?? draft.planVersion + 1 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' }, deps });
+  expect(s.ok).toBe(true);
+  expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
+  // every read after the held one (the newer set_playing's among them) has answered
+  do await new Promise((r) => setTimeout(r, 5)); while (othersOpen > 0);
+  await new Promise((r) => setTimeout(r, 5));
+  release();
+  await tap._drain();
+  jest.restoreAllMocks();
+  jest.spyOn(Date, 'now').mockImplementation(() => clock);
+  play(userId, { slope: -2 });
+  expect(tap._held()).toBe(8);
+  await boundary(userId, s.setId, 1);
+  expect(await hrLearn(userId, s.setId)).toEqual({ sum: 1, n: 1 });
+});
+
+test('RA-25 / SEC-379-T3-7: no per-user bookkeeping outlives a set_playing read or a withdrawal', async () => {
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId);
+  for (let i = 0; i < 5; i += 1) tap.forgetUser(`64b00000000000000000${String(1000 + i)}`);
+  tap.forgetUser(userId);
+  setBus.emit(setBus.EVENTS.SET_ENDED, { userId: String(userId), setId, reason: 'user_stopped' });
+  await tap._drain();
+  expect(tap._bookkeeping()).toBe(0);
 });

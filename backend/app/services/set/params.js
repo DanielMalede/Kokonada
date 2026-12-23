@@ -46,6 +46,9 @@ const P = Object.freeze({
   // RA-11 · how far before set_playing a first track's sample may be dated and still count (Health Connect batches
   // arrive late with their device time; placeholder, OPEN)
   HR_LEARN_OPEN_LAG_S: 30,
+  // RA-23 · a sample dated more than this many seconds ahead of the server's clock is refused: the device's clock
+  // offset is estimated from the freshest samples, and none that far ahead is trusted (placeholder, OPEN)
+  HR_LEARN_MAX_SKEW_S: 300,
   HR_SLOPE_REF: 2,
   HR_LEARN_DIRS: Object.freeze(['down', 'up']),
   HR_LEARN_CONTEXTS: Object.freeze([null, 'resting']),
