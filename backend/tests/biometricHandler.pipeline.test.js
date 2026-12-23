@@ -1461,6 +1461,26 @@ describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
     }
   });
 
+  // RA-11: a track that carries a URI of another scheme never reaches playlist_ready on the Spotify sink.
+  it('RA-11: a youtube:, album or other-scheme uri in the merged set never reaches playlist_ready', async () => {
+    const SPOT = 'spotify:track:7ouMYWpwJ422jRcDASZB7P';
+    const merged = [
+      { id: 'a', uri: 'youtube:vid-a', name: 'A', artist: 'X' },
+      { id: 'b', uri: 'spotify:album:4aawyAB9vmqN3uQ7FjRGTy', name: 'B', artist: 'X' },
+      { id: 'c', uri: 'apple:track:1', name: 'C', artist: 'X' },
+      { id: 'd', uri: SPOT, name: 'D', artist: 'X' },
+      { id: 'bare-e', name: 'E', artist: 'X' },
+    ];
+    orchestrator.generateV2.mockResolvedValueOnce({
+      familiar: merged, discovery: [], merged, telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+    });
+    const socket = makeSocket();
+    await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }], lastReqId: 304 }));
+    const ready = socket.emit.mock.calls.find((c) => c[0] === 'playlist_ready');
+    expect(ready).toBeTruthy();
+    expect(ready[1].tracks.map((t) => t.uri)).toEqual([SPOT, 'spotify:track:bare-e']);
+  });
+
   it('Fork 3: zero personal history → a soft, retryable playlist_error (never the global corpus)', async () => {
     MusicProfile.findOne.mockReturnValue(musicProfileQuery(makeMusicProfile({ library: [] })));
     orchestrator.generateV2.mockResolvedValueOnce({ familiar: [], discovery: [], merged: [], telemetry: { stageMs: {} } });

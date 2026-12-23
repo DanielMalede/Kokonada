@@ -87,3 +87,74 @@ describe('withRetry and a large Retry-After (NODE_ENV=production, fake timers)',
     await expect(p).resolves.toBe('ok');
   });
 });
+
+// RA-12 — withRetry reads Retry-After with the same semantics as spotify.js: delta-seconds or an
+// HTTP-date, a 1 s floor; an invalid, NaN or negative value waits a bounded default (never zero, never
+// an immediate retry); a wait above 30 s rethrows. Each wait is pinned (jitter held at 0).
+describe('withRetry — the wait for each Retry-After form (NODE_ENV=production, fake timers)', () => {
+  const realEnv = process.env.NODE_ENV;
+  const NOW = 1_800_000_000_000;
+  let timeoutSpy;
+  beforeEach(() => {
+    process.env.NODE_ENV = 'production';
+    jest.useFakeTimers();
+    jest.spyOn(Date, 'now').mockReturnValue(NOW);
+    jest.spyOn(Math, 'random').mockReturnValue(0);
+    timeoutSpy = jest.spyOn(global, 'setTimeout');
+  });
+  afterEach(() => { process.env.NODE_ENV = realEnv; jest.restoreAllMocks(); jest.useRealTimers(); });
+
+  const with429 = (header) => Object.assign(new Error('429'), {
+    response: { status: 429, headers: header === undefined ? {} : { 'retry-after': header }, data: { error: { status: 429 } } },
+  });
+  // the delay of the one sleep withRetry asks for, or null when it rethrows without sleeping
+  async function waitFor(header) {
+    const fn = jest.fn().mockRejectedValueOnce(with429(header)).mockResolvedValueOnce('ok');
+    timeoutSpy.mockClear();
+    const p = withRetry(fn);
+    const settled = p.then(() => 'resolved', () => 'rejected');
+    await Promise.resolve(); await Promise.resolve();
+    const sleeps = timeoutSpy.mock.calls.map((c) => c[1]).filter((ms) => typeof ms === 'number');
+    if (sleeps.length) { await jest.advanceTimersByTimeAsync(sleeps[0] + 1); await settled; }
+    else await settled;
+    return { sleeps, calls: fn.mock.calls.length, outcome: await settled };
+  }
+
+  it.each([
+    ['numeric seconds', '5', 5000],
+    ['decimal seconds', '1.5', 1500],
+    ['zero (the 1 s floor)', '0', 1000],
+    ['the 30 s limit itself', '30', 30_000],
+    ['an HTTP-date 10 s ahead', new Date(NOW + 10_000).toUTCString(), 10_000],
+    ['an HTTP-date in the past (the 1 s floor)', new Date(NOW - 60_000).toUTCString(), 1000],
+  ])('%s waits the pinned time and retries', async (_name, header, ms) => {
+    const r = await waitFor(header);
+    expect(r.sleeps).toEqual([ms]);
+    expect(r.calls).toBe(2);
+    expect(r.outcome).toBe('resolved');
+  });
+
+  it.each([
+    ['a missing header', undefined],
+    ['garbage', 'soon'],
+    ['a negative number', '-5'],
+    ['NaN', 'NaN'],
+    ['Infinity', 'Infinity'],
+    ['an empty value', ''],
+  ])('%s waits the bounded default of 1 s, never zero, and retries', async (_name, header) => {
+    const r = await waitFor(header);
+    expect(r.sleeps).toEqual([1000]);
+    expect(r.calls).toBe(2);
+  });
+
+  it.each([
+    ['numeric above 30 s', '31'],
+    ['an hours-long value', '7200'],
+    ['an HTTP-date 60 s ahead', new Date(NOW + 60_000).toUTCString()],
+  ])('%s rethrows at once with no sleep', async (_name, header) => {
+    const r = await waitFor(header);
+    expect(r.sleeps).toEqual([]);
+    expect(r.calls).toBe(1);
+    expect(r.outcome).toBe('rejected');
+  });
+});

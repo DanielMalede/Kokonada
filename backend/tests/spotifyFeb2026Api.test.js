@@ -895,3 +895,61 @@ describe('RA-5 · a 429 mid-pass keeps what was gathered, de-duplicated and capp
     expect(out.map((t) => t.id)).toEqual(['a', 'b', 'c']);
   });
 });
+
+describe('RA-13 · the playlist pass hands back what it gathered when a playlist read gets a 429', () => {
+  const track = (id) => ({ id, uri: `spotify:track:${id}`, type: 'track' });
+  const urls = () => axios.get.mock.calls.map(([u]) => u.replace(B, ''));
+  afterEach(() => { delete process.env.VIBE_PLAYLIST_SOURCING; });
+
+  it('a 429 on the third playlist: the first two playlists\' tracks are served, de-duplicated, with no later call and no genre top-up', async () => {
+    process.env.VIBE_PLAYLIST_SOURCING = 'true';
+    axios.get.mockImplementation(async (url) => {
+      if (url === `${B}/search`) return { data: { playlists: { items: ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, owner: { id: 'u' } })) } } };
+      if (url === `${B}/playlists/p1/items`) return { data: { items: [{ item: track('a') }, { item: track('b') }], next: null } };
+      if (url === `${B}/playlists/p2/items`) return { data: { items: [{ item: track('b') }, { item: track('c') }], next: null } };
+      if (url === `${B}/playlists/p3/items`) throw rateLimited(90);
+      throw httpError(404, 'Not found');
+    });
+    const out = await spotify.fetchVibeDiscovery(SECRET_TOKEN, { seed_genres: ['pop'], playlist_queries: ['x'] }, { limit: 10 });
+    expect(out.map((t) => t.id)).toEqual(['a', 'b', 'c']);
+    expect(urls()).toEqual(['/search', '/playlists/p1/items', '/playlists/p2/items', '/playlists/p3/items']);
+    expect(spotify.artistGenresAvailable()).toBe(false);
+    expect(spotify.searchPaused()).toBe(true);
+  });
+
+  it('a 429 on the first playlist read with nothing gathered returns [] and stops', async () => {
+    process.env.VIBE_PLAYLIST_SOURCING = 'true';
+    axios.get.mockImplementation(async (url) => {
+      if (url === `${B}/search`) return { data: { playlists: { items: [{ id: 'p1', owner: { id: 'u' } }, { id: 'p2', owner: { id: 'u' } }] } } };
+      throw rateLimited(90);
+    });
+    expect(await spotify.fetchVibeDiscovery(SECRET_TOKEN, { seed_genres: ['pop'], playlist_queries: ['x'] }, { limit: 10 })).toEqual([]);
+    expect(urls()).toEqual(['/search', '/playlists/p1/items']);
+  });
+
+  it('the result never exceeds the limit', async () => {
+    process.env.VIBE_PLAYLIST_SOURCING = 'true';
+    axios.get.mockImplementation(async (url) => {
+      if (url === `${B}/search`) return { data: { playlists: { items: ['p1', 'p2'].map((id) => ({ id, owner: { id: 'u' } })) } } };
+      if (url === `${B}/playlists/p1/items`) return { data: { items: ['a', 'b', 'c', 'd', 'e'].map((id) => ({ item: track(id) })), next: null } };
+      throw rateLimited(90);
+    });
+    const out = await spotify.fetchVibeDiscovery(SECRET_TOKEN, { seed_genres: ['pop'], playlist_queries: ['x'] }, { limit: 3 });
+    expect(out.map((t) => t.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('a 429 on the second playlist search stops the pass: no playlist is read from the first one\'s ids', async () => {
+    process.env.VIBE_PLAYLIST_SOURCING = 'true';
+    let searches = 0;
+    axios.get.mockImplementation(async (url) => {
+      if (url === `${B}/search`) {
+        searches += 1;
+        if (searches === 2) throw rateLimited(90);
+        return { data: { playlists: { items: [{ id: 'p1', owner: { id: 'u' } }] } } };
+      }
+      return { data: { items: [{ item: track('a') }], next: null } };
+    });
+    expect(await spotify.fetchVibeDiscovery(SECRET_TOKEN, { seed_genres: ['pop'], playlist_queries: ['x', 'y'] }, { limit: 10 })).toEqual([]);
+    expect(urls()).toEqual(['/search', '/search']);
+  });
+});

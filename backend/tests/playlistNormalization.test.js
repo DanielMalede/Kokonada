@@ -68,6 +68,33 @@ describe('toClientTrack — provider-correct normalization', () => {
   });
 });
 
+// RA-11: the Spotify sink plays spotify:track: URIs and nothing else. A track that already carries a
+// URI of another scheme (a youtube: key, an album, another provider's) never reaches playlist_ready.
+describe('toClientTrack — the Spotify sink accepts only spotify:track: URIs (RA-11)', () => {
+  it.each([
+    ['a youtube: uri', 'youtube:dQw4w9WgXcQ'],
+    ['a spotify album uri', 'spotify:album:4aawyAB9vmqN3uQ7FjRGTy'],
+    ['a spotify playlist uri', 'spotify:playlist:37i9dQZF1DXcBWIGoYBM5M'],
+    ['a recordingKey-shaped value', 'spotify:abc'],
+    ['another provider\'s uri', 'apple:track:12345'],
+    ['an https link', 'https://open.spotify.com/track/7ouMYWpwJ422jRcDASZB7P'],
+    ['an empty-ish value', 'spotify:track:'],
+  ])('drops %s', (_name, uri) => {
+    expect(toClientTrack({ id: 'x', uri, name: 'Y' }, 'spotify')).toBeNull();
+    expect(toClientTracks([{ id: 'x', uri, name: 'Y' }, { id: 'ok', uri: REAL_SPOTIFY_URI }], 'spotify').map((t) => t.uri))
+      .toEqual([REAL_SPOTIFY_URI]);
+  });
+
+  it('keeps a spotify:track: uri and still rebuilds one from a bare id', () => {
+    expect(toClientTrack({ id: 'x', uri: REAL_SPOTIFY_URI }, 'spotify').uri).toBe(REAL_SPOTIFY_URI);
+    expect(toClientTrack({ id: 'bare1' }, 'spotify').uri).toBe('spotify:track:bare1');
+  });
+
+  it('does not change the YouTube sink: it keeps its own youtube: uri', () => {
+    expect(toClientTrack({ id: 'yt1', uri: 'youtube:yt1', name: 'Z' }, 'youtube')).toMatchObject({ uri: 'youtube:yt1' });
+  });
+});
+
 describe('toClientTracks — filtering', () => {
   it('filters out cross-provider tracks, keeping only playable Spotify ones', () => {
     const merged = [

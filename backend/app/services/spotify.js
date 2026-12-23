@@ -1,6 +1,6 @@
 const axios = require('axios');
 const { URLSearchParams } = require('url');
-const { withRetry } = require('../utils/retry');
+const { withRetry, parseRetryAfterMs } = require('../utils/retry');
 const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
 const User = require('../models/User');
 
@@ -495,18 +495,14 @@ function _resetProcessState() {
 // generations), and the first 429 marks discovery unavailable for the Retry-After it carried, then
 // throws a typed error every loop above lets through. QUOTA_EXCEEDED carries Retry-After too.
 const RATE_LIMIT_DEFAULT_MS = 3_600_000;
-const RATE_LIMIT_MIN_MS = 1000;
 const RATE_LIMIT_MAX_MS = 86_400_000;
 // RA-1: Retry-After is delay-seconds or an HTTP-date. A finite value of 0 or more is a value, with a
 // 1 s floor; a date is Date.parse(h) - Date.now(); a missing or unreadable header is one hour. The
 // result never exceeds 24 h.
 function retryAfterMs(headers) {
-  const h = String(headers?.['retry-after'] ?? '').trim();
-  let ms = null;
-  if (/^\d+(\.\d+)?$/.test(h)) ms = Number(h) * 1000;
-  else if (/[A-Za-z]{3}/.test(h)) { const at = Date.parse(h); if (Number.isFinite(at)) ms = at - Date.now(); } // an HTTP-date names its day and month
-  if (ms === null || !Number.isFinite(ms)) return RATE_LIMIT_DEFAULT_MS;
-  return Math.min(Math.max(ms, RATE_LIMIT_MIN_MS), RATE_LIMIT_MAX_MS);
+  const ms = parseRetryAfterMs(headers); // utils/retry.js: the one reader (seconds or HTTP-date, 1 s floor)
+  if (ms === null) return RATE_LIMIT_DEFAULT_MS;
+  return Math.min(ms, RATE_LIMIT_MAX_MS);
 }
 function abortOnRateLimit(err, partial) {
   if (err?.response?.status !== 429) return;

@@ -257,6 +257,7 @@ function buildSetAims({ targets, shapedByReadings, confidenceWord = null, tapsSh
   return aims;
 }
 
+const SPOTIFY_TRACK_URI = /^spotify:track:[^:\s]+$/;
 function toClientTrack(t, provider, context) {
   if (!t) return null;
   const id = t.id ?? null;
@@ -274,6 +275,10 @@ function toClientTrack(t, provider, context) {
     uri = `spotify:track:${id}`;
   }
   if (!uri) return null;
+  // RA-11: the Spotify sink plays `spotify:track:<id>` and nothing else. A URI of another scheme (a
+  // youtube: key, an album, another provider's) on a track would reach the client as a queue entry
+  // Spotify rejects for the whole play request, so it is dropped here, whatever put it there.
+  if (provider === 'spotify' && !SPOTIFY_TRACK_URI.test(uri)) return null;
   return {
     id,
     uri,

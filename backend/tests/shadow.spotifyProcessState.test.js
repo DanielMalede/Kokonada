@@ -8,7 +8,9 @@ const fs = require('fs');
 const path = require('path');
 
 const APP = path.join(__dirname, '..', 'app');
-const RESET = /\b_reset(ArtistGenresCache|RecommendationsCache|LoggedRejections|ProcessState)\(/;
+// Any `_reset…` identifier reached through a spotify module object (a call, a reference or a
+// destructure), and any of the four Spotify reset names on their own, call or not.
+const RESET = /\b_reset(ArtistGenresCache|RecommendationsCache|LoggedRejections|ProcessState)\b|\bspotify\w*\s*\.\s*_reset\w+\b|\{[^}]*\b_reset\w+\b[^}]*\}\s*=\s*require\([^)]*spotify/i;
 
 function walk(dir) {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
@@ -29,6 +31,22 @@ describe('the Spotify process-state reset hook', () => {
 
   it('the scan is not vacuous: it sees the definition in services/spotify.js', () => {
     expect(RESET.test(fs.readFileSync(path.join(APP, 'services', 'spotify.js'), 'utf8'))).toBe(true);
+  });
+
+  it.each([
+    ['a call', "spotify._resetProcessState();"],
+    ['a bare reference', "const f = spotify._resetFutureThing;"],
+    ['a reference without a call', "x(spotify._resetArtistGenresCache)"],
+    ['a destructure', "const { _resetWhatever } = require('./spotify');"],
+    ['a renamed module object', "spotifySvc._resetProcessState()"],
+    ['a name on its own', "const r = _resetRecommendationsCache;"],
+  ])('the pattern catches %s', (_name, line) => {
+    expect(RESET.test(line)).toBe(true);
+  });
+
+  it('the pattern leaves other modules\' own resets alone', () => {
+    expect(RESET.test('function _resetDebounceState() {}')).toBe(false);
+    expect(RESET.test('baselines._resetRefreshCooldown()')).toBe(false);
   });
 
   it('_resetProcessState clears all four markers', async () => {
