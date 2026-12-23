@@ -162,13 +162,19 @@ function createMemoryStore({ now = Date.now } = {}) {
 }
 
 const RELEASE_LUA = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
-// KEYS[1] the lock, KEYS[2] the set key; ARGV[1] the token, ARGV[2] 'del' or 'set', ARGV[3] the value, ARGV[4] the
-// TTL in seconds. -1 when the lock no longer holds the token (nothing written).
+// KEYS[1] the lock, KEYS[2] the set key; ARGV[1] the token, ARGV[2] the mode: 'del', 'ex' (ARGV[4] seconds), 'px'
+// (ARGV[4] milliseconds, the TTL a scrub read) or 'persist' (no expiry); ARGV[3] the value. -1 when the lock no longer
+// holds the token (nothing written). Both keys sit under one user and one set but carry no hash tag: under Redis
+// Cluster this script would fail CROSSSLOT (TASKS row BE-645).
 const FENCED_WRITE_LUA = [
   "if redis.call('get', KEYS[1]) ~= ARGV[1] then return -1 end",
-  "if ARGV[2] == 'del' then redis.call('del', KEYS[2]) else redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[4]) end",
+  "if ARGV[2] == 'del' then redis.call('del', KEYS[2])",
+  "elseif ARGV[2] == 'ex' then redis.call('set', KEYS[2], ARGV[3], 'EX', ARGV[4])",
+  "elseif ARGV[2] == 'px' then redis.call('set', KEYS[2], ARGV[3], 'PX', ARGV[4])",
+  "else redis.call('set', KEYS[2], ARGV[3]) end",
   'return 1',
 ].join(' ');
+const lockLost = () => new Error('offer store lock lost');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -209,8 +215,8 @@ function createRedisStore(redis, { lockMs = LOCK_MS } = {}) {
         if (out.state !== undefined) {
           const wrote = out.state === null
             ? await redis.eval(FENCED_WRITE_LUA, 2, lock, key, token, 'del', '', 0)
-            : await redis.eval(FENCED_WRITE_LUA, 2, lock, key, token, 'set', JSON.stringify(out.state), ttlSec);
-          if (Number(wrote) !== 1) throw new Error('offer store lock lost');
+            : await redis.eval(FENCED_WRITE_LUA, 2, lock, key, token, 'ex', JSON.stringify(out.state), ttlSec);
+          if (Number(wrote) !== 1) throw lockLost();
         }
         return out.result;
       }));
@@ -253,18 +259,29 @@ async function scrubOfferKeys(redis, userId, locks = null) {
   const samples = await scanKeys(redis, `offer:hr:${id}:*`);
   if (samples.length) touched += await redis.del(...samples);
   const setPrefix = `offer:set:${id}:`;
+  // RA-33: the rewrite is fenced like an update (PX with the TTL it read). A lapsed lease (another instance wrote in the
+  // meantime) rereads and rescrubs that set once under a new lock; a second lapse throws, so offer-state is owed and
+  // nothing stale is written.
+  const scrubOne = (key, setId) => run.serialize(key, () => run.withLock(lockKey(id, setId), async (token) => {
+    const raw = await redis.get(key);
+    if (raw === null) return 0;
+    const pttl = await redis.pttl(key);
+    if (pttl <= 0 && pttl !== -1) return 0; // expired between the read and the TTL read
+    const value = JSON.stringify(scrubbed(JSON.parse(raw)));
+    const wrote = pttl > 0
+      ? await redis.eval(FENCED_WRITE_LUA, 2, lockKey(id, setId), key, token, 'px', value, pttl)
+      : await redis.eval(FENCED_WRITE_LUA, 2, lockKey(id, setId), key, token, 'persist', value, 0);
+    if (Number(wrote) !== 1) throw lockLost();
+    return 1;
+  }));
   for (const key of await scanKeys(redis, `${setPrefix}*`)) {
     const setId = key.slice(setPrefix.length);
-    touched += await run.serialize(key, () => run.withLock(lockKey(id, setId), async () => {
-      const raw = await redis.get(key);
-      if (raw === null) return 0;
-      const pttl = await redis.pttl(key);
-      const value = JSON.stringify(scrubbed(JSON.parse(raw)));
-      if (pttl > 0) await redis.set(key, value, 'PX', pttl);
-      else if (pttl === -1) await redis.set(key, value);
-      else return 0; // expired between the read and the TTL read
-      return 1;
-    }));
+    try {
+      touched += await scrubOne(key, setId);
+    } catch (err) {
+      if (err?.message !== 'offer store lock lost') throw err;
+      touched += await scrubOne(key, setId);
+    }
   }
   return touched;
 }

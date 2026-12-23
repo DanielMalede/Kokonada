@@ -149,6 +149,54 @@ describeRealRedis('offer store — redis', (url) => {
       expect(await a.get('u1', 's1')).toEqual({ by: 'other' });
     });
 
+    // RA-33 (resilience audit at 5ff6f0e): the withdrawal's scrub writes through the same fence (PX with the TTL it
+    // read). A scrub whose lease lapses (here: a slow TTL read) rereads and rescrubs under a new lock once, so the
+    // other instance's write is kept and still loses its heart-rate fields; a second lapse fails the scrub (the
+    // withdrawal records offer-state as owed) and writes nothing stale.
+    function slowPttl(times) {
+      let left = times;
+      return new Proxy(client, {
+        get(target, prop) {
+          if (prop === 'pttl') {
+            return async (...args) => {
+              if (left > 0) { left -= 1; await sleep(400); }
+              return target.pttl(...args);
+            };
+          }
+          const v = target[prop];
+          return typeof v === 'function' ? v.bind(target) : v;
+        },
+      });
+    }
+    const HR_STATE = { trackIndex: 1, shownCount: 2, declinedDirs: ['softer'], answers: { o1: { accept: true } }, pending: { offerId: 'o2' } };
+
+    test('a scrub whose lease lapses rereads and rescrubs once: the other write is kept, its HR fields still go', async () => {
+      const b = createRedisStore(client, { lockMs: 2000 });
+      await b.update('u1', 's1', () => ({ state: HR_STATE }), { ttlSec: 60 });
+      const a = createRedisStore(slowPttl(1), { lockMs: 120 });
+      const scrub = a.scrubUser('u1');
+      await sleep(200); // the scrub's lease has lapsed during its TTL read
+      await b.update('u1', 's1', (cur) => ({ state: { ...cur, trackIndex: 7, shownCount: 3 } }), { ttlSec: 60 });
+      await scrub;
+      const st = await b.get('u1', 's1');
+      expect(st.trackIndex).toBe(7);
+      expect([st.shownCount, st.declinedDirs, st.answers, st.pending]).toEqual([0, [], {}, null]);
+      expect(await client.pttl('offer:set:u1:s1')).toBeGreaterThan(0);
+    });
+
+    test('a scrub that lapses twice fails and writes nothing stale', async () => {
+      const b = createRedisStore(client, { lockMs: 2000 });
+      await b.update('u1', 's1', () => ({ state: HR_STATE }), { ttlSec: 60 });
+      const a = createRedisStore(slowPttl(2), { lockMs: 120 });
+      const scrub = a.scrubUser('u1').then(() => 'resolved', (e) => e.message);
+      await sleep(200);
+      await b.update('u1', 's1', (cur) => ({ state: { ...cur, trackIndex: 7 } }), { ttlSec: 60 });
+      await sleep(450); // the retry's lease lapses too; another write lands meanwhile
+      await b.update('u1', 's1', (cur) => ({ state: { ...cur, trackIndex: 8 } }), { ttlSec: 60 });
+      expect(await scrub).toBe('offer store lock lost');
+      expect((await b.get('u1', 's1')).trackIndex).toBe(8);
+    });
+
     test('an update inside its lease still writes, and its own token is released', async () => {
       const a = createRedisStore(client, { lockMs: 2000 });
       await a.update('u1', 's1', async () => { await sleep(50); return { state: { by: 'a' } }; }, { ttlSec: 60 });
