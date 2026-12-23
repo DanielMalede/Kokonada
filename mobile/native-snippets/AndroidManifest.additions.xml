@@ -6,16 +6,10 @@
 <!-- ① <uses-permission> entries: put these directly under <manifest>, above <application>. -->
 <uses-permission android:name="android.permission.INTERNET" />
 
-<!-- Data we read for the medical profile (SCOPE-MINIMIZED — only types with a real reader:
-     HR / HRV / sleep / resting HR. SpO2 & respiratory rate are NOT read via Health Connect). -->
+<!-- Health Connect: heart rate only (DEC-212). Heart rate and resting heart rate; no sleep, no heart-rate
+     variability, no over-30-days history (the window is 30 days) and no background read. -->
 <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
-<uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
-<uses-permission android:name="android.permission.health.READ_SLEEP" />
 <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
-
-<!-- ★ History (>30 days) needed for the ~6-month backfill. No background read: every read is
-     foreground, so READ_HEALTH_DATA_IN_BACKGROUND is intentionally NOT requested. -->
-<uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
 
 <!-- ★ Live heart-rate over BLE (Garmin "Broadcast Heart Rate" → standard HR Service 0x180D).
      Android 12+ (API 31) uses the new runtime BLE permissions; neverForLocation tells the OS
@@ -36,8 +30,26 @@
 <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
 <uses-feature android:name="android.hardware.location" android:required="false" />
 
+<!-- ADR-0022 (N-06): the set's connectedDevice foreground service, its notification, the Kokonada lock. -->
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+<uses-permission android:name="android.permission.USE_BIOMETRIC" />
+<uses-feature android:name="android.software.companion_device_setup" android:required="false" />
 
-<!-- ② Add these as siblings of <activity .MainActivity>, still inside <application>. MainActivity
+
+<!-- ② Add these as siblings of <activity .MainActivity>, still inside <application>. -->
+
+<!-- The set's foreground service and its notification-action receiver (N-01), neither reachable from another app. -->
+<service
+    android:name=".background.SetService"
+    android:foregroundServiceType="connectedDevice"
+    android:exported="false" />
+<receiver
+    android:name=".background.OfferActionReceiver"
+    android:exported="false" />
+
+<!-- MainActivity
         itself gets NO Health Connect intent-filter: both entry points land on the rationale
         activity, which shows the privacy policy (native-snippets/PermissionsRationaleActivity.kt). -->
 

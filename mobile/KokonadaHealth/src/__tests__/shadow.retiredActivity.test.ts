@@ -13,7 +13,7 @@ import type { KVBackend } from '../platform/kvBackend';
 import type { Cipher } from '../platform/cipher';
 import { KokonadaSocket, type SocketLike } from '../net/socketClient';
 
-const RETIRED = ['working', 'focus', 'Working', ' FOCUS ', 'focus\n'];
+const RETIRED = ['working', 'focus', 'Working', ' FOCUS ', 'focus\n', 'winding down', 'Winding Down'];
 
 function makeBackend(): KVBackend & { __map: Map<string, string> } {
   const map = new Map<string, string>();
@@ -65,7 +65,7 @@ function upgradeInPlace(activity: string) {
     getAccessToken: () => 'a', refreshToken: async () => 'b',
     getEmotionIntent: () => {
       const e = store.getState().emotion;
-      return { taps: e.taps, textPrompt: e.textPrompt, activity: e.activity };
+      return { taps: e.taps, activity: e.activity };
     },
     onPlaylist: jest.fn(), onLoggedOut: jest.fn(),
   });
@@ -82,7 +82,7 @@ describe('retired chips are cleared wherever a stored or dispatched choice enter
   });
 
   it('sanitizeActivity keeps every chip still offered', () => {
-    for (const key of ['running', 'resting', 'walking', 'commuting', 'workout', 'winding down']) expect(sanitizeActivity(key)).toBe(key);
+    for (const key of ['running', 'resting', 'walking', 'commuting', 'workout']) expect(sanitizeActivity(key)).toBe(key);
   });
 
   it.each(RETIRED)('a persisted %j hydrates to null', (key) => {
@@ -100,15 +100,15 @@ describe('retired chips are cleared wherever a stored or dispatched choice enter
 describe('upgrade in place from a build with Working or Focus selected', () => {
   it.each(['working', 'focus'])('%s: cleared on load, rewritten as null, and sent as activity:null', (key) => {
     const { store, persisted, wire } = upgradeInPlace(key);
-    expect(store.getState().emotion).toEqual({ taps: [{ x: 0.3, y: 0.4 }], activity: null, textPrompt: 'late' });
+    expect(store.getState().emotion).toEqual({ taps: [{ x: 0.3, y: 0.4 }], activity: null, textPrompt: '' }); // the old blob's words are not loaded (MB-493)
     expect(persisted.activity).toBeNull();
-    expect(wire).toEqual([{ taps: [{ x: 0.3, y: 0.4 }], textPrompt: 'late', activity: null }]);
+    expect(wire).toEqual([{ taps: [{ x: 0.3, y: 0.4 }], activity: null }]);
   });
 
   it('control: a chip still offered survives the same upgrade and reaches the wire (the chain is live)', () => {
     const { store, persisted, wire } = upgradeInPlace('running');
     expect(store.getState().emotion.activity).toBe('running');
     expect(persisted.activity).toBe('running');
-    expect(wire).toEqual([{ taps: [{ x: 0.3, y: 0.4 }], textPrompt: 'late', activity: 'running' }]);
+    expect(wire).toEqual([{ taps: [{ x: 0.3, y: 0.4 }], activity: 'running' }]);
   });
 });

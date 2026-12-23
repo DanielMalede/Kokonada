@@ -1,6 +1,6 @@
 # ADR-0015 — Withdrawing Art. 9 consent erases the learned personalization
 
-**Status:** Accepted · 2026-08-29
+**Status:** Accepted · 2026-08-29 · Superseded for the learning part by [ADR-0019](0019-learning-ledger.md) (2026-12-17); the per-provider-disconnect rule stands
 **Supersedes:** the exclusion rationale in `backend/app/services/privacy/wearableErasure.js` **at withdrawal scope only** (it stands, unchanged, at per-provider-disconnect scope)
 **Amends:** `docs/plans/HALT_CONSENT_VERSION_RETENTION_AND_DECLARATIONS.md` §C1
 

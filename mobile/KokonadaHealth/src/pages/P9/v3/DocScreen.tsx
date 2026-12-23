@@ -1,0 +1,96 @@
+// P9 the in-app document reader (V.doc): the privacy policy, the terms, the licences, the accessibility statement and
+// the record of the health-data consent. Legal copy: the prototype's text verbatim, with its bracketed placeholders
+// for what the owner supplies (owner (c)). A legal surface: neutral pebble.
+import React from 'react';
+import { View } from 'react-native';
+import { useShallow } from 'zustand/react/shallow';
+import { useApp, useActions, useT } from '../../../app/AppContext';
+import { GlassButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
+import type { StrKey } from '../../../i18n/v3/t';
+import type { DocId } from '../../../state/v3/accountSlice';
+import { space } from '../../../app/theme/pebble';
+import { FONT_NOTICES } from './fontNotices.generated';
+
+const SECTIONS: Record<Exclude<DocId, 'what'>, { title: StrKey; parts: Array<[StrKey, StrKey]> }> = {
+  privacy: {
+    title: 'doc.privacy',
+    parts: [['doc.s.who', 'doc.s.who.body'], ['doc.s.collect', 'doc.s.collect.body'], ['doc.s.why', 'doc.s.why.body'], ['doc.s.support', 'doc.s.support.body'],
+      ['doc.s.where', 'doc.s.where.body'], ['doc.s.basis', 'doc.s.basis.body'], ['doc.s.how', 'doc.s.how.body'], ['doc.s.share', 'doc.s.share.body'],
+      ['doc.s.required', 'doc.s.required.body'], ['doc.s.long', 'doc.s.long.body'], ['doc.s.rights', 'doc.s.rights.body'], ['doc.s.complaints', 'doc.s.complaints.body']],
+  },
+  terms: {
+    title: 'doc.terms',
+    parts: [['doc.s.service', 'doc.s.service.body'], ['doc.s.age', 'doc.s.age.body'], ['doc.s.music', 'doc.s.music.body'], ['doc.s.reporting', 'doc.s.reporting.body'], ['doc.s.changes', 'doc.s.changes.body']],
+  },
+  licenses: { title: 'doc.licenses', parts: [['doc.s.fonts', 'doc.s.fonts.body'], ['doc.s.libs', 'doc.s.libs.body']] },
+  a11y: { title: 'doc.a11y', parts: [['doc.s.a11y', 'doc.s.a11y.body'], ['doc.s.a11yGaps', 'doc.s.a11yGaps.body'], ['doc.s.a11yWho', 'doc.s.a11yWho.body']] },
+};
+
+const CONSENT: Array<[StrKey, StrKey]> = [
+  ['consent.s.who', 'consent.s.who.body'], ['consent.s.from', 'consent.s.from.body'], ['consent.s.what', 'consent.s.what.body'],
+  ['consent.s.when', 'consent.s.when.body'], ['consent.s.why', 'consent.s.why.body'], ['consent.s.sees', 'consent.s.sees.body'],
+  ['consent.s.keep', 'consent.s.keep.body'], ['consent.s.how', 'consent.s.how.body'],
+];
+
+// CMP-117: each bundled font family's copyright line and its full OFL text, generated from assets/fonts. The licence is
+// English, so it is laid out left to right even in the Hebrew UI.
+const LTR = { writingDirection: 'ltr', textAlign: 'left' } as const;
+
+function FontNotices() {
+  return (
+    <>
+      {FONT_NOTICES.map((n) => (
+        <View key={n.family} style={{ gap: space.s4 }} testID={`font-notice-${n.family}`}>
+          <Txt v="label" style={LTR}>{`${n.family} ${n.version}`}</Txt>
+          <Txt v="caption" tone={2} style={LTR}>{n.copyright}</Txt>
+          <Txt v="caption" tone={2} style={LTR} testID={`font-licence-${n.family}`}>{n.licence}</Txt>
+        </View>
+      ))}
+    </>
+  );
+}
+
+export function DocScreen() {
+  const tr = useT();
+  const a = useActions();
+  const { doc, grantId, withdrawPending } = useApp(useShallow((s) => ({ doc: s.doc, grantId: s.grantId, withdrawPending: s.withdrawPending })));
+  const back = (
+    <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('doc.back')} onPress={() => a.go(doc.back)} /></View>
+  );
+
+  if (doc.id === 'what') {
+    const given = !!grantId;
+    return (
+      <ScreenFrame testID="doc">
+        {back}
+        <Txt v="voiceM">{tr('doc.what')}</Txt>
+        <Txt v="label" tone={2} testID="doc-what-state">{tr(given ? 'doc.versionDate' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.none')}</Txt>
+        <Txt v="body" tone={2}>{tr(given ? 'doc.what.active' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.preview')}</Txt>
+        {CONSENT.map(([h, b]) => (
+          <View key={h} style={{ gap: space.s4 }}>
+            <Txt v="title">{tr(h)}</Txt>
+            <Txt v="body" tone={2}>{tr(b)}</Txt>
+          </View>
+        ))}
+        <Txt v="caption" tone={2}>{tr('doc.current')}</Txt>
+        {given ? null : <GlassButton label={tr('doc.connect')} onPress={() => a.go('consent')} />}
+      </ScreenFrame>
+    );
+  }
+
+  const sec = SECTIONS[doc.id];
+  return (
+    <ScreenFrame testID="doc">
+      {back}
+      <Txt v="voiceM">{tr(sec.title)}</Txt>
+      {sec.parts.map(([h, b]) => (
+        <View key={h} style={{ gap: space.s4 }}>
+          <Txt v="title">{tr(h)}</Txt>
+          <Txt v="body" tone={2}>{tr(b)}</Txt>
+          {h === 'doc.s.fonts' ? <FontNotices /> : null}
+        </View>
+      ))}
+      <Txt v="caption" tone={2}>{tr('doc.lastUpdated')}: {tr('doc.date')}</Txt>
+    </ScreenFrame>
+  );
+}

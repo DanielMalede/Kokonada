@@ -1,0 +1,37 @@
+package com.kokonadahealth.background
+
+import com.kokonadahealth.outbox.HttpSpec
+import java.net.URLEncoder
+import org.json.JSONObject
+
+data class AnswerOutcome(val result: String, val appliesFrom: String?)
+
+/**
+ * H-20 and H-21 from the notification (the socket may be dead, architect F5). The offer token (`typ:'offer'`,
+ * `sid` = the set) is the Bearer; it is accepted by these two routes only.
+ */
+object OfferHttp {
+  private fun seg(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+  private fun base(apiBase: String, setId: String, offerId: String) =
+    apiBase.trimEnd('/') + "/api/sets/" + seg(setId) + "/offers/" + seg(offerId)
+  private fun headers(token: String) = mapOf("Authorization" to "Bearer $token", "Content-Type" to "application/json")
+
+  fun shown(apiBase: String, setId: String, offerId: String, surface: Surface, token: String) = HttpSpec(
+    "POST", base(apiBase, setId, offerId) + "/shown", headers(token), JSONObject().put("surface", surface.wire).toString(),
+  )
+
+  fun answer(apiBase: String, setId: String, offerId: String, accept: Boolean, surface: Surface, token: String, idemKey: String) = HttpSpec(
+    "POST", base(apiBase, setId, offerId) + "/answer", headers(token) + ("Idempotency-Key" to idemKey),
+    JSONObject().put("accept", accept).put("surface", surface.wire).put("idemKey", idemKey).toString(),
+  )
+
+  /** 200 ok (with appliesFrom when the server says), 410 expired, 409 consent, anything else (or no answer) error. */
+  fun answerOutcome(status: Int, body: String?): AnswerOutcome = when (status) {
+    in 200..299 -> AnswerOutcome("ok", body?.let { runCatching { JSONObject(it) }.getOrNull() }?.let {
+      if (it.isNull("appliesFrom")) null else it.optString("appliesFrom").takeIf { a -> a == "next" || a == "after_next" }
+    })
+    410 -> AnswerOutcome("expired", null)
+    409 -> AnswerOutcome("consent", null)
+    else -> AnswerOutcome("error", null)
+  }
+}

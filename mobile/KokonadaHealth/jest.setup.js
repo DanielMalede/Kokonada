@@ -19,6 +19,7 @@ jest.mock('react-native-health-connect', () => ({
   requestPermission: jest.fn().mockResolvedValue([]),
   getSdkStatus: jest.fn().mockResolvedValue(3),
   getGrantedPermissions: jest.fn().mockResolvedValue([]),
+  revokeAllPermissions: jest.fn().mockResolvedValue(undefined), // 3.5.3 exports it (SEC-378-13)
 }));
 
 jest.mock('react-native-keychain', () => ({
@@ -46,10 +47,14 @@ jest.mock('react-native-reanimated', () => ({
   useAnimatedStyle: (fn) => fn(),
   useDerivedValue: (fn) => ({ value: fn() }),
   withTiming: (v) => v,
+  Easing: { bezier: () => (t) => t },
   withSpring: (v) => v,
   // Animated.View (the default export's View) renders as a plain View headless; its animated style is
   // computed once by useAnimatedStyle above, from the shared values it reads.
   View: require('react-native').View,
+  // Animated.ScrollView is a plain ScrollView; a scroll handler is called with the native event, as the worklet is.
+  ScrollView: require('react-native').ScrollView,
+  useAnimatedScrollHandler: (handler) => (e) => handler(e.nativeEvent),
   // A frame callback that never fires: a headless render draws no frames. It returns one stable
   // handle per call site, as Reanimated does, so setActive() works. The field-clock laws it drives are
   // tested on a stateful fake that runs frames (src/design/v2/clock/__tests__/fieldClock.test.tsx).
@@ -64,12 +69,23 @@ jest.mock('react-native-reanimated', () => ({
 }));
 
 const StubView = ({ children }) => children ?? null;
+// The Pebble & Glass surface (src/design/pg) behind the v3 root draws with the rest of these: headless, no shader compiles
+// (RuntimeEffect.Make answers null, so the surface takes its blob fallback) and nothing is drawn.
 jest.mock('@shopify/react-native-skia', () => ({
   Canvas: StubView, Group: StubView, Circle: StubView, Blur: StubView, Path: StubView,
   RadialGradient: StubView, LinearGradient: StubView, Fill: StubView, Rect: StubView, RoundedRect: StubView,
+  BackdropFilter: StubView, ColorMatrix: StubView, Image: StubView, Oval: StubView, TwoPointConicalGradient: StubView,
   vec: (x, y) => ({ x, y }),
+  rect: (x, y, width, height) => ({ x, y, width, height }),
+  rrect: (r, rx, ry) => ({ rect: r, rx, ry }),
   useClock: () => ({ value: 0 }),
-  Skia: { Path: { Make: () => ({ moveTo() {}, lineTo() {}, addCircle() {}, close() {} }) } },
+  FilterMode: { Nearest: 0, Linear: 1 },
+  MipmapMode: { None: 0, Nearest: 1, Linear: 2 },
+  Skia: {
+    PathBuilder: { Make: () => ({ addRRect() {}, build: () => ({}) }) },
+    Path: { Make: () => ({ moveTo() {}, lineTo() {}, addCircle() {}, close() {} }) },
+    RuntimeEffect: { Make: () => null },
+  },
 }));
 
 jest.mock('react-native-gesture-handler', () => {
@@ -115,15 +131,6 @@ jest.mock('@kokonada/spotify-remote', () => ({
     onPlayerStateChanged: jest.fn(() => () => {}),
   },
 }));
-
-// Haptics are fired through src/design/haptics.ts, which requires this package LAZILY inside a
-// catch-everything. That shape means a module which cannot load turns every haptic in the app
-// into a silent no-op and no test notices. Headless, the real package resolves through its
-// `react-native` export condition to untranspiled TS, and then reaches TurboModuleRegistry —
-// neither works here, so before this stub existed `fireHaptic` threw and was swallowed in EVERY
-// test, at all 10 call sites. Stubbing the module (rather than mocking src/design/haptics) keeps
-// fireHaptic's real code path under test and makes the call observable.
-jest.mock('react-native-haptic-feedback', () => ({ trigger: jest.fn() }));
 
 jest.mock('react-native-bootsplash', () => ({
   hide: jest.fn().mockResolvedValue(undefined),

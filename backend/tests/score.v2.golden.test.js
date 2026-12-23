@@ -468,7 +468,7 @@ describe('W4-007 · S10 selection wall-time on a 500-track pool', () => {
   const BIG_PROFILE = { library: BIG.library, lastAnalyzed: new Date('2026-06-01') };
   const BIG_TARGETS = SCENARIOS[3].targets; // evening-unwind: a wide band, so the pool stays big
 
-  const measureVersion = async (version) => {
+  const measureVersion = async (version, measureOptions = {}) => {
     if (version === 'v1') process.env[DISABLE] = '1'; else delete process.env[DISABLE];
     _resetWeights();
     featureRepo.getMany.mockResolvedValue(BIG.docs);
@@ -481,6 +481,7 @@ describe('W4-007 · S10 selection wall-time on a 500-track pool', () => {
     }, {
       label: `selection-500-${version}`,
       reset: () => { ServeEvent.__rows.length = 0; },
+      ...measureOptions,
     });
     return { m, out };
   };
@@ -494,8 +495,8 @@ describe('W4-007 · S10 selection wall-time on a 500-track pool', () => {
   it('v2 costs no more than 1.6x v1 — the five-dim similarity is not a latency cliff', async () => {
     // WHY A RATIO, AND WHY 1.6 — both measured, not guessed.
     //
-    // A ratio, because the two conditions run back to back in the SAME process on the SAME
-    // corpus, so ambient load moves both and cancels; an absolute number would drift with the
+    // A ratio, because the two conditions run in the SAME process on the SAME corpus (interleaved,
+    // below), so ambient load moves both and cancels; an absolute number would drift with the
     // hardware. Both sides use min-of-N for the reason `jest/perfBudget` documents: wall-clock
     // noise is one-sided, so the minimum is the estimator that survives a loaded box.
     //
@@ -510,8 +511,25 @@ describe('W4-007 · S10 selection wall-time on a 500-track pool', () => {
     // enough to catch the regression class it exists for: recomputing `Math.log2` inside the
     // pair loop — the first cut of this code — measured 1.86..2.18 and also broke the absolute
     // collapse ceiling at 620 ms. That is what this budget bought, and why it is not a formality.
-    const v1 = await measureVersion('v1');
-    const v2 = await measureVersion('v2');
+    //
+    // INTERLEAVED, NOT BACK TO BACK (RA-22). Two blocks run one after the other see two different
+    // machines the moment load changes between them (another jest worker starting, a GC storm, a
+    // thermal step): one side's whole block lands in the slow window and the ratio moves by the
+    // load, not by the code. So the two versions alternate (v1, v2, v1, v2 ...) and each side
+    // takes the min over ITS OWN rounds: a quiet moment that either side sees, the other side
+    // sees one iteration apart. The 1.6 bound is unchanged.
+    const ROUNDS = 6;
+    let v1 = await measureVersion('v1', { samples: 1, warmup: 1 }); // warm both before timing either
+    let v2 = await measureVersion('v2', { samples: 1, warmup: 1 });
+    const walls = { v1: [], v2: [] };
+    for (let i = 0; i < ROUNDS; i += 1) {
+      v1 = await measureVersion('v1', { samples: 1, warmup: 0 });
+      walls.v1.push(v1.m.wall.min);
+      v2 = await measureVersion('v2', { samples: 1, warmup: 0 });
+      walls.v2.push(v2.m.wall.min);
+    }
+    v1.m = { wall: { min: Math.min(...walls.v1) } };
+    v2.m = { wall: { min: Math.min(...walls.v2) } };
     const ratio = v2.m.wall.min / Math.max(1, v1.m.wall.min);
     const stages = (o) => ['score', 'mmr'].map(s => `${s}=${o.telemetry.stageMs[s]}`).join(' ');
     console.log(

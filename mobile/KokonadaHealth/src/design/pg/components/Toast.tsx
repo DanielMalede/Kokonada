@@ -1,0 +1,34 @@
+// A short word over the screen (.toast :84): glass, 14 on 1.4, as wide as its words and never wider than the screen less 40. It
+// pops in .3 s and leaves in .24, takes no touch, and is read politely. The caller says where it stands and how long.
+import React, { useEffect } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
+import { GlassPanel } from '../glass/GlassPanel';
+import { popStyle, run, useMountProgress } from '../motion/anim';
+import { usePG } from '../theme/PGProvider';
+import { PEBBLE } from '../tokens/pebble.generated';
+import { navLift } from './metrics';
+import { PGText } from './PGText';
+
+export function Toast({ text, place, testID = 'toast', leaving = false, onGone }: { text: string; /** Its time is up: it goes, and then calls `onGone`. */ leaving?: boolean; onGone?: () => void; place: { top: number } | { bottom: number }; testID?: string }) {
+  const { motion, insets } = usePG();
+  const p = useMountProgress(motion.toastPopMs);
+  useEffect(() => {
+    if (leaving) run(p, 0, motion.leaveMs, undefined, 0, (finished) => { if (finished) onGone?.(); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- it leaves once
+  }, [leaving]);
+  const at = 'bottom' in place ? { bottom: place.bottom + navLift(insets.bottom) } : place;
+  return (
+    <Animated.View pointerEvents="none" style={[styles.place, at, popStyle(p, motion.popFrom)]}>
+      <GlassPanel usage="dialogs" dimmed={false} radius={PEBBLE.radius.toast} testID={`${testID}-panel`} style={styles.panel}>
+        <View testID={testID} accessibilityLiveRegion={leaving ? 'none' : 'polite'} importantForAccessibility={leaving ? 'no-hide-descendants' : 'auto'}><PGText step="label" style={styles.text}>{text}</PGText></View>
+      </GlassPanel>
+    </Animated.View>
+  );
+}
+
+const SIDE_DP = 20;
+const styles = StyleSheet.create({
+  place: { position: 'absolute', left: SIDE_DP, right: SIDE_DP, alignItems: 'center' },
+  panel: { paddingVertical: 11, paddingHorizontal: 20 },
+  text: { lineHeight: 14 * 1.4, textAlign: 'center' },
+});

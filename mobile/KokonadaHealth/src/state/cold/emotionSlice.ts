@@ -50,7 +50,8 @@ const emotionSlice = createSlice({
       state.textPrompt = sanitizePrompt(action.payload);
     },
     hydrate(state, action: PayloadAction<Partial<EmotionState>>) {
-      return { ...state, ...action.payload };
+      // MB-493: a load never brings typed words back, whatever the payload names.
+      return { ...state, ...action.payload, textPrompt: '' };
     },
     resetEmotion() {
       return { taps: [], activity: null, textPrompt: '' };
@@ -67,7 +68,9 @@ export default emotionSlice.reducer;
 // biometric field, a privilege flag, or a prototype-pollution payload, and cannot
 // grow the tap buffer past the contract cap.
 
-const PERSIST_KEYS = ['taps', 'activity', 'textPrompt'] as const;
+// MB-493 (owner ruling 2026-12-22, round 4): typed words are never persisted. An older build wrote `textPrompt`; it is
+// dropped on load (it is not an allowlisted key) and ColdPersistence.rehydrate rewrites the stored blob without it.
+const PERSIST_KEYS = ['taps', 'activity'] as const;
 
 function sanitizeTaps(value: unknown): Tap[] {
   if (!Array.isArray(value)) return [];
@@ -83,7 +86,6 @@ export function serializeForPersist(state: EmotionState): string {
   return JSON.stringify({
     taps: state.taps,
     activity: state.activity,
-    textPrompt: state.textPrompt,
   });
 }
 
@@ -104,7 +106,6 @@ export function deserializeForPersist(raw: string): Partial<EmotionState> {
     if (!Object.prototype.hasOwnProperty.call(src, key)) continue;
     if (key === 'taps') out.taps = sanitizeTaps(src.taps);
     else if (key === 'activity') out.activity = sanitizeActivity(src.activity);
-    else if (key === 'textPrompt') out.textPrompt = sanitizePrompt(src.textPrompt);
   }
   return out;
 }

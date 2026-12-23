@@ -32,7 +32,8 @@ const ALLOWED = {
     getVibePlaylistTracks: 3, fetchVibeDiscovery: 2, toDiscoveryQuery: 2,
   },
   'services/discovery/discoveryQuery.js': { toDiscoveryQuery: 3, bioDiscoveryQuery: 2 },
-  'services/geminiEngine.js':             { toDiscoveryQuery: 2, bioDiscoveryQuery: 2 },
+  // DEC-208 (2026-12-17): adjustBiometricPlaylist, the engine's bioDiscoveryQuery caller, is deleted.
+  'services/geminiEngine.js':             { toDiscoveryQuery: 2 },
   // BE-231 RA-1: the one send sits in fetchSpotifyDiscovery; the session-open refresh builds the
   // heart branch's old query (the first two top genres) itself, so the heart branch needs none.
   'sockets/biometricHandler.js':          { fetchVibeDiscovery: 1, bioDiscoveryQuery: 2 },
@@ -177,9 +178,10 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(fn).not.toMatch(/\.\.\.params/);
   });
 
-  it('the generation core calls the discovery port only as fetchTracks(params, query)', () => {
+  // DEC-208: the heart-rate build is deleted, so the core has exactly one call to the port.
+  it('the generation core calls the discovery port only as fetchTracks(params, query), once', () => {
     const found = engineFetchCalls(read('services/geminiEngine.js'));
-    expect(found).toEqual(['fetchTracks(params, query)', 'fetchTracks(params, query)']);
+    expect(found).toEqual(['fetchTracks(params, query)']);
   });
 
   it('the handler\'s Spotify block wires the emotion port on the emotion branch and the cache-only port on the heart-rate branch', () => {
@@ -214,7 +216,9 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(calls(port, 'readDiscoveryCandidates')).toEqual(['readDiscoveryCandidates(userId)']);
   });
 
-  it('RA-1: only the user-driven paths send or refresh — the emotion port and the session-open refresh, called from live_mode', () => {
+  // DEC-208 / R-02 (2026-12-17): the session-open refresh lost its only caller with Live mode. Its body is
+  // still pinned below (so it cannot start sending more if revived), and the live_mode door calls nothing.
+  it('RA-1: only the emotion port can send — the live_mode door refreshes nothing and the session-open refresh has no caller', () => {
     const handler = read('sockets/biometricHandler.js');
     expect(callersOf(handler, 'fetchSpotifyDiscovery')).toEqual(['emotion', 'open']);
     expect(totalCalls(handler, 'fetchSpotifyDiscovery')).toBe(3); // its declaration and those two calls
@@ -230,19 +234,24 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(open.indexOf('claimDiscoveryRefresh(')).toBeLessThan(open.indexOf('User.findById('));
     const code = stripComments(handler);
     const liveMode = code.slice(code.indexOf("socket.on('live_mode',"), code.indexOf("socket.on('emotion_update',"));
-    expect(calls(liveMode, 'refreshDiscoveryOnSessionOpen')).toHaveLength(1);
-    expect(totalCalls(handler, 'refreshDiscoveryOnSessionOpen')).toBe(2); // its declaration and that call
+    expect(liveMode).toMatch(/socket\.on\('live_mode', \(\) => \{\}\);/);
+    expect(totalCalls(handler, 'refreshDiscoveryOnSessionOpen')).toBe(0);
+    expect(totalCalls(handler, '_refreshDiscoveryCache')).toBe(1); // its declaration only: no caller
   });
 
   it('not vacuous: each check fails on a mutated copy of the real file', () => {
+    const handler0 = read('sockets/biometricHandler.js');
     const spotify = read('services/spotify.js');
     expect(spotifyTargets(inject(spotify, '          seed_genres:', '          target_tempo: 1,\n'))).toEqual(['target_tempo']);
 
     const engine = read('services/geminiEngine.js');
     expect(engineFetchCalls(replaceOnce(engine, 'tracks: await fetchTracks(params, query)', 'tracks: await fetchTracks(params)')))
-      .not.toEqual(['fetchTracks(params, query)', 'fetchTracks(params, query)']);
+      .not.toEqual(['fetchTracks(params, query)']);
     expect(engineFetchCalls(inject(engine, 'module.exports = {', 'function leak(p) { return fetchTracks(p, p); }\n')))
-      .toHaveLength(3);
+      .toHaveLength(2);
+    // a revived live_mode refresh is caught
+    const revived = replaceOnce(handler0, "socket.on('live_mode', () => {});", "socket.on('live_mode', () => { _refreshDiscoveryCache(socket.data.user._id); });");
+    expect(totalCalls(revived, '_refreshDiscoveryCache')).toBe(2);
 
     const handler = read('sockets/biometricHandler.js');
     const sendsParams = replaceOnce(handler, 'spotify.fetchVibeDiscovery(accessToken, query,', 'spotify.fetchVibeDiscovery(accessToken, params,');

@@ -1,0 +1,143 @@
+// A glass panel: a tile, the secondary CTA, the tab bar, a sheet, a dialog. Its View paints the whole look (glassStyle.ts); what
+// is behind it is blurred by whoever owns that: the ink canvas for a panel over the ink (it registers its rectangle with the
+// surface), a frosted picture of the screen for a panel over other views (FrostLayer). Either one arriving late, or never,
+// changes only how sharp the backdrop is: the fill, the sheen, the border and the shadow are there from the first frame.
+import React, { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
+import { glassLook, overlayLook } from '../components/glassStyle';
+import { usePG } from '../theme/PGProvider';
+import { FrostLayer } from './FrostLayer';
+import { glassSpec, isOverlayUsage, type GlassRect, type GlassScrollLink, type GlassUsage } from './glassModel';
+
+export type HostNode = React.ComponentRef<typeof View>;
+type Box = { x: number; y: number; width: number; height: number };
+
+/** Where a tile reports its rectangle; `set` says whether the surface took it. */
+export type GlassSink = {
+  set(id: string, rect: GlassRect): boolean;
+  remove(id: string): void;
+  origin(): { x: number; y: number };
+  /** The view holding everything an overlay lies over (the ink canvas and the screen), and none of the overlays. Without it an overlay keeps its solid fill. */
+  backdrop?(): HostNode | null;
+};
+export const GlassSinkContext = createContext<GlassSink | null>(null);
+
+/** A scroll signal: a list in the surface tells the tiles in it that they moved. */
+export type GlassScrollBus = { subscribe(listener: () => void): () => void };
+export const GlassScrollContext = createContext<GlassScrollBus | null>(null);
+/** What a list calls when it scrolls (the surface provides it): every tile in the surface measures again. */
+export const GlassScrollNotifyContext = createContext<(() => void) | null>(null);
+
+/** The list a tile is in, when that list is a GlassScrollView. */
+export type GlassScrollHost = GlassScrollBus & { link: GlassScrollLink; content(): HostNode | null; box(): Box | null };
+export const GlassScrollHostContext = createContext<GlassScrollHost | null>(null);
+
+/**
+ * The props a plain ScrollView spreads so the glass in it follows the scroll by measuring again on every event. A list of
+ * tiles should be a GlassScrollView instead, which measures nothing while it moves.
+ */
+export function useGlassScroll(): { onScroll: () => void; scrollEventThrottle: number } {
+  const notify = useContext(GlassScrollNotifyContext);
+  return { onScroll: notify ?? (() => undefined), scrollEventThrottle: SCROLL_THROTTLE_MS };
+}
+const SCROLL_THROTTLE_MS = 16;
+const noop = () => undefined;
+
+/** Where a node rests on the surface. Measured against the surface's own view when it has one: that leaves out a transform, so a page or a sheet that is still moving in gives the place it will rest at. */
+export function placeOnSurface(node: HostNode, sink: GlassSink, size: { width: number; height: number }, place: (box: Box) => void): void {
+  const root = sink.backdrop?.();
+  if (root) {
+    node.measureLayout(root, (x, y, width, height) => place({ x, y, width, height }), noop);
+    return;
+  }
+  node.measureInWindow((x, y) => {
+    const o = sink.origin();
+    place({ x: x - o.x, y: y - o.y, width: size.width, height: size.height });
+  });
+}
+
+export type GlassPanelProps = {
+  usage: GlassUsage;
+  radius: number;
+  /**
+   * What is behind the panel. "ink": only the field and the pebble, so the canvas blurs it live (the default for tiles and the
+   * secondary CTA). "content": other views, so a sheet, a dialog or a toast gets a frosted picture of them (their default).
+   * The tab bar may say "ink" once the list above it fades out before it (GlassScrollView fadeBottom); by default it is solid.
+   */
+  over?: 'ink' | 'content';
+  /** False for an overlay with no scrim behind it (a toast). Default true. */
+  dimmed?: boolean;
+  style?: StyleProp<ViewStyle>;
+  testID?: string;
+  children?: React.ReactNode;
+};
+
+export function GlassPanel({ usage, radius, over, dimmed = true, style, testID, children }: GlassPanelProps) {
+  const env = usePG();
+  // An overlay that says it is over the ink is a tile to the canvas.
+  const drawnAs: GlassUsage = over === 'ink' && isOverlayUsage(usage) ? 'tiles' : usage;
+  const spec = glassSpec(env, drawnAs);
+  const sink = useContext(GlassSinkContext);
+  const bus = useContext(GlassScrollContext);
+  const list = useContext(GlassScrollHostContext);
+  const id = useId();
+  const ref = useRef<HostNode>(null);
+  const size = useRef<{ width: number; height: number } | null>(null);
+  const onInk = spec.kind === 'blur';
+  const frosted = env.blur && spec.kind === 'solid' && (usage !== 'tabBar' || over === 'content');
+  const source = frosted ? sink?.backdrop?.() ?? null : null;
+  const [rest, setRest] = useState<Box | null>(null);
+
+  const measure = useCallback(() => {
+    const node = ref.current;
+    const last = size.current;
+    if (!sink || !last || !node) return;
+    if (frosted) {
+      if (sink.backdrop?.()) placeOnSurface(node, sink, last, setRest);
+      return;
+    }
+    if (!onInk) return;
+    if (!list) {
+      placeOnSurface(node, sink, last, (box) => { sink.set(id, { ...box, radius, usage: drawnAs }); });
+      return;
+    }
+    const content = list.content();
+    const box = list.box();
+    if (!content || !box) return; // the list tells its tiles when it knows its own place
+    node.measureLayout(content, (x, y, width, height) => {
+      sink.set(id, { x: box.x + x, y: box.y + y, width, height, radius, usage: drawnAs, link: list.link, clipTop: box.y, clipBottom: box.y + box.height });
+    }, noop);
+  }, [sink, list, onInk, frosted, id, radius, drawnAs]);
+
+  useEffect(() => () => sink?.remove(id), [sink, id]);
+  useEffect(() => { if (!onInk) sink?.remove(id); else measure(); }, [onInk, sink, id, measure]);
+  // A tile in a GlassScrollView moves with it and measures again only when the list itself does; in any other list, on every signal.
+  const signal = list ?? bus;
+  useEffect(() => (onInk && signal ? signal.subscribe(measure) : undefined), [onInk, signal, measure]);
+
+  const onLayout = (e: LayoutChangeEvent) => {
+    const { width, height } = e.nativeEvent.layout;
+    size.current = { width, height };
+    measure();
+  };
+
+  const overlay = spec.kind === 'solid';
+  return (
+    <View ref={ref} testID={testID} onLayout={onLayout} style={[overlay ? overlayLook(env, radius) : glassLook(env, radius), styles.clip, style]}>
+      {source ? <FrostLayer source={source} panel={rest} dimmed={dimmed} corners={cornersOf(radius, style)} /> : null}
+      {/* Glass inside an overlay lies over the overlay, not over the ink: it must not ask the canvas for a blur behind it. */}
+      {overlay ? <GlassSinkContext.Provider value={null}>{children}</GlassSinkContext.Provider> : children}
+    </View>
+  );
+}
+
+const CORNERS = ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomLeftRadius', 'borderBottomRightRadius'] as const;
+/** The panel's corners with its style's own over them (a sheet squares its bottom ones). */
+function cornersOf(radius: number, style: StyleProp<ViewStyle>): ViewStyle {
+  const own = StyleSheet.flatten(style) ?? {};
+  const out: ViewStyle = { borderRadius: own.borderRadius ?? radius };
+  for (const k of CORNERS) if (own[k] !== undefined) out[k] = own[k] as number;
+  return out;
+}
+
+const styles = StyleSheet.create({ clip: { overflow: 'hidden' } });

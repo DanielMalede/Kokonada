@@ -46,9 +46,9 @@ jest.mock('../app/services/youtube', () => ({
   searchRecommendations: jest.fn(),
 }));
 
+// DEC-208: adjustBiometricPlaylist is deleted from the engine; every run builds through buildEmotionPlaylist.
 jest.mock('../app/services/geminiEngine', () => ({
   buildEmotionPlaylist:    jest.fn(),
-  adjustBiometricPlaylist: jest.fn(),
   critiqueTrackVibe:       jest.fn(),
 }));
 
@@ -220,8 +220,6 @@ function readStoredLibraryAsIs() {
 const {
   registerBiometricHandler,
   generateAndEmitPlaylist,
-  recalibrateForBand,
-  resolveBiometricContext,
   _debounceMap,
   _resetDebounceState,
   _settleDiscoveryRefreshes,
@@ -350,7 +348,6 @@ beforeEach(() => {
   spotify.getRecommendations.mockResolvedValue(DISCOVERY_TRACKS);
   spotify.fetchVibeDiscovery.mockResolvedValue(DISCOVERY_TRACKS);
   spotify.getArtistsGenres.mockResolvedValue({});
-  geminiEngine.adjustBiometricPlaylist.mockResolvedValue({ params: AI_PARAMS, tracks: DISCOVERY_TRACKS });
   geminiEngine.buildEmotionPlaylist.mockResolvedValue({ params: AI_PARAMS, tracks: DISCOVERY_TRACKS });
   geminiEngine.critiqueTrackVibe.mockImplementation(async ({ tracks }) => tracks);
   baselines.peekBaselines.mockResolvedValue(null);
@@ -501,17 +498,18 @@ describe('toClientTrack — Spotify-URI reconstruction guard (recordingKey-shape
 // ── generateAndEmitPlaylist — biometric trigger ───────────────────────────────
 
 describe('generateAndEmitPlaylist — biometric trigger', () => {
-  it('calls adjustBiometricPlaylist with musicProfile and heartRate', async () => {
+  // DEC-208 (2026-12-17): the heart-rate branch is deleted. A biometric run builds through buildEmotionPlaylist, and
+  // its request carries exactly the choices-only keys: no heart rate, no biometric block.
+  it('builds through buildEmotionPlaylist with the choices-only keys, and no heart rate', async () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 95 }));
 
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({
-        musicProfile: expect.objectContaining({ userId: 'user-123' }),
-        biometric:    expect.objectContaining({ heartRate: 95 }),
-        fetchTracks:  expect.any(Function),
-      })
-    );
+    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
+    const arg = geminiEngine.buildEmotionPlaylist.mock.calls[0][0];
+    expect(Object.keys(arg).sort()).toEqual(
+      ['activity', 'contextKey', 'emotionTaps', 'excludeStyles', 'fetchTracks', 'musicProfile', 'styles']);
+    expect(arg.musicProfile).toEqual(expect.objectContaining({ userId: 'user-123' }));
+    expect(JSON.stringify({ ...arg, musicProfile: undefined })).not.toMatch(/95/);
   });
 
   it('emits playlist_ready with normalized merged tracks and trigger=biometric', async () => {
@@ -606,7 +604,6 @@ describe('generateAndEmitPlaylist — no Spotify-derived taste reaches generatio
     await generateAndEmitPlaylist(socket, trigger, makeState({ stableHR: 95, lastEmotionTaps: trigger === 'emotion' ? ['calm'] : [] }));
 
     const handedOut = [
-      ...geminiEngine.adjustBiometricPlaylist.mock.calls,
       ...geminiEngine.buildEmotionPlaylist.mock.calls,
     ].map(([arg]) => arg.musicProfile);
     const orchestrator = require('../app/services/generation/orchestrator');
@@ -651,7 +648,8 @@ describe('generateAndEmitPlaylist — Spotify resolver never caches resolved URI
 // ── generateAndEmitPlaylist — emotion trigger ─────────────────────────────────
 
 describe('generateAndEmitPlaylist — emotion trigger', () => {
-  it('calls buildEmotionPlaylist with stored taps and textPrompt', async () => {
+  // DEC-215 / R-24: the note never reaches the build, even one left on the state.
+  it('calls buildEmotionPlaylist with the stored taps and never the note', async () => {
     const socket = makeSocket();
     const taps = [{ x: 0.2, y: 0.7 }, { x: -0.3, y: 0.5 }];
     await generateAndEmitPlaylist(socket, 'emotion', makeState({
@@ -663,10 +661,12 @@ describe('generateAndEmitPlaylist — emotion trigger', () => {
       expect.objectContaining({
         musicProfile: expect.objectContaining({ userId: 'user-123' }),
         emotionTaps:  taps,
-        textPrompt:   'Focus music',
         fetchTracks:  expect.any(Function),
       })
     );
+    const arg = geminiEngine.buildEmotionPlaylist.mock.calls[0][0];
+    expect(arg).not.toHaveProperty('textPrompt');
+    expect(JSON.stringify(arg)).not.toContain('Focus music');
   });
 
   it('emits playlist_ready with trigger=emotion and normalized tracks', async () => {
@@ -681,12 +681,13 @@ describe('generateAndEmitPlaylist — emotion trigger', () => {
     expect(call[1].tracks.every(t => typeof t.uri === 'string')).toBe(true);
   });
 
-  it('falls back to adjustBiometricPlaylist when emotion taps are empty', async () => {
+  // DEC-208 (2026-12-17): empty taps no longer fall to a heart-rate branch; the one mood path builds with no taps.
+  it('empty taps still build through buildEmotionPlaylist, with no taps', async () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [] }));
 
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalled();
-    expect(geminiEngine.buildEmotionPlaylist).not.toHaveBeenCalled();
+    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
+    expect(geminiEngine.buildEmotionPlaylist.mock.calls[0][0].emotionTaps).toEqual([]);
   });
 
   it('passes the selected activity through to buildEmotionPlaylist', async () => {
@@ -710,10 +711,11 @@ describe('generateAndEmitPlaylist — emotion trigger', () => {
     }));
 
     expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalled();
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
   });
 
-  it('passes a 24h biometric snapshot to buildEmotionPlaylist when a MedicalProfile exists', async () => {
+  // DEC-208 (2026-12-17): the stored health profile and a held heart rate never shape a set: generation does not read the
+  // MedicalProfile, and the request is the same with one or without.
+  it('a stored MedicalProfile and a held heart rate never reach buildEmotionPlaylist, and the profile is not read', async () => {
     MedicalProfile.findOne.mockResolvedValue({
       restingHeartRate: 58, hrv: 22, bodyBattery: 70, dailyReadiness: 65,
       spO2: 98, respirationRate: 14, sleepStages: { deep: 50, light: 210, rem: 70 },
@@ -724,21 +726,15 @@ describe('generateAndEmitPlaylist — emotion trigger', () => {
       stableHR:        88,
     }));
 
-    const arg = geminiEngine.buildEmotionPlaylist.mock.calls.at(-1)[0];
-    expect(arg.biometricContext).toMatchObject({
-      restingHeartRate: 58, heartRate: 88, bodyBattery: 70,
-    });
-  });
+    const withProfile = geminiEngine.buildEmotionPlaylist.mock.calls.at(-1)[0];
+    expect(withProfile).not.toHaveProperty('biometricContext');
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
 
-  it('passes biometricContext=null when the user has no MedicalProfile', async () => {
     MedicalProfile.findOne.mockResolvedValue(null);
-    const socket = makeSocket();
-    await generateAndEmitPlaylist(socket, 'emotion', makeState({
-      lastEmotionTaps: [{ x: 0.5, y: 0.5 }],
-    }));
-
-    const arg = geminiEngine.buildEmotionPlaylist.mock.calls.at(-1)[0];
-    expect(arg.biometricContext).toBeNull();
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], stableHR: null }));
+    const without = geminiEngine.buildEmotionPlaylist.mock.calls.at(-1)[0];
+    const strip = ({ fetchTracks, ...rest }) => rest; // eslint-disable-line no-unused-vars
+    expect(strip(withProfile)).toEqual(strip(without));
   });
 });
 
@@ -816,17 +812,15 @@ describe('generateAndEmitPlaylist — discovery captions wiring', () => {
     expect(JSON.stringify(ctxArg)).not.toContain('cycling');
   });
 
-  // BE-221 — a run that health data shaped never captions: its targets, and therefore the features
-  // of the tracks it chose, carry the reading. Each case is the guard's own trigger, one at a time.
+  // BE-221 kept captions off any run health data shaped. DEC-208 (2026-12-17): a held heart rate and a
+  // watch activity no longer shape a run at all, so these runs caption like any mood run, and the caption
+  // service still sees only the chosen mood, taps and chip: never the heart rate, the watch activity or
+  // a bio key.
   it.each([
-    // Each case trips ONE term of the guard (RA-5 on #279): a chip is set, so the watch-activity term
-    // stays false; the targets say healthInputs:false.
     ['a heart rate held when the run began (mood branch)', 'emotion', { stableHR: 150, latestActivity: 'running', lastActivity: 'running' }],
-    // The heart branch always carries its bio:* key with its heart rate; the bio-key term is defence in
-    // depth behind hrAtStart and cannot be tripped alone. No watch activity, so that term stays false.
-    ['a heart rate on the heart branch', 'biometric', { stableHR: 150, latestActivity: null, lastEmotionTaps: [] }],
+    ['a heart rate on the old heart branch', 'biometric', { stableHR: 150, latestActivity: null, lastEmotionTaps: [] }],
     ['a watch-detected activity with no chip', 'emotion', { latestActivity: 'cycling' }],
-  ])('FLAG ON: %s → the caption service is never called', async (_name, trigger, overrides) => {
+  ])('FLAG ON: %s shapes nothing, so the run captions and the service sees no reading', async (_name, trigger, overrides) => {
     process.env.DISCOVERY_CAPTION_LLM = 'true';
     mockPlaylistWithDiscovery();
 
@@ -834,7 +828,11 @@ describe('generateAndEmitPlaylist — discovery captions wiring', () => {
     await generateAndEmitPlaylist(socket, trigger, makeState({ ...MOOD_ONLY, ...overrides }));
 
     expect(socket.emit).toHaveBeenCalledWith('playlist_ready', expect.anything());
-    expect(captionService.captionDiscovery).not.toHaveBeenCalled();
+    expect(captionService.captionDiscovery).toHaveBeenCalledTimes(1);
+    const [, ctxArg] = captionService.captionDiscovery.mock.calls[0];
+    expect(Object.keys(ctxArg).sort()).toEqual(['activity', 'emotionTaps', 'moodKey']);
+    expect(JSON.stringify(ctxArg)).not.toMatch(/150|cycling|bio:/);
+    expect(ctxArg.activity ?? null).toBe(overrides.lastActivity ?? null); // the chip, never the watch
   });
 
   // BE-227 (RA-1 on #279): the guard fails closed on the targets the selection used.
@@ -855,7 +853,8 @@ describe('generateAndEmitPlaylist — discovery captions wiring', () => {
     expect(captionService.captionDiscovery).not.toHaveBeenCalled();
   });
 
-  it('FLAG ON: a stored health profile shaping the mood run → the caption service is never called', async () => {
+  // DEC-208 (2026-12-17): a stored health profile is never read by a generation, so it cannot shape the run or stop its captions.
+  it('FLAG ON: a stored health profile is never read, so the mood run captions as usual', async () => {
     process.env.DISCOVERY_CAPTION_LLM = 'true';
     MedicalProfile.findOne.mockResolvedValue({ restingHeartRate: 62, hrv: 45, bodyBattery: 40 });
     mockPlaylistWithDiscovery();
@@ -863,9 +862,10 @@ describe('generateAndEmitPlaylist — discovery captions wiring', () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'emotion', makeState(MOOD_ONLY));
 
-    expect(geminiEngine.buildEmotionPlaylist.mock.calls.at(-1)[0].biometricContext).not.toBeNull();
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
+    expect(geminiEngine.buildEmotionPlaylist.mock.calls.at(-1)[0]).not.toHaveProperty('biometricContext');
     expect(socket.emit).toHaveBeenCalledWith('playlist_ready', expect.anything());
-    expect(captionService.captionDiscovery).not.toHaveBeenCalled();
+    expect(captionService.captionDiscovery).toHaveBeenCalledTimes(1);
   });
 
   it('FLAG ON: band-aware targets on the mood run → the caption service is never called', async () => {
@@ -948,41 +948,6 @@ describe('emotion_update handler', () => {
   });
 });
 
-// ── resolveBiometricContext ───────────────────────────────────────────────────
-
-describe('resolveBiometricContext', () => {
-  it('returns a structured snapshot with a computed state label and HR ratio', async () => {
-    MedicalProfile.findOne.mockResolvedValue({
-      restingHeartRate: 60, hrv: 15, bodyBattery: 30, dailyReadiness: 40,
-      spO2: 97, respirationRate: 22, sleepStages: { deep: 30, light: 180, rem: 50 },
-    });
-
-    const ctx = await resolveBiometricContext('user-123', 95);
-    expect(ctx).toMatchObject({ heartRate: 95, restingHeartRate: 60, hrv: 15, bodyBattery: 30 });
-    expect(ctx.hrRatio).toBeCloseTo(1.58, 2);
-    expect(typeof ctx.stateLabel).toBe('string');
-    expect(ctx.sleep).toEqual({ deep: 30, light: 180, rem: 50 });
-  });
-
-  it('returns null when the user has no MedicalProfile', async () => {
-    MedicalProfile.findOne.mockResolvedValue(null);
-    expect(await resolveBiometricContext('user-123', 80)).toBeNull();
-  });
-
-  it('returns null when the profile carries no usable scalar signal', async () => {
-    MedicalProfile.findOne.mockResolvedValue({
-      restingHeartRate: null, hrv: null, bodyBattery: null, dailyReadiness: null,
-      spO2: null, respirationRate: null, sleepStages: { deep: null, light: null, rem: null },
-    });
-    expect(await resolveBiometricContext('user-123', 80)).toBeNull();
-  });
-
-  it('degrades to null when the MedicalProfile query throws', async () => {
-    MedicalProfile.findOne.mockRejectedValue(new Error('db down'));
-    expect(await resolveBiometricContext('user-123', 80)).toBeNull();
-  });
-});
-
 // ── generateAndEmitPlaylist — skip_loop trigger ───────────────────────────────
 
 describe('generateAndEmitPlaylist — skip_loop trigger', () => {
@@ -995,12 +960,15 @@ describe('generateAndEmitPlaylist — skip_loop trigger', () => {
     }));
   });
 
-  it('calls adjustBiometricPlaylist (not emotion pipeline) on skip', async () => {
+  // DEC-208 (2026-12-17): a skip_loop run has no heart-rate branch to take; it builds through the one mood path.
+  it('builds through buildEmotionPlaylist with no taps and no heart rate', async () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'skip_loop', makeState({ lastEmotionTaps: [] }));
 
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalled();
-    expect(geminiEngine.buildEmotionPlaylist).not.toHaveBeenCalled();
+    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
+    const arg = geminiEngine.buildEmotionPlaylist.mock.calls[0][0];
+    expect(arg.emotionTaps).toEqual([]);
+    expect(arg).not.toHaveProperty('biometric');
   });
 });
 
@@ -1022,7 +990,6 @@ describe('provider selection', () => {
     User.findById.mockResolvedValue(YOUTUBE_USER);
     youtube.getValidToken.mockResolvedValue('youtube-token');
     youtube.searchRecommendations.mockResolvedValue(DISCOVERY_TRACKS);
-    geminiEngine.adjustBiometricPlaylist.mockResolvedValue({ params: AI_PARAMS, tracks: DISCOVERY_TRACKS });
 
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'biometric', makeState());
@@ -1121,7 +1088,7 @@ describe('YouTube-only user — no playable provider surfaces a clear, actionabl
     // The AI pipeline throws → recovery ladder. generateFallbackPlaylist yields library entries
     // with no uri; under provider='youtube' they all drop → fallbackTracks empty → the raw-error
     // emit. The default fallback fixture ([{id:'lib-1'},{id:'lib-2'}]) already drops here.
-    geminiEngine.adjustBiometricPlaylist.mockRejectedValue(new Error('Gemini timeout'));
+    geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Gemini timeout'));
 
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'biometric', makeState({ lastReqId: 102 }));
@@ -1180,7 +1147,6 @@ describe('generateAndEmitPlaylist — no-playback short-circuit (skip wasted LLM
   // Wire the LLM mocks so that IF they ran they would invoke fetchTracks → vectorDiscoveryFetch,
   // making a leaked discovery call observable (the assertions below prove neither ever fires).
   function armLeakDetectors() {
-    geminiEngine.adjustBiometricPlaylist.mockImplementation(async ({ fetchTracks }) => ({ params: AI_PARAMS, tracks: await fetchTracks(AI_PARAMS) }));
     geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => ({ params: AI_PARAMS, tracks: await fetchTracks(AI_PARAMS) }));
   }
 
@@ -1201,7 +1167,6 @@ describe('generateAndEmitPlaylist — no-playback short-circuit (skip wasted LLM
     await generateAndEmitPlaylist(socket, 'biometric', makeState({ lastReqId: 201 }));
 
     // The NEW property: the expensive calls never fire.
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
     expect(geminiEngine.buildEmotionPlaylist).not.toHaveBeenCalled();
     expect(vectorDiscoveryFetch).not.toHaveBeenCalled();
     // …and the flow still delivers a familiar-only playlist (discovery:0), never an error.
@@ -1224,7 +1189,6 @@ describe('generateAndEmitPlaylist — no-playback short-circuit (skip wasted LLM
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'biometric', makeState({ lastReqId: 202 }));
 
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
     expect(geminiEngine.buildEmotionPlaylist).not.toHaveBeenCalled();
     expect(vectorDiscoveryFetch).not.toHaveBeenCalled();
     const errCall = socket.emit.mock.calls.find(c => c[0] === 'playlist_error');
@@ -1334,7 +1298,7 @@ describe('error handling', () => {
     expect(socket.emit).toHaveBeenCalledWith('playlist_error', expect.objectContaining({
       message: expect.any(String),
     }));
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
+    expect(geminiEngine.buildEmotionPlaylist).not.toHaveBeenCalled();
   });
 
   it('emits playlist_building (NOT a hard error) when MusicProfile does not exist yet — onboarding D-6', async () => {
@@ -1350,7 +1314,7 @@ describe('error handling', () => {
   });
 
   it('emits playlist_ready with fallback:true when Gemini fails and library is non-empty', async () => {
-    geminiEngine.adjustBiometricPlaylist.mockRejectedValue(new Error('Gemini timeout'));
+    geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Gemini timeout'));
 
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'biometric', makeState());
@@ -1365,7 +1329,7 @@ describe('error handling', () => {
   });
 
   it('fallback playlist_ready carries library tracks and familiar count', async () => {
-    geminiEngine.adjustBiometricPlaylist.mockRejectedValue(new Error('Gemini timeout'));
+    geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Gemini timeout'));
 
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'biometric', makeState());
@@ -1378,7 +1342,7 @@ describe('error handling', () => {
   // L1: the generic double-failure fallback is an off-vibe top-affinity dump — its receipt
   // must NOT overclaim a mood/heart match it never targeted (honest data, VISION).
   it('L1: generic library-fallback receipts make NO mood/heart claim (honest degradation)', async () => {
-    geminiEngine.adjustBiometricPlaylist.mockRejectedValue(new Error('Gemini timeout'));
+    geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Gemini timeout'));
 
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'biometric', makeState()); // no taps ⇒ generic (not mood) fallback
@@ -1393,7 +1357,7 @@ describe('error handling', () => {
   });
 
   it('emits playlist_error (not playlist_ready) when Gemini fails and there is NO personal history', async () => {
-    geminiEngine.adjustBiometricPlaylist.mockRejectedValue(new Error('Gemini timeout'));
+    geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Gemini timeout'));
     // Fork 3: the deterministic fallback is scoped to users WITH history — an empty library keeps the soft error.
     MusicProfile.findOne.mockReturnValue(musicProfileQuery(makeMusicProfile({ library: [] })));
 
@@ -1550,81 +1514,23 @@ describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
     expect(socket.emit).not.toHaveBeenCalledWith('playlist_ready', expect.anything());
   });
 
-  it('G-4: a heart-path throw honors the HR via the synthetic bio moodKey (not an emotion-blind dump)', async () => {
-    geminiEngine.adjustBiometricPlaylist.mockRejectedValue(new Error('Groq 500'));
+  // DEC-208 (2026-12-17): there is no heart path and no synthetic bio key. A build throw on a socket that
+  // holds a heart rate falls back library-only like any other run, and no selection is keyed by the reading.
+  it('G-4: a build throw with a heart rate held falls back library-only under no bio key', async () => {
+    geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Groq 500'));
 
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 150, latestActivity: 'running', lastReqId: 306 }));
 
-    // The fallback's selection ran under the deterministic HR-derived bio moodKey, library-only.
-    const bioCall = orchestrator.generateV2.mock.calls.find(
-      c => c[0].moodKey === 'bio:peak:running' && Array.isArray(c[0].discoveryTracks) && c[0].discoveryTracks.length === 0);
-    expect(bioCall).toBeTruthy();
+    const fallbackCall = orchestrator.generateV2.mock.calls.find(
+      c => Array.isArray(c[0].discoveryTracks) && c[0].discoveryTracks.length === 0);
+    expect(fallbackCall).toBeTruthy();
+    for (const [arg] of orchestrator.generateV2.mock.calls) {
+      expect(String(arg.moodKey ?? '')).not.toMatch(/^bio:/);
+      expect(arg.live).toEqual({ activity: null });
+    }
     const ready = socket.emit.mock.calls.find(c => c[0] === 'playlist_ready');
     expect(ready[1].fallback).toBe(true);
-  });
-});
-
-// ── "Listen to your heart" (request_heart_playlist) ───────────────────────────
-
-describe('request_heart_playlist', () => {
-  async function fireHeart(socket, payload) {
-    registerBiometricHandler(socket);
-    socket._trigger('request_heart_playlist', payload);
-    await new Promise(r => setTimeout(r, 50));
-  }
-
-  it('uses the averaged HR from the last 30 min of logs when available', async () => {
-    mockBiometricLogs([
-      { heartRate: 120, activity: 'running' },
-      { heartRate: 100, activity: 'running' },
-    ]);
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 1 });
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ heartRate: 110 }) }),
-    );
-  });
-
-  it('falls back to the client-reported current HR when there is no logged data', async () => {
-    mockBiometricLogs([]);
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 2, heartRate: 88 });
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ heartRate: 88 }) }),
-    );
-  });
-
-  it('falls back to resting HR from the encrypted MedicalProfile when no logs or current HR exist (T3.3)', async () => {
-    mockBiometricLogs([]);
-    MedicalProfile.findOne.mockResolvedValue({ restingHeartRate: 60 }); // resting baseline now lives here
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 3 }); // no client HR, fresh state → no stableHR
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ heartRate: 60 }) }), // MedicalProfile.restingHeartRate
-    );
-    // ADR-0005 (M2): decrypting the resting-HR baseline is an audited special-category access.
-    expect(logBiometricAccess).toHaveBeenCalledWith('user-123', expect.any(String));
-  });
-
-  it('emits playlist_ready with trigger=heart (immediate, not queued)', async () => {
-    mockBiometricLogs([{ heartRate: 95, activity: 'walking' }]);
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 4 });
-
-    expect(socket.emit).toHaveBeenCalledWith('playlist_ready', expect.objectContaining({ trigger: 'heart', reqId: 4 }));
-  });
-
-  it('emits playlist_error when there is no heart data of any kind', async () => {
-    mockBiometricLogs([]);
-    MedicalProfile.findOne.mockResolvedValue(null); // no resting baseline anywhere
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 5 });
-
-    expect(socket.emit).toHaveBeenCalledWith('playlist_error', expect.objectContaining({ message: expect.any(String) }));
   });
 });
 
@@ -1669,17 +1575,17 @@ describe('Bug 8 — strict branch routing', () => {
       lastTextPrompt:  'rainy day jazz',
     }));
     expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalled();
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
   });
 });
 
 describe('session-history honesty (records what actually drove the generation)', () => {
-  it('records the emotion taps + prompt for an emotion generation', async () => {
+  // R-24 (2026-12-17): the note is never stored, so an emotion session records its taps and an empty prompt.
+  it('records the emotion taps, and never the note, for an emotion generation', async () => {
     const socket = makeSocket();
     const taps = [{ x: 0.1, y: 0.95 }];
     await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: taps, lastTextPrompt: 'gym' }));
     expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({
-      emotionTaps: taps, contextPrompt: 'gym',
+      emotionTaps: taps, contextPrompt: '',
     }));
   });
 
@@ -1730,118 +1636,64 @@ describe('session-history honesty (records what actually drove the generation)',
 // after the run that read it. Consent is read per generation, through the gate's one definition, and
 // only when there is a note to keep: a run with no note reads nothing (the mood-only path stays free of
 // a consent read). Real-Mongo evidence: noteConsentStorage.integration.test.js.
-describe('DAN-131 — a note is stored only under a current health grant', () => {
+// R-24 / DEC-215 (2026-12-17): DAN-131 kept a note under a current grant. The note is now never held,
+// never sent to the build and never stored, under any consent state, so a run never reads consent for it.
+describe('R-24 — a note is never sent, stored or held, under any consent state', () => {
   const consent = require('../app/services/privacy/consent');
   const GRANTED = { granted: true, currentVersion: 1, staleVersion: false };
   const NOT_GRANTED = { granted: false, currentVersion: 1, staleVersion: false };
   const NOTE = 'slept badly, something soft';
   const taps = [{ x: -0.2, y: -0.4 }];
+  const sentNote = () => geminiEngine.buildEmotionPlaylist.mock.calls
+    .some(([arg]) => 'textPrompt' in arg || JSON.stringify(arg).includes(NOTE));
 
   afterEach(() => { consent.getConsentStatus.mockResolvedValue(GRANTED); });
 
   it.each([
     ['never granted', () => consent.getConsentStatus.mockResolvedValue(NOT_GRANTED)],
     ['granted at an older version (stale)', () => consent.getConsentStatus.mockResolvedValue({ granted: true, currentVersion: 2, staleVersion: true })],
-    ['unreadable (fail closed)', () => consent.getConsentStatus.mockRejectedValue(new Error('MongoServerSelectionError'))],
-  ])('consent %s: the note shapes the generation, the session stores "", and the socket drops it', async (_label, arrange) => {
+    ['unreadable', () => consent.getConsentStatus.mockRejectedValue(new Error('MongoServerSelectionError'))],
+    ['current', () => consent.getConsentStatus.mockResolvedValue(GRANTED)],
+  ])('consent %s: a note left on the state is not sent, the session stores "", and consent is not read', async (_label, arrange) => {
     arrange();
-    const socket = makeSocket();
     const state = makeState({ lastEmotionTaps: taps, lastTextPrompt: NOTE });
 
-    await generateAndEmitPlaylist(socket, 'emotion', state);
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', state);
 
-    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledWith(expect.objectContaining({ textPrompt: NOTE }));
+    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
+    expect(sentNote()).toBe(false);
     expect(PlaylistSession.create).toHaveBeenCalledTimes(1);
     expect(PlaylistSession.create.mock.calls[0][0].contextPrompt).toBe('');
-    expect(state.lastTextPrompt).toBe('');
-    expect(consent.getConsentStatus).toHaveBeenCalledWith('user-123', 'health_biometric_processing');
+    expect(consent.getConsentStatus).not.toHaveBeenCalled();
   });
 
-  it('a note-only request (no taps, no chip) still routes to the mood pipeline without a grant', async () => {
-    consent.getConsentStatus.mockResolvedValue(NOT_GRANTED);
+  it('a note-only request (no taps, no chip) routes to the mood pipeline with no taps and no note', async () => {
     const state = makeState({ lastEmotionTaps: [], lastTextPrompt: NOTE });
 
     await generateAndEmitPlaylist(makeSocket(), 'emotion', state);
 
-    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledWith(expect.objectContaining({ textPrompt: NOTE }));
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
+    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledWith(expect.objectContaining({ emotionTaps: [] }));
+    expect(sentNote()).toBe(false);
     expect(PlaylistSession.create.mock.calls[0][0].contextPrompt).toBe('');
   });
 
-  it('control — a current grant: the note is stored and the socket keeps holding it, as before', async () => {
-    const state = makeState({ lastEmotionTaps: taps, lastTextPrompt: NOTE });
-
-    await generateAndEmitPlaylist(makeSocket(), 'emotion', state);
-
-    expect(PlaylistSession.create.mock.calls[0][0].contextPrompt).toBe(NOTE);
-    expect(state.lastTextPrompt).toBe(NOTE);
-  });
-
-  it('no note: consent is not read for a mood-only run', async () => {
-    const state = makeState({ lastEmotionTaps: taps, lastTextPrompt: '', stableHR: null, latestActivity: null });
-
-    await generateAndEmitPlaylist(makeSocket(), 'emotion', state);
-
-    expect(consent.getConsentStatus).not.toHaveBeenCalled();
-    expect(PlaylistSession.create.mock.calls[0][0].contextPrompt).toBe('');
-  });
-
-  it('a newer note that arrives while the consent read is pending is not dropped with the old one', async () => {
-    let answer;
-    consent.getConsentStatus.mockImplementation(() => new Promise((r) => { answer = r; }));
-    const state = makeState({ lastEmotionTaps: taps, lastTextPrompt: NOTE });
-
-    const run = generateAndEmitPlaylist(makeSocket(), 'emotion', state);
-    // The run takes its note before it asks; the next emotion_update replaces the held one meanwhile.
-    for (let i = 0; i < 20 && !answer; i += 1) await new Promise((r) => setImmediate(r));
-    expect(answer).toBeDefined();
-    state.lastTextPrompt = 'a newer note';
-    answer(NOT_GRANTED);
-    await run;
-
-    expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledWith(expect.objectContaining({ textPrompt: NOTE }));
-    expect(PlaylistSession.create.mock.calls[0][0].contextPrompt).toBe('');
-    expect(state.lastTextPrompt).toBe('a newer note'); // its own generation decides for it
-  });
-
-  it('under a current grant, a newer note during the consent read: the run stores ITS note, the newer one stays held', async () => {
-    let answer;
-    consent.getConsentStatus.mockImplementation(() => new Promise((r) => { answer = r; }));
-    const state = makeState({ lastEmotionTaps: taps, lastTextPrompt: NOTE });
-
-    const run = generateAndEmitPlaylist(makeSocket(), 'emotion', state);
-    for (let i = 0; i < 20 && !answer; i += 1) await new Promise((r) => setImmediate(r));
-    expect(answer).toBeDefined();
-    state.lastTextPrompt = 'a newer note';
-    answer(GRANTED);
-    await run;
-
-    expect(PlaylistSession.create.mock.calls[0][0].contextPrompt).toBe(NOTE); // the note this run took, not the held one
-    expect(state.lastTextPrompt).toBe('a newer note');
-  });
-
-  it('a heart or biometric run never stores a held note, and is unchanged otherwise', async () => {
+  it('a biometric run stores no note and sends none', async () => {
     consent.getConsentStatus.mockResolvedValue(NOT_GRANTED);
     const state = makeState({ lastEmotionTaps: taps, lastTextPrompt: NOTE });
 
     await generateAndEmitPlaylist(makeSocket(), 'biometric', state);
 
     expect(PlaylistSession.create.mock.calls[0][0].contextPrompt).toBe('');
-    expect(geminiEngine.buildEmotionPlaylist).not.toHaveBeenCalled();
-    // A non-mood run reads no consent for the note, so the note is not its to drop: the client's retry
-    // re-sends request_playlist without a fresh emotion_update, and that mood run must still find it.
-    expect(state.lastTextPrompt).toBe(NOTE);
+    expect(sentNote()).toBe(false);
+    expect(consent.getConsentStatus).not.toHaveBeenCalled();
   });
-});
 
-describe('DAN-131 — a withdrawal on the open socket drops the held note', () => {
-  const { withholdSocketBiometrics } = require('../app/sockets/biometricHandler');
-
-  it('withholdSocketBiometrics clears the held note with the held biometrics', () => {
+  it('the socket door holds no note, even before any withdrawal; a withdrawal keeps the taps', () => {
+    const { withholdSocketBiometrics } = require('../app/sockets/biometricHandler');
     const socket = makeSocket();
     registerBiometricHandler(socket);
     socket._trigger('emotion_update', { taps: [{ x: 0.1, y: 0.1 }], textPrompt: 'tired today' });
-    expect(_debounceMap.get(socket.id).lastTextPrompt).toBe('tired today');
+    expect(_debounceMap.get(socket.id).lastTextPrompt).toBe('');
 
     expect(withholdSocketBiometrics(socket.id)).toBe(true);
 
@@ -1850,16 +1702,53 @@ describe('DAN-131 — a withdrawal on the open socket drops the held note', () =
   });
 });
 
+// BE-602 (owner ruling 2026-12-22, round 4): an installed older build still sends `textPrompt` on emotion_update. The
+// door drops the field at admission: it is never read, so no copy of it is made, held, logged or passed on.
+describe('BE-602 — emotion_update never reads the textPrompt an older client sends', () => {
+  const WORDS = 'slept badly, something soft 7f3a';
+
+  it('the field is not read at admission, and nothing of it is in the socket state or the log', () => {
+    const socket = makeSocket();
+    registerBiometricHandler(socket);
+    let reads = 0;
+    const payload = { taps: [{ x: 0.2, y: 0.3 }], activity: 'running', mode: 'live' };
+    Object.defineProperty(payload, 'textPrompt', { enumerable: true, get() { reads += 1; return WORDS; } });
+    const logged = [];
+    const spies = ['log', 'warn', 'info'].map((k) => jest.spyOn(console, k).mockImplementation((...a) => { logged.push(a.join(' ')); }));
+    try {
+      socket._trigger('emotion_update', payload);
+    } finally { spies.forEach((sp) => sp.mockRestore()); }
+
+    expect(reads).toBe(0);
+    const held = _debounceMap.get(socket.id);
+    expect(JSON.stringify(held)).not.toContain(WORDS);
+    expect(held.lastTextPrompt).toBe('');
+    expect(held.lastEmotionTaps).toEqual([{ x: 0.2, y: 0.3 }]);
+    expect(held.lastActivity).toBe('running');
+    expect(logged.join('\n')).not.toContain(WORDS);
+  });
+
+  it('an update with no textPrompt at all (a current client) is admitted as before', () => {
+    const socket = makeSocket();
+    registerBiometricHandler(socket);
+    socket._trigger('emotion_update', { taps: [{ x: 0.4, y: -0.1 }], activity: null });
+    const held = _debounceMap.get(socket.id);
+    expect(held.lastTextPrompt).toBe('');
+    expect(held.lastEmotionTaps).toEqual([{ x: 0.4, y: -0.1 }]);
+  });
+});
+
 describe('serve ledger wiring (variance engine, Phase 3)', () => {
   const serveLedger = require('../app/services/ledger/serveLedger');
 
-  it('the HR branch closes the blacklist bypass: sessions get a synthetic bio:* moodKey', async () => {
+  // DEC-208 (2026-12-17): no heart rate keys a set, so the synthetic bio:* moodKey is gone with the HR branch.
+  it('a held heart rate never yields a bio:* moodKey: the session records none', async () => {
     const socket = makeSocket();
 
     await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 150, latestActivity: 'running' }));
 
     expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({
-      moodKey: 'bio:peak:running',
+      moodKey: null, biometricSnapshot: { activity: null },
     }));
   });
 
@@ -1877,14 +1766,16 @@ describe('serve ledger wiring (variance engine, Phase 3)', () => {
     }));
   });
 
-  it('records HR-branch serves under the synthetic bio moodKey', async () => {
+  it('a held heart rate leaves no band and no watch activity in the ledger', async () => {
     const socket = makeSocket();
 
     await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 150, latestActivity: 'running' }));
 
     const arg = serveLedger.recordServes.mock.calls.at(-1)[0];
-    expect(arg.entries[0].moodKey).toBe('bio:peak:running');
-    expect(arg.entries[0].bioState).toEqual(expect.objectContaining({ tempoBand: 'peak', activity: 'running' }));
+    for (const entry of arg.entries) {
+      expect(entry.moodKey).toBeNull();
+      expect(entry.bioState).toEqual({ tempoBand: null, activity: null });
+    }
   });
 
   it('a ledger write failure never breaks the playlist emit', async () => {
@@ -1896,29 +1787,15 @@ describe('serve ledger wiring (variance engine, Phase 3)', () => {
     expect(socket.emit).toHaveBeenCalledWith('playlist_ready', expect.anything());
   });
 
-  it('HR-branch generations flow through v2 under the synthetic bio moodKey (bypass structurally closed)', async () => {
+  it('a held heart rate reaches v2 as neither a bio moodKey nor a live heart rate', async () => {
     const orchestrator = require('../app/services/generation/orchestrator');
     const socket = makeSocket();
 
     await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 150, latestActivity: 'running' }));
 
     expect(orchestrator.generateV2).toHaveBeenCalledWith(expect.objectContaining({
-      moodKey: 'bio:peak:running',
+      moodKey: null, live: { activity: null },
     }));
-  });
-});
-
-describe('HR physiological validation (Bug: HR=0 / garbage / stale)', () => {
-  it('rejects a non-physiological logged HR and falls back to resting', async () => {
-    mockBiometricLogs([{ heartRate: 0, activity: 'x' }]);
-    MedicalProfile.findOne.mockResolvedValue({ restingHeartRate: 60 }); // resting baseline (T3.3)
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('request_heart_playlist', { mode: 'live', reqId: 11 });
-    await new Promise(r => setTimeout(r, 50));
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ heartRate: 60 }) }),
-    );
   });
 });
 
@@ -2000,7 +1877,6 @@ describe('socket event dispatch wiring', () => {
     socket._trigger('emotion_update', { taps: [{ x: 0.5, y: 0.5 }], textPrompt: 'chill' });
 
     expect(geminiEngine.buildEmotionPlaylist).not.toHaveBeenCalled();
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
   });
 
   it('request_playlist calls generateAndEmitPlaylist with emotion trigger', async () => {
@@ -2014,67 +1890,104 @@ describe('socket event dispatch wiring', () => {
     // Wait for the async pipeline to settle
     await new Promise(r => setTimeout(r, 50));
 
+    // R-24: the taps reach the build; the note sent with them does not.
     expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ emotionTaps: taps, textPrompt: 'study' })
+      expect.objectContaining({ emotionTaps: taps })
     );
+    expect(JSON.stringify(geminiEngine.buildEmotionPlaylist.mock.calls[0][0])).not.toContain('study');
   });
 
-  it('2 consecutive track_skipped events trigger the pipeline', async () => {
+});
+
+// DEC-208 / DEC-213 / R-02, R-03, R-05, R-17 (2026-12-17). The blocks that pinned these units are deleted
+// with the units: "Listen to your heart" (request_heart_playlist, its heart-rate resolution from logs, the
+// client and the MedicalProfile, and its Art.9 gate), resolveBiometricContext, the reading-driven
+// recalibration (the streaming debounce, the immediate lane, the band hysteresis latch, the activity
+// trigger, the Live-mode buffer serve, the taxonomy regime trigger, the duplicate-serve latch and its serve
+// claim), the LLM band context, the skip loop and the reward lane. One guarantee replaces them, pinned here
+// on the real handler: no heart request, reading, skip or playback event starts a set, reads a stored vital
+// or teaches anything.
+describe('DEC-208 / DEC-213 — the deleted lanes stay deleted', () => {
+  const orchestrator = require('../app/services/generation/orchestrator');
+  const { dispatchReward } = require('../app/services/learning/rewardDispatch');
+  const { handleBiometricReading } = require('../app/sockets/biometricHandler');
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+  const nothingStarted = (socket) => {
+    expect(geminiEngine.buildEmotionPlaylist).not.toHaveBeenCalled();
+    expect(orchestrator.generateV2).not.toHaveBeenCalled();
+    expect(PlaylistSession.create).not.toHaveBeenCalled();
+    expect(socket.emit.mock.calls.filter(([e]) => /^playlist_|^recalibration_/.test(e))).toEqual([]);
+  };
+
+  it('the handler no longer exports the heart-rate units, and the engine no longer has the heart-rate build', () => {
+    const handler = require('../app/sockets/biometricHandler');
+    expect(handler).not.toHaveProperty('recalibrateForBand');
+    expect(handler).not.toHaveProperty('resolveBiometricContext');
+    expect(jest.requireActual('../app/services/geminiEngine')).not.toHaveProperty('adjustBiometricPlaylist');
+  });
+
+  it.each([
+    ['with a client heart rate', { mode: 'live', reqId: 1, heartRate: 88 }],
+    ['with logged readings and a stored resting heart rate only', { mode: 'live', reqId: 2 }],
+    ['with a non-physiological client heart rate', { mode: 'live', reqId: 3, heartRate: 0 }],
+  ])('request_heart_playlist %s: no answer, no set, no vital read', async (_label, payload) => {
+    mockBiometricLogs([{ heartRate: 120, activity: 'running' }]);
+    MedicalProfile.findOne.mockResolvedValue({ restingHeartRate: 60 });
     const socket = makeSocket();
     registerBiometricHandler(socket);
 
-    socket._trigger('track_skipped');
-    socket._trigger('track_skipped');
+    socket._trigger('request_heart_playlist', payload);
+    await settle();
 
-    await new Promise(r => setTimeout(r, 50));
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalled();
+    nothingStarted(socket);
+    expect(socket.emit).not.toHaveBeenCalled();
+    expect(BiometricLog.find).not.toHaveBeenCalled();
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
+    expect(logBiometricAccess).not.toHaveBeenCalled();
   });
 
-  // W4-001/D11 re-pin: the confirmed change must now CROSS A BAND to recalibrate — the
-  // buffer this serves is keyed `bio:<band>:<activity>`, so a same-band confirmation
-  // (the old 65→80) produced an identical key and burned a generation for nothing.
-  it('biometric_push debounce fires pipeline after 60s on a confirmed band crossing', async () => {
+  it('readings on both lanes, across both cuts and an activity change, in Live mode, start nothing and read no vital store', async () => {
     jest.useFakeTimers();
-
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true }); // band transitions auto-drive only in Live mode
-
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });  // resting
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 95 } });  // → active
-
-    jest.advanceTimersByTime(60_000);
-
-    jest.useRealTimers();
-
-    // Give real async time to settle
-    await new Promise(r => setTimeout(r, 50));
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ heartRate: 95 }) })
-    );
-  });
-
-  it('a confirmed change INSIDE one band settles without recalibrating (D11)', async () => {
-    jest.useFakeTimers();
-
     const socket = makeSocket();
     registerBiometricHandler(socket);
     socket._trigger('live_mode', { enabled: true });
-    geminiEngine.adjustBiometricPlaylist.mockClear();
+    const at = (i) => new Date(Date.now() - (10 - i) * 60_000).toISOString();
 
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 60 } });
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 85 } }); // Δ25, still resting
-
+    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65, activityType: 0, startTimeLocal: at(0) } });
+    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 95, activityType: 0, startTimeLocal: at(1) } });
+    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 130, activityType: 1, startTimeLocal: at(2) } });
+    handleBiometricReading(socket, 'garmin', { heartRate: 150, activityType: 2, startTimeLocal: at(3) }, { immediate: true });
     jest.advanceTimersByTime(60_000);
     jest.useRealTimers();
-    await new Promise(r => setTimeout(r, 50));
+    await settle();
 
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
-    expect(socket.emit).toHaveBeenCalledWith('recalibration_cancelled', { reason: 'band_unchanged' });
-    // ...but the confirmed heart rate still tracks the body.
-    expect(_debounceMap.get(socket.id).stableHR).toBe(85);
+    nothingStarted(socket);
+    expect(socket.emit.mock.calls.map(([e]) => e)).toEqual(['biometric_ack', 'biometric_ack', 'biometric_ack', 'biometric_ack']);
+    expect(liveStateAdapter.onlineUpdate).not.toHaveBeenCalled();
+    expect(baselines.peekBaselines).not.toHaveBeenCalled();
+    expect(sleepHistoryRepo.readNightHistory).not.toHaveBeenCalled();
+    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
+    expect(_debounceMap.get(socket.id)).toEqual(expect.objectContaining({ stableHR: null, servedHR: null, liveMode: false }));
+  });
+
+  it('after a real serve, skips and playback events in any number start nothing and reach no reward lane', async () => {
+    const socket = makeSocket();
+    registerBiometricHandler(socket);
+    socket._trigger('emotion_update', { taps: [{ x: 0.3, y: 0.6 }] });
+    socket._trigger('request_playlist', { reqId: 9 });
+    await settle();
+    expect(socket.emit).toHaveBeenCalledWith('playlist_ready', expect.anything()); // the serve really happened
+    jest.clearAllMocks();
+
+    for (let i = 0; i < 4; i += 1) socket._trigger('track_skipped', {});
+    socket._trigger('playback_event', { type: 'complete', positionMs: 210_000, trackKey: 'mbid:9f4a' });
+    socket._trigger('playback_event', { type: 'skip', positionMs: 5_000, trackKey: 'mbid:9f4b' });
+    await settle();
+
+    nothingStarted(socket);
+    expect(socket.emit).not.toHaveBeenCalled();
+    expect(dispatchReward).not.toHaveBeenCalled();
+    expect(_debounceMap.get(socket.id).playWindow ?? null).toBeNull();
   });
 });
 
@@ -2124,171 +2037,14 @@ describe('handleBiometricReading (direct)', () => {
   });
 });
 
-// ── handleBiometricReading — immediate (5-min watch) mode ─────────────────────
-
-describe('handleBiometricReading immediate mode', () => {
-  const { handleBiometricReading, _debounceMap } = require('../app/sockets/biometricHandler');
-
-  it('still emits biometric_ack', () => {
-    const socket = makeSocket();
-    handleBiometricReading(socket, 'garmin', { heartRate: 100 }, { immediate: true });
-    expect(socket.emit).toHaveBeenCalledWith('biometric_ack',
-      expect.objectContaining({ normalized: expect.objectContaining({ heartRate: 100 }) }));
-  });
-
-  it('triggers generation on the first reading (no prior baseline)', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true }); // band transitions auto-drive only in Live mode
-    handleBiometricReading(socket, 'garmin', { heartRate: 140 }, { immediate: true });
-    await new Promise(r => setTimeout(r, 50));
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledTimes(1);
-  });
-
-  // W4-001/D11 re-pin: the watch lane triggers on the BAND, not a ±25 bpm delta. Both of
-  // these used to assert the delta gate — and the negative one asserted it on a socket that
-  // was never in Live mode, so it would have passed whatever the gate did.
-  it('does NOT re-trigger on a large jump that stays inside one band', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-    handleBiometricReading(socket, 'garmin', { heartRate: 60 }, { immediate: true }); // resting
-    await new Promise(r => setTimeout(r, 50));
-    geminiEngine.adjustBiometricPlaylist.mockClear();
-    handleBiometricReading(socket, 'garmin', { heartRate: 85 }, { immediate: true }); // Δ25, still resting
-    await new Promise(r => setTimeout(r, 50));
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
-  });
-
-  it('re-triggers on a band crossing the old 25 bpm gate would have missed', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-    handleBiometricReading(socket, 'garmin', { heartRate: 115 }, { immediate: true }); // active
-    await new Promise(r => setTimeout(r, 50));
-    geminiEngine.adjustBiometricPlaylist.mockClear();
-    handleBiometricReading(socket, 'garmin', { heartRate: 125 }, { immediate: true }); // Δ10 → peak
-    await new Promise(r => setTimeout(r, 50));
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledTimes(1);
-  });
-
-  it('never starts the 60s debounce (no recalibration_pending, timer stays null)', () => {
-    const socket = makeSocket();
-    handleBiometricReading(socket, 'garmin', { heartRate: 100 }, { immediate: true });
-    handleBiometricReading(socket, 'garmin', { heartRate: 130 }, { immediate: true });
-    const events = socket.emit.mock.calls.map(c => c[0]);
-    expect(events).not.toContain('recalibration_pending');
-    expect(_debounceMap.get(socket.id).timer).toBeNull();
-  });
-});
-
-// ── W4-D05 · the watch lane must not flap at a band cut ───────────────────────
-// This lane has no debounce, so W4-001's symmetric band trigger re-served the shadow buffer
-// on EVERY 5-minute ping while the wearer's resting HR oscillated across the 90 cut — each
-// flip changing their music and burning a serve. Counted here at the SERVE, not at the
-// predicate; wave4.bandHysteresis.test.js pins the trigger maths.
-
-describe('W4-D05 — a resting oscillation across a cut does not re-serve every ping', () => {
-  const { handleBiometricReading } = require('../app/sockets/biometricHandler');
-
-  const liveWatch = () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true }); // the lane only auto-drives in Live mode
-    return socket;
-  };
-
-  // Each ping is given real async time to settle so an in-flight generation can never
-  // collapse a later trigger and flatter the count.
-  const ping = async (socket, hr) => {
-    handleBiometricReading(socket, 'garmin', { heartRate: hr, activityType: 0 }, { immediate: true });
-    await new Promise(r => setTimeout(r, 50));
-  };
-
-  afterEach(() => { delete process.env.WAVE4_RECAL_STATE_TRIGGER_DISABLED; });
-
-  it('serves at most once for an 88↔93 oscillation, after the baseline', async () => {
-    const socket = liveWatch();
-    await ping(socket, 88);                       // first reading — the unavoidable baseline serve
-    geminiEngine.adjustBiometricPlaylist.mockClear();
-
-    for (const hr of [93, 88, 93, 88, 93, 88, 93, 88]) await ping(socket, hr);
-
-    expect(geminiEngine.adjustBiometricPlaylist.mock.calls.length).toBeLessThanOrEqual(1);
-  });
-
-  it('still serves the genuine 115→121 crossing (W4-001 D11 stays fixed)', async () => {
-    const socket = liveWatch();
-    await ping(socket, 115);
-    geminiEngine.adjustBiometricPlaylist.mockClear();
-
-    await ping(socket, 121);
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledTimes(1);
-  });
-
-  it('WAVE4_RECAL_STATE_TRIGGER_DISABLED restores the W4-001 flap without a revert (S11)', async () => {
-    process.env.WAVE4_RECAL_STATE_TRIGGER_DISABLED = 'true';
-    const socket = liveWatch();
-    await ping(socket, 88);
-    geminiEngine.adjustBiometricPlaylist.mockClear();
-
-    for (const hr of [93, 88, 93, 88]) await ping(socket, hr);
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledTimes(4);
-  });
-});
-
-// ── Activity-mode change trigger (Bug 4) ──────────────────────────────────────
-
-describe('activity-mode change triggers regeneration', () => {
-  const { handleBiometricReading } = require('../app/sockets/biometricHandler');
-
-  it('immediate: re-triggers on a new activity even when HR is flat', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-    handleBiometricReading(socket, 'garmin', { heartRate: 100, activityType: 0 }, { immediate: true }); // resting
-    await new Promise(r => setTimeout(r, 50));
-    geminiEngine.adjustBiometricPlaylist.mockClear();
-
-    handleBiometricReading(socket, 'garmin', { heartRate: 100, activityType: 1 }, { immediate: true }); // running, same HR
-    await new Promise(r => setTimeout(r, 50));
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledTimes(1);
-  });
-
-  it('immediate: does NOT re-trigger when neither the activity nor the band moved', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-    handleBiometricReading(socket, 'garmin', { heartRate: 100, activityType: 0 }, { immediate: true });
-    await new Promise(r => setTimeout(r, 50));
-    geminiEngine.adjustBiometricPlaylist.mockClear();
-
-    handleBiometricReading(socket, 'garmin', { heartRate: 110, activityType: 0 }, { immediate: true }); // same band, same activity
-    await new Promise(r => setTimeout(r, 50));
-
-    expect(geminiEngine.adjustBiometricPlaylist).not.toHaveBeenCalled();
-  });
-
-  it('streaming: starts recalibration on an activity change with a small HR delta', () => {
-    const socket = makeSocket();
-    handleBiometricReading(socket, 'garmin', { heartRate: 100, activityType: 0 }); // baseline resting
-    handleBiometricReading(socket, 'garmin', { heartRate: 103, activityType: 1 }); // delta 3, resting→running
-
-    const events = socket.emit.mock.calls.map(c => c[0]);
-    expect(events).toContain('recalibration_pending');
-  });
-});
-
 // ── THE FLIP (variance engine, Phase 6): v2 serves; legacy is the frozen rollback ──
 
 describe('the sealed engine — v2 is the only serving path', () => {
   const orchestrator = require('../app/services/generation/orchestrator');
   const INTENSE = [{ x: 0.1, y: 0.95 }];
 
-  it('generateV2 gets the mood, LLM params, discovery and live biometrics — unconditionally', async () => {
+  // DEC-208 (2026-12-17): the state's held heart rate (80 in makeState) never reaches v2; live is the chip only.
+  it('generateV2 gets the mood, LLM params and discovery — and no live heart rate — unconditionally', async () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: INTENSE }));
 
@@ -2297,7 +2053,7 @@ describe('the sealed engine — v2 is the only serving path', () => {
       moodKey: 'intense',
       aiParams: AI_PARAMS,
       discoveryTracks: DISCOVERY_TRACKS,
-      live: expect.objectContaining({ heartRate: 80 }),
+      live: { activity: null },
     }));
 
     expect(socket.emit).toHaveBeenCalledWith('playlist_ready', expect.anything());
@@ -2313,16 +2069,14 @@ describe('the sealed engine — v2 is the only serving path', () => {
     delete process.env.SELECTION_V2;
   });
 
-  it('records the resolved moodKey on the session (synthetic bio:* for the HR branch)', async () => {
+  it('records the resolved moodKey on the session, and a biometric run records none (DEC-208: no bio:* key)', async () => {
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: INTENSE }));
     expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({ moodKey: 'intense' }));
 
     PlaylistSession.create.mockClear();
     await generateAndEmitPlaylist(makeSocket(), 'biometric', makeState());
-    expect(PlaylistSession.create).toHaveBeenCalledWith(
-      expect.objectContaining({ moodKey: expect.stringMatching(/^bio:/) })
-    );
+    expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({ moodKey: null }));
   });
 });
 
@@ -2386,841 +2140,20 @@ describe('generation timeout (hard wall-clock bound)', () => {
   });
 });
 
-// ── Live-mode band recalibration (Part 2b, slice 4) ───────────────────────────
-// In Live mode a CONFIRMED band transition SERVES the precompiled buffer for the new
-// band instead of generating fresh (§3.4). Manual users are never auto-driven (the
-// mode-gate). Serves are recorded ONLY when a buffer is actually PLAYED (§3.5).
-
-describe('Live-mode band recalibration (slice 4)', () => {
-  const serveLedger  = require('../app/services/ledger/serveLedger');
-  const orchestrator = require('../app/services/generation/orchestrator');
-
-  const BUFFER_TRACKS = [
-    { id: 'b1', uri: 'spotify:track:b1', title: 'Buffered One', artist: 'Artist X' },
-    { id: 'b2', uri: 'spotify:track:b2', title: 'Buffered Two', artist: 'Artist Y' },
-  ];
-  function warmBuffer() {
-    shadowBufferRepo.getBuffer.mockResolvedValue({
-      tracks: BUFFER_TRACKS, familiar: 1, discovery: 1, targets: { bpmCenter: 150 }, builtAt: Date.now(),
-    });
-  }
-
-  it('mode-gate: a Manual-mode socket is never auto-driven on a band transition', async () => {
-    const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: false, stableHR: 150, latestActivity: 'running' }));
-
-    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
-    expect(orchestrator.generateV2).not.toHaveBeenCalled();
-    expect(socket.emit).not.toHaveBeenCalledWith('playlist_ready', expect.anything());
-  });
-
-  it('warm buffer: serves the precompiled buffer instantly, without a fresh generation', async () => {
-    warmBuffer();
-    const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 150, latestActivity: 'running' }));
-
-    const call = socket.emit.mock.calls.find(c => c[0] === 'playlist_ready');
-    expect(call).toBeDefined();
-    expect(call[1]).toMatchObject({ trigger: 'biometric', buffered: true, familiar: 1, discovery: 1 });
-    expect(call[1].tracks).toHaveLength(BUFFER_TRACKS.length);
-    expect(shadowBufferRepo.getBuffer).toHaveBeenCalledWith('user-123', 'bio:peak:running');
-    expect(orchestrator.generateV2).not.toHaveBeenCalled(); // served from buffer — zero Groq spend
-  });
-
-  it('§3.5 serve-on-play: serving a warm buffer records serves for the played tracks under the bio moodKey', async () => {
-    warmBuffer();
-    const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 150, latestActivity: 'running' }));
-
-    expect(serveLedger.recordServes).toHaveBeenCalledTimes(1);
-    const arg = serveLedger.recordServes.mock.calls.at(-1)[0];
-    expect(arg.entries).toHaveLength(BUFFER_TRACKS.length);
-    expect(arg.entries[0]).toEqual(expect.objectContaining({
-      canonicalKey: expect.stringMatching(/^at:/),
-      moodKey: 'bio:peak:running',
-      bioState: expect.objectContaining({ tempoBand: 'peak', activity: 'running' }),
-    }));
-  });
-
-  it('§3.5 precompile records NO serves: warming the buffer store never triggers recordServes', async () => {
-    // A biometric generation warms the buffer (setBuffer) AND emits the play. recordServes
-    // must fire exactly once — for the emitted PLAY — never a second time for the STORE.
-    const socket = makeSocket();
-    await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 150, latestActivity: 'running' }));
-
-    expect(shadowBufferRepo.setBuffer).toHaveBeenCalledTimes(1); // the precompile store happened
-    expect(serveLedger.recordServes).toHaveBeenCalledTimes(1);   // ...but it recorded ZERO extra serves
-  });
-
-  it('cold buffer: shows the assembling loader, then falls back to a one-time live generation', async () => {
-    shadowBufferRepo.getBuffer.mockResolvedValue(null); // cold — no buffer for this band yet
-    const socket = makeSocket();
-    await recalibrateForBand(socket, makeState({ liveMode: true, stableHR: 150, latestActivity: 'running' }));
-
-    expect(socket.emit).toHaveBeenCalledWith('live_assembling', expect.objectContaining({
-      message: expect.stringMatching(/assembling your live biometric soundscape/i),
-    }));
-    expect(orchestrator.generateV2).toHaveBeenCalled(); // the one-time live fallback ran
-  });
-});
-
-// ── W4-009: taxonomy-state-triggered recalibration (D11's full fix) ────────────
-// `liveStateAdapter.onlineUpdate` is mocked (see the top-of-file jest.mock) so these pins drive
-// the WIRING deterministically: does a reported regime change reach `recalibrateForBand`, is the
-// Manual-mode gate still the one gate that decides whether anything is ever SERVED, and does the
-// S11 kill-switch really stop the adapter from being called at all. The engine's own dwell/
-// hysteresis math is `liveStateAdapter.test.js`'s job, not this file's.
-
-describe('W4-009 — state-triggered recalibration (liveStateAdapter wiring)', () => {
-  const BUFFER_TRACKS = [
-    { id: 'ws1', uri: 'spotify:track:ws1', title: 'Warm State One', artist: 'Artist Z' },
-  ];
-  function warmBuffer() {
-    shadowBufferRepo.getBuffer.mockResolvedValue({
-      tracks: BUFFER_TRACKS, familiar: 1, discovery: 0, targets: { bpmCenter: 90 }, builtAt: Date.now(),
-    });
-  }
-  const regimeChange = (over = {}) => ({
-    ok: true, transitioned: true, from: 'deep-rest', to: 'simmering-tension', band: 'resting', regimeChanged: true, ...over,
-  });
-
-  afterEach(() => { delete process.env.WAVE4_RECAL_STATE_TRIGGER_DISABLED; });
-
-  it('a taxonomy regime change recalibrates even with NO HR-band crossing at all', async () => {
-    liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange());
-    warmBuffer();
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-
-    // A single resting-band reading — the OLD HR-band gate alone fires nothing on a first ping
-    // with no confirmed prior band, so this proves the STATE path, not a coincidence of the band gate.
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledWith(
-      'user-123',
-      expect.objectContaining({ level: 65 }),
-      expect.objectContaining({ activity: 'running', now: expect.any(Number) }),
-    );
-    const call = socket.emit.mock.calls.find((c) => c[0] === 'playlist_ready');
-    expect(call).toBeDefined();
-    expect(call[1]).toMatchObject({ buffered: true });
-  });
-
-  // W4-015 (soak finding): without a personal baseline, every axis keyed to the user's own
-  // hour-of-day HR (arousal, exertion's measured term, stress, recovery, fatigue) has nothing to
-  // compare against and abstains — a full-day soak across every persona showed them all settling
-  // into the SAME low-confidence default state. `peekBaselines` (already used by the generation
-  // path a few lines above this seam) is the existing cheap, cached, best-effort read for exactly
-  // this.
-  it('fetches this user\'s personal baselines and forwards them to the adapter', async () => {
-    liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange({ transitioned: false, regimeChanged: false }));
-    baselines.peekBaselines.mockResolvedValue({ rhrMedian: 48, rhrMAD: 3 });
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(baselines.peekBaselines).toHaveBeenCalledWith('user-123');
-    expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledWith(
-      'user-123',
-      expect.anything(),
-      expect.objectContaining({ baselines: { rhrMedian: 48, rhrMAD: 3 } }),
-    );
-  });
-
-  it('a peekBaselines rejection degrades to no baseline rather than losing the reading', async () => {
-    liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange({ transitioned: false, regimeChanged: false }));
-    baselines.peekBaselines.mockRejectedValue(new Error('redis down'));
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledWith(
-      'user-123',
-      expect.anything(),
-      expect.objectContaining({ baselines: null }),
-    );
-  });
-
-  // W4-D57: `peekBaselines` is a Redis round trip + an AES-256-GCM decrypt + a
-  // `[biometric-access]` audit line. The GENERATION path pays that once per playlist; the pin
-  // above put it on the READING path, where a live socket pays it several times a minute — for a
-  // 30-day median whose own freshness window is six HOURS. So the blob is held on the socket for
-  // `LIVE_BASELINE_HOLD_MS` and the cost tracks wall-clock instead of reading rate.
-  describe('the per-reading baseline read is bounded (W4-D57)', () => {
-    const { handleBiometricReading, LIVE_BASELINE_HOLD_MS } = require('../app/sockets/biometricHandler');
-    const T0 = Date.parse('2026-06-21T19:00:00.000Z');
-    const push = (socket, hr, atMs) => handleBiometricReading(
-      socket, 'garmin', { heartRate: hr, startTimeLocal: new Date(atMs).toISOString() }, { now: atMs },
-    );
-    const settled = () => new Promise((r) => setTimeout(r, 50));
-
-    it('peeks ONCE for a burst of readings, and forwards the same blob to every one', async () => {
-      liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange({ transitioned: false, regimeChanged: false }));
-      baselines.peekBaselines.mockResolvedValue({ rhrMedian: 48, rhrMAD: 3 });
-      const socket = makeSocket();
-
-      // Five readings inside one hold window — a minute of a 12 s watch stream.
-      for (let i = 0; i < 5; i++) push(socket, 65 + i, T0 + i * 12_000);
-      await settled();
-
-      // The MULTIPLICITY is the pin, not a raw call count: N readings, one read of the blob.
-      expect(baselines.peekBaselines).toHaveBeenCalledTimes(1);
-      expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledTimes(5);
-      for (const call of liveStateAdapter.onlineUpdate.mock.calls) {
-        expect(call[2]).toEqual(expect.objectContaining({ baselines: { rhrMedian: 48, rhrMAD: 3 } }));
-      }
-    });
-
-    it('re-reads once the hold window has elapsed, and not one tick sooner', async () => {
-      liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange({ transitioned: false, regimeChanged: false }));
-      baselines.peekBaselines.mockResolvedValue({ rhrMedian: 48 });
-      const socket = makeSocket();
-
-      push(socket, 65, T0);
-      push(socket, 66, T0 + LIVE_BASELINE_HOLD_MS - 1);   // still held
-      push(socket, 67, T0 + LIVE_BASELINE_HOLD_MS);       // window closed
-      await settled();
-
-      expect(baselines.peekBaselines).toHaveBeenCalledTimes(2);
-    });
-
-    it("holds the blob per SOCKET, so one user never inherits another user's baselines", async () => {
-      liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange({ transitioned: false, regimeChanged: false }));
-      baselines.peekBaselines.mockImplementation(async (uid) => ({ rhrMedian: uid === 'user-123' ? 48 : 71 }));
-      const a = makeSocket('user-123');
-      const b = makeSocket('user-999');
-
-      push(a, 65, T0);
-      push(b, 65, T0);
-      await settled();
-
-      expect(baselines.peekBaselines).toHaveBeenCalledTimes(2);
-      const seen = new Map(liveStateAdapter.onlineUpdate.mock.calls.map((c) => [c[0], c[2].baselines]));
-      expect(seen.get('user-123')).toEqual({ rhrMedian: 48 });
-      expect(seen.get('user-999')).toEqual({ rhrMedian: 71 });
-    });
-
-    it('a FAILED peek is not held — the next reading retries instead of inheriting the hole', async () => {
-      liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange({ transitioned: false, regimeChanged: false }));
-      baselines.peekBaselines
-        .mockRejectedValueOnce(new Error('redis down'))
-        .mockResolvedValue({ rhrMedian: 48 });
-      const socket = makeSocket();
-
-      push(socket, 65, T0);
-      await settled();                       // let the rejection settle and clear the hold
-      push(socket, 66, T0 + 1000);           // still inside the window a SUCCESS would have held
-      await settled();
-
-      expect(baselines.peekBaselines).toHaveBeenCalledTimes(2);
-      expect(liveStateAdapter.onlineUpdate.mock.calls.at(0)[2])
-        .toEqual(expect.objectContaining({ baselines: null }));
-      expect(liveStateAdapter.onlineUpdate.mock.calls.at(-1)[2])
-        .toEqual(expect.objectContaining({ baselines: { rhrMedian: 48 } }));
-    });
-  });
-
-  // W4-D72: the nights, on the lane that updates per reading.
-  //
-  // W4-D68 wired §M.6's sleep-debt accumulator — the 0.6-weighted DOMINANT term of the fatigue
-  // axis — into `targetsBuilder` and `stateVector.worker` and deliberately skipped this one,
-  // because a `MorningState` read per READING is exactly the defect W4-D57 had just closed for
-  // `peekBaselines`. So the same user's fatigue was debt-weighted when a playlist was generated
-  // and an HRV trend alone one second later on the socket. The answer is the same one W4-D57
-  // built: fetch it here, HOLD it on the socket — and hold it far longer, because a night history
-  // is produced by a nightly job and cannot move more than once a day.
-  //
-  // Unlike the baseline blob, the nights are taken AS THEY LAND and never awaited: this is a
-  // Mongo round trip on a lane that fires per wearable sample, and a stalled primary must not be
-  // able to hold the taxonomy posterior hostage for one term of one axis. So the first reading of
-  // each hold window scores with no sleep evidence — exactly as every reading did before — and
-  // the next one carries it. The pins below assert that shape on purpose, not around it.
-  describe("the live lane's night history (W4-D72)", () => {
-    const { handleBiometricReading, LIVE_NIGHTS_HOLD_MS } = require('../app/sockets/biometricHandler');
-    const T0 = Date.parse('2026-06-21T19:00:00.000Z');
-    const NIGHTS = [{ deep: 45, light: 170, rem: 40 }, { deep: 50, light: 180, rem: 45 }];
-    const push = (socket, hr, atMs) => handleBiometricReading(
-      socket, 'garmin', { heartRate: hr, startTimeLocal: new Date(atMs).toISOString() }, { now: atMs },
-    );
-    const settled = () => new Promise((r) => setTimeout(r, 50));
-
-    beforeEach(() => {
-      liveStateAdapter.onlineUpdate.mockResolvedValue(
-        regimeChange({ transitioned: false, regimeChanged: false }),
-      );
-    });
-
-    it("reads this listener's consolidated nights and forwards them as the engine's sleep evidence", async () => {
-      sleepHistoryRepo.readNightHistory.mockResolvedValue(NIGHTS);
-      const socket = makeSocket();
-
-      // Two readings, because the FIRST is the one that warms the hold. Whether it also carries
-      // the nights depends on whether the read outran the Redis peek, which is a race this pin
-      // has no business asserting either way — by the second reading it has landed regardless.
-      push(socket, 65, T0);
-      await settled();
-      push(socket, 66, T0 + 12_000);
-      await settled();
-
-      expect(sleepHistoryRepo.readNightHistory).toHaveBeenCalledWith('user-123');
-      expect(liveStateAdapter.onlineUpdate).toHaveBeenLastCalledWith(
-        'user-123',
-        expect.anything(),
-        expect.objectContaining({ sleep: { history: NIGHTS } }),
-      );
-    });
-
-    // The pin that encodes the design decision above, and the one the full-stack soak found:
-    // `sim/replay.js`'s `flush()` drains MICROTASKS ONLY (deliberately — it must work under fake
-    // timers), so a lane that awaits real Mongo I/O is a lane the harness can never see complete.
-    // A database that never answers must cost the sleep evidence and nothing else.
-    it('a night read that never settles does not delay the posterior by one reading', async () => {
-      sleepHistoryRepo.readNightHistory.mockReturnValue(new Promise(() => {}));  // never resolves
-      const socket = makeSocket();
-
-      push(socket, 65, T0);
-      await settled();
-
-      expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledTimes(1);
-      expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledWith(
-        'user-123', expect.anything(), expect.objectContaining({ sleep: {} }),
-      );
-    });
-
-
-    it('no consolidated nights → the empty shape, byte-identical to the pre-W4-D72 call', async () => {
-      sleepHistoryRepo.readNightHistory.mockResolvedValue([]);
-      const socket = makeSocket();
-
-      push(socket, 65, T0);
-      await settled();
-
-      expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledWith(
-        'user-123', expect.anything(), expect.objectContaining({ sleep: {} }),
-      );
-    });
-
-    it('a failed history read degrades to the empty shape rather than losing the reading', async () => {
-      sleepHistoryRepo.readNightHistory.mockRejectedValue(new Error('mongo down'));
-      const socket = makeSocket();
-
-      push(socket, 65, T0);
-      await settled();
-
-      expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledWith(
-        'user-123', expect.anything(), expect.objectContaining({ sleep: {} }),
-      );
-    });
-
-    it('reads ONCE for a burst of readings inside the window (single-flight)', async () => {
-      sleepHistoryRepo.readNightHistory.mockResolvedValue(NIGHTS);
-      const socket = makeSocket();
-
-      // Five readings inside one hold window — a minute of a 12 s watch stream.
-      for (let i = 0; i < 5; i++) push(socket, 65 + i, T0 + i * 12_000);
-      await settled();
-
-      // The MULTIPLICITY is the pin, not a raw call count: N readings, one read of the history.
-      expect(sleepHistoryRepo.readNightHistory).toHaveBeenCalledTimes(1);
-      expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledTimes(5);
-      // …and once the read has landed, every subsequent reading in the window carries it.
-      push(socket, 70, T0 + 5 * 12_000);
-      await settled();
-      expect(sleepHistoryRepo.readNightHistory).toHaveBeenCalledTimes(1);
-      expect(liveStateAdapter.onlineUpdate.mock.calls.at(-1)[2])
-        .toEqual(expect.objectContaining({ sleep: { history: NIGHTS } }));
-    });
-
-    it('re-reads once the hold window has elapsed, and not one tick sooner', async () => {
-      sleepHistoryRepo.readNightHistory.mockResolvedValue(NIGHTS);
-      const socket = makeSocket();
-
-      push(socket, 65, T0);
-      push(socket, 66, T0 + LIVE_NIGHTS_HOLD_MS - 1);   // still held
-      push(socket, 67, T0 + LIVE_NIGHTS_HOLD_MS);       // window closed
-      await settled();
-
-      expect(sleepHistoryRepo.readNightHistory).toHaveBeenCalledTimes(2);
-    });
-
-    // The whole point of a SEPARATE constant: a night history is written once a night, a baseline
-    // blob refreshes every six hours. Holding the nights for only the baseline window would pay a
-    // Mongo round trip a minute for data that provably cannot have changed.
-    it('is held far longer than the baseline blob, because it moves far less often', () => {
-      const { LIVE_BASELINE_HOLD_MS } = require('../app/sockets/biometricHandler');
-      expect(LIVE_NIGHTS_HOLD_MS).toBeGreaterThan(LIVE_BASELINE_HOLD_MS);
-    });
-
-    it("holds the nights per SOCKET, so one listener never inherits another's sleep", async () => {
-      sleepHistoryRepo.readNightHistory.mockImplementation(async (uid) => (
-        uid === 'user-123' ? NIGHTS : [{ deep: 90, light: 240, rem: 90 }]
-      ));
-      const a = makeSocket('user-123');
-      const b = makeSocket('user-999');
-
-      push(a, 65, T0);
-      push(b, 65, T0);
-      await settled();
-      push(a, 66, T0 + 12_000);
-      push(b, 66, T0 + 12_000);
-      await settled();
-
-      expect(sleepHistoryRepo.readNightHistory).toHaveBeenCalledTimes(2);
-      // Built from every call in order, so the LAST one per user wins — by then both holds have
-      // certainly landed, whichever order the two reads resolved in.
-      const seen = new Map(liveStateAdapter.onlineUpdate.mock.calls.map((c) => [c[0], c[2].sleep]));
-      expect(seen.get('user-123')).toEqual({ history: NIGHTS });
-      expect(seen.get('user-999')).toEqual({ history: [{ deep: 90, light: 240, rem: 90 }] });
-    });
-
-    it('a FAILED read is not held — the next reading retries instead of inheriting the hole', async () => {
-      sleepHistoryRepo.readNightHistory
-        .mockRejectedValueOnce(new Error('mongo down'))
-        .mockResolvedValue(NIGHTS);
-      const socket = makeSocket();
-
-      push(socket, 65, T0);
-      await settled();
-      push(socket, 66, T0 + 1000);           // still inside the window a SUCCESS would have held
-      await settled();
-      push(socket, 67, T0 + 2000);           // the retry has landed by now
-      await settled();
-
-      expect(sleepHistoryRepo.readNightHistory).toHaveBeenCalledTimes(2);
-      expect(liveStateAdapter.onlineUpdate.mock.calls.at(0)[2])
-        .toEqual(expect.objectContaining({ sleep: {} }));
-      expect(liveStateAdapter.onlineUpdate.mock.calls.at(-1)[2])
-        .toEqual(expect.objectContaining({ sleep: { history: NIGHTS } }));
-    });
-
-    it('the history read is not even attempted while the hysteresis kill switch is set', async () => {
-      const { RECAL_HYSTERESIS_FLAG } = require("../app/sockets/biometricHandler");
-      const prev = process.env[RECAL_HYSTERESIS_FLAG];
-      process.env[RECAL_HYSTERESIS_FLAG] = '1';
-      try {
-        const socket = makeSocket();
-        push(socket, 65, T0);
-        await settled();
-        expect(sleepHistoryRepo.readNightHistory).not.toHaveBeenCalled();
-      } finally {
-        if (prev === undefined) delete process.env[RECAL_HYSTERESIS_FLAG];
-        else process.env[RECAL_HYSTERESIS_FLAG] = prev;
-      }
-    });
-  });
-
-  it('no regime change → the adapter is consulted but nothing extra is served', async () => {
-    liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange({ transitioned: false, regimeChanged: false }));
-    warmBuffer();
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(liveStateAdapter.onlineUpdate).toHaveBeenCalled();
-    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
-  });
-
-  it('Manual mode: the posterior still advances (kept warm) but the mode-gate still blocks the serve', async () => {
-    liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange());
-    warmBuffer();
-    const socket = makeSocket();
-    registerBiometricHandler(socket); // liveMode defaults false — never toggled on
-
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(liveStateAdapter.onlineUpdate).toHaveBeenCalled();
-    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
-    expect(socket.emit).not.toHaveBeenCalledWith('playlist_ready', expect.anything());
-  });
-
-  it('Redis-down degradation (adapter reports ok:false) never recalibrates from this path', async () => {
-    liveStateAdapter.onlineUpdate.mockResolvedValue({
-      ok: false, transitioned: false, from: null, to: null, band: null, regimeChanged: false,
-    });
-    warmBuffer();
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
-  });
-
-  it('S11 kill-switch: WAVE4_RECAL_STATE_TRIGGER_DISABLED stops the adapter from being called at all', async () => {
-    process.env.WAVE4_RECAL_STATE_TRIGGER_DISABLED = 'true';
-    liveStateAdapter.onlineUpdate.mockResolvedValue(regimeChange());
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(liveStateAdapter.onlineUpdate).not.toHaveBeenCalled();
-  });
-
-  it('a rejected/unusable reading (filtered.level === null) never reaches the adapter', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-
-    // A future-dated reading fails the S6 gate on a first-ever reading (no confirmed HR to
-    // propagate), so handleBiometricReading returns before this call's own W4-009 hook runs.
-    const future = { heartRate: 90, activityType: 0, startTimeLocal: new Date(Date.UTC(2099, 0, 1)).toISOString() };
-    await socket._trigger('biometric_push', { source: 'garmin', raw: future });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(liveStateAdapter.onlineUpdate).not.toHaveBeenCalled();
-  });
-});
-
-// ── W4-D34: the duplicate-serve latch ─────────────────────────────────────────
-// W4-009 made a CONFIRMED taxonomy-state transition a recalibration trigger, and 20 of the
-// taxonomy's 34 states sit in `band: resting` — so the DOMINANT transition class changes only
-// the state's `musicPolicy`, not the band. `recalibrateForBand` is keyed by
-// `syntheticBioMoodKey(stableHR, latestActivity)` = `bio:<band>:<activity>`, which such a
-// transition leaves IDENTICAL, so it re-emitted the same buffer as a fresh `playlist_ready` and
-// re-recorded the same tracks through the append-only serve ledger. Exposure is what `score`
-// subtracts (`w_exp*exposure`), so the tracks that fit the user best were the ones being
-// suppressed. §0.2.6 freezes the buffer key at `bio:<band>:<activity>`, so the buffer mechanism
-// cannot express a different mix for a policy-only change — suppressing the duplicate is the fix,
-// re-keying the buffer is out of scope.
-describe('W4-D34 — duplicate-serve latch on the bio moodKey', () => {
-  const serveLedger  = require('../app/services/ledger/serveLedger');
-  const orchestrator = require('../app/services/generation/orchestrator');
-
-  const BUFFER_TRACKS = [
-    { id: 'd34a', uri: 'spotify:track:d34a', title: 'Latched One', artist: 'Artist L' },
-  ];
-  function warmBuffer() {
-    shadowBufferRepo.getBuffer.mockResolvedValue({
-      tracks: BUFFER_TRACKS, familiar: 1, discovery: 0, targets: { bpmCenter: 90 }, builtAt: Date.now(),
-    });
-  }
-  const readyCalls = (socket) => socket.emit.mock.calls.filter((c) => c[0] === 'playlist_ready');
-
-  afterEach(() => {
-    delete process.env.WAVE4_SERVE_LATCH_DISABLED;
-    delete process.env.WAVE4_RECAL_STATE_TRIGGER_DISABLED;
-  });
-
-  it('(a) a policy-only regime change re-serving the SAME key produces ONE serve and ONE ledger write', async () => {
-    warmBuffer();
-    const socket = makeSocket();
-    // ONE state object across both calls — that is the point: the two transitions are
-    // `deep-rest -> resting-content` style, same band, same activity, so the key never moves.
-    const state = makeState({ liveMode: true, stableHR: 65, latestActivity: 'resting' });
-
-    await recalibrateForBand(socket, state);
-    await recalibrateForBand(socket, state);
-
-    expect(readyCalls(socket)).toHaveLength(1);
-    expect(serveLedger.recordServes).toHaveBeenCalledTimes(1);
-  });
-
-  it('(b) a real BAND change still serves — the latch guards the key, not the trigger', async () => {
-    warmBuffer();
-    const socket = makeSocket();
-    const state = makeState({ liveMode: true, stableHR: 65, latestActivity: 'resting' });
-
-    await recalibrateForBand(socket, state);
-    state.stableHR = 150; // resting -> peak: a genuinely different buffer
-    await recalibrateForBand(socket, state);
-
-    expect(readyCalls(socket)).toHaveLength(2);
-    expect(serveLedger.recordServes).toHaveBeenCalledTimes(2);
-    expect(shadowBufferRepo.getBuffer).toHaveBeenCalledWith('user-123', 'bio:resting:resting');
-    expect(shadowBufferRepo.getBuffer).toHaveBeenCalledWith('user-123', 'bio:peak:resting');
-  });
-
-  it('(b) an ACTIVITY change at constant heart rate still serves', async () => {
-    warmBuffer();
-    const socket = makeSocket();
-    const state = makeState({ liveMode: true, stableHR: 65, latestActivity: 'resting' });
-
-    await recalibrateForBand(socket, state);
-    state.latestActivity = 'walking';
-    await recalibrateForBand(socket, state);
-
-    expect(readyCalls(socket)).toHaveLength(2);
-    expect(shadowBufferRepo.getBuffer).toHaveBeenCalledWith('user-123', 'bio:resting:walking');
-  });
-
-  it('a COLD key costs ONE generation across repeated policy-only transitions, not one each', async () => {
-    shadowBufferRepo.getBuffer.mockResolvedValue(null); // cold: the fallback is a full live gen
-    const socket = makeSocket();
-    const state = makeState({ liveMode: true, stableHR: 65, latestActivity: 'resting' });
-
-    await recalibrateForBand(socket, state);
-    await recalibrateForBand(socket, state);
-
-    expect(orchestrator.generateV2).toHaveBeenCalledTimes(1);
-  });
-
-  it('no usable heart rate (null key) is never latched — the unkeyed legacy path still runs each time', async () => {
-    // syntheticBioMoodKey returns null without a usable HR and the caller degrades to a legacy
-    // unkeyed generation. `null === null` must NOT read as "already serving that key", or the
-    // legacy path would fire once and then go silent for the rest of the socket's life.
-    const socket = makeSocket();
-    const state = makeState({ liveMode: true, stableHR: null, latestActivity: 'resting' });
-
-    await recalibrateForBand(socket, state);
-    await recalibrateForBand(socket, state);
-
-    expect(orchestrator.generateV2).toHaveBeenCalledTimes(2);
-  });
-
-  it('a generation serving under a bio key latches it, so a following policy-only transition is a no-op', async () => {
-    // The other half of the same regression: a `heart` generation IS the key's music starting to
-    // play, so a policy-only transition straight after it is just as duplicate as two
-    // recalibrations in a row.
-    warmBuffer();
-    const socket = makeSocket();
-    const state = makeState({ liveMode: true, stableHR: 65, latestActivity: 'resting' });
-
-    await generateAndEmitPlaylist(socket, 'heart', state);
-    expect(readyCalls(socket)).toHaveLength(1);
-
-    await recalibrateForBand(socket, state);
-    expect(readyCalls(socket)).toHaveLength(1); // the buffer for this key is already playing
-  });
-
-  it('an EMOTION generation clears the latch — the bio buffer is no longer what is playing', async () => {
-    // The latch answers "is this key's buffer already playing", not "was it ever served". A mood
-    // request in between replaced the music, so the next transition back to the bio key is a
-    // genuine serve. Without this the user could be stranded on a mood playlist for the rest of
-    // the socket, because every resting-band transition would read as a duplicate.
-    warmBuffer();
-    const socket = makeSocket();
-    const state = makeState({
-      liveMode: true, stableHR: 65, latestActivity: 'resting', lastEmotionTaps: [{ x: 0.2, y: 0.3 }],
-    });
-
-    await recalibrateForBand(socket, state);      // bio buffer plays, key latched
-    await generateAndEmitPlaylist(socket, 'emotion', state); // a mood playlist replaces it
-    await recalibrateForBand(socket, state);      // ...so the bio key is servable again
-
-    expect(readyCalls(socket).filter((c) => c[1].buffered)).toHaveLength(2);
-  });
-
-  it('a FAILED bio generation clears the latch — a key that never started playing is not latched', async () => {
-    // The claim is released on a thrown serve, but a generation that fails does not throw: it
-    // emits playlist_error and returns. Without clearing here, a cold key whose one generation
-    // errored would stay claimed, and the next transition back to it would be suppressed as a
-    // duplicate of a playlist the listener never received.
-    warmBuffer();
-    const socket = makeSocket();
-    const state = makeState({ liveMode: true, stableHR: 65, latestActivity: 'resting' });
-
-    await recalibrateForBand(socket, state); // K's buffer plays, key latched
-
-    geminiEngine.adjustBiometricPlaylist.mockRejectedValue(new Error('Gemini timeout'));
-    MusicProfile.findOne.mockReturnValue(musicProfileQuery(makeMusicProfile({ library: [] })));
-    await generateAndEmitPlaylist(socket, 'heart', state);
-    expect(socket.emit).toHaveBeenCalledWith('playlist_error', expect.any(Object));
-
-    await recalibrateForBand(socket, state); // ...so K is servable again
-
-    expect(readyCalls(socket).filter((c) => c[1].buffered)).toHaveLength(2);
-  });
-
-  it('S11 kill-switch: WAVE4_SERVE_LATCH_DISABLED restores the pre-W4-D34 duplicate serve', async () => {
-    process.env.WAVE4_SERVE_LATCH_DISABLED = 'true';
-    warmBuffer();
-    const socket = makeSocket();
-    const state = makeState({ liveMode: true, stableHR: 65, latestActivity: 'resting' });
-
-    await recalibrateForBand(socket, state);
-    await recalibrateForBand(socket, state);
-
-    expect(readyCalls(socket)).toHaveLength(2);
-    expect(serveLedger.recordServes).toHaveBeenCalledTimes(2);
-  });
-
-  it('wiring: two consecutive taxonomy regime changes at a constant key serve the buffer ONCE', async () => {
-    liveStateAdapter.onlineUpdate.mockResolvedValue({
-      ok: true, transitioned: true, from: 'deep-rest', to: 'simmering-tension', band: 'resting', regimeChanged: true,
-    });
-    warmBuffer();
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: true });
-
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    // A second confirmed transition between two OTHER resting-band states, same activity, same
-    // heart rate — `regimeChanged` again, identical `bio:resting:running` key.
-    liveStateAdapter.onlineUpdate.mockResolvedValue({
-      ok: true, transitioned: true, from: 'simmering-tension', to: 'resting-content', band: 'resting', regimeChanged: true,
-    });
-    await socket._trigger('biometric_push', { source: 'garmin', raw: { heartRate: 65 } });
-    await new Promise((r) => setTimeout(r, 50));
-
-    expect(liveStateAdapter.onlineUpdate).toHaveBeenCalledTimes(2); // the posterior still advanced
-    expect(readyCalls(socket)).toHaveLength(1);                     // ...but the listener is not re-served
-    expect(serveLedger.recordServes).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ── W4-D41: the serve claim must be released on every exit that did not serve ──
-// W4-D34's latch is claimed BEFORE the serve (both callers of `recalibrateForBand` are
-// fire-and-forget, so two regime changes in one tick would otherwise both read the pre-serve
-// latch and both serve). Exactly two things released it: a THROWN serve, and a `playlist_error`
-// — and the second is gated on `bioServeKey`, which is not resolved until well past the
-// generation's four early exits. `generateAndEmitPlaylist` is `try {} finally {}` with no catch,
-// so an early `emit(...); return;` neither throws nor clears: the key stayed claimed for the life
-// of the socket and every later transition back to it read as a duplicate of a playlist the
-// listener never received. The key is `bio:<band>:<activity>` and 20 of the 34 taxonomy states
-// are `band: resting`, so the stranded key is normally the dominant one — a Live-mode user who
-// has disconnected Spotify, or whose MusicProfile is still building, simply stops getting music
-// once they fix it. The witness is the claim itself, handed down from the recalibration; it can
-// answer "did this run serve?" at exits that precede any bio key.
-describe('W4-D41 — the serve claim is released on every non-serving exit', () => {
-  const BUFFER_TRACKS = [
-    { id: 'd41a', uri: 'spotify:track:d41a', title: 'Servable Again', artist: 'Artist S' },
-  ];
-  function warmBuffer() {
-    shadowBufferRepo.getBuffer.mockResolvedValue({
-      tracks: BUFFER_TRACKS, familiar: 1, discovery: 0, targets: { bpmCenter: 90 }, builtAt: Date.now(),
-    });
-  }
-  const readyCalls = (socket) => socket.emit.mock.calls.filter((c) => c[0] === 'playlist_ready');
-
-  // Every case is the same shape: a COLD key (so the recalibration falls back to a live
-  // generation), that generation exits without serving, the transient condition then clears, and
-  // the SAME key must still be servable. Before the fix each of these counted 0 serves, not 1.
-  const state = () => makeState({ liveMode: true, stableHR: 65, latestActivity: 'resting' });
-
-  afterEach(() => { delete process.env.GENERATION_TIMEOUT_MS; });
-
-  it('(a) an exit at `!user` leaves the key servable', async () => {
-    shadowBufferRepo.getBuffer.mockResolvedValue(null); // cold → live generation
-    User.findById.mockResolvedValue(null);
-    const socket = makeSocket();
-    const s = state();
-
-    await recalibrateForBand(socket, s);
-    expect(socket.emit).toHaveBeenCalledWith('playlist_error', expect.objectContaining({ message: 'User not found' }));
-    expect(readyCalls(socket)).toHaveLength(0); // nothing reached the listener
-
-    User.findById.mockResolvedValue(SPOTIFY_USER); // the row is back
-    warmBuffer();
-    await recalibrateForBand(socket, s);
-
-    expect(readyCalls(socket)).toHaveLength(1);
-  });
-
-  it('(b) an exit at `!provider` leaves the key servable', async () => {
-    shadowBufferRepo.getBuffer.mockResolvedValue(null);
-    // The everyday trigger: a Live-mode listener disconnected Spotify, then reconnects it.
-    User.findById.mockResolvedValue({
-      _id: 'user-123', spotifyToken: null, youtubeMusicToken: null,
-      getToken: jest.fn(), save: jest.fn().mockResolvedValue(true),
-    });
-    const socket = makeSocket();
-    const s = state();
-
-    await recalibrateForBand(socket, s);
-    expect(socket.emit).toHaveBeenCalledWith('playlist_error', expect.objectContaining({ message: 'No music provider connected' }));
-    expect(readyCalls(socket)).toHaveLength(0);
-
-    User.findById.mockResolvedValue(SPOTIFY_USER); // provider reconnected
-    warmBuffer();
-    await recalibrateForBand(socket, s);
-
-    expect(readyCalls(socket)).toHaveLength(1);
-  });
-
-  it('(c) an exit at `!musicProfile` — a playlist_building, not even an error — leaves the key servable', async () => {
-    // No release path could ever have fired here: `playlist_building` is not `playlist_error`.
-    shadowBufferRepo.getBuffer.mockResolvedValue(null);
-    MusicProfile.findOne.mockReturnValue(musicProfileQuery(null));
-    const socket = makeSocket();
-    const s = state();
-
-    await recalibrateForBand(socket, s);
-    expect(socket.emit).toHaveBeenCalledWith('playlist_building', expect.any(Object));
-    expect(readyCalls(socket)).toHaveLength(0);
-
-    MusicProfile.findOne.mockReturnValue(musicProfileQuery(makeMusicProfile())); // build finished
-    warmBuffer();
-    await recalibrateForBand(socket, s);
-
-    expect(readyCalls(socket)).toHaveLength(1);
-  });
-
-  it('(d) an abandoned generation (wall-clock timeout) leaves the key servable', async () => {
-    // The timeout bypasses the `emit` wrapper entirely — it calls `emitToUser` directly and bumps
-    // `state.genSeq`, so no release could reach it and even a later `playlist_ready` from that run
-    // is voided at the wrapper's own epoch guard. Real timers on a tiny budget: the wall clock is
-    // read from env inside the generation, and fake timers cannot flush the microtasks that get
-    // the run there in the first place.
-    process.env.GENERATION_TIMEOUT_MS = '20';
-    shadowBufferRepo.getBuffer.mockResolvedValue(null);
-    User.findById.mockReturnValue(new Promise(() => {})); // hangs past the wall clock
-    const socket = makeSocket();
-    const s = state();
-
-    recalibrateForBand(socket, s); // fire-and-forget, exactly as both production callers do
-    await new Promise((r) => setTimeout(r, 120));
-
-    expect(s.generating).toBe(false); // the run was abandoned, not completed
-    expect(readyCalls(socket)).toHaveLength(0);
-
-    User.findById.mockResolvedValue(SPOTIFY_USER);
-    warmBuffer();
-    await recalibrateForBand(socket, s);
-
-    expect(readyCalls(socket)).toHaveLength(1);
-  });
-
-  it('(e) a generation swallowed by the in-flight guard leaves the key servable', async () => {
-    // The earliest exit of all — it returns before the epoch, the emit wrapper and the timer even
-    // exist, and for a background trigger it is completely silent.
-    shadowBufferRepo.getBuffer.mockResolvedValue(null);
-    const socket = makeSocket();
-    const s = state();
-    s.generating = true; // another generation is already in flight on this socket
-
-    await recalibrateForBand(socket, s);
-    expect(readyCalls(socket)).toHaveLength(0);
-    // ...and for a background trigger the guard itself is completely silent: the loader emitted
-    // by the cold path is the only thing the listener saw, with no playlist behind it.
-    expect(socket.emit).not.toHaveBeenCalledWith('playlist_building', expect.anything());
-
-    s.generating = false; // the other run settled — under some other key
-    warmBuffer();
-    await recalibrateForBand(socket, s);
-
-    expect(readyCalls(socket)).toHaveLength(1);
-  });
-});
-
+// DEC-208 / R-02 (2026-12-17): Live mode drove the heart-rate serve, which is gone. An installed older build
+// still sends live_mode, so the door accepts it and ignores it: it creates no state and sets no flag.
 describe('live_mode socket event', () => {
-  it('sets the per-socket liveMode flag (default is Manual/false)', () => {
+  it('is accepted and ignored: no state, no flag, no emit', () => {
     const socket = makeSocket();
     registerBiometricHandler(socket);
 
-    socket._trigger('live_mode', { enabled: true });
-    expect(_debounceMap.get(socket.id).liveMode).toBe(true);
+    expect(() => socket._trigger('live_mode', { enabled: true })).not.toThrow();
+    expect(_debounceMap.has(socket.id)).toBe(false);
 
-    socket._trigger('live_mode', { enabled: false });
+    socket._trigger('emotion_update', { taps: [] });
+    socket._trigger('live_mode', { enabled: true });
     expect(_debounceMap.get(socket.id).liveMode).toBe(false);
+    expect(socket.emit).not.toHaveBeenCalled();
   });
 });
 
@@ -3364,7 +2297,7 @@ describe('band-aware discovery threading (DISCOVERY_BAND_AWARE)', () => {
     process.env.DISCOVERY_BAND_AWARE = 'true';
     orchestrator.buildTargets.mockResolvedValue(BAND);
     // Capture + invoke the fetchTracks closure so the discovery forward actually fires.
-    geminiEngine.adjustBiometricPlaylist.mockImplementation(async ({ fetchTracks }) => {
+    geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => {
       await fetchTracks(AI_PARAMS);
       return { params: AI_PARAMS, tracks: DISCOVERY_TRACKS };
     });
@@ -3399,448 +2332,14 @@ describe('band-aware discovery threading (DISCOVERY_BAND_AWARE)', () => {
   });
 });
 
-// ── W4-016: LLM band context sourced from the real state/baseline (HR branch) ──────────────
-// The heart-rate branch's `biometric` context now carries stateLabel (the taxonomy state this
-// wave maintains, via bandTargets.stateId) and hrRatio (this user's HR relative to their OWN
-// resting baseline) instead of raw HR alone — closing the "same HR, same band for everyone"
-// defect (geminiEngine.js routes it through biometricBand's real preference chain). Both
-// additions are best-effort; the emotion branch already had richer context and is untouched.
-describe('W4-016 — LLM band context (HR branch)', () => {
-  const orchestrator = require('../app/services/generation/orchestrator');
-
-  afterEach(() => {
-    delete process.env.DISCOVERY_BAND_AWARE;
-    delete process.env.WAVE4_LLM_BAND_FROM_STATE_DISABLED;
-  });
-
-  it('populates stateLabel from bandTargets.stateId when band-aware discovery has resolved one', async () => {
-    process.env.DISCOVERY_BAND_AWARE = 'true';
-    orchestrator.buildTargets.mockResolvedValue({ bpmCenter: 120, stateId: 'acute-stress' });
-    const socket = makeSocket();
-    await generateAndEmitPlaylist(socket, 'biometric', makeState());
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ stateLabel: 'acute-stress' }) }),
-    );
-  });
-
-  it('populates hrRatio from the personal baseline (peekBaselines rhrMedian)', async () => {
-    baselines.peekBaselines.mockResolvedValue({ rhrMedian: 65 });
-    const socket = makeSocket();
-    await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 130 }));
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ hrRatio: 2 }) }),
-    );
-  });
-
-  it('cold start (no baseline, no resolved state) degrades to exactly heartRate + activity — dormancy invariant', async () => {
-    baselines.peekBaselines.mockResolvedValue(null);
-    const socket = makeSocket();
-    await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 95, latestActivity: 'running' }));
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({
-        biometric: { heartRate: 95, activity: 'running', stateLabel: null, hrRatio: null },
-      }),
-    );
-  });
-
-  it('kill switch: WAVE4_LLM_BAND_FROM_STATE_DISABLED skips the baseline/state lookup entirely', async () => {
-    process.env.WAVE4_LLM_BAND_FROM_STATE_DISABLED = 'true';
-    process.env.DISCOVERY_BAND_AWARE = 'true';
-    orchestrator.buildTargets.mockResolvedValue({ bpmCenter: 120, stateId: 'acute-stress' });
-    baselines.peekBaselines.mockResolvedValue({ rhrMedian: 65 });
-    const socket = makeSocket();
-    await generateAndEmitPlaylist(socket, 'biometric', makeState({ stableHR: 130 }));
-    expect(baselines.peekBaselines).not.toHaveBeenCalled();
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({
-        biometric: expect.objectContaining({ stateLabel: null, hrRatio: null }),
-      }),
-    );
-  });
-});
-
-// ── W4-011 (wiring half): the feedback loop's socket seam ─────────────────────
-//
-// The pure halves are pinned in `playbackEvent.test.js`, `playWindow.test.js` and
-// `feedbackLoop.test.js`. What is only provable HERE is that the three of them are actually
-// joined to a live socket: that a serve opens a window under the context that chose the mix, that
-// filtered readings land in it, that a client's verdict closes it, and that the whole lane
-// vanishes under its kill switch.
-
-describe('W4-011 — playback_event reaches the reward lane', () => {
-  const {
-    registerBiometricHandler, handleBiometricReading, generateAndEmitPlaylist, _debounceMap, FEEDBACK_FLAG,
-  } = require('../app/sockets/biometricHandler');
-  const { dispatchReward } = require('../app/services/learning/rewardDispatch');
-  const orchestrator = require('../app/services/generation/orchestrator');
-  const { RATE_LIMIT_MAX } = require('../app/agents/runtime/learning/playbackEvent');
-
-  const T0 = Date.parse('2026-06-21T19:00:00.000Z');
-
-  /** Register the handler and hand back the socket plus its REAL internal state object. */
-  const wired = () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('live_mode', { enabled: false }); // forces the state entry into existence
-    return { socket, state: _debounceMap.get(socket.id) };
-  };
-
-  /** Serve a playlist whose targets carry the full bucket context. */
-  const serveWithContext = async (socket, state) => {
-    orchestrator.generateV2.mockResolvedValueOnce({
-      familiar: [{ id: 'lib-1' }],
-      discovery: [{ id: 'd1' }],
-      merged: [{ id: 'lib-1' }, { id: 'd1' }],
-      targets: {
-        bpmCenter: 80, tempoBand: 'resting', stateId: 'acute-stress', hourOfDay: 21,
-        trajectory: { archetype: 'meet-then-lower' },
-      },
-    });
-    await generateAndEmitPlaylist(socket, 'biometric', state);
-  };
-
-  const push = (socket, hr, atMs) => handleBiometricReading(
-    socket, 'garmin', { heartRate: hr, startTimeLocal: new Date(atMs).toISOString() }, { now: atMs },
-  );
-
-  afterEach(() => { delete process.env[FEEDBACK_FLAG]; });
-
-  it('a serve, live readings and a completed play arrive at the lane as ONE judgement', async () => {
-    const { socket, state } = wired();
-    jest.spyOn(Date, 'now').mockReturnValue(T0);
-    await serveWithContext(socket, state);
-
-    for (let i = 0; i < 8; i++) push(socket, 100 - i * 2, T0 + i * 30_000);
-
-    Date.now.mockReturnValue(T0 + 210_000);
-    socket._trigger('playback_event', { type: 'complete', positionMs: 210_000, trackKey: 'mbid:9f4a' });
-
-    expect(dispatchReward).toHaveBeenCalledTimes(1);
-    const { play, userId } = dispatchReward.mock.calls[0][0];
-    expect(userId).toBe('user-123');
-    // The context that CHOSE the mix, carried from the serve rather than re-read at event time.
-    expect(play).toMatchObject({
-      stateId: 'acute-stress', targetBand: 'resting', hourOfDay: 21,
-      archetype: 'meet-then-lower', recordingKey: 'mbid:9f4a',
-    });
-    expect(play.events).toEqual([{ type: 'complete', positionMs: 210_000 }]);
-    // The readings are the RAW device values, and the counterfactual is a real Kalman trend.
-    expect(play.samples).toHaveLength(8);
-    expect(play.samples.map((s) => s.value)).toEqual([100, 98, 96, 94, 92, 90, 88, 86]);
-    expect(Number.isFinite(play.expectedSlope)).toBe(true);
-  });
-
-  it('a `save` does not close the play — it rides along to the terminal event', async () => {
-    const { socket, state } = wired();
-    jest.spyOn(Date, 'now').mockReturnValue(T0);
-    await serveWithContext(socket, state);
-
-    Date.now.mockReturnValue(T0 + 40_000);
-    socket._trigger('playback_event', { type: 'save', positionMs: 40_000, trackKey: 'mbid:9f4a' });
-    expect(dispatchReward).not.toHaveBeenCalled();
-
-    Date.now.mockReturnValue(T0 + 200_000);
-    socket._trigger('playback_event', { type: 'complete', positionMs: 200_000, trackKey: 'mbid:9f4a' });
-    expect(dispatchReward.mock.calls[0][0].play.events.map((e) => e.type)).toEqual(['save', 'complete']);
-  });
-
-  it.each([
-    ['an unknown type', { type: 'like' }],
-    ['no payload at all', undefined],
-    ['a bare string', 'skip'],
-    ['a type smuggled through the prototype', Object.create({ type: 'skip' })],
-  ])('%s never reaches the lane', (_label, raw) => {
-    const { socket } = wired();
-    socket._trigger('playback_event', raw);
-    expect(dispatchReward).not.toHaveBeenCalled();
-  });
-
-  it('the S7 budget bounds how often one socket can teach', () => {
-    const { socket } = wired();
-    jest.spyOn(Date, 'now').mockReturnValue(T0);
-
-    for (let i = 0; i < RATE_LIMIT_MAX + 25; i++) {
-      socket._trigger('playback_event', { type: 'complete', positionMs: 1_000 });
-    }
-    expect(dispatchReward).toHaveBeenCalledTimes(RATE_LIMIT_MAX);
-  });
-
-  it('the budget is ONE allowance across both doors — track_skipped spends the same units', () => {
-    const { socket } = wired();
-    jest.spyOn(Date, 'now').mockReturnValue(T0);
-
-    for (let i = 0; i < RATE_LIMIT_MAX; i++) socket._trigger('playback_event', { type: 'complete', positionMs: 1_000 });
-    dispatchReward.mockClear();
-    socket._trigger('track_skipped');
-    expect(dispatchReward).not.toHaveBeenCalled();
-  });
-
-  it('a malformed payload spends budget too — a flood costs the same either way', () => {
-    const { socket } = wired();
-    jest.spyOn(Date, 'now').mockReturnValue(T0);
-
-    for (let i = 0; i < RATE_LIMIT_MAX; i++) socket._trigger('playback_event', { type: 'garbage' });
-    socket._trigger('playback_event', { type: 'complete', positionMs: 1_000 });
-    expect(dispatchReward).not.toHaveBeenCalled();
-  });
-});
-
-describe('W4-011 — track_skipped forwards without changing what it already did', () => {
-  const { registerBiometricHandler, FEEDBACK_FLAG } = require('../app/sockets/biometricHandler');
-  const { dispatchReward } = require('../app/services/learning/rewardDispatch');
-
-  afterEach(() => { delete process.env[FEEDBACK_FLAG]; });
-
-  it('forwards the skip as the MILDER late skip — a client that did not say when cannot be punished for it', () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('track_skipped');
-
-    expect(dispatchReward).toHaveBeenCalledTimes(1);
-    expect(dispatchReward.mock.calls[0][0].play.events).toEqual([{ type: 'skip', positionMs: null }]);
-  });
-
-  it('the skip-loop regeneration is untouched — two skips still regenerate', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('track_skipped');
-    socket._trigger('track_skipped');
-    await new Promise((r) => setImmediate(r));
-
-    expect(socket.emit).toHaveBeenCalledWith('playlist_ready', expect.objectContaining({ trigger: 'skip_loop' }));
-  });
-});
-
-describe('W4-011 — S11: WAVE4_FEEDBACK_DISABLED restores the pre-wave socket byte-for-byte', () => {
-  const {
-    registerBiometricHandler, handleBiometricReading, _debounceMap, FEEDBACK_FLAG,
-  } = require('../app/sockets/biometricHandler');
-  const { dispatchReward } = require('../app/services/learning/rewardDispatch');
-
-  beforeEach(() => { process.env[FEEDBACK_FLAG] = 'true'; });
-  afterEach(() => { delete process.env[FEEDBACK_FLAG]; });
-
-  it('playback_event becomes inert', () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('playback_event', { type: 'complete', positionMs: 200_000, trackKey: 'mbid:9f4a' });
-    expect(dispatchReward).not.toHaveBeenCalled();
-  });
-
-  it('track_skipped forwards nothing and still counts toward the skip loop', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    socket._trigger('track_skipped');
-    socket._trigger('track_skipped');
-    await new Promise((r) => setImmediate(r));
-
-    expect(dispatchReward).not.toHaveBeenCalled();
-    expect(socket.emit).toHaveBeenCalledWith('playlist_ready', expect.objectContaining({ trigger: 'skip_loop' }));
-  });
-
-  it('no heart-rate sample is collected at all — the window stays empty', () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    const now = Date.parse('2026-06-21T19:00:00.000Z');
-    handleBiometricReading(socket, 'garmin', { heartRate: 92, startTimeLocal: new Date(now).toISOString() }, { now });
-
-    expect(_debounceMap.get(socket.id).playWindow).toBeNull();
-  });
-});
-
-// ── request_heart_playlist — Art.9 gate (N1, H3a) ──────────────────────────────
-//
-// N1: "Listen to your heart" sent the phone's heart rate over the socket, and this handler had NO
-// consent check — it read 30 minutes of stored BiometricLog and the encrypted resting HR (with an
-// audit line), fell back to the client's value, and put the result into state.stableHR, from where
-// it reached the LLM band, generateV2's affect targets, PlaylistSession.biometricSnapshot, the
-// shadow buffer and the serve ledger. Its sibling biometric_push was gated; this one was not.
-//
-// Without a CURRENT grant (DT-S2 D-A, DT-S3 Q-A): the payload's heartRate is dropped unread, no
-// stored source is read, every Art.9 value the socket already holds is withheld, and a
-// biometric-free generation still answers the request with the same event and key set — no new
-// consent toast, no new field. No receipt may then claim "Tuned to your heart rate" (DT-S4 R-A).
-describe('request_heart_playlist — Art.9 gate (N1)', () => {
-  const consent = require('../app/services/privacy/consent');
-  const orchestrator = require('../app/services/generation/orchestrator');
-  const serveLedger = require('../app/services/ledger/serveLedger');
-  const { captureException } = require('../app/config/sentry');
-  const GRANTED = { granted: true, currentVersion: 1, staleVersion: false };
-  const NOT_GRANTED = { granted: false, currentVersion: 1, staleVersion: false };
-
-  const settle = () => new Promise((r) => setTimeout(r, 50));
-  async function fireHeart(socket, payload) {
-    registerBiometricHandler(socket);
-    socket._trigger('request_heart_playlist', payload);
-    await settle();
-  }
-  const emitted = (socket, event) => socket.emit.mock.calls.filter(([e]) => e === event).map(([, p]) => p);
-
-  afterEach(() => { consent.getConsentStatus.mockResolvedValue(GRANTED); });
-
-  it('no grant: the client heartRate never reaches adjustBiometricPlaylist, generateV2 live, PlaylistSession.biometricSnapshot, the shadow buffer or the ledger band', async () => {
-    consent.getConsentStatus.mockResolvedValue(NOT_GRANTED);
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 21, heartRate: 88 });
-
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ heartRate: null, hrRatio: null }) }),
-    );
-    expect(orchestrator.generateV2).toHaveBeenCalledWith(expect.objectContaining({ live: { heartRate: null, activity: null } }));
-    expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({ biometricSnapshot: { heartRate: null, activity: null } }));
-    expect(shadowBufferRepo.setBuffer).not.toHaveBeenCalled();
-    const bands = serveLedger.recordServes.mock.calls.flatMap(([arg]) => arg.entries.map((e) => e.bioState.tempoBand));
-    expect(bands.length).toBeGreaterThan(0);
-    expect(bands.every((b) => b === null)).toBe(true);
-  });
-
-  it('no grant: no stored source is read — no BiometricLog, no MedicalProfile, no audit line, no baseline peek', async () => {
-    consent.getConsentStatus.mockResolvedValue(NOT_GRANTED);
-    mockBiometricLogs([{ heartRate: 120, activity: 'running' }]);
-    MedicalProfile.findOne.mockResolvedValue({ restingHeartRate: 60 });
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 22, heartRate: 88 });
-
-    expect(BiometricLog.find).not.toHaveBeenCalled();
-    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
-    expect(logBiometricAccess).not.toHaveBeenCalled();
-    // A peek on a cold cache schedules a baseline recompute, which upserts a MedicalProfile (BE-022).
-    expect(baselines.peekBaselines).not.toHaveBeenCalled();
-  });
-
-  it('no grant: exactly one playlist_ready with trigger heart and the request reqId, zero playlist_error', async () => {
-    consent.getConsentStatus.mockResolvedValue(NOT_GRANTED);
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 23, heartRate: 88 });
-
-    const ready = emitted(socket, 'playlist_ready');
-    expect(ready).toHaveLength(1);
-    expect(ready[0]).toEqual(expect.objectContaining({ trigger: 'heart', reqId: 23 }));
-    expect(emitted(socket, 'playlist_error')).toHaveLength(0);
-  });
-
-  it('no grant: playlist_ready has the same key set as the granted path', async () => {
-    const granted = makeSocket('user-123');
-    await fireHeart(granted, { mode: 'live', reqId: 24, heartRate: 88 });
-    consent.getConsentStatus.mockResolvedValue(NOT_GRANTED);
-    const denied = makeSocket('user-123');
-    await fireHeart(denied, { mode: 'live', reqId: 25, heartRate: 88 });
-
-    const keys = (s) => Object.keys(emitted(s, 'playlist_ready')[0]).sort();
-    expect(keys(denied)).toEqual(keys(granted));
-    const trackKeys = (s) => Object.keys(emitted(s, 'playlist_ready')[0].tracks[0]).sort();
-    expect(trackKeys(denied)).toEqual(trackKeys(granted));
-  });
-
-  it('no grant: no receipt detail mentions heart rate', async () => {
-    consent.getConsentStatus.mockResolvedValue(NOT_GRANTED);
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 26, heartRate: 88 });
-
-    const details = emitted(socket, 'playlist_ready')[0].tracks.map((t) => t.receipt.detail || '');
-    expect(details.length).toBeGreaterThan(0);
-    for (const d of details) expect(d).not.toMatch(/heart/i);
-  });
-
-  it('a stale grant is treated as no grant', async () => {
-    consent.getConsentStatus.mockResolvedValue({ granted: true, currentVersion: 2, staleVersion: true });
-    mockBiometricLogs([{ heartRate: 120, activity: 'running' }]);
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 27, heartRate: 88 });
-
-    expect(BiometricLog.find).not.toHaveBeenCalled();
-    expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({ biometricSnapshot: { heartRate: null, activity: null } }));
-  });
-
-  it('a consent-store rejection fails closed and never crashes the socket', async () => {
-    consent.getConsentStatus.mockRejectedValue(new Error('MongoServerSelectionError'));
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 28, heartRate: 88 });
-
-    expect(BiometricLog.find).not.toHaveBeenCalled();
-    expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({ biometricSnapshot: { heartRate: null, activity: null } }));
-    expect(emitted(socket, 'playlist_ready')).toHaveLength(1);
-  });
-
-  it('no grant: previously held biometric state is withheld and never persisted', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket);
-    // A granted live reading first: the socket now holds a confirmed HR and the watch's activity.
-    await socket._trigger('biometric_push', {
-      source: 'garmin',
-      raw: { heartRate: 131, activityType: 1, startTimeLocal: new Date(Date.now() - 60_000).toISOString() },
-    });
-    const held = _debounceMap.get(socket.id);
-    expect(held.stableHR).toBe(131);
-
-    consent.getConsentStatus.mockResolvedValue(NOT_GRANTED);
-    socket._trigger('request_heart_playlist', { mode: 'live', reqId: 29, heartRate: 88 });
-    await settle();
-
-    expect(held.stableHR).toBeNull();
-    expect(held.filterState).toBeNull();
-    expect(held.latestActivity).toBeNull();
-    expect(held.lastReqId).toBe(29); // the request itself is still answered
-    expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({ biometricSnapshot: { heartRate: null, activity: null } }));
-    expect(shadowBufferRepo.setBuffer).not.toHaveBeenCalled();
-  });
-
-  it('current grant: consent is consulted with (user-123, health_biometric_processing) and the client HR still resolves as today', async () => {
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 30, heartRate: 88 });
-
-    expect(consent.getConsentStatus).toHaveBeenCalledWith('user-123', 'health_biometric_processing');
-    expect(geminiEngine.adjustBiometricPlaylist).toHaveBeenCalledWith(
-      expect.objectContaining({ biometric: expect.objectContaining({ heartRate: 88 }) }),
-    );
-  });
-
-  it('receipt honesty: a skip_loop with no heart rate never claims heart-rate tuning', async () => {
-    const socket = makeSocket();
-    registerBiometricHandler(socket); // a mood-only listener: no reading was ever pushed
-    socket._trigger('track_skipped');
-    socket._trigger('track_skipped');
-    await settle();
-
-    const ready = emitted(socket, 'playlist_ready');
-    expect(ready).toHaveLength(1);
-    for (const t of ready[0].tracks) expect(t.receipt.detail || '').not.toMatch(/heart/i);
-  });
-
-  it('receipt honesty (pin): a heart generation with a real HR still says "Tuned to your heart rate"', async () => {
-    const socket = makeSocket();
-    await fireHeart(socket, { mode: 'live', reqId: 31, heartRate: 88 });
-
-    const details = emitted(socket, 'playlist_ready')[0].tracks.map((t) => t.receipt.detail);
-    expect(details.every((d) => /Tuned to your heart rate/.test(d))).toBe(true);
-  });
-
-  it.each([
-    ['the granted branch', GRANTED],
-    ['the denied branch', NOT_GRANTED],
-  ])('a generation failure on %s is captured, never an unhandledRejection', async (_label, status) => {
-    consent.getConsentStatus.mockResolvedValue(status);
-    const unhandled = jest.fn();
-    process.on('unhandledRejection', unhandled);
-    try {
-      User.findById.mockRejectedValueOnce(new Error('mongo blip'));
-      const socket = makeSocket();
-      await fireHeart(socket, { mode: 'live', reqId: 32, heartRate: 88 });
-      await new Promise((r) => setImmediate(r));
-      expect(captureException).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({ scope: 'generate.heart' }));
-      expect(unhandled).not.toHaveBeenCalled();
-    } finally {
-      process.removeListener('unhandledRejection', unhandled);
-    }
-  });
-});
-
 // H3b — what a consent withdrawal does to a socket that is still open (consentController calls this
 // for every live socket of the user, after the withdrawal row is written).
 describe('withholdSocketBiometrics (H3b)', () => {
   const { withholdSocketBiometrics } = require('../app/sockets/biometricHandler');
 
-  it('clears the Art.9 fields and the held note (DAN-131), keeps taps/chip/mode/reqId/liveMode/playbackRate, and never creates state for an unknown socket', async () => {
+  // DEC-208 / R-24: a granted reading leaves only the filter trace (no confirmed heart rate), live_mode
+  // sets nothing, and the door holds no note; the slots below are set by hand so the clear is still proven.
+  it('clears the Art.9 fields and the note slot, keeps taps/chip/mode/reqId/liveMode/playbackRate, and never creates state for an unknown socket', async () => {
     const socket = makeSocket();
     registerBiometricHandler(socket);
     await socket._trigger('biometric_push', {
@@ -3856,7 +2355,10 @@ describe('withholdSocketBiometrics (H3b)', () => {
     held.servedBioMoodKey = 'bio:peak:running';
     held.liveBaselines = { atMs: 1, promise: Promise.resolve(null), value: null };
     held.liveNights = { atMs: 1, promise: Promise.resolve([]), value: [] };
-    expect(held.stableHR).toBe(128);
+    held.stableHR = 128;
+    held.liveMode = true;
+    held.lastTextPrompt = 'rainy walk';
+    expect(held.filterState.acceptedCount).toBe(1); // the granted reading reached the handler
 
     expect(withholdSocketBiometrics(socket.id)).toBe(true);
 

@@ -20,14 +20,14 @@ const SCOPES = [
   // for. Their only reader was the taste-profile build, and the server builds no profile from
   // Spotify data (Spotify Developer Policy §III.13). A token granted before keeps them until the
   // next reconnect; nothing calls the endpoints they open.
-  // Required for the Like path: GET /me/tracks/contains (areTracksSaved) reads whether a track
-  // is already in Liked Songs.
+  // Required for the Like path: GET /me/library/contains (areTracksSaved) reads whether a track
+  // is already in the library (Liked Songs).
   'user-library-read',
   // OPS-587 / BE-310: playlist-read-private and playlist-read-collaborative are no longer asked for
   // either. The user's own playlists (/me/playlists) were read only by the taste-profile build,
   // which reads no Spotify data now; getVibePlaylistTracks reads searched PUBLIC playlists, which
   // need neither scope. A token granted before keeps them until the next reconnect.
-  // Required to save/remove "Liked Songs" (PUT/DELETE /me/tracks) for the Like
+  // Required to save/remove "Liked Songs" (PUT/DELETE /me/library) for the Like
   // button. Another scope add → existing users must reconnect once; the save
   // endpoint detects the 403 and prompts a reconnect.
   'user-library-modify',
@@ -286,7 +286,11 @@ async function getValidToken(user) {
 // stale token. A 403 means the token lacks a required scope (user authorized before
 // playlist-modify-* was added) — surface a typed error so the caller can prompt a
 // reconnect rather than 500-ing.
-async function withFreshToken(user, fn) {
+// BE-592: `requiredScope` names the grant the call needs. When the stored grant holds it and
+// Spotify's own reason does not name a scope, the 403 is the endpoint refusing this app (a removed
+// or restricted endpoint, e.g. the February 2026 /playlists/{id}/tracks removal), not a missing
+// grant, so it is typed `endpoint_rejected` and never tells the user to reconnect.
+async function withFreshToken(user, fn, { requiredScope } = {}) {
   const token = await getValidToken(user);
   try {
     return await fn(token);
@@ -303,6 +307,13 @@ async function withFreshToken(user, fn) {
         err.response?.data?.error?.message ||
         (typeof err.response?.data?.error === 'string' ? err.response.data.error : '') ||
         '';
+      const granted = String(user?.spotifyScopes || '').split(/\s+/).filter(Boolean);
+      if (requiredScope && granted.includes(requiredScope) && !/scope/i.test(detail)) {
+        throw Object.assign(
+          new Error(`Spotify endpoint rejected ${err.op ?? 'the request'} (403) with ${requiredScope} granted${detail ? ` [spotify: ${detail}]` : ''}`),
+          { statusCode: 403, code: 'endpoint_rejected', spotifyError: err.response?.data ?? null, op: err.op ?? null },
+        );
+      }
       throw Object.assign(
         new Error(`Spotify permission missing — reconnect Spotify to grant playlist access${detail ? ` [spotify: ${detail}]` : ''}`),
         { statusCode: 403, code: 'insufficient_scope', spotifyError: err.response?.data ?? null, op: err.op ?? null },
@@ -393,13 +404,20 @@ async function getRecentlyPlayed(accessToken, limit = 50) {
 // fetch enough to trip the client timeout. `artistGenresAvailable()` lets the
 // generation pipeline skip the whole (then-useless) discovery-tagging layer.
 let _artistGenres403Until = 0;
+// A 429 on a Spotify search pauses EVERY search for the Retry-After it carried (a marker of its own,
+// not the /artists one: translateToSpotify and searchTrackUri read it, and the /artists gate stays
+// the discovery-tagging switch). It replaces the wait withRetry used to do, which is what throttled
+// the cross-platform translation loop.
+let _searchPausedUntil = 0;
+function searchPaused() { return Date.now() < _searchPausedUntil; }
 function artistGenresAvailable() { return Date.now() >= _artistGenres403Until; }
-function _resetArtistGenresCache() { _artistGenres403Until = 0; } // test hook
+function _resetArtistGenresCache() { _artistGenres403Until = 0; _searchPausedUntil = 0; } // test hook
 // The generation pipeline trips this when a discovery fetch blows its time budget (a 429
 // Retry-After storm, not a literal 403) — the SAME remedy applies: skip the Spotify
 // discovery/tagging layer for a while so later generations stay fast instead of re-stalling.
 // Survives only in-process; resets on restart, which is correct (the rate window recovers).
-function markDiscoveryUnavailable(ttlMs = 3_600_000) { _artistGenres403Until = Date.now() + ttlMs; }
+// A later deadline is never replaced by an earlier one: a short Retry-After cannot shorten a longer pause.
+function markDiscoveryUnavailable(ttlMs = 3_600_000) { _artistGenres403Until = Math.max(_artistGenres403Until, Date.now() + ttlMs); }
 
 async function getArtistsGenres(accessToken, ids) {
   const unique = [...new Set((ids || []).filter(Boolean))];
@@ -424,7 +442,7 @@ async function getArtistsGenres(accessToken, ids) {
     }
   } catch (err) {
     if (err.response?.status === 403) {
-      _artistGenres403Until = Date.now() + 3_600_000; // cache unavailability for 1h
+      markDiscoveryUnavailable(3_600_000); // cache unavailability for 1h, never shortening a longer pause
       return {};
     }
     throw err;
@@ -437,6 +455,48 @@ async function getArtistsGenres(accessToken, ids) {
 function authHeader(accessToken) {
   return { Authorization: `Bearer ${accessToken}` };
 }
+
+// BE-590: a best-effort read that swallows a failure must not swallow it silently — a silent 400
+// emptied every discovery set. A 4xx other than 429 (a 429 ends the discovery pass through abortOnRateLimit) is logged once per
+// status and endpoint template for the life of the process: the status and the template only,
+// never the query, an id, Spotify's message or the token.
+const _loggedRejections = new Set();
+function logRejectionOnce(err, endpoint) {
+  const status = err?.response?.status;
+  if (!(status >= 400 && status < 500) || status === 429) return;
+  const key = `${status} ${endpoint}`;
+  if (_loggedRejections.has(key)) return;
+  _loggedRejections.add(key);
+  console.warn(`[spotify] ${endpoint} rejected with ${status}`);
+}
+function _resetLoggedRejections() { _loggedRejections.clear(); } // test hook
+
+// CMP-590-2: a 429 ends the whole discovery pass. A discovery call is best effort, and every call
+// after a 429 spends the Development Mode quota (Developer Terms IV.2.4.2) on a request Spotify has
+// told us to hold. The call is made without withRetry (waiting out a Retry-After is what stalled
+// generations), and the first 429 marks discovery unavailable for the Retry-After it carried, then
+// throws a typed error every loop above lets through. QUOTA_EXCEEDED carries Retry-After too.
+const RATE_LIMIT_DEFAULT_MS = 3_600_000;
+const RATE_LIMIT_MAX_MS = 86_400_000;
+function abortOnRateLimit(err, partial) {
+  if (err?.response?.status !== 429) return;
+  const sec = parseInt(err.response.headers?.['retry-after'], 10);
+  const ms = Number.isFinite(sec) && sec > 0 ? Math.min(sec * 1000, RATE_LIMIT_MAX_MS) : RATE_LIMIT_DEFAULT_MS;
+  markDiscoveryUnavailable(ms);
+  _searchPausedUntil = Math.max(_searchPausedUntil, Date.now() + ms);
+  throw Object.assign(new Error('Spotify rate limited — discovery paused'), { code: 'spotify_rate_limited', statusCode: 429, retryAfterMs: ms, partial });
+}
+const isRateLimitedAbort = (err) => err?.code === 'spotify_rate_limited';
+
+// CMP-590-1: GET /recommendations has been dead for apps without prior access since November 2024.
+// The first 404 or 403 is remembered for the life of the process, so a generation goes straight to
+// the genre search instead of spending a call to learn it again.
+let _recommendationsUnavailable = false;
+function _resetRecommendationsCache() { _recommendationsUnavailable = false; } // test hook
+
+// BE-590: GET /search takes at most 10 items a page since Spotify's February 2026 update (it was
+// 50); a larger limit answers 400 "Invalid limit". More results come from paging with `offset`.
+const SEARCH_PAGE_MAX = 10;
 
 /**
  * Fetches every Liked Song for the authenticated user, following all pages.
@@ -483,14 +543,16 @@ async function paginatePlaylistTracks(accessToken) {
   const tracks = [];
 
   for (const pl of playlists) {
-    let tUrl = `${BASE_API}/playlists/${pl.id}/tracks?limit=100`;
+    // BE-591: /playlists/{id}/tracks was removed in February 2026; the entry's object moved to `item`.
+    let tUrl = `${BASE_API}/playlists/${pl.id}/items?limit=100`;
     while (tUrl) {
       const { data } = await withRetry(() =>
         axios.get(tUrl, { headers: authHeader(accessToken), timeout: 10_000 })
       );
-      for (const item of data.items) {
+      for (const entry of data.items) {
+        const t = entry?.item ?? entry?.track;
         // W4-010: `added_at` (when the user added the track to the playlist).
-        if (item.track?.id) tracks.push(item.added_at ? { ...item.track, addedAt: item.added_at } : item.track);
+        if (t?.id) tracks.push(entry.added_at ? { ...t, addedAt: entry.added_at } : t);
       }
       tUrl = data.next;
     }
@@ -541,31 +603,34 @@ async function getRecommendations(accessToken, { seed_genres, mood_keywords = []
   const validGenres = (seed_genres || []).slice(0, 5);
   if (!validGenres.length) return [];
 
-  try {
-    const { data } = await withRetry(() =>
-      axios.get(`${BASE_API}/recommendations`, {
-        headers: authHeader(accessToken),
-        params: {
-          seed_genres: validGenres.join(','),
-          limit,
-        },
-        timeout: 8_000,
-      })
-    );
-    return data.tracks ?? [];
-  } catch (err) {
-    const status = err.response?.status;
-    // Spotify deprecated /recommendations (Nov 2024) — apps without prior access
-    // get 404/403. Degrade to genre search so discovery still yields real,
-    // playable tracks (no audio-target precision, but a working playlist). The
-    // mood_keywords (from the LLM) bias the query so results actually match mood.
-    if (status === 404 || status === 403) {
+  if (!_recommendationsUnavailable) {
+    try {
+      // maxRetries 0: a 429 is not waited out here, it ends the discovery pass (CMP-590-2).
+      const { data } = await withRetry(() =>
+        axios.get(`${BASE_API}/recommendations`, {
+          headers: authHeader(accessToken),
+          params: {
+            seed_genres: validGenres.join(','),
+            limit,
+          },
+          timeout: 8_000,
+        })
+      , 0);
+      return data.tracks ?? [];
+    } catch (err) {
+      abortOnRateLimit(err);
+      const status = err.response?.status;
+      // Spotify deprecated /recommendations (Nov 2024) — apps without prior access
+      // get 404/403. Degrade to genre search so discovery still yields real,
+      // playable tracks (no audio-target precision, but a working playlist). The
+      // mood_keywords (from the LLM) bias the query so results actually match mood.
+      if (status !== 404 && status !== 403) throw err;
+      _recommendationsUnavailable = true;
       // Expected post-Nov-2024 behaviour (the fallback handles it) — info, not warn.
       console.info(`[spotify] /recommendations unavailable (${status}) — falling back to search`);
-      return searchTracksByGenres(accessToken, validGenres, limit, mood_keywords);
     }
-    throw err;
   }
+  return searchTracksByGenres(accessToken, validGenres, limit, mood_keywords);
 }
 
 /**
@@ -575,9 +640,10 @@ async function getRecommendations(accessToken, { seed_genres, mood_keywords = []
  * the pipeline is unchanged.
  */
 async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = []) {
-  // Spotify's /search caps `limit` at 50 — requesting more 400s the whole call.
-  const SEARCH_MAX = 50;
-  const per = Math.min(SEARCH_MAX, Math.max(1, Math.ceil(limit / Math.max(genres.length, 1))));
+  const per = Math.max(1, Math.ceil(limit / Math.max(genres.length, 1)));
+  // Page budget per genre: the pages `per` needs, plus one so a narrow mood query that runs dry
+  // can fall through to the broad one. Keeps the call volume close to one call per 10 tracks.
+  const pageBudget = Math.ceil(per / SEARCH_PAGE_MAX) + 1;
   const collected = [];
   const kw = (keywords || []).filter(Boolean).slice(0, 2).join(' ');
 
@@ -589,19 +655,30 @@ async function searchTracksByGenres(accessToken, genres, limit = 10, keywords = 
       ? [`genre:"${genre}" ${kw}`, `genre:"${genre}"`, `${genre} ${kw}`, genre]
       : [`genre:"${genre}"`, genre];
     let got = 0;
+    let pages = 0;
     for (const q of queries) {
-      if (got >= per) break;
-      try {
-        const { data } = await withRetry(() =>
-          axios.get(`${BASE_API}/search`, {
+      if (got >= per || pages >= pageBudget) break;
+      let offset = 0;
+      while (got < per && pages < pageBudget) {
+        const pageLimit = Math.min(SEARCH_PAGE_MAX, per - got);
+        pages += 1;
+        let items;
+        try {
+          const { data } = await axios.get(`${BASE_API}/search`, {
             headers: authHeader(accessToken),
-            params:  { q, type: 'track', limit: per },
+            params:  offset ? { q, type: 'track', limit: pageLimit, offset } : { q, type: 'track', limit: pageLimit },
             timeout: 8_000,
-          })
-        );
-        const items = data.tracks?.items ?? [];
+          });
+          items = data.tracks?.items ?? [];
+        } catch (err) {
+          abortOnRateLimit(err);
+          logRejectionOnce(err, 'GET /search');
+          break; // try the next query form / genre
+        }
         if (items.length) { collected.push(...items); got += items.length; }
-      } catch { /* try the next query form / genre */ }
+        if (items.length < pageLimit) break; // this query form is exhausted
+        offset += items.length;
+      }
     }
   }
 
@@ -632,19 +709,26 @@ async function searchTrackUri(accessToken, { title, artist } = {}) {
     ? [`track:"${t}" artist:"${a}"`, `${t} ${a}`, t]
     : [`track:"${t}"`, t];
   for (const q of queries) {
+    // A 429 holds every search until its Retry-After has passed. Checked before each form, not only
+    // at entry: another call's 429 can land while this one's earlier form was in flight.
+    if (searchPaused()) return null;
     try {
-      const { data } = await withRetry(() =>
-        axios.get(`${BASE_API}/search`, {
-          headers: authHeader(accessToken),
-          params:  { q, type: 'track', limit: 1 },
-          timeout: 8_000,
-        })
-      );
+      const { data } = await axios.get(`${BASE_API}/search`, {
+        headers: authHeader(accessToken),
+        params:  { q, type: 'track', limit: 1 },
+        timeout: 8_000,
+      });
       const hit = data.tracks?.items?.[0];
       if (hit?.uri) {
         return { id: hit.id, uri: hit.uri, name: hit.name, artist: hit.artists?.[0]?.name ?? null };
       }
-    } catch { /* try the next query form */ }
+    } catch (err) {
+      if (err?.response?.status === 429) {
+        // The first 429 stops the remaining query forms; the pass reads as "no match", not as a throw.
+        try { abortOnRateLimit(err); } catch (_e) { return null; }
+      }
+      logRejectionOnce(err, 'GET /search'); /* try the next query form */
+    }
   }
   return null;
 }
@@ -674,17 +758,18 @@ async function searchVibePlaylists(accessToken, queries = [], { perQuery = VIBE_
   for (const q of queries) {
     if (!q) continue;
     try {
-      const { data } = await withRetry(() =>
-        axios.get(`${BASE_API}/search`, {
-          headers: authHeader(accessToken),
-          params:  { q, type: 'playlist', limit: perQuery },
-          timeout: 8_000,
-        })
-      );
+      const { data } = await axios.get(`${BASE_API}/search`, {
+        headers: authHeader(accessToken),
+        params:  { q, type: 'playlist', limit: Math.min(SEARCH_PAGE_MAX, Math.max(1, perQuery)) },
+        timeout: 8_000,
+      });
       for (const pl of data.playlists?.items ?? []) {
+        // CMP-590-1: Get Playlist Items answers 404 for a Spotify-owned (editorial) playlist, so a
+        // read of one is a call that always fails.
+        if (pl?.owner?.id === 'spotify') continue;
         if (pl?.id && !seen.has(pl.id)) { seen.add(pl.id); ids.push(pl.id); }
       }
-    } catch { /* try the next query */ }
+    } catch (err) { abortOnRateLimit(err); logRejectionOnce(err, 'GET /search'); /* try the next query */ }
   }
   return ids;
 }
@@ -703,21 +788,20 @@ async function getVibePlaylistTracks(accessToken, playlistIds = [], { limit = 50
   for (const id of playlistIds) {
     if (out.length >= limit) break;
     try {
-      const { data } = await withRetry(() =>
-        axios.get(`${BASE_API}/playlists/${id}/tracks`, {
-          headers: authHeader(accessToken),
-          params:  { limit: per },
-          timeout: 8_000,
-        })
-      );
+      // BE-591: Get Playlist Items is /playlists/{id}/items since February 2026 (/tracks answers 403).
+      const { data } = await axios.get(`${BASE_API}/playlists/${id}/items`, {
+        headers: authHeader(accessToken),
+        params:  { limit: per },
+        timeout: 8_000,
+      });
       for (const item of data.items ?? []) {
-        const t = item?.track;
+        const t = item?.item ?? item?.track; // BE-591: the entry's object moved from `track` to `item`
         if (!t?.id || seen.has(t.id)) continue;
         seen.add(t.id);
         out.push(t);
         if (out.length >= limit) break;
       }
-    } catch { /* skip this playlist */ }
+    } catch (err) { abortOnRateLimit(err, out); logRejectionOnce(err, 'GET /playlists/{id}/items'); /* skip this playlist */ }
   }
   return out;
 }
@@ -741,13 +825,18 @@ async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10 } = 
   const sourcingOn  = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
   const genreSearch = (n) => getRecommendations(accessToken, { seed_genres: query.seed_genres, mood_keywords: query.mood_keywords, limit: n });
 
-  if (!sourcingOn || queries.length === 0) return genreSearch(limit);
+  if (!sourcingOn || queries.length === 0) {
+    // CMP-590-2: a 429 ends the pass; discovery is already marked unavailable.
+    return genreSearch(limit).catch((err) => { if (isRateLimitedAbort(err)) return []; throw err; });
+  }
 
   let pool = [];
   try {
     const ids = await searchVibePlaylists(accessToken, queries);
     if (ids.length) pool = await getVibePlaylistTracks(accessToken, ids, { limit });
   } catch (err) {
+    // CMP-590-2: a 429 ends the pass, the genre top-up included.
+    if (isRateLimitedAbort(err)) return err.partial ?? pool;
     console.warn(`[spotify] vibe-playlist sourcing failed — falling back to genre search: ${err.message}`);
   }
 
@@ -761,7 +850,7 @@ async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10 } = 
   try {
     topUp = await genreSearch(limit);
   } catch (err) {
-    console.warn(`[spotify] genre top-up failed: ${err.message}`);
+    if (!isRateLimitedAbort(err)) console.warn(`[spotify] genre top-up failed: ${err.message}`);
   }
   for (const t of topUp || []) {
     if (pool.length >= limit) break;
@@ -804,54 +893,85 @@ async function getActiveDevice(accessToken) {
   return chosen ? chosen.id : null;
 }
 
-// /me/tracks PUT/DELETE/contains all cap at 50 ids per request.
-const SAVED_TRACKS_BATCH = 50;
+// BE-593: the Like path lives on /me/library. Spotify's February 2026 update removed PUT /me/tracks,
+// DELETE /me/tracks and GET /me/tracks/contains (each now answers 403) and replaced them with
+// PUT /me/library, DELETE /me/library and GET /me/library/contains
+// (developer.spotify.com/documentation/web-api/references/changes/february-2026 and
+// .../reference/save-library-items, remove-library-items, check-library-contains). The three take
+// no body: `uris` is a comma-separated query parameter of Spotify URIs, at most 40 per request.
+// Saving and removing a track need user-library-modify, the contains check needs user-library-read.
+// The callers pass these as withFreshToken's options, so a 403 with the scope granted is the
+// endpoint refusing the app (endpoint_rejected), never a reconnect prompt.
+const LIBRARY_WRITE_SCOPE = { requiredScope: 'user-library-modify' };
+const LIBRARY_READ_SCOPE = { requiredScope: 'user-library-read' };
+const LIBRARY_URIS_PER_REQUEST = 40;
+// A heart-state read asks about the tracks on screen; 200 ids is five requests at most.
+const LIBRARY_CHECK_MAX_IDS = 200;
+const SPOTIFY_TRACK_ID_RE = /^[A-Za-z0-9]+$/;
+
+// Bare track ids and `spotify:track:` URIs in; track URIs out, de-duplicated, in order. Anything
+// else is dropped, so a comma or another URI type in a client-supplied id never reaches the query
+// (an artist or user URI on this endpoint would follow, not save).
+function toTrackUris(ids) {
+  const out = new Map();
+  for (const raw of Array.isArray(ids) ? ids : []) {
+    if (typeof raw !== 'string') continue;
+    const id = raw.startsWith('spotify:track:') ? raw.slice('spotify:track:'.length) : raw;
+    if (SPOTIFY_TRACK_ID_RE.test(id)) out.set(id, `spotify:track:${id}`);
+  }
+  return [...out.entries()].map(([id, uri]) => ({ id, uri }));
+}
+
+// Names the failing endpoint (its template, never the ids or the token) so a 403 is diagnosable.
+function tagLibraryOp(op) {
+  return (err) => { if (err && !err.op) err.op = op; throw err; };
+}
 
 /**
- * Saves track ids to the user's "Liked Songs" (PUT /me/tracks). Idempotent on
- * Spotify's side. Batched by 50. Requires the user-library-modify scope.
+ * Saves tracks to the user's library (PUT /me/library). Idempotent on Spotify's side. Batched by 40
+ * URIs. Needs user-library-modify; pass LIBRARY_WRITE_SCOPE to withFreshToken.
  */
 async function saveTracks(accessToken, ids) {
-  const list = (ids || []).filter(Boolean);
-  for (let i = 0; i < list.length; i += SAVED_TRACKS_BATCH) {
-    const batch = list.slice(i, i + SAVED_TRACKS_BATCH);
+  const uris = toTrackUris(ids).map((t) => t.uri);
+  for (let i = 0; i < uris.length; i += LIBRARY_URIS_PER_REQUEST) {
     await axios.put(
-      `${BASE_API}/me/tracks`,
-      { ids: batch },
-      { headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, timeout: 8_000 },
-    );
+      `${BASE_API}/me/library`,
+      undefined,
+      { headers: { Authorization: `Bearer ${accessToken}` }, params: { uris: uris.slice(i, i + LIBRARY_URIS_PER_REQUEST).join(',') }, timeout: 8_000 },
+    ).catch(tagLibraryOp('PUT /me/library'));
   }
 }
 
 /**
- * Removes track ids from the user's "Liked Songs" (DELETE /me/tracks). The ids go
- * in the request BODY (axios `data`). Batched by 50. Requires user-library-modify.
+ * Removes tracks from the user's library (DELETE /me/library); the URIs go in the query, not a
+ * body. Batched by 40. Needs user-library-modify; pass LIBRARY_WRITE_SCOPE to withFreshToken.
  */
 async function removeSavedTracks(accessToken, ids) {
-  const list = (ids || []).filter(Boolean);
-  for (let i = 0; i < list.length; i += SAVED_TRACKS_BATCH) {
-    const batch = list.slice(i, i + SAVED_TRACKS_BATCH);
+  const uris = toTrackUris(ids).map((t) => t.uri);
+  for (let i = 0; i < uris.length; i += LIBRARY_URIS_PER_REQUEST) {
     await axios.delete(
-      `${BASE_API}/me/tracks`,
-      { headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' }, data: { ids: batch }, timeout: 8_000 },
-    );
+      `${BASE_API}/me/library`,
+      { headers: { Authorization: `Bearer ${accessToken}` }, params: { uris: uris.slice(i, i + LIBRARY_URIS_PER_REQUEST).join(',') }, timeout: 8_000 },
+    ).catch(tagLibraryOp('DELETE /me/library'));
   }
 }
 
 /**
- * Checks which of the given track ids are in the user's "Liked Songs"
- * (GET /me/tracks/contains). Returns an id→boolean map. Only reads the first 50.
+ * Checks which tracks are in the user's library (GET /me/library/contains). Returns an id->boolean
+ * map. Batched by 40, at most 200 ids per call. Needs user-library-read; pass LIBRARY_READ_SCOPE.
  */
 async function areTracksSaved(accessToken, ids) {
-  const list = (ids || []).filter(Boolean).slice(0, SAVED_TRACKS_BATCH);
-  if (list.length === 0) return {};
-  const { data } = await axios.get(`${BASE_API}/me/tracks/contains`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    params: { ids: list.join(',') },
-    timeout: 8_000,
-  });
+  const tracks = toTrackUris(ids).slice(0, LIBRARY_CHECK_MAX_IDS);
   const out = {};
-  list.forEach((id, i) => { out[id] = Boolean(Array.isArray(data) ? data[i] : false); });
+  for (let i = 0; i < tracks.length; i += LIBRARY_URIS_PER_REQUEST) {
+    const batch = tracks.slice(i, i + LIBRARY_URIS_PER_REQUEST);
+    const { data } = await axios.get(`${BASE_API}/me/library/contains`, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      params: { uris: batch.map((t) => t.uri).join(',') },
+      timeout: 8_000,
+    }).catch(tagLibraryOp('GET /me/library/contains'));
+    batch.forEach((t, j) => { out[t.id] = Boolean(Array.isArray(data) ? data[j] : false); });
+  }
   return out;
 }
 
@@ -861,7 +981,8 @@ module.exports = {
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
   artistGenresAvailable, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
-  searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri,
-  playTracks, getActiveDevice,
-  saveTracks, removeSavedTracks, areTracksSaved,
+  searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache,
+  playTracks, getActiveDevice, searchPaused,
+  saveTracks, removeSavedTracks, areTracksSaved, LIBRARY_WRITE_SCOPE, LIBRARY_READ_SCOPE,
+  LIBRARY_MAX_IDS_PER_WRITE: LIBRARY_URIS_PER_REQUEST,
 };

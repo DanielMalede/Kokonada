@@ -1,0 +1,82 @@
+// The one pressable every control is built on (R-05, T-06). Its view is at least 48 by 48dp, measured on the view's own
+// bounds: a small visual (the 40dp glass pill) is drawn inside it, never made reachable by hitSlop, which the contract
+// does not accept as the way to reach 48. Press feedback is a 100 ms scale to 0.98 (OPEN-2); with reduced motion on, no
+// animation starts. A row has a colour instead of a scale (prototype :117, :119): white at 5% over .2 s, kept without the fade
+// under reduced motion. No haptic, no sound (R-06).
+import React, { useRef, useState } from 'react';
+import { Animated, Pressable, StyleSheet, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
+import { run } from '../motion/anim';
+import { usePG } from '../theme/PGProvider';
+import { rgbaString } from '../color/colour';
+import { PRESS_WASH } from './paint';
+import { PEBBLE } from '../tokens/pebble.generated';
+
+export type Pressable48Props = {
+  onPress?: () => void;
+  accessibilityLabel: string;
+  accessibilityRole?: AccessibilityRole;
+  accessibilityState?: AccessibilityState;
+  accessibilityHint?: string;
+  accessibilityValue?: { text?: string; min?: number; max?: number; now?: number };
+  disabled?: boolean;
+  testID?: string;
+  /** testID of the drawn shape (a test measures it; the 48dp view carries testID). */
+  visualTestID?: string;
+  /** The drawn shape, inside the 48dp view. */
+  visualStyle?: StyleProp<ViewStyle>;
+  /** Styles the 48dp view (alignment, a stretch to the column). Its minimum size cannot be lowered: it is applied after this. */
+  style?: StyleProp<ViewStyle>;
+  /** Scale on press. Default on; a row that is not a button face may turn it off. */
+  scaleOnPress?: boolean;
+  /** Colour the whole view while it is pressed (a row). */
+  colourOnPress?: boolean;
+  children?: React.ReactNode;
+};
+
+const MIN = PEBBLE.layout.touchTargetMin;
+
+export function Pressable48(props: Pressable48Props) {
+  if ('hitSlop' in props) throw new Error('hitSlop is not a way to reach 48dp: draw the control inside a 48dp Pressable');
+  const { onPress, accessibilityLabel, accessibilityRole = 'button', accessibilityState, accessibilityHint, accessibilityValue, disabled, testID, visualTestID, visualStyle, style, scaleOnPress = true, colourOnPress = false, children } = props;
+  const { motion, theme, t } = usePG();
+  const [focused, setFocused] = useState(false);
+  const scale = useRef(new Animated.Value(1)).current;
+
+  const wash = useRef(new Animated.Value(0)).current;
+
+  const animate = (pressed: boolean) => {
+    if (colourOnPress) run(wash, pressed ? 1 : 0, motion.rowPressMs, motion.press.easing);
+    if (scaleOnPress && motion.press.durationMs > 0) run(scale, pressed ? motion.press.scale : 1, motion.press.durationMs, motion.press.easing);
+  };
+
+  // A caller may ask for a taller view (the 50dp primary), never for one under 48.
+  const asked = StyleSheet.flatten(style)?.minHeight;
+  const minHeight = typeof asked === 'number' ? Math.max(MIN, asked) : MIN;
+
+  return (
+    <Pressable
+      testID={testID}
+      onPress={onPress}
+      onPressIn={() => animate(true)}
+      onPressOut={() => animate(false)}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+      disabled={disabled}
+      accessibilityRole={accessibilityRole}
+      accessibilityLabel={accessibilityLabel}
+      accessibilityHint={accessibilityHint}
+      accessibilityValue={accessibilityValue}
+      accessibilityState={{ ...accessibilityState, ...(disabled ? { disabled: true } : null) }}
+      style={[styles.hit, style, { minWidth: MIN, minHeight }, focused ? [styles.focus, { outlineColor: rgbaString(t.focusRing) }] : null]}
+    >
+      {colourOnPress ? <Animated.View testID={testID ? `${testID}.wash` : undefined} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: wash, backgroundColor: PRESS_WASH[theme] }]} /> : null}
+      <Animated.View testID={visualTestID} style={[visualStyle, { transform: [{ scale }] }]}>{children}</Animated.View>
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  hit: { justifyContent: 'center' },
+  // A keyboard's or a switch's focus (:35): 2dp, 2 off the view. A touch never gives a view focus, so it never shows on a press.
+  focus: { outlineWidth: 2, outlineOffset: 2, outlineStyle: 'solid', borderRadius: PEBBLE.radius.focusRing },
+});

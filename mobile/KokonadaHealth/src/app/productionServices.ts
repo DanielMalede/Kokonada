@@ -1,0 +1,121 @@
+// The production v3 services: the session's token opens the v3 socket (wire 3), HTTP goes through the app's REST
+// client (PUT and headed calls through its send()), the player is Spotify App Remote, and consent is granted
+// through the existing flow (src/health/consentApi.ts, owner (c)), whose answer carries the v3 grantId (H-23).
+// The mount site passes that flow in as () => grantConsent(grantProvenance()) (MB-062): this file never imports it.
+import { AppState } from 'react-native';
+import { authSession } from '../auth/session';
+import { apiClient } from '../net/apiClient';
+import { createV3Socket } from '../net/socketFactory';
+import { recoverV3Auth } from '../net/v3SocketAuth';
+import { SpotifyRemote } from '../../modules/spotify-remote/src';
+import { spotifyRemoteAdapter } from '../experience/player/spotifyRemoteAdapter';
+import type { RemoteLike } from './spotifyPlayer';
+import { BACKEND_URL } from '../health/config';
+import { createDeviceServices } from './deviceServices';
+import { bindDeviceDeps, type SecureSource } from './productionDevice';
+import { composeServices } from './services';
+import type { AckSocket } from '../net/setClient';
+import type { AppServices, LocalStore } from '../state/v3/appStore';
+
+export type GrantFlow = () => Promise<{ ok: boolean; data?: unknown }>;
+export type ProductionOptions = {
+  /** The encrypted store the boot opened (src/prodBootstrap.ts bootSecureStore); none: memory only (SEC-378-5). */
+  secure?: SecureSource;
+};
+
+/**
+ * MB-478: App Remote as the v3 player drives it. The link is opened through the v1 adapter's connect (its import
+ * configured the module with the app's identity): non-interactive, a missing Spotify sign-in is NEEDS_SIGN_IN and
+ * no screen opens; interactive (a pressed button), Spotify's one-time sign-in runs.
+ */
+const v3Remote: RemoteLike = {
+  playUri: (uri) => SpotifyRemote.playUri(uri),
+  pause: () => SpotifyRemote.pause(),
+  resume: () => SpotifyRemote.resume(),
+  onPlayerStateChanged: (cb) => SpotifyRemote.onPlayerStateChanged(cb),
+  connect: ({ interactive }) => spotifyRemoteAdapter.connect('', { interactive }),
+  isConnected: () => SpotifyRemote.isConnected(),
+  isInstalled: () => SpotifyRemote.isSpotifyInstalled(),
+  getPlayerState: () => SpotifyRemote.getPlayerState(), // RA-27: the one read when no report of a start came
+};
+
+/** A store that lives only as long as this run: what is kept when no encrypted store could be opened. */
+function memoryStore(): LocalStore {
+  const m = new Map<string, string>();
+  return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, v); return true; }, removeItem: (k) => { m.delete(k); } };
+}
+
+/**
+ * SEC-378-1: the socket these services hand out stops at close(): it is disconnected once, and anything the old
+ * store still tries afterwards (a set_start, a steer, an offer answer) is refused here, so nothing of the person who
+ * signed out is sent on it and nothing reaches the next person's account through it.
+ */
+function closable(socket: AckSocket & { disconnect(): void }): { socket: AckSocket; close(): void } {
+  let closed = false;
+  return {
+    socket: {
+      on: (e, cb) => socket.on(e, cb),
+      off: (e, cb) => socket.off(e, cb),
+      emit: (e, p) => { if (!closed) socket.emit(e, p); },
+      emitWithAck: (e, p, t) => (closed ? Promise.reject(new Error('closed')) : socket.emitWithAck(e, p, t)),
+    },
+    close() {
+      if (closed) return;
+      closed = true;
+      socket.disconnect();
+    },
+  };
+}
+
+/** `close()` disconnects the socket these services opened; the store calls it when its session ends, the mount when the sign-in changes. */
+export function productionServices(grantFlow?: GrantFlow, opts: ProductionOptions = {}): (AppServices & { close(): void }) | null {
+  const token = authSession.getAccessToken();
+  if (!token) return null;
+  // SEC-378-10: this socket belongs to the account it was opened for. RA-6: every handshake reads the session's
+  // current token (a refresh rotates it), but only while that session is still this account's: after a switch or a
+  // sign-out the handshake carries none and the socket closes, never B's token on A's socket nor A's last token.
+  const uid = authSession.getSessionUid();
+  let closeSocket = () => {};
+  const raw = createV3Socket(() => {
+    if (authSession.getSessionUid() === uid) return authSession.getAccessToken();
+    void Promise.resolve().then(closeSocket);
+    return null;
+  });
+  // RA-30: a refused token (auth_expired, a refused handshake) is refreshed and the socket connects again, only
+  // while the session is still this account's; close() ends it.
+  const recovery = recoverV3Auth(raw, {
+    refresh: () => (authSession.getSessionUid() === uid ? authSession.refresh() : Promise.resolve(null)),
+    hasSession: () => authSession.hasSession() && authSession.getSessionUid() === uid,
+    holdMs: () => authSession.refreshHold(), // RA-30 residue: a hold after a 429 is waited out, never hammered
+  }, {
+    onActive: (cb) => {
+      const sub = AppState.addEventListener('change', (st) => { if (st === 'active') cb(); });
+      return () => sub?.remove(); // the test preset's AppState mock returns no subscription
+    },
+  });
+  raw.connect();
+  const closed = closable(raw);
+  const socket = closed.socket;
+  const close = () => { recovery.stop(); closed.close(); };
+  closeSocket = close;
+  const secure: SecureSource = opts.secure ?? (() => null);
+  const fallback = memoryStore();
+  const local: LocalStore = {
+    getItem: (k) => { const st = secure(); return st ? st.getItem(k) : fallback.getItem(k); },
+    setItem: (k, v) => { const st = secure(); return st ? st.setItem(k, v) : fallback.setItem(k, v); },
+    removeItem: (k) => { fallback.removeItem(k); secure()?.removeItem(k); },
+  };
+  const services = composeServices({
+    socket,
+    rest: apiClient,
+    remote: v3Remote,
+    deviceId: () => '', // MB-413: the phone keeps no installation or device id yet; the server stores none for ''
+    device: createDeviceServices(bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure })),
+    grant: grantFlow && (async () => {
+      const r = await grantFlow();
+      const id = r.ok ? (r.data as { grantId?: unknown } | undefined)?.grantId : null;
+      return typeof id === 'string' && id ? id : null;
+    }),
+  });
+  return { ...services, local, close };
+}

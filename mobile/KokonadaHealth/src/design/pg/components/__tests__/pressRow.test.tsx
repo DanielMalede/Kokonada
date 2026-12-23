@@ -1,0 +1,273 @@
+// The rows, groups and small parts the v3 pages share, held to docs/build-plan/prototype.html (its line beside each fact) and to
+// the reference renders' measures (346 wide groups, 52 rows, 17/12 padding, 13/18.2 sub lines).
+import React from 'react';
+import { Animated, Dimensions, Image, ScrollView } from 'react-native';
+import { act } from 'react-test-renderer';
+import fs from 'node:fs';
+import path from 'node:path';
+import { GlassPanel } from '../../glass/GlassPanel';
+import { byTestId, findPressable, findPressables, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
+import { BackBar, IconButton, SheetHead } from '../Bars';
+import { PrimaryButton, QuietButton, SecondaryButton } from '../Buttons';
+import { Consequences } from '../Consequences';
+import { CoachMark, LateFade, Shimmer, TouchRing } from '../Moments';
+import { Avatar, MiniPebble, orbStops } from '../Orb';
+import { DIRECTIONAL, DIRECTION_NAMES, DirectionGlyph, ExpandGlyph, GLYPH_NAMES, PGGlyph } from '../PGGlyph';
+import { PRESS_WASH } from '../paint';
+import { EqualPair } from '../ErasureDialog';
+import { SystemInsetsContext } from '../../../v2/insets/systemInsets';
+import { SheetFrame } from '../layers';
+import { SystemSheetBody } from '../SystemSheet';
+import { Row, RowGroup, SectionHead, ToggleRow } from '../Rows';
+import { Segmented } from '../Selection';
+import glyphs from '../glyphs/glyphs.json';
+
+jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
+
+const val = (v: unknown) => (typeof v === 'number' ? v : (v as { __getValue(): number }).__getValue());
+const noop = () => undefined;
+
+describe('a row (.row :49-51, :117-119)', () => {
+  it('is 52 high with 12 by 17 padding, its title 16/500 and its sub line 13 on 18.2', () => {
+    const { root } = mount(<Row title="הגדרות מוזיקה" sub="באמצע" onPress={noop} testID="r" />);
+    const box = root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).minHeight === 52)[0];
+    expect(flat(box.props.style)).toMatchObject({ paddingHorizontal: 17, paddingVertical: 12, gap: 12 });
+    const [title, sub] = root.findAll((n) => (n.type as unknown) === 'Text').map((n) => flat(n.props.style));
+    expect(title).toMatchObject({ fontSize: 16, fontWeight: '500' });
+    expect(sub.fontSize).toBe(13);
+    expect(sub.lineHeight).toBeCloseTo(18.2, 5);
+  });
+  it('colours while it is held, over .2 s, and never scales; under reduced motion the colour is just there', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    const { root } = mount(<Row title="x" onPress={noop} testID="r" />);
+    act(() => findPressable(root).props.onPressIn());
+    expect(timing).toHaveBeenCalledTimes(1);
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1, duration: 200, useNativeDriver: true }));
+    expect(flat(byTestId(root, 'r.wash').props.style).backgroundColor).toBe(PRESS_WASH.night);
+    timing.mockClear();
+    const still = mount(<Row title="x" onPress={noop} testID="r" />, { reducedMotion: true });
+    act(() => findPressable(still.root).props.onPressIn());
+    expect(timing).not.toHaveBeenCalled();
+    expect(val(flat(byTestId(still.root, 'r.wash').props.style).opacity)).toBe(1);
+    timing.mockRestore();
+  });
+  it('has the arrow only when it opens something and nothing else stands at its end', () => {
+    const arrows = (el: React.ReactElement) => mount(el).root.findAll((n) => n.props?.testID === 'r.chevron' && typeof n.type === 'string').length;
+    expect(arrows(<Row title="x" onPress={noop} testID="r" />)).toBe(1);
+    expect(arrows(<Row title="x" testID="r" />)).toBe(0);
+    expect(arrows(<Row title="x" onPress={noop} value="עברית" testID="r" />)).toBe(0);
+  });
+  it('a group is one glass tile with a hairline between two rows and none around them; null rows take none', () => {
+    const { root } = mount(<RowGroup><Row title="a" />{null}<Row title="b" />{false}<Row title="c" /></RowGroup>);
+    expect(root.findByType(GlassPanel).props).toMatchObject({ usage: 'tiles', radius: 21 });
+    expect(root.findAll((n) => n.props?.testID === 'hairline' && typeof n.type === 'string')).toHaveLength(2);
+  });
+  it('a switch row is one switch', () => {
+    const onChange = jest.fn();
+    const { root } = mount(<ToggleRow title="התראות" value={false} onChange={onChange} />);
+    const p = findPressable(root);
+    expect(p.props.accessibilityRole).toBe('switch');
+    expect(p.props.accessibilityState).toMatchObject({ checked: false });
+    act(() => p.props.onPress());
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+  it('a section head is 12.5/500 with .03em (:122)', () => {
+    const { root } = mount(<SectionHead testID="h">חיבורים</SectionHead>);
+    const s = flat(byTestId(root, 'h').props.style);
+    expect(s).toMatchObject({ fontSize: 12.5, fontWeight: '500', letterSpacing: 0.375 });
+  });
+});
+
+describe('the glass buttons', () => {
+  it('a cta is 50 high at 16/500, a pill 40 high at 14/500, both on glass and in a 48dp view (:51-52)', () => {
+    for (const [size, height, font] of [['cta', 50, 16], ['pill', 40, 14]] as const) {
+      const { root } = mount(<SecondaryButton size={size} label="ביטול" onPress={noop} />);
+      const v = flat(root.findAllByType(Animated.View)[0].props.style);
+      expect(v.minHeight).toBe(height);
+      expect(v.backgroundColor).not.toBe('transparent');
+      expect(v.borderRadius).toBeGreaterThanOrEqual(99);
+      expect(flat(root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style)).toMatchObject({ fontSize: font, fontWeight: '500' });
+      expect(Number(flat(findPressable(root).props.style).minHeight)).toBeGreaterThanOrEqual(48);
+    }
+  });
+  it('the steer is 56 high, two buttons, none chosen at rest (:124-131)', () => {
+    const { root } = mount(<Segmented kind="steer" items={[{ id: '-1', label: 'רך יותר' }, { id: '1', label: 'חי יותר' }]} value={null} onChange={noop} testID="steer" />);
+    expect(flat(byTestId(root, 'steer').props.style).minHeight).toBe(56);
+    expect(findPressables(root).map((p) => [p.props.accessibilityRole, p.props.accessibilityState.selected])).toEqual([['button', false], ['button', false]]);
+    expect(flat(root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style)).toMatchObject({ fontSize: 15, fontWeight: '500' });
+  });
+});
+
+describe('the icons', () => {
+  it('every glyph has its four files, and a source drawing', () => {
+    expect([...GLYPH_NAMES].sort()).toEqual(Object.keys(glyphs).sort());
+    for (const n of GLYPH_NAMES) for (const k of ['', '@2x', '@3x', '@4x']) expect(fs.existsSync(path.join(__dirname, `../glyphs/png/${n}${k}.png`))).toBe(true);
+  });
+  it('an arrow points the other way in English; the transport does not', () => {
+    const flip = (name: (typeof GLYPH_NAMES)[number], direction: 'rtl' | 'ltr') => flat(mount(<PGGlyph name={name} />, { direction }).root.findByType(Image).props.style).transform;
+    expect(DIRECTIONAL).toEqual(['back', 'chevron']);
+    expect(flip('back', 'rtl')).toBeUndefined();
+    expect(flip('back', 'ltr')).toEqual([{ scaleX: -1 }]);
+    expect(flip('next', 'ltr')).toBeUndefined();
+  });
+  it('a back bar and an icon button are 48dp presses with a name', () => {
+    const { root } = mount(<><BackBar label="חזרה" onPress={noop} /><IconButton icon="close" accessibilityLabel="סגירה" onPress={noop} /><SheetHead title="הסט הבא" onClose={noop} closeLabel="סגירת הגיליון" /></>);
+    expect(findPressables(root).map((p) => p.props.accessibilityLabel)).toEqual(['חזרה', 'סגירה', 'סגירת הגיליון']);
+    for (const p of findPressables(root)) expect(flat(p.props.style)).toMatchObject({ minWidth: 48, minHeight: 48 });
+  });
+});
+
+describe('the small pebbles (:443, :446, :702)', () => {
+  it('fill from the palette: white-ish accent, dark second, dark first at night; paper tones by day', () => {
+    const p = { p: '#646464', s: '#c8c8c8', a: '#000000' };
+    expect(orbStops(p, 'night')).toEqual(['#404040', '#787878', '#242424']);
+    expect(orbStops(p, 'day')).toEqual(['#FFFFFF', '#666666', '#939393']);
+  });
+  it('the avatar is 36 in a 48dp press; a moment is 44 with a dot per tap, up and to the right for a lively pleasant one', () => {
+    const av = mount(<Avatar initial="ד" accessibilityLabel="האזור האישי" onPress={noop} />);
+    expect(flat(byTestId(av.root, 'avatar.orb').props.style)).toMatchObject({ width: 36, height: 36 });
+    const { root } = mount(<MiniPebble points={[{ valence: 1, arousal: 1 }]} />);
+    const d = flat(byTestId(root, 'mini-pebble.dot').props.style);
+    expect(d.left).toBeCloseTo(44 * 0.82 - 4, 5);
+    expect(d.top).toBeCloseTo(44 * (0.5 - 0.32) - 4, 5);
+  });
+});
+
+describe('what lives in time', () => {
+  it('the light of a skeleton loops every 1.6 s on the UI thread, and rests under reduced motion (:102)', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    const lay = (m: ReturnType<typeof mount>) => act(() => byTestId(m.root, 'shimmer').props.onLayout({ nativeEvent: { layout: { width: 300, height: 70 } } }));
+    lay(mount(<Shimmer />));
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 1600, useNativeDriver: true }));
+    timing.mockClear();
+    lay(mount(<Shimmer />, { reducedMotion: true }));
+    expect(timing).not.toHaveBeenCalled();
+    timing.mockRestore();
+  });
+  it('a legal part fades in over .35 s after .45 s; it is there at once under reduced motion', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    mount(<LateFade><></></LateFade>);
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 350, delay: 450 }));
+    timing.mockClear();
+    const { root } = mount(<LateFade><></></LateFade>, { reducedMotion: true });
+    expect(timing).not.toHaveBeenCalled();
+    expect(val(flat(root.findAllByType(Animated.View)[0].props.style).opacity)).toBe(1);
+    timing.mockRestore();
+  });
+  it('the touch ring is centred on the finger, .6 s, and draws nothing under reduced motion (:91-92)', () => {
+    const { root } = mount(<TouchRing at={{ x: 100, y: 60 }} />);
+    expect(flat(byTestId(root, 'touch-ring').props.style)).toMatchObject({ width: 44, height: 44, left: 78, top: 38 });
+    expect(mount(<TouchRing at={{ x: 1, y: 1 }} />, { reducedMotion: true }).tree.toJSON()).toBeNull();
+  });
+  it('the coach mark says its step, points down, and its presses are 48dp', () => {
+    const skip = jest.fn();
+    const { root } = mount(<CoachMark title="נגיעה בלוח מסמנת" step={1} steps={3} stepsLabel="שלב 1 מתוך 3" arrow="down" actions={[{ label: 'דילוג', onPress: skip }]} />);
+    expect(byTestId(root, 'coach.arrow')).toBeDefined();
+    act(() => findPressable(root).props.onPress());
+    expect(skip).toHaveBeenCalledTimes(1);
+    expect(textOf(root)).toContain('נגיעה בלוח מסמנת');
+  });
+  it('the line that cannot be undone is the strong one', () => {
+    const { root } = mount(<Consequences items={[{ text: 'הנקודות' }, { text: 'אי אפשר לשחזר.', strong: true }]} />);
+    expect(root.findAll((n) => (n.type as unknown) === 'Text').map((n) => flat(n.props.style).fontWeight)).toEqual(['400', '600']);
+  });
+});
+
+describe('what a control owes a keyboard, and a layer its reader', () => {
+  it('a control in focus has a 2dp ring in the full ink, 2 off it, and none before or after (:35)', () => {
+    const { root } = mount(<IconButton icon="close" accessibilityLabel="x" onPress={noop} testID="i" />);
+    const ring = () => flat(byTestId(root, 'i').props.style).outlineWidth;
+    expect(ring()).toBeUndefined();
+    act(() => findPressable(root).props.onFocus({}));
+    expect(flat(byTestId(root, 'i').props.style)).toMatchObject({ outlineWidth: 2, outlineOffset: 2, borderRadius: 12 });
+    act(() => findPressable(root).props.onBlur({}));
+    expect(ring()).toBeUndefined();
+  });
+  it('the ivory pill of a row is 40 high, 14/600, in a 48dp press (.pill.gs.solid)', () => {
+    const { root } = mount(<PrimaryButton size="pill" label="לחבר" onPress={noop} testID="p" />);
+    expect(flat(byTestId(root, 'p').props.style)).toMatchObject({ minHeight: 48 });
+    expect(root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).minHeight === 40)).toHaveLength(1);
+    expect(flat(root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style)).toMatchObject({ fontSize: 14 });
+  });
+  it('a link is the quiet button with a line under its words (.link :56)', () => {
+    const line = (el: React.ReactElement) => flat(mount(el).root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style).textDecorationLine;
+    expect(line(<QuietButton label="ביטול" underline onPress={noop} />)).toBe('underline');
+    expect(line(<QuietButton label="ביטול" onPress={noop} />)).toBeUndefined();
+  });
+  it('the bar of a sheet says there is more under it until 4dp of the end (.morebelow :206, :1421)', () => {
+    const { root } = mount(<SheetFrame actions={<IconButton icon="close" accessibilityLabel="x" onPress={noop} />}><Row title="a" /></SheetFrame>);
+    const body = root.findByType(ScrollView);
+    const cue = () => root.findAll((n) => n.props?.testID === 'more-below' && typeof n.type === 'string').length;
+    expect(cue()).toBe(0);
+    act(() => { body.props.onLayout({ nativeEvent: { layout: { height: 400 } } }); body.props.onContentSizeChange(300, 600); });
+    expect(cue()).toBe(1);
+    act(() => body.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 197 } } }));
+    expect(cue()).toBe(0);
+    act(() => { body.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y: 0 } } }); body.props.onContentSizeChange(300, 403); });
+    expect(cue()).toBe(0);
+  });
+  it('a drawing of an Android sheet has a plain ground, 24 corners, no handle, no glass and the system face (SYS :1043)', () => {
+    const { root } = mount(<SheetFrame system testID="s"><SystemSheetBody note="המחשה" title="לאפשר?" actions={[{ label: 'לאפשר', onPress: noop, filled: true }, { label: 'לא לאפשר', onPress: noop }]} /></SheetFrame>);
+    expect(flat(byTestId(root, 's.panel').props.style)).toMatchObject({ backgroundColor: '#1D2326', borderTopLeftRadius: 24 });
+    expect(root.findAllByType(GlassPanel)).toHaveLength(0);
+    expect(root.findAll((n) => n.props?.testID === 's.handle')).toHaveLength(0);
+    for (const n of root.findAll((x) => (x.type as unknown) === 'Text')) expect(String(flat(n.props.style).fontFamily)).toMatch(/^sans-serif/);
+    expect(findPressables(root)).toHaveLength(2);
+  });
+});
+
+describe('large text and the keyboard', () => {
+  const pair = [{ testID: 'a', label: 'ביטול', onPress: noop }, { testID: 'b', label: 'למחוק את הכל עכשיו', onPress: noop }] as const;
+  it('two equal buttons stand in a column once a label takes a second line (STACK2 :1104), and stay there', () => {
+    const { root } = mount(<EqualPair buttons={pair} testID="p" />);
+    const dir = () => flat(byTestId(root, 'p').props.style).flexDirection;
+    const label = () => root.findAll((n) => (n.type as unknown) === 'Text')[1];
+    expect(dir()).toBe('row');
+    act(() => label().props.onTextLayout({ nativeEvent: { lines: [{}] } }));
+    expect(dir()).toBe('row');
+    act(() => label().props.onTextLayout({ nativeEvent: { lines: [{}, {}] } }));
+    expect(dir()).toBe('column');
+    expect(label().props.onTextLayout).toBeUndefined();
+  });
+  it('a long sheet is 86% high, and the whole screen from 130% text; at 200% any sheet may take it (.fsL, .fs2 :212)', () => {
+    const at = (fontScale: number, tall: boolean) => flat(byTestId(mount(<SheetFrame tall={tall} testID="s" />, { fontScale }).root, 's.panel').props.style);
+    const full = at(1.3, true);
+    expect(at(1, true).height as number).toBeCloseTo((full.height as number) * 0.86, 3);
+    expect(full).toMatchObject({ borderTopLeftRadius: 0 });
+    expect(at(1.3, false).maxHeight as number).toBeCloseTo((full.height as number) * 0.88, 3);
+    expect(at(2, false).maxHeight).toBe(full.height);
+  });
+  it('a sheet never reaches under the keyboard or over the top of the window (.kbd :196)', () => {
+    const insets = { top: 24, bottom: 0, start: 0, end: 0, keyboard: 900 };
+    const { root } = mount(<SystemInsetsContext.Provider value={insets}><SheetFrame testID="s" /></SystemInsetsContext.Provider>);
+    const { height } = Dimensions.get('window');
+    expect(flat(byTestId(root, 's.panel').props.style).maxHeight).toBeLessThanOrEqual(Math.max(0, height - 900));
+  });
+  it('a switch goes under its words at 200% (.t200 :204)', () => {
+    const wrap = (fontScale: number) => mount(<ToggleRow title="x" value onChange={noop} />, { fontScale }).root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).flexWrap === 'wrap').length;
+    expect(wrap(1.3)).toBe(0);
+    expect(wrap(2)).toBe(1);
+  });
+  it('the five directions have a line each, turned in English (DGLY :1246)', () => {
+    expect(DIRECTION_NAMES).toEqual(['upsoft', 'auto', 'stay', 'down', 'up']);
+    const look = (direction: 'rtl' | 'ltr') => flat(byTestId(mount(<DirectionGlyph name="up" testID="d" />, { direction }).root, 'd').props.style);
+    expect(look('rtl')).toMatchObject({ width: 40, height: 24, opacity: 0.8 });
+    expect(look('rtl').transform).toBeUndefined();
+    expect(look('ltr').transform).toEqual([{ scaleX: -1 }]);
+  });
+});
+
+describe('the arrow of a line that opens (:512)', () => {
+  it('turns over in .3 s when it opens, and at once under reduced motion', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    const m = mount(<ExpandGlyph open={false} />);
+    expect(timing).not.toHaveBeenCalled();
+    rerender(m, <ExpandGlyph open />);
+    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ toValue: 1, duration: 300, useNativeDriver: true }));
+    timing.mockClear();
+    const still = mount(<ExpandGlyph open={false} />, { reducedMotion: true });
+    rerender(still, <ExpandGlyph open />, { reducedMotion: true });
+    expect(timing).not.toHaveBeenCalled();
+    timing.mockRestore();
+  });
+});

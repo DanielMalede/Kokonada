@@ -70,23 +70,31 @@ describe('orchestrator.generateV2', () => {
     expect(out.gradients ?? null).toBeNull();
   });
 
-  it('wires the COMPLETE biosonic inputs: baselines + lastNightSleep + profile scalars + live', async () => {
+  it('R-04: baselines, the stored profile and a heart rate shape nothing; the choices alone set the band', async () => {
+    // Before R-04 this pinned the complete biosonic wiring (confidence 1, a wrecked body capping
+    // energy, suppressed HRV biasing texture). Now none of those inputs is read: the band is the
+    // one a listener with only the same choices (mood + activity) gets.
+    await orchestrator.generateV2({ userId: 'u1', musicProfile: {}, moodKey: 'energize', live: { activity: 'walking' } });
+    const control = selectPlaylist.mock.calls[0][0].targets;
+
+    selectPlaylist.mockClear();
     peekBaselines.mockResolvedValue({ rhrMedian: 60, rhrMAD: 4, hrvMedian: 45, hrvMAD: 8 });
     MedicalProfile.findOne.mockResolvedValue({
       lastNightSleep: { deep: 45, light: 150, rem: 45, date: new Date('2026-07-01') },
       hrv: 25, bodyBattery: 30, dailyReadiness: 20,
     });
-
     await orchestrator.generateV2({
       userId: 'u1', musicProfile: {}, moodKey: 'energize',
       live: { heartRate: 105, activity: 'walking' },
     });
 
     const { targets } = selectPlaylist.mock.calls[0][0];
-    expect(targets.confidence).toBe(1);              // every input group present
-    expect(targets.bpmCenter).toBe(118);             // walking cadence lock
-    expect(targets.energyCeiling).toBeLessThan(0.6); // wrecked body caps energy despite 'energize'
-    expect(targets.acousticnessBias).toBeGreaterThan(0); // suppressed HRV biases texture
+    expect(targets).toEqual(control);
+    expect(targets.bpmCenter).toBe(118);             // walking cadence lock: a choice
+    expect(targets.healthInputs).toBe(false);
+    expect(targets.healthShaped).toBe(false);
+    expect(peekBaselines).not.toHaveBeenCalled();
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
   });
 
   it('a cold-start user (no profile, no baselines) still generates with degraded confidence', async () => {
@@ -129,18 +137,22 @@ describe('orchestrator.generateV2', () => {
     expect(MedicalProfile.findOne).not.toHaveBeenCalled();
   });
 
-  it('recomputes the band (reads baselines) when no targets are provided', async () => {
+  it('recomputes the band from the choices when no targets are provided, reading no baselines (R-04)', async () => {
     await orchestrator.generateV2({ userId: 'u1', musicProfile: {}, moodKey: 'calm' });
-    expect(peekBaselines).toHaveBeenCalled();
+    const { targets } = selectPlaylist.mock.calls[0][0];
+    expect(Number.isFinite(targets.bpmCenter)).toBe(true);
+    expect(peekBaselines).not.toHaveBeenCalled();
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
   });
 });
 
 describe('orchestrator.buildTargets (extracted biosonic-targets builder)', () => {
-  it('is exported and assembles a finite biosonic band from the biometric inputs', async () => {
+  it('is exported and assembles a finite band from the choices alone (R-04: no biometric read)', async () => {
     expect(typeof orchestrator.buildTargets).toBe('function');
     const targets = await orchestrator.buildTargets({ userId: 'u1', moodKey: 'energize', live: { heartRate: 100, activity: 'walking' } });
     expect(targets.bpmCenter).toBe(118);            // walking cadence lock
     expect(Number.isFinite(targets.energyCeiling)).toBe(true);
-    expect(peekBaselines).toHaveBeenCalled();
+    expect(peekBaselines).not.toHaveBeenCalled();
+    expect(MedicalProfile.findOne).not.toHaveBeenCalled();
   });
 });

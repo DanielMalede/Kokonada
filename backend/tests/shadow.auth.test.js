@@ -55,7 +55,8 @@ jest.mock('../app/models/User', () => {
   return {
     __store: store,
     create: jest.fn(async (doc) => {
-      const row = { _id: `user-${store.length + 1}`, deletedAt: null, pushTokens: [], displayName: '', avatarUrl: '', wearableProvider: null, save: jest.fn(async () => true), ...doc };
+      // Ids shaped like the real ones (24-hex ObjectIds): the cascade's real models cast userId (shadow.auth CastError).
+      const row = { _id: (store.length + 1).toString(16).padStart(24, '0'), deletedAt: null, pushTokens: [], displayName: '', avatarUrl: '', wearableProvider: null, save: jest.fn(async () => true), ...doc };
       store.push(row);
       return row;
     }),
@@ -160,8 +161,24 @@ jest.mock('../app/models/PersonalWeights', () => {
   };
 });
 
-// Child collections for the GDPR sweep — arrays with real userId filtering.
-for (const model of ['BiometricLog', 'HealthSample', 'VitalSample', 'MedicalProfile', 'MorningState', 'MusicProfile', 'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'ConsentRecord']) {
+// Track 6 (H-47, D-14): the deletion receipt holds no user id; a stateful fake, created pending and marked done.
+jest.mock('../app/models/DeletionReceipt', () => {
+  const rows = [];
+  return {
+    __rows: rows,
+    create: jest.fn(async (doc) => { rows.push({ ...doc }); return doc; }),
+    updateOne: jest.fn(async (filter, update) => {
+      const row = rows.find((r) => r.receiptHash === filter.receiptHash);
+      if (row) Object.assign(row, update.$set);
+      return { matchedCount: row ? 1 : 0 };
+    }),
+  };
+});
+
+// Child collections for the GDPR sweep — arrays with real userId filtering. Track 3's five (DEC-209, ADR-0019) and
+// track 6's three (SEC-382-3) too.
+for (const model of ['BiometricLog', 'HealthSample', 'VitalSample', 'MedicalProfile', 'MorningState', 'MusicProfile', 'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'ConsentRecord',
+  'Moment', 'MomentRow', 'MomentTracks', 'LearningRow', 'NextPlan', 'Device', 'EmailChange', 'AuthCode']) {
   jest.mock(`../app/models/${model}`, () => {
     const store = [];
     return {
@@ -191,19 +208,26 @@ const MusicProfile = require('../app/models/MusicProfile');
 const PlaylistSession = require('../app/models/PlaylistSession');
 const ServeEvent = require('../app/models/ServeEvent');
 const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
+const Moment = require('../app/models/Moment');
+const MomentRow = require('../app/models/MomentRow');
+const MomentTracks = require('../app/models/MomentTracks');
+const LearningRow = require('../app/models/LearningRow');
+const NextPlan = require('../app/models/NextPlan');
 const { signup, login } = require('../app/services/auth/passwordAuth');
 const { issueSession, rotate } = require('../app/services/auth/tokenService');
 const ctrl = require('../app/controllers/authController');
 const { createSocketServer } = require('../app/sockets/index');
 
 const PASSWORD = 'correct horse battery';
+// The first account the fake User model creates (its ids are ObjectId-shaped, like the real ones).
+const USER_1 = '1'.padStart(24, '0');
 
 let httpServer;
 let io;
 let port;
 const clients = [];
 
-function signAccess(expiresIn, jti = crypto.randomUUID(), userId = 'user-1') {
+function signAccess(expiresIn, jti = crypto.randomUUID(), userId = USER_1) {
   return jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn, jwtid: jti });
 }
 
@@ -246,8 +270,8 @@ beforeEach(async () => {
     .forEach((m) => { m.__store.length = 0; });
   redis.__map.clear();
   mockEmotionSpy.mockClear();
-  // the socket middleware loads user-1 by id
-  await User.create({ email: 'live@example.com' }); // becomes user-1
+  // the socket middleware loads USER_1 by id
+  await User.create({ email: 'live@example.com' }); // becomes USER_1
 });
 
 afterEach(() => {
@@ -289,7 +313,7 @@ describe('ATTACK: token expiration chaos', () => {
     // (BE-142's class). Mint with an explicit exp two whole seconds ahead, which leaves at
     // least one full second of life, then sleep until that exp has passed.
     const exp = Math.floor(Date.now() / 1000) + 2;
-    const s = connect(jwt.sign({ userId: 'user-1', exp }, process.env.JWT_SECRET, { jwtid: crypto.randomUUID() }));
+    const s = connect(jwt.sign({ userId: USER_1, exp }, process.env.JWT_SECRET, { jwtid: crypto.randomUUID() }));
     await once(s, 'connect');
 
     s.emit('emotion_update', { taps: [] }); // pre-expiry: legitimate
@@ -321,7 +345,7 @@ describe('ATTACK: logout leaves a live socket behind', () => {
 
     const dropped = once(s, 'disconnect');
     await ctrl.logout(
-      { user: { _id: 'user-1' }, auth: { jti, exp: Math.floor(Date.now() / 1000) + 3600 }, body: {} },
+      { user: { _id: USER_1 }, auth: { jti, exp: Math.floor(Date.now() / 1000) + 3600 }, body: {} },
       buildRes(),
     );
     await dropped; // the live socket dies with its token
@@ -342,7 +366,7 @@ describe('ATTACK: logout leaves a live socket behind', () => {
 
     const droppedA = once(deviceA, 'disconnect');
     await ctrl.logout(
-      { user: { _id: 'user-1' }, auth: { jti: jtiA, exp: Math.floor(Date.now() / 1000) + 3600 }, body: {} },
+      { user: { _id: USER_1 }, auth: { jti: jtiA, exp: Math.floor(Date.now() / 1000) + 3600 }, body: {} },
       buildRes(),
     );
     await droppedA;
@@ -358,12 +382,12 @@ describe('ATTACK: forged tokens', () => {
     const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const tampered = (() => {
       const parts = signAccess('1h').split('.');
-      parts[1] = b64({ userId: 'user-1', admin: true });
+      parts[1] = b64({ userId: USER_1, admin: true });
       return parts.join('.');
     })();
     const forged = [
-      `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ userId: 'user-1' })}.`,
-      jwt.sign({ userId: 'user-1' }, 'wrong-secret', { expiresIn: '1h' }),
+      `${b64({ alg: 'none', typ: 'JWT' })}.${b64({ userId: USER_1 })}.`,
+      jwt.sign({ userId: USER_1 }, 'wrong-secret', { expiresIn: '1h' }),
       tampered,
       'garbage.token.here',
     ];
@@ -389,8 +413,8 @@ describe('ATTACK: refresh rotation abuse', () => {
   });
 
   it('FAMILY ISOLATION: burning one device\'s family leaves the other device valid', async () => {
-    const deviceA = await issueSession('user-1');
-    const deviceB = await issueSession('user-1');
+    const deviceA = await issueSession(USER_1);
+    const deviceB = await issueSession(USER_1);
 
     const stolen = deviceA.refreshToken;
     const rotated = await rotate(stolen);
@@ -419,30 +443,42 @@ describe('ATTACK: GDPR erasure completeness', () => {
     await issueSession(uid);
     await issueSession(uid);
 
-    for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack]) {
-      m.__store.push({ userId: uid }, { userId: 'user-1' });
+    for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack,
+      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode')]) {
+      m.__store.push({ userId: uid }, { userId: USER_1 });
     }
+    // Track 3's live state (SEC-379-2): idempotency records, a pending set and a playing set, the victim's and a
+    // bystander's.
+    const playing = (u) => JSON.stringify({ userId: u, status: 'playing', trackIndex: 0, lineShift: 0, pendingShifts: [], setLenMin: 20 });
+    redis.__map.set(`idem:${uid}:set_start:1`, '{"ok":true,"setId":"64b0000000000000000000aa"}');
+    redis.__map.set(`set:pending:${uid}:64b0000000000000000000aa`, '{}');
+    redis.__map.set(`set:live:${uid}:64b0000000000000000000ab`, playing(uid));
+    redis.__map.set(`idem:${USER_1}:set_start:1`, 'bystander');
+    redis.__map.set(`set:live:${USER_1}:64b0000000000000000000ac`, playing(USER_1));
     redis.__map.set(`ledger:${uid}:served`, 'z');
     redis.__map.set(`ledger:${uid}:mood:happy`, 'z');
     redis.__map.set(`pool:${uid}:happy`, 'z');
     redis.__map.set(`bio:baseline:${uid}`, 'encrypted-blob');
-    redis.__map.set('ledger:user-1:served', 'bystander');
-    redis.__map.set('bio:baseline:user-1', 'bystander');
+    redis.__map.set(`ledger:${USER_1}:served`, 'bystander');
+    redis.__map.set(`bio:baseline:${USER_1}`, 'bystander');
 
     await ctrl.deleteAccount({ user: { _id: uid }, auth: {} }, buildRes(), next);
 
     expect(User.__store.some((u) => String(u._id) === uid)).toBe(false);
     expect(Identity.__store.some((i) => String(i.userId) === uid)).toBe(false);
     expect(RefreshToken.__store.some((r) => String(r.userId) === uid)).toBe(false);
-    for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack]) {
+    for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack,
+      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode')]) {
       expect(m.__store.some((d) => String(d.userId) === uid)).toBe(false);
-      expect(m.__store.some((d) => d.userId === 'user-1')).toBe(true); // bystander intact
+      expect(m.__store.some((d) => d.userId === USER_1)).toBe(true); // bystander intact
     }
     for (const key of [...redis.__map.keys()]) {
       expect(key.includes(uid)).toBe(false);
     }
-    expect(redis.__map.get('ledger:user-1:served')).toBe('bystander');
-    expect(redis.__map.get('bio:baseline:user-1')).toBe('bystander');
+    expect(redis.__map.get(`ledger:${USER_1}:served`)).toBe('bystander');
+    expect(redis.__map.get(`bio:baseline:${USER_1}`)).toBe('bystander');
+    expect(redis.__map.get(`idem:${USER_1}:set_start:1`)).toBe('bystander');
+    expect(redis.__map.has(`set:live:${USER_1}:64b0000000000000000000ac`)).toBe(true);
   });
 });
 

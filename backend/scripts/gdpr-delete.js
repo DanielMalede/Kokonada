@@ -26,12 +26,25 @@ const Identity        = require('../app/models/Identity');
 const RefreshToken    = require('../app/models/RefreshToken');
 const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
 const ConsentRecord   = require('../app/models/ConsentRecord');
+// Track 3 (DEC-209, ADR-0019): the moments, their rows and tracks, the learning ledger and the next-set draft.
+const Moment         = require('../app/models/Moment');
+const MomentRow      = require('../app/models/MomentRow');
+const MomentTracks   = require('../app/models/MomentTracks');
+const LearningRow    = require('../app/models/LearningRow');
+const NextPlan       = require('../app/models/NextPlan');
+// Track 6 (SEC-382-3, RA-1): the account's phones, its email-change history and its one-time codes.
+const Device          = require('../app/models/Device');
+const EmailChange     = require('../app/models/EmailChange');
+const AuthCode        = require('../app/models/AuthCode');
 const User            = require('../app/models/User');
 const { connectRedis, getRedis } = require('../app/config/redis');
 const { purgeUserKeys } = require('../app/utils/userRedisPurge');
 const { purgeUserJobs, countUserJobs } = require('../app/queues/userJobPurge');
 const { closeQueues } = require('../app/queues/queue');
 const { revokeHealthConsentForDeletion, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
+const { emailHash: emailHashOf } = require('../app/services/auth/codes');
+const { markErasing } = require('../app/services/set/erasing');
+const setEngine = require('../app/services/set/setEngine');
 
 // An error's class name, or 'Error': never its message (a driver message can quote values).
 const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
@@ -50,6 +63,11 @@ function parseArgs() {
     }
   }
   return { userId, dryRun };
+}
+
+// The one-time codes of an account: by its id, and by the keyed hash of its address (a code that carries no userId).
+function authCodeFilter(userId, email) {
+  return email ? { $or: [{ userId }, { emailHash: emailHashOf(email) }] } : { userId };
 }
 
 function isValidObjectId(id) {
@@ -123,8 +141,16 @@ async function main() {
       const refreshCount      = await RefreshToken.countDocuments({ userId });
       const unclassifiedCount = await UnclassifiedTrack.countDocuments({ userId });
       const consentCount      = await ConsentRecord.countDocuments({ userId });
+      const countMoment       = await Moment.countDocuments({ userId });
+      const countMomentRow    = await MomentRow.countDocuments({ userId });
+      const countMomentTracks = await MomentTracks.countDocuments({ userId });
+      const countLearningRow  = await LearningRow.countDocuments({ userId });
+      const countNextPlan     = await NextPlan.countDocuments({ userId });
       const latestConsent     = await ConsentRecord.latestFor(userId, HEALTH_CONSENT_PURPOSE);
       const userExists        = await User.findById(userId).lean();
+      const deviceCount       = await Device.countDocuments({ userId });
+      const emailChangeCount  = await EmailChange.countDocuments({ userId });
+      const authCodeCount     = await AuthCode.countDocuments(authCodeFilter(userId, userExists?.email));
 
       console.log(`  BiometricLog: ${biometricCount} document(s) would be deleted`);
       console.log(`  HealthSample: ${healthSampleCount} document(s) would be deleted`);
@@ -139,7 +165,15 @@ async function main() {
       console.log(`  Identity: ${identityCount} document(s) would be deleted`);
       console.log(`  RefreshToken: ${refreshCount} document(s) would be deleted`);
       console.log(`  UnclassifiedTrack: ${unclassifiedCount} document(s) would be deleted`);
+      console.log(`  Moment: ${countMoment} document(s) would be deleted`);
+      console.log(`  MomentRow: ${countMomentRow} document(s) would be deleted`);
+      console.log(`  MomentTracks: ${countMomentTracks} document(s) would be deleted`);
+      console.log(`  LearningRow: ${countLearningRow} document(s) would be deleted`);
+      console.log(`  NextPlan: ${countNextPlan} document(s) would be deleted`);
       console.log(`  ConsentRecord: ${latestConsent?.status === 'granted' ? 'a withdrawal of health-data consent would be recorded first; ' : ''}${consentCount} document(s) would be deleted`);
+      console.log(`  Device: ${deviceCount} document(s) would be deleted`);
+      console.log(`  EmailChange: ${emailChangeCount} document(s) would be deleted`);
+      console.log(`  AuthCode: ${authCodeCount} document(s) would be deleted (by userId and by the account's address)`);
       console.log(`  User: ${userExists ? '1 document would be deleted' : 'not found (nothing to delete)'}`);
       console.log('  Redis: user-scoped ledger/pool/baseline keys would be purged');
       console.log('[DRY RUN] No changes made.');
@@ -152,13 +186,24 @@ async function main() {
       // J2 (T4): the purge also reaches the state-recompute jobs; each queue is reported and audited on its own.
       let learningJobs;
       let stateJobs;
+      let erasingMark;
       if (!process.env.REDIS_URL) {
+        erasingMark = 'not-reached';
         // The purge answers zero without REDIS_URL because the app then enqueues nothing; this script runs
         // elsewhere, so here it only means the job queue was never looked at.
         learningJobs = 'not-reached';
         stateJobs = 'not-reached';
         console.log(`  ${JOB_QUEUE}: not reached (REDIS_URL is not set)`);
       } else {
+        try {
+          await connectRedis();
+          await markErasing(userId); // throws when the client did not connect (liveStore: configured but unavailable)
+          erasingMark = 'written';
+          console.log('  Track 3: the erasing mark is written; set writes are refused from here');
+        } catch (e) {
+          erasingMark = 'failed';
+          console.log(`  Track 3: the erasing mark could not be written (${errorType(e)})`);
+        }
         try {
           const jobs = await purgeUserJobs(userId);
           learningJobs = jobs.byQueue['reward-ingest'].removed;
@@ -181,6 +226,20 @@ async function main() {
       } catch (e) {
         consentRevoked = 'failed';
         console.log(`  ConsentRecord: the withdrawal could not be recorded (${errorType(e)})`);
+      }
+
+      // RA-19 (#379): as in services/privacy/erasure.js, track 3's write doors close before the first delete: the
+      // erasing tombstone (services/set/erasing.js, written above, before the job purge), then the playing
+      // set ends (`account_deleted`, no learning) and the pending set and the idempotency records go. Best-effort:
+      // reported and audited, and the deletion carries on.
+      let liveSets;
+      try {
+        const { ended } = await setEngine.eraseUser({ userId: String(userId) });
+        liveSets = ended;
+        console.log(`  Track 3: ended ${ended} playing set(s); pending set and idempotency records dropped`);
+      } catch (e) {
+        liveSets = 'failed';
+        console.log(`  Track 3: the live set end failed (${errorType(e)})`);
       }
 
       const biometricResult = await BiometricLog.deleteMany({ userId });
@@ -235,10 +294,36 @@ async function main() {
       const unclassifiedResult = await UnclassifiedTrack.deleteMany({ userId });
       console.log(`  UnclassifiedTrack: deleted ${unclassifiedResult.deletedCount} document(s)`);
 
+      const resultMoment = await Moment.deleteMany({ userId });
+      console.log(`  Moment: deleted ${resultMoment.deletedCount} document(s)`);
+
+      const resultMomentRow = await MomentRow.deleteMany({ userId });
+      console.log(`  MomentRow: deleted ${resultMomentRow.deletedCount} document(s)`);
+
+      const resultMomentTracks = await MomentTracks.deleteMany({ userId });
+      console.log(`  MomentTracks: deleted ${resultMomentTracks.deletedCount} document(s)`);
+
+      const resultLearningRow = await LearningRow.deleteMany({ userId });
+      console.log(`  LearningRow: deleted ${resultLearningRow.deletedCount} document(s)`);
+
+      const resultNextPlan = await NextPlan.deleteMany({ userId });
+      console.log(`  NextPlan: deleted ${resultNextPlan.deletedCount} document(s)`);
+      // RA-1: the address is read BEFORE the User doc goes, so a code that carries no userId yet (a reset or
+      // signup code) is found by the keyed hash of it, as erasure.js does.
+      const accountEmail = (await User.findById(userId).select('email').lean())?.email;
+      const deviceResult = await Device.deleteMany({ userId });
+      console.log(`  Device: deleted ${deviceResult.deletedCount} document(s)`);
+      const emailChangeResult = await EmailChange.deleteMany({ userId });
+      console.log(`  EmailChange: deleted ${emailChangeResult.deletedCount} document(s)`);
+      const authCodeResult = await AuthCode.deleteMany({ userId });
+      const authCodeByEmail = accountEmail ? await AuthCode.deleteMany({ emailHash: emailHashOf(accountEmail) }) : { deletedCount: 0 };
+      const authCodeDeleted = authCodeResult.deletedCount + authCodeByEmail.deletedCount;
+      console.log(`  AuthCode: deleted ${authCodeDeleted} document(s)`);
+
       const consentResult = await ConsentRecord.deleteMany({ userId });
       console.log(`  ConsentRecord: deleted ${consentResult.deletedCount} document(s)`);
 
-      await connectRedis();
+      if (!getRedis()) await connectRedis(); // connected above unless that failed
       const redisKeys = await purgeUserKeys(userId);
       console.log(`  Redis: purged ${redisKeys} user-scoped key(s)`);
 
@@ -255,6 +340,8 @@ async function main() {
           learningJobs,
           stateJobs,
           consentRevoked,
+          erasingMark,
+          liveSets,
           biometricLogs:    biometricResult.deletedCount,
           healthSamples:    healthSampleResult.deletedCount,
           vitalSamples:     vitalResult.deletedCount,
@@ -266,6 +353,14 @@ async function main() {
           identities:       identityResult.deletedCount,
           refreshTokens:    refreshResult.deletedCount,
           unclassifiedTracks: unclassifiedResult.deletedCount,
+          moments:          resultMoment.deletedCount,
+          momentRows:       resultMomentRow.deletedCount,
+          momentTracks:     resultMomentTracks.deletedCount,
+          learningRows:     resultLearningRow.deletedCount,
+          nextPlans:        resultNextPlan.deletedCount,
+          devices:          deviceResult.deletedCount,
+          emailChanges:     emailChangeResult.deletedCount,
+          authCodes:        authCodeDeleted,
           consentRecords:   consentResult.deletedCount,
           redisKeys,
           user:             user ? 1 : 0,

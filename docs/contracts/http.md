@@ -1,0 +1,242 @@
+# HTTP contract (v3)
+
+**Status:** Proposed · 2026-12-17 · **Index:** [`README.md`](README.md) · **Socket:** [`socket.md`](socket.md) · **Data:** [`data-model.md`](data-model.md)
+
+Every new or changed route. IDs are `H-nn`. Base path is `/api` as today (`backend/app/index.js:109-115`); there is
+no `/v1` prefix in this repo, so versioning follows the socket rule: additive fields never bump, anything else
+gets a new route and the old one stays one release ([`README.md` § Versioning](README.md#versioning)).
+
+## Conventions
+
+- **Auth column:** `access` = `Authorization: Bearer <typ:'access'>` with a current `ep`; other values name the
+  only token types that route accepts (§ Tokens). `none` = public, rate-limited.
+- **Errors on new routes:** `{ "code": "SNAKE_UPPER" }`, plus `retryAfterSec` on 429 and 503. The app renders
+  from `code` only; no exception text, no provider body, no account-existence hint (spec r10). Existing routes
+  keep their v1 `{ error }` shape unless the row says CHANGED.
+- **Idempotency:** every write the outbox can send carries `Idempotency-Key: <uuid>`; a repeat returns the first
+  response (D-07 `idem:*`).
+- **Common codes:** 400 `BAD_REQUEST` · 401 `UNAUTHENTICATED` · 401 `SESSION_REVOKED` (epoch moved) · 403
+  `WRONG_TOKEN_TYPE` · 404 `NOT_FOUND` · 409 `CONFLICT` · 429 `RATE_LIMITED` · 503 `MAINTENANCE` (with `until`).
+- **Mounting:** each track lists its routers in its own file, `backend/app/routes/mounts.d/{set,offers,account}.js`
+  (seam SM-1, static requires only); nobody else edits `backend/app/index.js`.
+
+## Tokens
+
+All JWTs are HS256 with a `typ` claim (BE-124). `middleware/auth.js` and the socket handshake accept only
+`typ:'access'`; each other type is accepted only by the routes listed. One test per type proves it is refused
+everywhere else (security F13).
+
+| `typ` | Form | Claims | TTL | Accepted only by | Issued by |
+|---|---|---|---|---|---|
+| `access` | JWT | `userId, ep, did, jti` | existing `accessTtl()` | every `access` route, the socket | login, verify, refresh |
+| refresh | opaque, hashed (`RefreshToken`) | — | existing | H-50 | login, verify |
+| `connect` | JWT | `userId, jti` | 120 s, single use | `/integrations/*/connect` (today `purpose:'oauth-connect'`, `jwt.js:20-24`) | existing |
+| `oauth_state` | JWT | `uid, provider, jti` | 10 min | OAuth callbacks (existing `purpose:'oauth-state'`) | existing |
+| `reset` | JWT | `userId, jti` | 10 min (P-24), single use | H-37 | H-36 |
+| `stepup` | JWT | `userId, ep, did, act, jti` | 5 min (P-23), one action | the route of `act` (`export`, `delete`, `password`, `email`, `google_link`, `google_unlink`) | H-44 |
+| `offer` | JWT | `userId, ep, did, sid, jti` | `setLenMin + 30 min` (P-22) | H-20, H-21 and H-27 for `sid` only (H-27 added by track 4, security review of #380, SEC-380-8) | S-03 ack |
+| `erase` | JWT | `userId, did, jti` (no `ep`: it survives a remote sign-out) | 30 days (P-21) | H-25 always; H-08 and H-47 only while `did` is the active, unrevoked device (OPEN-06) | H-45 |
+| receipt | opaque, hashed (`DeletionReceipt`) | — | 30 days | H-48 | H-47 |
+| undo | opaque, hashed (`EmailChange`) | — | 7 days (P-26), single use | H-41 | H-40 |
+
+---
+
+## Track 3 · set and learning
+
+### H-01 · `GET /api/plan/next` — NEW · access · DEC-209
+200 → `{ "planVersion": 12, "persistent": { "setLenMin": 40, "dir": "auto", "styles": [], "excludeStyles": [] }, "oneShot": { "styles": null, "noLearn": false } }`
+(D-06; created with defaults on first read).
+
+### H-02 · `PUT /api/plan/next` — NEW · access · DEC-209
+Header `If-Match: <planVersion>`. Body = the GET shape without `planVersion`. 200 → the new document.
+409 `PLAN_VERSION_CONFLICT` · 400 `STYLE_OVERLAP` (a key in both lists, or a one-shot style in `excludeStyles`) ·
+400 `TOO_MANY_STYLES` (> 3). Editing the draft never touches a playing set (DEC-209).
+
+### H-03 · `GET /api/sets/:setId` — NEW · access · DEC-209
+200 →
+```json
+{ "setId": "…", "status": "pending" | "playing" | "ended", "plan": { "…": "PlanSnapshot as S-02" },
+  "trackIndex": 3, "shifts": [ { "src": "user", "kind": "steer", "d": -1, "atTrack": 2, "at": "…" } ],
+  "offers": { "shownCount": 1, "pendingOfferId": null } }
+```
+`shifts` lists `src:'hr'` rows only while the grant is current. Used on reconnect and phone switch (socket rule 1).
+
+### H-04 · `POST /api/moments` — NEW · access · DEC-209
+A note moment saved without music ("לשמור בלי מוזיקה"; also sent from the outbox when it was saved offline).
+Body `{ "clientId": "uuid", "clientAt": "…", "taps": [ { "x": 0, "y": 0 } ], "contextKey": null }`.
+201 → `{ "momentId": "…" }`; 200 with the same body on a repeat `clientId`. No journal words in the body, ever.
+409 `CONSENT_WITHDRAW_PENDING` if this phone's outbox has an unsent withdrawal (the phone checks first; spec r20).
+
+### H-05 · `GET /api/moments?before=<iso>&limit=<1..50>` — NEW · access · DEC-209, DEC-213
+200 → `{ "items": [ MomentSummary ], "next": "<iso>|null" }`, where
+`MomentSummary = { momentId, kind, createdAt, endedAt, taps, contextKey, plan: { setLenMin, dir, styles } | null, answers: { fit, reasons, howNow } }`.
+Replaces `GET /api/sessions` for v3 clients; `GET /api/sessions` stays for the legacy app (OPEN-21).
+
+### H-06 · `GET /api/moments/:momentId` — NEW · access · DEC-209, DEC-213
+200 → `MomentSummary` plus `{ plan: PlanSnapshot, trail: [MomentRow view], tracks: [ { id, title, artist } ] | null, tracksExpired: boolean }`.
+`trail` holds `src:'hr'` rows only while they exist (30 days, erased at withdrawal).
+
+### H-07 · `PUT /api/moments/:momentId/answers` — NEW · access · DEC-213
+Body `{ "fit": "yes" | "partial" | "no", "reasons": ["too_soft"], "howNow": { "x": 0.2, "y": 0.1 } | null, "mode": "asked" | "volunteered" }`
++ `Idempotency-Key`. 200 → `{ "momentId": "…", "answers": { … } }`. 409 `NO_LEARN_SET` when the set had
+`noLearn` and the body is `asked` (no question in a no-learn set). Learning rows written: `fit` and
+`too_soft`/`too_lively` facets (`asked` per `mode`); **never** `not_style`, `howNow` (DEC-213). The display copy
+(`Moment.answers`) and the learning rows are two records with two clocks (architect F2).
+
+### H-08 · `DELETE /api/moments/:momentId?forget=true|false` — NEW · access or erase · DEC-213, DEC-214
+`forget` defaults to `true` ("גם לשכוח ממנו?" is ticked by default). 204 on success **and** when the moment is
+not found (a deletion that finds nothing is complete, spec r7). Deletes the Moment, its MomentRows and
+MomentTracks; with `forget=true` also its LearningRows. Stops the set if it is the playing one (S-08 to the phone).
+`erase` token only while its device is active (OPEN-06). Outbox kind `moment_delete`.
+
+### H-09 · `GET /api/learned` — NEW · access · DEC-213
+200 → `{ "facets": [ { "facetKey": "ctx.walking.tempo", "copyKey": "learned.ctx.walking.tempo.steadier", "fromMoments": 4, "fromAnswers": 0 } ], "resetAt": null }`.
+A facet shows only from `LEARN_MIN_N` contributing moments (P-18). `copyKey` resolves in the app's catalog; the
+server sends no sentence. Rows describe music only (spec r13).
+
+### H-10 · `DELETE /api/learned/facets/:facetKey` — NEW · access · DEC-213
+"לשכוח שורה". 204. Deletes every `LearningRow` of the user with that `facetKey` (OPEN-03).
+
+### H-11 · `POST /api/learned/reset` — NEW · access · DEC-213
+Body `{}` + `Idempotency-Key`. 204. Deletes all the user's `LearningRow`s; the moments stay (prototype copy).
+
+## Track 4 · offers and privacy
+
+### H-20 · `POST /api/sets/:setId/offers/:offerId/shown` — NEW · offer (sid = setId) or access · DEC-210
+Body `{ "surface": "notif" | "lock" }`. 200 → `{ "counted": true, "isLast": false, "duplicate": false }` ·
+410 `OFFER_EXPIRED` · 404 `OFFER_UNKNOWN`. The native layer's only reporter for its two surfaces (S-10 rule).
+
+### H-21 · `POST /api/sets/:setId/offers/:offerId/answer` — NEW · offer (sid = setId) or access · DEC-210
+Body `{ "accept": true, "surface": "notif" | "lock" | "card", "idemKey": "uuid" }`.
+200 → `{ "accept": true, "appliesFrom": "next" | "after_next" | null, "duplicate": false }` · 410 `OFFER_EXPIRED`
+(answered after its boundary: the notification shows "the set continues as built") · 409 `CONSENT_WITHDRAWN`.
+Same semantics as S-11; emits S-13 to the user's sockets. Works with the socket dead (architect F5).
+
+### H-22 · `GET /api/features` — NEW · access · DEC-210
+200 → `{ "hrOffers": false }` — the server flag `HR_OFFERS_ENABLED` (P-30). The app hides offer copy and never
+starts the offer path when false.
+
+### H-23 · `POST /api/consent` — CHANGED · access · DEC-212, DEC-214
+Request unchanged. 201 → adds `"grantId": "…"`. `dataCategories` per DEC-212 (D-08); a new consent version is
+owner (c) (T4, T11).
+
+### H-24 · `GET /api/consent/status` — CHANGED · access · DEC-214
+Adds `"grantId": "…" | null` (the current grant).
+
+### H-25 · `POST /api/consent/withdraw` — CHANGED · access or erase · DEC-214, DEC-213
+Body `{ "grantId": "…", "clientAt": "…", "deviceId": "…" }` + `Idempotency-Key`.
+200 → `{ "status": "withdrawn", "grantId": "…", "newerGrantKept": false, "erasure": "done" | "pending" }`.
+- Revokes **that** grant only (D-08 binding rule); a newer grant stays current (OPEN-07).
+- Erases at once, in every moment: body data, `src:'hr'` MomentRows, held vitals and pending offers on every
+  instance (`kokonada:consent`, S-16). **Learning rows stay** (DEC-213, ADR-0019).
+- `erasure:'pending'` when a step failed and the sweep owes it; the app never reports success for a failed
+  erasure (spec r15). Pending moments upload only after this answer (spec r20).
+- 200 with `status:'withdrawn'` on a repeat (`withdrawsGrantId` unique). A body without `grantId` (legacy app) =
+  withdraw the latest grant, as today.
+
+### H-26 · `GET /api/pulse/state` — CHANGED · access · DEC-207
+The body block becomes `{ "body": { "bodyState": "quiet" | … | null, "estimate": true, "source": "ble_strap" | "health_connect" | null, "sampleAt": "…" | null }, "restingHr": { "bpm": 58, "source": "garmin_connect" | "health_connect", "at": "…" } | null }`.
+`domain`, `band`, the taxonomy state and its confidence leave the response (`pulseController.js:95-130`). Garmin
+Connect appears only as `restingHr.source` (display only, DEC-211).
+
+## Track 6 · account and security
+
+### H-30 · `POST /api/auth/signup` — CHANGED · none
+Body `{ "email", "password", "lang" }`. **Always 202** `{}` with the same work on both paths; no tokens before
+verification (`authController.js:132,145-155` today answers 409 and issues tokens). Sends a code or the
+"already has an account" mail. Password 10–128, not common, not containing the email's local part. 400
+`WEAK_PASSWORD` · 400 `INVALID_EMAIL`. Behind `EMAIL_ACCOUNTS_ENABLED` (P-31, OPEN-17).
+
+### H-31 · `POST /api/auth/verify` — NEW · none
+Body `{ "email", "code", "password", "purpose": "signup", "installation": Installation }`. 200 → `Session`. 400 `CODE_WRONG`
+(`triesLeft`) · 400 `CODE_LOCKED` · 400 `CODE_EXPIRED` · 400 `CODE_STALE`. The server checks `password` (argon2)
+against the pending identity before it marks the account verified or issues a session; a wrong password answers
+exactly as `CODE_WRONG` and counts against the same hourly and daily limits. A re-signup of a pending address never
+changes its password (security review of #382, SEC-382-2, which supersedes security F12's "replaces"). A pending
+signup is marked positively (`signupPendingAt` on the User and the Identity); an account without that mark is
+legacy and verified, and a first Google sign-in on its address answers 409 `EMAIL_HAS_PASSWORD_ACCOUNT` (SEC-382-1).
+
+`Installation = { "installationId": "uuid", "publicKey": "base64"?, "model": "…", "nonce": "…", "sig": "base64" }` —
+`publicKey` on first use only; `sig` signs the server nonce from H-34. `Session = { "token": access, "refreshToken", "eraseToken", "user": PublicUser }`.
+
+### H-32 · `POST /api/auth/code/resend` — NEW · none
+Body `{ "email", "purpose": "signup" | "reset" }`. 202 always. 30 s cooldown and 5 per hour per (email, purpose)
+enforced on the server; `SENDS_LIMITED` keeps the last code valid (security F5).
+
+### H-33 · `POST /api/auth/login` — CHANGED · none
+Body `{ "email", "password", "installation": Installation }`. 200 → `Session` · 401 `INVALID_CREDENTIALS`
+(generic) · 403 `UNVERIFIED` only after the password checked out · 429 with a growing delay per (email, IP) and
+per IP, never a hard per-email lock (security F11). A login from a new installation makes it the active device
+and bumps `authEpoch` (every other phone and the website sign out; S-17 `other_phone`).
+
+### H-34 · `POST /api/auth/nonce` — NEW · none
+200 → `{ "nonce": "base64", "expiresAt": "…" }` (single use, 2 min) for the installation signature.
+
+### H-35 · `POST /api/auth/password/reset/request` — NEW · none
+Body `{ "email" }`. 202 always; same screens, limits and timer for an unknown email.
+
+### H-36 · `POST /api/auth/password/reset/verify` — NEW · none
+Body `{ "email", "code" }`. 200 → `{ "resetToken": … }` (`typ:'reset'`, P-24). Code errors as H-31.
+
+### H-37 · `POST /api/auth/password/reset/confirm` — NEW · reset
+Body `{ "newPassword", "installation": Installation }`. 200 → `Session`. Bumps `authEpoch`, revokes every refresh
+family including the current one, cancels every open code, sends "the password was changed".
+
+### H-38 · `POST /api/auth/password/change` — NEW · access (+ stepup `password` on a new phone)
+Body `{ "currentPassword", "newPassword" }`. 200 → `Session` for this phone; every other phone and the website
+sign out. A wrong current password counts against the account's login counter (security F11): 401 `WRONG_PASSWORD`.
+
+### H-39 · `POST /api/auth/email/change/request` — NEW · access (+ stepup `email` on a new phone)
+Body `{ "currentPassword", "newEmail" }`. 202; a code goes to the new address. 409 `GOOGLE_ACCOUNT` (the email
+comes from Google and cannot be changed).
+
+### H-40 · `POST /api/auth/email/change/confirm` — NEW · access
+Body `{ "code" }`. 200 → `Session`. Other phones and the website sign out (S-17 `email_changed`). Mail 9 goes to
+the **old** address with a single-use undo link valid 7 days (spec r20).
+
+### H-41 · `POST /api/auth/email/change/undo` — NEW · undo (public page)
+Body `{ "undoToken" }`. 200 → `{ "restored": true }`. Restores the old email, bumps `authEpoch`, revokes every
+session, and sends a reset code to the restored address (OPEN-20). 410 `UNDO_EXPIRED`.
+
+### H-42 · `POST /api/auth/sessions/revoke-others` — NEW · access
+Body `{ "reason": "user" | "not_me" }`. 200 → `Session` (re-issued for this phone with the new epoch). Every other
+phone and the website sign out (S-17). `not_me` on an email account also starts a reset (code to the email,
+security F4).
+
+### H-43 · `POST /api/auth/step-up/code` — NEW · access
+Body `{ "action": "export" | "delete" | "password" | "email" | "google_link" | "google_unlink" }`. 202. Required
+only within 24 h of a new installation (spec r12); the first factor is checked before a code is sent.
+
+### H-44 · `POST /api/auth/step-up/verify` — NEW · access
+Body `{ "action", "code" }`. 200 → `{ "stepUpToken": … }` (`typ:'stepup'`, one action, 5 min).
+
+### H-45 · `POST /api/auth/erase-token` — NEW · access
+200 → `{ "eraseToken": …, "expiresAt": "…" }`. Rotates `Device.eraseJti`. The phone keeps it in Keystore-backed
+storage with the outbox (ADR-0022); it survives a remote sign-out.
+
+### H-46 · offer token — NEW · minted inside S-03, no route
+`typ:'offer'`, `sid` = the set, `did` = this device. Minted only when `HR_OFFERS_ENABLED` and the grant is current.
+
+### H-47 · `DELETE /api/auth/account` — CHANGED · access + stepup `delete`, or erase (outbox)
+`routes/auth.js:22` today accepts any Bearer. Body `{ "clientAt" }` + `Idempotency-Key`. 202 →
+`{ "receipt": "…" }`. From the outbox only when the device is active and known (≥ 24 h): a new phone or a
+signed-out phone never queues an account deletion (spec r11, r12).
+
+### H-48 · `GET /api/auth/account/deletion-status` — NEW · receipt
+200 → `{ "state": "pending" | "done" }`. Nothing else.
+
+### H-49 · `GET /api/auth/account/export` — CHANGED · access + stepup `export`
+`routes/auth.js:24` today accepts any Bearer. Sends mail 10 "a copy of your data was prepared" on every export
+(no health words, no link). The file is downloaded over Bearer only, never through a URL (security F8).
+
+### H-50 · `POST /api/auth/refresh` — CHANGED · refresh
+New access tokens carry `ep` and `did`. A refresh family of a revoked device → 401 `SESSION_REVOKED`.
+
+### H-51 · `POST /api/auth/google` — CHANGED · none
+Checks `email_verified` (`authController.js:16-23` does not); replaces an unverified password identity; answers
+409 `EMAIL_HAS_PASSWORD_ACCOUNT` instead of creating a second account (`authController.js:52-68`); stores no
+`pushTokens` (`:71-78`); body gains `installation`. The legacy 7-day token for callers without `client:'mobile'`
+(`:99-104`) leaves (R-14).
+
+### H-52 · `POST /api/auth/apple` — REMOVED (Android only) · OPEN-18
+### H-53 · `POST /api/auth/logout` — UNCHANGED; the device's erase token is not revoked, so a pending withdrawal still goes (spec r19).

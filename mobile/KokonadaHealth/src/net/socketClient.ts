@@ -3,7 +3,6 @@
 // reconnect re-hydration (the server's emotion cache is per-socketId), and the
 // auth_expired refresh-then-reconnect that stops a dead-token reconnect storm.
 
-import { finalizePrompt } from '../experience/generate/promptSanitizer';
 import { monotonicNow } from './serverWait';
 
 export interface SocketLike {
@@ -15,8 +14,8 @@ export interface SocketLike {
 }
 
 export interface EmotionIntent {
+  // No text field, ever: the user's typed words stay on the phone (owner ruling 2026-12-22, round 4).
   taps: Array<{ x: number; y: number }>;
-  textPrompt: string;
   activity: string | null;
 }
 
@@ -557,9 +556,6 @@ export class KokonadaSocket {
     const intent = this.deps.getEmotionIntent();
     this.socket.emit('emotion_update', {
       taps: intent.taps,
-      // The cold store keeps the prompt verbatim while typing (so spaces never glue); this is the
-      // single SUBMIT/re-hydration point where it's finalized (.trim()) before it crosses the wire.
-      textPrompt: finalizePrompt(intent.textPrompt),
       activity: intent.activity,
     });
   }

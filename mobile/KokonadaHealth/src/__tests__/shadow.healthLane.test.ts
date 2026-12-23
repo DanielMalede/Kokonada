@@ -181,13 +181,19 @@ describe('the per-account wearable link changes only through the named triggers'
 describe('the Spotify player connects only from its gated call sites', () => {
   // prodBootstrap: behind a session AND a server-confirmed link (playerBootGate). spotifyLinkBack:
   // the user's own return from Spotify's OAuth. playbackServices: the dead startPlayback() — no
-  // caller, flagged for the custodian; it must not be re-wired.
-  it('player.connect( appears only in prodBootstrap, spotifyLinkBack and the dead startPlayback', () => {
+  // caller, flagged for the custodian; it must not be re-wired. state/v3/appStore.ts (MB-479): the v3 "OPEN SPOTIFY"
+  // button, the person's own press on a set Spotify did not start; its one call is interactive and lives in spotifyWake.
+  it('player.connect( appears only in prodBootstrap, spotifyLinkBack, the dead startPlayback and the v3 store\'s pressed button', () => {
     expect(filesMatching(/\bplayer\.connect\(/)).toEqual([
       'experience/playback/playbackServices.ts',
       'experience/player/spotifyLinkBack.ts',
       'prodBootstrap.ts',
+      'state/v3/appStore.ts',
     ]);
+    const store = PROD.find((p) => p.file === 'state/v3/appStore.ts')!.code;
+    expect(store.match(/\bplayer\.connect\([^)]*\)/g)).toEqual(['player.connect({ interactive: true })']);
+    const wake = store.match(/async spotifyWake\(\)[^{]*\{([\s\S]*?)\n {6}\},/);
+    expect(wake?.[1]).toMatch(/player\.connect\(\{ interactive: true \}\)/);
   });
 
   it('startPlayback stays uncalled', () => {

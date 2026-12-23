@@ -317,6 +317,8 @@ const SURFACES = [
   // G8 for B2 and B3 (UI-451, UI-516): the batch component scenes, as B1's.
   { prefix: 'f10b2.', status: undefined, drawn: 'without the field' },
   { prefix: 'f10b3.', status: undefined, drawn: 'without the field' },
+  // Pebble & Glass (build-plan track 1): the component gallery draws its own ink canvas, not the field.
+  { prefix: 'pg.', status: undefined, drawn: 'without the field' },
   { prefix: 'smoke', whole: true, status: undefined, drawn: 'without the field' },
 ];
 

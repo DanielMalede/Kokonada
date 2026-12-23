@@ -101,4 +101,17 @@ describe('design-system rule scope', () => {
   it('require-disable-reason stays an ERROR in the generated module', async () => {
     expect(await severityFor('src/design/v2/tokens/tokens.generated.ts', 'kokonada/require-disable-reason')).toBe(2);
   });
+
+  // Pebble & Glass (track 1): the generated module holds the palette by definition, every other
+  // pg file is enforced, and hitSlop is an error in pg (48dp is a View, never a hit rectangle).
+  it.each(RULES)('%s is OFF in the generated pg token module, and only there', async (rule) => {
+    expect(await severityFor('src/design/pg/tokens/pebble.generated.ts', rule)).toBe(0);
+    expect(await severityFor('src/design/pg/tokens/other.generated.ts', rule)).toBe(2);
+    expect(await severityFor('src/design/pg/components/Buttons.tsx', rule)).toBe(2);
+  });
+
+  it('kokonada/no-hit-slop is an ERROR across src/design/pg, tests included', async () => {
+    expect(await severityFor('src/design/pg/components/Buttons.tsx', 'kokonada/no-hit-slop')).toBe(2);
+    expect(await severityFor('src/design/pg/components/__tests__/buttons.test.tsx', 'kokonada/no-hit-slop')).toBe(2);
+  });
 });

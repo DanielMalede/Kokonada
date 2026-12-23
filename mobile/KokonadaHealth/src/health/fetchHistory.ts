@@ -34,8 +34,8 @@ function historyWindow() {
 }
 
 // Page through every record of a type in the window. Health Connect returns a
-// pageToken when more rows remain; we loop until it's exhausted. Reads older than
-// 30 days only succeed if the ReadHealthDataHistory permission was granted.
+// pageToken when more rows remain; we loop until it's exhausted. The window is 30 days,
+// what Health Connect grants without the history permission (DEC-212).
 async function readAll(recordType: string, timeRangeFilter: any, allowed: () => boolean): Promise<any[]> {
   const all: any[] = [];
   let pageToken: string | undefined;
@@ -52,25 +52,22 @@ async function readAll(recordType: string, timeRangeFilter: any, allowed: () => 
   return all;
 }
 
-// Explicit Health Connect queries for the medical-profile metrics.
-// HeartRate                  -> records[].samples[] { time, beatsPerMinute }
-// HeartRateVariabilityRmssd  -> records[]           { time, heartRateVariabilityMillis }
-// SleepSession               -> records[]           { startTime, endTime, stages[] { startTime, endTime, stage } }
-// RestingHeartRate           -> records[]           { time, beatsPerMinute }
-//   (D-4a: the stateVector classifier needs restingHeartRate; permission was already
-//   requested and manifest-declared, but the record was never read.)
+// Explicit Health Connect queries: heart rate only (DEC-212, R-15).
+// HeartRate         -> records[].samples[] { time, beatsPerMinute }
+// RestingHeartRate  -> records[]           { time, beatsPerMinute }
+//   (D-4a: the stateVector classifier needs restingHeartRate; OPEN-11 keeps it.)
+// hrv and sleep stay in the result for the callers' counts, always empty: they are no longer read.
+// The name is historical: the window is HISTORY_DAYS, 30 days.
 export async function fetchSixMonthHistory(o: FetchHistoryOptions = {}): Promise<HistoryResult> {
   const allowed = o.allowed ?? defaultAllowed;
   if (!allowed()) throw new HealthReadBlockedError();
   const window = historyWindow();
   const timeRangeFilter = { operator: 'between', ...window };
 
-  const [heartRate, hrv, sleep, restingHeartRate] = await Promise.all([
+  const [heartRate, restingHeartRate] = await Promise.all([
     readAll('HeartRate', timeRangeFilter, allowed),
-    readAll('HeartRateVariabilityRmssd', timeRangeFilter, allowed),
-    readAll('SleepSession', timeRangeFilter, allowed),
     readAll('RestingHeartRate', timeRangeFilter, allowed),
   ]);
 
-  return { heartRate, hrv, sleep, restingHeartRate, window };
+  return { heartRate, hrv: [], sleep: [], restingHeartRate, window };
 }

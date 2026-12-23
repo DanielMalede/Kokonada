@@ -139,23 +139,25 @@ afterEach(() => {
   delete process.env.VECTOR_DISCOVERY;
 });
 
-describe('RA-1 / BE-227: targets generateV2 built from stored health inputs never caption', () => {
+describe('RA-1 / BE-227: no stored health input builds the targets, so none can block a caption (DEC-208)', () => {
   it('control: no health input anywhere → exactly one caption request (the instrument is live)', async () => {
     await run();
     expect(captionRequests()).toHaveLength(1);
   });
 
-  it('stored baselines, no profile, no heart rate → no caption request', async () => {
+  // DEC-208 / R-04 (2026-12-17): buildTargets no longer reads stored baselines or nights, so the targets are
+  // never health-built and the run captions exactly like the control, with the store left unread.
+  it('stored baselines are never read, so the run captions like the control', async () => {
     baselines.peekBaselines.mockResolvedValue({ rhrMedian: 52, hrvMedian: 61 });
     await run();
-    expect(baselines.peekBaselines).toHaveBeenCalledWith('user-123'); // buildTargets read them
-    expect(captionRequests()).toHaveLength(0);
+    expect(baselines.peekBaselines).not.toHaveBeenCalled();
+    expect(captionRequests()).toHaveLength(1);
   });
 
-  it('a stored night history, no profile, no baselines → no caption request', async () => {
+  it('a stored night history is never read, so the run captions like the control', async () => {
     sleepHistory.readNightHistory.mockResolvedValue([{ date: '2026-10-26', totalMin: 290 }]);
     await run();
-    expect(sleepHistory.readNightHistory).toHaveBeenCalled();
-    expect(captionRequests()).toHaveLength(0);
+    expect(sleepHistory.readNightHistory).not.toHaveBeenCalled();
+    expect(captionRequests()).toHaveLength(1);
   });
 });

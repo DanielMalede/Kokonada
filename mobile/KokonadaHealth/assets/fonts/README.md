@@ -72,16 +72,24 @@ voice face.
 To add a font, put the file and its family's `OFL-<family>.txt` here, pin both to their upstream in
 `fontLicence.test.ts`, and name the face in `src/design/lab/fonts.ts` if the lab draws it.
 
-## Not linked into the app
+## How the app gets them (Android, tester build)
 
-`react-native.config.js` lists this folder for `npx react-native-asset`, and it has not been run.
-Running it would copy the fonts into `android/app/src/main/assets/fonts/`, so every release APK would
-carry them before the P14 licences page exists (CMP-117), and it would edit the Xcode project and
-`Info.plist` (iOS is frozen). The production route is F6's to decide.
+`react-native-asset` is not used: it would copy the fonts into tracked folders and edit the Xcode
+project and `Info.plist` (iOS is frozen). Instead `android/app/build.gradle` stages the files of this
+folder at build time, byte for byte, so no second copy of a font is tracked:
 
-The Design Lab's font check (`src/design/lab/fonts.ts`) finds a face only when its file is in the lab
-APK's `assets/fonts/`. Until the lab build copies the files there, a lab scene that declares a face is
-refused with an ERROR naming the missing file.
+- `res/font`, under Android's names (`heebo_light`, `heebo_semibold`, …: lowercase, underscores), grouped
+  by weight in `android/app/src/main/res/font/heebo.xml` and `bellefair.xml`. `MainApplication` hands
+  each family to React Native (`ReactFontManager.addCustomFont`), so `fontFamily: 'Heebo'` with
+  `fontWeight` 300/400/500/600 draws the right file, and `'Bellefair'` draws its 400. Below Android 9
+  (API 28) the platform picks only normal or bold from a family, so there use the per-file names below.
+- `assets/fonts`, under the files' own names, with each family's `OFL-<Family>.txt` beside them: a face
+  named by its file (`Heebo-Medium`, `src/design/v2/typeface/faces.ts`) loads from there on every API level.
+
+`src/design/__tests__/androidFonts.test.ts` checks the XML against the tokens' weights, the staging, and
+`MainApplication`. The Design Lab's font check (`src/design/lab/fonts.ts`) still finds a face only when its
+file is in the lab APK's `assets/fonts/` (`scripts/lab/bundleLab.mjs` copies them there). The licences page
+(CMP-117, the P9 licences document) must still show each family's copyright line and licence to the user.
 
 ## History
 

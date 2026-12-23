@@ -46,7 +46,14 @@ export class FakeSocket implements SocketLike {
   private handlers = new Map<string, Handler[]>();
   private sendBuffer: Array<{ event: string; payload?: unknown }> = [];
 
-  constructor(private readonly server: FakeSocketServer, readonly token: string, readonly index: number) {}
+  /**
+   * The token of this socket's handshake. A v3 socket (createV3Socket's `auth` callback) reads its token at every
+   * handshake, the manager's reconnects included: with a `source`, each handshake reads it again.
+   */
+  token: string;
+  constructor(private readonly server: FakeSocketServer, token: string, readonly index: number, private readonly source?: () => string) {
+    this.token = token;
+  }
 
   on(event: string, cb: Handler): void {
     this.handlers.set(event, [...(this.handlers.get(event) ?? []), cb]);
@@ -67,6 +74,7 @@ export class FakeSocket implements SocketLike {
     if (this.state === 'connected' || this.state === 'connecting') return;
     this.state = 'connecting';
     this.active = true;
+    if (this.source) this.token = this.source();
     this.server.requestHandshake(this);
   }
 
@@ -131,6 +139,7 @@ export class FakeSocket implements SocketLike {
     this.fire('disconnect', 'transport close');
     if (this.active) {
       this.state = 'connecting';
+      if (this.source) this.token = this.source();
       this.server.requestHandshake(this);
     }
   }
@@ -163,6 +172,13 @@ export class FakeSocketServer {
   /** The factory to inject as KokonadaSocketDeps.createSocket. */
   createSocket = (token: string): SocketLike => {
     const s = new FakeSocket(this, token, this.sockets.length + 1);
+    this.sockets.push(s);
+    return s;
+  };
+
+  /** A v3 socket (socketFactory.createV3Socket): its token is read at every handshake. */
+  createV3Socket = (token: () => string): FakeSocket => {
+    const s = new FakeSocket(this, token(), this.sockets.length + 1, token);
     this.sockets.push(s);
     return s;
   };

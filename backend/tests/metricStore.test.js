@@ -57,7 +57,7 @@ const { persistMetrics } = require('../app/services/wearable/metricStore');
 describe('persistMetrics — RAW values into $set (Mongoose 9 setter encrypts once)', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('writes plain numbers for restingHeartRate + sleep, never pre-encrypted ciphertext', async () => {
+  it('writes plain numbers for restingHeartRate, never pre-encrypted ciphertext; sleep writes nothing (R-16)', async () => {
     const at = new Date('2026-07-10T08:00:00Z');
     await persistMetrics('u1', [
       { metric: 'restingHeartRate', value: 51, recordedAt: at },
@@ -79,13 +79,10 @@ describe('persistMetrics — RAW values into $set (Mongoose 9 setter encrypts on
       expect.objectContaining({ userId: 'u1', metric: 'restingHeartRate', value: 51 }),
     ]);
     expect(typeof update.$set.restingHeartRate).toBe('number');
-    expect(update.$set['sleepStages.deep']).toBe(90);            // median baseline
-    expect(update.$set['lastNightSleep.deep']).toBe(90);         // last-night total
-    expect(update.$set['lastNightSleep.rem']).toBe(44);
+    // R-16: the sleep stages in the same batch reach neither the median nor a last-night total.
+    expect(Object.keys(update.$set).filter((k) => /sleep/i.test(k))).toEqual([]);
     // guard against a regression back to pre-encryption
-    for (const v of [update.$set.restingHeartRate, update.$set['lastNightSleep.deep']]) {
-      expect(typeof v).not.toBe('string');
-    }
+    expect(typeof update.$set.restingHeartRate).not.toBe('string');
   });
 });
 
@@ -184,7 +181,9 @@ describe('persistMetrics({ dropOutsideRetention: true }) — each store\'s own T
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('heart rate by BiometricLog\'s window, vitals by VitalSample\'s, a profile-only metric by the shorter of the two', async () => {
+  // R-16: the sleep stages were this case's profile-only metric; they are now dropped before the window is
+  // drawn (they are never stored), so they are neither counted nor written.
+  it('heart rate by BiometricLog\'s window, vitals by VitalSample\'s; sleep is dropped before either', async () => {
     const res = await persistMetrics('u1', [
       { metric: 'heartRate', value: 61, recordedAt: ago(15), source: 'garmin' },        // past 10 days: dropped
       { metric: 'heartRate', value: 62, recordedAt: ago(5), source: 'garmin' },
@@ -194,12 +193,12 @@ describe('persistMetrics({ dropOutsideRetention: true }) — each store\'s own T
       { metric: 'sleepDeep', value: 70, recordedAt: ago(5), source: 'garmin' },
     ], { dropOutsideRetention: true });
 
-    expect(res.droppedOutsideRetention).toBe(3);
+    expect(res.droppedOutsideRetention).toBe(2);
     expect(BiometricLog.insertMany.mock.calls[0][0].map((d) => d.heartRate)).toEqual([62]);
     expect(mockVitalInsertMany.mock.calls[0][0].map((d) => d.value)).toEqual([51]);
     const { $set } = mockFindOneAndUpdate.mock.calls[0][1];
     expect($set.restingHeartRate).toBe(51);       // the dropped 53 is in no median
-    expect($set['sleepStages.deep']).toBe(70);    // nor the dropped 90
+    expect(Object.keys($set).filter((k) => /sleep/i.test(k))).toEqual([]);
   });
 
   it('a store that declares no TTL keeps everything: the filter never invents a window', async () => {

@@ -103,13 +103,15 @@ const account = (over = {}) => {
   seq += 1;
   return User.create({ ssoProvider: 'google', ssoId: `sso-orphan-${seq}`, email: `orphan-${seq}@example.com`, ...over });
 };
-const NAMESPACE_KEYS = (id) => [`ledger:${id}:served`, `pool:${id}:calm`, `buffer:${id}:bio:peak:running`, `bio:baseline:${id}`, `bio:affect:${id}`];
+const NAMESPACE_KEYS = (id) => [`ledger:${id}:served`, `pool:${id}:calm`, `buffer:${id}:bio:peak:running`, `bio:baseline:${id}`, `bio:affect:${id}`,
+  `idem:${id}:set_start:1`, `set:pending:${id}:64b0000000000000000000aa`, `set:live:${id}:64b0000000000000000000ab`];
 
 /** One raw row in every cascade collection, and a key in every namespace, under `id`. */
 async function seedEverywhere(id) {
   const userId = new mongoose.Types.ObjectId(String(id));
   for (const model of CASCADE_MODELS) {
-    await model.collection.insertOne({ userId, providerUserId: `p-${id}`, tokenHash: `h-${id}`, seeded: true });
+    // momentId: momenttracks holds one row per moment (a unique index), so each seeded row names its own.
+    await model.collection.insertOne({ userId, momentId: new mongoose.Types.ObjectId(), providerUserId: `p-${id}`, tokenHash: `h-${id}`, seeded: true });
   }
   for (const key of NAMESPACE_KEYS(id)) redis.store.set(key, 'x');
 }
@@ -137,8 +139,35 @@ describe('the discovery list is the cascade (lockstep with erasure.js)', () => {
     const src = fs.readFileSync(ERASURE_SRC, 'utf8');
     const body = src.slice(src.indexOf('async function eraseUserChildData'), src.indexOf('await purgeUserKeys'));
     const parsed = [...body.matchAll(/(\w+)\.deleteMany\(\s*\{\s*userId\s*\}/g)].map((m) => m[1]);
-    expect(parsed).toHaveLength(14);
+    expect(parsed).toHaveLength(22); // 14 + track 3: Moment, MomentRow, MomentTracks, LearningRow, NextPlan; + track 6: Device, EmailChange, AuthCode
     expect(CASCADE_MODELS.map((m) => m.modelName).sort()).toEqual([...parsed].sort());
+  });
+});
+
+// SEC-379-1: track 3's five collections are in the cascade, so the sweep finds and erases them. Real documents
+// through the real models (the taps encrypted, AAD-bound to the owner), not raw inserts.
+describe('track 3 (moments, learning ledger, next-set draft): the rows of a deleted account are swept', () => {
+  it('a Moment, a LearningRow and a NextPlan under a deleted id are erased; those of a live account stay', async () => {
+    const Moment = require('../app/models/Moment');
+    const LearningRow = require('../app/models/LearningRow');
+    const NextPlan = require('../app/models/NextPlan');
+    const live = await account();
+    await arm();
+    const gone = oid();
+    const seed = async (userId) => {
+      const m = await Moment.create({ userId, kind: 'note', clientId: crypto.randomUUID(), status: 'ended', taps: [{ x: 0.1, y: 0.2 }] });
+      await LearningRow.collection.insertOne({ userId, momentId: m._id, facetKey: 'seeded', value: 0.5, weight: 1, kind: 'plan', createdAt: new Date(), expiresAt: new Date(Date.now() + 86400000) });
+      await NextPlan.collection.insertOne({ userId, planVersion: 0 });
+    };
+    await seed(gone);
+    await seed(live._id);
+    const counts = (userId) => Promise.all([Moment, LearningRow, NextPlan].map((m) => m.collection.countDocuments({ userId })));
+    expect(await counts(gone)).toEqual([1, 1, 1]);
+
+    await expect(sweepDeletedAccountOrphans()).resolves.toEqual({ count: 1, backlog: 0, failed: 0 });
+
+    expect(await counts(gone)).toEqual([0, 0, 0]);
+    expect(await counts(live._id)).toEqual([1, 1, 1]);
   });
 });
 
@@ -253,7 +282,7 @@ describe('armed, the nightly run: DT-14 unchanged', () => {
     expect(keysUnder(gone)).toEqual([]);
     for (const id of [live._id, live2._id]) {
       expect(await rowsUnder(id)).toEqual(CASCADE_MODELS.map(() => 1));
-      expect(keysUnder(id)).toHaveLength(5);
+      expect(keysUnder(id)).toHaveLength(NAMESPACE_KEYS(id).length);
     }
   });
 
@@ -298,7 +327,7 @@ describe('armed, the nightly run: DT-14 unchanged', () => {
 
     await expect(sweepDeletedAccountOrphans()).resolves.toEqual({ count: 0, backlog: 0, failed: 0 });
     expect(await rowsUnder(late)).toEqual(CASCADE_MODELS.map(() => 1));
-    expect(keysUnder(late)).toHaveLength(5);
+    expect(keysUnder(late)).toHaveLength(NAMESPACE_KEYS(late).length);
   });
 
   it('caps a run at 50 accounts; the rest is the backlog', async () => {
@@ -317,7 +346,7 @@ describe('armed, the nightly run: DT-14 unchanged', () => {
 
     await expect(sweepDeletedAccountOrphans()).resolves.toEqual({ count: 'refused', backlog: 3, failed: 1 });
     expect(await serveRows()).toBe(3);
-    expect(redis.store.size).toBe(15);
+    expect(redis.store.size).toBe(3 * NAMESPACE_KEYS(oid()).length);
     expect(sweepLines()).toEqual(['[orphanSweep] refused reason=no_accounts_read orphans=3 ids=3']);
   });
 
@@ -505,7 +534,7 @@ describe('discoverOrphans is read-only', () => {
 
     expect(found).toEqual({ ids: 2, accountIds: 2, accountsRead: 1, orphans: [String(gone)], set: fingerprintOf([gone]) });
     expect(await rowsUnder(gone)).toEqual(CASCADE_MODELS.map(() => 1));
-    expect(keysUnder(gone)).toHaveLength(5);
+    expect(keysUnder(gone)).toHaveLength(NAMESPACE_KEYS(gone).length);
   });
 
   it('no [orphanSweep] line carries an id', async () => {

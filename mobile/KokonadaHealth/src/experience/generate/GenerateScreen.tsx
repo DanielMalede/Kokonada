@@ -9,7 +9,6 @@ import { BioAura } from '../aura/BioAura';
 import { LivingAurora } from '../aurora/LivingAurora';
 import { AuroraGradientFill } from '../aurora/AuroraGradientFill';
 import { ActivityChips } from './ActivityChips';
-import { PromptBox } from './PromptBox';
 import { EmotionListSelector } from './EmotionListSelector';
 import { GenerateController, type SocketApi } from './generateController';
 import { NeuralAnalysisLoader } from './NeuralAnalysisLoader';
@@ -353,7 +352,7 @@ export function GenerateScreen({ socket = playbackSocket }: { socket?: SocketApi
         </Pressable>
 
         <View style={[styles.fullWidth, styles.gap24]}><ActivityChips /></View>
-        <View ref={promptRef} testID="generate-prompt" style={[styles.fullWidth, styles.gap16]}><PromptBox onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} /></View>
+        {/* MB-491: no text box. The words shape nothing and never leave the phone (owner ruling 2026-12-22). */}
 
         <Pressable
           testID="generate-list-toggle"

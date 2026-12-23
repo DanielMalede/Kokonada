@@ -77,22 +77,22 @@ describe('normalizeHealthStoreSamples — special categories are NOT on the Heal
     ]).map((r) => r.metric);
     expect(metrics).not.toContain('spO2');
     expect(metrics).not.toContain('respirationRate');
-    // HC-lane (HEALTH_CONNECT_DATA_CATEGORIES) is unaffected — all still normalize.
-    expect(metrics).toEqual(expect.arrayContaining(['heartRate', 'restingHeartRate', 'hrv', 'sleepDeep']));
+    // The heart-rate HC-lane types still normalize; sleep no longer does (R-16).
+    expect(metrics).toEqual(['heartRate', 'restingHeartRate', 'hrv']);
   });
 });
 
-describe('normalizeHealthStoreSamples — sleep stages', () => {
-  it('maps sleep stage minutes to sleepDeep/sleepLight/sleepRem metrics', () => {
-    const out = normalizeHealthStoreSamples('health_connect', [
-      { type: 'sleep_deep', value: 60, startDate: ts },
-      { type: 'sleep_light', value: 120, startDate: ts },
-      { type: 'sleep_rem', value: 30, startDate: ts },
-    ]);
-    expect(out.map((r) => r.metric)).toEqual(['sleepDeep', 'sleepLight', 'sleepRem']);
-    expect(out[0]).toEqual(
-      expect.objectContaining({ metric: 'sleepDeep', value: 60, unit: 'min', source: 'health_connect' }),
-    );
+// R-16 (DEC-212): no sleep is stored, so sleep stages are no longer a recognised type (this case used to pin
+// their mapping to sleepDeep/sleepLight/sleepRem).
+describe('normalizeHealthStoreSamples — sleep stages (R-16)', () => {
+  it('drops sleep stage samples on both platforms', () => {
+    for (const platform of ['health_connect', 'healthkit']) {
+      expect(normalizeHealthStoreSamples(platform, [
+        { type: 'sleep_deep', value: 60, startDate: ts },
+        { type: 'sleep_light', value: 120, startDate: ts },
+        { type: 'sleep_rem', value: 30, startDate: ts },
+      ])).toEqual([]);
+    }
   });
 });
 

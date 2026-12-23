@@ -141,7 +141,7 @@ describe('ATTACK 2: Three-lane race conditions', () => {
     p.flush();
 
     const raw = secure.getItem('cold.emotion.userA')!;
-    expect(JSON.parse(raw)).toEqual({ taps: [], activity: null, textPrompt: 'steady' });
+    expect(JSON.parse(raw)).toEqual({ taps: [], activity: null }); // no HR, and (MB-493) no typed text
   });
 });
 
@@ -195,19 +195,19 @@ describe('ATTACK 4/5: OS interruption during write & storage full', () => {
     const store = makeStore();
     const p = new ColdPersistence({ store, secure, getUserId: () => 'userA' });
     p.attach();
-    store.dispatch(setTextPrompt('before call')); p.flush();
+    store.dispatch(addTap({ x: 0.1, y: 0.1 })); p.flush();
 
     // phone call fires exactly during the next write
     backend.set = () => { throw new Error('EINTR'); };
-    store.dispatch(setTextPrompt('during call'));
+    store.dispatch(addTap({ x: 0.2, y: 0.2 }));
     expect(() => p.flush()).not.toThrow();
     expect(secure.getItem('cold.emotion.userA')).not.toBeNull(); // prior value intact
 
     // storage recovers; the app persists again with no restart
     const map = backend.__map;
     backend.set = (k, v) => { map.set(k, v); };
-    store.dispatch(setTextPrompt('after call')); p.flush();
-    expect(JSON.parse(secure.getItem('cold.emotion.userA')!).textPrompt).toBe('after call');
+    store.dispatch(setActivity('running')); p.flush();
+    expect(JSON.parse(secure.getItem('cold.emotion.userA')!).activity).toBe('running'); // the write went through
   });
 
   it('a device at 0 bytes degrades every write to false, never a throw', () => {

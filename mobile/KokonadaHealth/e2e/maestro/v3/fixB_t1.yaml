@@ -1,0 +1,31 @@
+# Port of docs/build-plan/tests/fixB_t1.js, the parts a black-box flow can drive.
+#   dev7  the end-of-set button names the next plan when it differs ("עוד 40 דק׳ · לפי הסט הבא") and says
+#         "כאלה" when it is the same — ported.
+#   arch8 the skip toast — ported.
+#   dev1  (failed build keeps the one-time choices), dev5/dev8, gate, RA1–RA17, dev3, dev6, security 1 need a forced
+#         server failure, a strap, notifications or the prototype's state hooks — not portable; covered by
+#         src/state/v3/__tests__/appStore.testerPath.test.ts and appStore.consent.test.ts against the fake server.
+appId: com.kokonadahealth
+name: v3 fixB_t1 (dev7, arch8)
+---
+- runFlow: subflows/onboard_to_board.yaml
+- tapOn: "הסט הבא: אורך וכיוון"
+- tapOn: "20 דק׳"
+- tapOn: "לשמור לסט הבא"
+- runFlow: subflows/tap_and_play.yaml
+# arch8
+- tapOn: "השיר הבא"
+- assertVisible: "הדילוג משנה רק את הסט הזה."
+- extendedWaitUntil:
+    visible:
+      text: "הסט הסתיים.*"
+    timeout: 1500000
+# dev7: same plan → "כאלה"
+- assertVisible: "עוד 20 דק׳ כאלה"
+# dev7: a one-time style for the next set → "· לפי הסט הבא"
+- tapOn: "עכשיו"
+- tapOn: "הסט הבא: אורך וכיוון"
+- tapOn: "רוק"
+- tapOn: "לשמור לסט הבא"
+- tapOn: "עכשיו"
+- assertVisible: "עוד 20 דק׳ · לפי הסט הבא"

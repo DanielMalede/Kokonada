@@ -72,8 +72,9 @@ async function translateToSpotify(tracks, accessToken, opts = {}) {
   // Cache stores the in-flight PROMISE (set synchronously before awaiting) so concurrent
   // lookups of the same title|artist share ONE search - dedup survives parallelism.
   const cache = opts.cache || new Map();
-  // Low concurrency so a burst of searches doesn't trip Spotify's search rate limit (which
-  // returns a large Retry-After that withRetry then waits out — the source of the hang).
+  // Low concurrency so a burst of searches doesn't trip Spotify's search rate limit. A 429 is no
+  // longer waited out (the source of the old hang): it pauses every search (spotify.searchPaused)
+  // for its Retry-After, and no new search starts while that holds.
   const concurrency = opts.concurrency ?? 4;
   const deadlineMs = opts.deadlineMs ?? 9000;
   const list = Array.isArray(tracks) ? tracks : [];
@@ -102,7 +103,11 @@ async function translateToSpotify(tracks, accessToken, opts = {}) {
 
       const key = `${title} ${artist}`.toLowerCase();
       let p = cache.get(key);
-      if (!p) { p = Promise.resolve(searchFn(accessToken, { title, artist })).catch(() => null); cache.set(key, p); }
+      if (!p) {
+        // A 429 on any earlier search holds all new ones (NEW-1); in-flight ones still settle.
+        if (spotify.searchPaused()) { missed++; continue; }
+        p = Promise.resolve(searchFn(accessToken, { title, artist })).catch(() => null); cache.set(key, p);
+      }
       const hit = await p;
 
       if (hit?.uri) {
@@ -114,10 +119,9 @@ async function translateToSpotify(tracks, accessToken, opts = {}) {
     }
   };
 
-  // HARD overall bound: race the workers against a wall-clock timer. A rate-limited search
-  // can wait out a large Retry-After (via withRetry) and effectively never return; awaiting
-  // Promise.all on those stalled generation for MINUTES. Once the deadline fires we return
-  // whatever resolved and ABANDON the stuck searches (they settle later, discarded).
+  // HARD overall bound: race the workers against a wall-clock timer. A slow search that never
+  // returns would otherwise stall generation for MINUTES awaiting Promise.all. Once the deadline
+  // fires we return whatever resolved and ABANDON the stuck searches (they settle later, discarded).
   const workers = Promise.all(Array.from({ length: Math.min(concurrency, list.length) || 0 }, worker));
   let timer;
   await Promise.race([workers, new Promise((resolve) => { timer = setTimeout(resolve, deadlineMs); })]);

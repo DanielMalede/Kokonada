@@ -5,7 +5,7 @@
 // login as a different user rehydrates a clean slate.
 
 import { configureStore } from '@reduxjs/toolkit';
-import emotionReducer, { addTap, setTextPrompt } from '../emotionSlice';
+import emotionReducer, { addTap, setActivity, setTextPrompt } from '../emotionSlice';
 import { SecureStore } from '../../../storage/secureStore';
 import type { KVBackend } from '../../../platform/kvBackend';
 import type { Cipher } from '../../../platform/cipher';
@@ -32,6 +32,46 @@ function makeStore() {
   return configureStore({ reducer: { emotion: emotionReducer } });
 }
 
+describe('ColdPersistence — typed text is never persisted (MB-493, owner ruling 2026-12-22)', () => {
+  const LEGACY = JSON.stringify({ taps: [{ x: 0.1, y: 0.2 }], activity: 'running', textPrompt: 'words an older build kept' });
+
+  it('a legacy blob\'s textPrompt is discarded on rehydrate: taps and activity survive, the words do not', () => {
+    const backend = makeBackend();
+    const secure = new SecureStore({ backend, cipher: b64 });
+    secure.setItem('cold.emotion.userA', LEGACY);
+    const store = makeStore();
+    new ColdPersistence({ store, secure, getUserId: () => 'userA' }).rehydrate();
+    expect(store.getState().emotion).toEqual({ taps: [{ x: 0.1, y: 0.2 }], activity: 'running', textPrompt: '' });
+  });
+
+  it('rehydrate also erases the words already on the device: the stored blob is rewritten without them', () => {
+    const backend = makeBackend();
+    const secure = new SecureStore({ backend, cipher: b64 });
+    secure.setItem('cold.emotion.userA', LEGACY);
+    new ColdPersistence({ store: makeStore(), secure, getUserId: () => 'userA' }).rehydrate();
+    const stored = secure.getItem('cold.emotion.userA')!;
+    expect(stored).not.toContain('words an older build kept');
+    expect(stored).not.toContain('textPrompt');
+    expect(JSON.parse(stored)).toEqual({ taps: [{ x: 0.1, y: 0.2 }], activity: 'running' });
+    // and the raw backend holds no readable copy either
+    expect(JSON.stringify([...backend.__map.entries()])).not.toContain('older build');
+  });
+
+  it('text in memory is never written: a save after typing stores taps and activity only', () => {
+    const backend = makeBackend();
+    const secure = new SecureStore({ backend, cipher: b64 });
+    const store = makeStore();
+    const p = new ColdPersistence({ store, secure, getUserId: () => 'userA' });
+    p.attach();
+    store.dispatch(addTap({ x: 0.4, y: 0.6 }));
+    store.dispatch(setTextPrompt('typed just now'));
+    p.flush();
+    const stored = secure.getItem('cold.emotion.userA')!;
+    expect(stored).not.toContain('typed just now');
+    expect(Object.keys(JSON.parse(stored)).sort()).toEqual(['activity', 'taps']);
+  });
+});
+
 describe('ColdPersistence — save & rehydrate', () => {
   it('persists committed intent and rehydrates it into a fresh store', () => {
     const backend = makeBackend();
@@ -41,7 +81,7 @@ describe('ColdPersistence — save & rehydrate', () => {
     const p1 = new ColdPersistence({ store: store1, secure, getUserId: () => 'userA' });
     p1.attach();
     store1.dispatch(addTap({ x: 0.4, y: 0.6 }));
-    store1.dispatch(setTextPrompt('golden hour'));
+    store1.dispatch(setActivity('running'));
     p1.flush();
 
     // simulate app restart: a brand-new store, same encrypted backend
@@ -50,7 +90,7 @@ describe('ColdPersistence — save & rehydrate', () => {
     p2.rehydrate();
 
     expect(store2.getState().emotion.taps).toEqual([{ x: 0.4, y: 0.6 }]);
-    expect(store2.getState().emotion.textPrompt).toBe('golden hour');
+    expect(store2.getState().emotion.activity).toBe('running');
   });
 
   it('nothing readable leaks to the backend — the persisted blob is ciphertext', () => {
@@ -77,7 +117,8 @@ describe('ColdPersistence — shared-device cross-user isolation (autonomous fin
     const storeA = makeStore();
     const pA = new ColdPersistence({ store: storeA, secure, getUserId: () => 'userA' });
     pA.attach();
-    storeA.dispatch(setTextPrompt('user A private prompt'));
+    storeA.dispatch(addTap({ x: 0.6, y: 0.6 }));
+    storeA.dispatch(setActivity('running'));
     pA.flush();
 
     // User B logs in on the same device (no full wipe) → fresh store rehydrates.
@@ -85,7 +126,7 @@ describe('ColdPersistence — shared-device cross-user isolation (autonomous fin
     const pB = new ColdPersistence({ store: storeB, secure, getUserId: () => 'userB' });
     pB.rehydrate();
 
-    expect(storeB.getState().emotion.textPrompt).toBe(''); // clean slate, zero A leakage
+    expect(storeB.getState().emotion).toEqual({ taps: [], activity: null, textPrompt: '' }); // clean slate, zero A leakage
   });
 
   it('persists user B under B\'s own namespace without clobbering A', () => {
@@ -95,13 +136,13 @@ describe('ColdPersistence — shared-device cross-user isolation (autonomous fin
     const storeA = makeStore();
     const pA = new ColdPersistence({ store: storeA, secure, getUserId: () => 'userA' });
     pA.attach();
-    storeA.dispatch(setTextPrompt('A'));
+    storeA.dispatch(setActivity('running'));
     pA.flush();
 
     const storeB = makeStore();
     const pB = new ColdPersistence({ store: storeB, secure, getUserId: () => 'userB' });
     pB.attach();
-    storeB.dispatch(setTextPrompt('B'));
+    storeB.dispatch(setActivity('resting'));
     pB.flush();
 
     // A's namespace survives; re-reading A gives A, re-reading B gives B.
@@ -109,8 +150,8 @@ describe('ColdPersistence — shared-device cross-user isolation (autonomous fin
     new ColdPersistence({ store: rA, secure, getUserId: () => 'userA' }).rehydrate();
     const rB = makeStore();
     new ColdPersistence({ store: rB, secure, getUserId: () => 'userB' }).rehydrate();
-    expect(rA.getState().emotion.textPrompt).toBe('A');
-    expect(rB.getState().emotion.textPrompt).toBe('B');
+    expect(rA.getState().emotion.activity).toBe('running');
+    expect(rB.getState().emotion.activity).toBe('resting');
   });
 
   it('skips persistence entirely when no user is logged in (no global-key spill)', () => {
@@ -119,7 +160,7 @@ describe('ColdPersistence — shared-device cross-user isolation (autonomous fin
     const store = makeStore();
     const p = new ColdPersistence({ store, secure, getUserId: () => null });
     p.attach();
-    store.dispatch(setTextPrompt('should not persist'));
+    store.dispatch(addTap({ x: 0.1, y: 0.1 }));
     p.flush();
     expect(backend.__map.size).toBe(0);
   });
@@ -134,12 +175,12 @@ describe('ColdPersistence — logout wipe', () => {
     const storeA = makeStore();
     const pA = new ColdPersistence({ store: storeA, secure, getUserId: () => 'userA' });
     pA.attach();
-    storeA.dispatch(setTextPrompt('A intent'));
+    storeA.dispatch(addTap({ x: 0.1, y: 0.2 }));
     pA.flush();
     const storeB = makeStore();
     const pB = new ColdPersistence({ store: storeB, secure, getUserId: () => 'userB' });
     pB.attach();
-    storeB.dispatch(setTextPrompt('B intent'));
+    storeB.dispatch(addTap({ x: 0.3, y: 0.4 }));
     pB.flush();
 
     // logging out of A wipes ALL cold intent (no user's intent survives a switch)…
@@ -178,6 +219,6 @@ describe('ColdPersistence — graceful degradation', () => {
     const store = makeStore();
     const p = new ColdPersistence({ store, secure, getUserId: () => 'userA' });
     p.attach();
-    expect(() => { store.dispatch(setTextPrompt('x')); p.flush(); }).not.toThrow();
+    expect(() => { store.dispatch(addTap({ x: 0.1, y: 0.1 })); p.flush(); }).not.toThrow();
   });
 });

@@ -201,7 +201,7 @@ describe('getActiveDevice', () => {
 });
 
 describe('getRecommendations', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => { jest.clearAllMocks(); spotify._resetRecommendationsCache(); spotify._resetArtistGenresCache(); });
 
   const PARAMS = {
     seed_genres: ['pop'], target_bpm: 120, target_energy: 0.5,
@@ -249,9 +249,9 @@ describe('getRecommendations', () => {
     await expect(spotify.getRecommendations('tok', PARAMS)).rejects.toThrow('boom');
   });
 
-  it('never asks the search endpoint for more than Spotify\'s max of 50 (over-fetch must not 400)', async () => {
+  it('never asks the search endpoint for more than Spotify\'s max of 10 (over-fetch must not 400)', async () => {
     // /recommendations is gone → falls back to search. A large discovery limit
-    // (60) with one genre must NOT request limit=60 — Spotify 400s on >50.
+    // (60) with one genre must NOT request limit=60 — Spotify 400s on >10 since February 2026 (BE-590).
     axios.get
       .mockRejectedValueOnce(Object.assign(new Error('gone'), { response: { status: 404 } }))
       .mockResolvedValue({ data: { tracks: { items: [{ id: 's1' }] } } });
@@ -262,7 +262,7 @@ describe('getRecommendations', () => {
       .slice(1) // skip the failed /recommendations call
       .map((c) => c[1].params.limit);
     expect(searchLimits.length).toBeGreaterThan(0);
-    for (const lim of searchLimits) expect(lim).toBeLessThanOrEqual(50);
+    for (const lim of searchLimits) expect(lim).toBeLessThanOrEqual(10);
   });
 });
 
@@ -389,7 +389,7 @@ describe('OAuth scopes', () => {
   it('requests the scopes the live features use, and none of the four only the taste build read (OPS-587, BE-310)', () => {
     const url = spotify.getAuthUrl('state123');
     const scope = decodeURIComponent(new URL(url).searchParams.get('scope')).split(' ');
-    // The Like path: GET /me/tracks/contains reads, PUT/DELETE /me/tracks write.
+    // The Like path: GET /me/library/contains reads, PUT/DELETE /me/library write.
     expect(scope).toContain('user-library-read');
     expect(scope).toContain('user-library-modify');
     // The server builds no taste profile from Spotify data (DEC-194 item 137), and the build was
@@ -518,13 +518,13 @@ describe('getArtistsGenres', () => {
 describe('saveTracks / removeSavedTracks / areTracksSaved', () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it('saveTracks PUTs ids to /me/tracks, batched in groups of 50', async () => {
+  it('saveTracks PUTs track URIs to /me/library as a query, batched in groups of 40 (BE-593)', async () => {
     axios.put.mockResolvedValue({ data: '' });
     const ids = Array.from({ length: 120 }, (_, i) => `id${i}`);
     await spotify.saveTracks('tok', ids);
-    expect(axios.put).toHaveBeenCalledTimes(3); // 50 + 50 + 20
-    expect(axios.put.mock.calls[0][0]).toContain('/me/tracks');
-    expect(axios.put.mock.calls[0][1]).toEqual({ ids: ids.slice(0, 50) });
+    expect(axios.put).toHaveBeenCalledTimes(3); // 40 + 40 + 40
+    expect(axios.put.mock.calls[0][0]).toContain('/me/library');
+    expect(axios.put.mock.calls[0][2].params.uris).toBe(ids.slice(0, 40).map((id) => `spotify:track:${id}`).join(','));
   });
 
   it('saveTracks no-ops on an empty id list', async () => {
@@ -532,20 +532,21 @@ describe('saveTracks / removeSavedTracks / areTracksSaved', () => {
     expect(axios.put).not.toHaveBeenCalled();
   });
 
-  it('removeSavedTracks DELETEs ids from /me/tracks (ids in the request body), batched by 50', async () => {
+  it('removeSavedTracks DELETEs URIs from /me/library (in the query, no body), batched by 40', async () => {
     axios.delete.mockResolvedValue({ data: '' });
     const ids = Array.from({ length: 60 }, (_, i) => `id${i}`);
     await spotify.removeSavedTracks('tok', ids);
     expect(axios.delete).toHaveBeenCalledTimes(2);
-    expect(axios.delete.mock.calls[0][0]).toContain('/me/tracks');
-    expect(axios.delete.mock.calls[0][1]).toEqual(expect.objectContaining({ data: { ids: ids.slice(0, 50) } }));
+    expect(axios.delete.mock.calls[0][0]).toContain('/me/library');
+    expect(axios.delete.mock.calls[0][1].data).toBeUndefined();
+    expect(axios.delete.mock.calls[0][1].params.uris).toBe(ids.slice(0, 40).map((id) => `spotify:track:${id}`).join(','));
   });
 
-  it('areTracksSaved GETs /me/tracks/contains and returns an id→bool map', async () => {
+  it('areTracksSaved GETs /me/library/contains with URIs and returns an id→bool map', async () => {
     axios.get.mockResolvedValue({ data: [true, false] });
     const out = await spotify.areTracksSaved('tok', ['a', 'b']);
-    expect(axios.get.mock.calls[0][0]).toContain('/me/tracks/contains');
-    expect(axios.get.mock.calls[0][1].params.ids).toBe('a,b');
+    expect(axios.get.mock.calls[0][0]).toContain('/me/library/contains');
+    expect(axios.get.mock.calls[0][1].params.uris).toBe('spotify:track:a,spotify:track:b');
     expect(out).toEqual({ a: true, b: false });
   });
 

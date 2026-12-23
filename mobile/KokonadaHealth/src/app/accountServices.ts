@@ -1,0 +1,47 @@
+// The account part of the production services: the Google-only account port, the phone's side doors, the two native
+// facades and the email flag. Built without a session (sign-in happens before there is a token), so it is separate
+// from productionServices, which returns null until one exists; the mount site merges the two.
+// The facades are the src/native seams: until track 5 wires the native modules their isSupported() is false, the
+// app lock never unlocks by default and the outbox queues nothing (a deletion that needs it then says so).
+// The phone's side doors answer 'unsupported' where no library is installed (saving a card or the export to the phone,
+// the clipboard); the screens say so plainly.
+import { Linking, Platform } from 'react-native';
+import { AppLock, Outbox } from '../native';
+import { APP_VERSION } from '../appVersion';
+import { EMAIL_ACCOUNTS_ENABLED } from './flags';
+import { googleAccountPort } from './accountPort';
+import type { AccountSession, DevicePort } from '../state/v3/accountPort';
+import type { AppServices } from '../state/v3/appStore';
+
+export function phoneDevicePort(): DevicePort {
+  return {
+    async openMail(to, subject, body) {
+      const url = `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+      try {
+        if (!(await Linking.canOpenURL(url))) return false;
+        await Linking.openURL(url);
+        return true;
+      } catch { return false; }
+    },
+    // No clipboard library is installed (package.json), so nothing is copied and the screen offers the address to read.
+    async copy() { return false; },
+    async openSettings() { try { await Linking.openSettings(); } catch { /* the settings screen is the phone's own */ } },
+    // Saving to photos and sharing files need native modules that are not in this build.
+    async saveCard() { return 'unsupported'; },
+    async shareCard() { return 'unsupported'; },
+    async saveExport() { return 'unsupported'; },
+    async shareExport() { return 'unsupported'; },
+    supportDetails: () => `Kokonada ${APP_VERSION} · Android ${String(Platform.Version)}`,
+  };
+}
+
+/** `known`: the account the app already holds a session for (the mount passes it; see googleAccountPort). */
+export function accountServices(known?: () => AccountSession | null): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
+  return {
+    account: googleAccountPort(known),
+    phone: phoneDevicePort(),
+    appLock: AppLock,
+    outbox: { enqueue: (item) => Outbox.enqueue(item) },
+    emailAccounts: EMAIL_ACCOUNTS_ENABLED,
+  };
+}

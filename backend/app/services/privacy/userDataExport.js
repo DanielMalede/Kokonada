@@ -23,8 +23,19 @@ const Identity          = require('../../models/Identity');
 const RefreshToken      = require('../../models/RefreshToken');
 const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
 const ConsentRecord     = require('../../models/ConsentRecord');
+const Moment            = require('../../models/Moment');
+const MomentRow         = require('../../models/MomentRow');
+const MomentTracks      = require('../../models/MomentTracks');
+const LearningRow       = require('../../models/LearningRow');
+const NextPlan          = require('../../models/NextPlan');
+// Track 6 (RA-1): the account's phones, its email-change history and its one-time codes.
+const Device            = require('../../models/Device');
+const EmailChange       = require('../../models/EmailChange');
+const AuthCode          = require('../../models/AuthCode');
+const { emailHash: emailHashOf } = require('../auth/codes');
 const User              = require('../../models/User');
 const { logBiometricAccess } = require('../../utils/biometricAudit');
+const { facetKeyOf: learningFacetKeyOf } = require('../../repositories/learningRepo');
 
 // Same collections erasure cascades over. `redact` strips credential secrets from the export
 // (the row is still represented — only the secret field is removed).
@@ -44,6 +55,16 @@ const COLLECTIONS = [
   { model: RefreshToken, redact: ['tokenHash'] },      // session secret — never exported
   { model: UnclassifiedTrack },
   { model: ConsentRecord },                            // Art.9 consent history (audit H-9)
+  // Track 3 (DEC-209, ADR-0019): the moments with their rows and tracks, the learning ledger, the next-set draft.
+  { model: Moment },
+  { model: MomentRow },
+  { model: MomentTracks },
+  // The facet is stored as a per-user pseudonym (SEC-379-5); the subject's own export names it again.
+  { model: LearningRow, transform: (obj, userId) => ({ ...obj, facetKey: learningFacetKeyOf(userId, obj.facetKey) }) },
+  { model: NextPlan },
+  { model: Device,      redact: ['eraseJti'] },        // the account's phones (a token id is never exported)
+  { model: EmailChange, redact: ['undoTokenHash'] },   // address-change history (H-39, H-41)
+  { model: AuthCode,    redact: ['codeHash'], byEmailHash: true }, // one-time codes, also those of the address with no userId yet (never another account's, SEC-382-11)
 ];
 
 // Curated, non-secret slice of the User doc. Deliberately excludes OAuth token blobs
@@ -69,18 +90,20 @@ async function exportUserData(userId) {
   // access — userId + purpose + timestamp, never a value.
   logBiometricAccess(String(userId), 'gdpr-export');
 
+  const user = await User.findById(userId);
+  const eh = user && user.email ? emailHashOf(user.email) : null;
+
   const collections = {};
-  for (const { model, redact } of COLLECTIONS) {
+  for (const { model, redact, transform, byEmailHash } of COLLECTIONS) {
     // NOT .lean(): the encrypted getters must run so the subject's own health data decrypts.
-    const docs = await model.find({ userId });
+    const docs = await model.find(byEmailHash && eh ? { $or: [{ userId }, { emailHash: eh, userId: null }] } : { userId });
     collections[model.collection.name] = docs.map((d) => {
       const obj = d.toObject({ getters: true });
       if (redact) for (const key of redact) delete obj[key];
-      return obj;
+      return transform ? transform(obj, userId) : obj;
     });
   }
 
-  const user = await User.findById(userId);
   return {
     exportedAt: new Date().toISOString(),
     subjectId:  String(userId),

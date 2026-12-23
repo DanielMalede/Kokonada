@@ -1,5 +1,11 @@
 'use strict';
 
+// R-18 (DEC-213, ADR-0019, OPEN-04): NARROWED. This module erases only the LEGACY stores, RewardEvent and
+// PersonalWeights, whose rows are heart-rate keyed, until an owner (b) plan drops both collections. It never
+// touches the learning ledger (LearningRow): learning from taps, answers and steer survives a withdrawal,
+// and only the `src:'hr'` moment rows go (consent.js, through momentRepo.eraseHrRows). The consent notice's
+// "erases what the app has learned" wording below predates the ledger and is the legal copy's to update.
+
 // Erasure of the LEARNED PERSONALIZATION — the two artifacts that together are "what the app
 // has learned about your taste": `RewardEvent` (per-user context-bucket aggregates, ADR-0012
 // Track A) and `PersonalWeights` (the four music-ranking coefficients of §M.15).
