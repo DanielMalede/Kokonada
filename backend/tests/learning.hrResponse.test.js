@@ -25,6 +25,9 @@ describe('parameters (OPEN placeholders, owner 2026-12-22)', () => {
     expect(P.HR_LEARN_MIN_SPAN_S).toBe(60);
     expect(P.HR_LEARN_MIN_TRACKS).toBe(3);
     expect(P.HR_SLOPE_REF).toBe(2);
+    // BE-588: the follow divides by it, so whatever value is ruled must stay positive
+    expect(P.HR_SLOPE_REF).toBeGreaterThan(0);
+    expect(P.HR_LEARN_OPEN_LAG_S).toBe(30);
     expect(P.LEARN_HR_BIAS_MAX).toBe(0.06);
     expect(P.HR_LEARN_DIRS).toEqual(['down', 'up']);
     expect(P.HR_LEARN_CONTEXTS).toEqual([null, 'resting']);
