@@ -709,6 +709,11 @@ describe('C-P4-1: the estimate (confidenceWord and whyKey) never rides a set (DE
 describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sends coarse aims', () => {
   it('the deterministic fallback', async () => {
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM timeout'));
+    // The Spotify sink delivers only spotify:track: URIs (RA-11), so the stored library must be Spotify rows.
+    MusicProfile.findOne.mockReturnValue(profileQuery({
+      ...profile(),
+      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}`, uri: `spotify:track:sp${i}` })),
+    }));
     const p = await moodRun();
     expect(p.fallback).toBe(true);
     expect(p.aims).toBeNull();

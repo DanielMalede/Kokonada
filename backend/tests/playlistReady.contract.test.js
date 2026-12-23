@@ -341,9 +341,11 @@ describe('every selection run receives the Spotify-taste-free view itself (BE-31
       // The LLM fails before any main selection run on a fallback path, so tier N sees N runs (tier 0: one).
       expect(runs.length).toBeGreaterThanOrEqual(Math.max(1, path.tier ?? 1));
       for (const profile of runs) expect(isSpotifyTasteFree(profile)).toBe(true);
-      if (path.tier === 2) {
-        // Tier 2 is the pure top-affinity builder (no selection run, no pool cache). For a Spotify
-        // sink it keeps only Spotify rows, and the view keeps none, so it honestly delivers nothing.
+      if (path.tier !== undefined) {
+        // The view keeps no Spotify rows, so on a fallback path (tier 2, the pure top-affinity builder
+        // with no pool cache, and tiers 0 and 1, whose selection runs ran on the view above) only the
+        // stored YouTube rows remain. A Spotify sink delivers only spotify:track: URIs (RA-11), so it
+        // honestly delivers nothing instead of a youtube: URI the Spotify player cannot play.
         expect(ready(socket)).toEqual([]);
         expect(errors(socket).length).toBeGreaterThan(0);
       } else {
