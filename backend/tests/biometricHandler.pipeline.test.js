@@ -613,7 +613,7 @@ describe('generateAndEmitPlaylist — no Spotify-derived taste reaches generatio
     expect(handedOut.length).toBeGreaterThan(0);
     for (const profile of handedOut) {
       expect(profile).toMatchObject({ library: [], topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [] });
-      expect(JSON.stringify(profile)).not.toMatch(/spsentinel|spart-sentinel|sp-lib-1/i);
+      expect(JSON.stringify(profile)).not.toMatch(/spsentinel|spart-sentinel|splib1/i);
     }
   });
 });
@@ -1521,6 +1521,29 @@ describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
     expect(featureService.enqueueHydration).toHaveBeenCalled();
   });
 
+  it('RA-21: the main path records only the tracks the Spotify sink accepted, and logs the refused count as a number', async () => {
+    const serveLedger = require('../app/services/ledger/serveLedger');
+    const good = { id: '7ouMYWpwJ422jRcDASZB7P', uri: 'spotify:track:7ouMYWpwJ422jRcDASZB7P', provider: 'spotify', name: 'Good', artist: 'A', canonicalKey: 'at:a|good' };
+    const bad  = { id: 'shortid', uri: 'spotify:track:short', provider: 'spotify', name: 'Bad', artist: 'B', canonicalKey: 'at:b|bad' };
+    orchestrator.generateV2.mockResolvedValueOnce({
+      familiar: [], discovery: [good, bad], merged: [good, bad], telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+    });
+    const logSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const socket = makeSocket();
+    await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }], lastReqId: 42 }));
+    const lines = logSpy.mock.calls.map((c) => String(c[0]));
+    logSpy.mockRestore();
+    const ready = socket.emit.mock.calls.find(([e]) => e === 'playlist_ready');
+    expect(ready[1].tracks.map((t) => t.uri)).toEqual([good.uri]);
+    expect(serveLedger.recordServes.mock.calls.at(-1)[0].entries.map((e) => e.canonicalKey)).toEqual(['at:a|good']);
+    const session = require('../app/models/PlaylistSession').create.mock.calls.at(-1)[0];
+    expect(session.trackIds).toEqual([good.id]);
+    expect(session.trackKeys).toEqual(['at:a|good']);
+    const done = lines.find((l) => l.startsWith('[generate] sink refused'));
+    expect(done).toMatch(/\brefused=1\b/);
+    expect(done).not.toMatch(/shortid|short|7ouMYW/);
+  });
+
   it('LOW-1: the serve ledger records EXACTLY the served (post-resolve) tracks by their true identity — a candidate dropped at resolution is NOT ledgered', async () => {
     const serveLedger  = require('../app/services/ledger/serveLedger');
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Groq 500')); // → deterministic fallback
@@ -2269,8 +2292,11 @@ describe('generation AI budget (stall → library fallback, not hard timeout)', 
   readStoredLibraryAsIs();
   afterEach(() => { jest.useRealTimers(); });
 
-  it('an AI/discovery stall falls back to a real playlist and trips the discovery-skip gate', async () => {
-    geminiEngine.buildEmotionPlaylist.mockReturnValue(new Promise(() => {})); // hang the AI/discovery step
+  // RA-22: the switch is Spotify's, so it trips only when Spotify discovery had started and did not answer.
+  it('an AI/discovery stall in Spotify discovery falls back to a real playlist and pauses discovery for minutes', async () => {
+    // The LLM step reaches the discovery port, whose Spotify call never answers.
+    spotify.fetchVibeDiscovery.mockReturnValue(new Promise(() => {}));
+    geminiEngine.buildEmotionPlaylist.mockImplementation(({ fetchTracks }) => fetchTracks(AI_PARAMS, Object.freeze({ seed_genres: ['pop'], mood_keywords: [], playlist_queries: ['calm'] })));
     jest.useFakeTimers();
     const socket = makeSocket();
     const state  = makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 4 });
@@ -2284,7 +2310,24 @@ describe('generation AI budget (stall → library fallback, not hard timeout)', 
     expect(ready).toBeDefined();                        // a REAL playlist, not a hard error
     expect(ready[1].fallback).toBe(true);
     expect(socket.emit).not.toHaveBeenCalledWith('playlist_error', expect.anything());
-    expect(spotify.markDiscoveryUnavailable).toHaveBeenCalled(); // next gen skips the stalled discovery
+    // next gen skips the stalled discovery, for minutes (not the 1 h default)
+    expect(spotify.markDiscoveryUnavailable).toHaveBeenCalledTimes(1);
+    const [pauseMs] = spotify.markDiscoveryUnavailable.mock.calls[0];
+    expect(pauseMs).toBeGreaterThanOrEqual(60_000);
+    expect(pauseMs).toBeLessThanOrEqual(600_000);
+  });
+
+  it('RA-22: an LLM stall before discovery started never switches Spotify discovery off', async () => {
+    geminiEngine.buildEmotionPlaylist.mockReturnValue(new Promise(() => {})); // fetchTracks is never called
+    jest.useFakeTimers();
+    const socket = makeSocket();
+    generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 41 }));
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(19_000);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(socket.emit.mock.calls.find(([e]) => e === 'playlist_ready')).toBeDefined(); // still served by the fallback
+    expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+    expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
   });
 
   it('a healthy generation well under budget is unaffected (no fallback, no gate trip)', async () => {

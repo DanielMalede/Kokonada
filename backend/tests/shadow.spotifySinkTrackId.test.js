@@ -30,6 +30,11 @@ describe('RA-15 · the Spotify sink accepts only a 22-character base-62 track id
     expect(toClientTrack(track, 'spotify')).toBeNull();
   });
 
+  // RA-20: the provider gate is its own rule, so a valid 22-character id of another provider is still refused.
+  it.each(['youtube_music', 'youtube', 'apple'])('never rebuilds a 22-character id tagged %s', (provider) => {
+    expect(toClientTrack({ id: '7ouMYWpwJ422jRcDASZB7P', provider }, 'spotify')).toBeNull();
+  });
+
   it('keeps a real track uri and rebuilds one from a real bare id', () => {
     expect(toClientTrack({ id: 'x', uri: REAL }, 'spotify').uri).toBe(REAL);
     expect(toClientTrack({ id: '7ouMYWpwJ422jRcDASZB7P' }, 'spotify').uri).toBe(REAL);
