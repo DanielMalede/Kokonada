@@ -474,7 +474,7 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
   it('OPS-172 (round 3): the Health and fitness answer, here and in the Play declaration, is the NF-A ruling of 2026-12-22', () => {
     // Owner ruling 2026-12-22 (items 4 and 8): heart rate and resting heart rate under both Health info and Fitness
     // info; "Optional: Yes" only for the mood-only path; the 2-hour state estimate is health data; the consent gate stays.
-    const HF = "  - **Health and fitness** → **Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): the two values are declared under both categories (owner ruling 2026-12-22). Purposes: App functionality and Personalization (owner ruling 2026-12-22: the learning reward is derived from the heart-rate slope, `backend/app/services/learning/rewardDispatch.js:30-31`). **PENDING COPY FIX MB-467: the consent screen and the in-app rationale will name personalization among the purposes; true only once MB-467 lands.** Linked to user. **Optional: Yes** (in the Console, select \"Optional\" for both types), for the mood-only path only: the app works without a wearable on the \"Try with mood only\" path, and nothing from a health source is collected on it. Where the user turns health data on, the collection stands behind the consent gate (`requireConsent`), and the 2-hour state estimate (`bio:affect:`) is health data too (NF-A decided, owner ruling 2026-12-22). SpO₂/respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). **PENDING CODE FIX BE-566:** the consent screen still lists `hrv`, `sleep` and `historical_access_182d` (`mobile/KokonadaHealth/src/health/consentApi.ts:25-31`).";
+    const HF = "  - **Health and fitness** → **Health info** (heart rate, resting heart rate) and **Fitness info** (heart rate, resting heart rate): the two values are declared under both categories (owner ruling 2026-12-22). Purposes: App functionality and Personalization (owner ruling 2026-12-22: the learning reward is derived from the heart-rate slope, `backend/app/services/learning/rewardDispatch.js:30-31`). **PENDING COPY FIX MB-467: the consent screen and the in-app rationale will name personalization among the purposes; true only once MB-467 lands.** Personalization is declared ahead of the code: `dispatchReward` has no caller at this head (**PENDING CODE FIX BE-651**). Linked to user. **Optional: Yes** (in the Console, select \"Optional\" for both types), for the mood-only path only: the app works without a wearable on the \"Try with mood only\" path, and nothing from a health source is collected on it. Where the user turns health data on, the collection stands behind the consent gate (`requireConsent`), and the 2-hour state estimate (`bio:affect:`) is health data too (NF-A decided, owner ruling 2026-12-22). SpO₂/respiratory rate are **not** collected, and since DEC-212 the Android app reads and sends no HRV and no sleep (`mobile/KokonadaHealth/src/health/mapToBackend.ts:3-5`). **PENDING CODE FIX BE-566:** the consent screen still lists `hrv`, `sleep` and `historical_access_182d` (`mobile/KokonadaHealth/src/health/consentApi.ts:25-31`).";
     expect(doc().split('\n')).toContain(HF);
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
     const row = store.split('\n').find((l) => l.startsWith('| Is data collection optional?'));
@@ -517,14 +517,14 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const gate = section(store, '6. Pre-submission gate').split('\n');
     expect(gate).toContain('- [ ] Every Health and fitness answer re-checked against the NF-A ruling (owner ruling 2026-12-22: the 2-hour state estimate is health data; "Optional: Yes" for the mood-only path only).');
     expect(gate).toContain("- [ ] No marker stands: `grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.");
-    expect(gate).toContain("- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `MB-415`, `MB-467`, `MB-488`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
+    expect(gate).toContain("- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
     expect(gate).toContain("- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release; `backend/tests/moment.spotifyErasure.integration.test.js` is green on the release SHA.");
     expect(gate).toContain('- [ ] `DAN-050`\'s sweep record on file (the \'within a day\' answers and the `MedicalProfile` E-3 count).');
     expect(gate).toContain('- [ ] The sub-processor list complete (Sentry, `DAN-018`; the Atlas region).');
     const checklist = section(doc(), 'Cross-store consistency checklist').split('\n');
     expect(checklist).toContain('- [ ] Sub-processor list complete (Sentry/DAN-018, Atlas region/DAN-018). The Health and fitness Data safety answers are the ones under **Google Play — Data Safety Form** above (NF-A decided, owner ruling 2026-12-22).');
     expect(checklist).toContain("- [ ] No marker stands: `grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.");
-    expect(checklist).toContain("- [ ] These rows are closed at the filing SHA, each by its own test and not by this document: `BE-560` (track 3's row, with `backend/tests/moment.spotifyErasure.integration.test.js` green on the release SHA; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `MB-415`, `MB-467`, `MB-488`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
+    expect(checklist).toContain("- [ ] These rows are closed at the filing SHA, each by its own test and not by this document: `BE-560` (track 3's row, with `backend/tests/moment.spotifyErasure.integration.test.js` green on the release SHA; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
     expect(checklist).toContain("- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release.");
     expect(checklist).toContain('- [ ] The Apple label is a DRAFT and stays unfiled while iOS is frozen.');
     expect(checklist).toContain('- [ ] A retention limit for moments is decided (TASKS `DAN-166`) before any EU/UK launch.');
@@ -851,7 +851,7 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
     for (const phrase of [
       'a withdrawal will erase every heart-rate-derived trace, read broadly (owner ruling 2026-12-22)',
       "the whole `moodKey` of a heart-rate session (null, so the Live mark `bio:` goes too, and the marks that earlier withdrawals left are cleared), `bio:affect:`, and the `pool:` heart-rate-band keys",
-      "It keeps the learning ledger, which holds no heart rate, and the consent grant ID in a moment's plan, as proof of consent. The activity chips the user chose stay, being the user's own choice (owner ruling 2026-12-22), and a profile a stopped job left is closed through `BE-027` and `BE-029`.",
+      "It keeps the learning ledger's rows from taps, answers and steers, which hold no heart rate, and the consent grant ID in a moment's plan, as proof of consent. A withdrawal also erases the learning ledger's `hr` rows (the step `hr-learning`; **PENDING CODE FIX BE-651**: true only once BE-651 lands). The activity chips the user chose stay, being the user's own choice (owner ruling 2026-12-22), and a profile a stopped job left is closed through `BE-027` and `BE-029`.",
       "Left over, and disclosed here: application logs (the `[consent-withdrawal]` line, `backend/app/services/privacy/consent.js:262-272`, names the user ID and counts), the `ConsentRecord` rows of the grant and of the withdrawal (kept until the account is deleted), database backups and the Atlas and Railway snapshots (their retention is unrecorded), and the event-log entries of the state recompute jobs (2 days).",
     ]) expect(bullet).toContain(phrase);
     const row = tasks().split('\n').find((l) => l.startsWith('- [ ] `BE-567`'));
@@ -927,7 +927,10 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
     expect(wire).not.toMatch(/textPrompt|contextPrompt|journalText|noteText/);
     expect(read('mobile/KokonadaHealth/src/net/momentsApi.ts').split('\n').slice(0, 3).join('\n')).toContain('journal\n// words never leave the phone');
     // The v2 client still sends the typed text in emotion_update; the server admits it and drops it on arrival.
-    expect(read('mobile/KokonadaHealth/src/net/socketClient.ts')).toContain('textPrompt: finalizePrompt(intent.textPrompt),');
+    // Round 5 (REG 4-1): the send is the one BE-650 marks; the line is pinned while the send is reachable.
+    if (/emit\(\s*'emotion_update',\s*\{[^}]*\btextPrompt\b/.test(read('mobile/KokonadaHealth/src/net/socketClient.ts'))) {
+      expect(read('mobile/KokonadaHealth/src/net/socketClient.ts')).toContain('textPrompt: finalizePrompt(intent.textPrompt),');
+    }
     const bh = app('sockets/biometricHandler.js');
     expect(bh).toContain("    // DEC-208 / DEC-215: the journal's words never shape a set, so the server does not hold them.\n    state.lastTextPrompt  = '';");
     expect(bh).toContain("    const note = '';");
@@ -1005,11 +1008,11 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
   });
 
   it('the first filing covers the v3 app only: both files say so, the words stay on the phone in v3, and no typed-text declaration is made', () => {
-    expect(read(PD)).toContain('**The first store filing covers the v3 app only (owner ruling 2026-12-22).** The v2 client is not part of the filed build; no typed-text declaration is made, and the words a user writes stay on the phone in v3 (see the free-text row in **Retention**).');
-    expect(read(PLAY)).toContain('**The first filing covers the v3 app only (owner ruling 2026-12-22):** the v2 client is not part of the filed build, and no typed-text declaration is made.');
-    expect(read(PLAY)).toContain('- [ ] The build uploaded is the v3 app; the v2 client is not part of it, and no typed-text declaration is made (owner ruling 2026-12-22).');
+    expect(read(PD)).toContain('**The first store filing covers the v3 app only (owner ruling 2026-12-22).** The v2 client is still compiled into the v3 build as its sign-in fallback and its socket client sends the typed words in `emotion_update`, which the server drops on arrival; the owner ruled that this send is removed from the release build (**PENDING CODE FIX BE-650**: true only once BE-650 lands), so no typed-text declaration is made, and the words a user writes stay on the phone in v3 (see the free-text row in **Retention**).');
+    expect(read(PLAY)).toContain('**The first filing covers the v3 app only (owner ruling 2026-12-22):** the v2 client is still compiled into the build as its sign-in fallback and its socket client sends the typed words, which the server drops; the owner ruled that this send is removed from the release build (**PENDING CODE FIX BE-650**: true only once BE-650 lands), so no typed-text declaration is made.');
+    expect(read(PLAY)).toContain('- [ ] No v2 send of the typed words is reachable in the uploaded build (`BE-650` closed), and no typed-text declaration is made (owner ruling 2026-12-22).');
     const free = section(read(PD), 'Retention').split('\n').find((l) => l.includes('`PlaylistSession.contextPrompt`'));
-    expect(free).toContain('The first store filing covers the v3 app only (owner ruling 2026-12-22): the v2 client is not part of the filed build, no typed-text declaration is made, and the words a user writes stay on the phone in v3.');
+    expect(free).toContain('The first store filing covers the v3 app only (owner ruling 2026-12-22): no typed-text declaration is made once the send is removed, and the words a user writes stay on the phone in v3.');
     // The v2 text is not declared as collected: the Data safety rows name no typed text.
     expect(read(PLAY)).not.toMatch(/\| Typed text|typed text \|/i);
     // The code fact: the v3 wire has no field for a note (the sentence the filing rests on).
@@ -1154,7 +1157,7 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
     const pd = read(PD);
     expect(pd).toContain('**PENDING CODE FIX BE-567: a withdrawal will clear the whole `moodKey` of a heart-rate session (null, not the mark `bio:`), and the same step clears the marks that earlier withdrawals left; History then lists the session as "A moment" with source manual and cannot tell which sessions were heart-rate sessions (owner ruling 2026-12-22, read broadly); true only once BE-567 lands. Until then the key keeps the mark and History lists the session as "A moment" (Live).**');
     expect(pd).not.toContain('will erase the Live mark (`bio:`) too');
-    expect(pd).toContain('the mark that a session was Live (until BE-567 lands)');
+    expect(pd).toContain('the mark that a session was Live (the whole `moodKey` goes with BE-567; until it lands the key keeps the mark)');
     // G-1 holds BE-560 and BE-571 in all three places, and the written ask is a checklist item and a row.
     for (const text of [read(PD), read(PLAY)]) expect(text).toMatch(/G-1[^\n]*`BE-560` and `BE-571` in the same release/);
     expect(taskRow('BE-560')).toContain('release gate G-1: track 3 never reaches production or a store listing without it and `BE-571` in the same release');
@@ -1175,9 +1178,353 @@ describe('round 4: the gate sees every marker, and the statements rest on the co
     expect(row).toContain('The activity chips the user chose stay (owner ruling 2026-12-22), and a `MedicalProfile` left by a stopped job is a hard gate through `BE-027` and `BE-029`.');
     // The code fact: the log line the residual names, at the lines it names.
     const consent = app('services/privacy/consent.js').split('\n');
-    expect(consent.slice(261, 272).join('\n')).toContain('[consent-withdrawal] user=${userId} purpose=${purpose}');
+    // Round 5 (REG 4-5, ruling 5): while the line names the raw id the cite holds and BE-652's marker stands; track 4 turns both.
+    if (/\[consent-withdrawal\] user=\$\{userId\}/.test(consent.join('\n'))) {
+      expect(consent.slice(261, 272).join('\n')).toContain('[consent-withdrawal] user=${userId} purpose=${purpose}');
+    } else {
+      expect(consent.join('\n')).toContain('userLogId');
+    }
     expect(taskRow('BE-565')).toContain('to treat them as health data in every market, which is the standing treatment');
     expect(read(PD)).toContain('the traces are treated as health data in every market (owner ruling 2026-12-22), and whether the law agrees is a question for counsel (TASKS `BE-565`)');
     expect(read(PD)).not.toContain('the legal classification stays open');
+  });
+});
+
+// Round 5 (the owner's rulings of 2026-12-22, round 4 and 4c, and the compliance and regulatory reviews of round 4 at
+// feaaa3d). Each test ties a sentence of the drafts to the code fact it rests on, so a sentence can neither outlive its fact
+// nor be dropped while the fact stands.
+describe('round 5: cites that hold, the v2 send, heart-rate learning, backups and logs', () => {
+  const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  const app = (rel) => fs.readFileSync(path.join(APP, rel), 'utf8');
+  const PD = 'docs/PRIVACY_DECLARATIONS.md';
+  const PLAY = 'docs/store/play-health-connect-declaration.md';
+  const MANIFEST = 'mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml';
+  const MOBILE = 'mobile/KokonadaHealth/';
+  const tasks = () => read('TASKS.md');
+  // A row in either state, with its indented block.
+  const anyRow = (id) => {
+    const lines = tasks().split('\n');
+    const i = lines.findIndex((l) => l.startsWith(`- [ ] \`${id}\``) || l.startsWith(`- [x] \`${id}\``));
+    if (i < 0) return null;
+    const out = [lines[i]];
+    for (let j = i + 1; j < lines.length && lines[j].startsWith('  - '); j += 1) out.push(lines[j]);
+    return out.join('\n');
+  };
+  const MARKER = /PENDING (?:CODE|COPY) FIX\s+`?\*{0,2}((?:BE|MB)-\d+)/g;
+  const stands = (id) => [PD, PLAY].some((rel) => [...read(rel).matchAll(MARKER)].some((m) => m[1] === id));
+  const lineSpan = (rel, from, to = from) => read(rel).split('\n').slice(from - 1, to).join('\n');
+  const walkJs = (dir) => fs.readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? walkJs(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+    .filter((f) => f.endsWith('.js'));
+  const retentionRowsOf = (markdown) => section(markdown, 'Retention').split('\n').filter((l) => l.startsWith('|'));
+  const C_BACKUPS = "<!-- NEEDS VERIFICATION: the retention of backups, snapshots and logs is unrecorded (DAN-174, DAN-175, DAN-176; the Retention row that lists them); the Washington Attorney General's My Health My Data FAQ is read as treating deletion as covering backups (the regulatory-researcher's reading of 2026-12-22, not re-fetched here). -->";
+
+  // C4-1: every manifest cite is checked against the manifest, and the stale ones are gone.
+  it('C4-1: each AndroidManifest.xml cite in the drafts names lines that hold what the cite says', () => {
+    const span = (from, to = from) => lineSpan(MANIFEST, from, to);
+    const HOLDS = {
+      '4-12': () => {
+        expect(span(4)).toContain('android.permission.INTERNET');
+        expect(span(11)).toContain('android.permission.health.READ_HEART_RATE"');
+        expect(span(12)).toContain('android.permission.health.READ_RESTING_HEART_RATE');
+      },
+      '19-21': () => {
+        expect(span(19)).toContain('android.permission.BLUETOOTH" android:maxSdkVersion="30"');
+        expect(span(20)).toContain('android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30"');
+        expect(span(21)).toContain('android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30"');
+      },
+      '25-26': () => {
+        expect(span(25)).toContain('uses-permission-sdk-23 android:name="android.permission.ACCESS_FINE_LOCATION" tools:node="remove"');
+        expect(span(26)).toContain('uses-permission-sdk-23 android:name="android.permission.ACCESS_COARSE_LOCATION" tools:node="remove"');
+      },
+      '101-122': () => {
+        expect(span(101)).toContain('The privacy policy, as Health Connect opens it');
+        expect(span(103, 109)).toContain('androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE');
+        expect(span(113, 117)).toContain('android:name="ViewPermissionUsageActivity"');
+        expect(span(122)).toContain('</activity-alias>');
+      },
+      '33-39,93-96': () => {
+        for (const perm of ['POST_NOTIFICATIONS', 'FOREGROUND_SERVICE"', 'FOREGROUND_SERVICE_CONNECTED_DEVICE', 'USE_BIOMETRIC']) expect(span(36, 39)).toContain(`android.permission.${perm}`);
+        expect(span(93, 96)).toContain('android:foregroundServiceType="connectedDevice"');
+      },
+    };
+    let seen = 0;
+    for (const rel of [PD, PLAY]) {
+      for (const m of read(rel).matchAll(/AndroidManifest\.xml:([0-9][0-9,-]*[0-9])/g)) {
+        seen += 1;
+        expect(Object.keys(HOLDS)).toContain(m[1]);
+        HOLDS[m[1]]();
+      }
+    }
+    expect(seen).toBeGreaterThanOrEqual(8);
+    for (const stale of ['AndroidManifest.xml:70-95', 'AndroidManifest.xml:28-33']) {
+      expect(read(PD)).not.toContain(stale);
+      expect(read(PLAY)).not.toContain(stale);
+    }
+    // The location note and the Play note cite the cap and the removal by their own lines.
+    for (const rel of [PD, PLAY]) {
+      expect(read(rel)).toContain('the cap: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:19-21 (`ACCESS_FINE_LOCATION` with `maxSdkVersion="30"` at :21); the removal of the two library entries: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:25-26');
+    }
+    expect((read(PLAY).match(/AndroidManifest\.xml:101-122/g) || []).length).toBe(2);
+  });
+
+  // C4-2: the demo video of the foreground service declaration.
+  it('C4-2: Health Connect needs no video, the foreground service declaration does, and the owner records it (DAN-173)', () => {
+    const store = read(PLAY);
+    expect(store).not.toContain('Demo video~~');
+    expect(store).not.toMatch(/not required \(Health Connect background read/);
+    const item = store.split('\n').find((l) => l.startsWith('- [ ] **Demo video for the foreground service declaration.**'));
+    expect(item).toBeTruthy();
+    for (const phrase of [
+      'None is needed for Health Connect (background read is not requested; the app is foreground-only)',
+      "Play's foreground service permissions declaration for `FOREGROUND_SERVICE_CONNECTED_DEVICE` (type `connectedDevice`; Play Console Help answer 13392821)",
+      'needs a video that shows in-app pairing of the heart-rate strap',
+      'The owner records it on his phone at the final real-phone pass (`DAN-173`)',
+    ]) expect(item).toContain(phrase);
+    // The code facts: the manifest declares the permission and a service of that type.
+    const manifest = read(MANIFEST);
+    expect(manifest).toContain('android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE"');
+    expect(manifest).toContain('android:foregroundServiceType="connectedDevice"');
+    expect(manifest).toContain('<uses-feature android:name="android.software.companion_device_setup" android:required="false" />');
+    const row = anyRow('DAN-173');
+    expect(row).toMatch(/^- \[ \] `DAN-173` `P1`/);
+    for (const phrase of ['13392821', 'real-phone pass', 'in-app pairing', 'connectedDevice']) expect(row).toContain(phrase);
+  });
+
+  // C4-3: Spotify's branding where its titles show.
+  it('C4-3: History and the session receipt carry the Spotify logo and a link back (MB-519), checked by compliance at G5', () => {
+    const row = anyRow('MB-519');
+    expect(row).toMatch(/^- \[ \] `MB-519` `P2`/);
+    for (const phrase of ['History', 'receipt', 'Spotify logo', 'a link back to the track in Spotify', 'Spotify Design Guidelines', 'BE-571', 'MB-487', '`compliance-auditor`', 'G5', "designer's SHIP"]) expect(row).toContain(phrase);
+    const item = '- [ ] Every Spotify title that History or the session receipt shows carries the Spotify logo and a link back to the track in Spotify (`MB-519`; Spotify Design Guidelines); `compliance-auditor` checks it at G5, before the designer\'s SHIP.';
+    for (const rel of [PD, PLAY]) expect(read(rel).split('\n')).toContain(item);
+  });
+
+  // REG 4-1: the v2 typed-text send is a fact of the code until the notext lane removes it.
+  describe('REG 4-1: the v2 client is compiled into the build and sends the typed text until BE-650 closes', () => {
+    const v2Sends = () => /emit\(\s*'emotion_update',\s*\{[^}]*\btextPrompt\b/.test(read(`${MOBILE}src/net/socketClient.ts`));
+
+    it('the marker stands exactly while the v2 socket payload carries the text, and the row is a pointer to the lane', () => {
+      expect(stands('BE-650')).toBe(v2Sends());
+      const row = anyRow('BE-650');
+      expect(row).toMatch(/^- \[ \] `BE-650` `P1` \*\*POINTER:/);
+      for (const phrase of ['`test/bp-v2-notext`', '`MB-489`', 'App.tsx:28', 'PebbleApp.tsx:44-45', 'productionServices.ts:52-53', 'socketClient.ts:562', 'biometricHandler.js:1013', ':2001', 'Google Play counts data sent off the device as collected', '`PEBBLE_APP_ENABLED`']) expect(row).toContain(phrase);
+    });
+
+    it('the cites the drafts give for the v2 path hold', () => {
+      expect(lineSpan(`${MOBILE}App.tsx`, 28)).toContain('<PebbleEntry fallback={<AppFlow />} />');
+      expect(lineSpan(`${MOBILE}App.tsx`, 28)).toContain(': <AppFlow />}');
+      expect(lineSpan(`${MOBILE}src/app/PebbleApp.tsx`, 44, 45)).toContain('return key === null ? fallback : null;');
+      expect(lineSpan(`${MOBILE}src/app/PebbleApp.tsx`, 44, 45)).toContain('if (!built.store) return fallback;');
+      expect(lineSpan(`${MOBILE}src/app/productionServices.ts`, 52, 53)).toContain('if (!token) return null;');
+      expect(lineSpan(`${MOBILE}src/app/flags.ts`, 5)).toContain('export const PEBBLE_APP_ENABLED = true;');
+      expect(lineSpan('backend/app/sockets/biometricHandler.js', 1013)).toContain("const note = '';");
+      expect(lineSpan('backend/app/sockets/biometricHandler.js', 2001)).toContain("state.lastTextPrompt  = '';");
+      if (v2Sends()) expect(lineSpan(`${MOBILE}src/net/socketClient.ts`, 562)).toContain('textPrompt: finalizePrompt(intent.textPrompt),');
+      const free = read(PD).split('\n').find((l) => l.startsWith('| Session free text (`PlaylistSession.contextPrompt`)'));
+      for (const phrase of [
+        '`mobile/KokonadaHealth/App.tsx:28` mounts the v2 `AppFlow` whether `PEBBLE_APP_ENABLED` is on (as the fallback of `PebbleEntry`) or off (as the whole app)',
+        '`src/app/PebbleApp.tsx:44-45` shows the fallback whenever no store is built',
+        '`src/app/productionServices.ts:52-53` returns no services without an access token',
+        '(`net/socketClient.ts:555-563`, the field at `:562`, up to 500 characters)',
+        '`PEBBLE_APP_ENABLED` (`src/app/flags.ts:5`) is `true` at this head, in the tester entry only, and it does not make the v2 send unreachable.',
+        '**PENDING CODE FIX BE-650: the v2 typed-text send is removed from the release build (owner ruling 2026-12-22, lane `test/bp-v2-notext`); true only once BE-650 lands.**',
+      ]) expect(free).toContain(phrase);
+      expect(free).not.toContain('used only while `PEBBLE_APP_ENABLED` is off');
+      expect(free).not.toContain('the v2 client is not part of the filed build');
+      expect(read(PD)).not.toContain('The v2 client is not part of the filed build');
+    });
+
+    it('a gate item in both files: the v2 send is gone and PEBBLE_APP_ENABLED is on in the release build', () => {
+      const pdItem = '- [ ] The v2 typed-text send is removed from the release build (`BE-650`), and `PEBBLE_APP_ENABLED` is on in the release build (`mobile/KokonadaHealth/src/app/flags.ts`: `true` at the filing SHA), so the v3 app is what the build mounts (`MB-521`).';
+      const playItem = '- [ ] `PEBBLE_APP_ENABLED` is on in the release build (`mobile/KokonadaHealth/src/app/flags.ts`: `true` at the filing SHA, `MB-521`), so the v3 app is what the build mounts; `App.tsx:28` mounts the v2 `AppFlow` either way, which is why the typed-text send must be gone (`BE-650`).';
+      expect(read(PD).split('\n')).toContain(pdItem);
+      expect(read(PLAY).split('\n')).toContain(playItem);
+      const row = anyRow('MB-521');
+      expect(row).toMatch(/^- \[ \] `MB-521` `P1`/);
+      for (const phrase of ['`PEBBLE_APP_ENABLED`', 'flags.ts:5', 'the tester entry', 'false on main']) expect(row).toContain(phrase);
+      // The flag is a constant the file exports.
+      expect(read(`${MOBILE}src/app/flags.ts`)).toMatch(/^export const PEBBLE_APP_ENABLED = (?:true|false);/m);
+    });
+  });
+
+  // REG 4-2: heart-rate learning is declared ahead of the code.
+  describe('REG 4-2: Personalization stays declared; the learning is declared ahead, pinned on whether it is wired', () => {
+    const dispatchCallers = () => walkJs(APP)
+      .filter((f) => !f.endsWith(path.join('services', 'learning', 'rewardDispatch.js')))
+      .filter((f) => /\bdispatchReward\s*\(/.test(fs.readFileSync(f, 'utf8')));
+    const hrKind = () => /kind:\s*\{\s*type:\s*String,\s*enum:\s*\[[^\]]*'hr'/.test(app('models/LearningRow.js'));
+    const wired = () => dispatchCallers().length > 0 || hrKind();
+    const AHEAD = 'Declared ahead; not called at this head';
+    const ledgerRow = () => read(PD).split('\n').find((l) => l.startsWith('| Learning ledger (`LearningRow`: one row per mood-context facet a moment informs) | **365 days**'));
+
+    it('the marker and the "declared ahead" sentence stand exactly while no caller of dispatchReward and no hr kind exist', () => {
+      expect(stands('BE-651')).toBe(!wired());
+      const row55 = read(PD).split('\n').find((l) => l.startsWith('| Health & fitness (heart rate and resting heart rate;'));
+      for (const l of [row55, ledgerRow(), read(PLAY)]) expect(l.includes(AHEAD)).toBe(!wired());
+      // The code facts the sentence rests on.
+      expect(app('services/learning/rewardDispatch.js')).toContain('async function dispatchReward(');
+      expect(lineSpan('backend/app/services/learning/rewardDispatch.js', 30, 31)).toContain('the reward can come from the heart-rate slope');
+      expect(lineSpan('backend/app/models/LearningRow.js', 24)).toContain("enum: ['plan', 'steer', 'answer']");
+      expect(lineSpan('backend/app/services/set/params.js', 51)).toContain('HR_ROW_RETENTION_DAYS: 30,');
+    });
+
+    it('the heart-rate learning is described as the owner ruled: the body\'s response only, never a skip, 30 days, 90 days for the rest, fromHeart', () => {
+      for (const phrase of [
+        '**Heart-rate learning (owner rulings of 2026-12-22, round 4 and 4c). Declared ahead; not called at this head:** `dispatchReward` (`backend/app/services/learning/rewardDispatch.js`) has no caller in `backend/app`, and the ledger\'s kinds are `plan`, `steer` and `answer` only (`backend/app/models/LearningRow.js:24`).',
+        '**PENDING CODE FIX BE-651 — true only once BE-651 lands:** the learning takes only the body\'s response to a track, never a skip (B1)',
+        'a row of kind `hr` holds a derived reward, never a heart-rate value, and is refused past 30 days (`HR_ROW_RETENTION_DAYS`, `backend/app/services/set/params.js:51`, the constant that already sets the 30 days of the `src:\'hr\'` change rows; a retention value, so trigger T5: `regulatory-researcher` and owner (b) at the PR\'s SHA)',
+        'every other learning row keeps the 90 days above',
+        'a withdrawal of health-data consent erases the `hr` rows (the step `hr-learning`)',
+        'the learned screen marks each facet a heart rate informed (`fromHeart`, **PENDING COPY FIX MB-520**: the words of its note are the owner\'s, class (c); true only once MB-520 lands)',
+        'and the `hr` rows will not (see the heart-rate learning sentence above)',
+      ]) expect(ledgerRow()).toContain(phrase);
+      expect(stands('MB-520')).toBe(!/fromHeart/.test(read(`${MOBILE}src/net/wire.ts`)));
+    });
+
+    it('the inventory rows, the data safety answers and the Play declaration say the same', () => {
+      const pd = read(PD);
+      const store = read(PLAY);
+      expect(pd.split('\n').find((l) => l.startsWith('| Health & fitness (heart rate'))).toContain('see the learning jobs row in **Retention**). **Declared ahead; not called at this head:** `dispatchReward` has no caller in `backend/app`, so no reward is derived from a heart rate yet (**PENDING CODE FIX BE-651**, the heart-rate learning wire of track 3, with track 4\'s withdrawal step; owner ruling 2026-12-22); once it lands the learning takes only the body\'s response to a track, never a skip.');
+      expect(pd).toContain('(`backend/app/services/learning/rewardDispatch.js:30-31`, owner ruling 2026-12-22), declared ahead of the code: `dispatchReward` has no caller at this head (**PENDING CODE FIX BE-651**)');
+      expect(pd).toContain('so Product Personalization is added to App Functionality (owner ruling 2026-12-22); it is declared ahead of the code (**PENDING CODE FIX BE-651**).');
+      expect(pd.split('\n').find((l) => l.startsWith('| Learning jobs waiting to be written'))).toContain('At this head nothing queues such a job: `dispatchReward` has no caller (**PENDING CODE FIX BE-651**); the row describes the lane once it is wired. After a play the app can learn from');
+      expect(store).toContain('Declared ahead; not called at this head: `dispatchReward` has no caller (**PENDING CODE FIX BE-651**), and once it lands the learning takes only the body\'s response to a track, never a skip (see the learning ledger row of `docs/PRIVACY_DECLARATIONS.md`).');
+      expect(store.split('\n').find((l) => l.startsWith('| `READ_HEART_RATE` |'))).toContain('Declared ahead (**PENDING CODE FIX BE-651**).');
+      expect(store.split('\n').find((l) => l.startsWith('| Data type (health) |'))).toContain('(the learning reward can be derived from the heart-rate slope, and is declared ahead of the code: **PENDING CODE FIX BE-651**; see the common purpose statement in section 1)');
+      // Both files still declare Personalization (the owner kept it).
+      expect(pd).toContain('Purposes: App functionality and Personalization (owner ruling 2026-12-22');
+      expect(store).toContain('with the purposes **App functionality** and **Personalization**');
+    });
+
+    it('MB-467 item (2) claims no learning the code does not do yet, and the pointer rows exist', () => {
+      const mb = anyRow('MB-467');
+      expect(mb).not.toContain('which is false: the reward can derive');
+      expect(mb).toContain('`learned.rowsNote` (`strings.ts:369`) says Kokonada does not learn from heart rate: that is true of the code at this head (`dispatchReward` has no caller, `BE-651`) and false from the day heart-rate learning is on in v3 (owner ruling 2026-12-22, round 4), so the copy changes in the same release as `BE-651`, not before');
+      const be651 = anyRow('BE-651');
+      expect(be651).toMatch(/^- \[ \] `BE-651` `P1` \*\*POINTER:/);
+      for (const phrase of ['`feat/bp-t3-set-learning`', '`BE-583`', '`BE-587`', 'B1', 'never a skip', 'refused past 30 days', '`HR_ROW_RETENTION_DAYS`', 'T5', 'owner (b)', '`fromHeart`', '`dispatchReward` has no caller']) expect(be651).toContain(phrase);
+      const mb520 = anyRow('MB-520');
+      expect(mb520).toMatch(/^- \[ \] `MB-520` `P2` \*\*POINTER:/);
+      for (const phrase of ['`MB-496`', '`feat/bp-t3-set-learning`', '`fromHeart`', 'owner (c)']) expect(mb520).toContain(phrase);
+    });
+  });
+
+  // REG 4-3: MB-467's list is wider.
+  it('REG 4-3: MB-467 names the strings of the second review, with their lines, and moves the consent version with BE-566', () => {
+    const strings = read(`${MOBILE}src/i18n/v3/strings.ts`).split('\n');
+    const account = read(`${MOBILE}src/i18n/v3/strings.account.ts`).split('\n');
+    for (const [n, key] of [[329, 'consent.s.why.body'], [366, 'learned.intro'], [346, 'wd.body']]) expect(strings[n - 1]).toContain(`'${key}'`);
+    for (const [n, key] of [[296, 'doc.s.why.body'], [139, 'vault.k.moments'], [140, 'vault.k.momentsFor'], [294, 'doc.s.long.body']]) expect(account[n - 1]).toContain(`'${key}'`);
+    // What each string says today (the claim the row makes about it).
+    expect(strings[328]).not.toMatch(/personali[sz]/i);
+    expect(account[295]).not.toMatch(/personali[sz]/i);
+    expect(strings[365]).toContain('Kokonada learns only from what you did yourself');
+    expect(account[138]).toContain('Moments and sessions');
+    expect(account[139]).toContain('Until deleted');
+    expect(account[293]).toContain('After you disconnect Spotify, what came from Spotify is deleted within 5 days.');
+    expect(strings[345]).toContain('Moments that had heart rate stay in the archive with their time, without the title and activity.');
+    const row = anyRow('MB-467');
+    for (const phrase of [
+      '`consent.s.why.body` (`strings.ts:329`)', '`doc.s.why.body` (`strings.account.ts:296`)', '`learned.intro` (`strings.ts:366`)',
+      '`vault.k.moments` and `vault.k.momentsFor` (`strings.account.ts:139-140`)',
+      '`doc.s.long.body` (`strings.account.ts:294`), whose Spotify sentence "within 5 days" is wrong twice',
+      '`wd.body` (`strings.ts:346`) says "without the title and activity" while the activity chips the user chose are kept',
+      'changing `consent.s.why.body` moves `CONSENT_SCREEN_VERSION` and `CURRENT_CONSENT_VERSION` together, bundled with `BE-566` (owner ruling 2026-12-22, round 4, item 3)',
+    ]) expect(row).toContain(phrase);
+    expect(row.split('\n').find((l) => l.startsWith('  - where:'))).toMatch(/^ {2}- where: `mobile\/KokonadaHealth\/src\/i18n\/v3\/strings\.ts:325,329,331,333,346,354,366,367,368,369,443,460` · `mobile\/KokonadaHealth\/src\/i18n\/v3\/strings\.account\.ts:142,150,151,153,192,194,294,308` · `mobile\/KokonadaHealth\/src\/i18n\/v3\/strings\.account\.ts:139,140,296`/);
+  });
+
+  // REG 4-4 and 4-5: backups, snapshots and logs.
+  describe('REG 4-4 and 4-5: backups, snapshots and logs are unrecorded, marked, and owed by the owner', () => {
+    it('each residual sentence carries the open-item comment', () => {
+      const pd = read(PD);
+      const health = pd.split('\n').find((l) => l.includes('Deleting the account erases it'));
+      expect(health).toContain(`application logs and any database backups follow their own retention. ${C_BACKUPS}`);
+      const del = pd.split('\n').find((l) => l.includes('Users can request data deletion'));
+      expect(del).toContain(`Application logs, database backups and snapshots are not erased by this request and follow their own retention, which is unrecorded (see **Retention**). ${C_BACKUPS} A deletion URL will be provided`);
+      const bullet = pd.split('\n').find((l) => l.includes('`withdrawn` row'));
+      expect(bullet.endsWith(`The retention of logs, backups and snapshots is unrecorded (see **Retention**). ${C_BACKUPS}`)).toBe(true);
+      expect(bullet).toContain('The `[consent-withdrawal]` line names the user ID today; **PENDING CODE FIX BE-652**: it will name a keyed pseudonym of the user ID (owner ruling 2026-12-22); true only once BE-652 lands.');
+    });
+
+    it('a Retention row lists the three periods as owner facts, and names the rows that read them', () => {
+      const row = retentionRowsOf(read(PD)).find((l) => l.startsWith('| Application logs, database backups and snapshots (Atlas, Railway) |'));
+      expect(row).toBeTruthy();
+      for (const phrase of ['⟨OWNER FACT: the Railway log retention period⟩', '⟨OWNER FACT: the Atlas backup retention period⟩', '⟨OWNER FACT: the Railway volume snapshot retention period⟩', '`DAN-174`', '`DAN-175`', '`DAN-176`', '**PENDING CODE FIX BE-652**', 'no store answer may say how long a deleted user\'s data survives in them', "Washington Attorney General's My Health My Data FAQ"]) expect(row).toContain(phrase);
+      expect(row).not.toMatch(/\b(?:erases?|removes?|deletes?|deleted|removed|erased)\s+(?:all|everything)\b|every trace|permanent|nothing is kept|anonymi[sz]/i);
+      const item = '- [ ] Backup, snapshot and log retention periods are read in the provider portals and published in the Retention row that lists them (`DAN-174`, `DAN-175`, `DAN-176`).';
+      expect(read(PD).split('\n')).toContain(item);
+      expect(read(PLAY).split('\n')).toContain(item);
+    });
+
+    it('the withdrawal log: BE-652 stands while the line names the raw user id, and its row is the pointer to track 4', () => {
+      const raw = /\[consent-withdrawal\] user=\$\{userId\}/.test(app('services/privacy/consent.js'));
+      expect(stands('BE-652')).toBe(raw);
+      const row = anyRow('BE-652');
+      expect(row).toMatch(/^- \[ \] `BE-652` `P2`/);
+      for (const phrase of ['`backend/app/services/privacy/consent.js:262-272`', '`feat/bp-t4-offers-privacy`', '`BE-598`', 'owner ruling 2026-12-22', 'keyed pseudonym', '24-hex']) expect(row).toContain(phrase);
+    });
+
+    it('the three owner rows are open, each a portal read with the period to publish', () => {
+      for (const [id, phrases] of [
+        ['DAN-174', ['Atlas', 'backup', 'Pause & Guide', 'DONE']],
+        ['DAN-175', ['Railway', 'log retention', 'Pause & Guide', 'DONE']],
+        ['DAN-176', ['Railway', 'volume', 'snapshot', 'Pause & Guide', 'DONE']],
+      ]) {
+        const row = anyRow(id);
+        expect(row).toMatch(new RegExp(`^- \\[ \\] \`${id}\` \`P1\``));
+        for (const phrase of phrases) expect(row).toContain(phrase);
+      }
+    });
+  });
+
+  // BE-600: the session row and the withdrawal paragraph.
+  it('BE-600: the session row and the withdrawal paragraph say the whole moodKey goes and the hr learning rows go, each with its marker', () => {
+    const pd = read(PD);
+    const session = pd.split('\n').find((l) => l.startsWith('| The session itself (`PlaylistSession`'));
+    expect(session).toContain('(the whole key goes, the mark `bio:` too, once BE-567 lands; until then the key keeps the mark, saying the session was Live: see the marker below)');
+    expect(session).not.toContain('the key keeps only the mark `bio:`, saying the session was Live, until BE-567 lands');
+    expect(session).toContain('A withdrawal also erases the learning ledger\'s `hr` rows, which are not on the session (the step `hr-learning`; **PENDING CODE FIX BE-651**, see the learning ledger row).');
+    const bullet = pd.split('\n').find((l) => l.includes('`withdrawn` row'));
+    for (const phrase of [
+      'the mark that a session was Live (the whole `moodKey` goes with BE-567; until it lands the key keeps the mark)',
+      'the rest of the learning ledger (`LearningRow`: the rows from taps, answers and steers, which hold no heart rate), which keeps its own clock',
+      "A withdrawal also erases the learning ledger's `hr` rows (the step `hr-learning`; **PENDING CODE FIX BE-651**: true only once BE-651 lands).",
+    ]) expect(bullet).toContain(phrase);
+    expect(bullet).not.toContain('the mark that a session was Live (until BE-567 lands)');
+    expect(retentionRowsOf(pd).find((l) => l.startsWith('| Change rows of a moment')))
+      .toContain('the `LearningRow` rows from taps, answers and steers stay, because they hold no heart rate (its `hr` rows go: **PENDING CODE FIX BE-651**)');
+    // The code facts: today a withdrawal keeps the mark and has no hr-learning step, so both markers stand.
+    expect(require('../app/services/privacy/sessionHealthPolicy').HEART_SESSION_SET.moodKey === 'bio:').toBe(stands('BE-567'));
+    expect(/hr-learning/.test(app('services/privacy/consent.js'))).toBe(!stands('BE-651'));
+    const row = anyRow('BE-600');
+    expect(row).toMatch(/^- \[x\] `BE-600` `P1` \*\*FIXED 2026-12-23/);
+    for (const phrase of ['the session row', 'the withdrawal paragraph', '`hr-learning`', '`moodKey`', 'PENDING CODE FIX BE-567', 'PENDING CODE FIX BE-651']) expect(row).toContain(phrase);
+  });
+
+  // The IDs of this round, and the header.
+  it('IDs: this round\'s rows are in its ranges, and the next free IDs sit above them', () => {
+    const header = tasks().split('\n').find((l) => l.startsWith('**Next free IDs:**'));
+    const next = (prefix) => Number(header.match(new RegExp(`\`${prefix}-(\\d+)\``))[1]);
+    expect(next('BE')).toBeGreaterThanOrEqual(660);
+    expect(next('MB')).toBeGreaterThanOrEqual(529);
+    expect(next('DAN')).toBeGreaterThanOrEqual(177);
+    expect(header).toContain('`BE-650`–`652`, `MB-519`–`521`, `DAN-173`–`176` and the copy of `BE-600` are the declarations branch\'s (`test/bp-declarations`, round 5;');
+    const lines = tasks().split('\n');
+    const mine = [];
+    lines.forEach((l, i) => {
+      const m = l.match(/^- \[[ x]\] `((?:BE|MB|DAN)-\d+)`/);
+      if (!m) return;
+      let block = l;
+      for (let j = i + 1; j < lines.length && lines[j].startsWith('  - '); j += 1) block += `\n${lines[j]}`;
+      if (block.includes('added: 2026-12-23')) mine.push(m[1]);
+    });
+    expect(mine.sort()).toEqual(['BE-650', 'BE-651', 'BE-652', 'DAN-173', 'DAN-174', 'DAN-175', 'DAN-176', 'MB-519', 'MB-520', 'MB-521']);
+    for (const id of mine) {
+      const row = anyRow(id);
+      expect(row).toContain('`#build-plan`');
+      expect(row).toMatch(/ · added: 2026-12-23/);
+    }
   });
 });
