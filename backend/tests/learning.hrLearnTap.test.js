@@ -25,8 +25,18 @@ jest.setTimeout(120000);
 let stop;
 beforeAll(async () => { stop = await startMongo('kokonada_learning_hr_tap'); });
 afterAll(async () => stop());
-beforeEach(() => { live._resetMemory(); tap._reset(); process.env.HR_LEARNING_ENABLED = 'true'; });
-afterEach(() => { delete process.env.HR_LEARNING_ENABLED; });
+// RA-11: a sample counts only when dated after its window's cutoff, so samples are dated on a virtual clock the
+// helpers move forward as a track plays (Date.now; `new Date()` with no argument still reads the real clock).
+const realNow = Date.now.bind(Date);
+let clock;
+beforeEach(() => {
+  live._resetMemory();
+  tap._reset();
+  process.env.HR_LEARNING_ENABLED = 'true';
+  clock = realNow();
+  jest.spyOn(Date, 'now').mockImplementation(() => clock);
+});
+afterEach(() => { jest.restoreAllMocks(); delete process.env.HR_LEARNING_ENABLED; });
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const grant = async (userId, consentVersion = CURRENT_CONSENT_VERSION) => {
@@ -48,10 +58,11 @@ async function playingSet(userId, { dir = 'down', contextKey = null, noLearn = f
 }
 // One track: n samples over 120 s at `slope` bpm/min, then the boundary into the next track.
 async function track(userId, setId, toIndex, { slope = -2, n = 8, bpm0 = 90 } = {}) {
-  const t0 = Date.now() - 200000;
+  const t0 = clock + 1000; // the track's first sample, a second after it began
   for (let i = 0; i < n; i += 1) {
     const s = (120 * i) / (n - 1);
-    setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 'sock', source: 'ble_strap', bpm: bpm0 + (slope * s) / 60, sampleAt: new Date(t0 + s * 1000).toISOString(), settled: true });
+    clock = t0 + s * 1000;
+    setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 'sock', source: 'ble_strap', bpm: bpm0 + (slope * s) / 60, sampleAt: new Date(clock).toISOString(), settled: true });
   }
   expect((await engine.boundary({ userId, payload: { v: 3, setId, toIndex, cause: 'natural' } })).ok).toBe(true);
   await tap._drain();
@@ -87,14 +98,82 @@ test('the window is per track: samples before a boundary never count for the nex
   expect((await stateOf(userId, setId)).hrLearn).toEqual({ sum: 1, n: 1 });
 });
 
-test('with the kill switch off nothing is held or recorded', async () => {
-  delete process.env.HR_LEARNING_ENABLED;
+// RA-16: each lock of the kill switch on its own, so one cannot hide another's absence.
+describe('the kill switch, lock by lock', () => {
+  const sampleNow = (userId) => { clock += 1000; setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 's', source: 'ble_strap', bpm: 80, sampleAt: new Date(clock).toISOString(), settled: true }); };
+
+  test('off at set_playing: no window is opened, even when it is switched on after', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    delete process.env.HR_LEARNING_ENABLED;
+    const setId = await playingSet(userId);
+    process.env.HR_LEARNING_ENABLED = 'true';
+    sampleNow(userId);
+    expect(tap._held()).toBe(0);
+    await track(userId, setId, 1);
+    expect((await stateOf(userId, setId)).hrLearn).toEqual({ sum: 0, n: 0 });
+  });
+
+  test('off while samples arrive: none is held', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    await playingSet(userId);
+    delete process.env.HR_LEARNING_ENABLED;
+    sampleNow(userId);
+    expect(tap._held()).toBe(0);
+    process.env.HR_LEARNING_ENABLED = 'true';
+    sampleNow(userId);
+    expect(tap._held()).toBe(1);
+  });
+
+  test('off at the boundary: the window is dropped and nothing is folded', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    const recordSpy = jest.spyOn(engine, 'recordHrFollow');
+    const t0 = clock + 1000;
+    for (let i = 0; i < 8; i += 1) { clock = t0 + i * 17000; setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 's', source: 'ble_strap', bpm: 90 - i, sampleAt: new Date(clock).toISOString(), settled: true }); }
+    delete process.env.HR_LEARNING_ENABLED;
+    await engine.boundary({ userId, payload: { v: 3, setId, toIndex: 1, cause: 'natural' } });
+    await tap._drain();
+    expect(recordSpy).not.toHaveBeenCalled();
+    expect(tap._held()).toBe(0);
+    expect((await stateOf(userId, setId)).hrLearn).toEqual({ sum: 0, n: 0 });
+  });
+
+  test('off at recordHrFollow itself: nothing is written', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    delete process.env.HR_LEARNING_ENABLED;
+    expect(await engine.recordHrFollow({ userId, setId, follow: 0.5 })).toEqual({ recorded: 0 });
+    expect((await stateOf(userId, setId)).hrLearn).toEqual({ sum: 0, n: 0 });
+  });
+});
+
+// RA-17: a live state written before hrLearn and hrBias existed (an older deploy's set still playing).
+test('a live state with no hrLearn or hrBias: a follow folds from zero, the erase clears it, the end writes no hr row', async () => {
   const { userId } = await makeUser();
   await grant(userId);
   const setId = await playingSet(userId);
-  await track(userId, setId, 1);
+  await live.update(engine.keyOf.live(userId, setId), (cur) => {
+    const { hrLearn: _l, hrBias: _b, ...old } = cur;
+    return old;
+  }, 3600);
+  const old = await stateOf(userId, setId);
+  expect(old).not.toHaveProperty('hrLearn');
+  expect(old).not.toHaveProperty('hrBias');
+  expect(await engine.eraseHrShifts({ userId })).toEqual({ erased: 0 });
+  expect(await engine.recordHrFollow({ userId, setId, follow: 0.5 })).toEqual({ recorded: 1 });
+  expect((await stateOf(userId, setId)).hrLearn).toEqual({ sum: 0.5, n: 1 });
+  expect(await engine.eraseHrShifts({ userId })).toEqual({ erased: 1 });
   expect((await stateOf(userId, setId)).hrLearn).toEqual({ sum: 0, n: 0 });
-  expect(tap._held()).toBe(0);
+  await live.update(engine.keyOf.live(userId, setId), (cur) => {
+    const { hrLearn: _l, hrBias: _b, ...o } = cur;
+    return o;
+  }, 3600);
+  expect((await engine.end({ userId, payload: { v: 3, setId, reason: 'user_stopped' } })).ok).toBe(true);
+  expect(await require('../app/models/LearningRow').countDocuments({ userId, kind: 'hr' })).toBe(0);
 });
 
 test('no grant, a withdrawal, a newer grant, or a grant on an older consent version: nothing is recorded (T0)', async () => {

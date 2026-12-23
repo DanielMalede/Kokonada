@@ -221,7 +221,9 @@ describe('H-09 fromHeart (owner D, 2026-12-22)', () => {
     const userId = oid();
     for (let i = 0; i < P.LEARN_MIN_N; i += 1) await ledger.writeSetEnd({ moment: await makeMoment(userId), rows: [], hr: 1 });
     const later = new Date(T0.getTime() + P.HR_ROW_RETENTION_DAYS * DAY + 1);
-    expect((await ledger.learned({ userId, now: later })).facets.every((f) => f.fromHeart === false)).toBe(true);
+    const afterThirty = (await ledger.learned({ userId, now: later })).facets;
+    expect(afterThirty.length).toBeGreaterThan(0); // RA-18: the plan rows (90 days) still show the facets
+    expect(afterThirty.every((f) => f.fromHeart === false)).toBe(true);
     await learningRepo.deleteHr(String(userId));
     const now = (await ledger.learned({ userId, now: T0 })).facets;
     expect(now.length).toBeGreaterThan(0);
