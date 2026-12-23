@@ -74,7 +74,8 @@ describe.each([
     const before = await served({ ...lib, targets: plain });
     const lined = await buildTargets({ moodKey: null, live: { activity }, now: NOW, energyLine: { start, end } });
     const after = await served({ ...lib, targets: lined });
-    expect({ start, end, after }).toEqual({ start, end, after: expect.any(Number) });
+    // RA-24: the plain band serves something here, so the line's count is held to a real floor
+    expect(before).toBeGreaterThan(0);
     expect(after).toBeGreaterThanOrEqual(Math.min(K, before));
   });
 });

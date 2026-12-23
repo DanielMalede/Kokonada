@@ -174,7 +174,7 @@ describe('buildTargets energyLine', () => {
     expect([plain.energyFloor, plain.energyCeiling]).toEqual([0.25, 0.71]); // the fixture the numbers below assume
     const t = await buildTargets({ ...plainArgs, energyLine: { start: 0.6, end: 0.3 } });
     expect([t.energyFloor, t.energyCeiling]).toEqual([0.07, 0.83]);
-    expect(t.trajectory).toEqual({ start: { energy: 0.6 }, end: { energy: 0.3 } });
+    expect(t.trajectory).toEqual({ archetype: 'monotone-wind-down', start: { energy: 0.6 }, end: { energy: 0.3 } });
     const { energyFloor: _f, energyCeiling: _c, trajectory: _t, ...rest } = t;
     const { energyFloor: _pf, energyCeiling: _pc, ...plainRest } = plain;
     expect(rest).toEqual(plainRest);
@@ -202,6 +202,31 @@ describe('buildTargets energyLine', () => {
     expect([t.energyFloor, t.energyCeiling]).toEqual(expected);
     expect([t.energyFloor, t.energyCeiling]).toEqual(windowOf(plain, line.start, line.end));
     expect(r3(t.energyCeiling - t.energyFloor)).toBeGreaterThanOrEqual(Math.min(1, r3(plain.energyCeiling - plain.energyFloor)));
+  });
+
+  test('RA-21: a falling line names monotone-wind-down, a rising one gentle-lift, a level one no archetype', async () => {
+    expect((await buildTargets({ ...plainArgs, energyLine: { start: 0.8, end: 0.2 } })).trajectory)
+      .toEqual({ archetype: 'monotone-wind-down', start: { energy: 0.8 }, end: { energy: 0.2 } });
+    expect((await buildTargets({ ...plainArgs, energyLine: { start: 0.2, end: 0.8 } })).trajectory)
+      .toEqual({ archetype: 'gentle-lift', start: { energy: 0.2 }, end: { energy: 0.8 } });
+    expect((await buildTargets({ ...plainArgs, energyLine: { start: 0.5, end: 0.5 } })).trajectory)
+      .toEqual({ start: { energy: 0.5 }, end: { energy: 0.5 } });
+  });
+
+  test.each([
+    [{ start: 1.04, end: 0.98 }, { start: 1, end: 0.94 }],
+    [{ start: 0.02, end: -0.04 }, { start: 0.06, end: 0 }],
+    [{ start: -0.1, end: 0.2 }, { start: 0, end: 0.3 }],
+  ])('RA-25 / SEC-379-T3-7: a line %p past an edge moves inside [0, 1] whole and keeps its direction: %p', async (energyLine, moved) => {
+    const t = await buildTargets({ ...plainArgs, energyLine });
+    expect({ start: t.trajectory.start.energy, end: t.trajectory.end.energy }).toEqual(moved);
+    expect(Math.sign(t.trajectory.start.energy - t.trajectory.end.energy)).toBe(Math.sign(energyLine.start - energyLine.end));
+  });
+
+  test('RA-25: a plan line of 0.98 → 0.92 under an hrBias of +0.06 still falls', async () => {
+    const t = await buildTargets({ ...plainArgs, energyLine: { start: 0.98 + 0.06, end: 0.92 + 0.06 } });
+    expect(t.trajectory.start.energy).toBeGreaterThan(t.trajectory.end.energy);
+    expect(t.trajectory.archetype).toBe('monotone-wind-down');
   });
 
   test.each([undefined, null, NaN, '0.5', {}, { start: 0.5 }, { start: NaN, end: 0.5 }, { start: '0.5', end: 0.5 }])(
@@ -237,14 +262,14 @@ describe('a set selects along its line', () => {
       const { gen, ready } = await setRun({ start, end });
       expect(ready).toBeTruthy();
       expect([gen.targets.energyFloor, gen.targets.energyCeiling]).toEqual(windowOf(await plainOf(gen), start, end));
-      expect(gen.targets.trajectory).toEqual({ start: { energy: start }, end: { energy: end } });
+      expect(gen.targets.trajectory).toEqual({ ...(start === end ? {} : { archetype: start > end ? 'monotone-wind-down' : 'gentle-lift' }), start: { energy: start }, end: { energy: end } });
     }
   });
 
   test('pending.hrBias moves the whole line, under the switch and the plan\'s own current grant', async () => {
     const { gen } = await setRun({ start: 0.5, end: 0.3, hrBias: 0.06 });
     expect([gen.targets.energyFloor, gen.targets.energyCeiling]).toEqual(windowOf(await plainOf(gen), 0.56, 0.36));
-    expect(gen.targets.trajectory).toEqual({ start: { energy: 0.56 }, end: { energy: 0.36 } });
+    expect(gen.targets.trajectory).toEqual({ archetype: 'monotone-wind-down', start: { energy: 0.56 }, end: { energy: 0.36 } });
   });
 
   test.each([
@@ -311,7 +336,7 @@ describe('a set selects along its line', () => {
     const { gen } = await setRun({ start: 0.6, end: 0.3, hrBias: 0.04 });
     expect(mockFallback).toHaveLength(1);
     expect(mockFallback[0].targets).toBe(gen.targets);
-    expect(mockFallback[0].targets.trajectory).toEqual({ start: { energy: 0.64 }, end: { energy: 0.34 } });
+    expect(mockFallback[0].targets.trajectory).toEqual({ archetype: 'monotone-wind-down', start: { energy: 0.64 }, end: { energy: 0.34 } });
   });
 
   test('architect R3: the no-playback (familiar-only) generateV2 gets the line targets, and no LLM call is made', async () => {
@@ -319,7 +344,7 @@ describe('a set selects along its line', () => {
     const { gen, prompt } = await setRun({ start: 0.6, end: 0.3 });
     expect(prompt).toBeUndefined();
     expect(gen.aiParams).toEqual({});
-    expect(gen.targets.trajectory).toEqual({ start: { energy: 0.6 }, end: { energy: 0.3 } });
+    expect(gen.targets.trajectory).toEqual({ archetype: 'monotone-wind-down', start: { energy: 0.6 }, end: { energy: 0.3 } });
     expect([gen.targets.energyFloor, gen.targets.energyCeiling]).toEqual(windowOf(await plainOf(gen), 0.6, 0.3));
   });
 

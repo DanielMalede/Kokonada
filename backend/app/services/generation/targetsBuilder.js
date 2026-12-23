@@ -7,13 +7,25 @@ const { LINE_TARGET_HALF_WIDTH } = require('../set/params');
 const round3 = (n) => Math.round(n * 1000) / 1000;
 const unit = (v) => round3(Math.max(0, Math.min(1, v)));
 
-// A line both of whose ends are finite numbers, clamped to [0, 1]; else null.
+// A line both of whose ends are finite numbers, moved inside [0, 1] whole so its fall or rise is kept (RA-25: an
+// hrBias that pushes both ends past one edge must not flatten it); a line wider than [0, 1] is clamped. Else null.
 function lineOf(l) {
   if (!l || typeof l !== 'object') return null;
-  const { start, end } = l;
+  let { start, end } = l;
   if (typeof start !== 'number' || !Number.isFinite(start) || typeof end !== 'number' || !Number.isFinite(end)) return null;
+  const lo = Math.min(start, end);
+  const hi = Math.max(start, end);
+  if (hi - lo <= 1) {
+    const by = lo < 0 ? -lo : hi > 1 ? 1 - hi : 0;
+    start += by;
+    end += by;
+  }
   return { start: unit(start), end: unit(end) };
 }
+
+// RA-21: the planner orders a set by its archetype, and only the `ease` ones follow trajectory.start/end. A line
+// that falls is a wind-down, one that rises a lift; a level line names none (the band's own shape stands).
+const archetypeOf = (line) => (line.start > line.end ? 'monotone-wind-down' : line.start < line.end ? 'gentle-lift' : null);
 
 // The biosonic targets of a set, from the user's own choices only (DEC-208, R-04): the mood the taps resolve to,
 // the context the user chose, and the clock. Nothing else is read.
@@ -32,7 +44,8 @@ function lineOf(l) {
 // passes the plan's line) replaces the energy window with one that spans the line, [min − hw, max + hw], where hw is
 // LINE_TARGET_HALF_WIDTH or half the plain window, whichever is wider, so the line never narrows the pool the band
 // lets through (RA-14); a window that leaves [0, 1] is moved back inside whole, keeping its width. The targets carry
-// trajectory.start/end.energy = the line's ends, which the trajectory planner reads to order the set (RA-13).
+// trajectory.start/end.energy = the line's ends, which the trajectory planner reads to order the set (RA-13), and
+// the archetype that makes it follow them (RA-21).
 // Anything else leaves the targets exactly as before. A selection input only: it never reaches the LLM.
 
 // eslint-disable-next-line no-unused-vars
@@ -58,7 +71,8 @@ async function buildTargets({ userId, live = {}, moodKey = null, taps = null, no
     }
     targets.energyFloor = round3(floor);
     targets.energyCeiling = round3(ceil);
-    targets.trajectory = { start: { energy: line.start }, end: { energy: line.end } };
+    const archetype = archetypeOf(line);
+    targets.trajectory = { ...(archetype ? { archetype } : {}), start: { energy: line.start }, end: { energy: line.end } };
   }
   targets.healthInputs = false;
   targets.healthShaped = false;
