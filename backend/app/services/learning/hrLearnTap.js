@@ -121,7 +121,8 @@ function onPlaying(e) {
       contextKey: m.contextKey ?? null,
       paused: false,
       index: 0,
-      cutoff: Math.max(openedAt - P.HR_LEARN_OPEN_LAG_S * 1000, grantedAt ?? -Infinity),
+      // a sample dated at the grant's own instant counts (the cutoff itself is excluded)
+      cutoff: Math.max(openedAt - P.HR_LEARN_OPEN_LAG_S * 1000, grantedAt == null ? -Infinity : grantedAt - 1),
       deadline: openedAt + (setLenMin * 60 + P.LIVE_SET_GRACE_S) * 1000,
       lags: [],
       samples: [],

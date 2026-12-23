@@ -762,9 +762,14 @@ async function eraseHrShifts({ userId, grantId = null }) {
   return { erased };
 }
 
+/** SEC-379-T3-12: a heart-rate push refused for lack of consent drops the user's in-process samples (the tap's window). */
+function forgetHeldHeartRate(userId) {
+  hrLearnTap.forgetUser(String(userId));
+}
+
 module.exports = {
   start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
-  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, recordHrFollow, currentGrantId, currentGrant,
+  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, forgetHeldHeartRate, recordHrFollow, currentGrantId, currentGrant,
   keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey }),
   _drain: () => Promise.all([...inflight]),
 };

@@ -47,7 +47,8 @@ afterEach(() => { jest.restoreAllMocks(); delete process.env.HR_LEARNING_ENABLED
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const grant = async (userId, consentVersion = CURRENT_CONSENT_VERSION) => {
   await tick();
-  return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion, status: 'granted', grantedAt: new Date(), dataCategories: ['heart_rate'] });
+  // the grant's time is the server's clock, which here is the virtual one (SEC-379-T3-11 compares the two)
+  return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion, status: 'granted', grantedAt: new Date(Date.now()), dataCategories: ['heart_rate'] });
 };
 const withdraw = async (userId) => { await tick(); return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'withdrawn', withdrawnAt: new Date() }); };
 
@@ -140,8 +141,10 @@ test('set_start under the current grant puts the folded hrBias in the pending se
   const noHr = await ledger.energyBias({ userId, conds });
   expect(noHr.bias).toBe(expected.bias);
   expect(s.plan.line.start).toBe(require('../app/services/set/line').planLine(require('../app/services/set/line').startEnergy([{ x: 0.1, y: 0.1 }], null) + expected.bias, 'down').start);
+  // this fixture's learned hrBias comes out 0 (CI at b4c986f; BE-588's cap leaves a learned down set no room), so the
+  // pending set is given one: the live state's lack of it is then not vacuous
+  await live.update(engine.keyOf.pending(userId, s.setId), (p) => ({ ...p, hrBias: -0.05 }), P.PENDING_SET_TTL_S);
   await engine.playing({ userId, payload: { v: 3, setId: s.setId } });
-  expect(expected.hrBias).not.toBe(0);
   expect(await live.get(engine.keyOf.live(userId, s.setId))).not.toHaveProperty('hrBias');
 });
 

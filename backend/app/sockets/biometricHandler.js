@@ -23,7 +23,6 @@ const { disabled } = require('../utils/envFlag');
 const { createFilterState, filterReading } = require('../agents/runtime/ingestion/anomalyFilter');
 // DEC-213 / R-05, R-17: the old feedback lane is off the socket; the flag's name stays exported for its suites.
 const { FEEDBACK_FLAG } = require('../services/learning/rewardDispatch');
-const hrLearnTap = require('../services/learning/hrLearnTap');
 const { insertManyAccounted } = require('../services/wearable/insertAccounted');
 const featureService = require('../services/features/featureService');
 const shadowBufferRepo = require('../repositories/shadowBufferRepo');
@@ -2010,8 +2009,9 @@ function registerBiometricHandler(socket) {
       // exists is withheld — a denied push must never create state for this socket.
       const held = debounceMap.get(socketId);
       if (held) _withholdBiometrics(held);
-      // SEC-379-T3-12: the heart-rate learning tap's window of this user goes too.
-      hrLearnTap.forgetUser(String(uid));
+      // SEC-379-T3-12: the samples the set engine's learning holds in this process for this user go too (an erasure
+      // only: this path never reads them, DEC-208).
+      setEngine.forgetHeldHeartRate(uid);
       return;
     }
     // S-14 (DEC-207, DEC-208): a strap or Health Connect sample goes to setBus and nowhere else: the offer
