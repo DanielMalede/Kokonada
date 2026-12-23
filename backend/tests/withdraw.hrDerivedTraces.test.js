@@ -66,8 +66,10 @@ jest.mock('../app/repositories/learningRepo', () => {
   const repo = {
     failHr: false,
     DELETE_HR_BEFORE: true,
+    onDeleteHr: null,
     async deleteHr(userId, { before = null } = {}) {
-      if (repo.failHr) throw new Error('mongo down');
+      if (repo.onDeleteHr) await repo.onDeleteHr(userId);
+      if (repo.failHr) throw repo.failHr === true ? new Error('mongo down') : repo.failHr;
       if (typeof userId !== 'string' || !/^[0-9a-f]{24}$/i.test(userId)) return { deleted: 0 };
       const filter = { userId: new ObjectId(userId), kind: 'hr' };
       if (before) filter.createdAt = { $lt: new Date(before) };
@@ -97,7 +99,9 @@ function makeSetEngine() {
   return {
     live,
     fail: false,
+    onErase: null,
     async eraseHrShifts({ userId }) {
+      if (this.onErase) await this.onErase(userId);
       if (this.fail) throw new Error('redis down');
       const s = live.get(String(userId));
       if (!s) return { erased: 0 };
@@ -132,6 +136,7 @@ beforeEach(async () => {
   momentRepo.calls.maxListLimit = 0;
   learningRepo.failHr = false;
   learningRepo.DELETE_HR_BEFORE = true;
+  learningRepo.onDeleteHr = null;
   await mockCol('learningrows').deleteMany({});
   await mockCol('moments').deleteMany({});
   await mockCol('momentrows').deleteMany({});
@@ -399,4 +404,36 @@ test('an OLDER grant withdrawn on a deleteHr that does not declare the bound: hr
   expect(out.erasureFailures).toEqual(['hr-learning']);
   expect([row.erasure.state, row.erasure.failed]).toEqual(['pending', ['hr-learning']]);
   expect((await mockCol('learningrows').find({ userId: u }).toArray()).sort(byId)).toEqual(before);
+});
+
+// Track 3's race fixes (its RA-10, RA-19) re-read the grant after each write, so they depend on this order: the
+// withdrawn ConsentRecord is on file BEFORE eraseHrShifts and deleteHr run.
+test('the withdrawal row is written before the set engine and the learning ledger erase', async () => {
+  const u = new mongoose.Types.ObjectId();
+  engine.live.set(String(u), { lineShift: -0.05, hrFolded: -0.05, pendingShifts: [] });
+  const grantId = await grant(u);
+  const seen = {};
+  const rowOnFile = async () => !!(await ConsentRecord.findOne({ withdrawsGrantId: grantId, status: 'withdrawn' }).lean());
+  engine.onErase = async () => { seen.shifts = await rowOnFile(); };
+  learningRepo.onDeleteHr = async () => { seen.learning = await rowOnFile(); };
+  const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
+  expect(out.erasureFailures).toEqual([]);
+  expect(seen).toEqual({ shifts: true, learning: true });
+});
+
+// Track 3's RA-22: an invalid bound makes deleteHr throw a coded DELETE_HR_BAD_BEFORE. The throw is the step's
+// failure (recorded pending, retried by a repeat withdrawal), never swallowed as an erasure of nothing.
+test('a coded DELETE_HR_BAD_BEFORE from deleteHr records hr-learning pending, and a repeat withdrawal retries it', async () => {
+  const u = new mongoose.Types.ObjectId();
+  await mockCol('learningrows').insertMany([{ _id: new mongoose.Types.ObjectId(), userId: u, kind: 'hr', facetKey: 't', d: 0.1 }]);
+  const grantId = await grant(u);
+  learningRepo.failHr = Object.assign(new Error('deleteHr: bad before'), { code: 'DELETE_HR_BAD_BEFORE' });
+  const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
+  const row = await ConsentRecord.findOne({ withdrawsGrantId: grantId }).lean();
+  expect(out.erasureFailures).toEqual(['hr-learning']);
+  expect([row.erasure.state, row.erasure.failed]).toEqual(['pending', ['hr-learning']]);
+  learningRepo.failHr = false;
+  const retry = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
+  expect(retry.erasureFailures).toEqual([]);
+  expect(await mockCol('learningrows').countDocuments({ userId: u })).toBe(0);
 });

@@ -73,6 +73,26 @@ test('deleteHr present: called with the user id as a string and no bound, its re
   expect(calls).toEqual([[String(u)]]);
 });
 
+// Track 3's RA-22: no second argument (or {}) deletes all of the user's hr rows, and an invalid bound throws a coded
+// DELETE_HR_BAD_BEFORE. So an unbounded erasure omits the option (never `before: undefined`), and a throw is rethrown.
+test.each([['omitted', {}], ['undefined', { before: undefined }], ['null', { before: null }]])(
+  'before %s: deleteHr gets the user id alone, never an options object', async (_label, extra) => {
+    const calls = [];
+    const port = loadPort(() => ({ DELETE_HR_BEFORE: true, async deleteHr(...args) { calls.push(args); return { deleted: 1 }; } }));
+    await port.eraseHrLearning({ userId: ID, ...extra });
+    expect(calls).toEqual([[ID]]);
+  },
+);
+
+test('a coded DELETE_HR_BAD_BEFORE from deleteHr is rethrown with its code', async () => {
+  const port = loadPort(() => ({
+    DELETE_HR_BEFORE: true,
+    async deleteHr() { throw Object.assign(new Error('deleteHr: bad before'), { code: 'DELETE_HR_BAD_BEFORE' }); },
+  }));
+  await expect(port.eraseHrLearning({ userId: ID, before: new Date('2026-12-01T00:00:00Z') }))
+    .rejects.toMatchObject({ code: 'DELETE_HR_BAD_BEFORE' });
+});
+
 describe('a bounded erasure (a replaced grant withdrawn: `before`)', () => {
   const before = new Date('2026-12-01T00:00:00Z');
 
