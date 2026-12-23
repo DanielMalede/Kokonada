@@ -553,7 +553,8 @@ async function getSetView({ userId, setId, hrRowsVisible = null }) {
 const inflight = new Set();
 function track(p) {
   inflight.add(p);
-  p.finally(() => inflight.delete(p));
+  // SEC-379-T3-3: the setBus wrapper reports the rejection; this chain only keeps count, and must not raise it again.
+  p.finally(() => inflight.delete(p)).catch(() => {});
   return p;
 }
 
@@ -591,6 +592,12 @@ async function recordHrFollow({ userId, setId, follow }) {
     recorded = 1;
     return { ...cur, hrLearn: hrResponse.add(cur.hrLearn, follow) };
   }, liveTtl(s.setLenMin));
+  // RA-10: a withdrawal can land between the check above and the write. Read the grant again; if it moved, the set's
+  // heart-rate learning so far goes (the withdrawal's own erasure may already have run before this write).
+  if (recorded && (await currentGrantId(uid)) !== String(built)) {
+    await live.update(liveKey(uid, setId), (cur) => (cur && cur.userId === uid ? { ...cur, hrLearn: { sum: 0, n: 0 } } : undefined), liveTtl(s.setLenMin));
+    return none;
+  }
   return { recorded };
 }
 

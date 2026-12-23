@@ -33,8 +33,9 @@ test('the tap and its math never log, report or persist a sample (A2: the raw wi
 
 test('what the tap and its math may require: setBus, features, hrResponse, params, and lazily the engine and momentRepo', () => {
   expect(requiresOf(read(MATH))).toEqual(['../set/params']);
+  // RA-9, RA-11: the tap reads params for the window's deadline (LIVE_SET_GRACE_S) and the first track's lag.
   expect(requiresOf(read(TAP)).sort()).toEqual([
-    '../../config/features', '../../repositories/momentRepo', '../set/setBus', '../set/setEngine', './hrResponse',
+    '../../config/features', '../../repositories/momentRepo', '../set/params', '../set/setBus', '../set/setEngine', './hrResponse',
   ].sort());
 });
 

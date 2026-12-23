@@ -16,17 +16,26 @@
 const setBus = require('../set/setBus');
 const features = require('../../config/features');
 const hrResponse = require('./hrResponse');
+const P = require('../set/params');
 
 // One strap at 1 Hz for a 30-minute track. The oldest sample goes first past it.
 const MAX_SAMPLES = 1800;
 
-// userId -> { setId, dir, contextKey, paused, samples: [{ bpm, at }] }
+// userId -> { setId, dir, contextKey, paused, index, cutoff, deadline, samples: [{ bpm, at }] }
+//  - index: the track the window is on; only a boundary to a later track folds it (RA-12);
+//  - cutoff: a sample dated at or before it is late and dropped (RA-11): the boundary time for a later track, the
+//    opening minus HR_LEARN_OPEN_LAG_S for the first;
+//  - deadline: the set's own end plus its grace (setLenMin · 60 + LIVE_SET_GRACE_S from set_playing); past it the
+//    window is gone (RA-9).
 const windows = new Map();
+// userId -> erase epoch: forgetUser bumps it, so a set_playing whose read was in flight sets no window (RA-10).
+const epochs = new Map();
 
 const inflight = new Set();
 function track(p) {
   inflight.add(p);
-  p.finally(() => inflight.delete(p));
+  // SEC-379-T3-3: the setBus wrapper reports the rejection; this chain only keeps count, and must not raise it again.
+  p.finally(() => inflight.delete(p)).catch(() => {});
   return p;
 }
 
@@ -34,39 +43,73 @@ function track(p) {
 const engine = () => require('../set/setEngine');
 const momentRepo = () => require('../../repositories/momentRepo');
 
+const msOf = (at) => {
+  const ms = typeof at === 'string' ? Date.parse(at) : typeof at === 'number' ? at : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+// The user's live window, or null; one past its deadline is dropped here.
+function windowOf(userId) {
+  const w = windows.get(userId);
+  if (!w) return null;
+  if (Date.now() > w.deadline) {
+    windows.delete(userId);
+    return null;
+  }
+  return w;
+}
+
 function onPlaying(e) {
   if (!e || typeof e.userId !== 'string' || typeof e.setId !== 'string') return undefined;
   windows.delete(e.userId);
   if (!features.hrLearningEnabled()) return undefined;
+  const epoch = epochs.get(e.userId) ?? 0;
+  const openedAt = Date.now();
   return track((async () => {
     const m = await momentRepo().findOwned(e.userId, e.setId);
+    if ((epochs.get(e.userId) ?? 0) !== epoch) return; // erased while the moment was read
     const plan = m && m.plan ? m.plan : null;
     if (!plan || plan.noLearn || !plan.consentGrantId) return;
     if (!hrResponse.admits({ dir: plan.dir, contextKey: m.contextKey ?? null })) return;
-    windows.set(e.userId, { setId: e.setId, dir: plan.dir, contextKey: m.contextKey ?? null, paused: false, samples: [] });
+    const setLenMin = Number.isFinite(plan.setLenMin) ? plan.setLenMin : 0;
+    windows.set(e.userId, {
+      setId: e.setId,
+      dir: plan.dir,
+      contextKey: m.contextKey ?? null,
+      paused: false,
+      index: 0,
+      cutoff: openedAt - P.HR_LEARN_OPEN_LAG_S * 1000,
+      deadline: openedAt + (setLenMin * 60 + P.LIVE_SET_GRACE_S) * 1000,
+      samples: [],
+    });
   })());
 }
 
 function onSample(e) {
   if (!e || typeof e.userId !== 'string' || !features.hrLearningEnabled()) return;
-  const w = windows.get(e.userId);
+  const w = windowOf(e.userId);
   if (!w || w.paused) return;
-  w.samples.push({ bpm: e.bpm, at: e.sampleAt });
+  const at = msOf(e.sampleAt);
+  if (at == null || at <= w.cutoff) return;
+  w.samples.push({ bpm: e.bpm, at });
   if (w.samples.length > MAX_SAMPLES) w.samples.shift();
 }
 
 function onPlayback(e) {
-  const w = e && windows.get(e.userId);
+  const w = e && windowOf(e.userId);
   if (!w || w.setId !== e.setId) return;
   w.paused = e.state !== 'playing';
   if (w.paused) w.samples = [];
 }
 
 function onBoundary(e) {
-  const w = e && windows.get(e.userId);
+  const w = e && windowOf(e.userId);
   if (!w || w.setId !== e.setId) return undefined;
+  if (!(Number.isSafeInteger(e.toIndex) && w.index < e.toIndex)) return undefined; // a repeated or older boundary
   const samples = w.samples;
   w.samples = [];
+  w.index = e.toIndex;
+  w.cutoff = Date.now();
   if (!features.hrLearningEnabled()) return undefined;
   const follow = hrResponse.trackFollow({ dir: w.dir, contextKey: w.contextKey, samples });
   if (follow == null) return undefined;
@@ -80,7 +123,9 @@ function onEnded(e) {
 
 /** A withdrawal (or an account's erasure): the user's in-process window goes now. */
 function forgetUser(userId) {
-  windows.delete(String(userId));
+  const uid = String(userId);
+  windows.delete(uid);
+  epochs.set(uid, (epochs.get(uid) ?? 0) + 1);
 }
 
 let installed = false;
@@ -104,5 +149,5 @@ module.exports = {
   forgetUser,
   _drain: () => Promise.all([...inflight]),
   _held: () => [...windows.values()].reduce((a, w) => a + w.samples.length, 0), // samples held in process
-  _reset: () => windows.clear(),
+  _reset: () => { windows.clear(); epochs.clear(); },
 };

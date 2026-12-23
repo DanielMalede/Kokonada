@@ -30,8 +30,18 @@ jest.setTimeout(120000);
 let stop;
 beforeAll(async () => { stop = await startMongo('kokonada_learning_hr_set_end'); });
 afterAll(async () => stop());
-beforeEach(() => { live._resetMemory(); tap._reset(); process.env.HR_LEARNING_ENABLED = 'true'; });
-afterEach(() => { delete process.env.HR_LEARNING_ENABLED; });
+// RA-11: a sample counts only when dated after its window's cutoff, so samples are dated on a virtual clock the
+// helpers move forward as a track plays (Date.now; `new Date()` with no argument still reads the real clock).
+const realNow = Date.now.bind(Date);
+let clock;
+beforeEach(() => {
+  live._resetMemory();
+  tap._reset();
+  process.env.HR_LEARNING_ENABLED = 'true';
+  clock = realNow();
+  jest.spyOn(Date, 'now').mockImplementation(() => clock);
+});
+afterEach(() => { jest.restoreAllMocks(); delete process.env.HR_LEARNING_ENABLED; });
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const grant = async (userId, consentVersion = CURRENT_CONSENT_VERSION) => {
@@ -56,10 +66,11 @@ async function playingSet(userId, opts) {
   return s.setId;
 }
 async function trackFalling(userId, setId, toIndex) {
-  const t0 = Date.now() - 200000;
+  const t0 = clock + 1000; // the track's first sample, a second after it began
   for (let i = 0; i < 8; i += 1) {
     const sec = (120 * i) / 7;
-    setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 's', source: 'ble_strap', bpm: 90 - (2 * sec) / 60, sampleAt: new Date(t0 + sec * 1000).toISOString(), settled: true });
+    clock = t0 + sec * 1000;
+    setBus.emit(setBus.EVENTS.HR_SAMPLE, { userId, socketId: 's', source: 'ble_strap', bpm: 90 - (2 * sec) / 60, sampleAt: new Date(clock).toISOString(), settled: true });
   }
   await engine.boundary({ userId, payload: { v: 3, setId, toIndex, cause: 'natural' } });
   await tap._drain();

@@ -43,6 +43,9 @@ const P = Object.freeze({
   HR_LEARN_MIN_SAMPLES: 6,
   HR_LEARN_MIN_SPAN_S: 60,
   HR_LEARN_MIN_TRACKS: 3,
+  // RA-11 · how far before set_playing a first track's sample may be dated and still count (Health Connect batches
+  // arrive late with their device time; placeholder, OPEN)
+  HR_LEARN_OPEN_LAG_S: 30,
   HR_SLOPE_REF: 2,
   HR_LEARN_DIRS: Object.freeze(['down', 'up']),
   HR_LEARN_CONTEXTS: Object.freeze([null, 'resting']),
