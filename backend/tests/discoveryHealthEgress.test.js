@@ -167,7 +167,9 @@ function installFakeGroq(axios) {
 
 const fake = { recommendationsStatus: 200, hold: null };
 const tag = (v) => crypto.createHash('md5').update(JSON.stringify(v)).digest('hex').slice(0, 8);
-const track = (id) => ({ id, uri: `spotify:track:${id}`, name: `Track ${id}`, artists: [{ id: `art-${id}`, name: `Artist ${id}` }] });
+// A Spotify track id is 22 base-62 characters (BE-627 F-1, RA-15): the label is hashed to one.
+const spotifyId = (label) => require('crypto').createHash('md5').update(String(label)).digest('hex').slice(0, 22);
+const track = (label) => ({ id: spotifyId(label), uri: `spotify:track:${spotifyId(label)}`, name: `Track ${label}`, artists: [{ id: `art-${label}`, name: `Artist ${label}` }] });
 function httpError(status) {
   return Object.assign(new Error(`Request failed with status code ${status}`), { response: { status, headers: {} } });
 }
@@ -215,10 +217,10 @@ const SPOTIFY_USER = {
   _id: 'user-123', spotifyToken: { blob: 'encrypted-spotify' }, youtubeMusicToken: null,
   getToken: jest.fn(), save: jest.fn().mockResolvedValue(true),
 };
-const LIBRARY = [{ id: 'fam1', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1' }];
+const LIBRARY = [{ id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' }];
 const VECTOR_DISCO = {
-  id: 'disco1', provider: 'spotify', recordingKey: 'youtube:disco1',
-  title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1',
+  id: 'disco1ZZZZZZZZZZZZZZZZ', provider: 'spotify', recordingKey: 'youtube:disco1',
+  title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1ZZZZZZZZZZZZZZZZ',
 };
 const HEALTH_PROFILE = { restingHeartRate: 70, hrv: 40, bodyBattery: 30, dailyReadiness: 45, sleepStages: { deep: 50, light: 200, rem: 60 } };
 const CALM = [{ x: 0.45, y: -0.55 }];
@@ -754,6 +756,6 @@ describe('RA-2 · vibe-playlist sourcing reads /playlists/{id}/items', () => {
     expect(r.all.some((l) => /^\/playlists\/pl-[0-9a-f]+\/items /.test(l))).toBe(true);
     expect(r.all.some((l) => /^\/playlists\/[^/]+\/tracks/.test(l))).toBe(false);
     for (const l of r.all) expect(l).not.toMatch(AUDIO_KEY);
-    expect(JSON.stringify(r.ready.tracks)).toMatch(/"id":"p-pl-[0-9a-f]+-\d"/);
+    expect(JSON.stringify(r.ready.tracks)).toMatch(/"title":"Track p-pl-[0-9a-f]+-\d"/);
   });
 });

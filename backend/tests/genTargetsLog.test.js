@@ -129,7 +129,7 @@ beforeEach(() => {
   for (const l of ['warn', 'info', 'error', 'log']) jest.spyOn(console, l).mockImplementation(() => {});
   User.findById.mockResolvedValue(USER);
   MusicProfile.findOne.mockReturnValue(profileQuery({
-    userId: 'user-zk', library: [{ id: 'fam1', provider: 'spotify', name: 'F', artist: 'A', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1' }],
+    userId: 'user-zk', library: [{ id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'F', artist: 'A', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' }],
     lastAnalyzed: new Date('2026-07-01'), topGenres: ['pop'], genreSet: ['pop'], knownArtistIds: [],
   }));
   MedicalProfile.findOne.mockResolvedValue(null);

@@ -58,7 +58,7 @@ jest.mock('../app/models/MusicProfile', () => ({
   findOne: jest.fn(() => {
     const profile = {
       topGenres: ['pop'], genreSet: ['pop'], knownArtistIds: ['artist-a'],
-      library: [{ id: 'lib-1', provider: 'spotify', genres: ['pop'], artist: 'Artist A' }],
+      library: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', genres: ['pop'], artist: 'Artist A' }],
     };
     const q = Promise.resolve(profile);
     q.lean = () => Promise.resolve(profile);
@@ -80,9 +80,9 @@ jest.mock('../app/services/playlistMixer', () => ({ personalizeWhitelist: jest.f
 jest.mock('../app/services/features/featureService', () => ({ enqueueHydration: jest.fn(async () => ({})) }));
 jest.mock('../app/services/generation/orchestrator', () => ({
   generateV2: jest.fn(async () => ({
-    familiar: [{ id: 'lib-1', name: 'Familiar 1', artist: 'Artist A' }],
+    familiar: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1', artist: 'Artist A' }],
     discovery: [],
-    merged: [{ id: 'lib-1', name: 'Familiar 1', artist: 'Artist A' }],
+    merged: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1', artist: 'Artist A' }],
     targets: { bpmCenter: 100 },
   })),
   buildTargets: jest.fn(async () => ({ bpmCenter: 100 })),
@@ -459,7 +459,7 @@ describe('the buffer-serve lane is gone — a reading in Live serves no warm buf
     const socket = appSocket(user);
     socket._trigger('live_mode', { enabled: true });
     const key = 'bio:peak:resting';
-    const buffered = JSON.stringify({ v: shadowBufferRepo.BUFFER_SCHEMA, tracks: [{ id: 'lib-1', name: 'Familiar 1', uri: 'spotify:track:lib1', provider: 'spotify' }], familiar: 1, discovery: 0 });
+    const buffered = JSON.stringify({ v: shadowBufferRepo.BUFFER_SCHEMA, tracks: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1', uri: 'spotify:track:lib1', provider: 'spotify' }], familiar: 1, discovery: 0 });
     await redis.set(`buffer:${user._id}:${key}`, buffered);
     const gate = hold(ServeEvent, 'insertMany');
     const getBuffer = jest.spyOn(shadowBufferRepo, 'getBuffer');

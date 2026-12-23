@@ -95,7 +95,7 @@ jest.mock('../app/services/spotify', () => {
     fetchVibeDiscovery: rec('fetchVibeDiscovery', () => {
       if (fail.discovery) throw Object.assign(new Error('Request failed with status code 503'), { response: { status: 503 } });
       return [
-        { id: 'spd1', uri: 'spotify:track:spd1', name: 'Vibe Find', artists: [{ id: 'sp-artist-1', name: 'Spotify Artist' }] },
+        { id: 'spd1ZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:spd1ZZZZZZZZZZZZZZZZZZ', name: 'Vibe Find', artists: [{ id: 'sp-artist-1', name: 'Spotify Artist' }] },
       ];
     }),
     getArtistsGenres: rec('getArtistsGenres', () => ({ 'sp-artist-1': ['house'] })),
@@ -244,8 +244,8 @@ async function account(tag, { spotifyLinked = true, youtubeLinked = true } = {})
   user.musicProvider = youtubeLinked ? 'youtube' : 'spotify';
   await user.save();
   const spotifyRows = spotifyLinked ? [
-    { id: 'sp1', provider: 'spotify', uri: 'spotify:track:sp1', name: 'House One', artist: 'Spotify Artist', genres: ['house'], affinity: 3, canonicalKey: 'at:spotify artist|house one' },
-    { id: 'sp2', provider: 'spotify', uri: 'spotify:track:sp2', name: 'House Two', artist: 'Spotify Artist', genres: ['house', 'electronic'], affinity: 2, canonicalKey: 'at:spotify artist|house two' },
+    { id: 'sp1ZZZZZZZZZZZZZZZZZZZ', provider: 'spotify', uri: 'spotify:track:sp1ZZZZZZZZZZZZZZZZZZZ', name: 'House One', artist: 'Spotify Artist', genres: ['house'], affinity: 3, canonicalKey: 'at:spotify artist|house one' },
+    { id: 'sp2ZZZZZZZZZZZZZZZZZZZ', provider: 'spotify', uri: 'spotify:track:sp2ZZZZZZZZZZZZZZZZZZZ', name: 'House Two', artist: 'Spotify Artist', genres: ['house', 'electronic'], affinity: 2, canonicalKey: 'at:spotify artist|house two' },
   ] : [];
   // What a pre-DEC-122 merged build stored: YouTube rows ranked ABOVE Spotify in the footprint.
   await MusicProfile.create({
