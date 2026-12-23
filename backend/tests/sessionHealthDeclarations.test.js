@@ -502,9 +502,9 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     expect(src('controllers/integrationsController.js')).toContain('user.garminUserId = garminUserId;');
     // C287-2, R287-2, round 2 (compliance P3): the Play declaration's Data safety row declares the same User IDs, the Garmin ID included.
     const store = fs.readFileSync(path.join(REPO_ROOT, 'docs/store/play-health-connect-declaration.md'), 'utf8');
-    expect(store.split('\n').find((l) => l.startsWith('| Other data types collected |'))).toBe("| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation's public key and the phone's model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user), and a push token (**collected, processed ephemerally**, owner ruling 2026-12-22: the server accepts a device token in the sign-in body and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`; the shipped app sends none). |");
+    expect(store.split('\n').find((l) => l.startsWith('| Other data types collected |'))).toBe("| Other data types collected | Personal info → Email (required), Name (optional), User IDs (required: the account ID and the sign-in identifier, and the Garmin user ID when Garmin is connected); App activity → user-generated music/taste content + in-app actions; Device or other IDs → the installation ID, the installation's public key and the phone's model name (`backend/app/models/Device.js`; purpose App functionality and account security; linked to the user). A push token adds no item and no answer (prose only: its Console home is Device or other IDs, already declared for the installation ID, and the ephemeral setting does not apply; the server accepts a device token in the sign-in body and stores none since R-31, `backend/tests/auth.noPushTokens.test.js`; the shipped app sends none). |");
     // The push-token statement in the Data safety list of the privacy declarations says the same.
-    expect(doc().split('\n').find((l) => l.startsWith('  - Device or other IDs →'))).toContain("Also a push token (App functionality — messaging), declared as **collected and processed ephemerally** (owner ruling 2026-12-22): the server accepts a device token in the sign-in body and stores none since R-31 (`backend/app/controllers/authController.js:103`, `backend/tests/auth.noPushTokens.test.js`), and the shipped app sends none (no push library and no `deviceToken` field in `mobile/KokonadaHealth/src`).");
+    expect(doc().split('\n').find((l) => l.startsWith('  - Device or other IDs →'))).toContain("A push token is prose only and adds no Console item (its Console home is Device or other IDs, already declared above for the installation ID; the ephemeral setting does not apply): the server accepts a device token in the sign-in body and stores none since R-31 (`backend/app/controllers/authController.js:103`, `backend/tests/auth.noPushTokens.test.js`), and the shipped app sends none (no push library and no `deviceToken` field in `mobile/KokonadaHealth/src`).");
     expect(fs.existsSync(path.join(__dirname, 'auth.noPushTokens.test.js'))).toBe(true);
   });
 
@@ -517,14 +517,14 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const gate = section(store, '6. Pre-submission gate').split('\n');
     expect(gate).toContain('- [ ] Every Health and fitness answer re-checked against the NF-A ruling (owner ruling 2026-12-22: the 2-hour state estimate is health data; "Optional: Yes" for the mood-only path only).');
     expect(gate).toContain("- [ ] No marker stands: `grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.");
-    expect(gate).toContain("- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `BE-653`, `BE-654`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
+    expect(gate).toContain("- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `BE-653`, `BE-654`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, `MB-522`, `MB-523`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
     expect(gate).toContain("- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release; `backend/tests/moment.spotifyErasure.integration.test.js` is green on the release SHA.");
     expect(gate).toContain('- [ ] `DAN-050`\'s sweep record on file (the \'within a day\' answers and the `MedicalProfile` E-3 count).');
     expect(gate).toContain('- [ ] The sub-processor list complete (Sentry, `DAN-018`; the Atlas region).');
     const checklist = section(doc(), 'Cross-store consistency checklist').split('\n');
     expect(checklist).toContain('- [ ] Sub-processor list complete (Sentry/DAN-018, Atlas region/DAN-018). The Health and fitness Data safety answers are the ones under **Google Play — Data Safety Form** above (NF-A decided, owner ruling 2026-12-22).');
     expect(checklist).toContain("- [ ] No marker stands: `grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.");
-    expect(checklist).toContain("- [ ] These rows are closed at the filing SHA, each by its own test and not by this document: `BE-560` (track 3's row, with `backend/tests/moment.spotifyErasure.integration.test.js` green on the release SHA; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `BE-653`, `BE-654`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
+    expect(checklist).toContain("- [ ] These rows are closed at the filing SHA, each by its own test and not by this document: `BE-560` (track 3's row, with `backend/tests/moment.spotifyErasure.integration.test.js` green on the release SHA; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `BE-653`, `BE-654`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, `MB-522`, `MB-523`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
     expect(checklist).toContain("- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release.");
     expect(checklist).toContain('- [ ] The Apple label is a DRAFT and stays unfiled while iOS is frozen.');
     expect(checklist).toContain('- [ ] A retention limit for moments is decided (TASKS `DAN-166`) before any EU/UK launch.');
@@ -1296,7 +1296,7 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
     const row = anyRow('MB-519');
     expect(row).toMatch(/^- \[ \] `MB-519` `P2`/);
     for (const phrase of ['History', 'receipt', 'Spotify logo', 'a link back to the track in Spotify', 'Spotify Design Guidelines', 'BE-571', 'MB-487', '`compliance-auditor`', 'G5', "designer's SHIP"]) expect(row).toContain(phrase);
-    const item = '- [ ] Every Spotify title that History or the session receipt shows carries the Spotify logo and a link back to the track in Spotify (`MB-519`; Spotify Design Guidelines); `compliance-auditor` checks it at G5, before the designer\'s SHIP.';
+    const item = '- [ ] Every screen that shows a Spotify title (History, the session receipt) carries the Spotify logo once per screen or list header and a link back to the track in Spotify, labelled OPEN SPOTIFY, PLAY ON SPOTIFY or LISTEN ON SPOTIFY (GET SPOTIFY FREE when Spotify is not installed); it shows at most 20 items per content set until Spotify answers, with titles and artwork as Spotify gives them (`MB-519`; Spotify Design Guidelines, fetched 2026-12-23); `compliance-auditor` checks it at G5, before the designer\'s SHIP.';
     for (const rel of [PD, PLAY]) expect(read(rel).split('\n')).toContain(item);
   });
 
@@ -1510,7 +1510,7 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
     expect(next('BE')).toBeGreaterThanOrEqual(660);
     expect(next('MB')).toBeGreaterThanOrEqual(529);
     expect(next('DAN')).toBeGreaterThanOrEqual(177);
-    expect(header).toContain('`BE-650`–`654`, `MB-519`–`521`, `DAN-173`–`176` and the copy of `BE-600` are the declarations branch\'s (`test/bp-declarations`, rounds 5 and 6;');
+    expect(header).toContain('`BE-650`–`654`, `MB-519`–`523`, `DAN-173`–`176` and the copy of `BE-600` are the declarations branch\'s (`test/bp-declarations`, rounds 5, 6 and 7;');
     const lines = tasks().split('\n');
     const mine = [];
     lines.forEach((l, i) => {
@@ -1520,7 +1520,7 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
       for (let j = i + 1; j < lines.length && lines[j].startsWith('  - '); j += 1) block += `\n${lines[j]}`;
       if (block.includes('added: 2026-12-23')) mine.push(m[1]);
     });
-    expect(mine.sort()).toEqual(['BE-650', 'BE-651', 'BE-652', 'BE-653', 'BE-654', 'DAN-173', 'DAN-174', 'DAN-175', 'DAN-176', 'MB-519', 'MB-520', 'MB-521']);
+    expect(mine.sort()).toEqual(['BE-650', 'BE-651', 'BE-652', 'BE-653', 'BE-654', 'DAN-173', 'DAN-174', 'DAN-175', 'DAN-176', 'MB-519', 'MB-520', 'MB-521', 'MB-522', 'MB-523']);
     for (const id of mine) {
       const row = anyRow(id);
       expect(row).toContain('`#build-plan`');
@@ -1668,5 +1668,167 @@ describe('round 6: the v2 sentence in TASKS, the raw-id log lines, the aggregate
   // N5-7: one consent version bump.
   it('N5-7: BE-566 names the one bump, bundled with the MB-467 strings', () => {
     expect(anyRow('BE-566')).toContain('one bump, bundled with the MB-467 strings (owner ruling 2026-12-22, round 4, item 3)');
+  });
+});
+
+// Round 7 (compliance at ce572b4: C6-1 to C6-5, the push token, Personalization). Each statement stands exactly while the
+// code or the source it rests on does.
+describe('round 7: Spotify guidelines, the shot list, the approved use case, the v2 screens, the push token', () => {
+  const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  const PD = 'docs/PRIVACY_DECLARATIONS.md';
+  const PLAY = 'docs/store/play-health-connect-declaration.md';
+  const app = (rel) => fs.readFileSync(path.join(APP, rel), 'utf8');
+  const tasks = () => read('TASKS.md');
+  const anyRow = (id) => {
+    const lines = tasks().split('\n');
+    const i = lines.findIndex((l) => l.startsWith(`- [ ] \`${id}\``) || l.startsWith(`- [x] \`${id}\``));
+    if (i < 0) return null;
+    const out = [lines[i]];
+    for (let j = i + 1; j < lines.length && lines[j].startsWith('  - '); j += 1) out.push(lines[j]);
+    return out.join('\n');
+  };
+  const MARKER = /PENDING (?:CODE|COPY) FIX\s+`?\*{0,2}((?:BE|MB)-\d+)/g;
+  const markerIds = () => new Set([PD, PLAY].flatMap((rel) => [...read(rel).matchAll(MARKER)].map((m) => m[1])));
+
+  // C6-1: the Spotify Design Guidelines, as fetched.
+  it('C6-1: MB-519 carries the guidelines\' link labels, logo rules, metadata and artwork rules, and the 20-item cap is a question to Spotify', () => {
+    const row = anyRow('MB-519');
+    for (const phrase of [
+      'developer.spotify.com/documentation/design, fetched 2026-12-23',
+      'OPEN SPOTIFY, PLAY ON SPOTIFY or LISTEN ON SPOTIFY when Spotify is installed, and GET SPOTIFY FREE when it is not',
+      'the full logo (icon plus wordmark), the icon alone only where space is too limited',
+      'at least 70px for the logo and 21px for the icon',
+      'green only on black or white',
+      'a clear zone of half the icon\'s height',
+      'never over artwork',
+      'one logo per screen or list header is enough, one on every row is not required',
+      'titles exactly as Spotify gives them and legible, truncated only if the full text can be viewed',
+      'artwork unaltered, uncropped, with nothing over it and corners of 4px or 8px',
+      'at most 20 items per content set plus an open-in-Spotify link',
+      'A moment lists up to 50 tracks (`MomentTracks.js:22`), and whether the 20-item cap applies to a receipt is UNVERIFIED: show at most 20 until Spotify answers (the question is in the written ask, `DAN-167`)',
+    ]) expect(row).toContain(phrase);
+    expect(row).not.toContain('every screen that draws a Spotify title draws the Spotify logo and a link to the track in Spotify (an emulator');
+    expect(row).toContain('shows at most 20 items per content set');
+    // The 50 the row speaks of is the model's own cap.
+    expect(read('backend/app/models/MomentTracks.js').split('\n')[21]).toContain('v.length <= 50');
+    const ask = anyRow('DAN-167');
+    expect(ask).toContain('whether the Design Guidelines\' 20-item cap per content set applies to the session receipt, which lists up to 50 tracks (`MB-519`)');
+    expect(ask).toContain('on the 20-item cap');
+    // The checklist sentence no longer says every title carries the logo.
+    for (const rel of [PD, PLAY]) {
+      expect(read(rel)).not.toContain('Every Spotify title that History or the session receipt shows carries the Spotify logo');
+      expect(read(rel)).toContain('carries the Spotify logo once per screen or list header and a link back to the track in Spotify, labelled OPEN SPOTIFY, PLAY ON SPOTIFY or LISTEN ON SPOTIFY (GET SPOTIFY FREE when Spotify is not installed); it shows at most 20 items per content set until Spotify answers');
+    }
+  });
+
+  // C6-2: the shot list, on the code the picker is called from.
+  it('C6-2: DAN-173 is a shot list of five, and the picker is the CompanionDeviceManager API called from the app', () => {
+    const row = anyRow('DAN-173');
+    for (const phrase of [
+      '(1) the app\'s own screen before pairing: no strap paired, an in-app pair button, and no Android or Bluetooth Settings at any point',
+      '(2) the tap, then the system companion-device picker over the app, and the strap chosen; any BLUETOOTH_CONNECT prompt appears in that flow',
+      '(3) the return to the app with the strap shown as connected and a live heart-rate value',
+      '(4) a set started, the foreground notification shown, the app backgrounded or the screen locked with data still flowing, then the set stopped and the service ended',
+      '(5) a release build on a real device with a real strap, the Android version visible, and captions',
+      'The Console task text says the picker is the CompanionDeviceManager API called from the app (`StrapModule.kt:28`, `:65-73`)',
+      'Play\'s acceptance of the picker as in-app pairing is likely but UNVERIFIED',
+    ]) expect(row).toContain(phrase);
+    expect(row).not.toContain('shows pairing a strap in the system\'s companion-device picker and the notification of a playing set');
+    const kt = read('mobile/KokonadaHealth/android/app/src/main/java/com/kokonadahealth/strap/StrapModule.kt').split('\n');
+    expect(kt[27]).toContain('the CompanionDeviceManager picker, filtered on the Heart');
+    expect(kt[64]).toContain('fun associate(promise: Promise)');
+    expect(kt.slice(64, 73).join('\n')).toContain('val request = AssociationRequest.Builder()');
+    expect(kt.slice(64, 73).join('\n')).toContain('.addDeviceFilter(filter)');
+    // The Console item names the five shots by pointing to the row.
+    const item = read(PLAY).split('\n').find((l) => l.startsWith('- [ ] **Demo video for the foreground service declaration.**'));
+    expect(item).toContain('The five shots, in order, are in `DAN-173`\'s done-when');
+  });
+
+  // C6-3: the approved use case.
+  it('C6-3: the Play declaration asks for an approved use case, recommends one, and the owner confirms the option text', () => {
+    const play = read(PLAY);
+    for (const phrase of [
+      '**Approved use case.**',
+      'Play Console Help 12991134',
+      '"strictly limited to apps providing clear user benefit within specific, approved use cases"',
+      'Fitness, wellness and coaching; Rewards; Corporate wellness; Medical care; Human-subjects research; Health-integrated games',
+      '⟨OWNER DECISION: use case⟩',
+      'recommendation: Fitness, wellness and coaching',
+      'heart rate is a user-facing wellness feature',
+      'no other use case is claimed',
+      'The owner confirms the option\'s exact text in the Console',
+    ]) expect(play).toContain(phrase);
+    // It sits in section 1, before the background-read section.
+    expect(play.indexOf('**Approved use case.**')).toBeGreaterThan(play.indexOf('## 1. Health Connect data types read'));
+    expect(play.indexOf('**Approved use case.**')).toBeLessThan(play.indexOf('## 2. Special permission'));
+    // The placeholder is not a checklist line (the grep token is for the filing gate), and the gate item greps it.
+    for (const l of play.split('\n').filter((x) => x.startsWith('- [ ]'))) expect(l).not.toContain('⟨OWNER DECISION: use case⟩');
+    const row = anyRow('MB-522');
+    expect(row).toMatch(/^- \[ \] `MB-522` `P1`/);
+    for (const phrase of ['approved use case', '12991134', 'Fitness, wellness and coaching', '⟨OWNER DECISION: use case⟩', '`compliance-auditor`', 'G5']) expect(row).toContain(phrase);
+  });
+
+  // C6-4: the v2 screens that stay reachable.
+  it('C6-4: G5 lists the v2 screens still reachable in the release build and pre-clears their marks until cutover', () => {
+    const row = anyRow('MB-523');
+    expect(row).toMatch(/^- \[ \] `MB-523` `P2`/);
+    for (const phrase of [
+      'G5',
+      'v2 screens',
+      'sign-in fallback',
+      'pre-cleared',
+      'until the cutover',
+      '`BE-650`',
+      '`mobile/KokonadaHealth/App.tsx:28`',
+      '`compliance-auditor`',
+    ]) expect(row).toContain(phrase);
+    // The fact it rests on: App.tsx:28 mounts the v2 flow, and the fallback shows whenever no store is built.
+    expect(read('mobile/KokonadaHealth/App.tsx').split('\n')[27]).toContain('AppFlow');
+    expect(read('mobile/KokonadaHealth/src/app/PebbleApp.tsx').split('\n').slice(43, 46).join('\n')).toContain('fallback');
+    const item = '- [ ] G5\'s scope lists every v2 screen still reachable in the release build (the sign-in fallback, `BE-650`), and their marks are pre-cleared until the cutover (`MB-523`).';
+    for (const rel of [PD, PLAY]) expect(read(rel).split('\n')).toContain(item);
+  });
+
+  // C6-5: BE-650 closes on a capture, not on the pin alone.
+  it('C6-5: BE-650 closes on the regex pin and on an emulator capture of the release build\'s socket frames on the v2 path', () => {
+    const row = anyRow('BE-650');
+    for (const phrase of [
+      'finds no `textPrompt` in the `emotion_update` payload of the v2 socket client',
+      'a capture of the release build\'s socket frames on the v2 path, taken on an emulator (its manifest names the AVD, its API level and its GPU renderer), shows no `textPrompt` in any `emotion_update` frame and is attached to the PR',
+    ]) expect(row).toContain(phrase);
+    // The marker still stands exactly while the v2 client sends the text.
+    expect(markerIds().has('BE-650')).toBe(/textPrompt/.test(read('mobile/KokonadaHealth/src/net/socketClient.ts').split('\n').slice(555, 570).join('\n')));
+  });
+
+  // The push token.
+  it('the push token is prose only: no Console item, no "messaging", and the ephemeral setting does not apply', () => {
+    for (const rel of [PD, PLAY]) {
+      const text = read(rel);
+      expect(text).not.toContain('App functionality — messaging');
+      expect(text).not.toContain('a push token (**collected, processed ephemerally**');
+      expect(text).not.toContain('declared as **collected and processed ephemerally**');
+      expect(text).not.toMatch(/Messaging/);
+    }
+    const inventory = read(PD).split('\n').find((l) => l.startsWith('| Push tokens |'));
+    expect(inventory).toContain('The Data safety form carries no separate answer for it (owner ruling 2026-12-22, round 7): a push token is prose only, its Console home is Device or other IDs, already declared for the installation ID, and the ephemeral setting does not apply.');
+    expect(inventory).not.toContain('still declares a push token as collected');
+    const ids = read(PD).split('\n').find((l) => l.startsWith('  - Device or other IDs →'));
+    expect(ids).toContain('A push token is prose only and adds no Console item (its Console home is Device or other IDs, already declared above for the installation ID; the ephemeral setting does not apply)');
+    const store = read(PLAY).split('\n').find((l) => l.startsWith('| Other data types collected |'));
+    expect(store).toContain('A push token adds no item and no answer (prose only:');
+    // The code facts it rests on are unchanged: the server stores none, and the app sends none.
+    expect(app('controllers/authController.js').split('\n')[102]).toContain('R-31: no push token is stored (no FCM); a device token in the body is ignored.');
+    expect(fs.existsSync(path.join(__dirname, 'auth.noPushTokens.test.js'))).toBe(true);
+  });
+
+  // Personalization is never filed ahead of its code.
+  it('Personalization: if BE-651 is not in the filing SHA it comes out of every Console answer and the common purpose statement', () => {
+    const line = '- [ ] If `BE-651` is not in the filing SHA, remove Personalization from every Console answer and from the common purpose statement; never file it ahead.';
+    expect(read(PLAY).split('\n')).toContain(line);
+    expect(read(PLAY).indexOf(line)).toBeGreaterThan(read(PLAY).indexOf('## 6. Pre-submission gate'));
+    // The two places the line names do carry Personalization today (so the line has something to remove).
+    expect(read(PLAY)).toContain('| Purposes | App functionality; Personalization. **Not** advertising, **not** tracking. |');
+    expect(read(PLAY)).toMatch(/\*\*Common purpose statement \(reuse verbatim\)\.\*\*[^\n]*personalization/i);
+    expect(anyRow('BE-651')).toMatch(/^- \[ \] `BE-651`/);
   });
 });
