@@ -105,10 +105,19 @@ async function deleteSetEnd(userId, momentId) {
 /**
  * BE-583: a health-consent withdrawal erases every heart-rate trace (owner 2026-12-22): the user's `hr` rows go; what
  * the user's own taps, presses and answers taught stays. Called by the withdrawal's `hr-learning` step (track 4).
+ * `options.before` (a valid Date): only the `hr` rows created before it go, for a withdrawal of a grant a newer one
+ * already replaced (track 4's eraseBefore). Anything else given as `before` deletes nothing (fails closed). Declared
+ * with two parameters so a caller can tell the form is supported (`deleteHr.length >= 2`).
  */
-async function deleteHr(userId) {
+async function deleteHr(userId, options) {
   if (!isId(userId)) return { ...NONE };
-  const r = await LearningRow.deleteMany({ userId, kind: 'hr' });
+  const filter = { userId, kind: 'hr' };
+  if (options != null && Object.prototype.hasOwnProperty.call(options, 'before')) {
+    const { before } = options;
+    if (!(before instanceof Date) || !Number.isFinite(before.getTime())) return { ...NONE };
+    filter.createdAt = { $lt: before };
+  }
+  const r = await LearningRow.deleteMany(filter);
   return { deleted: r.deletedCount };
 }
 

@@ -202,6 +202,48 @@ describe('learningRepo.deleteHr', () => {
   });
 });
 
+describe('learningRepo.deleteHr(userId, { before }) (track 4\'s replaced-grant withdrawal)', () => {
+  const HOUR = 3600e3;
+  const row = (userId, createdAt, kind = 'hr') => ({
+    userId, momentId: oid(), facetKey: 'ctx.walking.energy', value: 0.5, weight: 0.5, kind, createdAt,
+    expiresAt: new Date(createdAt.getTime() + (kind === 'hr' ? P.HR_ROW_RETENTION_DAYS : P.LEARN_RETENTION_DAYS) * DAY),
+  });
+  const t = (h) => new Date(T0.getTime() + h * HOUR);
+
+  test('its arity is 2, so a caller can tell the `before` form is supported', () => {
+    expect(learningRepo.deleteHr.length).toBe(2);
+  });
+
+  test('with `before`: only the user\'s hr rows created before it go; later hr rows, other kinds and other users stay', async () => {
+    const a = oid();
+    const b = oid();
+    await learningRepo.insertRows([row(a, t(-3)), row(a, t(-2)), row(a, t(-1)), row(a, t(-3), 'plan'), row(b, t(-3))]);
+    expect(await learningRepo.deleteHr(String(a), { before: t(-1) })).toEqual({ deleted: 2 });
+    expect((await LearningRow.find({ userId: a, kind: 'hr' }).lean()).map((r) => r.createdAt.getTime())).toEqual([t(-1).getTime()]);
+    expect(await LearningRow.countDocuments({ userId: a, kind: 'plan' })).toBe(1);
+    expect(await LearningRow.countDocuments({ userId: b, kind: 'hr' })).toBe(1);
+    // no argument: every hr row of the user, as before
+    expect(await learningRepo.deleteHr(String(a))).toEqual({ deleted: 1 });
+    expect(await LearningRow.countDocuments({ userId: a, kind: 'hr' })).toBe(0);
+    expect(await LearningRow.countDocuments({ userId: b, kind: 'hr' })).toBe(1);
+  });
+
+  test.each([['a string', 'yesterday'], ['an invalid Date', new Date('nope')], ['a number', 0], ['an object', { $gt: 0 }], ['null', null]])(
+    '`before` as %s deletes nothing (fails closed)', async (_n, before) => {
+      const a = oid();
+      await learningRepo.insertRows([row(a, t(-3))]);
+      expect(await learningRepo.deleteHr(String(a), { before })).toEqual({ deleted: 0 });
+      expect(await LearningRow.countDocuments({ userId: a, kind: 'hr' })).toBe(1);
+    },
+  );
+
+  test('an empty options object deletes every hr row of the user, as no argument does', async () => {
+    const a = oid();
+    await learningRepo.insertRows([row(a, t(-3)), row(a, t(-1))]);
+    expect(await learningRepo.deleteHr(String(a), {})).toEqual({ deleted: 2 });
+  });
+});
+
 describe('H-09 fromHeart (owner D, 2026-12-22)', () => {
   test('a facet a live hr row informs says fromHeart: true; the others false', async () => {
     const userId = oid();
