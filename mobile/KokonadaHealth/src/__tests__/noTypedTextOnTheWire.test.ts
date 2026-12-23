@@ -44,6 +44,13 @@ describe('no typed text on the wire (src, excluding tests)', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('the v2 Generate screen no longer reads the typed text at all: no engagement weighting, no prompt scroll (RA-5)', () => {
+    const screen = FILES.find((f) => f.rel === 'experience/generate/GenerateScreen.tsx')!;
+    const code = stripComments(screen.text);
+    expect(TEXT_KEY.test(code)).toBe(false);
+    expect(/\bpromptRef\b|\bmeasureInWindow\b|\bPromptBox\b/.test(code)).toBe(false);
+  });
+
   it('the socket intent the app wires up carries no text field', () => {
     const svc = FILES.find((f) => f.rel === 'experience/playback/playbackServices.ts')!;
     const m = stripComments(svc.text).match(/getEmotionIntent:[\s\S]*?\n\s*\},/);

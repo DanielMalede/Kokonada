@@ -124,7 +124,7 @@ const REAL_GENERATE_V2 = jest.requireActual('../app/services/generation/orchestr
 // ── Fixtures: a Spotify-linked listener whose profile was stored by a build that read Spotify ──
 
 const spRow = (i) => ({
-  id: `splib${i}`, provider: 'spotify', uri: `spotify:track:splib${i}`, name: `Stored Song ${i}`,
+  id: `splib${i}ZZZZZZZZZZZZZZZZ`, provider: 'spotify', uri: `spotify:track:splib${i}ZZZZZZZZZZZZZZZZ`, name: `Stored Song ${i}`,
   canonicalKey: `at:stored artist ${i}|stored song ${i}`, artist: `Stored Artist ${i}`, artistIds: [`spart${i}`],
   genres: [i % 2 ? 'indie' : 'ambient'], affinity: 10 - i, tempo: null, energy: null, valence: null,
 });
@@ -157,8 +157,8 @@ const NO_PLAYBACK = { ...SPOTIFY_LINKED, spotifyToken: null, youtubeMusicToken: 
 
 const AI_PARAMS = { target_bpm: 118, target_energy: 0.6, target_valence: 0.5, target_acousticness: 0.2, seed_genres: [], seed_artists: [] };
 const LLM_DISCOVERY = [
-  { id: 'disc1', name: 'Discovery One', artist: 'New Artist 1', uri: 'spotify:track:disc1', isDiscovery: true },
-  { id: 'disc2', name: 'Discovery Two', artist: 'New Artist 2', uri: 'spotify:track:disc2', isDiscovery: true },
+  { id: 'disc1ZZZZZZZZZZZZZZZZZ', name: 'Discovery One', artist: 'New Artist 1', uri: 'spotify:track:disc1ZZZZZZZZZZZZZZZZZ', isDiscovery: true },
+  { id: 'disc2ZZZZZZZZZZZZZZZZZ', name: 'Discovery Two', artist: 'New Artist 2', uri: 'spotify:track:disc2ZZZZZZZZZZZZZZZZZ', isDiscovery: true },
 ];
 
 function profileQuery(value) {
@@ -341,14 +341,15 @@ describe('every selection run receives the Spotify-taste-free view itself (BE-31
       // The LLM fails before any main selection run on a fallback path, so tier N sees N runs (tier 0: one).
       expect(runs.length).toBeGreaterThanOrEqual(Math.max(1, path.tier ?? 1));
       for (const profile of runs) expect(isSpotifyTasteFree(profile)).toBe(true);
-      if (path.tier === 2) {
-        // Tier 2 is the pure top-affinity builder (no selection run, no pool cache). For a Spotify
-        // sink it keeps only Spotify rows, and the view keeps none, so it honestly delivers nothing.
+      if (path.tier !== undefined) {
+        // The view keeps no Spotify rows, so on a fallback path (tier 2, the pure top-affinity builder
+        // with no pool cache, and tiers 0 and 1, whose selection runs ran on the view above) only the
+        // stored YouTube rows remain. A Spotify sink delivers only spotify:track: URIs (RA-11), so it
+        // honestly delivers nothing instead of a youtube: URI the Spotify player cannot play.
         expect(ready(socket)).toEqual([]);
         expect(errors(socket).length).toBeGreaterThan(0);
       } else {
         expect(ready(socket).length).toBeGreaterThan(0);
-        if (path.tier !== undefined) expect(ready(socket)[0].fallbackTier).toBe(path.tier);
       }
       expectNoFavoritesOrFamiliar(ready(socket));
     });

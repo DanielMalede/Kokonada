@@ -103,7 +103,8 @@ describe('H-05, H-06 GET /api/moments', () => {
     expect(one.status).toBe(200);
     expect(one.body.plan).toMatchObject({ v: 1, line: expect.any(Object), fitAskDrawn: true });
     expect(one.body.trail).toEqual([expect.objectContaining({ src: 'user', kind: 'steer', d: 1 })]);
-    expect(one.body.tracks).toEqual([{ id: 'spotify:track:1', title: 'One', artist: 'A' }]);
+    // IDs only (owner ruling 2026-12-22, round 2): the app fetches the title and artist from Spotify by ID.
+    expect(one.body.tracks).toEqual([{ id: 'spotify:track:1' }]);
     expect(one.body.tracksExpired).toBe(false);
     const other = await makeUser();
     expect((await request(app).get(`/api/moments/${ids[0]}`).set('Authorization', other.auth)).status).toBe(404);
@@ -133,6 +134,25 @@ describe('H-07 PUT /api/moments/:id/answers', () => {
     expect(after).toHaveLength(await LearningRow.countDocuments({ userId, momentId: id, kind: 'answer' }));
     expect(after.every((r) => r.facetKey.endsWith('.fit') && r.value === 1 && r.asked === false)).toBe(true);
     expect((await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).send({ ...body, fit: 'meh' })).status).toBe(400);
+  });
+
+  // Owner ruling 2026-12-22 (round 2): past the moment's LEARN_RETENTION_DAYS window the answer is kept for display,
+  // and teaches nothing; an earlier answer's rows still go (they are replaced, and nothing replaces them).
+  test('an answer to a moment older than the learning window is stored and writes no learning row', async () => {
+    const { userId, auth } = await makeUser();
+    const id = await endedSet(userId);
+    await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).set('Idempotency-Key', crypto.randomUUID())
+      .send({ fit: 'yes', reasons: [], howNow: null, mode: 'volunteered' });
+    expect(await LearningRow.countDocuments({ userId, momentId: id, kind: 'answer' })).toBeGreaterThan(0);
+    const P = require('../app/services/set/params');
+    const old = new Date(Date.now() - (P.LEARN_RETENTION_DAYS * 86400000 + 60000));
+    await Moment.collection.updateOne({ _id: new mongoose.Types.ObjectId(id) }, { $set: { createdAt: old } });
+    const r = await request(app).put(`/api/moments/${id}/answers`).set('Authorization', auth).set('Idempotency-Key', crypto.randomUUID())
+      .send({ fit: 'no', reasons: ['too_soft'], howNow: null, mode: 'volunteered' });
+    expect(r.status).toBe(200);
+    expect(r.body).toEqual({ momentId: id, answers: { fit: 'no', reasons: ['too_soft'], howNow: null, mode: 'volunteered' } });
+    expect((await Moment.findById(id)).answers.fit).toBe('no');
+    expect(await LearningRow.countDocuments({ userId, momentId: id, kind: 'answer' })).toBe(0);
   });
 });
 

@@ -46,15 +46,26 @@ describe('ColdPersistence — typed text is never persisted (MB-493, owner rulin
 
   it('rehydrate also erases the words already on the device: the stored blob is rewritten without them', () => {
     const backend = makeBackend();
-    const secure = new SecureStore({ backend, cipher: b64 });
+    // RA-1: an identity cipher, so the backend holds exactly what was written. With the base64 cipher the raw-backend
+    // check below could never fail, whatever the rewrite did.
+    const secure = new SecureStore({ backend, cipher: { encrypt: (p) => p, decrypt: (c) => c } });
     secure.setItem('cold.emotion.userA', LEGACY);
+    expect(JSON.stringify([...backend.__map.values()])).toContain('words an older build kept'); // the control: the words are really there
     new ColdPersistence({ store: makeStore(), secure, getUserId: () => 'userA' }).rehydrate();
     const stored = secure.getItem('cold.emotion.userA')!;
     expect(stored).not.toContain('words an older build kept');
     expect(stored).not.toContain('textPrompt');
     expect(JSON.parse(stored)).toEqual({ taps: [{ x: 0.1, y: 0.2 }], activity: 'running' });
-    // and the raw backend holds no readable copy either
+  });
+
+  it('and the raw backend holds no copy of them either (RA-1: it can fail, the identity cipher stores the plain value)', () => {
+    const backend = makeBackend();
+    const secure = new SecureStore({ backend, cipher: { encrypt: (p) => p, decrypt: (c) => c } });
+    secure.setItem('cold.emotion.userA', LEGACY);
+    expect(JSON.stringify([...backend.__map.entries()])).toContain('older build'); // the control
+    new ColdPersistence({ store: makeStore(), secure, getUserId: () => 'userA' }).rehydrate();
     expect(JSON.stringify([...backend.__map.entries()])).not.toContain('older build');
+    expect(JSON.stringify([...backend.__map.entries()])).not.toContain('textPrompt');
   });
 
   it('text in memory is never written: a save after typing stores taps and activity only', () => {

@@ -17,10 +17,21 @@
 // MB-494 (SA-V2NT-3): the check is per file AND per primitive count. Each entry records how many hits of each
 // kind its file has today, and the test fails when a file gains a kind or a hit, so a listed file cannot add a
 // call site unnoticed: the person who adds one raises the count here and says why in the entry. The scan reads
-// .ts, .tsx, .js, .jsx and .mjs under src and modules, plus App.tsx and the root index*.js. C0-style control
-// cases below plant each bypass shape in a fixture and expect the detector to hit.
+// .ts, .tsx, .js, .jsx and .mjs under src and modules, plus App.tsx and the root index*.js. Control cases below plant
+// each bypass shape in a fixture and expect the detector to hit it.
+//
+// MB-515 (SA-V2NT-5): the detector reads the source through the TypeScript parser (src/testing/guards/sourceFiles),
+// not only a regex: comments are found by the parser (a // inside a string or a {/* */} in JSX is read right), and the
+// shapes a text scan cannot see are parsed: a read of fetch off any object ((x as any).fetch, x?.fetch, x['fetch'],
+// { fetch } destructured), Function('return this'), require() and import() of net/ and app/ports/, a socket.io-client
+// or ws import under any name and new Manager(), the generic verbs post/put/patch/get/delete/send/request on any
+// client object in a file in or importing net/ or app/ports/, and an Image source { uri }.
+//
+// MB-516 (SA-V2NT-6): the exemptions that say 'fixed routes' are held to the exact calls in PINNED_CALLS.
 import * as fs from 'fs';
 import * as path from 'path';
+import ts from 'typescript';
+import { moduleSpecifiers, parseSource } from '../testing/guards/sourceFiles';
 
 const APP = path.resolve(__dirname, '..', '..');
 
@@ -35,18 +46,18 @@ const GET_ONLY = 'Fixed routes with no request body and no query built from inpu
 export const OUTBOUND: Record<string, Entry> = {
   // The v2 socket and the socket factory (v2 and v3).
   'src/net/socketClient.ts': C('C1', { socketEmit: 8 }),
-  'src/net/socketFactory.ts': C('C1', { socket: 2, socketEmit: 2 }),
+  'src/net/socketFactory.ts': C('C1', { socket: 2, socketEmit: 2, socketImport: 1 }),
   // The v3 clients over the AckSocket and the HttpPort, and their wiring.
-  'src/net/setClient.ts': C('C2', { httpPort: 3, socketEmit: 7 }),
-  'src/net/offerClient.ts': C('C2', { httpPort: 1, socketEmit: 2 }),
-  'src/net/momentsApi.ts': C('C2', { httpPort: 5 }),
-  'src/net/learnedApi.ts': C('C2', { httpPort: 3 }),
-  'src/state/v3/consentClient.ts': C('C2', { httpPort: 2 }),
-  'src/state/v3/pulseClient.ts': C('C2', { httpPort: 1 }),
-  'src/app/productionServices.ts': C('C2', { rest: 1, socketEmit: 2 }),
+  'src/net/setClient.ts': C('C2', { httpPort: 3, socketEmit: 7, verbCall: 3 }),
+  'src/net/offerClient.ts': C('C2', { httpPort: 1, socketEmit: 2, verbCall: 1 }),
+  'src/net/momentsApi.ts': C('C2', { httpPort: 5, verbCall: 5 }),
+  'src/net/learnedApi.ts': C('C2', { httpPort: 3, verbCall: 3 }),
+  'src/state/v3/consentClient.ts': C('C2', { httpPort: 2, verbCall: 2 }),
+  'src/state/v3/pulseClient.ts': C('C2', { httpPort: 1, verbCall: 1 }),
+  'src/app/productionServices.ts': C('C2', { rest: 1, socketEmit: 2, verbCall: 2 }),
   // The REST client itself, and the adapter from it to the HttpPort.
-  'src/net/apiClient.ts': C('C3', { apiClient: 1, fetchRef: 2, rest: 3, verbCall: 1 }),
-  'src/app/services.ts': C('C3', { apiClient: 2, rest: 4, verbCall: 1 }),
+  'src/net/apiClient.ts': C('C3', { fetchRef: 2, apiClient: 1, rest: 3, verbCall: 8 }),
+  'src/app/services.ts': C('C3', { apiClient: 2, rest: 4, verbCall: 4 }),
   // The shared apiClient's v2 callers and the live heart-rate push.
   'src/experience/history/sessionsApi.ts': C('C4', { rest: 2 }),
   'src/experience/pulse/pulseApi.ts': C('C4', { rest: 2 }),
@@ -56,32 +67,65 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/health/liveHrClient.ts': C('C4', { fetch: 1, rest: 2 }),
   'src/experience/playback/playbackFailureReporter.ts': C('C4', { rest: 3, verbCall: 1 }),
   // Recorded exemptions.
-  'src/auth/auth.ts': X('The Google sign-in exchange: the body is the Google id token and fixed client fields (platform, client); it reads no text store', { fetch: 2 }),
+  'src/auth/auth.ts': X('The Google sign-in exchange: the body is the Google id token and fixed client fields (platform, client); it reads no text store', { fetch: 2, verbCall: 1 }),
   'src/auth/session.ts': X('The token refresh and logout plane: the body is the session\'s own refresh token and nothing else; it reads no text store', { fetch: 1 }),
-  'src/auth/accountApi.ts': X('The account forms (sign-up, sign-in, reset, code, step-up, deletion): credentials and codes the person types into those forms, sent to the account routes; none is free text and none comes from a text store', { rest: 5 }),
-  'src/experience/connect/ConnectServicesScreen.tsx': X(GET_ONLY, { rest: 2 }),
+  'src/auth/accountApi.ts': X('The account forms (sign-up, sign-in, reset, code, step-up, deletion): credentials and codes the person types into those forms, sent to the account routes; none is free text and none comes from a text store', { rest: 5, verbCall: 4 }),
+  'src/experience/connect/ConnectServicesScreen.tsx': X(GET_ONLY, { rest: 2, verbCall: 1 }),
   'src/experience/profile/profileController.ts': X(GET_ONLY + '; account deletion is a DELETE with no body', { rest: 10 }),
   'src/experience/profile/profileServices.ts': X(GET_ONLY + '; the logout body is the session\'s own refresh token', { rest: 8 }),
   'src/prodBootstrap.ts': X('Boot reads: GET /api/auth/me and GET /api/integrations/status, no body', { rest: 6 }),
   'src/app/deviceServices.ts': X(GET_ONLY, { rest: 3 }),
   'src/app/accountServices.ts': X('Opens the phone\'s mail app with the support details (app and Android version) for the person to read and send from their own mail client; it reads no text store and sends nothing through our server', { linking: 2 }),
-  'src/app/productionDevice.ts': X(LINK + ' (the Spotify connect and Health Connect links)', { linking: 2 }),
+  'src/app/productionDevice.ts': X('The phone\'s generic link opener (Linking.openURL) and its settings opener: it opens whatever URL deviceServices hands it. Every URL is fixed except one, the Spotify connect link, which is the backend address with the one-time connect token from POST /api/integrations/connect-token and returnTo=app in its query (?ct=<token>&returnTo=app); the token is a credential the server issued, never typed text, and it reads no text store. The exact open() calls are pinned in PINNED_CALLS', { linking: 2 }),
   'src/experience/player/spotifyLinkBack.ts': X(LINK + ' (the Spotify app, its store listing)', { linking: 9 }),
-  'src/experience/profile/ProfileScreen.tsx': X(LINK + ' (the Spotify sign-in page)', { linking: 1 }),
+  'src/experience/profile/ProfileScreen.tsx': X(LINK + ' (the Spotify sign-in page); the avatar is an Image source the phone loads from the picture URL the account holds, a GET with no body and nothing typed', { linking: 1, imageUri: 1 }),
   'src/health/healthConnect.ts': X(LINK + ' (the Health Connect store listing)', { linking: 2 }),
   'src/legal/PrivacyPolicyLink.tsx': X(LINK + ' (the privacy policy)', { linking: 1 }),
   'src/native/nativeModule.ts': X('The loader for the app\'s own native modules (BLE strap, Health Connect, notifications, lock, outbox): device APIs on the phone, no network, and none takes a typed prompt', { native: 2 }),
   'modules/spotify-remote/src/index.ts': X('IPC to the Spotify app on the phone (track URIs and playback commands); the app talks to Spotify, not to our server, and carries no typed text', { native: 6 }),
   'modules/spotify-remote/src/NativeSpotifyRemote.ts': X('The same Spotify App Remote module spec: device IPC, no network of ours, no typed text', { native: 2 }),
-  'src/state/v3/appStore.ts': C('C2', { verbCall: 1 }),
+  'src/state/v3/appStore.ts': C('C2', { verbCall: 8 }),
+  // MB-515: files the AST scan found that the text scan could not. Each is read and recorded.
+  'src/auth/authSession.ts': X('listeners.delete(listener) on a Set of in-memory session listeners; no request, no body', { verbCall: 1 }),
+  'src/health/healthLane.ts': X('listeners.delete(l) on a Set of in-memory lane listeners; no request, no body', { verbCall: 1 }),
+  'src/onboarding/accountOnboarding.ts': X('seen.get(uid) and seen.delete(uid) on an in-memory Map of accounts that saw onboarding; no request, no body', { verbCall: 3 }),
+  'src/health/healthSync.ts': X('deps.fetch is the injected reader of the phone\'s own Health Connect history (default fetchSixMonthHistory); it does not touch the network, and the upload it feeds goes through uploadClient (C4)', { fetchMember: 1 }),
+  'src/experience/playback/coverArtResolver.ts': X('this.fetch is the resolver\'s own private method that asks the Spotify app (a native module) for the cover image; it is not the network fetch and sends nothing of ours', { fetchMember: 3 }),
+  'src/design/v2/components/CoverArt/CoverArt.tsx': X('The cover Image source={{ uri: cover.uri }}: the phone loads the album art from the URL Spotify returned, a GET with no body and no typed text', { imageUri: 1 }),
+  'src/experience/playback/NowPlayingScreen.tsx': X('The now-playing cover Image source={{ uri }}: the phone loads the album art from the URL Spotify returned, a GET with no body and no typed text', { imageUri: 1 }),
+  'src/experience/playback/nowPlayingStore.ts': X('coverFailed: { uri: trackUri, reason } is a stored failure record of a track uri and a code, not an image request and not sent anywhere', { imageUri: 1 }),
+  'src/design/lab/f10batch/B2Scenes.tsx': X('A Design Lab scene (the lab is excluded from release builds by assertLabExcluded) that passes placeholder art to CoverArt; it sends nothing', { imageUri: 2 }),
+  'src/testing/mutant.ts': X('A test helper that compiles a mutated source with new Function to run it inside a mutation test; it is never shipped and sends nothing', { globalAlias: 1 }),
+  'src/testing/socket.ts': X('A test helper: the fake socket server\'s in-memory handler and token Maps (get, delete); it makes no request and is not shipped behaviour', { verbCall: 5 }),
   'src/testing/api.ts': X('A test helper: a fetch-shaped fake API that answers scripted routes; it makes no request and is not shipped behaviour', { fetchRef: 2 }),
   'src/testing/motion.ts': X('A test helper that reads RN\'s NativeAnimatedModule to settle animations; it is not shipped behaviour and sends nothing', { native: 1 }),
 };
 
-/** A source's code with its comments removed (the same view the detector and the control cases use). */
-export const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '').replace(/(^|[^:'"`])\/\/.*$/gm, '$1');
+/**
+ * A source's code with its comments blanked, found by the TypeScript parser (MB-515, SA-V2NT-5): a `//` inside a
+ * string, a template or a URL is never taken for a comment, and a comment never hides code after it on its line.
+ * Newlines are kept so a hit's line is still the file's line.
+ */
+export function stripComments(source: string, file = 'x.ts'): string {
+  const sf = parseSource(source, file);
+  const spans: Array<[number, number]> = [];
+  const add = (rs: ts.CommentRange[] | undefined) => { for (const r of rs ?? []) spans.push([r.pos, r.end]); };
+  // getChildren (not forEachChild) so the punctuation tokens are visited too: a comment before a closing brace,
+  // as in a JSX `{/* ... */}`, is the trivia of that token and no node owns it.
+  const visit = (n: ts.Node) => {
+    add(ts.getLeadingCommentRanges(source, n.getFullStart()));
+    add(ts.getTrailingCommentRanges(source, n.getEnd()));
+    for (const c of n.getChildren(sf)) visit(c);
+  };
+  visit(sf);
+  const chars = source.split('');
+  for (const [a, b] of spans) for (let i = a; i < b; i++) if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
+  return chars.join('');
+}
 
-// Each pattern is global: the detector counts hits, not presence.
+// Each pattern is global: the detector counts hits, not presence. These read the comment-stripped text; the kinds
+// the parser finds (a member read of `fetch`, a generic verb, a module import, `Function(...)`, a `uri` object) are
+// added by `astHits` below.
 export const PRIMITIVES: Record<string, RegExp> = {
   fetch: /(?<![\w.$])(?<!private )(?<!public )(?<!async )(?<!static )fetch\(/g,
   // MB-494: globalThis.fetch, window.fetch, global.fetch, self.fetch and the computed form globalThis['fetch'].
@@ -94,29 +138,155 @@ export const PRIMITIVES: Record<string, RegExp> = {
   apiClient: /new ApiClient\b|restHttpPort\(/g,
   rest: /\b(apiGet|apiPost|apiDelete)\b|import\s*\{[^}]*\bapiClient\b[^}]*\}\s*from|\b(?:api|rest)\.(?:get|post|delete|send)\b|\.send</g,
   httpPort: /\bhttp\.request[<(]/g,
-  // MB-494: a generic write verb in a file that imports from net/ or app/ports/ (see detect): any client object, whatever its name.
-  verbCall: /\.(?:post|put|patch)\s*(?:<[^>(]*>)?\(/g,
   socketEmit: /\bsocket\??\.(?:emit|emitWithAck)\(|\bsendAcked\(/g,
   native: /\b(?:NativeModules|TurboModuleRegistry|requireNativeModule|NativeEventEmitter|requireNativeComponent)\b/g,
   linking: /\bLinking\.(?:openURL|openSettings|sendIntent)\b/g,
   other: /\bXMLHttpRequest\b|new WebSocket\b|\baxios\b|sendBeacon|\bEventSource\b/g,
 };
 
-const NET_IMPORT = /from\s+['"](?:\.{1,2}\/)+(?:net|app\/ports)\//;
+const NET_SPECIFIER = /^(?:\.{1,2}\/)+(?:net|app\/ports)(?:\/|$)/;
 const NET_DIRS = /^src\/(?:net|app\/ports)\//;
+const SOCKET_MODULES = new Set(['socket.io-client', 'engine.io-client', 'socket.io', 'ws']);
+// MB-515: a verb on any client object. get and delete are verbs too (a Map.get in a net importer is a ceiling-counted hit).
+const VERBS = new Set(['post', 'put', 'patch', 'get', 'delete', 'send', 'request']);
+const IMAGE_CALLS = new Set(['prefetch', 'getSize', 'getSizeWithHeaders', 'queryCache']);
+const IMAGE_HOLDER = /^(?:source|src|defaultSource)$|(?:source|src)$|^(?:image|cover|art|avatar|photo)/i;
+
+const bump = (h: Hits, k: string) => { h[k] = (h[k] ?? 0) + 1; };
+const isStr = (n: ts.Node | undefined, v: string): boolean => !!n && ts.isStringLiteralLike(n) && n.text === v;
+
+/** The hits only the parser can see (MB-515, SA-V2NT-5). `inNet`: the file is in, or imports from, net/ or app/ports/. */
+function astHits(source: string, file: string, inNet: boolean): Hits {
+  const out: Hits = {};
+  const visit = (n: ts.Node) => {
+    // `(x as any).fetch`, `x?.fetch`, `x['fetch']`, `const { fetch: f } = x`: a read of `fetch` off any object.
+    if (ts.isPropertyAccessExpression(n) && n.name.text === 'fetch') bump(out, 'fetchMember');
+    else if (ts.isElementAccessExpression(n) && isStr(n.argumentExpression, 'fetch')) bump(out, 'fetchMember');
+    else if (ts.isBindingElement(n) && ((n.propertyName && ts.isIdentifier(n.propertyName) && n.propertyName.text === 'fetch') || (!n.propertyName && ts.isIdentifier(n.name) && n.name.text === 'fetch'))) bump(out, 'fetchMember');
+    // Function('return this') and new Function(...): the global object without naming it.
+    if ((ts.isCallExpression(n) || ts.isNewExpression(n)) && ts.isIdentifier(n.expression) && n.expression.text === 'Function') bump(out, 'globalAlias');
+    // `new Manager(...)` from socket.io-client.
+    if (ts.isNewExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Manager') bump(out, 'socketImport');
+    // A generic verb called on any object, in a file that is in or imports from net/ or app/ports/.
+    if (inNet && ts.isCallExpression(n)) {
+      const c = n.expression;
+      if ((ts.isPropertyAccessExpression(c) && VERBS.has(c.name.text)) || (ts.isElementAccessExpression(c) && ts.isStringLiteralLike(c.argumentExpression) && VERBS.has(c.argumentExpression.text))) bump(out, 'verbCall');
+    }
+    // An image the phone fetches from a URL: a `{ uri }` object given to an image prop (source, src, defaultSource) or held in
+    // a name that says it is an image source; and Image.prefetch/getSize below. Spotify track uris are not images and are not counted.
+    if (ts.isObjectLiteralExpression(n) && n.properties.some((p) => (ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p)) && p.name.getText().replace(/['"]/g, '') === 'uri')) {
+      let up: ts.Node | undefined = n.parent;
+      while (up && (ts.isParenthesizedExpression(up) || ts.isAsExpression(up) || ts.isJsxExpression(up) || ts.isConditionalExpression(up))) up = up.parent;
+      const holder = up && (ts.isJsxAttribute(up) ? up.name.getText() : (ts.isPropertyAssignment(up) || ts.isVariableDeclaration(up)) ? up.name.getText() : '');
+      if (holder && IMAGE_HOLDER.test(holder)) bump(out, 'imageUri');
+    }
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && ts.isIdentifier(n.expression.expression) && n.expression.expression.text === 'Image' && IMAGE_CALLS.has(n.expression.name.text)) bump(out, 'imageUri');
+    ts.forEachChild(n, visit);
+  };
+  visit(parseSource(source, file));
+  return out;
+}
 
 /** The hits of every primitive in one file's source. `file` is relative to the app, for the net/ and app/ports/ rule. */
 export function detect(source: string, file = ''): Hits {
-  const code = stripComments(source);
-  const inNet = NET_DIRS.test(file) || NET_IMPORT.test(code);
+  const name = file || 'x.ts';
+  const specifiers = moduleSpecifiers(source, name);
+  const inNet = NET_DIRS.test(file) || specifiers.some((s) => NET_SPECIFIER.test(s));
+  const code = stripComments(source, name);
   const out: Hits = {};
   for (const [kind, re] of Object.entries(PRIMITIVES)) {
-    if (kind === 'verbCall' && !inNet) continue;
     const n = [...code.matchAll(re)].length;
     if (n > 0) out[kind] = n;
   }
+  for (const [kind, n] of Object.entries(astHits(source, name, inNet))) out[kind] = (out[kind] ?? 0) + n;
+  // A socket client module named by any import form, whatever the import is called (`import { io as connect }`).
+  const sockets = specifiers.filter((s) => SOCKET_MODULES.has(s)).length;
+  if (sockets > 0) out.socketImport = (out.socketImport ?? 0) + sockets;
   return out;
 }
+
+// MB-516 (SA-V2NT-6): the files exempted as 'fixed routes' are held to the exact calls they make today. A hit count says how
+// many, not which: a new route, or a body added to an existing call, changes this list and fails until the entry is
+// read again. Each call is written as its callee and its arguments' source, whitespace-collapsed.
+const CALL_NAMES = new Set(['apiGet', 'apiPost', 'apiDelete', 'pub', 'own', 'get', 'post', 'put', 'patch', 'delete', 'send', 'request', 'open']);
+export function callSites(source: string, file = 'x.ts'): string[] {
+  const out: string[] = [];
+  const sf = parseSource(source, file);
+  const visit = (n: ts.Node) => {
+    if (ts.isCallExpression(n)) {
+      const c = n.expression;
+      const name = ts.isIdentifier(c) ? c.text : ts.isPropertyAccessExpression(c) ? c.name.text : ts.isElementAccessExpression(c) && ts.isStringLiteralLike(c.argumentExpression) ? c.argumentExpression.text : '';
+      // Only a call with a route or a method among its arguments, or a body-less call of a client verb, is a call site; a Map.get(key) has neither.
+      const args = n.arguments.map((a) => a.getText(sf).replace(/\s+/g, ' '));
+      if (CALL_NAMES.has(name) && args.some((a) => /^['"`](?:\/api\/|GET|POST|PUT|PATCH|DELETE)/.test(a) || a === 'path' || name === 'open')) out.push(`${name}(${args.join(', ')})`);
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(sf);
+  return out;
+}
+
+/**
+ * MB-516 (SA-V2NT-6): the exact calls of the files exempted as 'fixed routes'. The exemption's reason is only as good as
+ * this list: a route or a body added to one of these files changes its call sites and fails the test below until the
+ * entry is read again. accountApi's bodies are the typed form values (b: SignupBody, LoginBody and the rest, each a
+ * closed interface of credentials and codes); the profile files send no body but the logout refresh token.
+ */
+export const PINNED_CALLS: Record<string, string[]> = {
+  'src/experience/profile/profileController.ts': [
+    'apiGet(\'/api/auth/me\')',
+    'apiGet(\'/api/integrations/status\')',
+    'apiPost(\'/api/integrations/connect-token\')',
+    'apiDelete(\'/api/integrations/youtube/disconnect\')',
+    'apiDelete(\'/api/integrations/spotify/disconnect\')',
+    'apiGet(\'/api/integrations/status\')',
+    'apiDelete(\'/api/auth/account\')',
+  ],
+  'src/experience/profile/profileServices.ts': [
+    'apiDelete(path)',
+    'apiPost(\'/api/auth/logout\', refreshToken ? { refreshToken } : undefined)',
+  ],
+  'src/auth/accountApi.ts': [
+    'send(method, path, { body, auth: \'none\' })',
+    'send(method, path, { body, headers: { ...more, ...(stepUpToken ? { \'X-Step-Up-Token\': stepUpToken } : {}) } })',
+    'pub(\'POST\', \'/api/auth/signup\', b)',
+    'pub(\'POST\', \'/api/auth/verify\', b)',
+    'pub(\'POST\', \'/api/auth/code/resend\', b)',
+    'pub(\'POST\', \'/api/auth/login\', b)',
+    'pub(\'POST\', \'/api/auth/nonce\')',
+    'pub(\'POST\', \'/api/auth/password/reset/request\', b)',
+    'pub(\'POST\', \'/api/auth/password/reset/verify\', b)',
+    'send(\'POST\', \'/api/auth/password/reset/confirm\', { body: b, auth: { bearer: resetToken } })',
+    'own(\'POST\', \'/api/auth/password/change\', b, stepUpToken)',
+    'own(\'POST\', \'/api/auth/email/change/request\', b, stepUpToken)',
+    'own(\'POST\', \'/api/auth/email/change/confirm\', b)',
+    'pub(\'POST\', \'/api/auth/email/change/undo\', b)',
+    'own(\'POST\', \'/api/auth/sessions/revoke-others\', b, stepUpToken)',
+    'own(\'POST\', \'/api/auth/step-up/code\', b)',
+    'own(\'POST\', \'/api/auth/step-up/verify\', b)',
+    'own(\'POST\', \'/api/auth/erase-token\')',
+    'own(\'DELETE\', \'/api/auth/account\', b, opts.stepUpToken, { \'Idempotency-Key\': opts.idempotencyKey })',
+    'send(\'GET\', \'/api/auth/account/deletion-status\', { auth: { bearer: receipt } })',
+  ],
+  'src/experience/connect/ConnectServicesScreen.tsx': [
+    'apiGet(\'/api/integrations/status\')',
+  ],
+  'src/prodBootstrap.ts': [
+    'apiGet(\'/api/auth/me\')',
+    'apiGet(\'/api/integrations/status\')',
+    'apiGet(\'/api/auth/me\')',
+    'apiGet(\'/api/integrations/status\')',
+  ],
+  'src/app/deviceServices.ts': [
+    'get(\'/api/integrations/status\')',
+    'post(\'/api/integrations/connect-token\')',
+    'open(`${deps.backendUrl}/api/integrations/spotify/connect?ct=${encodeURIComponent(token)}&returnTo=app`)',
+    'delete(\'/api/integrations/spotify/disconnect\')',
+    'open(STORE_PAGE)',
+    'open(m[0])',
+    'open(`https://open.spotify.com/${m[1]}/${m[2]}`)',
+  ],
+};
 
 const SKIP_DIRS = new Set(['__tests__', 'node_modules', '__fixtures__']);
 const SOURCE = /\.(?:tsx?|jsx?|mjs)$/;
@@ -175,6 +345,21 @@ describe('outbound inventory (MB-492, MB-494): every outbound call site is drive
     expect(grew).toEqual([]);
   });
 
+it('the files exempted as fixed routes make exactly the calls pinned for them: a new route or a body changes the list (MB-516)', () => {
+    const drift: Record<string, { missing: string[]; extra: string[] }> = {};
+    for (const [file, pinned] of Object.entries(PINNED_CALLS)) {
+      const now = callSites(fs.readFileSync(path.join(APP, file), 'utf8'), file);
+      const missing = pinned.filter((c) => !now.includes(c));
+      const extra = now.filter((c) => !pinned.includes(c));
+      if (missing.length || extra.length || now.length !== pinned.length) drift[file] = { missing, extra };
+    }
+    expect(drift).toEqual({});
+  });
+
+  it('every pinned file is an exempt entry or a canary case, so the list cannot outlive its file', () => {
+    for (const f of Object.keys(PINNED_CALLS)) expect(f in OUTBOUND).toBe(true);
+  });
+
   it('every case entry names a canary case that exists, and every exemption gives a reason', () => {
     const canary = fs.readFileSync(path.join(APP, 'src/__tests__/noTypedTextRuntimeCanary.test.ts'), 'utf8');
     const bad: string[] = [];
@@ -215,6 +400,51 @@ describe('outbound inventory controls (MB-494): every bypass shape is detected',
     expect(kinds(code)).toContain(kind);
   });
 
+  // MB-515 (SA-V2NT-5): the shapes a regex over text could not see. Each is planted and the detector must hit it.
+  it.each([
+    ['a fetch read through a cast global', "await (globalThis as any).fetch('https://x.test');", 'fetchMember'],
+    ['a fetch read through a cast object', 'const f = (x as any).fetch;', 'fetchMember'],
+    ['an optional-chain fetch', "await g?.fetch?.('https://x.test');", 'fetchMember'],
+    ['a fetch destructured from any object', 'const { fetch: f } = deps;', 'fetchMember'],
+    ['a string-keyed fetch on any object', "await deps['fetch']('https://x.test');", 'fetchMember'],
+    ['Function(return this) for the global', "const g = Function('return this')();\nawait g.fetch(url);", 'globalAlias'],
+    ['new Function for the global', "const g = new Function('return this')();", 'globalAlias'],
+    ['a renamed socket.io-client import', "import { io as connect } from 'socket.io-client';", 'socketImport'],
+    ['a default socket.io-client import', "import sio from 'socket.io-client';", 'socketImport'],
+    ['a required socket.io-client', "const { io: c } = require('socket.io-client');", 'socketImport'],
+    ['a dynamic import of socket.io-client', "const m = await import('socket.io-client');", 'socketImport'],
+    ['a socket.io Manager', "const m = new Manager('https://x.test');", 'socketImport'],
+    ['an Image source uri', 'const el = <Image source={{ uri: url }} />;', 'imageUri'],
+    ['an Image source uri with a string', "const el = <Image source={{ uri: 'https://x.test/a.png' }} />;", 'imageUri'],
+    ['Image.prefetch', 'await Image.prefetch(url);', 'imageUri'],
+  ])('%s', (_label, code, kind) => {
+    expect(kinds(code, 'src/x/client.tsx')).toContain(kind);
+  });
+
+  it('a require() or import() of net/ or app/ports/ makes the file a net importer, so a generic verb in it is a hit', () => {
+    for (const imp of ["const { apiClient } = require('../net/apiClient');", "const m = await import('../../app/ports/http');", "import type { HttpPort } from '../app/ports/http';"]) {
+      expect(kinds(imp + '\nclient.post(path, body);')).toContain('verbCall');
+    }
+    expect(kinds("const x = require('./other');\nclient.post(path, body);", 'src/experience/other.ts')).not.toContain('verbCall');
+  });
+
+  it('get, delete, send and request are verbs too in a net importer, and a Map.get with no net import is not', () => {
+    const imports = "import { HttpPort } from '../app/ports/http';\n";
+    for (const call of ['client.get(path);', 'client.delete(path);', 'client.send(path, body);', 'client.request(path, body);', 'client?.get?.(path);']) {
+      expect(kinds(imports + call)).toContain('verbCall');
+      expect(kinds(call, 'src/experience/other.ts')).not.toContain('verbCall');
+    }
+  });
+
+  it('a comment or a string that only mentions a primitive is not a hit, and code after a comment on the same line is', () => {
+    expect(kinds("// fetch('x') and globalThis.fetch and io( here")).toEqual([]);
+    expect(kinds("/* await fetch('x') */ const a = 1;")).toEqual([]);
+    expect(kinds("const url = 'http://x.test/a'; /* c */ await fetch(url);")).toEqual(['fetch']);
+    expect(kinds("const u = 'a // b'; await fetch(u);")).toEqual(['fetch']);
+    expect(kinds("const el = <View>{/* a failed fetch( or globalThis.fetch */}</View>;", 'src/x/c.tsx')).toEqual([]);
+    expect(kinds('// a fetch.\nconst a = 1;')).toEqual([]);
+  });
+
   it('a generic .post/.put/.patch call is a hit in a file that imports from net/ or app/ports/, and only there', () => {
     const imports = "import { HttpPort } from '../app/ports/http';\n";
     for (const call of ['client.post(path, body);', 'this.api.put<T>(path, body);', 'thing.patch(path, body);']) {
@@ -236,6 +466,16 @@ describe('outbound inventory controls (MB-494): every bypass shape is detected',
       fs.writeFileSync(path.join(dir, 'src', 'net', 'ignored.d.ts'), call);
       expect([...scan(dir).keys()].sort()).toEqual(['App.tsx', 'index.js', 'index.lab.js', 'modules/m/src/d.mjs', 'src/net/a.js', 'src/net/b.jsx', 'src/net/c.mjs']);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  });
+
+it('callSites lists a route, a method and a body, so a planted route or body shows up as a change (MB-516)', () => {
+    const base = "apiGet('/api/auth/me'); apiPost('/api/auth/logout');";
+    const now = (code: string) => callSites(code, 'src/x/y.ts');
+    expect(now(base)).toEqual(["apiGet('/api/auth/me')", "apiPost('/api/auth/logout')"]);
+    expect(now(base + " apiPost('/api/moments', { note });")).toContain("apiPost('/api/moments', { note })");
+    expect(now("apiPost('/api/auth/logout', { text });")).toEqual(["apiPost('/api/auth/logout', { text })"]);
+    expect(now("deps.rest.post<T>('/api/x', body); rest['delete']('/api/y'); links.open(url);")).toEqual(["post('/api/x', body)", "delete('/api/y')", 'open(url)']);
+    expect(now("map.get(key); set.delete(k);")).toEqual([]);
   });
 
   it('a hit count that grows on a listed file is caught, and a count that shrinks is not', () => {

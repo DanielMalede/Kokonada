@@ -228,7 +228,8 @@ async function _callLlm(prompt) {
  * @param {{ musicProfile, taps?, emotionTaps?, contextKey?, activity?, styles?, excludeStyles?, fetchTracks }} opts
  *   `emotionTaps` and `activity` are the legacy names (request_playlist); `activity` counts only when it is a
  *   closed context key.
- * @returns {Promise<{ params, tracks }>}
+ * @returns {Promise<{ params, query, tracks }>}  `query` is the very DiscoveryQuery the port was called with, so a
+ *   caller that must ask the same source again (BE-661's one refresh) sends the same health-free lists, never a rebuilt one.
  */
 async function buildEmotionPlaylist({ musicProfile, taps, emotionTaps, contextKey = null, activity = null, styles = [], excludeStyles = [], fetchTracks }) {
   const points = Array.isArray(taps) ? taps : (Array.isArray(emotionTaps) ? emotionTaps : []);
@@ -238,7 +239,7 @@ async function buildEmotionPlaylist({ musicProfile, taps, emotionTaps, contextKe
   // A chosen context counts as custom intent so the strict mood MERGES rather than overrides, as the chip did.
   const params = applyMoodFallback(rawParams, points, ctx || '', musicProfile);
   const query = toDiscoveryQuery(params);
-  return { params, tracks: await fetchTracks(params, query) };
+  return { params, query, tracks: await fetchTracks(params, query) };
 }
 
 // ── LLM genre backfill ─────────────────────────────────────────────────────────

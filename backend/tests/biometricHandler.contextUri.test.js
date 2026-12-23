@@ -51,7 +51,7 @@ jest.mock('../app/services/geminiEngine', () => ({
 }));
 jest.mock('../app/services/playlistMixer', () => ({
   personalizeWhitelist:     jest.fn(),
-  generateFallbackPlaylist: jest.fn().mockReturnValue([{ id: 'lib-1' }, { id: 'lib-2' }]),
+  generateFallbackPlaylist: jest.fn().mockReturnValue([{ id: 'lib1ZZZZZZZZZZZZZZZZZZ' }, { id: 'lib2ZZZZZZZZZZZZZZZZZZ' }]),
 }));
 jest.mock('../app/services/features/featureService', () => ({
   hydrate:          jest.fn(),
@@ -59,9 +59,9 @@ jest.mock('../app/services/features/featureService', () => ({
 }));
 jest.mock('../app/services/generation/orchestrator', () => ({
   generateV2: jest.fn(async () => ({
-    familiar:  [{ id: 'lib-1', name: 'Familiar 1' }],
-    discovery: [{ id: 'd1', name: 'Discovery 1' }, { id: 'd2', name: 'Discovery 2' }],
-    merged:    [{ id: 'lib-1', name: 'Familiar 1' }, { id: 'd1', name: 'Discovery 1' }, { id: 'd2', name: 'Discovery 2' }],
+    familiar:  [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }],
+    discovery: [{ id: 'd1ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 1' }, { id: 'd2ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 2' }],
+    merged:    [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }, { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 1' }, { id: 'd2ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 2' }],
     telemetry: { poolSize: 3, afterFilters: 3, relaxLevel: 0, stageMs: { total: 5 } },
     targets:   { bpmCenter: 120 },
   })),
@@ -138,8 +138,8 @@ function makeMusicProfile(overrides = {}) {
     topGenres: ['pop', 'electronic'], topArtists: ['Artist A'],
     genreSet: ['pop', 'electronic'], knownArtistIds: ['artist-a'],
     library: [
-      { id: 'lib-1', provider: 'spotify', tempo: 120, energy: 0.6, valence: 0.5, acousticness: 0.2, genres: ['pop'], artist: 'Artist A' },
-      { id: 'lib-2', provider: 'spotify', tempo: 125, energy: 0.65, valence: 0.55, acousticness: 0.15, genres: ['electronic'], artist: 'Artist B' },
+      { id: 'lib1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', tempo: 120, energy: 0.6, valence: 0.5, acousticness: 0.2, genres: ['pop'], artist: 'Artist A' },
+      { id: 'lib2ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', tempo: 125, energy: 0.65, valence: 0.55, acousticness: 0.15, genres: ['electronic'], artist: 'Artist B' },
     ],
     ...overrides,
   };
@@ -168,7 +168,7 @@ const AI_PARAMS = {
   target_bpm: 128, target_energy: 0.8, target_valence: 0.7,
   target_acousticness: 0.1, seed_genres: ['electronic'], seed_artists: [],
 };
-const DISCOVERY_TRACKS = [{ id: 'd1', name: 'Discovery 1' }, { id: 'd2', name: 'Discovery 2' }];
+const DISCOVERY_TRACKS = [{ id: 'd1ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 1' }, { id: 'd2ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 2' }];
 
 function makeSocket(userId = 'user-123') {
   return {
@@ -235,7 +235,7 @@ describe('D-1 contextUri attach', () => {
   it('attaches the contextUri at the EXACTLY-2-URI boundary (>=2 gate, not >2)', async () => {
     // A playlist that yields EXACTLY two spotify:track: URIs — the boundary where a `< 2` gate
     // proceeds but a mutated `< 3` gate would wrongly skip. Pins the write IS driven at 2 URIs.
-    const two = [{ id: 'lib-1', name: 'Familiar 1' }, { id: 'd1', name: 'Discovery 1' }];
+    const two = [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }, { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 1' }];
     orchestrator.generateV2.mockResolvedValueOnce({
       familiar: [two[0]], discovery: [two[1]], merged: two,
       telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
@@ -271,9 +271,36 @@ describe('D-1 contextUri attach', () => {
     expect(ready[1].tracks.length).toBeGreaterThanOrEqual(2);
   });
 
+  // L-3: the attach logs name the call (op) and the status, never a playlist id or Spotify's own text.
+  it('logs a failed attach with its op and status only: no playlist id, no Spotify error body, no message', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const err = Object.assign(new Error('playlist PLAYLISTID-abc123 refused: SPOTIFY-BODY-TEXT'), {
+      statusCode: 403, op: 'PUT /playlists/{id}/items',
+      spotifyError: { error: { status: 403, message: 'SPOTIFY-BODY-TEXT' } },
+    });
+    sessionPlaylist.writeSessionPlaylist.mockRejectedValue(err);
+    await generateAndEmitPlaylist(makeSocket(), 'biometric', makeState());
+    const lines = warn.mock.calls.map((c) => c.join(' ')).filter((l) => l.includes('[sessionPlaylist]'));
+    warn.mockRestore();
+    expect(lines.length).toBeGreaterThan(0);
+    const all = lines.join('\n');
+    expect(all).toMatch(/attach failed op=PUT \/playlists\/\{id\}\/items status=403/);
+    expect(all).not.toMatch(/PLAYLISTID|abc123|SPOTIFY-BODY-TEXT|refused/);
+  });
+
+  it('logs a successful attach without the playlist id or the context URI', async () => {
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    sessionPlaylist.writeSessionPlaylist.mockResolvedValue({ playlistId: 'SECRETPLAYLISTID', contextUri: 'spotify:playlist:SECRETPLAYLISTID' });
+    await generateAndEmitPlaylist(makeSocket(), 'biometric', makeState());
+    const lines = warn.mock.calls.map((c) => c.join(' ')).filter((l) => l.includes('[sessionPlaylist]'));
+    warn.mockRestore();
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join('\n')).not.toMatch(/SECRETPLAYLISTID|spotify:playlist:/);
+  });
+
   it('does NOT call writeSessionPlaylist and attaches no contextUri when fewer than 2 track URIs exist', async () => {
     // A single-track playlist: a context buys nothing for 0-1 tracks, so the write is skipped.
-    const solo = { id: 'solo', name: 'Solo' };
+    const solo = { id: 'soloZZZZZZZZZZZZZZZZZZ', name: 'Solo' };
     orchestrator.generateV2.mockResolvedValueOnce({
       familiar: [solo], discovery: [], merged: [solo],
       telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },

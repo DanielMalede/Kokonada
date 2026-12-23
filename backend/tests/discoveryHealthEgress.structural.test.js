@@ -121,6 +121,10 @@ function handlerSpotifyClosure(src) {
   if (at < 0) return null;
   return code.slice(at, code.indexOf('} else {', at));
 }
+// BE-661: the ONE call text the handler's send is pinned to. The real-file check and every mutation check
+// below read this constant, so a mutation can only count when it really moves the call off it.
+const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip })';
+const sendCalls = (handlerSrc) => calls(handlerFn(handlerSrc, 'send'), 'spotify.fetchVibeDiscovery');
 // BE-231 RA-1: the handler's discovery ports and the one function that sends, by declaration.
 const HANDLER_FN = {
   send:    'async function fetchSpotifyDiscovery(',
@@ -192,18 +196,44 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(closure).not.toMatch(/fetchVibeDiscovery|fetchSpotifyDiscovery/);
   });
 
+  // SEC-DR-3 (BE-661): the local `skip` is never a request field: no axios `params` block of the discovery
+  // functions in spotify.js carries it, or any exclusion.
+  const REQUEST_FIELD = /params:\s*\{[^}]*\b(?:skip|exclude\w*)\b/;
+  const VIBE_FNS = ['async function searchVibePlaylists(', 'async function getVibePlaylistTracks(', 'async function getRecommendations(', 'async function searchTracksByGenres('];
+  it('the local skip and the serve window are in no request params of the discovery functions in spotify.js', () => {
+    const src = read('services/spotify.js');
+    for (const decl of VIBE_FNS) {
+      const fn = body(src, decl);
+      expect(fn).not.toBeNull();
+      expect(fn).not.toMatch(REQUEST_FIELD);
+    }
+    expect(body(src, 'async function fetchVibeDiscovery(')).not.toMatch(REQUEST_FIELD);
+  });
+
+  it('not vacuous: a request that carries the skip or an exclusion is caught', () => {
+    const src = read('services/spotify.js');
+    const leaks = replaceOnce(src, "params:  { limit: per },", "params:  { limit: per, skip },");
+    expect(body(leaks, 'async function getVibePlaylistTracks(')).toMatch(REQUEST_FIELD);
+    const leaks2 = replaceOnce(src, "params:  { q, type: 'playlist',", "params:  { exclude: 1, q, type: 'playlist',");
+    expect(body(leaks2, 'async function searchVibePlaylists(')).toMatch(REQUEST_FIELD);
+  });
+
   it('the one send is fetchSpotifyDiscovery, and it sends only the query', () => {
     const send = handlerFn(read('sockets/biometricHandler.js'), 'send');
     expect(send).not.toBeNull();
-    expect(calls(send, 'spotify.fetchVibeDiscovery')).toEqual(['spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT })']);
+    // BE-661: the second option is a LOCAL predicate built from the serve window; it is never a request field.
+    expect(sendCalls(read('sockets/biometricHandler.js'))).toEqual([SEND_CALL]);
+    expect(send).toMatch(/const skip = exclude && exclude\.size\s*\?\s*\(t\) => exclude\.has\(canonicalKey\(\{ \.\.\.t, provider: t\.provider \?\? 'spotify' \}\)\)\s*:\s*undefined;/);
+    // the serve window reaches Spotify's adapter only as that predicate: its name is not inside the call (SEC-DR-2)
+    expect(calls(send, 'spotify.fetchVibeDiscovery')[0]).not.toMatch(/\bexclude/);
   });
 
   it('the emotion port takes (params, query), fails closed without a query, then sends it and refreshes the cache', () => {
     const port = handlerFn(read('sockets/biometricHandler.js'), 'emotion');
     expect(port).not.toBeNull();
-    expect(port).toMatch(/return async \(params, query\) =>/);
+    expect(port).toMatch(/return async \(params, query, refresh\) =>/);
     expect(port).toMatch(/if \(!query\) return \[\];/);
-    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, query)']);
+    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, query, refresh?.excludeCanonicalKeys)']);
     expect(port.indexOf('if (!query) return [];')).toBeLessThan(port.indexOf('fetchSpotifyDiscovery('));
     expect(calls(port, 'writeDiscoveryCandidates')).toEqual(['writeDiscoveryCandidates(userId, onTaste)']);
   });
@@ -254,9 +284,18 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(totalCalls(revived, '_refreshDiscoveryCache')).toBe(2);
 
     const handler = read('sockets/biometricHandler.js');
+    // SEC-DR-1: control first (the real file IS the constant), then each mutation must move the call off it.
+    expect(sendCalls(handler)).toEqual([SEND_CALL]);
     const sendsParams = replaceOnce(handler, 'spotify.fetchVibeDiscovery(accessToken, query,', 'spotify.fetchVibeDiscovery(accessToken, params,');
-    expect(calls(handlerFn(sendsParams, 'send'), 'spotify.fetchVibeDiscovery'))
-      .not.toEqual(['spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT })']);
+    expect(sendCalls(sendsParams)).not.toEqual([SEND_CALL]);
+    // BE-661: a send that put the serve window into the request itself is caught
+    const leaksExclude = replaceOnce(handler, SEND_CALL, 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, exclude })');
+    expect(sendCalls(leaksExclude)).not.toEqual([SEND_CALL]);
+    // ... and one that loses the local guard (the call without its skip) is caught too
+    const losesSkip = replaceOnce(handler, SEND_CALL, 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT })');
+    expect(sendCalls(losesSkip)).not.toEqual([SEND_CALL]);
+    // a mutation that changes nothing must NOT count as one: the check is only as good as this difference
+    expect(sendCalls(replaceOnce(handler, SEND_CALL, SEND_CALL))).toEqual([SEND_CALL]);
     const noGuard = replaceOnce(handler, 'if (!query) return [];', '');
     expect(handlerFn(noGuard, 'emotion')).not.toMatch(/if \(!query\) return \[\];/);
 

@@ -117,6 +117,11 @@ function texts(node: any, acc: string[] = []): string[] {
 // ConnectServices suite so a headless render never needs the app shell's real provider.
 const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top: 0, left: 0, right: 0, bottom: 0 } };
 
+// RA-14: every tree is tracked and unmounted after its case, and one warm-up render runs before the first case, so a slow
+// first render cannot leave a mounted tree behind to fail the rest. No assertion is touched.
+const live: ReactTestRenderer.ReactTestRenderer[] = [];
+let warmed = false;
+
 async function render(metrics: typeof METRICS = METRICS) {
   let tree!: ReactTestRenderer.ReactTestRenderer;
   await ReactTestRenderer.act(async () => {
@@ -131,13 +136,14 @@ async function render(metrics: typeof METRICS = METRICS) {
   // microtask queue first (the resolved promise, its .then, and React's scheduled update),
   // and the surrounding act() commits the result — deterministic across Node/scheduler timing.
   await ReactTestRenderer.act(async () => { await new Promise((resolve) => setImmediate(resolve)); });
+  live.push(tree);
   return tree;
 }
 
 const flush = async () => { await ReactTestRenderer.act(async () => { await new Promise((r) => setImmediate(r)); }); };
 const status = (over: Record<string, unknown> = {}) => ({ ok: true, data: { granted: false, currentVersion: 1, staleVersion: false, ...over } });
 
-beforeEach(() => {
+beforeEach(async () => {
   jest.clearAllMocks();
   mockSpotifyBetaConnect = false; // committed public default: Spotify first-connect is hidden
   loadProfile.mockResolvedValue({
@@ -153,6 +159,16 @@ beforeEach(() => {
   (fetchWatchStatus as jest.Mock).mockResolvedValue({ ok: true, data: { connected: false, lastSeenAt: null } });
   (revokeWatchPairing as jest.Mock).mockResolvedValue({ ok: true, data: { message: 'ok' } });
   (onConsentWithdrawn as jest.Mock).mockImplementation(async () => {});
+  if (!warmed) {
+    warmed = true;
+    const t = await render();
+    await ReactTestRenderer.act(async () => { t.unmount(); });
+    live.length = 0;
+    jest.clearAllMocks();
+  }
+}, 60000);
+afterEach(async () => {
+  for (const t of live.splice(0)) await ReactTestRenderer.act(async () => { try { t.unmount(); } catch { /* already unmounted by its case */ } });
 });
 
 describe('ProfileScreen', () => {

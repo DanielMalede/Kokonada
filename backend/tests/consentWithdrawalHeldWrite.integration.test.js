@@ -72,7 +72,7 @@ jest.mock('../app/models/MusicProfile', () => ({
   findOne: jest.fn(() => {
     const profile = {
       topGenres: ['pop'], genreSet: ['pop'], knownArtistIds: ['artist-a'],
-      library: [{ id: 'lib-1', provider: 'spotify', genres: ['pop'], artist: 'Artist A' }],
+      library: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', genres: ['pop'], artist: 'Artist A' }],
     };
     const q = Promise.resolve(profile);
     q.lean = () => Promise.resolve(profile);
@@ -95,9 +95,9 @@ jest.mock('../app/services/playlistMixer', () => ({ personalizeWhitelist: jest.f
 jest.mock('../app/services/features/featureService', () => ({ enqueueHydration: jest.fn(async () => ({})) }));
 jest.mock('../app/services/generation/orchestrator', () => ({
   generateV2: jest.fn(async () => ({
-    familiar: [{ id: 'lib-1', name: 'Familiar 1' }],
+    familiar: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }],
     discovery: [],
-    merged: [{ id: 'lib-1', name: 'Familiar 1' }],
+    merged: [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }],
     targets: { bpmCenter: 100 },
   })),
   buildTargets: jest.fn(async () => ({ bpmCenter: 100 })),

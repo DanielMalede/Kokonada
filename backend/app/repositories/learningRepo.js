@@ -95,10 +95,44 @@ async function deleteAnswers(userId, momentId) {
   return { deleted: r.deletedCount };
 }
 
-/** The rows a set's end wrote (its plan and its steer presses), replaced when the set's end is written again (RA-8). */
+/** The rows a set's end wrote (its plan, its steer presses and its hr rows), replaced when the set's end is written again (RA-8). */
 async function deleteSetEnd(userId, momentId) {
   if (!isId(userId) || !isId(momentId)) return { ...NONE };
-  const r = await LearningRow.deleteMany({ userId, momentId, kind: { $in: ['plan', 'steer'] } });
+  const r = await LearningRow.deleteMany({ userId, momentId, kind: { $in: ['plan', 'steer', 'hr'] } });
+  return { deleted: r.deletedCount };
+}
+
+/**
+ * BE-583: a health-consent withdrawal erases every heart-rate trace (owner 2026-12-22): the user's `hr` rows go; what
+ * the user's own taps, presses and answers taught stays. Called by the withdrawal's `hr-learning` step (track 4).
+ * `options.before` (a valid Date): only the `hr` rows created before it go, for a withdrawal of a grant a newer one
+ * already replaced (track 4's eraseBefore). Anything else given as `before` deletes nothing and throws a coded error
+ * (DELETE_HR_BAD_BEFORE, RA-22), so an erasure step handed a bad date fails loudly instead of passing as done.
+ * Declared with two parameters so a caller can tell the form is supported (`deleteHr.length >= 2`).
+ */
+async function deleteHr(userId, options) {
+  if (!isId(userId)) return { ...NONE };
+  const filter = { userId, kind: 'hr' };
+  if (options != null && Object.prototype.hasOwnProperty.call(options, 'before')) {
+    const { before } = options;
+    if (!(before instanceof Date) || !Number.isFinite(before.getTime())) {
+      const err = new TypeError('learningRepo.deleteHr: `before` must be a valid Date');
+      err.code = 'DELETE_HR_BAD_BEFORE';
+      throw err;
+    }
+    filter.createdAt = { $lt: before };
+  }
+  const r = await LearningRow.deleteMany(filter);
+  return { deleted: r.deletedCount };
+}
+
+/**
+ * RA-19 (SEC-379-T3-5): one moment's `hr` rows, for a set end whose health grant moved while its rows were written.
+ * Ids only; anything else deletes nothing.
+ */
+async function deleteHrOfMoment(userId, momentId) {
+  if (!isId(userId) || !isId(momentId)) return { ...NONE };
+  const r = await LearningRow.deleteMany({ userId, momentId, kind: 'hr' });
   return { deleted: r.deletedCount };
 }
 
@@ -108,4 +142,4 @@ async function deleteAll(userId) {
   return { deleted: r.deletedCount };
 }
 
-module.exports = { insertRows, liveRows, rowsOf, facetKeyOf, deleteByMoment, deleteByFacet, deleteAnswers, deleteSetEnd, deleteAll };
+module.exports = { insertRows, liveRows, rowsOf, facetKeyOf, deleteByMoment, deleteByFacet, deleteAnswers, deleteSetEnd, deleteHr, deleteHrOfMoment, deleteAll };

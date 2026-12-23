@@ -195,8 +195,23 @@ describe('momentRepo for track 4', () => {
     expect(await MomentTracks.countDocuments({ momentId: m._id })).toBe(0);
     const mine = await momentRepo.saveTracks({ userId: a.userId, momentId: m._id, provider: 'spotify', tracks });
     expect(String(mine.userId)).toBe(a.userId);
+    // IDs only (owner ruling 2026-12-22, round 2): the title, artist and length the set engine holds are not stored.
+    expect((await MomentTracks.collection.findOne({ momentId: m._id })).tracks).toEqual([{ id: 'spotify:track:1' }]);
     // A repeat by the other user never hands back the owner's tracks.
     expect(await momentRepo.saveTracks({ userId: b.userId, momentId: m._id, provider: 'spotify', tracks })).toBeNull();
+  });
+
+  // RA-8 (resilience-auditor on #379 at 69b5039): an id that is not a string was stored as "[object Object]". Only
+  // non-empty string ids are kept; a list left with none stores nothing.
+  test('saveTracks keeps only string ids', async () => {
+    const { userId } = await makeUser();
+    const m = await setMoment(userId);
+    const kept = await momentRepo.saveTracks({ userId, momentId: m._id, provider: 'spotify', tracks: [{ id: {} }, { id: 7 }, { id: 'spotify:track:2' }, { id: '' }, null] });
+    expect(kept).not.toBeNull();
+    expect((await MomentTracks.collection.findOne({ momentId: m._id })).tracks).toEqual([{ id: 'spotify:track:2' }]);
+    const n = await setMoment(userId);
+    expect(await momentRepo.saveTracks({ userId, momentId: n._id, provider: 'spotify', tracks: [{ id: {} }] })).toBeNull();
+    expect(await MomentTracks.countDocuments({ momentId: n._id })).toBe(0);
   });
 
   // SEC-379-3: the filter carries the owner, so a momentId alone never reaches another user's moment.

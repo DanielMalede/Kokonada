@@ -5,14 +5,16 @@
 // "מה Kokonada למדה" and for the next set's start.
 //
 // What this reads is closed: a moment's taps, context, styles, time, direction, its `steer` rows (src:'user'),
-// and its answer's `fit` and `too_soft`/`too_lively`. Anything else handed in — an HR row, an offer answer, a
-// skip, "לא הסגנון", "ואיך עכשיו?" — is ignored here, and the schema has no slot for it anyway.
+// and its answer's `fit` and `too_soft`/`too_lively`. Anything else handed in — an HR change row, an offer answer,
+// a skip, "לא הסגנון", "ואיך עכשיו?" — is ignored here, and the schema has no slot for it anyway.
+// BE-583 (owner 2026-12-22): the one heart-rate input is the set's follow value at its end (`hr`, from
+// hrResponse.setValue), written as `hr` rows (30 days) and folded apart from the rest into `hrBias`.
 
 const P = require('../set/params');
 const facets = require('./facets');
+const hrResponse = require('./hrResponse');
 const { fold } = require('./fold');
 const repo = require('../../repositories/learningRepo');
-const ageBand = require('../account/ageBand');
 
 const DAY_MS = 86400000;
 const DIR_VALUE = Object.freeze({ down: -1, up: 1, stay: 0 });
@@ -33,10 +35,14 @@ function momentFacts(moment) {
   };
 }
 
-async function expiryFor(facts, isMinorAt) {
-  const minor = await (isMinorAt || ageBand.isMinorAt)(facts.userId, facts.createdAt);
-  const days = minor ? P.LEARN_RETENTION_DAYS_MINOR : P.LEARN_RETENTION_DAYS_ADULT;
-  return new Date(facts.createdAt.getTime() + days * DAY_MS);
+// One window for everyone (owner ruling 2026-12-22): the server holds no age, so no 16–17 special case.
+function expiryFor(facts) {
+  return new Date(facts.createdAt.getTime() + P.LEARN_RETENTION_DAYS * DAY_MS);
+}
+
+// BE-583: an `hr` row keeps HR_ROW_RETENTION_DAYS (30) from the moment.
+function hrExpiryFor(facts) {
+  return new Date(facts.createdAt.getTime() + P.HR_ROW_RETENTION_DAYS * DAY_MS);
 }
 
 function rowsFor(facts, expiresAt, kind, target, value, weight, asked = null) {
@@ -56,11 +62,15 @@ function rowsFor(facts, expiresAt, kind, target, value, weight, asked = null) {
 /**
  * At set_end (S-07): the plan's direction and the user's steer presses, one row per condition. `rows` are the
  * moment's change rows; only `src:'user'` steer rows are read. Nothing is written for a noLearn set.
+ * BE-583: `hr` is the set's heart-rate follow in [-1, 1] (null when it has none, or when the caller may not use it:
+ * the switch is off or the set's grant is no longer current). For a down/up set with no context or `resting` it
+ * writes one `hr` row per condition, valued the direction's sign × hr (the body went the chosen way: the plan
+ * row's sign; it resisted: the other), weight LEARN_WEIGHTS.hr.
  */
-async function writeSetEnd({ moment, rows = [], isMinorAt = null }) {
+async function writeSetEnd({ moment, rows = [], hr = null }) {
   const facts = momentFacts(moment);
   if (facts.plan.noLearn) return { written: 0 };
-  const expiresAt = await expiryFor(facts, isMinorAt);
+  const expiresAt = expiryFor(facts);
   const out = [];
   if (Object.prototype.hasOwnProperty.call(DIR_VALUE, facts.plan.dir)) {
     out.push(...rowsFor(facts, expiresAt, 'plan', 'energy', DIR_VALUE[facts.plan.dir], P.LEARN_WEIGHTS.plan));
@@ -70,6 +80,10 @@ async function writeSetEnd({ moment, rows = [], isMinorAt = null }) {
     const net = steers.reduce((s, r) => s + r.d, 0);
     if (net !== 0) out.push(...rowsFor(facts, expiresAt, 'steer', 'energy', net / STEER_FULL, P.LEARN_WEIGHTS.steer));
   }
+  if (typeof hr === 'number' && Number.isFinite(hr) && hr >= -1 && hr <= 1
+    && hrResponse.admits({ dir: facts.plan.dir, contextKey: moment.contextKey ?? null })) {
+    out.push(...rowsFor(facts, hrExpiryFor(facts), 'hr', 'energy', DIR_VALUE[facts.plan.dir] * hr + 0, P.LEARN_WEIGHTS.hr));
+  }
   // RA-8: idempotent. A retried set_end replaces this moment's set-end rows instead of adding a second copy.
   await repo.deleteSetEnd(facts.userId, facts.momentId);
   return { written: await repo.insertRows(out) };
@@ -77,12 +91,14 @@ async function writeSetEnd({ moment, rows = [], isMinorAt = null }) {
 
 /**
  * At an end-of-set answer (H-07): `fit` and `too_soft`/`too_lively` only. Never `not_style` (Spotify III.13),
- * never `howNow`. `asked` per the answer's mode. Nothing for a noLearn set.
+ * never `howNow`. `asked` per the answer's mode. Nothing for a noLearn set, and nothing once the moment's window
+ * has passed (owner ruling 2026-12-22, round 2): the answer stays on the moment for display and teaches nothing.
  */
-async function writeAnswer({ moment, answers, isMinorAt = null }) {
+async function writeAnswer({ moment, answers, now = new Date() }) {
   const facts = momentFacts(moment);
   if (facts.plan.noLearn || !answers) return { written: 0 };
-  const expiresAt = await expiryFor(facts, isMinorAt);
+  const expiresAt = expiryFor(facts);
+  if (expiresAt.getTime() <= new Date(now).getTime()) return { written: 0 };
   const asked = answers.mode === 'asked';
   const weight = asked ? P.LEARN_WEIGHTS.answerAsked : P.LEARN_WEIGHTS.answerVolunteered;
   const out = [];
@@ -96,23 +112,30 @@ async function writeAnswer({ moment, answers, isMinorAt = null }) {
 }
 
 const forgetMoment = ({ userId, momentId }) => repo.deleteByMoment(userId, momentId);
+/** RA-19: a set end whose grant moved during its write takes its own `hr` rows back. */
+const forgetHrOfMoment = ({ userId, momentId }) => repo.deleteHrOfMoment(userId, momentId);
 const forgetFacet = ({ userId, facetKey }) => repo.deleteByFacet(userId, facetKey);
 const reset = ({ userId }) => repo.deleteAll(userId);
 
-/** H-09: the folded facets with at least LEARN_MIN_N contributing moments, as copy keys. */
+/**
+ * H-09: the folded facets with at least LEARN_MIN_N contributing moments, as copy keys. BE-583 (owner D): `fromHeart`
+ * says a live `hr` row informs the facet, so the app can say part of it came from the heart rate.
+ */
 async function learned({ userId, now = new Date() }) {
-  const folded = fold(await repo.liveRows(userId, now), now);
+  const rows = await repo.liveRows(userId, now);
+  const folded = fold(rows, now);
+  const nowMs = new Date(now).getTime();
+  const heart = new Set(rows.filter((r) => r.kind === 'hr' && new Date(r.expiresAt).getTime() > nowMs).map((r) => r.facetKey));
   const out = [];
   for (const [facetKey, f] of Object.entries(folded)) {
     if (f.fromMoments < P.LEARN_MIN_N) continue;
-    out.push({ facetKey, copyKey: facets.copyKeyOf(facetKey, f.value), fromMoments: f.fromMoments, fromAnswers: f.fromAnswers });
+    out.push({ facetKey, copyKey: facets.copyKeyOf(facetKey, f.value), fromMoments: f.fromMoments, fromAnswers: f.fromAnswers, fromHeart: heart.has(facetKey) });
   }
   return { facets: out, resetAt: null };
 }
 
-/** The song-energy bias for a new set's start, from the `.energy` facets of its conditions; capped. */
-async function energyBias({ userId, conds, now = new Date() }) {
-  const folded = fold(await repo.liveRows(userId, now), now);
+// The weighted mean of the `.energy` facets of `conds` in a fold, in [-1, 1]; 0 when none.
+function energyMean(folded, conds) {
   let sum = 0;
   let weight = 0;
   for (const c of conds || []) {
@@ -121,8 +144,24 @@ async function energyBias({ userId, conds, now = new Date() }) {
     sum += f.value * f.weight;
     weight += f.weight;
   }
-  if (weight === 0) return 0;
-  return Math.round(clamp1(sum / weight) * P.LEARN_BIAS_MAX * 1000) / 1000;
+  return weight === 0 ? 0 : clamp1(sum / weight);
+}
+
+const r3 = (n) => Math.round(n * 1000) / 1000 + 0;
+
+/**
+ * The song-energy offsets for a new set's start, from the `.energy` facets of its conditions: `bias` from the
+ * plan, steer and answer rows, capped at LEARN_BIAS_MAX (as before BE-583); `hrBias` from the `hr` rows alone, and
+ * only when `hr` is true (the switch is on and the set is built under a current grant), capped at
+ * LEARN_HR_BIAS_MAX and never taking |bias + hrBias| past LEARN_BIAS_MAX (owner C2).
+ */
+async function energyBias({ userId, conds, now = new Date(), hr = false }) {
+  const rows = await repo.liveRows(userId, now);
+  const bias = r3(energyMean(fold(rows.filter((r) => r.kind !== 'hr'), now), conds) * P.LEARN_BIAS_MAX);
+  if (hr !== true) return { bias, hrBias: 0 };
+  const raw = r3(energyMean(fold(rows.filter((r) => r.kind === 'hr'), now), conds) * P.LEARN_HR_BIAS_MAX);
+  const hrBias = r3(Math.max(-P.LEARN_BIAS_MAX - bias, Math.min(P.LEARN_BIAS_MAX - bias, raw)));
+  return { bias, hrBias };
 }
 
 /** P-12/P-13: is the fit question asked of this set? Stable answers → one set in three; before → always. */
@@ -141,4 +180,4 @@ async function drawFitAsk({ userId, noLearn, rng = Math.random, now = new Date()
   return rng() < P.FIT_ASK_RATE_STABLE;
 }
 
-module.exports = { writeSetEnd, writeAnswer, forgetMoment, forgetFacet, reset, learned, energyBias, drawFitAsk };
+module.exports = { writeSetEnd, writeAnswer, forgetMoment, forgetHrOfMoment, forgetFacet, reset, learned, energyBias, drawFitAsk };

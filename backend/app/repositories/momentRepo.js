@@ -117,14 +117,15 @@ async function mirrorOffers(owner, { shownCount, declinedDirs, lastShownAtTrack 
   return { matched: r.matchedCount };
 }
 
-/** D-04: the tracks that played (at most 50), written once per moment, and only for the owner's own moment. */
+/** D-04: the tracks that played (at most 50), as IDs only, written once per moment, and only for the owner's own moment. */
 async function saveTracks({ userId, momentId, provider, tracks }) {
   if (provider !== 'spotify' || !Array.isArray(tracks) || tracks.length === 0) return null;
   await assertNotErasing(userId);
   if (!isId(momentId) || !(await Moment.exists({ _id: momentId, userId }))) return null;
-  const clean = tracks.slice(0, 50).map((t) => ({
-    id: String(t.id ?? ''), title: String(t.title ?? ''), artist: String(t.artist ?? ''), durMs: Number.isFinite(t.durMs) ? t.durMs : null,
-  })).filter((t) => t.id);
+  // IDs only (owner ruling 2026-12-22, round 2): the title, artist and length the set engine holds are dropped here.
+  // RA-8: only a non-empty string is an id; anything else (an object would read "[object Object]") is left out.
+  const clean = tracks.slice(0, 50).filter((t) => t && typeof t.id === 'string' && t.id).map((t) => ({ id: t.id }));
+  if (clean.length === 0) return null;
   try {
     const doc = await MomentTracks.create({ userId, momentId, provider, tracks: clean });
     await recheckAfterWrite(userId, () => MomentTracks.deleteOne({ _id: doc._id, userId }));

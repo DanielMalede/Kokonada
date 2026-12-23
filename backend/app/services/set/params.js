@@ -25,13 +25,37 @@ const P = Object.freeze({
   FIT_STABLE_WINDOW: 10,
   // P-18 · contributing moments before a facet shows, and the row weights (placeholder)
   LEARN_MIN_N: 3,
-  LEARN_WEIGHTS: Object.freeze({ plan: 0.5, steer: 1, answerAsked: 1, answerVolunteered: 0.5 }),
+  LEARN_WEIGHTS: Object.freeze({ plan: 0.5, steer: 1, answerAsked: 1, answerVolunteered: 0.5, hr: 0.5 }),
   // P-29 · s between set_start and set_playing (placeholder)
   PENDING_SET_TTL_S: 900,
   // How far the end of a `down` / `up` line moves from its start (placeholder, not in parameters.md yet)
   DIR_DELTA: 0.3,
   // How far the learned energy bias may move a set's start, either way (placeholder, not in parameters.md yet)
   LEARN_BIAS_MAX: 0.12,
+  // BE-584 · half the width of the energy window a set's track choice reads around its line (placeholder, OPEN;
+  // the discovery measurement's band uses the same 0.15)
+  LINE_TARGET_HALF_WIDTH: 0.15,
+  // BE-583 · heart-rate learning (owner 2026-12-22, B1/A2/C2; all placeholders, OPEN). A track's window counts
+  // from HR_LEARN_MIN_SAMPLES samples over HR_LEARN_MIN_SPAN_S s; a set's value from HR_LEARN_MIN_TRACKS such
+  // tracks. A heart rate moving HR_SLOPE_REF bpm/min the chosen way is a full follow. Only `down` / `up` sets,
+  // only with no context or `resting`. The learned hrBias moves a later set's start by LEARN_HR_BIAS_MAX at most
+  // and never takes |bias + hrBias| past LEARN_BIAS_MAX. Its rows keep HR_ROW_RETENTION_DAYS (30).
+  HR_LEARN_MIN_SAMPLES: 6,
+  HR_LEARN_MIN_SPAN_S: 60,
+  HR_LEARN_MIN_TRACKS: 3,
+  // RA-11 · how far before set_playing a first track's sample may be dated and still count (Health Connect batches
+  // arrive late with their device time; placeholder, OPEN)
+  HR_LEARN_OPEN_LAG_S: 30,
+  // RA-23 · a sample dated more than this many seconds ahead of the server's clock is refused: the device's clock
+  // offset is estimated from the freshest samples, and none that far ahead is trusted (placeholder, OPEN)
+  HR_LEARN_MAX_SKEW_S: 300,
+  // RA-28 (architect ruling 2) · a sample whose time on the server's clock is more than this many seconds after it
+  // arrived is an outlier and never counts (placeholder, OPEN)
+  HR_LEARN_LEAD_S: 5,
+  HR_SLOPE_REF: 2,
+  HR_LEARN_DIRS: Object.freeze(['down', 'up']),
+  HR_LEARN_CONTEXTS: Object.freeze([null, 'resting']),
+  LEARN_HR_BIAS_MAX: 0.06,
   // Live set state lives this long past the set's own length (D-07: setLenMin + 2 h)
   LIVE_SET_GRACE_S: 2 * 3600,
   // Idempotency replay window (D-07 idem:*)
@@ -45,9 +69,9 @@ const P = Object.freeze({
   // (socket.md: RATE_LIMITED; placeholder, not in parameters.md yet)
   SOCKET_RATE: Object.freeze({ burst: 20, perSec: 5 }),
   USER_RATE: Object.freeze({ burst: 40, perSec: 10 }),
-  // P-14, P-15, P-16 · T5, owner (b) at deploy
-  LEARN_RETENTION_DAYS_ADULT: 365,
-  LEARN_RETENTION_DAYS_MINOR: 90,
+  // P-14, P-16 · T5, owner (b) at deploy. P-15 (the 16–17 window) is dropped: one 90-day window for everyone
+  // (owner ruling 2026-12-22, BE-568).
+  LEARN_RETENTION_DAYS: 90,
   HR_ROW_RETENTION_DAYS: 30,
 });
 

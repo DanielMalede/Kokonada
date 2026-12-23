@@ -69,7 +69,9 @@ const DISCOVERY_PATH = /^\/(recommendations|search|artists|playlists\/[^/]+\/tra
 // ── The fake Spotify: records every request; /recommendations can be held open ────────────────────
 
 const fake = { empty: false, hold: null };
-const track = (id) => ({ id, uri: `spotify:track:${id}`, name: `Track ${id}`, artists: [{ id: `art-${id}`, name: `Artist ${id}` }] });
+// A Spotify track id is 22 base-62 characters (BE-627 F-1, RA-15): the label is hashed to one.
+const spotifyId = (label) => require('crypto').createHash('md5').update(String(label)).digest('hex').slice(0, 22);
+const track = (label) => ({ id: spotifyId(label), uri: `spotify:track:${spotifyId(label)}`, name: `Track ${label}`, artists: [{ id: `art-${label}`, name: `Artist ${label}` }] });
 
 function installFakeSpotify() {
   axios.get.mockImplementation(async (url, config = {}) => {
@@ -133,7 +135,7 @@ async function seedUser({ spotifyLinked = true, youtubeLinked = false, profile =
   if (profile !== null) {
     await MusicProfile.create({
       userId: user._id, topGenres: ['pop', 'indie', 'ambient'], genreSet: ['pop'], knownArtistIds: [],
-      library: [{ id: 'fam1', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], uri: 'spotify:track:fam1' }],
+      library: [{ id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' }],
       ...profile,
     });
   }

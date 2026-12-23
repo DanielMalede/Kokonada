@@ -209,6 +209,10 @@ describe('steer and boundaries (S-05, S-06)', () => {
 
   test('an accepted HR offer (line_shift src:hr) moves the line like one press; track 3 writes no row for it', async () => {
     const { userId } = await makeUser();
+    // A heart-rate shift needs the grant the set was built under (shadow.setHrShiftConsent.test.js).
+    const ConsentRecord = require('../app/models/ConsentRecord');
+    const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consent');
+    await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date(), dataCategories: ['heart_rate'] });
     const setId = await playingSet(userId);
     setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId, setId, d: -1, src: 'hr', kind: 'offer_accepted', offerId: 'o1' });
     await engine._drain();

@@ -1,8 +1,9 @@
 'use strict';
 
 // BE-560 — Spotify Developer Terms V.8 / Appendix A §5: what we hold from a user's Spotify account is deleted within
-// five days of a disconnection or a revocation. MomentTracks (up to 50 Spotify tracks per moment: id, title, artist,
-// length; History serves them) were never part of the purge, so they survived up to 29 days. Real MongoDB, the real
+// five days of a disconnection or a revocation. MomentTracks (up to 50 Spotify track IDs per moment since BE-571; a row
+// written before it also holds title, artist and length; History serves them) were never part of the purge, so they
+// survived up to 29 days. Real MongoDB, the real
 // controller, the real purge and the real revocation service. Only Spotify's token endpoint (axios) and Redis (a
 // key set) are faked. The Moment itself and its rows are Kokonada's own record and stay.
 
@@ -79,11 +80,22 @@ async function seedUser({ linked = true, markedDaysAgo = null } = {}) {
   return user._id;
 }
 
-// A set moment with one user row and a Spotify track list, as History serves them.
+// A set moment with one user row and a Spotify track list, as History serves them. The first moment of each user has a
+// track list of today's shape (IDs only, owner ruling 2026-12-22, round 2); the others hold a row written before it,
+// with a title, an artist and a length, which the schema now refuses and which may still sit in a database: the purge
+// must erase both, and its line must carry none of them.
 async function momentWithTracks(userId) {
   const moment = await Moment.create({ userId, kind: 'note', clientId: `c-${++seq}`, status: 'ended', taps: [{ x: 0.3, y: 0.3 }] });
   await MomentRow.create({ userId, momentId: moment._id, src: 'user', kind: 'steer', d: 1, atTrack: 1, at: new Date() });
-  await MomentTracks.create({ userId, momentId: moment._id, provider: 'spotify', tracks: [{ id: 'trk1', title: TITLE, artist: ARTIST, durMs: 1000 }] });
+  if (!(await MomentTracks.exists({ userId }))) {
+    await MomentTracks.create({ userId, momentId: moment._id, provider: 'spotify', tracks: [{ id: 'trk1' }] });
+  } else {
+    const createdAt = new Date();
+    await MomentTracks.collection.insertOne({
+      userId, momentId: moment._id, provider: 'spotify', tracks: [{ id: 'trk1', title: TITLE, artist: ARTIST, durMs: 1000 }],
+      createdAt, expiresAt: new Date(createdAt.getTime() + 29 * DAY),
+    });
+  }
   return moment._id;
 }
 
@@ -212,5 +224,64 @@ describe('BE-560 — the daily sweep finds a user who owes only MomentTracks', (
 
     expect(res).toEqual({ count: 0, failed: 0 });
     expect(await MomentTracks.countDocuments({ userId })).toBe(1);
+  });
+});
+
+// BE-570 (security-auditor on #379 at 69b5039): purgeSpotifyData took its userId unchecked into seven writes, so an
+// id shaped like a query (`{ $ne: null }`) reached every user's rows. It now refuses anything that is not one
+// account's id, before any step runs, and writes nothing.
+describe('BE-570 — purgeSpotifyData refuses an id that is not one account\'s', () => {
+  const PlaylistSession = require('../app/models/PlaylistSession');
+  const ServeEvent = require('../app/models/ServeEvent');
+  const MusicProfile = require('../app/models/MusicProfile');
+  const UnclassifiedTrack = require('../app/models/UnclassifiedTrack');
+
+  async function seedOther() {
+    const other = await seedUser({ linked: false });
+    await User.updateOne({ _id: other }, { $set: { spotifyErasurePendingAt: new Date() } });
+    await momentWithTracks(other);
+    const now = new Date();
+    await PlaylistSession.collection.insertOne({ userId: other, musicProvider: 'spotify', trackIds: ['spotify:track:x'], createdAt: now });
+    await ServeEvent.collection.insertOne({ userId: other, trackKey: 'spotify:track:x', servedAt: now });
+    await MusicProfile.collection.insertOne({ userId: other, library: [{ provider: 'spotify', id: 'x' }], createdAt: now });
+    await UnclassifiedTrack.collection.insertOne({ userId: other, track: { provider: 'spotify', id: 'x' }, createdAt: now });
+    return other;
+  }
+  async function snapshot(other) {
+    return {
+      sessions: await PlaylistSession.countDocuments({ userId: other, 'trackIds.0': { $exists: true } }),
+      serves: await ServeEvent.countDocuments({ userId: other }),
+      profiles: await MusicProfile.countDocuments({ userId: other }),
+      unclassified: await UnclassifiedTrack.countDocuments({ userId: other }),
+      tracks: await MomentTracks.countDocuments({ userId: other }),
+      owed: !!(await User.findById(other).lean()).spotifyErasurePendingAt,
+    };
+  }
+
+  it.each([
+    ['an operator object', { $ne: null }],
+    ['undefined', undefined],
+    ['null', null],
+    ['an empty string', ''],
+    ['a string that is not an id', 'user-123'],
+  ])('%s throws and writes nothing; another user\'s rows in all five collections and his owed erasure survive', async (_name, bad) => {
+    const other = await seedOther();
+    const before = await snapshot(other);
+    expect(before).toEqual({ sessions: 1, serves: 1, profiles: 1, unclassified: 1, tracks: 1, owed: true });
+    quiet();
+    const err = await purgeSpotifyData(bad).then(() => null, (e) => e);
+    expect(await snapshot(other)).toEqual(before);
+    expect(err && err.message).toMatch(/not a user id/);
+  });
+
+  it('a 24-hex string and an ObjectId both erase that user\'s own rows', async () => {
+    const a = await seedUser({ linked: false });
+    const b = await seedUser({ linked: false });
+    await momentWithTracks(a);
+    await momentWithTracks(b);
+    quiet();
+    await purgeSpotifyData(String(a));
+    await purgeSpotifyData(new mongoose.Types.ObjectId(String(b)));
+    expect(await MomentTracks.countDocuments({ userId: { $in: [a, b] } })).toBe(0);
   });
 });

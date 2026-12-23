@@ -50,9 +50,12 @@ test('H-09 lists only facets with LEARN_MIN_N moments, as copy keys', async () =
   const r = await request(app).get('/api/learned').set('Authorization', auth);
   expect(r.status).toBe(200);
   expect(r.body.facets).toEqual(expect.arrayContaining([
-    { facetKey: 'ctx.walking.energy', copyKey: 'learned.ctx.walking.energy.softer', fromMoments: P.LEARN_MIN_N, fromAnswers: 0 },
+    { facetKey: 'ctx.walking.energy', copyKey: 'learned.ctx.walking.energy.softer', fromMoments: P.LEARN_MIN_N, fromAnswers: 0, fromHeart: false },
   ]));
-  expect(JSON.stringify(r.body)).not.toMatch(/heart|bpm|offer|skip/i);
+  // BE-583 (owner D): the one heart word H-09 carries is the boolean `fromHeart` on each facet; nothing else names a
+  // heart rate, a bpm, an offer or a skip.
+  expect(r.body.facets.every((f) => typeof f.fromHeart === 'boolean')).toBe(true);
+  expect(JSON.stringify(r.body).replace(/"fromHeart":(true|false)/g, '')).not.toMatch(/heart|bpm|offer|skip/i);
 });
 
 test('H-10 forgets one facet in every moment; H-11 resets all and keeps the moments', async () => {

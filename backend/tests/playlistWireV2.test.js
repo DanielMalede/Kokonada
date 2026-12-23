@@ -175,8 +175,8 @@ const NO_PROVIDER = { ...SPOTIFY_USER, spotifyToken: null, youtubeMusicToken: nu
 
 const AI_PARAMS = { target_bpm: 118, target_energy: 0.6, target_valence: 0.5, target_acousticness: 0.2, seed_genres: [], seed_artists: [] };
 const DISCOVERY = [
-  { id: 'disc1', name: 'Discovery One', artist: 'New Artist 1', uri: 'spotify:track:disc1', isDiscovery: true },
-  { id: 'disc2', name: 'Discovery Two', artist: 'New Artist 2', uri: 'spotify:track:disc2', isDiscovery: true },
+  { id: 'disc1ZZZZZZZZZZZZZZZZZ', name: 'Discovery One', artist: 'New Artist 1', uri: 'spotify:track:disc1ZZZZZZZZZZZZZZZZZ', isDiscovery: true },
+  { id: 'disc2ZZZZZZZZZZZZZZZZZ', name: 'Discovery Two', artist: 'New Artist 2', uri: 'spotify:track:disc2ZZZZZZZZZZZZZZZZZ', isDiscovery: true },
 ];
 const TAP_A = { x: 0.5, y: 0.4 };
 const TAP_B = { x: -0.6, y: -0.3 };
@@ -709,6 +709,11 @@ describe('C-P4-1: the estimate (confidenceWord and whyKey) never rides a set (DE
 describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sends coarse aims', () => {
   it('the deterministic fallback', async () => {
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM timeout'));
+    // The Spotify sink delivers only spotify:track: URIs (RA-11), so the stored library must be Spotify rows.
+    MusicProfile.findOne.mockReturnValue(profileQuery({
+      ...profile(),
+      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}ZZZZZZZZZZZZZZZZZZZ`, uri: `spotify:track:sp${i}ZZZZZZZZZZZZZZZZZZZ` })),
+    }));
     const p = await moodRun();
     expect(p.fallback).toBe(true);
     expect(p.aims).toBeNull();
@@ -729,7 +734,7 @@ describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sen
     // Tier 2 is the top-affinity builder, which keeps only rows of the Spotify sink's own provider.
     MusicProfile.findOne.mockReturnValue(profileQuery({
       ...profile(),
-      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}`, uri: `spotify:track:sp${i}` })),
+      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}ZZZZZZZZZZZZZZZZZZZ`, uri: `spotify:track:sp${i}ZZZZZZZZZZZZZZZZZZZ` })),
     }));
     const p = await moodRun({ lastActivity: 'focus' });
     expect(p.fallbackTier).toBe(2);
@@ -750,7 +755,7 @@ describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sen
   // never read, so it can never answer a run in place of a build.
   it('a warm Live buffer is never served: the run builds, reads no buffer, and answers unbuffered', async () => {
     shadowBufferRepo.getBuffer.mockResolvedValue({
-      tracks: [{ id: 'b1', uri: 'spotify:track:b1', title: 'B', artist: 'A', recordingKey: null, receipt: { detail: 'Tuned to your heart rate' } }],
+      tracks: [{ id: 'b1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:b1ZZZZZZZZZZZZZZZZZZZZ', title: 'B', artist: 'A', recordingKey: null, receipt: { detail: 'Tuned to your heart rate' } }],
       familiar: 1, discovery: 0,
       targets: { tempoBand: 'active', cadenceLocked: false, activityDriven: true, energyCeiling: 0.7, confidenceWord: 'high', bpmCenter: 118 },
       builtAt: Date.now(),
@@ -758,7 +763,7 @@ describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sen
     const p = await moodRun({ liveMode: true, stableHR: 120, latestActivity: 'walking' });
     expect(shadowBufferRepo.getBuffer).not.toHaveBeenCalled();
     expect(p.buffered).toBeUndefined();
-    expect(p.tracks.map((t) => t.id)).not.toContain('b1');
+    expect(p.tracks.map((t) => t.id)).not.toContain('b1ZZZZZZZZZZZZZZZZZZZZ');
     expect(p.aims.shapedByReadings).toBe(false);
   });
 });
@@ -832,7 +837,7 @@ describe('C-P4-1: the committed v2 fixture is a real payload of this wire (RA-75
     affectService.resolveAffect.mockResolvedValue(null);
     MusicProfile.findOne.mockReturnValue(profileQuery({
       ...profile(),
-      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}`, uri: `spotify:track:sp${i}` })),
+      library: profile().library.map((r, i) => ({ ...r, provider: 'spotify', id: `sp${i}ZZZZZZZZZZZZZZZZZZZ`, uri: `spotify:track:sp${i}ZZZZZZZZZZZZZZZZZZZ` })),
     }));
     const p = await moodRun({ lastActivity: 'focus' });
     // Regenerating the fixture is deliberate: WRITE_PLAYLIST_READY_V2_FIXTURE=1 writes this very payload.

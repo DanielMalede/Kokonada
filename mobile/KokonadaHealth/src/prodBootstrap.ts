@@ -13,6 +13,7 @@ import { configureHealthReadGate } from './health/healthReadGate';
 import { bindLiveHrSwitchKV } from './health/liveHrSwitch';
 import { syncMedicalProfile } from './health/healthSync';
 import { store } from './state/store';
+import { resetEmotion } from './state/cold/emotionSlice';
 import { ColdPersistence } from './state/cold/coldPersistence';
 import { setColdPersistence } from './state/cold/coldPersistenceHolder';
 import { createSecureStore } from './storage/secureStoreFactory';
@@ -39,7 +40,10 @@ export function bootSecureStore(): SecureStore | null {
 let coldPersistence: ColdPersistence | null = null;
 
 function makeColdPersistence(): ColdPersistenceLike {
-  if (!secureStore) return { rehydrate() {}, attach() {} };
+  // SA-V2NT-7 (b), RA-16: with no store there is nothing to load, but the previous account's taps and activity may still sit in
+  // memory (a session that died without a logout), and the socket would send them under the next account. So a load with
+  // no store is a reset.
+  if (!secureStore) return { rehydrate() { store.dispatch(resetEmotion()); }, attach() {} };
   // RA-3: one writer at a time. A session that ended without a logout (a dead refresh) never had its
   // writer wiped, and a write it still had pending would land under the next account's key.
   coldPersistence?.detach();
@@ -228,6 +232,18 @@ export async function startApp(): Promise<void> {
 // After a fresh login: wire the authenticated session (socket + biometrics + cold
 // persistence for the now-known user). Mirrors bootstrapApp's post-auth steps.
 export async function onSignedIn(): Promise<void> {
+  // SA-V2NT-7: the account swap of the emotional state comes FIRST and in its own try. It used to follow resume() and
+  // ensureConnected() in one try, so a throw in either left the previous account's writer attached under the new
+  // account's id. Whatever else fails, the swap has happened, or the state has been reset.
+  try {
+    if (getCurrentUserId()) {
+      const cp = makeColdPersistence();
+      cp.rehydrate();
+      cp.attach();
+    }
+  } catch {
+    try { coldPersistence?.detach(); store.dispatch(resetEmotion()); } catch { /* best-effort */ }
+  }
   try {
     // HX-2 B1: a Spotify disconnect suspends the playback conductor (a late playlist must not
     // reconnect Spotify). A fresh sign-in starts clean; the player still connects only on the
@@ -243,9 +259,6 @@ export async function onSignedIn(): Promise<void> {
     // consented.
     void healthLane.stop({ forgetToken: true }).then(() => healthLane.evaluate({ allowStart: true }));
     if (getCurrentUserId()) {
-      const cp = makeColdPersistence();
-      cp.rehydrate();
-      cp.attach();
       // §4: hydrate the Connect gate for the freshly-signed-in account — a returning account that
       // already resolved on this device skips Connect Services; a new one sees it.
       if (secureStore) {

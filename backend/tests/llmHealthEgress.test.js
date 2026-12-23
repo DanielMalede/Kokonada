@@ -422,10 +422,10 @@ describe('generateAndEmitPlaylist — the requests the real generate path sends'
     getToken: jest.fn(), save: jest.fn().mockResolvedValue(true),
   };
   const DISCO = {
-    id: 'disco1', provider: 'spotify', recordingKey: 'youtube:disco1',
-    title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1',
+    id: 'disco1ZZZZZZZZZZZZZZZZ', provider: 'spotify', recordingKey: 'youtube:disco1',
+    title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1ZZZZZZZZZZZZZZZZ',
   };
-  const LIBRARY = [{ id: 'fam1', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1' }];
+  const LIBRARY = [{ id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'Familiar 1', artist: 'Fam Artist', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' }];
   const HEALTH_PROFILE = { restingHeartRate: 70, hrv: 40, bodyBattery: 30, dailyReadiness: 45, sleepStages: { deep: 50, light: 200, rem: 60 } };
 
   function musicProfileQuery(value) {

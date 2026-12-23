@@ -200,8 +200,37 @@ describe('W4-013 · the stored shape is CLOSED and self-expiring', () => {
     const ttl = idx.find((i) => i.expireAfterSeconds != null);
     expect(ttl).toBeTruthy();
     expect(ttl.key).toEqual({ updatedAt: 1 });
-    expect(ttl.expireAfterSeconds).toBe(RETENTION_DAYS * 24 * 3600);
+    // Owner ruling 2026-12-22 (round 2): 90 days of inactivity, the learning window (was 365).
+    expect(RETENTION_DAYS).toBe(90);
+    expect(ttl.expireAfterSeconds).toBe(90 * 24 * 3600);
     const unique = idx.find((i) => i.unique);
     expect(unique.key).toEqual({ userId: 1 });
+  });
+});
+
+// security-auditor on #379 at 69b5039 (S3): the env value may shorten the window, never lengthen it past the 90 days
+// the declarations state (the providerContentRetentionDays rule).
+describe('PERSONAL_WEIGHTS_RETENTION_DAYS is capped at 90 days', () => {
+  const ttlWith = (value) => {
+    const saved = process.env.PERSONAL_WEIGHTS_RETENTION_DAYS;
+    let seconds;
+    try {
+      if (value === undefined) delete process.env.PERSONAL_WEIGHTS_RETENTION_DAYS; else process.env.PERSONAL_WEIGHTS_RETENTION_DAYS = value;
+      jest.isolateModules(() => {
+        const mod = require('../app/models/PersonalWeights');
+        const M = ((m) => m.PersonalWeights)(mod);
+        seconds = M.schema.indexes().find(([k, o]) => k.updatedAt === 1 && o && o.expireAfterSeconds != null)[1].expireAfterSeconds;
+      });
+    } finally {
+      if (saved === undefined) delete process.env.PERSONAL_WEIGHTS_RETENTION_DAYS; else process.env.PERSONAL_WEIGHTS_RETENTION_DAYS = saved;
+    }
+    return seconds;
+  };
+  it('365 in env still gives 90 days; 30 shortens it; nonsense falls back to 90', () => {
+    expect(ttlWith('365')).toBe(7776000);
+    expect(ttlWith('30')).toBe(30 * 86400);
+    expect(ttlWith('abc')).toBe(7776000);
+    expect(ttlWith('-5')).toBe(7776000);
+    expect(ttlWith(undefined)).toBe(7776000);
   });
 });

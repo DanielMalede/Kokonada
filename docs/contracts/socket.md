@@ -236,7 +236,7 @@ sweep (P-28) is the fallback. Replaces nothing: `auth_expired` (`sockets/index.j
 | `mix_offer` | not on `main` (#373 only) | never shipped; `offer_candidate` replaces it (OPEN-14) | track 4 |
 | `track_skipped` | feeds learning and a `skip_loop` regeneration (`:2543-2566`) | accepted and ignored; nothing learned, nothing regenerated | track 3 |
 | `playback_event` | feeds `feedbackLoop` learning (`:2533`) | accepted and ignored (ADR-0019) | track 3 |
-| `emotion_update` | carries `textPrompt` (`socketClient.ts:558-563`) | legacy only; the server drops `textPrompt` unread (DEC-215) | track 3 (server) · track 2 (client stops sending) |
+| `emotion_update` | carried `textPrompt` (the v2 client's `socketClient.ts` before MB-489) | the v2 client sends `taps` and `activity` only (MB-489, pinned by `socketClient.noText.test.ts`, `noTypedTextOnTheWire.test.ts` and the runtime canary `noTypedTextRuntimeCanary.test.ts`); the server never reads `textPrompt` from an older build (BE-602: dropped at admission, not held, not logged); the phone no longer persists it (MB-493) | done: track 2 (client), track 3 (server) |
 | `request_playlist` | legacy generation | kept for the legacy client until track 2 ships; HR no longer shapes it (R-01) | track 3 |
 
 ## setBus (in-process seam, not on the wire) — track 3 owns, track 4 subscribes

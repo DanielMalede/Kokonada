@@ -39,6 +39,8 @@ jest.mock('../app/services/spotify', () => ({
   getArtistsGenres:     jest.fn(),
   artistGenresAvailable: jest.fn(() => true),
   markDiscoveryUnavailable: jest.fn(),
+  searchPaused: jest.fn(() => false),
+  searchTrackUri: jest.fn(),
 }));
 
 jest.mock('../app/services/youtube', () => ({
@@ -54,7 +56,7 @@ jest.mock('../app/services/geminiEngine', () => ({
 
 jest.mock('../app/services/playlistMixer', () => ({
   personalizeWhitelist: jest.fn(),
-  generateFallbackPlaylist: jest.fn().mockReturnValue([{ id: 'lib-1' }, { id: 'lib-2' }]),
+  generateFallbackPlaylist: jest.fn().mockReturnValue([{ id: 'lib1ZZZZZZZZZZZZZZZZZZ' }, { id: 'lib2ZZZZZZZZZZZZZZZZZZ' }]),
 }));
 
 jest.mock('../app/services/features/featureService', () => ({
@@ -64,9 +66,9 @@ jest.mock('../app/services/features/featureService', () => ({
 
 jest.mock('../app/services/generation/orchestrator', () => ({
   generateV2: jest.fn(async () => ({
-    familiar:  [{ id: 'lib-1', name: 'Familiar 1' }],
-    discovery: [{ id: 'd1', name: 'Discovery 1' }, { id: 'd2', name: 'Discovery 2' }],
-    merged:    [{ id: 'lib-1', name: 'Familiar 1' }, { id: 'd1', name: 'Discovery 1' }, { id: 'd2', name: 'Discovery 2' }],
+    familiar:  [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }],
+    discovery: [{ id: 'd1ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 1' }, { id: 'd2ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 2' }],
+    merged:    [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }, { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 1' }, { id: 'd2ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 2' }],
     telemetry: { poolSize: 3, afterFilters: 3, relaxLevel: 0, stageMs: { total: 5 } },
     targets:   { bpmCenter: 120 },
   })),
@@ -251,8 +253,8 @@ function makeMusicProfile(overrides = {}) {
     genreSet: ['pop', 'electronic'],
     knownArtistIds: ['artist-a'],
     library: [
-      { id: 'lib-1', provider: 'spotify', tempo: 120, energy: 0.6, valence: 0.5, acousticness: 0.2, genres: ['pop'], artist: 'Artist A' },
-      { id: 'lib-2', provider: 'spotify', tempo: 125, energy: 0.65, valence: 0.55, acousticness: 0.15, genres: ['electronic'], artist: 'Artist B' },
+      { id: 'lib1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', tempo: 120, energy: 0.6, valence: 0.5, acousticness: 0.2, genres: ['pop'], artist: 'Artist A' },
+      { id: 'lib2ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', tempo: 125, energy: 0.65, valence: 0.55, acousticness: 0.15, genres: ['electronic'], artist: 'Artist B' },
     ],
     ...overrides,
   };
@@ -298,11 +300,11 @@ const AI_PARAMS = {
 };
 
 const DISCOVERY_TRACKS = [
-  { id: 'd1', name: 'Discovery 1' },
-  { id: 'd2', name: 'Discovery 2' },
+  { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 1' },
+  { id: 'd2ZZZZZZZZZZZZZZZZZZZZ', name: 'Discovery 2' },
 ];
 
-const FAMILIAR_TRACKS  = [{ id: 'lib-1', name: 'Familiar 1' }];
+const FAMILIAR_TRACKS  = [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', name: 'Familiar 1' }];
 const MERGED_TRACKS    = [...FAMILIAR_TRACKS, ...DISCOVERY_TRACKS];
 
 function makeMixedPlaylist() {
@@ -392,7 +394,7 @@ describe('toClientTrack — receipt (no imageUrl)', () => {
 
   it('does NOT attach an imageUrl field — the Now Playing cover is resolved client-side from the App Remote SDK', () => {
     const t = {
-      id: 's1', uri: 'spotify:track:s1', name: 'Song', artists: [{ name: 'A' }],
+      id: 's1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:s1ZZZZZZZZZZZZZZZZZZZZ', name: 'Song', artists: [{ name: 'A' }],
       album: { images: [{ url: 'https://img/cover', width: 640 }, { url: 'https://img/small', width: 64 }] },
     };
     const c = toClientTrack(t, 'spotify', { trigger: 'emotion', params: { target_bpm: 128 } });
@@ -402,21 +404,21 @@ describe('toClientTrack — receipt (no imageUrl)', () => {
   // OPS-587 (DEC-202 FK-B2-2): no receipt carries the familiar kind; a library track's receipt has
   // no label at all (playlistReady.contract.test.js pins every ready path).
   it('receipt.label is "New discovery" for a discovery track, and a library track carries no label', () => {
-    const disc = toClientTrack({ id: 'd1', uri: 'spotify:track:d1', isDiscovery: true }, 'spotify', { trigger: 'emotion' });
-    const fam  = toClientTrack({ id: 'f1', uri: 'spotify:track:f1' }, 'spotify', { trigger: 'emotion' });
+    const disc = toClientTrack({ id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d1ZZZZZZZZZZZZZZZZZZZZ', isDiscovery: true }, 'spotify', { trigger: 'emotion' });
+    const fam  = toClientTrack({ id: 'f1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:f1ZZZZZZZZZZZZZZZZZZZZ' }, 'spotify', { trigger: 'emotion' });
     expect(disc.receipt.label).toBe('New discovery');
     expect(fam.receipt).not.toHaveProperty('label');
     expect(fam.receipt.detail).toContain('mood');
   });
 
   it('receipt.detail reflects the mood trigger and the target BPM from aiResult.params', () => {
-    const c = toClientTrack({ id: 'x', uri: 'spotify:track:x' }, 'spotify', { trigger: 'emotion', params: { target_bpm: 128 } });
+    const c = toClientTrack({ id: 'xZZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:xZZZZZZZZZZZZZZZZZZZZZ' }, 'spotify', { trigger: 'emotion', params: { target_bpm: 128 } });
     expect(c.receipt.detail).toContain('mood');
     expect(c.receipt.detail).toContain('128');
   });
 
   it('receipt.detail reflects a heart/biometric trigger', () => {
-    const c = toClientTrack({ id: 'y', uri: 'spotify:track:y' }, 'spotify', { trigger: 'biometric', params: { target_bpm: 96 } });
+    const c = toClientTrack({ id: 'yZZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:yZZZZZZZZZZZZZZZZZZZZZ' }, 'spotify', { trigger: 'biometric', params: { target_bpm: 96 } });
     expect(c.receipt.detail).toContain('heart');
   });
 });
@@ -429,12 +431,12 @@ describe('toClientTrack — recordingKey passthrough', () => {
   const { toClientTrack } = require('../app/sockets/biometricHandler');
 
   it('carries a discovery track\'s recordingKey through to the client payload', () => {
-    const c = toClientTrack({ id: 'd1', uri: 'spotify:track:d1', recordingKey: 'youtube:abc', isDiscovery: true }, 'spotify', { trigger: 'emotion' });
+    const c = toClientTrack({ id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d1ZZZZZZZZZZZZZZZZZZZZ', recordingKey: 'youtube:abc', isDiscovery: true }, 'spotify', { trigger: 'emotion' });
     expect(c.recordingKey).toBe('youtube:abc');
   });
 
   it('emits recordingKey:null for a familiar track that has none', () => {
-    const c = toClientTrack({ id: 'f1', uri: 'spotify:track:f1' }, 'spotify', { trigger: 'emotion' });
+    const c = toClientTrack({ id: 'f1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:f1ZZZZZZZZZZZZZZZZZZZZ' }, 'spotify', { trigger: 'emotion' });
     expect(c.recordingKey).toBeNull();
   });
 });
@@ -448,21 +450,21 @@ describe('toClientTrack — receipt.caption (discovery caption)', () => {
 
   it('emits receipt.caption for a discovery track that carries a caption', () => {
     const c = toClientTrack(
-      { id: 'd1', uri: 'spotify:track:d1', isDiscovery: true, caption: 'A slow, smoky burner' },
+      { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d1ZZZZZZZZZZZZZZZZZZZZ', isDiscovery: true, caption: 'A slow, smoky burner' },
       'spotify', { trigger: 'emotion' });
     expect(c.receipt.caption).toBe('A slow, smoky burner');
   });
 
   it('trims the caption and omits an empty/whitespace one', () => {
     const c = toClientTrack(
-      { id: 'd1', uri: 'spotify:track:d1', isDiscovery: true, caption: '   ' },
+      { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d1ZZZZZZZZZZZZZZZZZZZZ', isDiscovery: true, caption: '   ' },
       'spotify', { trigger: 'emotion' });
     expect(c.receipt).not.toHaveProperty('caption');
   });
 
   it('never emits an anchor: a discovery track carrying a legacy anchor field surfaces only the caption', () => {
     const c = toClientTrack(
-      { id: 'd1', uri: 'spotify:track:d1', isDiscovery: true, caption: 'Bright and driving', anchor: { title: 'Song', artist: 'Someone' } },
+      { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d1ZZZZZZZZZZZZZZZZZZZZ', isDiscovery: true, caption: 'Bright and driving', anchor: { title: 'Song', artist: 'Someone' } },
       'spotify', { trigger: 'emotion' });
     expect(c.receipt.caption).toBe('Bright and driving');
     expect(c.receipt).not.toHaveProperty('anchor');
@@ -470,7 +472,7 @@ describe('toClientTrack — receipt.caption (discovery caption)', () => {
 
   it('a familiar track never receives a caption even if one is set', () => {
     const c = toClientTrack(
-      { id: 'f1', uri: 'spotify:track:f1', caption: 'should be ignored' },
+      { id: 'f1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:f1ZZZZZZZZZZZZZZZZZZZZ', caption: 'should be ignored' },
       'spotify', { trigger: 'emotion' });
     expect(c.receipt).not.toHaveProperty('caption');
   });
@@ -490,8 +492,8 @@ describe('toClientTrack — Spotify-URI reconstruction guard (recordingKey-shape
   });
 
   it('still reconstructs spotify:track:<id> from a normal bare id with no uri (regression)', () => {
-    const c = toClientTrack({ id: 'abc' }, 'spotify', { trigger: 'emotion' });
-    expect(c).toMatchObject({ id: 'abc', uri: 'spotify:track:abc' });
+    const c = toClientTrack({ id: 'abcZZZZZZZZZZZZZZZZZZZ' }, 'spotify', { trigger: 'emotion' });
+    expect(c).toMatchObject({ id: 'abcZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:abcZZZZZZZZZZZZZZZZZZZ' });
   });
 });
 
@@ -521,7 +523,7 @@ describe('generateAndEmitPlaylist — biometric trigger', () => {
     expect(call[1].tracks).toHaveLength(MERGED_TRACKS.length);
     // Library/discovery fixtures carry only id+name; the pipeline reconstructs the
     // Spotify uri from the id and maps name → title.
-    expect(call[1].tracks[0]).toMatchObject({ id: 'lib-1', uri: 'spotify:track:lib-1', title: 'Familiar 1' });
+    expect(call[1].tracks[0]).toMatchObject({ id: 'lib1ZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:lib1ZZZZZZZZZZZZZZZZZZ', title: 'Familiar 1' });
     expect(call[1].tracks.every(t => typeof t.uri === 'string')).toBe(true);
   });
 
@@ -595,7 +597,7 @@ describe('generateAndEmitPlaylist — biometric trigger', () => {
 describe('generateAndEmitPlaylist — no Spotify-derived taste reaches generation (OPS-587)', () => {
   const spotifyTasteProfile = () => makeMusicProfile({
     topGenres: ['spsentinelgenre'], topArtists: ['SPSENTINEL Artist'], genreSet: ['spsentinelgenre'], knownArtistIds: ['spart-sentinel'],
-    library: [{ id: 'sp-lib-1', provider: 'spotify', uri: 'spotify:track:sp-lib-1', genres: ['spsentinelgenre'], artist: 'SPSENTINEL Artist', artistIds: ['spart-sentinel'] }],
+    library: [{ id: 'splib1ZZZZZZZZZZZZZZZZ', provider: 'spotify', uri: 'spotify:track:splib1ZZZZZZZZZZZZZZZZ', genres: ['spsentinelgenre'], artist: 'SPSENTINEL Artist', artistIds: ['spart-sentinel'] }],
   });
 
   it.each(['biometric', 'emotion'])('the %s run hands every step an empty taste', async (trigger) => {
@@ -611,7 +613,7 @@ describe('generateAndEmitPlaylist — no Spotify-derived taste reaches generatio
     expect(handedOut.length).toBeGreaterThan(0);
     for (const profile of handedOut) {
       expect(profile).toMatchObject({ library: [], topGenres: [], topArtists: [], genreSet: [], knownArtistIds: [] });
-      expect(JSON.stringify(profile)).not.toMatch(/spsentinel|spart-sentinel|sp-lib-1/i);
+      expect(JSON.stringify(profile)).not.toMatch(/spsentinel|spart-sentinel|splib1/i);
     }
   });
 });
@@ -621,7 +623,7 @@ describe('generateAndEmitPlaylist — Spotify resolver never caches resolved URI
     const orchestrator = require('../app/services/generation/orchestrator');
     // Discovery track keyed by a native youtube: recordingKey — the exact shape whose serve-time
     // resolution the old code cached back onto the anonymous catalog. generateV2 returns it as merged.
-    const ytDiscovery = { id: 'd1', uri: 'youtube:d1', recordingKey: 'youtube:d1', isDiscovery: true, name: 'Disc 1' };
+    const ytDiscovery = { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'youtube:d1', recordingKey: 'youtube:d1', isDiscovery: true, name: 'Disc 1' };
     orchestrator.generateV2.mockResolvedValueOnce({
       familiar: [], discovery: [ytDiscovery], merged: [ytDiscovery],
       telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
@@ -629,7 +631,7 @@ describe('generateAndEmitPlaylist — Spotify resolver never caches resolved URI
     // The (mocked) translation resolves the youtube: track to a playable, market-specific spotify: URI —
     // precisely the value the removed cache-back wrote onto the shared youtube: catalog row.
     crossPlatform.translateToSpotify.mockResolvedValueOnce({
-      tracks: [{ ...ytDiscovery, uri: 'spotify:track:resolved1', provider: 'spotify', translatedFrom: 'youtube' }],
+      tracks: [{ ...ytDiscovery, uri: 'spotify:track:resolved1ZZZZZZZZZZZZZ', provider: 'spotify', translatedFrom: 'youtube' }],
       translated: 1, missed: 0,
     });
 
@@ -639,7 +641,7 @@ describe('generateAndEmitPlaylist — Spotify resolver never caches resolved URI
     // Playback still resolves (a spotify: URI reaches the client) — the resolver itself is untouched …
     const ready = socket.emit.mock.calls.find(c => c[0] === 'playlist_ready');
     expect(ready).toBeTruthy();
-    expect(ready[1].tracks[0].uri).toBe('spotify:track:resolved1');
+    expect(ready[1].tracks[0].uri).toBe('spotify:track:resolved1ZZZZZZZZZZZZZ');
     // … but the resolved URI is NEVER written back to the cross-user catalog (the containment guarantee).
     expect(trackCatalogRepo.updateResolvedUris).not.toHaveBeenCalled();
   });
@@ -749,10 +751,10 @@ describe('generateAndEmitPlaylist — discovery captions wiring', () => {
   // `healthInputs: false` — the targets say no health input reached them (BE-227), so the run's
   // own state is what each test varies. Pass a different targets object to vary that term instead.
   function mockPlaylistWithDiscovery(targets = { bpmCenter: 100, healthInputs: false }) {
-    const familiar  = [{ id: 'lib-1', uri: 'spotify:track:lib-1' }];
+    const familiar  = [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:lib1ZZZZZZZZZZZZZZZZZZ' }];
     const discovery = [
-      { id: 'd1', uri: 'spotify:track:d1', isDiscovery: true, recordingKey: 'youtube:d1', features: { bpm: 92, energy: 0.4, valence: 0.3 } },
-      { id: 'd2', uri: 'spotify:track:d2', isDiscovery: true, recordingKey: 'youtube:d2', features: { bpm: 128, energy: 0.8, valence: 0.7 } },
+      { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d1ZZZZZZZZZZZZZZZZZZZZ', isDiscovery: true, recordingKey: 'youtube:d1', features: { bpm: 92, energy: 0.4, valence: 0.3 } },
+      { id: 'd2ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d2ZZZZZZZZZZZZZZZZZZZZ', isDiscovery: true, recordingKey: 'youtube:d2', features: { bpm: 128, energy: 0.8, valence: 0.7 } },
     ];
     orchestrator.generateV2.mockResolvedValueOnce({
       familiar, discovery, merged: [...familiar, ...discovery],
@@ -778,9 +780,9 @@ describe('generateAndEmitPlaylist — discovery captions wiring', () => {
     expect(captionService.captionDiscovery).toHaveBeenCalledTimes(1);
     const call = socket.emit.mock.calls.find(c => c[0] === 'playlist_ready');
     const byId = Object.fromEntries(call[1].tracks.map(t => [t.id, t]));
-    expect(byId.d1.receipt.caption).toBe('A slow burner your calm needed');
-    expect(byId.d2.receipt.caption).toBe('Bright, driving, wide awake');
-    expect(byId['lib-1'].receipt).not.toHaveProperty('caption');
+    expect(byId['d1ZZZZZZZZZZZZZZZZZZZZ'].receipt.caption).toBe('A slow burner your calm needed');
+    expect(byId['d2ZZZZZZZZZZZZZZZZZZZZ'].receipt.caption).toBe('Bright, driving, wide awake');
+    expect(byId['lib1ZZZZZZZZZZZZZZZZZZ'].receipt).not.toHaveProperty('caption');
   });
 
   it('FLAG ON: passes ONLY features + the chosen mood, taps and chip to the caption service', async () => {
@@ -842,8 +844,8 @@ describe('generateAndEmitPlaylist — discovery captions wiring', () => {
     ['are missing', undefined],
   ])('FLAG ON: a mood-only run whose targets %s → the caption service is never called', async (_name, targets) => {
     process.env.DISCOVERY_CAPTION_LLM = 'true';
-    const familiar  = [{ id: 'lib-1', uri: 'spotify:track:lib-1' }];
-    const discovery = [{ id: 'd1', uri: 'spotify:track:d1', isDiscovery: true, recordingKey: 'youtube:d1', features: { bpm: 92, energy: 0.4, valence: 0.3 } }];
+    const familiar  = [{ id: 'lib1ZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:lib1ZZZZZZZZZZZZZZZZZZ' }];
+    const discovery = [{ id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d1ZZZZZZZZZZZZZZZZZZZZ', isDiscovery: true, recordingKey: 'youtube:d1', features: { bpm: 92, energy: 0.4, valence: 0.3 } }];
     orchestrator.generateV2.mockResolvedValueOnce({ familiar, discovery, merged: [...familiar, ...discovery], telemetry: { stageMs: {} }, targets });
 
     const socket = makeSocket();
@@ -919,7 +921,7 @@ describe('emotion_update handler', () => {
   it('caches the selected activity on socket state', () => {
     const socket = makeSocket();
     registerBiometricHandler(socket);
-    socket._trigger('emotion_update', { taps: [{ x: 0.5, y: 0.5 }], textPrompt: 'x', activity: 'running' });
+    socket._trigger('emotion_update', { taps: [{ x: 0.5, y: 0.5 }], textPrompt: 'xZZZZZZZZZZZZZZZZZZZZZ', activity: 'running' });
 
     expect(_debounceMap.get(socket.id).lastActivity).toBe('running');
   });
@@ -1087,7 +1089,7 @@ describe('YouTube-only user — no playable provider surfaces a clear, actionabl
     youtube.getValidToken.mockResolvedValue('youtube-token');
     // The AI pipeline throws → recovery ladder. generateFallbackPlaylist yields library entries
     // with no uri; under provider='youtube' they all drop → fallbackTracks empty → the raw-error
-    // emit. The default fallback fixture ([{id:'lib-1'},{id:'lib-2'}]) already drops here.
+    // emit. The default fallback fixture ([{id:'lib1ZZZZZZZZZZZZZZZZZZ'},{id:'lib2ZZZZZZZZZZZZZZZZZZ'}]) already drops here.
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Gemini timeout'));
 
     const socket = makeSocket();
@@ -1428,6 +1430,57 @@ describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
     expect(socket.emit).not.toHaveBeenCalledWith('playlist_error', expect.anything());
   });
 
+  // RA-4 (pin only, no wire change): a 429 pauses every Spotify search (spotify.searchPaused). With
+  // the REAL translateToSpotify, no non-Spotify track can be resolved while it holds, so a user
+  // whose library holds only non-Spotify tracks is served exactly one playlist_error, never a
+  // playlist_ready that carries a URI the Spotify sink cannot play, and the run does not hang.
+  it('RA-4: search paused + a library of only non-spotify tracks → exactly one playlist_error, no playlist_ready, no hang', async () => {
+    const nonSpotify = [
+      { id: 'yt-a', provider: 'youtube_music', name: 'Song A', artist: 'X', genres: ['pop'], uri: null },
+      { id: 'yt-b', provider: 'youtube_music', name: 'Song B', artist: 'Y', genres: ['pop'], uri: null },
+    ];
+    MusicProfile.findOne.mockReturnValue(musicProfileQuery(makeMusicProfile({ library: nonSpotify })));
+    orchestrator.generateV2.mockResolvedValueOnce({
+      familiar: nonSpotify, discovery: [], merged: nonSpotify,
+      telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+    });
+    crossPlatform.translateToSpotify.mockImplementationOnce(jest.requireActual('../app/services/crossPlatform').translateToSpotify);
+    spotify.searchPaused.mockReturnValue(true);
+    try {
+      const socket = makeSocket();
+      await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }], lastReqId: 303 }));
+
+      expect(spotify.searchTrackUri).not.toHaveBeenCalled();
+      const errors = socket.emit.mock.calls.filter((c) => c[0] === 'playlist_error');
+      expect(errors).toHaveLength(1);
+      const readies = socket.emit.mock.calls.filter((c) => c[0] === 'playlist_ready');
+      for (const r of readies) for (const t of r[1].tracks ?? []) expect(String(t.uri ?? '')).toMatch(/^spotify:/);
+      expect(readies).toHaveLength(0);
+    } finally {
+      spotify.searchPaused.mockReturnValue(false);
+    }
+  });
+
+  // RA-11: a track that carries a URI of another scheme never reaches playlist_ready on the Spotify sink.
+  it('RA-11: a youtube:, album or other-scheme uri in the merged set never reaches playlist_ready', async () => {
+    const SPOT = 'spotify:track:7ouMYWpwJ422jRcDASZB7P';
+    const merged = [
+      { id: 'a', uri: 'youtube:vid-a', name: 'A', artist: 'X' },
+      { id: 'b', uri: 'spotify:album:4aawyAB9vmqN3uQ7FjRGTy', name: 'B', artist: 'X' },
+      { id: 'c', uri: 'apple:track:1', name: 'C', artist: 'X' },
+      { id: 'dZZZZZZZZZZZZZZZZZZZZZ', uri: SPOT, name: 'D', artist: 'X' },
+      { id: 'bareeZZZZZZZZZZZZZZZZZ', name: 'E', artist: 'X' },
+    ];
+    orchestrator.generateV2.mockResolvedValueOnce({
+      familiar: merged, discovery: [], merged, telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+    });
+    const socket = makeSocket();
+    await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }], lastReqId: 304 }));
+    const ready = socket.emit.mock.calls.find((c) => c[0] === 'playlist_ready');
+    expect(ready).toBeTruthy();
+    expect(ready[1].tracks.map((t) => t.uri)).toEqual([SPOT, 'spotify:track:bareeZZZZZZZZZZZZZZZZZ']);
+  });
+
   it('Fork 3: zero personal history → a soft, retryable playlist_error (never the global corpus)', async () => {
     MusicProfile.findOne.mockReturnValue(musicProfileQuery(makeMusicProfile({ library: [] })));
     orchestrator.generateV2.mockResolvedValueOnce({ familiar: [], discovery: [], merged: [], telemetry: { stageMs: {} } });
@@ -1468,13 +1521,36 @@ describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
     expect(featureService.enqueueHydration).toHaveBeenCalled();
   });
 
+  it('RA-21: the main path records only the tracks the Spotify sink accepted, and logs the refused count as a number', async () => {
+    const serveLedger = require('../app/services/ledger/serveLedger');
+    const good = { id: '7ouMYWpwJ422jRcDASZB7P', uri: 'spotify:track:7ouMYWpwJ422jRcDASZB7P', provider: 'spotify', name: 'Good', artist: 'A', canonicalKey: 'at:a|good' };
+    const bad  = { id: 'shortid', uri: 'spotify:track:short', provider: 'spotify', name: 'Bad', artist: 'B', canonicalKey: 'at:b|bad' };
+    orchestrator.generateV2.mockResolvedValueOnce({
+      familiar: [], discovery: [good, bad], merged: [good, bad], telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+    });
+    const logSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    const socket = makeSocket();
+    await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }], lastReqId: 42 }));
+    const lines = logSpy.mock.calls.map((c) => String(c[0]));
+    logSpy.mockRestore();
+    const ready = socket.emit.mock.calls.find(([e]) => e === 'playlist_ready');
+    expect(ready[1].tracks.map((t) => t.uri)).toEqual([good.uri]);
+    expect(serveLedger.recordServes.mock.calls.at(-1)[0].entries.map((e) => e.canonicalKey)).toEqual(['at:a|good']);
+    const session = require('../app/models/PlaylistSession').create.mock.calls.at(-1)[0];
+    expect(session.trackIds).toEqual([good.id]);
+    expect(session.trackKeys).toEqual(['at:a|good']);
+    const done = lines.find((l) => l.startsWith('[generate] sink refused'));
+    expect(done).toMatch(/\brefused=1\b/);
+    expect(done).not.toMatch(/shortid|short|7ouMYW/);
+  });
+
   it('LOW-1: the serve ledger records EXACTLY the served (post-resolve) tracks by their true identity — a candidate dropped at resolution is NOT ledgered', async () => {
     const serveLedger  = require('../app/services/ledger/serveLedger');
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Groq 500')); // → deterministic fallback
     // The fallback's generateV2 (discoveryTracks:[]) surfaces one playable spotify track (ISRC-keyed,
     // so an at:artist|title recompute would MISS its true identity) and one youtube_music track with
     // NO uri that the Spotify sink DROPS at the client contract.
-    const served  = { id: 'keep-1', provider: 'spotify', name: 'Keep', artist: 'A', isrc: 'USRC17607839', canonicalKey: 'isrc:USRC17607839' };
+    const served  = { id: 'keep1ZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'Keep', artist: 'A', isrc: 'USRC17607839', canonicalKey: 'isrc:USRC17607839' };
     const dropped = { id: 'yt-drop', provider: 'youtube_music', name: 'Drop', artist: 'B', canonicalKey: 'at:b|drop' };
     orchestrator.generateV2.mockResolvedValueOnce({
       familiar: [served, dropped], discovery: [], merged: [served, dropped],
@@ -1486,7 +1562,7 @@ describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
 
     const ready = socket.emit.mock.calls.find(c => c[0] === 'playlist_ready');
     expect(ready).toBeTruthy();
-    expect(ready[1].tracks.map(t => t.id)).toEqual(['keep-1']); // only the playable track reaches the client
+    expect(ready[1].tracks.map(t => t.id)).toEqual(['keep1ZZZZZZZZZZZZZZZZZ']); // only the playable track reaches the client
     // The serve ledger records EXACTLY the served track, by its true (ISRC) identity, and NOT the dropped candidate.
     const arg = serveLedger.recordServes.mock.calls.at(-1)[0];
     const keys = arg.entries.map(e => e.canonicalKey);
@@ -1605,7 +1681,7 @@ describe('session-history honesty (records what actually drove the generation)',
     await generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }] }));
 
     expect(PlaylistSession.create).toHaveBeenCalledWith(expect.objectContaining({
-      trackIds:  ['lib-1', 'd1', 'd2'],
+      trackIds:  ['lib1ZZZZZZZZZZZZZZZZZZ', 'd1ZZZZZZZZZZZZZZZZZZZZ', 'd2ZZZZZZZZZZZZZZZZZZZZ'],
       trackKeys: ['at:|familiar 1', 'at:|discovery 1', 'at:|discovery 2'],
     }));
   });
@@ -1862,6 +1938,132 @@ describe('vibe pipeline wiring (Spotify)', () => {
     expect(await captured({ ...AI_PARAMS, playlist_queries: ['beast mode'] })).toEqual([]);
     expect(await captured({ ...AI_PARAMS }, undefined)).toEqual([]);
     expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+  });
+});
+
+// ── BE-661: the bounded discovery refresh the handler wires into the generation core ──
+
+describe('BE-661: the handler hands the core a refresh port built on the SAME discovery port', () => {
+  const QUERY = Object.freeze({ seed_genres: ['afrobeat'], mood_keywords: ['heavy'], playlist_queries: ['beast mode'] });
+  const SERVED_KEY = 'at:|song served';
+  afterEach(() => { delete process.env.GENERATION_AI_BUDGET_MS; });
+
+  async function run() {
+    const orchestrator = require('../app/services/generation/orchestrator');
+    let captured;
+    geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => {
+      captured = fetchTracks;
+      return { params: AI_PARAMS, query: QUERY, tracks: [] };
+    });
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }] }));
+    const args = orchestrator.generateV2.mock.calls.at(-1)[0];
+    return { args, captured };
+  }
+
+  it('generateV2 gets a refreshDiscovery that fetches with the engine\'s own params and query, and the served window as a local skip', async () => {
+    spotify.fetchVibeDiscovery.mockResolvedValue([{ id: 'FRESH'.padEnd(22, 'x'), name: 'Fresh', artists: [{ id: 'a1' }] }]);
+    spotify.getArtistsGenres.mockResolvedValue({ a1: ['afrobeat'] });
+    const { args } = await run();
+    spotify.fetchVibeDiscovery.mockClear();
+
+    expect(typeof args.refreshDiscovery).toBe('function');
+    const fresh = await args.refreshDiscovery({ excludeCanonicalKeys: new Set([SERVED_KEY]) });
+
+    expect(fresh.map((t) => t.id)).toEqual(['FRESH'.padEnd(22, 'x')]);
+    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
+    const [token, query, opts] = spotify.fetchVibeDiscovery.mock.calls[0];
+    expect(token).toBe('spotify-access-token');
+    expect(query).toBe(QUERY); // what Spotify is sent is the engine's health-free query and nothing else
+    expect(Object.keys(opts).sort()).toEqual(['limit', 'skip']);
+    expect(opts.limit).toBe(60);
+    expect(opts.skip({ id: 'x', name: 'Song served', provider: 'spotify' })).toBe(true); // served: skipped locally
+    expect(opts.skip({ id: 'y', name: 'Song other', provider: 'spotify' })).toBe(false);
+  });
+
+  it('the first fetch is unchanged: no skip, exactly { limit: 60 }', async () => {
+    const { captured } = await run();
+    spotify.fetchVibeDiscovery.mockClear();
+    spotify.fetchVibeDiscovery.mockResolvedValue([]);
+
+    await captured(AI_PARAMS, QUERY);
+
+    expect(spotify.fetchVibeDiscovery.mock.calls[0][2]).toEqual({ limit: 60 });
+    expect(spotify.fetchVibeDiscovery.mock.calls[0][2].skip).toBeUndefined();
+  });
+
+  it('with no budget left for it, the refresh asks Spotify nothing', async () => {
+    process.env.GENERATION_AI_BUDGET_MS = '100';
+    const { args } = await run();
+    spotify.fetchVibeDiscovery.mockClear();
+
+    expect(await args.refreshDiscovery({ excludeCanonicalKeys: new Set([SERVED_KEY]) })).toEqual([]);
+    expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+  });
+
+  it('an engine result without a query leaves the refresh asking nothing (fails closed)', async () => {
+    const orchestrator = require('../app/services/generation/orchestrator');
+    geminiEngine.buildEmotionPlaylist.mockResolvedValue({ params: AI_PARAMS, tracks: [] });
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }] }));
+    spotify.fetchVibeDiscovery.mockClear();
+
+    const { refreshDiscovery } = orchestrator.generateV2.mock.calls.at(-1)[0];
+    expect(await refreshDiscovery({ excludeCanonicalKeys: new Set([SERVED_KEY]) })).toEqual([]);
+    expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+  });
+
+  // RA-22 × BE-661: the refresh is one more Spotify request, so a stall in IT pauses Spotify discovery like the
+  // first fetch's stall does, but only when that request really started: a stall elsewhere says nothing of Spotify.
+  describe('RA-22: a stalled refresh', () => {
+    afterEach(() => { jest.useRealTimers(); delete process.env.VECTOR_DISCOVERY; });
+
+    it('pauses Spotify discovery for minutes when the refresh\'s own Spotify request never answered', async () => {
+      const { args } = await run();
+      expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
+      spotify.fetchVibeDiscovery.mockReset();
+      spotify.fetchVibeDiscovery.mockReturnValue(new Promise(() => {}));
+      jest.useFakeTimers();
+
+      const settled = args.refreshDiscovery({ excludeCanonicalKeys: new Set([SERVED_KEY]) }).then(() => 'resolved', (e) => e.code);
+      await jest.advanceTimersByTimeAsync(19_000);
+
+      expect(await settled).toBe('gen_budget');
+      expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
+      expect(spotify.markDiscoveryUnavailable).toHaveBeenCalledTimes(1);
+      const [pauseMs] = spotify.markDiscoveryUnavailable.mock.calls[0];
+      expect(pauseMs).toBeGreaterThanOrEqual(60_000);
+      expect(pauseMs).toBeLessThanOrEqual(600_000);
+    });
+
+    it('does not when the stall was not in a Spotify request (the vector corpus hung instead)', async () => {
+      const { args } = await run();
+      process.env.VECTOR_DISCOVERY = 'true';
+      const { vectorDiscoveryFetch } = require('../app/services/discovery/discoveryFetch');
+      vectorDiscoveryFetch.mockReturnValueOnce(new Promise(() => {}));
+      spotify.fetchVibeDiscovery.mockClear();
+      jest.useFakeTimers();
+
+      const settled = args.refreshDiscovery({ excludeCanonicalKeys: new Set([SERVED_KEY]) }).then(() => 'resolved', (e) => e.code);
+      await jest.advanceTimersByTimeAsync(19_000);
+
+      expect(await settled).toBe('gen_budget');
+      expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+      expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
+    });
+  });
+
+  it('the refresh result is logged on the selection line when the core refreshed', async () => {
+    const orchestrator = require('../app/services/generation/orchestrator');
+    orchestrator.generateV2.mockResolvedValueOnce({
+      familiar: [], discovery: [{ id: 'D9'.padEnd(22, 'x') }], merged: [{ id: 'D9'.padEnd(22, 'x'), uri: `spotify:track:${'D9'.padEnd(22, 'x')}`, isDiscovery: true }],
+      telemetry: { poolSize: 60, featured: 0, banded: 60, afterFilters: 1, relaxLevel: 2, stageMs: { total: 5 }, discoveryRefresh: { fetched: 40, added: 38 } },
+      targets: { bpmCenter: 120 },
+    });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.1, y: 0.95 }] }));
+      const line = warn.mock.calls.map((c) => String(c[0])).find((l) => l.startsWith('[selection.v2]'));
+      expect(line).toMatch(/ refresh=40\/38 /);
+    } finally { warn.mockRestore(); }
   });
 });
 
@@ -2252,8 +2454,11 @@ describe('generation AI budget (stall → library fallback, not hard timeout)', 
   readStoredLibraryAsIs();
   afterEach(() => { jest.useRealTimers(); });
 
-  it('an AI/discovery stall falls back to a real playlist and trips the discovery-skip gate', async () => {
-    geminiEngine.buildEmotionPlaylist.mockReturnValue(new Promise(() => {})); // hang the AI/discovery step
+  // RA-22: the switch is Spotify's, so it trips only when Spotify discovery had started and did not answer.
+  it('an AI/discovery stall in Spotify discovery falls back to a real playlist and pauses discovery for minutes', async () => {
+    // The LLM step reaches the discovery port, whose Spotify call never answers.
+    spotify.fetchVibeDiscovery.mockReturnValue(new Promise(() => {}));
+    geminiEngine.buildEmotionPlaylist.mockImplementation(({ fetchTracks }) => fetchTracks(AI_PARAMS, Object.freeze({ seed_genres: ['pop'], mood_keywords: [], playlist_queries: ['calm'] })));
     jest.useFakeTimers();
     const socket = makeSocket();
     const state  = makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 4 });
@@ -2267,7 +2472,24 @@ describe('generation AI budget (stall → library fallback, not hard timeout)', 
     expect(ready).toBeDefined();                        // a REAL playlist, not a hard error
     expect(ready[1].fallback).toBe(true);
     expect(socket.emit).not.toHaveBeenCalledWith('playlist_error', expect.anything());
-    expect(spotify.markDiscoveryUnavailable).toHaveBeenCalled(); // next gen skips the stalled discovery
+    // next gen skips the stalled discovery, for minutes (not the 1 h default)
+    expect(spotify.markDiscoveryUnavailable).toHaveBeenCalledTimes(1);
+    const [pauseMs] = spotify.markDiscoveryUnavailable.mock.calls[0];
+    expect(pauseMs).toBeGreaterThanOrEqual(60_000);
+    expect(pauseMs).toBeLessThanOrEqual(600_000);
+  });
+
+  it('RA-22: an LLM stall before discovery started never switches Spotify discovery off', async () => {
+    geminiEngine.buildEmotionPlaylist.mockReturnValue(new Promise(() => {})); // fetchTracks is never called
+    jest.useFakeTimers();
+    const socket = makeSocket();
+    generateAndEmitPlaylist(socket, 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 41 }));
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(19_000);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(socket.emit.mock.calls.find(([e]) => e === 'playlist_ready')).toBeDefined(); // still served by the fallback
+    expect(spotify.fetchVibeDiscovery).not.toHaveBeenCalled();
+    expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
   });
 
   it('a healthy generation well under budget is unaffected (no fallback, no gate trip)', async () => {

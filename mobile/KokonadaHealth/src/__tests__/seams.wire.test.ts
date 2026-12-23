@@ -81,7 +81,11 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const summary: MomentSummary = { momentId: 'm', kind: 'note', createdAt: 't', endedAt: null, taps: [{ x: 0, y: 0 }], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null } };
     const detail: MomentDetail = { ...summary, plan: null, trail: [], tracks: null, tracksExpired: true };
     const answers: PutAnswersBody = { fit: 'partial', reasons: ['too_soft'], howNow: { x: 0.2, y: 0.1 }, mode: 'asked' };
-    const learned: Learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0 }], resetAt: null };
+    // BE-583 (owner D, 2026-12-22): a facet a heart-rate row informs says so.
+    const learned: Learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0, fromHeart: true }], resetAt: null };
+    // @ts-expect-error fromHeart is required on every facet
+    const noHeartFlag: Learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0 }], resetAt: null };
+    expect(noHeartFlag.facets).toHaveLength(1);
     const features: Features = { hrOffers: false };
     const wd: WithdrawConsentBody = { purpose: 'health_biometric_processing', grantId: 'g', clientAt: 't', deviceId: 'd' };
     const wdRes: WithdrawConsentResponse = { status: 'withdrawn', grantId: 'g', newerGrantKept: false, erasure: 'pending' };
@@ -92,7 +96,11 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const badReason: PutAnswersBody = { ...answers, reasons: ['too_slow'] };
     // @ts-expect-error Garmin Connect is never a live body source (DEC-211)
     const garminBody: PulseStateV3 = { ...pulse, body: { ...pulse.body, source: 'garmin_connect' } };
-    expect([badReason, garminBody]).toHaveLength(2);
+    // BE-571 (owner ruling 2026-12-22): a moment keeps Spotify track IDs only; the app fetches title and artist by ID.
+    const ids: MomentDetail = { ...detail, tracks: [{ id: 'spotify:track:1' }], tracksExpired: false };
+    // @ts-expect-error H-06 serves no title or artist
+    const titled: MomentDetail = { ...detail, tracks: [{ id: 'spotify:track:1', title: 'T', artist: 'A' }], tracksExpired: false };
+    expect([badReason, garminBody, ids, titled]).toHaveLength(4);
   });
 
   it('HTTP H-30…H-53', () => {

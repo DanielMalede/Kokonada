@@ -435,4 +435,4 @@ function _gradientsOf(picks, table) {
   return out;
 }
 
-module.exports = { selectPlaylist };
+module.exports = { selectPlaylist, MIN_FILL };

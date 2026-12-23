@@ -87,8 +87,8 @@ const PARAMS = {
   seed_artists: [], seed_genres: ['electronic'], mood_keywords: ['calm'],
 };
 const DISCO = {
-  id: 'disco1', provider: 'spotify', recordingKey: 'youtube:disco1',
-  title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1',
+  id: 'disco1ZZZZZZZZZZZZZZZZ', provider: 'spotify', recordingKey: 'youtube:disco1',
+  title: 'Disco One', name: 'Disco One', artist: 'Disco Artist', genres: ['pop'], uri: 'spotify:track:disco1ZZZZZZZZZZZZZZZZ',
 };
 const USER = { _id: 'user-123', spotifyToken: { blob: 'x' }, youtubeMusicToken: null, getToken: jest.fn(), save: jest.fn().mockResolvedValue(true) };
 
@@ -119,7 +119,7 @@ beforeEach(() => {
   for (const l of ['warn', 'info', 'error', 'log']) jest.spyOn(console, l).mockImplementation(() => {});
   User.findById.mockResolvedValue(USER);
   MusicProfile.findOne.mockReturnValue(profileQuery({
-    userId: 'user-123', library: [{ id: 'fam1', provider: 'spotify', name: 'F', artist: 'A', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1' }],
+    userId: 'user-123', library: [{ id: 'fam1ZZZZZZZZZZZZZZZZZZ', provider: 'spotify', name: 'F', artist: 'A', genres: ['pop'], affinity: 10, uri: 'spotify:track:fam1ZZZZZZZZZZZZZZZZZZ' }],
     lastAnalyzed: new Date('2026-07-01'), topGenres: ['pop'], genreSet: ['pop'], knownArtistIds: [],
   }));
   MedicalProfile.findOne.mockResolvedValue(null); // no stored profile: profileShaped stays false

@@ -19,6 +19,12 @@ const METRICS = { frame: { x: 0, y: 0, width: 390, height: 844 }, insets: { top:
 const okStatus = (over: Record<string, unknown> = {}) =>
   ({ ok: true as const, data: { granted: false, currentVersion: 1, staleVersion: false, ...over } });
 
+// RA-14: the first render of this screen is slow on a cold transform cache and used to blow the 5 s default, which
+// left its tree mounted and failed every later case with 'overlapping act()'. So: a longer timeout, one warm-up render
+// before the first case, and every tree a case leaves behind is unmounted after it. No assertion is touched.
+jest.setTimeout(20000);
+const live: ReactTestRenderer.ReactTestRenderer[] = [];
+
 const consentNodes = (tree: ReactTestRenderer.ReactTestRenderer, id: string) =>
   tree.root.findAll((n) => n.props.testID === id && n.parent?.props?.testID !== id);
 const byLabel = (tree: ReactTestRenderer.ReactTestRenderer, label: string) =>
@@ -49,6 +55,7 @@ async function renderFlow(over: Partial<ConnectControllerDeps> = {}, metrics: ty
       </SystemInsetsRoot></SafeAreaProvider>,
     );
   });
+  live.push(tree);
   await flush();
   return { tree, connect, leaf };
 }
@@ -58,8 +65,16 @@ const tapWearable = async (tree: ReactTestRenderer.ReactTestRenderer) => {
 };
 
 let alertSpy: jest.SpyInstance;
+beforeAll(async () => {
+  const { tree } = await renderFlow();
+  await ReactTestRenderer.act(async () => { tree.unmount(); });
+  live.length = 0;
+}, 60000);
 beforeEach(() => { alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {}); });
-afterEach(() => { alertSpy.mockRestore(); });
+afterEach(async () => {
+  alertSpy.mockRestore();
+  for (const t of live.splice(0)) await ReactTestRenderer.act(async () => { try { t.unmount(); } catch { /* already unmounted by its case */ } });
+});
 
 describe('ConnectServicesScreen — wearable → §11 consent → OS sheet (T6)', () => {
   it('CROWN JEWEL: a not-yet-consented tap shows the wall and does NOT open the OS sheet until consent is granted', async () => {
