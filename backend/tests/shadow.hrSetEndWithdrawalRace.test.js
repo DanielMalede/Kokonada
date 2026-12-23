@@ -91,3 +91,23 @@ test('RA-19: a withdrawal between the grant read and the hr insert leaves no hr 
   await learnedThenEnd(userId, { raceWithdrawal: true });
   expect(await hrRows(userId)).toBe(0);
 });
+
+test('RA-30: when taking the hr rows back fails, the end is not acked and its retry leaves no hr row', async () => {
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId);
+  for (let i = 1; i <= P.HR_LEARN_MIN_TRACKS; i += 1) await trackFalling(userId, setId, i);
+  const realDeleteSetEnd = learningRepo.deleteSetEnd;
+  jest.spyOn(learningRepo, 'deleteSetEnd').mockImplementationOnce(async (...a) => {
+    const r = await realDeleteSetEnd(...a);
+    await withdraw(userId);
+    await learningRepo.deleteHr(String(userId));
+    return r;
+  });
+  jest.spyOn(learningRepo, 'deleteHrOfMoment').mockRejectedValueOnce(new Error('store down'));
+  const payload = { v: 3, setId, reason: 'user_stopped' };
+  await expect(engine.end({ userId, payload })).rejects.toThrow('store down');
+  expect(await hrRows(userId)).toBeGreaterThan(0);
+  expect((await engine.end({ userId, payload })).ok).toBe(true);
+  expect(await hrRows(userId)).toBe(0);
+});

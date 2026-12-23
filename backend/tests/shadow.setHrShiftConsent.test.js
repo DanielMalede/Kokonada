@@ -140,3 +140,73 @@ describe('SEC-379-T3-6: a withdrawal between the grant check and the shift\'s wr
     expect(await pending(userId, setId)).toEqual([{ delta: -P.OFFER_STEP, fromIndex: 1, src: 'hr' }]);
   });
 });
+
+// RA-31 (architect ruling 4): currentGrantId answers null on a store error as on a withdrawal; unknown means no. A
+// failed consent read after the shift's write removes the set's heart-rate shifts, and the user's press stays.
+test('RA-31: a consent read that fails after the shift\'s write removes the set\'s hr shifts; the press stays', async () => {
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId);
+  expect((await engine.steer({ userId, payload: { v: 3, setId, dir: 'softer', reqId: 'p-ra31', msToTrackEnd: 60000 } })).ok).toBe(true);
+  const realUpdate = live.update.bind(live);
+  const realLatest = ConsentRecord.latestFor.bind(ConsentRecord);
+  let written = false;
+  // armed on the write, not on a call count (one currentGrantId makes two latestFor reads)
+  jest.spyOn(live, 'update').mockImplementation(async (...a) => {
+    const r = await realUpdate(...a);
+    if (a[0] === engine.keyOf.live(userId, setId)) written = true;
+    return r;
+  });
+  jest.spyOn(ConsentRecord, 'latestFor').mockImplementation(async (...a) => {
+    if (written) throw new Error('store down');
+    return realLatest(...a);
+  });
+  await hrOffer(userId, setId);
+  jest.restoreAllMocks();
+  expect(written).toBe(true);
+  expect(await pending(userId, setId)).toEqual([{ delta: -P.STEER_STEP, fromIndex: 1, src: 'user' }]);
+});
+
+// ARCH-2 (architect, #379 at 948d92e): a withdrawal of an older grant that a newer one replaced must still clear the
+// traces of a set built under the older grant. eraseHrShifts takes an optional grantId and then acts only on a set
+// whose plan.consentGrantId is that grant; without it, as before.
+describe('ARCH-2: eraseHrShifts({ userId, grantId })', () => {
+  test('a set built under G1, then G2 granted, then G1\'s erasure: the set\'s hr traces go', async () => {
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    const setId = await playingSet(userId);
+    await hrOffer(userId, setId);
+    expect(await pending(userId, setId)).toHaveLength(1);
+    await grant(userId); // G2 replaces G1
+    expect(await engine.eraseHrShifts({ userId, grantId: String(g1._id) })).toEqual({ erased: 1 });
+    expect(await pending(userId, setId)).toEqual([]);
+  });
+
+  test('a set built under G2 keeps its hr traces when G1 is erased', async () => {
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    await grant(userId); // G2
+    const setId = await playingSet(userId);
+    await hrOffer(userId, setId);
+    expect(await engine.eraseHrShifts({ userId, grantId: String(g1._id) })).toEqual({ erased: 0 });
+    expect(await pending(userId, setId)).toEqual([{ delta: -P.OFFER_STEP, fromIndex: 1, src: 'hr' }]);
+  });
+
+  test('without a grantId it acts on the set whatever its grant, as before', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    await hrOffer(userId, setId);
+    expect(await engine.eraseHrShifts({ userId })).toEqual({ erased: 1 });
+    expect(await pending(userId, setId)).toEqual([]);
+  });
+
+  test.each([['a non-id string', 'nope'], ['an object', { $ne: null }], ['a number', 1]])('a grantId that is %s throws and erases nothing', async (_n, grantId) => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    await hrOffer(userId, setId);
+    await expect(engine.eraseHrShifts({ userId, grantId })).rejects.toThrow(/grant id/);
+    expect(await pending(userId, setId)).toHaveLength(1);
+  });
+});

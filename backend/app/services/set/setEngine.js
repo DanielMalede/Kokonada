@@ -154,7 +154,10 @@ async function currentGrantId(userId) {
     const latest = await ConsentRecord.latestFor(userId, HEALTH_CONSENT_PURPOSE);
     return latest && latest.status === 'granted' ? String(latest._id) : null;
   } catch {
-    return null; // fail closed: no grant, no offers in this set
+    // Fail closed: no grant, no offers in this set. RA-31 (architect ruling 4, accepted in writing): a store error
+    // counts as no grant everywhere this is read, so a read that fails after a heart-rate write takes the set's
+    // heart-rate shifts out with it (the user's presses stay). Unknown means no.
+    return null;
   }
 }
 
@@ -578,6 +581,7 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
     const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin });
     // SEC-379-T3-6: a withdrawal (and its erasure) can land between the check above and the write. Read the grant
     // again; if it moved, the set's heart-rate shifts go, as the withdrawal's own erasure takes them (RA-10's rule).
+    // RA-31: a failed read counts as moved (currentGrantId answers null), so it takes them too.
     if (r && r.ok && (await currentGrantId(String(e.userId))) !== String(built)) await dropHrShifts(String(e.userId), e.setId, s.setLenMin);
   })());
 });
@@ -668,15 +672,6 @@ async function eraseUser({ userId, notify = null }) {
   return { ended };
 }
 
-/**
- * BE-567 (owner ruling 2026-12-22): a health-consent withdrawal erases every heart-rate trace, so the user's playing
- * set loses its accepted-offer shifts: the pending ones (`src:'hr'`) and the part already folded into `lineShift`
- * (`hrFolded`). The user's own presses stay as they were, and the set plays on. Called by track 4's
- * services/offers/setPort.js in this signature, `eraseHrShifts({ userId }) → { erased }`, where `erased` is 1 when a
- * set held a heart-rate trace (one set plays at a time) and 0 otherwise. A failure throws, for the caller to record.
- * BE-583: the traces are also the in-process window of the learning tap, the playing set's hrLearn and hrBias, and a
- * pending set's hrBias. The `hr` learning rows go through learningRepo.deleteHr (the withdrawal's `hr-learning` step).
- */
 // The live set's heart-rate shifts, pending and folded; the user's own presses stay. 1 when there was one, else 0.
 async function dropHrShifts(uid, setId, setLenMin) {
   let erased = 0;
@@ -691,23 +686,47 @@ async function dropHrShifts(uid, setId, setLenMin) {
   return erased;
 }
 
-async function eraseHrShifts({ userId }) {
+/**
+ * BE-567 (owner ruling 2026-12-22): a health-consent withdrawal erases every heart-rate trace, so the user's playing
+ * set loses its accepted-offer shifts: the pending ones (`src:'hr'`) and the part already folded into `lineShift`
+ * (`hrFolded`). The user's own presses stay as they were, and the set plays on. Called by track 4's
+ * services/offers/setPort.js in this signature, `eraseHrShifts({ userId, grantId? }) → { erased }`, where `erased` is 1 when a
+ * set held a heart-rate trace (one set plays at a time) and 0 otherwise. A failure throws, for the caller to record.
+ * BE-583: the traces are also the in-process window of the learning tap, the playing set's hrLearn and hrBias, and a
+ * pending set's hrBias. The `hr` learning rows go through learningRepo.deleteHr (the withdrawal's `hr-learning` step).
+ */
+async function eraseHrShifts({ userId, grantId = null }) {
   const uid = typeof userId === 'string' || userId instanceof mongoose.Types.ObjectId ? String(userId) : '';
   if (!ID_RE.test(uid)) throw new Error('eraseHrShifts: not a user id');
-  hrLearnTap.forgetUser(uid); // BE-583: the in-process heart-rate window goes first
+  // ARCH-2: with a grantId, only a set built under that grant is touched (a withdrawal of a grant a newer one
+  // replaced); without it, every heart-rate trace of the user, as before.
+  let only = null;
+  if (grantId != null) {
+    only = typeof grantId === 'string' || grantId instanceof mongoose.Types.ObjectId ? String(grantId) : '';
+    if (!ID_RE.test(only)) throw new Error('eraseHrShifts: not a grant id');
+  }
+  const builtUnder = (plan) => only == null || String(plan?.consentGrantId ?? '') === only;
+  if (only == null) hrLearnTap.forgetUser(uid); // BE-583: the in-process heart-rate window goes first
   const { live: setId, pending: pendingId } = await curOf(uid);
   let erased = 0;
   // BE-583: a pending set's hrBias goes too, so the build that follows selects without it.
   if (pendingId) {
     await live.update(pendingKey(uid, pendingId), (p) => {
-      if (!p || p.userId !== uid || !p.hrBias) return undefined;
+      if (!p || p.userId !== uid || !p.hrBias || !builtUnder(p.plan)) return undefined;
       erased = 1;
       return { ...p, hrBias: 0 };
     }, P.PENDING_SET_TTL_S);
   }
-  if (!setId) return { erased };
+  if (!setId) {
+    if (only != null) hrLearnTap.forgetUser(uid); // a window with no live set has nothing to learn into
+    return { erased };
+  }
   const s = await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid) return { erased };
+  if (only != null) {
+    if (!builtUnder((await momentRepo.findOwned(uid, setId))?.plan)) return { erased };
+    hrLearnTap.forgetUser(uid); // the tap's window is the live set's
+  }
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur || cur.userId !== uid) return undefined;
     const hrFolded = cur.hrFolded ?? 0;

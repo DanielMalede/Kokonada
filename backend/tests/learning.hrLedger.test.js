@@ -228,7 +228,7 @@ describe('learningRepo.deleteHr(userId, { before }) (track 4\'s replaced-grant w
     expect(await LearningRow.countDocuments({ userId: b, kind: 'hr' })).toBe(1);
   });
 
-  test.each([['a string', 'yesterday'], ['an invalid Date', new Date('nope')], ['a number', 0], ['an object', { $gt: 0 }], ['null', null]])(
+  test.each([['a string', 'yesterday'], ['an invalid Date', new Date('nope')], ['a number', 0], ['an object', { $gt: 0 }], ['null', null], ['undefined (RA-30: a present key is never read as no bound)', undefined]])(
     '`before` as %s deletes nothing and throws DELETE_HR_BAD_BEFORE, so the erasure step cannot pass silently (RA-22)', async (_n, before) => {
       const a = oid();
       await learningRepo.insertRows([row(a, t(-3))]);
