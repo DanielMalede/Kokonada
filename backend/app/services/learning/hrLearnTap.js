@@ -11,7 +11,9 @@
 // (DEC-213), and it never touches the playing set's line, its tracks or the LLM (DEC-208 as refined).
 //
 // Off unless HR_LEARNING_ENABLED is "true" (config/features), read at every event. A paused stretch drops its
-// samples. The window goes at the set's end and at a withdrawal (setEngine.eraseHrShifts calls forgetUser).
+// samples. The window goes at the set's end, at a withdrawal (setEngine.eraseHrShifts calls forgetUser) and at a
+// biometric_push refused for lack of consent (SEC-379-T3-12). It opens only while the set's grant is the user's
+// current one, and never holds a sample dated before that grant was given (SEC-379-T3-11).
 
 const setBus = require('../set/setBus');
 const features = require('../../config/features');
@@ -27,10 +29,12 @@ const MAX_LAGS = 120;
 // window is).
 const SWEEP_MS = 60 * 1000;
 
-// userId -> { setId, dir, contextKey, paused, index, cutoff, deadline, lags, samples: [{ bpm, at, arr, strap }] }
+// userId -> { setId, grantId, dir, contextKey, paused, index, cutoff, deadline, lags, samples: [{ bpm, at, arr, strap }] }
+//  - grantId: the set's own grant (plan.consentGrantId, lower-case), so a withdrawal of one grant frees only its
+//    windows (RA-42, architect Gap B);
 //  - index: the track the window is on; only a boundary to a later track folds it (RA-12);
 //  - cutoff (server time): a sample at or before it is late and dropped (RA-11): the boundary time for a later
-//    track, the opening minus HR_LEARN_OPEN_LAG_S for the first;
+//    track, for the first the later of the opening minus HR_LEARN_OPEN_LAG_S and the grant's grantedAt (T3-11);
 //  - lags: the last MAX_LAGS (arrival − sampleAt) in ms of live `ble_strap` samples only (architect ruling 2). A
 //    strap sample's time is the phone's: its offset is the SECOND-least lag once there are two (one sample dated
 //    ahead cannot set it, RA-28), and the sample counts at sampleAt + offset on the server's clock (RA-23). A
@@ -43,7 +47,8 @@ const SWEEP_MS = 60 * 1000;
 const windows = new Map();
 let sweepTimer = null;
 // userId -> the open token of the set_playing whose read is in flight (RA-20). A window is built only while its
-// token is still the user's: a set_ended, a forgetUser (RA-10) or a newer set_playing replaces or removes it. The
+// token is still the user's: a set_ended, a forgetUser (RA-10) or a newer set_playing replaces or removes it; a
+// forgetUser of one grant marks the token instead, and a plan built under that grant then opens nothing (RA-42). The
 // entry lives only while that read does (RA-25 / SEC-379-T3-7).
 const opening = new Map();
 
@@ -58,6 +63,8 @@ function track(p) {
 // Lazy: the set engine requires this module to install it.
 const engine = () => require('../set/setEngine');
 const momentRepo = () => require('../../repositories/momentRepo');
+
+const idOf = (v) => (v == null ? '' : String(v).toLowerCase());
 
 const msOf = (at) => {
   const ms = typeof at === 'string' ? Date.parse(at) : typeof at === 'number' ? at : NaN;
@@ -84,13 +91,17 @@ function onPlaying(e) {
     stopSweepIfIdle();
     return undefined;
   }
-  const token = { setId: e.setId };
+  const token = { setId: e.setId, forgot: new Set() };
   opening.set(e.userId, token);
   const openedAt = Date.now();
   return track((async () => {
     let m;
+    let grant = null;
     try {
       m = await momentRepo().findOwned(e.userId, e.setId);
+      // SEC-379-T3-11: the grant's own time bounds the first cutoff; a set whose grant is no longer the current one
+      // opens no window (it could hold samples it may never fold)
+      if (m && m.plan && m.plan.consentGrantId) grant = await engine().currentGrant(e.userId);
     } finally {
       // ended, erased or replaced by a newer set_playing while the moment was read: no window
       if (opening.get(e.userId) === token) opening.delete(e.userId);
@@ -98,15 +109,19 @@ function onPlaying(e) {
     }
     const plan = m && m.plan ? m.plan : null;
     if (!plan || plan.noLearn || !plan.consentGrantId) return;
+    const grantId = idOf(plan.consentGrantId);
+    if (!grant || grant.id !== grantId || token.forgot.has(grantId)) return;
     if (!hrResponse.admits({ dir: plan.dir, contextKey: m.contextKey ?? null })) return;
     const setLenMin = Number.isFinite(plan.setLenMin) ? plan.setLenMin : 0;
+    const grantedAt = msOf(grant.grantedAt instanceof Date ? grant.grantedAt.getTime() : grant.grantedAt);
     windows.set(e.userId, {
       setId: e.setId,
+      grantId,
       dir: plan.dir,
       contextKey: m.contextKey ?? null,
       paused: false,
       index: 0,
-      cutoff: openedAt - P.HR_LEARN_OPEN_LAG_S * 1000,
+      cutoff: Math.max(openedAt - P.HR_LEARN_OPEN_LAG_S * 1000, grantedAt ?? -Infinity),
       deadline: openedAt + (setLenMin * 60 + P.LIVE_SET_GRACE_S) * 1000,
       lags: [],
       samples: [],
@@ -170,7 +185,8 @@ function onBoundary(e) {
   if (!w || w.setId !== e.setId) return undefined;
   if (!(Number.isSafeInteger(e.toIndex) && w.index < e.toIndex)) return undefined; // a repeated or older boundary
   const offset = offsetOf(w);
-  const samples = w.samples.filter((x) => counts(w, x, offset)).map((x) => ({ bpm: x.bpm, at: x.at }));
+  // RA-37: the slope is taken on the same (server) clock the samples were judged on
+  const samples = w.samples.filter((x) => counts(w, x, offset)).map((x) => ({ bpm: x.bpm, at: x.at + (x.strap ? offset : 0) }));
   w.samples = [];
   w.index = e.toIndex;
   w.cutoff = Date.now();
@@ -210,11 +226,24 @@ function onEnded(e) {
   if (t && t.setId === e.setId) opening.delete(e.userId); // RA-20: its set_playing read builds nothing
 }
 
-/** A withdrawal (or an account's erasure): the user's in-process window goes now, and one being opened never opens. */
-function forgetUser(userId) {
+/**
+ * A withdrawal (or an account's erasure, or a push refused for lack of consent): the user's in-process window goes
+ * now, and one being opened never opens. RA-42 / architect Gap B: one signature for both,
+ * forgetUser(userId, { setId?, grantId? }): with neither, every window of the user (as before); with a setId, only
+ * that set's; with a grantId, only a set built under that grant (compared lower-case), the form a grant-scoped
+ * erasure and BE-612's cross-instance message use. Both given: a window must match both.
+ */
+function forgetUser(userId, { setId = null, grantId = null } = {}) {
   const uid = String(userId);
-  windows.delete(uid);
-  opening.delete(uid);
+  const sid = setId == null ? null : String(setId);
+  const gid = grantId == null ? null : idOf(grantId);
+  const w = windows.get(uid);
+  if (w && (sid == null || w.setId === sid) && (gid == null || w.grantId === gid)) windows.delete(uid);
+  const t = opening.get(uid);
+  if (t && (sid == null || t.setId === sid)) {
+    if (gid == null) opening.delete(uid);
+    else t.forgot.add(gid); // its plan is not read yet: the read decides
+  }
   stopSweepIfIdle();
 }
 

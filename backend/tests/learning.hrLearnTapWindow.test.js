@@ -519,7 +519,6 @@ test('SEC-379-T3-11: a Health Connect sample dated before the grant was given is
 // SEC-379-T3-12: a push refused for lack of consent also forgets the tap's window (nothing sensed stays in memory
 // without a current grant).
 test('SEC-379-T3-12: a biometric_push refused for lack of consent forgets the tap\'s window', async () => {
-  // eslint-disable-next-line global-require
   const handler = require('../app/sockets/biometricHandler');
   const { userId } = await makeUser();
   await grant(userId);

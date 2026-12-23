@@ -142,6 +142,12 @@ async function claimLive(uid, setId) {
 }
 
 async function currentGrantId(userId) {
+  const g = await currentGrant(userId);
+  return g ? g.id : null;
+}
+
+/** The user's current health grant, { id, grantedAt }, or null (the same reading as currentGrantId; SEC-379-T3-11). */
+async function currentGrant(userId) {
   try {
     // Read through the module objects at call time (healthConsentGate's own rule), never destructured.
     // eslint-disable-next-line global-require
@@ -152,7 +158,7 @@ async function currentGrantId(userId) {
     // eslint-disable-next-line global-require
     const { HEALTH_CONSENT_PURPOSE } = require('../privacy/consent');
     const latest = await ConsentRecord.latestFor(userId, HEALTH_CONSENT_PURPOSE);
-    return latest && latest.status === 'granted' ? String(latest._id) : null;
+    return latest && latest.status === 'granted' ? { id: String(latest._id), grantedAt: latest.grantedAt ?? null } : null;
   } catch {
     // Fail closed: no grant, no offers in this set. RA-31 (architect ruling 4, accepted in writing): a store error
     // counts as no grant everywhere this is read, so a read that fails after a heart-rate write takes the set's
@@ -227,6 +233,11 @@ async function start({ userId, payload, deps = {} }) {
       return { pending: setId, live: c?.live ?? null };
     }, CUR_TTL_S);
     if (replaced && replaced !== setId) await live.del(pendingKey(uid, replaced));
+    // RA-38 / SEC-379-T3-9: an erasure that ran between the grant read above and this write found no pending id.
+    // Read the grant again now the pending set is findable: when it moved, the hrBias goes.
+    if (hrBias !== 0 && (await currentGrantId(userId)) !== consentGrantId) {
+      await live.update(pendingKey(uid, setId), (p) => (p && p.userId === uid ? { ...p, hrBias: 0 } : undefined), P.PENDING_SET_TTL_S);
+    }
     return { ok: true, setId, plan: publicPlan(snapshot) };
   });
 }
@@ -286,8 +297,10 @@ async function playing({ userId, payload }) {
       });
       if (made.moment) {
         ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));
+        // RA-38 / SEC-379-T3-9: the pending set's hrBias is not copied here. Nothing reads it in the live state (the
+        // build reads the pending set's), and a copy written after an erasure that ran during this call would stay.
         await live.set(liveKey(uid, setId), {
-          userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, hrFolded: 0, hrLearn: { sum: 0, n: 0 }, hrBias: pending.hrBias ?? 0,
+          userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, hrFolded: 0, hrLearn: { sum: 0, n: 0 },
           pendingShifts: [], playback: 'playing',
           setLenMin: plan.setLenMin, noLearn: plan.noLearn, fitAskDrawn: plan.fitAskDrawn, provider: pending.provider ?? null,
         }, liveTtl(plan.setLenMin));
@@ -698,37 +711,47 @@ async function dropHrShifts(uid, setId, setLenMin) {
 async function eraseHrShifts({ userId, grantId = null }) {
   const uid = typeof userId === 'string' || userId instanceof mongoose.Types.ObjectId ? String(userId) : '';
   if (!ID_RE.test(uid)) throw new Error('eraseHrShifts: not a user id');
-  // ARCH-2: with a grantId, only a set built under that grant is touched (a withdrawal of a grant a newer one
-  // replaced); without it, every heart-rate trace of the user, as before.
+  // ARCH-2: with a grantId, the traces of a set built under that grant (a withdrawal of a grant a newer one
+  // replaced); without it, every heart-rate trace of the user, as before. SEC-379-T3-10: compared lower-case, and a
+  // plan or Moment that cannot be read counts as built under it (fail toward erasure).
   let only = null;
   if (grantId != null) {
-    only = typeof grantId === 'string' || grantId instanceof mongoose.Types.ObjectId ? String(grantId) : '';
+    only = typeof grantId === 'string' || grantId instanceof mongoose.Types.ObjectId ? String(grantId).toLowerCase() : '';
     if (!ID_RE.test(only)) throw new Error('eraseHrShifts: not a grant id');
   }
-  const builtUnder = (plan) => only == null || String(plan?.consentGrantId ?? '') === only;
-  if (only == null) hrLearnTap.forgetUser(uid); // BE-583: the in-process heart-rate window goes first
+  const builtUnder = (plan) => only == null || !plan || typeof plan !== 'object' || String(plan.consentGrantId ?? '').toLowerCase() === only;
+  // BE-583: the in-process heart-rate window goes first, before any await; with a grantId only a window of a set
+  // built under that grant (RA-42: a newer grant's set that opens meanwhile keeps its own).
+  hrLearnTap.forgetUser(uid, only == null ? {} : { grantId: only });
   const { live: setId, pending: pendingId } = await curOf(uid);
   let erased = 0;
-  // BE-583: a pending set's hrBias goes too, so the build that follows selects without it.
+  // BE-583: a pending set's hrBias goes too, so the build that follows selects without it. SEC-379-T3-8: whatever
+  // the pending set's grant: hrBias is learned from `hr` rows, which the erased grant's sets may have written.
   if (pendingId) {
     await live.update(pendingKey(uid, pendingId), (p) => {
-      if (!p || p.userId !== uid || !p.hrBias || !builtUnder(p.plan)) return undefined;
-      erased = 1;
+      if (!p || p.userId !== uid || !p.hrBias) return undefined;
+      if (builtUnder(p.plan)) erased = 1;
       return { ...p, hrBias: 0 };
     }, P.PENDING_SET_TTL_S);
   }
-  if (!setId) {
-    if (only != null) hrLearnTap.forgetUser(uid); // a window with no live set has nothing to learn into
-    return { erased };
-  }
+  if (!setId) return { erased };
   const s = await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid) return { erased };
+  let mine = true;
   if (only != null) {
-    if (!builtUnder((await momentRepo.findOwned(uid, setId))?.plan)) return { erased };
-    hrLearnTap.forgetUser(uid); // the tap's window is the live set's
+    let m = null;
+    try {
+      m = await momentRepo.findOwned(uid, setId);
+    } catch {
+      m = null; // unreadable: counts as built under the erased grant
+    }
+    mine = builtUnder(m ? m.plan : null);
   }
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur || cur.userId !== uid) return undefined;
+    // SEC-379-T3-8: a set built under another grant keeps its shifts and hrLearn; only an hrBias goes (a live state
+    // written before RA-38 may still hold one)
+    if (!mine) return cur.hrBias ? { ...cur, hrBias: 0 } : undefined;
     const hrFolded = cur.hrFolded ?? 0;
     const pendingShifts = cur.pendingShifts.filter((p) => p.src !== 'hr');
     const learnt = !!(cur.hrLearn && cur.hrLearn.n) || !!cur.hrBias;
@@ -741,7 +764,7 @@ async function eraseHrShifts({ userId, grantId = null }) {
 
 module.exports = {
   start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
-  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, recordHrFollow, currentGrantId,
+  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, recordHrFollow, currentGrantId, currentGrant,
   keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey }),
   _drain: () => Promise.all([...inflight]),
 };
