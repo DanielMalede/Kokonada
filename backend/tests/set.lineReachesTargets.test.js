@@ -94,8 +94,8 @@ jest.mock('../app/services/generation/orchestrator', () => {
       const targets = args.targets ?? await buildTargets({ userId: args.userId, live: args.live, moodKey: args.moodKey, now: Date.UTC(2026, 11, 17, 9) });
       mockGen.push({ live: args.live, moodKey: args.moodKey, aiParams: args.aiParams, targets });
       const merged = [
-        { id: 'spotify:track:a', uri: 'spotify:track:a', title: 'A', artist: 'X', provider: 'spotify' },
-        { id: 'spotify:track:b', uri: 'spotify:track:b', title: 'B', artist: 'Y', provider: 'spotify' },
+        { id: 'spotify:track:aaaaaaaaaaaaaaaaaaaaaa', uri: 'spotify:track:aaaaaaaaaaaaaaaaaaaaaa', title: 'A', artist: 'X', provider: 'spotify' },
+        { id: 'spotify:track:bbbbbbbbbbbbbbbbbbbbbb', uri: 'spotify:track:bbbbbbbbbbbbbbbbbbbbbb', title: 'B', artist: 'Y', provider: 'spotify' },
       ];
       return { familiar: merged, discovery: [], merged, targets, telemetry: null };
     }),

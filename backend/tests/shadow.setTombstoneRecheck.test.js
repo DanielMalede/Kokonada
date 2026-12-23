@@ -85,7 +85,7 @@ test('tracks saved after the cascade are removed again', async () => {
   const { userId } = await makeUser();
   const { moment } = await momentRepo.createNote({ userId, clientId: '0b0e7f4e-1c5c-4f43-9d55-2d7a1f8c1a04', clientAt: new Date().toISOString(), taps: [{ x: 0.1, y: 0.1 }], contextKey: null });
   landAfterCascade(MomentTracks, 'create', userId);
-  await expect(momentRepo.saveTracks({ userId, momentId: String(moment._id), provider: 'spotify', tracks: [{ id: 'spotify:track:t', title: 'T', artist: 'A', durMs: 1 }] }))
+  await expect(momentRepo.saveTracks({ userId, momentId: String(moment._id), provider: 'spotify', tracks: [{ id: 'spotify:track:tttttttttttttttttttttt', title: 'T', artist: 'A', durMs: 1 }] }))
     .rejects.toMatchObject({ code: 'ACCOUNT_ERASING' });
   expect(await MomentTracks.countDocuments({ userId })).toBe(0);
 });

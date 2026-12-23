@@ -53,7 +53,7 @@ jest.mock('../app/models/PlaylistSession', () => ({ create: jest.fn(async () => 
 jest.mock('../app/services/spotifySessionPlaylist', () => ({ writeSessionPlaylist: jest.fn(async () => { throw new Error('no context in tests'); }) }));
 jest.mock('../app/services/generation/deterministicFallback', () => ({
   buildDeterministicFallback: jest.fn(async () => {
-    const tracks = [{ id: 'spotify:track:f1', uri: 'spotify:track:f1', title: 'F', artist: 'Z', provider: 'spotify' }];
+    const tracks = [{ id: 'spotify:track:f1ffffffffffffffffffff', uri: 'spotify:track:f1ffffffffffffffffffff', title: 'F', artist: 'Z', provider: 'spotify' }];
     return { tracks, built: { familiar: tracks, discovery: [], merged: tracks, targets: null }, fallbackTier: 1, featured: 0, params: {}, reason: null };
   }),
 }));
@@ -110,6 +110,6 @@ describe.each([
     expect(ready[1].plan).not.toHaveProperty('consentGrantId');
     await new Promise((r) => setTimeout(r, 30));
     const pending = await live.get(keyOf.pending('user-set', setId));
-    expect(pending.tracks.map((t) => t.uri)).toEqual(['spotify:track:f1']);
+    expect(pending.tracks.map((t) => t.uri)).toEqual(['spotify:track:f1ffffffffffffffffffff']);
   });
 });
