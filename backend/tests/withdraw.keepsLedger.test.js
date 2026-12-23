@@ -6,7 +6,8 @@ delete process.env.REDIS_URL;
 
 // R-18 (DEC-213, ADR-0019): a health-consent withdrawal erases every `src:'hr'` MomentRow in EVERY moment and the
 // legacy HR-keyed learning (RewardEvent, PersonalWeights — OPEN-04, until an owner (b) plan drops them), and NEVER
-// touches the learning ledger (`learningrows`: taps, answers and steer). Real Mongo; the ledger is read as raw
+// touches the learning ledger's non-'hr' rows (`learningrows`: taps, answers and steer; kind 'hr' goes under
+// 'hr-learning', withdraw.hrDerivedTraces). Real Mongo; the ledger is read as raw
 // documents in its own collection, so this holds whatever track 3's model looks like.
 
 const mockCol = (name) => require('mongoose').connection.collection(name);
@@ -51,7 +52,7 @@ afterAll(async () => { await mongoose.disconnect(); await mem.stop(); });
 beforeEach(() => { infoSpy = jest.spyOn(console, 'info').mockImplementation(() => {}); });
 afterEach(() => infoSpy.mockRestore());
 
-test('after a withdrawal every LearningRow survives and every src:hr MomentRow in every moment is gone', async () => {
+test('after a withdrawal every non-\'hr\' LearningRow survives and every src:hr MomentRow in every moment is gone', async () => {
   const u = new mongoose.Types.ObjectId();
   const bystander = new mongoose.Types.ObjectId();
   const { record } = await recordConsent(u, { purpose: HEALTH_CONSENT_PURPOSE, dataCategories: ['heart_rate'] });
