@@ -13,7 +13,7 @@
 // End to end: a Health Connect user who also connected Garmin, after Garmin's 14-day push (the last day through
 // the REAL webhook controller), the recompute the stores queued (run by the REAL worker) and the REAL daily
 // analysis, is served exactly what a Health Connect-only control is: computeBaselines, the profile scalars, the
-// state vector, the affect posterior, the MorningState, buildTargets and resolveBiometricContext are equal, and
+// state vector, the affect posterior, the MorningState and buildTargets are equal (resolveBiometricContext is deleted, DEC-208), and
 // so are the Groq request and the Spotify query (a guard: those two are equal without the fence too). A Live
 // socket sees nothing of the push. The phone's live lane and the Health Connect lane are untouched. With the
 // fence opened (the permitted control), Garmin's values move all of it again, so the equalities are the fence's.
@@ -115,7 +115,8 @@ const dailyAnalysisWorker = require('../app/workers/dailyAnalysis.worker');
 const { buildTargets } = require('../app/services/generation/targetsBuilder');
 const { buildEmotionPlaylist } = require('../app/services/geminiEngine');
 const { garminWebhook } = require('../app/controllers/integrationsController');
-const { registerBiometricHandler, resolveBiometricContext, _resetDebounceState } = require('../app/sockets/biometricHandler');
+const biometricHandler = require('../app/sockets/biometricHandler');
+const { registerBiometricHandler, _resetDebounceState } = biometricHandler;
 const { CURRENT_CONSENT_VERSION, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consentState');
 
 jest.setTimeout(180000);
@@ -512,12 +513,13 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
     expect(got).toEqual(want);
   });
 
-  it('resolveBiometricContext, the stored vitals a generation is shaped by, equals the control\'s', async () => {
+  // DEC-208 (2026-12-17): resolveBiometricContext, which handed a generation the stored vitals, is deleted, so no
+  // stored vital of either account can reach a set; with the fence closed the two stored profiles are equal too.
+  it('no generation reads the stored vitals any more: resolveBiometricContext is gone, and the stored profiles are equal', async () => {
     const { wearer, control } = await scenario();
 
-    const want = await resolveBiometricContext(control.userId, 88);
-    expect(want).toEqual(expect.objectContaining({ restingHeartRate: expect.any(Number), hrv: expect.any(Number) }));
-    expect(await resolveBiometricContext(wearer.userId, 88)).toEqual(want);
+    expect(biometricHandler).not.toHaveProperty('resolveBiometricContext');
+    expect(await profileOf(wearer.userId)).toEqual(await profileOf(control.userId));
   });
 
   // A guard, said plainly: since BE-221 and BE-231 no health value reaches Groq or Spotify at all, so these two
@@ -536,7 +538,7 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
       const keysBefore = new Set(redis.keys());
       const out = await buildEmotionPlaylist({
         musicProfile, emotionTaps: [{ x: 0.4, y: 0.6 }], textPrompt: 'focus', activity: 'working',
-        biometricContext: await resolveBiometricContext(userId, 88), fetchTracks, seed: 'be245-fixed',
+        biometricContext: await profileOf(userId), fetchTracks, seed: 'be245-fixed', // an old caller's extra: dropped unread
       });
       for (const k of redis.keys()) if (!keysBefore.has(k)) redis.strings.delete(k);
       return {
@@ -608,7 +610,9 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
     expect(rows).toBe(1);
   });
 
-  it('the permitted control: with the fence open, Garmin\'s push is stored, queued, and moves what the wearer is served', async () => {
+  // DEC-208: with the fence open Garmin's data really is stored and queued (the control is live), and it still
+  // moves nothing a set is built from, because the targets no longer read stored health at all.
+  it('the permitted control: with the fence open, Garmin\'s push is stored and queued, and still moves nothing served', async () => {
     fenceControl.open = true;
     const { wearer, control, queuedByGarmin } = await scenario();
 
@@ -617,7 +621,6 @@ describe('end to end — a Health Connect user who also connected Garmin is serv
     expect(await baselinesOf(wearer.userId)).not.toEqual(await baselinesOf(control.userId));
     expect(await profileOf(wearer.userId)).not.toEqual(await profileOf(control.userId));
     expect(await buildTargets({ userId: String(wearer.userId), moodKey: 'calm', now: NOW }))
-      .not.toEqual(await buildTargets({ userId: String(control.userId), moodKey: 'calm', now: NOW }));
-    expect(await resolveBiometricContext(wearer.userId, 88)).not.toEqual(await resolveBiometricContext(control.userId, 88));
+      .toEqual(await buildTargets({ userId: String(control.userId), moodKey: 'calm', now: NOW }));
   });
 });

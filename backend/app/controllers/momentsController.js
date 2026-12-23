@@ -1,0 +1,151 @@
+'use strict';
+
+// H-04…H-08 · the moments. Every read and write is scoped to the caller's own moments; another user's moment is
+// "not found". No journal words are read from any body (DEC-215): the handlers read named fields only.
+
+const momentRepo = require('../repositories/momentRepo');
+const learningRepo = require('../repositories/learningRepo');
+const ledger = require('../services/learning/ledger');
+const engine = require('../services/set/setEngine');
+const { publicPlan } = require('../services/set/planSnapshot');
+const { idempotent, dropMomentRecords } = require('../services/set/idem');
+const { isVocab } = require('../contracts/wire');
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const bad = (res) => res.status(400).json({ code: 'BAD_REQUEST' });
+const notFound = (res) => res.status(404).json({ code: 'NOT_FOUND' });
+const uid = (req) => String(req.user._id);
+const isAxis = (n) => typeof n === 'number' && Number.isFinite(n) && n >= -1 && n <= 1;
+
+function tapsOf(v) {
+  if (!Array.isArray(v) || v.length < 1 || v.length > 3) return null;
+  return v.every((t) => t && isAxis(t.x) && isAxis(t.y)) ? v.map((t) => ({ x: t.x, y: t.y })) : null;
+}
+
+function planObj(m) {
+  if (!m.plan) return null;
+  return m.plan.toObject ? m.plan.toObject() : m.plan;
+}
+
+function summary(m) {
+  const plan = planObj(m);
+  return {
+    momentId: String(m._id),
+    kind: m.kind,
+    createdAt: m.createdAt,
+    endedAt: m.endedAt ?? null,
+    taps: m.tapsList(),
+    contextKey: m.contextKey ?? null,
+    plan: plan ? { setLenMin: plan.setLenMin, dir: plan.dir, styles: [...plan.styles] } : null,
+    answers: { fit: m.answers?.fit ?? null, reasons: [...(m.answers?.reasons ?? [])], howNow: m.howNowValue() },
+  };
+}
+
+// H-04
+async function createNote(req, res, next) {
+  try {
+    const { clientId, clientAt, contextKey = null } = req.body || {};
+    const taps = tapsOf(req.body?.taps);
+    if (typeof clientId !== 'string' || !UUID_RE.test(clientId) || !taps) return bad(res);
+    if (contextKey !== null && !isVocab('contextKey', contextKey)) return bad(res);
+    if (typeof clientAt !== 'string' || Number.isNaN(Date.parse(clientAt))) return bad(res);
+    const { moment, created } = await momentRepo.createNote({ userId: uid(req), clientId, clientAt, taps, contextKey });
+    return res.status(created ? 201 : 200).json({ momentId: String(moment._id) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// H-05
+async function list(req, res, next) {
+  try {
+    const limit = req.query.limit === undefined ? 20 : Number(req.query.limit);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) return bad(res);
+    let before = null;
+    if (req.query.before !== undefined) {
+      if (typeof req.query.before !== 'string' || Number.isNaN(Date.parse(req.query.before))) return bad(res);
+      before = new Date(req.query.before);
+    }
+    const items = await momentRepo.list(uid(req), { before, limit });
+    const next = items.length === limit ? new Date(items[items.length - 1].createdAt).toISOString() : null;
+    return res.json({ items: items.map(summary), next });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+// H-06
+async function getOne(req, res, next) {
+  try {
+    const m = await momentRepo.findOwned(uid(req), req.params.momentId);
+    if (!m) return notFound(res);
+    const rows = await momentRepo.rowsOf(uid(req), m._id);
+    const t = m.kind === 'set' ? await momentRepo.tracksOf(uid(req), m._id) : null;
+    const plan = planObj(m);
+    return res.json({
+      ...summary(m),
+      plan: plan ? publicPlan(plan) : null,
+      trail: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, bodyState: r.bodyState ?? null, atTrack: r.atTrack, at: r.at })),
+      // IDs only (owner ruling 2026-12-22, round 2): the app fetches each title and artist from Spotify by ID.
+      tracks: t ? t.tracks.map((x) => ({ id: x.id })) : null,
+      tracksExpired: m.kind === 'set' && !t,
+    });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+const answersOf = (m) => ({
+  fit: m.answers?.fit ?? null, reasons: [...(m.answers?.reasons ?? [])], howNow: m.howNowValue(), mode: m.answers?.mode ?? null,
+});
+
+// H-07. The idempotency record keeps only { status, momentId } (SEC-379-2): a repeat re-reads the stored answers
+// from the moment, so neither the answers nor "how now" ever sit in the live store.
+const putAnswers = idempotent('moment_answers', async (req) => {
+  const { fit, reasons = [], howNow = null, mode } = req.body || {};
+  const fail = { status: 400, body: { code: 'BAD_REQUEST' } };
+  if (!isVocab('fit', fit) || (mode !== 'asked' && mode !== 'volunteered')) return fail;
+  if (!Array.isArray(reasons) || reasons.length > 3 || !reasons.every((r) => isVocab('reason', r)) || new Set(reasons).size !== reasons.length) return fail;
+  if (howNow !== null && !(howNow && isAxis(howNow.x) && isAxis(howNow.y))) return fail;
+  const userId = uid(req);
+  const m = await momentRepo.findOwned(userId, req.params.momentId);
+  if (!m) return { status: 404, body: { code: 'NOT_FOUND' } };
+  const plan = planObj(m);
+  if (plan && plan.noLearn && mode === 'asked') return { status: 409, body: { code: 'NO_LEARN_SET' } };
+  const answers = { fit, reasons: [...reasons], howNow: howNow ? { x: howNow.x, y: howNow.y } : null, mode };
+  const saved = await momentRepo.setAnswers(userId, m._id, answers);
+  // The display copy (Moment.answers) and the learning rows are two records with two clocks (architect F2).
+  await learningRepo.deleteAnswers(userId, m._id);
+  await ledger.writeAnswer({ moment: saved, answers });
+  return { status: 200, body: { momentId: String(m._id), answers } };
+}, {
+  record: (out) => ({ status: out.status, momentId: out.body.momentId }),
+  replay: async (req, first) => {
+    const m = await momentRepo.findOwned(uid(req), first.momentId);
+    if (!m) return { status: 404, body: { code: 'NOT_FOUND' } };
+    return { status: first.status, body: { momentId: String(m._id), answers: answersOf(m) } };
+  },
+});
+
+// H-08
+async function remove(req, res, next) {
+  try {
+    const userId = uid(req);
+    const { momentId } = req.params;
+    const forget = req.query.forget === undefined ? true : req.query.forget !== 'false';
+    if (req.query.forget !== undefined && req.query.forget !== 'true' && req.query.forget !== 'false') return bad(res);
+    const m = await momentRepo.findOwned(userId, momentId);
+    if (!m) return res.status(204).end(); // a deletion that finds nothing is complete (spec r7)
+    // A playing set stops first, writing no learning for a moment that is going away.
+    await engine.stopForDeletion({ userId, setId: String(m._id) });
+    if (forget) await learningRepo.deleteByMoment(userId, m._id);
+    await momentRepo.deleteMoment(userId, m._id);
+    // Its idempotency records go with it (SEC-379-2): a repeat must not answer for a moment that is gone.
+    await dropMomentRecords(userId, m._id);
+    return res.status(204).end();
+  } catch (err) {
+    return next(err);
+  }
+}
+
+module.exports = { createNote, list, getOne, putAnswers, remove };

@@ -11,6 +11,12 @@ const User = require('../models/User');
 // RA-1 (#320): only a token that does not verify, and the explicit verdicts below, answer 401. Any
 // other failure (a transient MongoDB error on the user lookup, a denylist write) goes to next(err) and
 // becomes a 5xx: the mobile client ends a session on a 401 to a just-rotated token, never on a 5xx.
+// The request user never carries an encrypted token blob. One projection, shared with
+// middleware/requireToken.js (seam SM-4), so the token routes cannot drift from this one.
+const USER_PROJECTION = (
+  '-spotifyToken -youtubeMusicToken -wearableToken'
+);
+
 class TokenRejected extends Error {}
 function verified(token) {
   try { return verifyToken(token); } catch { throw new TokenRejected(); }
@@ -66,9 +72,7 @@ module.exports = async function authMiddleware(req, res, next) {
     }
 
     // Exclude encrypted token blobs from the request user object
-    const user = await User.findById(payload.userId).select(
-      '-spotifyToken -youtubeMusicToken -wearableToken'
-    );
+    const user = await User.findById(payload.userId).select(USER_PROJECTION);
 
     if (!user || user.deletedAt) {
       return res.status(401).json({ error: 'User not found or deactivated' });
@@ -89,3 +93,5 @@ module.exports = async function authMiddleware(req, res, next) {
   // Outside the try: a throw in a later handler is that handler's, never an auth answer.
   return next();
 };
+
+module.exports.USER_PROJECTION = USER_PROJECTION;

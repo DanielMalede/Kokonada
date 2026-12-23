@@ -53,13 +53,16 @@ const call = (prevHR, nextHR, activityChanged = false) =>
 
 const makeSocket = (id) => ({ id, emit: jest.fn(), data: { user: { _id: 'u-d05' } } });
 
-// Drives the watch lane the way integrationsController.watchHrIngest does, and counts how
-// often the trigger decided to recalibrate. liveMode is left FALSE on purpose: the mode-gate
-// lives inside recalibrateForBand, so the trigger decision is observable here without
-// standing up the whole generation stack (the pipeline suite pins the served side).
+// Drives the watch lane the way integrationsController.watchHrIngest does, and records every ping
+// that moved the served-band latch. DEC-208 / R-02: a reading is acked and persisted and nothing else,
+// so the latch never moves and the socket hears nothing but the ack. `fired.emitted` lists every
+// event other than biometric_ack the series made the socket emit.
 function pingSeries(socketId, hrs, { activity } = {}) {
   const socket = makeSocket(socketId);
   const fired = [];
+  Object.defineProperty(fired, 'emitted', {
+    get: () => socket.emit.mock.calls.map(([event]) => event).filter((event) => event !== 'biometric_ack'),
+  });
   hrs.forEach((hr, i) => {
     const before = _debounceMap.get(socket.id)?.servedHR ?? null;
     handleBiometricReading(socket, 'garmin', {
@@ -214,32 +217,46 @@ describe('W4-D05 — the rest of the trigger contract is untouched', () => {
 
 // ── The latch: the watch lane compares against the band it is SERVING ─────────
 
-describe('W4-D05 — the immediate lane latches to the served band, not the last ping', () => {
-  it('an 88↔93 resting oscillation costs at most ONE recalibration after the baseline', () => {
+// DEC-208 / R-02 (2026-12-17): the heart rate never shapes a set, so the served-band recalibration this
+// block bounded is deleted. Its guarantee is now total: no oscillation, crossing or climb serves anything.
+describe('W4-D05 — the immediate lane serves nothing on any heart-rate pattern (DEC-208)', () => {
+  it('an 88↔93 resting oscillation costs zero recalibrations, the baseline included', () => {
     const fired = pingSeries('d05-osc', [88, 93, 88, 93, 88, 93, 88, 93, 88, 93]);
-    expect(fired[0]).toBe(88);              // the baseline serve — first reading, no prior state
-    expect(fired.slice(1)).toEqual([93]);   // exactly one band-driven recalibration, then silence
+    expect(fired).toEqual([]);
+    expect(fired.emitted).toEqual([]);
   });
 
-  it('the same oscillation at the 120 cut is bounded too', () => {
+  it('the same oscillation at the 120 cut serves nothing either', () => {
     const fired = pingSeries('d05-osc-peak', [119, 122, 119, 122, 119, 122]);
-    expect(fired.slice(1)).toEqual([122]);
+    expect(fired).toEqual([]);
+    expect(fired.emitted).toEqual([]);
   });
 
   it('bounds the wide oscillation the plain margin cannot catch (114↔121)', () => {
     // Without the latch this alternates: 114 releases peak, 121 re-enters it, forever.
     const fired = pingSeries('d05-osc-wide', [121, 114, 121, 114, 121, 114]);
-    expect(fired.slice(1)).toEqual([]);
+    expect(fired).toEqual([]);
+    expect(fired.emitted).toEqual([]);
   });
 
-  it('still recalibrates when the body genuinely leaves the band it was serving', () => {
+  it('a genuine band change (resting to peak and back) serves nothing', () => {
     const fired = pingSeries('d05-real', [88, 93, 88, 130, 128, 70]);
-    expect(fired).toEqual([88, 93, 130, 70]);
+    expect(fired).toEqual([]);
+    expect(fired.emitted).toEqual([]);
   });
 
-  it('a sustained climb is never delayed by the latch', () => {
+  it('a sustained climb through every band serves nothing', () => {
     const fired = pingSeries('d05-ramp', [70, 80, 95, 110, 125, 150]);
-    expect(fired).toEqual([70, 95, 125]);  // one serve per band actually entered
+    expect(fired).toEqual([]);
+    expect(fired.emitted).toEqual([]);
+  });
+
+  it('every ping was still acked: the series reached the handler', () => {
+    const socket = makeSocket('d05-acked');
+    [70, 95, 125].forEach((hr, i) => handleBiometricReading(socket, 'garmin', {
+      heartRate: hr, startTimeLocal: new Date(PING_START_MS + i * PING_INTERVAL_MS).toISOString(),
+    }, { immediate: true }));
+    expect(socket.emit.mock.calls.map(([event]) => event)).toEqual(['biometric_ack', 'biometric_ack', 'biometric_ack']);
   });
 });
 
@@ -257,10 +274,11 @@ describe('W4-D05 — WAVE4_RECAL_STATE_TRIGGER_DISABLED restores W4-001 behaviou
     expect(call(93, 91)).toBe(false);     // W4-001: |Δ|=2 < noise floor → still suppressed
   });
 
-  it('brings back the flap on the immediate lane', () => {
+  it('cannot bring back a heart-rate serve on the immediate lane (DEC-208): the flap is gone with the serve', () => {
     process.env[RECAL_HYSTERESIS_FLAG] = 'true';
     const fired = pingSeries('d05-flag-osc', [88, 93, 88, 93, 88, 93]);
-    expect(fired).toEqual([88, 93, 88, 93, 88, 93]);  // every ping — the defect, on demand
+    expect(fired).toEqual([]);
+    expect(fired.emitted).toEqual([]);
   });
 
   it('leaves the attack side identical either way', () => {

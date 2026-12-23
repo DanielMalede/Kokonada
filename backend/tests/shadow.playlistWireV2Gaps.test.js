@@ -234,8 +234,9 @@ async function until(cond) {
 }
 
 describe('RA-1: a same-reqId building retry after the run dropped an unadmitted note joins the run', () => {
-  it('one answer for reqId 1, and buildEmotionPlaylist runs once, with the note', async () => {
-    noGrant(); // the note shapes this run but is not kept: the run clears the held note
+  // R-24 (2026-12-17): the door no longer holds a note, so there is nothing to drop; the retry still joins.
+  it('one answer for reqId 1, and buildEmotionPlaylist runs once, with no note', async () => {
+    noGrant();
     let releaseToken;
     spotify.getValidToken.mockReturnValueOnce(new Promise((r) => { releaseToken = r; }));
     const socket = makeSocket();
@@ -245,7 +246,7 @@ describe('RA-1: a same-reqId building retry after the run dropped an unadmitted 
     socket._trigger('request_playlist', { reqId: 1 });
     const state = _debounceMap.get(socket.id);
     await until(() => spotify.getValidToken.mock.calls.length > 0);
-    expect(state.lastTextPrompt).toBe(''); // the run dropped the note it did not admit
+    expect(state.lastTextPrompt).toBe(''); // the door never held it
 
     // The client's building retry: the SAME reqId, no emotion_update (socketClient.ts).
     socket._trigger('request_playlist', { reqId: 1 });
@@ -256,7 +257,8 @@ describe('RA-1: a same-reqId building retry after the run dropped an unadmitted 
 
     expect(ready(socket).map((p) => p.reqId)).toEqual([1]);
     expect(geminiEngine.buildEmotionPlaylist).toHaveBeenCalledTimes(1);
-    expect(geminiEngine.buildEmotionPlaylist.mock.calls[0][0].textPrompt).toBe('feeling tense');
+    expect(geminiEngine.buildEmotionPlaylist.mock.calls[0][0]).not.toHaveProperty('textPrompt');
+    expect(JSON.stringify(geminiEngine.buildEmotionPlaylist.mock.calls[0][0])).not.toContain('feeling tense');
   });
 
   it('a withdrawal mid-run clears the note, and the same-reqId retry still joins', async () => {
@@ -416,16 +418,16 @@ describe('RA-4: the waiting run starts without the ending run awaiting it', () =
   });
 });
 
-describe('RA-7: the Live buffer never stores the wire-only estimate fields', () => {
-  it('setBuffer\'s targets carry no confidenceWord, explainKey or healthShaped', async () => {
+// DEC-208 / R-02 (2026-12-17): the Live buffer was warmed by heart-rate runs, which are gone. No run writes it,
+// so no estimate field (or anything else) can reach it, a heart-rate run with an estimate available included.
+describe('RA-7: no run writes the Live buffer, so no estimate field can reach it', () => {
+  it('a run on the old heart trigger, with an estimate available, answers and never calls setBuffer', async () => {
     affectService.resolveAffect.mockResolvedValue(estimate('post-exertion-recovery', 0.9));
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'heart', makeState({ stableHR: 137, latestActivity: 'walking', lastReqId: 4 }));
     await flush();
 
-    expect(shadowBufferRepo.setBuffer).toHaveBeenCalledTimes(1);
-    const blob = shadowBufferRepo.setBuffer.mock.calls[0][2];
-    expect(blob.targets).toEqual(expect.any(Object));
-    for (const k of ['confidenceWord', 'explainKey', 'healthShaped']) expect(blob.targets).not.toHaveProperty(k);
+    expect(ready(socket)).toHaveLength(1);
+    expect(shadowBufferRepo.setBuffer).not.toHaveBeenCalled();
   });
 });

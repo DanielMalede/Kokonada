@@ -89,7 +89,40 @@ function socketHandlers(code) {
     const end = blockEnd(code, open);
     out.push({ event: m[1], params: m[2], body: end > 0 ? code.slice(open, end) : null });
   }
+  // Track 3's set doors (app/sockets/handlers.d/set.js) register an inline arrow wrapped in the
+  // file's acked('<event>', <arrow>) helper. The arrow is still inline and readable, so it is read
+  // here rather than excused from the count: a block body through blockEnd, an expression body up
+  // to the paren that closes acked(.
+  const wrapped = /socket\.on\(\s*'([\w-]+)'\s*,\s*acked\(\s*'[\w-]+'\s*,\s*(?:async\s*)?\(([^)]*)\)\s*=>\s*/g;
+  while ((m = wrapped.exec(code))) {
+    const start = m.index + m[0].length;
+    let end;
+    if (code[start] === '{') end = blockEnd(code, start);
+    else end = exprEnd(code, start);
+    out.push({ event: m[1], params: m[2], body: end > 0 ? code.slice(start, end) : null });
+  }
   return out;
+}
+
+// The end of an arrow's expression body: the first ')' that closes no bracket opened inside it.
+function exprEnd(src, start) {
+  let depth = 0;
+  let quote = null;
+  for (let i = start; i < src.length; i += 1) {
+    const ch = src[i];
+    if (quote) {
+      if (ch === '\\') i += 1;
+      else if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === '`') { quote = ch; continue; }
+    if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+    else if (ch === ')' || ch === ']' || ch === '}') {
+      if (depth === 0) return ch === ')' ? i : -1;
+      depth -= 1;
+    }
+  }
+  return -1;
 }
 
 // A socket handler is in the class when it reads a client biometric (a biometric name in its
@@ -319,6 +352,14 @@ describe('the detectors are not vacuous', () => {
     expect(socketViolation(late[0])).toMatch(/after the first/);
     expect(socketViolation(gated[0])).toBeNull();
     expect(socketViolation(inert[0])).toBeNull();
+    // The acked(...) wrapper the set doors use is read too, expression and block bodies alike.
+    const wrappedExpr = socketHandlers("socket.on('v', acked('v', (payload) => recordSample(w, payload.heartRate)));");
+    const wrappedBlock = socketHandlers("socket.on('u', acked('u', async ({ hrv } = {}) => { state.stableHR = hrv; }));");
+    const wrappedInert = socketHandlers("socket.on('s', acked('s', (payload) => engine.playing({ userId: userId(), payload })));");
+    expect(socketViolation(wrappedExpr[0])).toMatch(/without admitHealthProcessing/);
+    expect(socketViolation(wrappedBlock[0])).toMatch(/without admitHealthProcessing/);
+    expect(wrappedInert[0].body).toBe('engine.playing({ userId: userId(), payload })');
+    expect(socketViolation(wrappedInert[0])).toBeNull();
 
     const ingest = controllers('exports.a = async (req, res, next) => { const r = await store.ingestBatch(req.user._id, req.body); res.json(r); };');
     const inline = controllers("exports.b = async (req, res, next) => { const s = await getConsentStatus(req.user._id, P); if (!isCurrentGrant(s)) return res.status(403).json({ error: 'consent_required' }); await store.ingestBatch(req.user._id, req.body); };");

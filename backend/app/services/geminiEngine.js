@@ -3,11 +3,11 @@
 const crypto           = require('crypto');
 const { getRedis }     = require('../config/redis');
 const { captureException } = require('../config/sentry');
-const { disabled }     = require('../utils/envFlag');
 const { DEFAULT_LLM_MODEL } = require('../config/llmProvider');
 const { chatJson, failureMessage, LlmTruncatedError } = require('./llmCall');
-const { resolveMoodKey, MOOD_DESCRIPTORS, applyMoodFallback, applyBiometricBands, buildBioParams, extractIntent, normalizeActivity, promptSafeActivity, applyIntentBand } = require('./moodDescriptors');
-const { toDiscoveryQuery, bioDiscoveryQuery } = require('./discovery/discoveryQuery');
+const { applyMoodFallback } = require('./moodDescriptors');
+const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
+const { isVocab, VOCAB } = require('../contracts/wire');
 
 const REQUIRED_FIELDS = [
   'target_bpm', 'target_energy', 'target_valence',
@@ -136,106 +136,60 @@ function _parseAndValidate(raw) {
   return parsed;
 }
 
-// Variation directive appended to a prompt so repeated generations with identical
-// inputs produce a *different* playlist. The seed also changes the md5 cache key,
-// so the 24h cache no longer pins one playlist to one emotional state.
-function _variationLine(seed) {
-  return seed == null
-    ? ''
-    : `\n\nVariation token: ${seed} — deliberately pick a FRESH, different selection of seed_genres, seed_artists and mood_keywords than you would for any other token, while staying within the strict vibe and the user's taste above.`;
-}
+// ── Prompt builder ─────────────────────────────────────────────────────────────
 
-// Strict-curator directive (zero-tolerance vibe). Resolved from the emotion taps so
-// the LLM is nudged to avoid off-vibe genres and lean into the mood's energy. The
-// post-LLM applyMoodFallback then ENFORCES this deterministically — the directive is
-// only a nudge, the fallback is the guarantee.
-function _strictMoodLine(emotionTaps) {
-  const key = resolveMoodKey(emotionTaps);
-  if (!key) return '';
-  const d = MOOD_DESCRIPTORS[key];
-  return `\n\nAct as a STRICT CURATOR for a "${key}" session. You MUST AVOID these off-vibe genres entirely — never include them: ${d.exclude_genres.join(', ')}. Lean hard into this energy: ${d.mood_keywords.join(', ')}.`;
-}
+// The 15 style keys as the genre words the model reads (wire.js styleKey; spec r16). They replace the
+// mood descriptors' genre lists and any taste profile (R-21).
+const STYLE_GENRES = Object.freeze({
+  pop: 'pop', rock: 'rock', indie: 'indie', elec: 'electronic', hiphop: 'hip hop', rnb: 'r&b', jazz: 'jazz',
+  class: 'classical', amb: 'ambient', folk: 'folk', isr: 'israeli', mizr: 'mizrahi', latin: 'latin',
+  metal: 'metal', world: 'world music',
+});
 
-// ── Prompt builders ────────────────────────────────────────────────────────────
+const cleanStyles = (list) => (Array.isArray(list) ? [...new Set(list.filter((k) => isVocab('styleKey', k)))] : []);
+const isAxis = (n) => typeof n === 'number' && Number.isFinite(n) && n >= -1 && n <= 1;
 
 /**
- * Builds the contextual prompt for the emotion-driven pipeline — the ONLY generation prompt.
- * NO PII and NO health information of any kind, nor anything derived from it (BE-221, the
- * owner's ruling of 2026-10-27): no reading, no band, no state label, no ratio, no activity a
- * wearable detected. The prompt carries only the emotion coordinates the user tapped, the
- * activity chip the user chose, closed-vocabulary intent tags from the user's note (never a
- * sleep intent: BE-229, the owner's ruling of 2026-10-28) and the mood descriptor's genres.
- * Stored vitals steer the audio targets deterministically AFTER the LLM returns
- * (buildEmotionPlaylist → applyBiometricBands), and never enter this string.
+ * The ONLY generation prompt (DEC-215, R-20…R-22). It carries exactly four facts the user chose — the taps, the
+ * context, the styles and the excluded styles — and fixed instructions. Nothing else of the user can enter it:
+ * the builder takes no other argument. No note or anything derived from one, no heart rate or anything derived
+ * from health data (BE-221), no taste profile, no artist or track (Spotify Content, ADR-0011).
  */
-function _buildEmotionPrompt(musicProfile, emotionTaps, textPrompt, seed = null, { activity = null } = {}) {
-  const { tempoBaseline, energy, valence, acousticness } = musicProfile;
-  // Wave-0 (H-3): the allowed genres come from the resolved MOOD descriptor's on-vibe
-  // allow-list — NEVER the user's Spotify-derived genreSet/topGenres. Spotify Content must
-  // not reach the LLM (Spotify Developer Policy AI-ingestion ban).
-  const moodKey = resolveMoodKey(emotionTaps);
-  const allowedGenres = (moodKey ? MOOD_DESCRIPTORS[moodKey].allow_genres : []).join(', ');
+function _buildEmotionPrompt({ taps = [], contextKey = null, styles = [], excludeStyles = [] } = {}) {
+  const points = (Array.isArray(taps) ? taps : []).filter((t) => t && isAxis(t.x) && isAxis(t.y)).slice(0, 3).map((t) => ({ x: t.x, y: t.y }));
+  const ctx = contextKey && isVocab('contextKey', contextKey) ? contextKey : null;
+  const avoid = cleanStyles(excludeStyles);
+  const chosen = cleanStyles(styles).filter((k) => !avoid.includes(k));
+  const allowedKeys = chosen.length ? chosen : VOCAB.styleKey.filter((k) => !avoid.includes(k));
+  const allowed = allowedKeys.map((k) => STYLE_GENRES[k]).join(', ');
+  const avoidLine = avoid.length ? `\nStyles the listener does not want: ${avoid.map((k) => STYLE_GENRES[k]).join(', ')}.` : '';
 
-  // Wave-0: the raw free-text note is NEVER interpolated. It is reduced here to a
-  // closed-vocabulary set of derived intent tags (extractIntent), so only canonical
-  // tokens — never the user's own words / PII — can enter the outbound request.
-  const intent = extractIntent(textPrompt);
-  // H1: the client-supplied activity CHIP is validated against the preset enum before it
-  // can enter the prompt; the server-derived intent activity is already closed-vocabulary.
-  // BE-229: a sleep intent from the note is medical information and is withheld here; its
-  // effect on the music is applied after the model returns (buildEmotionPlaylist). BE-261: the note
-  // activity is promptActivity, the first match that is not withheld, so a sleep word never masks a
-  // later row ("relax before bed" sends what "relax" sends).
-  const effectiveActivity = normalizeActivity(activity) || intent.promptActivity;
-  const intentLine = intent.keywords.length
-    ? `Derived listener intent (structured tags, not the user's words): ${intent.keywords.join(', ')}`
-    : '';
+  return `You are an expert musicologist choosing music for one listening session.
 
-  // Only nudge the LLM to weigh the activity when one is present.
-  const contextDirective = effectiveActivity
-    ? ` Also weigh the user's current activity ("${effectiveActivity}") against the emotion: a winding-down activity (getting ready for bed, meditating) calls for calmer, lower-tempo, more acoustic music, while an energetic activity (gym, running) supports higher tempo and energy — always staying within the user's taste profile.`
-    : '';
+The listener marked these points on an emotion wheel (x = valence, y = arousal, each from -1 to 1):
+${JSON.stringify(points)}
+${ctx ? `The listener chose this context: ${ctx}.` : 'The listener chose no context.'}
+Styles to draw from: ${allowed}.${avoidLine}
 
-  return `You are an expert musicologist.
-
-User's musical taste profile (anonymised):
-- Top genres (ordered by preference): ${allowedGenres}
-- Baseline tempo: ${tempoBaseline ?? 'unknown'} BPM
-- Baseline energy: ${energy ?? 'unknown'}
-- Baseline valence: ${valence ?? 'unknown'}
-- Baseline acousticness: ${acousticness ?? 'unknown'}
-
-Current emotional state — 2D coordinates from an emotion wheel (x = valence, y = arousal, range -1 to 1):
-${JSON.stringify((emotionTaps || []).map((t) => ({ x: Number(t?.x), y: Number(t?.y) })))}
-${intentLine}
-${effectiveActivity ? `Current activity: ${effectiveActivity}` : ''}
-
-Analyse the emotional coordinates in the context of the user's taste profile and determine the ideal musical parameters.${contextDirective} Output ONLY a valid JSON object — no explanation, no markdown — with exactly these fields:
+Determine the musical parameters that fit the marked points${ctx ? ' and the chosen context' : ''}. Output ONLY a valid JSON object, no explanation, no markdown, with exactly these fields:
 {
   "target_bpm": <number, beats per minute>,
-  "target_energy": <number 0–1>,
-  "target_valence": <number 0–1>,
-  "target_acousticness": <number 0–1>,
-  "seed_artists": <array of 0–3 artist names chosen ONLY from the user's known favourites — never invent names>,
-  "seed_genres": <array of 1–3 genres chosen ONLY from this allowed list: ${allowedGenres}>,
-  "mood_keywords": <array of 2–4 short search descriptors capturing the mood (e.g. "calm", "uplifting", "lo-fi", "late night") — these drive the actual track search>,
-  "tempo_category": <exactly one of "resting" | "active" | "peak" — the overall tempo/energy band that best fits this session; infer it from the emotional coordinates and any derived intent tags above>
-}${_strictMoodLine(emotionTaps)}${_variationLine(seed)}`;
+  "target_energy": <number 0-1>,
+  "target_valence": <number 0-1>,
+  "target_acousticness": <number 0-1>,
+  "seed_artists": <always an empty array>,
+  "seed_genres": <array of 1-3 genres chosen ONLY from this list: ${allowed}>,
+  "mood_keywords": <array of 2-4 short search descriptors for the mood, e.g. "calm", "uplifting", "late night">,
+  "tempo_category": <exactly one of "resting" | "active" | "peak">
+}`;
 }
-
-// W4-016 kill switch — true restores the pre-W4-016 behaviour (band from raw HR alone)
-// byte-for-byte, without a revert. Read per call (S11 convention — a switch that needs a
-// redeploy is not an escape hatch). Since BE-221 the band only shapes the heart-rate branch's
-// deterministic params (adjustBiometricPlaylist); it never reaches a prompt.
-const llmBandFromStateDisabled = () => disabled(process.env.WAVE4_LLM_BAND_FROM_STATE_DISABLED);
 
 // ── Gemini call ────────────────────────────────────────────────────────────────
 
 // DATA EGRESS NOTE (audit F16): prompts are sent to the VETTED provider (Groq) — list it
 // as a sub-processor in the privacy policy / DPA. Prompts carry NO name/email/userId, NO health
-// information or anything derived from it (BE-221), NO raw free-text, and NO Spotify Content
-// — only the tapped emotion coords, the chosen activity chip, closed-vocabulary intent tags (never
-// a sleep intent, BE-229), and mood-descriptor genres. The Redis cache key is
+// information or anything derived from it (BE-221), NO note or anything derived from one, and NO
+// Spotify Content — only the tapped emotion coords, the chosen context and the chosen styles (DEC-215). The Redis cache key is
 // `gemini:<model>:md5(prompt)` and the cached VALUE is only the derived AI params (target_bpm, etc.); the md5 is not reversible. The model is
 // in the key so a model switch never replays the previous model's params for the 24 h TTL.
 async function _callLlm(prompt) {
@@ -260,81 +214,39 @@ async function _callLlm(prompt) {
   return parsed;
 }
 
-// ── Public pipelines ───────────────────────────────────────────────────────────
+// ── Public pipeline ────────────────────────────────────────────────────────────
 
 /**
- * Emotion pipeline — deep contextual reasoning.
- * Intended for manual triggers (Emotion Circle, skip loop).
+ * The set's generation (DEC-208, DEC-215). The prompt is built from the taps, the context and the styles only;
+ * the model's answer is then completed locally from the mood the taps resolve to (applyMoodFallback), which
+ * never leaves the process. A heart rate, stored vitals, a note or a taste profile handed in by an older caller
+ * is never read: there is no parameter for any of them.
  *
- * The discovery port is called positionally as `fetchTracks(params, query)` (BE-231): `params` are
- * the local, health-shaped targets the results are filtered by here; `query` is the health-free
- * DiscoveryQuery, the only thing a provider request may be built from.
+ * The discovery port is called positionally as `fetchTracks(params, query)` (BE-231): `params` are the local
+ * targets the results are filtered by; `query` is the health-free DiscoveryQuery a provider request is built from.
  *
- * @param {{ musicProfile, emotionTaps, textPrompt?, fetchTracks }} opts
+ * @param {{ musicProfile, taps?, emotionTaps?, contextKey?, activity?, styles?, excludeStyles?, fetchTracks }} opts
+ *   `emotionTaps` and `activity` are the legacy names (request_playlist); `activity` counts only when it is a
+ *   closed context key.
  * @returns {Promise<{ params, tracks }>}
  */
-async function buildEmotionPlaylist({ musicProfile, emotionTaps, textPrompt = null, activity = null, biometricContext = null, fetchTracks, seed = null }) {
-  const prompt = _buildEmotionPrompt(musicProfile, emotionTaps, textPrompt, seed, { activity });
+async function buildEmotionPlaylist({ musicProfile, taps, emotionTaps, contextKey = null, activity = null, styles = [], excludeStyles = [], fetchTracks }) {
+  const points = Array.isArray(taps) ? taps : (Array.isArray(emotionTaps) ? emotionTaps : []);
+  const ctx = contextKey ?? (isVocab('contextKey', activity) ? activity : null);
+  const prompt = _buildEmotionPrompt({ taps: points, contextKey: ctx, styles, excludeStyles });
   const rawParams = await _callLlm(prompt);
-  const intent = extractIntent(textPrompt);
-  // Wave-0: the raw note is reduced to closed-vocabulary intent tags server-side (extractIntent);
-  // the RAW text never leaves the process. A non-empty derived intent (activity or keywords)
-  // counts as custom intent so the strict mood MERGES rather than overrides — reproducing the
-  // old free-text behaviour deterministically. BE-231 (fork 4i): the note's activity enters only
-  // through promptActivity (sleep-filtered), so a sleep note no longer flips the switch to MERGE: a
-  // note about sleep shapes the same seed genres and keywords as no note at all, and (BE-261) a sleep
-  // word beside a relaxing word shapes what the relaxing word alone does.
-  const derivedIntent = [activity || intent.promptActivity, ...intent.keywords].filter(Boolean).join(' ');
-  // BE-231: the DiscoveryQuery, built from the model's answer to a health-free prompt BEFORE any
-  // health input touches the params. Stored vitals and a withheld sleep intent move only the local
-  // targets below; the provider never sees them.
-  const query = toDiscoveryQuery(applyMoodFallback(rawParams, emotionTaps, derivedIntent, musicProfile));
-  // Wave-0 two-stage split: the decrypted vitals never crossed the LLM boundary — they
-  // map to the audio target bands (BPM/energy/valence/acousticness) DETERMINISTICALLY here,
-  // AFTER the LLM has returned, reusing the moodDescriptors band machinery.
-  const bodyBanded = applyBiometricBands(rawParams, biometricContext);
-  // BE-229: a note intent the prompt withheld (a sleep intent, with no chip to stand in for it)
-  // still shapes the music: the targets blend toward its tempo band here, after the model
-  // returned, where the prompt used to ask the model for the same calmer, lower-tempo music.
-  // BE-261: a note activity the prompt did carry (promptActivity) stands in for it as a chip does,
-  // so "relax before bed" is served exactly what "relax" is — both rows are resting-tempo rows.
-  const withheld = !normalizeActivity(activity) && !intent.promptActivity && promptSafeActivity(intent.activity) !== intent.activity;
-  const bandedParams = withheld ? applyIntentBand(bodyBanded, intent.tempoCategory) : bodyBanded;
-  const params = applyMoodFallback(bandedParams, emotionTaps, derivedIntent, musicProfile);
-  // Deterministic movement cue: a "going for a run" note → peak, even for a calm mood —
-  // the override the raw note used to hand the LLM, now applied server-side.
-  if (intent.tempoCategory) params.tempo_category = intent.tempoCategory;
-  return { params, tracks: await fetchTracks(params, query) };
-}
-
-/**
- * Biometric pipeline — lightweight BPM / energy adjustment.
- * Intended for automatic triggers after the 60 s sustained HR change.
- *
- * BE-221: makes NO LLM call. The owner's ruling (class c, 2026-10-27) is that no health
- * information, and nothing derived from it, reaches Groq; everything this branch knows is
- * health-derived (the reading, the band, the state label, the baseline ratio, the watch
- * activity). The params are the band's own targets (moodDescriptors.buildBioParams), seeded with
- * the user's top genres. applyBiometricBands is NOT re-applied: on the band's own targets it is a
- * fixed point, so it could only ever change them through a lookup buildBioParams already guards
- * (RA-6 on #279). W4-016: the band follows biometricBand's chain; the kill switch strips the
- * context back to {heartRate}, so the band comes from the raw heart rate alone.
- *
- * @param {{ musicProfile, biometric, fetchTracks }} opts
- * @returns {Promise<{ params, tracks }>}
- */
-// A caller's `seed` is ignored: with no prompt there is no cache key for it to vary.
-async function adjustBiometricPlaylist({ musicProfile, biometric, fetchTracks }) {
-  const ctx = llmBandFromStateDisabled() ? { heartRate: biometric?.heartRate } : biometric;
-  // buildBioParams seeds the user's top genres itself (an empty seed makes Spotify discovery
-  // early-return []), so there is no backfill to do here.
-  const params = buildBioParams(ctx, musicProfile);
-  // BE-231: the provider gets the user's top genres only — never the band, its keywords or a target.
-  const query = bioDiscoveryQuery(musicProfile);
+  // A chosen context counts as custom intent so the strict mood MERGES rather than overrides, as the chip did.
+  const params = applyMoodFallback(rawParams, points, ctx || '', musicProfile);
+  const query = toDiscoveryQuery(params);
   return { params, tracks: await fetchTracks(params, query) };
 }
 
 // ── LLM genre backfill ─────────────────────────────────────────────────────────
+// DEC-215 / R-22: no artist name may reach the LLM. The catalogue ingest no longer calls this
+// (globalIngest._inferGenresDefault infers nothing). Its one remaining caller is the library backfill in
+// musicProfileService.buildProfile, whose allowlist is EMPTY while YOUTUBE_EGRESS_ENABLED is false (which it
+// must stay), so no name is ever passed. Deleting it outright waits on the owner's (c) update of
+// docs/PRIVACY_DECLARATIONS.md, which cites that sealed line as evidence.
 // Spotify increasingly returns EMPTY `genres` arrays for artists, leaving a user's
 // genreSet empty so the mood filters can't differentiate. This asks the LLM (Groq)
 // for each artist's genres ONCE at profile-build time (background, off the latency-
@@ -393,10 +305,10 @@ async function inferArtistGenres(artistNames = []) {
 
 module.exports = {
   buildEmotionPlaylist,
-  adjustBiometricPlaylist,
   inferArtistGenres,
   // Exported for unit testing
   _parseAndValidate,
   _buildEmotionPrompt,
+  STYLE_GENRES,
   TEMPO_CATEGORIES,
 };

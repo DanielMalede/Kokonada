@@ -269,17 +269,23 @@ describe('real features→caption→receipt pipeline (M1: no hand-set fixtures)'
   });
 
   // BE-221 — the owner's ruling (class c, 2026-10-27): no health information, and nothing derived
-  // from it, reaches Groq. A heart rate held when the run began shaped its targets and therefore
-  // the features of the tracks it chose, so the caption request does not leave at all.
-  it('a run shaped by a heart rate sends no caption request; the playlist still lands, uncaptioned', async () => {
+  // from it, reaches Groq. DEC-208 (2026-12-17) closes it at the source: a held heart rate no longer
+  // shapes the targets, so the run captions exactly as the mood-only control does, and the caption
+  // request it sends is byte-identical to the control's, so nothing of the reading is in it.
+  it('a heart rate held when the run began shapes nothing: the caption request equals the control\'s', async () => {
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState());
+    const control = JSON.stringify(llmClient.generateJson.mock.calls);
+    llmClient.generateJson.mockClear();
+    warnSpy.mockClear();
+
     const socket = makeSocket();
     await generateAndEmitPlaylist(socket, 'emotion', makeState({ stableHR: 80, latestActivity: 'resting' }));
 
-    expect(llmClient.generateJson).not.toHaveBeenCalled();
+    expect(llmClient.generateJson).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(llmClient.generateJson.mock.calls)).toBe(control);
     const byId = Object.fromEntries(readyPayload(socket).tracks.map((t) => [t.id, t]));
-    expect(byId.disco1).toBeDefined();
-    expect(byId.disco1.receipt).not.toHaveProperty('caption');
+    expect(byId.disco1.receipt).toHaveProperty('caption');
     const line = warnSpy.mock.calls.map((c) => String(c[0])).find((s) => s.includes('[discovery.caption]'));
-    expect(line).toMatch(/captionedDiscovery=0\/2\b/);
+    expect(line).toMatch(/captionedDiscovery=1\/2\b/);
   });
 });

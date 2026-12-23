@@ -16,6 +16,11 @@
 // `User.findById`, or ONE `MedicalProfile.findOne`, that rejects the way a dropped connection does.
 // Under Jest an unhandled rejection fails the running test (jest-circus); the recorder below also
 // names it in the assertion.
+//
+// DEC-208 / DEC-213 (2026-12-17): request_heart_playlist, the skip loop and the live lane's regime-change
+// serve are deleted, and a generation no longer reads MedicalProfile. Their cases now pin the replacement on
+// the same real server: a fault armed on those reads is never reached, because nothing reads, nothing is
+// reported and nobody is answered, and the next Generate on the socket still answers.
 
 process.env.NODE_ENV = 'test';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
@@ -45,7 +50,6 @@ jest.mock('../app/services/spotify', () => ({
 jest.mock('../app/services/youtube', () => ({ getValidToken: jest.fn() }));
 jest.mock('../app/services/geminiEngine', () => ({
   buildEmotionPlaylist: jest.fn(async () => ({ params: { target_bpm: 100 }, tracks: [] })),
-  adjustBiometricPlaylist: jest.fn(async () => ({ params: { target_bpm: 100 }, tracks: [] })),
 }));
 jest.mock('../app/services/playlistMixer', () => ({ personalizeWhitelist: jest.fn((t) => t) }));
 jest.mock('../app/services/features/featureService', () => ({ enqueueHydration: jest.fn(async () => ({})) }));
@@ -176,16 +180,6 @@ function nextEvent(client, names, { where = () => true, timeoutMs = 5000 } = {})
   });
 }
 
-async function until(check, label, timeoutMs) {
-  const start = Date.now();
-  for (;;) {
-    const value = await check();
-    if (value) return value;
-    if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${label}`);
-    await new Promise((r) => setTimeout(r, 20));
-  }
-}
-
 // What the app sends on Generate: its intent, then the request, on the SAME socket.
 async function generateOn(client, reqId) {
   const ready = nextEvent(client, ['playlist_ready'], { where: (p) => p?.reqId === reqId });
@@ -193,6 +187,17 @@ async function generateOn(client, reqId) {
   client.emit('request_playlist', { reqId });
   return (await ready).payload;
 }
+
+// Every event in `names` the client receives during `ms`: what a deleted door answers is nothing.
+async function heardDuring(client, names, ms = 400) {
+  const heard = [];
+  const listeners = names.map((name) => [name, (payload) => heard.push({ name, payload })]);
+  for (const [name, fn] of listeners) client.on(name, fn);
+  await new Promise((r) => setTimeout(r, ms));
+  for (const [name, fn] of listeners) client.off(name, fn);
+  return heard;
+}
+const ANSWERS = ['playlist_ready', 'playlist_error', 'playlist_building', 'live_assembling'];
 
 // What a dropped Atlas connection looks like to a query.
 function connectionDropped() {
@@ -221,17 +226,14 @@ describe('a database fault inside a generation is answered and reported, never a
     expect(client.connected).toBe(true);
   });
 
-  it('request_heart_playlist: a User read that fails answers playlist_error for its reqId, is reported, and the next request generates', async () => {
+  it('request_heart_playlist (deleted, R-03): an armed User fault is never reached, nothing is answered or reported, and the next request generates', async () => {
     const client = await connect();
     const findById = jest.spyOn(User, 'findById').mockImplementationOnce(connectionDropped);
-    const answer = nextEvent(client, ['playlist_error'], { where: (p) => p?.reqId === 51 });
 
-    // The phone's own reading is the heart context, so the request reaches the generation.
     client.emit('request_heart_playlist', { reqId: 51, heartRate: 72 });
-    const { payload } = await answer;
-    expect(payload.message).toMatch(/try again/i);
-    expect(captureException).toHaveBeenCalledWith(aMongoFault, expect.objectContaining({ scope: 'generate.heart', reqId: 51 }));
-    expect(findById).toHaveBeenCalledTimes(1);
+    expect(await heardDuring(client, ANSWERS)).toEqual([]);
+    expect(findById).not.toHaveBeenCalled();
+    expect(captureException).not.toHaveBeenCalled();
     findById.mockRestore();
     expect(unhandled).toEqual([]);
 
@@ -240,37 +242,30 @@ describe('a database fault inside a generation is answered and reported, never a
     expect(client.connected).toBe(true);
   });
 
-  it('track_skipped twice (the skip loop): a User read that fails is reported, answers nobody, and the next request generates', async () => {
+  it('track_skipped twice (the skip loop is deleted, R-05): an armed User fault is never reached, nothing is reported, and the next request generates', async () => {
     const client = await connect();
-    const errors = [];
-    client.on('playlist_error', (p) => errors.push(p));
     const findById = jest.spyOn(User, 'findById').mockImplementationOnce(connectionDropped);
 
     client.emit('track_skipped');
     client.emit('track_skipped');
-    await until(() => captureException.mock.calls.length > 0, 'the fault reported', 3000);
-    expect(captureException).toHaveBeenCalledWith(aMongoFault, expect.objectContaining({ scope: 'generate.skip_loop' }));
-    expect(findById).toHaveBeenCalledTimes(1);
+    expect(await heardDuring(client, ANSWERS)).toEqual([]);
+    expect(findById).not.toHaveBeenCalled();
+    expect(captureException).not.toHaveBeenCalled();
     findById.mockRestore();
     expect(unhandled).toEqual([]);
 
     const ready = await generateOn(client, 61);
     expect(ready.reqId).toBe(61);
-    // An automatic trigger has nobody waiting on a reqId: the app keeps what is playing.
-    expect(errors).toEqual([]);
     expect(client.connected).toBe(true);
   });
 
-  it('request_heart_playlist: a MedicalProfile read that fails (the resting-HR fallback) answers "no heart-rate data" for its reqId, never a rejection', async () => {
+  it('request_heart_playlist with no reading (deleted, R-03): an armed MedicalProfile fault is never reached, and nothing is answered', async () => {
     const client = await connect();
     const findOne = jest.spyOn(MedicalProfile, 'findOne').mockImplementationOnce(connectionDropped);
-    const answer = nextEvent(client, ['playlist_error'], { where: (p) => p?.reqId === 71 });
 
-    // No reading anywhere: the resting-HR baseline is the read that fails.
     client.emit('request_heart_playlist', { reqId: 71 });
-    const { payload } = await answer;
-    expect(payload.message).toMatch(/No heart-rate data yet/);
-    expect(findOne).toHaveBeenCalledTimes(1);
+    expect(await heardDuring(client, ANSWERS)).toEqual([]);
+    expect(findOne).not.toHaveBeenCalled();
     findOne.mockRestore();
     expect(unhandled).toEqual([]);
 
@@ -279,53 +274,47 @@ describe('a database fault inside a generation is answered and reported, never a
     expect(client.connected).toBe(true);
   });
 
-  it('request_playlist: a MedicalProfile read that fails (the baseline context) still generates, never a rejection', async () => {
+  it('request_playlist: a generation reads no MedicalProfile (DEC-208), so an armed fault there is never reached, and it generates', async () => {
     const client = await connect();
     const findOne = jest.spyOn(MedicalProfile, 'findOne').mockImplementationOnce(connectionDropped);
 
     const ready = await generateOn(client, 81);
     expect(ready.reqId).toBe(81);
     expect(ready.tracks.length).toBeGreaterThan(0);
-    expect(findOne).toHaveBeenCalledTimes(1);
-    findOne.mockRestore();
-    expect(unhandled).toEqual([]);
-  });
-
-  it('track_skipped twice: the skip loop reads no MedicalProfile (only the emotion branch does), so a fault there cannot reach it, and it generates', async () => {
-    const client = await connect();
-    // Armed anyway: a MedicalProfile read added to this branch later would consume it and must still answer.
-    const findOne = jest.spyOn(MedicalProfile, 'findOne').mockImplementationOnce(connectionDropped);
-    const ready = nextEvent(client, ['playlist_ready'], { where: (p) => p?.trigger === 'skip_loop' });
-
-    client.emit('track_skipped');
-    client.emit('track_skipped');
-    expect((await ready).payload.tracks.length).toBeGreaterThan(0);
     expect(findOne).not.toHaveBeenCalled();
     findOne.mockRestore();
     expect(unhandled).toEqual([]);
   });
 
-  it('the live lane: a regime change whose cold-key generation hits a User read that fails is reported, never a rejection', async () => {
+  it('track_skipped twice: no skip-loop set starts at all, so an armed MedicalProfile fault is never reached', async () => {
     const client = await connect();
-    const findById = jest.spyOn(User, 'findById');
-    // BE-231 RA-1: turning Live on starts the discovery-cache refresh. With no Redis to hold its
-    // per-user floor (claimDiscoveryRefresh fails closed) it reads nothing, so the one User read
-    // here, the one that fails, is the generation's.
-    findById.mockImplementationOnce(connectionDropped);
+    const findOne = jest.spyOn(MedicalProfile, 'findOne').mockImplementationOnce(connectionDropped);
+
+    client.emit('track_skipped');
+    client.emit('track_skipped');
+    expect(await heardDuring(client, ANSWERS)).toEqual([]);
+    expect(findOne).not.toHaveBeenCalled();
+    findOne.mockRestore();
+    expect(unhandled).toEqual([]);
+  });
+
+  it('the live lane (deleted, R-02): a reported regime change on a Live socket starts no set, so an armed User fault is never reached', async () => {
+    const client = await connect();
+    const findById = jest.spyOn(User, 'findById').mockImplementationOnce(connectionDropped);
     client.emit('live_mode', { enabled: true });
-    // The taxonomy posterior confirms a transition on this reading, which the live-mode socket serves.
-    liveState.onlineUpdate.mockResolvedValueOnce({ regimeChanged: true });
-    const assembling = nextEvent(client, ['live_assembling']);
+    liveState.onlineUpdate.mockResolvedValue({ regimeChanged: true });
 
     client.emit('biometric_push', {
       source: 'garmin',
       raw: { heartRate: 72, activityType: 'running', startTimeLocal: new Date().toISOString() },
     });
-    await assembling; // the cold-key fallback started: its generation is the one that fails
-    await until(() => captureException.mock.calls.length > 0, 'the fault reported', 3000);
-    expect(captureException).toHaveBeenCalledWith(aMongoFault, expect.objectContaining({ scope: 'generate.biometric' }));
-    expect(findById).toHaveBeenCalledTimes(1); // the generation's, which failed; the refresh read nothing
+    const heard = await heardDuring(client, [...ANSWERS, 'biometric_ack']);
+    expect(heard.map(({ name }) => name)).toEqual(['biometric_ack']); // the reading arrived; nothing else
+    expect(findById).not.toHaveBeenCalled();
+    expect(liveState.onlineUpdate).not.toHaveBeenCalled();
+    expect(captureException).not.toHaveBeenCalled();
     findById.mockRestore();
+    liveState.onlineUpdate.mockResolvedValue({ regimeChanged: false });
     expect(unhandled).toEqual([]);
 
     const ready = await generateOn(client, 91);

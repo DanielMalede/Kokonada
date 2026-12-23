@@ -20,7 +20,6 @@ const axios = require('axios');
 
 const {
   buildEmotionPlaylist,
-  adjustBiometricPlaylist,
   inferArtistGenres,
 } = require('../app/services/geminiEngine');
 
@@ -77,30 +76,30 @@ describe('outbound body — no special-category vitals (T0.1)', () => {
   // BE-221: the owner's ruling (class c, 2026-10-27) — no health information, and nothing derived
   // from it, reaches Groq. The heart-rate branch used to send a coarse intensity band; it now sends
   // nothing at all, so the strongest form of this guard is the absence of any request.
-  it('the BIOMETRIC branch sends no request at all — not a value, not a band, not a label', async () => {
+  // DEC-208 / R-01: the heart-rate branch is gone entirely, so there is no request for it to make; a biometric
+  // object handed to the one remaining builder under any key sends nothing of it.
+  it('there is no BIOMETRIC branch, and a heart rate handed to the emotion builder sends nothing of it', async () => {
+    expect(require('../app/services/geminiEngine')).not.toHaveProperty('adjustBiometricPlaylist');
     mockLLM();
-    await adjustBiometricPlaylist({
-      musicProfile: SENTINEL_PROFILE, biometric: { heartRate: 913, activity: 'running' },
-      fetchTracks: jest.fn().mockResolvedValue([]),
-    });
-    await adjustBiometricPlaylist({
-      musicProfile: SENTINEL_PROFILE, biometric: SENTINEL_BIO,
-      fetchTracks: jest.fn().mockResolvedValue([]),
-    });
-    expect(axios.post).not.toHaveBeenCalled();
-  });
-
-  it('still applies the vitals as deterministic target bands AFTER the LLM returns', async () => {
-    mockLLM({ ...VALID, target_bpm: 128, target_energy: 0.85 });
-    const fetchTracks = jest.fn().mockResolvedValue([]);
     await buildEmotionPlaylist({
       musicProfile: SENTINEL_PROFILE, emotionTaps: [{ x: 0.45, y: -0.55 }],
-      biometricContext: { stateLabel: 'Resting / Meditative' }, fetchTracks,
+      biometric: SENTINEL_BIO, heartRate: 913, fetchTracks: jest.fn().mockResolvedValue([]),
     });
-    // Resting band pulls BPM/energy down from the LLM's raw picks — deterministically.
-    const passed = fetchTracks.mock.calls[0][0];
-    expect(passed.target_bpm).toBeLessThan(128);
-    expect(passed.target_energy).toBeLessThan(0.85);
+    const body = outboundBody();
+    for (const n of [913, 471, 917, 771, 733, 883, 425, 611, 522]) expect(body).not.toContain(String(n));
+    expect(body).not.toContain('SENTINEL_STATE_LABEL');
+  });
+
+  // DEC-208 / R-01: stored vitals no longer shape the targets either, not even after the LLM returns.
+  it('applies no vital to the targets: the params fed to search are the same with or without them', async () => {
+    mockLLM({ ...VALID, target_bpm: 128, target_energy: 0.85 });
+    const fetchTracks = jest.fn().mockResolvedValue([]);
+    await buildEmotionPlaylist({ musicProfile: SENTINEL_PROFILE, emotionTaps: [{ x: 0.45, y: -0.55 }], fetchTracks });
+    await buildEmotionPlaylist({
+      musicProfile: SENTINEL_PROFILE, emotionTaps: [{ x: 0.45, y: -0.55 }],
+      biometricContext: { stateLabel: 'Resting / Meditative', restingHeartRate: 47, hrv: 18 }, fetchTracks,
+    });
+    expect(fetchTracks.mock.calls[1][0]).toEqual(fetchTracks.mock.calls[0][0]);
   });
 });
 
@@ -125,14 +124,17 @@ describe('outbound body — no raw free-text (T0.2)', () => {
     expect(body).not.toMatch(/user note/i);
   });
 
-  it('still applies the derived movement cue deterministically (run → peak) server-side', async () => {
+  // DEC-215 / R-24: the note no longer shapes anything server-side either: no movement cue is derived from it.
+  it('derives nothing from a note: the params are the same with or without "going for a run"', async () => {
     mockLLM();
     const fetchTracks = jest.fn().mockResolvedValue([]);
-    const { params } = await buildEmotionPlaylist({
+    const plain = await buildEmotionPlaylist({ musicProfile: SENTINEL_PROFILE, emotionTaps: [{ x: 0.45, y: -0.55 }], fetchTracks });
+    const noted = await buildEmotionPlaylist({
       musicProfile: SENTINEL_PROFILE, emotionTaps: [{ x: 0.45, y: -0.55 }], // calm mood
       textPrompt: 'going for a run', fetchTracks,
     });
-    expect(params.tempo_category).toBe('peak');
+    expect(noted.params).toEqual(plain.params);
+    expect(noted.params.tempo_category).not.toBe('peak');
   });
 });
 

@@ -122,60 +122,61 @@ describe('D9 — a single shared physiological HR predicate (30–220)', () => {
 });
 
 // ── D7 · silent drift ─────────────────────────────────────────────────────────
-describe('D7 — sub-threshold readings can no longer walk the confirmed HR', () => {
+// DEC-208 / R-02 (2026-12-17): the confirmed heart rate and its recalibration are deleted. A reading
+// is acked, filtered for the BiometricLog trace and persisted; it never confirms a heart rate and never
+// arms anything, so the drift D7 closed cannot happen at all.
+describe('D7 — no reading confirms a heart rate or arms a recalibration (DEC-208)', () => {
   afterEach(() => { _resetDebounceState(); });
 
-  it('9 bpm steps do NOT silently move stableHR from 60 to 150', () => {
+  it('9 bpm steps from 60 to 150 never confirm any heart rate', () => {
     const socket = makeSocket('d7-drift');
-    handleBiometricReading(socket, 'garmin', RAW(60)); // first reading = baseline
-    handleBiometricReading(socket, 'garmin', RAW(69)); // +9, below the 10 bpm floor
+    for (let hr = 60; hr <= 150; hr += 9) handleBiometricReading(socket, 'garmin', RAW(hr));
 
-    expect(_debounceMap.get(socket.id).stableHR).toBe(60);
+    expect(_debounceMap.get(socket.id).stableHR).toBeNull();
+    expect(_debounceMap.get(socket.id).pendingHR).toBeNull();
   });
 
-  it('feeds the A0 filter estimate instead, so the signal is not thrown away (W4-003)', () => {
+  it('still feeds the A0 filter estimate, so the persisted trace keeps the signal (W4-003)', () => {
     const socket = makeSocket('d7-ewma');
     handleBiometricReading(socket, 'garmin', RAW(60));
     handleBiometricReading(socket, 'garmin', RAW(69));
     const { filterState, stableHR } = _debounceMap.get(socket.id);
 
-    expect(stableHR).toBe(60);
-    // The Kalman estimate tracked the reading (it was ACCEPTED, not rejected) even though
-    // it never confirmed stableHR — this is the D7 observation trace now, replacing the
-    // retired EWMA.
+    expect(stableHR).toBeNull();
     expect(filterState.level).toBeGreaterThan(60);
     expect(filterState.acceptedCount).toBe(2);
     expect(filterState.rejectedCount).toBe(0);
   });
 
-  it('the accumulated drift eventually CROSSES the gate and arms a real recalibration', () => {
+  it('an accumulated drift past every old gate arms nothing: the socket hears only acks', () => {
     const socket = makeSocket('d7-accum');
     handleBiometricReading(socket, 'garmin', RAW(60));
-    handleBiometricReading(socket, 'garmin', RAW(69)); // Δ9 vs 60 → noise
-    handleBiometricReading(socket, 'garmin', RAW(78)); // Δ18 vs the CONFIRMED 60 → armed
+    handleBiometricReading(socket, 'garmin', RAW(69));
+    handleBiometricReading(socket, 'garmin', RAW(78));
 
-    expect(events(socket)).toContain('recalibration_pending');
+    expect(events(socket)).toEqual(['biometric_ack', 'biometric_ack', 'biometric_ack']);
   });
 });
 
 // ── D8 · stale debounce snapshot ──────────────────────────────────────────────
-describe('D8 — the debounce confirms the LATEST reading, not a stale snapshot', () => {
+// DEC-208 / R-02: the 60-second debounce is deleted with the recalibration it confirmed.
+describe('D8 — there is no debounce to confirm anything (DEC-208)', () => {
   beforeEach(() => { jest.useFakeTimers(); _resetDebounceState(); });
   afterEach(() => { _resetDebounceState(); jest.useRealTimers(); });
 
-  it('refreshes the pending value on every reading inside the window', () => {
+  it('a rise inside the old window holds no pending value and arms no timer', () => {
     const socket = makeSocket('d8-refresh');
     handleBiometricReading(socket, 'garmin', RAW(70));
-    handleBiometricReading(socket, 'garmin', RAW(85));  // arms, pending ≈ 85
-    handleBiometricReading(socket, 'garmin', RAW(130)); // mid-window, must not be discarded
+    handleBiometricReading(socket, 'garmin', RAW(85));
+    handleBiometricReading(socket, 'garmin', RAW(130));
 
-    // W4-003: pendingHR is now the FILTERED estimate, not the raw value — at this file's
-    // 6-minute reading cadence the Kalman gain is near 1 (the module's own "essentially
-    // pass-through" claim), so it lands close to but not necessarily bit-identical to 130.
-    expect(_debounceMap.get(socket.id).pendingHR).toBeCloseTo(130, 0);
+    const state = _debounceMap.get(socket.id);
+    expect(state.pendingHR).toBeNull();
+    expect(state.timer).toBeNull();
+    expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('confirms that latest value when the timer fires', () => {
+  it('a full minute later nothing was confirmed and nothing was emitted', () => {
     const socket = makeSocket('d8-confirm');
     handleBiometricReading(socket, 'garmin', RAW(70));
     handleBiometricReading(socket, 'garmin', RAW(85));
@@ -183,16 +184,8 @@ describe('D8 — the debounce confirms the LATEST reading, not a stale snapshot'
 
     jest.advanceTimersByTime(60_000);
 
-    expect(_debounceMap.get(socket.id).stableHR).toBeCloseTo(130, 0); // was 85 — the stale snapshot
-  });
-
-  it('still arms exactly one timer per window', () => {
-    const socket = makeSocket('d8-one-timer');
-    handleBiometricReading(socket, 'garmin', RAW(70));
-    handleBiometricReading(socket, 'garmin', RAW(85));
-    handleBiometricReading(socket, 'garmin', RAW(130));
-
-    expect(events(socket).filter((e) => e === 'recalibration_pending')).toHaveLength(1);
+    expect(_debounceMap.get(socket.id).stableHR).toBeNull();
+    expect(events(socket)).toEqual(['biometric_ack', 'biometric_ack', 'biometric_ack']);
   });
 });
 

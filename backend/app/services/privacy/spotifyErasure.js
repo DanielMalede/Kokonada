@@ -12,11 +12,13 @@
 // Global corpora (TrackCatalog / TrackEmbedding / AudioFeature) are not per-user and refuse Spotify
 // Content at their write paths; spotifyLeakMonitor counts them (ADR 0011). Not erased here.
 
+const mongoose = require('mongoose');
 const User = require('../../models/User');
 const PlaylistSession = require('../../models/PlaylistSession');
 const ServeEvent = require('../../models/ServeEvent');
 const MusicProfile = require('../../models/MusicProfile');
 const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
+const MomentTracks = require('../../models/MomentTracks');
 const { purgeUserKeysStrict } = require('../../utils/userRedisPurge');
 const { purgeProviderData, HOLDS_PROVIDER_CONTENT } = require('./providerContentErasure');
 
@@ -50,14 +52,49 @@ function spotifyUnlinkFields(now = new Date()) {
   };
 }
 
-async function purgeSpotifyData(userId, { profile = 'whole' } = {}) {
+// RA-1 (#379): a set that plays on Spotify cannot go on once Spotify is unlinked. It ends through the set engine's
+// server-end path (S-08 `session_revoked`: the provider session is gone), told to the user's v3 sockets; a set on
+// another provider plays on (RA-18). The pending set of a Spotify build holds Spotify track data, so it is dropped
+// (SEC-379-R3-1). The Redis purge below never sweeps a set's keys (they are account-only in the registry).
+// Best-effort: ending a set is not an erasure step, so its failure is one fixed line (no id, no message) and the
+// purge carries on.
+async function endPlayingSets(userId) {
+  // Only an account id (an ObjectId) can have a set; anything else has none to end.
+  if (!/^[0-9a-fA-F]{24}$/.test(String(userId))) return;
+  try {
+    // Lazy: the set engine loads the set's repositories and the ledger only when a set may be playing.
+    const setEngine = require('../set/setEngine');
+    const { collectingNotifier } = require('../set/notify');
+    const n = collectingNotifier(userId);
+    await setEngine.endUserSets({ userId, reason: 'session_revoked', notify: n.notify, provider: 'spotify' });
+    await n.settle();
+    await setEngine.dropPendingSet({ userId, provider: 'spotify' });
+  } catch (err) {
+    console.error(`[spotifyErasure] set end failed (${typeof err?.name === 'string' && /^[A-Za-z]+$/.test(err.name) ? err.name : 'Error'})`);
+  }
+}
+
+// BE-570: one account's id, as an ObjectId, or a throw before anything is written. An id shaped like a query
+// (`{ $ne: null }`) would otherwise reach every user's rows in each step below; undefined, null and '' are refused too.
+function accountId(userId) {
+  const s = userId instanceof mongoose.Types.ObjectId ? String(userId) : userId;
+  if (typeof s !== 'string' || !/^[0-9a-fA-F]{24}$/.test(s)) throw new Error('purgeSpotifyData: not a user id');
+  return new mongoose.Types.ObjectId(s);
+}
+
+async function purgeSpotifyData(rawUserId, { profile = 'whole' } = {}) {
+  const userId = accountId(rawUserId);
+  await endPlayingSets(userId);
   const profileFilter = profile === 'spotify-derived' ? { userId, ...SPOTIFY_DERIVED_PROFILE } : { userId };
   const steps = [
     ['sessions', () => purgeProviderData(userId, 'spotify')],
     ['serveEvents', async () => (await ServeEvent.deleteMany({ userId }))?.deletedCount ?? 0],
     ['profiles', async () => (await MusicProfile.deleteOne(profileFilter))?.deletedCount ?? 0],
     ['unclassified', async () => (await UnclassifiedTrack.deleteMany({ userId, 'track.provider': 'spotify' }))?.deletedCount ?? 0],
-    ['redisKeys', () => purgeUserKeysStrict(userId)],
+    // BE-560: the tracks listed in History ("the Spotify tracks listed in History" of the confirm copy). Only the track
+    // list goes; the Moment and its rows are Kokonada's own record and stay.
+    ['momentTracks', async () => (await MomentTracks.deleteMany({ userId, provider: 'spotify' }))?.deletedCount ?? 0],
+    ['redisKeys', () => purgeUserKeysStrict(userId, { scope: 'spotify' })],
   ];
 
   const settled = await Promise.allSettled(steps.map(([, run]) => run()));
@@ -89,6 +126,7 @@ async function _usersOwingErasure(limit) {
     ...await PlaylistSession.distinct('userId', { musicProvider: 'spotify', ...HOLDS_PROVIDER_CONTENT }),
     ...await MusicProfile.distinct('userId', { 'library.provider': 'spotify' }),
     ...await UnclassifiedTrack.distinct('userId', { 'track.provider': 'spotify' }),
+    ...await MomentTracks.distinct('userId', { provider: 'spotify' }),
   ];
   const unlinked = await User.find({
     spotifyToken: null,

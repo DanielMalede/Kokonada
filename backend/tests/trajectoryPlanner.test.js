@@ -381,32 +381,36 @@ describe('trajectoryPlanner — the playlist follows the arc', () => {
   test('...including the case where the SEED loses to the order it was handed', () => {
     // The clause above passes on clean corpora whether or not the incoming order is allowed to
     // compete with the seed, so on its own it does not pin the guarantee. This is a MEASURED
-    // counterexample: a sweep of 4000 random corpora found 4 (0.1%) where rank-matching plus 2-opt
-    // lands in a local optimum WORSE than the order MMR already produced — 2-opt is a local search
-    // and a confident seed can start it in the wrong basin. On this one the seed's own optimum
-    // costs 0.938 against an incoming 0.826, a 14% regression; letting the identity order compete
-    // as a second start finds 0.708, better than either. Fixed rather than fuzzed because 1-in-1000
-    // is far too rare for a property run to police.
+    // counterexample: rank-matching plus 2-opt is a local search, and a confident seed can start it
+    // in the wrong basin, WORSE than the order MMR already produced. Fixed rather than fuzzed because
+    // it is far too rare for a property run to police.
+    //
+    // Re-measured 2026-12-23 (#379, RA-29): a cadence-locked target now pins tempo whatever its
+    // archetype, which moved the earlier fixture's curve (its seed still lost, 0.721 against 0.700,
+    // but the two starts only tied). A seeded sweep of 4000 corpora of 7 tracks under a cadence-locked
+    // gentle-lift found 5 where the seed loses and 3 where letting the identity order compete beats
+    // both; this is the widest: the seed's own optimum costs 0.592 against an incoming 0.547 (8%
+    // worse), and the two starts together find 0.517.
     const features = [
-      { bpm: 79, energy: 0.0331, valence: 0.1168 },
-      { bpm: 140, energy: 0.187, valence: 0.7749 },
-      { bpm: null, energy: null, valence: 0.4009 },
-      { bpm: 184, energy: 0.5948, valence: 0.772 },
-      { bpm: 88, energy: 0.7663, valence: null },
-      { bpm: null, energy: 0.9188, valence: 0.8491 },
-      { bpm: 66, energy: 0.5988, valence: null },
+      { bpm: 135, energy: 0.2645, valence: 0.1789 },
+      { bpm: null, energy: null, valence: 0.4434 },
+      { bpm: 66, energy: 0.8213, valence: 0.0555 },
+      { bpm: 60, energy: null, valence: null },
+      { bpm: 138, energy: 0.7288, valence: 0.1096 },
+      { bpm: null, energy: 0.5386, valence: 0.8535 },
+      { bpm: 170, energy: 0.6808, valence: 0.2629 },
     ];
     const picks = features.map((f, i) => pick(`seedloss${i}`, f));
     const { stats } = planTrajectory(picks, {
       targets: TARGETS({
-        bpmCenter: 141, bpmWidth: 49, energyFloor: 0.3729, energyCeiling: 0.924,
-        valenceTarget: 0.9231, cadenceLocked: true, activityDriven: false,
+        bpmCenter: 86, bpmWidth: 42, energyFloor: 0.3926, energyCeiling: 0.7845,
+        valenceTarget: 0.3844, cadenceLocked: true, activityDriven: false,
         trajectory: { archetype: 'gentle-lift' },
       }),
     });
-    expect(stats.costBefore).toBeCloseTo(0.826, 3);
+    expect(stats.costBefore).toBeCloseTo(0.547, 3);
     expect(stats.cost).toBeLessThan(stats.costBefore);
-    expect(stats.cost).toBeLessThan(0.938); // the seed-only answer, which this must beat
+    expect(stats.cost).toBeLessThan(0.592); // the seed-only answer, which this must beat
   });
 
   test('OCTAVE-FOLDED CONTINUITY: the planner INTERLEAVES octave twins instead of blocking them', () => {

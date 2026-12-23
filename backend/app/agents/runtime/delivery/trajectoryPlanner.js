@@ -308,9 +308,11 @@ function buildCurve(archetypeId, targets, k) {
   const center = finitePositive(t.bpmCenter);
   if (center != null) {
     const l2of = (bpm) => clamp(Math.log2(Math.max(bpm, 1)), L2_MIN, L2_MAX);
-    if (spec.pinTempo) {
+    if (spec.pinTempo || t.cadenceLocked === true) {
       // Footfall does not drift. A cadence anchor is a physical entrainment target, so the arc is
-      // not permitted to move it even when the regulator handed over endpoints that would.
+      // not permitted to move it even when the regulator handed over endpoints that would. RA-29
+      // (#379): keyed on the target's own fact as well as the archetype, since a set's sloped line
+      // names an easing archetype on a cadence-locked run; the energy still follows the line.
       const pinned = l2of(center);
       out.l2 = new Array(n).fill(pinned);
     } else {
