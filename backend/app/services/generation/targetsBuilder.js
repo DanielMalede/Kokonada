@@ -8,7 +8,8 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 const unit = (v) => round3(Math.max(0, Math.min(1, v)));
 
 // A line both of whose ends are finite numbers, moved inside [0, 1] whole so its fall or rise is kept (RA-25: an
-// hrBias that pushes both ends past one edge must not flatten it); a line wider than [0, 1] is clamped. Else null.
+// hrBias that pushes both ends past one edge must not flatten it); a line wider than [0, 1] is clamped. Its shape
+// (line.js planLine: 'flat' for a chosen stay) rides along when it is a string (ARCH-1). Else null.
 function lineOf(l) {
   if (!l || typeof l !== 'object') return null;
   let { start, end } = l;
@@ -20,12 +21,17 @@ function lineOf(l) {
     start += by;
     end += by;
   }
-  return { start: unit(start), end: unit(end) };
+  return { start: unit(start), end: unit(end), shape: typeof l.shape === 'string' ? l.shape : null };
 }
 
 // RA-21: the planner orders a set by its archetype, and only the `ease` ones follow trajectory.start/end. A line
 // that falls is a wind-down, one that rises a lift; a level line names none (the band's own shape stands).
-const archetypeOf = (line) => (line.start > line.end ? 'monotone-wind-down' : line.start < line.end ? 'gentle-lift' : null);
+// ARCH-1: a line the user chose to keep level (shape 'flat') is steady, not the band's arc (a workout band would
+// otherwise climb to its ceiling); on a cadence-locked run it names none, so the `cadence-locked` arc applies.
+function archetypeOf(line, cadenceLocked) {
+  if (line.shape === 'flat') return cadenceLocked ? null : 'steady';
+  return line.start > line.end ? 'monotone-wind-down' : line.start < line.end ? 'gentle-lift' : null;
+}
 
 // The biosonic targets of a set, from the user's own choices only (DEC-208, R-04): the mood the taps resolve to,
 // the context the user chose, and the clock. Nothing else is read.
@@ -71,7 +77,7 @@ async function buildTargets({ userId, live = {}, moodKey = null, taps = null, no
     }
     targets.energyFloor = round3(floor);
     targets.energyCeiling = round3(ceil);
-    const archetype = archetypeOf(line);
+    const archetype = archetypeOf(line, targets.cadenceLocked === true);
     targets.trajectory = { ...(archetype ? { archetype } : {}), start: { energy: line.start }, end: { energy: line.end } };
   }
   targets.healthInputs = false;

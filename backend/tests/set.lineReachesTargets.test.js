@@ -229,6 +229,41 @@ describe('buildTargets energyLine', () => {
     expect(t.trajectory.archetype).toBe('monotone-wind-down');
   });
 
+  describe('ARCH-1: a level line the user chose (stay, shape flat) is steady, not a warm-up arc', () => {
+    const { resolveArchetype, buildCurve } = require('../app/agents/runtime/delivery/trajectoryPlanner');
+    const curveOf = (t) => buildCurve(resolveArchetype(t), t, 12);
+    const workout = { moodKey: null, live: { activity: 'workout' }, now: NOW };
+
+    test('workout + flat: the archetype is steady and the energy curve is constant', async () => {
+      const t = await buildTargets({ ...workout, energyLine: { start: 0.6, end: 0.6, shape: 'flat' } });
+      expect(t.trajectory.archetype).toBe('steady');
+      const e = curveOf(t).energy;
+      for (const v of e) expect(v).toBeCloseTo(e[0], 9);
+    });
+
+    test('workout + auto (or no shape): the band\'s own arc stands, and it peaks', async () => {
+      for (const energyLine of [{ start: 0.6, end: 0.6, shape: 'auto' }, { start: 0.6, end: 0.6 }]) {
+        const t = await buildTargets({ ...workout, energyLine });
+        expect(t.trajectory.archetype).toBeUndefined();
+        expect(resolveArchetype(t)).toBe('warmup-peak-cooldown');
+        const e = curveOf(t).energy;
+        expect(Math.max(...e)).toBeGreaterThan(e[0] + 0.05);
+      }
+    });
+
+    test('running + flat: no archetype is named, so the cadence lock applies and the tempo stays pinned', async () => {
+      const t = await buildTargets({ moodKey: null, live: { activity: 'running' }, now: NOW, energyLine: { start: 0.6, end: 0.6, shape: 'flat' } });
+      expect(t.trajectory.archetype).toBeUndefined();
+      expect(resolveArchetype(t)).toBe('cadence-locked');
+      for (const v of curveOf(t).l2) expect(v).toBeCloseTo(Math.log2(t.bpmCenter), 6);
+    });
+
+    test('a flat shape on a sloped line still names steady', async () => {
+      const t = await buildTargets({ ...workout, energyLine: { start: 0.7, end: 0.4, shape: 'flat' } });
+      expect(t.trajectory.archetype).toBe('steady');
+    });
+  });
+
   test.each([undefined, null, NaN, '0.5', {}, { start: 0.5 }, { start: NaN, end: 0.5 }, { start: '0.5', end: 0.5 }])(
     'a line of %p leaves the targets byte-identical', async (energyLine) => {
       const plain = await buildTargets(plainArgs);
@@ -238,14 +273,14 @@ describe('buildTargets energyLine', () => {
   );
 });
 
-async function setRun({ start, end = start, hrBias, consentGrantId = 'grant-1', onEmit } = {}) {
+async function setRun({ start, end = start, hrBias, consentGrantId = 'grant-1', onEmit, shape = 'auto', contextKey = 'walking' } = {}) {
   live._resetMemory();
   mockPosts.length = 0;
   mockGen.length = 0;
   const setId = '64b0000000000000000000bb';
-  const plan = { v: 1, setLenMin: 40, dir: start === end ? 'auto' : start > end ? 'down' : 'up', line: { start, end, shape: 'auto' }, styles: ['jazz'], excludeStyles: [],
+  const plan = { v: 1, setLenMin: 40, dir: start === end ? 'auto' : start > end ? 'down' : 'up', line: { start, end, shape }, styles: ['jazz'], excludeStyles: [],
     noLearn: false, fitAskDrawn: false, lang: 'he', consentGrantId, source: 'next', builtAt: '2026-12-17T09:00:00.000Z' };
-  const pending = { userId: 'user-hr', reqId: 9, plan, taps: [{ x: 0.2, y: 0.3 }], contextKey: 'walking', provider: 'spotify', built: {}, tracks: null };
+  const pending = { userId: 'user-hr', reqId: 9, plan, taps: [{ x: 0.2, y: 0.3 }], contextKey, provider: 'spotify', built: {}, tracks: null };
   if (hrBias !== undefined) pending.hrBias = hrBias;
   await live.set(keyOf.pending('user-hr', setId), pending, 900);
   const s = fakeSocket(onEmit);
@@ -264,6 +299,14 @@ describe('a set selects along its line', () => {
       expect([gen.targets.energyFloor, gen.targets.energyCeiling]).toEqual(windowOf(await plainOf(gen), start, end));
       expect(gen.targets.trajectory).toEqual({ ...(start === end ? {} : { archetype: start > end ? 'monotone-wind-down' : 'gentle-lift' }), start: { energy: start }, end: { energy: end } });
     }
+  });
+
+  test('ARCH-1: the plan line\'s shape reaches the targets: a workout set the user chose to keep level is steady', async () => {
+    const flat = await setRun({ start: 0.6, shape: 'flat', contextKey: 'workout' });
+    expect(flat.ready).toBeTruthy();
+    expect(flat.gen.targets.trajectory.archetype).toBe('steady');
+    const auto = await setRun({ start: 0.6, shape: 'auto', contextKey: 'workout' });
+    expect(auto.gen.targets.trajectory.archetype).toBeUndefined();
   });
 
   test('pending.hrBias moves the whole line, under the switch and the plan\'s own current grant', async () => {

@@ -1972,7 +1972,8 @@ async function _setLineOf(set, userId) {
     const admitted = features.hrLearningEnabled() && built != null && (await setEngine.currentGrantId(userId)) === built;
     if (!admitted) hrBias = 0;
   }
-  return { line: { start: start + hrBias, end: end + hrBias }, hrShaped: hrBias !== 0 };
+  // ARCH-1: the line's shape goes too, so a chosen stay ('flat') plays steady.
+  return { line: { start: start + hrBias, end: end + hrBias, shape: typeof l.shape === 'string' ? l.shape : null }, hrShaped: hrBias !== 0 };
 }
 
 async function startSetGeneration(socket, { setId, reqId }) {
