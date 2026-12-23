@@ -517,14 +517,14 @@ describe('DAN-015: the declarations re-anchored at ae394f2', () => {
     const gate = section(store, '6. Pre-submission gate').split('\n');
     expect(gate).toContain('- [ ] Every Health and fitness answer re-checked against the NF-A ruling (owner ruling 2026-12-22: the 2-hour state estimate is health data; "Optional: Yes" for the mood-only path only).');
     expect(gate).toContain("- [ ] No marker stands: `grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.");
-    expect(gate).toContain("- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
+    expect(gate).toContain("- [ ] These rows are closed at the filing SHA, each by its own test: `BE-560` (track 3's row; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `BE-653`, `BE-654`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
     expect(gate).toContain("- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release; `backend/tests/moment.spotifyErasure.integration.test.js` is green on the release SHA.");
     expect(gate).toContain('- [ ] `DAN-050`\'s sweep record on file (the \'within a day\' answers and the `MedicalProfile` E-3 count).');
     expect(gate).toContain('- [ ] The sub-processor list complete (Sentry, `DAN-018`; the Atlas region).');
     const checklist = section(doc(), 'Cross-store consistency checklist').split('\n');
     expect(checklist).toContain('- [ ] Sub-processor list complete (Sentry/DAN-018, Atlas region/DAN-018). The Health and fitness Data safety answers are the ones under **Google Play — Data Safety Form** above (NF-A decided, owner ruling 2026-12-22).');
     expect(checklist).toContain("- [ ] No marker stands: `grep -nE \"PENDING (CODE|COPY) FIX (B[E]|M[B])-\" docs/PRIVACY_DECLARATIONS.md docs/store/play-health-connect-declaration.md` prints nothing.");
-    expect(checklist).toContain("- [ ] These rows are closed at the filing SHA, each by its own test and not by this document: `BE-560` (track 3's row, with `backend/tests/moment.spotifyErasure.integration.test.js` green on the release SHA; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
+    expect(checklist).toContain("- [ ] These rows are closed at the filing SHA, each by its own test and not by this document: `BE-560` (track 3's row, with `backend/tests/moment.spotifyErasure.integration.test.js` green on the release SHA; `BE-516` is the same defect's earlier row), `BE-566`, `BE-567`, `BE-568`, `BE-571`, `BE-572`, `BE-573`, `BE-650`, `BE-651`, `BE-652`, `BE-653`, `BE-654`, `MB-415`, `MB-467`, `MB-488`, `MB-519`, `MB-520`, `MB-521`, and `BE-027` with `BE-029` (the nightly analysis processes a stored profile with no consent check).");
     expect(checklist).toContain("- [ ] Release gate G-1: track 3 (`feat/bp-t3-set-learning`) never reaches production or a store listing without `BE-560` and `BE-571` in the same release.");
     expect(checklist).toContain('- [ ] The Apple label is a DRAFT and stays unfiled while iOS is frozen.');
     expect(checklist).toContain('- [ ] A retention limit for moments is decided (TASKS `DAN-166`) before any EU/UK launch.');
@@ -1217,7 +1217,7 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
     .flatMap((e) => (e.isDirectory() ? walkJs(path.join(dir, e.name)) : [path.join(dir, e.name)]))
     .filter((f) => f.endsWith('.js'));
   const retentionRowsOf = (markdown) => section(markdown, 'Retention').split('\n').filter((l) => l.startsWith('|'));
-  const C_BACKUPS = "<!-- NEEDS VERIFICATION: the retention of backups, snapshots and logs is unrecorded (DAN-174, DAN-175, DAN-176; the Retention row that lists them); the Washington Attorney General's My Health My Data FAQ is read as treating deletion as covering backups (the regulatory-researcher's reading of 2026-12-22, not re-fetched here). -->";
+  const C_BACKUPS = "<!-- NEEDS VERIFICATION: the retention of backups, snapshots and logs is unrecorded (DAN-174, DAN-175, DAN-176; the Retention row that lists them); the Washington Attorney General's My Health My Data FAQ is read as treating deletion as covering backups (the regulatory-researcher's reading of 2026-12-22, atg.wa.gov FAQ 7, fetched 2026-12-23: deletion covers archived or backup systems; RCW 19.373.040's delay allowance for backups: UNRETRIEVED). -->";
 
   // C4-1: every manifest cite is checked against the manifest, and the stale ones are gone.
   it('C4-1: each AndroidManifest.xml cite in the drafts names lines that hold what the cite says', () => {
@@ -1510,7 +1510,7 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
     expect(next('BE')).toBeGreaterThanOrEqual(660);
     expect(next('MB')).toBeGreaterThanOrEqual(529);
     expect(next('DAN')).toBeGreaterThanOrEqual(177);
-    expect(header).toContain('`BE-650`–`652`, `MB-519`–`521`, `DAN-173`–`176` and the copy of `BE-600` are the declarations branch\'s (`test/bp-declarations`, round 5;');
+    expect(header).toContain('`BE-650`–`654`, `MB-519`–`521`, `DAN-173`–`176` and the copy of `BE-600` are the declarations branch\'s (`test/bp-declarations`, rounds 5 and 6;');
     const lines = tasks().split('\n');
     const mine = [];
     lines.forEach((l, i) => {
@@ -1520,11 +1520,153 @@ describe('round 5: cites that hold, the v2 send, heart-rate learning, backups an
       for (let j = i + 1; j < lines.length && lines[j].startsWith('  - '); j += 1) block += `\n${lines[j]}`;
       if (block.includes('added: 2026-12-23')) mine.push(m[1]);
     });
-    expect(mine.sort()).toEqual(['BE-650', 'BE-651', 'BE-652', 'DAN-173', 'DAN-174', 'DAN-175', 'DAN-176', 'MB-519', 'MB-520', 'MB-521']);
+    expect(mine.sort()).toEqual(['BE-650', 'BE-651', 'BE-652', 'BE-653', 'BE-654', 'DAN-173', 'DAN-174', 'DAN-175', 'DAN-176', 'MB-519', 'MB-520', 'MB-521']);
     for (const id of mine) {
       const row = anyRow(id);
       expect(row).toContain('`#build-plan`');
       expect(row).toMatch(/ · added: 2026-12-23/);
     }
+  });
+});
+
+// Round 6 (the regulatory delta at a6a738c: N5-1 to N5-7). The same rule as round 5: each statement stands exactly while
+// the code fact under it does.
+describe('round 6: the v2 sentence in TASKS, the raw-id log lines, the aggregates, the video, the BE-600 tense', () => {
+  const read = (rel) => fs.readFileSync(path.join(REPO_ROOT, rel), 'utf8');
+  const PD = 'docs/PRIVACY_DECLARATIONS.md';
+  const PLAY = 'docs/store/play-health-connect-declaration.md';
+  const tasks = () => read('TASKS.md');
+  const anyRow = (id) => {
+    const lines = tasks().split('\n');
+    const i = lines.findIndex((l) => l.startsWith(`- [ ] \`${id}\``) || l.startsWith(`- [x] \`${id}\``));
+    if (i < 0) return null;
+    const out = [lines[i]];
+    for (let j = i + 1; j < lines.length && lines[j].startsWith('  - '); j += 1) out.push(lines[j]);
+    return out.join('\n');
+  };
+  const MARKER = /PENDING (?:CODE|COPY) FIX\s+`?\*{0,2}((?:BE|MB)-\d+)/g;
+  const stands = (id) => [PD, PLAY].some((rel) => [...read(rel).matchAll(MARKER)].some((m) => m[1] === id));
+  const walkJs = (dir) => fs.readdirSync(dir, { withFileTypes: true })
+    .flatMap((e) => (e.isDirectory() ? walkJs(path.join(dir, e.name)) : [path.join(dir, e.name)]))
+    .filter((f) => f.endsWith('.js'));
+  const retentionRowsOf = (markdown) => section(markdown, 'Retention').split('\n').filter((l) => l.startsWith('|'));
+  const logsRow = () => retentionRowsOf(read(PD)).find((l) => l.startsWith('| Application logs, database backups and snapshots (Atlas, Railway) |'));
+
+  // N5-1: TASKS says what the code does about the v2 client.
+  it('N5-1: no TASKS row says the v2 client is not part of the filed build; MB-467 item (4) says what BE-650 does', () => {
+    expect(tasks()).not.toContain('is not part of the filed build');
+    const mb = anyRow('MB-467');
+    expect(mb).toContain('is compiled into the build as its sign-in fallback and is removed from the release build by BE-650 (owner ruling 2026-12-22); until BE-650 lands, "only on the phone" holds for v3 screens only');
+  });
+
+  // N5-2: the raw user id in log lines, as the code has them.
+  describe('N5-2: several log lines name the raw user id beside health activity', () => {
+    // A log line that interpolates a user id: `user=${…}` or `for user ${…}`, and not through the pseudonym helper.
+    const RAW = /\buser(?:Id)?=\$\{(?!userLogId\()|\bfor user \$\{/;
+    const rawSites = () => {
+      const by = {};
+      for (const f of walkJs(APP)) {
+        const n = fs.readFileSync(f, 'utf8').split('\n').filter((l) => RAW.test(l)).length;
+        if (n > 0) by[path.basename(f)] = n;
+      }
+      return by;
+    };
+    const OTHER = { 'consentController.js': 1, 'integrationsController.js': 4, 'sessionHealthSweep.js': 1, 'biometricHandler.js': 5, 'biometricAudit.js': 1, 'youtubeRetention.worker.js': 2 };
+
+    it('the sites are exactly the ones the declarations and BE-653 name, and the statement stands while any remains', () => {
+      const { 'consent.js': consent, ...others } = rawSites();
+      // consent.js is BE-652's own line; every other site is BE-653's.
+      expect(consent === undefined).toBe(!stands('BE-652'));
+      expect(others).toEqual(Object.keys(others).length ? OTHER : {});
+      expect(stands('BE-653')).toBe(Object.keys(others).length > 0);
+      const row = logsRow();
+      expect(row.includes('Several other log lines also name the raw user ID beside health activity')).toBe(Object.keys(others).length > 0);
+      for (const file of Object.keys(OTHER)) expect(row).toContain(`${file}\``);
+      for (const phrase of [
+        '(**PENDING CODE FIX BE-653**: a keyed pseudonym instead)',
+        'the `[consent-withdrawal]` live-socket purge failure (`consentController.js`)',
+        '`[biometric-access]` (`utils/biometricAudit.js`)',
+        'the `[healthBatch]` lines and the Garmin backfill line (`integrationsController.js`)',
+        'the `[sessionHealth]` sweep failure (`sessionHealthSweep.js`)',
+        'the `[gen]` request and playlist lines and the two compensating-erasure lines (`biometricHandler.js`)',
+        '`[hydrateLibrary]` in `integrationsController.js`, `[youtubeRetention]` in `workers/youtubeRetention.worker.js`',
+        'A log therefore holds a user and a health event together for as long as it is kept, and the period `DAN-175` records is published against this list.',
+      ]) expect(row).toContain(phrase);
+    });
+
+    it('the sites hold the lines the row BE-653 cites, and the row says what track 4 covers', () => {
+      const line = (rel, n) => fs.readFileSync(path.join(APP, rel), 'utf8').split('\n')[n - 1];
+      for (const [rel, n] of [
+        ['controllers/integrationsController.js', 542], ['controllers/integrationsController.js', 693], ['controllers/integrationsController.js', 744], ['controllers/integrationsController.js', 936],
+        ['utils/biometricAudit.js', 23], ['sockets/biometricHandler.js', 354], ['sockets/biometricHandler.js', 356], ['sockets/biometricHandler.js', 1735],
+        ['sockets/biometricHandler.js', 1760], ['sockets/biometricHandler.js', 2017], ['controllers/consentController.js', 28], ['services/privacy/sessionHealthSweep.js', 80],
+        ['workers/youtubeRetention.worker.js', 95], ['workers/youtubeRetention.worker.js', 99],
+      ]) expect(line(rel, n)).toMatch(RAW);
+      const row = anyRow('BE-653');
+      expect(row).toMatch(/^- \[ \] `BE-653` `P2`/);
+      for (const phrase of ['integrationsController.js:542,693,744,936`', 'biometricAudit.js:23`', 'biometricHandler.js:354,356,1735,1760,2017`', 'consentController.js:28`', 'sessionHealthSweep.js:80`', 'youtubeRetention.worker.js:95,99`', '`BE-598`', '`feat/bp-t4-offers-privacy`', '`userLogId`', '`DAN-175`', 'a test greps `backend/app`']) expect(row).toContain(phrase);
+      expect(anyRow('DAN-175')).toContain('read against the list of `BE-653`');
+    });
+  });
+
+  // N5-3: the two learned aggregates.
+  it('N5-3: RewardEvent and PersonalWeights say the aggregate can be heart-rate-derived once BE-651 lands, with no absolute cap, and the 30 days is the hr rows only', () => {
+    const rows = retentionRowsOf(read(PD));
+    const reward = rows.find((l) => l.includes('(`RewardEvent`)'));
+    const weights = rows.find((l) => l.includes('(`PersonalWeights`)'));
+    const COMMON = [
+      '**Declared ahead** (**PENDING CODE FIX BE-651**): once BE-651 lands,',
+      'it then stays, with no absolute cap, for as long as its context stays in use, because every use renews the 90 days (`BE-573`\'s sliding window, a retention value: T5, owner (b))',
+      'the 30 days of the heart-rate learning applies to the kind `hr` rows of the learning ledger only, not to this row (`BE-654`).',
+      '<!-- NEEDS VERIFICATION: counsel (BE-565): whether an aggregate that a heart rate shaped, kept with no absolute cap, is health data, and whether a cap is needed. -->',
+    ];
+    for (const phrase of COMMON) { expect(reward).toContain(phrase); expect(weights).toContain(phrase); }
+    expect(reward).toContain('once BE-651 lands, this aggregate (`rewardSum`, `count`) can be heart-rate-derived, because the reward that feeds it can come from the heart-rate slope;');
+    expect(weights).toContain('once BE-651 lands, the coefficient step (`weightStep`) that the same reward drives can be heart-rate-derived;');
+    // The wording flips with the wire: it says "once BE-651 lands" only while the marker stands.
+    expect(stands('BE-651')).toBe(true);
+    // The code facts: a sliding window only (a TTL on updatedAt, and no createdAt clock), a closed payload carrying weightStep.
+    for (const model of ['RewardEvent', 'PersonalWeights']) {
+      const src = fs.readFileSync(path.join(APP, `models/${model}.js`), 'utf8');
+      expect(src).toMatch(/Schema\.index\(\{ updatedAt: 1 \}, \{ expireAfterSeconds/);
+      expect(src).not.toMatch(/Schema\.index\(\{ createdAt/);
+    }
+    expect(require('../app/services/learning/rewardDispatch').REWARD_JOB_KEYS).toContain('weightStep');
+    const row = anyRow('BE-654');
+    expect(row).toMatch(/^- \[ \] `BE-654` `P2`/);
+    for (const phrase of ['`RewardEvent`', '`PersonalWeights`', 'no absolute cap', '`BE-573`', '`BE-651`', '`BE-565`', 'kind `hr`', 'counsel']) expect(row).toContain(phrase);
+  });
+
+  // N5-4: the video of the foreground service declaration.
+  it('N5-4: the video starts the pairing from a screen inside the app and shows the in-app result, and compliance confirms it at G5', () => {
+    const item = read(PLAY).split('\n').find((l) => l.startsWith('- [ ] **Demo video for the foreground service declaration.**'));
+    for (const phrase of [
+      'the video starts the pairing from a screen inside the app and shows the in-app result, not system settings',
+      '`compliance-auditor` confirms the video against that wording at G5',
+    ]) expect(item).toContain(phrase);
+    const row = anyRow('DAN-173');
+    for (const phrase of ['starts the pairing from a screen inside the app', 'in-app result', '`compliance-auditor`', '13392821', '"not system settings"', 'G5']) expect(row).toContain(phrase);
+  });
+
+  // N5-5: the backups comment carries the fetched source.
+  it('N5-5: every backups comment carries the Washington FAQ as fetched, and the part still unretrieved', () => {
+    const FETCHED = 'atg.wa.gov FAQ 7, fetched 2026-12-23: deletion covers archived or backup systems; RCW 19.373.040\'s delay allowance for backups: UNRETRIEVED';
+    const pd = read(PD);
+    expect((pd.match(new RegExp(FETCHED.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length).toBe(4);
+    expect(pd).not.toContain('not re-fetched here');
+    expect(read(PLAY)).not.toContain('not re-fetched here');
+  });
+
+  // N5-6: the BE-600 row speaks in the future of the code it depends on.
+  it('N5-6: BE-600 says "once BE-567 lands"; the BE-651 pointer names the integration order', () => {
+    const row = anyRow('BE-600');
+    expect(row).toContain('Once BE-567 lands, a heart-rate session\'s `moodKey` goes on withdrawal, and once BE-651 lands the learning ledger\'s kind `\'hr\'` rows go too (`hr-learning`).');
+    expect(row).not.toContain('Since BE-567 a heart-rate session');
+    expect(anyRow('BE-651')).toContain('Integration order: track 4\'s `hr-learning` step lands together with, or before, track 3\'s wire.');
+  });
+
+  // N5-7: one consent version bump.
+  it('N5-7: BE-566 names the one bump, bundled with the MB-467 strings', () => {
+    expect(anyRow('BE-566')).toContain('one bump, bundled with the MB-467 strings (owner ruling 2026-12-22, round 4, item 3)');
   });
 });
