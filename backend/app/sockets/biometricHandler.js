@@ -42,6 +42,7 @@ const { undoRunWrites } = require('../services/privacy/sessionHealthErasure');
 const { Types: { ObjectId } } = require('mongoose');
 const setBus = require('../services/set/setBus');
 const setEngine = require('../services/set/setEngine');
+const features = require('../config/features');
 const { publicPlan } = require('../services/set/planSnapshot');
 const { isVocab } = require('../contracts/wire');
 
@@ -1060,23 +1061,26 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // (regulatory §0.2, RB2-P4-1) readings shaped this set: a heart rate drove it, the stored health
     // profile shaped its targets, or the watch's activity did. Read at emit time: profileShaped is
     // only known once the mood branch has read the stored context.
-    const shapedByReadings = () => hrDriven || profileShaped;
+    // BE-583 (architect R1): a learned hrBias that moved this set's line counts as a reading that shaped it.
+    const shapedByReadings = () => hrDriven || profileShaped || lineHrShaped;
     // Band-aware discovery: compute the biosonic band ONCE, up front, so vector discovery and
     // the pipeline key off the SAME object (no double translate). OFF → stays null and every
     // downstream call behaves exactly as today (generateV2's default targets is null → recompute).
     const bandTargets = DISCOVERY_BAND_AWARE()
       ? await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps })
       : null;
-    // BE-584: a set's track choice reads its plan's line: the energy window centres on the line's start plus the
-    // pending hrBias (BE-583). Selection only: discovery keeps the band above, and buildEmotionPlaylist below gets
-    // neither, so the Groq prompt is the same whatever the line (DEC-208). Outside a set, the band (or null).
-    // BE-583: when an hrBias moved the centre, the targets say they were health-shaped (fail closed: no discovery
-    // caption, and the receipt's aims read it).
-    const lineCenter = set ? _lineCenterOf(set) : null;
+    // BE-584: a set's track choice reads its plan's line: the energy window spans the line, shifted by the pending
+    // hrBias (BE-583). Selection only: discovery keeps the band above, and buildEmotionPlaylist below gets neither,
+    // so the Groq prompt is the same whatever the line (DEC-208). Outside a set, the band (or null).
+    // BE-583: when an hrBias moved the line, the targets say they were health-shaped (fail closed: no discovery
+    // caption, and the receipt's aims read it), the aims and receipts say readings shaped the set, and the serve is
+    // checked against consent once written (BE-016).
+    const setLine = set ? await _setLineOf(set, userId) : null;
+    const lineHrShaped = !!setLine?.hrShaped;
     let selectionTargets = bandTargets;
-    if (lineCenter) {
-      selectionTargets = await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps, energyCenter: lineCenter.center });
-      if (lineCenter.hrShaped) selectionTargets = { ...selectionTargets, healthInputs: true, healthShaped: true };
+    if (setLine) {
+      selectionTargets = await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps, energyLine: setLine.line });
+      if (lineHrShaped) selectionTargets = { ...selectionTargets, healthInputs: true, healthShaped: true };
     }
     let fetchTracks;
     let spotifyToken = null; // hoisted so the post-mix Spotify translation step can reuse it
@@ -1203,7 +1207,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // again and, if it is no longer current, undoes exactly these writes. A mood-only run never
       // reads it.
       const healthShaped = hrAtStart || profileShaped || snapshotHR != null || serveBand != null
-        || watchActivity != null || _isBioKey(moodKey);
+        || watchActivity != null || _isBioKey(moodKey) || lineHrShaped;
       if (healthShaped) {
         Promise.allSettled(writes).then(() => _stripIfConsentLapsed({
           userId,
@@ -1952,14 +1956,23 @@ function _admitHrSample(raw) {
  * which reports on the v2 events under `reqId` and answers playlist_ready with the setId and the public plan.
  * Creates no Moment and consumes no one-shot choice: set_playing does both.
  */
-// BE-584: the energy a set's track choice centres on — its line's start plus the pending hrBias — or null when the
-// plan carries no finite start (the targets then stay the plain ones). BE-583: the hrBias counts only on a plan built
-// under a grant (set_start computes it only then; this is the second lock), and `hrShaped` says it moved the centre.
-function _lineCenterOf(set) {
-  const start = set?.plan?.line?.start;
-  if (typeof start !== 'number' || !Number.isFinite(start)) return null;
-  const hrBias = set.plan.consentGrantId && typeof set.hrBias === 'number' && Number.isFinite(set.hrBias) ? set.hrBias : 0;
-  return { center: start + hrBias, hrShaped: hrBias !== 0 };
+// BE-584: the line a set's track choice follows — its plan's line, both ends shifted by the pending hrBias — or null
+// when the plan carries no finite line (the targets then stay the plain ones). BE-583: the hrBias counts only with
+// HR_LEARNING_ENABLED on and while the user's current grant is the one the plan was built under (set_start computes
+// it only then; this is the second lock, read now: a withdrawal between set_start and the build drops it,
+// SEC-379-T3-1). `hrShaped` says it moved the line. The consent store is read only when there is an hrBias.
+async function _setLineOf(set, userId) {
+  const l = set?.plan?.line;
+  const start = l?.start;
+  const end = Number.isFinite(l?.end) ? l.end : start;
+  if (typeof start !== 'number' || !Number.isFinite(start) || typeof end !== 'number') return null;
+  let hrBias = typeof set.hrBias === 'number' && Number.isFinite(set.hrBias) ? set.hrBias : 0;
+  if (hrBias !== 0) {
+    const built = set.plan.consentGrantId ? String(set.plan.consentGrantId) : null;
+    const admitted = features.hrLearningEnabled() && built != null && (await setEngine.currentGrantId(userId)) === built;
+    if (!admitted) hrBias = 0;
+  }
+  return { line: { start: start + hrBias, end: end + hrBias }, hrShaped: hrBias !== 0 };
 }
 
 async function startSetGeneration(socket, { setId, reqId }) {

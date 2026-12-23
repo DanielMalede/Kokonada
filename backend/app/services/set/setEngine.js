@@ -691,7 +691,7 @@ async function eraseHrShifts({ userId }) {
 
 module.exports = {
   start, pendingOf, recordBuilt, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
-  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, recordHrFollow,
+  eraseUser, endUserSets, dropPendingSet, eraseHrShifts, recordHrFollow, currentGrantId,
   keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey }),
   _drain: () => Promise.all([...inflight]),
 };
