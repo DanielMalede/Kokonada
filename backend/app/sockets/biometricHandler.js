@@ -257,7 +257,8 @@ function buildSetAims({ targets, shapedByReadings, confidenceWord = null, tapsSh
   return aims;
 }
 
-const SPOTIFY_TRACK_URI = /^spotify:track:[^:\s]+$/;
+const SPOTIFY_TRACK_ID = /^[A-Za-z0-9]{22}$/;
+const SPOTIFY_TRACK_URI = /^spotify:track:[A-Za-z0-9]{22}$/; // the same rule as services/spotify.js (BE-627 F-1)
 function toClientTrack(t, provider, context) {
   if (!t) return null;
   const id = t.id ?? null;
@@ -271,7 +272,7 @@ function toClientTrack(t, provider, context) {
   // NEVER become `spotify:track:spotify:<trackId>`; it drops to null instead.
   // Untagged tracks (legacy entries, Spotify recommendation objects) are assumed
   // to match the active provider.
-  if (!uri && id && !String(id).includes(':') && provider === 'spotify' && (!t.provider || t.provider === 'spotify')) {
+  if (!uri && id && SPOTIFY_TRACK_ID.test(String(id)) && provider === 'spotify' && (!t.provider || t.provider === 'spotify')) {
     uri = `spotify:track:${id}`;
   }
   if (!uri) return null;

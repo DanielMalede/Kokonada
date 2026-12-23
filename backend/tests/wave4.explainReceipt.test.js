@@ -119,7 +119,7 @@ describe('the emitted vocabulary is closed and non-clinical', () => {
 
 // ── the receipt ─────────────────────────────────────────────────────────────────────────────
 
-const track = (over = {}) => ({ id: 'abc123', title: 'T', artist: 'A', ...over });
+const track = (over = {}) => ({ id: 'abc123ZZZZZZZZZZZZZZZZ', title: 'T', artist: 'A', ...over });
 
 describe('buildReceipt surfaces the line without changing what was already there', () => {
   test('the line arrives as an ADDITIVE `why`, leaving label and detail untouched', () => {
