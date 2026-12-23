@@ -2,7 +2,6 @@
 // scale a component animates with, so a component never branches on the setting itself and a test can read the whole
 // plan. Values are the contract's (motion.*); with reduced motion on, nothing runs longer than the 200 ms crossfade and
 // the press scale, the breath, the field, sheets, dialogs, toasts and the scrim do not animate at all.
-import { breathScale as inkBreath } from '../ink/pebbleModel';
 import { PEBBLE } from '../tokens/pebble.generated';
 
 const M = PEBBLE.motion;
@@ -16,7 +15,6 @@ export const LINEAR: Curve = [0, 0, 1, 1];
 
 // Read from docs/build-plan/prototype.html where the token contract has no name for it, or another number (its line beside it).
 const PROTO = {
-  sheetRiseMs: 380, // :80 .sheet rise .38s (the contract still says 320)
   popFromYDp: 8, // :96 @keyframes pop translate(.., 8px)
   popFromScale: 0.97, // :96 scale(.97)
   rowPressMs: 200, // :117 button.row background-color .2s
@@ -85,7 +83,7 @@ export function motionPlan(reducedMotion: boolean): MotionPlan {
   return {
     press: { durationMs: M.press.durationMs, scale: M.press.scale, easing: EASE },
     rowPressMs: PROTO.rowPressMs,
-    sheet: { riseMs: PROTO.sheetRiseMs, fallMs: M.sheet.fallMs, easing: M.sheet.easing },
+    sheet: { riseMs: M.sheet.riseMs, fallMs: M.sheet.fallMs, easing: M.sheet.easing },
     dialog: { popMs: M.dialog.popMs, fromScale: M.dialog.fromScale, fromTranslateYDp: PROTO.popFromYDp, easing: M.dialog.easing },
     enter: { durationMs: M.enter.durationMs, fromTranslateYDp: M.enter.fromTranslateYDp, easing: M.enter.easing },
     leaveMs: PROTO.leaveMs,
@@ -104,14 +102,6 @@ export function motionPlan(reducedMotion: boolean): MotionPlan {
     breathRunning: true,
     touchBloom: 'bloom',
   };
-}
-
-/**
- * The pebble's scale at `tMs`: the ink's own breath (pebbleModel: 1 to 1.02 in 2.4 s and back in 3.6), so there is one breath
- * in the app. It has one input, time, and no body signal reaches it (DEC-207); reduced motion stops it at 1.
- */
-export function breathScale(tMs: number, reducedMotion: boolean): number {
-  return reducedMotion ? 1 : inkBreath(tMs / 1000);
 }
 
 /** How long a toast stays: 4 s, or a second for every 14 letters when it is longer (the prototype's reading time). */

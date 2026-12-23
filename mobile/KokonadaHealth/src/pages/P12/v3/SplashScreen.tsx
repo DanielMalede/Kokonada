@@ -1,15 +1,18 @@
-// P12 splash (DEC-217): the neutral pebble and the tagline, until the app is ready — never under 600 ms, never
-// over 1500 ms (splashGate). A legal/entry surface: never mood-tinted (rule R-07).
+// P12 splash (DEC-217): the neutral pebble, the wordmark and the tagline, until the app is ready — never under 600 ms, never
+// over 1500 ms (splashGate). A legal/entry surface: never mood-tinted (rule R-07). Prototype V.splash (L454): the pebble sits
+// at its scene (195, 422, r 80); the wordmark block starts at y 548 of 844 and holds "Kokonada" (Bellefair 40, letter-spacing
+// .01em) over the tagline (16, text.2, 4 under it). No offline banner on the splash (render(): S.scr !== 'splash').
 import React, { useEffect, useRef } from 'react';
 import { View } from 'react-native';
 import { createSplashGate, type SplashHide } from '../../../splash/splashGate';
-import { PebbleSpace } from '../../../app/ui/Pebble';
-import { Txt, useUi } from '../../../app/ui/primitives';
+import { useUi } from '../../../app/ui/primitives';
 import { t } from '../../../i18n/v3/t';
-import { space } from '../../../app/theme/pebble';
+import { Enter, Wordmark, useProtoY } from './entryKit';
+import { M } from './entryMetrics';
 
 export function SplashScreen({ ready, onDone }: { ready: boolean; onDone: (e: SplashHide) => void }) {
   const { lang } = useUi();
+  const y = useProtoY();
   const gate = useRef<ReturnType<typeof createSplashGate> | null>(null);
   const done = useRef(onDone);
   done.current = onDone;
@@ -24,9 +27,10 @@ export function SplashScreen({ ready, onDone }: { ready: boolean; onDone: (e: Sp
   }, [ready]);
 
   return (
-    <View testID="splash" style={{ flex: 1, justifyContent: 'center', gap: space.s24 }}>
-      <PebbleSpace />
-      <Txt v="label" tone={2} style={{ textAlign: 'center' }}>{t('splash.tagline', lang)}</Txt>
+    <View testID="splash" style={{ flex: 1, paddingTop: y(M.splashY) }}>
+      <Enter>
+        <Wordmark text={t('splash.wordmark', lang)} line={t('splash.tagline', lang)} />
+      </Enter>
     </View>
   );
 }

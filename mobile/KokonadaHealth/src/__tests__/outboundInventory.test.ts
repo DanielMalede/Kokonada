@@ -45,10 +45,10 @@ const GET_ONLY = 'Fixed routes with no request body and no query built from inpu
 
 export const OUTBOUND: Record<string, Entry> = {
   // The v2 socket and the socket factory (v2 and v3).
-  'src/net/socketClient.ts': C('C1', { socketEmit: 8 }),
+  'src/net/socketClient.ts': C('C1', { socketEmit: 8, verbCall: 8 }),
   'src/net/socketFactory.ts': C('C1', { socket: 2, socketEmit: 2, socketImport: 1 }),
   // The v3 clients over the AckSocket and the HttpPort, and their wiring.
-  'src/net/setClient.ts': C('C2', { httpPort: 3, socketEmit: 7, verbCall: 3 }),
+  'src/net/setClient.ts': C('C2', { httpPort: 3, socketEmit: 7, verbCall: 4 }),
   'src/net/offerClient.ts': C('C2', { httpPort: 1, socketEmit: 2, verbCall: 1 }),
   'src/net/momentsApi.ts': C('C2', { httpPort: 5, verbCall: 5 }),
   'src/net/learnedApi.ts': C('C2', { httpPort: 3, verbCall: 3 }),
@@ -81,7 +81,14 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/experience/profile/ProfileScreen.tsx': X(LINK + ' (the Spotify sign-in page); the avatar is an Image source the phone loads from the picture URL the account holds, a GET with no body and nothing typed', { linking: 1, imageUri: 1 }),
   'src/health/healthConnect.ts': X(LINK + ' (the Health Connect store listing)', { linking: 2 }),
   'src/legal/PrivacyPolicyLink.tsx': X(LINK + ' (the privacy policy)', { linking: 1 }),
-  'src/native/nativeModule.ts': X('The loader for the app\'s own native modules (BLE strap, Health Connect, notifications, lock, outbox): device APIs on the phone, no network, and none takes a typed prompt', { native: 2 }),
+  'src/native/nativeModule.ts': X('The loader that looks up the app\'s own Kotlin modules by name (NativeModules); it sends nothing itself, but what a module does on the other side is the module\'s own, so every file that calls nativeModule() has its own entry below (RA-11)', { native: 2, nativeCall: 1 }),
+  'src/native/outbox.ts': X('N-02 Outbox: the app hands the native worker (Kotlin OutboxModule, WorkManager) queued consent-withdraw, moment-delete and account-delete items and BACKEND_URL, and THE WORKER SENDS THEM over HTTP to the backend after the JS host is gone. The items are the three kinds whose keys are pinned in OUTBOX_ITEM_KEYS (ids, a grant or moment id, a time, a device id), none comes from a text store, and the module drops any other field', { nativeCall: 1 }),
+  'src/native/appLock.ts': X('N-04 AppLock: the Kotlin BiometricPrompt for the Kokonada lock; it asks the phone to authenticate and answers ok, cancel or error; no request, no body', { nativeCall: 1 }),
+  'src/native/background.ts': X('N-01 Background: the set\'s foreground service and ongoing notification; every visible string comes from the JS catalog and nothing is sent anywhere', { nativeCall: 1 }),
+  'src/native/secure.ts': X('N-03 Secure: the window FLAG_SECURE and the recents screenshot switches (setSecure, setRecentsHidden); a boolean to the window manager, no request', { nativeCall: 1 }),
+  'src/native/strap.ts': X('N-05 Strap: the CompanionDeviceManager picker for a Bluetooth heart-rate device; it associates a device on the phone and sends nothing to a server', { nativeCall: 1 }),
+  'src/app/spotifyPlayer.ts': X('subs.delete(cb) on a Set of in-memory player listeners; the player talks to the Spotify app, not to our server; no body', { verbCall: 1 }),
+  'src/state/v3/accountSlice.ts': X('const { svc, set, get, ... } = c destructures the store\'s own state getter and setter from the slice context; state access, not a request', { verbCall: 1 }),
   'modules/spotify-remote/src/index.ts': X('IPC to the Spotify app on the phone (track URIs and playback commands); the app talks to Spotify, not to our server, and carries no typed text', { native: 6 }),
   'modules/spotify-remote/src/NativeSpotifyRemote.ts': X('The same Spotify App Remote module spec: device IPC, no network of ours, no typed text', { native: 2 }),
   'src/state/v3/appStore.ts': C('C2', { verbCall: 8 }),
@@ -118,8 +125,12 @@ export function stripComments(source: string, file = 'x.ts'): string {
     for (const c of n.getChildren(sf)) visit(c);
   };
   visit(sf);
+  // MB-543 (SA-V2NT-8): text inside JSX is text, never a comment: `<Text>// {fetch(u)}</Text>` has a real call in it.
+  const jsxText: Array<[number, number]> = [];
+  const findText = (n: ts.Node) => { if (n.kind === ts.SyntaxKind.JsxText) jsxText.push([n.getFullStart(), n.getEnd()]); ts.forEachChild(n, findText); };
+  findText(sf);
   const chars = source.split('');
-  for (const [a, b] of spans) for (let i = a; i < b; i++) if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
+  for (const [a, b] of spans.filter(([a]) => !jsxText.some(([x, y]) => a >= x && a < y))) for (let i = a; i < b; i++) if (chars[i] !== '\n' && chars[i] !== '\r') chars[i] = ' ';
   return chars.join('');
 }
 
@@ -127,7 +138,6 @@ export function stripComments(source: string, file = 'x.ts'): string {
 // the parser finds (a member read of `fetch`, a generic verb, a module import, `Function(...)`, a `uri` object) are
 // added by `astHits` below.
 export const PRIMITIVES: Record<string, RegExp> = {
-  fetch: /(?<![\w.$])(?<!private )(?<!public )(?<!async )(?<!static )fetch\(/g,
   // MB-494: globalThis.fetch, window.fetch, global.fetch, self.fetch and the computed form globalThis['fetch'].
   globalFetch: /\b(?:globalThis|window|global|self)\s*(?:\.\s*fetch\b|\[\s*['"`]fetch['"`]\s*\])/g,
   // MB-494: a bare `fetch` that is not called here: an alias (`const f = fetch`), a default (`impl ?? fetch`), an argument.
@@ -146,9 +156,14 @@ export const PRIMITIVES: Record<string, RegExp> = {
 
 const NET_SPECIFIER = /^(?:\.{1,2}\/)+(?:net|app\/ports)(?:\/|$)/;
 const NET_DIRS = /^src\/(?:net|app\/ports)\//;
+const NET_RESOLVED = /^src\/(?:net|app\/ports)(?:\/|$)/;
+// MB-543 (RA-12): a relative import is also resolved against the importing file's folder, so './ports/http' from src/app/ is seen.
+const reachesNet = (spec: string, file: string): boolean =>
+  NET_SPECIFIER.test(spec) || (spec.startsWith('.') && NET_RESOLVED.test(path.posix.normalize(path.posix.join(path.posix.dirname(file), spec))));
 const SOCKET_MODULES = new Set(['socket.io-client', 'engine.io-client', 'socket.io', 'ws']);
 // MB-515: a verb on any client object. get and delete are verbs too (a Map.get in a net importer is a ceiling-counted hit).
-const VERBS = new Set(['post', 'put', 'patch', 'get', 'delete', 'send', 'request']);
+const VERBS = new Set(['post', 'put', 'patch', 'get', 'delete', 'send', 'request', 'emit', 'emitWithAck']);
+const LINK_CALLS = new Set(['openURL', 'openSettings', 'sendIntent']);
 const IMAGE_CALLS = new Set(['prefetch', 'getSize', 'getSizeWithHeaders', 'queryCache']);
 const IMAGE_HOLDER = /^(?:source|src|defaultSource)$|(?:source|src)$|^(?:image|cover|art|avatar|photo)/i;
 
@@ -163,6 +178,22 @@ function astHits(source: string, file: string, inNet: boolean): Hits {
     if (ts.isPropertyAccessExpression(n) && n.name.text === 'fetch') bump(out, 'fetchMember');
     else if (ts.isElementAccessExpression(n) && isStr(n.argumentExpression, 'fetch')) bump(out, 'fetchMember');
     else if (ts.isBindingElement(n) && ((n.propertyName && ts.isIdentifier(n.propertyName) && n.propertyName.text === 'fetch') || (!n.propertyName && ts.isIdentifier(n.name) && n.name.text === 'fetch'))) bump(out, 'fetchMember');
+    // The global fetch called by its bare name (a method named fetch is a property, not this).
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'fetch') bump(out, 'fetch');
+    // A native module opened through the loader: what it does on the other side is the module's own, so each caller has an entry (RA-11).
+    if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'nativeModule') bump(out, 'nativeCall');
+    // Linking and Share reached any way but `Linking.openURL(...)`: a destructure, a keyed read. Share.share hands text to another app.
+    if (ts.isElementAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Linking' && ts.isStringLiteralLike(n.argumentExpression) && LINK_CALLS.has(n.argumentExpression.text)) bump(out, 'linkingAlias');
+    if (ts.isElementAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Share' && isStr(n.argumentExpression, 'share')) bump(out, 'share');
+    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === 'Share' && n.name.text === 'share') bump(out, 'share');
+    if (ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && ts.isVariableDeclaration(n.parent.parent) && n.parent.parent.initializer && ts.isIdentifier(n.parent.parent.initializer)) {
+      const from = n.parent.parent.initializer.text;
+      const key = n.propertyName ? n.propertyName.getText() : n.name.getText();
+      if (from === 'Linking' && LINK_CALLS.has(key)) bump(out, 'linkingAlias');
+      if (from === 'Share' && key === 'share') bump(out, 'share');
+    }
+    // A verb destructured off a client: `const { post } = client` (MB-543, RA-12).
+    if (inNet && ts.isBindingElement(n) && ts.isObjectBindingPattern(n.parent) && ts.isVariableDeclaration(n.parent.parent) && VERBS.has(n.propertyName ? n.propertyName.getText() : n.name.getText())) bump(out, 'verbCall');
     // Function('return this') and new Function(...): the global object without naming it.
     if ((ts.isCallExpression(n) || ts.isNewExpression(n)) && ts.isIdentifier(n.expression) && n.expression.text === 'Function') bump(out, 'globalAlias');
     // `new Manager(...)` from socket.io-client.
@@ -170,7 +201,10 @@ function astHits(source: string, file: string, inNet: boolean): Hits {
     // A generic verb called on any object, in a file that is in or imports from net/ or app/ports/.
     if (inNet && ts.isCallExpression(n)) {
       const c = n.expression;
-      if ((ts.isPropertyAccessExpression(c) && VERBS.has(c.name.text)) || (ts.isElementAccessExpression(c) && ts.isStringLiteralLike(c.argumentExpression) && VERBS.has(c.argumentExpression.text))) bump(out, 'verbCall');
+      const verb = ts.isPropertyAccessExpression(c) ? c.name.text : ts.isElementAccessExpression(c) && ts.isStringLiteralLike(c.argumentExpression) ? c.argumentExpression.text : '';
+      // emit and emitWithAck count only with an event name in hand (`x.emit('name', ...)`): a store's own `this.emit()` to its listeners is not a socket.
+      const eventCall = (verb === 'emit' || verb === 'emitWithAck') && n.arguments.length > 0 && ts.isStringLiteralLike(n.arguments[0]);
+      if ((VERBS.has(verb) && verb !== 'emit' && verb !== 'emitWithAck') || eventCall) bump(out, 'verbCall');
     }
     // An image the phone fetches from a URL: a `{ uri }` object given to an image prop (source, src, defaultSource) or held in
     // a name that says it is an image source; and Image.prefetch/getSize below. Spotify track uris are not images and are not counted.
@@ -191,7 +225,7 @@ function astHits(source: string, file: string, inNet: boolean): Hits {
 export function detect(source: string, file = ''): Hits {
   const name = file || 'x.ts';
   const specifiers = moduleSpecifiers(source, name);
-  const inNet = NET_DIRS.test(file) || specifiers.some((s) => NET_SPECIFIER.test(s));
+  const inNet = NET_DIRS.test(file) || specifiers.some((s) => reachesNet(s, file));
   const code = stripComments(source, name);
   const out: Hits = {};
   for (const [kind, re] of Object.entries(PRIMITIVES)) {
@@ -232,6 +266,14 @@ export function callSites(source: string, file = 'x.ts'): string[] {
  * entry is read again. accountApi's bodies are the typed form values (b: SignupBody, LoginBody and the rest, each a
  * closed interface of credentials and codes); the profile files send no body but the logout refresh token.
  */
+// MB-543 (RA-11): the keys of every item the app hands the native outbox worker, which sends them over HTTP to the backend.
+// A new field fails the pin test below until it is read here.
+export const OUTBOX_ITEM_KEYS: Record<string, string[]> = {
+  consent_withdraw: ['accountId', 'clientAt', 'deviceId', 'grantId', 'id', 'kind'],
+  moment_delete: ['accountId', 'clientAt', 'deviceId', 'forget', 'id', 'kind', 'momentId'],
+  account_delete: ['accountId', 'clientAt', 'deviceId', 'id', 'kind'],
+};
+
 export const PINNED_CALLS: Record<string, string[]> = {
   'src/experience/profile/profileController.ts': [
     'apiGet(\'/api/auth/me\')',
@@ -443,6 +485,60 @@ describe('outbound inventory controls (MB-494): every bypass shape is detected',
     expect(kinds("const u = 'a // b'; await fetch(u);")).toEqual(['fetch']);
     expect(kinds("const el = <View>{/* a failed fetch( or globalThis.fetch */}</View>;", 'src/x/c.tsx')).toEqual([]);
     expect(kinds('// a fetch.\nconst a = 1;')).toEqual([]);
+  });
+
+  // MB-543 (RA-11, RA-12, SA-V2NT-8): the shapes the first parser pass still missed.
+  it.each([
+    ['a native module opened through the loader', "const m = nativeModule<Native>('KokonadaOutbox');", 'src/native/newSender.ts', 'nativeCall'],
+    ['a port imported by a path relative to the file', "import type { HttpPort } from './ports/http';\nclient.post(path, { note });", 'src/app/journalClient.ts', 'verbCall'],
+    ['an emit on a receiver not named socket', "this.link.emitWithAck('journal_add', { note }, 1000);", 'src/net/journalClient.ts', 'verbCall'],
+    ['an emit through a chained timeout', "socket.timeout(5000).emitWithAck('journal_add', { note });", 'src/net/journalClient.ts', 'verbCall'],
+    ['an emit on a non-null socket', "socket!.emit('journal_add', { note });", 'src/net/journalClient.ts', 'verbCall'],
+    ['a destructured verb', "const { post } = client;\npost('/api/journal', { note });", 'src/net/journalClient.ts', 'verbCall'],
+    ['a destructured Linking.openURL', "const { openURL } = Linking;\nawait openURL(`https://x.test/?q=${note}`);", 'src/x/share.ts', 'linkingAlias'],
+    ["a keyed Linking['openURL']", "await Linking['openURL'](url);", 'src/x/share.ts', 'linkingAlias'],
+    ['Share.share', 'await Share.share({ message: note });', 'src/x/share.ts', 'share'],
+    ["Share['share']", "await Share['share']({ message: note });", 'src/x/share.ts', 'share'],
+    ['a destructured Share.share', 'const { share } = Share;', 'src/x/share.ts', 'share'],
+    ['a fetch call inside JSX text that starts with //', "const el = <Text>// {fetch(u)}</Text>;", 'src/x/c.tsx', 'fetch'],
+    ['a fetch call as a bare statement', 'fetch(url, { method: "POST", body });', 'src/x/c.ts', 'fetch'],
+  ])('%s', (_label, code, file, kind) => {
+    expect(kinds(code, file)).toContain(kind);
+  });
+
+  it('a method named fetch is not a call of the global fetch, and a comment or string saying so is not a hit', () => {
+    expect(kinds('class A { private fetch(x: number) { return x; } }', 'src/x/a.ts')).not.toContain('fetch');
+    expect(kinds("// fetch(url)\nconst s = 'fetch(url)';", 'src/x/a.ts')).not.toContain('fetch');
+  });
+
+  it('RA-11: every file that opens a native module has its own entry, and the loader is not described as network-free', () => {
+    const users = appFiles(APP)
+      .filter((f) => /\bnativeModule\s*(?:<[^>(]*>)?\(/.test(stripComments(fs.readFileSync(f, 'utf8'), f)))
+      .map((f) => path.relative(APP, f).replace(/\\/g, '/'))
+      .filter((f) => f !== 'src/native/nativeModule.ts');
+    expect(users).toEqual(expect.arrayContaining(['src/native/outbox.ts', 'src/native/appLock.ts', 'src/native/background.ts', 'src/native/secure.ts', 'src/native/strap.ts']));
+    expect(users.filter((f) => !(f in OUTBOUND))).toEqual([]);
+    const loader = OUTBOUND['src/native/nativeModule.ts'];
+    expect('exempt' in loader && /no network/i.test(loader.exempt)).toBe(false);
+    const outbox = OUTBOUND['src/native/outbox.ts'];
+    expect('exempt' in outbox && /sends|HTTP|BACKEND_URL/.test(outbox.exempt)).toBe(true); // it says what it does: a native worker sends
+  });
+
+  it('RA-11: the keys of every outbox item are pinned, so a new field in what the native worker sends is a decision', () => {
+    const src = fs.readFileSync(path.join(APP, 'src/native/outbox.ts'), 'utf8');
+    const sf = parseSource(src, 'outbox.ts');
+    const found: Record<string, string[]> = {};
+    sf.forEachChild((n) => {
+      if (ts.isTypeAliasDeclaration(n) && n.name.text === 'OutboxItem' && ts.isUnionTypeNode(n.type)) {
+        for (const m of n.type.types) {
+          if (!ts.isTypeLiteralNode(m)) continue;
+          const keys = m.members.filter(ts.isPropertySignature).map((p) => p.name.getText(sf));
+          const kind = m.members.filter(ts.isPropertySignature).find((p) => p.name.getText(sf) === 'kind')!.type!.getText(sf).replace(/['"]/g, '');
+          found[kind] = keys.sort();
+        }
+      }
+    });
+    expect(found).toEqual(OUTBOX_ITEM_KEYS);
   });
 
   it('a generic .post/.put/.patch call is a hit in a file that imports from net/ or app/ports/, and only there', () => {

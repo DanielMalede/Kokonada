@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt } from '../../../app/ui/primitives';
 import { Field } from '../../../app/ui/forms';
+import { SheetHead } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 
@@ -72,7 +73,7 @@ export function PwChgSheet() {
   };
   return (
     <Sheet onClose={() => a.closeSheet()} testID="pwchg-sheet">
-      <Txt v="voiceS">{tr('pwchg.title')}</Txt>
+      <SheetHead title={tr('pwchg.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       <Field label={tr('pwchg.current')} value={cur} onChangeText={setCur} secure={!showCur} testID="pw-current" />
       <QuietButton label={tr(showCur ? 'pwchg.hideCur' : 'pwchg.showCur')} onPress={() => setShowCur(!showCur)} />
       <Field label={tr('pwchg.new')} value={next} onChangeText={setNext} secure={!showNew} testID="pw-new" hint={tr('pwchg.hint')} />
@@ -80,7 +81,6 @@ export function PwChgSheet() {
       {err ? <Txt v="label" live testID="pwchg-error">{tr(err)}</Txt> : null}
       <PrimaryButton label={tr(busy ? 'pwchg.busy' : 'pwchg.go')} busy={busy} disabled={!cur || !next} onPress={() => { void go(); }} />
       <QuietButton label={tr('pwchg.forgot')} onPress={() => a.openEmail({ mode: 'reset' })} />
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }
@@ -110,7 +110,7 @@ export function EmChgSheet() {
   };
   return (
     <Sheet onClose={() => a.closeSheet()} testID="emchg-sheet">
-      <Txt v="voiceS">{tr('emchg.title')}</Txt>
+      <SheetHead title={tr('emchg.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       {step === 'form' ? (
         <>
           <Txt v="caption" tone={2}>{tr('emchg.cur')} {current}</Txt>
@@ -128,7 +128,6 @@ export function EmChgSheet() {
           <QuietButton label={tr('emchg.fix')} onPress={() => { setStep('form'); setCode(''); setErr(null); }} />
         </>
       )}
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }

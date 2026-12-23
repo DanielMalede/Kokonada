@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { breathScale as inkBreath } from '../../ink/pebbleModel';
-import { EASE, breathScale, motionPlan, toastMs } from '../motion';
+import { EASE, motionPlan, toastMs } from '../motion';
 import { createSplashController, splashHideAfterMs, type SplashScheduler } from '../splash';
 
 const M = PEBBLE.motion;
@@ -45,7 +45,7 @@ describe('T-16 motion values', () => {
     let lo = 2;
     let hi = 0;
     for (let t = 0; t <= M.pebbleBreath.periodMs; t += 10) {
-      const s = breathScale(t, false);
+      const s = inkBreath(t / 1000);
       lo = Math.min(lo, s);
       hi = Math.max(hi, s);
     }
@@ -53,16 +53,17 @@ describe('T-16 motion values', () => {
     expect(lo).toBeCloseTo(1, 3);
   });
   it('the breath repeats every period', () => {
-    expect(breathScale(1234, false)).toBeCloseTo(breathScale(1234 + M.pebbleBreath.periodMs, false), 9);
+    expect(inkBreath(1.234)).toBeCloseTo(inkBreath(1.234 + M.pebbleBreath.periodMs / 1000), 9);
   });
   it('the breath inhales over its inhale fraction of the period', () => {
     const peak = M.pebbleBreath.periodMs * M.pebbleBreath.inhaleFraction;
-    expect(breathScale(peak, false)).toBeCloseTo(1 + M.pebbleBreath.scaleAmplitude, 3);
-    expect(breathScale(0, false)).toBeCloseTo(1, 3);
-    expect(breathScale(1234, false)).toBe(inkBreath(1.234));
+    expect(inkBreath(peak / 1000)).toBeCloseTo(1 + M.pebbleBreath.scaleAmplitude, 3);
+    expect(inkBreath(0)).toBeCloseTo(1, 3);
   });
   it('the breath has no link to heart rate: one time input, and nothing about heart in the module', () => {
-    expect(breathScale.length).toBeLessThanOrEqual(2);
+    expect(inkBreath.length).toBe(1);
+    const breath = fs.readFileSync(path.join(__dirname, '../../ink/pebbleModel.ts'), 'utf8').replace(/\/\*[^]*?\*\/|\/\/.*$/gm, '');
+    expect(breath).not.toMatch(/heart|bpm|\bhr\b|hrv|biometric/i);
     const src = fs.readFileSync(path.join(__dirname, '../motion.ts'), 'utf8');
     expect(src).not.toMatch(/heart|bpm|\bhr\b|hrv|biometric/i);
     expect(M.pebbleBreath.tiedToHeartRate).toBe(false);
@@ -82,7 +83,6 @@ describe('T-15 reduced motion', () => {
   it('the field is frozen on one frame and the breath is stopped', () => {
     expect(plan.fieldFrozen).toBe(true);
     expect(plan.breathRunning).toBe(false);
-    for (const t of [0, 1000, 2500, 4000]) expect(breathScale(t, true)).toBe(1);
   });
   it('a screen transition is a 200 ms crossfade', () => {
     expect(plan.screenTransition).toEqual({ kind: 'crossfade', durationMs: M.reducedMotion.screenTransition.durationMs });

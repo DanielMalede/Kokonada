@@ -3,12 +3,13 @@
 // Pebble & Glass surface (ScreenSurface): the ink field and the pebble behind every screen, neutral on the entry, legal
 // and lock screens, mood-coloured elsewhere from the store's taps and body word (surface.ts). No screen transition is
 // drawn yet: A-02's 200 ms cross-fade is open as UI-722.
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../app/AppContext';
-import { QuietButton, useUi } from '../../app/ui/primitives';
-import { rgba, space } from '../../app/theme/pebble';
+import { Avatar, useUi } from '../../app/ui/primitives';
+import { SystemInsetsContext } from '../../design/v2/insets/systemInsets';
+import { rgba } from '../../app/theme/pebble';
 import { TabBar as PGTabBar } from '../../design/pg/components/TabBar';
 import { Toast } from '../../design/pg/components/Toast';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
@@ -42,6 +43,10 @@ import { surfaceMoodOf, surfaceScreenOf } from './surface';
 import { SurfaceScreenContext } from '../../app/ui/Pebble';
 
 const TABBED: Screen[] = ['session', 'playing', 'archive', 'body'];
+/** The avatar's corner (prototype archive :58, AV :443), and never under the status bar (MB-482). */
+const ARCHIVE_AVATAR_TOP = 58;
+const UNDER_STATUS_BAR = 8;
+const CORNER_SIDE = 22;
 
 /** The tab bar: track 1's (TabBar.tsx), an icon over each name, over the soft dark edge the prototype lays under it (.fadebot). */
 function TabBar() {
@@ -178,6 +183,7 @@ export function PebbleRoot() {
   useAndroidBack(a, screen, sheet !== null);
   const mood = useSurfaceMood(screen);
   const surface = surfaceScreenOf(screen);
+  const insets = useContext(SystemInsetsContext);
 
   return (
     <View testID="v3-root" style={{ flex: 1, direction: lang === 'he' ? 'rtl' : 'ltr' }}>
@@ -200,9 +206,10 @@ export function PebbleRoot() {
       )}
     >
       <Current screen={screen} />
-      {screen === 'session' || screen === 'archive' ? (
-        <View style={{ position: 'absolute', top: space.s8, left: space.s8 }}>
-          <QuietButton label={tr('nav.you')} onPress={() => a.go('you')} />
+      {/* The board draws its own avatar; the archive's corner is here until its screen draws it (pages-set). */}
+      {screen === 'archive' ? (
+        <View testID="root-you" style={{ position: 'absolute', top: Math.max(ARCHIVE_AVATAR_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR), end: CORNER_SIDE }}>
+          <Avatar initial="" accessibilityLabel={tr('nav.you')} onPress={() => a.go('you')} />
         </View>
       ) : null}
       {TABBED.includes(screen) ? <TabBar /> : null}

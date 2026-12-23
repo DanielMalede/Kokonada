@@ -77,6 +77,13 @@ const TEXT_STORES: Array<{ name: string; type(text: string): void; read(): strin
     type: (text) => { require('../state/store').store.dispatch(require('../state/cold/emotionSlice').setTextPrompt(text)); },
     read: () => require('../state/store').store.getState().emotion.textPrompt as string,
   },
+  {
+    // SA-V2NT-8: `activity` is a free string in the slice and was sent as it came; the canary types into it too, and the clients
+    // must admit it against the closed list at the point of sending.
+    name: 'emotion.activity (cold slice)',
+    type: (text) => { require('../state/store').store.dispatch(require('../state/cold/emotionSlice').setActivity(text)); },
+    read: () => require('../state/store').store.getState().emotion.activity as string,
+  },
 ];
 function typeEverywhere() {
   for (const st of TEXT_STORES) {
@@ -110,14 +117,22 @@ describe('runtime canary — typed text reaches no outbound client', () => {
     await authSession.setSession({ access: 'access-1', refresh: 'krt-1' });
     typeEverywhere();
     store.dispatch(addTap({ x: 0.2, y: -0.3 }));
-    store.dispatch(setActivity('running'));
-    expect(store.getState().emotion.textPrompt).toContain('kn-canary'); // the canary is really in the store
+    expect(store.getState().emotion.textPrompt).toContain('kn-canary'); // the canary is really in the store, in both text stores
+    expect(store.getState().emotion.activity).toContain('kn-canary');
 
     kokoSocket.connect();
     mockServer.flush();
     kokoSocket.requestPlaylist();
     kokoSocket.requestHeartPlaylist(72, undefined);
     kokoSocket.syncLiveMode();
+    // SA-V2NT-8: typed text in the activity went out as null; a chip the app offers still goes out as it is.
+    const emotionPayloads = () => mockServer.received.filter((p) => p.event === 'emotion_update').map((p) => p.payload as { activity: unknown });
+    expect(emotionPayloads().length).toBeGreaterThan(0);
+    for (const p of emotionPayloads()) expect(p.activity).toBeNull();
+    store.dispatch(setActivity('running'));
+    kokoSocket.requestPlaylist();
+    await settle();
+    expect(emotionPayloads().at(-1)?.activity).toBe('running');
     const beforeReconnect = mockServer.received.length;
     mockServer.latest().transportClose(); // the transport drops; the manager reconnects and the client re-sends its intent on connect
     mockServer.flush();                   // the second handshake completes: a second CONNECTED

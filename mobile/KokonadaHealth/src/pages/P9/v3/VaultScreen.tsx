@@ -1,16 +1,19 @@
-// P9 "נתוני בריאות וחשבון" (V.vault): the health-data consent, the signed-in phone, what is kept and for how long, the
-// person's rights, and the account's exits (export, deletion, sign-out). A legal surface: neutral pebble, and always
-// FLAG_SECURE while shown (native.md N-03). The consent itself is given and withdrawn on the consent screen, which
-// owns the withdrawal dialog (R-04).
+// P9 "נתוני בריאות וחשבון" (V.vault, prototype.html line 600): the health-data consent, the signed-in phone, what is kept
+// and for how long, the person's rights, and the account's exits (export, deletion, sign-out). A legal surface: neutral
+// pebble, and always FLAG_SECURE while shown (native.md N-03). The consent itself is given and withdrawn on the consent
+// screen, which owns the withdrawal dialog (R-04). Layout only here: glass cards and rows, the two-column "what is kept"
+// table, the deletion note and its outlined button at the end. Not one word of the consent, withdrawal, deletion or
+// retention copy changed. Not built (TASKS rows UI-806, UI-808): the Garmin, Health Connect and strap rows of this page
+// and the age-consent card (their texts and the age-withdrawal sheet are not in the app yet).
 import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { ListRow } from '../../../app/ui/forms';
+import { PGText } from '../../../design/pg/components/PGText';
 import { Secure } from '../../../native';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
+import { BackBar, Card, CardTitle, GlassCta, Group, LinkButton, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip } from './kit';
 
 const KEPT: Array<[StrKey, StrKey]> = [
   ['vault.k.moments', 'vault.k.momentsFor'], ['vault.k.words', 'vault.k.wordsFor'], ['vault.k.body', 'vault.k.bodyFor'],
@@ -27,55 +30,67 @@ export function VaultScreen() {
 
   const state: 'active' | 'device' | 'none' = grantId ? 'active' : withdrawPending ? 'device' : 'none';
   const newPhone = a.isNewPhone();
-  const until = session?.newPhoneUntil ? new Date(session.newPhoneUntil).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
-  const held = wdHeld ? new Date(wdHeld.deleteAt).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
+  const when = (iso: string) => new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB');
+  const until = session?.newPhoneUntil ? when(session.newPhoneUntil) : '';
+  const held = wdHeld ? when(wdHeld.deleteAt) : '';
 
   return (
-    <ScreenFrame testID="vault">
-      <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
-      <Txt v="voiceM">{tr('vault.title')}</Txt>
-
-      <Txt v="title">{tr('vault.consent')}</Txt>
-      <Txt v="label" testID="vault-consent-state">{tr(state === 'active' ? 'vault.c.active' : state === 'device' ? 'vault.c.withdrawnDevice' : 'vault.c.none')}</Txt>
-      {state === 'device' ? <Txt v="caption" tone={2}>{tr('vault.c.pending')}</Txt> : null}
-      {state === 'device' ? <GlassButton label={tr('vault.c.retry')} onPress={() => { void a.withdrawConsent(); }} /> : null}
-      <Txt v="caption" tone={2}>{tr(state === 'active' ? 'vault.c.immediate' : 'vault.c.anytime')}</Txt>
-      <GlassButton label={tr(state === 'active' ? 'vault.c.withdraw' : 'vault.c.give')} onPress={() => a.go('consent')} />
-      <QuietButton label={tr('doc.what')} onPress={() => a.openDoc('what')} />
+    <PageScroll testID="vault">
+      <BackBar label={tr('nav.you')} onPress={() => a.back()} />
+      <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('vault.title')}</PGText>
 
       {wdHeld ? (
-        <View style={{ gap: space.s8 }} testID="vault-wdheld">
-          <Txt v="title">{tr('vault.wdh.title')}</Txt>
-          <Txt v="body" tone={2}>{tr('vault.wdh.body', { at: new Date(wdHeld.at).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB'), model: wdHeld.model, del: held })}</Txt>
-          <GlassButton label={tr('vault.wdh.keep')} onPress={() => a.keepHeldData()} />
-          <GlassButton label={tr('vault.wdh.now')} onPress={() => a.openSheet({ kind: 'wdheldel' })} />
-        </View>
+        <Card testID="vault-wdheld">
+          <CardTitle>{tr('vault.wdh.title')}</CardTitle>
+          <Para>{tr('vault.wdh.body', { at: when(wdHeld.at), model: wdHeld.model, del: held })}</Para>
+          <GlassCta label={tr('vault.wdh.keep')} onPress={() => a.keepHeldData()} />
+          <GlassCta label={tr('vault.wdh.now')} onPress={() => a.openSheet({ kind: 'wdheldel' })} />
+        </Card>
       ) : null}
+
+      <Card testID="vault-consent" gap={space.s8 + space.s2}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.s8 }}>
+          <View style={{ flex: 1 }}><CardTitle>{tr('vault.consent')}</CardTitle></View>
+          <StatusChip testID="vault-consent-state" dot={state === 'active'} text={tr(state === 'active' ? 'vault.c.active' : state === 'device' ? 'vault.c.withdrawnDevice' : 'vault.c.none')} />
+        </View>
+        {state === 'device' ? <Para live>{tr('vault.c.pending')}</Para> : null}
+        {state === 'device' ? <GlassCta label={tr('vault.c.retry')} onPress={() => { void a.withdrawConsent(); }} /> : null}
+        <Para>{tr(state === 'active' ? 'vault.c.immediate' : 'vault.c.anytime')}</Para>
+        <GlassCta label={tr(state === 'active' ? 'vault.c.withdraw' : 'vault.c.give')} onPress={() => a.go('consent')} />
+        <LinkButton label={tr('doc.what')} onPress={() => a.openDoc('what')} />
+      </Card>
 
       {session ? (
-        <>
-          <Txt v="title">{tr('vault.phone')}</Txt>
-          <Txt v="caption" tone={2}>{tr('vault.phone.sub')}</Txt>
-          <ListRow title={tr('vault.phone.this')} trailing={tr('vault.phone.now')} />
-          <Txt v="caption" tone={2}>{tr('vault.phone.mail')}</Txt>
-          <ListRow title={tr(session.kind === 'email' ? 'vault.kind.email' : 'vault.kind.google')} sub={session.email} />
-          {newPhone ? <Txt v="caption" tone={2} testID="vault-newphone">{tr(session.kind === 'email' ? 'vault.newPhone.email' : 'vault.newPhone.google', { until })}</Txt> : null}
-          <GlassButton label={tr('vault.notMe')} onPress={() => a.openSheet({ kind: 'notme' })} />
-        </>
+        <Card testID="vault-phone" gap={space.s8}>
+          <CardTitle>{tr('vault.phone')}</CardTitle>
+          <Para size={12} line={1.45}>{tr('vault.phone.sub')}</Para>
+          <PairRow label={tr('vault.phone.this')} sub={tr(session.kind === 'email' ? 'vault.kind.email' : 'vault.kind.google')} value={tr('vault.phone.now')} />
+          <Para size={12} line={1.45}>{tr('vault.phone.mail')}</Para>
+          <PairRow label={session.email} />
+          {newPhone ? <Para size={12} line={1.5} testID="vault-newphone">{tr(session.kind === 'email' ? 'vault.newPhone.email' : 'vault.newPhone.google', { until })}</Para> : null}
+          <LinkButton label={tr('vault.notMe')} onPress={() => a.openSheet({ kind: 'notme' })} />
+        </Card>
       ) : null}
 
-      <Txt v="title">{tr('vault.kept')}</Txt>
-      {KEPT.map(([k, f]) => <ListRow key={k} title={tr(k)} trailing={tr(f)} />)}
-      <ListRow title={tr('vault.k.tuning')} trailing={tr(minor ? 'vault.k.tuningMinor' : 'vault.k.tuningFor')} />
-      <ListRow title={tr('vault.k.baseline')} trailing={tr('vault.k.baselineFor')} />
-      {minor ? <ListRow title={tr('vault.k.turn18')} trailing={tr('vault.k.turn18For')} /> : null}
-      <Txt v="caption" tone={2}>{tr('vault.encrypted')}</Txt>
+      <Group testID="group-rights">
+        <Row title={tr('vault.rights')} sub={tr('vault.rights.sub')} chevron onPress={() => a.openSheet({ kind: 'rights' })} />
+        <Row title={tr('vault.export')} chevron onPress={() => a.openSheet({ kind: 'exp' })} />
+        <Row title={tr('vault.logout')} chevron onPress={() => a.openSheet({ kind: 'logout' })} />
+      </Group>
 
-      <ListRow title={tr('vault.rights')} sub={tr('vault.rights.sub')} onPress={() => a.openSheet({ kind: 'rights' })} />
-      <ListRow title={tr('vault.export')} onPress={() => a.openSheet({ kind: 'exp' })} />
-      <Txt v="caption" tone={2}>{tr('vault.deleteNote')}</Txt>
-      <GlassButton label={tr('vault.delete')} onPress={() => a.openSheet({ kind: 'del' })} />
-      <GlassButton label={tr('vault.logout')} onPress={() => a.openSheet({ kind: 'logout' })} />
-    </ScreenFrame>
+      <Card testID="vault-kept" gap={space.s8}>
+        <CardTitle>{tr('vault.kept')}</CardTitle>
+        {KEPT.map(([k, f]) => <PairRow key={k} label={tr(k)} value={tr(f)} />)}
+        <PairRow label={tr('vault.k.tuning')} value={tr(minor ? 'vault.k.tuningMinor' : 'vault.k.tuningFor')} />
+        <PairRow label={tr('vault.k.baseline')} value={tr('vault.k.baselineFor')} />
+        {minor ? <PairRow label={tr('vault.k.turn18')} value={tr('vault.k.turn18For')} /> : null}
+        <Para line={1.55}>{tr('vault.encrypted')}</Para>
+      </Card>
+
+      <View style={{ paddingTop: space.s20, gap: space.s12 - space.s2 }}>
+        <Para tone={3} size={12} style={{ textAlign: 'center' }}>{tr('vault.deleteNote')}</Para>
+        <OutlineCta testID="vault-delete" label={tr('vault.delete')} onPress={() => a.openSheet({ kind: 'del' })} />
+      </View>
+    </PageScroll>
   );
 }

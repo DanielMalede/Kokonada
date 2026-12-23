@@ -24,15 +24,16 @@ describe('P2 board layout', () => {
     expect(plateSizeFor(114)).toBe(228);
   });
 
-  it('the primary button is pinned outside the scroll after the first tap', async () => {
+  it('the primary button is pinned in its own holder over the tab bar after the first tap, and nothing scrolls', async () => {
     const h = await harness();
     const r = await h.mount(<SessionScreen />);
     expect(host(r.root, 'screen-footer')).toHaveLength(0);
     await act(() => h.s().tapPlate({ x: 0.3, y: 0.2 }));
     const footer = host(r.root, 'screen-footer');
     expect(footer).toHaveLength(1);
+    expect(StyleSheet.flatten(footer[0].props.style).position).toBe('absolute');
     expect(byTestId(footer[0], 'primary')).toHaveLength(1);
-    expect(byTestId(r.root.findByType(ScrollView), 'primary')).toHaveLength(0);
+    expect(r.root.findAllByType(ScrollView)).toHaveLength(0);
   });
 });
 

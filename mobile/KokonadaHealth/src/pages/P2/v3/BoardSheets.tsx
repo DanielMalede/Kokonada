@@ -5,7 +5,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt } from '../../../app/ui/primitives';
+import { GlassButton, PrimaryButton, Sheet, Txt } from '../../../app/ui/primitives';
 import { MOOD_ANCHORS } from '../../../state/v3/pebbleFace';
 import { TOGGLE_RADIUS } from '../../../state/v3/plate';
 import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
@@ -23,8 +23,8 @@ export function PickSheet() {
   const a = useActions();
   const taps = useApp((s) => s.taps);
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="pick-sheet">
-      <Txt v="voiceS">{tr('pick.title')}</Txt>
+    <Sheet onClose={() => a.closeSheet()} testID="pick-sheet" title={tr('pick.title')} closeLabel={tr('common.close')}
+      actions={<PrimaryButton label={tr('common.done')} onPress={() => a.closeSheet()} />}>
       <Txt v="label" tone={2}>{tr('pick.sub')}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.chip.gap }}>
         {MOOD_ANCHORS.map(([x, y, key]) => (
@@ -32,7 +32,6 @@ export function PickSheet() {
             selected={taps.some((t) => Math.hypot(t.x - x, t.y - y) < TOGGLE_RADIUS)} onPress={() => a.pickTap({ x, y })} />
         ))}
       </View>
-      <QuietButton label={tr('common.done')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }
@@ -42,15 +41,14 @@ export function ContextSheet() {
   const a = useActions();
   const ctx = useApp((s) => s.contextKey);
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="context-sheet">
-      <Txt v="voiceS">{tr('context.title')}</Txt>
+    <Sheet onClose={() => a.closeSheet()} testID="context-sheet" title={tr('context.title')} closeLabel={tr('common.close')}
+      actions={<PrimaryButton label={tr('common.done')} onPress={() => a.closeSheet()} />}>
       <Txt v="label" tone={2}>{tr('context.sub')}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.chip.gap }}>
         {CONTEXTS.map((k) => (
           <GlassButton key={k} label={tr(`ctx.${k}` as StrKey)} selected={ctx === k} onPress={() => a.setContext(ctx === k ? null : k)} />
         ))}
       </View>
-      <QuietButton label={tr('common.done')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }
@@ -75,8 +73,7 @@ export function SetPlanSheet() {
   };
 
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="setplan-sheet" actions={<>{failed ? <Txt v="caption" live>{tr(failed === 'conflict' ? 'plan.conflict' : 'plan.notSaved')}</Txt> : null}<PrimaryButton label={tr('plan.save')} busy={saving} onPress={() => { void save(); }} /></>}>
-      <Txt v="voiceS">{tr('plan.title')}</Txt>
+    <Sheet onClose={() => a.closeSheet()} testID="setplan-sheet" title={tr('plan.title')} closeLabel={tr('common.close')} actions={<>{failed ? <Txt v="caption" live>{tr(failed === 'conflict' ? 'plan.conflict' : 'plan.notSaved')}</Txt> : null}<PrimaryButton label={tr('plan.save')} busy={saving} onPress={() => { void save(); }} /></>}>
       <Txt v="label" tone={2}>{tr('plan.length')}</Txt>
       <View style={{ flexDirection: 'row', gap: spacing.chip.gap }}>
         {LENS.map((m) => <GlassButton key={m} label={tr('plan.minutes', { m })} selected={draft.persistent.setLenMin === m} onPress={() => setDraft(withSetLen(draft, m))} />)}

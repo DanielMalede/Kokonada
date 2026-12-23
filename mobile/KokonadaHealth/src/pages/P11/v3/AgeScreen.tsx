@@ -1,22 +1,45 @@
-// P11 the age check (V.age): a birth month and year, a consent to keep the result, the privacy-policy link. The pickers
-// are drawn here and the choice stays in this screen's memory: the birth date is never stored or sent (the age
+// P11 the age check (prototype V.age, L460): a birth month and year, a consent to keep the result, the privacy-policy link. The
+// pickers are drawn here and the choice stays in this screen's memory: the birth date is never stored or sent (the age
 // contract), the store only learns "16-17" or "under 16" from checkAge. Under 16 goes to the dead end.
+// Layout from he-dark/age.json: the pebble at its scene (195, 250, r 84); the title (voice.m, centred) at y 372 with a 14 px
+// line under it; two glass picks at y 540 (64 high, 12 apart, 30 from each edge); the consent line at y 624 and the privacy
+// link under it; the primary at bottom 60, 262 wide.
 import React, { useState } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
-import { useApp, useActions, useT } from '../../../app/AppContext';
-import { PebbleSpace } from '../../../app/ui/Pebble';
-import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Sheet, Txt, useUi } from '../../../app/ui/primitives';
-import { CheckRow } from '../../../app/ui/forms';
-import { layout, rgba, space, spacing, stroke } from '../../../app/theme/pebble';
+import { ScrollView, View } from 'react-native';
+import { useActions, useT } from '../../../app/AppContext';
+import { PrimaryButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
+import { rgba, space } from '../../../app/theme/pebble';
+import { Chip } from '../../../design/pg/components/Selection';
+import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import type { StrKey } from '../../../i18n/v3/t';
+import { CheckLine, EntryFrame, GlassNote, GlassSelect, LinkButton, PROTO, PathIcon, useProtoY } from '../../P12/v3/entryKit';
+import { M } from '../../P12/v3/entryMetrics';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const EDGE = 30 - PROTO.padX;
+const CTA_INSET = 64 - PROTO.padX;
+
+/** Chips laid in rows of `cols`, each row an equal split: the prototype's repeat(3|4, 1fr) grid with an 8 gap. */
+function ChipGrid({ cols, children }: { cols: number; children: React.ReactElement[] }) {
+  const rows: React.ReactElement[][] = [];
+  for (let i = 0; i < children.length; i += cols) rows.push(children.slice(i, i + cols));
+  return (
+    <View testID={`chip-grid-${cols}`} style={{ gap: space.s8 }}>
+      {rows.map((row, i) => (
+        <View key={i} style={{ flexDirection: 'row', gap: space.s8 }}>
+          {row.map((chip) => <View key={chip.key} style={{ flex: 1 }}>{chip}</View>)}
+          {Array.from({ length: cols - row.length }, (_, k) => <View key={`pad${k}`} style={{ flex: 1 }} />)}
+        </View>
+      ))}
+    </View>
+  );
+}
 
 export function AgeScreen() {
   const tr = useT();
   const a = useActions();
   const { c } = useUi();
-  const online = useApp((s) => s.online);
+  const y = useProtoY();
   const [month, setMonth] = useState<number | null>(null);
   const [year, setYear] = useState<number | null>(null);
   const [consented, setConsented] = useState(false);
@@ -27,45 +50,60 @@ export function AgeScreen() {
   const minor = band === 'minor';
   const bounds = a.ageBounds();
   const years: number[] = [];
-  for (let y = bounds.max; y >= bounds.min; y--) years.push(y);
+  for (let yr = bounds.max; yr >= bounds.min; yr--) years.push(yr);
 
   const go = () => {
     if (!month || !year) return;
     const r = a.checkAge(month, year, consented);
     setInvalid(r === 'invalid');
   };
+  const choose = (k: 'm' | 'y', v: number) => { if (k === 'm') setMonth(v); else setYear(v); setPicker(null); setInvalid(false); };
+
+  // The title block ends at 372 + 37 (title) + 8 + 21 (line) = 438; the picks start at 540.
+  const picksGap = y(M.agePicksY, { shift: false }) - y(M.ageTitleEndY, { shift: false });
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenFrame testID="age" covered={picker !== null}>
-        {!online ? <Txt v="label" live testID="entry-offline">{tr('banner.entryOffline')}</Txt> : null}
-        <PebbleSpace />
-        <Txt v="voiceM">{tr('age.title')}</Txt>
-        <Txt v="body" tone={2}>{tr('age.sub')}</Txt>
-        <View style={{ flexDirection: 'row', gap: space.s12 }}>
-          <GlassButton testID="age-month" label={month ? tr(`month.${month}` as StrKey) : tr('age.month')} accessibilityLabel={tr('age.monthLabel')}
-            selected={month !== null} onPress={() => setPicker('m')} style={{ flex: 1 }} />
-          <GlassButton testID="age-year" label={year ? String(year) : tr('age.year')} accessibilityLabel={tr('age.yearLabel')}
-            selected={year !== null} onPress={() => setPicker('y')} style={{ flex: 1 }} />
+      <EntryFrame testID="age" covered={picker !== null} offlineText={tr('banner.entryOffline')} footerBottom={60} footerInset={CTA_INSET + PROTO.padX}
+        footer={<PrimaryButton label={tr('common.continue')} disabled={!month || !year || !consented || band === 'invalid'} onPress={go} />}>
+        <View style={{ marginTop: y(M.ageTitleY), marginHorizontal: EDGE, alignItems: 'center' }}>
+          <Txt v="voiceM" style={{ textAlign: 'center' }}>{tr('age.title')}</Txt>
+          <Txt v="label" tone={2} style={{ textAlign: 'center', marginTop: space.s8, lineHeight: M.ageSubLine }}>{tr('age.sub')}</Txt>
         </View>
-        <CheckRow label={tr(minor ? 'age.consent18' : 'age.consent')} checked={consented} onChange={setConsented} disabled={!month || !year} />
-        {invalid || band === 'invalid' ? <Txt v="label" live testID="age-invalid">{tr('age.invalid')}</Txt> : null}
-        <PrimaryButton label={tr('common.continue')} disabled={!month || !year || !consented || band === 'invalid'} onPress={go} />
-        <QuietButton label={tr('age.privacy')} onPress={() => a.openDoc('privacy')} />
-      </ScreenFrame>
+        <View testID="age-picks" style={{ flexDirection: 'row', gap: space.s12, marginTop: picksGap, marginHorizontal: EDGE }}>
+          <GlassSelect testID="age-month" label={tr('age.month')} value={month ? tr(`month.${month}` as StrKey) : tr('age.choose')} accessibilityLabel={tr('age.monthLabel')} onPress={() => setPicker('m')} />
+          <GlassSelect testID="age-year" label={tr('age.year')} value={year ? String(year) : tr('age.choose')} accessibilityLabel={tr('age.yearLabel')} onPress={() => setPicker('y')} />
+        </View>
+        <View style={{ marginTop: space.s20, marginHorizontal: EDGE }}>
+          <CheckLine label={tr(minor ? 'age.consent18' : 'age.consent')} checked={consented} onChange={setConsented} disabled={!month || !year}>
+            <Txt v="label" style={{ lineHeight: 14 * 1.4 }}>{tr(minor ? 'age.consent18' : 'age.consent')}</Txt>
+          </CheckLine>
+          <View testID="age-legal-line" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.s8, rowGap: space.s4, marginTop: space.s4 }}>
+            <Txt v="caption" tone={2}>{tr('age.controller')} ·</Txt>
+            <LinkButton testID="age-privacy" small label={tr('age.privacy')} onPress={() => a.openDoc('privacy')} align="start" />
+          </View>
+        </View>
+        {invalid || band === 'invalid' ? <View style={{ marginTop: space.s12 }}><GlassNote role="alert" testID="age-invalid" text={tr('age.invalid')} /></View> : null}
+      </EntryFrame>
       {picker ? (
         <Sheet onClose={() => setPicker(null)} testID="age-picker">
-          <Txt v="voiceS">{tr(picker === 'm' ? 'age.monthLabel' : 'age.yearLabel')}</Txt>
-          <ScrollView style={{ maxHeight: 360 }}>
-            {(picker === 'm' ? MONTHS : years).map((v) => (
-              <Pressable key={v} accessibilityRole="button" accessibilityLabel={picker === 'm' ? tr(`month.${v}` as StrKey) : String(v)}
-                onPress={() => { if (picker === 'm') setMonth(v); else setYear(v); setPicker(null); setInvalid(false); }}
-                style={{ minHeight: layout.touchTargetMin, justifyContent: 'center', paddingHorizontal: spacing.row.padX, borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline) }}>
-                <Txt v="body">{picker === 'm' ? tr(`month.${v}` as StrKey) : String(v)}</Txt>
-              </Pressable>
-            ))}
-          </ScrollView>
-          <QuietButton label={tr('common.close')} onPress={() => setPicker(null)} />
+          <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+            <Txt v="voiceS">{tr(picker === 'm' ? 'age.monthLabel' : 'age.yearLabel')}</Txt>
+            <Pressable48 testID="age-picker-close" onPress={() => setPicker(null)} accessibilityLabel={tr('common.close')} scaleOnPress={false}>
+              <PathIcon name="close" size={22} color={rgba(c.text1)} />
+            </Pressable48>
+          </View>
+          {picker === 'm' ? (
+            <ChipGrid cols={3}>
+              {MONTHS.map((m) => <Chip key={m} testID={`age-m-${m}`} label={tr(`month.${m}` as StrKey)} selected={month === m} onPress={() => choose('m', m)} />)}
+            </ChipGrid>
+          ) : (
+            <ScrollView style={{ maxHeight: 340 }} nestedScrollEnabled>
+              <ChipGrid cols={4}>
+                {years.map((yr) => <Chip key={yr} testID={`age-y-${yr}`} label={String(yr)} selected={year === yr} onPress={() => choose('y', yr)} />)}
+              </ChipGrid>
+            </ScrollView>
+          )}
         </Sheet>
       ) : null}
     </View>

@@ -5,7 +5,7 @@ import { Animated, Text } from 'react-native';
 import { act } from 'react-test-renderer';
 import { rgbaString } from '../../color/colour';
 import { PEBBLE } from '../../tokens/pebble.generated';
-import { findPressables, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
+import { byTestId, findPressables, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
 import { fontStyleFor } from '../../type/typeScale';
 import { Chip, Segmented, StepBar, selectionLook } from '../Selection';
 
@@ -86,7 +86,7 @@ describe('Segmented (set length, direction)', () => {
   it('is 48dp high with a 4dp pad, each segment a 48dp pressable', () => {
     const { root } = mount(<Segmented items={items} value="a" onChange={() => undefined} />);
     for (const p of findPressables(root)) expect(flat(p.props.style).minHeight).toBeGreaterThanOrEqual(PEBBLE.layout.touchTargetMin);
-    const track = root.findAll((n) => n.props?.testID === 'segmented');
+    const track = [byTestId(root, 'segmented.track')];
     expect(flat(track[0].props.style).paddingHorizontal).toBe(PEBBLE.components.segmented.padDp);
     expect(flat(track[0].props.style).minHeight).toBe(PEBBLE.components.segmented.heightDp);
   });
@@ -103,13 +103,13 @@ describe('Segmented (set length, direction)', () => {
     expect(onChange).toHaveBeenCalledWith('c');
   });
 
-  it('stacks as a column at 200% text, each item at least 48dp, the track's corner 20 and its parts' 16; a row otherwise', () => {
+  it('stacks as a column at 200% text, each item at least 48dp, the corner of the track 20 and of its parts 16; a row otherwise', () => {
     const big = mount(<Segmented items={items} value="a" onChange={() => undefined} />, { fontScale: 2 });
-    const bigTrack = flat(big.root.findAll((n) => n.props?.testID === 'segmented')[0].props.style);
+    const bigTrack = flat(byTestId(big.root, 'segmented.track').props.style);
     expect(bigTrack.flexDirection).toBe('column');
     expect(bigTrack.borderRadius).toBe(20); // .t200 .seg3 (prototype :204): the track 20, its parts 16
     const small = mount(<Segmented items={items} value="a" onChange={() => undefined} />, { fontScale: 1 });
-    expect(flat(small.root.findAll((n) => n.props?.testID === 'segmented')[0].props.style).flexDirection).toBe('row');
+    expect(flat(byTestId(small.root, 'segmented.track').props.style).flexDirection).toBe('row');
   });
 
   it('the label of each segment is on the screen', () => {

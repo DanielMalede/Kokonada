@@ -32,7 +32,7 @@ export function useMountProgress(durationMs: number, curve: Curve = EASE, delayM
 }
 
 /** The prototype's `pop`: it fades in while it rises 8 dp and grows from .97. */
-export function popStyle(p: Animated.Value, from: { translateYDp: number; scale: number }): Animated.WithAnimatedObject<ViewStyle> {
+export function popStyle(p: Animated.Value, from: { translateYDp: number; scale: number }): Animated.WithAnimatedValue<ViewStyle> {
   return {
     opacity: p,
     transform: [

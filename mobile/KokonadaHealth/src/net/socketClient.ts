@@ -4,6 +4,7 @@
 // auth_expired refresh-then-reconnect that stops a dead-token reconnect storm.
 
 import { monotonicNow } from './serverWait';
+import { admitContextKey } from './closedValues';
 
 export interface SocketLike {
   on(event: string, cb: (payload?: any) => void): void;
@@ -556,7 +557,7 @@ export class KokonadaSocket {
     const intent = this.deps.getEmotionIntent();
     this.socket.emit('emotion_update', {
       taps: intent.taps,
-      activity: intent.activity,
+      activity: admitContextKey(intent.activity), // SA-V2NT-8: only a chip the app offers leaves the phone
     });
   }
 

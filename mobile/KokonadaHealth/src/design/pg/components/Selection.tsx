@@ -4,12 +4,12 @@
 import React, { useEffect, useRef } from 'react';
 import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
+import { GlassPanel } from '../glass/GlassPanel';
 import { run } from '../motion/anim';
 import { usePG, type PGEnv } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
-import { glassLook } from './glassStyle';
 import { STEP_OFF } from './paint';
 import { BORDER_DP, HIT_DP, OFF_OPACITY, PILL, RING_DP, VISUAL_PAD_Y, WEIGHT_MEDIUM, WEIGHT_STRONG } from './metrics';
 
@@ -77,8 +77,7 @@ export type SegmentedProps = {
 const SEGMENT_PAD = PEBBLE.components.segmented.padDp;
 
 export function Segmented({ items, value, onChange, kind = 'choice', disabled, accessibilityLabel, testID = 'segmented' }: SegmentedProps) {
-  const env = usePG();
-  const { t, direction, fontScale } = env;
+  const { t, direction, fontScale } = usePG();
   if (items.length < 2 || items.length > 3) throw new Error('a segmented control has two or three columns');
   const steer = kind === 'steer';
   // At 200% text the segments stack as a column (radius 16, each at least 48dp), so the labels never clip.
@@ -90,8 +89,9 @@ export function Segmented({ items, value, onChange, kind = 'choice', disabled, a
       testID={testID}
       accessibilityRole={steer ? undefined : 'radiogroup'}
       accessibilityLabel={accessibilityLabel}
-      style={[styles.track, steer ? styles.steerTrack : null, glassLook(env, trackCorner), column ? styles.columnTrack : null, { direction, flexDirection: column ? 'column' : 'row' }, disabled ? styles.off : null]}
+      style={disabled ? styles.off : null}
     >
+      <GlassPanel usage="tiles" radius={trackCorner} testID={`${testID}.track`} style={[styles.track, steer ? styles.steerTrack : null, column ? styles.columnTrack : null, { direction, flexDirection: column ? 'column' : 'row' }]}>
       {items.map((item) => {
         const selected = item.id === value;
         const look = selectionLook(t, 'segment', selected);
@@ -113,6 +113,7 @@ export function Segmented({ items, value, onChange, kind = 'choice', disabled, a
           </View>
         );
       })}
+      </GlassPanel>
     </View>
   );
 }
@@ -167,7 +168,8 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: PEBBLE.spacing.chip.gapBetweenDp },
   chip: { minHeight: PEBBLE.components.chip.heightDp, paddingVertical: VISUAL_PAD_Y, borderRadius: PILL, paddingHorizontal: PEBBLE.components.chip.padXDp, alignItems: 'center', justifyContent: 'center' },
-  track: { minHeight: PEBBLE.components.segmented.heightDp, paddingHorizontal: SEGMENT_PAD, alignItems: 'stretch', flexShrink: 0 },
+  /** The panel clips to its corner; a segment's focus ring stands outside it. */
+  track: { overflow: 'visible', minHeight: PEBBLE.components.segmented.heightDp, paddingHorizontal: SEGMENT_PAD, alignItems: 'stretch', flexShrink: 0 },
   columnTrack: { paddingVertical: SEGMENT_PAD, gap: SEGMENT_PAD },
   steerTrack: { minHeight: PEBBLE.components.segmented.steerHeightDp, gap: SEGMENT_PAD, alignItems: 'center' },
   segment: { minHeight: PEBBLE.components.segmented.heightDp - 2 * SEGMENT_PAD, paddingVertical: VISUAL_PAD_Y, alignItems: 'center', justifyContent: 'center' },

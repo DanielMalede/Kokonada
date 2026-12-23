@@ -54,7 +54,7 @@ describe('P8 archive', () => {
     await act(() => row[0].props.onPress());
     await flush();
     expect(h.s().sheet).toMatchObject({ kind: 'moment' });
-    expect(texts(r.root)).toContain('הנקודות שסימנת ברגע הזה');
+    expect(byTestId(r.root, 'moment-delete')).toHaveLength(1); // the sheet's head and links (prototype L642)
     expect(texts(r.root)).toContain('מחיקת הרגע');
   });
 

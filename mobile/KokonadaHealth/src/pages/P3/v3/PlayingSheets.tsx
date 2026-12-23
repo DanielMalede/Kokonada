@@ -1,24 +1,25 @@
 // P3 sheets: the whole track (SH.trackfull: full title and artist beside Spotify's attribution and link-back) and
 // the queue (SH.upnext: the tracks after the current one, each opening in Spotify). The queue is rebuilt on every
-// tuning, so it is read from the player, never kept.
+// tuning, so it is read from the player, never kept. Both open with the prototype's head: a serif 24 title and the
+// 48dp close icon at the end (L639, L943), on the sheet's glass.
 import React from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
+import { Sheet, Txt } from '../../../app/ui/primitives';
 import { SpotifyMark } from './SpotifyMark';
-import { layout, rgba, spacing, stroke } from '../../../app/theme/pebble';
+import { GlassGroup, GlassRow } from './pageGlass';
+
+/** The sheet's head is the Sheet's own: the title in the voice and the 48dp close cross at the end (L639, L943); it does not scroll. */
 
 export function TrackFullSheet() {
   const tr = useT();
   const a = useActions();
   const track = useApp((s) => (s.player.index >= 0 ? s.tracks[s.player.index] : undefined));
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="trackfull-sheet">
-      <Txt v="voiceM">{track?.title ?? ''}</Txt>
+    <Sheet onClose={() => a.closeSheet()} title={track?.title ?? ''} closeLabel={tr('common.close')} testID="trackfull-sheet">
       <Txt v="body" tone={2}>{track?.artist ?? ''}</Txt>
       <SpotifyMark uri={track?.uri ?? null} />
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }
@@ -26,27 +27,23 @@ export function TrackFullSheet() {
 export function UpNextSheet() {
   const tr = useT();
   const a = useActions();
-  const { c } = useUi();
   const upcoming = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1)));
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="upnext-sheet">
-      <Txt v="voiceS">{tr('upnext.title')}</Txt>
-      <Txt v="label" tone={2}>{tr('upnext.sub')}</Txt>
-      {upcoming.length ? (
-        <View>
-          {upcoming.map((t, i) => (
-            <Pressable key={`${t.uri}:${i}`} testID="upnext-row" accessibilityRole="button" accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
-              onPress={() => { void a.spotifyOpenApp(t.uri); }}
-              style={{ minHeight: spacing.row.minHeight, minWidth: layout.touchTargetMin, justifyContent: 'center', paddingVertical: spacing.row.padY, borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline) }}>
-              <Txt v="body">{t.title ?? ''}</Txt>
-              <Txt v="caption" tone={2}>{t.artist ?? ''}</Txt>
-            </Pressable>
-          ))}
-        </View>
-      ) : <Txt v="body" tone={2}>{tr('upnext.empty')}</Txt>}
+    <Sheet onClose={() => a.closeSheet()} title={tr('upnext.title')} closeLabel={tr('common.close')} testID="upnext-sheet">
       {/* Each row carries its own link-back, so the mark here is the logo and the words only. */}
-      <SpotifyMark uri={null} />
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
+      <SpotifyMark uri={null} variant="inline" />
+      {upcoming.length ? (
+        <GlassGroup>
+          {upcoming.map((t, i) => (
+            <GlassRow key={`${t.uri}:${i}`} testID="upnext-row" accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
+              onPress={() => { void a.spotifyOpenApp(t.uri); }}
+              lead={<View testID="upnext-art" style={{ width: 40, height: 40, borderRadius: 4, backgroundColor: '#2d3237' }} />}
+              title={t.title ?? ''} sub={t.artist ?? ''}
+              trail={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: 0.6 }}>{tr('upnext.playOn')}</Txt>} />
+          ))}
+        </GlassGroup>
+      ) : <Txt v="body" tone={2}>{tr('upnext.empty')}</Txt>}
+      <Txt v="caption" tone={2}>{tr('upnext.sub')}</Txt>
     </Sheet>
   );
 }

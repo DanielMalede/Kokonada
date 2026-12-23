@@ -6,7 +6,8 @@ export { bodyPalette, moodPalette, neutralPalette, readMood, nearestAnchor, BODY
 export { rgbaString, contrastOn, type Colour } from './color/colour';
 export { PALETTE_TRANSITIONS, stepToward, type TransitionKind } from './color/transitions';
 export { STEPS, sizeSp, lineHeightFor, textProps, bidiIsolate, tabularNumbers, type Step } from './type/typeScale';
-export { motionPlan, breathScale, type MotionPlan } from './motion/motion';
+export { motionPlan, type MotionPlan } from './motion/motion';
+export { breathScale } from './ink/pebbleModel';
 export { createSplashController, splashHideAfterMs, type SplashController, type SplashScheduler } from './motion/splash';
 export { PGText, type PGTextProps } from './components/PGText';
 export { Pressable48, type Pressable48Props } from './components/Pressable48';

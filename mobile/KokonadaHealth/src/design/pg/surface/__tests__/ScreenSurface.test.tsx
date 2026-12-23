@@ -129,12 +129,14 @@ describe('T-15 the canvas is told when to freeze', () => {
     const live = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: false });
     expect(live.root.findByType(InkCanvas).props.frozen).toBe(false);
   });
-  it('battery saver makes the field one static frame (speed 0, blobs frozen) and turns blur off, per the contract lowPowerFallback', () => {
+  // Motion ruling 4 (BRIEF, 2026-12-23): battery saver runs the field at the prototype's .45 (:398) and drops the blur; only
+  // reduced motion stills it.
+  it('battery saver slows the field, never stops it, and turns blur off', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { lowPower: true });
     const canvas = root.findByType(InkCanvas).props;
-    expect(canvas.frozen).toBe(true);
+    expect(canvas.frozen).toBe(false);
     expect(canvas.blur).toBe(false);
-    expect(canvas.field.speed).toBe(0);
+    expect(canvas.field.speed).toBeCloseTo(1.05 * 0.45, 10);
   });
   it('the field holds still under reduced motion: speed 0, no breath', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: true });
@@ -154,8 +156,8 @@ describe('the ink field is the shader, driven by the user\'s own tap', () => {
     expect(speedOf(tap(-1))).toBeCloseTo(0.8, 10);
   });
 
-  it('is still in battery saver, whatever the tap', () => {
-    expect(speedOf(tap(1), { lowPower: true })).toBe(0);
+  it('is slowed to .45 in battery saver, whatever the tap (motion ruling 4)', () => {
+    expect(speedOf(tap(1), { lowPower: true })).toBeCloseTo(1.3 * 0.45, 10);
   });
 
   it('is the layer opacity of the screen: its own scale, the colour it wears, the day boost', () => {
@@ -441,5 +443,56 @@ describe('the tiles write the surface once a frame (5a)', () => {
     act(() => { out.sink!.set('a', rectOf(100)); });
     act(() => m.tree.unmount());
     expect(frame.cancel).toHaveBeenCalledWith(7);
+  });
+});
+
+// The ink lane's scene (requests.md): the canvas makes the glide and the colour change on the UI thread, so the surface gives it
+// where the screen is going, at once, and never re-renders on a glide tick (MB-507: the setState path the phone logged).
+describe('the canvas is given the scene, never a glide', () => {
+  it.each(['session', 'playing', 'body', 'vault'] as ScreenId[])('%s: scene.place is the placement itself on the first render, r 0 included', (screen) => {
+    const { root } = mount(<ScreenSurface screen={screen}><View /></ScreenSurface>);
+    const canvas = root.findByType(InkCanvas).props;
+    const want = placementFor(screen, PEBBLE.layout.baseScreen.widthDp, canvas.height);
+    expect(canvas.scene.place).toEqual({ cx: want.cx, cy: want.cy, r: want.r, opacity: want.opacity });
+  });
+  it('a screen change hands the new target over in the same render, with nothing in between', () => {
+    const r = mount(<ScreenSurface screen="session"><View /></ScreenSurface>);
+    const seen: number[] = [];
+    rerender(r, <ScreenSurface screen="playing"><View /></ScreenSurface>);
+    seen.push(r.root.findByType(InkCanvas).props.scene.place.r);
+    expect(seen).toEqual([placementFor('playing', PEBBLE.layout.baseScreen.widthDp, r.root.findByType(InkCanvas).props.height).r]);
+  });
+  it('scene.mood is the target of the colour: the tap, its recency, the body and whether the screen wears colour', () => {
+    const tapped = mount(<ScreenSurface screen="session" mood={{ point: { valence: 0.4, arousal: -0.2 }, recency: 0.65 }}><View /></ScreenSurface>).root.findByType(InkCanvas).props.scene.mood;
+    expect(tapped).toEqual({ v: 0.4, a: -0.2, rec: 0.65, body: null, bodySource: false, colour: true });
+    const legal = mount(<ScreenSurface screen="doc" mood={{ point: { valence: 0.4, arousal: -0.2 } }}><View /></ScreenSurface>).root.findByType(InkCanvas).props.scene.mood;
+    expect(legal.colour).toBe(false);
+  });
+  it('battery saver slows the field to the prototype\'s share and does not stop it; reduced motion stops it', () => {
+    const saver = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { lowPower: true }).root.findByType(InkCanvas).props;
+    expect(saver.frozen).toBe(false);
+    expect(saver.saver).toBe(true);
+    expect(saver.field.speed).toBeGreaterThan(0);
+    expect(saver.field.speed).toBeLessThan(mount(<ScreenSurface screen="session"><View /></ScreenSurface>).root.findByType(InkCanvas).props.field.speed);
+    expect(mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: true }).root.findByType(InkCanvas).props.frozen).toBe(true);
+  });
+});
+
+// glass -> surface (requests.md): a sheet, a dialog and the toast blur the screen behind them, so the sink names that picture:
+// the canvas and the content, never the overlays (an overlay must not be in its own picture).
+describe('the sink names the picture behind the overlays', () => {
+  function SinkProbe({ out }: { out: { sink?: GlassSink } }) {
+    out.sink = React.useContext(GlassSinkContext) ?? undefined;
+    return <View />;
+  }
+  it('backdrop() is the host of a view holding the canvas and the content, and the overlays are outside it', () => {
+    const out: { sink?: GlassSink } = {};
+    const { root } = mount(<ScreenSurface screen="session" overlays={<View testID="an-overlay" />}><SinkProbe out={out} /></ScreenSurface>);
+    const behind = root.findByProps({ testID: 'screenSurface.behind' });
+    expect(behind.findAllByType(InkCanvas)).toHaveLength(1);
+    expect(behind.findAllByProps({ testID: 'screenSurface.content' }).length).toBeGreaterThan(0);
+    expect(behind.findAllByProps({ testID: 'an-overlay' })).toHaveLength(0);
+    expect(typeof out.sink?.backdrop).toBe('function');
+    expect(behind.props.collapsable).toBe(false);
   });
 });

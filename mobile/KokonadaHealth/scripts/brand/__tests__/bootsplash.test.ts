@@ -17,11 +17,31 @@ describe('bootsplash — the abyss still-frame', () => {
     expect(colors).toMatch(/<color name="bootsplash_background">#060B11<\/color>/i);
   });
 
-  it('the source logo is the Aurora Seed with its bloom baked at the breath REST opacity', () => {
+  // Design round 3 (UI-703): the system splash image is the app's pebble at rest, as the prototype's splash scene draws it
+  // (prototype.html L388 SCN splash [195, 422, 80]; dev-spec "אייקון ומסך הפתיחה של המערכת"), no longer the Aurora Seed's bloom.
+  it('the source logo is the pebble (160 dp in a 240 dp canvas), the day one and the night one, not the old Aurora Seed bloom', () => {
     const svg = read('assets/bootsplash/logo.svg');
-    expect(svg).toContain('radialGradient'); // it is the bloom mark, not the old "K" glyph
-    expect(svg).toContain(`stop-opacity="${BREATH_OPACITY.rest}"`); // baked at rest (the seam)
-    expect(svg).not.toContain('>K<'); // the old placeholder text glyph is gone
+    expect(svg).not.toContain('>K<');
+    expect(svg).not.toContain(`stop-opacity="${BREATH_OPACITY.rest}"`);
+    const dims = (p: string) => { const b = readFileSync(path.join(ROOT, p)); return [b.readUInt32BE(16), b.readUInt32BE(20)]; };
+    expect(dims('assets/bootsplash/logo.png')).toEqual([240, 240]);
+    expect(dims('assets/bootsplash/dark-logo.png')).toEqual([240, 240]);
+    expect(dims('assets/bootsplash/logo@4x.png')).toEqual([960, 960]);
+    expect(JSON.parse(read('assets/bootsplash/manifest.json')).logo).toEqual({ width: 240, height: 240 });
+  });
+
+  it('every density of the splash image exists for day and for night, at 240 dp', () => {
+    for (const [d, k] of Object.entries({ mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 })) {
+      for (const dir of [`drawable-${d}`, `drawable-night-${d}`]) {
+        const b = readFileSync(path.join(ROOT, `android/app/src/main/res/${dir}/bootsplash_logo.png`));
+        expect([b.readUInt32BE(16), b.readUInt32BE(20)]).toEqual([240 * k, 240 * k]);
+      }
+    }
+  });
+
+  // Android 12 and later show the icon inside a circle of 160 dp when the icon has a background colour (dev-spec): the ground's own.
+  it('from Android 12 the icon background is the ground colour, so the system shows the 160 dp pebble and no disc', () => {
+    expect(read('android/app/src/main/res/values-v31/styles.xml')).toMatch(/windowSplashScreenIconBackgroundColor">@color\/bootsplash_background</);
   });
 });
 

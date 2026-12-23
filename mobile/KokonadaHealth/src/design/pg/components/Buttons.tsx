@@ -7,7 +7,6 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { PGGlyph, type GlyphName } from './PGGlyph';
-import { glassLook } from './glassStyle';
 import { BORDER_DP, CTA_DP, CTA_MIN_HEIGHT_DP, OFF_OPACITY, PILL, VISUAL_PAD_Y, WEIGHT_MEDIUM, WEIGHT_STRONG } from './metrics';
 
 // One primary button per screen. A screen (or sheet) wraps its content in a PrimaryScope; a second PrimaryButton mounted in
@@ -95,11 +94,10 @@ export type SecondaryButtonProps = ButtonBase & {
 
 /** The glass button. The 40dp pill is drawn inside the 48dp view (OPEN-6). */
 export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, tone = 1, style }: SecondaryButtonProps) {
-  const env = usePG();
   const cta = size === 'cta';
   return (
     <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
-      style={[cta ? styles.stretch : null, style]} visualStyle={[cta ? styles.cta : styles.secondary, glassLook(env, PILL, 'button'), disabled ? styles.off : null]}>
+      style={[cta ? styles.stretch : null, style]} glassRadius={PILL} visualTestID={`${testID}.visual`} visualStyle={[cta ? styles.cta : styles.secondary, disabled ? styles.off : null]}>
       {icon ? <PGGlyph name={icon} sizeDp={BUTTON_GLYPH_DP} tone={tone} /> : null}
       <PGText step={cta ? 'body' : 'label'} tone={tone} weight={WEIGHT_MEDIUM} style={styles.centred}>{label}</PGText>
     </Pressable48>

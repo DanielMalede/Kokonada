@@ -10,6 +10,7 @@ import { Dialog, Field } from '../../../app/ui/forms';
 import type { DeleteOutcome } from '../../../state/v3/accountSlice';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
+import { DownloadGlyph, GlassCta } from './kit';
 
 export function LogoutSheet() {
   const tr = useT();
@@ -32,7 +33,7 @@ export function LogoutSheet() {
       onConfirm={() => { setBusy(true); void a.signOut(); }}
       onCancel={() => a.closeSheet()}
     >
-      <QuietButton label={tr('logout.export')} onPress={() => a.openSheet({ kind: 'exp' })} />
+      <GlassCta label={tr('logout.export')} icon={<DownloadGlyph />} onPress={() => a.openSheet({ kind: 'exp' })} />
     </ErasureDialog>
   );
 }
@@ -80,7 +81,7 @@ export function DelDialog() {
           <QuietButton label={tr('del.noPassword')} onPress={() => a.openEmail({ mode: 'reset' })} />
         </View>
       ) : null}
-      <QuietButton label={tr('logout.export')} onPress={() => a.openSheet({ kind: 'exp' })} />
+      <GlassCta label={tr('logout.export')} icon={<DownloadGlyph />} onPress={() => a.openSheet({ kind: 'exp' })} />
     </ErasureDialog>
   );
 }

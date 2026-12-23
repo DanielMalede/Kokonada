@@ -274,12 +274,21 @@ describe('F-4 for Pebble & Glass: src/design/pg, never its tests', () => {
     expect(at(['src/design/pg/index.ts', 'src/design/pg/components/Buttons.tsx', 'src/design/pg/tokens/pebble.generated.ts'])).toEqual([]);
   });
 
+  it('admits the glyph masks PGGlyph draws', () => {
+    expect(at(['src/design/pg/components/glyphs/png/back.png', 'src/design/pg/components/glyphs/png/dir-up@3x.png'])).toEqual([]);
+  });
+
   it.each([
     'src/design/pg/__tests__/barrel.test.ts',
     'src/design/pg/components/__tests__/buttons.test.tsx',
     'src/design/pg/__tests__/__fixtures__/render.tsx',
     'src/design/pg/__tests__/__fixtures__/skiaMock.js',
     'src/design/pg/components/Buttons.test.tsx',
+    'src/design/pg/components/glyphs/back.png',
+    'src/design/pg/components/glyphs/png/deeper/back.png',
+    'src/design/pg/components/glyphs/png/back.svg',
+    'src/design/pg/components/glyphs/glyphs.json',
+    'src/design/pg/cover.png',
     'src/design/pgx/Other.ts',
     'src/design/pg.ts',
     'src/design/haptics.ts',
@@ -289,8 +298,8 @@ describe('F-4 for Pebble & Glass: src/design/pg, never its tests', () => {
     expect(at([file])).toEqual([file]);
   });
 
-  it('the pg modules are a class, named once, and the class matches nothing but ts and tsx under src/design/pg/', () => {
-    expect(LAB_PG_MODULES.classes).toHaveLength(1);
+  it('the pg modules are two classes, named once: ts and tsx under src/design/pg/, and the glyph masks', () => {
+    expect(LAB_PG_MODULES.classes).toHaveLength(2);
     expect(LAB_PG_MODULES.classes.every((re: RegExp) => re.source.startsWith('^src\\/design\\/pg\\/'))).toBe(true);
   });
 

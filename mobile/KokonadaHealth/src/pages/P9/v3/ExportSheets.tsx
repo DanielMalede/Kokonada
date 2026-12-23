@@ -8,6 +8,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt } from '../../../app/ui/primitives';
 import { CheckRow, Dialog, Field } from '../../../app/ui/forms';
+import { SheetHead } from './kit';
 import { MomentPebble } from '../../../app/ui/Pebble';
 import { pebbleFace } from '../../../state/v3/pebbleFace';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -41,9 +42,9 @@ export function ExpSheet() {
 
   return (
     <Sheet onClose={() => { if (view.phase !== 'busy') a.closeSheet(); }} testID="exp-sheet">
+      <SheetHead title={tr(view.phase === 'ready' ? 'exp.ready' : 'exp.title')} closeLabel={tr('common.close')} onClose={() => { if (view.phase !== 'busy') a.closeSheet(); }} />
       {view.phase === 'ready' ? (
         <>
-          <Txt v="voiceS">{tr('exp.ready')}</Txt>
           <Txt v="body" tone={2}>{tr('exp.files', { size: view.sizeLabel ?? '' })}</Txt>
           <Txt v="body" tone={2}>{tr('exp.health')}</Txt>
           <Txt v="caption" tone={2}>{tr('exp.saveNote')}</Txt>
@@ -53,7 +54,6 @@ export function ExpSheet() {
         </>
       ) : (
         <>
-          <Txt v="voiceS">{tr('exp.title')}</Txt>
           <Txt v="body" tone={2}>{tr('exp.intro')}</Txt>
           {ITEMS.map(([h, b]) => (
             <View key={h} style={{ gap: space.s2 }}>
@@ -69,7 +69,6 @@ export function ExpSheet() {
           <PrimaryButton label={tr(view.phase === 'failed' ? 'exp.retry' : 'exp.go')} busy={view.phase === 'busy'} disabled={offline} onPress={() => { void go(); }} />
         </>
       )}
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }

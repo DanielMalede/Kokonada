@@ -6,6 +6,8 @@ import { StyleSheet } from 'react-native';
 import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { ConsentScreen } from '../ConsentScreen';
+import { t } from '../../../../i18n/v3/t';
+import { M } from '../../../P12/v3/entryMetrics';
 import { isNeutralScreen } from '../../../../design/pg/surface/screens';
 import { surfaceScreenOf } from '../../../../navigation/v3/surface';
 
@@ -16,9 +18,10 @@ describe('P5 consent', () => {
     const tx = texts(r.root);
     expect(tx).toContain('לפני שמחברים נתוני גוף');
     for (const s of ['מי אחראי', 'מאיפה', 'מה נקרא', 'מתי', 'למה', 'מי רואה', 'כמה זמן נשמר', 'איך מבטלים']) expect(tx).toContain(s);
+    // The prototype puts the refusal first (L515: consentNo, consentYes): 'לא עכשיו' then 'לאשר', two equal glass buttons.
     expect(byTestId(r.root, 'primary')).toHaveLength(0);
     const choices = byTestId(r.root, 'consent-choice');
-    expect(choices.map((c) => c.props.accessibilityLabel)).toEqual(['לאשר', 'לא עכשיו']);
+    expect(choices.map((c) => c.props.accessibilityLabel)).toEqual(['לא עכשיו', 'לאשר']);
     const look = (c: any) => JSON.stringify(StyleSheet.flatten(c.props.style));
     expect(look(choices[0])).toBe(look(choices[1]));
     const row = r.root.findAll((n) => n.props.testID === 'consent-choices' && typeof n.type === 'string')[0];
@@ -69,7 +72,7 @@ describe('P5 consent', () => {
     await flush();
     expect(h.srv.consent.grantId).toBeNull();
     expect(h.s().grantId).toBeNull();
-    expect(byTestId(r.root, 'consent-choice').map((c) => c.props.accessibilityLabel)).toEqual(['לאשר', 'לא עכשיו']);
+    expect(byTestId(r.root, 'consent-choice').map((c) => c.props.accessibilityLabel)).toEqual(['לא עכשיו', 'לאשר']);
   });
 
   it('granted and offline: the dialog says what happens offline', async () => {
@@ -87,7 +90,7 @@ describe('P5 consent', () => {
     const give = h.s().giveConsent;
     h.store.setState({ giveConsent: async () => { await gate; return give(); } } as never);
     const r = await h.mount(<ConsentScreen />);
-    await act(() => { void byTestId(r.root, 'consent-choice')[0].props.onPress(); });
+    await act(() => { void byTestId(r.root, 'consent-choice').find((c) => c.props.accessibilityLabel === 'לאשר')!.props.onPress(); });
     expect(texts(r.root)).toContain('שומרים את ההסכמה שלך…');
     expect(texts(r.root)).not.toContain('……');
     await act(async () => { release(); await flush(); });
@@ -100,5 +103,30 @@ describe('P5 consent', () => {
     expect(frame().props.importantForAccessibility).not.toBe('no-hide-descendants');
     await press(r.root, 'לבטל את ההסכמה');
     expect(frame().props.importantForAccessibility).toBe('no-hide-descendants');
+  });
+
+  // V.consent (prototype L515, he-dark/consent.json): a glass sheet over the entry screen with a shield at its top, the title, the
+  // 14 px lead, the short version in a glass tile, the sections each under a hairline, the two equal answers and the privacy link.
+  it('the prototype layout: a sheet with a shield, the short tile, eight hairlined sections, a privacy link under the answers', async () => {
+    const h = await harness();
+    const r = await h.mount(<ConsentScreen />);
+    expect(r.root.findAll((n) => n.props.testID === 'consent-sheet').length).toBeGreaterThan(0);
+    expect(r.root.findAll((n) => n.props.testID === 'consent-shield').length).toBeGreaterThan(0);
+    expect(r.root.findAll((n) => n.props.testID === 'consent-short').length).toBeGreaterThan(0);
+    const sections = r.root.findAll((n) => n.props.testID === 'consent-section' && typeof n.type === 'string');
+    expect(sections).toHaveLength(8);
+    for (const sec of sections) expect(StyleSheet.flatten(sec.props.style)).toMatchObject({ borderTopWidth: expect.any(Number), paddingTop: M.sectionTop });
+    const all = texts(r.root);
+    expect(all.lastIndexOf('מדיניות הפרטיות')).toBeGreaterThan(all.indexOf('איך מבטלים'));
+    expect(byTestId(r.root, 'consent-privacy')).toHaveLength(1);
+    for (const c of byTestId(r.root, 'consent-choice')) expect(Number(StyleSheet.flatten(c.props.style).minHeight)).toBeGreaterThanOrEqual(50);
+  });
+
+  it('offline: the entry banner is there too (prototype L693), the words of the consent untouched', async () => {
+    const h = await harness();
+    await act(() => h.s().setOnline(false));
+    const r = await h.mount(<ConsentScreen />);
+    expect(texts(r.root)).toContain(t('banner.entryOffline', 'he'));
+    expect(texts(r.root)).toContain('מי אחראי');
   });
 });

@@ -4,10 +4,10 @@
 import React, { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { DialogCard, Scrim } from '../../design/pg/components/layers';
-import { glassLook } from '../../design/pg/components/glassStyle';
 import { OFF_OPACITY } from '../../design/pg/components/metrics';
 import { Pressable48 } from '../../design/pg/components/Pressable48';
 import { useInRowGroup } from '../../design/pg/components/Rows';
+import { GlassPanel } from '../../design/pg/glass/GlassPanel';
 import { useBackToClose } from '../../design/pg/surface/modalLayer';
 import { usePG } from '../../design/pg/theme/PGProvider';
 import { lineHeightFor } from '../../design/pg/type/typeScale';
@@ -46,7 +46,7 @@ export function Field({ label, value, onChangeText, secure, error, hint, testID,
   const eye = secure && showLabel && hideLabel;
   return (
     <View style={styles.fieldBox}>
-      <View style={[styles.field, glassLook(env, radius.note), error ? { borderWidth: BAD_EDGE_DP, borderColor: rgba(c.text1) } : null, editable ? null : styles.off]}>
+      <GlassPanel usage="tiles" radius={radius.note} style={[styles.field, error ? { borderWidth: BAD_EDGE_DP, borderColor: rgba(c.text1) } : null, editable ? null : styles.off]}>
         <View style={styles.flex}>
           <View pointerEvents="none" style={styles.fieldLabel}><Txt v="caption" tone={2}>{label}</Txt></View>
           <TextInput
@@ -58,7 +58,7 @@ export function Field({ label, value, onChangeText, secure, error, hint, testID,
           />
         </View>
         {eye ? <IconButton icon={open ? 'eyeOff' : 'eye'} tone={2} accessibilityLabel={open ? hideLabel : showLabel} onPress={() => setOpen(!open)} testID="field-eye" /> : null}
-      </View>
+      </GlassPanel>
       {error ? <View style={styles.hint}><Txt v="caption" medium live testID="field-error">{error}</Txt></View> : hint ? <View style={styles.hint}><Txt v="caption" tone={2}>{hint}</Txt></View> : null}
     </View>
   );

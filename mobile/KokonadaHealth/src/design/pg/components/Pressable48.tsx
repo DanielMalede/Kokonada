@@ -6,6 +6,7 @@
 import React, { useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, type AccessibilityRole, type AccessibilityState, type StyleProp, type ViewStyle } from 'react-native';
 import { run } from '../motion/anim';
+import { GlassPanel } from '../glass/GlassPanel';
 import { usePG } from '../theme/PGProvider';
 import { rgbaString } from '../color/colour';
 import { PRESS_WASH } from './paint';
@@ -24,6 +25,8 @@ export type Pressable48Props = {
   visualTestID?: string;
   /** The drawn shape, inside the 48dp view. */
   visualStyle?: StyleProp<ViewStyle>;
+  /** The drawn shape is a glass button of this corner: the ink canvas blurs behind it where it lies over the ink. */
+  glassRadius?: number;
   /** Styles the 48dp view (alignment, a stretch to the column). Its minimum size cannot be lowered: it is applied after this. */
   style?: StyleProp<ViewStyle>;
   /** Scale on press. Default on; a row that is not a button face may turn it off. */
@@ -37,7 +40,7 @@ const MIN = PEBBLE.layout.touchTargetMin;
 
 export function Pressable48(props: Pressable48Props) {
   if ('hitSlop' in props) throw new Error('hitSlop is not a way to reach 48dp: draw the control inside a 48dp Pressable');
-  const { onPress, accessibilityLabel, accessibilityRole = 'button', accessibilityState, accessibilityHint, accessibilityValue, disabled, testID, visualTestID, visualStyle, style, scaleOnPress = true, colourOnPress = false, children } = props;
+  const { onPress, accessibilityLabel, accessibilityRole = 'button', accessibilityState, accessibilityHint, accessibilityValue, disabled, testID, visualTestID, visualStyle, glassRadius, style, scaleOnPress = true, colourOnPress = false, children } = props;
   const { motion, theme, t } = usePG();
   const [focused, setFocused] = useState(false);
   const scale = useRef(new Animated.Value(1)).current;
@@ -70,7 +73,9 @@ export function Pressable48(props: Pressable48Props) {
       style={[styles.hit, style, { minWidth: MIN, minHeight }, focused ? [styles.focus, { outlineColor: rgbaString(t.focusRing) }] : null]}
     >
       {colourOnPress ? <Animated.View testID={testID ? `${testID}.wash` : undefined} pointerEvents="none" style={[StyleSheet.absoluteFill, { opacity: wash, backgroundColor: PRESS_WASH[theme] }]} /> : null}
-      <Animated.View testID={visualTestID} style={[visualStyle, { transform: [{ scale }] }]}>{children}</Animated.View>
+      {glassRadius === undefined
+        ? <Animated.View testID={visualTestID} style={[visualStyle, { transform: [{ scale }] }]}>{children}</Animated.View>
+        : <Animated.View style={{ transform: [{ scale }] }}><GlassPanel usage="secondaryCta" kind="button" radius={glassRadius} testID={visualTestID} style={visualStyle}>{children}</GlassPanel></Animated.View>}
     </Pressable>
   );
 }

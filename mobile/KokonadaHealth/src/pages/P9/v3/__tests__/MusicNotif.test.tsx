@@ -2,6 +2,7 @@
 // (the next set's plan, H-01/H-02), "Spotify בזמן סט", offers with the screen off (DEC-210, N-08: our sheet first,
 // then the system prompt) and the silent, unnamed notifications.
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, press, texts, byTestId, pressables } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
@@ -29,10 +30,10 @@ describe('music settings', () => {
     expect(h.s().screen).toBe('learned');
   });
 
-  it('"חזרה" leads to "אישי"', async () => {
+  it('the back bar names where it leads, "אישי" (prototype backBar, line 588), and leads there', async () => {
     const h = await harness();
     const r = await open(h, 'music');
-    await press(r.root, he('common.back'));
+    await press(r.root, he('nav.you'));
     expect(h.s().screen).toBe('you');
   });
 
@@ -77,9 +78,8 @@ describe('music settings', () => {
     const r = await open(h, 'music');
     await act(() => h.s().setOnline(false));
     expect(texts(r.root)).toContain(he('music.offline'));
-    const chips = pressables(r.root).filter((n) => n.props.accessibilityLabel === he('plan.minutes', { m: 60 }));
-    expect(chips).toHaveLength(1);
-    expect(chips.every((c) => c.props.disabled === true)).toBe(true);
+    // The three lengths are one glass segmented control; offline each part is disabled (dimmed and out of reach by the shared control).
+    for (const k of ['20', '40', '60']) expect(byTestId(r.root, 'music-setlen-seg.' + k)[0].props.accessibilityState?.disabled ?? byTestId(r.root, 'music-setlen-seg.' + k)[0].props.disabled).toBeTruthy();
   });
 
   it('"לשמור על סדר הסט": on by default with its explanation; off says the order may change; kept on the phone', async () => {
@@ -144,12 +144,12 @@ describe('music settings', () => {
 });
 
 describe('notifications', () => {
-  it('the intro says all are silent, unnamed and local; "חזרה" leads to "אישי"', async () => {
+  it('the intro says all are silent, unnamed and local; the back bar says "אישי" and leads there', async () => {
     const h = await harness();
     const r = await open(h, 'notif');
     expect(texts(r.root)).toContain(he('notif.title'));
     expect(texts(r.root)).toContain(he('notif.intro'));
-    await press(r.root, he('common.back'));
+    await press(r.root, he('nav.you'));
     expect(h.s().screen).toBe('you');
   });
 
@@ -183,11 +183,12 @@ describe('notifications', () => {
     h.device.ntf.enabled = true;
     const r = await open(h, 'notif');
     expect(texts(r.root)).toContain(he('notif.remindSub'));
-    expect(byTestId(r.root, 'notif-time')).toHaveLength(0);
+    expect(byTestId(r.root, 'notif-times.morning')).toHaveLength(0);
     await act(() => byTestId(r.root, 'notif-remind')[0].props.onPress());
     await flush();
     expect(h.device.stored.reminder).toBe(true);
-    expect(byTestId(r.root, 'notif-time')).toHaveLength(3);
+    // The three times are one glass segmented control (prototype `.seg3`), one radio each.
+    expect(['morning', 'midday', 'evening'].map((k) => byTestId(r.root, `notif-times.${k}`).length)).toEqual([1, 1, 1]);
     await press(r.root, he('notif.morning'));
     await flush();
     expect(h.device.stored.reminderTime).toBe('morning');

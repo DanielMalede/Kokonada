@@ -5,12 +5,12 @@
 //  - AppLockScreen (V.applock): "Kokonada is locked"; the phone's own prompt (fingerprint, face or screen lock) opens it
 //    through the AppLock facade, which can never unlock by default (isSupported() is false until track 5).
 import React from 'react';
-import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
+import { PrimaryButton } from '../../../app/ui/primitives';
 import { PebbleSpace } from '../../../app/ui/Pebble';
-import { space } from '../../../app/theme/pebble';
+import { PGText } from '../../../design/pg/components/PGText';
+import { BackBar, Card, CardTitle, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 
 export function LockPreviewScreen() {
@@ -20,16 +20,21 @@ export function LockPreviewScreen() {
   const inSet = phase === 'playing' || phase === 'ended';
   const line: StrKey = !inSet ? 'lock.remind' : paused ? 'lock.paused' : offer ? 'lock.continues' : 'lock.setOn';
   return (
-    <ScreenFrame testID="lock">
-      <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
-      <Txt v="label" tone={2}>{tr('lock.date')}</Txt>
-      <View style={{ gap: space.s8 }} testID="lock-card">
-        <Txt v="body" bold>{tr(inSet ? 'lock.active' : 'lock.remind')}</Txt>
-        <Txt v="label" tone={2}>{tr(inSet ? line : 'lock.remindTap')}</Txt>
-      </View>
-      {inSet ? <View style={{ gap: space.s4 }}><Txt v="label">{tr('lock.spotify')}</Txt><Txt v="caption" tone={2}>{tr('lock.spotifyOwn')}</Txt></View> : null}
-      <Txt v="caption" tone={2}>{tr(inSet ? 'lock.setNote' : 'lock.remindNote')}</Txt>
-    </ScreenFrame>
+    <PageScroll testID="lock">
+      <BackBar label={tr('nav.you')} onPress={() => a.back()} />
+      <Para size={12} style={{ textAlign: 'center' }}>{tr('lock.date')}</Para>
+      <Card testID="lock-card">
+        <CardTitle>{tr(inSet ? 'lock.active' : 'lock.remind')}</CardTitle>
+        <Para>{tr(inSet ? line : 'lock.remindTap')}</Para>
+      </Card>
+      {inSet ? (
+        <Card>
+          <Para size={12}>{tr('lock.spotify')}</Para>
+          <Para tone={3} size={12}>{tr('lock.spotifyOwn')}</Para>
+        </Card>
+      ) : null}
+      <Para size={12} line={1.5} style={{ textAlign: 'center' }}>{tr(inSet ? 'lock.setNote' : 'lock.remindNote')}</Para>
+    </PageScroll>
   );
 }
 
@@ -42,11 +47,10 @@ export function AppLockScreen() {
     if (r === 'error') a.openSheet({ kind: 'bio', for: 'unlock' });
   };
   return (
-    <ScreenFrame testID="applock" scroll={false}>
+    <PageScroll testID="applock" top={0} footer={<PrimaryButton label={tr('applock.open')} onPress={() => { void open(); }} />}>
       <PebbleSpace />
-      <Txt v="voiceM">{tr('applock.title')}</Txt>
-      <Txt v="body" tone={2}>{tr('applock.sub')}{playing ? ` ${tr('applock.music')}` : ''}</Txt>
-      <PrimaryButton label={tr('applock.open')} onPress={() => { void open(); }} />
-    </ScreenFrame>
+      <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr('applock.title')}</PGText>
+      <Para style={{ textAlign: 'center' }}>{tr('applock.sub')}{playing ? ` ${tr('applock.music')}` : ''}</Para>
+    </PageScroll>
   );
 }

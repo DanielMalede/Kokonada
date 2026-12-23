@@ -3,11 +3,15 @@
 // opens the item through the device layer; the device layer chooses the app or Spotify's own page). Never
 // inside recommendation copy: nothing here implies Spotify chose the music. With no linkable URI the logo and the
 // words stay and there is no control (never a dead button). Compliance C1 and C2.
+// The logo is Spotify's own file, white on a dark ground and black on a light one, never recoloured or restyled; the
+// prototype's dashed "full Spotify logo" box (L447) stands for it. In the track sheet it sits on Spotify's near-black chip
+// (L943: #191414, 8dp corners, 8/10 padding) beside the OPEN SPOTIFY pill.
 import React from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { Txt, useUi } from '../../../app/ui/primitives';
-import { layout, radius, rgba, space, stroke } from '../../../app/theme/pebble';
+import { space } from '../../../app/theme/pebble';
+import { GlassPill } from './pageGlass';
 
 const LOGO = {
   night: require('../../../../assets/brand/spotify/Spotify_Full_Logo_RGB_White.png'),
@@ -15,23 +19,45 @@ const LOGO = {
 };
 // The intrinsic proportions of the Full logo (3432 x 940); the height is a spacing step, the width follows.
 const LOGO_H = space.s24;
-const LOGO_W = Math.round(LOGO_H * (3432 / 940));
 
-export function SpotifyMark({ uri }: { uri: string | null }) {
+/** The URIs the link-back opens (the device layer chooses the app or Spotify's page); anything else gets no control. */
+export const isLinkable = (uri: string | null | undefined): uri is string => !!uri && /^spotify:(track|album|playlist):[A-Za-z0-9]+$/.test(uri);
+
+/** The full Spotify logo, as Spotify supplies it: white on a dark ground (`on: 'dark'`), black on a light one. Never recoloured. */
+export function SpotifyLogo({ on, height = LOGO_H }: { on: 'dark' | 'light'; height?: number }) {
+  const tr = useT();
+  return (
+    <Image testID="spotify-logo" source={on === 'dark' ? LOGO.night : LOGO.day} resizeMode="contain" accessibilityRole="image" accessibilityLabel={tr('trackfull.logo')}
+      style={{ width: Math.round(height * (3432 / 940)), height }} />
+  );
+}
+
+/**
+ * `chip`: the logo on Spotify's near-black chip with the OPEN SPOTIFY pill at the other end, the words under them (the track
+ * sheet). `inline`: the logo and the words in a row, no control (a list whose rows each carry their own link-back).
+ */
+export function SpotifyMark({ uri, variant = 'chip' }: { uri: string | null; variant?: 'chip' | 'inline' }) {
   const tr = useT();
   const a = useActions();
-  const { theme, c } = useUi();
-  const linkable = !!uri && /^spotify:(track|album|playlist):[A-Za-z0-9]+$/.test(uri);
+  const { theme } = useUi();
+  const linkable = isLinkable(uri);
+  if (variant === 'inline') {
+    return (
+      <View testID="spotify-mark" style={{ flexDirection: 'row', alignItems: 'center', gap: space.s8, flexShrink: 1 }}>
+        <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={20} />
+        <Txt v="caption" tone={3} style={{ flexShrink: 1 }}>{tr('play.fromSpotify')}</Txt>
+      </View>
+    );
+  }
   return (
-    <View testID="spotify-mark" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.s8 }}>
-      <Image source={LOGO[theme]} resizeMode="contain" accessibilityRole="image" accessibilityLabel={tr('trackfull.logo')} style={{ width: LOGO_W, height: LOGO_H }} />
+    <View testID="spotify-mark" style={{ gap: space.s8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+        <View testID="spotify-chip" style={{ backgroundColor: '#191414', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, flexDirection: 'row' }}>
+          <SpotifyLogo on="dark" />
+        </View>
+        {linkable ? <GlassPill testID="spotify-linkback" label={tr('play.openSpotify')} size={12} weight={600} letterSpacing={0.72} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}
+      </View>
       <Txt v="caption" tone={3}>{tr('play.fromSpotify')}</Txt>
-      {linkable ? (
-        <Pressable testID="spotify-linkback" accessibilityRole="button" accessibilityLabel={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(uri as string); }}
-          style={{ marginStart: 'auto', minHeight: layout.touchTargetMin, minWidth: layout.touchTargetMin, justifyContent: 'center', paddingHorizontal: space.s12, borderRadius: radius.pill, borderWidth: stroke.hairline, borderColor: rgba(c.glassBorder) }}>
-          <Txt v="caption" bold>{tr('play.openSpotify')}</Txt>
-        </Pressable>
-      ) : null}
     </View>
   );
 }

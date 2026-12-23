@@ -1,23 +1,30 @@
-// P11 email accounts (V.email), behind EMAIL_ACCOUNTS_ENABLED: sign-up, sign-in, reset and the 6-digit code step.
+// P11 email accounts (prototype V.email, L476), behind EMAIL_ACCOUNTS_ENABLED: sign-up, sign-in, reset and the 6-digit code step.
 // The form lives in this screen's memory. The signup password is handed to the store, which keeps it in memory only
 // until the code is verified (signupSecret.ts, BE-494); it is never a route parameter, and it is dropped here on
 // back and on unmount. The code is checked on its own after the sixth digit. Errors come from the server's `code`
 // only (http.md): a wrong email or password is one generic line, and an unknown address looks like a known one.
+// Layout from he-dark/email.json: a flowing screen (58 from the top, 22 each side, 12 apart): the back bar, the title (voice.m)
+// 20 below it, the lines and glass fields (16 radius, 64 high at least), the one primary 50 high, text links under it. The
+// pebble sits at its small scene at the top (52, 98, r 30). A field the server refused carries a 2 dp edge and a "!" hint.
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { PebbleSpace } from '../../../app/ui/Pebble';
-import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
-import { Field } from '../../../app/ui/forms';
-import { space } from '../../../app/theme/pebble';
+import { PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
+import { rgba, space } from '../../../app/theme/pebble';
+import { Pressable48 } from '../../../design/pg/components/Pressable48';
+import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { EmailMode, EmailResult } from '../../../state/v3/accountSlice';
+import { BackBar, BusyCta, EntryField, EntryFrame, GlassNote, LinkButton, PathIcon, ScreenColumn } from '../../P12/v3/entryKit';
 
 type Step = 'form' | 'code' | 'newpw';
 type Err = { key: StrKey; vars?: Record<string, string | number> } | null;
 
 const MAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const RESEND_WAIT_S = 30;
+/** The errors that belong to one field and read as its hint (prototype: FB.email, FB.pw), not as a note above the form. */
+const MAIL_KEYS: StrKey[] = ['e.err.mail'];
+const PW_KEYS: StrKey[] = ['e.err.short', 'e.err.weak'];
 
 function errOf(r: Extract<EmailResult, { ok: false }>, where: 'form' | 'code'): Err {
   switch (r.code) {
@@ -38,8 +45,8 @@ function errOf(r: Extract<EmailResult, { ok: false }>, where: 'form' | 'code'): 
 export function EmailScreen() {
   const tr = useT();
   const a = useActions();
+  const { c } = useUi();
   const entry = useApp((s) => s.emailEntry);
-  const online = useApp((s) => s.online);
   const [mode, setMode] = useState<EmailMode>(entry.mode);
   const [step, setStep] = useState<Step>(entry.step);
   const [email, setEmail] = useState(entry.lockEmail ?? '');
@@ -113,83 +120,85 @@ export function EmailScreen() {
     if (r.ok) { setNewPw(''); setPw(''); setMode('login'); setStep('form'); } else finish(r, 'form');
   });
 
-  const pwToggle = (
-    <QuietButton label={tr(show ? 'e.pw.hide' : 'e.pw.show')} onPress={() => setShow(!show)} testID="pw-toggle" />
-  );
   const title: StrKey = step === 'code' ? (mode === 'reset' ? 'e.code.resetTitle' : 'e.code.title')
     : step === 'newpw' ? 'e.newpw.title'
       : mode === 'login' ? (entry.relog ? 'e.relog.title' : 'e.login.title') : mode === 'signup' ? 'e.signup.title' : 'e.reset.title';
 
+  // The password eye (EYE, L448): a 48 box with the drawn eye, struck while the password shows.
+  const eye = (
+    <Pressable48 testID="pw-toggle" onPress={() => setShow(!show)} accessibilityLabel={tr(show ? 'e.pw.hide' : 'e.pw.show')} accessibilityState={{ selected: show }} scaleOnPress={false}>
+      <PathIcon name={show ? 'eyeOff' : 'eye'} size={22} color={rgba(c.text2)} />
+    </Pressable48>
+  );
+
+  // One error, one place: a field's own refusal is its hint; everything else is a glass note above the form.
+  const mailBad = !!err && MAIL_KEYS.includes(err.key);
+  const pwBad = !!err && PW_KEYS.includes(err.key);
+  const note = err && !mailBad && !pwBad ? <GlassNote role="alert" testID="email-error" text={text(err)} /> : null;
+  const retry = err?.key === 'e.err.server';
+  const cta = (label: StrKey, busyLabel: StrKey, onPress: () => void) => (busy
+    ? <BusyCta text={`${tr(busyLabel)}…`} />
+    : <PrimaryButton label={tr(retry ? 'e.retry' : label)} onPress={onPress} />);
+  const deadLabel: StrKey | null = err?.key === 'e.code.expired' ? 'e.code.deadExpired' : err?.key === 'e.code.stale' ? 'e.code.deadStale' : err?.key === 'e.code.locked' ? 'e.code.deadLocked' : null;
+  const body = (k: StrKey) => <Txt v="label" tone={2} style={{ lineHeight: 14 * 1.55 }}>{tr(k)}</Txt>;
+
   return (
-    <ScreenFrame testID="email">
-      <View style={{ alignItems: 'flex-start' }}>
-        <QuietButton label={tr('common.back')} onPress={() => { if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
-      </View>
-      {!online ? <Txt v="label" live testID="entry-offline">{tr('banner.entryOffline')}</Txt> : null}
-      <PebbleSpace />
-      <Txt v="voiceM">{tr(title)}</Txt>
+    <EntryFrame testID="email" offlineText={tr('banner.entryOffline')}>
+      <ScreenColumn>
+        <BackBar label={tr('common.back')} onPress={() => { if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
+        <Txt v="voiceM" style={{ marginTop: space.s20 }} testID="email-title">{tr(title)}</Txt>
 
-      {step === 'form' ? (
-        <>
-          {mode === 'login' && entry.relog ? <Txt v="body" tone={2}>{tr('e.relog.sub')}</Txt> : null}
-          {mode === 'signup' ? <><Txt v="body" tone={2}>{tr('e.signup.sub')}</Txt><Txt v="caption" tone={2}>{tr('e.signup.note')}</Txt></> : null}
-          {mode === 'reset' ? <Txt v="body" tone={2}>{tr('e.reset.sub')}</Txt> : null}
-          <Field label={tr('e.email')} value={email} onChangeText={setEmail} keyboard="email-address" editable={!entry.lockEmail} testID="email-field" />
-          {mode !== 'reset' ? (
-            <>
-              <Field label={tr('e.password')} value={pw} onChangeText={setPw} secure={!show} testID="pw-field" hint={mode === 'signup' ? tr('e.pw.hint') : undefined} />
-              {pwToggle}
-            </>
-          ) : null}
-          {err ? <Txt v="label" live testID="email-error">{text(err)}</Txt> : null}
-          {mode === 'login' ? (
-            <>
-              <PrimaryButton label={tr(busy ? 'e.login.busy' : 'e.login.go')} busy={busy} onPress={() => { void submitForm(); }} />
-              <QuietButton label={tr('e.forgot')} onPress={() => toMode('reset')} />
-              <QuietButton label={tr('e.toSignup')} onPress={() => toMode('signup')} />
-            </>
-          ) : null}
-          {mode === 'signup' ? (
-            <>
-              <PrimaryButton label={tr(busy ? 'e.signup.busy' : 'e.signup.go')} busy={busy} onPress={() => { void submitForm(); }} />
-              <QuietButton label={tr('e.toLogin')} onPress={() => toMode('login')} />
-            </>
-          ) : null}
-          {mode === 'reset' ? (
-            <>
-              <PrimaryButton label={tr(busy ? 'e.reset.busy' : 'e.reset.send')} busy={busy} onPress={() => { void submitForm(); }} />
-              <QuietButton label={tr('e.toLogin')} onPress={() => toMode('login')} />
-            </>
-          ) : null}
-        </>
-      ) : null}
+        {step === 'form' ? (
+          <>
+            {mode === 'login' && entry.relog ? body('e.relog.sub') : null}
+            {mode === 'signup' ? body('e.signup.sub') : null}
+            {mode === 'reset' ? body('e.reset.sub') : null}
+            {note}
+            <EntryField label={tr('e.email')} value={email} onChangeText={setEmail} keyboard="email-address" editable={!entry.lockEmail} testID="email-field"
+              error={mailBad} hint={mailBad && err ? text(err) : undefined} />
+            {mode !== 'reset' ? (
+              <EntryField label={tr('e.password')} value={pw} onChangeText={setPw} secure={!show} testID="pw-field" trailing={eye}
+                error={pwBad} hint={pwBad && err ? text(err) : mode === 'signup' ? tr('e.pw.hint') : undefined} />
+            ) : null}
+            {mode === 'login' ? <LinkButton testID="forgot" label={tr('e.forgot')} onPress={() => toMode('reset')} align="start" /> : null}
+            {mode === 'signup' ? <Txt v="caption" tone={2}>{tr('e.signup.note')}</Txt> : null}
+            {cta(mode === 'login' ? 'e.login.go' : mode === 'signup' ? 'e.signup.go' : 'e.reset.send', mode === 'login' ? 'e.login.busy' : mode === 'signup' ? 'e.signup.busy' : 'e.reset.busy', () => { void submitForm(); })}
+            {mode === 'login' ? <LinkButton testID="to-signup" label={tr('e.toSignup')} onPress={() => toMode('signup')} /> : null}
+            {mode === 'signup' ? <LinkButton testID="to-login" label={tr('e.toLogin')} onPress={() => toMode('login')} /> : null}
+          </>
+        ) : null}
 
-      {step === 'code' ? (
-        <>
-          <Txt v="body" tone={2} testID="code-sent">
-            {tr(unverified ? 'e.sent.unverified' : mode === 'reset' ? 'e.sent.reset' : 'e.sent.signup', { email: email.trim() })}
-          </Txt>
-          <Field label={tr('e.code.label')} value={code} onChangeText={onCode} keyboard="number-pad" maxLength={6} testID="code-field"
-            editable={!busy && !lockedCode} hint={busy ? tr('e.code.checking') : tr('e.code.paste')} />
-          {err ? <Txt v="label" live testID="email-error">{text(err)}</Txt> : null}
-          <View style={{ gap: space.s8 }}>
-            {wait > 0 && !lockedCode
-              ? <Txt v="caption" tone={2} testID="resend-wait">{tr('e.resend.wait', { s: wait })}</Txt>
-              : <GlassButton label={tr('e.resend')} onPress={() => { void resend(); }} />}
-            <QuietButton label={tr('e.fixMail')} onPress={() => { a.emailForget(); setStep('form'); setCode(''); setErr(null); }} />
-          </View>
-        </>
-      ) : null}
+        {step === 'code' ? (
+          <>
+            <Txt v="label" tone={2} testID="code-sent" style={{ lineHeight: 14 * 1.55 }}>
+              {tr(unverified ? 'e.sent.unverified' : mode === 'reset' ? 'e.sent.reset' : 'e.sent.signup', { email: email.trim() })}
+            </Txt>
+            {note}
+            <EntryField label={tr('e.code.label')} labelOverride={deadLabel ? tr(deadLabel) : tr('e.code.field')} value={code} onChangeText={onCode} keyboard="number-pad" maxLength={6}
+              testID="code-field" code editable={!busy && !lockedCode} error={err?.key === 'e.code.wrong'} />
+            {busy ? <Txt v="label" tone={2} live style={{ textAlign: 'center' }}>{tr('e.code.checking')}…</Txt> : null}
+            {!busy && retry && code.length === 6 ? <PrimaryButton label={tr('e.code.check')} onPress={() => { void submitCode(code); }} /> : null}
+            <Txt v="caption" tone={2} style={{ lineHeight: 12 * 1.45 }}>{tr('e.code.paste')}</Txt>
+            <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', columnGap: space.s20 }}>
+              {err?.key === 'e.err.sends' ? null : wait > 0 && !lockedCode
+                ? <Txt v="label" tone={3} testID="resend-wait" style={{ lineHeight: PEBBLE.layout.touchTargetMin }}>{tr('e.resend.wait', { s: wait })}</Txt>
+                : <LinkButton testID="resend" label={tr('e.resend')} onPress={() => { void resend(); }} />}
+              {entry.lockEmail ? null : <LinkButton testID="fix-mail" label={tr('e.fixMail')} onPress={() => { a.emailForget(); setStep('form'); setCode(''); setErr(null); }} />}
+            </View>
+          </>
+        ) : null}
 
-      {step === 'newpw' ? (
-        <>
-          <Txt v="body" tone={2}>{tr('e.newpw.sub')}</Txt>
-          <Field label={tr('e.newpw.title')} value={newPw} onChangeText={setNewPw} secure={!show} hint={tr('e.pw.hint')} testID="newpw-field" />
-          {pwToggle}
-          {err ? <Txt v="label" live testID="email-error">{text(err)}</Txt> : null}
-          <PrimaryButton label={tr(busy ? 'e.newpw.busy' : 'e.newpw.save')} busy={busy} onPress={() => { void savePw(); }} />
-        </>
-      ) : null}
-    </ScreenFrame>
+        {step === 'newpw' ? (
+          <>
+            {note}
+            <EntryField label={tr('e.newpw.title')} value={newPw} onChangeText={setNewPw} secure={!show} testID="newpw-field" trailing={eye}
+              error={pwBad} hint={pwBad && err ? text(err) : tr('e.pw.hint')} />
+            {body('e.newpw.sub')}
+            {cta('e.newpw.save', 'e.newpw.busy', () => { void savePw(); })}
+          </>
+        ) : null}
+      </ScreenColumn>
+    </EntryFrame>
   );
 }
+

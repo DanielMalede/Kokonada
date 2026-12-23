@@ -17,7 +17,7 @@ async function open(h: Awaited<ReturnType<typeof harness>>) {
 }
 
 describe('connect — the rows', () => {
-  it('nothing connected: three rows, three "חיבור" buttons, the strap waits for the consent, one primary "אחר כך"', async () => {
+  it('nothing connected: three rows, three "חיבור" buttons, the strap waits for the consent, "אחר כך" is the quiet link under them', async () => {
     const h = await harness();
     h.device.sp.status = 'not_connected';
     const r = await open(h);
@@ -27,7 +27,10 @@ describe('connect — the rows', () => {
     expect(byTestId(r.root, 'connect-hc')).toHaveLength(1);
     expect(byTestId(r.root, 'connect-strap')).toHaveLength(1);
     expect(texts(r.root)).toContain(he('connect.strap.afterConsent'));
-    expect(byTestId(r.root, 'primary')).toHaveLength(1);
+    // Prototype L512: with Spotify not connected the screen's solid ivory control is Spotify's own pill, and "אחר כך" is an
+    // underlined text link under it, not a second primary.
+    expect(byTestId(r.root, 'primary')).toHaveLength(0);
+    expect(byTestId(r.root, 'connect-later')).toHaveLength(1);
     expect(texts(r.root)).toContain(he('connect.later'));
   });
 
@@ -35,7 +38,7 @@ describe('connect — the rows', () => {
     const h = await harness();
     h.device.sp.status = 'not_connected';
     const r = await open(h);
-    for (const id of ['connect-spotify', 'connect-hc', 'connect-strap', 'primary']) {
+    for (const id of ['connect-spotify', 'connect-hc', 'connect-strap', 'connect-later']) {
       const s = flat(byTestId(r.root, id)[0]);
       expect(Number(s.minHeight)).toBeGreaterThanOrEqual(48);
     }
@@ -213,7 +216,7 @@ describe('connect — the Spotify sheets', () => {
     expect(h.s().sheet).toBeNull();
   });
 
-  it('offline: the sheet says there is no connection and "להמשיך" is off', async () => {
+  it('offline: the sheet says there is no connection and offers "סגירה" alone, no "להמשיך" that is off (prototype L654)', async () => {
     const h = await harness();
     h.device.sp.status = 'not_connected';
     const r = await open(h);
@@ -221,8 +224,10 @@ describe('connect — the Spotify sheets', () => {
     await act(() => byTestId(r.root, 'connect-spotify')[0].props.onPress());
     expect(texts(r.root)).toContain(he('spotify.offlineTitle'));
     expect(texts(r.root)).toContain(he('spotify.offline'));
-    const go = byTestId(r.root, 'primary').slice(-1)[0];
-    expect(go.props.disabled).toBe(true);
+    expect(byTestId(r.root, 'primary')).toHaveLength(0);
+    expect(texts(r.root)).not.toContain(he('spotify.go'));
+    await press(r.root, he('common.close'));
+    expect(h.s().sheet).toBeNull();
   });
 
   it('an account not on the tester list: its sheet, and no way to ask by mail yet', async () => {
@@ -370,7 +375,7 @@ describe('connect — Health Connect and strap sheets', () => {
   it('on Android 8 to 11 the location sheet comes first', async () => {
     const h = await harness({ granted: true });
     h.device.androidApi = 29;
-    h.device.sp.status = 'not_connected'; // so the screen's own primary is "אחר כך", not the same "להמשיך"
+    h.device.sp.status = 'not_connected'; // so the screen's own footer is the "אחר כך" link, not the same "להמשיך"
     const r = await open(h);
     await act(() => byTestId(r.root, 'connect-strap')[0].props.onPress());
     expect(texts(r.root)).toContain(he('blel.title'));

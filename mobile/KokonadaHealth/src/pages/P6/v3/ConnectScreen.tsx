@@ -1,23 +1,63 @@
-// P6 "מה לחבר?" (V.connect): Spotify for the music, and two optional, separate body sources: Health Connect (heart
-// rate and resting heart rate, 30 days; DEC-212) and a Bluetooth heart-rate strap (any strap, DEC-211). Body data is
-// never required: the one primary is "להמשיך" once Spotify is connected, otherwise "אחר כך". Health Connect and the
-// strap lead to the consent first and come back here (prototype A.hclink, A.ble).
+// P6 "מה לחבר?" (prototype V.connect, L505): Spotify for the music, and two optional, separate body sources: Health Connect (heart
+// rate and resting heart rate, 30 days; DEC-212) and a Bluetooth heart-rate strap (any strap, DEC-211). Body data is never
+// required. Health Connect and the strap lead to the consent first and come back here (prototype A.hclink, A.ble).
+// Layout from he-dark/connect.json: a flowing screen (58 from the top, 22 each side, 12 apart): the title (voice.m), the 14 px
+// lead, the small label "מוזיקה", a glass group with the Spotify row; the label "נתוני גוף · לא חובה" with its 12 px line, a glass
+// group (21 radius) with the Health Connect row, the strap row and the "why" row; every row has a 36 px tile, the title (16, 500), a
+// 13 px line in text.2 and its action at the end. At the bottom, pinned: with Spotify connected the one primary "להמשיך",
+// otherwise the Spotify "חיבור" is the one ivory control and "אחר כך" is a link under it (L505).
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
-import { layout, rgba, space, spacing, stroke } from '../../../app/theme/pebble';
+import { GlassButton, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
+import { radius, rgba, space } from '../../../app/theme/pebble';
+import { Pressable48 } from '../../../design/pg/components/Pressable48';
+import { usePG } from '../../../design/pg/theme/PGProvider';
+import { rgbaString } from '../../../design/pg/color/colour';
 import type { StrKey } from '../../../i18n/v3/t';
+import { BackBar, EnterBlock, EntryFrame, GroupCard, GroupRow, HalfTurn, LinkButton, PathIcon, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
+import { M } from '../../P12/v3/entryMetrics';
 
-function Row({ title, sub, children }: { title: string; sub: string; children?: React.ReactNode }) {
+/** The label over a group (.lbl: 12.5 px, weight 500, text.3, 6 in from each side). */
+function Label({ children }: { children: string }) {
+  return <Txt v="caption" tone={3} style={{ fontWeight: '500', letterSpacing: M.labelTracking, marginHorizontal: M.labelInset, marginBottom: -space.s4, marginTop: M.labelInset }}>{children}</Txt>;
+}
+
+/** A row: the tile, the title and its 13 px line, and what the row offers at the end. */
+function Row({ icon, title, sub, first, children }: { icon: IconName; title: string; sub?: string; first?: boolean; children?: React.ReactNode }) {
+  return (
+    <GroupRow first={first} testID="connect-row">
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s12 }}>
+        <RowTile icon={icon} />
+        <View style={{ flex: 1 }}>
+          <Txt v="body" style={{ fontWeight: '500' }}>{title}</Txt>
+          {sub ? <Txt v="notice" tone={2} style={{ lineHeight: 13 * 1.4 }}>{sub}</Txt> : null}
+        </View>
+      </View>
+      {children ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s8 }}>{children}</View> : null}
+    </GroupRow>
+  );
+}
+
+/** The "✓" of a connected row, drawn: the state, not a button. */
+function Done() {
   const { c } = useUi();
   return (
-    <View style={{ minHeight: spacing.row.minHeight, paddingVertical: spacing.row.padY, borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline), gap: space.s8 }}>
-      <Txt v="body" bold>{title}</Txt>
-      <Txt v="caption" tone={2}>{sub}</Txt>
-      {children ? <View style={{ flexDirection: 'row', gap: space.s8, alignItems: 'center', flexWrap: 'wrap' }}>{children}</View> : null}
+    <View testID="connect-done">
+      <PathIcon name="check" size={18} color={rgba(c.text2)} strokeWidth={1.8} />
     </View>
+  );
+}
+
+/** .pill.gs.solid: the ivory pill of the prototype's Spotify "חיבור" (the screen's one ivory control while Spotify is not connected). */
+function SolidPill({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
+  const { t } = usePG();
+  return (
+    <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={label}
+      visualStyle={{ height: M.pill, paddingHorizontal: space.s16, borderRadius: radius.pill, backgroundColor: rgbaString(t.primary.fill), alignItems: 'center', justifyContent: 'center' }}>
+      <Txt v="label" style={{ fontWeight: '600', color: rgbaString(t.primary.text) }}>{label}</Txt>
+    </Pressable48>
   );
 }
 
@@ -25,17 +65,17 @@ function SpotifyRow() {
   const tr = useT();
   const a = useActions();
   const sp = useApp((s) => s.device.spotify);
-  if (sp === 'connected') {
-    return (
-      <Row title="Spotify" sub={tr('connect.sp.on')}>
-        <GlassButton testID="connect-spotify-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'spotoff' })} />
-      </Row>
-    );
-  }
+  const connected = sp === 'connected';
   const again = sp === 'expired' || sp === 'revoked';
+  const sub = tr(sp === 'expired' ? 'connect.sp.expired' : sp === 'revoked' ? 'connect.sp.revoked' : 'connect.sp.sub');
   return (
-    <Row title="Spotify" sub={tr(sp === 'expired' ? 'connect.sp.expired' : sp === 'revoked' ? 'connect.sp.revoked' : 'connect.sp.sub')}>
-      <GlassButton testID="connect-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />
+    <Row icon="music" first title="Spotify" sub={sub}>
+      {connected ? (
+        <>
+          <Txt v="label" tone={2}>{tr('connect.sp.on')}</Txt>
+          <GlassButton testID="connect-spotify-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'spotoff' })} />
+        </>
+      ) : <SolidPill testID="connect-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />}
     </Row>
   );
 }
@@ -47,17 +87,17 @@ function HealthConnectRow() {
     av: s.device.hcAvailability, grant: s.device.hcGrant, denied: s.device.hcDenied, denials: s.device.hcDenials, lost: s.device.hcLost,
   })));
   const title = 'Health Connect';
-  if (av === 'unsupported') return <Row title={title} sub={tr('connect.hc.unsupported')} />;
+  if (av === 'unsupported') return <Row icon="heart" first title={title} sub={tr('connect.hc.unsupported')} />;
   const link = (label: StrKey) => <GlassButton testID="connect-hc" label={tr(label)} onPress={() => { void a.hcLink(); }} />;
-  if (av === 'notInstalled') return <Row title={title} sub={tr('connect.hc.notInstalled')}>{link('connect.hc.install')}</Row>;
-  if (av === 'needsUpdate') return <Row title={title} sub={tr('connect.hc.needsUpdate')}>{link('connect.hc.update')}</Row>;
+  if (av === 'notInstalled') return <Row icon="heart" first title={title} sub={tr('connect.hc.notInstalled')}>{link('connect.hc.install')}</Row>;
+  if (av === 'needsUpdate') return <Row icon="heart" first title={title} sub={tr('connect.hc.needsUpdate')}>{link('connect.hc.update')}</Row>;
   const off = <GlassButton testID="connect-hc-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'hcdisc' })} />;
-  if (grant === 'all') return <Row title={title} sub={tr('connect.hc.on')}>{off}</Row>;
-  if (grant === 'partial') return <Row title={title} sub={tr('connect.hc.partial')}>{link('connect.hc.complete')}{off}</Row>;
+  if (grant === 'all') return <Row icon="heart" first title={title} sub={tr('connect.hc.on')}><Done />{off}</Row>;
+  if (grant === 'partial') return <Row icon="heart" first title={title} sub={tr('connect.hc.partial')}>{link('connect.hc.complete')}{off}</Row>;
   // Not connected: say why when it was lost or refused; after two refusals Android shows nothing, so the
   // button leads to Health Connect's own settings.
   const sub = lost ? 'connect.hc.gone' : denials >= 2 ? 'connect.hc.throttled' : denied ? 'connect.hc.denied' : 'connect.hc.sub';
-  return <Row title={title} sub={tr(sub)}>{link(denials >= 2 ? 'connect.hc.settings' : denied || lost ? 'connect.tryAgain' : 'connect.connect')}</Row>;
+  return <Row icon="heart" first title={title} sub={tr(sub)}>{link(denials >= 2 ? 'connect.hc.settings' : denied || lost ? 'connect.tryAgain' : 'connect.connect')}</Row>;
 }
 
 function StrapRow() {
@@ -67,45 +107,69 @@ function StrapRow() {
   const title = tr('connect.strap');
   if (name) {
     return (
-      <Row title={title} sub={tr('connect.strap.on', { name })}>
+      <Row icon="strap" title={title} sub={tr('connect.strap.on', { name })}>
+        <Done />
         <GlassButton testID="connect-strap-off" label={tr('connect.strap.forget')} onPress={() => { void a.strapForget(); }} />
       </Row>
     );
   }
-  if (state === 'unsupported') return <Row title={title} sub={tr('connect.strap.unsupported')} />;
+  if (state === 'unsupported') return <Row icon="strap" title={title} sub={tr('connect.strap.unsupported')} />;
   const sub = state === 'notFound' ? 'connect.strap.notFound' : consent ? 'connect.strap.sub' : 'connect.strap.afterConsent';
   return (
-    <Row title={title} sub={tr(sub)}>
+    <Row icon="strap" title={title} sub={tr(sub)}>
       <GlassButton testID="connect-strap" label={tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')}
         disabled={state === 'searching'} onPress={() => { void a.strapLink(); }} />
     </Row>
   );
 }
 
+/** The "why do we ask" row (button.row): the words at the start, a chevron that turns over when it is open. */
+function WhyRow({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const tr = useT();
+  const { c } = useUi();
+  return (
+    <GroupRow>
+      <Pressable48 testID="connect-why" onPress={onToggle} accessibilityLabel={tr('connect.why')} accessibilityState={{ expanded: open }} scaleOnPress={false} style={{ flex: 1 }}
+        visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch' }}>
+        <Txt v="label" tone={2}>{tr('connect.why')}</Txt>
+        <HalfTurn testID="connect-why-chevron" open={open}>
+          <PathIcon name="chevronDown" size={18} color={rgba(c.text2)} />
+        </HalfTurn>
+      </Pressable48>
+    </GroupRow>
+  );
+}
+
 export function ConnectScreen() {
   const tr = useT();
   const a = useActions();
-  const { sp, online } = useApp(useShallow((s) => ({ sp: s.device.spotify, online: s.online })));
+  const sp = useApp((s) => s.device.spotify);
   const [why, setWhy] = useState(false);
+  const connected = sp === 'connected';
   return (
-    <ScreenFrame testID="connect">
-      <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
-      <Txt v="voiceM">{tr('connect.title')}</Txt>
-      <Txt v="body" tone={2}>{tr('connect.sub')}</Txt>
-      {!online ? <Txt v="label" tone={2} live>{tr('banner.entryOffline')}</Txt> : null}
-      <Txt v="label" tone={2}>{tr('connect.music')}</Txt>
-      <SpotifyRow />
-      <Txt v="label" tone={2}>{tr('connect.bodyHead')}</Txt>
-      <Txt v="caption" tone={2}>{tr('connect.bodySub')}</Txt>
-      <HealthConnectRow />
-      <StrapRow />
-      <View style={{ alignItems: 'flex-start' }}>
-        <QuietButton label={tr('connect.why')} onPress={() => setWhy((w) => !w)} />
-      </View>
-      {why ? <Txt v="body" tone={2}>{tr('connect.why.body')}</Txt> : null}
-      <View style={{ minHeight: layout.touchTargetMin }}>
-        <PrimaryButton label={tr(sp === 'connected' ? 'common.continue' : 'connect.later')} onPress={() => a.go('session')} />
-      </View>
-    </ScreenFrame>
+    <EntryFrame testID="connect" offlineText={tr('banner.entryOffline')} footerBottom={30}
+      footer={(
+        <View style={{ paddingTop: M.connectFootTop }}>
+          {connected
+            ? <PrimaryButton label={tr('common.continue')} onPress={() => a.go('session')} />
+            : <LinkButton testID="connect-later" label={tr('connect.later')} onPress={() => a.go('session')} style={{ paddingHorizontal: space.s16 }} />}
+        </View>
+      )}>
+      <ScreenColumn>
+        <BackBar label={tr('common.back')} onPress={() => a.back()} />
+        <Txt v="voiceM">{tr('connect.title')}</Txt>
+        <Txt v="label" tone={2} style={{ marginTop: -M.leadPull }}>{tr('connect.sub')}</Txt>
+        <Label>{tr('connect.music')}</Label>
+        <GroupCard testID="connect-music"><SpotifyRow /></GroupCard>
+        <Label>{tr('connect.bodyHead')}</Label>
+        <Txt v="caption" tone={2} style={{ marginHorizontal: space.s4, marginTop: -space.s4, marginBottom: M.hairGap, lineHeight: 12 * 1.45 }}>{tr('connect.bodySub')}</Txt>
+        <GroupCard testID="connect-body">
+          <HealthConnectRow />
+          <StrapRow />
+          <WhyRow open={why} onToggle={() => setWhy((w) => !w)} />
+          {why ? <EnterBlock><Txt v="label" tone={2} style={{ lineHeight: 14 * 1.55, paddingHorizontal: M.rowPadX, paddingBottom: M.whyPadBottom }}>{tr('connect.why.body')}</Txt></EnterBlock> : null}
+        </GroupCard>
+      </ScreenColumn>
+    </EntryFrame>
   );
 }

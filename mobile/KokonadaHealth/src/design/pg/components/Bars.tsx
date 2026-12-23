@@ -10,7 +10,6 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { GLYPH_DP, PGGlyph, type GlyphName } from './PGGlyph';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
-import { glassLook } from './glassStyle';
 import { HIT_DP, OFF_OPACITY, PILL } from './metrics';
 
 const BACK_GAP_DP = 6;
@@ -36,11 +35,10 @@ export type IconButtonProps = {
 };
 
 export function IconButton({ icon, accessibilityLabel, onPress, disabled, testID = 'icon-button', glyphDp = GLYPH_DP, tone = 1, glassDp, style, accessibilityState }: IconButtonProps) {
-  const env = usePG();
   const size = glassDp ?? HIT_DP;
   return (
     <Pressable48 testID={testID} onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel} accessibilityState={accessibilityState} style={style}
-      visualStyle={[styles.icon, { width: size, height: size }, glassDp ? glassLook(env, PILL, 'button') : null, disabled ? styles.off : null]}>
+      glassRadius={glassDp ? PILL : undefined} visualStyle={[styles.icon, { width: size, height: size }, disabled ? styles.off : null]}>
       <PGGlyph name={icon} sizeDp={glyphDp} tone={tone} />
     </Pressable48>
   );

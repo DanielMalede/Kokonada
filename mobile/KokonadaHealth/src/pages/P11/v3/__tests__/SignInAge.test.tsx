@@ -14,7 +14,9 @@ describe('P11 sign-in', () => {
   it('Google is the one primary; the email buttons are not drawn while email accounts are off', async () => {
     const h = await accountMount();
     const r = await h.mount(<SignInScreen />);
-    expect(texts(r.root)).toContain(he('si.google'));
+    // Google's own image is the button (assets/brand/google): its words are on the image, its name is the accessible label.
+    expect(byTestId(r.root, 'primary')[0].props.accessibilityLabel).toBe(he('si.google'));
+    expect(r.root.findAll((n) => n.props.testID === 'google-image').length).toBeGreaterThan(0);
     expect(texts(r.root)).not.toContain(he('si.email.signup'));
     expect(texts(r.root)).not.toContain(he('si.email.login'));
     expect(byTestId(r.root, 'primary')).toHaveLength(1);
@@ -142,6 +144,8 @@ describe('P11 age', () => {
     const h = await accountMount();
     const r = await h.mount(<BlockedScreen />);
     expect(texts(r.root)).toContain(he('blocked.title'));
-    expect(byTestId(r.root, 'primary')).toHaveLength(1);
+    // The prototype's one action is the glass cta (L465: `cta gs`), not the ivory primary.
+    expect(byTestId(r.root, 'glass')).toHaveLength(1);
+    expect(byTestId(r.root, 'primary')).toHaveLength(0);
   });
 });

@@ -1,0 +1,158 @@
+// The playing screen against the prototype (V.playing, prototype.html L535; reference render playing.json at 390 by 844):
+// the order of its parts, the sizes of the card, the transport and the steering pill, drawn icons instead of text characters,
+// the cover shown only when Spotify's own picture is there, and what each state replaces. Hebrew and English.
+import React from 'react';
+import { StyleSheet, Text } from 'react-native';
+import { act, byTestId, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
+import { PlayingScreen } from '../PlayingScreen';
+import { minutesLeft, artOf } from '../PlayingParts';
+
+const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string');
+const one = (root: any, id: string) => { const f = host(root, id); if (f.length !== 1) throw new Error(`expected one ${id}, found ${f.length}`); return f[0]; };
+const style = (n: any) => StyleSheet.flatten(n.props.style) ?? {};
+const order = (root: any, ids: string[]) => {
+  const seen: string[] = [];
+  root.findAll((n: any) => { if (typeof n.type === 'string' && ids.includes(n.props.testID) && !seen.includes(n.props.testID)) seen.push(n.props.testID); return false; });
+  return seen;
+};
+
+async function playing(lang: 'he' | 'en' = 'he') {
+  const h = await harness({ granted: true });
+  if (lang === 'en') h.s().setLang('en');
+  await h.toPlaying();
+  const r = await h.mount(<PlayingScreen />);
+  return { h, r };
+}
+
+describe('playing: the prototype\'s layout', () => {
+  it.each(['he', 'en'] as const)('%s: top row, card, title, progress, transport, steering, why row, up next, in that order', async (lang) => {
+    const { r } = await playing(lang);
+    expect(order(r.root, ['play-top', 'art-card', 'title-row', 'progress', 'transport-row', 'steer', 'why-row', 'upnext-open'])).toEqual(
+      ['play-top', 'art-card', 'title-row', 'progress', 'transport-row', 'steer', 'why-row', 'upnext-open']);
+    expect(order(r.root, ['back-to-board', 'minutes-left', 'avatar'])).toEqual(['back-to-board', 'minutes-left', 'avatar']);
+  });
+
+  it('the card is Spotify\'s near-black with 26dp corners; the cover square is inside it and the logo is outside the square', async () => {
+    const { r } = await playing();
+    expect(style(one(r.root, 'art-card'))).toMatchObject({ backgroundColor: '#191414', borderRadius: 26, paddingTop: 40, paddingHorizontal: 40, paddingBottom: 20 });
+    expect(style(one(r.root, 'art'))).toMatchObject({ aspectRatio: 1, borderRadius: 4, overflow: 'hidden' });
+    const art = one(r.root, 'art');
+    expect(art.findAll((n: any) => n.props.testID === 'spotify-logo')).toHaveLength(0);
+    expect(host(one(r.root, 'art-card'), 'spotify-logo')).toHaveLength(1);
+  });
+
+  it('with no cover the square is empty; with Spotify\'s picture it is drawn whole (contain), unaltered, with nothing over it', async () => {
+    const { h, r } = await playing();
+    expect(host(r.root, 'art-image')).toHaveLength(0);
+    expect(artOf({ uri: 'spotify:track:t1', title: 'a', artist: 'b' })).toBeNull();
+    await act(() => h.store.setState({ tracks: h.s().tracks.map((t, i) => (i === 0 ? { ...t, art: 'https://i.scdn.co/image/abc' } : t)) as any }));
+    const img = one(r.root, 'art-image');
+    expect(img.props.source).toEqual({ uri: 'https://i.scdn.co/image/abc' });
+    expect(img.props.resizeMode).toBe('contain');
+    expect(style(img)).toMatchObject({ width: '100%', height: '100%' });
+    expect(img.props.tintColor).toBeUndefined();
+    expect(one(r.root, 'art').props.children).toBeTruthy();
+    expect(React.Children.count(one(r.root, 'art').props.children)).toBe(1);
+  });
+
+  it('the transport is drawn: a 72dp glass play/pause between two 48dp skip buttons, no text characters', async () => {
+    const { r } = await playing();
+    const sized = (id: string, d: number) => byTestId(r.root, id)[0].findAll((n: any) => typeof n.type === 'string' && style(n).width === d && style(n).height === d).length > 0;
+    expect(byTestId(r.root, 'prev')[0].props.accessibilityLabel).toBe('השיר הקודם');
+    expect(byTestId(r.root, 'next')[0].props.accessibilityLabel).toBe('השיר הבא');
+    expect(byTestId(r.root, 'pp')[0].props.accessibilityLabel).toBe('השהיה');
+    expect(sized('pp', 72)).toBe(true); // the glass disc (prototype L539)
+    expect(sized('pp', 28)).toBe(true); // the pause glyph
+    expect(sized('prev', 26)).toBe(true);
+    expect(sized('next', 26)).toBe(true);
+    const all = r.root.findAllByType(Text).map((t: any) => [].concat(t.props.children).join(''));
+    for (const ch of ['‹‹', '››', '▶', 'II', '⌃']) expect(all).not.toContain(ch);
+    expect(style(one(r.root, 'transport-row'))).toMatchObject({ direction: 'ltr', gap: 34 });
+  });
+
+  it('the steering is one 56dp pill with two halves; the one asked for shows "from the next track" under it', async () => {
+    const { h, r } = await playing();
+    expect(style(one(r.root, 'steer'))).toMatchObject({ height: 56, padding: 4 });
+    expect(texts(r.root)).not.toContain('מהשיר הבא');
+    await act(() => h.s().steer(-1));
+    await flush();
+    expect(texts(r.root)).toContain('מהשיר הבא');
+    expect(r.root.findAll((n: any) => n.props.accessibilityRole === 'radiogroup' && n.props.accessibilityLabel === 'לכוון מהשיר הבא').length).toBeGreaterThan(0);
+  });
+
+  it('the clock is "0:00" and the length of the track, read left to right; the minutes left are said', async () => {
+    const { r } = await playing();
+    expect(texts(r.root)).toContain('נשארו 34 דק׳');
+    expect(one(r.root, 'clock-elapsed')).toBeTruthy();
+    expect(style(one(r.root, 'progress'))).toMatchObject({ direction: 'ltr', height: 5 });
+  });
+
+  it('the why row carries the sentence of the set and the door to the receipt', async () => {
+    const { r } = await playing();
+    const row = one(r.root, 'why-row');
+    expect(row.props.accessibilityLabel).toBe('למה המוזיקה הזו');
+    expect(texts(r.root)).toContain('הסט נשאר קרוב לנקודה שסימנת.');
+    expect(host(r.root, 'glyph.chevronEnd')).toHaveLength(1);
+  });
+});
+
+describe('playing: what each state replaces', () => {
+  it('offline: the progress gives way to the note and the steering to its one line', async () => {
+    const { h, r } = await playing();
+    await act(() => h.s().setOnline(false));
+    expect(host(r.root, 'progress')).toHaveLength(0);
+    expect(texts(r.root)).toContain('אין חיבור. השיר שכבר נטען ממשיך, והסט הבא ייבנה כשהחיבור יחזור.');
+    expect(host(r.root, 'steer')).toHaveLength(0);
+    expect(texts(r.root)).toContain('אין חיבור. אפשר לכוון כשהחיבור יחזור.');
+  });
+
+  it('server down: the steering says so; the music line stays', async () => {
+    const { h, r } = await playing();
+    await act(() => h.s().setServerDown(true));
+    expect(host(r.root, 'steer')).toHaveLength(0);
+    expect(texts(r.root)).toContain('השרת לא עונה. אפשר לכוון כשהוא יחזור.');
+    expect(host(r.root, 'progress')).toHaveLength(1);
+  });
+
+  it('an offer takes the place of the steering, the why row and up next', async () => {
+    const h = await harness({ hrOffers: true, granted: true });
+    await h.toPlaying();
+    const r = await h.mount(<PlayingScreen />);
+    await act(() => h.srv.issueOffer(h.s().set.setId!, 'softer'));
+    await flush();
+    expect(host(r.root, 'offer-card')).toHaveLength(1);
+    expect(host(r.root, 'steer')).toHaveLength(0);
+    expect(host(r.root, 'why-row')).toHaveLength(0);
+    expect(host(r.root, 'upnext-open')).toHaveLength(0);
+  });
+
+  it('the end of the set: a smaller card, the track still named, no transport, the why row says what was in the set', async () => {
+    const { h, r } = await playing();
+    await act(() => h.s().endSet('user_stopped'));
+    expect(style(one(r.root, 'art-card'))).toMatchObject({ paddingTop: 44, paddingHorizontal: 95, paddingBottom: 26 });
+    expect(host(r.root, 'transport-row')).toHaveLength(0);
+    expect(host(r.root, 'progress')).toHaveLength(0);
+    expect(host(r.root, 'upnext-open')).toHaveLength(0);
+    expect(texts(r.root)).toContain('Song 1');
+    expect(one(r.root, 'why-row').props.accessibilityLabel).toBe('מה היה בסט');
+    expect(host(r.root, 'minutes-left')).toHaveLength(0);
+  });
+
+  it('English: the same parts with the prototype\'s English', async () => {
+    const { r } = await playing('en');
+    const all = texts(r.root);
+    for (const s of ['Board', 'Softer', 'Livelier', 'OPEN SPOTIFY', 'Up next', 'The set stays close to the point you marked.', '34 min left']) expect(all).toContain(s);
+    expect(one(r.root, 'why-row').props.accessibilityLabel).toBe('Why this music');
+  });
+});
+
+describe('minutesLeft', () => {
+  it('what is left of the track plus the tracks after it at the set\'s average length, rounded up, never under one', () => {
+    expect(minutesLeft({ index: 0, count: 5, msToTrackEnd: 120_000, setLenMin: 40 })).toBe(34);
+    expect(minutesLeft({ index: 4, count: 5, msToTrackEnd: 1_000, setLenMin: 40 })).toBe(1);
+    expect(minutesLeft({ index: -1, count: 5, msToTrackEnd: 0, setLenMin: 40 })).toBeNull();
+    expect(minutesLeft({ index: 0, count: 0, msToTrackEnd: 0, setLenMin: 40 })).toBeNull();
+    expect(minutesLeft({ index: 0, count: 5, msToTrackEnd: 0, setLenMin: null })).toBeNull();
+  });
+});

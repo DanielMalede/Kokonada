@@ -1,13 +1,17 @@
-// P9 account deletion in progress (V.delpend): step 1 on the server, then the device. Waiting for a connection, waiting
-// on the server, not confirmed (the account stays locked on this device), or cancelled while it is still only queued.
-// A legal surface: neutral pebble. Moments that were never uploaded are deleted too and are counted here.
+// P9 account deletion in progress (V.delpend, prototype.html line 940): step 1 on the server, then the device. Waiting for
+// a connection, waiting on the server, not confirmed (the account stays locked on this device), or cancelled while it is
+// still only queued. A legal surface: neutral pebble. Moments that were never uploaded are deleted too and are counted
+// here. Layout only: the title in the voice face under the pebble, the status text, the buttons pinned at the bottom
+// (one primary, the rest glass), the cancel as a text link.
 import React from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
+import { PrimaryButton } from '../../../app/ui/primitives';
 import { PebbleSpace } from '../../../app/ui/Pebble';
+import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
+import { GlassCta, LinkButton, PageScroll, Para } from './kit';
 
 export function DelPendScreen() {
   const tr = useT();
@@ -16,23 +20,29 @@ export function DelPendScreen() {
   const since = del.since ? new Date(del.since).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
   const queued = del.phase === 'queued';
   const unknown = del.check === 'unknown';
+  const check = del.receipt ? (
+    queued
+      ? <GlassCta label={tr('delpend.check')} disabled={del.check === 'checking'} onPress={() => { void a.checkDeletion(); }} />
+      : <PrimaryButton label={tr('delpend.check')} busy={del.check === 'checking'} onPress={() => { void a.checkDeletion(); }} />
+  ) : null;
   return (
-    <ScreenFrame testID="delpend">
-      <PebbleSpace />
-      <Txt v="voiceM">{tr(del.phase === 'busy' ? 'delpend.busy' : 'delpend.title')}</Txt>
-      <Txt v="label" tone={2}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Txt>
-      {unknown ? <Txt v="body" tone={2} live testID="delpend-unknown">{tr('delpend.unknown')}</Txt> : null}
-      {del.check === 'checking' ? <Txt v="body" tone={2} live>{tr('delpend.checking')}</Txt> : null}
-      {queued && del.tries > 0 ? <Txt v="body" tone={2}>{tr('delpend.tries', { n: del.tries, since })}</Txt> : null}
-      <Txt v="body" tone={2}>{tr('delpend.locked')}</Txt>
-      {queued ? <Txt v="caption" tone={2}>{tr('delpend.uninstall')}</Txt> : null}
-      {unsent > 0 ? <Txt v="caption" tone={2}>{unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent })}</Txt> : null}
-      <View style={{ gap: space.s8 }}>
-        {del.receipt ? <PrimaryButton label={tr('delpend.check')} busy={del.check === 'checking'} onPress={() => { void a.checkDeletion(); }} /> : null}
+    <PageScroll testID="delpend" top={0} footer={(
+      <View style={{ gap: space.s12 - space.s2 }}>
         {queued ? <PrimaryButton label={tr('delpend.now')} onPress={() => { void a.retryDeletion(); }} /> : null}
-        <GlassButton label={tr('delpend.support')} onPress={() => a.openSheet({ kind: 'support' })} />
-        {queued ? <QuietButton label={tr('delpend.cancel')} onPress={() => { void a.cancelDeletion(); }} /> : null}
+        {check}
+        <GlassCta label={tr('delpend.support')} onPress={() => a.openSheet({ kind: 'support' })} />
+        {queued ? <LinkButton label={tr('delpend.cancel')} onPress={() => { void a.cancelDeletion(); }} /> : null}
       </View>
-    </ScreenFrame>
+    )}>
+      <PebbleSpace />
+      <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr(del.phase === 'busy' ? 'delpend.busy' : 'delpend.title')}</PGText>
+      <Para size={16} line={1.55} style={{ textAlign: 'center' }}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Para>
+      {unknown ? <Para size={16} line={1.55} live testID="delpend-unknown">{tr('delpend.unknown')}</Para> : null}
+      {del.check === 'checking' ? <Para size={16} line={1.55} live>{tr('delpend.checking')}</Para> : null}
+      {queued && del.tries > 0 ? <Para size={16} line={1.55}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
+      <Para size={16} line={1.55}>{tr('delpend.locked')}</Para>
+      {queued ? <Para>{tr('delpend.uninstall')}</Para> : null}
+      {unsent > 0 ? <Para>{unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent })}</Para> : null}
+    </PageScroll>
   );
 }

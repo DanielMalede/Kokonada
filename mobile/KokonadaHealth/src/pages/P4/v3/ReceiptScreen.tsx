@@ -1,52 +1,106 @@
-// P4 "למה המוזיקה הזו" (V.receipt): four numbered sections built only from the moment the server holds (H-06):
-// 1 what the set is built from (the points, the activity, and the body data only when a heart-rate row exists),
-// 2 what we asked of it (direction, styles, the energy line), 3 where the data goes (the AI disclosure in full) and
-// 4 what changed on the way. Heart rate never shapes a set (DEC-208); the AI service gets only taps, context and
-// styles (DEC-215). Opened from the playing screen or from a moment in the archive; "חזרה" goes back there.
-import React from 'react';
-import { View } from 'react-native';
+// P4 "למה המוזיקה הזו" (V.receipt, prototype.html L542): the back bar, the title, the sentence of the set with its
+// report link, and numbered sections 1 to 5 built only from the moment the server holds (H-06): 1 what the set is built from
+// (the points, the body data only when a heart-rate row exists, the activity), 2 what we asked of it (the styles and the
+// ranges), 3 where the music is going (the line and its sentences), 4 what changed on the way, 5 what is next or what
+// played; the AI disclosure closes the page. Heart rate never shapes a set (DEC-208); the AI service gets only taps,
+// context and styles (DEC-215). Opened from the playing screen or from a moment in the archive; the back bar goes there.
+import React, { useState } from 'react';
+import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, QuietButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
+import { GlassButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { trailKey } from '../../../state/v3/trailCopy';
-import { rgba, space, spacing, stroke } from '../../../app/theme/pebble';
+import { moodColors, rgba, space } from '../../../app/theme/pebble';
 import type { MomentDetail, PlanSnapshot } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
+import { PGText } from '../../../design/pg/components/PGText';
+import { Pressable48 } from '../../../design/pg/components/Pressable48';
+import { Glyph } from '../../P3/v3/glyphs';
+import { Enter } from '../../P3/v3/Enter';
+import { GlassCard, GlassGroup, GlassRow } from '../../P3/v3/pageGlass';
+import { Note } from '../../P3/v3/PlayingScreen';
+import { SpotifyMark } from '../../P3/v3/SpotifyMark';
+import { curveKey, samplePath, VIEW_H, VIEW_W } from './energyCurve';
+import { rangesOf } from './ranges';
 
-const LINE_W = 240;
-const LINE_H = 56;
-const DOT = 10;
-
-/** The energy the set was asked for, from where it starts to where it ends: a straight line between two dots, drawn
- *  with views (a drawing, not a measurement; the sentence under it says so). Values run from -1 (softer) to 1. */
-function EnergyLine({ start, end }: { start: number; end: number }) {
-  const { c } = useUi();
-  const y = (v: number) => ((1 - Math.max(-1, Math.min(1, v))) / 2) * (LINE_H - DOT) + DOT / 2;
-  const y0 = y(start);
-  const y1 = y(end);
-  const len = Math.hypot(LINE_W - DOT, y1 - y0);
-  const angle = Math.atan2(y1 - y0, LINE_W - DOT);
-  return (
-    <View testID="energy-line" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{ width: LINE_W, height: LINE_H, direction: 'ltr', alignSelf: 'center' }}>
-      <View style={{ position: 'absolute', left: DOT / 2 + ((LINE_W - DOT) - len) / 2, top: (y0 + y1) / 2 - stroke.ring / 2, width: len, height: stroke.ring, backgroundColor: rgba(c.text2), transform: [{ rotate: `${angle}rad` }] }} />
-      <View style={{ position: 'absolute', left: 0, top: y0 - DOT / 2, width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: rgba(c.text1) }} />
-      <View style={{ position: 'absolute', left: LINE_W - DOT, top: y1 - DOT / 2, width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: rgba(c.text1) }} />
-    </View>
-  );
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <View style={{ gap: space.s8 }}>
-      <Txt v="label" tone={2}>{title}</Txt>
-      {children}
-    </View>
-  );
-}
-
+const TILE = 20;
 const NPT: Record<number, StrKey> = { 1: 'rcpt.npt.1', 2: 'rcpt.npt.2', 3: 'rcpt.npt.3' };
+
+/** `.lbl` (L48, L127): 12.5sp, 500, the third text level, a little inside the card edge. */
+function Label({ children }: { children: React.ReactNode }) {
+  return <Txt v="caption" tone={3} style={{ fontSize: 12.5, fontWeight: '500', letterSpacing: 0.4, marginHorizontal: 6, marginTop: 6, marginBottom: -4 }}>{children}</Txt>;
+}
+
+const hhmm = (iso: string): string => {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+/** A change of direction along the set: -1 softer, 1 livelier, at `t` (0 start, 1 end) of the line. */
+export type Shift = { d: -1 | 1; t: number };
+
+/** The line (section 3): a drawing of what we asked of the music from the start of the set to its end, never a measurement.
+ *  With changes along the way the rest is faint, the part up to the first change solid, and what follows each change dashed
+ *  and moved a little toward softer or livelier (prototype LINEP, L1248: 6 units each, at most 16). */
+export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; soft: boolean; shifts: Shift[] }) {
+  const { c, theme, rtl } = useUi();
+  const taps = useApp((s) => s.taps);
+  const accent = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'].a;
+  const [w, setW] = useState(VIEW_W);
+  const pts = samplePath(curveKey(dir, soft), 12);
+  const sorted = [...shifts].sort((x, y) => x.t - y.t);
+  // The prototype mirrors the drawing under a left-to-right app (L1247): the start of the set is at the start edge.
+  const px = (x: number) => ((rtl ? x : VIEW_W - x) / VIEW_W) * w;
+  const py = (y: number) => (y / VIEW_H) * 64;
+  const stroke = 3;
+  const frac = (x: number) => (296 - x) / 292;
+  const seg = (i: number, key: string, opacity: number, dy: number, dashed: boolean, cum: number) => {
+    const p0 = pts[i];
+    const q = pts[i + 1];
+    if (dashed && cum % 13 >= 7) return null;
+    const [x0, y0, x1, y1] = [px(p0.x), py(p0.y + dy), px(q.x), py(q.y + dy)];
+    const len = Math.hypot(x1 - x0, y1 - y0);
+    return (
+      <View key={key} testID="energy-seg" style={{ position: 'absolute', left: (x0 + x1) / 2 - len / 2 - 0.5, top: (y0 + y1) / 2 - stroke / 2, width: len + 1, height: stroke, borderRadius: stroke / 2, backgroundColor: accent, opacity, transform: [{ rotate: `${Math.atan2(y1 - y0, x1 - x0)}rad` }] }} />
+    );
+  };
+  // The offset of each stretch after a change: +6 for softer, -6 for livelier, kept within 16.
+  let off = 0;
+  const offsets = sorted.map((q) => { off = Math.max(-16, Math.min(16, off + (q.d < 0 ? 6 : -6))); return off; });
+  let cum = 0;
+  const parts = pts.slice(1).map((q, i) => {
+    const f = frac(pts[i].x);
+    const len = Math.hypot(q.x - pts[i].x, q.y - pts[i].y);
+    const here = cum;
+    cum += len;
+    if (!sorted.length) return seg(i, `s${i}`, 1, 0, false, here);
+    const k = sorted.reduce((n, sh, j) => (f >= sh.t ? j : n), -1);
+    if (k < 0) return seg(i, `s${i}`, 1, 0, false, here);
+    return seg(i, `d${i}`, 1, offsets[k], true, here);
+  });
+  return (
+    <View testID="energy-line" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onLayout={(e) => setW(e.nativeEvent.layout.width)}
+      style={{ flex: 1, minWidth: 0, height: 64, direction: 'ltr' }}>
+      <View style={{ position: 'absolute', left: 0, right: 0, top: py(60), height: 1, backgroundColor: rgba(c.text1), opacity: 0.15 }} />
+      {sorted.length ? pts.slice(1).map((_, i) => seg(i, `b${i}`, 0.3, 0, false, 0)) : null}
+      {parts}
+    </View>
+  );
+}
+
+/** The back bar (`backBar`, L446): the chevron toward the start edge and the place it returns to, 14sp on the second level. */
+function BackBar({ label, onPress }: { label: string; onPress: () => void }) {
+  const { c } = useUi();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <Pressable48 testID="receipt-back" accessibilityLabel={label} onPress={onPress} visualStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+        <Glyph name="chevronStart" size={22} color={rgba(c.text2)} />
+        <Txt v="label" tone={2}>{label}</Txt>
+      </Pressable48>
+    </View>
+  );
+}
 
 function Built({ d }: { d: MomentDetail }) {
   const tr = useT();
@@ -57,94 +111,194 @@ function Built({ d }: { d: MomentDetail }) {
     ? tr('rcpt.points.some', { n: NPT[n] ? tr(NPT[n]) : String(n), mood: tr(`mood.${moodAnchorOf([last])}` as StrKey) })
     : tr(hr ? 'rcpt.points.none' : 'rcpt.points.noneNoBody');
   return (
-    <Section title={tr('rcpt.s1')}>
-      <Txt v="body">{points}</Txt>
-      <Txt v="body">{d.contextKey ? tr('rcpt.activity', { ctx: tr(`ctx.${d.contextKey}` as StrKey) }) : tr('rcpt.noActivity')}</Txt>
-      {hr ? (
-        <>
-          <Txt v="body">{tr('rcpt.hrNoChange')}</Txt>
-          <Txt v="caption" tone={2}>{tr('rcpt.hrRows')}</Txt>
-        </>
-      ) : n ? <Txt v="body">{tr('rcpt.noBody')}</Txt> : null}
-    </Section>
+    <>
+      <Label>{tr('rcpt.s1')}</Label>
+      <GlassCard radius={TILE} testID="rcpt-built" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 0 }}>
+        <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{points}</Txt>
+        {hr ? (
+          <>
+            <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{tr('rcpt.hrNoChange')}</Txt>
+            <Txt v="caption" tone={3} style={{ marginTop: 2 }}>{tr('rcpt.hrRows')}</Txt>
+          </>
+        ) : n ? <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{tr('rcpt.noBody')}</Txt> : null}
+        <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{d.contextKey ? tr('rcpt.activity', { ctx: tr(`ctx.${d.contextKey}` as StrKey) }) : tr('rcpt.noActivity')}</Txt>
+      </GlassCard>
+    </>
+  );
+}
+
+/** One value of "what we asked": its name and value on a row, a 5dp bar under it (the tempo's range filled, the ceiling's rest striped). */
+function ValueBar({ name, value, fill, cap, testID }: { name: string; value: string; fill?: [number, number]; cap?: number; testID: string }) {
+  const { c, theme } = useUi();
+  const taps = useApp((s) => s.taps);
+  const accent = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'].a;
+  return (
+    <View testID={testID}>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+        <Txt v="label">{name}</Txt>
+        <Txt v="label" tone={2}>{value}</Txt>
+      </View>
+      <View style={{ height: 5, borderRadius: 99, backgroundColor: rgba(c.hairline), marginTop: 6, overflow: 'visible' }}>
+        {fill ? <View testID={`${testID}.fill`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${fill[0]}%`, width: `${fill[1] - fill[0]}%`, borderRadius: 99, backgroundColor: accent }} /> : null}
+        {cap ? (
+          <>
+            <View testID={`${testID}.stripes`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${cap}%`, end: 0, backgroundColor: rgba(c.text3), opacity: 0.7 }} />
+            <View testID={`${testID}.marker`} style={{ position: 'absolute', top: -4, bottom: -4, start: `${cap}%`, width: 2, backgroundColor: rgba(c.text1) }} />
+          </>
+        ) : null}
+      </View>
+    </View>
   );
 }
 
 function Asked({ d }: { d: MomentDetail }) {
   const tr = useT();
   const plan: PlanSnapshot | null = d.plan;
-  const dir = plan?.dir ?? 'auto';
-  const head: StrKey = dir === 'auto' ? (d.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${dir}` as StrKey);
   const styles = plan?.styles.length ? plan.styles.map((k) => tr(`style.${k}` as StrKey)).join(', ') : tr('rcpt.styles.all');
+  const last = d.taps.length ? d.taps[d.taps.length - 1].y : null;
+  const r = rangesOf(plan ? plan.line.start : last);
   return (
-    <Section title={tr('rcpt.s2')}>
-      <Txt v="body">{tr(head)}</Txt>
-      {plan ? <EnergyLine start={plan.line.start} end={plan.line.end} /> : null}
-      <Txt v="body">{dir === 'auto' ? tr('rcpt.dir.auto') : tr('rcpt.dir.chose', { dir: tr(`dir.${dir}` as StrKey), as: tr(`rcpt.dir.as.${dir}` as StrKey) })}</Txt>
-      <Txt v="caption" tone={2}>{tr('rcpt.dir.note')}</Txt>
-      <Txt v="body">{`${tr('rcpt.styles')}: ${styles}`}</Txt>
-      {plan?.noLearn ? <Txt v="body">{tr('rcpt.noLearn')}</Txt> : null}
-    </Section>
+    <>
+      <Label>{tr('rcpt.s2')}</Label>
+      <GlassCard radius={TILE} testID="rcpt-asked" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 13 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
+          <Txt v="label">{tr('rcpt.styles')}</Txt>
+          <Txt v="label" tone={2} style={{ flexShrink: 1, textAlign: 'right' }}>{styles}</Txt>
+        </View>
+        <Txt v="caption" tone={2}>{tr('rcpt.ranges.note')}</Txt>
+        <ValueBar testID="val-tempo" name={tr('rcpt.val.tempo')} value={`${r.tempo.lo}–${r.tempo.hi} BPM`} fill={[r.tempo.fillFrom, r.tempo.fillTo]} />
+        <ValueBar testID="val-energy" name={tr('rcpt.val.energy')} value={tr('rcpt.val.capTo', { n: r.cap })} cap={r.cap} />
+        <ValueBar testID="val-acoustic" name={tr('rcpt.val.acoustic')} value={tr(`rcpt.val.${r.acoustic}` as StrKey)} />
+      </GlassCard>
+    </>
   );
 }
 
+function Going({ d }: { d: MomentDetail }) {
+  const tr = useT();
+  const plan: PlanSnapshot | null = d.plan;
+  const dir = plan?.dir ?? 'auto';
+  const soft = d.trail.some((r) => r.kind === 'start_offer_accepted');
+  const total = d.tracks?.length || 5;
+  const shifts: Shift[] = d.trail
+    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.d !== null)
+    .map((r) => ({ d: r.d as -1 | 1, t: Math.max(0.05, Math.min(0.95, r.atTrack / total)) }));
+  return (
+    <>
+      <Label>{tr('rcpt.s3')}</Label>
+      <GlassCard radius={TILE} testID="rcpt-going" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
+        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ justifyContent: 'space-between', paddingVertical: 2 }}>
+            <Txt v="caption" tone={3}>{tr('steer.livelier')}</Txt>
+            <Txt v="caption" tone={3}>{tr('steer.softer')}</Txt>
+          </View>
+          {plan ? <EnergyCurve dir={dir} soft={soft} shifts={shifts} /> : <View style={{ flex: 1 }} />}
+        </View>
+        <Txt v="label" tone={2} style={{ fontSize: 13, lineHeight: 18.85 }}>{dir === 'auto' ? tr('rcpt.dir.auto') : tr('rcpt.dir.chose', { dir: tr(`dir.${dir}` as StrKey), as: tr(`rcpt.dir.as.${dir}` as StrKey) })}</Txt>
+        {soft ? <Txt v="label" tone={2} style={{ fontSize: 13, lineHeight: 18.85 }}>{tr('rcpt.softStart')}</Txt> : null}
+        {shifts.length ? <Txt v="label" tone={2} style={{ fontSize: 13, lineHeight: 18.85 }}>{tr('rcpt.dashNote')}</Txt> : null}
+        <Txt v="caption" tone={3}>{tr('rcpt.dir.note')}</Txt>
+        {plan?.noLearn ? <Txt v="caption" tone={3}>{tr('rcpt.noLearn')}</Txt> : null}
+      </GlassCard>
+    </>
+  );
+}
+
+
+/** Section 4 (TRAILH, L1253): the set's start, then each change with its time (12sp, third level) and its sentence. */
+function Changed({ d }: { d: MomentDetail }) {
+  const tr = useT();
+  const n = d.taps.length;
+  const start = tr('rcpt.trail.start', { x: n ? tr(NPT[n] ?? 'rcpt.npt.3') : tr('rcpt.trail.context') });
+  const rows = d.trail.map((r) => ({ at: r.at, key: trailKey(r) })).filter((r): r is { at: string; key: StrKey } => r.key !== null);
+  const all = [{ at: d.createdAt, text: start }, ...rows.map((r) => ({ at: r.at, text: tr(r.key) }))];
+  return (
+    <>
+      <Label>{tr('rcpt.s4')}</Label>
+      <GlassCard radius={TILE} testID="rcpt-changed" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 10 }}>
+        {all.map((r, i) => (
+          <View key={i} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
+            <Txt v="caption" tone={3} style={{ minWidth: 36, paddingTop: 2 }}>{hhmm(r.at)}</Txt>
+            <Txt v="label" style={{ flex: 1 }}>{r.text}</Txt>
+          </View>
+        ))}
+        {rows.length ? null : <Txt v="label" tone={2}>{tr('rcpt.noTrail')}</Txt>}
+      </GlassCard>
+    </>
+  );
+}
+
+/** Section 5: the next two tracks while the set plays, what played once it has ended or from the archive; the logo and its words in the label row. */
+function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
+  const tr = useT();
+  const a = useActions();
+  const queue = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1, s.player.index + 3)));
+  const live = playingNow && queue.length > 0;
+  const rows: Array<{ key: string; title: string; artist: string; uri: string | null }> = live
+    ? queue.map((t, i) => ({ key: `${t.uri}:${i}`, title: t.title ?? '', artist: t.artist ?? '', uri: t.uri }))
+    : (!d.tracksExpired && d.tracks ? d.tracks.slice(-3).map((t) => ({ key: t.id, title: t.title, artist: t.artist, uri: null })) : []);
+  if (!rows.length) return null;
+  return (
+    <>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 6, marginTop: 6 }}>
+        <Txt v="caption" tone={3} style={{ fontSize: 12.5, fontWeight: '500', letterSpacing: 0.4 }}>{tr(live ? 'rcpt.s5.next' : 'rcpt.s5.played')}</Txt>
+        <SpotifyMark uri={null} variant="inline" />
+      </View>
+      <GlassGroup testID="rcpt-tracks">
+        {rows.map((t, i) => (
+          <GlassRow key={t.key} first={i === 0} testID="rcpt-track" title={t.title} sub={t.artist}
+            accessibilityLabel={`${t.title} · ${t.artist}`}
+            onPress={t.uri ? () => { void a.spotifyOpenApp(t.uri as string); } : undefined}
+            trail={t.uri ? <Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: 0.6 }}>{tr('upnext.playOn')}</Txt> : undefined} />
+        ))}
+      </GlassGroup>
+    </>
+  );
+}
+
+/** The closing paragraph (L548): where the data goes, in full, then the not-a-medical-device line; never clipped. */
 function Goes() {
   const tr = useT();
   const { bgOffers, strap, consent } = useApp(useShallow((s) => ({ bgOffers: s.device.prefs.bgOffers, strap: !!s.device.strap.name, consent: !!s.grantId })));
   const bg = bgOffers && strap ? tr('rcpt.bg.on') : consent ? tr('rcpt.bg.wait') : tr('rcpt.bg.off');
-  return (
-    <Section title={tr('rcpt.s3')}>
-      <Txt v="body">{tr('rcpt.s3.body', { bg })}</Txt>
-    </Section>
-  );
-}
-
-function Changed({ d }: { d: MomentDetail }) {
-  const tr = useT();
-  const rows = d.trail.map(trailKey).filter((k): k is StrKey => k !== null);
-  return (
-    <Section title={tr('rcpt.s4')}>
-      {rows.length ? rows.map((k, i) => <Txt key={i} v="body">{tr(k)}</Txt>) : <Txt v="body">{tr('rcpt.noTrail')}</Txt>}
-    </Section>
-  );
-}
-
-function Played({ d }: { d: MomentDetail }) {
-  const tr = useT();
-  if (d.tracksExpired || !d.tracks?.length) return null;
-  return (
-    <Section title={tr('rcpt.played')}>
-      {d.tracks.map((t) => <Txt key={t.id} v="body">{`${t.title} · ${t.artist}`}</Txt>)}
-    </Section>
-  );
+  return <Txt v="caption" tone={2} testID="rcpt-goes" style={{ lineHeight: 18, paddingHorizontal: 4, paddingTop: 4 }}>{tr('rcpt.s3.body', { bg })}</Txt>;
 }
 
 export function ReceiptScreen() {
   const tr = useT();
   const a = useActions();
-  const { receipt, detail, online } = useApp(useShallow((s) => ({ receipt: s.receipt, detail: s.momentDetail, online: s.online })));
+  const { receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
   const ready = receipt.state === 'ready' && detail;
+  const head: StrKey | null = detail
+    ? ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
+    : null;
   return (
     <ScreenFrame testID="receipt">
-      <View style={{ alignItems: 'flex-start' }}>
-        <QuietButton label={tr(receipt.back === 'playing' ? 'rcpt.back.playing' : 'archive.tab')} onPress={() => a.back()} />
-      </View>
-      <Txt v="voiceM">{tr('rcpt.title')}</Txt>
+      <BackBar label={tr(receipt.back === 'playing' ? 'rcpt.back.playing' : 'archive.tab')} onPress={() => a.back()} />
+      <PGText step="voice.m" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
       {receipt.state === 'loading' || receipt.state === 'idle' ? <Txt v="body" tone={2} live>{tr('rcpt.loading')}</Txt> : null}
       {receipt.state === 'gone' || receipt.state === 'error' ? (
-        <View style={{ gap: spacing.dialog.gap, alignItems: 'flex-start' }}>
+        <View style={{ gap: 12, alignItems: 'flex-start' }}>
           <Txt v="body" tone={2}>{tr('rcpt.gone')}</Txt>
           {receipt.state === 'error' && receipt.momentId ? <GlassButton label={tr('common.tryAgain')} onPress={() => { void a.openReceipt(receipt.momentId as string, receipt.back); }} /> : null}
         </View>
       ) : null}
-      {ready ? (
+      {ready && head ? (
         <>
-          {!online ? <Txt v="caption" tone={2} live>{tr('rcpt.stale')}</Txt> : null}
+          {!online ? <Enter><Note>{tr('rcpt.stale')}</Note></Enter> : null}
+          <GlassCard radius={TILE} testID="rcpt-head" style={{ paddingVertical: 13, paddingHorizontal: 15 }}>
+            <Txt v="voiceS" style={{ lineHeight: 30 }}>{tr(head)}</Txt>
+            <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
+              style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
+              <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
+            </Pressable>
+          </GlassCard>
           <Built d={detail} />
           <Asked d={detail} />
-          <Goes />
+          <Going d={detail} />
           <Changed d={detail} />
-          <Played d={detail} />
+          <NextUp d={detail} playingNow={receipt.back === 'playing' && liveMoment === detail.momentId && phase === 'playing'} />
+          <Goes />
         </>
       ) : null}
     </ScreenFrame>

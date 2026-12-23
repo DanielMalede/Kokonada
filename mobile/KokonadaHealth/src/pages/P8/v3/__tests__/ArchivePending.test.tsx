@@ -34,15 +34,15 @@ describe('P8 archive: moments waiting on the phone', () => {
     const all = texts(r.root);
     expect(all).toContain(he('archive.pendingRow'));
     expect(all).toContain(he('archive.pendingWhen'));
-    expect(all).toContain(he('archive.pendingOne'));
+    expect(all).toContain(he('archive.waitingSync')); // the prototype's label over the rows (L577), not a count line
   });
 
-  it('several waiting: the count line and a row each; the list is not "empty" even when the server has nothing', async () => {
+  it('several waiting: the label and a row each; the list is not "empty" even when the server has nothing', async () => {
     const h = await waiting(3);
     const r = await h.mount(<ArchiveScreen />);
     await flush();
     expect(byTestId(r.root, 'pending-row')).toHaveLength(3);
-    expect(texts(r.root)).toContain(he('archive.pendingMany', { n: 3 }));
+    expect(texts(r.root)).toContain(he('archive.waitingSync'));
     expect(texts(r.root)).not.toContain(he('archive.empty.title'));
   });
 

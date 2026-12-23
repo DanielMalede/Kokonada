@@ -1,6 +1,6 @@
 // A screen: the ink canvas behind, the pebble where the contract places it for this screen, and the screen's one primary
 // button slot. A legal or entry screen resolves its colours from the neutral palette whatever mood is passed (T-08).
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { rgbaString } from '../color/colour';
 import type { BodyWord, MoodPoint } from '../color/mood';
@@ -12,7 +12,8 @@ import { inkEffect } from '../ink/inkEffect';
 import { inkOpacity } from '../ink/inkModel';
 import { inkSpeed, tapEnergy } from '../ink/inkShader';
 import { ModalLayerContext, OverlaySlotContext, type ModalLayerApi } from './modalLayer';
-import { useInkClock, usePebbleGlide, type Placement, type Ticker } from '../ink/useInkClock';
+import { useInkClock, type Placement, type Ticker } from '../ink/useInkClock';
+import type { MoodTarget } from '../color/moodField';
 import { PaletteScope, usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { isEntryScreen, isLegalScreen, isNeutralScreen, placementFor, type ScreenId } from './screens';
@@ -51,6 +52,12 @@ export type ScreenSurfaceProps = {
 
 const DEFAULT_RECENCY = 0.85;
 
+/** The surface's own frame and where it puts this screen's pebble: a screen that lays itself out round the pebble (the board)
+ *  reads this, never the window, whose height on an edge-to-edge Android leaves out the navigation bar. */
+export type SurfaceFrame = { width: number; height: number; place: Placement };
+export const SurfaceFrameContext = createContext<SurfaceFrame | null>(null);
+export const useSurfaceFrame = (): SurfaceFrame | null => useContext(SurfaceFrameContext);
+
 export function ScreenSurface({ screen, mood, neutral = false, children, overlays, ticker, frame = realFrame, testID = 'screenSurface' }: ScreenSurfaceProps) {
   const env = usePG();
   const window = useWindowDimensions();
@@ -64,15 +71,15 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
   // The prototype's colour rule: the body screen wears colour only from a live body reading; any other screen from a tap or a body.
   const bodySource = body !== null && (screen === 'body' || point === null);
   const wantsColour = screen === 'body' ? bodySource : point !== null || body !== null;
+  const moodTarget: MoodTarget = { v: lastPoint.current.valence, a: lastPoint.current.arousal, rec: mood?.recency ?? DEFAULT_RECENCY, body, bodySource, colour: wantsColour && !isNeutralScreen(screen) && !neutral && neutralLayers === 0 };
   const { palette, mk, arousal } = useMoodPalette(
-    { v: lastPoint.current.valence, a: lastPoint.current.arousal, rec: mood?.recency ?? DEFAULT_RECENCY, body, bodySource, colour: wantsColour && !isNeutralScreen(screen) && !neutral && neutralLayers === 0 },
+    moodTarget,
     env.theme,
     env.reducedMotion,
     ticker,
   );
-  // Reduced motion and battery saver both hold the field to one still frame (the contract's lowPowerFallback: redrawn only when
-  // the colour changes); battery saver also drops the backdrop blur.
-  const frozen = env.motion.fieldFrozen || env.lowPower;
+  // Reduced motion holds the field to one still frame; battery saver slows it to the prototype's share (:398) and drops the blur.
+  const frozen = env.motion.fieldFrozen;
   const effect = useMemo(() => inkEffect(), []);
 
   // The plain pebble of a legal screen is a decoration: 64dp on a small screen, gone at 200% text (T-14).
@@ -83,12 +90,15 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
     if (env.fontScale >= reflow.decorationDroppedAtFontScale) target = { ...target, r: 0 };
     else if (env.small) target = { ...target, r: Math.min(target.r, reflow.decorationShrinkSmallScreenPebbleDp) };
   }
-  // The placement glides whole: a pebble that is not wanted glides to nothing, and the ink's own scale glides with it.
-  const glided = usePebbleGlide(target, env.motion.pebbleGlideMs);
+  // The canvas glides to the target itself, on the UI thread (the scene): the surface hands it over once and never re-renders on a
+  // glide tick. A pebble that is not wanted is a target of r 0, so it leaves by shrinking.
   const field = useMemo<FieldDraw | null>(
-    () => (effect.status === 'ready' ? { effect: effect.effect, speed: inkSpeed({ energy: tapEnergy(arousal), saver: env.lowPower, frozen }), opacity: inkOpacity({ theme: env.theme, mk, fieldOn: true, ink: glided.opacity }) } : null),
-    [effect, arousal, env.lowPower, frozen, env.theme, mk, glided.opacity],
+    () => (effect.status === 'ready' ? { effect: effect.effect, speed: inkSpeed({ energy: tapEnergy(arousal), saver: env.lowPower, frozen }), opacity: inkOpacity({ theme: env.theme, mk, fieldOn: true, ink: target.opacity }) } : null),
+    [effect, arousal, env.lowPower, frozen, env.theme, mk, target.opacity],
   );
+  const frameValue = useMemo<SurfaceFrame>(() => ({ width: size.width, height: size.height, place: target }), [size.width, size.height, target.cx, target.cy, target.r, target.opacity]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The picture behind the overlays: the canvas and the content, never the overlays themselves (glass -> surface).
+  const behind = useRef<React.ComponentRef<typeof View>>(null);
   // The three-blob fallback is the only thing the JS clock moves; with the shader it never starts.
   const tMs = useInkClock(frozen || field !== null);
 
@@ -129,6 +139,7 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
     set(id, rect) { const taken = registry.set(id, rect); queueGlass(); return taken; },
     remove(id) { registry.remove(id); queueGlass(); },
     origin: () => origin.current,
+    backdrop: () => behind.current,
   }), [registry, queueGlass]);
 
   return (
@@ -145,33 +156,39 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
           }
         }}
       >
-        <InkCanvas
-          width={size.width}
-          height={size.height}
-          theme={env.theme}
-          palette={palette}
-          tMs={tMs}
-          field={field}
-          entry={isEntryScreen(screen)}
-          mk={mk}
-          breathing={!env.reducedMotion}
-          frozen={frozen}
-          pebble={glided.r > 3 ? glided : null}
-          glass={glass}
-          blur={env.blur}
-        />
         <GlassSinkContext.Provider value={sink}>
           <GlassScrollContext.Provider value={scrollBus}>
             <GlassScrollNotifyContext.Provider value={notifyScroll}>
               <PaletteScope palette={palette}>
                 <ModalLayerContext.Provider value={layerApi}>
-                  <View
-                    testID={`${testID}.content`}
-                    style={styles.content}
-                    importantForAccessibility={layers > 0 ? 'no-hide-descendants' : 'auto'}
-                    accessibilityElementsHidden={layers > 0}
-                  >
-                    {children}
+                  <View ref={behind} testID={`${testID}.behind`} collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="box-none">
+                    <InkCanvas
+                      scene={{ place: target, mood: moodTarget }}
+                      saver={env.lowPower}
+                      width={size.width}
+                      height={size.height}
+                      theme={env.theme}
+                      palette={palette}
+                      tMs={tMs}
+                      field={field}
+                      entry={isEntryScreen(screen)}
+                      mk={mk}
+                      breathing={!env.reducedMotion}
+                      frozen={frozen}
+                      pebble={target.r > 3 ? target : null}
+                      glass={glass}
+                      blur={env.blur}
+                    />
+                    <SurfaceFrameContext.Provider value={frameValue}>
+                      <View
+                        testID={`${testID}.content`}
+                        style={styles.content}
+                        importantForAccessibility={layers > 0 ? 'no-hide-descendants' : 'auto'}
+                        accessibilityElementsHidden={layers > 0}
+                      >
+                        {children}
+                      </View>
+                    </SurfaceFrameContext.Provider>
                   </View>
                   <OverlaySlotContext.Provider value>
                     <View testID={`${testID}.overlays`} style={StyleSheet.absoluteFill} pointerEvents="box-none">{overlays}</View>

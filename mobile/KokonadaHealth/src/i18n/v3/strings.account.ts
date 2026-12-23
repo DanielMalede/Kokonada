@@ -6,6 +6,7 @@
 // (the controller, the deletion page, the support address): they stay as written until he does (owner (c)).
 // One spread in strings.ts brings this object into STRINGS.
 import type { Str } from './strings';
+import { MEDICAL_CONSULT_REMINDER, MEDICAL_DISCLAIMER } from '../../legal/legalCopy';
 
 const D = 'drafted' as const;
 
@@ -76,6 +77,10 @@ export const ACCOUNT_STRINGS = {
   'e.code.resetTitle': { he: 'קוד לאיפוס סיסמה', en: 'Password reset code' },
   'e.code.label': { he: 'קוד של 6 ספרות', en: '6-digit code' },
   'e.code.field': { he: 'קוד', en: 'Code' },
+  'e.code.deadExpired': { he: 'הקוד פג', en: 'Code expired' },
+  'e.code.deadStale': { he: 'הקוד לא בתוקף', en: 'Code no longer valid' },
+  'e.code.deadLocked': { he: 'הקוד נחסם', en: 'Code blocked' },
+  'e.code.check': { he: 'לבדוק שוב', en: 'Check again' },
   'e.code.checking': { he: 'בודקים', en: 'Checking' },
   'e.code.paste': { he: 'הקוד נבדק לבד אחרי הספרה השישית. אפשר גם להדביק אותו. לא הגיע? כדאי לבדוק בספאם ובקידומי מכירות.', en: 'The code is checked on its own after the sixth digit. You can also paste it. Not there? Check spam and promotions.' },
   'e.sent.signup': { he: 'שלחנו מייל אל {email}: קוד של 6 ספרות, או הסבר אם כבר יש חשבון עם המייל הזה. הקוד בתוקף 10 דקות.', en: 'We sent an email to {email}: a 6-digit code, or an explanation if this email already has an account. The code is valid for 10 minutes.', enStatus: D },
@@ -303,7 +308,7 @@ export const ACCOUNT_STRINGS = {
   'doc.s.complaints': { he: 'תלונה', en: 'Complaints' },
   'doc.s.complaints.body': { he: 'בישראל: הרשות להגנת הפרטיות. אפשר תמיד לפנות קודם אלינו.', en: 'In Israel: the Privacy Protection Authority. You can always contact us first.' },
   'doc.s.service': { he: 'השירות', en: 'The service' },
-  'doc.s.service.body': { he: 'Kokonada מנגנת מוזיקה לפי מה שסימנת, ההקשר, הסגנונות והכיוון. לפי הערכה של מצב הגוף היא רק מציעה כוונון, והמוזיקה משתנה רק כשמאשרים. היא אינה מכשיר רפואי.', en: 'Kokonada plays music from what you marked, the context, the styles and the direction. From an estimate of your body state it only suggests tuning, and the music changes only when you agree. It is not a medical device.' },
+  'doc.s.service.body': { he: 'Kokonada מנגנת מוזיקה לפי מה שסימנת, ההקשר, הסגנונות והכיוון. לפי הערכה של מצב הגוף היא רק מציעה כוונון, והמוזיקה משתנה רק כשמאשרים. היא אינה מכשיר רפואי.', en: 'Kokonada plays music from what you marked, the context, the styles and the direction. From an estimate of your body state it only suggests tuning, and the music changes only when you agree. ' + MEDICAL_DISCLAIMER },
   'doc.s.age': { he: 'גיל', en: 'Age' },
   'doc.s.age.body': { he: 'השירות מיועד לגיל 16 ומעלה. מי שבגיל 16 או 17 מקבל עד גיל 18 הגדרות שמורות יותר, ואפשר לראות ולשנות אותן באזור האישי, תחת הגדרות עד גיל 18. לפני שמאשרים את התנאים, אפשר להתייעץ עם הורה או עם מבוגר שסומכים עליו.', en: 'The service is for ages 16 and over. Anyone aged 16 or 17 gets more protective settings until 18, and can see and change them in You, under Settings until 18. Before accepting the terms, you can talk them over with a parent or an adult you trust.' },
   'doc.s.music': { he: 'מוזיקה', en: 'Music' },
@@ -338,8 +343,8 @@ export const ACCOUNT_STRINGS = {
   'about.a11y.sub': { he: 'מה נגיש באפליקציה ולמי פונים', en: 'What is accessible in the app and who to contact' },
   'about.support': { he: 'תמיכה', en: 'Support' },
   'about.support.sub': { he: 'כתיבה במייל, דיווח על תקלה או על שימוש לרעה', en: 'Email us, report a problem or misuse' },
-  'about.medical': { he: 'Kokonada אינה מכשיר רפואי', en: 'Kokonada is not a medical device' },
-  'about.medical.sub': { he: 'ואינה מיועדת לאבחון, לטיפול, לריפוי או למניעה של מצב רפואי כלשהו. לשאלות על הבריאות שלך כדאי לפנות לגורם רפואי.', en: 'and is not intended to diagnose, treat, cure or prevent any medical condition. For questions about your health, talk to a healthcare professional.' },
+  'about.medical': { he: 'Kokonada אינה מכשיר רפואי', en: MEDICAL_DISCLAIMER.slice(0, MEDICAL_DISCLAIMER.indexOf(' and ')) },
+  'about.medical.sub': { he: 'ואינה מיועדת לאבחון, לטיפול, לריפוי או למניעה של מצב רפואי כלשהו. לשאלות על הבריאות שלך כדאי לפנות לגורם רפואי.', en: `${MEDICAL_DISCLAIMER.slice(MEDICAL_DISCLAIMER.indexOf(' and ') + 1)} ${MEDICAL_CONSULT_REMINDER}` },
   'about.trademarks': { he: 'סימנים מסחריים', en: 'Trademarks' },
   'about.trademarks.sub': { he: 'Spotify, Garmin, Google, Android ו-Health Connect הם סימנים מסחריים של בעליהם. Kokonada אינה קשורה אליהם ואינה מאושרת או ממומנת על ידם.', en: 'Spotify, Garmin, Google, Android and Health Connect are trademarks of their owners. Kokonada is not affiliated with, endorsed or sponsored by them.' },
 

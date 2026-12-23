@@ -38,10 +38,12 @@ export type Prefs = {
   notifyRequestDone: boolean;
   /** "Your set is ready". */
   notifySetReady: boolean;
+  /** The living background (prototype `field`, line 585): off, the ink's field and breath stand still, as under reduced motion. */
+  liveField: boolean;
 };
 
 export const defaultPrefs = (): Prefs => ({
-  bgOffers: false, keepOrder: true, reminder: false, reminderTime: 'evening', notifyRequestDone: false, notifySetReady: false,
+  bgOffers: false, keepOrder: true, reminder: false, reminderTime: 'evening', notifyRequestDone: false, notifySetReady: false, liveField: true,
 });
 
 export interface DeviceServices {

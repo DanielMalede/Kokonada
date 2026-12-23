@@ -1,14 +1,17 @@
-// P9 the in-app document reader (V.doc): the privacy policy, the terms, the licences, the accessibility statement and
+// P9 the in-app document reader (V.doc, prototype.html line 633): the privacy policy, the terms, the licences, the accessibility statement and
 // the record of the health-data consent. Legal copy: the prototype's text verbatim, with its bracketed placeholders
-// for what the owner supplies (owner (c)). A legal surface: neutral pebble.
+// for what the owner supplies (owner (c)). A legal surface: neutral pebble. Layout only here: the back bar, the title in the
+// voice face, a glass note, and the sections separated by a hairline (a 16/500 heading over 16/1.6 body text).
 import React from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
+import { LateFade, Txt, useUi } from '../../../app/ui/primitives';
+import { PGText } from '../../../design/pg/components/PGText';
+import { BackBar, Card, GlassCta, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { DocId } from '../../../state/v3/accountSlice';
-import { space } from '../../../app/theme/pebble';
+import { rgba, space, stroke } from '../../../app/theme/pebble';
 import { FONT_NOTICES } from './fontNotices.generated';
 
 const SECTIONS: Record<Exclude<DocId, 'what'>, { title: StrKey; parts: Array<[StrKey, StrKey]> }> = {
@@ -50,47 +53,49 @@ function FontNotices() {
   );
 }
 
+/** One section of a document: a hairline over it, its heading at 16/500 and its text at 16/1.6 (the prototype's `.t2` body). */
+function Section({ heading, body, children, first }: { heading: string; body: string; children?: React.ReactNode; first?: boolean }) {
+  const { c } = useUi();
+  return (
+    <View style={[{ gap: space.s4 }, first ? null : { borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline), paddingTop: space.s12 - space.s2 }]}>
+      <PGText step="label" weight={500} style={{ fontSize: 16, lineHeight: 16 * 1.45, textAlign: 'left' }} accessibilityRole="header">{heading}</PGText>
+      <Para size={16} line={1.6}>{body}</Para>
+      {children}
+    </View>
+  );
+}
+
 export function DocScreen() {
   const tr = useT();
   const a = useActions();
   const { doc, grantId, withdrawPending } = useApp(useShallow((s) => ({ doc: s.doc, grantId: s.grantId, withdrawPending: s.withdrawPending })));
-  const back = (
-    <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('doc.back')} onPress={() => a.go(doc.back)} /></View>
-  );
+  const back = <BackBar label={tr('doc.back')} onPress={() => a.go(doc.back)} />;
 
   if (doc.id === 'what') {
     const given = !!grantId;
     return (
-      <ScreenFrame testID="doc">
+      <PageScroll testID="doc">
         {back}
-        <Txt v="voiceM">{tr('doc.what')}</Txt>
-        <Txt v="label" tone={2} testID="doc-what-state">{tr(given ? 'doc.versionDate' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.none')}</Txt>
-        <Txt v="body" tone={2}>{tr(given ? 'doc.what.active' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.preview')}</Txt>
-        {CONSENT.map(([h, b]) => (
-          <View key={h} style={{ gap: space.s4 }}>
-            <Txt v="title">{tr(h)}</Txt>
-            <Txt v="body" tone={2}>{tr(b)}</Txt>
-          </View>
-        ))}
-        <Txt v="caption" tone={2}>{tr('doc.current')}</Txt>
-        {given ? null : <GlassButton label={tr('doc.connect')} onPress={() => a.go('consent')} />}
-      </ScreenFrame>
+        <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('doc.what')}</PGText>
+        {/* Each part after the title fades in once the pebble has left (.efade, .35 s after .45 s). */}
+        <LateFade><Para testID="doc-what-state" style={{ marginTop: -space.s4 - space.s2 }}>{tr(given ? 'doc.versionDate' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.none')}</Para></LateFade>
+        <LateFade><Card><Para live={withdrawPending !== null && !given}>{tr(given ? 'doc.what.active' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.preview')}</Para></Card></LateFade>
+        {CONSENT.map(([h, b], i) => <LateFade key={h}><Section first={i === 0} heading={tr(h)} body={tr(b)} /></LateFade>)}
+        <LateFade><Para tone={3} size={12} line={1.5}>{tr('doc.current')}</Para></LateFade>
+        {given ? null : <LateFade><GlassCta label={tr('doc.connect')} onPress={() => a.go('consent')} /></LateFade>}
+      </PageScroll>
     );
   }
 
   const sec = SECTIONS[doc.id];
   return (
-    <ScreenFrame testID="doc">
+    <PageScroll testID="doc">
       {back}
-      <Txt v="voiceM">{tr(sec.title)}</Txt>
-      {sec.parts.map(([h, b]) => (
-        <View key={h} style={{ gap: space.s4 }}>
-          <Txt v="title">{tr(h)}</Txt>
-          <Txt v="body" tone={2}>{tr(b)}</Txt>
-          {h === 'doc.s.fonts' ? <FontNotices /> : null}
-        </View>
+      <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr(sec.title)}</PGText>
+      {sec.parts.map(([h, b], i) => (
+        <LateFade key={h}><Section first={i === 0} heading={tr(h)} body={tr(b)}>{h === 'doc.s.fonts' ? <FontNotices /> : null}</Section></LateFade>
       ))}
-      <Txt v="caption" tone={2}>{tr('doc.lastUpdated')}: {tr('doc.date')}</Txt>
-    </ScreenFrame>
+      <LateFade><Para tone={3} size={12} line={1.5}>{tr('doc.lastUpdated')}: {tr('doc.date')}</Para></LateFade>
+    </PageScroll>
   );
 }

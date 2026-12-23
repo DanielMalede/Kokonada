@@ -10,6 +10,7 @@ import type {
 import type { HttpPort, HttpResult } from '../app/ports/http';
 import { newId } from '../app/ids';
 import { ACK_TIMEOUT_MS } from '../app/params';
+import { admitContextKey } from './closedValues';
 import { tapsToWire } from '../state/v3/plate';
 
 /** The socket as the v3 clients see it: socket.io's `timeout(ms).emitWithAck` behind a port. */
@@ -96,7 +97,7 @@ export class SetClient {
   /** `reqId` lets the caller bind the build to its state before the server's progress events can arrive. */
   async start(a: StartArgs & { reqId?: number }): Promise<{ reqId: number; ack: Acked<'set_start'> }> {
     const reqId = a.reqId ?? this.newReqId();
-    const base = { v: 3 as const, reqId, contextKey: a.contextKey, lang: a.lang };
+    const base = { v: 3 as const, reqId, contextKey: admitContextKey(a.contextKey), lang: a.lang };
     const payload: ClientToServerV3['set_start'] = a.source.kind === 'next'
       ? { ...base, from: { kind: 'next', planVersion: a.planVersion }, taps: tapsToWire(a.taps) }
       : { ...base, from: { kind: 'repeat', momentId: a.source.momentId }, ...(a.taps.length ? { taps: tapsToWire(a.taps) } : {}) };

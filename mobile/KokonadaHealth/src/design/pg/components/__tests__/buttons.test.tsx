@@ -6,12 +6,14 @@ import { rgbaString } from '../../color/colour';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { fontStyleFor } from '../../type/typeScale';
-import { findPressable, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
+import { byTestId, findPressable, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
 import { PaletteScope } from '../../theme/PGProvider';
 import { PrimaryButton, PrimaryScope, QuietButton, SecondaryButton } from '../Buttons';
 
 const THEMES = ['night', 'day'] as const;
 const visualOf = (root: ReturnType<typeof mount>['root']) => flat(root.findAllByType(Animated.View)[0].props.style);
+/** The glass pill's face: the panel inside the view that scales. */
+const glassOf = (root: ReturnType<typeof mount>['root']) => flat(byTestId(root, 'secondaryButton.visual').props.style);
 
 describe('T-03 the primary button', () => {
   it.each(THEMES)('the fill is themes.%s.primary.fill and the text is primary.text', (theme) => {
@@ -132,7 +134,7 @@ describe('T-03 one primary button per screen', () => {
 describe('the secondary button (glass pill)', () => {
   it.each(THEMES)('is 40dp tall inside a 48dp view, glass fill and the control border, %s', (theme) => {
     const { root } = mount(<SecondaryButton label="ביטול" onPress={() => undefined} />, { theme });
-    const v = visualOf(root);
+    const v = glassOf(root);
     expect(v.minHeight).toBe(PEBBLE.components.secondaryButton.visualHeightDp);
     expect(v.height).toBeUndefined();
     expect(flat(findPressable(root).props.style).minHeight).toBeGreaterThanOrEqual(PEBBLE.layout.touchTargetMin);
@@ -141,7 +143,7 @@ describe('the secondary button (glass pill)', () => {
   });
   it('never takes the primary fill', () => {
     const { root } = mount(<SecondaryButton label="ביטול" onPress={() => undefined} />);
-    expect(visualOf(root).backgroundColor).not.toBe(rgbaString(PEBBLE.themes.night.primary.fill));
+    expect(glassOf(root).backgroundColor).not.toBe(rgbaString(PEBBLE.themes.night.primary.fill));
   });
   it('text is the label step at the text colour', () => {
     const { root } = mount(<SecondaryButton label="ביטול" onPress={() => undefined} />);
@@ -153,7 +155,7 @@ describe('B5 nothing is a fixed height: text at 200% grows the control', () => {
   it('the secondary pill is a minHeight with padding, at font scale 2.0 and 1.0', () => {
     for (const fontScale of [1, 2]) {
       const { root } = mount(<SecondaryButton label="ביטול" onPress={() => undefined} />, { fontScale });
-      const v = visualOf(root);
+      const v = glassOf(root);
       expect(v.height).toBeUndefined();
       expect(v.maxHeight).toBeUndefined();
       expect(v.minHeight).toBe(PEBBLE.components.secondaryButton.visualHeightDp);

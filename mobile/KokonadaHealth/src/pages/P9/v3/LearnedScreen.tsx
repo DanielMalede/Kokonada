@@ -1,18 +1,31 @@
-// P9 "מה Kokonada למדה" (DEC-213, ADR-0019): the server sends facets with a copy key and counts; the sentence is
-// the app's. Until the copy-key grammar is approved, each row reads learned.row.unknown with its counts (see the
-// progress file). "לשכוח" per row (H-10) and the reset (H-11) through an erasure dialog; offline, nothing changes.
+// P9 "מה Kokonada למדה" (V.learned, prototype.html line 1273; DEC-213, ADR-0019): the server sends facets with a copy key
+// and counts; the sentence is the app's. Until the copy-key grammar is approved, each row reads learned.row.unknown with
+// its counts (see the progress file). "לשכוח" per row (H-10) and the reset (H-11) through an erasure dialog; offline,
+// nothing changes. Drawn as the prototype draws it: a back bar to the music settings, the title, the intro, the rows as
+// a glass group with a glass "לשכוח" pill at the end of each, the retention note and the full-width glass reset button.
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog, QuietButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
-import { rgba, spacing, stroke } from '../../../app/theme/pebble';
+import { ErasureDialog } from '../../../app/ui/primitives';
+import { PGText } from '../../../design/pg/components/PGText';
+import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
+import { radius, space, spacing } from '../../../app/theme/pebble';
+import { BackBar, GlassCta, Group, PageScroll, Pill, Row } from './kit';
+
+/** A note on a glass tile (`.gs.tile`): 14/1.5 at text.2. */
+function Tile({ text, live, testID, line = 1.5 }: { text: string; live?: boolean; testID?: string; line?: number }) {
+  return (
+    <GlassPanel usage="tiles" radius={radius.tile} testID={testID} style={{ paddingHorizontal: spacing.row.padX - 2, paddingVertical: space.s12 }}>
+      <PGText step="label" tone={2} accessibilityLiveRegion={live ? 'polite' : undefined} style={{ textAlign: 'left', lineHeight: 14 * line }}>{text}</PGText>
+    </GlassPanel>
+  );
+}
 
 export function LearnedScreen() {
   const tr = useT();
   const a = useActions();
-  const { c } = useUi();
-  const { learned, online, serverDown } = useApp(useShallow((s) => ({ learned: s.learned, online: s.online, serverDown: s.serverDown })));
+  const { learned, online, serverDown, minor } = useApp(useShallow((s) => ({ learned: s.learned, online: s.online, serverDown: s.serverDown, minor: s.minor })));
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const reachable = online && !serverDown;
@@ -27,31 +40,27 @@ export function LearnedScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenFrame testID="learned" covered={confirm}>
-        <View style={{ alignItems: 'flex-start' }}><QuietButton label={tr('common.back')} onPress={() => a.back()} /></View>
-        <Txt v="voiceM">{tr('learned.title')}</Txt>
-        <Txt v="body" tone={2}>{tr('learned.intro')}</Txt>
-        <Txt v="caption" tone={3}>{tr('learned.keep')}</Txt>
-        {!reachable ? <Txt v="label" live>{tr('learned.offline')}</Txt> : null}
-        {learned.state === 'empty' ? <Txt v="body">{tr('learned.empty')}</Txt> : null}
+      <PageScroll testID="learned" covered={confirm}>
+        {/* The prototype's back bar leads to the music settings (go:music), where this page is opened from. */}
+        <BackBar label={tr('music.title')} onPress={() => a.go('music')} />
+        <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('learned.title')}</PGText>
+        <PGText step="label" tone={2} style={{ textAlign: 'left', lineHeight: 14 * 1.55, marginTop: -space.s4 - space.s2 }}>{tr('learned.intro')}</PGText>
+        {!reachable ? <Tile text={tr('learned.offline')} live /> : null}
+        {learned.state === 'empty' ? <Tile text={tr('learned.empty')} line={1.55} /> : null}
         {learned.state === 'list' ? (
-          <View>
-            <Txt v="caption" tone={2}>{tr('learned.rowsNote')}</Txt>
+          <Group testID="learned-rows">
             {learned.facets.map((f) => (
-              <View key={f.facetKey} style={{ flexDirection: 'row', alignItems: 'center', minHeight: spacing.row.minHeight, borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline), gap: spacing.row.gap }}>
-                <View style={{ flex: 1 }}>
-                  <Txt v="body">{tr('learned.row.unknown')}</Txt>
-                  <Txt v="caption" tone={2}>
-                    {[f.fromMoments ? tr('learned.fromMoments', { n: f.fromMoments }) : '', f.fromAnswers ? tr('learned.fromAnswers', { n: f.fromAnswers }) : ''].filter(Boolean).join(' · ')}
-                  </Txt>
-                </View>
-                <QuietButton testID="learned-forget" label={tr('learned.forget')} onPress={() => { void a.forgetFacet(f.facetKey); }} />
-              </View>
+              <Row key={f.facetKey} title={tr('learned.row.unknown')}
+                sub={[f.fromMoments ? tr('learned.fromMoments', { n: f.fromMoments }) : '', f.fromAnswers ? tr('learned.fromAnswers', { n: f.fromAnswers }) : ''].filter(Boolean).join(' · ')}
+                trailing={<Pill testID="learned-forget" label={tr('learned.forget')} disabled={!reachable} onPress={() => { void a.forgetFacet(f.facetKey); }} />} />
             ))}
-            <QuietButton label={tr('learned.resetAll')} onPress={() => setConfirm(true)} />
-          </View>
+          </Group>
         ) : null}
-      </ScreenFrame>
+        <PGText step="caption" tone={3} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>
+          {tr(minor ? 'learned.keepMinor' : 'learned.keep')} {tr('learned.rowsNote')}
+        </PGText>
+        {learned.state === 'list' ? <GlassCta testID="learned-reset" label={tr('learned.resetAll')} disabled={!reachable} onPress={() => setConfirm(true)} /> : null}
+      </PageScroll>
       {confirm ? (
         <ErasureDialog
           title={tr('lrnreset.title')}

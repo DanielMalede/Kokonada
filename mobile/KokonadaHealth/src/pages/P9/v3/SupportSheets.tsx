@@ -5,7 +5,8 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt } from '../../../app/ui/primitives';
-import { Dialog, ListRow } from '../../../app/ui/forms';
+import { Dialog } from '../../../app/ui/forms';
+import { Group, Row, SheetHead } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 
@@ -14,14 +15,13 @@ export function SupportSheet() {
   const a = useActions();
   return (
     <Sheet onClose={() => a.closeSheet()} testID="support-sheet">
-      <Txt v="voiceS">{tr('support.title')}</Txt>
+      <SheetHead title={tr('support.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       <Txt v="body" tone={2}>{tr('support.write')} {tr('support.address')}{tr('support.reply')}</Txt>
       <Txt v="caption" tone={2}>{tr('support.attached')}</Txt>
       <PrimaryButton label={tr('support.mail')} onPress={() => { void a.writeSupport('mail'); }} />
       <GlassButton label={tr('support.abuse')} onPress={() => { void a.writeSupport('abuse'); }} />
       <GlassButton label={tr('vault.rights')} onPress={() => a.openSheet({ kind: 'rights' })} />
       <GlassButton label={tr('support.lost')} onPress={() => a.openSheet({ kind: 'lost' })} />
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }
@@ -32,18 +32,19 @@ export function RightsSheet() {
   const go = (screen: 'vault') => a.go(screen);
   return (
     <Sheet onClose={() => a.closeSheet()} testID="rights-sheet">
-      <Txt v="voiceS">{tr('rights.title')}</Txt>
+      <SheetHead title={tr('rights.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       <Txt v="body" tone={2}>{tr('rights.sentTo')} {tr('support.address')}{tr('rights.within')}</Txt>
-      <ListRow title={tr('rights.copy')} sub={tr('rights.copy.sub')} onPress={() => { void a.exportAll().then((r) => { if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' }); else if (r !== 'stepup') a.openSheet({ kind: 'exp' }); }); }} />
-      <ListRow title={tr('rights.fix')} sub={tr('rights.fix.sub')} />
-      <ListRow title={tr('rights.restrict')} sub={tr('rights.restrict.sub')} onPress={() => { void a.writeSupport('rights'); }} />
-      <ListRow title={tr('rights.withdraw')} sub={tr('rights.withdraw.sub')} onPress={() => go('vault')} />
-      <ListRow title={tr('rights.delete')} sub={tr('rights.delete.sub')} onPress={() => a.openSheet({ kind: 'del' })} />
-      <ListRow title={tr('rights.complain')} sub={tr('rights.complain.sub')} onPress={() => { void a.writeSupport('rights'); }} />
-      <ListRow title={tr('rights.other')} sub={tr('rights.other.sub')} onPress={() => { void a.writeSupport('rights'); }} />
+      <Group testID="group-rights">
+        <Row chevron title={tr('rights.copy')} sub={tr('rights.copy.sub')} onPress={() => { void a.exportAll().then((r) => { if (r === 'reauth_needed') a.openSheet({ kind: 'expauth', then: 'export' }); else if (r !== 'stepup') a.openSheet({ kind: 'exp' }); }); }} />
+        <Row title={tr('rights.fix')} sub={tr('rights.fix.sub')} />
+        <Row chevron title={tr('rights.restrict')} sub={tr('rights.restrict.sub')} onPress={() => { void a.writeSupport('rights'); }} />
+        <Row chevron title={tr('rights.withdraw')} sub={tr('rights.withdraw.sub')} onPress={() => go('vault')} />
+        <Row chevron title={tr('rights.delete')} sub={tr('rights.delete.sub')} onPress={() => a.openSheet({ kind: 'del' })} />
+        <Row chevron title={tr('rights.complain')} sub={tr('rights.complain.sub')} onPress={() => { void a.writeSupport('rights'); }} />
+        <Row chevron title={tr('rights.other')} sub={tr('rights.other.sub')} onPress={() => { void a.writeSupport('rights'); }} />
+      </Group>
       <Txt v="label" bold>{tr('rights.complaints')}</Txt>
       <Txt v="caption" tone={2}>{tr('rights.complaints.body')}</Txt>
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }
@@ -110,14 +111,13 @@ export function AiReportSheet({ sentence }: { sentence: string }) {
   };
   return (
     <Sheet onClose={() => a.closeSheet()} testID="aireport-sheet">
-      <Txt v="voiceS">{tr('aireport.title')}</Txt>
+      <SheetHead title={tr('aireport.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />
       <Txt v="body" tone={2}>{tr('aireport.body', { sentence })}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s8 }}>
         {KINDS.map(([k, label]) => <GlassButton key={k} label={tr(label)} selected={kind === k} onPress={() => setKind(k)} />)}
       </View>
       {note ? <Txt v="label" live testID="aireport-note">{tr(note)}</Txt> : null}
       <PrimaryButton label={tr('aireport.send')} disabled={!kind} onPress={() => { void send(); }} />
-      <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
     </Sheet>
   );
 }

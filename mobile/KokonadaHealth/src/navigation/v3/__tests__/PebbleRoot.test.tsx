@@ -88,25 +88,32 @@ describe('v3 root', () => {
     expect(h.s().sheet).toBeNull();
   });
 
-  it('"אישי": the learned screen and the consent screen; the language switches the whole app', async () => {
+  it('"אישי": the music settings lead to the learned screen, the consent screen is reached through the vault; the language switches the whole app', async () => {
     const h = await harness({ granted: true });
     h.s().go('session');
     const r = await h.mount(<PebbleRoot />);
     await press(r.root, 'אישי');
     expect(h.s().screen).toBe('you');
+    await press(r.root, 'הגדרות מוזיקה');
+    expect(h.s().screen).toBe('music');
     await press(r.root, 'מה Kokonada למדה');
     await flush();
     expect(h.s().screen).toBe('learned');
-    await press(r.root, 'חזרה');
+    // The prototype's back bar of the learned screen names and leads to the music settings (V.learned, backBar('go:music')).
+    await press(r.root, 'הגדרות מוזיקה');
+    expect(h.s().screen).toBe('music');
+    await press(r.root, 'אישי');
     expect(h.s().screen).toBe('you');
     await press(r.root, 'ביטול ההסכמה לנתוני בריאות');
     expect(h.s().screen).toBe('vault'); // the account screen, where the consent state is shown
     await press(r.root, 'ביטול ההסכמה');
     expect(h.s().screen).toBe('consent');
     await press(r.root, 'חזרה');
+    expect(h.s().screen).toBe('you');
+    await press(r.root, 'שפה');
     await press(r.root, 'English');
     expect(h.s().lang).toBe('en');
-    expect(texts(r.root)).toContain('What Kokonada has learned');
+    expect(texts(r.root)).toContain('Connections');
     await press(r.root, 'Back');
     expect(h.s().screen).toBe('session');
     expect(button(r.root, 'Now')).toBeTruthy();

@@ -2,10 +2,14 @@
 // It explains what would be read (heart rate and resting heart rate, DEC-212), that nothing is read before an
 // account, an explicit consent and Health Connect's own permission, and routes to the consent.
 import React from 'react';
-import { press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { Dimensions, StyleSheet } from 'react-native';
+import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
+import { protoY } from '../../../P12/v3/entryKit';
+import { M } from '../../../P12/v3/entryMetrics';
+import { space } from '../../../../app/theme/pebble';
 
 const he = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'he', v);
 
@@ -55,5 +59,30 @@ describe('Health Connect entry', () => {
     h.s().go('hcentry');
     const r = await h.mount(<PebbleRoot />);
     expect(texts(r.root)).toContain('Kokonada and Health Connect');
+  });
+
+  // V.hcentry (prototype L890; he-dark/hcentry.json): the column starts at 300 of 844 and holds the title, the body, the glass
+  // tile "nothing is read until ...", the privacy link, the one primary, then "לא עכשיו" as a quiet link.
+  it('the prototype layout: the column at 300, the glass tile, the privacy link under it, the primary, then the quiet link', async () => {
+    const h = await harness();
+    h.s().go('hcentry');
+    const r = await h.mount(<PebbleRoot />);
+    const column = r.root.findAll((n) => n.props.testID === 'hcentry-column' && typeof n.type === 'string')[0];
+    expect(StyleSheet.flatten(column.props.style)).toMatchObject({ paddingTop: protoY(M.hcentryY, Dimensions.get('window').height), gap: space.s12 });
+    expect(r.root.findAll((n) => n.props.testID === 'hcentry-nothing').length).toBeGreaterThan(0);
+    const all = texts(r.root);
+    const order = [he('hcentry.title'), he('hcentry.body'), he('hcentry.nothing'), he('consent.privacy'), he('hcentry.start'), he('hcentry.notNow')].map((x) => all.indexOf(x));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    await act(() => byTestId(r.root, 'hcentry-privacy')[0].props.onPress());
+    expect(h.s().doc.id).toBe('privacy');
+  });
+
+  it('offline: the banner says the internet is needed (prototype L693, entry screens)', async () => {
+    const h = await harness();
+    h.s().go('hcentry');
+    const r = await h.mount(<PebbleRoot />);
+    await act(() => h.s().setOnline(false));
+    expect(texts(r.root)).toContain(he('banner.entryOffline'));
   });
 });

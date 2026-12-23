@@ -2,32 +2,34 @@
 // reconnect within 5 days, disconnect (an erasure dialog), the illustrations of Android's own Health Connect
 // sheet and Bluetooth chooser (shown only where the native layer is absent, so the same flow runs in a JS build;
 // the person is told they are an illustration), the location sheet of Android 8 to 11, and Health Connect's
-// disconnect dialog. Prototype: SH.spotify, nopremium, spnotlisted, spreconn, spotoff, os, blepick, bleloc, hcdisc.
+// disconnect dialog. Prototype: SH.spotify, nopremium, spnotlisted, spreconn, spotoff, os, blepick, bleloc, hcdisc
+// (L654-655, L897-899, L945, L1120, L684). Design round 3: the look is the prototype's, built on the components lane's shared
+// parts (Sheet with its head and sticky action bar, SystemSheet, EqualPair, Dialog); the behaviour is the app's own, unchanged.
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog, GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
-import { radius, rgba, spacing, stroke } from '../../../app/theme/pebble';
+import { Dialog } from '../../../app/ui/forms';
+import { EqualPair, ErasureDialog, GlassButton, PrimaryButton, QuietButton, Sheet, SystemSheet, Txt, useUi } from '../../../app/ui/primitives';
+import { rgba, stroke } from '../../../app/theme/pebble';
+import { BusyCta } from '../../P12/v3/entryKit';
 
-/** A centred dialog with two equal buttons (components.dialog), for a question that is not an erasure. */
-function Dialog({ title, body, cancel, confirm, onCancel, onConfirm, testID }: {
+/** The prototype's sheet text: 14 px, text.2, line height 1.55 (every sheet body in P6). */
+const BODY_LH = 14 * 1.55;
+function SheetBody({ children, tone = 2, live }: { children: React.ReactNode; tone?: 1 | 2 | 3; live?: boolean }) {
+  return <Txt v="label" tone={tone} live={live} style={{ lineHeight: BODY_LH }}>{children}</Txt>;
+}
+
+/** A centred dialog with two equal answers (.dialog gs, L899): the card, its words, the pair on its action bar. */
+function Question({ title, body, cancel, confirm, onCancel, onConfirm, testID }: {
   title: string; body: string; cancel: string; confirm: string; onCancel: () => void; onConfirm: () => void; testID?: string;
 }) {
-  const { c } = useUi();
   return (
-    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal testID={testID}>
-      <Pressable testID="scrim" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" onPress={onCancel}
-        style={[StyleSheet.absoluteFill, { backgroundColor: rgba(c.scrim) }]} />
-      <View style={{ position: 'absolute', left: spacing.dialog.marginX, right: spacing.dialog.marginX, top: '25%', maxWidth: 560, borderRadius: radius.dialog, padding: spacing.dialog.pad, backgroundColor: rgba(c.sheetFill), borderColor: rgba(c.glassBorder), borderWidth: stroke.hairline, gap: spacing.dialog.gap }}>
-        <Txt v="voiceS" testID="dialog-title">{title}</Txt>
-        <Txt v="body" tone={2}>{body}</Txt>
-        <View style={{ flexDirection: 'row', gap: spacing.dialog.gap }}>
-          <GlassButton testID="dialog-action" label={cancel} onPress={onCancel} style={{ flex: 1 }} />
-          <GlassButton testID="dialog-action" label={confirm} onPress={onConfirm} style={{ flex: 1 }} />
-        </View>
-      </View>
-    </View>
+    <Dialog testID={testID} onClose={onCancel}
+      actions={<EqualPair buttons={[{ testID: 'dialog-action', label: cancel, onPress: onCancel }, { testID: 'dialog-action', label: confirm, onPress: onConfirm }]} />}>
+      <Txt v="voiceS" testID="dialog-title">{title}</Txt>
+      <SheetBody>{body}</SheetBody>
+    </Dialog>
   );
 }
 
@@ -37,36 +39,39 @@ export function SpotifySheet() {
   const { flow, online } = useApp(useShallow((s) => ({ flow: s.device.spotifyFlow, online: s.online })));
   const waiting = flow === 'waiting';
   const retry = flow === 'denied' || flow === 'no_answer';
+  // Prototype L654: the same sheet in every state; title 24, body 14, then one or two 50 dp glass buttons on the action bar.
+  const close = () => (waiting ? a.spotifyCancel() : a.spotifyNoMusic());
+  if (!online && !waiting) {
+    return (
+      <Sheet onClose={close} testID="spotify-sheet" actions={<GlassButton size="cta" label={tr('common.close')} onPress={() => a.spotifyNoMusic()} />}>
+        <Txt v="voiceS">{tr('spotify.offlineTitle')}</Txt>
+        <SheetBody tone={1}>{tr('spotify.offline')}</SheetBody>
+      </Sheet>
+    );
+  }
+  if (waiting) {
+    return (
+      <Sheet onClose={close} testID="spotify-sheet"
+        actions={<><BusyCta text={tr('spotify.waiting')} /><QuietButton underline label={tr('common.cancel')} onPress={() => a.spotifyCancel()} /></>}>
+        <Txt v="voiceS">{tr('spotify.going')}</Txt>
+        <SheetBody>{tr('spotify.intro')}</SheetBody>
+      </Sheet>
+    );
+  }
+  if (retry) {
+    return (
+      <Sheet onClose={close} testID="spotify-sheet"
+        actions={<EqualPair buttons={[{ testID: 'glass', label: tr('spotify.noMusic'), onPress: () => a.spotifyNoMusic() }, { testID: 'glass', label: tr('common.tryAgain'), onPress: () => { void a.spotifyGo(); } }]} />}>
+        <Txt v="voiceS">{tr('spotify.failed')}</Txt>
+        <SheetBody live>{tr(flow === 'denied' ? 'spotify.denied' : 'spotify.noAnswer')}</SheetBody>
+      </Sheet>
+    );
+  }
   return (
-    <Sheet onClose={() => (waiting ? a.spotifyCancel() : a.spotifyNoMusic())} testID="spotify-sheet">
-      {!online && !waiting ? (
-        <>
-          <Txt v="voiceS">{tr('spotify.offlineTitle')}</Txt>
-          <Txt v="body" tone={2}>{tr('spotify.offline')}</Txt>
-          <PrimaryButton label={tr('spotify.go')} disabled onPress={() => undefined} />
-          <QuietButton label={tr('spotify.noMusic')} onPress={() => a.spotifyNoMusic()} />
-        </>
-      ) : waiting ? (
-        <>
-          <Txt v="voiceS">{tr('spotify.going')}</Txt>
-          <Txt v="body" tone={2} live>{tr('spotify.waiting')}</Txt>
-          <QuietButton label={tr('common.cancel')} onPress={() => a.spotifyCancel()} />
-        </>
-      ) : retry ? (
-        <>
-          <Txt v="voiceS">{tr('spotify.failed')}</Txt>
-          <Txt v="body" tone={2} live>{tr(flow === 'denied' ? 'spotify.denied' : 'spotify.noAnswer')}</Txt>
-          <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void a.spotifyGo(); }} />
-          <QuietButton label={tr('spotify.noMusic')} onPress={() => a.spotifyNoMusic()} />
-        </>
-      ) : (
-        <>
-          <Txt v="voiceS">{tr('connect.music')}</Txt>
-          <Txt v="body" tone={2}>{tr('spotify.intro')}</Txt>
-          <PrimaryButton label={tr('spotify.go')} onPress={() => { void a.spotifyGo(); }} />
-          <QuietButton label={tr('spotify.noMusic')} onPress={() => a.spotifyNoMusic()} />
-        </>
-      )}
+    <Sheet onClose={close} testID="spotify-sheet"
+      actions={<><PrimaryButton label={tr('spotify.go')} onPress={() => { void a.spotifyGo(); }} /><QuietButton underline label={tr('common.cancel')} onPress={() => a.spotifyNoMusic()} /></>}>
+      <Txt v="voiceS">{tr('connect.music')}</Txt>
+      <SheetBody>{tr('spotify.intro')}</SheetBody>
     </Sheet>
   );
 }
@@ -77,12 +82,13 @@ export function NoPremiumSheet() {
   // B1-B2: with no item, opening Spotify goes to its Play listing, and only when Spotify is known not to be on the
   // phone; installed (or not known), the button would open nothing, so it is not there.
   const absent = useApp((s) => s.device.spotifyInstalled === false);
+  const none = { testID: 'glass', label: tr('spotify.noMusic'), onPress: () => a.spotifyNoMusic() };
   return (
-    <Sheet onClose={() => a.spotifyNoMusic()} testID="nopremium-sheet">
-      <Txt v="voiceS">{tr('nopremium.title')}</Txt>
-      <Txt v="body" tone={2}>{tr('nopremium.body')}</Txt>
-      {absent ? <PrimaryButton label={tr('nopremium.open')} onPress={() => { void a.spotifyOpenApp(); }} /> : null}
-      <QuietButton label={tr('spotify.noMusic')} onPress={() => a.spotifyNoMusic()} />
+    <Sheet onClose={() => a.spotifyNoMusic()} testID="nopremium-sheet" title={tr('nopremium.title')} closeLabel={tr('common.close')}
+      actions={absent
+        ? <EqualPair buttons={[none, { testID: 'glass', label: tr('nopremium.open'), onPress: () => { void a.spotifyOpenApp(); } }]} />
+        : <GlassButton size="cta" label={none.label} onPress={none.onPress} />}>
+      <SheetBody>{tr('nopremium.body')}</SheetBody>
     </Sheet>
   );
 }
@@ -93,10 +99,9 @@ export function SpNotListedSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet onClose={() => a.spotifyNoMusic()} testID="spnotlisted-sheet">
-      <Txt v="voiceS">{tr('spnl.title')}</Txt>
-      <Txt v="body" tone={2}>{tr('spnl.body')}</Txt>
-      <PrimaryButton label={tr('spotify.noMusic')} onPress={() => a.spotifyNoMusic()} />
+    <Sheet onClose={() => a.spotifyNoMusic()} testID="spnotlisted-sheet" title={tr('spnl.title')} closeLabel={tr('common.close')}
+      actions={<GlassButton size="cta" label={tr('spotify.noMusic')} onPress={() => a.spotifyNoMusic()} />}>
+      <SheetBody>{tr('spnl.body')}</SheetBody>
     </Sheet>
   );
 }
@@ -105,7 +110,7 @@ export function SpReconnDialog() {
   const tr = useT();
   const a = useActions();
   return (
-    <Dialog title={tr('sprc.title')} body={tr('sprc.body')} cancel={tr('common.cancel')} confirm={tr('sprc.go')}
+    <Question title={tr('sprc.title')} body={tr('sprc.body')} cancel={tr('common.cancel')} confirm={tr('sprc.go')}
       onCancel={() => a.closeSheet()} onConfirm={() => a.spotifyReconnect()} testID="spreconn-dialog" />
   );
 }
@@ -130,53 +135,46 @@ export function SpotOffDialog() {
 }
 
 /** The illustration of the Android permission sheet for Health Connect (DEC-212: heart rate and resting heart
- *  rate, 30 days). Not our design, and says so. */
+ *  rate, 30 days). Not our design, and says so: the components lane's SystemSheet draws Android's own colours (L655). */
 export function OsSheet() {
   const tr = useT();
   const a = useActions();
-  const { c } = useUi();
   return (
-    <Sheet onClose={() => { void a.hcAnswer('deny'); }} testID="os-sheet">
-      <Txt v="caption" tone={3}>{tr('os.note')}</Txt>
-      <View style={{ gap: spacing.sheet.gap, padding: spacing.dialog.gap, borderRadius: radius.note, borderWidth: stroke.hairline, borderColor: rgba(c.hairline) }}>
-        <Txt v="voiceS">{tr('os.title')}</Txt>
-        <Txt v="body" tone={2}>{tr('os.data')}</Txt>
-        <View style={{ flexDirection: 'row', gap: spacing.dialog.gap }}>
-          <GlassButton label={tr('os.deny')} onPress={() => { void a.hcAnswer('deny'); }} style={{ flex: 1 }} />
-          <GlassButton label={tr('os.allow')} onPress={() => { void a.hcAnswer('allow'); }} style={{ flex: 1 }} />
-        </View>
-      </View>
-    </Sheet>
+    <SystemSheet testID="os-sheet" note={tr('os.note')} title={tr('os.title')} onClose={() => { void a.hcAnswer('deny'); }}
+      actions={[
+        { label: tr('os.allow'), filled: true, testID: 'sys-allow', onPress: () => { void a.hcAnswer('allow'); } },
+        { label: tr('os.deny'), testID: 'sys-deny', onPress: () => { void a.hcAnswer('deny'); } },
+      ]}>
+      <Txt v="label" tone={2} style={{ lineHeight: BODY_LH }}>{tr('os.data')}</Txt>
+    </SystemSheet>
   );
 }
 
-/** The illustration of Android's Bluetooth device chooser. */
+/** The illustration of Android's Bluetooth device chooser (L945): a list of one device and "ביטול". */
 export function BlePickSheet() {
   const tr = useT();
   const a = useActions();
   const { c } = useUi();
   return (
-    <Sheet onClose={() => { void a.strapPicked('cancel'); }} testID="blepick-sheet">
-      <Txt v="caption" tone={3}>{tr('blep.note')}</Txt>
-      <View style={{ gap: spacing.sheet.gap, padding: spacing.dialog.gap, borderRadius: radius.note, borderWidth: stroke.hairline, borderColor: rgba(c.hairline) }}>
-        <Txt v="voiceS">{tr('blep.title')}</Txt>
-        <GlassButton label={tr('blep.device')} onPress={() => { void a.strapPicked('pick'); }} />
-        <QuietButton label={tr('common.cancel')} onPress={() => { void a.strapPicked('cancel'); }} />
-      </View>
-    </Sheet>
+    <SystemSheet testID="blepick-sheet" note={tr('blep.note')} title={tr('blep.title')} onClose={() => { void a.strapPicked('cancel'); }}
+      actions={[{ label: tr('common.cancel'), testID: 'sys-cancel', onPress: () => { void a.strapPicked('cancel'); } }]}>
+      <Pressable testID="ble-device" accessibilityRole="button" accessibilityLabel={tr('blep.device')} onPress={() => { void a.strapPicked('pick'); }}
+        style={{ minHeight: 56, justifyContent: 'center', borderBottomWidth: stroke.hairline, borderColor: rgba(c.hairline) }}>
+        <Txt v="body">{tr('blep.device')}</Txt>
+      </Pressable>
+    </SystemSheet>
   );
 }
 
-/** Android 8 to 11 ask for the location permission before a Bluetooth search; our words come first. */
+/** Android 8 to 11 ask for the location permission before a Bluetooth search; our words come first (L1120). */
 export function BleLocSheet() {
   const tr = useT();
   const a = useActions();
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="bleloc-sheet">
+    <Sheet onClose={() => a.closeSheet()} testID="bleloc-sheet"
+      actions={<EqualPair buttons={[{ testID: 'glass', label: tr('blel.notNow'), onPress: () => a.closeSheet() }, { testID: 'glass', label: tr('common.continue'), onPress: () => { void a.strapLocationOk(); } }]} />}>
       <Txt v="voiceS">{tr('blel.title')}</Txt>
-      <Txt v="body" tone={2}>{tr('blel.body')}</Txt>
-      <PrimaryButton label={tr('common.continue')} onPress={() => { void a.strapLocationOk(); }} />
-      <QuietButton label={tr('blel.notNow')} onPress={() => a.closeSheet()} />
+      <SheetBody>{tr('blel.body')}</SheetBody>
     </Sheet>
   );
 }
@@ -185,7 +183,7 @@ export function HcDiscDialog() {
   const tr = useT();
   const a = useActions();
   return (
-    <Dialog title={tr('hcd.title')} body={tr('hcd.body')} cancel={tr('hcd.keep')} confirm={tr('hcd.go')}
+    <Question title={tr('hcd.title')} body={tr('hcd.body')} cancel={tr('hcd.keep')} confirm={tr('hcd.go')}
       onCancel={() => a.closeSheet()} onConfirm={() => { void a.hcDisconnect(); }} testID="hcdisc-dialog" />
   );
 }

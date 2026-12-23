@@ -93,6 +93,7 @@ function readPrefs(raw: string | undefined): Prefs {
       reminderTime: TIMES.includes(p.reminderTime as ReminderTime) ? (p.reminderTime as ReminderTime) : base.reminderTime,
       notifyRequestDone: bool('notifyRequestDone', base.notifyRequestDone),
       notifySetReady: bool('notifySetReady', base.notifySetReady),
+      liveField: bool('liveField', base.liveField),
     };
   } catch {
     return base;

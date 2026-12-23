@@ -1,0 +1,284 @@
+// The "אישי" area's glass vocabulary, drawn from the prototype's own classes (prototype.html lines 29-45, 168, 305): the
+// section label (.lbl), the glass group (.grp.gs: radius 21, a hairline between rows), the row (.row: 17/12 padding,
+// 52 high, a press colour), the chevron and back icons (I.chev, I.back, drawn, never text characters), the logo tile
+// (.gtile) and the back bar (backBar). Every screen of this area builds from these, so a list looks the same on every
+// page of it. Track 1's own components (the glass secondary pill, the switch, the segmented control) are used where they
+// exist; this file only draws what the prototype has and they do not.
+import React from 'react';
+import { ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { GlassPanel, useGlassScroll } from '../../../design/pg/glass/GlassPanel';
+import { glassLook } from '../../../design/pg/components/glassStyle';
+import { usePG } from '../../../design/pg/theme/PGProvider';
+import { PGText } from '../../../design/pg/components/PGText';
+import { PGGlyph } from '../../../design/pg/components/PGGlyph';
+import { EnterView } from '../../../design/pg/motion/Enter';
+import { BackBar as SharedBackBar, SheetHead as SharedSheetHead } from '../../../design/pg/components/Bars';
+import { SecondaryButton } from '../../../design/pg/components/Buttons';
+import { Pressable48 } from '../../../design/pg/components/Pressable48';
+import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
+import { layout, radius, rgba, space, spacing, stroke } from '../../../app/theme/pebble';
+import { useUi } from '../../../app/ui/primitives';
+
+/** The row's press colour (prototype: `.app button.row:active{background:rgba(255,255,255,.05)}`), the same by day. */
+export const ROW_PRESS = 'rgba(255,255,255,0.05)';
+/** The row title is 16/500 (the prototype's `.row b`); its sub line is 13/1.4 (`.row small`). */
+export const ROW_TITLE = { size: PEBBLE.typography.scale.body.sizeSp['100%'], weight: PEBBLE.typography.scale.label.weights[1] };
+export const ROW_SUB = { size: PEBBLE.typography.extra.rowCaption, line: 1.4 };
+/** The section label (`.lbl`): 12.5/500 at text.3, 6dp in from the edge, 4dp closer to what it heads. */
+export const LBL = { size: 12.5, weight: PEBBLE.typography.scale.label.weights[1], inset: 6 };
+
+/** Plain text at the logical start of the page's direction. */
+const START = { textAlign: 'left' } as const;
+
+export function Lbl({ children, testID }: { children: string; testID?: string }) {
+  return (
+    <View style={{ paddingHorizontal: LBL.inset, marginBottom: -space.s4 }}>
+      <PGText step="label" tone={3} weight={LBL.weight} testID={testID} style={[START, { fontSize: LBL.size, lineHeight: LBL.size * 1.45, letterSpacing: LBL.size * 0.03 }]}>{children}</PGText>
+    </View>
+  );
+}
+
+/**
+ * One glass group: its rows, with a hairline between each pair. Inside a sheet or a dialog the shared GlassPanel paints the full
+ * glass and asks the canvas for nothing, so the same group serves there.
+ */
+export function Group({ children, testID }: { children: React.ReactNode; testID?: string }) {
+  const { c } = useUi();
+  const rows = React.Children.toArray(children).filter(Boolean);
+  const inner = rows.map((row, i) => (
+    <View key={i} style={i > 0 ? { borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline) } : null}>{row}</View>
+  ));
+  return (
+    <GlassPanel usage="tiles" radius={radius.group} testID={testID ?? 'group'} style={{ alignSelf: 'stretch' }}>
+      {inner}
+    </GlassPanel>
+  );
+}
+
+/** I.chev: the trailing arrow of a row, 18dp at 55% (the shared glyph; it points to the end of the page's direction). */
+export function Chevron() {
+  return <PGGlyph name="chevron" sizeDp={18} opacity={0.55} testID="chev" />;
+}
+
+/** The back bar (prototype backBar): the shared bar, 48 high, the arrow and where it leads, 14 at text.2. */
+export const BackBar = SharedBackBar;
+
+/**
+ * A row of a group (`.row`): its text block at the start, `trailing` (a chevron, a switch, a pill) at the end. With
+ * `onPress` the whole row is one pressable that takes the press colour; without it, it is a plain row. `lead` is drawn
+ * before the text (a logo tile). The accessibility label is the title, so a screen reader names the row by it.
+ */
+export function Row({ title, sub, onPress, lead, trailing, chevron, testID, role = 'button', state, children, stack, minHeight }: {
+  title: string; sub?: string; onPress?: () => void; lead?: React.ReactNode; trailing?: React.ReactNode; chevron?: boolean;
+  testID?: string; role?: 'button' | 'switch' | 'radio'; state?: { checked?: boolean; selected?: boolean; disabled?: boolean };
+  /** Content under the title block (a segmented control), the row then stacks. */
+  children?: React.ReactNode; stack?: boolean; minHeight?: number;
+}) {
+  const body = (
+    <>
+      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s12 - space.s2 }}>
+        {lead}
+        <View style={{ flex: 1 }}>
+          <PGText step="label" weight={ROW_TITLE.weight} style={[START, { fontSize: ROW_TITLE.size, lineHeight: ROW_TITLE.size * 1.45 }]}>{title}</PGText>
+          {sub ? <PGText step="caption" tone={2} style={[START, { fontSize: ROW_SUB.size, lineHeight: ROW_SUB.size * ROW_SUB.line }]}>{sub}</PGText> : null}
+        </View>
+      </View>
+      {chevron ? <Chevron /> : trailing}
+    </>
+  );
+  const base: ViewStyle = { minHeight: minHeight ?? spacing.row.minHeight, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.row.gap };
+  if (stack) {
+    const stacked: ViewStyle = { ...base, flexDirection: 'column', alignItems: 'stretch', gap: space.s8 };
+    return <View testID={testID ?? 'row'} style={stacked}><PGText step="label" weight={ROW_TITLE.weight} style={[START, { fontSize: ROW_TITLE.size, lineHeight: ROW_TITLE.size * 1.45 }]}>{title}</PGText>{children}</View>;
+  }
+  if (!onPress) return <View testID={testID ?? 'row'} style={base}>{body}</View>;
+  // The whole row is one 48dp-or-more press that washes while it is held (prototype .row:active, 100 ms; shared Pressable48).
+  return (
+    <Pressable48 testID={testID ?? 'row'} accessibilityRole={role} accessibilityLabel={title} accessibilityState={state}
+      disabled={state?.disabled} onPress={onPress} scaleOnPress={false} colourOnPress style={{ alignSelf: 'stretch', minHeight: base.minHeight }} visualStyle={base}>
+      {body}
+    </Pressable48>
+  );
+}
+
+/** The glass pill at the end of a row (`.pill.gs`): 40dp drawn inside a 48dp press area. */
+export function Pill({ label, onPress, testID, disabled }: { label: string; onPress: () => void; testID?: string; disabled?: boolean }) {
+  return <SecondaryButton label={label} onPress={onPress} testID={testID} disabled={disabled} />;
+}
+
+/** The logo tile (`.gtile`): 36dp, a 1dp dashed edge at text.3, 9px two-line text. `children` replaces the text (the strap's icon). */
+export function Tile({ top, bottom, solid, children }: { top?: string; bottom?: string; solid?: boolean; children?: React.ReactNode }) {
+  const { c } = useUi();
+  return (
+    <View testID="tile" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
+      style={{ width: 36, height: 36, borderRadius: PEBBLE.radius.genreTile, borderWidth: stroke.hairline, borderStyle: solid ? 'solid' : 'dashed', borderColor: rgba(c.text3), alignItems: 'center', justifyContent: 'center' }}>
+      {children ?? (
+        <>
+          <PGText step="caption" tone={3} style={{ fontSize: 9, lineHeight: 9.9, textAlign: 'center' }}>{top}</PGText>
+          <PGText step="caption" tone={3} style={{ fontSize: 9, lineHeight: 9.9, textAlign: 'center' }}>{bottom}</PGText>
+        </>
+      )}
+    </View>
+  );
+}
+
+/** The heart-rate strap's tile icon (`ST()`): a ring with a pulse line through it, 18dp at 1.6 stroke. */
+export function PulseGlyph() {
+  const { c } = useUi();
+  const ink = rgba(c.text3);
+  const k = 18 / 24;
+  const w = 1.6 * k;
+  const seg = (x1: number, y1: number, x2: number, y2: number, key: string) => {
+    const dx = (x2 - x1) * k; const dy = (y2 - y1) * k; const len = Math.hypot(dx, dy) + w;
+    return <View key={key} style={{ position: 'absolute', left: ((x1 + x2) / 2) * k - len / 2, top: ((y1 + y2) / 2) * k - w / 2, width: len, height: w, borderRadius: w / 2, backgroundColor: ink, transform: [{ rotate: `${(Math.atan2(dy, dx) * 180) / Math.PI}deg` }] }} />;
+  };
+  const pts: Array<[number, number]> = [[5, 12], [9, 12], [11, 9], [13, 15], [15, 12], [19, 12]];
+  return (
+    <View testID="pulse-glyph" style={{ width: 18, height: 18, direction: 'ltr' }}>
+      <View style={{ position: 'absolute', left: 4 * k - w / 2, top: 4 * k - w / 2, width: 16 * k + w, height: 16 * k + w, borderRadius: 9, borderWidth: w, borderColor: ink }} />
+      {pts.slice(1).map((p, i) => seg(pts[i][0], pts[i][1], p[0], p[1], String(i)))}
+    </View>
+  );
+}
+
+
+/** A sheet's title line: the title at voice.s and the 48dp close X at the end (shared). */
+export const SheetHead = SharedSheetHead;
+
+/**
+ * A page of this area: the screen padding over a clear background (the surface behind it shows through), the glass groups
+ * following the scroll. `covered`: a dialog of the page is open over it, so a screen reader does not read what is behind it.
+ * `footer` (a page's one primary button) is pinned under the scroll, above where a tab bar would be.
+ */
+export function PageScroll({ children, testID, covered = false, top = layout.screenTop, footer, gap = layout.gap }: {
+  children: React.ReactNode; testID?: string; covered?: boolean; top?: number; footer?: React.ReactNode; gap?: number;
+}) {
+  const glassScroll = useGlassScroll();
+  return (
+    <EnterView testID={testID} covered={covered}>
+      <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1 }} fadingEdgeLength={{ start: EDGE_FADE.topDp, end: footer ? 0 : EDGE_FADE.bottomDp }}
+        contentContainerStyle={{ paddingTop: top, paddingHorizontal: layout.screenX, paddingBottom: footer ? layout.gap : space.s40, gap }}>
+        {children}
+      </ScrollView>
+      {footer ? <View testID="screen-footer" style={{ paddingHorizontal: layout.screenX, paddingTop: layout.gap, paddingBottom: space.s24 }}>{footer}</View> : null}
+    </EnterView>
+  );
+}
+
+/** The masks of .scr.scroll (prototype 103-107), as the shared ScreenFrame draws them: clear at the top edge, whole again at 84; whole until 170 above the bottom. */
+const EDGE_FADE = { topDp: 84, bottomDp: 170 };
+
+/** The full-width glass button (`.cta.gs`): 50 high, a pill, 16/500; the secondary of its page. */
+export function GlassCta({ label, onPress, disabled, testID, icon }: { label: string; onPress: () => void; disabled?: boolean; testID?: string; icon?: React.ReactNode }) {
+  const env = usePG();
+  return (
+    <Pressable48 testID={testID ?? 'glass-cta'} accessibilityLabel={label} onPress={onPress} disabled={disabled} style={{ alignSelf: 'stretch' }}
+      visualStyle={[glassLook(env, radius.pill, 'button'), { minHeight: layout.ctaMinHeight, flexDirection: 'row', gap: space.s12 - space.s2, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s24, opacity: disabled ? 0.45 : 1 }]}>
+      <PGText step="label" weight={ROW_TITLE.weight} style={{ fontSize: 16, lineHeight: 16 * 1.45, textAlign: 'center' }}>{label}</PGText>
+      {icon}
+    </Pressable48>
+  );
+}
+
+/** A glass tile (`.gs.tile`: radius 20, 15 by 13 padding): a note, a status card or a block of text with its buttons. */
+export function Card({ children, testID, gap = space.s8 }: { children: React.ReactNode; testID?: string; gap?: number }) {
+  const pad = { alignSelf: 'stretch' as const, paddingHorizontal: PEBBLE.spacing.tile.padXDp, paddingVertical: PEBBLE.spacing.tile.padYDp, gap };
+  return (
+    <GlassPanel usage="tiles" radius={radius.tile} testID={testID} style={pad}>
+      {children}
+    </GlassPanel>
+  );
+}
+
+/** Body text of a card or page: 14 at text.2 with the prototype's 1.5 line (`font-size:14px;line-height:1.5`). */
+export function Para({ children, tone = 2, size = 14, line = 1.5, live, testID, style }: {
+  children: React.ReactNode; tone?: 1 | 2 | 3; size?: number; line?: number; live?: boolean; testID?: string; style?: StyleProp<import('react-native').TextStyle>;
+}) {
+  return (
+    <PGText step={size <= 12 ? 'caption' : 'label'} tone={tone} testID={testID} accessibilityLiveRegion={live ? 'polite' : undefined}
+      style={[START, { fontSize: size, lineHeight: size * line }, style]}>
+      {children}
+    </PGText>
+  );
+}
+
+/** A bold line of a card (`<b style="font-weight:500">`): 16/500. */
+export function CardTitle({ children, testID }: { children: string; testID?: string }) {
+  return <PGText step="label" weight={ROW_TITLE.weight} testID={testID} style={[START, { fontSize: ROW_TITLE.size, lineHeight: ROW_TITLE.size * 1.45 }]}>{children}</PGText>;
+}
+
+/** A text link (`.link`: 14 at text.2, underlined, a 48dp press area), at the start of its column. */
+export function LinkButton({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
+  return (
+    <View style={{ alignItems: 'flex-start' }}>
+      <Pressable48 testID={testID ?? 'link'} accessibilityLabel={label} onPress={onPress} style={{ alignItems: 'flex-start' }} visualStyle={{ minHeight: layout.touchTargetMin, justifyContent: 'center' }}>
+        <PGText step="label" tone={2} style={[START, { textDecorationLine: 'underline' }]}>{label}</PGText>
+      </Pressable48>
+    </View>
+  );
+}
+
+/** The full-width outlined button of the page's end (`.cta` with a text.3 edge): 50 high, 16/500, no glass fill. */
+export function OutlineCta({ label, onPress, testID, disabled }: { label: string; onPress: () => void; testID?: string; disabled?: boolean }) {
+  const { c } = useUi();
+  return (
+    <Pressable48 testID={testID ?? 'outline-cta'} accessibilityLabel={label} onPress={onPress} disabled={disabled} style={{ alignSelf: 'stretch' }}
+      visualStyle={{ minHeight: layout.ctaMinHeight, borderRadius: radius.pill, borderWidth: stroke.hairline, borderColor: rgba(c.text3), alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s24, opacity: disabled ? 0.45 : 1 }}>
+      <PGText step="label" weight={ROW_TITLE.weight} style={{ fontSize: 16, lineHeight: 16 * 1.45, textAlign: 'center' }}>{label}</PGText>
+    </Pressable48>
+  );
+}
+
+/** A two-column line of a card (`display:grid;grid-template-columns:1fr auto`): a label and its value at the end. */
+export function PairRow({ label, value, sub, testID }: { label: string; value?: string; sub?: string; testID?: string }) {
+  return (
+    <View testID={testID} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.s12, alignItems: 'flex-start' }}>
+      <View style={{ flex: 1 }}>
+        <PGText step="label" style={START}>{label}</PGText>
+        {sub ? <PGText step="caption" tone={2} style={START}>{sub}</PGText> : null}
+      </View>
+      {value ? <View style={{ flexShrink: 1, maxWidth: '55%' }}><PGText step="label" tone={2} style={START}>{value}</PGText></View> : null}
+    </View>
+  );
+}
+
+/** A status chip (`.pill.gs` at 28 high, 12px): the consent card's state. */
+export function StatusChip({ text, dot, testID }: { text: string; dot?: boolean; testID?: string }) {
+  const env = usePG();
+  const { c } = useUi();
+  return (
+    <View style={[glassLook(env, radius.pill, 'button'), { height: 28, paddingHorizontal: space.s12, flexDirection: 'row', alignItems: 'center', gap: space.s4 + space.s2, justifyContent: 'center' }]}>
+      {dot ? <View accessibilityElementsHidden importantForAccessibility="no" style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: rgba(c.text1) }} /> : null}
+      <PGText step="caption" weight={400} testID={testID} style={{ fontSize: 12, lineHeight: 12 * 1.45, textAlign: 'center' }}>{text}</PGText>
+    </View>
+  );
+}
+
+/** The download arrow (I.dl), the shared glyph at 18dp. */
+export function DownloadGlyph() {
+  return <PGGlyph name="download" sizeDp={18} testID="download-glyph" />;
+}
+
+/** A tick, drawn from two strokes (the prototype's `✓`, as a drawn icon): 16dp. */
+export function CheckGlyph({ testID = 'check', color }: { testID?: string; color?: string }) {
+  const { c } = useUi();
+  const ink = color ?? rgba(c.text1);
+  return (
+    <View testID={testID} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 16, height: 16, direction: 'ltr' }}>
+      <View style={{ position: 'absolute', left: 2.2, top: 8.3, width: 6, height: 1.8, borderRadius: 0.9, backgroundColor: ink, transform: [{ rotate: '45deg' }] }} />
+      <View style={{ position: 'absolute', left: 5, top: 7.2, width: 11, height: 1.8, borderRadius: 0.9, backgroundColor: ink, transform: [{ rotate: '-50deg' }] }} />
+    </View>
+  );
+}
+
+/** A crossed circle (the prototype's `⊘`, as a drawn icon): 14dp, before a "not these" chip's label. */
+export function NoGlyph({ testID = 'no-glyph', color }: { testID?: string; color?: string }) {
+  const { c } = useUi();
+  const ink = color ?? rgba(c.text1);
+  return (
+    <View testID={testID} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 14, height: 14, direction: 'ltr' }}>
+      <View style={{ position: 'absolute', left: 0, top: 0, width: 14, height: 14, borderRadius: 7, borderWidth: 1.4, borderColor: ink }} />
+      <View style={{ position: 'absolute', left: 1, top: 6.3, width: 12, height: 1.4, borderRadius: 0.7, backgroundColor: ink, transform: [{ rotate: '-45deg' }] }} />
+    </View>
+  );
+}
