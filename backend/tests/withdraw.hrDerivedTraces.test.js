@@ -57,16 +57,21 @@ jest.mock('../app/repositories/momentRepo', () => {
   };
   return repo;
 }, { virtual: true });
-// Track 3's learningRepo with the owner-approved plan's `deleteHr(userId)` (ids only, kind 'hr' rows): a stateful
-// stand-in over a raw `learningrows` collection (virtual: the repo is not on this branch).
+// Track 3's learningRepo with the owner-approved plan's `deleteHr(userId, { before })` (ids only, kind 'hr' rows;
+// `before` bounds createdAt, declared by DELETE_HR_BEFORE): a stateful stand-in over a raw `learningrows` collection
+// (virtual: the repo is not on this branch). A test turns the declaration off to stand in for track 3's current
+// one-parameter deleteHr.
 jest.mock('../app/repositories/learningRepo', () => {
   const { ObjectId } = require('mongodb');
   const repo = {
     failHr: false,
-    async deleteHr(userId) {
+    DELETE_HR_BEFORE: true,
+    async deleteHr(userId, { before = null } = {}) {
       if (repo.failHr) throw new Error('mongo down');
       if (typeof userId !== 'string' || !/^[0-9a-f]{24}$/i.test(userId)) return { deleted: 0 };
-      const r = await mockCol('learningrows').deleteMany({ userId: new ObjectId(userId), kind: 'hr' });
+      const filter = { userId: new ObjectId(userId), kind: 'hr' };
+      if (before) filter.createdAt = { $lt: new Date(before) };
+      const r = await mockCol('learningrows').deleteMany(filter);
       return { deleted: r.deletedCount };
     },
   };
@@ -126,6 +131,7 @@ beforeEach(async () => {
   momentRepo.calls.mirrorOffers = 0;
   momentRepo.calls.maxListLimit = 0;
   learningRepo.failHr = false;
+  learningRepo.DELETE_HR_BEFORE = true;
   await mockCol('learningrows').deleteMany({});
   await mockCol('moments').deleteMany({});
   await mockCol('momentrows').deleteMany({});
@@ -356,4 +362,40 @@ test('a withdrawal of an OLDER grant (a newer one kept) zeroes the counters of t
   expect(out.erasureFailures).toEqual([]);
   for (const d of early) expect((await mockCol('moments').findOne({ _id: d._id })).offers).toEqual(ZERO);
   for (const d of late) expect((await mockCol('moments').findOne({ _id: d._id })).offers).toEqual(OFFERS);
+});
+
+// RA-35 / security S2 at 5ff6f0e: the replaced grant's era of heart-rate learning goes too, bounded by the newer
+// grant ('hr-learning' in eraseBefore). T6 → owner (b).
+async function olderGrantWithLearning(u) {
+  const old = await grant(u);
+  await ConsentRecord.updateOne({ _id: old }, { $set: { grantedAt: new Date(Date.UTC(2026, 10, 1)) } });
+  const newer = await grant(u);
+  const cut = (await ConsentRecord.findById(newer).lean()).grantedAt;
+  const row = (kind, createdAt) => ({ _id: new mongoose.Types.ObjectId(), userId: u, kind, facetKey: `tag-${kind}`, d: 0.1, createdAt });
+  const oldHr = [row('hr', new Date(Date.UTC(2026, 10, 3))), row('hr', new Date(Date.UTC(2026, 10, 4)))];
+  const kept = [row('hr', new Date(cut.getTime() + 60000)), row('plan', new Date(Date.UTC(2026, 10, 3)))];
+  await mockCol('learningrows').insertMany([...oldHr, ...kept]);
+  return { old, kept };
+}
+const byId = (a, b) => String(a._id).localeCompare(String(b._id));
+
+test('a withdrawal of an OLDER grant erases that era\'s hr learning rows; the newer era\'s and other kinds stay', async () => {
+  const u = new mongoose.Types.ObjectId();
+  const { old, kept } = await olderGrantWithLearning(u);
+  const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: old });
+  expect(out.newerGrantKept).toBe(true);
+  expect(out.erasureFailures).toEqual([]);
+  expect((await mockCol('learningrows').find({ userId: u }).toArray()).sort(byId)).toEqual([...kept].sort(byId));
+});
+
+test('an OLDER grant withdrawn on a deleteHr that does not declare the bound: hr-learning owed, nothing deleted', async () => {
+  learningRepo.DELETE_HR_BEFORE = false;
+  const u = new mongoose.Types.ObjectId();
+  const { old } = await olderGrantWithLearning(u);
+  const before = (await mockCol('learningrows').find({ userId: u }).toArray()).sort(byId);
+  const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId: old });
+  const row = await ConsentRecord.findOne({ withdrawsGrantId: old }).lean();
+  expect(out.erasureFailures).toEqual(['hr-learning']);
+  expect([row.erasure.state, row.erasure.failed]).toEqual(['pending', ['hr-learning']]);
+  expect((await mockCol('learningrows').find({ userId: u }).toArray()).sort(byId)).toEqual(before);
 });

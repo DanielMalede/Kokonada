@@ -326,6 +326,8 @@ async function eraseBefore(userId, before) {
     ['biometric-logs', () => BiometricLog.deleteMany({ userId, recordedAt: { $lt: before } })],
     ['vital-samples', () => VitalSample.deleteMany({ userId, recordedAt: { $lt: before } })],
     ['health-samples', () => HealthSample.deleteMany({ userId, createdAt: { $lt: before } })],
+    // RA-35 / security S2: that era's heart-rate learning rows (owed on a deleteHr that cannot take the bound).
+    ['hr-learning', () => eraseHrLearning({ userId, before })],
   ];
   for (const [token, run] of steps) {
     try {

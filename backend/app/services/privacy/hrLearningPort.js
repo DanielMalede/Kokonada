@@ -27,11 +27,21 @@ function load() {
   }
 }
 
-async function eraseHrLearning({ userId }) {
+// RA-35 / security S2: a withdrawal of a REPLACED grant erases only that era, `before` the newer grant (createdAt <
+// before). It runs only on a deleteHr that declares the bound (the repo exports DELETE_HR_BEFORE: true, or deleteHr
+// takes a second parameter): a one-parameter deleteHr would ignore it and erase the newer era too, so the step is
+// owed instead. A bound that is not a valid date is refused, never read as no bound.
+async function eraseHrLearning({ userId, before = null }) {
   const repo = load();
   if (!repo) return { deleted: 0 };
   if (typeof repo.deleteHr !== 'function') throw new Error('learningRepo has no deleteHr: the heart-rate learning erasure is owed');
-  return repo.deleteHr(String(userId));
+  if (before === null || before === undefined) return repo.deleteHr(String(userId));
+  const bound = new Date(before);
+  if (!Number.isFinite(bound.getTime())) throw new Error('hr-learning: an invalid before bound');
+  if (repo.DELETE_HR_BEFORE !== true && repo.deleteHr.length < 2) {
+    throw new Error('learningRepo.deleteHr does not take a before bound: the replaced era\'s heart-rate learning erasure is owed');
+  }
+  return repo.deleteHr(String(userId), { before: bound });
 }
 
 module.exports = { eraseHrLearning };
