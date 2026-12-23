@@ -33,6 +33,7 @@ const { emptyTrigger, stepTrigger, validBpm } = require('./hrTrigger');
 const { serverGate, sourceGate } = require('./gate');
 const { bodyStatePayload, wordPayload } = require('../body/bodyState');
 const { CONSENT_CHANNEL, OFFERS_CHANNEL } = require('./instanceBus');
+const { pendingOfferIn } = require('./offerStore');
 
 // d of a direction: -1 softer, +1 livelier (D-03). A slower rise is the softer start (spec r18).
 const DIR_D = Object.freeze({ softer: -1, livelier: 1, slower_rise: -1 });
@@ -569,9 +570,17 @@ function createOfferEngine({
     if (localErr) throw localErr;
   }
 
-  /** BE-567: the consent service's own scrub step (the offer state of every set of the user, through this store). */
-  function scrubOfferState(userId) {
-    return store.scrubUser(String(userId));
+  /**
+   * BE-567: the consent service's own scrub step (the offer state of every set of the user, through this store).
+   * BE-672 / ARCH-2 Gap A: `{ grantId }` limits it to the sets built under that grant (a replaced grant withdrawn).
+   */
+  function scrubOfferState(userId, opts) {
+    return store.scrubUser(String(userId), opts);
+  }
+
+  /** BE-647: the pending offer id of one of the user's sets, or null; never throws (track 3's set view injects it). */
+  function pendingOfferOf(args) {
+    return pendingOfferIn(store, args || {});
   }
 
   /** Account erasure: every instance drops the user's held state and the user's offer keys go (SEC-380-2). */
@@ -624,7 +633,8 @@ function createOfferEngine({
 
   return {
     onSetPlaying, onPlayback, onHrSample, onBoundary, onLineShift, onSetEnded,
-    shown, answer, matchBodyNow, sweepSourceLoss, publishConsentWithdrawn, publishAccountErased, scrubOfferState, heldVitals, bodyNow,
+    shown, answer, matchBodyNow, sweepSourceLoss, publishConsentWithdrawn, publishAccountErased, scrubOfferState, pendingOfferOf,
+    heldVitals, bodyNow,
     localSize: () => local.size,
   };
 }

@@ -100,6 +100,29 @@ function scrubContract(makeStore) {
     expect((await store.get('u1', 's-live')).trackIndex).toBe(4);
   });
 
+  // BE-672 / ARCH-2 Gap A: a withdrawal of a grant a newer one replaced scrubs only the sets built under the withdrawn
+  // grant (their stored planGrantId) and only their samples; a set of the newer grant keeps all of its own.
+  test('scrubUser with a grantId scrubs only that grant\'s sets and their samples', async () => {
+    await store.update('u1', 's-old', () => ({ state: liveSet('u1', 's-old', { planGrantId: 'g1' }), result: null }), { ttlSec: 600 });
+    await store.update('u1', 's-new', () => ({ state: liveSet('u1', 's-new', { planGrantId: 'g2' }), result: null }), { ttlSec: 600 });
+    await store.setSample('u1', 's-old', SAMPLE, 600);
+    await store.setSample('u1', 's-new', SAMPLE, 600);
+    await store.setUserSet('u1', 's-old', 600);
+    await expect(store.scrubUser('u1', { grantId: 'g1' })).resolves.toBe(2);
+    expect(await store.get('u1', 's-old')).toEqual({ ...liveSet('u1', 's-old', { planGrantId: 'g1' }), ...HR_FIELDS_CLEARED });
+    expect(await store.getSample('u1', 's-old')).toBeNull();
+    expect(await store.get('u1', 's-new')).toEqual(liveSet('u1', 's-new', { planGrantId: 'g2' }));
+    expect(await store.getSample('u1', 's-new')).toEqual(SAMPLE);
+    expect(await store.getUserSet('u1')).toBe('s-old');
+  });
+
+  test('scrubUser refuses a grantId that is not a non-empty string, before anything is scrubbed', async () => {
+    await seed('u1');
+    for (const bad of ['', 7, {}]) await expect(store.scrubUser('u1', { grantId: bad })).rejects.toThrow(/grant id/);
+    expect(await store.get('u1', 's-live')).toEqual(liveSet('u1', 's-live'));
+    expect(await store.getSample('u1', 's-live')).toEqual(SAMPLE);
+  });
+
   test('scrubUser refuses an id holding a glob character or a colon', async () => {
     await expect(store.scrubUser('*')).rejects.toThrow(/user id/);
     await expect(store.scrubUser('u1:x')).rejects.toThrow(/user id/);
@@ -305,6 +328,15 @@ describe('offer engine — a withdrawal scrubs every heart-rate-derived trace', 
     const before = await w.store.get(U, SET);
     await a.publishConsentWithdrawn({ userId: U, grantId: 'g-old', at: iso(w.now()), scope: 'older' });
     expect(await w.store.get(U, SET)).toEqual(before);
+  });
+
+  test('scrubOfferState with a grantId scrubs only the sets built under it', async () => {
+    const { w, a } = await playedWorld();
+    const before = await w.store.get(U, SET);
+    await a.scrubOfferState(U, { grantId: 'g-not-this-set' });
+    expect(await w.store.get(U, SET)).toEqual(before);
+    await a.scrubOfferState(U, { grantId: before.planGrantId });
+    expect(await w.store.get(U, SET)).toEqual({ ...before, ...HR_FIELDS_CLEARED });
   });
 
   test('scrubOfferState scrubs through the engine\'s store (the consent service\'s own step)', async () => {

@@ -58,6 +58,29 @@ const HR_DERIVED = Object.freeze({
 });
 const scrubbed = (st) => ({ ...st, ...JSON.parse(JSON.stringify(HR_DERIVED)) });
 
+// BE-672 / ARCH-2 Gap A: a scrub may be limited to the sets built under one grant (`{ grantId }`, a withdrawal of a
+// grant a newer one replaced): only a set whose stored planGrantId equals it is scrubbed, with only its own sample.
+// No grantId (or null) scrubs every set of the user. Anything else is refused before anything is scrubbed.
+function grantScope(opts) {
+  const g = opts == null ? null : opts.grantId;
+  if (g === undefined || g === null) return null;
+  if (typeof g !== 'string' || !g.trim()) throw new Error('offer store refuses this grant id');
+  return g;
+}
+const inScope = (st, grant) => grant === null || (st && String(st.planGrantId ?? '') === grant);
+
+/** BE-647: the pending offer id of one of the user's sets in `store`, or null (never throws, logs nothing). */
+async function pendingOfferIn(store, { userId, setId } = {}) {
+  try {
+    if (typeof setId !== 'string' || !setId) return null;
+    const st = await store.get(userId, setId);
+    if (!st || String(st.userId) !== String(userId)) return null;
+    return st.pending && typeof st.pending.offerId === 'string' ? st.pending.offerId : null;
+  } catch {
+    return null;
+  }
+}
+
 // A user id is the key's owner segment, so it may hold neither a SCAN glob character nor the separator.
 const BAD_USER_ID = /[*?[\]\\:]/;
 function uid(userId) {
@@ -138,20 +161,26 @@ function createMemoryStore({ now = Date.now } = {}) {
       }
       return deleted;
     },
-    async scrubUser(userId) {
+    async scrubUser(userId, opts) {
+      const grant = grantScope(opts);
       const setPrefix = `offer:set:${uid(userId)}:`;
       const hrPrefix = `offer:hr:${uid(userId)}:`;
       let touched = 0;
-      for (const key of [...data.keys()]) {
-        if (key.startsWith(hrPrefix)) { data.delete(key); touched += 1; }
+      if (grant === null) {
+        for (const key of [...data.keys()]) {
+          if (key.startsWith(hrPrefix)) { data.delete(key); touched += 1; }
+        }
       }
       for (const key of [...data.keys()].filter((k) => k.startsWith(setPrefix))) {
         // Under the set's lock; the key keeps the expiry it had (a scrub never extends a set's life).
         touched += await serialize(key, async () => {
           const st = read(key);
-          if (!st) return 0;
+          if (!st || !inScope(st, grant)) return 0;
           data.set(key, { value: JSON.stringify(scrubbed(st)), exp: data.get(key).exp });
-          return 1;
+          let n = 1;
+          const sample = hrPrefix + key.slice(setPrefix.length);
+          if (grant !== null && read(sample) !== null) { data.delete(sample); n += 1; }
+          return n;
         });
       }
       return touched;
@@ -232,7 +261,7 @@ function createRedisStore(redis, { lockMs = LOCK_MS } = {}) {
     async getSample(userId, setId) { return readJson(sampleKey(userId, setId)); },
     async delSample(userId, setId) { await redis.del(sampleKey(userId, setId)); },
     async purgeUser(userId) { return purgeOfferKeys(redis, userId); },
-    async scrubUser(userId) { return scrubOfferKeys(redis, userId, { withLock, serialize }); },
+    async scrubUser(userId, opts) { return scrubOfferKeys(redis, userId, { withLock, serialize }, opts); },
   };
 }
 
@@ -252,12 +281,15 @@ async function scanKeys(redis, pattern) {
  * the same SET NX PX lock itself). Each set state is rewritten under its lock with the expiry it had; every live
  * sample key goes.
  */
-async function scrubOfferKeys(redis, userId, locks = null) {
+async function scrubOfferKeys(redis, userId, locks = null, opts = undefined) {
   const id = uid(userId);
+  const grant = grantScope(opts);
   const run = locks || { serialize: (key, task) => task(), withLock: (lock, task) => lockOnce(redis, lock, task) };
   let touched = 0;
-  const samples = await scanKeys(redis, `offer:hr:${id}:*`);
-  if (samples.length) touched += await redis.del(...samples);
+  if (grant === null) {
+    const samples = await scanKeys(redis, `offer:hr:${id}:*`);
+    if (samples.length) touched += await redis.del(...samples);
+  }
   const setPrefix = `offer:set:${id}:`;
   // RA-33: the rewrite is fenced like an update (PX with the TTL it read). A lapsed lease (another instance wrote in the
   // meantime) rereads and rescrubs that set once under a new lock; a second lapse throws, so offer-state is owed and
@@ -265,14 +297,17 @@ async function scrubOfferKeys(redis, userId, locks = null) {
   const scrubOne = (key, setId) => run.serialize(key, () => run.withLock(lockKey(id, setId), async (token) => {
     const raw = await redis.get(key);
     if (raw === null) return 0;
+    const st = JSON.parse(raw);
+    if (!inScope(st, grant)) return 0;
     const pttl = await redis.pttl(key);
     if (pttl <= 0 && pttl !== -1) return 0; // expired between the read and the TTL read
-    const value = JSON.stringify(scrubbed(JSON.parse(raw)));
+    const value = JSON.stringify(scrubbed(st));
     const wrote = pttl > 0
       ? await redis.eval(FENCED_WRITE_LUA, 2, lockKey(id, setId), key, token, 'px', value, pttl)
       : await redis.eval(FENCED_WRITE_LUA, 2, lockKey(id, setId), key, token, 'persist', value, 0);
     if (Number(wrote) !== 1) throw lockLost();
-    return 1;
+    // A grant-scoped scrub takes only this set's own sample (an unscoped one took them all above).
+    return grant === null ? 1 : 1 + Number(await redis.del(sampleKey(id, setId)));
   }));
   for (const key of await scanKeys(redis, `${setPrefix}*`)) {
     const setId = key.slice(setPrefix.length);
@@ -303,5 +338,5 @@ async function purgeOfferKeys(redis, userId) {
 }
 
 module.exports = {
-  createMemoryStore, createRedisStore, purgeOfferKeys, scrubOfferKeys, setKey, userKey, sampleKey, lockKey, userPatterns, SAMPLE_FIELDS, HR_DERIVED,
+  createMemoryStore, createRedisStore, purgeOfferKeys, scrubOfferKeys, pendingOfferIn, setKey, userKey, sampleKey, lockKey, userPatterns, SAMPLE_FIELDS, HR_DERIVED,
 };
