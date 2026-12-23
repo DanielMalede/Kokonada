@@ -11,20 +11,10 @@
 
 const REPO_SPECIFIER = '../../repositories/learningRepo';
 
-function isRepoItselfMissing(err) {
-  if (!err || err.code !== 'MODULE_NOT_FOUND') return false;
-  const first = String(err.message).split(/\r?\n/, 1)[0];
-  // Node: `Cannot find module '<specifier>'`; Jest's resolver adds ` from '<requiring file>'`.
-  return first === `Cannot find module '${REPO_SPECIFIER}'` || first.startsWith(`Cannot find module '${REPO_SPECIFIER}' from '`);
-}
+const { loadOptional } = require('./optionalModule');
 
 function load() {
-  try {
-    return require('../../repositories/learningRepo');
-  } catch (err) {
-    if (isRepoItselfMissing(err)) return null;
-    throw err;
-  }
+  return loadOptional(() => require('../../repositories/learningRepo'), REPO_SPECIFIER);
 }
 
 // RA-35 / security S2: a withdrawal of a REPLACED grant erases only that era, `before` the newer grant (createdAt <

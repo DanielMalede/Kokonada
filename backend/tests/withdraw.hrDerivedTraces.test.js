@@ -325,16 +325,17 @@ describe('a failed step is recorded under its own token, and a repeat withdrawal
   });
 });
 
-test('a set engine that ships but has not bound its eraser is an owed erasure, never a silent skip', async () => {
+// RA-31: setPort resolves the engine module itself; one that ships without eraseHrShifts is owed, never a skip.
+test('a set engine that ships without eraseHrShifts is an owed erasure, never a silent skip', async () => {
   setPort.bind(null);
-  setPort._setShippedProbe(() => true);
+  jest.doMock('../app/services/set/setEngine', () => ({ eraseUser: async () => ({}) }), { virtual: true });
   try {
     const u = new mongoose.Types.ObjectId();
     const grantId = await grant(u);
     const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
     expect(out.erasureFailures).toEqual(['set-hr-shifts']);
   } finally {
-    setPort._setShippedProbe(null);
+    jest.dontMock('../app/services/set/setEngine');
   }
 });
 
