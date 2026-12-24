@@ -77,16 +77,15 @@ export interface AccountPort {
   deleteHeldHealthData?(): Promise<PortResult<Record<string, never>>>;
 }
 
-/** The phone's own side doors the account screens use (mail app, clipboard, settings, share). */
+/** The phone's own side doors the account screens use (mail app, clipboard, settings, the export's files). */
 export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space';
 export interface DevicePort {
   /** Opens the mail app with the address, subject and body; false when there is none. */
   openMail(to: string, subject: string, body: string): Promise<boolean>;
   copy(text: string): Promise<boolean>;
   openSettings(): Promise<void>;
-  /** The share card of a moment (colour and points, optional word and date), saved to photos or shared. */
-  saveCard(card: ShareCard): Promise<DeviceResult>;
-  shareCard(card: ShareCard): Promise<DeviceResult>;
+  /** Removes the picture the last share left on the phone for the app that received it. */
+  clearShared?(): Promise<void>;
   /**
    * The export's two files: saved to a folder the person picks, or shared. `onPhone`: the person's own words, which the
    * server never had (DEC-215); the writer adds them to the file on this phone, and they go nowhere else.
@@ -96,8 +95,6 @@ export interface DevicePort {
   /** Version, phone model and Android version for the support mail (no health data, no moments). */
   supportDetails(): string;
 }
-
-export type ShareCard = { momentId: string; word: string | null; date: string | null };
 
 /** The two native facades the account flows read (src/native/appLock.ts, outbox.ts), narrowed to what they call. */
 export interface AppLockPort {

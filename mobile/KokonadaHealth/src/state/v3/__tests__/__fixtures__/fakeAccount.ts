@@ -4,7 +4,7 @@
 // deletion leaves a receipt that turns "done" when the fake server is told to finish it. Not a test file.
 import type { Lang } from '../../../../net/wire';
 import type {
-  AccountPort, AccountSession, DevicePort, DeviceResult, GoogleOutcome, PortResult, Proof, PurposeOfCode, ShareCard, StepUpAction,
+  AccountPort, AccountSession, DevicePort, DeviceResult, GoogleOutcome, PortResult, Proof, PurposeOfCode, StepUpAction,
 } from '../../accountPort';
 import type { OnPhoneExport } from '../../../../storage/wordsStore';
 
@@ -245,17 +245,15 @@ export class FakeDevice implements DevicePort {
   mails: Array<{ to: string; subject: string; body: string }> = [];
   copied: string[] = [];
   settingsOpened = 0;
-  photos: DeviceResult = 'ok';
-  saved: ShareCard[] = [];
-  shared: ShareCard[] = [];
   exportSaved: string[] = [];
   exportShared: string[] = [];
 
   async openMail(to: string, subject: string, body: string) { if (!this.mail) return false; this.mails.push({ to, subject, body }); return true; }
   async copy(text: string) { this.copied.push(text); return true; }
   async openSettings() { this.settingsOpened += 1; }
-  async saveCard(card: ShareCard): Promise<DeviceResult> { if (this.photos === 'ok') this.saved.push(card); return this.photos; }
-  async shareCard(card: ShareCard): Promise<DeviceResult> { this.shared.push(card); return 'ok'; }
+  /** The picture a share leaves on the phone for the receiving app. */
+  leftFile = false;
+  async clearShared() { this.leftFile = false; }
   /** What the file written on the phone would hold of the person's own words (read here, as the writer does). */
   exportWords: Array<{ momentId: string; text: string }> = [];
   exportSpace = true;

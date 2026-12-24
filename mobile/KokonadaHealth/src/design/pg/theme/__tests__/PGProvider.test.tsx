@@ -45,8 +45,8 @@ describe('PGProvider / usePG', () => {
   it('a normal screen at normal text does not stack pairs', () => {
     expect(read({ fontScale: 1, widthDp: 390 }).stackPairs).toBe(false);
   });
-  it('low power turns glass blur off', () => {
-    expect(read({ lowPower: true }).blur).toBe(false);
+  it('battery saver keeps the glass blur (prototype:585: the background moves slower, no more)', () => {
+    expect(read({ lowPower: true }).blur).toBe(true);
     expect(read({ lowPower: false }).blur).toBe(true);
   });
   it('a blur-off request turns glass blur off even when power is fine', () => {
@@ -62,7 +62,7 @@ describe('PGProvider / usePG', () => {
 });
 
 describe('B10 battery saver is read from the OS, not only from a prop', () => {
-  it('a power-save source that says on turns blur off and lowPower on, and follows every change', async () => {
+  it('a power-save source that says on turns lowPower on and keeps the blur, and follows every change', async () => {
     const signal = createPowerSaveSignal(false);
     let env!: PGEnv;
     mount(<Probe onEnv={(e) => { env = e; }} />, { powerSave: signal.source });
@@ -71,7 +71,7 @@ describe('B10 battery saver is read from the OS, not only from a prop', () => {
     expect(env.blur).toBe(true);
     await act(async () => { signal.set(true); });
     expect(env.lowPower).toBe(true);
-    expect(env.blur).toBe(false);
+    expect(env.blur).toBe(true);
     await act(async () => { signal.set(false); });
     expect(env.lowPower).toBe(false);
     expect(env.blur).toBe(true);
@@ -89,7 +89,7 @@ describe('B10 battery saver is read from the OS, not only from a prop', () => {
     mount(<Probe onEnv={(e) => { env = e; }} />, { powerSave: signal.source, lowPower: true });
     await act(async () => undefined);
     expect(env.lowPower).toBe(true);
-    expect(env.blur).toBe(false);
+    expect(env.blur).toBe(true);
   });
   it('unsubscribes on unmount', async () => {
     const off = jest.fn();

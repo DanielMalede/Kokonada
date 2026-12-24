@@ -14,7 +14,9 @@ jest.mock('../app/config/sentry', () => ({ captureException: jest.fn(), initSent
 
 const request = require('supertest');
 const { startMongo, buildApp, makeUser } = require('./helpers/setTrackHarness');
+const mongoose = require('mongoose');
 const nextPlanRepo = require('../app/repositories/nextPlanRepo');
+const { VOCAB } = require('../app/contracts/wire');
 
 jest.setTimeout(120000);
 
@@ -38,7 +40,7 @@ describe('NextPlan (H-01, H-02)', () => {
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
       planVersion: 0,
-      persistent: { setLenMin: 40, dir: 'auto', styles: [], excludeStyles: [] },
+      persistent: { setLenMin: 40, dir: 'auto', variety: 'middle', styles: [], excludeStyles: [] },
       oneShot: { styles: null, noLearn: false },
     });
   });
@@ -75,6 +77,82 @@ describe('NextPlan (H-01, H-02)', () => {
     expect((await put(body({ persistent: { setLenMin: 30 } }))).status).toBe(400);
     expect((await put(body({ persistent: { styles: ['polka'] } }))).status).toBe(400);
     expect((await put({ ...body(), heartRate: 80 })).status).toBe(400);
+  });
+});
+
+// "כמה גיוון" (docs/contracts H-01, H-02, D-06; README A-09): a closed music preference, plain like setLenMin.
+describe('variety (H-01, H-02, D-06)', () => {
+  const put = (auth, ifMatch, b) => request(app).put('/api/plan/next').set('Authorization', auth).set('If-Match', String(ifMatch)).send(b);
+  // What an older app sends: the whole persistent block, with no variety key at all.
+  const oldAppBody = (persistent) => body({ persistent });
+
+  test('a new draft reads variety middle', async () => {
+    const { auth } = await makeUser();
+    const r = await request(app).get('/api/plan/next').set('Authorization', auth);
+    expect(r.body.persistent.variety).toBe('middle');
+  });
+
+  test('a stored draft without variety reads middle (no migration)', async () => {
+    const { userId, auth } = await makeUser();
+    // A document written before the field existed: raw, with no variety key under persistent.
+    await mongoose.connection.collection('nextplans').insertOne({
+      userId: new mongoose.Types.ObjectId(userId), planVersion: 3, persistent: { setLenMin: 60, dir: 'down', styles: ['jazz'], excludeStyles: [] },
+      oneShot: { styles: null, noLearn: false },
+    });
+    const r = await request(app).get('/api/plan/next').set('Authorization', auth);
+    expect(r.status).toBe(200);
+    expect(r.body.planVersion).toBe(3);
+    expect(r.body.persistent).toEqual({ setLenMin: 60, dir: 'down', variety: 'middle', styles: ['jazz'], excludeStyles: [] });
+  });
+
+  test('each of the five steps is stored and read back', async () => {
+    const { auth } = await makeUser();
+    await request(app).get('/api/plan/next').set('Authorization', auth);
+    let version = 0;
+    for (const variety of VOCAB.variety) {
+      const r = await put(auth, version, body({ persistent: { variety } }));
+      expect([variety, r.status]).toEqual([variety, 200]);
+      expect(r.body.persistent.variety).toBe(variety);
+      version = r.body.planVersion;
+      expect((await request(app).get('/api/plan/next').set('Authorization', auth)).body.persistent.variety).toBe(variety);
+    }
+  });
+
+  test('PUT without variety keeps the stored value (an older app does not reset it)', async () => {
+    const { auth } = await makeUser();
+    await request(app).get('/api/plan/next').set('Authorization', auth);
+    const first = await put(auth, 0, body({ persistent: { variety: 'very_varied', setLenMin: 20 } }));
+    expect(first.body.persistent.variety).toBe('very_varied');
+    // The older app's save: every other persistent key changes, the variety key is absent.
+    const older = await put(auth, 1, oldAppBody({ setLenMin: 60, dir: 'up', styles: ['rock'], excludeStyles: [] }));
+    expect(older.status).toBe(200);
+    expect(older.body.planVersion).toBe(2);
+    expect(older.body.persistent).toEqual({ setLenMin: 60, dir: 'up', variety: 'very_varied', styles: ['rock'], excludeStyles: [] });
+    expect((await request(app).get('/api/plan/next').set('Authorization', auth)).body.persistent.variety).toBe('very_varied');
+  });
+
+  test('PUT without variety on a draft that never had one stays unset and still reads middle', async () => {
+    const { userId, auth } = await makeUser();
+    await mongoose.connection.collection('nextplans').insertOne({
+      userId: new mongoose.Types.ObjectId(userId), planVersion: 0, persistent: { setLenMin: 40, dir: 'auto', styles: [], excludeStyles: [] },
+      oneShot: { styles: null, noLearn: false },
+    });
+    const r = await put(auth, 0, oldAppBody({ setLenMin: 20, dir: 'auto', styles: [], excludeStyles: [] }));
+    expect(r.status).toBe(200);
+    expect(r.body.persistent.variety).toBe('middle');
+    const raw = await mongoose.connection.collection('nextplans').findOne({ userId: new mongoose.Types.ObjectId(userId) });
+    expect(raw.persistent.setLenMin).toBe(20);
+    expect(raw.persistent).not.toHaveProperty('variety');
+  });
+
+  test('PUT refuses an unknown or null variety, and changes nothing', async () => {
+    const { auth } = await makeUser();
+    await request(app).get('/api/plan/next').set('Authorization', auth);
+    for (const bad of [null, 'wild', 'Middle', 'VERY_CLOSE', 3, '', true, ['middle'], { v: 'middle' }]) {
+      const r = await put(auth, 0, body({ persistent: { variety: bad } }));
+      expect([JSON.stringify(bad), r.status, r.body]).toEqual([JSON.stringify(bad), 400, { code: 'BAD_REQUEST' }]);
+    }
+    expect((await request(app).get('/api/plan/next').set('Authorization', auth)).body.planVersion).toBe(0);
   });
 });
 

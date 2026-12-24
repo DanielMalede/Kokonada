@@ -96,13 +96,21 @@ describe('P5 consent', () => {
     await act(async () => { release(); await flush(); });
   });
 
-  it('the withdrawal dialog hides the consent text behind it from TalkBack', async () => {
+  it('the withdrawal dialog hides the consent text behind it from TalkBack, and stays reachable itself', async () => {
     const h = await harness({ granted: true });
     const r = await h.mount(<ConsentScreen />);
-    const frame = () => r.root.findAll((n) => n.props.testID === 'consent' && typeof n.type === 'string')[0];
-    expect(frame().props.importantForAccessibility).not.toBe('no-hide-descendants');
+    const behind = () => r.root.findAll((n) => n.props.testID === 'consent-behind' && typeof n.type === 'string')[0];
+    expect(behind().props.importantForAccessibility).not.toBe('no-hide-descendants');
     await press(r.root, 'לבטל את ההסכמה');
-    expect(frame().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(behind().props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(behind().props.accessibilityElementsHidden).toBe(true);
+    // The dialog is the sheet's sibling: no ancestor of it, up to the screen, is hidden from TalkBack.
+    const action = byTestId(r.root, 'erasure-action')[0];
+    expect(behind().findAll((n) => n === action)).toHaveLength(0);
+    for (let n: any = action; n; n = n.parent) {
+      expect(n.props?.importantForAccessibility).not.toBe('no-hide-descendants');
+      expect(n.props?.accessibilityElementsHidden).not.toBe(true);
+    }
   });
 
   // V.consent (prototype L515, he-dark/consent.json): a glass sheet over the entry screen with a shield at its top, the title, the

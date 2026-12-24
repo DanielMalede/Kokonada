@@ -55,3 +55,10 @@ const EDGES: Readonly<Record<Theme, Readonly<Record<LookName, number>>>> = {
   day: { blur: 0.553, fallback: 0.303 },
 };
 export const ceilingEdge = (theme: Theme, look: LookName): number => EDGES[theme][look];
+
+export type CeilingUniforms = { edge: number; day: number; vivid: number };
+/** The shader part way through an entrance: at 0 it changes no pixel, at 1 it is the whole of it. The night's limit comes down by equal ratios, as light is seen, so it does not arrive all at the end. */
+export function ceilingAt(progress: number, full: CeilingUniforms): CeilingUniforms {
+  'worklet';
+  return { edge: full.day ? full.edge * progress : Math.pow(full.edge, progress), day: full.day, vivid: 1 + (full.vivid - 1) * progress };
+}

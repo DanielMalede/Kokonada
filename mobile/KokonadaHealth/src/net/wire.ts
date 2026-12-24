@@ -6,6 +6,7 @@
 // ── Vocabularies (README § Vocabularies) ────────────────────────────────────────────────────────────────────
 export type PlanDir = 'auto' | 'stay' | 'down' | 'up';
 export type SetLenMin = 20 | 40 | 60;
+export type Variety = 'very_close' | 'close' | 'middle' | 'varied' | 'very_varied';
 export type SteerDir = 'softer' | 'livelier';
 export type OfferDir = 'softer' | 'livelier' | 'slower_rise';
 export type OfferKind = 'mid' | 'start';
@@ -41,6 +42,8 @@ export type PlanSnapshot = {
   v: 1;
   setLenMin: SetLenMin;
   dir: PlanDir;
+  /** "כמה גיוון", frozen at set_start. Absent from an older server; read as 'middle'. */
+  variety?: Variety;
   line: { start: number; end: number; shape: LineShape };
   styles: StyleKey[];
   excludeStyles: StyleKey[];
@@ -172,7 +175,7 @@ export type ApiError<C extends string = never> = { code: CommonHttpError | C; re
 // H-01 GET /api/plan/next · H-02 PUT /api/plan/next (If-Match: planVersion)
 export type NextPlan = {
   planVersion: number;
-  persistent: { setLenMin: SetLenMin; dir: PlanDir; styles: StyleKey[]; excludeStyles: StyleKey[] };
+  persistent: { setLenMin: SetLenMin; dir: PlanDir; /** Absent from an older server: hide the control and never send the key (A-09). */ variety?: Variety; styles: StyleKey[]; excludeStyles: StyleKey[] };
   oneShot: { styles: StyleKey[] | null; noLearn: boolean };
 };
 export type PutNextPlanBody = Omit<NextPlan, 'planVersion'>;

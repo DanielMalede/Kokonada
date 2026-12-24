@@ -101,4 +101,40 @@ describe('PlanSnapshot (D-02)', () => {
     expect(pub).not.toHaveProperty('builtAt');
     expect(pub.line).toEqual(snap.line);
   });
+
+  // "כמה גיוון" (D-02, D-06): frozen at build, copied by a repeat, never from anything but the draft.
+  test('variety is frozen into the snapshot and the public plan', () => {
+    const d = draft();
+    d.persistent.variety = 'varied';
+    const snap = buildPlanSnapshot({ ...base, nextPlan: d });
+    expect(snap.variety).toBe('varied');
+    expect(publicPlan(snap).variety).toBe('varied');
+    d.persistent.variety = 'very_close'; // a later edit of the draft
+    expect(snap.variety).toBe('varied');
+    expect(Object.isFrozen(snap)).toBe(true);
+    expect(() => { snap.variety = 'middle'; }).toThrow();
+  });
+
+  test('a draft with no variety builds middle; a value outside the vocabulary is refused', () => {
+    expect(buildPlanSnapshot({ ...base, nextPlan: draft() }).variety).toBe('middle');
+    const bad = draft();
+    bad.persistent.variety = 'wild';
+    expect(() => buildPlanSnapshot({ ...base, nextPlan: bad })).toThrow(/variety/);
+    bad.persistent.variety = null;
+    expect(() => buildPlanSnapshot({ ...base, nextPlan: bad })).toThrow(/variety/);
+  });
+
+  test('a repeat copies the moment\'s variety, and an old moment reads middle', () => {
+    const d = draft();
+    d.persistent.variety = 'very_varied';
+    const first = buildPlanSnapshot({ ...base, nextPlan: d });
+    const again = buildRepeatSnapshot({ plan: first, momentId: '64b000000000000000000001', lang: 'he', consentGrantId: null, fitAskDrawn: false, now: base.now });
+    expect(again.variety).toBe('very_varied');
+    // A moment stored before the field existed has no variety at all.
+    const { variety: _dropped, ...old } = first;
+    const oldRepeat = buildRepeatSnapshot({ plan: old, momentId: '64b000000000000000000002', lang: 'he', consentGrantId: null, fitAskDrawn: false, now: base.now });
+    expect(oldRepeat.variety).toBe('middle');
+    // And what the phone reads of such a moment (H-06, S-02) is middle as well, never a missing key.
+    expect(publicPlan(old).variety).toBe('middle');
+  });
 });

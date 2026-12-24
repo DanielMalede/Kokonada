@@ -9,14 +9,14 @@ delete process.env.REDIS_URL;
 // is a failed erasure, recorded on the withdrawal row ('hr-rows', 'moment-offers'), never an erasure of nothing
 // recorded as done.
 //
-// The repo is mounted at its path (virtual: track 3's file is not on this branch) and throws on load the way Node
+// The repo is mounted at its path (virtual only while track 3's file is absent; see withdraw.setPort.test.js) and throws on load the way Node
 // does when one of ITS requires is missing: MODULE_NOT_FOUND, with the repo in the require stack.
 
 jest.mock('../app/repositories/momentRepo', () => {
   const err = new Error("Cannot find module 'missing-dependency'\nRequire stack:\n- /srv/app/repositories/momentRepo.js");
   err.code = 'MODULE_NOT_FOUND';
   throw err;
-}, { virtual: true });
+}, { virtual: !require('fs').existsSync(require('path').join(__dirname, '../app/repositories/momentRepo.js')) });
 jest.mock('../app/config/redis', () => ({ getRedis: () => null, createConnection: () => { throw new Error('no redis'); } }));
 
 const { MongoMemoryServer } = require('mongodb-memory-server');

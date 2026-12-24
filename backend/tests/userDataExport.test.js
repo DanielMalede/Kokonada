@@ -95,7 +95,7 @@ beforeEach(() => {
   stubFind(MomentRow, [new MomentRow({ userId: OID, momentId: OID, src: 'hr', kind: 'body_state', bodyState: 'brisk', atTrack: 1 })]);
   stubFind(MomentTracks, []);
   stubFind(LearningRow, []); // its facet naming is proven on a real Mongo in learning.ledger.test.js
-  stubFind(NextPlan, []);
+  stubFind(NextPlan, [new NextPlan({ userId: OID, planVersion: 2, persistent: { setLenMin: 60, dir: 'down', variety: 'varied', styles: ['jazz'] } })]);
   // Track 6 (RA-1): the account's phones, email changes and one-time codes.
   stubFind(Device, [new Device({ userId: OID, installationId: 'inst-1', publicKey: 'pk', model: 'Pixel 8', firstSeenAt: new Date(), eraseJti: 'jti-secret' })]);
   stubFind(EmailChange, [new EmailChange({ userId: OID, oldEmail: 'me@x.c', newEmail: 'new@x.c', createdAt: new Date(), undoUntil: new Date(), undoTokenHash: 'undo-secret' })]);
@@ -175,6 +175,13 @@ describe('exportUserData', () => {
     expect(out.collections.personalweights).toHaveLength(1);
     expect(out.collections.personalweights[0].deltas.taste).toBeCloseTo(0.08, 10);
     expect(out.collections.personalweights[0].updates).toBe(4);
+  });
+
+  it('the export carries nextPlan.persistent.variety', async () => {
+    // "כמה גיוון" is a closed music preference the subject set; Art. 15 returns it with the rest of the draft.
+    const out = await exportUserData(OID);
+    expect(out.collections.nextplans).toHaveLength(1);
+    expect(out.collections.nextplans[0].persistent).toMatchObject({ setLenMin: 60, dir: 'down', variety: 'varied', styles: ['jazz'] });
   });
 
   it('records an audited biometric access for the bulk export decrypt (ADR-0005, M2)', async () => {

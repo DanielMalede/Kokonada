@@ -15,6 +15,7 @@ import { ErasureDialog } from '../../components/ErasureDialog';
 import { byTestId, flat, mount, rerender } from '../../__tests__/__fixtures__/render';
 import { usePG } from '../../theme/PGProvider';
 import { InkCanvas } from '../../ink/InkCanvas';
+import { inkOpacity } from '../../ink/inkModel';
 import { LEGAL_SURFACE_SCREENS, SCREENS, isLegalScreen, placementFor, type ScreenId } from '../screens';
 import { ScreenSurface, type SurfaceMood } from '../ScreenSurface';
 
@@ -129,13 +130,13 @@ describe('T-15 the canvas is told when to freeze', () => {
     const live = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { reducedMotion: false });
     expect(live.root.findByType(InkCanvas).props.frozen).toBe(false);
   });
-  // Motion ruling 4 (BRIEF, 2026-12-23): battery saver runs the field at the prototype's .45 (:398) and drops the blur; only
+  // Motion ruling 4 (BRIEF, 2026-12-23): battery saver runs the field at the prototype's .45 (:398) and changes nothing else; only
   // reduced motion stills it.
-  it('battery saver slows the field, never stops it, and turns blur off', () => {
+  it('battery saver slows the field, never stops it, and keeps the glass blur', () => {
     const { root } = mount(<ScreenSurface screen="session"><View /></ScreenSurface>, { lowPower: true });
     const canvas = root.findByType(InkCanvas).props;
     expect(canvas.frozen).toBe(false);
-    expect(canvas.blur).toBe(false);
+    expect(canvas.blur).toBe(true);
     expect(canvas.field.speed).toBeCloseTo(1.05 * 0.45, 10);
   });
   it('the field holds still under reduced motion: speed 0, no breath', () => {
@@ -495,5 +496,34 @@ describe('the sink names the picture behind the overlays', () => {
     expect(behind.findAllByProps({ testID: 'an-overlay' })).toHaveLength(0);
     expect(typeof out.sink?.backdrop).toBe('function');
     expect(behind.props.collapsable).toBe(false);
+  });
+});
+
+// The "live background" setting (s.device.prefs.liveField, prototype fieldOn): off, the field stands still and wears the
+// opacity the contract gives a field that is off.
+describe('the live background setting', () => {
+  it('off: frozen, and the field at its off opacity; on (the default): as before', () => {
+    const off = mount(<ScreenSurface screen="session" liveField={false}><View /></ScreenSurface>).root.findByType(InkCanvas).props;
+    expect(off.frozen).toBe(true);
+    expect(off.field.speed).toBe(0);
+    expect(off.field.opacity).toBeCloseTo(inkOpacity({ theme: 'night', mk: 0, fieldOn: false, ink: 1 }), 10);
+    const on = mount(<ScreenSurface screen="session"><View /></ScreenSurface>).root.findByType(InkCanvas).props;
+    expect(on.frozen).toBe(false);
+    expect(on.field.opacity).toBeCloseTo(inkOpacity({ theme: 'night', mk: 0, fieldOn: true, ink: 1 }), 10);
+  });
+});
+
+// In English the scene stands mirrored (prototype :391, x = 390 - x): the e-mail form's small pebble moves to the other corner;
+// a centred pebble stays where it is.
+describe('the scene is mirrored in English', () => {
+  it('the e-mail pebble at width - x, a centred one unchanged', () => {
+    const he = mount(<ScreenSurface screen="emailForm"><View /></ScreenSurface>).root.findByType(InkCanvas).props.scene.place;
+    const en = mount(<ScreenSurface screen="emailForm" mirrored><View /></ScreenSurface>).root.findByType(InkCanvas).props.scene.place;
+    const centred = (m?: boolean) => mount(<ScreenSurface screen="session" mirrored={m}><View /></ScreenSurface>).root.findByType(InkCanvas).props.scene.place.cx;
+    const width = 2 * centred(false);
+    expect(he.cx).toBeLessThan(width / 2);
+    expect(en.cx).toBeCloseTo(width - he.cx, 6);
+    expect({ cy: en.cy, r: en.r }).toEqual({ cy: he.cy, r: he.r });
+    expect(centred(true)).toBeCloseTo(centred(false), 6);
   });
 });

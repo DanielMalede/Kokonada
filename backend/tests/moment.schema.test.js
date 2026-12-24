@@ -64,6 +64,17 @@ describe('Moment (D-01)', () => {
     expect(back.howNowValue()).toEqual({ x: 0.2, y: 0.1 });
   });
 
+  test('a plan with and without variety is stored', async () => {
+    const userId = uid();
+    const withVariety = await Moment.create({ userId, kind: 'set', status: 'playing', taps: [{ x: 0, y: 0 }], plan: { ...plan, variety: 'very_varied' } });
+    expect((await Moment.findById(withVariety._id).lean()).plan.variety).toBe('very_varied');
+    // A moment built before the field existed: no variety is stored and none is invented.
+    const without = await Moment.create({ userId, kind: 'set', status: 'ended', taps: [{ x: 0, y: 0 }], plan });
+    expect((await Moment.findById(without._id).lean()).plan).not.toHaveProperty('variety');
+    await expect(Moment.create({ userId, kind: 'set', status: 'playing', taps: [{ x: 0, y: 0 }], plan: { ...plan, variety: 'wild' } })).rejects.toThrow();
+    await expect(Moment.create({ userId, kind: 'set', status: 'playing', taps: [{ x: 0, y: 0 }], plan: { ...plan, variety: null } })).rejects.toThrow();
+  });
+
   test('closed vocabularies are refused, never coerced', async () => {
     const userId = uid();
     await expect(Moment.create({ userId, kind: 'set', status: 'playing', taps: [{ x: 0, y: 0 }], contextKey: 'winding down', plan }))

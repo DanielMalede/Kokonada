@@ -291,7 +291,6 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/design/v2/typeface/TypefaceProvider.tsx', name: 'TypefaceProvider', row: 'UI-329' },
   { file: 'src/design/v2/typeface/TypefaceProvider.tsx', name: 'useTypefaceFontMgr', row: 'UI-329' },
   { file: 'src/design/v2/typeface/faces.ts', name: 'faceId', row: 'UI-329' },
-  { file: 'src/design/v2/typeface/typefaces.ts', name: 'loadTypefaces', row: 'UI-329' },
   { file: 'src/experience/aura/auraUniforms.ts', name: 'advancePulsePhase', row: 'OPS-024' },
   { file: 'src/experience/aurora/auroraField.ts', name: 'focalGlowScale', row: 'OPS-432' },
   { file: 'src/experience/generate/PromptBox.tsx', name: 'PromptBox', row: 'UI-739' },

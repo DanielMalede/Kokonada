@@ -41,6 +41,8 @@ export type InkLiveArgs = {
   palette: Palette;
   mk: number;
   opacity: number;
+  /** False: the person turned the living background off, and the field is drawn at .55 of its strength (prototype:400). */
+  fieldOn: boolean;
   /** False under reduced motion: everything is at its end at once and no frame callback runs. */
   animate: boolean;
   /** False under reduced motion and in battery saver: a tap does not bloom (prototype:403). */
@@ -50,12 +52,12 @@ export type InkLiveArgs = {
 };
 
 type LiveMood = Omit<MoodTarget, 'body'> & { body: number };
-type Goal = { place: Place; mood: LiveMood | null; day: boolean; genesis: number };
+type Goal = { place: Place; mood: LiveMood | null; day: boolean; genesis: number; fieldOn: boolean };
 type Mind = { pendingMs: number; mood: MoodState; body: number; day: boolean; genesis: number; genesisT0: number; bloom: number };
 const HOT_BLOOM_S = 2;
 
 const lookOf = (args: InkLiveArgs, state: MoodState): LiveLook => (args.mood ? { rgb: livePalette(state, bodyIndex(args.mood.body), args.theme === 'day'), mk: state.mk } : { rgb: rgb9(args.palette), mk: args.mk });
-const opacityOf = (args: InkLiveArgs): number => (args.mood ? inkOpacity({ theme: args.theme, mk: args.mood.colour ? 1 : 0, fieldOn: true, ink: args.place.ink }) : args.opacity);
+const opacityOf = (args: InkLiveArgs): number => (args.mood ? inkOpacity({ theme: args.theme, mk: args.mood.colour ? 1 : 0, fieldOn: args.fieldOn, ink: args.place.ink }) : args.opacity);
 
 export function useInkLive(args: InkLiveArgs): InkLive {
   const { theme, place: to, mood, palette, mk, opacity: flatOpacity, animate, blooms: blooming, plateR } = args;
@@ -71,7 +73,7 @@ export function useInkLive(args: InkLiveArgs): InkLive {
   const genesis = useSharedValue<Genesis>(NO_GENESIS);
   const blooms = useSharedValue<LiveBloom[]>([]);
   const inbox = useSharedValue<LiveBloom | null>(null);
-  const goal = useSharedValue<Goal>({ place: to, mood: mood ? { ...mood, body: bodyIndex(mood.body) } : null, day: theme === 'day', genesis: 0 });
+  const goal = useSharedValue<Goal>({ place: to, mood: mood ? { ...mood, body: bodyIndex(mood.body) } : null, day: theme === 'day', genesis: 0, fieldOn: args.fieldOn });
   const mind = useSharedValue<Mind>({ pendingMs: 0, mood: first.current.mood, body: bodyIndex(mood?.body ?? null), day: theme === 'day', genesis: 0, genesisT0: 0, bloom: 0 });
   const genesisId = useRef(0);
   const latest = useRef(args);
@@ -79,7 +81,7 @@ export function useInkLive(args: InkLiveArgs): InkLive {
 
   const send = useRef(() => {
     const a = latest.current;
-    goal.value = { place: a.place, mood: a.mood ? { ...a.mood, body: bodyIndex(a.mood.body) } : null, day: a.theme === 'day', genesis: genesisId.current };
+    goal.value = { place: a.place, mood: a.mood ? { ...a.mood, body: bodyIndex(a.mood.body) } : null, day: a.theme === 'day', genesis: genesisId.current, fieldOn: a.fieldOn };
     if (!a.animate) {
       const state = a.mood ? initialMoodState(a.mood) : mind.value.mood;
       mind.value = { ...mind.value, pendingMs: 0, mood: state, body: bodyIndex(a.mood?.body ?? null), day: a.theme === 'day', genesis: genesisId.current };
@@ -100,7 +102,7 @@ export function useInkLive(args: InkLiveArgs): InkLive {
     // The first values are already in place; the effect of the mount has nothing to say.
     if (mounted.current) send();
     mounted.current = true;
-  }, [send, to.x, to.y, to.r, to.ink, moodKey, theme, animate]);
+  }, [send, to.x, to.y, to.r, to.ink, moodKey, theme, animate, args.fieldOn]);
 
   useEffect(() => {
     const seen = { bloom: inkSignals.read().bloom?.id ?? 0 };
@@ -153,7 +155,7 @@ export function useInkLive(args: InkLiveArgs): InkLive {
       const was = m.mood;
       const still = state.v === was.v && state.a === was.a && state.rec === was.rec && state.bk === was.bk && state.mk === was.mk && g.mood.body === m.body && g.day === m.day;
       if (!still) look.value = { rgb: livePalette(state, g.mood.body, g.day), mk: state.mk };
-      const o = inkOpacity({ theme: g.day ? 'day' : 'night', mk: state.mk, fieldOn: true, ink: moved.ink });
+      const o = inkOpacity({ theme: g.day ? 'day' : 'night', mk: state.mk, fieldOn: g.fieldOn, ink: moved.ink });
       if (o !== opacity.value) opacity.value = o;
     }
 

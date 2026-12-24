@@ -46,6 +46,8 @@ const planSchema = new mongoose.Schema({
   v: { type: Number, enum: [1], required: true },
   setLenMin: { type: Number, enum: VOCAB.setLenMin, required: true },
   dir: { type: String, enum: VOCAB.planDir, required: true },
+  // Absent on a moment built before the field existed (it reads middle); never null.
+  variety: { type: String, enum: VOCAB.variety, validate: { validator: (v) => v !== null, message: 'variety is one of the five steps or absent' } },
   line: {
     start: { type: Number, min: 0, max: 1, required: true },
     end: { type: Number, min: 0, max: 1, required: true },

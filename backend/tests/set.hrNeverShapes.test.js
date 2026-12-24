@@ -63,7 +63,7 @@ jest.mock('../app/services/generation/orchestrator', () => {
     buildTargets,
     generateV2: jest.fn(async (args) => {
       const targets = args.targets ?? await buildTargets({ userId: args.userId, live: args.live, moodKey: args.moodKey, now: Date.UTC(2026, 11, 17, 9) });
-      mockGen.push({ live: args.live, moodKey: args.moodKey, aiParams: args.aiParams, targets });
+      mockGen.push({ live: args.live, moodKey: args.moodKey, aiParams: args.aiParams, targets, variety: args.variety });
       const merged = [
         { id: 'spotify:track:aaaaaaaaaaaaaaaaaaaaaa', uri: 'spotify:track:aaaaaaaaaaaaaaaaaaaaaa', title: 'A', artist: 'X', provider: 'spotify' },
         { id: 'spotify:track:bbbbbbbbbbbbbbbbbbbbbb', uri: 'spotify:track:bbbbbbbbbbbbbbbbbbbbbb', title: 'B', artist: 'Y', provider: 'spotify' },
@@ -219,4 +219,41 @@ test('a set started by set_start builds from its frozen plan: styles reach the p
   const pending = await live.get(keyOf.pending('user-hr', setId));
   expect(pending.tracks.map((t) => t.uri)).toEqual(['spotify:track:aaaaaaaaaaaaaaaaaaaaaa', 'spotify:track:bbbbbbbbbbbbbbbbbbbbbb']);
   expect(PlaylistSession.create).not.toHaveBeenCalled();
+});
+
+// "כמה גיוון" is the listener's own closed choice, frozen in the plan. A heart rate, stored vitals or a live strap
+// never move it, and it never reaches the prompt (DEC-208, R-01).
+test('variety is unchanged with and without heart rate', async () => {
+  const live = require('../app/services/set/liveStore');
+  const { keyOf } = require('../app/services/set/setEngine');
+  live._resetMemory();
+  const plan = (variety) => ({ v: 1, setLenMin: 40, dir: 'auto', variety, line: { start: 0.5, end: 0.5, shape: 'auto' }, styles: [], excludeStyles: [],
+    noLearn: false, fitAskDrawn: false, lang: 'he', consentGrantId: 'grant-1', source: 'next', builtAt: '2026-12-23T09:00:00.000Z' });
+  async function setRun(variety, { withHeart }) {
+    mockPosts.length = 0;
+    mockGen.length = 0;
+    const setId = `64b00000000000000000${withHeart ? '01' : '02'}${variety.length.toString().padStart(2, '0')}`;
+    await live.set(keyOf.pending('user-hr', setId), { userId: 'user-hr', reqId: 11, plan: plan(variety), taps: [{ x: 0.2, y: 0.3 }], contextKey: 'walking', provider: 'spotify', built: {}, tracks: null }, 900);
+    const s = fakeSocket();
+    if (withHeart) {
+      for (const [i, hr] of [72, 128, 150, 171].entries()) {
+        await s.fire('biometric_push', { source: 'garmin', raw: { heartRate: hr, activityType: 1, startTimeLocal: Date.now() - (4 - i) * 1000 } });
+      }
+    }
+    await handler.startSetGeneration(s.socket, { setId, reqId: 11 });
+    await until(() => s.emitted.some(([ev]) => ev === 'playlist_ready'));
+    return { prompt: mockPosts[0], gen: mockGen[0], ready: s.emitted.find(([ev]) => ev === 'playlist_ready')[1] };
+  }
+  const prompts = [];
+  for (const variety of ['very_close', 'close', 'middle', 'varied', 'very_varied']) {
+    const plain = await setRun(variety, { withHeart: false });
+    const hearty = await setRun(variety, { withHeart: true });
+    expect([variety, plain.gen.variety, hearty.gen.variety]).toEqual([variety, variety, variety]);
+    expect(hearty.ready.plan.variety).toBe(variety);
+    expect(hearty.prompt).toBe(plain.prompt);
+    prompts.push(plain.prompt);
+  }
+  // The prompt is the same for all five steps: the choice never reaches the LLM.
+  expect(new Set(prompts).size).toBe(1);
+  expect(prompts[0]).not.toMatch(/variety|גיוון|varied|very_close/i);
 });

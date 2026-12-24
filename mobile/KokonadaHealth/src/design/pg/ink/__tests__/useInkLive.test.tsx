@@ -17,7 +17,7 @@ const reanimated = require('react-native-reanimated') as { __frame(dtMs: number)
 const HZ60 = 1000 / 60;
 const NOTHING: MoodTarget = { v: 0, a: 0, rec: 0.65, body: null, bodySource: false, colour: false };
 const TAPPED: MoodTarget = { v: 0.35, a: -0.6, rec: 0.65, body: null, bodySource: false, colour: true };
-const base: InkLiveArgs = { theme: 'night', place: { x: 195, y: 400, r: 124, ink: 1 }, mood: NOTHING, palette: neutralPalette('night'), mk: 0, opacity: 0.5, animate: true, blooms: true, plateR: 118 };
+const base: InkLiveArgs = { theme: 'night', place: { x: 195, y: 400, r: 124, ink: 1 }, mood: NOTHING, palette: neutralPalette('night'), mk: 0, opacity: 0.5, fieldOn: true, animate: true, blooms: true, plateR: 118 };
 
 function mount(over: Partial<InkLiveArgs> = {}) {
   let live!: InkLive;
@@ -70,6 +70,15 @@ describe('the colour', () => {
     s.play(10);
     expect(s.live.look.value).toEqual({ rgb: rgb9(moodPalette(0.35, -0.6, 0.65, 'night')), mk: 1 });
     expect(s.live.opacity.value).toBeCloseTo(inkOpacity({ theme: 'night', mk: 1, fieldOn: true, ink: 1 }), 9);
+  });
+  it.each([true, false])('the living background turned off draws the field at .55 of its strength (prototype:400), motion %s', (animate) => {
+    const s = mount({ animate });
+    s.set({ fieldOn: false });
+    s.play(0.1);
+    expect(s.live.opacity.value).toBeCloseTo(0.55 * 0.55, 9);
+    s.set({ fieldOn: true });
+    s.play(0.1);
+    expect(s.live.opacity.value).toBeCloseTo(0.55, 9);
   });
   it('a new body word on a settled screen repaints it, and so does the day', () => {
     const body = { ...NOTHING, body: 'quiet' as const, bodySource: true, colour: true };

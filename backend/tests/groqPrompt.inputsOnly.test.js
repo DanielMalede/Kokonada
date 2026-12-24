@@ -118,3 +118,21 @@ test('no artist names reach the LLM (R-22): the catalogue ingest infers nothing;
 test('the heart-rate pipeline that built a set from a band is gone (R-03)', () => {
   expect(gemini.adjustBiometricPlaylist).toBeUndefined();
 });
+
+// "כמה גיוון" chooses among candidates after the model has answered. It is not an input of the model: whatever
+// a caller passes under that name, the five steps send the same bytes, and the word never appears in them.
+test('the prompt is identical for all five steps', async () => {
+  const base = { taps: [{ x: 0.1, y: 0.5 }], contextKey: 'walking', styles: ['jazz'], excludeStyles: ['metal'], musicProfile: {}, fetchTracks };
+  mockPosts.length = 0;
+  await gemini.buildEmotionPlaylist({ ...base });
+  const without = prompt();
+  const seen = [];
+  for (const variety of ['very_close', 'close', 'middle', 'varied', 'very_varied']) {
+    mockPosts.length = 0;
+    await gemini.buildEmotionPlaylist({ ...base, variety });
+    seen.push(prompt());
+  }
+  expect(new Set(seen).size).toBe(1);
+  expect(seen[0]).toBe(without);
+  expect(without).not.toMatch(/variety|varied|very_close|גיוון/i);
+});

@@ -6,6 +6,7 @@ import { neutralPalette } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { ceilingEdge } from '../../glass/ceiling';
 import { InkCanvas } from '../InkCanvas';
+import { InkField } from '../InkField';
 import { GenesisRing, TapBeads, TapBlooms } from '../LiveLayers';
 import { LivePebble } from '../LivePebble';
 import { useInkBeads } from '../inkSignals';
@@ -97,6 +98,12 @@ describe('the ink layer', () => {
     expect(all(tree, 'Circle').filter((c) => all(c, 'Blur').length > 0)).toHaveLength(0);
   });
 
+  it('the living background turned off: the field stands still, and nothing else changes (prototype:398)', () => {
+    const speed = (over = {}) => drawWith(over).root.findByType(InkField).props.speed;
+    expect(speed()).toBeGreaterThan(0);
+    expect(speed({ fieldOn: false })).toBe(0);
+  });
+
   it('falls back to the three blobs when the shader could not be compiled', () => {
     const tree = drawWith({ field: null });
     expect(all(tree, 'Image')).toHaveLength(0);
@@ -113,7 +120,7 @@ describe('the ink layer', () => {
     return alphas[alphas.length - 1];
   };
 
-  it('draws the bands as the quiet profile: the full strength across the text boxes, ramping to nothing by 30% and by 66%', () => {
+  it('draws the bands as the quiet profile: the full strength across the text boxes, fading to nothing over the next 105 dp', () => {
     const night = PEBBLE.themes.night;
     const bands = all(drawWith(), 'RoundedRect').filter((r) => r.props.r === 0);
     expect(bands).toHaveLength(4); // the two bands, and the same two behind the lens
@@ -124,8 +131,8 @@ describe('the ink layer', () => {
     const groundRgb = rgbaString({ hex: night.ground.hex }, 0).replace(/0\)$/, '');
     for (const c of [...top.colors, ...bottom.colors] as string[]) expect(c.startsWith(groundRgb)).toBe(true);
     expect(top.start.y).toBe(0);
-    expect(top.end.y).toBeCloseTo(844 * 0.3, 8);
-    expect(bottom.start.y).toBeCloseTo(844 * 0.66, 8);
+    expect(top.end.y).toBe(305);
+    expect(bottom.start.y).toBe(515);
     expect(bottom.end.y).toBe(844);
     // Every y the canvas draws a band at is what the contrast oracle (qaAt) says it is.
     for (let y = 0; y <= top.end.y; y += 4) expect(drawnAlpha(top, y)).toBeCloseTo(qaAt(y, 844, qa), 6);

@@ -34,7 +34,6 @@ afterEach(() => {
 
 describe('Share', () => {
   it('no module answers unsupported and never throws', async () => {
-    expect(Share.isSupported()).toBe(false);
     expect(Share.canSave()).toBe(false);
     await expect(Share.saveImage(PNG)).resolves.toBe('unsupported');
     await expect(Share.shareImage(PNG, 't')).resolves.toBe('unsupported');
@@ -64,7 +63,6 @@ describe('Share', () => {
     const { mod } = fakeShare();
     install(mod);
     api(28);
-    expect(Share.isSupported()).toBe(true);
     expect(Share.canSave()).toBe(false);
     await expect(Share.saveImage(PNG)).resolves.toBe('unsupported');
     expect(mod.saveImage).not.toHaveBeenCalled();

@@ -5,7 +5,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { OnPhoneWords } from '../storage/wordsStore';
 import type { ClientToServerV3, PutAnswersBody, PutNextPlanBody } from '../net/wire';
-import type { AccountPort, Proof, ShareCard } from '../state/v3/accountPort';
+import type { AccountPort, Proof } from '../state/v3/accountPort';
+import type { ShareCard } from '../design/pg/share/shareCardModel';
 import type { StartArgs } from '../net/setClient';
 
 const SRC = path.resolve(__dirname, '..');
@@ -57,7 +58,7 @@ describe('the words stay on the phone', () => {
     // @ts-expect-error a proof of the account calls
     const proof: Proof = { password: w };
     // @ts-expect-error a share card
-    const card: ShareCard = { momentId: 'm', word: w, date: null };
+    const card: Partial<ShareCard> = { word: w };
     // @ts-expect-error a sentence report
     const report: Parameters<NonNullable<AccountPort['reportSentence']>>[1] = w;
     expect(JSON.stringify([s, start, args, answers, plan, proof, card, report])).not.toContain('kn-canary');

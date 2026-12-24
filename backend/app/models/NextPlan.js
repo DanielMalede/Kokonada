@@ -15,6 +15,7 @@ const nextPlanSchema = new mongoose.Schema({
   persistent: {
     setLenMin: { type: Number, enum: VOCAB.setLenMin, default: 40 },
     dir: { type: String, enum: VOCAB.planDir, default: 'auto' },
+    variety: { type: String, enum: VOCAB.variety, default: 'middle' }, // "כמה גיוון": a closed music preference, plain like dir
     styles,
     excludeStyles: styles,
   },

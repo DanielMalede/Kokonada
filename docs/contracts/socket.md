@@ -75,10 +75,10 @@ v2 events, keyed by `reqId`: `playlist_building` (`code`), `playlist_error` (`re
 
 The v2 payload plus, for a set started by `set_start`:
 ```json
-{ "setId": "…", "plan": { "v": 1, "setLenMin": 40, "dir": "auto", "line": { "start": 0.42, "end": 0.42, "shape": "auto" },
+{ "setId": "…", "plan": { "v": 1, "setLenMin": 40, "dir": "auto", "variety": "middle", "line": { "start": 0.42, "end": 0.42, "shape": "auto" },
   "styles": ["jazz"], "excludeStyles": [], "noLearn": false, "fitAskDrawn": true, "lang": "he" } }
 ```
-`plan` omits `consentGrantId` and `source`. On a v3 set the receipt `codes.basis` is never `heart`
+`plan` omits `consentGrantId` and `source`. `plan.variety` is additive (no version bump): an older app ignores the key, and a newer app reading a plan without it (an older server) treats it as `middle`. A set read back from a moment built before the field existed also answers `middle`. On a v3 set the receipt `codes.basis` is never `heart`
 (DEC-208): `basis` is `mood` or null.
 
 **`tracks[i].art: string | null` (BE-717, additive and optional; a v2 client ignores it).** The track's cover as one URL

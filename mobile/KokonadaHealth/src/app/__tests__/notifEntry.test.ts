@@ -117,12 +117,12 @@ describe('a notification tap', () => {
     const env = await booted();
     await playing(env);
     env.s().go('session');
-    env.store.setState({ screen: 'applock', locked: true } as any);
+    env.store.setState({ locked: true });
     const un = mountNotifEntry(env.store, env.vis);
     emit('launchTarget', { target: 'playing' });
     await flush();
-    expect(env.s().screen).toBe('applock');
-    env.store.setState({ screen: 'session', locked: false } as any);
+    expect(env.s().screen).toBe('session');
+    env.store.setState({ locked: false });
     await flush();
     expect(env.s().screen).toBe('playing');
     env.s().go('archive');

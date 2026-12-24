@@ -94,20 +94,32 @@ export function quietBands(height: number): Array<{ from: number; to: number }> 
 export const TEXT_TOP_END_DP = 200;
 export const TEXT_BOTTOM_START_DP = 224;
 
+/**
+ * How far past the text a band fades out. The prototype's own bands are weaker and fade over all their 250 dp (:404), so they
+ * have no edge; ours hold their strength under the text, and faded over 53 dp they showed as a line across the ink.
+ */
+export const QUIET_FADE_DP = 105;
+/** The fade's shape: it leaves the hold and reaches nothing without a corner. */
+const FADE_STEPS = 6;
+const FADE = Array.from({ length: FADE_STEPS + 1 }, (_, i) => { const k = i / FADE_STEPS; return { k, a: 1 - k * k * (3 - 2 * k) }; });
+
 export type QuietBand = { from: number; to: number; positions: number[]; alphas: number[] };
 
 /**
  * The bands as they are drawn: each holds the full strength `qa` across its text box, from the screen edge to y 200 at the
- * top and from y (height - 224) to the edge at the bottom, and ramps linearly to nothing by 30% and by 66% of the height. On a
- * short screen the hold is cut short where the ramp would end first. Positions run 0..1 from `from` to `to`.
+ * top and from y (height - 224) to the edge at the bottom, and fades to nothing over the next 105 dp towards the middle. On a
+ * short screen the hold stops at the contract's zones (30% and 66%) and the fades stop at the middle. Positions run 0..1 from
+ * `from` to `to`.
  */
 export function quietBandStops(height: number, qa: number): QuietBand[] {
   const [top, bottom] = quietBands(height);
   const topHold = Math.min(TEXT_TOP_END_DP, top.to);
   const bottomHold = Math.max(height - TEXT_BOTTOM_START_DP, bottom.from);
+  const topEnd = Math.min(topHold + QUIET_FADE_DP, height / 2);
+  const bottomStart = Math.max(bottomHold - QUIET_FADE_DP, height / 2);
   return [
-    { ...top, positions: [0, topHold / top.to, 1], alphas: [qa, qa, 0] },
-    { ...bottom, positions: [0, (bottomHold - bottom.from) / (bottom.to - bottom.from), 1], alphas: [0, qa, qa] },
+    { from: top.from, to: topEnd, positions: [0, ...FADE.map(({ k }) => (topHold + k * (topEnd - topHold)) / topEnd)], alphas: [qa, ...FADE.map(({ a }) => qa * a)] },
+    { from: bottomStart, to: height, positions: [...FADE.map(({ k }) => (bottomHold - k * (bottomHold - bottomStart) - bottomStart) / (height - bottomStart)).reverse(), 1], alphas: [...FADE.map(({ a }) => qa * a).reverse(), qa] },
   ];
 }
 

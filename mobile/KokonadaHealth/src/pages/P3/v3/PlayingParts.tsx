@@ -97,7 +97,7 @@ export function ProgressBar() {
     <View>
       <View testID="progress" accessibilityRole="progressbar" accessibilityValue={p ? { min: 0, max: Math.floor(p.durationMs / 1000), now: Math.floor(p.elapsedMs / 1000) } : undefined}
         style={{ direction: 'ltr', height: 5, borderRadius: 99, backgroundColor: rgba(c.hairline), overflow: 'hidden', marginTop: 4 }}>
-        <View testID="progress-fill" style={{ width: `${((p?.fraction ?? 0) * 100).toFixed(1)}%`, height: 5, borderRadius: 99, backgroundColor: accent }} />
+        <View testID="progress-fill" style={{ width: `${((p?.fraction ?? 0) * 100).toFixed(1)}%` as `${number}%`, height: 5, borderRadius: 99, backgroundColor: accent }} />
       </View>
       <View style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'space-between', marginTop: 6, minHeight: 18 }}>
         {p ? <Txt v="caption" tone={2} testID="clock-elapsed">{formatClock(p.elapsedMs)}</Txt> : null}

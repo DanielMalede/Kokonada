@@ -34,9 +34,9 @@ export type PGEnv = {
   readonly stackPairs: boolean;
   /** A small phone (360 by 640 class): full-screen consent, the 64dp decoration. */
   readonly small: boolean;
-  /** Glass may blur: false in low-power mode or when blur is turned off (T-20). */
+  /** Glass may blur: false only when blur is turned off (T-20). Battery saver keeps it: there the background moves slower, and nothing else changes (prototype:398, :585). */
   readonly blur: boolean;
-  /** The OS battery saver is on: the glass does not blur and the ink is one static frame. */
+  /** The OS battery saver is on: the ink moves at the prototype's .45 of its speed and a tap does not bloom. */
   readonly lowPower: boolean;
   /** The window's system insets in dp (status bar, navigation bar, cutout), zero where no adapter measures them. */
   readonly insets: Insets;
@@ -94,7 +94,7 @@ export function resolveEnv(input: {
     widthDp,
     stackPairs: shouldStack(widthDp, fontScale),
     small: widthDp < PEBBLE.typography.rules.reflow.stackPairsBelowWidthDp,
-    blur: blur && !lowPower,
+    blur,
     lowPower,
     insets: input.insets ?? NO_INSETS,
     palette: input.palette ?? neutralPalette(theme),

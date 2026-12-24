@@ -60,13 +60,14 @@ async function generateV2({
   now = Date.now(),
   crossPlatform = false,
   refreshDiscovery = null,
+  variety = null, // "כמה גיוון": the set's step; null (a request_playlist) is today's lambda
 }) {
   // Use a precomputed band verbatim when the caller supplies one (band-aware
   // discovery threads the SAME object so discovery and the pipeline never drift);
   // otherwise compute it here (mood-fallback + legacy callers).
   const resolvedTargets = targets != null ? targets : await buildTargets({ userId, live, moodKey, now });
   const selectArgs = {
-    userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform,
+    userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform, variety,
   };
   const first = await selectPlaylist(selectArgs);
   const { tracks, telemetry, gradients } = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now });

@@ -33,8 +33,8 @@ describe('GlassPanel', () => {
     }
   });
 
-  it.each(['night', 'day'] as const)('blur off or low power: a real fill, never transparent, %s', (theme) => {
-    for (const env of [{ blur: false }, { lowPower: true }]) {
+  it.each(['night', 'day'] as const)('blur off: a real fill, never transparent, %s', (theme) => {
+    for (const env of [{ blur: false }, { blur: false, lowPower: true }]) {
       const { root } = mount(<GlassPanel usage="tiles" radius={PEBBLE.radius.tile} testID="g"><Text>x</Text></GlassPanel>, { theme, ...env });
       const s = flat(byTestId(root, 'g').props.style);
       // By day the fallback is the sheen alone, white 86% to 70% with no base colour under it (prototype:102).
@@ -157,9 +157,9 @@ describe('where the canvas holds the light down (ceiling.ts), the panel paints n
     p.lay();
     expect(p.fill()).toBe(ownFill);
   });
-  it('with battery saver it registers too, for the ceiling alone', () => {
+  it('with blur off it registers too, for the ceiling alone', () => {
     const sink = sinkThat(true);
-    const p = panel(sink, { lowPower: true });
+    const p = panel(sink, { blur: false });
     p.lay();
     expect(sink.set).toHaveBeenCalled();
     expect(p.fill()).toBe(rgbaString(PEBBLE.themes.night.glass.fallbackFill.base));
@@ -281,13 +281,13 @@ describe('an overlay frosts the screen behind it', () => {
     const { root } = await open({ usage: 'sheets', radius: sheetTop, style: { borderBottomLeftRadius: square, borderBottomRightRadius: square } });
     expect(flat(byTestId(root, 'glass.frost.fill').props.style)).toMatchObject({ borderRadius: sheetTop, borderBottomLeftRadius: square, borderBottomRightRadius: square });
   });
-  it('keeps the solid fill when the capture fails, with battery saver, and with no surface to picture', async () => {
+  it('keeps the solid fill when the capture fails, with blur off, and with no surface to picture', async () => {
     mockCapture.mockRejectedValueOnce(new Error('no view'));
     expect(frostOf((await open()).root)).toHaveLength(0);
     mockMakeFrost.mockReturnValueOnce(null);
     expect(frostOf((await open()).root)).toHaveLength(0);
     mockCapture.mockClear();
-    expect(frostOf((await open({}, { lowPower: true })).root)).toHaveLength(0);
+    expect(frostOf((await open({}, { blur: false })).root)).toHaveLength(0);
     expect(mockCapture).not.toHaveBeenCalled();
   });
   it('the tab bar is solid, unless it says only the ink is behind it: then the canvas blurs it like a tile', async () => {

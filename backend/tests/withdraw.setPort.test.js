@@ -9,10 +9,15 @@
 //   - any other MODULE_NOT_FOUND (a sibling path, a dependency inside the engine) or any other load error: rethrown, owed;
 //   - an engine with no eraseHrShifts: owed;
 //   - eraseHrShifts present: it runs with the user id as a string.
-// Every case mocks the engine with a module factory, so no case depends on whether setEngine.js is on the tree.
+// Every case mocks the engine with a module factory, so no case depends on whether setEngine.js is on the tree, nor on
+// which suite ran before it in the same process.
 
 const SPEC = '../app/services/set/setEngine';
 const PORT_SPEC = '../set/setEngine';
+// The doubles are virtual only while the real file is absent (#380 alone). With track 3's file on the tree a virtual
+// mock never intercepts once an earlier suite in the same jest process loaded the real module: jest-resolve caches
+// a module's id by (from, name) for the whole run, and the virtual id (no extension) never equals the cached one.
+const VIRTUAL = { virtual: !require('fs').existsSync(require('path').join(__dirname, '../app/services/set/setEngine.js')) };
 const ID = 'a1b2c3d4e5f60718293a4b5c';
 
 function notFound(message) {
@@ -24,7 +29,7 @@ function notFound(message) {
 function loadPort(engineFactory) {
   let port;
   jest.isolateModules(() => {
-    jest.doMock(SPEC, engineFactory, { virtual: true });
+    jest.doMock(SPEC, engineFactory, VIRTUAL);
     port = require('../app/services/offers/setPort');
   });
   return port;

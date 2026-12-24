@@ -25,8 +25,10 @@ const quietYou = (root: any) => root.findAll((n: any) => n.props.testID === 'qui
 describe('the tab bar draws the prototype\'s icons', () => {
   it('now, body and archive, in that order, each 22 dp over its word', async () => {
     const { r } = await mountAt('session');
-    const tabs = r.root.findAll((n: any) => n.props.accessibilityRole === 'tab' && typeof n.type !== 'string' && n.props.onPress);
+    // What TalkBack reaches is the host view: Pressable48 and the Pressable inside it both carry the role as props.
+    const tabs = r.root.findAll((n: any) => n.props.accessibilityRole === 'tab' && typeof n.type === 'string');
     expect(tabs.length).toBe(3);
+    for (const t of tabs) expect(t.props.accessible).not.toBe(false);
     expect(tabs.map((t: any) => t.findAllByType(PGGlyph)[0]?.props.name)).toEqual(['tabNow', 'tabBody', 'tabArchive']);
     for (const t of tabs) expect(t.findAllByType(PGGlyph)[0].props.sizeDp ?? 22).toBe(22);
   });

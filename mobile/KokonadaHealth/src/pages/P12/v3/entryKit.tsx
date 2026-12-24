@@ -196,7 +196,7 @@ export function useScrTop(): number {
 /** The busy face of a call to action (.cta.gs.t2, aria-busy): a glass pill, 50 high, with the working words and no button. */
 export function BusyCta({ text }: { text: string }) {
   return (
-    <GlassPanel usage="secondaryCta" radius={radius.pill} testID="cta-busy" style={{ minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s24 }}>
+    <GlassPanel usage="secondaryCta" kind="button" radius={radius.pill} testID="cta-busy" style={{ minHeight: 50, alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s24 }}>
       <Txt v="body" tone={2} live style={{ textAlign: 'center' }}>{text}</Txt>
     </GlassPanel>
   );

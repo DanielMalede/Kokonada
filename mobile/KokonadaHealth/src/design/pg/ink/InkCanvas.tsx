@@ -33,6 +33,8 @@ export type InkSceneTarget = {
 export type InkCanvasProps = {
   /** With it `palette`, `mk`, `pebble` and the field's opacity are read only where there is no scene; without it they are drawn as they come. */
   scene?: InkSceneTarget;
+  /** The person's own "living background" switch (prototype S.fieldOn :398, :400). Off: the field stands still and fainter; the pebble lives on. */
+  fieldOn?: boolean;
   /** The phone's battery saver is on: a tap does not bloom (prototype:403). */
   saver?: boolean;
   width: number;
@@ -77,7 +79,7 @@ function useBeads() {
   return beads;
 }
 
-export function InkCanvas({ scene, saver = false, width, height, theme, palette, field, entry, mk, breathing, tMs, frozen, pebble, glass, blur }: InkCanvasProps) {
+export function InkCanvas({ scene, fieldOn = true, saver = false, width, height, theme, palette, field, entry, mk, breathing, tMs, frozen, pebble, glass, blur }: InkCanvasProps) {
   const t = PEBBLE.themes[theme];
   const blobs = field ? [] : inkBlobs({ palette, theme, width, height, tMs, frozen });
   const qa = quietAlpha(theme, entry ? 'entry' : 'mood');
@@ -86,7 +88,7 @@ export function InkCanvas({ scene, saver = false, width, height, theme, palette,
   const at = scene ? scene.place : pebble;
   const place = { x: at?.cx ?? width / 2, y: at?.cy ?? height / 2, r: at?.r ?? 0, ink: scene ? scene.place.opacity : 1 };
   const plateR = plateRadius(place.r);
-  const live = useInkLive({ theme, place, mood: scene ? scene.mood : null, palette, mk, opacity: field?.opacity ?? 0, animate: breathing, blooms: breathing && !frozen && !saver, plateR });
+  const live = useInkLive({ theme, place, mood: scene ? scene.mood : null, palette, mk, opacity: field?.opacity ?? 0, fieldOn, animate: breathing, blooms: breathing && !frozen && !saver, plateR });
   const beads = useBeads();
   const scale = Math.min(width / PEBBLE.layout.baseScreen.widthDp, height / BASE_HEIGHT);
 
@@ -122,7 +124,7 @@ export function InkCanvas({ scene, saver = false, width, height, theme, palette,
       <Group layer={<Paint />}>
       <Fill color={ground} />
       {field ? (
-        <InkField effect={field.effect} width={width} height={height} theme={theme} palette={palette} pebble={pebble && pebble.r > 3 ? pebble : null} opacity={field.opacity} speed={field.speed} live={live} over={overField} />
+        <InkField effect={field.effect} width={width} height={height} theme={theme} palette={palette} pebble={pebble && pebble.r > 3 ? pebble : null} opacity={field.opacity} speed={fieldOn ? field.speed : 0} live={live} over={overField} />
       ) : <>{blobField}{overField(() => null)}</>}
       {theme === 'night' ? (
         <Fill>

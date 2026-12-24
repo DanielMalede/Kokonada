@@ -70,7 +70,9 @@ export function ConsentScreen() {
   );
 
   return (
-    <View testID="consent" style={{ flex: 1 }} importantForAccessibility={confirm ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={confirm}>
+    <View testID="consent" style={{ flex: 1 }}>
+      {/* Only the sheet (and the banner) is hidden from TalkBack while the withdrawal is asked; the dialog is its sibling, so it stays reachable. */}
+      <View testID="consent-behind" style={{ flex: 1 }} importantForAccessibility={confirm ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={confirm}>
       <Sheet testID="consent-sheet" onClose={() => undefined} actions={actions}>
         <View style={{ marginTop: space.s4 }}><Glyph name="shield" sizeDp={28} color={rgba(c.text2)} testID="consent-shield" /></View>
         {grantId ? <QuietButton underline testID="consent-back" label={tr('common.back')} onPress={() => a.back()} style={LINK_START} /> : null}
@@ -88,6 +90,7 @@ export function ConsentScreen() {
         ))}
       </Sheet>
       {!online ? <OfflineBanner text={tr('banner.entryOffline')} /> : null}
+      </View>
       {confirm ? (
         <ErasureDialog
           title={tr('wd.title')}

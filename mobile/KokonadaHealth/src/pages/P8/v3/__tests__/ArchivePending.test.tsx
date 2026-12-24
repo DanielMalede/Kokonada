@@ -103,22 +103,29 @@ describe('P8 archive: a moment deletion the server has not received (L577 mqretr
     h.srv.moments.push({ ...h.srv.moments[0], momentId: 'keep1' });
   };
 
-  it('shows the note with "try now" while a deletion is owed and the server can be reached, and the button sends it again', async () => {
+  it('shows the note with "try now" while the server answers a deletion with a failure, and the button sends it again', async () => {
     const h = await harness({ granted: true });
     seed(h);
     const r = await h.mount(<ArchiveScreen />);
     await flush();
     expect(byTestId(r.root, 'owed-retry')).toHaveLength(0);
+    h.srv.failDelete = true;
     h.s().setOnline(false); h.srv.online = false;
     await act(() => h.s().deleteMoment('owed1'));
     h.srv.online = true; h.s().setOnline(true);
-    h.store.setState({ pendingDeletes: [{ momentId: 'owed1', forget: false }] });
     await flush();
+    expect(h.s().pendingDeletes).toHaveLength(1);
     expect(texts(r.root)).toContain(he('archive.owedDelete'));
     expect(texts(r.root)).toContain(he('archive.owedRetry'));
     await press(r.root, he('archive.owedRetry'));
     await flush();
+    expect(h.s().pendingDeletes).toHaveLength(1);
+    expect(texts(r.root)).toContain(he('archive.owedDelete'));
+    h.srv.failDelete = false;
+    await press(r.root, he('archive.owedRetry'));
+    await flush();
     expect(h.s().pendingDeletes).toEqual([]);
+    expect(h.srv.moments.map((m) => m.momentId)).toEqual(['keep1']);
     expect(texts(r.root)).not.toContain(he('archive.owedDelete'));
   });
 
@@ -127,8 +134,13 @@ describe('P8 archive: a moment deletion the server has not received (L577 mqretr
     seed(h);
     const r = await h.mount(<ArchiveScreen />);
     await flush();
-    h.store.setState({ pendingDeletes: [{ momentId: 'owed1', forget: false }] });
-    h.s().setOnline(false);
+    h.srv.failDelete = true;
+    h.s().setOnline(false); h.srv.online = false;
+    await act(() => h.s().deleteMoment('owed1'));
+    h.srv.online = true; h.s().setOnline(true);
+    await flush();
+    expect(texts(r.root)).toContain(he('archive.owedDelete'));
+    await act(async () => { h.s().setOnline(false); });
     await flush();
     expect(texts(r.root)).not.toContain(he('archive.owedDelete'));
   });

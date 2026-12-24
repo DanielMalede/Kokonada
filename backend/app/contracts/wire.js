@@ -19,6 +19,7 @@ const momentRowKindHr = list(
 const VOCAB = Object.freeze({
   planDir: list('auto', 'stay', 'down', 'up'),
   setLenMin: list(20, 40, 60),
+  variety: list('very_close', 'close', 'middle', 'varied', 'very_varied'),
   steerDir: list('softer', 'livelier'),
   offerDir: list('softer', 'livelier', 'slower_rise'),
   offerKind: list('mid', 'start'),

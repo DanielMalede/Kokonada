@@ -23,12 +23,8 @@ const SAVE: readonly SaveImageResult[] = ['ok', 'denied', 'failed'];
 const SHARE: readonly ShareImageResult[] = ['ok', 'failed'];
 const FIRST_API_THAT_SAVES = 29;
 
-export function isSupported(): boolean {
-  return mod() !== null;
-}
-
 export function canSave(): boolean {
-  return isSupported() && Number(Platform.Version) >= FIRST_API_THAT_SAVES;
+  return mod() !== null && Number(Platform.Version) >= FIRST_API_THAT_SAVES;
 }
 
 export async function saveImage(pngBase64: string): Promise<SaveImageResult> {

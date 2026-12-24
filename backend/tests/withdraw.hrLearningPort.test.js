@@ -15,6 +15,10 @@
 
 const SPEC = '../app/repositories/learningRepo';
 const PORT_SPEC = '../../repositories/learningRepo';
+// The doubles are virtual only while the real file is absent (#380 alone). With track 3's file on the tree a virtual
+// mock never intercepts once an earlier suite in the same jest process loaded the real module: jest-resolve caches
+// a module's id by (from, name) for the whole run, and the virtual id (no extension) never equals the cached one.
+const VIRTUAL = { virtual: !require('fs').existsSync(require('path').join(__dirname, '../app/repositories/learningRepo.js')) };
 const ID = 'a1b2c3d4e5f60718293a4b5c';
 
 function notFound(message) {
@@ -26,7 +30,7 @@ function notFound(message) {
 function loadPort(repoFactory) {
   let port;
   jest.isolateModules(() => {
-    jest.doMock(SPEC, repoFactory, { virtual: true });
+    jest.doMock(SPEC, repoFactory, VIRTUAL);
     port = require('../app/services/privacy/hrLearningPort');
   });
   return port;

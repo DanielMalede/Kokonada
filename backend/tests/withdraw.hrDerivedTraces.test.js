@@ -16,7 +16,8 @@ delete process.env.REDIS_URL;
 // Nothing the user entered goes: `src:'user'` rows, the taps, the answers, the user's own shifts. Another
 // account's traces are never touched.
 //
-// Real Mongo. Track 3's momentRepo is not on this branch, so a stateful stand-in is mounted at its path (virtual):
+// Real Mongo. Track 3's momentRepo is not on this branch, so a stateful stand-in is mounted at its path (virtual only
+// while the file is absent: see withdraw.setPort.test.js for why a virtual mock stops intercepting once it is there):
 // it keeps moments and rows as raw documents in their own collections, lists and mirrors with track 3's semantics
 // (owner-scoped mirrorOffers({ userId, momentId }, counters); list newest first, `before` exclusive). The set
 // engine is a stateful stand-in with track 3's live-state shape (lineShift, hrFolded, pendingShifts with src).
@@ -58,10 +59,10 @@ jest.mock('../app/repositories/momentRepo', () => {
     },
   };
   return repo;
-}, { virtual: true });
+}, { virtual: !require('fs').existsSync(require('path').join(__dirname, '../app/repositories/momentRepo.js')) });
 // Track 3's learningRepo with the owner-approved plan's `deleteHr(userId, { before })` (ids only, kind 'hr' rows;
 // `before` bounds createdAt, declared by DELETE_HR_BEFORE): a stateful stand-in over a raw `learningrows` collection
-// (virtual: the repo is not on this branch). A test turns the declaration off to stand in for track 3's current
+// (virtual only while the repo is absent). A test turns the declaration off to stand in for track 3's current
 // one-parameter deleteHr.
 jest.mock('../app/repositories/learningRepo', () => {
   const { ObjectId } = require('mongodb');
@@ -80,7 +81,7 @@ jest.mock('../app/repositories/learningRepo', () => {
     },
   };
   return repo;
-}, { virtual: true });
+}, { virtual: !require('fs').existsSync(require('path').join(__dirname, '../app/repositories/learningRepo.js')) });
 jest.mock('../app/config/redis', () => ({ getRedis: () => null, createConnection: () => { throw new Error('no redis'); } }));
 
 const { MongoMemoryServer } = require('mongodb-memory-server');
@@ -345,7 +346,7 @@ describe('a failed step is recorded under its own token, and a repeat withdrawal
 // RA-31: setPort resolves the engine module itself; one that ships without eraseHrShifts is owed, never a skip.
 test('a set engine that ships without eraseHrShifts is an owed erasure, never a silent skip', async () => {
   setPort.bind(null);
-  jest.doMock('../app/services/set/setEngine', () => ({ eraseUser: async () => ({}) }), { virtual: true });
+  jest.doMock('../app/services/set/setEngine', () => ({ eraseUser: async () => ({}) }), { virtual: !require('fs').existsSync(require('path').join(__dirname, '../app/services/set/setEngine.js')) });
   try {
     const u = new mongoose.Types.ObjectId();
     const grantId = await grant(u);

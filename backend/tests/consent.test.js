@@ -55,7 +55,19 @@ jest.mock('../app/services/offers/momentPort', () => ({
   present: true,
   appendRow: jest.fn().mockResolvedValue({ ok: true }),
   eraseHrRows: jest.fn().mockResolvedValue({ deleted: 0 }),
+  eraseOffers: jest.fn().mockResolvedValue({ moments: 0 }),
   mirrorOffers: jest.fn().mockResolvedValue(undefined),
+}));
+// BE-567: the other two ports a withdrawal reaches track 3 through. With track 3's set engine and learningRepo on the
+// tree they resolve the real modules, whose Mongo calls wait on mongoose's buffer in this database-less suite (10 s,
+// past the 5 s test timeout). Mocked here like every other erasure module; their steps are proved on real Mongo by
+// withdraw.hrDerivedTraces and on track 3's real modules by withdraw.acrossTracks.integration.
+jest.mock('../app/services/offers/setPort', () => ({
+  bind: jest.fn(),
+  eraseHrShifts: jest.fn().mockResolvedValue({ erased: 0 }),
+}));
+jest.mock('../app/services/privacy/hrLearningPort', () => ({
+  eraseHrLearning: jest.fn().mockResolvedValue({ deleted: 0 }),
 }));
 
 const ConsentRecord = require('../app/models/ConsentRecord');

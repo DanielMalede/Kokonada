@@ -3,10 +3,11 @@
 // from productionServices, which returns null until one exists; the mount site merges the two.
 // The facades are the src/native seams: until track 5 wires the native modules their isSupported() is false, the
 // app lock never unlocks by default and the outbox queues nothing (a deletion that needs it then says so).
-// The phone's side doors answer 'unsupported' where no library is installed (saving a card or the export to the phone,
+// The phone's side doors answer 'unsupported' where no library is installed (saving the export to the phone,
 // the clipboard); the screens say so plainly.
 import { Linking, Platform } from 'react-native';
 import { AppLock, Outbox } from '../native';
+import * as Share from '../native/share';
 import { APP_VERSION } from '../appVersion';
 import { EMAIL_ACCOUNTS_ENABLED } from './flags';
 import { googleAccountPort } from './accountPort';
@@ -26,9 +27,8 @@ export function phoneDevicePort(): DevicePort {
     // No clipboard library is installed (package.json), so nothing is copied and the screen offers the address to read.
     async copy() { return false; },
     async openSettings() { try { await Linking.openSettings(); } catch { /* the settings screen is the phone's own */ } },
-    // Saving to photos and sharing files need native modules that are not in this build.
-    async saveCard() { return 'unsupported'; },
-    async shareCard() { return 'unsupported'; },
+    // Saving and sharing the export's files need a native module that is not in this build.
+    clearShared: () => Share.clearShared(),
     async saveExport() { return 'unsupported'; },
     async shareExport() { return 'unsupported'; },
     supportDetails: () => `Kokonada ${APP_VERSION} · Android ${String(Platform.Version)}`,

@@ -1,7 +1,7 @@
 // The next set's draft as the server keeps it (NextPlan, H-01/H-02; OPEN-24: server side). The phone renders it
 // and sends whole-document edits with If-Match; it never keeps a plan of its own (A-05). Pure helpers: every edit
 // returns a new document. Prototype: A.setlen, A.dir, A.glike, A.gno, A.gset, A.gsetclr, A.nolearn (L1298-L1306).
-import type { NextPlan, PlanDir, PlanSnapshot, PutNextPlanBody, SetLenMin, StyleKey } from '../../net/wire';
+import type { NextPlan, PlanDir, PlanSnapshot, PutNextPlanBody, SetLenMin, StyleKey, Variety } from '../../net/wire';
 
 export const MAX_STYLES = 3;
 
@@ -20,6 +20,8 @@ export function applyConsumed(
 }
 
 export const withSetLen = (p: NextPlan, setLenMin: SetLenMin): NextPlan => ({ ...p, persistent: { ...p.persistent, setLenMin } });
+/** "כמה גיוון": the one field of the draft that is the listener's closed choice of how far the set may stray (A-09). */
+export const withVariety = (p: NextPlan, variety: Variety): NextPlan => ({ ...p, persistent: { ...p.persistent, variety } });
 export const withDir = (p: NextPlan, dir: PlanDir): NextPlan => ({ ...p, persistent: { ...p.persistent, dir } });
 export const toggleNoLearn = (p: NextPlan): NextPlan => ({ ...p, oneShot: { ...p.oneShot, noLearn: !p.oneShot.noLearn } });
 
@@ -83,8 +85,10 @@ const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.
 export function endAgainChoice(next: NextPlan, frozen: PlanSnapshot): EndAgainChoice {
   const minutes = next.persistent.setLenMin;
   if (next.persistent.dir !== frozen.dir) return { kind: 'dir', minutes, dir: next.persistent.dir };
+  // A draft or a plan from before the field has none: that reads middle on both sides (A-09).
   const same =
     next.persistent.setLenMin === frozen.setLenMin &&
+    (next.persistent.variety ?? 'middle') === (frozen.variety ?? 'middle') &&
     next.oneShot.styles === null &&
     sameList(next.persistent.styles, frozen.styles) &&
     next.oneShot.noLearn === frozen.noLearn;

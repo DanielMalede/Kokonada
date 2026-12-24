@@ -101,3 +101,10 @@ it('a withdrawal stops the health lane on this phone, made here or on another on
   h.srv.push('consent_withdrawn', { v: 3, grantId: 'g2', at: 'x' });
   expect(stops).toBe(2);
 });
+
+it('sign-out clears the shared file', async () => {
+  const h = await accountHarness({ signedIn: true });
+  h.device.leftFile = true;
+  await h.s().signOut();
+  expect(h.device.leftFile).toBe(false);
+});

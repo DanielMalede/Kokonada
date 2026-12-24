@@ -469,14 +469,14 @@ function hasTasteToFilter(profile) {
 // generation core's health-free DiscoveryQuery and the ONLY thing sent to Spotify. No query means
 // no Spotify request: a caller that forgets it fails closed, never open. What it fetched refreshes
 // the cache the heart-rate branch reads.
-function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, run }) {
+function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, run, variety = null }) {
   return async (params, query, refresh) => {
     if (run?.budgetMissed) return []; // RA-26: a run that missed its budget sends nothing afterwards
     if (VECTOR_DISCOVERY()) {
       // Spotify-independent discovery over our own corpus (dead /v1/recommendations
       // replacement). Never throws; yields [] on any failure so the fallback ladder
       // still fills the playlist.
-      return vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: refresh?.excludeCanonicalKeys ?? [], targets: bandTargets });
+      return vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: refresh?.excludeCanonicalKeys ?? [], targets: bandTargets, variety });
     }
     if (!query) return [];
     // Latency cut: when Spotify won't serve artist genres (/artists 403) AND the listener has a taste to
@@ -1077,6 +1077,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const note = '';
     const useEmotion = trigger === 'emotion';
     const set = opts.set ?? null;
+    // "כמה גיוון": the set's frozen step (a plan from before the field reads middle); a request_playlist has no set, so null.
+    const variety = set ? (set.plan.variety ?? 'middle') : null;
     // DAN-131 (the owner's ruling of 2026-10-28, class (c)): a note is KEPT only under a CURRENT health
     // grant, read now, for this run — the gate's one definition, failing closed on a stale grant or an
     // unreadable store. Without one the note still shapes this run (buildEmotionPlaylist reduces it to
@@ -1176,7 +1178,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         // BE-231 RA-1: only the emotion branch sends Spotify a discovery request; the heart-rate
         // branch (biometric, heart, skip_loop) reads the per-user cache the user-driven events fill.
         fetchTracks = useEmotion
-          ? emotionDiscoveryPort({ userId, accessToken: spotifyToken, musicProfile, bandTargets, run: discoveryRun })
+          ? emotionDiscoveryPort({ userId, accessToken: spotifyToken, musicProfile, bandTargets, run: discoveryRun, variety })
           : heartDiscoveryPort({ userId, musicProfile, bandTargets });
       } else {
         // YouTube-as-data, no Spotify playback: keep the OAuth token warm for first-party taste
@@ -1192,7 +1194,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         // the substitute-service ToS exposure this wave removes).
         await youtube.getValidToken(user);
         fetchTracks = async (params, _query, refresh) => {
-          const raw = await vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: refresh?.excludeCanonicalKeys ?? [], targets: bandTargets });
+          const raw = await vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: refresh?.excludeCanonicalKeys ?? [], targets: bandTargets, variety });
           const list = Array.isArray(raw) ? raw : [];
           const playable = list.filter(isYoutubePlayable);
           console.warn(`[discovery] youtubePlayable=${playable.length}/${list.length} reqId=${reqId}`);
@@ -1507,6 +1509,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // Spotify sink + a live token ⇒ the post-mix translation step runs, so familiar
       // cross-provider (YouTube) tracks must survive selection to be resolved to Spotify.
       crossPlatform: provider === 'spotify' && !!spotifyToken,
+      variety,
     });
     if (playlist.telemetry) {
       // Always-on: pool/featured/filtered/relax pinpoint an empty or thin playlist in prod

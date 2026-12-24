@@ -111,7 +111,7 @@ export type Sheet =
   | { kind: 'blepick' } | { kind: 'bleloc' } | { kind: 'hcdisc' } | { kind: 'os' }
   | { kind: 'ntfask'; after: NtfAfter } | { kind: 'ntfsys'; after: NtfAfter } | { kind: 'bgintro' }
   // lane B
-  | { kind: 'logout' } | { kind: 'del' } | { kind: 'wdheldel' } | { kind: 'share'; momentId: string } | { kind: 'photodeny'; momentId: string }
+  | { kind: 'logout' } | { kind: 'del' } | { kind: 'wdheldel' } | { kind: 'share'; momentId: string }
   | { kind: 'exp' } | { kind: 'expauth'; then: 'export' | 'delete' } | { kind: 'expired' } | { kind: 'stepup'; back: Sheet | null }
   | { kind: 'pwchg' } | { kind: 'emchg' } | { kind: 'nomail' } | { kind: 'notme' } | { kind: 'notme2' } | { kind: 'lost' }
   | { kind: 'remotewd' } | { kind: 'rights' } | { kind: 'support' } | { kind: 'bio'; for: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }
@@ -1868,6 +1868,7 @@ export function createAppStore(svc: AppServices): AppStore {
         closeSession: () => {
           // The line closed by the person's own end is not a server that does not answer: the next sign-in may go out.
           closed = true;
+          void svc.phone?.clearShared?.().catch(() => undefined);
           clearStart();
           try { svc.close?.(); } catch { /* already closed */ }
           setS({ serverDown: false, startDown: 'no' });

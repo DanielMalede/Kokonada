@@ -218,8 +218,11 @@ describe('connect — the Spotify sheets', () => {
     const r = await open(h);
     await act(() => byTestId(r.root, 'connect-spotify')[0].props.onPress());
     expect(texts(r.root)).toContain(he('spotify.going'));
-    expect(texts(r.root)).not.toContain(he('connect.music'));
-    expect(texts(r.root)).toContain(he('spotify.intro'));
+    // The sheet's own words (the screen behind it still has its "מוזיקה" label).
+    const sheet = r.root.findAll((n) => n.props.testID === 'spotify-sheet')[0];
+    expect(texts(sheet)).toContain(he('spotify.going'));
+    expect(texts(sheet)).not.toContain(he('connect.music'));
+    expect(texts(sheet)).toContain(he('spotify.intro'));
     expect(byTestId(r.root, 'primary')).toHaveLength(1);
     const cancel = r.root.findAll((n) => n.props.testID === 'quiet' && n.props.onPress);
     expect(cancel.length).toBeGreaterThan(0);

@@ -1,7 +1,7 @@
 // The v3 app's mount point: off until the v3 server ships (tracks 3 and 4); when on, it boots the v3 root over
 // the services it is given, and without a signed-in session it shows the fallback (the v2 flow owns sign-in).
 import React from 'react';
-import { Platform, Text } from 'react-native';
+import { DeviceEventEmitter, Platform, Text } from 'react-native';
 import { FakeServer } from '../../state/v3/__tests__/__fixtures__/fakeServer';
 import { FakePlayer } from '../../state/v3/__tests__/__fixtures__/fakePlayer';
 import { SetClient, PlanApi } from '../../net/setClient';
@@ -114,7 +114,9 @@ describe('PebbleApp', () => {
       const r = await render(<PebbleApp makeServices={() => services} fallback={<Text>v2</Text>} />);
       expect(set.playing).not.toBe(own); // it reads the offer token from the ack
       expect(Object.keys(bg.s.channelNames).sort()).toEqual(['bg_tuning', 'reminder', 'request_done', 'set_ready']);
+      expect(DeviceEventEmitter.listenerCount('offerShown')).toBe(1); // mounted once: a second one would answer twice
       await act(async () => { r.unmount(); });
+      expect(DeviceEventEmitter.listenerCount('offerShown')).toBe(0);
       expect(set.playing).toBe(own);
       expect(bg.mod.stopSetService).toHaveBeenCalled();
     } finally { uninstallAll(); (Platform as { OS: string }).OS = 'ios'; }

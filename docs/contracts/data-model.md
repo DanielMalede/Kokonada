@@ -68,6 +68,7 @@ Indexes (T5 · owner (b) at deploy): `{ userId: 1, createdAt: -1 }`; `{ userId: 
 | `styles` | [String] ≤ 3 | closed `styleKey`; the set's "יותר מזה" (settings) plus the one-shot "סגנונות לסט הבא" when present (the one-shot replaces, it does not add) |
 | `excludeStyles` | [String] ≤ 3 | closed `styleKey`; disjoint from `styles` |
 | `noLearn` | Boolean | one-shot "לא ללמוד מהסט הבא", copied at build |
+| `variety` | String | closed `variety`; copied at build from `NextPlan.persistent.variety` (a repeat set copies the moment's own). **Optional on a stored `Moment.plan`**: a moment built before the field existed has none and reads `middle`; `publicPlan` (S-02) always answers a value. It selects how varied the discovery pick is (P-33) and nothing else: never a heart rate, never the LLM prompt, never learning |
 | `fitAskDrawn` | Boolean | drawn by the server at `set_start` (P-12); `false` whenever `noLearn` |
 | `consentGrantId` | ObjectId \| null | the grant current at `set_start` (D-08); offers in this set require it still current |
 | `lang` | String | `he` \| `en` |
@@ -161,6 +162,7 @@ routes (H-08, H-10, H-11), not `privacy/**` paths; T6 still applies to any copy 
 | `planVersion` | Number | +1 on every write; `If-Match` for H-02 | |
 | `persistent.setLenMin` | Number | 20 \| 40 \| 60, default 40 | T4 |
 | `persistent.dir` | String | closed `planDir`, default `auto` | T4 |
+| `persistent.variety` | String | closed `variety`, default `middle`; "כמה גיוון". Plain, not encrypted: a closed music preference like `setLenMin` and `dir`, not health data. No migration: a document without it reads `middle`, and a PUT without the key keeps the stored value (H-02). Part of the export and the erasure of the whole collection, with no change to either | T4 |
 | `persistent.styles` | [String] ≤ 3 | settings "יותר מזה" | T4 |
 | `persistent.excludeStyles` | [String] ≤ 3 | settings "בלי זה"; disjoint | T4 |
 | `oneShot.styles` | [String] ≤ 3 \| null | "סגנונות לסט הבא"; never in `excludeStyles` | T4 |

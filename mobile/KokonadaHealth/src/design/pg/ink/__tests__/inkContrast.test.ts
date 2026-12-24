@@ -35,25 +35,24 @@ describe('the quiet zone strength', () => {
 });
 
 // The oracle is the drawn profile: the band the canvas draws holds the full strength across the text boxes, from the edge to
-// y 200 at the top and from y 620 to the edge at the bottom, and ramps to nothing by 30% and by 66% of the height.
+// y 200 at the top and from y 620 to the edge at the bottom, and fades to nothing over the next 105 dp, with no corner.
 describe('the drawn quiet profile (qaAt)', () => {
   const qa = 0.5;
   it('holds the full strength across both text boxes, edge to edge', () => {
     for (let y = 0; y <= 200; y += 5) expect(qaAt(y, H, qa)).toBe(qa);
     for (let y = 620; y <= H; y += 5) expect(qaAt(y, H, qa)).toBe(qa);
   });
-  it('is gone by 30% from the top and by 66%, and nothing dims the middle', () => {
-    expect(qaAt(H * 0.3, H, qa)).toBe(0);
-    expect(qaAt(H * 0.66, H, qa)).toBe(0);
-    for (let y = H * 0.3; y <= H * 0.66; y += 5) expect(qaAt(y, H, qa)).toBe(0);
+  it('is gone 105 dp past the text, and nothing dims the middle', () => {
+    for (let y = 305; y <= 515; y += 5) expect(qaAt(y, H, qa)).toBeCloseTo(0, 12);
   });
-  it('ramps down linearly between the hold and the end, and back up at the bottom', () => {
-    const topEnd = H * 0.3;
+  it('fades without a line across the ink: nothing steeper than 1.5 times an even fade, and flat where it leaves the text and where it ends', () => {
+    const topEnd = 305;
     expect(qaAt((200 + topEnd) / 2, H, qa)).toBeCloseTo(qa / 2, 8);
-    const botStart = H * 0.66;
+    const botStart = 515;
     expect(qaAt((botStart + 620) / 2, H, qa)).toBeCloseTo(qa / 2, 8);
     let prev = qa;
-    for (let y = 200; y <= topEnd; y += 1) { const v = qaAt(y, H, qa); expect(v).toBeLessThanOrEqual(prev + 1e-12); prev = v; }
+    for (let y = 200; y <= topEnd; y += 1) { const v = qaAt(y, H, qa); expect(v).toBeLessThanOrEqual(prev + 1e-12); expect(prev - v).toBeLessThanOrEqual((1.5 * qa) / 105 + 1e-12); prev = v; }
+    for (const y of [200, topEnd - 10, botStart, 610]) expect(Math.abs(qaAt(y + 10, H, qa) - qaAt(y, H, qa))).toBeLessThan((0.5 * qa * 10) / 105);
   });
   it('never exceeds the strength it was given, on a short phone too (the ramp cannot start after it ends)', () => {
     for (const h of [568, 640, 760, 844, 932]) for (let y = 0; y <= h; y += 4) { const v = qaAt(y, h, qa); expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThanOrEqual(qa); }

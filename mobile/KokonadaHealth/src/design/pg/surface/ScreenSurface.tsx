@@ -43,6 +43,10 @@ export type ScreenSurfaceProps = {
   children?: React.ReactNode;
   /** Layers over the screen (a Sheet, an ErasureDialog): drawn above the content, which is hidden from TalkBack while one is open. */
   overlays?: React.ReactNode;
+  /** The "live background" setting (prototype fieldOn): false holds the field still at its off opacity. Default true. */
+  liveField?: boolean;
+  /** English: the scene stands mirrored (prototype :391, x = 390 - x), so an off-centre pebble moves to the other side. */
+  mirrored?: boolean;
   /** A test's stepped clock for the palette transitions. */
   ticker?: Ticker;
   /** A test's frame clock for the glass tiles' writes (default: requestAnimationFrame). */
@@ -58,7 +62,7 @@ export type SurfaceFrame = { width: number; height: number; place: Placement };
 export const SurfaceFrameContext = createContext<SurfaceFrame | null>(null);
 export const useSurfaceFrame = (): SurfaceFrame | null => useContext(SurfaceFrameContext);
 
-export function ScreenSurface({ screen, mood, neutral = false, children, overlays, ticker, frame = realFrame, testID = 'screenSurface' }: ScreenSurfaceProps) {
+export function ScreenSurface({ screen, mood, neutral = false, liveField = true, mirrored = false, children, overlays, ticker, frame = realFrame, testID = 'screenSurface' }: ScreenSurfaceProps) {
   const env = usePG();
   const window = useWindowDimensions();
   const [size, setSize] = useState({ width: env.widthDp, height: window.height });
@@ -78,8 +82,8 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
     env.reducedMotion,
     ticker,
   );
-  // Reduced motion holds the field to one still frame; battery saver slows it to the prototype's share (:398) and drops the blur.
-  const frozen = env.motion.fieldFrozen;
+  // Reduced motion holds the field to one still frame; battery saver slows it to the prototype's share (:398).
+  const frozen = env.motion.fieldFrozen || !liveField;
   const effect = useMemo(() => inkEffect(), []);
 
   // The plain pebble of a legal screen is a decoration: 64dp on a small screen, gone at 200% text (T-14).
@@ -90,11 +94,12 @@ export function ScreenSurface({ screen, mood, neutral = false, children, overlay
     if (env.fontScale >= reflow.decorationDroppedAtFontScale) target = { ...target, r: 0 };
     else if (env.small) target = { ...target, r: Math.min(target.r, reflow.decorationShrinkSmallScreenPebbleDp) };
   }
+  if (mirrored) target = { ...target, cx: size.width - target.cx };
   // The canvas glides to the target itself, on the UI thread (the scene): the surface hands it over once and never re-renders on a
   // glide tick. A pebble that is not wanted is a target of r 0, so it leaves by shrinking.
   const field = useMemo<FieldDraw | null>(
-    () => (effect.status === 'ready' ? { effect: effect.effect, speed: inkSpeed({ energy: tapEnergy(arousal), saver: env.lowPower, frozen }), opacity: inkOpacity({ theme: env.theme, mk, fieldOn: true, ink: target.opacity }) } : null),
-    [effect, arousal, env.lowPower, frozen, env.theme, mk, target.opacity],
+    () => (effect.status === 'ready' ? { effect: effect.effect, speed: inkSpeed({ energy: tapEnergy(arousal), saver: env.lowPower, frozen }), opacity: inkOpacity({ theme: env.theme, mk, fieldOn: liveField, ink: target.opacity }) } : null),
+    [effect, arousal, env.lowPower, frozen, env.theme, mk, target.opacity, liveField],
   );
   const frameValue = useMemo<SurfaceFrame>(() => ({ width: size.width, height: size.height, place: target }), [size.width, size.height, target.cx, target.cy, target.r, target.opacity]); // eslint-disable-line react-hooks/exhaustive-deps
   // The picture behind the overlays: the canvas and the content, never the overlays themselves (glass -> surface).

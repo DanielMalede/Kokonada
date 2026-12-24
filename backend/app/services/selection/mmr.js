@@ -146,6 +146,7 @@ function defaultSimilarity(a, b) {
 function select(scored = [], { k = 50, lambda = 0.7, similarity = defaultSimilarity } = {}) {
   const remaining = [...scored].sort((a, b) => b.total - a.total);
   const picked = [];
+  const best = new Map(); // candidate -> { max similarity to the picks read so far, how many picks that covers }
   // Candidate window: only the top slice of the (score-sorted) remainder can
   // realistically win a pick — evaluating all 500 every round is wasted work.
   const windowSize = Math.max(k * 2, 100);
@@ -160,12 +161,19 @@ function select(scored = [], { k = 50, lambda = 0.7, similarity = defaultSimilar
       // upper bound on value — once it can't beat the incumbent, nothing later
       // can either. Cuts the similarity work by an order of magnitude under load.
       if (lambda * cand.total <= bestValue) break;
-      let maxSim = 0;
-      for (const p of picked) {
-        const sim = similarity(cand.track, p.track);
-        if (sim > maxSim) maxSim = sim;
-        if (maxSim >= 1) break;
+      // The best similarity to what is picked is kept per candidate and only the picks made since it was last read
+      // are added: the same maximum, in the same order, as scanning every pick again (the scan stops once it
+      // reaches 1, and so does this), without asking for each pair at every round.
+      let st = best.get(cand);
+      if (!st) { st = { max: 0, seen: 0 }; best.set(cand, st); }
+      if (st.max < 1) {
+        for (; st.seen < picked.length; st.seen++) {
+          const sim = similarity(cand.track, picked[st.seen].track);
+          if (sim > st.max) st.max = sim;
+          if (st.max >= 1) break;
+        }
       }
+      const maxSim = st.max;
       const value = lambda * cand.total - (1 - lambda) * maxSim;
       if (value > bestValue) { bestValue = value; bestIdx = i; }
     }

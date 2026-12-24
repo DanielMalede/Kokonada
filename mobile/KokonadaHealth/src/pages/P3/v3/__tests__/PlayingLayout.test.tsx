@@ -109,9 +109,9 @@ describe('playing: the prototype\'s layout', () => {
       expect(texts(r.root)).toContain('1:05');
       await act(() => h.s().pause());
       await flush();
-      const at = texts(r.root).find((x) => /^\d:\d\d$/.test(x) && x !== '3:00');
+      const still = texts(r.root);
       await act(async () => { jest.advanceTimersByTime(5_000); });
-      expect(texts(r.root)).toContain(at);
+      expect(texts(r.root)).toBe(still);
     } finally {
       jest.useRealTimers();
     }

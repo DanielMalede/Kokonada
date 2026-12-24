@@ -78,10 +78,17 @@ function armSplashDeadline(): true {
   return true;
 }
 
+/** The entry is gone (the crash screen took its place): nothing is left behind the system splash, and no timer runs on. */
+function endSplash(): void {
+  if (deadline) clearTimeout(deadline);
+  deadline = null;
+  hideSystemSplash();
+}
+
 export function PebbleEntry({ outbox = nativeOutbox }: { outbox?: { setSignedIn(accountId: string | null): Promise<void> } }) {
   useState(armSplashDeadline); // in the render, so a first render that fails has it too
   const known = useSyncExternalStore(ignition.subscribe, ignition.known);
-  useEffect(() => { ignition.start(); }, []);
+  useEffect(() => { ignition.start(); return endSplash; }, []);
   useEffect(() => (known ? bindOutboxSignedIn(signedIn, outbox) : undefined), [known, outbox]);
   if (!known) return null;
   return <PebbleApp makeServices={pebbleServices} fallback={null} signedIn={signedIn} />;

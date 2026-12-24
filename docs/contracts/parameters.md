@@ -41,5 +41,6 @@ at deploy.
 | P-30 | `HR_OFFERS_ENABLED` | `false` | env flag; offers exist only when `"true"` | fixed default OFF (DEC-210; Spotify III.3 from 2027-01-07) | `backend/app/config/features.js` (seam SM-5) | track 4 |
 | P-31 | `EMAIL_ACCOUNTS_ENABLED` | `false` | env flag; email signup and login only when `"true"` | default OFF until a mail provider exists (OPEN-17) | `features.js` (seam SM-5) | track 6 |
 | P-32 | `BIOMETRIC_AUTO_SWAP` | — | not added: #373's switch is not needed once the HR serve path is removed (OPEN-14) | — | — | — |
+| P-33 | `VARIETY_LAMBDA` | `very_close` 0.95 · `close` 0.85 · `middle` 0.70 · `varied` 0.50 · `very_varied` 0.30 | MMR lambda, `value = λ·score − (1−λ)·maxSimilarity`; lower = more varied | placeholder (calibrated by `variety.golden.test.js`, see README OPEN-32); `middle` is today's fixed 0.7, and no variety (a `request_playlist` without a set) is exactly 0.7 | `backend/app/services/selection/variety.js` | track 3 |
 
 `HR_OFFERS_ENABLED` is a T8 env var (`architect`) and is listed in `backend/.env.example` by seam SM-5.

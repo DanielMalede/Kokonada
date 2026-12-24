@@ -23,7 +23,9 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { boardLayout, type RimKey } from './boardLayout';
 import { boardGreeting, pillText } from './boardStatus';
-import { greetingKey, pillOf, type Pill } from '../../../state/v3/boardHeader';
+import { coachStep, greetingKey, lastSetOf, pillOf, type Pill } from '../../../state/v3/boardHeader';
+import { moodAnchorOf } from '../../../state/v3/pebbleFace';
+import { CoachMark } from '../../../design/pg/components/Moments';
 import { MiniPlayer } from './MiniPlayer';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius } from '../../../app/theme/pebble';
@@ -53,10 +55,11 @@ export function SessionScreen() {
   const a = useActions();
   const { theme } = useUi();
   const { palette } = usePG();
-  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName } = useApp(useShallow((s) => ({
+  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName, coach, spotifyOk, saveBlocked, lastAnchor } = useApp(useShallow((s) => ({
     taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, online: s.online, serverDown: s.serverDown,
     nextPlan: s.nextPlan, phase: s.set.phase, firstRun: s.firstRun,
     pillKey: JSON.stringify(pillOf(s, Date.now())), strapName: s.device.strap.name,
+    coach: coachStep(s), spotifyOk: s.device.spotify === 'connected', saveBlocked: s.saveBlocked, lastAnchor: lastAnchorOf(s),
   })));
   useInkBeads(taps);
   const win = useWindowDimensions();
@@ -79,10 +82,17 @@ export function SessionScreen() {
   const mini = phase === 'playing';
   // Offline or with the server down the board says so in a banner at the top (prototype .offl :693); the rest moves down under it
   // and the head gives its room to the banner (.isoff .shead).
-  const banner: StrKey | null = !online ? 'banner.offlineBoard' : serverDown ? 'banner.serverDownSession' : null;
+  // Online, a moment the phone had no room for comes first, with its retry (BNR :929).
+  const banner: StrKey | null = !online ? 'banner.offlineBoard' : saveBlocked ? 'save.noSpace' : serverDown ? 'banner.serverDownSession' : null;
   const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (banner ? BANNER_ROOM : 0), pebble: frame.place, mini, ctxHeight, ctaHeight, headBottom });
   const bannerTop = Math.max(BANNER_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR);
 
+  // A returning user before a tap may continue the last set (:532), by its archive name.
+  const lastLabel = !firstRun && !taps.length && !afterMode && phase !== 'playing' && phase !== 'building' && lastAnchor !== null
+    ? tr('last.continue', { title: lastAnchor ? tr(`mood.${lastAnchor}` as StrKey) : tr('archive.newMoment') }) : null;
+  // The coach's last step says what the button below will do (:433).
+  const coachTitle = coach === 1 ? tr('coach.1.title') : coach === 2 ? tr('coach.2.title')
+    : !spotifyOk ? tr('coach.3.keep') : !online ? tr('coach.3.offline') : tr('coach.3.build');
   let primary: { label: StrKey; onPress: () => void } | null = null;
   if (taps.length) {
     if (afterMode) primary = { label: 'session.saveWithMoment', onPress: () => { void a.saveAfter(); } };
@@ -99,7 +109,7 @@ export function SessionScreen() {
     <EnterView testID="session" style={StyleSheet.absoluteFill}>
       {banner ? (
         <View testID="board-banner" style={{ position: 'absolute', top: bannerTop, start: BANNER_SIDE, end: BANNER_SIDE }}>
-          <StatusBarNote>{tr(banner)}</StatusBarNote>
+          <StatusBarNote action={banner === 'save.noSpace' ? <QuietButton testID="board-retry-save" label={tr('common.tryAgain')} onPress={() => { void a.retrySave(); }} /> : undefined}>{tr(banner)}</StatusBarNote>
         </View>
       ) : null}
       {/* The top row, under the status bar (MB-482): the reading's pill at the start, the avatar at the end. */}
@@ -165,6 +175,11 @@ export function SessionScreen() {
           ) : null}
         </View>
       ) : null}
+      {!primary && lastLabel ? (
+        <View testID="screen-footer" onLayout={measure(setCtaHeight)} style={{ position: 'absolute', bottom: l.ctaBottom, start: CTA_SIDE, end: CTA_SIDE }}>
+          <GlassButton testID="session-last" label={lastLabel} onPress={() => { void a.playLastSet(); }} />
+        </View>
+      ) : null}
       {primary ? (
         <View testID="screen-footer" onLayout={measure(setCtaHeight)} style={{ position: 'absolute', bottom: l.ctaBottom, start: CTA_SIDE, end: CTA_SIDE }}>
           <View testID="cta-glow" style={{ borderRadius: radius.pill, boxShadow: glowOf(palette.a) }}>
@@ -175,6 +190,14 @@ export function SessionScreen() {
         </View>
       ) : null}
       {!afterMode ? <MiniPlayer /> : null}
+      {coach ? (
+        <CoachMark key={coach} testID="coach" title={coachTitle} body={coach === 1 ? tr('coach.1.body') : undefined} step={coach} steps={3}
+          stepsLabel={tr('coach.steps', { n: coach })} arrow={coach < 3 ? 'down' : 'none'}
+          actions={coach === 1 ? [{ label: tr('coach.skip'), onPress: () => a.coachSkip() }]
+            : coach === 2 ? [{ label: tr('coach.skip'), onPress: () => a.coachSkip() }, { label: tr('coach.next'), onPress: () => a.coachNext(), strong: true }]
+            : [{ label: tr('coach.done'), onPress: () => a.coachSkip(), strong: true }]}
+          style={{ position: 'absolute', top: COACH_TOP, start: COACH_SIDE, end: COACH_SIDE }} />
+      ) : null}
     </EnterView>
   );
 }
@@ -193,6 +216,18 @@ function glowOf(accentHex: string): string {
 /** The plate is the pebble's size, inside the contract's 220..236 (layout.plate). */
 export function plateSizeFor(pebbleR: number): number {
   return Math.min(layout.plateMax, Math.max(layout.plateMin, 2 * pebbleR));
+}
+
+/** The coach's place (:434): 128 from the top, 26 from each side. */
+const COACH_TOP = 128;
+const COACH_SIDE = 26;
+
+/** The mood of the set "להמשיך את …" names (as the archive names it), '' for a set with no point, null with no set. */
+function lastAnchorOf(s: Parameters<typeof lastSetOf>[0]): string | null {
+  const id = lastSetOf(s);
+  if (!id) return null;
+  const m = s.moments.items.find((x) => x.momentId === id);
+  return m && m.taps.length ? moodAnchorOf(m.taps) : '';
 }
 
 const styles = StyleSheet.create({

@@ -2,7 +2,7 @@
 // Connect for display only, DEC-211), data age, refresh, and the states without a grant. No HRV and no sleep
 // (DEC-212). The word is never an emotion word, and the estimate notice (DEC-216) sits with it.
 import React from 'react';
-import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, texts, byTestId, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
@@ -155,16 +155,14 @@ describe('body — with a grant', () => {
 });
 
 describe('body — the live reading in the pebble (L550-L556)', () => {
-  const flat = (r: { root: { findAll: (f: (n: { props: { testID?: string } }) => boolean) => Array<{ props: { children?: unknown } }> } }, id: string) =>
-    r.root.findAll((n) => n.props.testID === id);
+  const bpmOf = (r: { root: Node }) => r.root.findAll((n) => n.props.testID === 'pebble-bpm' && typeof n.type === 'string').map((n) => ([] as unknown[]).concat(n.props.children).join('')).join('');
 
   it('a fresh strap number is drawn big in the pebble, with "per minute · live" and the confidence, and nothing but display', async () => {
     const h = await harness({ granted: true });
     h.srv.pulse = { body: { bodyState: 'active', estimate: true, source: 'ble_strap', sampleAt: iso(10_000) }, restingHr: null };
     h.store.setState({ liveHr: { bpm: 72, at: Date.now() - 2_000 } });
     const r = await open(h);
-    expect(flat(r as never, 'pebble-bpm').length).toBeGreaterThan(0);
-    expect(texts(r.root)).toContain('72');
+    expect(bpmOf(r)).toBe('72');
     expect(texts(r.root)).toContain(`${he('bodyScr.bpm')} · ${he('bodyScr.liveWord')}`);
     expect(texts(r.root)).toContain(he('bodyScr.conf.mid'));
   });
@@ -173,7 +171,7 @@ describe('body — the live reading in the pebble (L550-L556)', () => {
     const h = await harness({ granted: true });
     h.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'health_connect', sampleAt: iso(10_000) }, restingHr: null };
     const r = await open(h);
-    expect(flat(r as never, 'pebble-bpm')).toHaveLength(0);
+    expect(bpmOf(r)).toBe('');
     expect(texts(r.root)).toContain(he('body.quiet'));
   });
 
@@ -192,12 +190,12 @@ describe('body — the live reading in the pebble (L550-L556)', () => {
       const h = await harness({ granted: true });
       h.store.setState({ liveHr: { bpm: 72, at: Date.now() } });
       const r = await open(h);
-      expect(texts(r.root)).toContain('72');
+      expect(bpmOf(r)).toBe('72');
       h.store.setState({ liveHr: { bpm: 80, at: Date.now() } });
       await flush();
-      expect(texts(r.root)).not.toContain('80');
+      expect(bpmOf(r)).toBe('72');
       await act(async () => { jest.advanceTimersByTime(5_000); });
-      expect(texts(r.root)).toContain('80');
+      expect(bpmOf(r)).toBe('80');
     } finally {
       jest.useRealTimers();
     }
@@ -207,6 +205,6 @@ describe('body — the live reading in the pebble (L550-L556)', () => {
     const h = await harness();
     h.store.setState({ liveHr: { bpm: 72, at: Date.now() } });
     const r = await open(h);
-    expect(texts(r.root)).not.toContain('72');
+    expect(bpmOf(r)).toBe('');
   });
 });

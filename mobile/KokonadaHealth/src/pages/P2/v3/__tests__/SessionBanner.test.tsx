@@ -43,10 +43,13 @@ describe('the board offline', () => {
 });
 
 describe('the status pill', () => {
-  it('"רק מצב רוח" without consent; with consent and no reading, no recent reading', async () => {
+  // prototype :521: "no recent reading" needs a connected source (S.health); consent alone is still "mood only".
+  it('"רק מצב רוח" without consent and with consent but no source; a source with no reading: no recent reading', async () => {
     const { h, r } = await mountBoard();
     expect(texts(host(r.root, 'status-pill')[0])).toContain('רק מצב רוח');
     await act(() => h.store.setState({ grantId: 'g1' }));
+    expect(texts(host(r.root, 'status-pill')[0])).toContain('רק מצב רוח');
+    await act(() => h.store.setState({ device: { ...h.s().device, hcGrant: 'all' } }));
     expect(texts(host(r.root, 'status-pill')[0])).toContain('אין קריאה עדכנית של הדופק');
   });
 });

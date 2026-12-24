@@ -8,7 +8,7 @@ import { glassLook, overlayLook, type GlassKind } from '../components/glassStyle
 import { usePG } from '../theme/PGProvider';
 import { ceilingEffect } from './ceiling';
 import { FrostLayer } from './FrostLayer';
-import { glassSpec, isOverlayUsage, type GlassRect, type GlassScrollLink, type GlassUsage } from './glassModel';
+import { glassSpec, isOverlayUsage, type GlassEnterLink, type GlassRect, type GlassScrollLink, type GlassUsage } from './glassModel';
 
 export type HostNode = React.ComponentRef<typeof View>;
 type Box = { x: number; y: number; width: number; height: number };
@@ -32,6 +32,9 @@ export const GlassScrollNotifyContext = createContext<(() => void) | null>(null)
 /** The list a tile is in, when that list is a GlassScrollView. */
 export type GlassScrollHost = GlassScrollBus & { link: GlassScrollLink; content(): HostNode | null; box(): Box | null };
 export const GlassScrollHostContext = createContext<GlassScrollHost | null>(null);
+
+/** The entrance of the screen a tile is on (motion/Enter.tsx), while it runs; null once it is over. */
+export const EnterMotionContext = createContext<GlassEnterLink | null>(null);
 
 /**
  * The props a plain ScrollView spreads so the glass in it follows the scroll by measuring again on every event. A list of
@@ -83,6 +86,7 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
   const sink = useContext(GlassSinkContext);
   const bus = useContext(GlassScrollContext);
   const list = useContext(GlassScrollHostContext);
+  const enter = useContext(EnterMotionContext);
   const id = useId();
   const ref = useRef<HostNode>(null);
   const size = useRef<{ width: number; height: number } | null>(null);
@@ -103,17 +107,18 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
       return;
     }
     if (!onInk) return;
+    const coming = enter ? { enter } : null;
     if (!list) {
-      placeOnSurface(node, sink, last, (box) => { setRefused(sink.set(id, { ...box, radius, usage: drawnAs }) === false); });
+      placeOnSurface(node, sink, last, (box) => { setRefused(sink.set(id, { ...box, radius, usage: drawnAs, ...coming }) === false); });
       return;
     }
     const content = list.content();
     const box = list.box();
     if (!content || !box) return; // the list tells its tiles when it knows its own place
     node.measureLayout(content, (x, y, width, height) => {
-      setRefused(sink.set(id, { x: box.x + x, y: box.y + y, width, height, radius, usage: drawnAs, link: list.link, clipTop: box.y, clipBottom: box.y + box.height }) === false);
+      setRefused(sink.set(id, { x: box.x + x, y: box.y + y, width, height, radius, usage: drawnAs, link: list.link, clipTop: box.y, clipBottom: box.y + box.height, ...coming }) === false);
     }, noop);
-  }, [sink, list, onInk, frosted, id, radius, drawnAs]);
+  }, [sink, list, enter, onInk, frosted, id, radius, drawnAs]);
 
   useEffect(() => () => sink?.remove(id), [sink, id]);
   useEffect(() => { if (!onInk) sink?.remove(id); else measure(); }, [onInk, sink, id, measure]);

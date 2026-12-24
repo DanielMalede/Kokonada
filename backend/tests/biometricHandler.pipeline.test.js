@@ -2736,6 +2736,53 @@ describe('band-aware discovery threading (DISCOVERY_BAND_AWARE)', () => {
   });
 });
 
+// "כמה גיוון" (docs/contracts A-09, P-33): a set reads the variety its frozen plan carries and hands it to the two
+// places that choose among candidates: vector discovery (the pick of 30 from up to 180) and the final selection.
+// A request_playlist has no plan, so it passes null, which is today's selection exactly.
+describe('variety threading ("כמה גיוון")', () => {
+  const orchestrator = require('../app/services/generation/orchestrator');
+  const { vectorDiscoveryFetch } = require('../app/services/discovery/discoveryFetch');
+  const { buildPlanSnapshot } = require('../app/services/set/planSnapshot');
+  const planOf = (variety) => {
+    const snap = buildPlanSnapshot({
+      nextPlan: { persistent: { setLenMin: 40, dir: 'auto', variety, styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } },
+      taps: [{ x: 0.2, y: 0.3 }], lang: 'he', now: new Date('2026-12-23T10:00:00Z'),
+    });
+    return variety === undefined ? (({ variety: _v, ...rest }) => rest)(snap) : snap; // an older plan has no key at all
+  };
+  const setOf = (plan) => ({ userId: 'user-123', setId: '64b0000000000000000000bb', plan, contextKey: null, hrBias: 0 });
+
+  beforeEach(() => {
+    process.env.VECTOR_DISCOVERY = 'true';
+    geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => {
+      await fetchTracks(AI_PARAMS);
+      return { params: AI_PARAMS, tracks: DISCOVERY_TRACKS };
+    });
+  });
+  afterEach(() => { delete process.env.VECTOR_DISCOVERY; });
+
+  it('a set passes its plan\'s variety; request_playlist passes null', async () => {
+    for (const variety of ['very_close', 'close', 'middle', 'varied', 'very_varied']) {
+      vectorDiscoveryFetch.mockClear();
+      orchestrator.generateV2.mockClear();
+      await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.2, y: 0.3 }] }), { set: setOf(planOf(variety)) });
+      expect([variety, vectorDiscoveryFetch.mock.calls.map(([a]) => a.variety)]).toEqual([variety, [variety]]);
+      expect([variety, orchestrator.generateV2.mock.calls.map(([a]) => a.variety)]).toEqual([variety, [variety]]);
+    }
+    vectorDiscoveryFetch.mockClear();
+    orchestrator.generateV2.mockClear();
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.2, y: 0.3 }] }));
+    expect(vectorDiscoveryFetch.mock.calls.map(([a]) => a.variety)).toEqual([null]);
+    expect(orchestrator.generateV2.mock.calls.map(([a]) => a.variety)).toEqual([null]);
+  });
+
+  it('a set whose plan has no variety (a moment from before the field) reads middle, never null', async () => {
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.2, y: 0.3 }] }), { set: setOf(planOf(undefined)) });
+    expect(vectorDiscoveryFetch.mock.calls.map(([a]) => a.variety)).toEqual(['middle']);
+    expect(orchestrator.generateV2.mock.calls.map(([a]) => a.variety)).toEqual(['middle']);
+  });
+});
+
 // H3b — what a consent withdrawal does to a socket that is still open (consentController calls this
 // for every live socket of the user, after the withdrawal row is written).
 describe('withholdSocketBiometrics (H3b)', () => {

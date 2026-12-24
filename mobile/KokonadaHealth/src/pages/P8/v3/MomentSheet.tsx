@@ -15,8 +15,7 @@ import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { lastSetOf } from '../../../state/v3/boardHeader';
 import { momentFacts } from '../../../state/v3/momentFacts';
 import { trailKey } from '../../../state/v3/trailCopy';
-import type { FitEdit, MomentViewState } from '../../../state/v3/appStore';
-import type { WordsView } from '../../../storage/wordsStore';
+import type { AppState, FitEdit, MomentViewState } from '../../../state/v3/appStore';
 import type { Fit, MomentDetail, MomentSummary, Reason, Tap } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
@@ -26,6 +25,7 @@ import { SpotifyLogo, isLinkable } from '../../P3/v3/SpotifyMark';
 import { timeOf, daysAgo, playedOf } from './archiveModel';
 import { rgba } from '../../../app/theme/pebble';
 
+type WordsView = NonNullable<AppState['momentWords']>;
 const TILE = 20;
 const TILE_PAD = { paddingHorizontal: 15, paddingVertical: 13 } as const;
 const FITS: Fit[] = ['yes', 'partial', 'no'];

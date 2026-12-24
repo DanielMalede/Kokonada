@@ -3,8 +3,8 @@
 // learned, "Spotify בזמן סט" (keep the set's order, kept on the phone) and offers with the screen off (DEC-210; it needs a
 // strap, and its notification question is asked in context, N-08). Drawn as the prototype draws it: a back bar to "אישי",
 // the title in the voice face, and glass groups under labels.
-// The styles row opens the styles sheet ({kind:'genres'}, drawn by AccountSheets). Not built (TASKS row UI-807): the
-// variety steps ("כמה גיוון"), left out for now: an architect is planning its contract.
+// The styles row opens the styles sheet ({kind:'genres'}, drawn by AccountSheets). "כמה גיוון" is VarietyRow: five steps
+// saved through the same plan edit as the set length, and absent when the server sends no `variety`.
 import React from 'react';
 import { Linking, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
@@ -16,6 +16,7 @@ import { withSetLen } from '../../../state/v3/planDraft';
 import { SectionHead, ToggleRow, BackBar } from '../../../app/ui/primitives';
 import { stylesLine } from './GenresSheet';
 import { Group, PageScroll, Pill, Row, Tile } from './kit';
+import { VarietyRow } from './VarietyRow';
 import { radius, space, spacing } from '../../../app/theme/pebble';
 import type { SetLenMin } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -77,6 +78,7 @@ export function MusicScreen() {
       <SectionHead>{tr('music.set')}</SectionHead>
       <Group testID="group-set">
         <SetLength />
+        <VarietyRow />
         <Row testID="music-styles" title={tr('music.styles')} sub={stylesLine(plan, tr)} chevron onPress={() => a.openSheet({ kind: 'genres' })} />
         <Row title={tr('music.explicit')} sub={tr('music.explicitBody')} />
       </Group>

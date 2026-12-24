@@ -63,9 +63,6 @@ export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE, bounda
   // RA-7: the old store lets go of everything (its socket and player listeners, its timer, the session's socket);
   // without a store, the services alone are closed.
   useEffect(() => () => { if (built.store) built.store.getState().dispose(); else built.services?.close?.(); }, [built]);
-  // MB-401: the set's service and its notification follow this store, and stop with it.
-  useEffect(() => (built.store && built.services ? mountSetService(built.store, { set: built.services.set }) : undefined), [built]);
-
   // MB-401: the screen-off set service, the reminder and the notification entry follow this store from outside; the
   // cleanup (a sign-out, a revoked session or a deletion rebuilds the store) stops the service and cancels the reminder.
   useEffect(() => (built.store ? mountSetService(built.store, { set: built.services?.set }) : undefined), [built]);

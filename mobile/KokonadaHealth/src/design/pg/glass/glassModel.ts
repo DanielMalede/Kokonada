@@ -3,8 +3,8 @@
 // off (battery saver, a device that cannot) the panel keeps its look with a fallback fill and no blur at all.
 import type { Skia, SkPath } from '@shopify/react-native-skia';
 import { compositeOver, contrastOn, hexToRgb255, srgbToHex, type Colour } from '../color/colour';
-import type { Palette, Theme } from '../color/mood';
-import { FIELD_PEAK_ALPHA, inkPixel, paletteHexes } from '../ink/inkModel';
+import { neutralPalette, type Palette, type Theme } from '../color/mood';
+import { FIELD_PEAK_ALPHA, inkOpacity, inkPixel, paletteHexes } from '../ink/inkModel';
 import type { PGEnv } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 
@@ -58,31 +58,50 @@ export type TextLevels = readonly (1 | 2 | 3)[];
 const PANEL_TEXT: TextLevels = [3, 2, 1];
 export const BUTTON_TEXT: TextLevels = [2, 1];
 
+/** One colour that covers as `scrim` with `base` over it does: what a View paints, since it has one background colour. */
+export function scrimUnder(base: Colour | undefined, scrim: Colour): Colour {
+  if (!base) return scrim;
+  const sa = scrim.alpha ?? 1;
+  const ba = base.alpha ?? 1;
+  const alpha = ba + sa * (1 - ba);
+  const over = hexToRgb255(base.hex);
+  const under = hexToRgb255(scrim.hex);
+  const rgb = over.map((c, i) => (ba * c + sa * (1 - ba) * under[i]) / alpha / 255);
+  return { hex: srgbToHex([rgb[0], rgb[1], rgb[2]]), alpha };
+}
+
 /**
  * The least alpha of the ground colour that, laid under a fill's base and sheen, keeps the text levels at 4.5:1 over every
- * backdrop given, at both ends of the sheen. Found by bisection, one backdrop after the other; 0 when none is needed.
+ * backdrop given, at both ends of the sheen. Found by bisection, one backdrop after the other, and gone
+ * through again until all of them hold (the 8 bit rounding is not monotone); 0 when none is needed.
  */
 export function leastScrim(t: PGEnv['t'], fill: Fill, backdrops: readonly Rgb[], levels: TextLevels = PANEL_TEXT): number {
   const ends = fill.gradient ? [fill.gradient.from, fill.gradient.to] : [null];
   const holds = (alpha: number, rgb: Rgb): boolean => {
-    let under: Colour = { hex: srgbToHex(rgb) };
-    if (alpha > 0) under = { hex: srgbToHex(compositeOver({ hex: t.ground.hex, alpha }, under)) };
-    if (fill.base) under = { hex: srgbToHex(compositeOver(fill.base, under)) };
-    return ends.every((end) => {
+    const over = (layers: readonly (Colour | undefined)[]): Colour => layers.reduce<Colour>((under, c) => (c ? { hex: srgbToHex(compositeOver(c, under)) } : under), { hex: srgbToHex(rgb) });
+    const scrim = alpha > 0 ? { hex: t.ground.hex, alpha } : undefined;
+    // Scrim and base as the one colour a View paints, and as two layers: 8 bits round them to different sides, and text is to hold on both.
+    const unders = scrim && fill.base ? [over([scrimUnder(fill.base, scrim)]), over([scrim, fill.base])] : [over([scrim, fill.base])];
+    return unders.every((under) => ends.every((end) => {
       const top = end ? { hex: srgbToHex(compositeOver(end, under)) } : under;
       return levels.every((k) => contrastOn(t.text[k], top) >= MIN_TEXT_CONTRAST);
-    });
+    }));
   };
   let least = 0;
-  for (const rgb of backdrops) {
-    if (holds(least, rgb)) continue;
-    let lo = least;
-    let hi = 1;
-    for (let i = 0; i < SCRIM_STEPS; i++) {
-      const mid = (lo + hi) / 2;
-      if (holds(mid, rgb)) hi = mid; else lo = mid;
+  let raised = true;
+  while (raised && least < 1) {
+    raised = false;
+    for (const rgb of backdrops) {
+      if (holds(least, rgb)) continue;
+      let lo = least;
+      let hi = 1;
+      for (let i = 0; i < SCRIM_STEPS; i++) {
+        const mid = (lo + hi) / 2;
+        if (holds(mid, rgb)) hi = mid; else lo = mid;
+      }
+      least = hi;
+      raised = true;
     }
-    least = hi;
   }
   return least;
 }
@@ -95,7 +114,8 @@ const SCRIM_CACHE_MAX = 64;
  * The flat ground scrim, for glass the canvas does not draw behind (a button that is no GlassPanel, a panel outside a surface,
  * a phone whose ceiling shader does not compile): the least the brightest ink of the palette on screen needs, at the field's
  * peak and outside the quiet bands. Without a palette it is sized for every palette. The blur look is held over the ink both
- * raw and saturated. A tile on the ink canvas has none: the light ceiling (ceiling.ts) does it there, where it is needed.
+ * raw and saturated. The neutral palette is on screen only while no colour is worn (mk 0), so it is sized for the ink's strength
+ * then; any other palette, a half way one too, for full strength. A tile on the ink canvas has none: the light ceiling (ceiling.ts) does it there, where it is needed.
  */
 function scrimAlpha(t: PGEnv['t'], look: LookName, fill: Fill, palette: Palette | undefined, levels: TextLevels): number {
   const theme = themeOf(t);
@@ -104,9 +124,12 @@ function scrimAlpha(t: PGEnv['t'], look: LookName, fill: Fill, palette: Palette 
   const cached = scrimCache.get(key);
   if (cached !== undefined) return cached;
   const m = saturateMatrix(PEBBLE.elevation.glassBlur.saturate);
+  const neutral = neutralPalette(theme);
+  const plain = palette !== undefined && palette.p === neutral.p && palette.s === neutral.s && palette.a === neutral.a;
+  const opacity = inkOpacity({ theme, mk: plain ? 0 : 1, fieldOn: true, ink: 1 });
   const backdrops: Rgb[] = [];
   for (const hex of hexes) {
-    const ink = unit01(inkPixel(theme, unit01(hex) as [number, number, number], FIELD_PEAK_ALPHA[theme], 0));
+    const ink = unit01(inkPixel(theme, unit01(hex) as [number, number, number], FIELD_PEAK_ALPHA[theme], 0, opacity));
     backdrops.push(ink);
     const row = (r: number) => Math.min(1, Math.max(0, m[r * 5] * ink[0] + m[r * 5 + 1] * ink[1] + m[r * 5 + 2] * ink[2]));
     if (look === 'blur') backdrops.push([row(0), row(1), row(2)]);
@@ -134,10 +157,15 @@ export function glassSpec(env: Pick<PGEnv, 't' | 'blur'> & { palette?: Palette }
 /** The live offset of the list a tile is in. `toJSON` is its id: the surface compares tiles as JSON, and an offset is not a change of the tile. */
 export type GlassScrollLink = { readonly id: string; readonly offset: { value: number }; toJSON(): string };
 
+/** The entrance a tile is part of: `progress` runs 0 to 1, and the tile's View sits `fromTranslateYDp * (1 - progress)` lower and is that opaque. `toJSON` is its id, as the list's. */
+export type GlassEnterLink = { readonly id: string; readonly progress: { value: number }; readonly fromTranslateYDp: number; toJSON(): string };
+
 /** A tile's place: on the surface, or, with a `link`, where it is when that list is at offset 0, cut to the list's own box. */
 export type GlassRect = {
   x: number; y: number; width: number; height: number; radius: number; usage: GlassUsage;
   link?: GlassScrollLink; clipTop?: number; clipBottom?: number;
+  /** Only while its screen is coming in; the place is where it will rest. */
+  enter?: GlassEnterLink;
 };
 
 export type Tile = { x: number; y: number; width: number; height: number; radius: number; clipTop?: number; clipBottom?: number };
@@ -158,7 +186,7 @@ export function placeTile(tile: Tile, offset: number): PlacedTile | null {
 
 /** The part of Skia the clip needs: the real Skia, or a test's. */
 export type ClipSkia = Pick<typeof Skia, 'PathBuilder'>;
-export type MovingTile = Tile & { offset: { value: number } | null };
+export type MovingTile = Tile & { offset: { value: number } | null; enter?: Pick<GlassEnterLink, 'progress' | 'fromTranslateYDp'> | null };
 
 /** One path around every tile at its place now. One clip means one backdrop blur for all of them, however many there are. */
 export function glassClip(skia: ClipSkia, tiles: readonly MovingTile[]): SkPath {
@@ -167,9 +195,10 @@ export function glassClip(skia: ClipSkia, tiles: readonly MovingTile[]): SkPath 
   for (const tile of tiles) {
     const p = placeTile(tile, tile.offset === null ? 0 : tile.offset.value);
     if (p === null) continue;
+    const low = tile.enter ? tile.enter.fromTranslateYDp * (1 - tile.enter.progress.value) : 0; // the list and its edges are as low as the tile
     const top = { x: p.top, y: p.top };
     const bottom = { x: p.bottom, y: p.bottom };
-    path.addRRect({ rect: { x: p.x, y: p.y, width: p.width, height: p.height }, topLeft: top, topRight: top, bottomRight: bottom, bottomLeft: bottom });
+    path.addRRect({ rect: { x: p.x, y: p.y + low, width: p.width, height: p.height }, topLeft: top, topRight: top, bottomRight: bottom, bottomLeft: bottom });
   }
   return path.build();
 }

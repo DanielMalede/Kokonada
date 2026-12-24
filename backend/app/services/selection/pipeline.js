@@ -26,6 +26,7 @@ const novelty = require('../../agents/runtime/knowledge/noveltyController');
 const personalization = require('../../agents/runtime/learning/personalization');
 const personalWeightsRepo = require('../../repositories/personalWeightsRepo');
 const { disabled } = require('../../utils/envFlag');
+const { lambdaOrDefault } = require('./variety');
 
 // S11: one flag for the whole trajectory feature, shared with the regulator that publishes the
 // arc. Read per call so no restart is needed, matching the WAVE4_SCORING_V2_DISABLED seam.
@@ -59,6 +60,7 @@ async function selectPlaylist({
   now = Date.now(),
   crossPlatform = false,
   ignoreExclusions = null,
+  variety = null, // "כמה גיוון": null is the default 0.7
 } = {}) {
   const stageMs = {};
   const t0 = Date.now();
@@ -271,7 +273,7 @@ async function selectPlaylist({
 
   // Stage 5: MMR diversity selection.
   t = Date.now();
-  const picks = select(selectable, { k });
+  const picks = select(selectable, { k, lambda: lambdaOrDefault(variety) });
   mark('mmr', t);
 
   // Stage 6: trajectory sequencing (W4-008). MMR chose WHICH tracks; this chooses the ORDER,

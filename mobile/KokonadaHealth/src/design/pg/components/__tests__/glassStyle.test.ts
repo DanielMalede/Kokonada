@@ -5,7 +5,7 @@ import { actionBarLook, frostLook, glassLook, overlayLook } from '../glassStyle'
 import { glassScrim } from '../../glass/glassModel';
 import { BODY_WORDS, MOOD_ANCHORS, bodyPalette, moodPalette, neutralPalette, type Palette, type Theme } from '../../color/mood';
 import { paletteOfState } from '../../color/moodField';
-import { FIELD_PEAK_ALPHA, inkPixel } from '../../ink/inkModel';
+import { FIELD_PEAK_ALPHA, inkOpacity, inkPixel } from '../../ink/inkModel';
 import { SW } from '../../__tests__/__fixtures__/swatches';
 
 const THEMES = ['night', 'day'] as const;
@@ -86,12 +86,14 @@ describe('glass the canvas does not draw behind: its flat scrim is sized for the
   const palettes = (theme: Theme): Palette[] => [...MOOD_ANCHORS.map((m) => moodPalette(m.valence, m.arousal, 1, theme)), ...BODY_WORDS.map((w) => bodyPalette(w, theme)), neutralPalette(theme), ...half(theme)];
   const alphaOf = (css: string) => (css === 'transparent' ? 0 : Number(css.split(',')[3].replace(')', '')));
   const colour = (css: string) => { const [r, g, b, a] = css.replace(/rgba\(|\)/g, '').split(',').map(Number); return { hex: srgbToHex([r / 255, g / 255, b / 255]), alpha: a }; };
+  // The neutral ink is worn at mk 0 and nowhere else (paletteOfState); every other palette may be at full strength.
+  const opacityOf = (theme: Theme, palette: Palette) => inkOpacity({ theme, mk: palette.p === neutralPalette(theme).p ? 0 : 1, fieldOn: true, ink: 1 });
   const worst = (theme: Theme, palette: Palette, blur: boolean, kind: 'panel' | 'button') => {
     const t = PEBBLE.themes[theme];
     const s = glassLook({ t, blur, palette }, 20, kind) as unknown as { backgroundColor: string; experimental_backgroundImage: { colorStops: { color: string }[] }[] };
     const base = s.backgroundColor === 'transparent' ? { hex: SW.WHITE, alpha: 0 } : colour(s.backgroundColor);
     return Math.min(...[palette.p, palette.s, palette.a].flatMap((hex) => {
-      const ink = { hex: inkPixel(theme, hexToRgb255(hex).map((v) => v / 255), FIELD_PEAK_ALPHA[theme], 0) };
+      const ink = { hex: inkPixel(theme, hexToRgb255(hex).map((v) => v / 255), FIELD_PEAK_ALPHA[theme], 0, opacityOf(theme, palette)) };
       const under = { hex: srgbToHex(compositeOver(base, ink)) };
       return s.experimental_backgroundImage[0].colorStops.flatMap((stop) => {
         const top = { hex: srgbToHex(compositeOver(colour(stop.color), under)) };
@@ -99,8 +101,13 @@ describe('glass the canvas does not draw behind: its flat scrim is sized for the
       });
     }));
   };
+  it.each(THEMES)('%s: the neutral palette is on screen only at mk 0: one step into a colour the palette is another one, sized at full strength', (theme) => {
+    const at = (mk: number) => paletteOfState({ v: 0.35, a: -0.6, rec: 1, bk: 0, mk }, null, theme);
+    expect(at(0)).toEqual(neutralPalette(theme));
+    for (const mk of [0.05, 0.5, 1]) expect(at(mk).p).not.toBe(neutralPalette(theme).p);
+  });
   it.each(THEMES)('%s: 4.5:1 over the brightest ink of every palette and half way through every change, panel and button, blur on and off', (theme) => {
-    for (const p of palettes(theme)) for (const blur of [true, false]) for (const kind of ['panel', 'button'] as const) expect({ p, blur, kind, holds: worst(theme, p, blur, kind) >= 4.48 }).toEqual({ p, blur, kind, holds: true });
+    for (const p of palettes(theme)) for (const blur of [true, false]) for (const kind of ['panel', 'button'] as const) expect({ p, blur, kind, holds: worst(theme, p, blur, kind) >= 4.5 }).toEqual({ p, blur, kind, holds: true });
   });
   it('follows the palette: next to nothing on the neutral ink, less on a dark mood than on a bright one, and less on a button, which carries no text at level 3', () => {
     const of = (palette: Palette, kind: 'panel' | 'button' = 'panel') => alphaOf(String(glassLook({ t: PEBBLE.themes.night, blur: true, palette }, 20, kind).backgroundColor));

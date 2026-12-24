@@ -2,16 +2,17 @@
 // (closed keys, a second tap clears; DEC-215) and the next set's plan (DEC-209): edits are a local draft until
 // "לשמור לסט הבא", which PUTs the whole document with If-Match; the playing set never changes.
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, Sheet, Txt } from '../../../app/ui/primitives';
+import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
+import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { MOOD_ANCHORS } from '../../../state/v3/pebbleFace';
 import { TOGGLE_RADIUS } from '../../../state/v3/plate';
 import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
 import type { ContextKey, NextPlan, PlanDir, SetLenMin, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { spacing } from '../../../app/theme/pebble';
+import { rgba, space, spacing, type as typeScale } from '../../../app/theme/pebble';
 
 const CONTEXTS: ContextKey[] = ['resting', 'walking', 'running', 'workout', 'commuting'];
 const LENS: SetLenMin[] = [20, 40, 60];
@@ -40,6 +41,7 @@ export function ContextSheet() {
   const tr = useT();
   const a = useActions();
   const ctx = useApp((s) => s.contextKey);
+  const granted = useApp((s) => !!s.grantId);
   return (
     <Sheet onClose={() => a.closeSheet()} testID="context-sheet" title={tr('context.title')} closeLabel={tr('common.close')}
       actions={<PrimaryButton label={tr('common.done')} onPress={() => a.closeSheet()} />}>
@@ -49,7 +51,38 @@ export function ContextSheet() {
           <GlassButton key={k} label={tr(`ctx.${k}` as StrKey)} selected={ctx === k} onPress={() => a.setContext(ctx === k ? null : k)} />
         ))}
       </View>
+      {granted ? <OwnWords /> : (
+        <GlassPanel usage="tiles" radius={WORDS_RADIUS} testID="words-closed" style={{ padding: space.s12, gap: space.s2 }}>
+          <Txt v="label" medium>{tr('words.label')}</Txt>
+          <Txt v="label" tone={2}>{tr('words.closed')}</Txt>
+          <QuietButton testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
+        </GlassPanel>
+      )}
     </Sheet>
+  );
+}
+
+/** One's own words (:637): kept by the store on this phone only, encrypted, and never sent (DEC-215). */
+const WORDS_MAX = 500;
+const WORDS_RADIUS = 16;
+function OwnWords() {
+  const tr = useT();
+  const a = useActions();
+  const { c, rtl } = useUi();
+  const words = useApp((s) => s.ownWords.read());
+  return (
+    <View style={{ gap: space.s4 }}>
+      <Txt v="label" tone={2}>{tr('words.label')}</Txt>
+      <GlassPanel usage="tiles" radius={WORDS_RADIUS} style={{ minHeight: 96 }}>
+        <TextInput testID="context-words" accessibilityLabel={tr('words.label')} value={words} onChangeText={(v) => a.setOwnWords(v)}
+          maxLength={WORDS_MAX} multiline placeholder={tr('words.placeholder')} importantForAutofill="no" textAlignVertical="top"
+          placeholderTextColor={rgba(c.text3)} style={{ minHeight: 96, padding: space.s12, fontSize: typeScale.body, color: rgba(c.text1), writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }} />
+      </GlassPanel>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.s8 }}>
+        <Txt v="caption" tone={3} style={{ flex: 1 }}>{tr('words.kept')}</Txt>
+        <Txt v="caption" tone={3}>{tr('words.count', { n: words.length })}</Txt>
+      </View>
+    </View>
   );
 }
 

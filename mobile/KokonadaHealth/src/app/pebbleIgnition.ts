@@ -43,7 +43,12 @@ export function createIgnition(d: IgnitionDeps): PebbleIgnition {
   const isRestored = () => restoredEpoch !== null && d.session.sessionEpoch() === restoredEpoch;
   const listeners = new Set<() => void>();
   const wait = (ms: number) => new Promise<void>((r) => { setTimeout(r, ms); });
-  const open = () => { if (!known) { known = true; [...listeners].forEach((l) => l()); } };
+  let deadline: ReturnType<typeof setTimeout> | null = null;
+  const open = () => {
+    if (deadline) clearTimeout(deadline);
+    deadline = null;
+    if (!known) { known = true; [...listeners].forEach((l) => l()); }
+  };
 
   /** One question at a time: who the held session is. No answer keeps the session, and the next return to the app asks again. */
   let asking = false;
@@ -101,7 +106,7 @@ export function createIgnition(d: IgnitionDeps): PebbleIgnition {
       started = true;
       d.source.subscribe(followHealth);
       d.onActive(() => { void identify(); });
-      setTimeout(open, DEADLINE_MS);
+      deadline = setTimeout(open, DEADLINE_MS);
       void readSession().catch(() => undefined).then(open);
     },
   };

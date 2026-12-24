@@ -49,3 +49,17 @@ describe('SM-5/SM-7 vocabulary parity: contracts/wire.js ⇔ src/net/wire.ts', (
     expect(() => parseUnions("export type D = string | 'x';").resolve('D')).toThrow(/cannot read/);
   });
 });
+
+describe('variety on the wire (docs/contracts H-01, H-02, S-02)', () => {
+  const src = fs.readFileSync(WIRE_TS, 'utf8');
+  const block = (re) => (src.match(re) || [''])[0];
+
+  it('is an OPTIONAL field of the draft and of the plan: an older server sends neither, and the phone then hides the control', () => {
+    expect(block(/export type NextPlan = \{[\s\S]*?\n\};/)).toMatch(/persistent: \{[^}]*\bvariety\?: Variety;/);
+    expect(block(/export type PlanSnapshot = \{[\s\S]*?\n\};/)).toMatch(/\bvariety\?: Variety;/);
+  });
+
+  it('the five steps run from the closest to the most varied, as the prototype draws them', () => {
+    expect(VOCAB.variety).toEqual(['very_close', 'close', 'middle', 'varied', 'very_varied']);
+  });
+});

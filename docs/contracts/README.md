@@ -38,6 +38,7 @@ outside the list is refused, never coerced.
 |---|---|---|
 | `planDir` | `auto` `stay` `down` `up` | prototype `DIRS` |
 | `setLenMin` | `20` `40` `60` | prototype `[20,40,60]` |
+| `variety` | `very_close` `close` `middle` `varied` `very_varied` | "כמה גיוון" (dev-spec round 20; prototype `ADV`, same order, left to right); default `middle` |
 | `steerDir` | `softer` `livelier` | "רך יותר / חי יותר" |
 | `offerDir` | `softer` `livelier` `slower_rise` | DEC-210; `slower_rise` = "לעלות לאט יותר" |
 | `offerKind` | `mid` `start` | |
@@ -67,6 +68,7 @@ outside the list is refused, never coerced.
 | A-06 | One string key per offer, used by the card and passed to the notification (`NotifTexts`, N-01); the card keeps "רך יותר / חי יותר" available under it (developer F10) | DEC-210 | 2 |
 | A-07 | Journal words stay on the phone (Keystore-backed MMKV) and are never sent (R-23); FLAG_SECURE on the screens N-03 names | DEC-215 | 2 |
 | A-08 | The withdrawal sheet and the consent notice stop promising that withdrawal "also erases what the app has learned about your taste" (the promise quoted at `backend/app/services/privacy/learningErasure.js:12-14`); they say heart-rate-derived learning is erased and learning from taps, answers and steer stays, with the reset in "מה Kokonada למדה". Legal copy: owner (c), OPEN-31 | DEC-213 | 2 (copy), 4 (comment and behaviour in `learningErasure.js`) |
+| A-09 | "כמה גיוון" (`persistent.variety`, D-06): the phone renders the value H-01 returns and never keeps its own copy (A-05). **When GET has no `variety` (an older server) the control is hidden and the key is never sent**: an older server refuses an unknown key with 400 on every plan save. It is shown but disabled, with a note, when the server cannot be reached; nothing is queued. It acts on the next set only: the value is frozen into the plan at `set_start` (D-02) and a later edit never reaches a set that is pending or playing. The five steps are the shared stepped bar (a radiogroup of five 48 dp radios, as the prototype draws it); above 130% text they are five radio rows. Two quick presses keep the last one: the second save waits for the first and is sent with the fresh `planVersion`. A failed save returns to the saved step and says so. | owner 2026-12-23 (dev-spec line 211) | 2 |
 
 ## Seams (Phase 0.5, before the tracks branch) — OPEN-15
 
@@ -296,3 +298,4 @@ Each item names the sources that disagree, the options, and the recommendation t
 | OPEN-29 | Encrypting `Moment.taps` and `howNow`. `PlaylistSession.emotionTaps` is plaintext today. | encrypt; plaintext as today | encrypt (ADR-0005 pattern); `security-auditor` to confirm |
 | OPEN-30 | HTTP prefix. Architect F5 wrote `/v1/sets/...`; the repo has `/api` only. | `/api`; `/v1` | `/api` with the additive rule |
 | OPEN-31 | The consent notice copy. DEC-213 keeps learning from taps, answers and steer after withdrawal, but the pinned first layer of the consent notice (per `learningErasure.js:12-14`; the string itself is not in `mobile/KokonadaHealth/src` at `22a0c66`) promises withdrawal erases what was learned. | change the copy (A-08) before the build ships; keep the old promise and erase everything | change the copy; it is legal copy under owner (c), and the version constant of the consent screen bumps with it (T11) |
+| OPEN-32 | What "כמה גיוון" changes, and where. Only the final pick can be tuned without touching the mood, but with `k = 50` and at most 30 discovered tracks the final pick takes every track, so a lambda there changes nothing. | the final pick only; the discovery pick only; both; the biosonic band or the cosine floor | the **discovery pick** (`discoveryVectorService`, 30 of up to 180 candidates) is the lever, with the final pick receiving the same lambda for a pool larger than `k`. Lambda only: the band, the cosine floor, the hard filters and the LLM prompt never change. Per-step lambda: P-33. New field: T4 (a closed music preference, not health data), owner (c) |

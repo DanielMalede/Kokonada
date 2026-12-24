@@ -10,7 +10,7 @@ import { LivePebble } from '../LivePebble';
 import { NO_GENESIS, genesisAt, type Genesis, type Place } from '../liveMotion';
 import { moodRgb9 } from '../moodLive';
 import type { InkLive, LiveBloom } from '../useInkLive';
-import { PROTOTYPE, type Px } from './__fixtures__/prototypePixels';
+import { PROTOTYPE, PROTOTYPE_GROUND, type Px } from './__fixtures__/prototypePixels';
 
 jest.mock('react-native-reanimated', () => require('./__fixtures__/reanimatedFake'));
 const { makeShared } = require('./__fixtures__/reanimatedFake') as { makeShared<T>(v: T): { value: T } };
@@ -31,9 +31,10 @@ function scene(theme: Theme, over: { t?: number; place?: Place; mk?: number; gen
   } as unknown as InkLive;
 }
 
-async function draw(theme: Theme, children: React.ReactNode): Promise<(x: number, y: number) => number[]> {
+/** The shapes over the prototype's own canvas ground, so what differs is the shape and never the contract's ground. */
+async function draw(theme: Theme, children: React.ReactNode, ground: string = PROTOTYPE_GROUND[theme]): Promise<(x: number, y: number) => number[]> {
   const root = new SkiaSGRoot(Skia);
-  await root.render(<><Fill color={rgbaString(PEBBLE.themes[theme].ground)} />{children}</>);
+  await root.render(<><Fill color={ground} />{children}</>);
   const surface = Skia.Surface.MakeOffscreen(W, H)!;
   root.drawOnCanvas(surface.getCanvas());
   surface.flush();
@@ -47,6 +48,10 @@ async function draw(theme: Theme, children: React.ReactNode): Promise<(x: number
 function furthest(at: (x: number, y: number) => number[], want: readonly Px[]): number {
   return Math.max(...want.map(([x, y, ...rgb]) => Math.max(...at(x, y).map((v, i) => Math.abs(v - rgb[i])))));
 }
+/**
+ * Chrome's canvas and CanvasKit round each 8-bit blend their own way: at most 1 a channel for one draw. The pictures below stack
+ * up to three draws, so 3 is that rounding and nothing more.
+ */
 const TOL = 3;
 
 describe.each(THEMES)('%s: the pebble', (theme) => {
@@ -60,24 +65,24 @@ describe.each(THEMES)('%s: the pebble', (theme) => {
   });
 });
 
+// By night the app and the prototype are the same sum. By day the app lays the ground and then the picture over it, each at 0.9,
+// where the prototype lays the two as one, so a little more of the ground shows: with a picture of strength 0.55, 0.027 of
+// (the ground - the picture's colour), which is 6 at the darkest channel here (32).
+const LENS_TOL = { night: TOL, day: TOL + 6 };
+
 describe.each(THEMES)('%s: the clear lens', (theme) => {
   it('turns the backdrop over and enlarges it 1.35 times, with its rim, highlight, glint and contact shadow', async () => {
-    const quadrants = (alpha: number) => (
-      <>
-        <Rect x={0} y={0} width={195} height={300} color={`rgba(32, 64, 96, ${alpha})`} />
-        <Rect x={195} y={0} width={195} height={300} color={`rgba(96, 64, 32, ${alpha})`} />
-        <Rect x={0} y={300} width={195} height={544} color={`rgba(32, 96, 64, ${alpha})`} />
-        <Rect x={195} y={300} width={195} height={544} color={`rgba(96, 32, 96, ${alpha})`} />
-      </>
-    );
+    const blend = theme === 'night' ? 'plus' as const : 'srcOver' as const;
+    const quadrants = (weight: number) => ([[0, 0, 300, '32, 64, 96'], [195, 0, 300, '96, 64, 32'], [0, 300, 544, '32, 96, 64'], [195, 300, 544, '96, 32, 96']] as const).map(([x, y, height, rgb]) => (
+      <Rect key={rgb} x={x} y={y} width={195} height={height} blendMode={blend} color={`rgba(${rgb}, ${0.55 * weight})`} />
+    ));
     const live = scene(theme, { place: { x: 195, y: 300, r: 104, ink: 1 }, mk: 0 });
-    const at = await draw(theme, <>{quadrants(1)}<LivePebble live={live} theme={theme} through={quadrants} /></>);
+    const at = await draw(theme, <>{quadrants(1)}<LivePebble live={live} theme={theme} through={quadrants} /></>, rgbaString(PEBBLE.themes[theme].ground));
     // Up and to the left of the centre the lens shows what is down and to the right of it (the violet quadrant).
     const [r, g, b] = at(175, 280);
-    expect(r).toBeGreaterThan(g + 40);
-    expect(b).toBeGreaterThan(g + 40);
-    // The quadrants come through at 0.95 twice (the ground, then the picture), so a flat picture may sit a few levels off.
-    expect(furthest(at, PROTOTYPE[theme].lens)).toBeLessThanOrEqual(16);
+    expect(r).toBeGreaterThan(g + 15);
+    expect(b).toBeGreaterThan(g + 15);
+    expect(furthest(at, PROTOTYPE[theme].lens)).toBeLessThanOrEqual(LENS_TOL[theme]);
   });
 });
 

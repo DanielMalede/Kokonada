@@ -141,6 +141,33 @@ describe('set_playing (S-03)', () => {
     expect(view.plan).toMatchObject({ setLenMin: 40, dir: 'auto' });
   });
 
+  test('changing variety after set_start does not change the pending set', async () => {
+    const { userId } = await makeUser();
+    await nextPlanRepo.getOrCreate(userId);
+    await nextPlanRepo.put(userId, 0, { persistent: { setLenMin: 40, dir: 'auto', variety: 'varied', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } });
+    const s = await engine.start({ userId, payload: startPayload({ from: { kind: 'next', planVersion: 1 } }), deps });
+    expect(s.ok).toBe(true);
+    expect(s.plan.variety).toBe('varied');
+    await nextPlanRepo.put(userId, 1, { persistent: { setLenMin: 40, dir: 'auto', variety: 'very_close', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } });
+    expect((await engine.getSetView({ userId, setId: s.setId })).plan.variety).toBe('varied'); // pending, from the snapshot
+    expect((await engine.playing({ userId, payload: { v: 3, setId: s.setId } })).ok).toBe(true);
+    expect((await Moment.findById(s.setId).lean()).plan.variety).toBe('varied');
+    expect((await engine.getSetView({ userId, setId: s.setId })).plan.variety).toBe('varied'); // playing, from the moment
+    expect((await nextPlanRepo.getOrCreate(userId)).persistent.variety).toBe('very_close'); // the draft moved on
+  });
+
+  test('a repeat set copies the moment\'s variety, not the draft\'s', async () => {
+    const { userId } = await makeUser();
+    await nextPlanRepo.getOrCreate(userId);
+    await nextPlanRepo.put(userId, 0, { persistent: { setLenMin: 40, dir: 'auto', variety: 'very_varied', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } });
+    const first = await playingSet(userId, { from: { kind: 'next', planVersion: 1 } });
+    await engine.end({ userId, payload: { v: 3, setId: first, reason: 'completed' } });
+    await nextPlanRepo.put(userId, 1, { persistent: { setLenMin: 40, dir: 'auto', variety: 'very_close', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } });
+    const again = await engine.start({ userId, payload: startPayload({ from: { kind: 'repeat', momentId: first }, taps: undefined }), deps });
+    expect(again.ok).toBe(true);
+    expect(again.plan.variety).toBe('very_varied');
+  });
+
   test('a failed build (no set_playing) leaves no Moment and the draft untouched', async () => {
     const { userId } = await makeUser();
     await nextPlanRepo.getOrCreate(userId);

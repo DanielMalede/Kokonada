@@ -2,9 +2,9 @@
 // which the ink's Skia canvas draws behind it (GlassLayer). The View paints everything else itself, so the glass moves with
 // its tile in the same frame and looks the same before and after the canvas knows where the tile is.
 import type { BoxShadowValue, ViewStyle } from 'react-native';
-import { hexToRgb255, rgbaString, srgbToHex, type Colour } from '../color/colour';
+import { rgbaString, type Colour } from '../color/colour';
 import type { Palette } from '../color/mood';
-import { BUTTON_TEXT, glassScrim } from '../glass/glassModel';
+import { BUTTON_TEXT, glassScrim, scrimUnder } from '../glass/glassModel';
 import type { PGEnv } from '../theme/PGProvider';
 import { BORDER_DP } from './metrics';
 
@@ -16,17 +16,7 @@ const isGradient = (fill: Fill): fill is Gradient => 'gradient' in fill;
 /** A fill with the ground scrim laid under it: the scrim becomes (or sits under) the base, so a flat View shows the same stack the canvas draws. */
 export function withScrim(fill: Fill, scrim: Colour): Fill {
   if (!(scrim.alpha ?? 0)) return fill;
-  const base = isGradient(fill) ? fill.base : fill;
-  const sa = scrim.alpha ?? 0;
-  let under: Colour = scrim;
-  if (base) {
-    const ba = base.alpha ?? 1;
-    const a = ba + sa * (1 - ba);
-    const cb = hexToRgb255(base.hex);
-    const cs = hexToRgb255(scrim.hex);
-    const rgb = cb.map((c, i) => (ba * c + sa * (1 - ba) * cs[i]) / a / 255);
-    under = { hex: srgbToHex([rgb[0], rgb[1], rgb[2]]), alpha: a };
-  }
+  const under = scrimUnder(isGradient(fill) ? fill.base : fill, scrim);
   return isGradient(fill) ? { gradient: fill.gradient, base: under } : under;
 }
 

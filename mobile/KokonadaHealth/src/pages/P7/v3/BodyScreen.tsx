@@ -2,7 +2,7 @@
 // the resting heart rate (Garmin Connect is display only, DEC-211), refresh, and the states without a grant. No HRV
 // and no sleep (DEC-212). The estimate notice (DEC-216) sits with the word, and the screen says Kokonada is not a
 // medical device. Without a current consent nothing is asked of the server and nothing is kept.
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useAppStore, useT } from '../../../app/AppContext';
@@ -160,13 +160,13 @@ export function BodyScreen() {
   const word = pulse.data?.body.bodyState ?? null;
   const [done, setDone] = useState(false);
   // The number is read again every few seconds from the store, never on each sample and never inside a motion; it reaches nothing but this text.
-  const [reading, setReading] = useState<BodyReading | null>(() => bodyReading(store.getState(), Date.now()));
+  const [tick, setTick] = useState(0);
   useEffect(() => {
-    const read = () => setReading(bodyReading(store.getState(), Date.now()));
-    read();
-    const id = setInterval(read, READ_EVERY_MS);
+    const id = setInterval(() => setTick((n) => n + 1), READ_EVERY_MS);
     return () => clearInterval(id);
-  }, [store, consent, pulse.data]);
+  }, []);
+  // `tick` is the timer: the number is read again when it turns, never per sample.
+  const reading = useMemo(() => bodyReading(store.getState(), Date.now()), [store, tick, consent, pulse.data]);
   const loading = pulse.state === 'loading';
   const sources = (strap ? 1 : 0) + (hcGrant === 'all' || hcGrant === 'partial' ? 1 : 0) + (pulse.data?.restingHr?.source === 'garmin_connect' ? 1 : 0);
 

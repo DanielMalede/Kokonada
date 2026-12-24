@@ -10,6 +10,7 @@ import { BUNDLED_FACES } from '../../../v2/typeface/faces';
 import { loadTypefaces, type FaceSources } from '../../../v2/typeface/typefaces';
 import { renderShareCard, SHARE_CARD_SIZE } from '../renderShareCard';
 import { shareCardModel, type ShareCard } from '../shareCardModel';
+import { PROTOTYPE_SHARE as PROTO } from './__fixtures__/prototypeShare';
 
 // Metro turns a font file into a number; here a face's number is its place in the list, and its file is read from assets/fonts.
 jest.mock('../../../v2FaceSources', () => {
@@ -17,10 +18,6 @@ jest.mock('../../../v2FaceSources', () => {
   return { V2_FACE_SOURCES: Object.fromEntries(faces.map((f: { id: string }, i: number) => [f.id, i + 1])) };
 });
 
-const PROTO = require('./__fixtures__/prototypeShare.json') as {
-  width: number; height: number; first: number; step: number;
-  cards: { name: string; taps: [number, number][]; rgb: string }[];
-};
 const FONTS = path.resolve(__dirname, '../../../../../assets/fonts');
 const SOURCES = Object.fromEntries(BUNDLED_FACES.map((f) => [f.id, `${f.id}.ttf`])) as FaceSources<string>;
 const loadFonts = () => loadTypefaces({ Skia }, SOURCES, async (file): Promise<SkData> => Skia.Data.fromBytes(new Uint8Array(fs.readFileSync(path.join(FONTS, file)))));
@@ -111,20 +108,22 @@ describe('the picture of a moment', () => {
   it.each(PROTO.cards.map((c) => [c.name, c] as const))('the ground, glow and pebble pixels match the prototype formula: %s', async (_name, proto) => {
     const { picture } = await draw(cardOf({}, proto.taps));
     const want = Buffer.from(proto.rgb, 'base64');
-    const pebble = { x: proto.width / 2, y: proto.height * 0.46, r: proto.width * 0.24 };
+    const pebble = { x: PROTO.width / 2, y: PROTO.height * 0.46, r: PROTO.width * 0.24 };
     const dots = proto.taps.map(([x, y]) => ({ x: pebble.x + x * pebble.r * 0.7, y: pebble.y - y * pebble.r * 0.7 }));
     let i = 0; let worst = 0; let sum = 0; let compared = 0; let inPebble = 0;
-    for (let y = proto.first; y < proto.height; y += proto.step) {
-      for (let x = proto.first; x < proto.width; x += proto.step, i += 3) {
+    for (let y = PROTO.first; y < PROTO.height; y += PROTO.step) {
+      for (let x = PROTO.first; x < PROTO.width; x += PROTO.step, i += 3) {
         // The product name is text over the canvas; an edge's own pixels depend on where the sample falls on it.
         if (y > 620 && x > 110 && x < 290) continue;
         const fromCentre = Math.hypot(x - pebble.x, y - pebble.y);
         if (Math.abs(fromCentre - pebble.r) < 3 || dots.some((d) => Math.abs(Math.hypot(x - d.x, y - d.y) - 5) < 2)) continue;
-        const d = delta(picture.at(((x + 0.5) * W) / proto.width - 0.5, ((y + 0.5) * H) / proto.height - 0.5), [want[i], want[i + 1], want[i + 2]]);
+        const d = delta(picture.at(((x + 0.5) * W) / PROTO.width - 0.5, ((y + 0.5) * H) / PROTO.height - 0.5), [want[i], want[i + 1], want[i + 2]]);
         worst = Math.max(worst, d); sum += d; compared += 1;
         if (fromCentre < pebble.r) inPebble += 1;
       }
     }
+    // Every sample of the fixture was visited, so an empty loop can never pass.
+    expect(i).toBe(want.length);
     expect(compared).toBeGreaterThan(900);
     expect(inPebble).toBeGreaterThan(80);
     // Out of 255: four glows added in 8 bits round up to a level each, one way in Skia here and another in Edge.
@@ -171,6 +170,13 @@ describe('the picture of a moment', () => {
       expect(box.right).toBeLessThan(W - 40);
       expect(box.bottom - box.top).toBeLessThan(174); // the size of the type: a second line would double it
     }
+  });
+
+  it('draws only what the card may hold, whoever calls it: own words, a pulse or a name in its texts are left off, and no point means no picture', async () => {
+    const plain = (await draw(cardOf())).png;
+    const handed: ShareCard = { taps: tapsOf(PROTO.cards[0].taps), word: 'דופק 92', dateText: 'Dana', lang: 'he' };
+    expect((await renderShareCard(handed, { loadFonts })) === plain).toBe(true);
+    await expect(renderShareCard({ ...handed, taps: [] }, { loadFonts })).resolves.toBeNull();
   });
 
   it('is the same in day and night themes', async () => {

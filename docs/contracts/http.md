@@ -44,13 +44,18 @@ everywhere else (security F13).
 ## Track 3 · set and learning
 
 ### H-01 · `GET /api/plan/next` — NEW · access · DEC-209
-200 → `{ "planVersion": 12, "persistent": { "setLenMin": 40, "dir": "auto", "styles": [], "excludeStyles": [] }, "oneShot": { "styles": null, "noLearn": false } }`
-(D-06; created with defaults on first read).
+200 → `{ "planVersion": 12, "persistent": { "setLenMin": 40, "dir": "auto", "variety": "middle", "styles": [], "excludeStyles": [] }, "oneShot": { "styles": null, "noLearn": false } }`
+(D-06; created with defaults on first read). `persistent.variety` is always present in the answer: a draft stored before the field existed reads `"middle"`.
 
 ### H-02 · `PUT /api/plan/next` — NEW · access · DEC-209
 Header `If-Match: <planVersion>`. Body = the GET shape without `planVersion`. 200 → the new document.
 409 `PLAN_VERSION_CONFLICT` · 400 `STYLE_OVERLAP` (a key in both lists, or a one-shot style in `excludeStyles`) ·
 400 `TOO_MANY_STYLES` (> 3). Editing the draft never touches a playing set (DEC-209).
+
+`persistent.variety` (`variety` vocabulary, README) is **optional in the PUT body**:
+- **Absent** (an older app): the stored value is kept as it is; the server never resets it to the default. `planVersion` still moves, because the write is a write.
+- **Present**: one of the five values, else 400 `BAD_REQUEST`. `null`, a number, an unknown word and a different case are refused, never coerced.
+- **New app, older server**: the older server's GET has no `persistent.variety` and its PUT refuses the key (400 on every save). The app therefore hides the control when GET has no `variety` and never sends the key then (A-09).
 
 ### H-03 · `GET /api/sets/:setId` — NEW · access · DEC-209
 200 →

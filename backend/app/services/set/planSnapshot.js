@@ -10,9 +10,10 @@ const line = require('./line');
 const { isVocab } = require('../../contracts/wire');
 
 const PLAN_KEYS = Object.freeze([
-  'v', 'setLenMin', 'dir', 'line', 'styles', 'excludeStyles', 'noLearn', 'fitAskDrawn',
+  'v', 'setLenMin', 'dir', 'variety', 'line', 'styles', 'excludeStyles', 'noLearn', 'fitAskDrawn',
   'consentGrantId', 'lang', 'source', 'builtAt',
 ]);
+const DEFAULT_VARIETY = 'middle';
 const LANGS = Object.freeze(['he', 'en']);
 
 function deepFreeze(o) {
@@ -39,15 +40,17 @@ function idOrNull(v) {
   return v == null ? null : String(v);
 }
 
-function finish({ setLenMin, dir, lineObj, styles, excludeStyles, noLearn, fitAskDrawn, consentGrantId, lang, source, now }) {
+function finish({ setLenMin, dir, variety, lineObj, styles, excludeStyles, noLearn, fitAskDrawn, consentGrantId, lang, source, now }) {
   if (!isVocab('setLenMin', setLenMin)) throw refuse('setLenMin');
   if (!isVocab('planDir', dir)) throw refuse('dir');
+  if (!isVocab('variety', variety)) throw refuse('variety');
   if (!LANGS.includes(lang)) throw refuse('lang');
   if (styles.some((s) => excludeStyles.includes(s))) throw refuse('style overlap');
   return deepFreeze({
     v: 1,
     setLenMin,
     dir,
+    variety,
     line: { start: lineObj.start, end: lineObj.end, shape: lineObj.shape },
     styles,
     excludeStyles,
@@ -71,11 +74,13 @@ function buildPlanSnapshot({ nextPlan, taps, contextKey = null, lang = 'he', con
   const bias = Number.isFinite(learnedBias) ? Math.max(-P.LEARN_BIAS_MAX, Math.min(P.LEARN_BIAS_MAX, learnedBias)) : 0;
   const dir = persistent.dir ?? 'auto';
   if (!isVocab('planDir', dir)) throw refuse('dir');
+  const variety = persistent.variety === undefined ? DEFAULT_VARIETY : persistent.variety; // a draft stored before the field reads middle
   const lineObj = line.planLine(line.startEnergy(taps, contextKey) + bias, dir);
   const styles = oneShot.styles != null ? styleList(oneShot.styles, 'oneShot.styles') : styleList(persistent.styles, 'styles');
   return finish({
     setLenMin: persistent.setLenMin ?? 40,
     dir,
+    variety,
     lineObj,
     styles,
     excludeStyles: styleList(persistent.excludeStyles, 'excludeStyles'),
@@ -94,6 +99,7 @@ function buildRepeatSnapshot({ plan, momentId, lang = 'he', consentGrantId = nul
   return finish({
     setLenMin: plan.setLenMin,
     dir: plan.dir,
+    variety: plan.variety ?? DEFAULT_VARIETY, // a moment from before the field has none
     lineObj: plan.line,
     styles: styleList(plan.styles, 'styles'),
     excludeStyles: styleList(plan.excludeStyles, 'excludeStyles'),
@@ -113,6 +119,7 @@ function publicPlan(snap) {
     v: snap.v,
     setLenMin: snap.setLenMin,
     dir: snap.dir,
+    variety: snap.variety ?? DEFAULT_VARIETY,
     line: { ...snap.line },
     styles: [...snap.styles],
     excludeStyles: [...snap.excludeStyles],

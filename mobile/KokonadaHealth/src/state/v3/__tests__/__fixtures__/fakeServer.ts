@@ -5,16 +5,21 @@
 // fails here, not on a device. Not a test file (under __fixtures__).
 import type {
   ClientAcksV3, ClientToServerV3, Learned, MomentDetail, MomentSummary, NextPlan, PlanSnapshot, PulseStateV3,
-  ServerToClientV3, StyleKey, Tap,
+  ServerToClientV3, StyleKey, Tap, Variety,
 } from '../../../../net/wire';
 import type { AckSocket } from '../../../../net/setClient';
 import type { HttpPort, HttpResult } from '../../../../app/ports/http';
 
 type Listener = (payload: any) => void;
 
-export type FakeOptions = { failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | null; fitAskDrawn?: boolean; hrOffers?: boolean;
+export type FakeOptions = {
+  failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | null; fitAskDrawn?: boolean; hrOffers?: boolean;
+  /** A server that has "כמה גיוון" (docs/contracts H-01, H-02): the stored step. Absent = an OLDER server: GET sends no
+   * `variety`, and a PUT that carries the key is refused with 400 (nextPlanRepo.js refuses an unknown key). */
+  variety?: Variety;
   /** BE-717: playlist_ready tracks carry `art` (1: a Spotify cover, 2: a foreign host, 3: a data URL, 4: absent, 5: null). */
-  covers?: boolean };
+  covers?: boolean;
+};
 
 /** backend/app/services/privacy/consentState.js HEALTH_CONSENT_PURPOSE. */
 const HEALTH_PURPOSE = 'health_biometric_processing';
@@ -54,6 +59,8 @@ export class FakeServer {
   failPulse = false;
   /** H-07 (the end-of-set answers) and H-11 (the learned reset) refuse with a 500. */
   failAnswers = false;
+  /** H-02 answers a 500 (the plan edit is not saved). */
+  failPlanPut = false;
   /** The build's result never reaches the phone (the socket dropped mid-build after the ack). */
   dropResult = false;
   failLearnedReset = false;
@@ -70,6 +77,7 @@ export class FakeServer {
 
   constructor(opts: FakeOptions = {}) {
     this.opts = { failBuild: null, fitAskDrawn: true, hrOffers: false, ...opts };
+    if (opts.variety) this.nextPlan = { ...this.nextPlan, persistent: { ...this.nextPlan.persistent, variety: opts.variety } };
   }
 
   private id(p: string) { this.seq += 1; return `${p}${this.seq}`; }
@@ -125,7 +133,7 @@ export class FakeServer {
       if (!given.length || given.length > 3) return { ok: false, code: 'BAD_PAYLOAD' };
       const np = this.nextPlan;
       plan = {
-        v: 1, setLenMin: np.persistent.setLenMin, dir: np.persistent.dir, line: { start: 0.4, end: 0.4, shape: 'auto' },
+        v: 1, setLenMin: np.persistent.setLenMin, dir: np.persistent.dir, ...(np.persistent.variety ? { variety: np.persistent.variety } : {}), line: { start: 0.4, end: 0.4, shape: 'auto' },
         styles: (np.oneShot.styles ?? np.persistent.styles) as StyleKey[], excludeStyles: np.persistent.excludeStyles,
         noLearn: np.oneShot.noLearn, fitAskDrawn: !!this.opts.fitAskDrawn, lang: p.lang,
       };
@@ -273,11 +281,17 @@ export class FakeServer {
     const fail = (status: number, code: string) => ({ ok: false as const, status, code, error: code });
     if (method === 'GET' && path === '/api/plan/next') return ok(this.nextPlan);
     if (method === 'PUT' && path === '/api/plan/next') {
+      if (this.failPlanPut) return fail(500, 'SERVER_ERROR');
       if (Number(headers['If-Match']) !== this.nextPlan.planVersion) return fail(409, 'PLAN_VERSION_CONFLICT');
+      // The real server: an older one refuses the key; a newer one refuses a value outside the five and keeps the stored one when the key is absent.
+      const has = Object.prototype.hasOwnProperty.call(body.persistent, 'variety');
+      if (has && !this.opts.variety) return fail(400, 'BAD_REQUEST');
+      if (has && !['very_close', 'close', 'middle', 'varied', 'very_varied'].includes(body.persistent.variety)) return fail(400, 'BAD_REQUEST');
       const one = body.oneShot.styles ?? [];
       if (one.some((k: string) => body.persistent.excludeStyles.includes(k)) || body.persistent.styles.some((k: string) => body.persistent.excludeStyles.includes(k))) return fail(400, 'STYLE_OVERLAP');
       if (body.persistent.styles.length > 3 || one.length > 3 || body.persistent.excludeStyles.length > 3) return fail(400, 'TOO_MANY_STYLES');
-      this.nextPlan = { planVersion: this.nextPlan.planVersion + 1, persistent: body.persistent, oneShot: body.oneShot };
+      const kept = !has && this.nextPlan.persistent.variety ? { variety: this.nextPlan.persistent.variety } : {};
+      this.nextPlan = { planVersion: this.nextPlan.planVersion + 1, persistent: { ...body.persistent, ...kept }, oneShot: body.oneShot };
       return ok(this.nextPlan);
     }
     const hs = path.match(/^\/api\/sets\/([^/?]+)$/);

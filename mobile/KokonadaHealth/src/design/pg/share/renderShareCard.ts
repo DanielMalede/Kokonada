@@ -16,7 +16,7 @@ import {
 import { loadTypefaces, type FaceSources } from '../../v2/typeface/typefaces';
 import { rgbaString } from '../color/colour';
 import { moodPalette, type Palette } from '../color/mood';
-import type { ShareCard } from './shareCardModel';
+import { shareCardModel, type ShareCard } from './shareCardModel';
 
 const W = 1080;
 const H = 1920;
@@ -157,8 +157,11 @@ export type RenderShareCardOptions = {
  * The card as a PNG in base64, or null when it could not be drawn (no surface, no fonts, any throw). Show it with
  * `data:image/png;base64,…` and hand the same string to Share.saveImage or Share.shareImage.
  */
-export async function renderShareCard(card: ShareCard, options: RenderShareCardOptions = {}): Promise<string | null> {
+export async function renderShareCard(asked: ShareCard, options: RenderShareCardOptions = {}): Promise<string | null> {
   try {
+    // Held to what a card may hold here, at the only way to a picture, so no caller can pass by it.
+    const card = shareCardModel(asked);
+    if (card === null) return null;
     const fonts = await (options.loadFonts ?? bundledFonts)();
     const surface = Skia.Surface.Make(W, H);
     if (surface === null) return null;

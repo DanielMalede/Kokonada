@@ -11,7 +11,6 @@
 import { createAgeGate } from '../../auth/ageGate';
 import { t, type StrKey } from '../../i18n/v3/t';
 import { newId } from '../../app/ids';
-import { moodAnchorOf } from './pebbleFace';
 import type { AuthRevokedReason, Lang } from '../../net/wire';
 import { clearSignupSecret, holdSignupSecret, peekSignupSecret } from './signupSecret';
 import type {
@@ -130,8 +129,6 @@ export type AccountActions = {
   relogin(): void;
   /** The phone's own confirmation (screen lock / fingerprint), with the reason's words. */
   confirmDevice(reason: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del'): Promise<'ok' | 'cancel' | 'error'>;
-  /** Saves or shares the moment's card. A refused photo permission opens the photodeny dialog. */
-  shareMoment(momentId: string, how: 'save' | 'share', opts: { word: boolean; date: boolean }): Promise<DeviceResult>;
   reportSentence(kind: 'offensive' | 'untrue' | 'other', sentence: string): Promise<'sent' | 'unavailable' | 'failed'>;
   openPhoneSettings(): Promise<void>;
   termsDecline(): void;
@@ -734,18 +731,6 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         const ph = get().set.phase;
         set({ sheet: null, ...(reason === 'unlock' ? { screen: (ph === 'playing' || ph === 'ended' ? 'playing' : 'session') as Screen } : {}) });
       }
-      return r;
-    },
-
-    async shareMoment(momentId, how, opts) {
-      const d = svc.phone;
-      if (!d) return 'unsupported';
-      const m = get().moments.items.find((x) => x.momentId === momentId);
-      const word = opts.word && m?.taps.length ? t(`mood.${moodAnchorOf(m.taps)}` as StrKey, lang()) : null;
-      const card = { momentId, word, date: opts.date ? m?.createdAt ?? null : null };
-      const r = how === 'save' ? await d.saveCard(card) : await d.shareCard(card);
-      if (r === 'denied') set({ sheet: { kind: 'photodeny', momentId } });
-      else if (r === 'ok' && how === 'save') { set({ sheet: null }); toast('share.saved'); }
       return r;
     },
 
