@@ -424,13 +424,15 @@ test('the withdrawal row is written before the set engine and the learning ledge
   const u = new mongoose.Types.ObjectId();
   engine.live.set(String(u), { lineShift: -0.05, hrFolded: -0.05, pendingShifts: [] });
   const grantId = await grant(u);
-  const seen = {};
+  // every call is recorded, not only the last: an extra erase run before the row would otherwise be hidden by the
+  // one that follows it (the mutation check of round 7 flipped the order and this pin stayed green)
+  const seen = { shifts: [], learning: [] };
   const rowOnFile = async () => !!(await ConsentRecord.findOne({ withdrawsGrantId: grantId, status: 'withdrawn' }).lean());
-  engine.onErase = async () => { seen.shifts = await rowOnFile(); };
-  learningRepo.onDeleteHr = async () => { seen.learning = await rowOnFile(); };
+  engine.onErase = async () => { seen.shifts.push(await rowOnFile()); };
+  learningRepo.onDeleteHr = async () => { seen.learning.push(await rowOnFile()); };
   const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE, { grantId });
   expect(out.erasureFailures).toEqual([]);
-  expect(seen).toEqual({ shifts: true, learning: true });
+  expect(seen).toEqual({ shifts: [true], learning: [true] });
 });
 
 // Track 3's RA-22: an invalid bound makes deleteHr throw a coded DELETE_HR_BAD_BEFORE. The throw is the step's
@@ -457,14 +459,14 @@ test('the legacy door (no grantId): the withdrawal row is on file before every e
   const u = new mongoose.Types.ObjectId();
   engine.live.set(String(u), { lineShift: -0.05, hrFolded: -0.05, pendingShifts: [] });
   await grant(u);
-  const seen = {};
+  const seen = { hrRows: [], shifts: [], learning: [] }; // every call, not only the last (see the bound door's pin)
   const rowOnFile = async () => !!(await ConsentRecord.findOne({ userId: u, status: 'withdrawn' }).lean());
-  momentRepo.onEraseHrRows = async () => { seen.hrRows = await rowOnFile(); };
-  engine.onErase = async () => { seen.shifts = await rowOnFile(); };
-  learningRepo.onDeleteHr = async () => { seen.learning = await rowOnFile(); };
+  momentRepo.onEraseHrRows = async () => { seen.hrRows.push(await rowOnFile()); };
+  engine.onErase = async () => { seen.shifts.push(await rowOnFile()); };
+  learningRepo.onDeleteHr = async () => { seen.learning.push(await rowOnFile()); };
   const out = await withdrawConsent(u, HEALTH_CONSENT_PURPOSE);
   expect(out.erasureFailures).toEqual([]);
-  expect(seen).toEqual({ hrRows: true, shifts: true, learning: true });
+  expect(seen).toEqual({ hrRows: [true], shifts: [true], learning: [true] });
 });
 
 // BE-672 / ARCH-2 (track 4's half): a withdrawal of a grant a newer one already replaced also erases the traces of a
