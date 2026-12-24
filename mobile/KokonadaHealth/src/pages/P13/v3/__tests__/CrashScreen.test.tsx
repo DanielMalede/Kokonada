@@ -53,7 +53,7 @@ describe('CrashScreen (no provider at all)', () => {
     const night = await render(<CrashScreen theme="night" lang="he" code="K-7F3A" onReopen={onReopen} frame={FRAME} />);
     const primary = pressables(night.root).filter((p) => p.props.testID === 'crash-reopen');
     expect(primary).toHaveLength(1);
-    expect(flatStyle(primary[0])).toMatchObject({ minHeight: 50, borderRadius: 99 });
+    expect(flatStyle(primary[0])).toMatchObject({ minHeight: 50, borderRadius: PEBBLE.radius.pill });
     expect(String(flatStyle(primary[0]).backgroundColor).toLowerCase()).toBe(hex(PEBBLE.themes.night.primary.fill));
     primary[0].props.onPress();
     expect(onReopen).toHaveBeenCalledTimes(1);

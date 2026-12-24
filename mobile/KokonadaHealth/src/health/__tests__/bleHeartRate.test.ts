@@ -32,7 +32,7 @@ jest.mock('react-native-ble-plx', () => ({
   BleManager: jest.fn().mockImplementation(() => mockManager),
 }));
 
-import { startBleHeartRate } from '../bleHeartRate';
+import { RELINK_MS, startBleHeartRate } from '../bleHeartRate';
 
 const settle = () => new Promise((r) => setImmediate(r));
 // R-08: the feed connects only to the CompanionDeviceManager association.
@@ -145,5 +145,41 @@ describe('startBleHeartRate — item 124: the phone reads, and pushes only while
     expect(sender.push).toHaveBeenCalledTimes(1);
     expect(sender.push).toHaveBeenCalledWith(72);
     ctrl.stop();
+  });
+});
+
+describe('startBleHeartRate — the strap that went away is looked for again (MB-557)', () => {
+  it('a lost link starts one new search after the wait, connects to the same strap, and its readings go on', async () => {
+    const onHr = jest.fn();
+    const onError = jest.fn();
+    const ctrl = startBleHeartRate(sender, { onHr, onError }, ASSOCIATED);
+    await settle();
+    const dev = new FakeDevice();
+    mockManager.scanCb!(null, dev);
+    dev.connectGate(dev);
+    await settle();
+    dev.discoverGate(dev);
+    await settle();
+    const scans = mockManager.startDeviceScan.mock.calls.length;
+    jest.useFakeTimers();
+    try {
+      dev.monitored!(new Error('device disconnected'), null);
+      dev.monitored!(new Error('device disconnected'), null);
+      expect(onError).toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(RELINK_MS);
+      expect(mockManager.startDeviceScan.mock.calls.length).toBe(scans + 1);
+      const back = new FakeDevice();
+      mockManager.scanCb!(null, back);
+      back.connectGate(back);
+      await jest.advanceTimersByTimeAsync(0);
+      back.discoverGate(back);
+      await jest.advanceTimersByTimeAsync(0);
+      back.monitored!(null, { value: HR_72 });
+      expect(onHr).toHaveBeenLastCalledWith(72);
+      back.monitored!(new Error('device disconnected'), null);
+      ctrl.stop();
+      await jest.advanceTimersByTimeAsync(RELINK_MS * 2);
+      expect(mockManager.startDeviceScan.mock.calls.length).toBe(scans + 1); // stopped: no search is left behind
+    } finally { jest.useRealTimers(); }
   });
 });

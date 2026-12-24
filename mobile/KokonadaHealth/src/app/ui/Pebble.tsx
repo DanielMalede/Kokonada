@@ -1,18 +1,13 @@
 // The pebble's room and the plate. The pebble itself is drawn by track 1's Pebble & Glass surface (PebbleRoot's
 // ScreenSurface) where the contract places it for the screen (layout.pebblePlacement, the prototype's SCN table), in the
 // surface's palette: neutral on the entry, legal and lock screens, the mood or the body word elsewhere (rule R-07). A screen
-// keeps that band clear with PebbleSpace instead of drawing a second pebble. The share card draws its own small pebble
-// (MomentPebble): it is an image of one moment, not the screen's surface.
+// keeps that band clear with PebbleSpace instead of drawing a second pebble.
 // The plate turns a touch into a point in the unit circle: x = pleasant (right), y = more energy (up), always in physical
 // coordinates (direction 'ltr': the dots are placed with left, which an RTL layout would mirror).
 import React, { useCallback, useContext, useRef, useState } from 'react';
 import { Pressable, View, useWindowDimensions, type GestureResponderEvent } from 'react-native';
-import { Canvas } from '@shopify/react-native-skia';
 import { layout, rgba, stroke } from '../theme/pebble';
 import { useUi } from './primitives';
-import { meanOf } from '../../state/v3/pebbleFace';
-import { Pebble as InkPebble } from '../../design/pg/ink/Pebble';
-import { moodPalette, neutralPalette } from '../../design/pg/color/mood';
 import { placementFor, type PebblePlacement } from '../../design/pg/surface/screens';
 import { SurfaceScreenContext } from './surfaceScreen';
 import { DOT_GLOW, WHITE } from '../../design/pg/components/paint';
@@ -56,22 +51,6 @@ export function PebbleSpace({ children, fallback }: { children?: (local: { cx: n
   );
 }
 
-/** One moment's pebble on the share card: track 1's pebble, still, in the colour of the moment's taps (neutral without). */
-export function MomentPebble({ taps, size }: { taps: readonly Tap[]; size: number }) {
-  const { theme } = useUi();
-  const m = taps.length ? meanOf(taps) : null;
-  const palette = m ? moodPalette(m.x, m.y, 1, theme) : neutralPalette(theme);
-  return (
-    <View testID="moment-pebble" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, alignSelf: 'center' }}>
-      <Canvas style={{ width: size, height: size }}>
-        <InkPebble cx={size / 2} cy={size / 2} r={size * MOMENT_PEBBLE_RATIO} theme={theme} palette={palette} mk={m ? 1 : 0} breathing={false} blur={false} />
-      </Canvas>
-    </View>
-  );
-}
-/** The pebble's radius in its square, leaving room for its halo. */
-const MOMENT_PEBBLE_RATIO = 0.36;
-
 /** Location inside a square plate of `size` → a unit-circle point. */
 export function pointOf(locationX: number, locationY: number, size: number): Tap {
   const r = size / 2;
@@ -81,6 +60,7 @@ export function pointOf(locationX: number, locationY: number, size: number): Tap
 /** A press counts only inside the circle (:787): the corners of the square around it are not the plate. */
 export const inPlate = (p: Tap): boolean => Math.hypot(p.x, p.y) <= 1;
 
+const NO_LINE = 0;
 /** `beads`: the ink's canvas draws the taps as glowing beads (useInkBeads), so the plate's own dots are there but not seen. */
 export function Plate({ taps, onTap, label, size = layout.plateMax, beads = false }: { taps: readonly Tap[]; onTap: (t: Tap) => void; label: string; size?: number; beads?: boolean }) {
   const { c } = useUi();
@@ -88,7 +68,7 @@ export function Plate({ taps, onTap, label, size = layout.plateMax, beads = fals
   return (
     <Pressable testID="plate" accessibilityRole="adjustable" accessibilityLabel={label}
       onPress={(e: GestureResponderEvent) => { const p = pointOf(e.nativeEvent.locationX, e.nativeEvent.locationY, size); if (inPlate(p)) onTap(p); }}
-      style={{ direction: 'ltr', width: size, height: size, minWidth: layout.touchTargetMin, minHeight: layout.touchTargetMin, borderRadius: r, borderWidth: beads ? 0 : stroke.hairline, borderColor: rgba(c.hairline), alignSelf: 'center' }}>
+      style={{ direction: 'ltr', width: size, height: size, minWidth: layout.touchTargetMin, minHeight: layout.touchTargetMin, borderRadius: r, borderWidth: beads ? NO_LINE : stroke.hairline, borderColor: rgba(c.hairline), alignSelf: 'center' }}>
       {taps.map((t, i) => (
         <View key={`${i}-${t.x}-${t.y}`} testID="plate-dot"
           style={{ position: 'absolute', width: layout.dotSize, height: layout.dotSize, borderRadius: layout.dotSize / 2, backgroundColor: WHITE, boxShadow: DOT_GLOW, opacity: beads ? 0 : 1, left: r + t.x * r - layout.dotSize / 2, top: r - t.y * r - layout.dotSize / 2 }} />

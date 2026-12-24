@@ -8,7 +8,7 @@ import type {
 } from '../../net/wire';
 
 export type SetPhase = 'idle' | 'building' | 'failed' | 'ready' | 'playing' | 'ended';
-export type BuildFailure = 'offline' | 'server' | 'timeout' | 'no_provider' | 'not_premium' | 'plan_conflict' | 'already_playing';
+export type BuildFailure = 'offline' | 'busy' | 'server' | 'timeout' | 'no_provider' | 'not_premium' | 'plan_conflict' | 'already_playing';
 export type SetSource = { kind: 'next' } | { kind: 'repeat'; momentId: string };
 export type Shift = { d: -1 | 1; src: 'user' | 'hr'; atTrack: number };
 export type TrailKind =

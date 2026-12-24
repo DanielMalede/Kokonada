@@ -25,8 +25,13 @@ export const PLAIN = {
   link: { size: 14, line: 20.3 },
   /** .cta: 50 high, a full pill. */
   ctaHeight: 50,
+  ctaPadX: 24,
+  ctaLine: 23.2,
   /** A link: 48 high. */
   linkHeight: 48,
+  linkPadX: 8,
+  /** The plain pebble's rim. */
+  rim: 1,
 } as const;
 
 /** The block's top in a window `height` dp high: 400 of 844, scaled. */

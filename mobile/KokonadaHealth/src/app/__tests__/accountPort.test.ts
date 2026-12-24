@@ -16,6 +16,7 @@ jest.mock('../../auth/auth', () => ({
   googleStep: async () => mockStep,
   exchangeGoogle: async () => mockExchange,
   signOut: async () => { mockSignedOut += 1; },
+  googleConfirm: async () => ({ type: 'cancelled' }),
 }));
 // The token plane as AuthSession keeps it: the epoch moves with a session installed or ended; the keychain can refuse a save.
 const mockPlane = { epoch: 0, refresh: null as string | null, saveFails: false };
@@ -38,7 +39,7 @@ describe('googleAccountPort', () => {
   it('a successful sign-in installs the session pair and holds the account', async () => {
     const p = googleAccountPort();
     const r = await p.signInGoogle('he');
-    expect(r).toEqual({ type: 'signedIn', session: { id: 'u'.repeat(24), kind: 'google', email: 'd@example.com', newPhoneUntil: newPhoneUntilOf(1_800_000_000_000) } });
+    expect(r).toEqual({ type: 'signedIn', session: { id: 'u'.repeat(24), kind: 'google', email: 'd@example.com', newPhoneUntil: newPhoneUntilOf(1_800_000_000_000), name: 'D' } });
     // MB-442: the sign-in time is kept with the session record; the 24 h window (spec r12) runs from it.
     expect(mockInstalled).toEqual([expect.objectContaining({ v: 2, signedInAt: 1_800_000_000_000 })]);
     expect(Date.parse(newPhoneUntilOf(1_800_000_000_000)!) - 1_800_000_000_000).toBe(24 * 3_600_000);
@@ -134,8 +135,8 @@ describe('googleAccountPort', () => {
     const calls = [
       p.signup('a@b.co', 'x', 'he'), p.verify('a@b.co', '123456', 'x'), p.resendCode('a@b.co', 'signup'), p.login('a@b.co', 'x'),
       p.resetRequest('a@b.co'), p.resetVerify('a@b.co', '1'), p.resetConfirm('t', 'x'), p.changePassword('a', 'b', {}),
-      p.requestEmailChange('a', 'b', {}), p.confirmEmailChange('1'), p.revokeOthers('user'), p.stepUpCode('delete'),
-      p.stepUpVerify('delete', '1'), p.deleteAccount({}), p.deletionStatus('r'), p.exportData({}),
+      p.requestEmailChange('a', 'b', {}), p.confirmEmailChange('1'),
+      p.exportData({}), // while the phone cannot keep a file (the server's routes: accountCalls.test.ts)
     ];
     for (const r of await Promise.all(calls)) expect(r).toEqual({ ok: false, code: 'NOT_BUILT' });
     expect(p.deleteHeldHealthData).toBeUndefined();

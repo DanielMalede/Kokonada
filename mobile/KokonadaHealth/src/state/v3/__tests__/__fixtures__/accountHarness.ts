@@ -52,7 +52,7 @@ export class FakeLiveHr implements NonNullable<AppServices['liveHr']> {
   bpm: number | null = null;
   private subs = new Set<(bpm: number | null) => void>();
   ageMs = 0;
-  current() { return this.bpm === null ? null : { bpm: this.bpm, ageMs: this.ageMs }; }
+  current(): ReturnType<NonNullable<AppServices['liveHr']>['current']> { return this.bpm === null ? null : { bpm: this.bpm, ageMs: this.ageMs }; }
   subscribe(cb: (bpm: number | null) => void) { this.subs.add(cb); return () => { this.subs.delete(cb); }; }
   read(bpm: number | null) { this.bpm = bpm; this.subs.forEach((cb) => cb(bpm)); }
   listeners() { return this.subs.size; }
@@ -66,6 +66,8 @@ export class FakeOutbox implements OutboxPort {
     this.items.push({ kind: item.kind, id: item.id });
     return { queued: true as const };
   }
+  forgotten: string[] = [];
+  async forget(accountId: string) { this.forgotten.push(accountId); }
   async cancel(kind: 'account_delete') { this.items = this.items.filter((i) => i.kind !== kind); }
 }
 

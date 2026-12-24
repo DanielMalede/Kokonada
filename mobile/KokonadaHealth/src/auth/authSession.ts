@@ -243,6 +243,19 @@ export class AuthSession {
     }
   }
 
+  // The server answered the held session's own request with a fresh pair (a password change, "sign out every other
+  // phone"): the same account on the same phone, so it is a rotation, not a sign-in. The epoch, the age pass and the
+  // sign-in time stay, and a refresh of the replaced pair that is still out is answered to nobody.
+  async renewSession(tokens: TokenPair, opts: { onlyIfEpoch: number }): Promise<boolean> {
+    if (!isToken(tokens.access) || !isToken(tokens.refresh)) throw new Error('session renewal: tokens required');
+    if (opts.onlyIfEpoch !== this.epoch || !this.tokens) return false;
+    this.inFlightRefresh = null;
+    this.endHold();
+    this.tokens = { access: tokens.access, refresh: tokens.refresh };
+    try { await this.deps.saveTokens(this.stored(this.tokens)); } catch { /* it works this run; persistence is best-effort */ }
+    return true;
+  }
+
   // The item a held session is stored as: a v2 record keeps its uid and age through a rotation.
   private stored(tokens: TokenPair): StoredSession {
     if (this.uid === null) return tokens;
@@ -311,6 +324,7 @@ export class AuthSession {
       outcome = { kind: 'unavailable' }; // a throw is not the server's verdict
     }
     if (epoch !== this.epoch) return null; // the session changed while this answer was in flight
+    if (this.tokens?.refresh !== refreshToken) return this.tokens?.access ?? null; // renewed meanwhile: the new pair stands
     if (outcome.kind === 'dead') { await this.endQuietly('dead'); return null; }
     if (outcome.kind !== 'ok') { this.holdAfterUnavailable(outcome.retryAfterMs); return null; }
     this.endHold();

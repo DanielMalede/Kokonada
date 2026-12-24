@@ -26,9 +26,11 @@ export function Toast({ text, place, testID = 'toast', leaving = false, onGone }
   );
 }
 
+/** 20 from each side of the window, and 11 by 20 inside (.toast :85). */
 const SIDE_DP = 20;
+const PAD_Y_DP = 11;
 const styles = StyleSheet.create({
   place: { position: 'absolute', left: SIDE_DP, right: SIDE_DP, alignItems: 'center' },
-  panel: { paddingVertical: 11, paddingHorizontal: 20 },
+  panel: { paddingVertical: PAD_Y_DP, paddingHorizontal: SIDE_DP },
   text: { lineHeight: 14 * 1.4, textAlign: 'center' },
 });

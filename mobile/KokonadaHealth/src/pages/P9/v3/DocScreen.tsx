@@ -11,7 +11,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { Card, GlassCta, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { DocId } from '../../../state/v3/accountSlice';
-import { rgba, space, stroke } from '../../../app/theme/pebble';
+import { rgba, space, stroke, type } from '../../../app/theme/pebble';
 import { FONT_NOTICES } from './fontNotices.generated';
 
 const SECTIONS: Record<Exclude<DocId, 'what'>, { title: StrKey; parts: Array<[StrKey, StrKey]> }> = {
@@ -58,7 +58,7 @@ function Section({ heading, body, children, first }: { heading: string; body: st
   const { c } = useUi();
   return (
     <View style={[{ gap: space.s4 }, first ? null : { borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline), paddingTop: space.s12 - space.s2 }]}>
-      <PGText step="label" weight={500} style={{ fontSize: 16, lineHeight: 16 * 1.45, textAlign: 'left' }} accessibilityRole="header">{heading}</PGText>
+      <PGText step="label" weight={500} style={{ fontSize: type.body, lineHeight: type.body * 1.45, textAlign: 'left' }} accessibilityRole="header">{heading}</PGText>
       <Para size={16} line={1.6}>{body}</Para>
       {children}
     </View>

@@ -1,11 +1,10 @@
 // The account port: everything the v3 sign-in, account and privacy screens ask of "the session and the account".
 // The screens and the store speak only this narrow port; it is implemented by the Google adapter in
-// src/app/accountPort.ts over src/auth/ today, and by track 6's account client later.
+// src/app/accountPort.ts over src/auth/ (the sensitive actions in src/app/accountCalls.ts).
 //
-// TODO(track 6, http.md H-30..H-48): the email-account routes (signup, verify, resend, login, reset, change
-// password, change email, revoke-others, step-up, deletion, deletion-status, export) are implemented by track 6's
-// accountApi, which is not on this branch. Until it is, the production adapter answers `NOT_BUILT` for each of
-// them, and the whole email part stays behind EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts, false).
+// The email-account routes (H-30..H-40) answer `NOT_BUILT` in the production adapter: the server needs the phone's
+// installation key for them, which no native module gives yet, and the whole email part stays behind
+// EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts, false). The export (H-49) answers it while the phone cannot keep a file.
 //
 // Every call answers `{ ok: true, data }` or `{ ok: false, code }` and never throws; the screens render from `code`
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
@@ -14,8 +13,9 @@ import type { OnPhoneExport } from '../../storage/wordsStore';
 
 export type AccountKind = 'google' | 'email';
 
-/** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. */
-export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null };
+/** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. `name`: what the
+ *  server calls the person (GET /me); absent or null while it is not known. */
+export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null };
 
 export type PortFail = { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type PortResult<T> = { ok: true; data: T } | PortFail;
@@ -62,7 +62,7 @@ export interface AccountPort {
   revokeOthers(reason: 'user' | 'not_me'): Promise<PortResult<AccountSession>>; // H-42
 
   // ── sensitive actions ──
-  stepUpCode(action: StepUpAction): Promise<PortResult<Record<string, never>>>; // H-43
+  stepUpCode(action: StepUpAction, lang?: Lang): Promise<PortResult<Record<string, never>>>; // H-43
   stepUpVerify(action: StepUpAction, code: string): Promise<PortResult<{ stepUpToken: string }>>; // H-44
   deleteAccount(proof: Proof): Promise<PortResult<{ receipt: string }>>; // H-47
   deletionStatus(receipt: string): Promise<PortResult<{ state: 'pending' | 'done' }>>; // H-48
@@ -113,4 +113,6 @@ export interface OutboxPort {
    * adapter leaves it out and the screen offers no cancel (a gap the progress file lists).
    */
   cancel?(kind: 'account_delete'): Promise<void>;
+  /** N-02 forgetAccount: the account is gone, so its erase token on this phone goes too (kept while a withdrawal waits). */
+  forget?(accountId: string): Promise<unknown>;
 }

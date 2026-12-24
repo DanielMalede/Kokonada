@@ -36,7 +36,9 @@ function Question({ title, body, cancel, confirm, onCancel, onConfirm, testID }:
 export function SpotifySheet() {
   const tr = useT();
   const a = useActions();
-  const { flow, online } = useApp(useShallow((s) => ({ flow: s.device.spotifyFlow, online: s.online })));
+  const { flow, online, screen } = useApp(useShallow((s) => ({ flow: s.device.spotifyFlow, online: s.online, screen: s.screen })));
+  // Prototype L654: opened from "מוזיקה" or "אישי" the way back is "סגירה" and the words say "try later"; from the entry flow it is "בלי מוזיקה".
+  const later = screen === 'music' || screen === 'you';
   const waiting = flow === 'waiting';
   const retry = flow === 'denied' || flow === 'no_answer';
   // Prototype L654: the same sheet in every state; title 24, body 14, then one or two 50 dp glass buttons on the action bar.
@@ -62,9 +64,9 @@ export function SpotifySheet() {
   if (retry) {
     return (
       <Sheet onClose={close} testID="spotify-sheet"
-        actions={<EqualPair buttons={[{ testID: 'glass', label: tr('spotify.noMusic'), onPress: () => a.spotifyNoMusic() }, { testID: 'glass', label: tr('common.tryAgain'), onPress: () => { void a.spotifyGo(); } }]} />}>
+        actions={<EqualPair buttons={[{ testID: 'glass', label: tr(later ? 'common.close' : 'spotify.noMusic'), onPress: () => a.spotifyNoMusic() }, { testID: 'glass', label: tr('common.tryAgain'), onPress: () => { void a.spotifyGo(); } }]} />}>
         <Txt v="voiceS">{tr('spotify.failed')}</Txt>
-        <SheetBody live>{tr(flow === 'denied' ? 'spotify.denied' : 'spotify.noAnswer')}</SheetBody>
+        <SheetBody live>{tr(flow === 'denied' ? (later ? 'spotify.deniedLater' : 'spotify.denied') : later ? 'spotify.noAnswerLater' : 'spotify.noAnswer')}</SheetBody>
       </Sheet>
     );
   }

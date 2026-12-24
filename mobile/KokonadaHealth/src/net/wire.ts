@@ -221,6 +221,24 @@ export type MomentDetail = Omit<MomentSummary, 'plan'> & {
   tracksExpired: boolean;
 };
 
+// H-12 GET /api/moments/:momentId/tracks?offset=&limit= (BE-722): what played, with titles. The server keeps ids only and asks
+// Spotify when someone looks; nothing is stored on either side beyond the open sheet. `title: null` is a track Spotify no
+// longer has (or one it did not answer for, see `complete`). `art` is an https://i.scdn.co URL or null.
+export type MomentTrackTitle = { id: string; title: string | null; artists: string[]; uri: string | null; art: string | null };
+export type MomentTracksPage = {
+  tracks: MomentTrackTitle[];
+  total: number;
+  offset: number;
+  /** The offset of the next page, or null on the last. */
+  next: number | null;
+  /** False when some track went unasked or unanswered (a 429, a 5xx, a 403 after some answers). */
+  complete: boolean;
+  retryAfterSec: number | null;
+  tracksExpired: boolean;
+};
+/** The closed codes of a refusal: the screens render from these alone. */
+export type MomentTracksFailure = 'SPOTIFY_NOT_CONNECTED' | 'RECONNECT_REQUIRED' | 'SPOTIFY_REFUSED' | 'SPOTIFY_BUSY' | 'SPOTIFY_UNAVAILABLE' | 'NOT_FOUND';
+
 // H-07 PUT /api/moments/:momentId/answers (+ Idempotency-Key)
 export type PutAnswersBody = { fit: Fit; reasons: Reason[]; howNow: Tap | null; mode: 'asked' | 'volunteered' };
 export type PutAnswersResponse = { momentId: string; answers: MomentAnswers };
@@ -249,7 +267,8 @@ export type Features = { hrOffers: boolean };
 
 // H-23 POST /api/consent (CHANGED, additive) · H-24 GET /api/consent/status (CHANGED, additive)
 export type ConsentGrantV3Fields = { grantId: string };
-export type ConsentStatusV3Fields = { grantId: string | null };
+/** `staleVersion`: a consent is held, given under an older wording; the server does not count it, so `grantId` is null. */
+export type ConsentStatusV3Fields = { grantId: string | null; staleVersion?: boolean };
 
 // H-25 POST /api/consent/withdraw (access or erase token; + Idempotency-Key)
 export type WithdrawConsentBody = { purpose: 'health_biometric_processing'; grantId: string; clientAt: IsoTime; deviceId: string };

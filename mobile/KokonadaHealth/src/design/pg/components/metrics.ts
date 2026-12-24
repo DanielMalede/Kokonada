@@ -3,6 +3,15 @@ import { PEBBLE } from '../tokens/pebble.generated';
 
 /** The 1px hairline and glass border: the contract writes it as "1px <colour>" (components.chip.border). */
 export const BORDER_DP = parseFloat(PEBBLE.components.chip.border);
+/** The spacing scale by value (spacing.scale), and the prototype's usual gap between two things (10). */
+const SCALE = PEBBLE.spacing.scale;
+export const SPACE = { s0: SCALE[0], s2: SCALE[1], s4: SCALE[2], s8: SCALE[3], s12: SCALE[4], s16: SCALE[5], s20: SCALE[6] } as const;
+export const GAP_DP = PEBBLE.spacing.commonGapDp;
+/** The wide side padding of a note, a status bar and a plate (.note, .offl, .aib: 14). */
+export const NOTE_PAD_X_DP = 14;
+/** A serif title on more than one line stands on 1.25, a sentence under it on 1.55. */
+export const TITLE_LINE = 1.25;
+export const SENTENCE_LINE = 1.55;
 export const RING_DP = PEBBLE.components.selectedState.ringWidthDp;
 export const PILL = PEBBLE.radius.pill;
 export const HIT_DP = PEBBLE.layout.touchTargetMin;

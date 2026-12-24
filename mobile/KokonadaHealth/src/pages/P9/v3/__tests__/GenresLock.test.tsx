@@ -12,6 +12,13 @@ import { YouScreen } from '../YouScreen';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
 
+
+// The ink effect is a fake that did not compile, as in the jest environment (no GPU): the root draws its still field, and the living-background
+// row says this phone cannot run it. (The compiled case is pinned in YouScreen.test.)
+const mockEffect = jest.fn();
+jest.mock('../../../../design/pg/ink/inkEffect', () => ({ ...jest.requireActual('../../../../design/pg/ink/inkEffect'), inkEffect: () => mockEffect() }));
+beforeEach(() => mockEffect.mockReturnValue({ status: 'fallback', reason: 'the ink shader did not compile' }));
+
 const he = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'he', v);
 const en = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'en', v);
 
@@ -128,11 +135,11 @@ describe('the Kokonada lock, the living background and the language "like the ph
     expect(h.s().appLock.on).toBe(false);
   });
 
-  it('the living background: its label and switch; pressing it saves the preference on the phone, and the sub line follows battery saver', async () => {
+  it('the living background: its label and switch; pressing it saves the preference on the phone, and the sub line says when this phone cannot run it', async () => {
     const h = await harness();
     const r = await open(h, 'you');
     expect(texts(r.root)).toContain(he('field.title'));
-    expect(texts(r.root)).toContain(he('field.sub'));
+    expect(texts(r.root)).toContain(he('field.fail'));
     expect(byTestId(r.root, 'field-row')[0].props.accessibilityState).toMatchObject({ checked: true });
     await tap(r, 'field-row');
     expect(h.device.stored.liveField).toBe(false);

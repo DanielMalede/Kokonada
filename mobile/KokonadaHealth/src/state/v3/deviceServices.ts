@@ -75,6 +75,8 @@ export interface DeviceServices {
     requestLocation(): Promise<boolean>;
     associate(decision?: 'pick' | 'cancel'): Promise<StrapResult>;
     forget(): Promise<void>;
+    /** Paired, but Android's "nearby devices" permission is off, so no reading can come. Absent: not known. */
+    blocked?(): Promise<boolean>;
   };
   notifications: {
     state(): Promise<{ enabled: boolean; channelBlocked: boolean }>;

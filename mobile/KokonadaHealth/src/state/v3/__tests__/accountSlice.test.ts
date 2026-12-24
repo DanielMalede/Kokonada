@@ -189,7 +189,7 @@ describe('signing out', () => {
     expect(h.s().session).toBeNull();
     expect(h.s().taps).toEqual([]);
     expect(h.s().screen).toBe('age');
-    expect(h.s().toast?.key).toBe('logout.done');
+    expect([h.s().endNote, h.s().toast]).toEqual([{ kind: 'out' }, null]); // prototype L824: the note on the age check
   });
 });
 

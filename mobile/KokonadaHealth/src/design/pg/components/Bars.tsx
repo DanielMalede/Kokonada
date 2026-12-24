@@ -1,16 +1,16 @@
 // What stands at the top of a screen: the back bar (backBar :445), an icon button, the two-part head of a sheet, and the
 // notes and bars that carry a sentence (.note :176, .aib :108, .offl :88).
 import React from 'react';
-import { Animated, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { GlassPanel } from '../glass/GlassPanel';
-import { popStyle, useMountProgress } from '../motion/anim';
+import { Entrance } from '../motion/Enter';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { GLYPH_DP, PGGlyph, type GlyphName } from './PGGlyph';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
-import { HIT_DP, OFF_OPACITY, PILL } from './metrics';
+import { BORDER_DP, GAP_DP, HIT_DP, NOTE_PAD_X_DP, OFF_OPACITY, PILL, SPACE } from './metrics';
 
 const BACK_GAP_DP = 6;
 
@@ -54,17 +54,16 @@ export function SheetHead({ title, onClose, closeLabel, testID }: { title: strin
   );
 }
 
-/** A short sentence on glass, with room for one button (.note): it fades and rises in when it appears. */
+/** A short sentence on glass, with room for one button (.note): it fades and rises in when it appears, or comes in with its screen. */
 export function Note({ children, action, testID, live = true }: { children: string; action?: React.ReactNode; testID?: string; live?: boolean }) {
   const { motion } = usePG();
-  const p = useMountProgress(motion.enter.durationMs, motion.enter.easing);
   return (
-    <Animated.View style={popStyle(p, { translateYDp: motion.enter.fromTranslateYDp, scale: 1 })}>
+    <Entrance joins durationMs={motion.enter.durationMs} easing={motion.enter.easing} riseDp={motion.enter.fromTranslateYDp}>
       <GlassPanel usage="tiles" radius={PEBBLE.radius.note} testID={testID} style={styles.note}>
         <View accessibilityLiveRegion={live ? 'polite' : undefined} style={styles.fill}><PGText step="label" style={styles.noteText}>{children}</PGText></View>
         {action}
       </GlassPanel>
-    </Animated.View>
+    </Entrance>
   );
 }
 
@@ -91,6 +90,8 @@ export function DisclosurePlate({ children, testID }: { children: string; testID
 }
 
 const STATUS_GLYPH_DP = 18;
+/** .offl padding 9 (:88). */
+const STATUS_PAD_Y_DP = 9;
 const NOTICE_SP = PEBBLE.typography.extra.disclosureNotice;
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: HIT_DP },
@@ -100,9 +101,9 @@ const styles = StyleSheet.create({
   title: { flex: 1, textAlign: 'left', lineHeight: 24 * 1.25 },
   fill: { flex: 1 },
   start: { textAlign: 'left' },
-  note: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, minHeight: HIT_DP, paddingVertical: 8, paddingHorizontal: 14 },
+  note: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: GAP_DP, minHeight: HIT_DP, paddingVertical: SPACE.s8, paddingHorizontal: NOTE_PAD_X_DP },
   noteText: { lineHeight: 14 * 1.35, textAlign: 'left' },
-  status: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 9, paddingHorizontal: 14 },
-  plate: { borderRadius: PEBBLE.radius.disclosureNotice, borderWidth: 1, paddingVertical: 4, paddingHorizontal: 14 },
+  status: { flexDirection: 'row', alignItems: 'center', gap: SPACE.s8, paddingVertical: STATUS_PAD_Y_DP, paddingHorizontal: NOTE_PAD_X_DP },
+  plate: { borderRadius: PEBBLE.radius.disclosureNotice, borderWidth: BORDER_DP, paddingVertical: SPACE.s4, paddingHorizontal: NOTE_PAD_X_DP },
   plateText: { fontSize: NOTICE_SP, lineHeight: NOTICE_SP * 1.3, textAlign: 'left', textShadowRadius: 0 },
 });

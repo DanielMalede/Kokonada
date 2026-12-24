@@ -75,7 +75,7 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/experience/profile/profileServices.ts': X(GET_ONLY + '; the logout body is the session\'s own refresh token', { rest: 8 }),
   'src/prodBootstrap.ts': X('Boot reads: GET /api/auth/me and GET /api/integrations/status, no body', { rest: 6 }),
   'src/app/PebbleEntry.tsx': X('The v3 start (MB-441): GET /api/auth/me and GET /api/integrations/status, no body', { rest: 3 }),
-  'src/app/accountPort.ts': X('The v3 sign-out: the logout body is the session\'s own refresh token and nothing else, as the v2 sign-out; it reads no text store', { rest: 1, verbCall: 1 }),
+  'src/app/accountPort.ts': X('The v3 sign-out: the logout body is the session\'s own refresh token and nothing else, as the v2 sign-out; and GET /me with no body, for the address Google\'s window is compared with; it reads no text store', { rest: 2, verbCall: 2 }),
   'src/app/deviceServices.ts': X(GET_ONLY, { rest: 3 }),
   'src/app/accountServices.ts': X('Opens the phone\'s mail app with the support details (app and Android version) for the person to read and send from their own mail client; it reads no text store and sends nothing through our server', { linking: 2 }),
   'src/app/productionDevice.ts': X('The phone\'s generic link opener (Linking.openURL) and its settings opener: it opens whatever URL deviceServices hands it. Every URL is fixed except one, the Spotify connect link, which is the backend address with the one-time connect token from POST /api/integrations/connect-token and returnTo=app in its query (?ct=<token>&returnTo=app); the token is a credential the server issued, never typed text, and it reads no text store. The exact open() calls are pinned in PINNED_CALLS', { linking: 2 }),
@@ -320,6 +320,7 @@ export const PINNED_CALLS: Record<string, string[]> = {
     'own(\'POST\', \'/api/auth/step-up/verify\', b)',
     'own(\'POST\', \'/api/auth/erase-token\')',
     'own(\'DELETE\', \'/api/auth/account\', b, opts.stepUpToken, { \'Idempotency-Key\': opts.idempotencyKey })',
+    'own(\'GET\', \'/api/auth/account/export\', undefined, stepUpToken)',
     'send(\'GET\', \'/api/auth/account/deletion-status\', { auth: { bearer: receipt } })',
   ],
   'src/experience/connect/ConnectServicesScreen.tsx': [
@@ -336,6 +337,7 @@ export const PINNED_CALLS: Record<string, string[]> = {
     'apiGet(\'/api/integrations/status\')',
   ],
   'src/app/accountPort.ts': [
+    'get(\'/api/auth/me\')',
     'post(\'/api/auth/logout\', { refreshToken })',
   ],
   'src/app/deviceServices.ts': [

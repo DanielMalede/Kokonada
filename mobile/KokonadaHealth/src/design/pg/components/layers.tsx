@@ -13,7 +13,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { PrimaryScope } from './Buttons';
 import { MORE_BELOW, SYSTEM_SHEET } from './paint';
 import { actionBarLook } from './glassStyle';
-import { SQUARE_CORNER, navLift } from './metrics';
+import { BORDER_DP, SPACE, SQUARE_CORNER, navLift } from './metrics';
 
 const S = PEBBLE.spacing.sheet;
 const HANDLE = PEBBLE.components.sheet.handle;
@@ -310,20 +310,21 @@ const HUGE_DIALOG_INSET_DP = 48;
 const MORE_THRESHOLD_DP = 4;
 const MORE_SHADE_DP = 24;
 const SYSTEM_CORNER_DP = 24;
+const SYSTEM_GAP_DP = 14;
 const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'flex-end' },
   dock: { justifyContent: 'flex-end', ...StyleSheet.absoluteFill },
   panel: { width: '100%' },
-  more: { position: 'absolute', left: 0, right: 0, top: -MORE_SHADE_DP, height: MORE_SHADE_DP, borderBottomWidth: 1 },
+  more: { position: 'absolute', left: 0, right: 0, top: -MORE_SHADE_DP, height: MORE_SHADE_DP, borderBottomWidth: BORDER_DP },
   system: { width: '100%', borderTopLeftRadius: SYSTEM_CORNER_DP, borderTopRightRadius: SYSTEM_CORNER_DP },
-  systemContent: { alignItems: 'center', paddingTop: S.padTopDp, paddingHorizontal: S.padXDp, gap: 14 },
+  systemContent: { alignItems: 'center', paddingTop: S.padTopDp, paddingHorizontal: S.padXDp, gap: SYSTEM_GAP_DP },
   dragArea: { paddingTop: S.padTopDp, paddingHorizontal: S.padXDp, gap: S.gapDp, alignItems: 'stretch' },
   handle: { alignSelf: 'center', width: HANDLE.widthDp, height: HANDLE.heightDp, borderRadius: PEBBLE.radius.pill },
   body: { flexGrow: 0, flexShrink: 1 },
   bodyContent: { paddingHorizontal: S.padXDp, paddingTop: S.gapDp, gap: S.gapDp },
   actions: { gap: S.gapDp },
   center: { ...StyleSheet.absoluteFill, alignItems: 'center', justifyContent: 'center', paddingHorizontal: DG.marginXDp, paddingBottom: DIALOG_LIFT_DP * 2 },
-  centerHuge: { paddingHorizontal: 12, paddingBottom: 0 },
+  centerHuge: { paddingHorizontal: SPACE.s12, paddingBottom: SPACE.s0 },
   card: { width: '100%', maxWidth: PEBBLE.layout.contentMaxWidth.dialogsMaxDp },
   cardContent: { padding: DG.padDp, gap: DG.gapDp },
 });

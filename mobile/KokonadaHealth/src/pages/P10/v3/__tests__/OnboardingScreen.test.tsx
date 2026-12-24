@@ -103,6 +103,18 @@ describe('P10 onboarding', () => {
       expect(widths().map((d) => d.width)).toEqual([6, 20, 6]);
     });
 
+    // Prototype L459 (SC-onb-06): the AI line is plain 12 px text in text.3, centred, with no plate behind it; its words are DEC-216's.
+    it('the AI line is plain 12 px text.3, centred, with its words unchanged', async () => {
+      const h = await harness();
+      h.s().go('onb');
+      const r = await h.mount(<OnboardingScreen />);
+      const line = r.root.findAll((n) => n.props.testID === 'notice' && n.type === Text)[0];
+      const st = styleOf(line);
+      expect(st.fontSize).toBe(12);
+      expect(st.textAlign).toBe('center');
+      expect(texts(r.root)).toContain(AI);
+    });
+
     it('the one primary is 50 high and the notice sits under it', async () => {
       const h = await harness();
       h.s().go('onb');

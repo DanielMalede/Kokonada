@@ -98,7 +98,7 @@ function HealthConnectRow() {
   // Not connected: say why when it was lost or refused; after two refusals Android shows nothing, so the
   // button leads to Health Connect's own settings.
   const sub = lost ? 'connect.hc.gone' : denials >= 2 ? 'connect.hc.throttled' : denied ? 'connect.hc.denied' : 'connect.hc.sub';
-  return <Row icon="heart" first title={title} sub={tr(sub)}>{link(denials >= 2 ? 'connect.hc.settings' : denied || lost ? 'connect.tryAgain' : 'connect.connect')}</Row>;
+  return <Row icon="heart" first title={title} sub={tr(sub)}>{link(denials >= 2 ? 'connect.hc.settings' : denied || lost ? 'connect.tryAgain' : 'connect.hc.choose')}</Row>;
 }
 
 function StrapRow() {

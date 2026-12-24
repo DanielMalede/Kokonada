@@ -14,7 +14,11 @@ import { glassLook } from './glassStyle';
 import { DialogCard, Scrim } from './layers';
 import { BusyBar } from './Moments';
 import { sizeSp } from '../type/typeScale';
-import { CTA_DP, OFF_OPACITY, PILL, VISUAL_PAD_Y, WEIGHT_MEDIUM } from './metrics';
+import { CTA_DP, OFF_OPACITY, PILL, SENTENCE_LINE, TITLE_LINE, VISUAL_PAD_Y, WEIGHT_MEDIUM } from './metrics';
+
+const AT_REST = 1;
+const TITLE_SP = sizeSp('voice.s', AT_REST);
+const SENTENCE_SP = sizeSp('label', AT_REST);
 
 /** The two buttons stand 10 apart (the prototype's grid gap). */
 const PAIR_GAP_DP = 10;
@@ -142,8 +146,8 @@ function DialogButton({ id, label, onPress, disabled, busy = false, stack, onWra
 const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   start: { textAlign: 'left' },
-  title: { lineHeight: sizeSp('voice.s', 1) * 1.25 },
-  sentence: { lineHeight: Math.round(sizeSp('label', 1) * 15.5) / 10 },
+  title: { lineHeight: TITLE_SP * TITLE_LINE },
+  sentence: { lineHeight: SENTENCE_SP * SENTENCE_LINE },
   centred: { textAlign: 'center' },
   actions: { gap: PAIR_GAP_DP, alignItems: 'stretch' },
   half: { flex: 1 },

@@ -47,6 +47,7 @@ jest.mock('react-native-reanimated', () => ({
   useAnimatedStyle: (fn) => fn(),
   useDerivedValue: (fn) => ({ value: fn() }),
   withTiming: (v) => v,
+  withDelay: (_ms, v) => v,
   Easing: { bezier: () => (t) => t },
   withSpring: (v) => v,
   // Animated.View (the default export's View) renders as a plain View headless; its animated style is

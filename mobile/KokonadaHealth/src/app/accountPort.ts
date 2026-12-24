@@ -1,9 +1,10 @@
 // The production AccountPort for the tester build: Google sign-in over src/auth/ and nothing else. Google's own step
 // and the backend exchange (H-51) run through googleStep() and exchangeGoogle(); the session pair is installed into
-// the one AuthSession token plane, which the socket and the REST client read. Every email-account route answers
-// NOT_BUILT: track 6's accountApi (http.md H-30..H-48) is not on this branch, and the screens that call them stay behind
-// EMAIL_ACCOUNTS_ENABLED (flags.ts, false). The methods the contract has no route for yet (held health data, sentence
-// reports) are left out, so the store answers 'unavailable'.
+// the one AuthSession token plane, which the socket and the REST client read. Step-up, deletion, "sign out every other
+// phone" and the export are accountCalls.ts over accountApi (H-42 to H-49). Every email-account route answers NOT_BUILT:
+// the screens that call them stay behind EMAIL_ACCOUNTS_ENABLED (flags.ts, false), and the server needs the phone's
+// installation key for them, which no native module gives yet. The methods the server has no route for (held health data,
+// sentence reports) are left out, so the store answers 'unavailable'.
 //
 // TODO(track 6, H-30..H-48; integration): the exchange carries `ageAttestation`, `ageConsent` and `terms` only when the
 // age check and the terms screens hand them over (ExchangeSends); until the coordinator reconciles that wire this adapter
@@ -13,7 +14,10 @@ import { authSession } from '../auth/session';
 import { handleRevoked } from '../auth/authSession';
 import { apiClient } from '../net/apiClient';
 import { currentUserStore } from '../auth/currentUser';
-import { exchangeGoogle, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
+import { exchangeGoogle, googleConfirm, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
+import { accountApi } from '../auth/accountApi';
+import { createAccountCalls } from './accountCalls';
+import { newId } from './ids';
 import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
 
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
@@ -31,7 +35,10 @@ export const newPhoneUntilOf = (signedInAt: number | null): string | null => (si
 /** The server's own logout is waited for this long; the phone signs out whatever it answers. */
 const LOGOUT_WAIT_MS = 3_000;
 
-const sessionOf = (u: KokonadaUser, at: number): AccountSession => ({ id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at) });
+/** The name the server holds, or null when it holds none. */
+export const nameOf = (u: { displayName?: unknown }): string | null => (typeof u.displayName === 'string' && u.displayName.trim() ? u.displayName.trim() : null);
+
+const sessionOf = (u: KokonadaUser, at: number): AccountSession => ({ id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u) });
 
 /**
  * `known`: the account the app already holds a session for (signed in before this store, through the v2 flow or a
@@ -42,8 +49,19 @@ const sessionOf = (u: KokonadaUser, at: number): AccountSession => ({ id: u.id, 
 export function googleAccountPort(known: () => AccountSession | null = () => null, beforeShown?: (accountId: string) => Promise<void>): AccountPort {
   let current: AccountSession | null = null;
   let own = false;
+  const session = () => (own ? current : known());
   return {
-    session: () => (own ? current : known()),
+    session,
+    ...createAccountCalls({
+      api: accountApi, session, newId, now: () => new Date(), confirmGoogle: googleConfirm,
+      async email() {
+        const held = session()?.email;
+        if (held) return held;
+        // Opened with no network: the session is known by its account only; who it is comes from the server.
+        const me = await apiClient.get<KokonadaUser>('/api/auth/me');
+        return me.ok && me.data?.id === session()?.id && me.data.email ? me.data.email : null;
+      },
+    }),
 
     async signInGoogle(_lang): Promise<GoogleOutcome> {
       const step = await googleStep();
@@ -89,7 +107,5 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
 
     signup: notBuilt, verify: notBuilt, resendCode: notBuilt, login: notBuilt, resetRequest: notBuilt, resetVerify: notBuilt,
     resetConfirm: notBuilt, changePassword: notBuilt, requestEmailChange: notBuilt, confirmEmailChange: notBuilt,
-    revokeOthers: notBuilt, stepUpCode: notBuilt, stepUpVerify: notBuilt, deleteAccount: notBuilt, deletionStatus: notBuilt,
-    exportData: notBuilt,
   };
 }

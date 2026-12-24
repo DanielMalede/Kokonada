@@ -20,7 +20,6 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/design/pg/components/Plate.tsx', name: 'plateDiameter', row: 'UI-700' },
   { file: 'src/design/pg/components/Plate.tsx', name: 'plateLabel', row: 'UI-700' },
   { file: 'src/design/pg/components/Plate.tsx', name: 'plateToMood', row: 'UI-700' },
-  { file: 'src/design/pg/components/Selection.tsx', name: 'StepBar', row: 'UI-700' },
   { file: 'src/design/pg/components/Sheet.tsx', name: 'Sheet', row: 'UI-700' },
   { file: 'src/design/pg/components/Toggle.tsx', name: 'Toggle', row: 'UI-700' },
   { file: 'src/design/pg/components/Toggle.tsx', name: 'thumbLeft', row: 'UI-700' },

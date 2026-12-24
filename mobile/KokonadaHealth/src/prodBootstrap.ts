@@ -8,9 +8,9 @@ import type { KokonadaUser } from './auth/auth';
 import { playbackSocket, player, orchestrator, kokoSocket } from './experience/playback/playbackServices';
 import { connectPlayerIfLinked } from './experience/player/playerBootGate';
 import type { IntegrationsStatus } from './experience/profile/profileController';
-import { healthLane, createInterimPushDemand, onConsentWithdrawn } from './health/healthLaneServices';
+import { healthLane, countPairedStrap, createInterimPushDemand, latestHealthConnectHr, onConsentWithdrawn, strapReady } from './health/healthLaneServices';
 import { configureHealthReadGate } from './health/healthReadGate';
-import { bindLiveHrSwitchKV } from './health/liveHrSwitch';
+import { bindLiveHrSwitchKV, liveHrLinkKey, liveHrSwitch } from './health/liveHrSwitch';
 import { syncMedicalProfile } from './health/healthSync';
 import { store, warmStore } from './state/store';
 import { resetEmotion } from './state/cold/emotionSlice';
@@ -23,6 +23,7 @@ import { nowPlayingStore } from './experience/playback/nowPlayingStore';
 import { bindOnboardingKV } from './onboarding/onboardingStore';
 import { bindConnectKV, connectStore } from './experience/connect/connectStore';
 import type { SecureStore } from './storage/secureStore';
+import { createV3Health } from './app/v3Health';
 
 // Production ignition. Composes the tested `bootstrapApp` sequence with the real
 // singletons, adds identity recovery (a stored session → GET /api/auth/me → currentUser
@@ -551,6 +552,7 @@ export async function completeSignIn(input: SignInCompletion): Promise<SignInCom
 // MB-441: what the v3 app needs of this file (src/app/pebbleIgnition.ts runs it). The encrypted store, the health-read
 // gate and the live-HR switch over it, and the health lane. No push demand: under v3 nothing sets it, so it stays off.
 export async function openV3Store(): Promise<void> {
+  countPairedStrap();
   if (secureStore) return;
   try { secureStore = await createSecureStore(); } catch { secureStore = null; }
   const s = secureStore;
@@ -558,15 +560,24 @@ export async function openV3Store(): Promise<void> {
   runStep('readGate', () => configureHealthReadGate({ kv: s ? { getString: (k: string) => s.getItem(k) } : null }));
 }
 
-export const v3Health = {
-  /** As startApp for a restored session (the lane, then the sync if it opened), as onSignedIn for a new one (the lane alone). */
-  start(restored: boolean): void {
-    if (restored) startHealthLane();
-    else void healthLane.evaluate({ allowStart: true }).catch(() => {});
+/** MB-557: when the lane runs under v3 (src/app/v3Health.ts), bound to this phone. */
+export const v3Health = createV3Health({
+  lane: healthLane,
+  // Before GET /me named the person, the stored session's own account says whether it was linked here.
+  isLinked: () => {
+    if (getCurrentUserId()) return liveHrSwitch.isLinkedHere();
+    const uid = authSession.getSessionUid();
+    return !!uid && !!secureStore?.getItem(liveHrLinkKey(uid));
   },
-  async stop(): Promise<void> {
-    try { await healthLane.stop({ forgetToken: true }); } finally { warmStore.getState().reset(); }
+  markLinked: () => liveHrSwitch.markLinked(),
+  withdrawn: () => onConsentWithdrawn(),
+  sync: () => syncMedicalProfile({ kv: syncKv(secureStore) }),
+  strapReady,
+  feedIsStrap: () => warmStore.getState().biometricSource === 'ble',
+  latestHc: latestHealthConnectHr,
+  resetWarm: () => warmStore.getState().reset(),
+  onForeground: (cb) => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') cb(true); else if (st === 'background') cb(false); });
+    return () => sub?.remove(); // the test preset's AppState mock returns no subscription
   },
-  /** A withdrawal, here or on another phone: the feed stops and this phone's wearable link ends. */
-  withdrawn: (): Promise<void> => onConsentWithdrawn(),
-};
+});

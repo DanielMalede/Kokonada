@@ -18,10 +18,11 @@ import { grantProvenance } from '../health/grantProvenance';
 import { Outbox } from '../native';
 import { apiGet } from '../net/apiClient';
 import { bootSecureStore, openV3Store, v3Health } from '../prodBootstrap';
-import { newPhoneUntilOf } from './accountPort';
+import { nameOf, newPhoneUntilOf } from './accountPort';
 import { productionServices, signedOutServices } from './productionServices';
 import { accountServices } from './accountServices';
 import { createIgnition, DEADLINE_MS } from './pebbleIgnition';
+import { withHealthConnect } from './v3Health';
 import { hideSystemSplash, PebbleApp, type MountServices } from './PebbleApp';
 import { bindOutboxSignedIn, signedInSource } from './sessionWatch';
 
@@ -54,7 +55,7 @@ async function lookAhead(accountId: string): Promise<void> {
 export function pebbleServices(): MountServices {
   const known = () => {
     const now = signedIn.current();
-    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()) } : null;
+    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }) } : null;
   };
   const account = accountServices(known, lookAhead);
   const who = signedIn.current();
@@ -66,6 +67,8 @@ export function pebbleServices(): MountServices {
   return {
     ...session, ...account,
     stopHealth: v3Health.withdrawn,
+    health: { linked: v3Health.linked, changed: v3Health.changed, isLinked: v3Health.isLinked },
+    liveHr: withHealthConnect(session.liveHr, v3Health),
     restored: ignition.restoredKey() === who.key,
     ...(here ? { arrived: { screen: here.spotify ? 'session' as const : 'connect' as const, toast: 'toast.googleIn' as const } } : {}),
   };

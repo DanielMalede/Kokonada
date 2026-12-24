@@ -86,6 +86,10 @@ export type SecondaryButtonProps = ButtonBase & {
   /** pill: 40dp, 14/500, as wide as its label asks (.pill). cta: 50dp, 16/500, the width it is given (.cta.gs), for a sheet's or a screen's action. */
   size?: 'pill' | 'cta';
   icon?: GlyphName;
+  /** The label in capitals at 12/600 (OPEN SPOTIFY :537). */
+  caps?: boolean;
+  /** A quieter part after the label of a cta, 14 at text.2 (:1267). It is read after the label. */
+  second?: string;
   /** The label's text level; the prototype's session pills are at 2. */
   tone?: 1 | 2;
   /** The 48dp view's own style (a flex, an alignment). */
@@ -93,13 +97,15 @@ export type SecondaryButtonProps = ButtonBase & {
 };
 
 /** The glass button. The 40dp pill is drawn inside the 48dp view (OPEN-6). */
-export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, tone = 1, style }: SecondaryButtonProps) {
+export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, caps = false, second, tone = 1, style }: SecondaryButtonProps) {
   const cta = size === 'cta';
+  const name = accessibilityLabel ?? (second ? `${label} ${second}` : label);
   return (
-    <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={accessibilityLabel ?? label} accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
+    <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={name} accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
       style={[cta ? styles.stretch : null, style]} glassRadius={PILL} visualTestID={`${testID}.visual`} visualStyle={[cta ? styles.cta : styles.secondary, disabled ? styles.off : null]}>
       {icon ? <PGGlyph name={icon} sizeDp={BUTTON_GLYPH_DP} tone={tone} /> : null}
-      <PGText step={cta ? 'body' : 'label'} tone={tone} weight={WEIGHT_MEDIUM} style={styles.centred}>{label}</PGText>
+      <PGText step={caps ? 'caption' : cta ? 'body' : 'label'} caps={caps} tone={tone} weight={caps ? WEIGHT_STRONG : WEIGHT_MEDIUM} style={[styles.centred, caps ? styles.caps : null]}>{label}</PGText>
+      {second ? <PGText step="label" tone={2} weight={WEIGHT_MEDIUM} style={styles.centred}>{second}</PGText> : null}
     </Pressable48>
   );
 }
@@ -124,6 +130,8 @@ const PILL_GAP_DP = 6;
 const CTA_GAP_DP = 10;
 const QUIET_PAD_X_DP = PEBBLE.spacing.scale[3];
 const BUTTON_GLYPH_DP = 18;
+/** .06em at 12, a little wider than a caps label that is not a button. */
+const CAPS_TRACKING_DP = PEBBLE.typography.scale.caption.sizeSp['100%'] * 0.06;
 
 const styles = StyleSheet.create({
   stretch: { alignSelf: 'stretch' },
@@ -135,5 +143,6 @@ const styles = StyleSheet.create({
   quiet: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: QUIET_PAD_X_DP },
   off: { opacity: OFF_OPACITY },
   underline: { textDecorationLine: 'underline' },
+  caps: { letterSpacing: CAPS_TRACKING_DP },
   centred: { textAlign: 'center', flexShrink: 1 },
 });

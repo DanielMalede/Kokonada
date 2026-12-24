@@ -44,7 +44,8 @@ export class FakeServer {
   sets = new Map<string, { status: 'pending' | 'playing' | 'ended'; from: 'next' | 'repeat'; plan: PlanSnapshot; reqId: number; momentId: string | null; cum: number; trackIndex: number; shown: string[]; answered: Map<string, boolean>; pendingOffer: string | null; taps: Tap[] }>();
   moments: Array<MomentDetail & { learnRows: number }> = [];
   learned: Learned = { facets: [], resetAt: null };
-  consent: { grantId: string | null } = { grantId: null };
+  /** `stale`: the latest grant is of an older wording, so it is not a current one (consentState.js statusOf). */
+  consent: { grantId: string | null; stale?: boolean } = { grantId: null };
   online = true;
   /** H-25 answers erasure:'pending' (a step failed; the sweep owes it). */
   erasurePending = false;
@@ -54,6 +55,14 @@ export class FakeServer {
   withdrawFails: { status: number; code: string } | null = null;
   /** H-08 fails with a 500. */
   failDelete = false;
+  /** H-12 (BE-722): what the fake Spotify names by track id; an id it has not is answered with `title: null`. */
+  titles = new Map<string, { title: string; artists: string[]; art?: unknown }>();
+  /** H-12 refuses with this status and closed code (409 SPOTIFY_NOT_CONNECTED, 503 SPOTIFY_BUSY…). */
+  titlesFail: { status: number; code: string } | null = null;
+  /** H-12 names only this many tracks of a page and leaves the rest `title: null`, `complete: false`. */
+  titlesPartial: number | null = null;
+  /** The pages H-12 was asked for, by `offset`: nothing else of the request is kept. */
+  titlesAsked: number[] = [];
   /** H-26: the body block and the resting heart rate; `failPulse` answers a 500. */
   pulse: PulseStateV3 = { body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null };
   failPulse = false;
@@ -308,6 +317,23 @@ export class FakeServer {
       }));
       return ok({ items, next: null });
     }
+    const mt = path.match(/^\/api\/moments\/([^/?]+)\/tracks\?offset=(\d+)&limit=(\d+)$/);
+    if (method === 'GET' && mt) {
+      const m = this.moments.find((x) => x.momentId === mt[1]);
+      if (!m) return fail(404, 'NOT_FOUND');
+      if (this.titlesFail) return fail(this.titlesFail.status, this.titlesFail.code);
+      const offset = Number(mt[2]); const limit = Number(mt[3]);
+      this.titlesAsked.push(offset);
+      const all = m.tracks ?? [];
+      const page = all.slice(offset, offset + limit);
+      const named = this.titlesPartial === null ? page.length : this.titlesPartial;
+      const tracks = page.map((t, i) => {
+        const known = i < named ? this.titles.get(t.id) : undefined;
+        return { id: t.id, title: known?.title ?? null, artists: known?.artists ?? [], uri: `spotify:track:${t.id}`, art: known?.art ?? null };
+      });
+      const end = offset + page.length;
+      return ok({ tracks, total: all.length, offset, next: end < all.length ? end : null, complete: this.titlesPartial === null || named >= page.length, retryAfterSec: null, tracksExpired: false });
+    }
     const mm = path.match(/^\/api\/moments\/([^/?]+)(\/answers)?(\?forget=(true|false))?$/);
     if (mm) {
       const m = this.moments.find((x) => x.momentId === mm[1]);
@@ -344,9 +370,10 @@ export class FakeServer {
     // backend/app/controllers/consentController.js: status and withdraw answer 400 without the purpose.
     if (method === 'GET' && path.split('?')[0] === '/api/consent/status') {
       if (new URLSearchParams(path.split('?')[1] ?? '').get('purpose') !== HEALTH_PURPOSE) return fail(400, 'purpose is required');
-      return ok({ grantId: this.consent.grantId });
+      return ok({ staleVersion: this.consent.stale === true, grantId: this.consent.stale ? null : this.consent.grantId });
     }
     if (method === 'POST' && path === '/api/consent') {
+      this.consent.stale = false;
       this.consent.grantId = this.id('g');
       return ok({ grantId: this.consent.grantId }, 201);
     }

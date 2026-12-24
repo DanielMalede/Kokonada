@@ -6,6 +6,9 @@ import { fetchConsentStatus } from './consentApi';
 import { clearWatchToken } from './liveHrClient';
 import { liveHrSwitch } from './liveHrSwitch';
 import { healthReadAllowed } from './healthReadGate';
+import { readLatestHealthConnectSample } from './restFallback';
+import { checkBlePermissions } from './blePermissions';
+import * as Strap from '../native/strap';
 import { getCurrentUserId } from '../auth/currentUser';
 import { warmStore } from '../state/store';
 
@@ -44,8 +47,26 @@ export async function hasHealthConnectLink(): Promise<boolean> {
  */
 export async function hasWearableOptIn(): Promise<boolean> {
   if (!liveHrSwitch.isLinkedHere()) return false;
-  return hasHealthConnectLink();
+  if (await hasHealthConnectLink()) return true;
+  return strapCounts && hasPairedStrap();
 }
+
+/** MB-557: under the v3 app a strap paired in Android's own picker is a source of its own, without Health Connect. */
+let strapCounts = false;
+export function countPairedStrap(): void { strapCounts = true; }
+
+const hasPairedStrap = async (): Promise<boolean> => (await Strap.associations().catch(() => [])).length > 0;
+
+/** A strap is paired and Android lets the app read it. Only checks the permission; nothing here asks for it. */
+export async function strapReady(): Promise<boolean> {
+  return (await hasPairedStrap()) && checkBlePermissions();
+}
+
+/** How far back the number on the Body screen may come from; older than this it says there is no reading. */
+const DISPLAY_WINDOW_MS = 24 * 3_600_000;
+/** The newest Health Connect heart rate for this phone's own screens (never sent), behind the health-read gate. */
+export const latestHealthConnectHr = (): Promise<{ bpm: number; at: number } | null> =>
+  readLatestHealthConnectSample(new Date(), () => healthReadAllowed(getCurrentUserId(), 'healthConnect'), DISPLAY_WINDOW_MS);
 
 export const healthLane: HealthLane = createHealthLane({
   hasWearableOptIn,

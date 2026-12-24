@@ -38,6 +38,8 @@ export class FakeDevice implements DeviceServices {
   strapAsked = 0;
   /** A phone without the native strap layer: association answers 'unsupported'. */
   strapSupported = true;
+  /** Android 12 and up: the "nearby devices" permission. */
+  nearby = true;
 
   // Notifications
   ntf = { enabled: false, channelBlocked: false, asked: 0, settingsOpened: 0 };
@@ -97,6 +99,7 @@ export class FakeDevice implements DeviceServices {
       return this.strapNow;
     },
     forget: async () => { this.strapNow = null; },
+    blocked: async () => this.strapNow !== null && !this.nearby,
   };
 
   readonly notifications: DeviceServices['notifications'] = {

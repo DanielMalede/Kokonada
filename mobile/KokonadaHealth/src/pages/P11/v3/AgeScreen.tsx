@@ -12,6 +12,7 @@ import { rgba, space } from '../../../app/theme/pebble';
 import { Chip } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import type { StrKey } from '../../../i18n/v3/t';
+import { useEndNote } from '../../P12/v3/entryState';
 import { CheckLine, EntryFrame, GlassNote, GlassSelect, PROTO, SmallLink, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
@@ -40,6 +41,8 @@ export function AgeScreen() {
   const a = useActions();
   const { c } = useUi();
   const y = useProtoY();
+  const { note: endNote, clear: clearEndNote } = useEndNote();
+  const endText = endNote ? (endNote.kind === 'deletedOn' ? tr('age.end.deletedOn', { at: endNote.at }) : tr(endNote.kind === 'out' ? 'age.end.out' : 'age.end.deleted')) : null;
   const [month, setMonth] = useState<number | null>(null);
   const [year, setYear] = useState<number | null>(null);
   const [consented, setConsented] = useState(false);
@@ -54,6 +57,7 @@ export function AgeScreen() {
 
   const go = () => {
     if (!month || !year) return;
+    clearEndNote();
     const r = a.checkAge(month, year, consented);
     setInvalid(r === 'invalid');
   };
@@ -66,7 +70,8 @@ export function AgeScreen() {
     <View style={{ flex: 1 }}>
       <EntryFrame testID="age" covered={picker !== null} offlineText={tr('banner.entryOffline')} footerBottom={60} footerInset={CTA_INSET + PROTO.padX}
         footer={<PrimaryButton label={tr('common.continue')} disabled={!month || !year || !consented || band === 'invalid'} onPress={go} />}>
-        <View style={{ marginTop: y(M.ageTitleY), marginHorizontal: EDGE, alignItems: 'center' }}>
+        <View testID="age-title-block" style={{ marginTop: y(endText ? M.ageTitleNoteY : M.ageTitleY), marginHorizontal: EDGE, alignItems: 'center' }}>
+          {endText ? <View style={{ alignSelf: 'stretch', marginBottom: M.ageNoteGap }}><GlassNote testID="age-end-note" text={endText} /></View> : null}
           <Txt v="voiceM" style={{ textAlign: 'center' }}>{tr('age.title')}</Txt>
           <Txt v="label" tone={2} style={{ textAlign: 'center', marginTop: space.s8, lineHeight: M.ageSubLine }}>{tr('age.sub')}</Txt>
         </View>

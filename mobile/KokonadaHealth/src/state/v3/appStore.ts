@@ -4,7 +4,7 @@
 // Prototype: the S object and A.* actions (docs/build-plan/prototype.html); digest/state.md, actions.md.
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
-  PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, NextPlan, PutAnswersBody, Reason,
+  PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, MomentTrackTitle, MomentTracksFailure, NextPlan, PutAnswersBody, Reason,
   SetEndReasonPhone, SetEndReasonServer, StyleKey, Tap,
 } from '../../net/wire';
 import type { SetClient, PlanApi, SetSourceWire } from '../../net/setClient';
@@ -14,7 +14,7 @@ import type { LearnedApi } from '../../net/learnedApi';
 import type { PulseClient } from './pulseClient';
 import type { PlayerPort, PlayerState } from '../../app/ports/player';
 import { newId } from '../../app/ids';
-import { BUILD_WATCHDOG_MS, PAUSE_END_MIN, SET_PLAYING_RETRY_MS } from '../../app/params';
+import { BUILD_WATCHDOG_MS, GEN_BUSY_RETRY_MS, GEN_OFF_GRACE_MS, GEN_SLOW_MS, PAUSE_END_MIN, SET_PLAYING_RETRY_MS } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';
 import { defaultPrefs, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyStatus } from './deviceServices';
@@ -22,7 +22,7 @@ import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { applyConsumed, endAgainChoice, toggleLike, toggleNo, withDir } from './planDraft';
 import { lastSetOf } from './boardHeader';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
-import { owedKey, pendingKey, setKey } from './accountKeys';
+import { deletionKey, owedKey, pendingKey, setKey } from './accountKeys';
 import { createAccountSlice, type AccountSlice } from './accountSlice';
 import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './accountPort';
 import { NO_WORDS, OnPhoneWords, WordsStore, type WordsView } from '../../storage/wordsStore';
@@ -74,10 +74,12 @@ export type AppServices = {
   arrived?: { screen: 'connect' | 'session'; toast: StrKey };
   /** Stops the health lane and forgets this phone's wearable link: the consent was withdrawn, here or elsewhere. */
   stopHealth?: () => Promise<void>;
+  /** MB-557: the health lane's own moments: a source was just linked, or taken away; whether this account linked one here. */
+  health?: { linked(): Promise<void>; changed(): Promise<void>; isLinked(): boolean };
   /** N-03 setRecentsHidden: with the Kokonada lock on, the recents picture shows nothing. */
   hideRecents?: (on: boolean) => void;
   /** This phone's own live strap reading (the warm lane). `ageMs`: how old the held one is. Display only. */
-  liveHr?: { current(): { bpm: number; ageMs: number } | null; subscribe(cb: (bpm: number | null) => void): () => void };
+  liveHr?: { current(): { bpm: number; ageMs: number; source?: 'health_connect' } | null; subscribe(cb: (bpm: number | null) => void): () => void };
   /** The phone's language tag ("he_IL"), for "like the phone". */
   systemLang?: () => string;
   /** The same person signed in again after their sign-in expired: start where they were (AC-relogin). */
@@ -141,11 +143,43 @@ export type DeviceView = {
   /** Access was removed in the phone's settings after it was given. */
   hcLost: boolean;
   strap: { name: string | null; state: 'idle' | 'searching' | 'notFound' | 'unsupported' };
+  /** When the strap's last reading came in, in this run of the app (ms); null before one. */
+  strapSeenAt: number | null;
+  /** The strap is paired but Android's "nearby devices" permission is off: no reading can come. */
+  strapBlocked: boolean;
   notif: { enabled: boolean; channelBlocked: boolean; denied: boolean };
   prefs: Prefs;
 };
 export type PulseView = { state: 'idle' | 'loading' | 'ready' | 'error'; data: PulseStateV3 | null };
 export type ReceiptView = { momentId: string | null; back: 'playing' | 'archive'; state: 'idle' | 'loading' | 'ready' | 'gone' | 'error' };
+/**
+ * BE-722 / MB-487: what played in the open moment, with titles. The server keeps track ids only and asks Spotify when the
+ * moment is looked at, so this is memory for the open sheet (or the receipt) and nothing else: never written to the phone,
+ * released the moment that sheet closes, and a late answer for a closed one is dropped. `state` is 'loading' until the
+ * first page answers; 'failed' carries the closed code in `failure` (the screens render from it alone). `complete: false`
+ * is a partial answer: the entries with `title: null` are tracks Spotify did not name this time.
+ */
+export type MomentTitlesFailure = MomentTracksFailure | 'OFFLINE' | 'SERVER';
+export type MomentTitlesView = {
+  momentId: string | null;
+  state: 'idle' | 'loading' | 'ready' | 'failed';
+  tracks: MomentTrackTitle[];
+  total: number;
+  /** The offset `moreMomentTitles` asks for, or null on the last page. */
+  next: number | null;
+  /** The next page is on its way (the first page's `state` stays 'ready'). */
+  loadingMore: boolean;
+  complete: boolean;
+  failure: MomentTitlesFailure | null;
+  retryAfterSec: number | null;
+};
+export const NO_MOMENT_TITLES: MomentTitlesView = {
+  momentId: null, state: 'idle', tracks: [], total: 0, next: null, loadingMore: false, complete: true, failure: null, retryAfterSec: null,
+};
+/** The titles of one moment, or the idle view when the store holds another's (or none): `momentTrackTitles(s, id).state`. */
+export const momentTrackTitles = (s: Pick<AppState, 'momentTitles'>, momentId: string): MomentTitlesView =>
+  (s.momentTitles.momentId === momentId ? s.momentTitles : NO_MOMENT_TITLES);
+
 /** `gone`: the server no longer has this moment (prototype L430). */
 export type MomentViewState = 'idle' | 'loading' | 'ready' | 'gone' | 'error';
 /** Changing the fit answer from the moment sheet (prototype L1311). */
@@ -172,6 +206,8 @@ type CoreState = {
   serverDown: boolean;
   features: Features;
   grantId: string | null;
+  /** The consent this account holds was given under an older wording: nothing is read until it is asked again. */
+  consentOutdated: boolean;
   nextPlan: NextPlan | null;
   set: SetState;
   /** `art`: the server's cover URL for the track (BE-717, playlist_ready `tracks[i].art`), null when it sent none. */
@@ -181,6 +217,7 @@ type CoreState = {
   toast: Toast | null;
   moments: MomentsView;
   momentDetail: MomentDetail | null;
+  momentTitles: MomentTitlesView;
   pendingMoments: PendingMoment[];
   pendingDeletes: Array<{ momentId: string; forget: boolean }>;
   /** RA-3: a set this account left playing (an app kill mid-set) that the server still has playing; it can be ended. */
@@ -215,6 +252,10 @@ type CoreState = {
   coachDone: boolean;
   coachAck: number;
   startDown: StartDown;
+  /** The build's stage has taken longer than GEN_SLOW_MS; gone when it moves on. */
+  genSlow: boolean;
+  /** The set is built and waits for the press (genPlay): it became ready behind another app, or after a lost connection. */
+  genReady: boolean;
 
   boot(): Promise<void>;
   go(screen: Screen): void;
@@ -235,6 +276,8 @@ type CoreState = {
   canBuild(): boolean;
   makeSet(): Promise<void>;
   retryBuild(): Promise<void>;
+  /** "לנגן" of a set that waits (genReady). */
+  genPlay(): void;
   backToBoard(): void;
   saveWithoutMusic(): Promise<void>;
   playLastSet(): Promise<void>;
@@ -266,6 +309,9 @@ type CoreState = {
   answerOffer(accept: boolean): Promise<void>;
   loadMoments(): Promise<void>;
   openMoment(momentId: string): Promise<void>;
+  /** H-12: asks for the first page of the titles (a retry after 'failed' too). Opening a moment does it by itself. */
+  loadMomentTitles(momentId: string): Promise<void>;
+  moreMomentTitles(): Promise<void>;
   showToast(key: StrKey, vars?: Toast['vars']): void;
   clearToast(id: number): void;
   setGrant(grantId: string): void;
@@ -341,7 +387,7 @@ export type AppStore = StoreApi<AppState>;
 const BUILD_FAILURE: Record<string, BuildFailure> = {
   CLIENT_TIMEOUT: 'timeout', TIMEOUT: 'timeout', DISCONNECTED: 'offline', OFFLINE_SERVER: 'server',
   NO_PROVIDER: 'no_provider', SPOTIFY_NOT_PREMIUM: 'not_premium', SET_ALREADY_PLAYING: 'already_playing',
-  PLAN_VERSION_CONFLICT: 'plan_conflict',
+  PLAN_VERSION_CONFLICT: 'plan_conflict', RATE_LIMITED: 'busy',
 };
 /** Where "חזרה" leads from each screen (the prototype's back:* targets). */
 const PARENT: Partial<Record<Screen, Screen>> = {
@@ -357,7 +403,7 @@ const PARENT: Partial<Record<Screen, Screen>> = {
 export const GATE_SCREENS: readonly Screen[] = ['splash', 'onb', 'age', 'blocked', 'applock', 'remote', 'termsno', 'delpend'];
 const initialDevice = (): DeviceView => ({
   loaded: false, spotify: 'unknown', spotifyRecent: false, spotifyFlow: 'idle', spotifyInstalled: null, hcAvailability: 'unknown', hcGrant: 'unknown',
-  hcDenied: false, hcDenials: 0, hcLost: false, strap: { name: null, state: 'idle' }, notif: { enabled: false, channelBlocked: false, denied: false },
+  hcDenied: false, hcDenials: 0, hcLost: false, strap: { name: null, state: 'idle' }, strapBlocked: false, strapSeenAt: null, notif: { enabled: false, channelBlocked: false, denied: false },
   prefs: defaultPrefs(),
 });
 const safe = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback);
@@ -368,6 +414,11 @@ const SERVER_END_REASONS: readonly string[] = ['other_phone', 'session_revoked',
 /** RA-24: the waits between the offline queue's retries while the socket stays up (each ±25% jitter). */
 const FLUSH_RETRY_MS: readonly number[] = [5_000, 15_000, 45_000, 120_000, 300_000];
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
+
+const TITLE_FAILURES: readonly string[] = ['SPOTIFY_NOT_CONNECTED', 'RECONNECT_REQUIRED', 'SPOTIFY_REFUSED', 'SPOTIFY_BUSY', 'SPOTIFY_UNAVAILABLE', 'NOT_FOUND'];
+/** H-12's refusal as the screens render it: a closed code, 'OFFLINE' when nothing answered, else 'SERVER'. */
+const titlesFailure = (r: { status?: number; code?: string }): MomentTitlesFailure =>
+  (r.code && TITLE_FAILURES.includes(r.code) ? (r.code as MomentTracksFailure) : r.status === undefined && r.code === undefined ? 'OFFLINE' : 'SERVER');
 // The per-account keys (owedKey, pendingKey, setKey) live in ./accountKeys, where the deletion teardown reads their prefixes.
 /** The device has shown the onboarding (designer must-fix 11); cleared when the account is deleted. */
 export const ONB_SEEN_KEY = 'pebble.onb.seen';
@@ -416,6 +467,19 @@ export function createAppStore(svc: AppServices): AppStore {
      * (only the phone's own confirmation dialog for the unlock may show), so no action, event or late answer opens the app.
      */
     const setS = (partial: Partial<AppState> | ((s: AppState) => Partial<AppState>)): void => {
+      applyS(partial);
+      releaseClosedTitles();
+    };
+    /** BE-722: the titles are for the open moment sheet or receipt (behind the lock too) and for nothing else: gone when it is. */
+    const titlesOpenFor = (momentId: string): boolean => {
+      const s = seen();
+      return (s.sheet?.kind === 'moment' && s.sheet.momentId === momentId) || (s.screen === 'receipt' && s.receipt.momentId === momentId);
+    };
+    const releaseClosedTitles = (): void => {
+      const id = get().momentTitles.momentId;
+      if (id !== null && !titlesOpenFor(id)) rawSet({ momentTitles: NO_MOMENT_TITLES });
+    };
+    const applyS = (partial: Partial<AppState> | ((s: AppState) => Partial<AppState>)): void => {
       if (!get().locked) { rawSet(partial); return; }
       const next = { ...(typeof partial === 'function' ? partial(seen()) : partial) };
       if (next.screen !== undefined) {
@@ -458,7 +522,9 @@ export function createAppStore(svc: AppServices): AppStore {
     };
     const unForeground = svc.foreground?.((active) => {
       const { after } = get().appLock;
+      away = !active;
       if (active ? timer.back(after) : timer.left(after)) lockNow();
+      if (active) void readSources();
       if (active) kept()?.prune(); // words past their 30 days go when the app comes back, not only when it starts
     });
     const unLockRemoved = svc.appLock?.onDeviceLockRemoved?.(deviceLockGone);
@@ -484,12 +550,30 @@ export function createAppStore(svc: AppServices): AppStore {
     const mayRead = () => { const s = get(); return !!s.grantId && !s.withdrawPending; };
     const takeLive = () => {
       const r = mayRead() ? svc.liveHr?.current() ?? null : null;
-      rawSet({ liveHr: r ? { bpm: r.bpm, at: now().getTime() - r.ageMs } : null });
+      if (r && !r.source) rawSet((st) => ({ device: { ...st.device, strapSeenAt: now().getTime() - r.ageMs } }));
+      if (!r && !get().liveHr) return;
+      rawSet({ liveHr: r ? { bpm: r.bpm, at: now().getTime() - r.ageMs, ...(r.source ? { source: r.source } : {}) } : null });
     };
-    const unLive = svc.liveHr?.subscribe((bpm) => {
-      if (!mayRead()) { if (get().liveHr) rawSet({ liveHr: null }); return; }
-      rawSet({ liveHr: bpm === null ? null : { bpm, at: now().getTime() } });
-    });
+    const unLive = svc.liveHr?.subscribe(takeLive);
+    /** The phone's own word on the two sources, after the way back from its settings. */
+    const readSources = async () => {
+      const d = svc.device;
+      if (!d || !get().device.loaded) return;
+      const [g, strap, blocked] = await Promise.all([
+        safe(d.healthConnect.granted(), 'none' as HcGrant), safe(d.strap.current(), null), safe(d.strap.blocked?.() ?? Promise.resolve(false), false),
+      ]);
+      if (disposed) return;
+      setS((st) => ({ device: { ...st.device, ...sourcesOf(st.device, g, strap, blocked) } }));
+    };
+    /** A grant or a paired strap belongs to the phone; this account's sources are the ones it linked here itself. */
+    const sourcesOf = (was: DeviceView, g: HcGrant, strap: { name: string } | null, blocked: boolean): Partial<DeviceView> => {
+      const mine = svc.health?.isLinked() ?? true;
+      const hadAccess = was.hcGrant === 'all' || was.hcGrant === 'partial';
+      return {
+        hcGrant: mine ? g : 'none', hcLost: g === 'none' ? was.hcLost || hadAccess : false,
+        strap: { ...was.strap, name: mine ? strap?.name ?? null : null }, strapBlocked: mine && blocked,
+      };
+    };
 
     // ── the server that does not answer at the start ──
     let startTimer: ReturnType<typeof setTimeout> | null = null;
@@ -498,7 +582,63 @@ export function createAppStore(svc: AppServices): AppStore {
       clearStart();
       startTimer = setTimeout(() => { startTimer = null; if (!disposed && get().startDown === 'down') void get().boot(); }, START_RETRY_MS);
     };
-    const dispatch = (e: SetEvent) => setS((s) => ({ set: setReducer(s.set, e) }));
+    // ── the build's waits (prototype L972-982): a slow stage, a lost line, a busy server, a set that waits for the press ──
+    let slowTimer: ReturnType<typeof setTimeout> | null = null;
+    let offTimer: ReturnType<typeof setTimeout> | null = null;
+    let busyTimer: ReturnType<typeof setTimeout> | null = null;
+    /** The refusals for load of the build in progress. */
+    let busyTries = 0;
+    /** The app is behind another one: a set that becomes ready then waits for the press. */
+    let away = false;
+    /** The build made by itself after a lost connection waits for the press too ("והוא יחכה לך"). */
+    let waits = false;
+    const stopTimer = (t: ReturnType<typeof setTimeout> | null) => { if (t) clearTimeout(t); return null; };
+    const armSlow = () => {
+      slowTimer = stopTimer(slowTimer);
+      if (get().genSlow) setS({ genSlow: false });
+      if (get().set.phase === 'building') slowTimer = setTimeout(() => { slowTimer = null; setS({ genSlow: true }); }, GEN_SLOW_MS);
+    };
+    const armOff = () => {
+      offTimer = stopTimer(offTimer);
+      const st = get().set;
+      if (st.phase !== 'building' || st.reqId === null || reachable()) return;
+      const lost = () => { offTimer = null; buildFailed(st.reqId as number, 'offline'); };
+      if (!get().online) lost(); else offTimer = setTimeout(lost, GEN_OFF_GRACE_MS);
+    };
+    const armBusy = () => {
+      busyTimer = stopTimer(busyTimer);
+      const st = get().set;
+      if (st.phase !== 'failed' || st.failure !== 'busy') return;
+      const source = st.source;
+      if (source) busyTimer = setTimeout(() => {
+        busyTimer = null;
+        if (seen().screen !== 'genesis') return;
+        busyTries += 1;
+        void startBuild(source);
+      }, GEN_BUSY_RETRY_MS[busyTries]);
+    };
+    /** The connection is back: the build that lost it is made again, for the person still on its screen. */
+    const buildAfterLoss = () => {
+      const st = get().set;
+      if (st.phase !== 'failed' || st.failure !== 'offline' || !st.source || seen().screen !== 'genesis' || !reachable()) return;
+      waits = true;
+      void startBuild(st.source);
+    };
+    const stopBuildTimers = () => { slowTimer = stopTimer(slowTimer); offTimer = stopTimer(offTimer); busyTimer = stopTimer(busyTimer); };
+    const dispatch = (e: SetEvent) => {
+      const was = get().set;
+      setS((s) => ({ set: setReducer(s.set, e) }));
+      const st = get().set;
+      if (st === was) return;
+      if (st.phase !== was.phase || st.reqId !== was.reqId || st.buildCode !== was.buildCode) armSlow();
+      if (st.phase !== was.phase) {
+        armOff();
+        armBusy();
+        if (st.phase !== 'ready' && get().genReady) setS({ genReady: false });
+        if (st.phase !== 'building') waits = waits && st.phase === 'ready';
+        if (st.phase !== 'building' && !(st.phase === 'failed' && st.failure === 'busy')) busyTries = 0;
+      }
+    };
     const toast = (key: StrKey, vars?: Toast['vars']) => { toastSeq += 1; setS({ toast: { key, vars, id: toastSeq } }); };
     const reachable = () => get().online && !get().serverDown;
     const accountId = (): string | null => get().session?.id ?? null;
@@ -511,6 +651,14 @@ export function createAppStore(svc: AppServices): AppStore {
     const owed = (): string | null => {
       const id = accountId();
       return svc.local && id ? svc.local.getItem(owedKey(id)) : null;
+    };
+    /** A deletion this account asked for and the phone has not seen finished. */
+    const heldDeletion = (): { receipt: string; since: string } | null => {
+      const id = accountId();
+      try {
+        const h = JSON.parse((svc.local && id ? svc.local.getItem(deletionKey(id)) : null) ?? 'null') as { receipt?: unknown; since?: unknown } | null;
+        return typeof h?.receipt === 'string' && h.receipt && typeof h.since === 'string' ? { receipt: h.receipt, since: h.since } : null;
+      } catch { return null; }
     };
     /** RA-3: remembers (or forgets) the set this account has playing. */
     const rememberSet = (setId: string | null) => {
@@ -569,6 +717,8 @@ export function createAppStore(svc: AppServices): AppStore {
       // the code (an unmounted route, a proxy) proves nothing and changes nothing.
       const gone = !r.ok && r.status === 404 && r.code === 'NOT_FOUND';
       if (!r.ok && !gone) return;
+      // A set still waiting for its press that the server no longer holds was not played: the build has to be made again.
+      if (gone && get().genReady) { dispatch({ type: 'play_failed', setId: st.setId, failure: 'server' }); return; }
       if (gone || (r.ok && r.data.status === 'ended')) {
         rememberSet(null);
         clearPause();
@@ -644,7 +794,10 @@ export function createAppStore(svc: AppServices): AppStore {
     };
 
     /** A refused build; no Premium goes back to the board with its sheet, the points kept (prototype A.well). */
-    const buildFailed = (reqId: number, failure: BuildFailure) => {
+    const buildFailed = (reqId: number, why: BuildFailure) => {
+      if (get().set.reqId === reqId) clearWatchdog();
+      // A busy server is asked again by itself (armBusy); past the last wait it is a plain failure.
+      const failure = why === 'busy' && busyTries >= GEN_BUSY_RETRY_MS.length ? 'server' : why;
       dispatch({ type: 'build_failed', reqId, failure });
       if (failure === 'not_premium' && get().set.phase === 'failed') {
         dispatch({ type: 'reset' });
@@ -836,6 +989,22 @@ export function createAppStore(svc: AppServices): AppStore {
       void svc.set.boundary(st.setId, p.index, cause);
     };
 
+    /** Plays the ready set's tracks; the player's own word that the first one plays moves the set on (sendPlaying). */
+    const startMusic = (setId: string) => {
+      void svc.player.play(get().tracks.map((t) => t.uri)).then((ok) => {
+        const now = get().set;
+        if (!ok) { dispatch({ type: 'play_failed', setId }); return; }
+        // RA-1: the person left this set before the music started: nothing plays for a set the phone left.
+        // RA-29: only when no newer set owns the player (its own play started it); a late answer never stops it.
+        if (now.setId !== setId) {
+          const newer = !!now.setId && (now.phase === 'ready' || now.phase === 'playing');
+          if (!newer) void svc.player.stop();
+          return;
+        }
+        musicFor = setId; // RA-20: leaving this set while it is still 'ready' stops this music
+      });
+    };
+
     const unPlayer = svc.player.subscribe(onPlayer);
     const unSet = svc.set.subscribe({
       building: (e) => dispatch({ type: 'build_progress', reqId: e.reqId, code: e.code ?? '' }),
@@ -850,18 +1019,9 @@ export function createAppStore(svc: AppServices): AppStore {
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
         setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
-        void svc.player.play(e.tracks.map((t) => t.uri)).then((ok) => {
-          const now = get().set;
-          if (!ok) { dispatch({ type: 'play_failed', setId: e.setId }); return; }
-          // RA-1: the person left this set before the music started: nothing plays for a set the phone left.
-          // RA-29: only when no newer set owns the player (its own play started it); a late answer never stops it.
-          if (now.setId !== e.setId) {
-            const newer = !!now.setId && (now.phase === 'ready' || now.phase === 'playing');
-            if (!newer) void svc.player.stop();
-            return;
-          }
-          musicFor = e.setId; // RA-20: leaving this set while it is still 'ready' stops this music
-        });
+        // L977: a set that became ready behind another app (or after a lost connection) waits for the press.
+        if (away || waits) { setS({ genReady: true }); return; }
+        startMusic(e.setId);
       },
       ended: (e) => {
         // RA-4: another phone, a revoked session or a deleted account ended this set: it ends here and the music stops.
@@ -970,6 +1130,7 @@ export function createAppStore(svc: AppServices): AppStore {
       ownWords: svc.returnTo?.words ?? NO_WORDS,
       momentWords: null,
       momentView: 'idle',
+      momentTitles: NO_MOMENT_TITLES,
       fitEdit: null,
       playClock: { positionMs: null, durationMs: null, at: 0 },
       saveBlocked: false,
@@ -979,6 +1140,8 @@ export function createAppStore(svc: AppServices): AppStore {
       coachDone: !!svc.local?.getItem(COACH_DONE_KEY),
       coachAck: 0,
       startDown: 'no',
+      genSlow: false,
+      genReady: false,
       screen: startLocked ? 'applock' : svc.returnTo?.screen ?? svc.arrived?.screen ?? 'splash',
       sheet: null,
       onbStep: 0,
@@ -992,6 +1155,7 @@ export function createAppStore(svc: AppServices): AppStore {
       serverDown: false,
       features: { hrOffers: false },
       grantId: null,
+      consentOutdated: false,
       nextPlan: null,
       set: initialSetState(),
       tracks: [],
@@ -1015,6 +1179,8 @@ export function createAppStore(svc: AppServices): AppStore {
       async boot() {
         if (svc.signedOut) { setS({ ready: true }); return; }
         const connectsBefore = connects;
+        const leaving = heldDeletion();
+        if (leaving) { setS({ ready: true }); get().resumeDeletion(leaving); return; } // nothing of a deleted account is read or sent
         kept(); // another account's words go, and what is past its 30 days
         const [plan, features, consent] = await Promise.all([svc.plan.get(), svc.offers.features(), svc.consent.status()]);
         const current = consent.ok ? consent.data.grantId ?? null : null;
@@ -1030,6 +1196,7 @@ export function createAppStore(svc: AppServices): AppStore {
           nextPlan: plan.ok && (!had || plan.data.planVersion >= had.planVersion) ? plan.data : had,
           features,
           grantId: wd && current === wd ? null : current,
+          consentOutdated: consent.ok && consent.data.staleVersion === true && current === null && !wd,
           withdrawPending: wd,
           serverDown: plan.ok ? false : reconnected ? get().serverDown : true,
           ready: true,
@@ -1046,6 +1213,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
       go(to) {
         // Onboarding seen on this phone (the encrypted store): the splash goes to the board instead.
+        if (to === 'onb' && get().deletion.phase === 'sent') { setS({ screen: 'delpend', sheet: null }); return; }
         const past: Screen = to === 'onb' && (svc.restored || svc.local?.getItem(ONB_SEEN_KEY)) ? 'session' : to;
         const screen: Screen = svc.signedOut && past === 'session' ? 'age' : past;
         if (screen !== 'session') cancelAfter();
@@ -1115,10 +1283,11 @@ export function createAppStore(svc: AppServices): AppStore {
       clear() { setS({ taps: clearTaps(), saveBlocked: false }); },
       setContext(k) { setS({ contextKey: k }); },
 
-      setOnline(v) { setS({ online: v }); if (v) void get().flushPending(); },
+      setOnline(v) { setS({ online: v }); armOff(); if (v) { void get().flushPending(); buildAfterLoss(); } },
       setServerDown(v) {
         setS(v ? { serverDown: true } : { serverDown: false, startDown: 'no' });
-        if (!v) { clearStart(); void get().flushPending(); }
+        armOff();
+        if (!v) { clearStart(); void get().flushPending(); buildAfterLoss(); }
       },
 
       canBuild() {
@@ -1139,6 +1308,13 @@ export function createAppStore(svc: AppServices): AppStore {
         const src = get().set.source ?? { kind: 'next' as const };
         setS({ screen: 'genesis' });
         await startBuild(src);
+      },
+
+      genPlay() {
+        const st = get().set;
+        if (!get().genReady || st.phase !== 'ready' || !st.setId) return;
+        setS({ genReady: false });
+        startMusic(st.setId);
       },
 
       backToBoard() {
@@ -1259,6 +1435,7 @@ export function createAppStore(svc: AppServices): AppStore {
         unSet();
         clearPause();
         clearWatchdog();
+        stopBuildTimers();
         disposed = true;
         if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
         try { svc.player.dispose?.(); } catch { /* already released */ }
@@ -1408,8 +1585,33 @@ export function createAppStore(svc: AppServices): AppStore {
         const r = await svc.moments.get(momentId);
         const sh = seen().sheet;
         if (sh?.kind !== 'moment' || sh.momentId !== momentId) return; // RA-11
-        if (r.ok) setS({ momentDetail: r.data, momentView: 'ready' });
+        if (r.ok) { setS({ momentDetail: r.data, momentView: 'ready' }); if (r.data.tracks?.length) void get().loadMomentTitles(momentId); }
         else setS({ momentView: r.status === 404 || r.code === 'NOT_FOUND' ? 'gone' : 'error' });
+      },
+
+      async loadMomentTitles(momentId) {
+        if (!titlesOpenFor(momentId)) return;
+        setS({ momentTitles: { ...NO_MOMENT_TITLES, momentId, state: 'loading' } });
+        const r = await svc.moments.tracks(momentId, 0);
+        if (get().momentTitles.momentId !== momentId || get().momentTitles.state !== 'loading') return; // closed, or another look began
+        if (r.ok) {
+          setS({ momentTitles: { momentId, state: 'ready', tracks: r.data.tracks, total: r.data.total, next: r.data.next, loadingMore: false, complete: r.data.complete, failure: null, retryAfterSec: r.data.retryAfterSec } });
+        } else {
+          setS({ momentTitles: { ...NO_MOMENT_TITLES, momentId, state: 'failed', failure: titlesFailure(r), retryAfterSec: null } });
+        }
+      },
+
+      async moreMomentTitles() {
+        const t = get().momentTitles;
+        const momentId = t.momentId;
+        if (momentId === null || t.state !== 'ready' || t.next === null || t.loadingMore) return;
+        setS({ momentTitles: { ...t, loadingMore: true } });
+        const r = await svc.moments.tracks(momentId, t.next);
+        const now = get().momentTitles;
+        if (now.momentId !== momentId || !now.loadingMore) return;
+        // A page that fails keeps what is shown: the next page is still next, and "more" can be asked again.
+        if (!r.ok) { setS({ momentTitles: { ...now, loadingMore: false } }); return; }
+        setS({ momentTitles: { ...now, tracks: [...now.tracks, ...r.data.tracks], total: r.data.total, next: r.data.next, loadingMore: false, complete: now.complete && r.data.complete, retryAfterSec: r.data.retryAfterSec } });
       },
 
       async retune(momentId) {
@@ -1478,7 +1680,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!reachable()) return 'offline';
         const g = svc.grantConsent ? await svc.grantConsent() : null;
         if (!g) { toast('consent.notSaved'); return 'error'; }
-        setS({ grantId: g });
+        setS({ grantId: g, consentOutdated: false });
         takeLive();
         // The consent was asked for by Health Connect or the strap: go back to where it started and go on.
         const { consentIntent: intent, consentFrom: from } = get();
@@ -1574,7 +1776,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const d = svc.device;
         if (!d) return;
         const prev = get().device;
-        const [sp, av, g, strap, ntf, prefs, installed] = await Promise.all([
+        const [sp, av, g, strap, ntf, prefs, installed, blocked] = await Promise.all([
           safe(d.spotify.status(), { status: 'not_connected' as SpotifyStatus, recentlyDisconnected: false }),
           safe(d.healthConnect.availability(), 'unknown' as HcAvailability),
           safe(d.healthConnect.granted(), 'none' as HcGrant),
@@ -1582,14 +1784,12 @@ export function createAppStore(svc: AppServices): AppStore {
           safe(d.notifications.state(), { enabled: false, channelBlocked: false }),
           safe(d.prefs.load(), prev.prefs),
           safe(d.spotify.installed(), null),
+          safe(d.strap.blocked?.() ?? Promise.resolve(false), false),
         ]);
-        const hadAccess = prev.hcGrant === 'all' || prev.hcGrant === 'partial';
         setS((st) => ({
           device: {
             ...st.device, loaded: true, spotify: sp.status, spotifyRecent: sp.recentlyDisconnected, spotifyInstalled: installed,
-            hcAvailability: av, hcGrant: g,
-            hcLost: g === 'none' ? (st.device.hcLost || hadAccess) : false,
-            strap: { ...st.device.strap, name: strap?.name ?? null },
+            hcAvailability: av, ...sourcesOf(st.device, g, strap, blocked),
             notif: { ...st.device.notif, enabled: ntf.enabled, channelBlocked: ntf.channelBlocked },
             prefs,
           },
@@ -1697,6 +1897,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (g === 'none') setDevice({ hcGrant: 'none', hcDenied: true, hcDenials: get().device.hcDenials + 1 });
         else {
           setDevice({ hcGrant: g, hcDenied: false, hcDenials: 0, hcLost: false });
+          void safe(svc.health?.linked() ?? Promise.resolve(), undefined);
           if (g === 'all') toast('connect.hc.ok');
         }
       },
@@ -1708,6 +1909,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!ok) return;
         setDevice({ hcGrant: 'none', hcLost: false, hcDenied: false, hcDenials: 0 });
         setS({ sheet: null });
+        void safe(svc.health?.changed() ?? Promise.resolve(), undefined);
         toast('hcd.done');
       },
 
@@ -1721,9 +1923,12 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!d) return;
         setS({ sheet: null });
         setDevice({ strap: { ...get().device.strap, state: 'searching' } });
-        const r = await timer.during(() => safe(d.strap.associate(decision), 'cancelled' as const));
+        // Paired on this phone already, by another account: this one's press links it, and Android has nothing to ask.
+        const paired = svc.health && !svc.health.isLinked() ? await safe(d.strap.current(), null) : null;
+        const r = paired ?? await timer.during(() => safe(d.strap.associate(decision), 'cancelled' as const));
         if (typeof r === 'object') {
           setDevice({ strap: { name: r.name, state: 'idle' } });
+          void safe((svc.health?.linked() ?? Promise.resolve()).then(readSources), undefined);
           toast('connect.strap.toast');
         } else setDevice({ strap: { name: get().device.strap.name, state: r === 'unsupported' ? 'unsupported' : 'notFound' } });
       },
@@ -1740,7 +1945,8 @@ export function createAppStore(svc: AppServices): AppStore {
         const d = svc.device;
         if (!d) return;
         await safe(d.strap.forget(), undefined);
-        setDevice({ strap: { name: null, state: 'idle' } });
+        setDevice({ strap: { name: null, state: 'idle' }, strapBlocked: false, strapSeenAt: null });
+        void safe(svc.health?.changed() ?? Promise.resolve(), undefined);
         toast('connect.strap.off');
       },
 
@@ -1823,7 +2029,7 @@ export function createAppStore(svc: AppServices): AppStore {
         setS({ screen: 'receipt', sheet: null, momentDetail: null, receipt: { momentId, back, state: 'loading' } });
         const r = await svc.moments.get(momentId);
         if (get().receipt.momentId !== momentId) return;
-        if (r.ok) setS({ momentDetail: r.data, receipt: { momentId, back, state: 'ready' } });
+        if (r.ok) { setS({ momentDetail: r.data, receipt: { momentId, back, state: 'ready' } }); if (r.data.tracks?.length) void get().loadMomentTitles(momentId); }
         else setS({ receipt: { momentId, back, state: r.status === 404 || r.code === 'NOT_FOUND' ? 'gone' : 'error' } });
       },
 
@@ -1848,10 +2054,10 @@ export function createAppStore(svc: AppServices): AppStore {
           if (svc.local) WordsStore.eraseAll(svc.local, null); // logout.body, remote.out.body: the words leave this phone
           setS({
             momentWords: null, momentView: 'idle', fitEdit: null, saveBlocked: false, liveHr: null,
-            taps: [], boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, bodyState: null, tracks: [],
-            lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentDetail: null, pendingMoments: [], pendingDeletes: [],
+            taps: [], boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, consentOutdated: false, bodyState: null, tracks: [],
+            lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentDetail: null, momentTitles: NO_MOMENT_TITLES, pendingMoments: [], pendingDeletes: [],
             withdrawPending: null, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },
-            device: { ...get().device, prefs: defaultPrefs() },
+            device: { ...get().device, prefs: defaultPrefs(), strapSeenAt: null },
           });
           // An owed withdrawal is not forgotten here: it stays in the encrypted store for its account (SEC-378-2).
           // The on-phone settings and the Spotify disconnect time are the account's (SEC-378-5).
@@ -1881,6 +2087,7 @@ export function createAppStore(svc: AppServices): AppStore {
           svc.local?.removeItem(COACH_DONE_KEY);
           if (svc.local) WordsStore.eraseAll(svc.local, id);
         },
+        keepReceipt: (id, held) => { if (held) svc.local?.setItem(deletionKey(id), JSON.stringify(held)); else svc.local?.removeItem(deletionKey(id)); },
         whereNow: () => {
           const s = seen();
           // A gate, the build and the playing set belong to the session that ended: from them, the board.

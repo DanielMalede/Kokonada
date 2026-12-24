@@ -15,15 +15,17 @@ async function frame(screen: 'archive' | 'vault' | null, footer?: React.ReactNod
   const { fadeTop, fadeBottom, style } = r.root.findByType(GlassScrollView).props;
   const { marginTop, marginBottom } = StyleSheet.flatten(style);
   await ReactTestRenderer.act(async () => r.unmount());
-  return { fadeTop, fadeBottom, marginTop, marginBottom };
+  return { fades: [fadeTop, fadeBottom], margins: [marginTop, marginBottom] };
 }
+
+const end = (f: Awaited<ReturnType<typeof frame>>) => [f.fades[1], f.margins[1]];
 
 describe('the masks of a scrolling screen', () => {
   it('over the tab bar: clear at 84 from the bottom, whole at 170; under the status bar clear at 34, whole at 84', async () => {
-    expect(await frame('archive')).toEqual({ fadeTop: 50, fadeBottom: 86, marginTop: 34, marginBottom: 84 });
+    expect(await frame('archive')).toEqual({ fades: [50, 86], margins: [34, 84] });
   });
   it('a screen without the bar, or with a button pinned under its list, runs to its own end', async () => {
-    expect(await frame('vault')).toMatchObject({ fadeBottom: 0, marginBottom: 0 });
-    expect(await frame('archive', <Text>f</Text>)).toMatchObject({ fadeBottom: 0, marginBottom: 0 });
+    expect(end(await frame('vault'))).toEqual([0, 0]);
+    expect(end(await frame('archive', <Text>f</Text>))).toEqual([0, 0]);
   });
 });

@@ -178,7 +178,7 @@ describe('BE-717 · the track cover is kept as one URL string, with the same TTL
     await cache.writeDiscoveryCandidates(USER, [
       candidate('a', { album: { images: [{ url: 'https://evil.example/c.jpg', width: 300 }] } }),
       candidate('b', { album: { images: [{ url: 'http://i.scdn.co/image/c', width: 300 }] } }),
-      candidate('c', { art: 'https://i.scdn.co.evil.com/x' }),
+      candidate('c', { album: undefined, art: 'https://i.scdn.co.evil.com/x' }),
     ]);
     const got = await cache.readDiscoveryCandidates(USER);
     expect(got).toHaveLength(3);

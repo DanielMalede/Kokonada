@@ -6,10 +6,19 @@ import { StyleSheet } from 'react-native';
 import { act, byTestId, flat, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { t, type StrKey } from '../../../../i18n/v3/t';
+import { PRESS_WASH } from '../../../../design/pg/components/paint';
 import { PEBBLE } from '../../../../design/pg/tokens/pebble.generated';
 import type { AccountSession } from '../../../../state/v3/accountPort';
 import { AccountSheets } from '../../../../navigation/v3/AccountSheets';
 import { YouScreen } from '../YouScreen';
+
+
+// The ink effect is a fake the test chooses: "ready" (the shader compiled) or "fallback" (this phone cannot run the living background).
+const mockEffect = jest.fn();
+jest.mock('../../../../design/pg/ink/inkEffect', () => ({ ...jest.requireActual('../../../../design/pg/ink/inkEffect'), inkEffect: () => mockEffect() }));
+const READY = { status: 'ready', effect: { tag: 'effect' } };
+const FALLBACK = { status: 'fallback', reason: 'the ink shader did not compile' };
+beforeEach(() => mockEffect.mockReturnValue(READY));
 
 const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
 const en = (k: StrKey, v?: Record<string, string | number>) => t(k, 'en', v);
@@ -66,7 +75,7 @@ describe('אישי: the prototype layout', () => {
     const { r } = await mount();
     const wash = hosts(r.root, 'row.wash');
     expect(wash.length).toBeGreaterThan(8);
-    expect(StyleSheet.flatten(wash[0].props.style).backgroundColor).toBe('rgba(255,255,255,0.05)');
+    expect(StyleSheet.flatten(wash[0].props.style).backgroundColor).toBe(PRESS_WASH.night);
   });
 
   it('the avatar letter is the account initial; the account line says which kind', async () => {
@@ -173,5 +182,37 @@ describe('אישי: what each row does', () => {
     h.store.setState({ screen: 'you' });
     await act(() => byTestId(r.root, 'back')[0].props.onPress());
     expect(h.s().screen).toBe('session');
+  });
+});
+
+describe('אישי: the header, the music row and the living background, round 3', () => {
+  it('a Google account with a name: the name in the voice face and its first letter on the pebble; without a name the email stays', async () => {
+    const { h, r } = await mount();
+    expect(hosts(r.root, 'you-name')).toHaveLength(0);
+    expect(texts(r.root)).toContain('g@example.com');
+    await act(() => h.store.setState({ session: { ...GOOGLE, name: 'דניאל' } as never }));
+    expect(texts(r.root)).toContain('דניאל');
+    expect(texts(r.root)).toContain('ד');
+    expect(texts(r.root)).toContain(he('you.acct.google'));
+  });
+
+  it('the music row leads with the chosen variety word, then the set length', async () => {
+    const { h, r } = await mount();
+    const m = h.s().nextPlan!.persistent.setLenMin;
+    expect(texts(r.root)).toContain(he('you.musicSub', { m }));
+    await act(() => h.store.setState({ nextPlan: { ...h.s().nextPlan!, persistent: { ...h.s().nextPlan!.persistent, variety: 'middle' } } }));
+    expect(texts(r.root)).toContain(`${he('music.variety.2')} · ${he('you.musicSub', { m })}`);
+    await act(() => h.store.setState({ nextPlan: { ...h.s().nextPlan!, persistent: { ...h.s().nextPlan!.persistent, variety: 'very_varied' } } }));
+    expect(texts(r.root)).toContain(`${he('music.variety.4')} · ${he('you.musicSub', { m })}`);
+  });
+
+  it('a phone that cannot run the living background says so, and a phone that can says what the switch does', async () => {
+    mockEffect.mockReturnValue(FALLBACK);
+    const bad = await mount();
+    expect(texts(bad.r.root)).toContain(he('field.fail'));
+    expect(texts(bad.r.root)).not.toContain(he('field.sub'));
+    mockEffect.mockReturnValue(READY);
+    const good = await mount();
+    expect(texts(good.r.root)).toContain(he('field.sub'));
   });
 });

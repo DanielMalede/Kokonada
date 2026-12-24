@@ -11,7 +11,7 @@ import { PrimaryButton } from '../../../app/ui/primitives';
 import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
-import { GlassCta, LinkButton, PageScroll, Para } from './kit';
+import { Card, GlassCta, LinkButton, PageScroll, Para } from './kit';
 
 export function DelPendScreen() {
   const tr = useT();
@@ -41,7 +41,7 @@ export function DelPendScreen() {
       {del.check === 'checking' ? <Para size={16} line={1.55} live>{tr('delpend.checking')}</Para> : null}
       {queued && del.tries > 0 ? <Para size={16} line={1.55}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
       <Para size={16} line={1.55}>{tr('delpend.locked')}</Para>
-      {queued ? <Para>{tr('delpend.uninstall')}</Para> : null}
+      {queued ? <Card testID="delpend-uninstall"><Para>{tr('delpend.uninstall')}</Para></Card> : null}
       {unsent > 0 ? <Para>{unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent })}</Para> : null}
     </PageScroll>
   );

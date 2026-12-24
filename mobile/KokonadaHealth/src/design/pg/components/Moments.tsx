@@ -4,13 +4,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Animated, StyleSheet, View, type LayoutChangeEvent, type StyleProp, type ViewStyle } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { easingOf, popStyle, useMountProgress } from '../motion/anim';
-import { EASE_OUT, LINEAR } from '../motion/motion';
+import { Entrance } from '../motion/Enter';
+import { EASE, EASE_OUT, LINEAR } from '../motion/motion';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { COACH_BORDER, COACH_SHADOW, SKELETON_LIGHT, TOUCH_RING } from './paint';
-import { PILL } from './metrics';
+import { BORDER_DP, GAP_DP, PILL, SPACE } from './metrics';
 
 /** A band of light crosses the block every 1.6 s, on the UI thread. Still under reduced motion. Put it over a glass card. */
 export function Shimmer({ radius = 0, testID = 'shimmer' }: { radius?: number; testID?: string }) {
@@ -75,11 +76,10 @@ export function BusyBar({ testID = 'busy-bar' }: { testID?: string }) {
 }
 const BUSY_PART = 0.4;
 
-/** Each part of a legal screen fades in once the pebble has left (.35 s after .45 s). */
+/** Each part of a legal screen fades in once the pebble has left (.35 s after .45 s), its glass with it. */
 export function LateFade({ children, style }: { children?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const { motion } = usePG();
-  const p = useMountProgress(motion.lateFade.durationMs, undefined, motion.lateFade.delayMs);
-  return <Animated.View style={[style, { opacity: p }]}>{children}</Animated.View>;
+  return <Entrance style={style} durationMs={motion.lateFade.durationMs} delayMs={motion.lateFade.delayMs} easing={EASE}>{children}</Entrance>;
 }
 
 export type TouchPoint = { x: number; y: number };
@@ -146,21 +146,25 @@ export function CoachMark({ title, body, step, steps, stepsLabel, actions, arrow
 
 const D = PEBBLE.motion.coachDots;
 const ARROW_DP = 16;
+/** .bar 5 high (:75), 6 under the sentence above it (:658); .coach ends 6 under its buttons (:167). */
+const BAR_DP = 5;
+const BAR_TOP_DP = 6;
+const COACH_FOOT_DP = 6;
 const styles = StyleSheet.create({
   clip: { overflow: 'hidden' },
-  busyBar: { height: 5, borderRadius: PILL, marginTop: 6, alignSelf: 'stretch', direction: 'ltr' },
-  busyPart: { height: 5, borderRadius: PILL },
+  busyBar: { height: BAR_DP, borderRadius: PILL, marginTop: BAR_TOP_DP, alignSelf: 'stretch', direction: 'ltr' },
+  busyPart: { height: BAR_DP, borderRadius: PILL },
   band: { position: 'absolute', left: 0, top: 0, bottom: 0, direction: 'ltr' },
-  skeleton: { borderWidth: 1, overflow: 'hidden' },
-  ring: { position: 'absolute', backgroundColor: TOUCH_RING.fill, borderWidth: 1, borderColor: TOUCH_RING.edge },
-  coach: { borderRadius: 20, borderWidth: 1, paddingTop: 12, paddingHorizontal: 16, paddingBottom: 6, gap: 4, boxShadow: COACH_SHADOW },
+  skeleton: { borderWidth: BORDER_DP, overflow: 'hidden' },
+  ring: { position: 'absolute', backgroundColor: TOUCH_RING.fill, borderWidth: BORDER_DP, borderColor: TOUCH_RING.edge },
+  coach: { borderRadius: PEBBLE.radius.coach, borderWidth: BORDER_DP, paddingTop: SPACE.s12, paddingHorizontal: SPACE.s16, paddingBottom: COACH_FOOT_DP, gap: SPACE.s4, boxShadow: COACH_SHADOW },
   arrow: { position: 'absolute', left: '50%', marginLeft: -ARROW_DP / 2, width: ARROW_DP, height: ARROW_DP, transform: [{ rotate: '45deg' }] },
-  arrowUp: { top: -ARROW_DP / 2, borderTopWidth: 1, borderLeftWidth: 1 },
-  arrowDown: { bottom: -ARROW_DP / 2, borderBottomWidth: 1, borderRightWidth: 1 },
+  arrowUp: { top: -ARROW_DP / 2, borderTopWidth: BORDER_DP, borderLeftWidth: BORDER_DP },
+  arrowDown: { bottom: -ARROW_DP / 2, borderBottomWidth: BORDER_DP, borderRightWidth: BORDER_DP },
   start: { textAlign: 'left' },
-  coachBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 2 },
-  coachActions: { flexDirection: 'row', gap: 2 },
-  coachAction: { minHeight: 40, paddingHorizontal: 10, alignItems: 'center', justifyContent: 'center' },
+  coachBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: SPACE.s8, marginTop: SPACE.s2 },
+  coachActions: { flexDirection: 'row', gap: SPACE.s2 },
+  coachAction: { minHeight: 40, paddingHorizontal: GAP_DP, alignItems: 'center', justifyContent: 'center' },
   dots: { flexDirection: 'row', gap: D.gapDp },
   dot: { height: D.dotDp, borderRadius: PILL },
   dotOn: { width: D.activeWidthDp },

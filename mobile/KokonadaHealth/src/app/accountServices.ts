@@ -46,7 +46,7 @@ export function accountServices(known?: () => AccountSession | null, beforeShown
       elapsedRealtime: AppLock.elapsedRealtime,
       onDeviceLockRemoved: (cb) => { const sub = AppLock.addListener('deviceLockRemoved', cb); return () => sub.remove(); },
     },
-    outbox: { enqueue: (item) => Outbox.enqueue(item) },
+    outbox: { enqueue: (item) => Outbox.enqueue(item), forget: (accountId) => Outbox.forgetAccount(accountId) },
     emailAccounts: EMAIL_ACCOUNTS_ENABLED,
   };
 }

@@ -32,6 +32,9 @@ export interface BleController {
   stop: () => void;
 }
 
+/** After the strap's link drops (out of range, a dead contact) the search starts again this much later. */
+export const RELINK_MS = 5_000;
+
 export interface BleOptions {
   /**
    * The addresses of the straps the user associated through the CompanionDeviceManager picker (N-05).
@@ -59,12 +62,22 @@ export function startBleHeartRate(sender: LiveHrSender, cb: LiveHrCallbacks = {}
   const gate = newGateState();
   let device: Device | null = null;
   let stopped = false;
+  let relink: ReturnType<typeof setTimeout> | null = null;
 
   const stop = () => {
     stopped = true;
+    if (relink) clearTimeout(relink);
     try { manager.stopDeviceScan(); } catch { /* already stopped */ }
     if (device) device.cancelConnection().catch(() => {});
     try { manager.destroy(); } catch { /* already destroyed */ }
+  };
+
+  /** The link is gone: once per loss, the search for the same associated strap starts again. */
+  const searchAgain = (allowed: Set<string>) => {
+    if (stopped || relink) return;
+    if (device) device.cancelConnection().catch(() => {});
+    device = null;
+    relink = setTimeout(() => { relink = null; if (!stopped) begin(allowed); }, RELINK_MS);
   };
 
   const begin = (allowed: Set<string>) => {
@@ -94,7 +107,7 @@ export function startBleHeartRate(sender: LiveHrSender, cb: LiveHrCallbacks = {}
           HR_MEASUREMENT_UUID,
           async (err, characteristic) => {
             if (stopped) return;
-            if (err) { cb.onError?.(err); return; }
+            if (err) { cb.onError?.(err); searchAgain(allowed); return; }
             if (!characteristic?.value) return;
 
             const hr = parseHeartRateMeasurement(base64ToBytes(characteristic.value));
@@ -120,6 +133,7 @@ export function startBleHeartRate(sender: LiveHrSender, cb: LiveHrCallbacks = {}
         );
       } catch (e) {
         cb.onError?.(e as Error);
+        searchAgain(allowed);
       }
     });
   };

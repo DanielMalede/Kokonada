@@ -9,21 +9,26 @@ import React from 'react';
 import { ScrollView, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { SectionHead, BackBar } from '../../../app/ui/primitives';
+import { SectionHead, BackBar, useUi } from '../../../app/ui/primitives';
 import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { useGlassScroll } from '../../../design/pg/glass/GlassPanel';
-import { layout, space } from '../../../app/theme/pebble';
+import { layout, rgba, space, stroke, themes } from '../../../app/theme/pebble';
+import { ACCOUNT_LINE_SIZE, AVATAR_RADIUS, AVATAR_SIZE } from './metrics';
 import type { StrKey } from '../../../i18n/v3/t';
+import type { Variety } from '../../../net/wire';
 import { HealthConnectConnRow, SpotifyConnRow, StrapConnRow } from './ConnectionRows';
 import { Group, Row } from './kit';
 import { LANG_NAMES } from './LangSheet';
 import { AppLockAfter, AppLockToggle, FieldRow } from './LockRows';
-import { useFieldPrefs, useLockPrefs, useSystemLang } from './stateBridge';
+import { useAccountName, useFieldPrefs, useLockPrefs, useSystemLang } from './stateBridge';
+import { VARIETY_STEPS } from './VarietyRow';
 
+/** The music row's sub line leads with the chosen variety word (prototype L582: `ADV[S.adv] · סט של N דק׳`), the same words as the music screen's bar. */
+const VARIETY_WORD: Record<Variety, StrKey> = Object.fromEntries(VARIETY_STEPS.map((v, i) => [v, `music.variety.${i}` as StrKey])) as Record<Variety, StrKey>;
 /** The letter on the pebble is dark ink: the pebble's centre is its brightest part, by night and by day. */
-const LETTER_INK = 'rgb(14, 27, 37)';
+const LETTER_INK = rgba(themes.day.text1);
 /** The account block sits 10dp under the pebble (prototype: the name at y 178, the pebble ends at 168). */
 const BACK_TOP = layout.screenTop - 12;
 
@@ -31,13 +36,14 @@ function Letter({ letter }: { letter: string }) {
   return <PGText step="voice.m" color={LETTER_INK} style={{ textAlign: 'center', includeFontPadding: false }} testID="you-letter">{letter}</PGText>;
 }
 
-function AccountBlock({ email, kind, letter }: { email: string | null; kind: 'email' | 'google' | null; letter: string }) {
+function AccountBlock({ email, name, kind, letter }: { email: string | null; name: string | null; kind: 'email' | 'google' | null; letter: string }) {
   const tr = useT();
+  const { c } = useUi();
   return (
     <>
       <PebbleSpace
         fallback={(
-          <View style={{ alignSelf: 'center', width: 80, height: 80, borderRadius: 40, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: 'rgba(255,255,255,0.2)', backgroundColor: 'rgba(63,216,240,0.25)' }}>
+          <View style={{ alignSelf: 'center', width: AVATAR_SIZE, height: AVATAR_SIZE, borderRadius: AVATAR_RADIUS, alignItems: 'center', justifyContent: 'center', borderWidth: stroke.hairline, borderColor: rgba(c.glassBorder), backgroundColor: rgba(c.chipFill) }}>
             <Letter letter={letter} />
           </View>
         )}
@@ -48,9 +54,11 @@ function AccountBlock({ email, kind, letter }: { email: string | null; kind: 'em
           </View>
         )}
       </PebbleSpace>
-      {email ? (
+      {email || name ? (
         <View testID="you-account" style={{ alignItems: 'center', gap: space.s2 }}>
-          <PGText step="label" weight={500} style={{ fontSize: 18, lineHeight: 18 * 1.45, textAlign: 'center', writingDirection: 'ltr' }}>{email}</PGText>
+          {name && kind === 'google'
+            ? <PGText step="voice.s" testID="you-name" style={{ textAlign: 'center' }}>{name}</PGText>
+            : <PGText step="label" weight={500} style={{ fontSize: ACCOUNT_LINE_SIZE, lineHeight: ACCOUNT_LINE_SIZE * 1.45, textAlign: 'center', writingDirection: 'ltr' }}>{email}</PGText>}
           <PGText step="caption" tone={2} style={{ textAlign: 'center' }}>{tr(kind === 'email' ? 'you.acct.email' : 'you.acct.google')}</PGText>
         </View>
       ) : null}
@@ -70,7 +78,10 @@ export function YouScreen() {
     notif: s.device.notif, prefs: s.device.prefs,
   })));
   const email = session?.email ?? null;
-  const letter = email ? email[0].toUpperCase() : tr('you.letter');
+  const name = useAccountName();
+  const variety = useApp((s) => s.nextPlan?.persistent.variety);
+  const shownName = session?.kind === 'google' ? name : null;
+  const letter = shownName ? shownName[0].toUpperCase() : email ? email[0].toUpperCase() : tr('you.letter');
   const isEmail = session?.kind === 'email';
 
   const ntfSub: StrKey = notif.denied ? 'you.ntf.denied' : !notif.enabled ? 'you.ntf.unasked' : prefs.reminder && !notif.channelBlocked ? 'you.ntf.remind' : 'you.ntf.off';
@@ -82,7 +93,7 @@ export function YouScreen() {
         <BackBar label={tr('common.back')} onPress={() => a.back()} />
       </View>
       <View style={{ paddingHorizontal: layout.screenX }}>
-        <AccountBlock email={email} kind={session?.kind ?? null} letter={letter} />
+        <AccountBlock email={email} name={shownName} kind={session?.kind ?? null} letter={letter} />
       </View>
       <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadingEdgeLength={{ start: 84, end: 170 }} style={{ flex: 1 }}
         contentContainerStyle={{ paddingTop: space.s12 + space.s8, paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap: space.s8 }}>
@@ -95,7 +106,7 @@ export function YouScreen() {
 
         <SectionHead>{tr('you.musicSection')}</SectionHead>
         <Group>
-          <Row title={tr('you.music')} sub={nextLen ? tr('you.musicSub', { m: nextLen }) : undefined} chevron onPress={() => a.go('music')} />
+          <Row title={tr('you.music')} sub={nextLen ? (variety ? `${tr(VARIETY_WORD[variety])} · ${tr('you.musicSub', { m: nextLen })}` : tr('you.musicSub', { m: nextLen })) : undefined} chevron onPress={() => a.go('music')} />
         </Group>
 
         <SectionHead>{tr('you.onPhone')}</SectionHead>

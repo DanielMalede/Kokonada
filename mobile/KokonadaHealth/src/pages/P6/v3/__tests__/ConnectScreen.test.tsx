@@ -228,6 +228,37 @@ describe('connect — the Spotify sheets', () => {
     expect(cancel.length).toBeGreaterThan(0);
   });
 
+  // Prototype L654: the same sheet opened from "מוזיקה" or "אישי" says "try later" and closes with "סגירה" (SH-spotify-T02, -T04);
+  // from the entry flow ("מה לחבר?") it keeps "בלי מוזיקה" and the longer words.
+  describe.each([['denied', 'spotify.deniedLater', 'spotify.denied'], ['no_answer', 'spotify.noAnswerLater', 'spotify.noAnswer']] as const)('%s', (next, later, entry) => {
+    it('opened from the music page: "סגירה" and the try-later words', async () => {
+      const h = await harness();
+      h.device.sp.status = 'not_connected';
+      h.device.sp.next = next;
+      h.s().go('music');
+      const r = await h.mount(<PebbleRoot />);
+      await flush();
+      await act(async () => { h.s().openSheet({ kind: 'spotify' }); });
+      await press(r.root, he('spotify.go'));
+      const sheet = r.root.findAll((n) => n.props.testID === 'spotify-sheet')[0];
+      expect(texts(sheet)).toContain(he(later));
+      expect(texts(sheet)).toContain(he('common.close'));
+      expect(texts(sheet)).not.toContain(he('spotify.noMusic'));
+    });
+
+    it('opened from the entry flow: "בלי מוזיקה" and the longer words', async () => {
+      const h = await harness();
+      h.device.sp.status = 'not_connected';
+      h.device.sp.next = next;
+      const r = await open(h);
+      await act(() => byTestId(r.root, 'connect-spotify')[0].props.onPress());
+      await press(r.root, he('spotify.go'));
+      const sheet = r.root.findAll((n) => n.props.testID === 'spotify-sheet')[0];
+      expect(texts(sheet)).toContain(he(entry));
+      expect(texts(sheet)).toContain(he('spotify.noMusic'));
+    });
+  });
+
   it('the scrim of the waiting sheet cancels the wait and says it did not finish (closeSheet)', async () => {
     const h = await harness();
     h.device.sp.status = 'not_connected';

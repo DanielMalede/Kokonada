@@ -9,7 +9,7 @@ import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
-import { GlassCta, LinkButton, PageScroll, Para } from './kit';
+import { GlassCta, PageScroll, Para } from './kit';
 
 const COPY: Record<'deleted' | 'signed_out' | 'other_phone', { title: StrKey; body: StrKey; go: StrKey; notme?: StrKey }> = {
   deleted: { title: 'remote.deleted.title', body: 'remote.deleted.body', go: 'remote.deleted.go', notme: 'remote.deleted.notme' },
@@ -27,7 +27,7 @@ export function RemoteScreen() {
       <View style={{ gap: space.s12 - space.s2 }}>
         <PrimaryButton label={tr(c.go)} onPress={() => a.leaveRemote()} />
         {c.notme ? <GlassCta label={tr(c.notme)} onPress={() => a.openSheet({ kind: 'notme2' })} /> : null}
-        <LinkButton label={tr('about.support')} onPress={() => a.openSheet({ kind: 'support' })} />
+        <GlassCta testID="remote-support" label={tr('about.support')} onPress={() => a.openSheet({ kind: 'support' })} />
       </View>
     )}>
       <PebbleSpace />

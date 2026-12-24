@@ -6,6 +6,7 @@
 import { useEffect } from 'react';
 import { useApp, useActions } from '../../../app/AppContext';
 import { usePG } from '../../../design/pg/theme/PGProvider';
+import { inkEffect } from '../../../design/pg/ink/inkEffect';
 import type { LockAfter } from '../../../state/v3/appLockGate';
 
 export type { LockAfter };
@@ -39,7 +40,8 @@ export function useFieldPrefs(): FieldPrefs {
   const on = useApp((s) => s.device.prefs.liveField);
   const setPrefs = useApp((s) => s.setPrefs);
   const { lowPower } = usePG();
-  return { on, fail: false, saver: lowPower, toggle: () => { void setPrefs({ liveField: !on }); } };
+  // `fail`: the shader cannot run on this phone (the ink then draws a still field in the same colours; prototype L585).
+  return { on, fail: inkEffect().status !== 'ready', saver: lowPower, toggle: () => { void setPrefs({ liveField: !on }); } };
 }
 
 export function useSystemLang(): SystemLang {
@@ -47,4 +49,28 @@ export function useSystemLang(): SystemLang {
   const playing = useApp((s) => s.set.phase === 'playing' || s.set.phase === 'ready');
   const a = useActions();
   return { value, blocked: playing, set: a.chooseLang };
+}
+
+// Names the state lane has been asked for (requests.md, "pages-you -> state, round 3"). The store does not carry them yet, so they
+// are read as optional members: each view draws itself by itself the moment the store has them, and until then draws nothing, so no
+// control or line ever shows that has nothing behind it.
+type Asked = { session: { name?: string | null } | null; previousPhone?: PreviousPhone | null; device: { strap: { state: string } } };
+/** The phone this account was open on before this one (prototype L609): what it was, and when this phone took its place. */
+export type PreviousPhone = { model: string; leftAt: string };
+
+/** The Google account's first name for the header of "אישי" (prototype L580); null for an email account or while the store has none. */
+export function useAccountName(): string | null {
+  return useApp((s) => (s as unknown as Asked).session?.name ?? null) || null;
+}
+
+export function usePreviousPhone(): PreviousPhone | null {
+  return useApp((s) => (s as unknown as Asked).previousPhone ?? null);
+}
+
+/** The strap's two states the store cannot tell yet (prototype L607): the link dropped, or Bluetooth was refused. */
+export function useStrapTrouble(): 'lost' | 'noBluetooth' | null {
+  return useApp((s) => {
+    const st = (s as unknown as Asked).device.strap.state;
+    return st === 'lost' || st === 'noBluetooth' ? st : null;
+  });
 }

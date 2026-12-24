@@ -8,7 +8,7 @@
 import React from 'react';
 import { LayoutAnimation, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Notice, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
+import { PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { usePG } from '../../../design/pg/theme/PGProvider';
@@ -50,7 +50,7 @@ export function OnboardingScreen() {
           <View testID="onb-cta-wrap" style={{ marginHorizontal: CTA_INSET }}>
             <PrimaryButton label={tr(step >= 2 ? 'onb.start' : 'onb.next')} onPress={next} />
           </View>
-          <View style={{ marginTop: space.s40, marginHorizontal: NOTICE_INSET }}><Notice text={tr('ai.notice')} /></View>
+          <View style={{ marginTop: space.s40, marginHorizontal: NOTICE_INSET }}><Txt v="caption" tone={3} testID="notice" style={{ textAlign: 'center', lineHeight: 12 * 1.4 }}>{tr('ai.notice')}</Txt></View>
         </>
       )}>
       <View testID="onb-line" style={{ marginTop: y(M.onbLineY), marginHorizontal: LINE_INSET }}>

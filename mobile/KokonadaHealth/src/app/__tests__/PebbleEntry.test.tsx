@@ -44,6 +44,7 @@ jest.mock('../../prodBootstrap', () => ({
   v3Health: {
     start: (restored: boolean) => { mockState.health.push(restored ? 'start restored' : 'start'); },
     stop: async () => { mockState.health.push('stop'); }, withdrawn: async () => { mockState.health.push('withdrawn'); },
+    linked: async () => undefined, changed: async () => undefined, isLinked: () => true, reading: () => null, subscribe: () => () => undefined,
   },
 }));
 // Google's own picker and the exchange; the session they give goes through the real token plane.
@@ -114,7 +115,7 @@ describe('PebbleEntry', () => {
     const s = pebbleServices();
     expect(s.device?.spotify).toBeDefined();
     expect(typeof s.phone?.openMail).toBe('function');
-    expect(s.account?.session()).toEqual({ id: mockUid, kind: 'google', email: 'c@example.com', newPhoneUntil: null });
+    expect(s.account?.session()).toEqual({ id: mockUid, kind: 'google', email: 'c@example.com', newPhoneUntil: null, name: 'D' });
     expect([s.emailAccounts, s.signedOut, s.arrived, s.restored]).toEqual([false, undefined, undefined, false]);
     expect(await s.grantConsent!()).toBe('g7');
     expect(mockState.grants[0]).toMatchObject({ appVersion: expect.any(String) });

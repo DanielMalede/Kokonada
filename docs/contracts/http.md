@@ -106,6 +106,30 @@ server sends no sentence. Rows describe music only (spec r13).
 ### H-11 · `POST /api/learned/reset` — NEW · access · DEC-213
 Body `{}` + `Idempotency-Key`. 204. Deletes all the user's `LearningRow`s; the moments stay (prototype copy).
 
+### H-12 · `GET /api/moments/:momentId/tracks?offset=<0..9999>&limit=<1..50>` — NEW · access · BE-722
+What played in a moment, with titles ("מה התנגן" in the archive and the receipt). A moment stores track ids only (owner ruling
+2026-12-22, BE-571), so the server asks Spotify when someone looks: the user's own token, through the one Spotify client
+(token refresh, the shared 429 pause), one `GET /tracks/{id}` per distinct track (the batch `GET /tracks` is gone for
+Development Mode apps since February 2026), at most 4 at a time. `limit` defaults to 20 (Spotify's design guidelines cap a
+content set at 20 until Spotify answers), at most 50. Owner's moment only: another user's, an unknown id and a malformed id are
+all 404 `NOT_FOUND`; a bad `offset` or `limit` is 400 `BAD_REQUEST` with no Spotify request.
+200 →
+```json
+{ "tracks": [ { "id": "<22 chars>", "title": "…" | null, "artists": ["…"], "uri": "spotify:track:<id>" | null, "art": "https://i.scdn.co/…" | null } ],
+  "total": 31, "offset": 0, "next": 20, "complete": true, "retryAfterSec": null, "tracksExpired": false }
+```
+`tracks` is the page, in stored order (an id stored twice is asked once). `title: null`, `artists: []`, `art: null` is a track
+Spotify no longer has (404), a stored id that is not a Spotify track id (it is never put in a URL), or, when `complete` is false,
+one that went unasked or unanswered (a 429 or a 5xx after some answers; `retryAfterSec` then carries the 429's wait). `art` is
+chosen by `utils/trackArt.js` only (BE-717). `next` is the offset of the next page, null on the last. A set whose tracks have
+expired, or a note, is `{ tracks: [], total: 0, tracksExpired: <true for a set> }` and asks Spotify nothing.
+**Nothing is stored:** no Mongo write, no Redis key, no cache; the answer is built for the response. Nothing is logged: no title,
+artist, cover, track id or moment id.
+Refusals, all closed codes with no text of Spotify's: 409 `SPOTIFY_NOT_CONNECTED` (no Spotify link) · 409 `RECONNECT_REQUIRED`
+(its refresh was refused) · 409 `SPOTIFY_REFUSED` (Spotify answers 403 for this app) · 503 `SPOTIFY_BUSY` + `Retry-After` and
+`retryAfterSec` (a 429, or the shared pause is on: no request is made) · 502 `SPOTIFY_UNAVAILABLE` (every ask failed with a 5xx or
+the network) · 429 `RATE_LIMITED` (20 looks a minute a user). A refusal with some tracks already answered is the partial 200 above.
+
 ## Track 4 · offers and privacy
 
 ### H-20 · `POST /api/sets/:setId/offers/:offerId/shown` — NEW · offer (sid = setId) or access · DEC-210

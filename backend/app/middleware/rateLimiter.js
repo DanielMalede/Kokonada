@@ -101,4 +101,15 @@ exports.consentLimiter = rateLimit({
   message: { error: 'Too many consent updates — please try again later' },
 });
 
+// H-12 (BE-722): one look at a moment's titles is one Spotify request per track on the app's shared Development
+// Mode budget, so a user's looks are bounded: per user, not per address (testers share carrier NAT).
+exports.momentTracksLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => (req.user?._id ? String(req.user._id) : ipKeyGenerator(req.ip)),
+  message: { code: 'RATE_LIMITED' },
+});
+
 exports._isWatchIngest = isWatchIngest;

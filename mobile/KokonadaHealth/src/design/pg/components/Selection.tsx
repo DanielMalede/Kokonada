@@ -166,6 +166,8 @@ const STEER_SP = 15;
 /** .t200 .seg3 (:204): the track turns into a column of its own corner. */
 const COLUMN_TRACK_RADIUS_DP = 20;
 
+/** The line between two steps and the edge of a step not reached. */
+const LINE_DP = 2;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: PEBBLE.spacing.chip.gapBetweenDp },
@@ -181,10 +183,10 @@ const styles = StyleSheet.create({
   off: { opacity: OFF_OPACITY },
   faint: { opacity: 0.5 },
   bar: { flexDirection: 'row', alignItems: 'center', minHeight: HIT_DP },
-  line: { position: 'absolute', height: 2, borderRadius: 2 },
-  lineFill: { height: 2, borderRadius: 2 },
+  line: { position: 'absolute', height: LINE_DP, borderRadius: LINE_DP },
+  lineFill: { height: LINE_DP, borderRadius: LINE_DP },
   step: { minHeight: HIT_DP, alignItems: 'center', justifyContent: 'center' },
   dotBox: { width: STEP_BIG_DP, height: STEP_BIG_DP, alignItems: 'center', justifyContent: 'center' },
-  smallDot: { width: STEP_SMALL_DP, height: STEP_SMALL_DP, borderRadius: STEP_SMALL_DP / 2, borderWidth: 2 },
+  smallDot: { width: STEP_SMALL_DP, height: STEP_SMALL_DP, borderRadius: STEP_SMALL_DP / 2, borderWidth: LINE_DP },
   bigDot: { position: 'absolute', width: STEP_BIG_DP, height: STEP_BIG_DP, borderRadius: STEP_BIG_DP / 2 },
 });

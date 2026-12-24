@@ -3,6 +3,7 @@
 import React from 'react';
 import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
+import { t } from '../../../../i18n/v3/t';
 import { LearnedScreen } from '../LearnedScreen';
 
 const FACETS = [
@@ -56,5 +57,19 @@ describe('P9 learned', () => {
     await act(() => byTestId(r.root, 'learned-forget')[0].props.onPress());
     await flush();
     expect(h.srv.learned.facets).toHaveLength(2);
+  });
+
+  it('a key of the server\'s grammar reads its sentence; a key the app does not know reads the generic one; a facet the heart rate informed says so', async () => {
+    const h = await harness();
+    h.srv.learned = { facets: [
+      { facetKey: 'ctx.walking.energy', copyKey: 'learned.ctx.walking.energy.livelier', fromMoments: 2, fromAnswers: 0, fromHeart: true },
+      { facetKey: 'mood:x', copyKey: 'x.softer', fromMoments: 1, fromAnswers: 0, fromHeart: false },
+    ], resetAt: null };
+    const r = await h.mount(<LearnedScreen />);
+    await flush();
+    expect(texts(r.root)).toContain(t('learned.ctx.walking.energy.livelier', 'he'));
+    expect(texts(r.root)).toContain(t('learned.row.unknown', 'he'));
+    expect(texts(r.root)).toContain(t('learned.fromHeart.note', 'he'));
+    expect(texts(r.root).split(t('learned.fromHeart.note', 'he')).length).toBe(2);
   });
 });

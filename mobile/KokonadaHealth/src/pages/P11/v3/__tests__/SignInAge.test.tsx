@@ -149,3 +149,27 @@ describe('P11 age', () => {
     expect(byTestId(r.root, 'primary')).toHaveLength(0);
   });
 });
+
+// Prototype L460: after an account has ended the age screen opens with a note above its title ("יצאת מהחשבון…", "החשבון נמחק.",
+// "החשבון נמחק ב־[תאריך]…"), and the block starts at 300 instead of 372. The store carries it as `endNote` (requests.md, to state).
+describe('P11 age: the note of an account that ended', () => {
+  it('says nothing when the store holds no end note', async () => {
+    const h = await accountMount();
+    const r = await h.mount(<AgeScreen />);
+    expect(r.root.findAll((n) => n.props.testID === 'age-end-note')).toHaveLength(0);
+  });
+
+  it.each([
+    [{ kind: 'out' }, he('age.end.out')],
+    [{ kind: 'deleted' }, he('age.end.deleted')],
+    [{ kind: 'deletedOn', at: '3 בינואר' }, he('age.end.deletedOn', { at: '3 בינואר' })],
+  ])('draws %j above the title', async (note, words) => {
+    const h = await accountMount();
+    h.store.setState({ endNote: note } as never);
+    const r = await h.mount(<AgeScreen />);
+    expect(r.root.findAll((n) => n.props.testID === 'age-end-note').length).toBeGreaterThan(0);
+    expect(texts(r.root)).toContain(words);
+    const all = texts(r.root);
+    expect(all.indexOf(words)).toBeLessThan(all.indexOf(he('age.title')));
+  });
+});

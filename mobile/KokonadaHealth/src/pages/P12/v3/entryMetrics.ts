@@ -7,6 +7,9 @@ export const M = {
   splashY: 548,
   onbLineY: 470,
   ageTitleY: 372,
+  /** With an end note above the title the block starts higher (L460: top 300 instead of 372) and the title sits 14 under the note. */
+  ageTitleNoteY: 300,
+  ageNoteGap: 14,
   ageTitleEndY: 438,
   agePicksY: 540,
   blockedY: 430,

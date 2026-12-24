@@ -84,6 +84,85 @@ describe('P9 vault', () => {
   });
 });
 
+describe('P9 vault, round 3: Health Connect, the strap, the age check, the phone before this one', () => {
+  const row = (r: { root: Node }, id: string) => hostsById(r.root, id)[0];
+
+  it('Health Connect says its permissions are separate from the consent: four states, in the prototype\'s words', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    const r = await h.mount(<VaultScreen />);
+    expect(texts(r.root)).toContain('Health Connect');
+    expect(texts(r.root)).toContain(he('vault.hc.separate'));
+    await act(() => h.store.setState({ grantId: 'g0' }));
+    expect(texts(r.root)).toContain(he('vault.hc.noPerms'));
+    await act(() => h.store.setState({ device: { ...h.s().device, hcGrant: 'all' } }));
+    expect(texts(r.root)).toContain(he('vault.hc.granted'));
+    await act(() => h.store.setState({ grantId: null, withdrawPending: '2026-12-01T10:00:00Z' }));
+    expect(texts(r.root)).toContain(he('vault.hc.pending'));
+  });
+
+  it('the strap row says what it sends and keeps, by its state, and leads to the personal area', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    const r = await h.mount(<VaultScreen />);
+    expect(texts(r.root)).toContain(he('vault.strap.notOn'));
+    await act(() => h.store.setState({ device: { ...h.s().device, strap: { name: 'Polar H10', state: 'idle' } } }));
+    expect(texts(r.root)).toContain(he('vault.strap.on'));
+    await act(() => h.store.setState({ device: { ...h.s().device, strap: { name: 'Polar H10', state: 'lost' as never } } }));
+    expect(texts(r.root)).toContain(he('vault.strap.lost'));
+    await act(() => h.store.setState({ device: { ...h.s().device, strap: { name: null, state: 'noBluetooth' as never } } }));
+    expect(texts(r.root)).toContain(he('vault.strap.noBt'));
+    await act(() => h.store.setState({ withdrawPending: '2026-12-01T10:00:00Z' }));
+    expect(texts(r.root)).toContain(he('vault.strap.off'));
+    await press(r.root, he('connect.strap'));
+    expect(h.s().screen).toBe('you');
+  });
+
+  it('the age-consent card keeps its words; withdrawing opens a dialog of two equal buttons whose way on is the deletion', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    const r = await h.mount(<VaultScreen />);
+    expect(texts(r.root)).toContain(he('vault.age.title'));
+    expect(texts(r.root)).toContain(he('vault.age.body'));
+    await press(r.root, he('vault.age.withdraw'));
+    expect(hostsById(r.root, 'agewd')).toHaveLength(1);
+    expect(texts(r.root)).toContain(he('agewd.body'));
+    await press(r.root, he('agewd.keep'));
+    expect(hostsById(r.root, 'agewd')).toHaveLength(0);
+    await press(r.root, he('vault.age.withdraw'));
+    await press(r.root, he('agewd.go'));
+    expect(h.s().sheet?.kind).toBe('del');
+  });
+
+  it('the age dialog offline says the account locks now; on a phone that signed in lately it waits and says where else to ask', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().setOnline(false);
+    const r = await h.mount(<VaultScreen />);
+    await press(r.root, he('vault.age.withdraw'));
+    expect(texts(r.root)).toContain(he('agewd.bodyOffline'));
+    await press(r.root, he('agewd.keep'));
+    h.signIn({ ...GOOGLE, newPhoneUntil: new Date(h.account.clock + 3600_000).toISOString() });
+    await press(r.root, he('vault.age.withdraw'));
+    expect(texts(r.root)).toContain(he('agewd.bodyNewOffline'));
+    await press(r.root, he('agewd.go'));
+    expect(h.s().sheet).toBeNull();
+  });
+
+  it('the phone before this one: its model, why it left and when, once the store has it; not before', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    const r = await h.mount(<VaultScreen />);
+    expect(hostsById(r.root, 'vault-prev-phone')).toHaveLength(0);
+    const leftAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    await act(() => h.store.setState({ previousPhone: { model: 'Pixel 6', leftAt } } as never));
+    expect(texts(r.root)).toContain(he('vault.phone.prev', { model: 'Pixel 6' }));
+    expect(texts(r.root)).toContain(he('vault.phone.prevHow'));
+    expect(texts(r.root)).toContain(he('vault.phone.agoN', { n: 3 }));
+    expect(row(r, 'vault-prev-phone')).toBeDefined();
+  });
+});
+
 describe('P9 documents and about', () => {
   it('the privacy document shows every section and goes back to where it came from', async () => {
     const h = await accountMount();

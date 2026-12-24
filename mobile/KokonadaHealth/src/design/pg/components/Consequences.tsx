@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { usePG } from '../theme/PGProvider';
 import { PGText } from './PGText';
-import { WEIGHT_MEDIUM, WEIGHT_STRONG } from './metrics';
+import { BORDER_DP, GAP_DP, SPACE, WEIGHT_MEDIUM, WEIGHT_STRONG } from './metrics';
 
 export type Consequence = { text: string; strong?: boolean; testID?: string; tone?: 1 | 2 };
 
@@ -32,12 +32,17 @@ export function Consequences({ items, columns = 1, ruled = false }: { items: rea
 }
 
 const DOT_DP = 5;
+/** .cq gap 7 (:147), .cq2 row gap 5 (:159). */
+const LIST_GAP_DP = 7;
+const GRID_GAP_DP = 5;
+/** .cqh 12.5 on 1.45 with .03em (:156). */
+const HEAD_SP = 12.5;
 const styles = StyleSheet.create({
-  list: { gap: 7 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: 5 },
-  half: { width: '50%', paddingEnd: 10 },
-  head: { fontSize: 12.5, lineHeight: 12.5 * 1.45, letterSpacing: 12.5 * 0.03, marginTop: 2, marginBottom: -4, textAlign: 'left' },
-  ruled: { borderTopWidth: 1, paddingTop: 10, marginTop: 2 },
-  item: { paddingStart: 16 },
+  list: { gap: LIST_GAP_DP },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', rowGap: GRID_GAP_DP },
+  half: { width: '50%', paddingEnd: GAP_DP },
+  head: { fontSize: HEAD_SP, lineHeight: HEAD_SP * 1.45, letterSpacing: HEAD_SP * 0.03, marginTop: SPACE.s2, marginBottom: -SPACE.s4, textAlign: 'left' },
+  ruled: { borderTopWidth: BORDER_DP, paddingTop: GAP_DP, marginTop: SPACE.s2 },
+  item: { paddingStart: SPACE.s16 },
   dot: { position: 'absolute', start: 2, width: DOT_DP, height: DOT_DP, borderRadius: DOT_DP / 2 },
 });

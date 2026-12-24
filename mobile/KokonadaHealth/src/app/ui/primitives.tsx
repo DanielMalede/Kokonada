@@ -18,7 +18,7 @@ import { STRINGS } from '../../i18n/v3/strings';
 import { useKeyboardLift } from '../../design/pg/components/keyboard';
 import { navLift } from '../../design/pg/components/metrics';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
-import { DialogCard, LayerExitProvider, RisingSheet, Scrim, useLeaving } from '../../design/pg/components/layers';
+import { LayerExitProvider, RisingSheet, Scrim, useLeaving } from '../../design/pg/components/layers';
 import { SystemSheetBody, type SystemAction } from '../../design/pg/components/SystemSheet';
 import { BannerContext, useOverTabBar } from './surfaceScreen';
 import { EnterView } from '../../design/pg/motion/Enter';
@@ -72,13 +72,13 @@ const MEDIUM = 500;
 /** The v3 text: a thin adapter over track 1's PGText (its type steps, its theme text colours, its night text shadow and its
  *  direction), aligned to the logical start. `bold` is the 600 face and `medium` the 500 one: files of their own, never a weight
  *  put on the regular face, which Android can only thicken by itself. The voice has one weight. */
-export function Txt({ v = 'body', tone = 1, bold, medium, line, style, children, testID, live }: {
-  v?: TxtVariant; tone?: 1 | 2 | 3; bold?: boolean; medium?: boolean; style?: StyleProp<TextStyle>; children: React.ReactNode; testID?: string; live?: boolean;
+export function Txt({ v = 'body', tone = 1, bold, medium, caps, line, style, children, testID, live }: {
+  v?: TxtVariant; /** Capitals, 600 and spaced: PLAY ON SPOTIFY is `v="caption" caps`. */ caps?: boolean; tone?: 1 | 2 | 3; bold?: boolean; medium?: boolean; style?: StyleProp<TextStyle>; children: React.ReactNode; testID?: string; live?: boolean;
   /** The line height in font sizes where the prototype leaves the step's own: 1.25 a long serif title, 1.5 and 1.55 a paragraph. */ line?: number;
 }) {
   const weight = v.startsWith('voice') ? undefined : bold ? PEBBLE.typography.extra.weight600 : medium ? MEDIUM : undefined;
   return (
-    <PGText step={STEP[v]} tone={tone} weight={weight} testID={testID} accessibilityLiveRegion={live ? 'polite' : undefined}
+    <PGText step={STEP[v]} tone={tone} weight={weight} caps={caps} testID={testID} accessibilityLiveRegion={live ? 'polite' : undefined}
       style={[START, v === 'notice' ? NOTICE_STYLE : null, line ? { lineHeight: Math.round(sizeSp(STEP[v], 1) * line * 10) / 10 } : null, style]}>
       {children}
     </PGText>
@@ -104,14 +104,14 @@ export function QuietButton({ label, onPress, disabled, testID, accessibilityLab
  * 16/500, the action of a sheet, a dialog or a screen) or `chip` (.chip, 48 high, a choice). Without it: a button told whether it
  * is `selected` is a chip (rule R-03: the ring and the translucent fill), one that shares a row by `flex` is a cta, any other a pill.
  */
-export function GlassButton({ label, onPress, disabled, selected, testID, accessibilityLabel, style, size, icon, tone, multi }: {
+export function GlassButton({ label, onPress, disabled, selected, testID, accessibilityLabel, style, size, icon, tone, multi, caps, second }: {
   label: string; onPress: () => void; disabled?: boolean; selected?: boolean; testID?: string; accessibilityLabel?: string; style?: ViewStyle;
-  size?: 'pill' | 'cta' | 'chip'; icon?: GlyphName; tone?: 1 | 2; /** A chip of a group where several can be chosen: a check on the chosen ones. */ multi?: boolean;
+  size?: 'pill' | 'cta' | 'chip'; icon?: GlyphName; tone?: 1 | 2; /** Capitals at 12/600: OPEN SPOTIFY. */ caps?: boolean; /** A quieter part after a cta's label. */ second?: string; /** A chip of a group where several can be chosen: a check on the chosen ones. */ multi?: boolean;
 }) {
   const kind = size ?? (selected !== undefined ? 'chip' : style?.flex !== undefined ? 'cta' : 'pill');
   const id = testID ?? 'glass';
   if (kind === 'chip') return <Chip testID={id} label={label} onPress={onPress} disabled={disabled} selected={!!selected} multi={multi} accessibilityLabel={accessibilityLabel} style={style} />;
-  return <SecondaryButton testID={id} label={label} onPress={onPress} disabled={disabled} size={kind} icon={icon} tone={tone} accessibilityLabel={accessibilityLabel} style={style} />;
+  return <SecondaryButton testID={id} label={label} onPress={onPress} disabled={disabled} size={kind} icon={icon} tone={tone} caps={caps} second={second} accessibilityLabel={accessibilityLabel} style={style} />;
 }
 
 /** A regulated disclosure (components.disclosureNotice): its own line, never clipped nor hidden. */

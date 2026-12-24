@@ -6,7 +6,7 @@ import { usePG } from '../theme/PGProvider';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { SYSTEM_BUTTON, SYSTEM_SHEET } from './paint';
-import { PILL } from './metrics';
+import { HIT_DP, PILL, SPACE } from './metrics';
 
 /** The device's own face: it is the one place where the app's face would be wrong. */
 const SYSTEM: TextStyle = { fontFamily: 'sans-serif', textAlign: 'center', textShadowRadius: 0 };
@@ -33,9 +33,12 @@ export function SystemSheetBody({ note, title, children, actions }: { note: stri
   );
 }
 
+/** Android's own sheet title: 20 on 27 (SYS :1043). */
+const TITLE_SP = 20;
+const TITLE_RATIO = 1.35;
 const styles = StyleSheet.create({
-  title: { fontSize: 20, lineHeight: 27 },
-  actions: { alignSelf: 'stretch', gap: 8 },
+  title: { fontSize: TITLE_SP, lineHeight: TITLE_SP * TITLE_RATIO },
+  actions: { alignSelf: 'stretch', gap: SPACE.s8 },
   stretch: { alignSelf: 'stretch' },
-  button: { minHeight: 48, borderRadius: PILL, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 },
+  button: { minHeight: HIT_DP, borderRadius: PILL, alignItems: 'center', justifyContent: 'center', paddingHorizontal: SPACE.s16 },
 });

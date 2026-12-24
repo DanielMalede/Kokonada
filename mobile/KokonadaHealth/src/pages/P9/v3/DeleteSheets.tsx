@@ -96,7 +96,7 @@ export function WdHeldDelDialog() {
   return (
     <ErasureDialog
       title={tr('wdheldel.title')} lines={[tr('wdheldel.body', { del })]} cannotRestore={tr('wdheldel.cannot')}
-      confirm={tr('wdheldel.go')} cancel={tr('common.cancel')} busy={busy} failed={failed ? tr('wdheldel.failed') : undefined}
+      confirm={tr('wdheldel.go')} cancel={tr('common.cancel')} busy={busy} failed={failed ? tr('wdheldel.failed') : undefined} retryLabel={null}
       onConfirm={() => { setBusy(true); setFailed(false); void a.deleteHeldNow().then((r) => { setBusy(false); if (r !== 'ok') setFailed(true); }); }}
       onCancel={() => a.closeSheet()}
     />

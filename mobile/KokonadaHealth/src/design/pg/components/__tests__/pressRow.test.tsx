@@ -10,13 +10,15 @@ import { byTestId, findPressable, findPressables, flat, mount, rerender, textOf 
 import { BackBar, IconButton, SheetHead } from '../Bars';
 import { PrimaryButton, QuietButton, SecondaryButton } from '../Buttons';
 import { Consequences } from '../Consequences';
-import { CoachMark, LateFade, Shimmer, TouchRing } from '../Moments';
+import { CoachMark, Shimmer, TouchRing } from '../Moments';
 import { Avatar, MiniPebble, orbStops } from '../Orb';
 import { DIRECTIONAL, DIRECTION_NAMES, DirectionGlyph, ExpandGlyph, GLYPH_NAMES, PGGlyph } from '../PGGlyph';
 import { PRESS_WASH } from '../paint';
 import { EqualPair } from '../ErasureDialog';
 import { SystemInsetsContext } from '../../../v2/insets/systemInsets';
 import { SheetFrame } from '../layers';
+import { srgbToHex } from '../../color/colour';
+import { PGText } from '../PGText';
 import { SystemSheetBody } from '../SystemSheet';
 import { Row, RowGroup, SectionHead, ToggleRow } from '../Rows';
 import { Segmented } from '../Selection';
@@ -26,14 +28,18 @@ jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixture
 
 const val = (v: unknown) => (typeof v === 'number' ? v : (v as { __getValue(): number }).__getValue());
 const noop = () => undefined;
+/** The named parts of a style, in that order. */
+const parts = (style: unknown, ...names: string[]) => names.map((n) => (style as Record<string, unknown>)[n]);
+const hex = (r: number, g: number, b: number) => srgbToHex([r / 255, g / 255, b / 255]);
+const grey = (level: number) => hex(level, level, level);
 
 describe('a row (.row :49-51, :117-119)', () => {
   it('is 52 high with 12 by 17 padding, its title 16/500 and its sub line 13 on 18.2', () => {
     const { root } = mount(<Row title="הגדרות מוזיקה" sub="באמצע" onPress={noop} testID="r" />);
     const box = root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).minHeight === 52)[0];
-    expect(flat(box.props.style)).toMatchObject({ paddingHorizontal: 17, paddingVertical: 12, gap: 12 });
+    expect(parts(flat(box.props.style), 'paddingHorizontal', 'paddingVertical', 'gap')).toEqual([17, 12, 12]);
     const [title, sub] = root.findAll((n) => (n.type as unknown) === 'Text').map((n) => flat(n.props.style));
-    expect(title).toMatchObject({ fontSize: 16, fontWeight: '500' });
+    expect(parts(title, 'fontSize', 'fontWeight')).toEqual([16, '500']);
     expect(sub.fontSize).toBe(13);
     expect(sub.lineHeight).toBeCloseTo(18.2, 5);
   });
@@ -74,7 +80,7 @@ describe('a row (.row :49-51, :117-119)', () => {
   it('a section head is 12.5/500 with .03em (:122)', () => {
     const { root } = mount(<SectionHead testID="h">חיבורים</SectionHead>);
     const s = flat(byTestId(root, 'h').props.style);
-    expect(s).toMatchObject({ fontSize: 12.5, fontWeight: '500', letterSpacing: 0.375 });
+    expect(parts(s, 'fontSize', 'fontWeight', 'letterSpacing')).toEqual([12.5, '500', 0.375]);
   });
 });
 
@@ -90,11 +96,29 @@ describe('the glass buttons', () => {
       expect(Number(flat(findPressable(root).props.style).minHeight)).toBeGreaterThanOrEqual(48);
     }
   });
+  it('a caps label is 12/600 with .06em on the pill, .05em alone, and the pill keeps its 40 in 48 (:537, :943, :548, :640)', () => {
+    const text = (el: React.ReactElement) => flat(mount(el).root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style);
+    const pill = text(<SecondaryButton caps label="OPEN SPOTIFY" onPress={noop} />);
+    expect([pill.fontSize, pill.fontWeight]).toEqual([12, '600']);
+    expect(pill.letterSpacing).toBeCloseTo(0.72, 5);
+    const alone = text(<PGText caps step="caption">PLAY ON SPOTIFY</PGText>);
+    expect([alone.fontSize, alone.fontWeight]).toEqual([12, '600']);
+    expect(alone.letterSpacing).toBeCloseTo(0.6, 5);
+    expect(flat(byTestId(mount(<SecondaryButton caps label="OPEN SPOTIFY" onPress={noop} />).root, 'secondaryButton.visual').props.style).minHeight).toBe(40);
+  });
+  it('a cta may carry a quieter second part, 14 at text.2, 10 from it, under one name (:1267)', () => {
+    const { root } = mount(<SecondaryButton size="cta" label="ואיך עכשיו?" second="· לסמן על הלוח, לא חובה" onPress={noop} />);
+    const [first, second] = root.findAll((n) => (n.type as unknown) === 'Text');
+    expect(flat(first.props.style).fontSize).toBe(16);
+    expect(parts(flat(second.props.style), 'fontSize', 'fontWeight')).toEqual([14, '500']);
+    expect(flat(second.props.style).color).not.toBe(flat(first.props.style).color);
+    expect(findPressable(root).props.accessibilityLabel).toBe('ואיך עכשיו? · לסמן על הלוח, לא חובה');
+  });
   it('the steer is 56 high, two buttons, none chosen at rest (:124-131)', () => {
     const { root } = mount(<Segmented kind="steer" items={[{ id: '-1', label: 'רך יותר' }, { id: '1', label: 'חי יותר' }]} value={null} onChange={noop} testID="steer" />);
     expect(flat(byTestId(root, 'steer.track').props.style).minHeight).toBe(56);
     expect(findPressables(root).map((p) => [p.props.accessibilityRole, p.props.accessibilityState.selected])).toEqual([['button', false], ['button', false]]);
-    expect(flat(root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style)).toMatchObject({ fontSize: 15, fontWeight: '500' });
+    expect(parts(flat(root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style), 'fontSize', 'fontWeight')).toEqual([15, '500']);
   });
 });
 
@@ -119,9 +143,9 @@ describe('the icons', () => {
 
 describe('the small pebbles (:443, :446, :702)', () => {
   it('fill from the palette: white-ish accent, dark second, dark first at night; paper tones by day', () => {
-    const p = { p: '#646464', s: '#c8c8c8', a: '#000000' };
-    expect(orbStops(p, 'night')).toEqual(['#404040', '#787878', '#242424']);
-    expect(orbStops(p, 'day')).toEqual(['#FFFFFF', '#666666', '#939393']);
+    const p = { p: grey(0x64), s: grey(0xc8), a: grey(0) };
+    expect(orbStops(p, 'night').map((c) => c.toLowerCase())).toEqual([grey(0x40), grey(0x78), grey(0x24)]);
+    expect(orbStops(p, 'day').map((c) => c.toLowerCase())).toEqual([grey(0xff), grey(0x66), grey(0x93)]);
   });
   it('the avatar is 36 in a 48dp press; a moment is 44 with a dot per tap, up and to the right for a lively pleasant one', () => {
     const av = mount(<Avatar initial="ד" accessibilityLabel="האזור האישי" onPress={noop} />);
@@ -142,16 +166,6 @@ describe('what lives in time', () => {
     timing.mockClear();
     lay(mount(<Shimmer />, { reducedMotion: true }));
     expect(timing).not.toHaveBeenCalled();
-    timing.mockRestore();
-  });
-  it('a legal part fades in over .35 s after .45 s; it is there at once under reduced motion', () => {
-    const timing = jest.spyOn(Animated, 'timing');
-    mount(<LateFade><></></LateFade>);
-    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 350, delay: 450 }));
-    timing.mockClear();
-    const { root } = mount(<LateFade><></></LateFade>, { reducedMotion: true });
-    expect(timing).not.toHaveBeenCalled();
-    expect(val(flat(root.findAllByType(Animated.View)[0].props.style).opacity)).toBe(1);
     timing.mockRestore();
   });
   it('the touch ring is centred on the finger, .6 s, and draws nothing under reduced motion (:91-92)', () => {
@@ -179,7 +193,7 @@ describe('what a control owes a keyboard, and a layer its reader', () => {
     const ring = () => flat(byTestId(root, 'i').props.style).outlineWidth;
     expect(ring()).toBeUndefined();
     act(() => findPressable(root).props.onFocus({}));
-    expect(flat(byTestId(root, 'i').props.style)).toMatchObject({ outlineWidth: 2, outlineOffset: 2, borderRadius: 12 });
+    expect(parts(flat(byTestId(root, 'i').props.style), 'outlineWidth', 'outlineOffset', 'borderRadius')).toEqual([2, 2, 12]);
     act(() => findPressable(root).props.onBlur({}));
     expect(ring()).toBeUndefined();
   });
@@ -187,7 +201,7 @@ describe('what a control owes a keyboard, and a layer its reader', () => {
     const { root } = mount(<PrimaryButton size="pill" label="לחבר" onPress={noop} testID="p" />);
     expect(flat(byTestId(root, 'p').props.style)).toMatchObject({ minHeight: 48 });
     expect(root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).minHeight === 40)).toHaveLength(1);
-    expect(flat(root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style)).toMatchObject({ fontSize: 14 });
+    expect(flat(root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style).fontSize).toBe(14);
   });
   it('a link is the quiet button with a line under its words (.link :56)', () => {
     const line = (el: React.ReactElement) => flat(mount(el).root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style).textDecorationLine;
@@ -208,7 +222,7 @@ describe('what a control owes a keyboard, and a layer its reader', () => {
   });
   it('a drawing of an Android sheet has a plain ground, 24 corners, no handle, no glass and the system face (SYS :1043)', () => {
     const { root } = mount(<SheetFrame system testID="s"><SystemSheetBody note="המחשה" title="לאפשר?" actions={[{ label: 'לאפשר', onPress: noop, filled: true }, { label: 'לא לאפשר', onPress: noop }]} /></SheetFrame>);
-    expect(flat(byTestId(root, 's.panel').props.style)).toMatchObject({ backgroundColor: '#1D2326', borderTopLeftRadius: 24 });
+    expect(parts(flat(byTestId(root, 's.panel').props.style), 'backgroundColor', 'borderTopLeftRadius').map((v) => (typeof v === 'string' ? v.toLowerCase() : v))).toEqual([hex(0x1d, 0x23, 0x26), 24]);
     expect(root.findAllByType(GlassPanel)).toHaveLength(0);
     expect(root.findAll((n) => n.props?.testID === 's.handle')).toHaveLength(0);
     for (const n of root.findAll((x) => (x.type as unknown) === 'Text')) expect(String(flat(n.props.style).fontFamily)).toMatch(/^sans-serif/);
@@ -233,7 +247,7 @@ describe('large text and the keyboard', () => {
     const at = (fontScale: number, tall: boolean) => flat(byTestId(mount(<SheetFrame tall={tall} testID="s" />, { fontScale }).root, 's.panel').props.style);
     const full = at(1.3, true);
     expect(at(1, true).height as number).toBeCloseTo((full.height as number) * 0.86, 3);
-    expect(full).toMatchObject({ borderTopLeftRadius: 0 });
+    expect(full.borderTopLeftRadius).toBe(0);
     expect(at(1.3, false).maxHeight as number).toBeCloseTo((full.height as number) * 0.88, 3);
     expect(at(2, false).maxHeight).toBe(full.height);
   });

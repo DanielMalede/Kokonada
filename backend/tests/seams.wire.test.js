@@ -28,6 +28,7 @@ const EXPECTED = {
   momentRowKind: ['steer', 'offer_accepted', 'offer_declined', 'offer_unanswered', 'start_offer_accepted', 'start_offer_declined', 'source_lost', 'body_state'],
   outboxKind: ['consent_withdraw', 'moment_delete', 'account_delete'],
   tokenTyp: ['access', 'connect', 'oauth_state', 'reset', 'stepup', 'offer', 'erase'],
+  variety: ['very_close', 'close', 'middle', 'varied', 'very_varied'],
 };
 
 describe('SM-5 contracts/wire.js', () => {

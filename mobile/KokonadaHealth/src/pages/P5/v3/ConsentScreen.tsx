@@ -15,6 +15,7 @@ import type { StrKey } from '../../../i18n/v3/t';
 import { radius, rgba, space, stroke } from '../../../app/theme/pebble';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { QuietButton } from '../../../design/pg/components/Buttons';
+import { useConsentOutdated } from '../../P12/v3/entryState';
 import { BusyCta, GlassNote, LINK_CENTER, LINK_START, OfflineBanner } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
@@ -30,6 +31,7 @@ export function ConsentScreen() {
   const a = useActions();
   const { c } = useUi();
   const { grantId, online, serverDown } = useApp(useShallow((s) => ({ grantId: s.grantId, online: s.online, serverDown: s.serverDown })));
+  const outdated = useConsentOutdated();
   const [note, setNote] = useState<StrKey | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -61,7 +63,7 @@ export function ConsentScreen() {
         // A consent choice: the two answers are equal (R-04), side by side, neither one the primary. The prototype puts the
         // refusal first (L515: consentNo, consentYes).
         <View testID="consent-choices" style={{ flexDirection: 'row', gap: space.s12 }}>
-          <GlassButton testID="consent-choice" label={tr('consent.notNow')} onPress={() => a.back()} style={{ flex: 1, minHeight: 50 }} />
+          <GlassButton testID="consent-choice" label={tr('consent.no')} onPress={() => a.back()} style={{ flex: 1, minHeight: 50 }} />
           <GlassButton testID="consent-choice" label={tr('consent.yes')} onPress={() => { void agree(); }} style={{ flex: 1, minHeight: 50 }} />
         </View>
       )}
@@ -77,6 +79,7 @@ export function ConsentScreen() {
         <View style={{ marginTop: space.s4 }}><Glyph name="shield" sizeDp={28} color={rgba(c.text2)} testID="consent-shield" /></View>
         {grantId ? <QuietButton underline testID="consent-back" label={tr('common.back')} onPress={() => a.back()} style={LINK_START} /> : null}
         <Txt v="voiceM">{tr('consent.title')}</Txt>
+        {outdated ? <GlassNote testID="consent-updated" text={tr('consent.updated')} /> : null}
         <Txt v="label" tone={2} style={{ marginTop: -M.leadPull }}>{tr('consent.sub')}</Txt>
         <GlassPanel usage="tiles" radius={radius.tile} testID="consent-short" style={{ paddingVertical: M.tilePadY, paddingHorizontal: M.tilePadX, gap: M.labelGap }}>
           <Txt v="label" style={[W500, { lineHeight: 14 * 1.5 }]}>{tr('consent.shortTitle')}</Txt>

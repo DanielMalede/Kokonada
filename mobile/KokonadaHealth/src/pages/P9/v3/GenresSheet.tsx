@@ -11,7 +11,8 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { selectionLook } from '../../../design/pg/components/Selection';
 import { usePG } from '../../../design/pg/theme/PGProvider';
-import { space } from '../../../app/theme/pebble';
+import { radius, space } from '../../../app/theme/pebble';
+import { CHIPS_GAP, CHIP_GAP } from './metrics';
 import { MAX_STYLES, stylesView, type StyleRow } from '../../../state/v3/planDraft';
 import type { NextPlan, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -24,8 +25,8 @@ function StyleChip({ id, label, chosen, unavailable, no, onPress }: { id: string
   return (
     <Pressable48 testID={id} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: chosen, disabled: unavailable }}
       onPress={unavailable ? () => undefined : onPress}
-      visualStyle={[{ minHeight: 48, paddingHorizontal: 12, borderRadius: 99, justifyContent: 'center', opacity: unavailable ? 0.4 : 1 }, look]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+      visualStyle={[{ minHeight: 48, paddingHorizontal: space.s12, borderRadius: radius.pill, justifyContent: 'center', opacity: unavailable ? 0.4 : 1 }, look]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: CHIP_GAP }}>
         {chosen && !no ? <Glyph name="check" sizeDp={16} testID={`${id}.mark`} /> : null}
         {no ? <View style={{ opacity: chosen ? 1 : 0.5 }}><Glyph name="no" sizeDp={14} testID={`${id}.mark`} /></View> : null}
         <PGText step="label" weight={look.fontWeight}>{label}</PGText>
@@ -52,7 +53,7 @@ export function GenresView({ rows, failed, onLike, onNo, onClose }: GenresViewPr
   const nLike = rows.filter((r) => r.liked).length;
   const nNo = rows.filter((r) => r.excluded).length;
   const list = (act: 'like' | 'no') => (
-    <View testID={`genres-${act}-chips`} accessibilityRole="none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+    <View testID={`genres-${act}-chips`} accessibilityRole="none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: CHIPS_GAP }}>
       {rows.map((r) => (
         <StyleChip key={r.key} id={`genre-${act}.${r.key}`} no={act === 'no'} label={tr(`style.${r.key}` as StrKey)} chosen={act === 'like' ? r.liked : r.excluded}
           unavailable={act === 'like' ? r.likeDisabled : r.excludeDisabled} onPress={() => (act === 'like' ? onLike(r.key) : onNo(r.key))} />

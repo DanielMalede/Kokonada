@@ -39,7 +39,7 @@ describe('signedInOf', () => {
     expect(signedInOf(w.session, w.users)).toBeNull();
     w.users.getState().setUser(user(UID));
     // The same sign-in, with its email: the key does not move, so the store is not built again.
-    expect(signedInOf(w.session, w.users)).toEqual({ key: before?.key, accountId: UID, email: 'a@example.com' });
+    expect(signedInOf(w.session, w.users)).toEqual({ key: before?.key, accountId: UID, email: 'a@example.com', name: 'D' });
   });
 
   it('a v1 pair names nobody: it waits for the identity', async () => {

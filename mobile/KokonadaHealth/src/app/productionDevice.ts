@@ -10,6 +10,7 @@ import { Background, Strap } from '../native';
 import { SpotifyRemote } from '../../modules/spotify-remote/src';
 import { getGrantedPermissions, getSdkStatus, initialize, requestPermission, revokeAllPermissions, type Permission } from 'react-native-health-connect';
 import { openHealthConnectInStore, openHealthConnectSettings } from '../health/healthConnect';
+import { checkBlePermissions } from '../health/blePermissions';
 import type { SecureStore } from '../storage/secureStore';
 import type { DeviceDeps } from './deviceServices';
 
@@ -73,6 +74,7 @@ export function bindDeviceDeps({ rest, backendUrl, secure }: { rest: DeviceDeps[
       forget: async () => {
         for (const a of await Strap.associations()) await Strap.disassociate(a.associationId);
       },
+      nearby: checkBlePermissions,
     },
     reminderChannelOff: async () => (await Background.notificationsState()).channels.reminder,
     notifications: {

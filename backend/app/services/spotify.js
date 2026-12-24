@@ -791,6 +791,40 @@ async function searchTrackUri(accessToken, { title, artist } = {}) {
   return null;
 }
 
+// BE-722: the one track by id (GET /tracks/{id}); the batch GET /tracks is gone for Development Mode apps since
+// February 2026. Answers { id, title, artists, uri, art } with the cover through utils/trackArt.js only (no extra
+// request: it is read from this answer), or null for a track Spotify no longer has (400 or 404). A 429 pauses
+// every search and discovery call for its Retry-After and throws spotify_rate_limited, with no wait and no retry
+// (the caller is a person looking at a sheet). Any other failure is thrown with the endpoint's template on `op`,
+// never the id: the id is not in a log line, an error message or a returned error's text.
+async function getTrackById(accessToken, id) {
+  if (typeof id !== 'string' || !SPOTIFY_TRACK_ID_RE.test(id)) return null; // never an id in a URL path unchecked
+  try {
+    const { data } = await axios.get(`${BASE_API}/tracks/${id}`, { headers: authHeader(accessToken), timeout: 8_000 });
+    if (!data || typeof data !== 'object' || data.id !== id) return null;
+    const artists = (Array.isArray(data.artists) ? data.artists : []).map((a) => a?.name).filter((n) => typeof n === 'string' && n.length > 0);
+    return {
+      id,
+      title: typeof data.name === 'string' && data.name.length > 0 ? data.name : null,
+      artists,
+      uri: `spotify:track:${id}`,
+      art: pickArtUrl(data.album?.images),
+    };
+  } catch (err) {
+    const status = err?.response?.status;
+    if (status === 429) abortOnRateLimit(err);
+    if (status === 400 || status === 404) return null;
+    logRejectionOnce(err, 'GET /tracks/{id}');
+    throw Object.assign(err, { op: 'GET /tracks/{id}' });
+  }
+}
+
+/** Milliseconds a 429 still holds every search (0 when none): the Retry-After a caller can pass on. */
+function searchPauseRemainingMs() {
+  searchPaused();
+  return Math.max(0, _searchPausedUntil - Date.now());
+}
+
 // ── Layer 1: vibe-playlist sourcing ──────────────────────────────────────────
 // Spotify killed /audio-features + /recommendations, so genre is the only native
 // sonic signal — and genre is too coarse (a "rock" track can be a 70 BPM ballad or
@@ -1081,7 +1115,7 @@ module.exports = {
   artistGenresAvailable, artistTagsAvailable, discoveryPaused, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, batchAudioFeatures, getRecommendations,
   searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache, _resetProcessState,
-  playTracks, getActiveDevice, searchPaused,
+  playTracks, getActiveDevice, searchPaused, searchPauseRemainingMs, getTrackById,
   saveTracks, removeSavedTracks, areTracksSaved, LIBRARY_WRITE_SCOPE, LIBRARY_READ_SCOPE,
   LIBRARY_MAX_IDS_PER_WRITE: LIBRARY_URIS_PER_REQUEST,
 };

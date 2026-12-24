@@ -59,7 +59,7 @@ it('its own sign-out ends the session once: the news of it runs no second teardo
   const out = h.account.signOut.bind(h.account);
   h.account.signOut = async () => { await out(); void h.s().sessionEnded(); h.s().sessionExpired(); };
   await h.s().signOut();
-  expect([h.s().screen, h.s().sheet, h.s().toast?.key, h.closed.count]).toEqual(['age', null, 'logout.done', 1]);
+  expect([h.s().screen, h.s().sheet, h.s().endNote, h.closed.count]).toEqual(['age', null, { kind: 'out' }, 1]);
 });
 
 it('the line that closes with the session is not a server that does not answer: the next sign-in goes out', async () => {
@@ -104,7 +104,7 @@ it('a withdrawal stops the health lane on this phone, made here or on another on
 
 it('sign-out clears the shared file', async () => {
   const h = await accountHarness({ signedIn: true });
-  h.device.leftFile = true;
+  h.phone.leftFile = true;
   await h.s().signOut();
-  expect(h.device.leftFile).toBe(false);
+  expect(h.phone.leftFile).toBe(false);
 });

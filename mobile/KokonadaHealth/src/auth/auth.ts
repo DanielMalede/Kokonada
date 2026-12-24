@@ -2,6 +2,7 @@ import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import { appleAuth } from '@invertase/react-native-apple-authentication';
 import { BACKEND_URL, GOOGLE_WEB_CLIENT_ID } from '../health/config';
 import { authSession } from './session';
+import { base64UrlText } from './base64Url';
 import { SESSION_UID_PATTERN, type SessionRecord } from './authSession';
 import {
   AuthError, authErrorKindForStatus, googleErrorCode, googleErrorKind, refusalKind, GOOGLE_STATUS, type SignInFailureKind,
@@ -199,6 +200,24 @@ export async function googleStep(): Promise<GoogleStepOutcome> {
   const idToken: unknown = result?.data?.idToken ?? result?.idToken;
   if (typeof idToken !== 'string' || !idToken) return { type: 'failed', stage: 'google', kind: 'unknown' };
   return { type: 'idToken', stage: 'google', idToken };
+}
+
+// The confirmation of a sensitive action on a phone with no screen lock: Google's own window, always shown (the SDK
+// answers without one while it is signed in, so it is signed out first), and the address picked there. No request is
+// made to our server and the Kokonada session is not touched. The token is read for its address and dropped.
+export async function googleConfirm(): Promise<{ type: 'ok'; email: string | null } | { type: 'cancelled' } | { type: 'failed' }> {
+  try { ensureConfigured(); await GoogleSignin.signOut(); } catch { /* not signed in there */ }
+  const step = await googleStep();
+  if (step.type === 'cancelled' || step.type === 'inProgress') return { type: 'cancelled' };
+  if (step.type === 'failed') return { type: 'failed' };
+  return { type: 'ok', email: emailClaim(step.idToken) };
+}
+
+function emailClaim(idToken: string): string | null {
+  try {
+    const claims = JSON.parse(base64UrlText(idToken.split('.')[1] ?? '') ?? '') as { email?: unknown };
+    return typeof claims.email === 'string' && claims.email ? claims.email : null;
+  } catch { return null; }
 }
 
 export interface AgeConsentSent { version: string; language: 'en' | 'he'; hash: string }

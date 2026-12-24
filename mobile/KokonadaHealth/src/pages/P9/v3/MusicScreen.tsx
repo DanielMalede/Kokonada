@@ -52,7 +52,7 @@ function SetLength() {
 /** A note on a glass tile (`.gs.tile`): the offline line. */
 function OfflineTile({ text }: { text: string }) {
   return (
-    <GlassPanel usage="tiles" radius={radius.tile} style={{ paddingHorizontal: spacing.row.padX - 2, paddingVertical: space.s12 }}>
+    <GlassPanel usage="tiles" radius={radius.tile} style={{ paddingHorizontal: spacing.row.padX - space.s2, paddingVertical: space.s12 }}>
       <PGText step="label" tone={2} accessibilityLiveRegion="polite" style={{ textAlign: 'left', lineHeight: 14 * 1.5 }}>{text}</PGText>
     </GlassPanel>
   );

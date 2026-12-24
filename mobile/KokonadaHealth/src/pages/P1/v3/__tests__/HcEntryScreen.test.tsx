@@ -36,12 +36,16 @@ describe('Health Connect entry', () => {
     expect(h.s().screen).toBe('hcentry');
   });
 
-  it('with a consent already given "להתחיל" opens the consent screen to manage it', async () => {
+  // Prototype A.hcstart (L890/L1077): with the consent given the primary reads "לנתוני בריאות וחשבון" and goes to the vault
+  // (health data and account); without it the label is "להתחיל" and the consent opens.
+  it('with a consent already given the primary reads "לנתוני בריאות וחשבון" and opens health data and account', async () => {
     const h = await harness({ granted: true });
     h.s().go('hcentry');
     const r = await h.mount(<PebbleRoot />);
-    await press(r.root, he('hcentry.start'));
-    expect(h.s().screen).toBe('consent');
+    expect(texts(r.root)).toContain(he('hcentry.account'));
+    expect(texts(r.root)).not.toContain(he('hcentry.start'));
+    await press(r.root, he('hcentry.account'));
+    expect(h.s().screen).toBe('vault');
   });
 
   it('"לא עכשיו" goes to the board', async () => {
@@ -71,7 +75,7 @@ describe('Health Connect entry', () => {
     expect(StyleSheet.flatten(column.props.style)).toMatchObject({ paddingTop: protoY(M.hcentryY, Dimensions.get('window').height), gap: space.s12 });
     expect(r.root.findAll((n) => n.props.testID === 'hcentry-nothing').length).toBeGreaterThan(0);
     const all = texts(r.root);
-    const order = [he('hcentry.title'), he('hcentry.body'), he('hcentry.nothing'), he('consent.privacy'), he('hcentry.start'), he('hcentry.notNow')].map((x) => all.indexOf(x));
+    const order = [he('hcentry.title'), he('hcentry.body'), he('hcentry.nothing'), he('hcentry.privacy'), he('hcentry.policyLocal'), he('hcentry.start'), he('hcentry.notNow')].map((x) => all.indexOf(x));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     await act(() => byTestId(r.root, 'hcentry-privacy')[0].props.onPress());

@@ -6,12 +6,16 @@
 
 const express = require('express');
 const requireToken = require('../../middleware/requireToken');
+const { momentTracksLimiter } = require('../../middleware/rateLimiter');
 const moments = require('../../controllers/momentsController');
+const momentTracks = require('../../controllers/momentTracksController');
 
 const router = express.Router();
 router.post('/', requireToken('access'), moments.createNote);
 router.get('/', requireToken('access'), moments.list);
 router.get('/:momentId', requireToken('access'), moments.getOne);
+// H-12 (BE-722): what played, with titles, asked of Spotify per look and stored nowhere.
+router.get('/:momentId/tracks', requireToken('access'), momentTracksLimiter, momentTracks.getTracks);
 router.put('/:momentId/answers', requireToken('access'), moments.putAnswers);
 router.delete('/:momentId', requireToken('access'), moments.remove);
 

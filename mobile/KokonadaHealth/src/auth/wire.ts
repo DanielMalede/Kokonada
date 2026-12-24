@@ -56,7 +56,8 @@ export type EmailChangeUndoResponse = { restored: true };
 // H-42 POST /api/auth/sessions/revoke-others → Session
 export type RevokeOthersBody = { reason: 'user' | 'not_me' };
 // H-43 POST /api/auth/step-up/code → 202
-export type StepUpCodeBody = { action: StepUpAction };
+/** `lang`: the mail's language (the server reads he without it). */
+export type StepUpCodeBody = { action: StepUpAction; lang?: Lang };
 // H-44 POST /api/auth/step-up/verify
 export type StepUpVerifyBody = { action: StepUpAction; code: string };
 export type StepUpVerifyResponse = { stepUpToken: string };

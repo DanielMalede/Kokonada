@@ -1,6 +1,6 @@
 // P9 "מה Kokonada למדה" (V.learned, prototype.html line 1273; DEC-213, ADR-0019): the server sends facets with a copy key
-// and counts; the sentence is the app's. Until the copy-key grammar is approved, each row reads learned.row.unknown with
-// its counts (see the progress file). "לשכוח" per row (H-10) and the reset (H-11) through an erasure dialog; offline,
+// and counts; the sentence is the app's: one for each key of the server's grammar (strings.learned.ts, drafted for the
+// owner), and learned.row.unknown for a key the app does not know, each with its counts and, for a facet the heart rate informed, its note. "לשכוח" per row (H-10) and the reset (H-11) through an erasure dialog; offline,
 // nothing changes. Drawn as the prototype draws it: a back bar to the music settings, the title, the intro, the rows as
 // a glass group with a glass "לשכוח" pill at the end of each, the retention note and the full-width glass reset button.
 import React, { useEffect, useState } from 'react';
@@ -12,11 +12,12 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius, space, spacing } from '../../../app/theme/pebble';
 import { GlassCta, Group, PageScroll, Pill, Row } from './kit';
+import { isLearnedKey } from '../../../i18n/v3/strings.learned';
 
 /** A note on a glass tile (`.gs.tile`): 14/1.5 at text.2. */
 function Tile({ text, live, testID, line = 1.5 }: { text: string; live?: boolean; testID?: string; line?: number }) {
   return (
-    <GlassPanel usage="tiles" radius={radius.tile} testID={testID} style={{ paddingHorizontal: spacing.row.padX - 2, paddingVertical: space.s12 }}>
+    <GlassPanel usage="tiles" radius={radius.tile} testID={testID} style={{ paddingHorizontal: spacing.row.padX - space.s2, paddingVertical: space.s12 }}>
       <PGText step="label" tone={2} accessibilityLiveRegion={live ? 'polite' : undefined} style={{ textAlign: 'left', lineHeight: 14 * line }}>{text}</PGText>
     </GlassPanel>
   );
@@ -50,8 +51,8 @@ export function LearnedScreen() {
         {learned.state === 'list' ? (
           <Group testID="learned-rows">
             {learned.facets.map((f) => (
-              <Row key={f.facetKey} title={tr('learned.row.unknown')}
-                sub={[f.fromMoments ? tr('learned.fromMoments', { n: f.fromMoments }) : '', f.fromAnswers ? tr('learned.fromAnswers', { n: f.fromAnswers }) : ''].filter(Boolean).join(' · ')}
+              <Row key={f.facetKey} title={isLearnedKey(f.copyKey) ? tr(f.copyKey) : tr('learned.row.unknown')}
+                sub={[f.fromMoments ? tr('learned.fromMoments', { n: f.fromMoments }) : '', f.fromAnswers ? tr('learned.fromAnswers', { n: f.fromAnswers }) : '', f.fromHeart ? tr('learned.fromHeart.note') : ''].filter(Boolean).join(' · ')}
                 trailing={<Pill testID="learned-forget" label={tr('learned.forget')} disabled={!reachable} onPress={() => { void a.forgetFacet(f.facetKey); }} />} />
             ))}
           </Group>

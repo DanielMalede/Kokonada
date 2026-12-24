@@ -1,4 +1,4 @@
-// P5 consent and its withdrawal (DEC-214): a legal surface, never mood-tinted; "לאשר" and "לא עכשיו" are two equal buttons
+// P5 consent and its withdrawal (DEC-214): a legal surface, never mood-tinted; "לאשר" and "לא, תודה" are two equal buttons
 // in one row (designer review of #378, must-fix 5: R-04's equal prominence for a consent choice); with a
 // grant the screen offers the withdrawal, an erasure dialog with two equal buttons and "אי אפשר לשחזר".
 import React from 'react';
@@ -12,16 +12,16 @@ import { isNeutralScreen } from '../../../../design/pg/surface/screens';
 import { surfaceScreenOf } from '../../../../navigation/v3/surface';
 
 describe('P5 consent', () => {
-  it('not granted: the sections, "לאשר" and "לא עכשיו" equal, and agreeing stores the grant', async () => {
+  it('not granted: the sections, "לאשר" and "לא, תודה" equal, and agreeing stores the grant', async () => {
     const h = await harness();
     const r = await h.mount(<ConsentScreen />);
     const tx = texts(r.root);
     expect(tx).toContain('לפני שמחברים נתוני גוף');
     for (const s of ['מי אחראי', 'מאיפה', 'מה נקרא', 'מתי', 'למה', 'מי רואה', 'כמה זמן נשמר', 'איך מבטלים']) expect(tx).toContain(s);
-    // The prototype puts the refusal first (L515: consentNo, consentYes): 'לא עכשיו' then 'לאשר', two equal glass buttons.
+    // The prototype puts the refusal first (L515: consentNo, consentYes): 'לא, תודה' then 'לאשר', two equal glass buttons.
     expect(byTestId(r.root, 'primary')).toHaveLength(0);
     const choices = byTestId(r.root, 'consent-choice');
-    expect(choices.map((c) => c.props.accessibilityLabel)).toEqual(['לא עכשיו', 'לאשר']);
+    expect(choices.map((c) => c.props.accessibilityLabel)).toEqual(['לא, תודה', 'לאשר']);
     const look = (c: any) => JSON.stringify(StyleSheet.flatten(c.props.style));
     expect(look(choices[0])).toBe(look(choices[1]));
     const row = r.root.findAll((n) => n.props.testID === 'consent-choices' && typeof n.type === 'string')[0];
@@ -72,7 +72,7 @@ describe('P5 consent', () => {
     await flush();
     expect(h.srv.consent.grantId).toBeNull();
     expect(h.s().grantId).toBeNull();
-    expect(byTestId(r.root, 'consent-choice').map((c) => c.props.accessibilityLabel)).toEqual(['לא עכשיו', 'לאשר']);
+    expect(byTestId(r.root, 'consent-choice').map((c) => c.props.accessibilityLabel)).toEqual(['לא, תודה', 'לאשר']);
   });
 
   it('granted and offline: the dialog says what happens offline', async () => {
@@ -136,5 +136,40 @@ describe('P5 consent', () => {
     const r = await h.mount(<ConsentScreen />);
     expect(texts(r.root)).toContain(t('banner.entryOffline', 'he'));
     expect(texts(r.root)).toContain('מי אחראי');
+  });
+});
+
+// Prototype L516: a consent of an older wording gets a note at the head ("נוסח ההסכמה עודכן…"); L518: the refusal reads "לא, תודה".
+// The store has no `consentOutdated` yet (requests.md, pages-entry to state), so the screen reads it as an optional field.
+describe('P5 consent: the updated-wording note', () => {
+  it('says nothing while the store does not say the wording is outdated', async () => {
+    const h = await harness();
+    const r = await h.mount(<ConsentScreen />);
+    expect(r.root.findAll((n) => n.props.testID === 'consent-updated')).toHaveLength(0);
+  });
+
+  it('draws the note, in the words of the prototype without what the owner dropped, when it is', async () => {
+    const h = await harness();
+    h.store.setState({ consentOutdated: true } as never);
+    const r = await h.mount(<ConsentScreen />);
+    expect(r.root.findAll((n) => n.props.testID === 'consent-updated').length).toBeGreaterThan(0);
+    expect(texts(r.root)).toContain(t('consent.updated', 'he'));
+    expect(t('consent.updated', 'he')).toContain('צריך לאשר שוב');
+  });
+
+  it('the sections say what the owner ruled on 22 Dec: no HRV, sleep or history; learning 90 days for all; heart rate of a session 30', async () => {
+    const h = await harness();
+    const r = await h.mount(<ConsentScreen />);
+    const all = texts(r.root);
+    expect(all).toContain(t('consent.s.what.body', 'he'));
+    const what = t('consent.s.what.body', 'he');
+    expect(what).toContain('לא תנודתיות הדופק');
+    expect(what).toContain('לא שינה');
+    const keep = t('consent.s.keep.body', 'he');
+    expect(keep).toContain('מה שהכוונון למד: 90 יום מהשימוש האחרון, לכולם');
+    expect(keep).toContain('דופק מהסשן: 30 יום');
+    expect(keep).not.toContain('365');
+    expect(keep).not.toContain('16 או 17');
+    expect(t('consent.short', 'he')).not.toContain('HRV');
   });
 });

@@ -1,4 +1,4 @@
-// The account and security calls of track 6 (docs/contracts/http.md H-30…H-48), typed by ./wire.ts.
+// The account and security calls of track 6 (docs/contracts/http.md H-30…H-49), typed by ./wire.ts.
 // Every answer is an ApiResult; nothing throws. A Session answer is installed before it is returned: the v2 record
 // in the keychain (through AuthSession) and the erase token handed to the outbox (N-02 setEraseToken) with its
 // expiry. The erase token is never kept in JS memory here. Email accounts are behind EMAIL_ACCOUNTS_ENABLED on the
@@ -6,6 +6,7 @@
 
 import { apiClient, type ApiClient, type ApiResult } from '../net/apiClient';
 import * as Outbox from '../native/outbox';
+import { base64UrlText } from './base64Url';
 import { authSession } from './session';
 import { SESSION_UID_PATTERN, type AuthSession } from './authSession';
 import type {
@@ -19,30 +20,11 @@ type Method = 'GET' | 'POST' | 'DELETE' | 'PUT';
 
 export interface AccountApiDeps {
   api: Pick<ApiClient, 'send'>;
-  session: Pick<AuthSession, 'setSession' | 'getSessionUid'>;
+  session: Pick<AuthSession, 'setSession' | 'getSessionUid' | 'renewSession' | 'sessionEpoch'>;
   outbox: { setEraseToken: (accountId: string, token: string, expiresAt: string) => Promise<void> };
 }
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
-
-// base64url → text, without Buffer or atob (neither is promised on Hermes).
-const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-function base64UrlText(part: string): string | null {
-  let bits = 0;
-  let value = 0;
-  let out = '';
-  for (const ch of part.replace(/[=]+$/, '')) {
-    const i = ALPHABET.indexOf(ch === '+' ? '-' : ch === '/' ? '_' : ch);
-    if (i < 0) return null;
-    value = (value % 256) * 64 + i; // only the low bits still unread matter
-    bits += 6;
-    if (bits >= 8) {
-      bits -= 8;
-      out += String.fromCharCode(Math.floor(value / 2 ** bits) % 256);
-    }
-  }
-  return out; // the claims read here (exp) are ASCII
-}
 
 // The erase token's expiry, read from its `exp` claim (the server signs it; this only reads when to drop it).
 export function eraseTokenExpiry(token: string): string | null {
@@ -68,7 +50,9 @@ export function createAccountApi(deps: AccountApiDeps) {
 
   // Installs a Session answer; a malformed one is refused and nothing changes. The erase token is null for a session
   // asked with no installation (the server binds it to a phone): the session is installed, the outbox gets nothing.
-  async function install(result: ApiResult<Session>): Promise<ApiResult<PublicUser>> {
+  // `epoch`: the held session the call went out under. For the same account the answer renews that session (this phone
+  // stays signed in and nothing restarts); a session that ended or changed meanwhile is not replaced.
+  async function install(result: ApiResult<Session>, epoch?: number): Promise<ApiResult<PublicUser>> {
     if (!result.ok) return result;
     const s = result.data as (Omit<Partial<Session>, 'eraseToken'> & { eraseToken?: unknown }) | null;
     const uid = (s?.user as { id?: unknown } | undefined)?.id;
@@ -77,7 +61,11 @@ export function createAccountApi(deps: AccountApiDeps) {
     if (!s || !isText(s.token) || !isText(s.refreshToken) || !eraseOk || typeof uid !== 'string' || !SESSION_UID_PATTERN.test(uid)) {
       return { ok: false, malformed: true, error: 'invalid session' };
     }
-    await session.setSession({ v: 2, access: s.token, refresh: s.refreshToken, uid });
+    if (epoch !== undefined) {
+      if (session.getSessionUid() !== uid || !(await session.renewSession({ access: s.token, refresh: s.refreshToken }, { onlyIfEpoch: epoch }))) {
+        return { ok: false, error: 'the session changed' };
+      }
+    } else await session.setSession({ v: 2, access: s.token, refresh: s.refreshToken, uid });
     if (isText(erase)) await handErase(uid, erase, eraseTokenExpiry(erase));
     return { ok: true, data: s.user as PublicUser };
   }
@@ -85,6 +73,8 @@ export function createAccountApi(deps: AccountApiDeps) {
   const pub = <T>(method: Method, path: string, body?: unknown) => api.send<T>(method, path, { body, auth: 'none' });
   const own = <T>(method: Method, path: string, body?: unknown, stepUpToken?: string, more: Record<string, string> = {}) =>
     api.send<T>(method, path, { body, headers: { ...more, ...(stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : {}) } });
+
+  const renew = async (ask: () => Promise<ApiResult<Session>>) => { const epoch = session.sessionEpoch(); return install(await ask(), epoch); };
 
   return {
     signup: (b: SignupBody) => pub<Accepted>('POST', '/api/auth/signup', b),                                   // H-30
@@ -97,14 +87,14 @@ export function createAccountApi(deps: AccountApiDeps) {
     resetConfirm: async (resetToken: string, b: ResetConfirmBody) =>                                           // H-37
       install(await api.send<Session>('POST', '/api/auth/password/reset/confirm', { body: b, auth: { bearer: resetToken } })),
     changePassword: async (b: PasswordChangeBody, stepUpToken?: string) =>                                     // H-38
-      install(await own<Session>('POST', '/api/auth/password/change', b, stepUpToken)),
+      renew(() => own<Session>('POST', '/api/auth/password/change', b, stepUpToken)),
     requestEmailChange: (b: EmailChangeRequestBody, stepUpToken?: string) =>                                   // H-39
       own<Accepted>('POST', '/api/auth/email/change/request', b, stepUpToken),
     confirmEmailChange: async (b: EmailChangeConfirmBody) =>                                                   // H-40
-      install(await own<Session>('POST', '/api/auth/email/change/confirm', b)),
+      renew(() => own<Session>('POST', '/api/auth/email/change/confirm', b)),
     undoEmailChange: (b: EmailChangeUndoBody) => pub<EmailChangeUndoResponse>('POST', '/api/auth/email/change/undo', b), // H-41
     revokeOthers: async (b: RevokeOthersBody, stepUpToken?: string) =>                                         // H-42
-      install(await own<Session>('POST', '/api/auth/sessions/revoke-others', b, stepUpToken)),
+      renew(() => own<Session>('POST', '/api/auth/sessions/revoke-others', b, stepUpToken)),
     stepUpCode: (b: StepUpCodeBody) => own<Accepted>('POST', '/api/auth/step-up/code', b),                     // H-43
     stepUpVerify: (b: StepUpVerifyBody) => own<StepUpVerifyResponse>('POST', '/api/auth/step-up/verify', b),   // H-44
     refreshEraseToken: async (): Promise<ApiResult<EraseTokenResponse>> => {                                   // H-45
@@ -116,6 +106,8 @@ export function createAccountApi(deps: AccountApiDeps) {
     },
     deleteAccount: (b: DeleteAccountBody, opts: { idempotencyKey: string; stepUpToken?: string }) =>         // H-47
       own<DeleteAccountResponse>('DELETE', '/api/auth/account', b, opts.stepUpToken, { 'Idempotency-Key': opts.idempotencyKey }),
+    exportAccount: (stepUpToken?: string) =>                                                                   // H-49
+      own<Record<string, unknown>>('GET', '/api/auth/account/export', undefined, stepUpToken),
     deletionStatus: (receipt: string) =>                                                                       // H-48
       api.send<DeletionStatus>('GET', '/api/auth/account/deletion-status', { auth: { bearer: receipt } }),
   };

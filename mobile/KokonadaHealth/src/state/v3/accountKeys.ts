@@ -8,6 +8,7 @@
 export const OWED_KEY_PREFIX = 'pebble.wd';
 export const PENDING_KEY_PREFIX = 'pebble.pending';
 export const SET_KEY_PREFIX = 'pebble.set';
+export const DEL_KEY_PREFIX = 'pebble.del';
 
 /** A withdrawal an account still owes the server (SEC-378-2). */
 export const owedKey = (accountId: string): string => `${OWED_KEY_PREFIX}.${accountId}.v1`;
@@ -15,3 +16,5 @@ export const owedKey = (accountId: string): string => `${OWED_KEY_PREFIX}.${acco
 export const pendingKey = (accountId: string): string => `${PENDING_KEY_PREFIX}.${accountId}.v1`;
 /** RA-3: the set this account has playing, so an app kill mid-set can be recovered. */
 export const setKey = (accountId: string): string => `${SET_KEY_PREFIX}.${accountId}.v1`;
+/** A deletion the server accepted and this phone has not seen finished: its receipt (H-47), to ask with after an app kill. */
+export const deletionKey = (accountId: string): string => `${DEL_KEY_PREFIX}.${accountId}.v1`;

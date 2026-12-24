@@ -29,6 +29,8 @@ export type DeviceDeps = {
     associate(): Promise<{ name: string } | { cancelled: true }>;
     current(): Promise<{ name: string } | null>;
     forget(): Promise<void>;
+    /** The Bluetooth permissions are granted (checked, never asked for here). Absent: not known. */
+    nearby?(): Promise<boolean>;
   };
   notifications: { check(): Promise<boolean>; request(): Promise<boolean>; openSettings(): Promise<void> };
   /** The reminder's notification channel was turned off in the phone settings (native.md N-01); absent: not known, so on. */
@@ -245,6 +247,7 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
         return 'name' in r ? { name: r.name } : 'cancelled';
       },
       forget: () => deps.strap.forget(),
+      blocked: async () => !!deps.strap.nearby && deps.strap.supported() && (await deps.strap.current()) !== null && !(await deps.strap.nearby()),
     },
     notifications: {
       state: async () => ({ enabled: await deps.notifications.check(), channelBlocked: (await deps.reminderChannelOff?.()) === true }),

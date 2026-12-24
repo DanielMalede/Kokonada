@@ -94,14 +94,15 @@ const BAD_EDGE_DP = 2;
 /** .fhint (:102): 6 under the field. */
 const HINT_GAP_DP = 6;
 const BOX_DP = 24;
+const NO_PAD_DP = 0;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   off: { opacity: OFF_OPACITY },
   fieldBox: { gap: HINT_GAP_DP },
   field: { flexDirection: 'row', alignItems: 'center', minHeight: FIELD_MIN_HEIGHT_DP, paddingHorizontal: FIELD_PAD_X_DP },
   fieldLabel: { position: 'absolute', top: FIELD_PAD_Y_DP, left: 0, right: 0 },
-  input: { minHeight: FIELD_MIN_HEIGHT_DP - 2 * stroke.hairline, paddingBottom: FIELD_PAD_Y_DP, paddingHorizontal: 0, fontSize: typeScale.body, textAlign: 'left' },
-  hint: { marginHorizontal: 6 },
+  input: { minHeight: FIELD_MIN_HEIGHT_DP - 2 * stroke.hairline, paddingBottom: FIELD_PAD_Y_DP, paddingHorizontal: NO_PAD_DP, fontSize: typeScale.body, textAlign: 'left' },
+  hint: { marginHorizontal: HINT_GAP_DP },
   check: { minHeight: layout.touchTargetMin, flexDirection: 'row', alignItems: 'center', gap: space.s12 },
   box: { width: BOX_DP, height: BOX_DP, borderRadius: radius.checkbox, borderWidth: stroke.ring, alignItems: 'center', justifyContent: 'center' },
   tick: { lineHeight: typeScale.label * 1.3, textAlign: 'center' },

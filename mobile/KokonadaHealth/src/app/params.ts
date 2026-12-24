@@ -12,6 +12,16 @@ export const PAUSE_END_MIN = 15;
 export const SET_PLAYING_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
 /** RA-17: a build with no playlist_ready or playlist_error by then has failed as a timeout (the points are kept). */
 export const BUILD_WATCHDOG_MS = 90_000;
+/**
+ * The build says "this is taking longer than usual" after a stage took this long. The prototype's 2.2 s belongs to a demo
+ * whose build takes 4.2 s; the real one may spend 18 s on choosing the music and is cut by the server at 30 s
+ * (biometricHandler.js GENERATION_AI_BUDGET_MS, GENERATION_TIMEOUT_MS). PROPOSED number.
+ */
+export const GEN_SLOW_MS = 12_000;
+/** A socket that is down this long during a build is a lost connection, not a blink (the phone's own "offline" is at once). */
+export const GEN_OFF_GRACE_MS = 8_000;
+/** The build a busy server refused is sent again after these waits, then it has failed. */
+export const GEN_BUSY_RETRY_MS: readonly number[] = [15_000, 45_000];
 /** Socket ack deadline for the v3 set events (client side). */
 export const ACK_TIMEOUT_MS = 10_000;
 /** A-03: every hit box is at least this many dp. */

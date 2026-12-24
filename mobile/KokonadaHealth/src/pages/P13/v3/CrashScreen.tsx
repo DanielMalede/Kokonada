@@ -70,7 +70,7 @@ export function CrashScreen({ theme, lang, code, onReopen, onReport, frame, pebb
         <View testID="crash-actions" style={{ gap: PLAIN.actionsGap, marginTop: PLAIN.blockGap }}>
           <Pressable testID="crash-reopen" accessibilityRole="button" accessibilityLabel={t('crash.reopen', lang)} onPress={onReopen}
             style={({ pressed }) => [styles.primary, { backgroundColor: rgba(c.primaryFill), opacity: pressed ? 0.85 : 1 }]}>
-            <Text allowFontScaling style={{ ...face('Heebo', 600), fontSize: PLAIN.body.size, lineHeight: 23.2, color: rgba(c.primaryText) }}>{t('crash.reopen', lang)}</Text>
+            <Text allowFontScaling style={{ ...face('Heebo', 600), fontSize: PLAIN.body.size, lineHeight: PLAIN.ctaLine, color: rgba(c.primaryText) }}>{t('crash.reopen', lang)}</Text>
           </Pressable>
           {onReport ? (
             <>
@@ -102,7 +102,7 @@ function PlainPebble({ theme, width, height }: { theme: ThemeName; width: number
     <View testID="crash-pebble" accessible={false} importantForAccessibility="no-hide-descendants" pointerEvents="none"
       style={{
         position: 'absolute', left: PEBBLE_AT.x * sx - r, top: PEBBLE_AT.y * sy - r, width: r * 2, height: r * 2, borderRadius: r,
-        backgroundColor: rgbaString({ hex: c.ground }, theme === 'night' ? 0.92 : 0.7), borderWidth: 1, borderColor: rgbaString(ink, 0.32),
+        backgroundColor: rgbaString({ hex: c.ground }, theme === 'night' ? 0.92 : 0.7), borderWidth: PLAIN.rim, borderColor: rgbaString(ink, 0.32),
       }}>
       <View style={{ position: 'absolute', left: r * 0.42, top: r * 0.42, width: r * 0.5, height: r * 0.22, borderRadius: r, backgroundColor: rgbaString(ink, theme === 'night' ? 0.55 : 0.85), transform: [{ rotate: '-24deg' }] }} />
     </View>
@@ -111,6 +111,6 @@ function PlainPebble({ theme, width, height }: { theme: ThemeName; width: number
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  primary: { minHeight: PLAIN.ctaHeight, minWidth: TARGET, borderRadius: 99, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch' },
-  link: { minHeight: PLAIN.linkHeight, minWidth: TARGET, paddingHorizontal: 8, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
+  primary: { minHeight: PLAIN.ctaHeight, minWidth: TARGET, borderRadius: PEBBLE.radius.pill, paddingHorizontal: PLAIN.ctaPadX, alignItems: 'center', justifyContent: 'center', alignSelf: 'stretch' },
+  link: { minHeight: PLAIN.linkHeight, minWidth: TARGET, paddingHorizontal: PLAIN.linkPadX, alignItems: 'center', justifyContent: 'center', alignSelf: 'center' },
 });

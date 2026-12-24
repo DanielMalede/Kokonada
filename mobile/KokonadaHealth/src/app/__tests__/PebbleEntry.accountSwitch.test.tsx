@@ -40,7 +40,7 @@ jest.mock('../../net/apiClient', () => {
 jest.mock('../../health/consentApi', () => ({ grantConsent: async () => ({ ok: true, data: { granted: true, grantId: 'g7' } }) }));
 jest.mock('../../prodBootstrap', () => ({
   bootSecureStore: () => mockState.secure, openV3Store: async () => undefined,
-  v3Health: { start: () => undefined, stop: async () => undefined, withdrawn: async () => undefined },
+  v3Health: { start: () => undefined, stop: async () => undefined, withdrawn: async () => undefined, linked: async () => undefined, changed: async () => undefined, isLinked: () => true, reading: () => null, subscribe: () => () => undefined, },
 }));
 jest.mock('../../../modules/spotify-remote/src', () => ({
   SpotifyRemote: { configure: () => undefined, connect: async () => undefined, isConnected: async () => true, isSpotifyInstalled: async () => true, playUri: async () => undefined, pause: async () => undefined, resume: async () => undefined, onPlayerStateChanged: () => () => undefined },

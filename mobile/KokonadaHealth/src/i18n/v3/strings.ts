@@ -9,6 +9,7 @@
 // class (c) approval.
 
 import { ACCOUNT_STRINGS } from './strings.account';
+import { LEARNED_STRINGS } from './strings.learned';
 import { SYSTEM_STRINGS } from './strings.system';
 import { MEDICAL_DISCLAIMER } from '../../legal/legalCopy';
 
@@ -384,14 +385,14 @@ export const STRINGS = {
   'consent.title': { he: 'לפני שמחברים נתוני גוף', en: 'Before connecting body data' },
   'consent.sub': { he: 'נתוני בריאות הם מידע רגיש. כאן כתוב מה נקרא, למה, ואיך מבטלים.', en: 'Health data is sensitive. Here is what is read, why, and how to withdraw.' },
   'consent.shortTitle': { he: 'בקצרה', en: 'In short' },
-  'consent.short': { he: 'Kokonada קוראת דופק ו-HRV כדי להעריך את מצב הגוף ולהציע כוונון לסט. הסט עצמו נבנה רק ממה שסימנת, והמוזיקה משתנה רק כשמאשרים. זה מידע רגיש, ולכן צריך הסכמה. אפשר לסרב ולהמשיך רק עם הנקודות שמסמנים, ואפשר לבטל בכל רגע.', en: 'Kokonada reads heart rate and HRV to estimate your body state and suggest tuning for the set. The set itself is built only from what you marked, and the music changes only when you agree. This is sensitive information, so consent is needed. You can say no and carry on with only the points you mark, and you can withdraw at any moment.' },
+  'consent.short': { he: 'Kokonada קוראת דופק ודופק במנוחה כדי להעריך את מצב הגוף ולהציע כוונון לסט. הסט עצמו נבנה רק ממה שסימנת, והמוזיקה משתנה רק כשמאשרים. זה מידע רגיש, ולכן צריך הסכמה. אפשר לסרב ולהמשיך רק עם הנקודות שמסמנים, ואפשר לבטל בכל רגע.', en: 'Kokonada reads heart rate and resting heart rate to estimate your body state and suggest tuning for the set. The set itself is built only from what you marked, and the music changes only when you agree. This is sensitive information, so consent is needed. You can say no and carry on with only the points you mark, and you can withdraw at any moment.', enStatus: 'drafted' },
   'consent.s.who': { he: 'מי אחראי', en: 'Who is responsible' },
   // The controller's identity is a placeholder in the prototype (owner (c), counsel-free ruling): open until named.
   'consent.s.who.body': { he: '[Kokonada, בהפעלת <שם בעל השליטה במידע>] · [כתובת לפניות פרטיות]', en: '[Kokonada, operated by <name of the data controller>] · [address for privacy requests]', enStatus: 'open' },
   'consent.s.from': { he: 'מאיפה', en: 'Where from' },
   'consent.s.from.body': { he: 'רק מהמקורות שמחוברים, כל אחד בנפרד: Health Connect בטלפון (גם נתונים שאפליקציות כמו Garmin Connect כותבות אליו), החשבון שלך ב-Garmin Connect, ורצועת דופק ב-Bluetooth. אפשר לנתק כל אחד לבד.', en: 'Only from the sources you connect, each one separately: Health Connect on your phone (including data that apps like Garmin Connect write to it), your Garmin Connect account, and a Bluetooth heart-rate strap. You can disconnect each one on its own.' },
   'consent.s.what': { he: 'מה נקרא', en: 'What is read' },
-  'consent.s.what.body': { he: 'דופק, תנודתיות הדופק (HRV) ודופק במנוחה. לא שינה. מ-Health Connect גם היסטוריה של עד 90 ימים אחורה, כמו זמן השמירה, ומהחשבון ב-Garmin Connect רק דופק במנוחה, מרגע החיבור. שום דבר אחר. המילים שכתבת בהקשר נשמרות רק בטלפון ולא נשלחות אלינו.', en: 'Heart rate, heart-rate variability (HRV) and resting heart rate. Not sleep. From Health Connect also up to 90 days of history, the same as the keeping time, and from your Garmin Connect account only resting heart rate, from the moment you connect. Nothing else. The words you write as context stay only on your phone and are not sent to us.' },
+  'consent.s.what.body': { he: 'דופק ודופק במנוחה, מ-30 הימים האחרונים ש-Health Connect מאפשר לקרוא. לא תנודתיות הדופק (HRV), לא שינה ולא היסטוריה ארוכה יותר. מהחשבון ב-Garmin Connect רק דופק במנוחה, מרגע החיבור. שום דבר אחר. המילים שכתבת בהקשר נשמרות רק בטלפון ולא נשלחות אלינו.', en: 'Heart rate and resting heart rate, from the last 30 days that Health Connect allows reading. Not heart-rate variability (HRV), not sleep and not any longer history. From your Garmin Connect account only resting heart rate, from the moment you connect. Nothing else. The words you write as context stay only on your phone and are not sent to us.', enStatus: 'drafted' },
   'consent.s.when': { he: 'מתי', en: 'When' },
   'consent.s.when.body': { he: 'כשהאפליקציה פתוחה. ובזמן סט פעיל עם רצועת דופק, אם בוחרים בזה, גם כשהמסך כבוי: אז מופיעה התראה קבועה של Kokonada, ואפשר לעצור ממנה. Garmin Connect שולח לשרת גם כשהאפליקציה סגורה, כל עוד הוא מחובר, ומשם רק מציגים את הדופק במנוחה.', en: 'While the app is open. And during an active set with a heart-rate strap, if you choose it, also with the screen off: then a persistent Kokonada notification shows, and you can stop from it. Garmin Connect sends to the server even when the app is closed, as long as it is connected, and from there we only show resting heart rate.' },
   'consent.s.why': { he: 'למה', en: 'Why' },
@@ -399,13 +400,14 @@ export const STRINGS = {
   'consent.s.sees': { he: 'מי רואה', en: 'Who sees it' },
   'consent.s.sees.body': { he: 'הקריאות מוצפנות בדרך ובשרת. ספק הבינה המלאכותית [Groq, ארה״ב] לא מקבל קריאות גוף או משהו שנגזר מהן, ולא את השם שלך. הוא מקבל רק את הנקודות שסימנת, ואת ההקשר והסגנונות שבחרת מרשימות סגורות. הכיוון שבחרת, הכפתורים והסיבות מופעלים אצלנו ולא נשלחים אליו. המילים שכתבת לא יוצאות מהטלפון.', en: 'Readings are encrypted in transit and on the server. The AI provider [Groq, USA] does not receive body readings or anything derived from them, or your name. It receives only the points you marked, and the context and styles you chose from closed lists. The direction you chose, the buttons and the reasons are applied by us and are not sent to it. The words you wrote do not leave the phone.' },
   'consent.s.keep': { he: 'כמה זמן נשמר', en: 'How long it is kept' },
-  'consent.s.keep.body': { he: 'רגעים וסשנים נשמרים עד שמוחקים אותם. מילים שכתבת בסשן: 30 יום, רק בטלפון. קריאות גוף: 90 יום. דופק מהסשן: 30 יום. שירים שהתנגנו: עד 30 יום. מה שהכוונון למד: 365 יום מהשימוש האחרון, ולמי שבגיל 16 או 17: 90 יום עד גיל 18. קו הבסיס האישי: 90 יום מהקריאה האחרונה.', en: 'Moments and sessions are kept until you delete them. Words you wrote in a session: 30 days, only on the phone. Body readings: 90 days. Heart rate from a session: 30 days. Songs that played: up to 30 days. What tuning learned: 365 days from last use, and for ages 16 and 17: 90 days until 18. Personal baseline: 90 days from the last reading.' },
+  'consent.s.keep.body': { he: 'רגעים וסשנים נשמרים עד שמוחקים אותם. מילים שכתבת בסשן: 30 יום, רק בטלפון. קריאות גוף: 90 יום. דופק מהסשן: 30 יום. שירים שהתנגנו: עד 30 יום. מה שהכוונון למד: 90 יום מהשימוש האחרון, לכולם. קו הבסיס האישי: 90 יום מהקריאה האחרונה.', en: 'Moments and sessions are kept until you delete them. Words you wrote in a session: 30 days, only on the phone. Body readings: 90 days. Heart rate from a session: 30 days. Songs that played: up to 30 days. What tuning learned: 90 days from last use, for everyone. Personal baseline: 90 days from the last reading.', enStatus: 'drafted' },
   'consent.s.how': { he: 'איך מבטלים', en: 'How to withdraw' },
   'consent.s.how.body': { he: 'בכל רגע, באזור האישי, תחת נתוני בריאות וחשבון. הביטול קל כמו ההסכמה, והמוזיקה ממשיכה לעבוד לפי מצב הרוח.', en: 'At any time, in You, under Health data and account. Withdrawing is as easy as agreeing, and the music keeps working from your mood.' },
   'consent.saving': { he: 'שומרים את ההסכמה שלך…', en: 'Saving your consent…', enStatus: 'drafted' },
   'consent.offline': { he: 'ההסכמה לא נשמרה כי אין חיבור. שום דבר לא נקרא ממקורות הגוף.', en: 'Your consent was not saved because there is no connection. Nothing is read from body sources.', enStatus: 'drafted' },
   'consent.notNow': { he: 'לא עכשיו', en: 'Not now' },
   'consent.no': { he: 'לא, תודה', en: 'No, thanks' },
+  'consent.updated': { he: 'נוסח ההסכמה עודכן: לא קוראים יותר שינה, תנודתיות הדופק (HRV) והיסטוריה; הדופק רק מציע כוונון ולא בונה את הסט; מ-Garmin Connect רק דופק במנוחה, להצגה בלבד; ועם רצועה אפשר לקבל הצעות גם כשהמסך כבוי. צריך לאשר שוב.', en: 'The consent wording was updated: we no longer read sleep, heart-rate variability (HRV) or history; heart rate only suggests tuning and does not build the set; from Garmin Connect only resting heart rate, for display only; and with a strap you can get offers even when the screen is off. You need to agree again.', enStatus: 'drafted' },
   'consent.yes': { he: 'לאשר', en: 'Agree' },
   'consent.privacy': { he: 'מדיניות הפרטיות', en: 'Privacy policy' },
   'consent.notSaved': { he: 'ההסכמה לא נשמרה.', en: "Consent wasn't saved." },
@@ -488,6 +490,7 @@ export const STRINGS = {
   'learned.forgotten': { he: 'נשכח. הסטים הבאים לא ישתמשו בזה.', en: "Forgotten. Your next sets won't use it." },
   'learned.fromMoments': { he: 'מ-{n} סטים', en: 'From {n} sets', enStatus: 'drafted' },
   'learned.fromAnswers': { he: 'מ-{n} תשובות', en: 'From {n} answers', enStatus: 'drafted' },
+  'learned.fromHeart.note': { he: 'חלק מזה נלמד מהתגובה של הדופק שלך', en: 'Part of this was learned from how your heart rate responded', enStatus: 'drafted' }, // TASKS MB-496 draft; owner (c) words it
   'learned.row.unknown': { he: 'משהו שנלמד מהסטים שלך.', en: 'Something learned from your sets.', enStatus: 'drafted' },
   'lrnreset.title': { he: 'לאפס את כל מה ש-Kokonada למדה?', en: 'Reset everything Kokonada has learned?' },
   'lrnreset.body': { he: 'הסטים הבאים יתחילו מברירת המחדל, כמו בפעם הראשונה. הרגעים בארכיון נשארים. אי אפשר לשחזר את מה שנלמד.', en: "Your next sets will start from the defaults, like the first time. The moments in your archive stay. What was learned can't be restored." },
@@ -535,6 +538,7 @@ export const STRINGS = {
   'connect.hc.complete': { he: 'להשלמה', en: 'Complete', enStatus: 'drafted' },
   'connect.hc.settings': { he: 'להגדרות', en: 'Settings', enStatus: 'drafted' },
   'connect.hc.install': { he: 'להתקנה', en: 'Install', enStatus: 'drafted' },
+  'connect.hc.choose': { he: 'בחירת נתונים', en: 'Choose data', enStatus: 'drafted' },
   'connect.strap': { he: 'רצועת דופק', en: 'Heart-rate strap' },
   'connect.strap.sub': { he: 'Bluetooth · דופק חי בזמן סט. נשלח לשרת כדי להציע כוונון בזמן הסט, ונשמר עם הרגע 30 יום. המוזיקה משתנה רק כשמאשרים.', en: 'Bluetooth · live heart rate during a set. Sent to the server to offer tuning during the set, kept with the moment for 30 days. The music changes only when you confirm.' },
   'connect.strap.afterConsent': { he: 'Bluetooth · דופק חי בזמן סט. נשלח לשרת כדי להציע כוונון בזמן הסט, ונשמר עם הרגע 30 יום. המוזיקה משתנה רק כשמאשרים. נפתח אחרי ההסכמה.', en: 'Bluetooth · live heart rate during a set. Sent to the server to offer tuning during the set, kept with the moment for 30 days. The music changes only when you confirm. Available after consent.' },
@@ -555,7 +559,9 @@ export const STRINGS = {
   // ── the Spotify sheets (SH.spotify, nopremium, spnotlisted, spreconn, spotoff) ────────────────────────────
   'spotify.failed': { he: 'החיבור ל-Spotify לא הושלם.', en: "Connecting to Spotify didn't finish.", enStatus: 'drafted' },
   'spotify.noAnswer': { he: 'לא התקבלה תשובה תוך 30 שניות. אם כבר אישרת ב-Spotify, אפשר לנסות שוב. אפשר גם להמשיך בינתיים בלי מוזיקה.', en: 'No answer came within 30 seconds. If you already approved in Spotify, you can try again. You can also carry on without music for now.', enStatus: 'drafted' },
+  'spotify.noAnswerLater': { he: 'לא התקבלה תשובה תוך 30 שניות. אם כבר אישרת ב-Spotify, אפשר לנסות שוב. אפשר גם לסגור ולנסות אחר כך.', en: 'No answer came within 30 seconds. If you already approved in Spotify, you can try again. You can also close this and try later.', enStatus: 'drafted' },
   'spotify.denied': { he: 'לא קיבלנו אישור מ-Spotify. אפשר לנסות שוב, או להמשיך בלי מוזיקה ולשמור את הרגעים בארכיון.', en: "We didn't get approval from Spotify. You can try again, or carry on without music and keep your moments in the archive.", enStatus: 'drafted' },
+  'spotify.deniedLater': { he: 'לא קיבלנו אישור מ-Spotify. אפשר לנסות שוב מתי שרוצים.', en: "We didn't get approval from Spotify. You can try again whenever you like.", enStatus: 'drafted' },
   'spotify.intro': { he: 'Spotify תיפתח, מאשרים שם, וחוזרים לכאן לבד. Kokonada יוצרת ב-Spotify שלך רשימה פרטית אחת בשם Kokonada Session, ומחליפה בה את השירים בכל כוונון. בניתוק ננסה להסיר אותה. Spotify יכולה להראות לעוקבים מה מתנגן; אפשר לכבות את זה ב-Spotify, בהאזנה פרטית.', en: 'Spotify opens, you approve there, and you come back here on your own. Kokonada creates one private playlist in your Spotify called Kokonada Session, and replaces its songs on every tuning. On disconnect we try to remove it. Spotify can show followers what is playing; you can turn that off in Spotify, under private listening.', enStatus: 'drafted' },
   'spotify.offlineTitle': { he: 'אין חיבור כרגע', en: 'No connection right now', enStatus: 'drafted' },
   'spotify.offline': { he: 'צריך חיבור לאינטרנט כדי לחבר את Spotify. אפשר להמשיך בינתיים ולשמור רגעים בלי מוזיקה.', en: 'You need an internet connection to connect Spotify. You can carry on for now and save moments without music.', enStatus: 'drafted' },
@@ -712,7 +718,10 @@ export const STRINGS = {
   'hcentry.title': { he: 'Kokonada ו-Health Connect', en: 'Kokonada and Health Connect' },
   'hcentry.body': { he: 'הכניסה הייתה מתוך Health Connect. Kokonada יכולה לקרוא משם דופק ודופק במנוחה, כדי להעריך את מצב הגוף ולהציע כוונון כשהדופק משתנה. הסט עצמו נבנה רק לפי מה שבחרת.', en: 'You came here from Health Connect. Kokonada can read heart rate and resting heart rate from there, to estimate how your body is and offer a change when your heart rate shifts. The set itself is built only from what you chose.', enStatus: 'drafted' },
   'hcentry.nothing': { he: 'שום דבר לא נקרא עד שיש חשבון, הסכמה מפורשת לעיבוד נתוני בריאות, ואישור בתוך Health Connect עצמו. אפשר לבטל כל אחד מהם בכל רגע.', en: 'Nothing is read until there is an account, explicit consent to process health data, and permission inside Health Connect itself. You can withdraw each of them at any time.' },
+  'hcentry.privacy': { he: 'מה קורה עם הנתונים (מדיניות הפרטיות)', en: 'What happens with the data (privacy policy)', enStatus: 'drafted' },
+  'hcentry.policyLocal': { he: 'המדיניות שמורה בתוך האפליקציה, אז היא נפתחת גם בלי חיבור.', en: 'The policy is stored inside the app, so it opens even without a connection.', enStatus: 'drafted' },
   'hcentry.start': { he: 'להתחיל', en: 'Start' },
+  'hcentry.account': { he: 'לנתוני בריאות וחשבון', en: 'To health data and account', enStatus: 'drafted' },
   'hcentry.notNow': { he: 'לא עכשיו', en: 'Not now' },
 
   // ── music settings (V.music, P9) ──────────────────────────────────────────────────────────────────────────
@@ -839,6 +848,7 @@ export const STRINGS = {
   ...SYSTEM_STRINGS,
   // ── lane B: sign-in, account and privacy (strings.account.ts) ──
   ...ACCOUNT_STRINGS,
+  ...LEARNED_STRINGS,
 } satisfies Record<string, Str>;
 
 export type StrKey = keyof typeof STRINGS;

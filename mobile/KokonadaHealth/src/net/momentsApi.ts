@@ -2,12 +2,45 @@
 // words never leave the phone (DEC-215, R-23). Writes the outbox may repeat carry a client id or an
 // Idempotency-Key.
 import type {
-  ContextKey, DeleteMomentQuery, MomentDetail, MomentsPage, PostMomentResponse, PutAnswersBody, PutAnswersResponse, Tap,
+  ContextKey, DeleteMomentQuery, MomentDetail, MomentsPage, MomentTrackTitle, MomentTracksPage, PostMomentResponse, PutAnswersBody, PutAnswersResponse, Tap,
 } from './wire';
 import type { HttpPort, HttpResult } from '../app/ports/http';
 import { newId } from '../app/ids';
 import { tapsToWire } from '../state/v3/plate';
 import { admitContextKey } from './closedValues';
+import { artUrlOf } from './playlistReady';
+
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const count = (x: unknown): number | null => (typeof x === 'number' && Number.isInteger(x) && x >= 0 ? x : null);
+
+/** One track of H-12, read field by field: a string title, string artists, a Spotify cover URL or null, nothing else kept. */
+function titleOf(raw: unknown): MomentTrackTitle | null {
+  if (!isObj(raw) || typeof raw.id !== 'string') return null;
+  return {
+    id: raw.id,
+    title: typeof raw.title === 'string' && raw.title.length > 0 ? raw.title : null,
+    artists: Array.isArray(raw.artists) ? raw.artists.filter((a): a is string => typeof a === 'string' && a.length > 0) : [],
+    uri: typeof raw.uri === 'string' && /^spotify:track:[A-Za-z0-9]{22}$/.test(raw.uri) ? raw.uri : null,
+    art: artUrlOf(raw.art),
+  };
+}
+
+function pageOf(raw: unknown): MomentTracksPage | null {
+  if (!isObj(raw) || !Array.isArray(raw.tracks)) return null;
+  const total = count(raw.total);
+  const offset = count(raw.offset);
+  if (total === null || offset === null) return null;
+  const sec = count(raw.retryAfterSec);
+  return {
+    tracks: raw.tracks.map(titleOf).filter((t): t is MomentTrackTitle => t !== null),
+    total,
+    offset,
+    next: count(raw.next),
+    complete: raw.complete === true,
+    retryAfterSec: sec,
+    tracksExpired: raw.tracksExpired === true,
+  };
+}
 
 export class MomentsApi {
   constructor(private readonly http: HttpPort, private readonly now: () => Date = () => new Date()) {}
@@ -25,6 +58,14 @@ export class MomentsApi {
 
   get(momentId: string): Promise<HttpResult<MomentDetail>> {
     return this.http.request<MomentDetail>('GET', `/api/moments/${encodeURIComponent(momentId)}`);
+  }
+
+  /** H-12: the titles of what played, for this sheet only (BE-722). A page of 20 by default; `offset` asks for the next. */
+  async tracks(momentId: string, offset = 0, limit = 20): Promise<HttpResult<MomentTracksPage>> {
+    const r = await this.http.request<unknown>('GET', `/api/moments/${encodeURIComponent(momentId)}/tracks?offset=${offset}&limit=${limit}`);
+    if (!r.ok) return r;
+    const data = pageOf(r.data);
+    return data ? { ok: true, status: r.status, data } : { ok: false, status: r.status, code: 'BAD_RESPONSE', error: 'BAD_RESPONSE' };
   }
 
   putAnswers(momentId: string, body: PutAnswersBody): Promise<HttpResult<PutAnswersResponse>> {
