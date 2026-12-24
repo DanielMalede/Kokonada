@@ -320,7 +320,12 @@ async function playing({ userId, payload }) {
     await live.del(pendingKey(uid, setId));
     const grantId = plan.consentGrantId ? await currentGrantId(uid) : null;
     const token = mintOfferToken(uid, setId, plan, grantId);
-    setBus.emit(setBus.EVENTS.SET_PLAYING, { userId: uid, setId, plan: publicPlan(plan) });
+    // BE-727 (S2-1): the in-process event carries the set's own grant and context beside the phone's plan shape;
+    // the offer engine needs both, and publicPlan (what the phone sees) never holds either.
+    setBus.emit(setBus.EVENTS.SET_PLAYING, {
+      userId: uid, setId, plan: publicPlan(plan),
+      consentGrantId: plan.consentGrantId ? String(plan.consentGrantId) : null, contextKey: pending.contextKey ?? null,
+    });
     return { ok: true, momentId: setId, planVersion, consumed, ...token };
   }, {
     // SEC-379-9: the record never holds the offer token. A repeat gets a fresh one only while the set plays under
@@ -385,10 +390,22 @@ async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin }
     if (!r.ok) { result = r; return undefined; }
     const appliesFrom = line.appliesFrom(msToTrackEnd);
     const fromIndex = cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
-    result = { ok: true, appliesFrom, shift: r.d, fromIndex };
-    return { ...cur, pendingShifts: [...cur.pendingShifts, { delta: r.d * step, fromIndex, src }] };
+    const entry = { delta: r.d * step, fromIndex, src };
+    result = { ok: true, appliesFrom, shift: r.d, fromIndex, entry };
+    return { ...cur, pendingShifts: [...cur.pendingShifts, entry] };
   }, liveTtl(setLenMin));
   return result || fail('SET_NOT_PLAYING');
+}
+
+// RA-205: takes back one pending shift equal to `entry` (the one shiftLine just added; equal entries are
+// interchangeable), when what had to follow it failed. The newest such entry goes.
+async function unshiftLine(uid, setId, entry, setLenMin) {
+  await live.update(liveKey(uid, setId), (cur) => {
+    if (!cur || cur.userId !== uid) return undefined;
+    const i = cur.pendingShifts.map((p) => p.delta === entry.delta && p.fromIndex === entry.fromIndex && p.src === entry.src).lastIndexOf(true);
+    if (i < 0) return undefined;
+    return { ...cur, pendingShifts: [...cur.pendingShifts.slice(0, i), ...cur.pendingShifts.slice(i + 1)] };
+  }, liveTtl(setLenMin));
 }
 
 async function steer({ userId, payload }) {
@@ -403,7 +420,14 @@ async function steer({ userId, payload }) {
     if (err) return fail(err);
     const r = await shiftLine(uid, setId, { dir, step: P.STEER_STEP, msToTrackEnd, src: 'user', setLenMin: s.setLenMin });
     if (!r.ok) return r;
-    await momentRepo.appendRow({ userId: uid, momentId: setId, src: 'user', kind: 'steer', d: r.shift, atTrack: r.fromIndex });
+    // RA-205: a press whose row cannot be written is taken back before the error goes out, so the press the user
+    // makes next is the only change, never a second one on top of a change nobody recorded.
+    try {
+      await momentRepo.appendRow({ userId: uid, momentId: setId, src: 'user', kind: 'steer', d: r.shift, atTrack: r.fromIndex });
+    } catch (err) {
+      await unshiftLine(uid, setId, r.entry, s.setLenMin).catch(() => {});
+      throw err;
+    }
     // Track 4 withdraws a shown offer (and drops an unshown candidate) on the user's own steer (S-06).
     setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId: uid, setId, d: r.shift, src: 'user', kind: 'steer' });
     return { ok: true, appliesFrom: r.appliesFrom, shift: r.shift };

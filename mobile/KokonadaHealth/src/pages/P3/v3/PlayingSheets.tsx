@@ -6,9 +6,9 @@ import React from 'react';
 import { Image, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Row, RowGroup, Sheet, Txt } from '../../../app/ui/primitives';
+import { GlassButton, Row, RowGroup, Sheet, Txt } from '../../../app/ui/primitives';
 import { ART_PLACEHOLDER, artOf } from './PlayingParts';
-import { SpotifyMark } from './SpotifyMark';
+import { SPOTIFY_LIST_MAX, SpotifyMark } from './SpotifyMark';
 import { pm } from '../../pageMetrics';
 
 /** The sheet's head is the Sheet's own: the title in the voice and the 48dp close cross at the end (L639, L943); it does not scroll. */
@@ -28,7 +28,7 @@ export function TrackFullSheet() {
 export function UpNextSheet() {
   const tr = useT();
   const a = useActions();
-  const upcoming = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1)));
+  const upcoming = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1, s.player.index + 1 + SPOTIFY_LIST_MAX)));
   return (
     <Sheet onClose={() => a.closeSheet()} title={tr('upnext.title')} closeLabel={tr('common.close')} testID="upnext-sheet">
       {/* Each row carries its own link-back, so the mark here is the logo and the words only. */}
@@ -44,6 +44,8 @@ export function UpNextSheet() {
           ))}
         </RowGroup>
       ) : <Txt v="body" tone={2}>{tr('upnext.empty')}</Txt>}
+      {/* The list ends with the door to Spotify itself; at most 20 of Spotify's items are drawn (owner, 22 Dec). */}
+      {upcoming.length ? <GlassButton testID="upnext-open-spotify" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(); }} style={{ alignSelf: 'flex-start' }} /> : null}
       <Txt v="caption" tone={2}>{tr('upnext.sub')}</Txt>
     </Sheet>
   );

@@ -160,9 +160,13 @@ describe('the per-account wearable link changes only through the named triggers'
     expect(svc.match(/\bmarkLinked\(/g)).toHaveLength(1);
   });
 
-  it('onWearableLinked is reached only from the two hosts of the connect controller, as its onWearableLinked step', () => {
+  // MB-557: the v3 app's own link moments (src/app/v3Health.ts) reach it through the composition root, as one `link` step.
+  it('onWearableLinked is reached only from the two hosts of the connect controller and the v3 composition, each as one step', () => {
     expect(importersOf('health/healthLaneServices').filter((f) => PROD.find((p) => p.file === f)!.code.includes('onWearableLinked')))
-      .toEqual(['experience/connect/ConnectServicesScreen.tsx', 'experience/profile/ProfileScreen.tsx']);
+      .toEqual(['experience/connect/ConnectServicesScreen.tsx', 'experience/profile/ProfileScreen.tsx', 'prodBootstrap.ts']);
+    const root = PROD.find((p) => p.file === 'prodBootstrap.ts')!.code;
+    expect(root.match(/\bonWearableLinked\(\)/g)).toEqual(['onWearableLinked()']);
+    expect(root).toMatch(/\blink: \(\) => onWearableLinked\(\)/);
     for (const f of ['experience/connect/ConnectServicesScreen.tsx', 'experience/profile/ProfileScreen.tsx']) {
       const code = PROD.find((p) => p.file === f)!.code;
       expect({ f, calls: code.match(/\bonWearableLinked\(\)/g) }).toEqual({ f, calls: ['onWearableLinked()'] });

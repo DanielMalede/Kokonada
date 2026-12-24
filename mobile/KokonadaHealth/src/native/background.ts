@@ -62,8 +62,10 @@ export type ReminderConfig = {
 };
 /** "A request that waited for a connection is complete" (the outbox worker posts it after the server confirmed). */
 export type RequestDoneConfig = { enabled: boolean; appLockOn: boolean; texts: { title: string; body: string } };
-/** Where a notification tap wanted to land: the board, or the set that is playing. */
-export type LaunchTarget = 'session' | 'playing';
+/** "הסט מוכן": the catalog's two lines; the name alone shows under the Kokonada lock (native decides, as for the others). */
+export type SetReadyConfig = { appLockOn: boolean; texts: { title: string; body: string } };
+/** Where a notification tap wanted to land: the board, the set that is playing, or genesis (where a ready set waits for its press). */
+export type LaunchTarget = 'session' | 'playing' | 'genesis';
 export type NotificationsState = { enabled: boolean; channelBlocked: boolean; channels: Record<ChannelKey, boolean> };
 
 /** Events on NativeEventEmitter('KokonadaBackground'). */
@@ -98,6 +100,8 @@ type Native = {
   noteSet(active: boolean): Promise<void>;
   configureRequestDone(cfg: RequestDoneConfig): Promise<void>;
   takeReminderOff(): Promise<boolean>;
+  postSetReady(cfg: SetReadyConfig): Promise<{ posted: boolean }>;
+  clearSetReady(): Promise<void>;
 };
 
 const NAME = 'KokonadaBackground';
@@ -163,7 +167,7 @@ export async function takeLaunchTarget(): Promise<LaunchTarget | null> {
   const m = mod();
   if (!m) return null;
   const r = await call(() => m.takeLaunchTarget(), null);
-  return r === 'session' || r === 'playing' ? r : null;
+  return r === 'session' || r === 'playing' || r === 'genesis' ? r : null;
 }
 
 /**
@@ -179,6 +183,24 @@ export async function configureReminder(cfg: ReminderConfig | { enabled: false }
 export async function configureRequestDone(cfg: RequestDoneConfig): Promise<void> {
   const m = mod();
   if (m) await call(async () => { await m.configureRequestDone(cfg); }, undefined);
+}
+
+/**
+ * "הסט מוכן": posts the quiet notification of a set that is built while the app is away. Best effort, from the live
+ * process only (no foreground service, no wake lock, no new permission): native posts only while the app is not on
+ * screen, with notifications allowed and the channel on; `posted` says whether it did. A tap opens genesis.
+ */
+export async function postSetReady(cfg: SetReadyConfig): Promise<{ posted: boolean }> {
+  const m = mod();
+  if (!m) return { posted: false };
+  const r = await call(() => m.postSetReady(cfg), { posted: false });
+  return { posted: r?.posted === true };
+}
+
+/** Takes "הסט מוכן" down: the app came forward, the set plays or is gone, or the switch went off. */
+export async function clearSetReady(): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.clearSetReady(); }, undefined);
 }
 
 /** A set started (true) or ended (false) on this phone: the reminder skips a set in progress and the day that had one. */

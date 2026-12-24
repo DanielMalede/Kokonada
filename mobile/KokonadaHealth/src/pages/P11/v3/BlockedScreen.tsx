@@ -13,7 +13,7 @@ export function BlockedScreen() {
   const tr = useT();
   const y = useProtoY();
   return (
-    <EntryFrame testID="blocked" offlineText={tr('banner.entryOffline')} footerBottom={60} footerInset={64}
+    <EntryFrame testID="blocked" footerBottom={60} footerInset={64}
       footer={<GlassButton testID="glass" label={tr('common.close')} onPress={() => BackHandler.exitApp()} size="cta" style={{ minHeight: 50 }} />}>
       <View testID="blocked-block" style={{ marginTop: y(M.blockedY), marginHorizontal: M.blockInset - PROTO.padX, alignItems: 'center' }}>
         <Txt v="voiceM" style={{ textAlign: 'center' }}>{tr('blocked.title')}</Txt>

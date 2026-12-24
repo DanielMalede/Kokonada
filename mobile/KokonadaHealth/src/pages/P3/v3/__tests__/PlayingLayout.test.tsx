@@ -6,7 +6,8 @@ import { StyleSheet, Text } from 'react-native';
 import { act, byTestId, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PlayingScreen } from '../PlayingScreen';
-import { minutesLeft, artOf } from '../PlayingParts';
+import { minutesLeft, artOf, coverRadius } from '../PlayingParts';
+import { SpotifyLogo } from '../SpotifyMark';
 import { PEBBLE } from '../../../../design/pg/tokens/pebble.generated';
 import { space } from '../../../../app/theme/pebble';
 import { pm } from '../../../pageMetrics';
@@ -44,6 +45,25 @@ describe('playing: the prototype\'s layout', () => {
     const art = one(r.root, 'art');
     expect(art.findAll((n: any) => n.props.testID === 'spotify-logo')).toHaveLength(0);
     expect(host(one(r.root, 'art-card'), 'spotify-logo')).toHaveLength(1);
+  });
+
+  it('the cover\'s corner is Spotify\'s: 4dp under 600dp wide, 8dp from 600dp', async () => {
+    expect([coverRadius(360), coverRadius(599)]).toEqual([4, 4]);
+    expect([coverRadius(600), coverRadius(840)]).toEqual([8, 8]);
+    const RN = require('react-native');
+    const spy = jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 2, fontScale: 1 });
+    try {
+      const { r } = await playing();
+      expect(style(one(r.root, 'art'))).toMatchObject({ borderRadius: 4 });
+    } finally { spy.mockRestore(); }
+  });
+
+  it('Spotify\'s logo is never under 70dp wide, whatever height a screen asks for', async () => {
+    const { h } = await playing();
+    for (const height of [10, 18, 20, 24]) {
+      const r = await h.mount(<SpotifyLogo on="dark" height={height} />);
+      expect((style(one(r.root, 'spotify-logo')).width as number)).toBeGreaterThanOrEqual(70);
+    }
   });
 
   it('with no cover the square is empty; with Spotify\'s picture it is drawn whole (contain), unaltered, with nothing over it', async () => {

@@ -24,9 +24,17 @@ export function channelNames(lang: Lang): Record<ChannelKey, string> {
 
 const isLocked = (s: StoreState): boolean => s.locked || s.screen === 'applock';
 
-/** Where a tap lands: the playing set when one plays, else the board. */
-export function landingOf(target: LaunchTarget, s: StoreState): 'playing' | 'session' {
-  return target === 'playing' && s.set.phase === 'playing' ? 'playing' : 'session';
+/**
+ * Where a tap lands: the playing set when one plays, genesis for "הסט מוכן" while the set still waits there for its
+ * press, else the board. A set that plays by the time of the tap opens as the playing set, never as a second start.
+ */
+export function landingOf(target: LaunchTarget, s: StoreState): 'playing' | 'genesis' | 'session' {
+  if (target === 'playing' && s.set.phase === 'playing') return 'playing';
+  if (target === 'genesis') {
+    if (s.set.phase === 'ready') return 'genesis';
+    if (s.set.phase === 'playing') return 'playing';
+  }
+  return 'session';
 }
 
 export function mountNotifEntry(store: AppStore, visibility: AppVisibility): () => void {

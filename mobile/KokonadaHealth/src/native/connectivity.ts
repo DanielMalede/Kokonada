@@ -1,7 +1,8 @@
 // Whether the phone has a connection, as Android itself knows it. JavaScript cannot tell "no connection" from "the server
 // does not answer": both are a request with no status. The Kotlin module ("KokonadaConnectivity": isOnline(), and the event
-// connectivityChanged { online }) is NOT in the app yet (MB-548), so today subscribe() never calls back: the app
-// then counts as connected, as before.
+// connectivityChanged { online }) answers true only for a network the system has validated, not for one that is merely
+// connected (a captive portal or a dead Wi-Fi is false). Where the module is absent (iOS, a test) subscribe() never calls
+// back: the app then counts as connected, as before.
 import { call, listen, nativeModule } from './nativeModule';
 
 type Native = { isOnline(): Promise<boolean> };

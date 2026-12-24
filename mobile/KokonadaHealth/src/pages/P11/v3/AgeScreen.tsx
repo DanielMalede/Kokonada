@@ -68,7 +68,7 @@ export function AgeScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-      <EntryFrame testID="age" covered={picker !== null} offlineText={tr('banner.entryOffline')} footerBottom={60} footerInset={CTA_INSET + PROTO.padX}
+      <EntryFrame testID="age" covered={picker !== null} footerBottom={60} footerInset={CTA_INSET + PROTO.padX}
         footer={<PrimaryButton label={tr('common.continue')} disabled={!month || !year || !consented || band === 'invalid'} onPress={go} />}>
         <View testID="age-title-block" style={{ marginTop: y(endText ? M.ageTitleNoteY : M.ageTitleY), marginHorizontal: EDGE, alignItems: 'center' }}>
           {endText ? <View style={{ alignSelf: 'stretch', marginBottom: M.ageNoteGap }}><GlassNote testID="age-end-note" text={endText} /></View> : null}

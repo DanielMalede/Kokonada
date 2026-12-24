@@ -148,15 +148,30 @@ describe('while locked', () => {
     expect([h.s().screen, h.s().locked]).toEqual(['applock', true]);
   });
 
-  it('the music keeps playing (L1041), and a set that starts behind the lock does not open the app', async () => {
+  it('a set that plays goes on playing behind the lock (L1041)', async () => {
+    const h = await lockedOn('now');
+    h.s().tapPlate({ x: 0.1, y: 0.1 });
+    await h.s().makeSet(); await tick();
+    expect([h.player.playing, h.s().set.phase, h.s().screen]).toEqual([true, 'playing', 'playing']);
+    h.fg.leave(); await tick();
+    expect([h.player.playing, h.s().set.phase, h.s().screen]).toEqual([true, 'playing', 'applock']);
+    h.fg.back(); await h.s().confirmDevice('unlock');
+    expect([h.player.playing, h.s().screen]).toEqual([true, 'playing']);
+  });
+
+  it('a set built behind the lock waits there: it does not play and does not open the app; the press plays it (L977-L981)', async () => {
     const h = await lockedOn('now');
     h.s().tapPlate({ x: 0.1, y: 0.1 });
     const build = h.s().makeSet();
     h.fg.leave();
     await build; await tick();
-    expect([h.player.playing, h.s().set.phase, h.s().screen]).toEqual([true, 'playing', 'applock']);
-    h.fg.back(); await h.s().confirmDevice('unlock');
-    expect(h.s().screen).toBe('playing');
+    expect([h.player.playing, h.s().set.phase, h.s().screen]).toEqual([false, 'ready', 'applock']);
+    h.fg.back(); await tick();
+    expect([h.player.playing, h.s().set.phase, h.s().screen]).toEqual([false, 'ready', 'applock']);
+    await h.s().confirmDevice('unlock'); await tick();
+    expect([h.player.playing, h.s().set.phase, h.s().screen, h.s().genReady]).toEqual([false, 'ready', 'genesis', true]);
+    h.s().genPlay(); await tick();
+    expect([h.player.playing, h.s().set.phase, h.s().screen]).toEqual([true, 'playing', 'playing']);
   });
 
   it('a prompt that itself puts the app in the background does not lock it again', async () => {

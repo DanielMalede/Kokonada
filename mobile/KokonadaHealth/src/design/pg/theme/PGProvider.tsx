@@ -100,6 +100,7 @@ export function resolveEnv(input: {
     lowPower,
     insets: input.insets ?? NO_INSETS,
     palette: input.palette ?? neutralPalette(theme),
+    mk: 0,
   };
 }
 
@@ -146,7 +147,6 @@ export function PGProvider({ theme, direction, reducedMotion, fontScale, widthDp
       lowPower: lowPower || osLowPower,
       blur,
       palette,
-      mk: 0,
       insets: insets ?? (adapter ? { top: adapter.top, bottom: adapter.bottom, start: adapter.start, end: adapter.end } : NO_INSETS),
     }),
     [theme, scheme, direction, reducedMotion, systemReduced, fontScale, widthDp, window.width, window.fontScale, lowPower, osLowPower, blur, palette, insets, adapter],

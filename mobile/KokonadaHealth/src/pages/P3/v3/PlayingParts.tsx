@@ -4,7 +4,7 @@
 // steering pill, the "why this music" row and "up next". Cards are on glass, icons are drawn, and the cover is Spotify's own
 // picture: never recoloured, cropped, animated or covered (the logo sits outside the picture's square).
 import React, { useEffect, useState } from 'react';
-import { Image, Pressable, View } from 'react-native';
+import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ExpandGlyph, GlassButton, IconButton, Row, Segmented, Txt, useUi } from '../../../app/ui/primitives';
@@ -54,8 +54,13 @@ export function TopBar({ showLeft }: { showLeft: boolean }) {
 }
 
 /** The card: Spotify's near-black (#191414), 26dp corners, the full logo at its top corner and the cover in its own square. */
+/** Spotify's rule for the cover's corner: 4dp on small and medium devices (under 600dp wide), 8dp on large ones. */
+export const COVER_LARGE_MIN_WIDTH = 600;
+export const coverRadius = (width: number): number => (width >= COVER_LARGE_MIN_WIDTH ? 8 : 4);
+
 export function ArtCard({ track, ended }: { track: Track | undefined; ended: boolean }) {
   const art = artOf(track);
+  const { width } = useWindowDimensions();
   return (
     <View testID="art-card" style={{
       alignSelf: 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
@@ -63,7 +68,7 @@ export function ArtCard({ track, ended }: { track: Track | undefined; ended: boo
       shadowColor: CARD_SHADOW, shadowOpacity: 0.35, shadowOffset: { width: 0, height: 18 }, shadowRadius: 25, elevation: 12,
     }}>
       <View style={{ position: 'absolute', top: 12, right: 22 }}><SpotifyLogo on="dark" /></View>
-      <View testID="art" style={{ aspectRatio: 1, borderRadius: pm.n8, overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>
+      <View testID="art" style={{ aspectRatio: 1, borderRadius: coverRadius(width), overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>
         {art ? <Image testID="art-image" source={{ uri: art }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}
       </View>
     </View>

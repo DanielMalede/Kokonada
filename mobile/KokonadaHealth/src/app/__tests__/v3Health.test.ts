@@ -23,7 +23,7 @@ function phone() {
     forgetWearableOptIn: () => link.unlink(),
   });
   const health = createV3Health({
-    lane, isLinked: () => link.isLinkedHere(), markLinked: () => link.markLinked(),
+    lane, isLinked: () => link.isLinkedHere(), link: () => { link.markLinked(); return lane.evaluate({ allowStart: true }); },
     withdrawn: async () => { link.unlink(); await lane.stop({ forgetToken: true }); },
     sync: async () => { p.syncs += 1; }, strapReady: async () => p.strap && p.nearby, feedIsStrap: () => p.feed === 'ble',
     latestHc: async () => { p.reads += 1; return p.hc ? p.sample : null; }, resetWarm: () => { p.warm += 1; },

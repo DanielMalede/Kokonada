@@ -39,7 +39,7 @@ export function OnboardingScreen() {
   };
 
   return (
-    <EntryFrame testID="onboarding" offlineText={tr('banner.entryOffline')}
+    <EntryFrame testID="onboarding"
       overlay={(
         <Pressable48 testID="onb-skip" onPress={() => a.onbFinish()} accessibilityLabel={tr('onb.skip')} style={{ position: 'absolute', top: 44, left: 22 }}>
           <Txt v="label" tone={2}>{tr('onb.skip')}</Txt>

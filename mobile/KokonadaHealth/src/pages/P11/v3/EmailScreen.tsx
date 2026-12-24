@@ -144,7 +144,7 @@ export function EmailScreen() {
   const body = (k: StrKey) => <Txt v="label" tone={2} style={{ lineHeight: 14 * 1.55 }}>{tr(k)}</Txt>;
 
   return (
-    <EntryFrame testID="email" offlineText={tr('banner.entryOffline')}>
+    <EntryFrame testID="email">
       <ScreenColumn>
         <BackBar label={tr('common.back')} onPress={() => { if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
         <Txt v="voiceM" style={{ marginTop: space.s20 }} testID="email-title">{tr(title)}</Txt>

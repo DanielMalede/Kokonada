@@ -148,7 +148,7 @@ export function ConnectScreen() {
   const [why, setWhy] = useState(false);
   const connected = sp === 'connected';
   return (
-    <EntryFrame testID="connect" offlineText={tr('banner.entryOffline')} footerBottom={30}
+    <EntryFrame testID="connect" footerBottom={30}
       footer={(
         <View style={{ paddingTop: M.connectFootTop }}>
           {connected

@@ -103,7 +103,8 @@ export function SpNotListedSheet() {
   const a = useActions();
   return (
     <Sheet onClose={() => a.spotifyNoMusic()} testID="spnotlisted-sheet" title={tr('spnl.title')} closeLabel={tr('common.close')}
-      actions={<GlassButton size="cta" label={tr('spotify.noMusic')} onPress={() => a.spotifyNoMusic()} />}>
+      // Prototype L654 spnotlisted: two equal answers, "בלי מוזיקה" and "לבקש להצטרף" (the support mail; with no address set the app says so).
+      actions={<EqualPair buttons={[{ testID: 'glass', label: tr('spotify.noMusic'), onPress: () => a.spotifyNoMusic() }, { testID: 'spnl-ask', label: tr('spnl.ask'), onPress: () => { void a.writeSupport('mail'); } }]} />}>
       <SheetBody>{tr('spnl.body')}</SheetBody>
     </Sheet>
   );

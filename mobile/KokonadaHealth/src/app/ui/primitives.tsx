@@ -7,7 +7,8 @@ import React, { createContext, useContext, useRef } from 'react';
 import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { layout, tabBarClearance, themes, type ThemeName } from '../theme/pebble';
 import type { Lang } from '../../net/wire';
-import { PGProvider, usePG } from '../../design/pg/theme/PGProvider';
+import { PGProvider, usePG, type PowerSaveSource } from '../../design/pg/theme/PGProvider';
+import * as Power from '../../native/power';
 import { GlassScrollView } from '../../design/pg/glass/GlassScrollView';
 import { PEBBLE } from '../../design/pg/tokens/pebble.generated';
 import { PrimaryButton as PGPrimaryButton, QuietButton as PGQuietButton, SecondaryButton } from '../../design/pg/components/Buttons';
@@ -43,12 +44,15 @@ const NOTICE_LINE = 1.3;
 type Ui = { theme: ThemeName; lang: Lang };
 const UiContext = createContext<Ui>({ theme: 'night', lang: 'he' });
 
+/** Android's battery saver (UI-705): subscribe tells the state at once and then each change; until then, not saving. */
+const powerSave: PowerSaveSource = { read: async () => false, subscribe: Power.subscribe };
+
 /** The v3 UI context and, under it, track 1's Pebble & Glass environment (PGProvider) with the same theme and the direction
  *  of the app's own language (Hebrew right to left, English left to right): the one direction source of the v3 screens. */
 export function UiProvider({ theme, lang, children }: Ui & { children: React.ReactNode }) {
   return (
     <UiContext.Provider value={{ theme, lang }}>
-      <PGProvider theme={theme} direction={lang === 'he' ? 'rtl' : 'ltr'}><LayerExitProvider>{children}</LayerExitProvider></PGProvider>
+      <PGProvider powerSave={powerSave} theme={theme} direction={lang === 'he' ? 'rtl' : 'ltr'}><LayerExitProvider>{children}</LayerExitProvider></PGProvider>
     </UiContext.Provider>
   );
 }

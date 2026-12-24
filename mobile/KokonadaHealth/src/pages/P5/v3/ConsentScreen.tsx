@@ -16,7 +16,7 @@ import { radius, rgba, space, stroke } from '../../../app/theme/pebble';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { QuietButton } from '../../../design/pg/components/Buttons';
 import { useConsentOutdated } from '../../P12/v3/entryState';
-import { BusyCta, GlassNote, LINK_CENTER, LINK_START, OfflineBanner } from '../../P12/v3/entryKit';
+import { BusyCta, GlassNote, LINK_CENTER, LINK_START } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
 const SECTIONS: Array<[StrKey, StrKey]> = [
@@ -73,7 +73,7 @@ export function ConsentScreen() {
 
   return (
     <View testID="consent" style={{ flex: 1 }}>
-      {/* Only the sheet (and the banner) is hidden from TalkBack while the withdrawal is asked; the dialog is its sibling, so it stays reachable. */}
+      {/* Only the sheet is hidden from TalkBack while the withdrawal is asked; the dialog is its sibling, so it stays reachable. */}
       <View testID="consent-behind" style={{ flex: 1 }} importantForAccessibility={confirm ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={confirm}>
       <Sheet testID="consent-sheet" onClose={() => undefined} actions={actions}>
         <View style={{ marginTop: space.s4 }}><Glyph name="shield" sizeDp={28} color={rgba(c.text2)} testID="consent-shield" /></View>
@@ -92,7 +92,6 @@ export function ConsentScreen() {
           </View>
         ))}
       </Sheet>
-      {!online ? <OfflineBanner text={tr('banner.entryOffline')} /> : null}
       </View>
       {confirm ? (
         <ErasureDialog

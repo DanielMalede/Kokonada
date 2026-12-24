@@ -15,6 +15,7 @@ import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { layout, radius, rgba, space, spacing, stroke, type } from '../../../app/theme/pebble';
 import { CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, TILE_TEXT_LEADING, TILE_TEXT_SIZE } from './metrics';
 import { useUi } from '../../../app/ui/primitives';
+import { usePG } from '../../../design/pg/theme/PGProvider';
 import { BannerContext } from '../../../app/ui/surfaceScreen';
 
 /** The row title is 16/500 (the prototype's `.row b`); its sub line is 13/1.4 (`.row small`). */
@@ -214,10 +215,11 @@ export function PairRow({ label, value, sub, testID }: { label: string; value?: 
 
 /** A status chip (`.pill.gs` at 28 high, 12px): the consent card's state. */
 export function StatusChip({ text, dot, testID }: { text: string; dot?: boolean; testID?: string }) {
-  const { c } = useUi();
+  // The dot is the pebble's own accent colour (prototype `data-acc`, L699): the mood's, or the neutral palette's on a legal surface.
+  const { palette } = usePG();
   return (
     <GlassPanel usage="secondaryCta" kind="button" radius={radius.pill} style={{ height: 28, paddingHorizontal: space.s12, flexDirection: 'row', alignItems: 'center', gap: space.s4 + space.s2, justifyContent: 'center' }}>
-      {dot ? <View accessibilityElementsHidden importantForAccessibility="no" style={{ width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_RADIUS, backgroundColor: rgba(c.text1) }} /> : null}
+      {dot ? <View testID={testID ? `${testID}.dot` : undefined} accessibilityElementsHidden importantForAccessibility="no" style={{ width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_RADIUS, backgroundColor: palette.a }} /> : null}
       <PGText step="caption" weight={400} testID={testID} style={{ fontSize: CHIP_CAPTION_SIZE, lineHeight: CHIP_CAPTION_SIZE * 1.45, textAlign: 'center' }}>{text}</PGText>
     </GlassPanel>
   );

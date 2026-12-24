@@ -71,7 +71,7 @@ export function SignInScreen() {
   const toggleTerms = (v: boolean) => { setTerms(v); if (v) setNag(null); };
 
   return (
-    <EntryFrame testID="signin" offlineText={tr('banner.entryOffline')} footerBottom={36} footerInset={26}
+    <EntryFrame testID="signin" footerBottom={36} footerInset={26}
       footer={(
         <View testID="signin-actions" style={{ gap: space.s12 }}>
           {err ? <GlassNote role="alert" testID="signin-error" text={tr(err)} /> : null}

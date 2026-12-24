@@ -1,9 +1,9 @@
 // "What played" of one moment (the moment sheet's tile, SH.moment L1114, and the receipt's section 5, L548), drawn from the
 // titles the store holds for the open moment (momentTrackTitles, H-12; the moment itself keeps ids only). States: loading (rows
 // of skeleton), ready (title, artist and Spotify's own cover at 4dp, unaltered), a track Spotify did not name (neutral words, never an
-// id, not openable), a partial answer (say so, with the wait when the server gave one, and ask again), the next page, and every
-// way it can fail, said from the closed code alone. Each row opens the track in Spotify; the logo and its words sit in the header
-// the parent draws.
+// id, not openable), a partial answer (say so, with the wait when the server gave one, and ask again), and every way it can fail, said from the closed
+// code alone. At most 20 tracks are drawn (owner, 22 Dec), then a row that opens Spotify, which is also the visible link label. Each
+// row opens its track in Spotify; the logo and its words sit in the header the parent draws.
 import React from 'react';
 import { Image, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
@@ -12,7 +12,7 @@ import { rgba, space } from '../../../app/theme/pebble';
 import { momentTrackTitles, type MomentTitlesView } from '../../../state/v3/appStore';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
-import { isLinkable } from '../../P3/v3/SpotifyMark';
+import { isLinkable, SPOTIFY_LIST_MAX } from '../../P3/v3/SpotifyMark';
 import { ART_PLACEHOLDER, artOf } from '../../P3/v3/PlayingParts';
 import type { StrKey } from '../../../i18n/v3/t';
 import { pm } from '../../pageMetrics';
@@ -37,8 +37,8 @@ export function waitWords(tr: (k: StrKey, v?: Record<string, string | number>) =
 
 type Variant = 'tile' | 'group';
 
-export function PlayedListView({ view, variant, onOpen, onRetry, onMore }: {
-  view: MomentTitlesView; variant: Variant; onOpen: (uri: string) => void; onRetry: () => void; onMore: () => void;
+export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }: {
+  view: MomentTitlesView; variant: Variant; onOpen: (uri: string) => void; onRetry: () => void; onOpenSpotify: () => void;
 }) {
   const tr = useT();
   const { c } = useUi();
@@ -60,7 +60,8 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onMore }: {
       </View>
     );
   }
-  const rows = view.tracks.map((t) => {
+  // At most 20 of Spotify's items in a list (owner, 22 Dec); the list ends with a row that opens Spotify, which is also the visible link label.
+  const rows = view.tracks.slice(0, SPOTIFY_LIST_MAX).map((t) => {
     const artists = t.artists.join(', ');
     if (t.title === null) {
       return variant === 'tile'
@@ -89,8 +90,7 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onMore }: {
   return (
     <View testID="played-ready" style={{ gap: space.s4 }}>
       {variant === 'group' ? <RowGroup testID="played-rows">{rows}</RowGroup> : rows}
-      {view.loadingMore ? <Skeleton testID="played-skeleton" heightDp={THUMB + 8} radius={12} /> : null}
-      {view.next !== null && !view.loadingMore ? <GlassButton testID="played-more" size="pill" label={tr('played.more')} onPress={onMore} style={{ alignSelf: 'flex-start' }} /> : null}
+      {rows.length ? <GlassButton testID="played-open-spotify" size="pill" label={tr('play.openSpotify')} onPress={onOpenSpotify} style={{ alignSelf: 'flex-start' }} /> : null}
       {!view.complete ? (
         <View testID="played-partial" accessibilityLiveRegion="polite" style={{ gap: space.s2, alignItems: 'flex-start' }}>
           <Txt v="caption" tone={2}>{view.retryAfterSec !== null ? tr('played.partialWait', { w: waitWords(tr, view.retryAfterSec) }) : tr('played.partial')}</Txt>
@@ -105,5 +105,5 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onMore }: {
 export function PlayedList({ momentId, variant }: { momentId: string; variant: Variant }) {
   const a = useActions();
   const view = useApp((s) => momentTrackTitles(s, momentId));
-  return <PlayedListView view={view} variant={variant} onOpen={(uri) => { void a.spotifyOpenApp(uri); }} onRetry={() => { void a.loadMomentTitles(momentId); }} onMore={() => { void a.moreMomentTitles(); }} />;
+  return <PlayedListView view={view} variant={variant} onOpen={(uri) => { void a.spotifyOpenApp(uri); }} onRetry={() => { void a.loadMomentTitles(momentId); }} onOpenSpotify={() => { void a.spotifyOpenApp(); }} />;
 }

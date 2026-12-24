@@ -139,7 +139,11 @@ const mounted = loadMounts(app, [
   { file: 'account', mounts: require('./routes/mounts.d/account') },
 ]);
 
-app.get('/health', (req, res) => res.json({ status: 'ok', ts: Date.now() }));
+// The version gate's server half (docs/contracts/http.md H-60): the oldest app build this server accepts, when
+// MIN_APP_BUILD names one. The route stays unauthenticated and cheap: two small string reads, no database.
+const minVersion = require('./config/minVersion');
+minVersion.warnIfMalformed();
+app.get('/health', (req, res) => res.json({ status: 'ok', ts: Date.now(), ...minVersion.readMinVersion().fields }));
 
 // Standing Spotify-ToS leak monitor (ADR 0011): non-destructive count of any spotify:-keyed
 // rows still in the global caches. Must read zero post-containment/purge; returns 503 (so an

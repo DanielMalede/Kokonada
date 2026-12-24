@@ -24,7 +24,7 @@ export function HcEntryScreen() {
   // Prototype hcstart (L890, A.hcstart): a deletion in progress goes to its screen; consent given goes to "health data and account" (the vault); otherwise the consent starts.
   const start = () => { if (deleting) a.go('delpend'); else if (given) a.go('vault'); else a.openConsent('hcentry'); };
   return (
-    <EntryFrame testID="hcentry" offlineText={tr('banner.entryOffline')}>
+    <EntryFrame testID="hcentry">
       <View testID="hcentry-column" style={{ paddingTop: y(M.hcentryY, { shift: false }), gap: space.s12 }}>
         <Txt v="voiceM">{tr('hcentry.title')}</Txt>
         <Txt v="body" tone={2} style={{ lineHeight: 16 * 1.55 }}>{tr('hcentry.body')}</Txt>

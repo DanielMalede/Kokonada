@@ -10,7 +10,7 @@ const User = require('../models/User');
 const momentTitles = require('../services/set/momentTrackTitles');
 
 const CLOSED_STATUS = {
-  SPOTIFY_NOT_CONNECTED: 409, RECONNECT_REQUIRED: 409, SPOTIFY_REFUSED: 409, SPOTIFY_BUSY: 503, SPOTIFY_UNAVAILABLE: 502,
+  SPOTIFY_NOT_CONNECTED: 409, RECONNECT_REQUIRED: 409, SPOTIFY_REFUSED: 409, SPOTIFY_BUSY: 503, SPOTIFY_UNAVAILABLE: 502, RATE_LIMITED: 429,
 };
 const bad = (res) => res.status(400).json({ code: 'BAD_REQUEST' });
 const uid = (req) => String(req.user._id);
@@ -47,7 +47,7 @@ async function getTracks(req, res, next) {
   } catch (err) {
     const status = err && CLOSED_STATUS[err.closed];
     if (!status) return next(err);
-    if (err.closed === 'SPOTIFY_BUSY' && err.retryAfterSec) {
+    if ((err.closed === 'SPOTIFY_BUSY' || err.closed === 'RATE_LIMITED') && err.retryAfterSec) {
       res.set('Retry-After', String(err.retryAfterSec));
       return res.status(status).json({ code: err.closed, retryAfterSec: err.retryAfterSec });
     }

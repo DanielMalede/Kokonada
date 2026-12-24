@@ -130,11 +130,12 @@ describe('P5 consent', () => {
     for (const c of byTestId(r.root, 'consent-choice')) expect(Number(StyleSheet.flatten(c.props.style).minHeight)).toBeGreaterThanOrEqual(50);
   });
 
-  it('offline: the entry banner is there too (prototype L693), the words of the consent untouched', async () => {
+  it('offline: the root draws the bar (prototype L693), the screen draws none of its own and its words are untouched', async () => {
     const h = await harness();
     await act(() => h.s().setOnline(false));
     const r = await h.mount(<ConsentScreen />);
-    expect(texts(r.root)).toContain(t('banner.entryOffline', 'he'));
+    expect(texts(r.root)).not.toContain(t('banner.entryOffline', 'he'));
+    expect(r.root.findAll((n) => n.props.testID === 'entry-offline-banner')).toHaveLength(0);
     expect(texts(r.root)).toContain('מי אחראי');
   });
 });

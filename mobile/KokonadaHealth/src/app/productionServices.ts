@@ -21,6 +21,7 @@ import { subscribe as onConnectivity } from '../native/connectivity';
 import { warmStore } from '../state/store';
 import { monotonicNow } from '../state/warm/warmStore';
 import { freshLiveHr } from '../health/liveHrLimits';
+import { versionPort } from './versionPort';
 
 export type GrantFlow = () => Promise<{ ok: boolean; data?: unknown }>;
 export type ProductionOptions = {
@@ -74,14 +75,16 @@ function memoryStore(): LocalStore {
 }
 
 /** What the phone itself gives the store, signed in or not. */
-function phoneSide(secure: SecureSource): Pick<AppServices, 'local' | 'foreground' | 'connectivity' | 'hideRecents' | 'systemLang'> {
+function phoneSide(secure: SecureSource): Pick<AppServices, 'local' | 'foreground' | 'connectivity' | 'hideRecents' | 'systemLang' | 'version'> {
   const fallback = memoryStore();
+  const local: LocalStore = {
+    getItem: (k) => { const st = secure(); return st ? st.getItem(k) : fallback.getItem(k); },
+    setItem: (k, v) => { const st = secure(); return st ? st.setItem(k, v) : fallback.setItem(k, v); },
+    removeItem: (k) => { fallback.removeItem(k); secure()?.removeItem(k); },
+  };
   return {
-    local: {
-      getItem: (k) => { const st = secure(); return st ? st.getItem(k) : fallback.getItem(k); },
-      setItem: (k, v) => { const st = secure(); return st ? st.setItem(k, v) : fallback.setItem(k, v); },
-      removeItem: (k) => { fallback.removeItem(k); secure()?.removeItem(k); },
-    },
+    local,
+    version: versionPort(local), // UI-820: signed in or not, a build the server no longer accepts shows its screen
     foreground,
     connectivity: onConnectivity,
     hideRecents: (on) => Secure.setRecentsHidden(on),

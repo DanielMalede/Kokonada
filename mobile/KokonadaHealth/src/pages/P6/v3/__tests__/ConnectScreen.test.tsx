@@ -303,7 +303,7 @@ describe('connect — the Spotify sheets', () => {
     expect(h.s().sheet).toBeNull();
   });
 
-  it('an account not on the tester list: its sheet, and no way to ask by mail yet', async () => {
+  it('an account not on the tester list: its sheet, "לבקש להצטרף" writes to support (no address set: the app says so), "בלי מוזיקה" closes', async () => {
     const h = await harness();
     h.device.sp.status = 'not_connected';
     h.device.sp.next = 'not_listed';
@@ -312,6 +312,10 @@ describe('connect — the Spotify sheets', () => {
     await press(r.root, he('spotify.go'));
     expect(texts(r.root)).toContain(he('spnl.title'));
     expect(texts(r.root)).toContain(he('spnl.body'));
+    await press(r.root, he('spnl.ask'));
+    expect(h.s().sheet).toEqual({ kind: 'nomail' });
+    h.s().openSheet({ kind: 'spnotlisted' });
+    await flush();
     await press(r.root, he('spotify.noMusic'));
     expect(h.s().sheet).toBeNull();
   });

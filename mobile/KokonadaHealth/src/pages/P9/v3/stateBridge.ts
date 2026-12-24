@@ -3,11 +3,12 @@
 //   - The living background is on the phone (prefs.liveField, default on), written through setPrefs.
 //   - The lock and the language are the store's own (s.appLock, a.toggleAppLock, a.setLockAfter, s.langChoice, a.chooseLang).
 //     The store raises their toasts and closes the language sheet itself; the screens say nothing of their own.
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useApp, useActions } from '../../../app/AppContext';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { inkEffect } from '../../../design/pg/ink/inkEffect';
 import type { LockAfter } from '../../../state/v3/appLockGate';
+import { healthCards, type StrapCardState } from '../../../state/v3/healthCards';
 
 export type { LockAfter };
 
@@ -51,26 +52,23 @@ export function useSystemLang(): SystemLang {
   return { value, blocked: playing, set: a.chooseLang };
 }
 
-// Names the state lane has been asked for (requests.md, "pages-you -> state, round 3"). The store does not carry them yet, so they
-// are read as optional members: each view draws itself by itself the moment the store has them, and until then draws nothing, so no
-// control or line ever shows that has nothing behind it.
-type Asked = { session: { name?: string | null } | null; previousPhone?: PreviousPhone | null; device: { strap: { state: string } } };
-/** The phone this account was open on before this one (prototype L609): what it was, and when this phone took its place. */
-export type PreviousPhone = { model: string; leftAt: string };
-
-/** The Google account's first name for the header of "אישי" (prototype L580); null for an email account or while the store has none. */
+/** The Google account's first name for the header of "אישי" (prototype L580); null for an email account or while the session has none. */
 export function useAccountName(): string | null {
-  return useApp((s) => (s as unknown as Asked).session?.name ?? null) || null;
+  return useApp((s) => s.session?.name ?? null) || null;
 }
 
-export function usePreviousPhone(): PreviousPhone | null {
-  return useApp((s) => (s as unknown as Asked).previousPhone ?? null);
-}
+/** How often the strap's card re-reads the clock: time alone turns a silent strap into a lost one (STRAP_LOST_MS is a minute). */
+const STRAP_TICK_MS = 10_000;
 
-/** The strap's two states the store cannot tell yet (prototype L607): the link dropped, or Bluetooth was refused. */
-export function useStrapTrouble(): 'lost' | 'noBluetooth' | null {
-  return useApp((s) => {
-    const st = (s as unknown as Asked).device.strap.state;
-    return st === 'lost' || st === 'noBluetooth' ? st : null;
-  });
+/**
+ * What the vault says of the strap (prototype L607): the store's own card state (healthCards), read with a clock that ticks, since a
+ * strap that stops sending has no event of its own. 'needsPermission' is the Bluetooth permission refused or taken away.
+ */
+export function useStrapCard(): StrapCardState {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), STRAP_TICK_MS);
+    return () => clearInterval(id);
+  }, []);
+  return useApp((s) => healthCards(s, now).strap.state);
 }

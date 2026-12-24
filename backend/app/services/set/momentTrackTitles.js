@@ -18,7 +18,29 @@ const spotify = require('../spotify');
 const PAGE_DEFAULT = 20; // Spotify's design guidelines: at most 20 items per content set until Spotify answers (MB-519)
 const PAGE_MAX = 50;
 const CONCURRENCY = 4;
+// BE-748 (RA-209): one deadline for the whole lookup, the retry after a 401 included. Without it a Spotify that takes
+// requests and never answers costs each worker one 8 s timeout per track: 50 tracks about 104 s. At the deadline the
+// requests still open are cancelled and what was answered is returned (complete: false); with nothing answered it is
+// SPOTIFY_UNAVAILABLE.
+const DEADLINE_MS = 12_000;
 const ID_RE = /^[A-Za-z0-9]{22}$/;
+
+// BE-747 (RA-210): a user's looks are budgeted in TRACKS, not in looks: 20 looks of 50 would be 1000 requests on the
+// app's shared Development Mode budget. A fixed minute per user, in this process (the route's own per-user limiter
+// bounds looks). Only the tracks that would be asked count: a repeated id and a bad id cost nothing, and a refused look
+// consumes nothing.
+const BUDGET_TRACKS = 120;
+const BUDGET_WINDOW_MS = 60_000;
+const _budget = new Map(); // userId -> { start, used }
+function _resetBudget() { _budget.clear(); }
+function takeBudget(userId, n) {
+  const now = Date.now();
+  if (_budget.size > 5000) for (const [k, v] of _budget) if (now - v.start >= BUDGET_WINDOW_MS) _budget.delete(k);
+  let b = _budget.get(userId);
+  if (!b || now - b.start >= BUDGET_WINDOW_MS) { b = { start: now, used: 0 }; _budget.set(userId, b); }
+  if (b.used + n > BUDGET_TRACKS) throw closedError('RATE_LIMITED', Math.max(1, Math.ceil((b.start + BUDGET_WINDOW_MS - now) / 1000)));
+  b.used += n;
+}
 
 /** A closed failure: `closed` is the code on the wire; `retryAfterSec` only for SPOTIFY_BUSY. */
 const closedError = (closed, retryAfterSec = null) => Object.assign(new Error(closed), { closed, retryAfterSec });
@@ -29,43 +51,49 @@ const emptyEntry = (id) => ({ id, title: null, artists: [], uri: ID_RE.test(id) 
  * @param {object} user the full User document (it holds the Spotify token)
  * @param {string[]} ids the moment's stored track ids for this page, in order
  * @returns {Promise<{ tracks: object[], complete: boolean, retryAfterSec: number|null }>}
- * @throws a closedError: SPOTIFY_NOT_CONNECTED, RECONNECT_REQUIRED, SPOTIFY_REFUSED, SPOTIFY_BUSY, SPOTIFY_UNAVAILABLE
+ * @throws a closedError: SPOTIFY_NOT_CONNECTED, RECONNECT_REQUIRED, SPOTIFY_REFUSED, SPOTIFY_BUSY, SPOTIFY_UNAVAILABLE, RATE_LIMITED
  */
 async function fetchTitles(user, ids) {
   const list = Array.isArray(ids) ? ids.filter((x) => typeof x === 'string') : [];
   const wanted = [...new Set(list.filter((id) => ID_RE.test(id)))];
   if (wanted.length === 0) return { tracks: list.map(emptyEntry), complete: true, retryAfterSec: null };
-  if (spotify.searchPaused()) throw closedError('SPOTIFY_BUSY', Math.max(1, Math.ceil(spotify.searchPauseRemainingMs() / 1000)));
+  const paused = spotify.titlesPauseRemainingMs();
+  if (paused > 0) throw closedError('SPOTIFY_BUSY', Math.max(1, Math.ceil(paused / 1000)));
+  takeBudget(String(user?._id ?? ''), wanted.length);
 
+  const startedAt = Date.now();
   let run;
   try {
-    run = await spotify.withFreshToken(user, (token) => runAll(token, wanted));
+    run = await spotify.withFreshToken(user, (token) => runAll(token, wanted, Math.max(1, DEADLINE_MS - (Date.now() - startedAt))));
   } catch (err) {
     throw classify(err);
   }
-  const { answers, failed, rateLimited, refused } = run;
+  const { answers, failed, rateLimited, refused, timedOut } = run;
   const answered = [...answers.values()].some((a) => a.title !== null);
   if (!answered && refused) throw closedError('SPOTIFY_REFUSED');
   if (!answered && rateLimited) throw closedError('SPOTIFY_BUSY', rateLimited.sec);
-  if (!answered && failed > 0 && failed === wanted.length) throw closedError('SPOTIFY_UNAVAILABLE');
+  if (!answered && ((failed > 0 && failed === wanted.length) || timedOut)) throw closedError('SPOTIFY_UNAVAILABLE');
   const tracks = list.map((id) => answers.get(id) ?? emptyEntry(id));
-  const complete = failed === 0 && !rateLimited && !refused && wanted.every((id) => answers.has(id));
+  const complete = failed === 0 && !rateLimited && !refused && !timedOut && wanted.every((id) => answers.has(id));
   return { tracks, complete, retryAfterSec: rateLimited ? rateLimited.sec : null };
 }
 
 // One pass over the ids with CONCURRENCY workers. A 401 (an expired token) is rethrown for withFreshToken's one
 // refresh and retry; a 403 or a 429 stops every worker from starting another request; a 404 is a definite "gone".
-async function runAll(token, ids) {
+async function runAll(token, ids, budgetMs) {
   const answers = new Map();
-  const state = { failed: 0, rateLimited: null, refused: false, unauthorized: null };
+  const state = { failed: 0, rateLimited: null, refused: false, unauthorized: null, timedOut: false };
+  const cancel = new AbortController();
   let next = 0;
-  const stopped = () => state.refused || state.rateLimited || state.unauthorized;
+  const stopped = () => state.refused || state.rateLimited || state.unauthorized || state.timedOut;
   const worker = async () => {
     while (next < ids.length && !stopped()) {
       const id = ids[next]; next += 1;
       try {
-        answers.set(id, (await spotify.getTrackById(token, id)) ?? emptyEntry(id));
+        const got = (await spotify.getTrackById(token, id, { signal: cancel.signal })) ?? emptyEntry(id);
+        if (!state.timedOut) answers.set(id, got);
       } catch (err) {
+        if (state.timedOut) return; // cancelled by the deadline: nothing more is counted
         const status = err?.response?.status;
         if (err?.code === 'spotify_rate_limited') state.rateLimited = { sec: Math.max(1, Math.ceil((err.retryAfterMs ?? 1000) / 1000)) };
         else if (status === 401) state.unauthorized = err;
@@ -74,9 +102,17 @@ async function runAll(token, ids) {
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, ids.length) }, worker));
-  if (state.unauthorized) throw state.unauthorized;
-  return { answers, ...state };
+  let timer;
+  const deadline = new Promise((resolve) => {
+    timer = setTimeout(() => { state.timedOut = true; cancel.abort(); resolve(); }, budgetMs);
+  });
+  try {
+    await Promise.race([Promise.all(Array.from({ length: Math.min(CONCURRENCY, ids.length) }, worker)), deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
+  if (state.unauthorized && !state.timedOut) throw state.unauthorized;
+  return { answers: new Map(answers), ...state }; // a copy: a request that lands after the deadline changes nothing
 }
 
 function classify(err) {
@@ -88,4 +124,4 @@ function classify(err) {
   return closedError('SPOTIFY_UNAVAILABLE');
 }
 
-module.exports = { fetchTitles, PAGE_DEFAULT, PAGE_MAX, CONCURRENCY };
+module.exports = { fetchTitles, PAGE_DEFAULT, PAGE_MAX, CONCURRENCY, DEADLINE_MS, BUDGET_TRACKS, _resetBudget };

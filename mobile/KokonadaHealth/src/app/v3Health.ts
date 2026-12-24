@@ -18,7 +18,8 @@ export type V3HealthDeps = {
   lane: Pick<HealthLane, 'evaluate' | 'stop' | 'verdict' | 'status'>;
   /** The account's link on this phone. */
   isLinked(): boolean;
-  markLinked(): void;
+  /** Links this account on this phone and opens the lane (healthLaneServices.onWearableLinked): true when it runs. */
+  link(): Promise<boolean>;
   /** The consent was withdrawn: the lane's own teardown (the link goes, the feed stops, the credential is forgotten). */
   withdrawn(): Promise<void>;
   /** The Health Connect history, to the server (heart rate and resting heart rate; H-26 reads from it). */
@@ -69,9 +70,9 @@ export function createV3Health(d: V3HealthDeps): V3Health {
     const r = await d.latestHc().catch(() => null);
     if (mine === era && d.lane.verdict().state === 'open') hold(r);
   };
-  const open = async (): Promise<boolean> => {
+  const open = async (opened: () => Promise<boolean> = () => d.lane.evaluate({ allowStart: true })): Promise<boolean> => {
     const mine = era;
-    const ok = await d.lane.evaluate({ allowStart: true }).catch(() => false);
+    const ok = await opened().catch(() => false);
     if (mine !== era) return false;
     if (ok) await read(); else hold(null);
     return ok && mine === era;
@@ -105,12 +106,11 @@ export function createV3Health(d: V3HealthDeps): V3Health {
     },
     async linked() {
       const mine = era;
-      d.markLinked();
       watch();
       // A feed chosen before this link (none, or Health Connect's) is chosen again, so a new strap is heard at once.
       if (d.lane.status() === 'running') await d.lane.stop().catch(() => undefined);
       if (mine !== era) return;
-      if (await open()) void d.sync().catch(() => undefined);
+      if (await open(() => d.link())) void d.sync().catch(() => undefined);
     },
     async changed() {
       const mine = era;

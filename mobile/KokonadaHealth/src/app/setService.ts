@@ -29,6 +29,7 @@ import type { AppState as StoreState, AppStore } from '../state/v3/appStore';
 import { mountNotifEntry } from './notifEntry';
 import { mountReminderSync } from './reminderSync';
 import { mountRequestDoneSync } from './requestDoneSync';
+import { mountSetReadySync } from './setReadySync';
 
 /** Whether the app is on screen. Android 12+ allows a foreground service to start only from there. */
 export type AppVisibility = { current(): 'active' | 'background'; subscribe(cb: () => void): () => void };
@@ -222,6 +223,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
   const unEntry = mountNotifEntry(store, visibility);
   const unReminder = mountReminderSync(store, visibility);
   const unRequestDone = mountRequestDoneSync(store);
+  const unSetReady = mountSetReadySync(store, visibility);
   const unStore = store.subscribe(reconcile);
   let lastVisible = visibility.current();
   const unVisible = visibility.subscribe(() => {
@@ -238,6 +240,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     unEntry();
     unReminder();
     unRequestDone();
+    unSetReady();
     unVisible();
     subs.forEach((sub) => sub.remove());
     restore?.();

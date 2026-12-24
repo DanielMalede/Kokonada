@@ -3,10 +3,10 @@
 // frame) scaled to the window the way the surface scales the pebble (placementFor: y by height), so a title sits where the
 // pebble's room is on every phone. Everything here is drawn with React Native views, the Pebble & Glass tokens and track 1's
 // Pressable48 and GlassPanel; no UI kit. Cards sit on GlassPanel (prototype .gs / .grp / .note / .sel).
-import React, { createContext, useContext, useEffect, useRef } from 'react';
+import React, { useContext, useEffect, useRef } from 'react';
 import { Animated, ScrollView, TextInput, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
-import { useApp } from '../../../app/AppContext';
-import { BackBar, Glyph, StatusBarNote, Txt, useUi } from '../../../app/ui/primitives';
+import { BackBar, Glyph, Txt, useUi } from '../../../app/ui/primitives';
+import { BannerContext } from '../../../app/ui/surfaceScreen';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import type { GlyphName } from '../../../design/pg/components/PGGlyph';
 import { run } from '../../../design/pg/motion/anim';
@@ -23,9 +23,6 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 export const PROTO = { width: PEBBLE.layout.baseScreen.widthDp, height: PEBBLE.layout.baseScreen.heightDp, padX: PEBBLE.layout.screenPadding.x } as const;
 /** .isoff: with the offline banner up, top-anchored content moves down by this much (.isoff .ab{margin-top:52px}). */
 export const OFFLINE_SHIFT = 52;
-/** The banner is the components lane's StatusBarNote, placed as the prototype's .offl is: top 46, 16 from each side. */
-const BANNER = { top: 46, inset: 16 } as const;
-
 /** Prototype y (a top-anchored position) to window y: scaled by the window's height as the surface scales the pebble. */
 export function protoY(y: number, windowHeight: number): number {
   return Math.round(((y * windowHeight) / PROTO.height) * 10) / 10;
@@ -36,9 +33,8 @@ export { BackBar };
 /** The glyphs a row's leading tile draws (the components lane's Glyph names). */
 export type IconName = Extract<GlyphName, 'music' | 'heart' | 'strap'>;
 
-const OfflineContext = createContext(false);
-/** True while the entry banner is up (the content under it makes room). */
-export const useEntryOffline = () => useContext(OfflineContext);
+/** True while the root's offline bar stands at the top (BannerContext, set by PebbleRoot): the content makes room under it. */
+export const useEntryOffline = () => useContext(BannerContext);
 
 /** dy(n): a top-anchored prototype distance in this window, plus the offline shift where the prototype adds it. */
 export function useProtoY() {
@@ -70,30 +66,19 @@ export function HalfTurn({ open, children, testID, durationMs = 300 }: { open: b
   );
 }
 
-/** The offline banner (.offl gs): a glass tile under the status bar, a struck cloud and one line. */
-export function OfflineBanner({ text }: { text: string }) {
-  return (
-    <View pointerEvents="none" style={{ position: 'absolute', top: BANNER.top, left: BANNER.inset, right: BANNER.inset }}>
-      <StatusBarNote testID="entry-offline-banner">{text}</StatusBarNote>
-    </View>
-  );
-}
-
 /**
- * An entry screen's frame: a scroll under a pinned footer, the entrance, and the offline banner. `footer` holds the
+ * An entry screen's frame: a scroll under a pinned footer, and the entrance. `footer` holds the
  * screen's actions and sits `footerBottom` dp above the window's bottom edge (the prototype's `bottom:` values), so it is
  * on screen the moment the screen is, at any text size; the rest scrolls. No tab bar here, so no tab clearance.
  */
-export function EntryFrame({ testID, covered = false, footer, footerBottom = 34, footerInset = PROTO.padX, padX = PROTO.padX, offlineText, overlay, children }: {
-  testID: string; covered?: boolean; footer?: React.ReactNode; footerBottom?: number; footerInset?: number; padX?: number; offlineText: string;
+export function EntryFrame({ testID, covered = false, footer, footerBottom = 34, footerInset = PROTO.padX, padX = PROTO.padX, overlay, children }: {
+  testID: string; covered?: boolean; footer?: React.ReactNode; footerBottom?: number; footerInset?: number; padX?: number;
   /** Drawn over the scroll at its own place (an absolutely placed control: the skip). */
   overlay?: React.ReactNode; children: React.ReactNode;
 }) {
-  const online = useApp((s) => s.online);
   const glassScroll = useGlassScroll();
   const { height } = useWindowDimensions();
   return (
-    <OfflineContext.Provider value={!online}>
       <View testID={testID} style={{ flex: 1 }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
         <EnterView testID="enter">
           <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: space.s24 }}>
@@ -108,9 +93,7 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
           ) : null}
           {overlay}
         </EnterView>
-        {!online ? <OfflineBanner text={offlineText} /> : null}
       </View>
-    </OfflineContext.Provider>
   );
 }
 const FOOTER_MAX = 0.6;

@@ -55,15 +55,19 @@ const ttlFor = (st) => (Number(st?.setLenMin) || DEFAULT_SET_LEN_MIN) * 60 + OFF
 // Every later write refreshes the key for the longest set (60 min) + 2 h: an upper bound for any set.
 const TTL = Object.freeze({ ttlSec: DEFAULT_SET_LEN_MIN * 60 + OFFER_STATE_EXTRA_S });
 
-function newSetState({ userId, setId, plan }) {
+// BE-727: the set's grant and context come from set_playing's own fields (the plan there is the phone's shape, which
+// has neither); a plan that carries them is read as before.
+function newSetState({ userId, setId, plan, consentGrantId, contextKey }) {
+  const grant = consentGrantId !== undefined ? consentGrantId : plan?.consentGrantId;
+  const ctx = contextKey !== undefined ? contextKey : plan?.contextKey;
   return {
     v: 1,
     userId: String(userId),
     setId: String(setId),
     setLenMin: isVocab('setLenMin', plan?.setLenMin) ? plan.setLenMin : DEFAULT_SET_LEN_MIN,
-    planGrantId: plan?.consentGrantId ? String(plan.consentGrantId) : null,
+    planGrantId: grant ? String(grant) : null,
     planDir: isVocab('planDir', plan?.dir) ? plan.dir : 'auto',
-    contextKey: isVocab('contextKey', plan?.contextKey) ? plan.contextKey : null,
+    contextKey: isVocab('contextKey', ctx) ? ctx : null,
     status: 'playing',
     playback: null,
     trackIndex: 0,
@@ -178,11 +182,11 @@ function createOfferEngine({
 
   // ── setBus listeners ─────────────────────────────────────────────────────────────────────────────────
 
-  async function onSetPlaying({ userId, setId, plan }) {
+  async function onSetPlaying({ userId, setId, plan, consentGrantId, contextKey }) {
     if (!userId || !setId) return;
     const st = await store.update(String(userId), setId, (cur) => {
       if (cur) return { state: undefined, result: cur };
-      const fresh = newSetState({ userId, setId, plan });
+      const fresh = newSetState({ userId, setId, plan, consentGrantId, contextKey });
       return { state: fresh, result: fresh };
     }, { ttlSec: ttlFor({ setLenMin: plan?.setLenMin }) });
     await store.setUserSet(String(userId), String(setId), ttlFor(st));

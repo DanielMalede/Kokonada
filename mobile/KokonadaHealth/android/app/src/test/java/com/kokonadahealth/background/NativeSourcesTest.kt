@@ -10,7 +10,8 @@ import org.junit.Test
  * The Gradle unit-test working directory is the app module.
  */
 class NativeSourcesTest {
-  private val roots = listOf("src/main/java/com/kokonadahealth/background", "src/main/java/com/kokonadahealth/outbox")
+  private val roots = listOf("src/main/java/com/kokonadahealth/background", "src/main/java/com/kokonadahealth/outbox",
+    "src/main/java/com/kokonadahealth/net", "src/main/java/com/kokonadahealth/power")
   private val banned = listOf("android.util.Log", "Log.d(", "Log.i(", "Log.w(", "Log.e(", "Log.v(", "println(", "Timber.", "printStackTrace")
 
   private fun sources(): List<File> =

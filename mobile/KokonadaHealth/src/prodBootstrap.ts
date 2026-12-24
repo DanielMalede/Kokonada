@@ -8,7 +8,7 @@ import type { KokonadaUser } from './auth/auth';
 import { playbackSocket, player, orchestrator, kokoSocket } from './experience/playback/playbackServices';
 import { connectPlayerIfLinked } from './experience/player/playerBootGate';
 import type { IntegrationsStatus } from './experience/profile/profileController';
-import { healthLane, countPairedStrap, createInterimPushDemand, latestHealthConnectHr, onConsentWithdrawn, strapReady } from './health/healthLaneServices';
+import { healthLane, countPairedStrap, createInterimPushDemand, latestHealthConnectHr, onConsentWithdrawn, onWearableLinked, strapReady } from './health/healthLaneServices';
 import { configureHealthReadGate } from './health/healthReadGate';
 import { bindLiveHrSwitchKV, liveHrLinkKey, liveHrSwitch } from './health/liveHrSwitch';
 import { syncMedicalProfile } from './health/healthSync';
@@ -569,7 +569,7 @@ export const v3Health = createV3Health({
     const uid = authSession.getSessionUid();
     return !!uid && !!secureStore?.getItem(liveHrLinkKey(uid));
   },
-  markLinked: () => liveHrSwitch.markLinked(),
+  link: () => onWearableLinked(),
   withdrawn: () => onConsentWithdrawn(),
   sync: () => syncMedicalProfile({ kv: syncKv(secureStore) }),
   strapReady,

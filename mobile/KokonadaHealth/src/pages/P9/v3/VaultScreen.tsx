@@ -4,7 +4,8 @@
 // screen, which owns the withdrawal dialog (R-04). Layout only here: glass cards and rows, the two-column "what is kept"
 // table, the deletion note and its outlined button at the end. Not one word of the consent, withdrawal, deletion or
 // retention copy changed. Round 3 adds what the prototype has between the consent and the phone card: the Health Connect row,
-// the strap row, the age-consent card and its withdrawal dialog, and the phone before this one (when the store has it).
+// the strap row (read from healthCards), the age-consent card and its withdrawal dialog. The phone before this one is not drawn:
+// no server route answers it (state lane), see the proposed row UI-860.
 // Not built (reason a): the Garmin row, closed by the owner.
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -16,11 +17,8 @@ import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 import { Card, CardTitle, GlassCta, Group, LinkButton, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip, Tile, TileRow } from './kit';
 import { AgeWithdrawDialog } from './AgeWithdraw';
-import { usePreviousPhone, useStrapTrouble } from './stateBridge';
+import { useStrapCard } from './stateBridge';
 import { BackBar, Glyph } from '../../../app/ui/primitives';
-
-/** The days since an instant, said the way the prototype does ("לפני 3 ימים"). */
-const daysSince = (iso: string, nowMs: number) => Math.max(0, Math.floor((nowMs - new Date(iso).getTime()) / 86_400_000));
 
 const KEPT: Array<[StrKey, StrKey]> = [
   ['vault.k.moments', 'vault.k.momentsFor'], ['vault.k.words', 'vault.k.wordsFor'], ['vault.k.body', 'vault.k.bodyFor'],
@@ -30,12 +28,11 @@ const KEPT: Array<[StrKey, StrKey]> = [
 export function VaultScreen() {
   const tr = useT();
   const a = useActions();
-  const { grantId, withdrawPending, session, minor, wdHeld, lang, hcGrant, strapName } = useApp(useShallow((s) => ({
+  const { grantId, withdrawPending, session, minor, wdHeld, lang, hcGrant } = useApp(useShallow((s) => ({
     grantId: s.grantId, withdrawPending: s.withdrawPending, session: s.session, minor: s.minor, wdHeld: s.wdHeld, lang: s.lang,
-    hcGrant: s.device.hcGrant, strapName: s.device.strap.name,
+    hcGrant: s.device.hcGrant,
   })));
-  const prev = usePreviousPhone();
-  const trouble = useStrapTrouble();
+  const strap = useStrapCard();
   const [ageOpen, setAgeOpen] = useState(false);
   useEffect(() => { Secure.setSecure(true); return () => Secure.setSecure(false); }, []);
 
@@ -45,8 +42,7 @@ export function VaultScreen() {
   const until = session?.newPhoneUntil ? when(session.newPhoneUntil) : '';
   const held = wdHeld ? when(wdHeld.deleteAt) : '';
   const hcSub: StrKey = withdrawPending ? 'vault.hc.pending' : hcGrant === 'all' ? 'vault.hc.granted' : hcGrant === 'partial' ? 'connect.hc.partial' : grantId ? 'vault.hc.noPerms' : 'vault.hc.separate';
-  const strapSub: StrKey = withdrawPending ? 'vault.strap.off' : trouble === 'lost' ? 'vault.strap.lost' : trouble === 'noBluetooth' ? 'vault.strap.noBt' : strapName ? 'vault.strap.on' : 'vault.strap.notOn';
-  const ago = (iso: string) => { const n = daysSince(iso, Date.now()); return n === 0 ? tr('vault.phone.ago0') : n === 1 ? tr('vault.phone.ago1') : tr('vault.phone.agoN', { n }); };
+  const strapSub: StrKey = strap === 'withdrawing' ? 'vault.strap.off' : strap === 'lost' ? 'vault.strap.lost' : strap === 'needsPermission' ? 'vault.strap.noBt' : strap === 'connected' ? 'vault.strap.on' : 'vault.strap.notOn';
 
   return (
     <View testID="vault-frame" style={{ flex: 1 }}>
@@ -95,7 +91,6 @@ export function VaultScreen() {
           <CardTitle>{tr('vault.phone')}</CardTitle>
           <Para size={12} line={1.45}>{tr('vault.phone.sub')}</Para>
           <PairRow label={tr('vault.phone.this')} sub={tr(session.kind === 'email' ? 'vault.kind.email' : 'vault.kind.google')} value={tr('vault.phone.now')} />
-          {prev ? <PairRow testID="vault-prev-phone" label={tr('vault.phone.prev', { model: prev.model })} sub={tr('vault.phone.prevHow')} value={ago(prev.leftAt)} /> : null}
           <Para size={12} line={1.45}>{tr('vault.phone.mail')}</Para>
           <PairRow label={session.email} />
           {newPhone ? <Para size={12} line={1.5} testID="vault-newphone">{tr(session.kind === 'email' ? 'vault.newPhone.email' : 'vault.newPhone.google', { until })}</Para> : null}

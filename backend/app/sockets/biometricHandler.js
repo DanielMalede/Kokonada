@@ -443,10 +443,13 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, excl
   const skip = exclude && exclude.size
     ? (t) => exclude.has(canonicalKey({ ...t, provider: t.provider ?? 'spotify' }))
     : undefined;
-  if (run) run.spotifyStartedAt = Date.now();
+  // RA-206: the stall clock is stamped per request (the adapter calls the probe around each one), not once for the pass.
+  const stamp = (at) => { if (run) run.spotifyStartedAt = at; };
+  const probe = run ? { start: () => stamp(Date.now()), end: () => stamp(null) } : null;
   try {
-    const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal });
+    const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe });
     if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
+    stamp(Date.now()); // the genre tagging is the pass's last request
     const tagged = await tagSpotifyDiscovery(accessToken, raw);
     return personalizeWhitelist(tagged, {
       genreSet:       musicProfile.genreSet,

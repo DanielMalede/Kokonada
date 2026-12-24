@@ -15,7 +15,7 @@ import com.kokonadahealth.R
 object QuietNotice {
   fun build(
     c: Context, channel: String, title: String, body: String, appLockOn: Boolean,
-    category: String, tapRequestCode: Int, off: Pair<String, PendingIntent>? = null,
+    category: String, tapRequestCode: Int, off: Pair<String, PendingIntent>? = null, target: String = LaunchTarget.SESSION,
   ): Notification {
     val appName = c.getString(R.string.app_name)
     val publicVersion = NotificationCompat.Builder(c, channel).setSmallIcon(R.drawable.ic_notification).setContentTitle(appName).build()
@@ -29,7 +29,7 @@ object QuietNotice {
       .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setPublicVersion(publicVersion)
     if (!appLockOn) b.setContentText(body)
-    LaunchTarget.pendingIntent(c, LaunchTarget.SESSION, tapRequestCode)?.let { b.setContentIntent(it) }
+    LaunchTarget.pendingIntent(c, target, tapRequestCode)?.let { b.setContentIntent(it) }
     off?.let { (label, intent) -> b.addAction(0, label, intent) }
     return b.build()
   }

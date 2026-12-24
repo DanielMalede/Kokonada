@@ -300,7 +300,6 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/health/blePermissions.ts', name: 'requestBlePermissions', row: 'MB-053' },
   { file: 'src/health/healthConnect.ts', name: 'hasHistoryAccess', row: 'OPS-433' },
   { file: 'src/native/outbox.ts', name: 'addListener', row: 'MB-401' },
-  { file: 'src/native/outbox.ts', name: 'list', row: 'MB-401' },
   { file: 'src/native/outbox.ts', name: 'setEraseToken', row: 'MB-401' },
   { file: 'src/native/appLock.ts', name: 'isSupported', row: 'MB-382' },
   { file: 'src/native/background.ts', name: 'isSupported', row: 'MB-382' },

@@ -48,8 +48,8 @@ export function LivePebble({ live, theme, through, blurred = LENS_BLUR }: LivePe
   const lensShown = useDerivedValue(() => 1 - look.value.mk);
   const bodyShown = useDerivedValue(() => look.value.mk);
   // Lines keep their width in dp whatever the size.
-  const hairLens = useDerivedValue(() => 1 / Math.max(0.01, lensScale.value));
-  const glintLens = useDerivedValue(() => 2 / Math.max(0.01, lensScale.value));
+  const hairLens = useDerivedValue(() => lens.rim.widthDp / Math.max(0.01, lensScale.value));
+  const glintLens = useDerivedValue(() => lens.glint.widthDp / Math.max(0.01, lensScale.value));
   const soft = useDerivedValue(() => lens.backdropBlurDp / Math.max(0.01, lensScale.value));
   const hairBody = useDerivedValue(() => 1 / Math.max(0.01, bodyScale.value));
   const halo = useDerivedValue(() => livePebbleColours(look.value.rgb, day, genesis.value.glow).halo);

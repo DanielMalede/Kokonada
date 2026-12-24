@@ -156,7 +156,7 @@ describe('the ink layer', () => {
     expect(vignette(drawWith({}, 'day'))).toHaveLength(0);
   });
 
-  it('draws the pebble through the Pebble component: its halo and its body', () => {
+  it('draws the coloured pebble: its halo and its body', () => {
     const tree = drawWith({ pebble: { cx: 195, cy: 400, r: 124, opacity: 1 } });
     expect(all(tree, 'TwoPointConicalGradient')).toHaveLength(1);
     expect(scaleOf(tree, 'TwoPointConicalGradient')).toBeCloseTo(1.24, 9); // drawn at 100 dp, shown at 124

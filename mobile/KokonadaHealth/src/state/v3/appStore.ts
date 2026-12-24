@@ -24,6 +24,7 @@ import { lastSetOf } from './boardHeader';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
 import { deletionKey, owedKey, pendingKey, setKey } from './accountKeys';
 import { createAccountSlice, type AccountSlice } from './accountSlice';
+import { createUpdateSlice, watchVersion, type UpdateSlice, type VersionPort } from './updateSlice';
 import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './accountPort';
 import { NO_WORDS, OnPhoneWords, WordsStore, type WordsView } from '../../storage/wordsStore';
 import { LockTimer, readAppLock, writeAppLock, type AppLockView, type LockAfter } from './appLockGate';
@@ -50,6 +51,8 @@ export type AppServices = {
   phone?: DevicePort;
   appLock?: AppLockPort;
   outbox?: OutboxPort;
+  /** UI-820: the version gate (src/app/versionPort.ts); absent, no update screen ever shows. */
+  version?: VersionPort;
   /** The device id the outbox items carry (H-25). */
   deviceId?: () => string;
   /** EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts): email sign-up and sign-in. */
@@ -380,7 +383,7 @@ type CoreState = {
 };
 export type SpotifyDisconnectOutcome = 'done' | 'queued' | 'failed';
 
-export type AppState = CoreState & AccountSlice;
+export type AppState = CoreState & AccountSlice & UpdateSlice;
 
 export type AppStore = StoreApi<AppState>;
 
@@ -437,6 +440,8 @@ const langOf = (choice: LangChoice, systemLang: (() => string) | undefined): Lan
 
 export function createAppStore(svc: AppServices): AppStore {
   const now = svc.now ?? (() => new Date());
+  /** UI-820: stops the version watch (the look at the start and at each return to the front). */
+  let unVersion: (() => void) | undefined;
   let toastSeq = svc.arrived ? 1 : 0;
   let playingSentFor: string | null = null;
   /** S-04: a pause longer than PAUSE_END_MIN ends the set (pause_timeout). */
@@ -1426,6 +1431,7 @@ export function createAppStore(svc: AppServices): AppStore {
         startPauseTimer(id);
       },
       dispose() {
+        unVersion?.();
         unForeground?.();
         unLockRemoved?.();
         unLive?.();
@@ -2043,6 +2049,7 @@ export function createAppStore(svc: AppServices): AppStore {
         kept()?.remove(clientId);
         toast('pm.done');
       },
+      ...createUpdateSlice({ svc, set: (p) => rawSet(p) }),
       // ── lane B: sign-in, account and privacy (accountSlice.ts) ──
       ...createAccountSlice({
         svc, set: setS, get, toast, reachable, now,
@@ -2103,5 +2110,6 @@ export function createAppStore(svc: AppServices): AppStore {
       }),
     };
   });
+  unVersion = watchVersion(store, svc);
   return store;
 }

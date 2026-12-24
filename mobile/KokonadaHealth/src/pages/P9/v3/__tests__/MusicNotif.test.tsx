@@ -2,8 +2,7 @@
 // (the next set's plan, H-01/H-02), "Spotify בזמן סט", offers with the screen off (DEC-210, N-08: our sheet first,
 // then the system prompt) and the silent, unnamed notifications.
 import React from 'react';
-import { StyleSheet } from 'react-native';
-import { act, press, texts, byTestId, pressables } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
@@ -195,6 +194,20 @@ describe('notifications', () => {
     expect(texts(r.root)).toContain(he('notif.remNote'));
   });
 
+  it('a saved "on" after the permission was taken away reads off, and pressing it asks again (prototype SWR: on only while allowed)', async () => {
+    const h = await harness();
+    h.device.ntf.enabled = true;
+    const r = await open(h, 'notif');
+    await act(() => byTestId(r.root, 'notif-ready')[0].props.onPress());
+    await flush();
+    expect(byTestId(r.root, 'notif-ready')[0].props.accessibilityState.checked).toBe(true);
+    await act(() => h.store.setState({ device: { ...h.s().device, notif: { enabled: false, channelBlocked: false, denied: true } } }));
+    expect(byTestId(r.root, 'notif-ready')[0].props.accessibilityState.checked).toBe(false);
+    await act(() => byTestId(r.root, 'notif-ready')[0].props.onPress());
+    expect(h.s().sheet).toEqual({ kind: 'ntfask', after: 'ready' });
+    expect(h.s().device.prefs.notifySetReady).toBe(true);
+  });
+
   it('turning the reminder on before permission asks in our sheet first', async () => {
     const h = await harness();
     const r = await open(h, 'notif');
@@ -211,16 +224,16 @@ describe('notifications', () => {
     expect(texts(r.root)).toContain(he('notif.channelOff'));
   });
 
-  it('the finished-request switch is kept; "הסט מוכן" stays out until its notification is built (UI-826)', async () => {
+  it('both built switches work: the finished request and "הסט מוכן" (UI-840)', async () => {
     const h = await harness();
     h.device.ntf.enabled = true;
     const r = await open(h, 'notif');
     await act(() => byTestId(r.root, 'notif-req')[0].props.onPress());
+    await act(() => byTestId(r.root, 'notif-ready')[0].props.onPress());
     await flush();
-    expect(byTestId(r.root, 'notif-ready')).toHaveLength(0);
-    expect(texts(r.root)).not.toContain(he('notif.setReadySub'));
-    expect(h.device.stored).toMatchObject({ notifyRequestDone: true, notifySetReady: false });
+    expect(h.device.stored).toMatchObject({ notifyRequestDone: true, notifySetReady: true });
     expect(texts(r.root)).toContain(he('notif.reqDoneSub'));
+    expect(texts(r.root)).toContain(he('notif.setReadySub'));
   });
 
   it('the ongoing notification: explained while offers with the screen off are on, and said to be absent while off', async () => {

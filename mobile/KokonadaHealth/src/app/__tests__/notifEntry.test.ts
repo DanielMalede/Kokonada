@@ -145,6 +145,31 @@ describe('a notification tap', () => {
     un();
   });
 
+  it('a "הסט מוכן" tap opens genesis while the set waits for its press, and the playing set once it plays', async () => {
+    const env = await booted();
+    env.store.setState({ set: { ...env.s().set, phase: 'ready', setId: 'set-A' } });
+    env.bg.s.launchTarget = 'genesis';
+    const un = mountNotifEntry(env.store, env.vis);
+    await flush();
+    expect(env.s().screen).toBe('genesis');
+    env.s().go('session');
+    env.store.setState({ set: { ...env.s().set, phase: 'playing' } });
+    emit('launchTarget', { target: 'genesis' });
+    await flush();
+    expect(env.s().screen).toBe('playing');
+    un();
+  });
+
+  it('a "הסט מוכן" tap lands on the board when no set waits any more', async () => {
+    const env = await booted();
+    env.s().go('archive');
+    const un = mountNotifEntry(env.store, env.vis);
+    emit('launchTarget', { target: 'genesis' });
+    await flush();
+    expect(env.s().screen).toBe('session');
+    un();
+  });
+
   it('does nothing after it is unmounted', async () => {
     const env = await booted();
     const un = mountNotifEntry(env.store, env.vis);

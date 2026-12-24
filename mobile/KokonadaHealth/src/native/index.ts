@@ -10,7 +10,7 @@ import * as Strap from './strap';
 
 export { Background, Outbox, Secure, AppLock, Strap };
 
-export type { NotifTexts, SetServiceConfig, SetServiceUpdate, StartResult, NativeSurface, BackgroundEvents, ChannelKey, LaunchTarget, NotificationsState, ReminderConfig, ReminderSlot, RequestDoneConfig } from './background';
+export type { NotifTexts, SetServiceConfig, SetServiceUpdate, StartResult, NativeSurface, BackgroundEvents, ChannelKey, LaunchTarget, NotificationsState, ReminderConfig, ReminderSlot, RequestDoneConfig, SetReadyConfig } from './background';
 export type { OutboxItem, OutboxState, EnqueueResult, OutboxEvents } from './outbox';
 export type { CanAuthenticate, AuthenticateResult, AppLockEvents } from './appLock';
 export type { StrapAssociation } from './strap';

@@ -41,6 +41,17 @@ describe('playing — the whole track', () => {
 });
 
 describe('playing — up next', () => {
+  it('50 tracks to come: at most 20 rows (the owner\'s rule of 22 Dec), then a row that opens Spotify', async () => {
+    const { h, r } = await playing();
+    const many = Array.from({ length: 51 }, (_, i) => ({ uri: `spotify:track:T${String(i).padStart(21, '0')}`, title: `Song ${i}`, artist: 'A', art: null }));
+    await act(async () => { h.store.setState({ tracks: many, player: { ...h.s().player, index: 0, count: 51 } } as never); });
+    await press(r.root, he('play.upNext'));
+    expect(byTestId(r.root, 'upnext-row')).toHaveLength(20);
+    expect(byTestId(r.root, 'upnext-open-spotify')).toHaveLength(1);
+    await act(() => byTestId(r.root, 'upnext-open-spotify')[0].props.onPress());
+    expect(h.device.sp.opened).toEqual(['app']);
+  });
+
   it('"הבא בתור" lists the tracks after the current one; a tap opens that track in Spotify', async () => {
     const { h, r } = await playing();
     await press(r.root, he('play.upNext'));

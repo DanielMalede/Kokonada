@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A normal permission, no prompt: reads which network is the default one and whether the system has validated
+         it (KokonadaConnectivity). The merged manifest already carried it through androidx.work; declared here so the
+         app does not depend on a library for it. It reads capabilities only, never the network name or address. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Health Connect: heart rate only (DEC-212, R-14, R-15). Heart rate, and resting heart rate for the body
          screen's resting tile (OPEN-11). Sleep, heart-rate variability and the over-30-days history permission

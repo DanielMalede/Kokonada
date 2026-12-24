@@ -1,8 +1,8 @@
 // The two bodies of the pebble as shapes round their own centre (prototype pebble() :412-418, clearGlass() :303-309). Every
-// colour and stroke may be a plain value or a shared one: Pebble.tsx draws a still pebble with them (the share card), and
-// LivePebble.tsx the one behind the screens, whose colours and size change on the UI thread. No motion lives here.
+// colour and stroke may be a plain value or a shared one: LivePebble.tsx draws the pebble behind the screens with them, and
+// its colours and size change on the UI thread. No motion lives here.
 import React from 'react';
-import { BackdropFilter, Blur, Circle, Group, Oval, Path, RadialGradient, TwoPointConicalGradient, rect, rrect, vec } from '@shopify/react-native-skia';
+import { Circle, Group, Oval, Path, RadialGradient, TwoPointConicalGradient, rect, rrect, vec } from '@shopify/react-native-skia';
 import type { SharedValue } from 'react-native-reanimated';
 import type { Theme } from '../color/mood';
 import { ELLIPSE, HALO, lensLook } from './pebbleModel';
@@ -46,12 +46,11 @@ export type LensShapeProps = {
   /** The rim's and the glint's line widths. */
   rim: Live<number>;
   glint: Live<number>;
-  /** What shows through the lens, clipped to it, or `blur` of whatever the canvas already holds, or nothing. */
-  through?: React.ReactNode;
-  blur?: boolean;
+  /** What shows through the lens, clipped to it. */
+  through: React.ReactNode;
 };
 
-export function LensShape({ r, theme, rim, glint, through, blur = false }: LensShapeProps) {
+export function LensShape({ r, theme, rim, glint, through }: LensShapeProps) {
   const look = lensLook(theme);
   const clip = rrect(rect(-r, -r, 2 * r, 2 * r), r, r);
   const glintR = look.glint.radius * r;
@@ -64,7 +63,7 @@ export function LensShape({ r, theme, rim, glint, through, blur = false }: LensS
         </Circle>
       </Group>
       <Group clip={clip}>
-        {through ?? (blur ? <BackdropFilter filter={<Blur blur={look.backdropBlurDp} />} /> : null)}
+        {through}
         <Circle cx={0} cy={0} r={r}>
           <RadialGradient c={vec(0, 0)} r={r} colors={[...look.shade.colors]} positions={[...look.shade.at]} />
         </Circle>

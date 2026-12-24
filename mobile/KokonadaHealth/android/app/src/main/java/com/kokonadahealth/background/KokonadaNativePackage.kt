@@ -5,7 +5,9 @@ import com.facebook.react.bridge.NativeModule
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.module.model.ReactModuleInfo
 import com.facebook.react.module.model.ReactModuleInfoProvider
+import com.kokonadahealth.net.ConnectivityModule
 import com.kokonadahealth.outbox.OutboxModule
+import com.kokonadahealth.power.PowerModule
 import com.kokonadahealth.security.AppLockModule
 import com.kokonadahealth.security.SecureModule
 import com.kokonadahealth.share.ShareModule
@@ -23,11 +25,14 @@ class KokonadaNativePackage : BaseReactPackage() {
     AppLockModule.NAME -> AppLockModule(reactContext)
     StrapModule.NAME -> StrapModule(reactContext)
     ShareModule.NAME -> ShareModule(reactContext)
+    ConnectivityModule.NAME -> ConnectivityModule(reactContext)
+    PowerModule.NAME -> PowerModule(reactContext)
     else -> null
   }
 
   override fun getReactModuleInfoProvider() = ReactModuleInfoProvider {
-    listOf(BackgroundModule.NAME, OutboxModule.NAME, SecureModule.NAME, AppLockModule.NAME, StrapModule.NAME, ShareModule.NAME).associateWith { name ->
+    listOf(BackgroundModule.NAME, OutboxModule.NAME, SecureModule.NAME, AppLockModule.NAME, StrapModule.NAME, ShareModule.NAME,
+      ConnectivityModule.NAME, PowerModule.NAME).associateWith { name ->
       ReactModuleInfo(name, name, canOverrideExistingModule = false, needsEagerInit = false, isCxxModule = false, isTurboModule = false)
     }
   }

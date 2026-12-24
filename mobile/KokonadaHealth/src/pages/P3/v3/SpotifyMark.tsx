@@ -20,6 +20,10 @@ const LOGO = {
 };
 // The intrinsic proportions of the Full logo (3432 x 940); the height is a spacing step, the width follows.
 const LOGO_H = space.s24;
+/** Spotify's rule: the full logo is never under 70dp wide, so never under 20dp high (20 x 3432/940 = 73). */
+export const LOGO_MIN_H = space.s20;
+/** The owner's ruling of 22 Dec: at most 20 items of Spotify's in one list until Spotify answers; a list ends with a row that opens Spotify. */
+export const SPOTIFY_LIST_MAX = 20;
 
 /** The URIs the link-back opens (the device layer chooses the app or Spotify's page); anything else gets no control. */
 export const isLinkable = (uri: string | null | undefined): uri is string => !!uri && /^spotify:(track|album|playlist):[A-Za-z0-9]+$/.test(uri);
@@ -27,9 +31,10 @@ export const isLinkable = (uri: string | null | undefined): uri is string => !!u
 /** The full Spotify logo, as Spotify supplies it: white on a dark ground (`on: 'dark'`), black on a light one. Never recoloured. */
 export function SpotifyLogo({ on, height = LOGO_H }: { on: 'dark' | 'light'; height?: number }) {
   const tr = useT();
+  const h = Math.max(height, LOGO_MIN_H);
   return (
     <Image testID="spotify-logo" source={on === 'dark' ? LOGO.night : LOGO.day} resizeMode="contain" accessibilityRole="image" accessibilityLabel={tr('trackfull.logo')}
-      style={{ width: Math.round(height * (3432 / 940)), height }} />
+      style={{ width: Math.round(h * (3432 / 940)), height: h }} />
   );
 }
 

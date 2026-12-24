@@ -25,6 +25,10 @@ export function NotifScreen() {
   const { enabled, channelBlocked, denied, prefs } = useApp(useShallow((s) => ({
     enabled: s.device.notif.enabled, channelBlocked: s.device.notif.channelBlocked, denied: s.device.notif.denied, prefs: s.device.prefs,
   })));
+  // A switch reads on only while the phone lets the notification through (prototype `SWR(S.x&&on, !on)`): a saved "on" after the
+  // permission was taken away in the phone's settings is shown off, because nothing would be posted. The press then asks again.
+  const remindOn = prefs.reminder && enabled && !channelBlocked;
+  const toggle = (kind: 'remind' | 'req' | 'ready') => () => { if (enabled) void a.notifToggle(kind); else a.ntfAsk(kind); };
   const ongoing: StrKey = prefs.bgOffers ? 'notif.ongoingOn' : 'notif.ongoingOff';
   return (
     <PageScroll testID="notif">
@@ -41,14 +45,14 @@ export function NotifScreen() {
 
       <SectionHead>{tr('notif.remindHead')}</SectionHead>
       <Group testID="group-remind">
-        <ToggleRow testID="notif-remind" title={tr('notif.remind')} sub={tr(enabled && channelBlocked ? 'notif.channelOff' : 'notif.remindSub')} value={prefs.reminder}
-          onChange={() => { void a.notifToggle('remind'); }} />
+        <ToggleRow testID="notif-remind" title={tr('notif.remind')} sub={tr(enabled && channelBlocked ? 'notif.channelOff' : 'notif.remindSub')} value={remindOn}
+          onChange={toggle('remind')} />
         {enabled && channelBlocked ? (
           <View style={{ paddingHorizontal: space.s16, paddingBottom: space.s12 }}>
             <GlassCta label={tr('notif.phoneSettings')} onPress={() => { void a.openNotifSettings(); }} />
           </View>
         ) : null}
-        {prefs.reminder ? (
+        {remindOn ? (
           <Row stack title={tr('notif.remTime')} testID="notif-remtime">
             <Segmented testID="notif-times" items={TIMES.map(([k, label]) => ({ id: k, label: tr(label) }))} value={prefs.reminderTime}
               onChange={(id) => { void a.setPrefs({ reminderTime: id as ReminderTime }); }} />
@@ -59,9 +63,9 @@ export function NotifScreen() {
 
       <SectionHead>{tr('notif.updates')}</SectionHead>
       <Group testID="group-updates">
-        <ToggleRow testID="notif-req" title={tr('notif.reqDone')} sub={tr('notif.reqDoneSub')} value={prefs.notifyRequestDone} onChange={() => { void a.notifToggle('req'); }} />
+        <ToggleRow testID="notif-req" title={tr('notif.reqDone')} sub={tr('notif.reqDoneSub')} value={prefs.notifyRequestDone && enabled} onChange={toggle('req')} />
         {NOTIF_BUILT.setReady ? (
-          <ToggleRow testID="notif-ready" title={tr('notif.setReady')} sub={tr('notif.setReadySub')} value={prefs.notifySetReady} onChange={() => { void a.notifToggle('ready'); }} />
+          <ToggleRow testID="notif-ready" title={tr('notif.setReady')} sub={tr('notif.setReadySub')} value={prefs.notifySetReady && enabled} onChange={toggle('ready')} />
         ) : null}
       </Group>
 

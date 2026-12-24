@@ -20,6 +20,27 @@ gets a new route and the old one stays one release ([`README.md` § Versioning](
 - **Mounting:** each track lists its routers in its own file, `backend/app/routes/mounts.d/{set,offers,account}.js`
   (seam SM-1, static requires only); nobody else edits `backend/app/index.js`.
 
+## Server · version gate
+
+### H-60 · `GET /health` — CHANGED (additive) · none · UI-820
+The liveness route also says the oldest app build the server works with, so a phone older than that shows its "update needed"
+screen. Unauthenticated, no database, no other route changes.
+200 →
+```json
+{ "status": "ok", "ts": 1766620800000, "minBuild": 12, "minVersionName": "1.1.0" }
+```
+`minBuild` (integer, 1 to 2100000000, Google Play's versionCode ceiling) and `minVersionName` (string, digits and dots such as
+`1.1.0`, at most four groups) are present only when the environment names them (P-34, P-35), and read at each request. **Absent
+or malformed means the key is absent and nobody is ever blocked** (fail open): a variable that is empty is unset; a malformed
+`MIN_APP_BUILD` drops both keys; a malformed `MIN_APP_VERSION_NAME`, or one without a build, drops the name. The boot logs one
+fixed warning for any of those, with no value in it.
+The phone (`src/app/versionGate.ts`) blocks only when `minBuild` is a whole number above its own `versionCode`; equal or lower,
+anything it cannot read, a body without `"status": "ok"` (a captive portal's page), a failed request: not blocked. It asks at the
+v3 start and when the app returns to the front, at most once in six hours unless the last answer blocked, and keeps the last
+blocking answer on the phone so a too-old build that starts offline still shows the screen. With no `minVersionName` the screen
+names both sides as build numbers. The server has no gate of its own: the outbox's withdrawal and deletion (H-25, H-47, H-08)
+go through on an old build, as the screen says.
+
 ## Tokens
 
 All JWTs are HS256 with a `typ` claim (BE-124). `middleware/auth.js` and the socket handshake accept only
@@ -128,7 +149,7 @@ artist, cover, track id or moment id.
 Refusals, all closed codes with no text of Spotify's: 409 `SPOTIFY_NOT_CONNECTED` (no Spotify link) · 409 `RECONNECT_REQUIRED`
 (its refresh was refused) · 409 `SPOTIFY_REFUSED` (Spotify answers 403 for this app) · 503 `SPOTIFY_BUSY` + `Retry-After` and
 `retryAfterSec` (a 429, or the shared pause is on: no request is made) · 502 `SPOTIFY_UNAVAILABLE` (every ask failed with a 5xx or
-the network) · 429 `RATE_LIMITED` (20 looks a minute a user). A refusal with some tracks already answered is the partial 200 above.
+the network) · 429 `RATE_LIMITED` with `Retry-After` and `retryAfterSec` (20 looks a minute a user, and 120 tracks a minute a user: only tracks that would be asked count, a refused look consumes nothing). A 429 from Spotify on a title look pauses the title lookup alone (search and discovery keep running); a pause that search or discovery set holds the title lookup too. A refusal with some tracks already answered is the partial 200 above.
 
 ## Track 4 · offers and privacy
 

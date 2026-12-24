@@ -206,11 +206,27 @@ class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextB
     promise.resolve(null)
   }
 
+  /** "הסט מוכן": posted from the live process while the app is away (best effort, no service); a tap opens genesis. */
+  @ReactMethod
+  fun postSetReady(cfg: ReadableMap, promise: Promise) {
+    val t = cfg.getMap("texts")
+    val ok = SetReadyNotice.post(
+      ctx, t?.getString("title"), t?.getString("body"), cfg.hasKey("appLockOn") && cfg.getBoolean("appLockOn"),
+    )
+    promise.resolve(posted(ok))
+  }
+
+  @ReactMethod
+  fun clearSetReady(promise: Promise) {
+    SetReadyNotice.clear(ctx)
+    promise.resolve(null)
+  }
+
   /** True once after "לכבות את התזכורת" on the notification turned the reminder off while the app was not listening. */
   @ReactMethod
   fun takeReminderOff(promise: Promise) { promise.resolve(ReminderStore.takeTurnedOff(ctx)) }
 
-  /** Where the last notification tap wanted to land: 'session', 'playing' or null. Handed over once. */
+  /** Where the last notification tap wanted to land: 'session', 'playing', 'genesis' or null. Handed over once. */
   @ReactMethod
   fun takeLaunchTarget(promise: Promise) {
     val activity = ctx.currentActivity

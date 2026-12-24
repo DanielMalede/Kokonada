@@ -95,16 +95,17 @@ describe('what played in the moment sheet', () => {
     expect(texts(r.root)).not.toContain(he('played.partial'));
   });
 
-  it('more than a page: "עוד שירים" asks for the next page and the list grows', async () => {
+  it('50 tracks: at most 20 rows (the owner\'s rule of 22 Dec), no "more", and the list ends with a row that opens Spotify', async () => {
     const h = await harness({ granted: true });
-    h.srv.moments.push(seed(25)); name(h, 25);
+    h.srv.moments.push(seed(50)); name(h, 50);
     const r = await sheet(h);
     expect(byTestId(r.root, 'played-row')).toHaveLength(20);
-    await press(r.root, he('played.more'));
-    await flush();
-    expect(byTestId(r.root, 'played-row')).toHaveLength(25);
-    expect(texts(r.root)).not.toContain(he('played.more'));
-    expect(h.srv.titlesAsked).toEqual([0, 20]);
+    expect(texts(r.root)).toContain('Song 20 — Artist 20');
+    expect(texts(r.root)).not.toContain('Song 21 — Artist 21');
+    expect(byTestId(r.root, 'played-open-spotify')).toHaveLength(1);
+    expect(texts(r.root)).toContain(he('play.openSpotify'));
+    await act(() => byTestId(r.root, 'played-open-spotify')[0].props.onPress());
+    expect(h.device.sp.opened).toEqual(['app']);
   });
 
   it.each([
@@ -176,7 +177,7 @@ describe('the list on its own', () => {
   });
   const draw = async (view: MomentTitlesView, variant: 'tile' | 'group' = 'group') => {
     const h = await harness();
-    return h.mount(<PlayedListView view={view} variant={variant} onOpen={jest.fn()} onRetry={jest.fn()} onMore={jest.fn()} />);
+    return h.mount(<PlayedListView view={view} variant={variant} onOpen={jest.fn()} onRetry={jest.fn()} onOpenSpotify={jest.fn()} />);
   };
 
   it('the cover is Spotify\'s own picture at 4dp, whole and unaltered; another host draws nothing', async () => {

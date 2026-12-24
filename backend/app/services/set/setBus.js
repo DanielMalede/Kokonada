@@ -3,7 +3,8 @@
 // The in-process set bus (seam SM-3; docs/contracts/socket.md § setBus). Not on the wire. Track 3 owns it,
 // track 4 subscribes. Payloads:
 //   hr_sample    { userId, socketId, source, bpm, sampleAt, settled }
-//   set_playing  { userId, setId, plan }
+//   set_playing  { userId, setId, plan, consentGrantId, contextKey }  (plan is the phone's shape; the grant and the
+//                context are in-process only, BE-727)
 //   set_playback { userId, setId, state, at }
 //   set_boundary { userId, setId, toIndex, msToEndKnown }
 //   set_ended    { userId, setId, reason }

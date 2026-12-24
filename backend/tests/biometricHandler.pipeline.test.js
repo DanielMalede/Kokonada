@@ -311,6 +311,9 @@ function makeMixedPlaylist() {
   return { familiar: FAMILIAR_TRACKS, discovery: DISCOVERY_TRACKS, merged: MERGED_TRACKS };
 }
 
+// RA-206: a Spotify request that is taken and never answered, as the adapter reports it: the probe's start() marks it out.
+const hangingRequest = (_token, _query, opts) => { opts?.probe?.start(); return new Promise(() => {}); };
+
 // ── Socket mock ────────────────────────────────────────────────────────────────
 
 function makeSocket(userId = 'user-123') {
@@ -1987,7 +1990,7 @@ describe('vibe pipeline wiring (Spotify)', () => {
     const result = await captured({ ...AI_PARAMS, target_bpm: 151, mood_keywords: ['heavy'], playlist_queries: ['beast mode'] }, query);
 
     expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
-    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledWith('spotify-access-token', query, { limit: 60, signal: expect.any(AbortSignal) });
+    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledWith('spotify-access-token', query, { limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) } });
     expect(spotify.fetchVibeDiscovery.mock.calls[0][1]).toBe(query);
     expect(playlistMixer.personalizeWhitelist).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ id: 'r1', genres: ['afrobeat'] })]),
@@ -2094,7 +2097,7 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
       const { args } = await run();
       expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
       spotify.fetchVibeDiscovery.mockReset();
-      spotify.fetchVibeDiscovery.mockReturnValue(new Promise(() => {}));
+      spotify.fetchVibeDiscovery.mockImplementation(hangingRequest);
       jest.useFakeTimers();
 
       const settled = args.refreshDiscovery({ excludeCanonicalKeys: new Set([SERVED_KEY]) }).then(() => 'resolved', (e) => e.code);
@@ -2133,7 +2136,7 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     it('the refresh cut with only ~6 s of window pauses nothing, and still stops the pass', async () => {
       const { args } = await run();
       spotify.fetchVibeDiscovery.mockReset();
-      spotify.fetchVibeDiscovery.mockReturnValue(new Promise(() => {}));
+      spotify.fetchVibeDiscovery.mockImplementation(hangingRequest);
       jest.useFakeTimers();
       await jest.advanceTimersByTimeAsync(12_000); // the first fetch and the selection used most of the 18 s
 
@@ -2146,7 +2149,7 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     });
 
     it('the first fetch cut when Spotify had only ~6 s of the 18 s (a slow LLM took the rest) pauses nothing', async () => {
-      spotify.fetchVibeDiscovery.mockReturnValue(new Promise(() => {}));
+      spotify.fetchVibeDiscovery.mockImplementation(hangingRequest);
       geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => {
         await new Promise((r) => setTimeout(r, 12_000));
         return fetchTracks(AI_PARAMS, Object.freeze({ seed_genres: ['pop'], mood_keywords: [], playlist_queries: ['calm'] }));
@@ -2163,7 +2166,7 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     });
 
     it('a first-fetch cut after a full request timeout of Spotify silence still pauses, and stops the pass', async () => {
-      spotify.fetchVibeDiscovery.mockReturnValue(new Promise(() => {}));
+      spotify.fetchVibeDiscovery.mockImplementation(hangingRequest);
       geminiEngine.buildEmotionPlaylist.mockImplementation(({ fetchTracks }) => fetchTracks(AI_PARAMS, Object.freeze({ seed_genres: ['pop'], mood_keywords: [], playlist_queries: ['calm'] })));
       jest.useFakeTimers();
       generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 78 }));
@@ -2639,7 +2642,7 @@ describe('generation AI budget (stall → library fallback, not hard timeout)', 
   // RA-22: the switch is Spotify's, so it trips only when Spotify discovery had started and did not answer.
   it('an AI/discovery stall in Spotify discovery falls back to a real playlist and pauses discovery for minutes', async () => {
     // The LLM step reaches the discovery port, whose Spotify call never answers.
-    spotify.fetchVibeDiscovery.mockReturnValue(new Promise(() => {}));
+    spotify.fetchVibeDiscovery.mockImplementation(hangingRequest);
     geminiEngine.buildEmotionPlaylist.mockImplementation(({ fetchTracks }) => fetchTracks(AI_PARAMS, Object.freeze({ seed_genres: ['pop'], mood_keywords: [], playlist_queries: ['calm'] })));
     jest.useFakeTimers();
     const socket = makeSocket();
@@ -2855,9 +2858,25 @@ describe('round 7 · the AI budget, the served record and the two discovery stat
       await jest.advanceTimersByTimeAsync(3_000);
     });
 
+    it('RA-206: healthy requests that add up to more than one call timeout are not one silent request: discovery stays on', async () => {
+      jest.useFakeTimers();
+      spotify.getArtistsGenres.mockResolvedValue({});
+      // Three healthy 3 s requests after a 10 s LLM: the pass runs 10 s to 19 s, the 18 s budget ends in the third.
+      spotify.fetchVibeDiscovery.mockImplementation(async (_t, _q, opts) => {
+        for (let i = 0; i < 3; i += 1) { opts.probe.start(); await new Promise((r) => setTimeout(r, 3_000)); opts.probe.end(); }
+        return DISCOVERY_TRACKS;
+      });
+      geminiEngine.buildEmotionPlaylist.mockImplementation(llmAnswersAfter(10_000));
+      generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 61 }));
+      await jest.advanceTimersByTimeAsync(19_000);
+      expect(spotify.fetchVibeDiscovery).toHaveBeenCalled();
+      expect(spotify.markDiscoveryUnavailable).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(3_000);
+    });
+
     it('RA-25: a Spotify request that has been pending for 8 s or more when the budget ends does pause discovery', async () => {
       jest.useFakeTimers();
-      spotify.fetchVibeDiscovery.mockImplementation(() => new Promise(() => {}));
+      spotify.fetchVibeDiscovery.mockImplementation(hangingRequest);
       geminiEngine.buildEmotionPlaylist.mockImplementation(llmAnswersAfter(9_000));
       generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.5, y: 0.5 }], lastReqId: 56 }));
       await jest.advanceTimersByTimeAsync(19_000);

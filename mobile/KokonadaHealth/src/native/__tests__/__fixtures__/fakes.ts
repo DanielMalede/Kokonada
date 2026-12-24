@@ -26,6 +26,8 @@ export function fakeBackground(broken = new Broken()) {
     /** The reminder as native holds it: null when off. `setActive`, `daysWithSet` as noteSet recorded them. */
     reminder: null as any,
     requestDone: null as any,
+    /** The "set ready" notification as it stands on the phone: null when none is up. */
+    setReady: null as any,
     setActive: false,
     setNotes: 0,
     turnedOff: false,
@@ -49,6 +51,13 @@ export function fakeBackground(broken = new Broken()) {
     ensureChannels: jest.fn((names: any) => { s.channelNames = { ...names }; return broken.guard(null); }),
     configureReminder: jest.fn((cfg: any) => { s.reminder = cfg.enabled ? cfg : null; return broken.guard(null); }),
     configureRequestDone: jest.fn((cfg: any) => { s.requestDone = cfg; return broken.guard(null); }),
+    postSetReady: jest.fn((cfg: any) => {
+      // The native floor: only while the app is away, and not when the person turned the channel off.
+      const posted = !s.foreground && !s.blocked.set_ready;
+      if (posted) s.setReady = cfg;
+      return broken.guard({ posted });
+    }),
+    clearSetReady: jest.fn(() => { s.setReady = null; return broken.guard(null); }),
     noteSet: jest.fn((active: boolean) => { s.setActive = active; s.setNotes += 1; return broken.guard(null); }),
     takeReminderOff: jest.fn(() => { const v = s.turnedOff; s.turnedOff = false; return broken.guard(v); }),
     takeLaunchTarget: jest.fn(() => { const t = s.launchTarget; s.launchTarget = null; return broken.guard(t); }),

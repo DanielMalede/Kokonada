@@ -1,6 +1,8 @@
 // P9 account screens: the vault, the privacy documents, about, the two lock surfaces, a remote end and the terms dead
 // end. The lock surfaces are always neutral (never mood-tinted); the vault is FLAG_SECURE while shown.
 import React from 'react';
+import { StyleSheet } from 'react-native';
+import { neutralPalette } from '../../../../design/pg/color/mood';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { press, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
@@ -13,6 +15,7 @@ import { RemoteScreen, TermsNoScreen } from '../RemoteScreens';
 import { DelPendScreen } from '../DelPendScreen';
 import { isNeutralScreen } from '../../../../design/pg/surface/screens';
 import { surfaceScreenOf } from '../../../../navigation/v3/surface';
+import { STRAP_LOST_MS } from '../../../../state/v3/healthCards';
 
 const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
 const hostsById = (root: Node, id: string) => root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
@@ -30,6 +33,16 @@ describe('P9 vault', () => {
     expect(texts(r.root)).toContain(he('vault.c.withdraw'));
     await press(r.root, he('vault.c.withdraw'));
     expect(h.s().screen).toBe('consent');
+  });
+
+  it('the active chip carries a dot in the pebble\'s accent (prototype data-acc); no dot while there is no consent', async () => {
+    const h = await accountMount({ signedIn: true });
+    h.signIn(GOOGLE);
+    const r = await h.mount(<VaultScreen />);
+    expect(hostsById(r.root, 'vault-consent-state.dot')).toHaveLength(0);
+    await act(() => h.store.setState({ grantId: 'g0' }));
+    const dot = hostsById(r.root, 'vault-consent-state.dot')[0];
+    expect(StyleSheet.flatten(dot.props.style).backgroundColor).toBe(neutralPalette('night').a);
   });
 
   it('is FLAG_SECURE while shown and released when it leaves', async () => {
@@ -84,8 +97,7 @@ describe('P9 vault', () => {
   });
 });
 
-describe('P9 vault, round 3: Health Connect, the strap, the age check, the phone before this one', () => {
-  const row = (r: { root: Node }, id: string) => hostsById(r.root, id)[0];
+describe('P9 vault, round 3: Health Connect, the strap, the age check', () => {
 
   it('Health Connect says its permissions are separate from the consent: four states, in the prototype\'s words', async () => {
     const h = await accountMount();
@@ -101,21 +113,35 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check, the phone
     expect(texts(r.root)).toContain(he('vault.hc.pending'));
   });
 
-  it('the strap row says what it sends and keeps, by its state, and leads to the personal area', async () => {
+  it('the strap row says what it sends and keeps, by the store\'s own card state, and leads to the personal area', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
     const r = await h.mount(<VaultScreen />);
     expect(texts(r.root)).toContain(he('vault.strap.notOn'));
-    await act(() => h.store.setState({ device: { ...h.s().device, strap: { name: 'Polar H10', state: 'idle' } } }));
+    await act(() => h.store.setState({ device: { ...h.s().device, strap: { name: 'Polar H10', state: 'idle' }, strapSeenAt: Date.now() } }));
     expect(texts(r.root)).toContain(he('vault.strap.on'));
-    await act(() => h.store.setState({ device: { ...h.s().device, strap: { name: 'Polar H10', state: 'lost' as never } } }));
+    await act(() => h.store.setState({ device: { ...h.s().device, strapSeenAt: Date.now() - 2 * STRAP_LOST_MS } }));
     expect(texts(r.root)).toContain(he('vault.strap.lost'));
-    await act(() => h.store.setState({ device: { ...h.s().device, strap: { name: null, state: 'noBluetooth' as never } } }));
+    await act(() => h.store.setState({ device: { ...h.s().device, strapSeenAt: Date.now(), strapBlocked: true } }));
     expect(texts(r.root)).toContain(he('vault.strap.noBt'));
     await act(() => h.store.setState({ withdrawPending: '2026-12-01T10:00:00Z' }));
     expect(texts(r.root)).toContain(he('vault.strap.off'));
     await press(r.root, he('connect.strap'));
     expect(h.s().screen).toBe('you');
+  });
+
+  it('a strap that goes silent turns lost by the clock alone: the card re-reads time on its tick', async () => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      jest.setSystemTime(new Date('2026-12-24T12:00:00Z'));
+      const h = await accountMount();
+      h.signIn(GOOGLE);
+      await act(() => h.store.setState({ device: { ...h.s().device, strap: { name: 'Polar H10', state: 'idle' }, strapSeenAt: Date.now() - 30_000 } }));
+      const r = await h.mount(<VaultScreen />);
+      expect(texts(r.root)).toContain(he('vault.strap.on'));
+      await act(async () => { jest.setSystemTime(new Date('2026-12-24T12:01:30Z')); jest.advanceTimersByTime(15_000); });
+      expect(texts(r.root)).toContain(he('vault.strap.lost'));
+    } finally { jest.useRealTimers(); }
   });
 
   it('the age-consent card keeps its words; withdrawing opens a dialog of two equal buttons whose way on is the deletion', async () => {
@@ -149,17 +175,12 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check, the phone
     expect(h.s().sheet).toBeNull();
   });
 
-  it('the phone before this one: its model, why it left and when, once the store has it; not before', async () => {
+  it('the phone before this one is not drawn: no server route answers it, so nothing stands in its place', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
     const r = await h.mount(<VaultScreen />);
     expect(hostsById(r.root, 'vault-prev-phone')).toHaveLength(0);
-    const leftAt = new Date(Date.now() - 3 * 86_400_000).toISOString();
-    await act(() => h.store.setState({ previousPhone: { model: 'Pixel 6', leftAt } } as never));
-    expect(texts(r.root)).toContain(he('vault.phone.prev', { model: 'Pixel 6' }));
-    expect(texts(r.root)).toContain(he('vault.phone.prevHow'));
-    expect(texts(r.root)).toContain(he('vault.phone.agoN', { n: 3 }));
-    expect(row(r, 'vault-prev-phone')).toBeDefined();
+    expect(texts(r.root)).not.toContain(he('vault.phone.prevHow'));
   });
 });
 

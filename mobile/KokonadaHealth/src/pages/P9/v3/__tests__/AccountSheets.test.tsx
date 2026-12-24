@@ -77,6 +77,16 @@ describe('sign-out and deletion', () => {
     expect(h.account.deletion).not.toBeNull();
   });
 
+  it('deleting the account: while it runs the dialog itself is the wait, in the prototype\'s words (L658)', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().openSheet({ kind: 'del' });
+    const r = await h.mount(<Blank />);
+    await act(() => h.store.setState({ deletion: { ...h.s().deletion, phase: 'busy' } }));
+    expect(texts(r.root)).toContain(he('delpend.busy'));
+    expect(texts(r.root)).toContain(he('del.busySub'));
+  });
+
   it('on a new phone the step-up sheet is drawn over the deletion dialog, which stays mounted', async () => {
     const h = await accountMount({ emailAccounts: true });
     h.signIn({ ...EMAIL, newPhoneUntil: new Date(h.account.clock + 3600_000).toISOString() });
@@ -111,7 +121,7 @@ describe('sign-out and deletion', () => {
     expect(h.s().wdHeld).not.toBeNull();
     expect(h.account.heldDeleted).toBe(0);
     h.s().setOnline(true);
-    await press(r.root, he('wdheldel.go'));
+    await press(r.root, he('common.tryAgain'));
     await flushAll();
     expect(h.account.heldDeleted).toBe(1);
     expect(h.s().wdHeld).toBeNull();

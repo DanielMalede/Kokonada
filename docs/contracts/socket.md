@@ -251,8 +251,13 @@ sweep (P-28) is the fallback. Replaces nothing: `auth_expired` (`sockets/index.j
 ## setBus (in-process seam, not on the wire) — track 3 owns, track 4 subscribes
 
 `backend/app/services/set/setBus.js` (seam SM-3): a Node `EventEmitter` singleton. Events and payloads:
-`hr_sample { userId, socketId, source, bpm, sampleAt, settled }` · `set_playing { userId, setId, plan }` ·
+`hr_sample { userId, socketId, source, bpm, sampleAt, settled }` · `set_playing { userId, setId, plan, consentGrantId, contextKey }` ·
 `set_playback { userId, setId, state, at }` · `set_boundary { userId, setId, toIndex, msToEndKnown }` ·
 `set_ended { userId, setId, reason }` · `line_shift { userId, setId, d, src: 'user'|'hr', kind, offerId? }`
 (emitted by track 4 for an accepted offer; track 3 applies it). A listener that throws is caught and reported; it
 never breaks the emitter. No payload is logged (T1).
+
+`set_playing` carries, in process only, the set's own `consentGrantId` (the grant its plan was built under, or null)
+and its `contextKey`, beside `plan`, which is the phone's shape (`publicPlan`: neither field). The offer engine reads
+the two from the event (BE-727). They never go on the wire: no socket event or HTTP answer is built from this
+payload, and `publicPlan` stays the only plan the phone sees.

@@ -98,6 +98,38 @@ describe('with the native module', () => {
     await expect(Background.takeLaunchTarget()).resolves.toBeNull();
   });
 
+  it('hands over "genesis" too: the tap on "הסט מוכן" lands where the set waits for its press', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    s.launchTarget = 'genesis';
+    await expect(Background.takeLaunchTarget()).resolves.toBe('genesis');
+  });
+
+  it('posts "הסט מוכן" only while the app is away, and takes it down on request', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    const cfg = { appLockOn: false, texts: { title: 'a', body: 'b' } };
+    s.foreground = true;
+    await expect(Background.postSetReady(cfg)).resolves.toEqual({ posted: false });
+    expect(s.setReady).toBeNull();
+    s.foreground = false;
+    await expect(Background.postSetReady(cfg)).resolves.toEqual({ posted: true });
+    expect(s.setReady).toEqual(cfg);
+    await Background.clearSetReady();
+    expect(s.setReady).toBeNull();
+  });
+
+  it('"הסט מוכן" never throws without the module or with a rejecting one', async () => {
+    const cfg = { appLockOn: false, texts: { title: 'a', body: 'b' } };
+    await expect(Background.postSetReady(cfg)).resolves.toEqual({ posted: false });
+    await expect(Background.clearSetReady()).resolves.toBeUndefined();
+    const { mod, broken } = fakeBackground();
+    broken.on = true;
+    install('KokonadaBackground', mod);
+    await expect(Background.postSetReady(cfg)).resolves.toEqual({ posted: false });
+    await expect(Background.clearSetReady()).resolves.toBeUndefined();
+  });
+
   it('configures the reminder, notes sets, and hands over a turn-off from the notification once', async () => {
     const { mod, s } = fakeBackground();
     install('KokonadaBackground', mod);
