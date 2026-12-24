@@ -1,6 +1,6 @@
 // P2 the list sheet's grid (prototype pick :659-:663, .pickg): sixteen glass tiles in four rows of four, the most energy on top
 // and the most pleasant at the right whatever the language (the board's own axes); each a 16 dp dot in its mood's colours over
-// its name, at least 56 high, corner 16, the chosen ones ringed 2 dp in the text colour. "↑ יותר אנרגיה" stands over the grid;
+// its name, at least 56 high, corner 16, on the glass's 1 dp edge; the chosen ones ringed 2 dp in the text colour. "↑ יותר אנרגיה" stands over the grid;
 // "נעים", "↓ פחות אנרגיה" and "לא נעים" under it.
 import React from 'react';
 import { StyleSheet } from 'react-native';
@@ -43,7 +43,8 @@ describe('the list sheet\'s grid', () => {
     const face = StyleSheet.flatten(r.root.findAll((n: any) => typeof n.type === 'string' && n.props.testID === 'pick-face.joy')[0].props.style);
     expect(face.minHeight).toBeGreaterThanOrEqual(56);
     expect(face.borderRadius).toBe(16);
-    expect(face.borderWidth ?? 0).toBe(0);
+    // Unchosen, the tile wears the glass's own 1 dp edge (.gs); chosen, the 2 dp ring in the text colour.
+    expect(face.borderWidth).toBe(1);
     const joy = tiles(r.root).filter((t: any) => t.props.testID === 'pick-tile.joy')[0];
     expect(joy.props.accessibilityState?.selected).toBe(false);
     const press = r.root.findAll((n: any) => n.props.testID === 'pick-tile.joy' && typeof n.props.onPress === 'function')[0];

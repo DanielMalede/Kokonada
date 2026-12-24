@@ -11,9 +11,8 @@ import { meanOf } from '../../state/v3/pebbleFace';
 
 /**
  * The store's screens on the contract's placed screens. `notif` (LEGAL :382, [195, 440, 0, .7]) and `hcentry` (ENTRY_SCR
- * :901, [195, 170, 84, 1]) have their own; `remote` and `termsno` have no SCN row in the prototype, so they borrow a
- * neutral screen of the nearest geometry: never a mood-coloured one, which would show a mood where the prototype may not
- * (row UI-718).
+ * :901, [195, 170, 84, 1]) have their own, and so do `remote` and `termsno` (:941, [195, 300, 84, 1], entry screens, so
+ * no quiet bands: MG-157).
  */
 const SURFACE: Record<Screen, ScreenId> = {
   splash: 'splash', onb: 'onboarding', session: 'session', genesis: 'genesis', playing: 'playing', archive: 'archive',
@@ -21,13 +20,13 @@ const SURFACE: Record<Screen, ScreenId> = {
   music: 'musicSettings', body: 'body', notif: 'notif',
   signin: 'signIn', email: 'emailForm', age: 'age', blocked: 'ageBlocked', vault: 'vault', lock: 'lockScreen',
   applock: 'appLock', doc: 'document', delpend: 'deletionPending',
-  hcentry: 'hcEntry', remote: 'deletionPending', termsno: 'deletionPending',
+  hcentry: 'hcEntry', remote: 'remote', termsno: 'termsNo',
 };
 
 /** The system lane's screens (P13: crash, update required, server down), which the store's Screen does not name yet: the
- *  prototype places all three as SCN.crash / update / down = [195, 300, 84, 1] (:900), the contract's appLock. */
+ *  prototype places all three as SCN.crash / update / down = [195, 300, 84, 1] (:900) and makes them entry screens (:901), so they draw no quiet bands (MG-157). */
 export type SystemScreen = 'down' | 'update' | 'crash';
-const SYSTEM_SURFACE: Record<SystemScreen, ScreenId> = { down: 'appLock', update: 'appLock', crash: 'appLock' };
+const SYSTEM_SURFACE: Record<SystemScreen, ScreenId> = { down: 'down', update: 'update', crash: 'crash' };
 
 export function surfaceScreenOf(screen: Screen | SystemScreen): ScreenId {
   return (SYSTEM_SURFACE as Partial<Record<string, ScreenId>>)[screen] ?? SURFACE[screen as Screen];

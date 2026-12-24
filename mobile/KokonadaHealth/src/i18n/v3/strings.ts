@@ -452,6 +452,7 @@ export const STRINGS = {
   'consent.title': { he: 'לפני שמחברים נתוני גוף', en: 'Before connecting body data' },
   'consent.sub': { he: 'נתוני בריאות הם מידע רגיש. כאן כתוב מה נקרא, למה, ואיך מבטלים.', en: 'Health data is sensitive. Here is what is read, why, and how to withdraw.' },
   'consent.shortTitle': { he: 'בקצרה', en: 'In short' },
+  'consent.minorAsk': { he: 'אם משהו לא ברור, אפשר לשאול הורה או מבוגר שסומכים עליו לפני שמאשרים.', en: 'If anything is unclear, you can ask a parent or an adult you trust before you agree.', enStatus: 'drafted' },
   'consent.short': { he: 'Kokonada קוראת דופק ודופק במנוחה כדי להעריך את מצב הגוף ולהציע כוונון לסט. הסט עצמו נבנה רק ממה שסימנת, והמוזיקה משתנה רק כשמאשרים. זה מידע רגיש, ולכן צריך הסכמה. אפשר לסרב ולהמשיך רק עם הנקודות שמסמנים, ואפשר לבטל בכל רגע.', en: 'Kokonada reads heart rate and resting heart rate to estimate your body state and suggest tuning for the set. The set itself is built only from what you marked, and the music changes only when you agree. This is sensitive information, so consent is needed. You can say no and carry on with only the points you mark, and you can withdraw at any moment.', enStatus: 'drafted' },
   'consent.s.who': { he: 'מי אחראי', en: 'Who is responsible' },
   // The controller's identity is a placeholder in the prototype (owner (c), counsel-free ruling): open until named.

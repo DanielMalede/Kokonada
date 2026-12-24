@@ -65,6 +65,8 @@ async function composed(o: { consent?: boolean } = {}) {
   sock.connect();
   sockets.flush();
 
+  /** The Body screen in front (production: the store's screen is 'body' and the app is in the foreground). */
+  const body = { on: false, subs: new Set<() => void>(), set(v: boolean) { this.on = v; [...this.subs].forEach((cb) => cb()); } };
   const sender: HrSend = createHrSend({
     socket: { emit: (e, p) => sock.emit(e, p), connected: () => sock.state === 'connected' },
     armed: () => lane.verdict().state === 'open',
@@ -74,6 +76,7 @@ async function composed(o: { consent?: boolean } = {}) {
     playing: playingFrom(h.player),
     strap: { subscribe: subscribeStrapSamples },
     latestHc: () => readLatestHealthConnectSample(new Date(Date.now()), () => world.gate.hc),
+    bodyOpen: { current: () => body.on, subscribe: (cb) => { body.subs.add(cb); return () => { body.subs.delete(cb); }; } },
   });
 
   // The set starts after the sender exists, as in production (the services before any set).
@@ -89,7 +92,7 @@ async function composed(o: { consent?: boolean } = {}) {
   const pass = async (ms: number) => { await jest.advanceTimersByTimeAsync(ms); sockets.flush(); };
   /** The strap speaking straight into the tap, whatever the lane's feed did (the sender's own gate is what is tested). */
   const speak = (bpm: number) => publishStrapSample({ bpm, at: Date.now(), linkedAt });
-  return { h, lane, sender, sock, sockets, world, beat, speak, sent, pass };
+  return { h, lane, sender, sock, sockets, world, beat, speak, sent, pass, body };
 }
 
 describe('MB-625: the v3 heart-rate sender (S-14)', () => {
@@ -246,5 +249,66 @@ describe('MB-625: the v3 heart-rate sender (S-14)', () => {
       const text = spies.flatMap((s) => s.mock.calls.map((a) => a.join(' '))).join('\n');
       expect(text).not.toMatch(/\b(71|72|63)\b/);
     } finally { spies.forEach((s) => s.mockRestore()); }
+  });
+
+  describe('MB-629 (MB-627): the Body screen between sets ("show it as a colour and a word", while the app is open)', () => {
+    it('with no set, the Body screen in front sends a fresh Health Connect record once, at once and then each poll; never the strap', async () => {
+      const c = await track();
+      await c.h.s().endSet('user_stopped');
+      c.world.hc = [hcRecord(STRAP_APP, Date.now() - 5_000, 66)];
+      c.body.set(true);
+      await c.pass(0);
+      expect(c.sent()).toEqual([{ source: 'health_connect', raw: { bpm: 66, sampleAt: new Date(Date.now() - 5_000).toISOString(), settled: false } }]);
+      await c.pass(HC_POLL_MS); // the same record is not sent twice
+      c.world.hc = [hcRecord(STRAP_APP, Date.now() - 1_000, 64)];
+      c.speak(80); // the strap's row promises "live heart rate during a set": not sent here
+      await c.pass(HC_POLL_MS);
+      expect(c.sent().map((p) => [p.source, p.raw.bpm])).toEqual([['health_connect', 66], ['health_connect', 64]]);
+    });
+
+    it('it stops when the screen closes or the app leaves the front: no read, nothing sent', async () => {
+      const c = await track();
+      await c.h.s().endSet('user_stopped');
+      c.body.set(true);
+      await c.pass(0);
+      c.body.set(false);
+      mockReadRecords.mockClear();
+      c.world.hc = [hcRecord(STRAP_APP, Date.now() - 1_000, 66)];
+      await c.pass(HC_POLL_MS * 2);
+      expect(mockReadRecords).not.toHaveBeenCalled();
+      expect(c.sent()).toEqual([]);
+    });
+
+    it('a paused set stops it, and a record measured during the pause never goes, even after the set ends', async () => {
+      const c = await track();
+      await c.h.s().pause();
+      c.body.set(true);
+      c.world.hc = [hcRecord(STRAP_APP, Date.now() - 1_000, 66)];
+      await c.pass(HC_POLL_MS);
+      expect(c.sent()).toEqual([]);
+      await c.h.s().endSet('user_stopped');
+      await c.pass(HC_POLL_MS);
+      expect(c.sent()).toEqual([]);
+    });
+
+    it('Garmin Connect\'s records and old ones are not sent', async () => {
+      const c = await track();
+      await c.h.s().endSet('user_stopped');
+      c.world.hc = [hcRecord(GARMIN, Date.now() - 1_000, 66)];
+      c.body.set(true);
+      await c.pass(HC_POLL_MS);
+      c.world.hc = [hcRecord(STRAP_APP, Date.now() - 10 * 60_000, 60)];
+      await c.pass(HC_POLL_MS);
+      expect(c.sent()).toEqual([]);
+    });
+
+    it('nothing on the Body screen without consent', async () => {
+      const n = await track({ consent: false });
+      await n.h.s().endSet('user_stopped');
+      n.world.hc = [hcRecord(STRAP_APP, Date.now() - 1_000, 66)];
+      n.body.set(true);
+      await n.pass(HC_POLL_MS);
+      expect(n.sent()).toEqual([]);
+    });
   });
 });

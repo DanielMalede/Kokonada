@@ -135,7 +135,7 @@ function WhyRow({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const { c } = useUi();
   return (
     <GroupRow>
-      <Pressable48 testID="connect-why" onPress={onToggle} accessibilityLabel={tr('connect.why')} accessibilityState={{ expanded: open }} scaleOnPress={false} style={{ flex: 1 }}
+      <Pressable48 testID="connect-why" onPress={onToggle} accessibilityLabel={tr('connect.why')} accessibilityState={{ expanded: open }} scaleOnPress={false} colourOnPress style={{ flex: 1 }}
         visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch' }}>
         <Txt v="label" tone={2}>{tr('connect.why')}</Txt>
         <HalfTurn testID="connect-why-chevron" open={open}>

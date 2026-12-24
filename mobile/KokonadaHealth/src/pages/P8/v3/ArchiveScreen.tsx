@@ -3,11 +3,11 @@
 // the moments waiting to sync above them; the loading bars, the error, the empty state; and the 7-day view (the average
 // pebble of each day, the map of the week's points, the count of sets, the disclaimer). The moment sheet and the
 // pending / delete dialogs live in MomentSheet.tsx; the root imports them from here.
-import React, { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, Easing, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog, GlassButton, GlassPanel, MiniPebble, PrimaryButton, Row, ScreenFrame, SectionHead, Segmented, Skeleton as GlassSkeleton, Txt, useUi } from '../../../app/ui/primitives';
+import { ErasureDialog, GlassButton, GlassPanel, MiniPebble, PrimaryButton, Row, ScreenFrame, SectionHead, Segmented, Txt, useUi } from '../../../app/ui/primitives';
 import { moodColors, radius, space } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import type { MomentSummary, Tap } from '../../../net/wire';
@@ -83,11 +83,36 @@ export function PendingDialog({ clientId }: { clientId: string }) {
   );
 }
 
-/** Five glass cards that shimmer while the moments load (L575: 64dp, 18dp corners, opacity 1 - 0.15 i); the light is the components lane's. */
+/** One glass card of the loading list (L573: 64dp, 18dp corners, resting opacity 1 - 0.15 i). It pulses the way the prototype's `fade 1.2s ${i * 0.1}s infinite
+ *  alternate` does: from clear up to its own opacity and back, each card 100 ms after the one before it. Under reduced motion it stands still at its own opacity. */
+function PulseCard({ i }: { i: number }) {
+  const { motion } = usePG();
+  const still = motion.skeletonMs === 0;
+  const base = 1 - i * OPACITY_STEP;
+  const p = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (still) { p.setValue(1); return undefined; }
+    const half = (to: number) => Animated.timing(p, { toValue: to, duration: PULSE_MS, easing: Easing.bezier(0.25, 0.1, 0.25, 1), useNativeDriver: true });
+    const run = Animated.sequence([Animated.delay(i * PULSE_STAGGER_MS), Animated.timing(p, { toValue: 0, duration: 0, useNativeDriver: true }), Animated.loop(Animated.sequence([half(1), half(0)]))]);
+    run.start();
+    return () => run.stop();
+  }, [still, i, p]);
+  return (
+    <Animated.View testID="skeleton-bar" style={{ opacity: p.interpolate({ inputRange: [0, 1], outputRange: [0, base] }) }}>
+      <GlassPanel usage="tiles" testID="skeleton-glass" radius={pm.n18} style={{ height: CARD_H }} />
+    </Animated.View>
+  );
+}
+const PULSE_MS = 1200;
+const OPACITY_STEP = 0.15;
+const CARD_H = 64;
+const PULSE_STAGGER_MS = 100;
+
+/** Five glass cards that pulse while the moments load (L573). */
 export function Skeleton() {
   return (
     <View testID="archive-loading" accessible accessibilityLabel="…" style={{ gap: pm.n6, marginTop: space.s8 }}>
-      {[1, 2, 3, 4, 5].map((i) => <GlassSkeleton key={i} testID="skeleton-bar" heightDp={64} radius={18} style={{ opacity: 1 - i * 0.15 }} />)}
+      {[1, 2, 3, 4, 5].map((i) => <PulseCard key={i} i={i} />)}
     </View>
   );
 }
@@ -228,12 +253,13 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
             <WeekMap points={pts} />
             <WeekSentence points={pts} />
           </GlassPanel>
-          <RestingTile />
+          {/* L571: the sets of the week come first, the resting heart rate second. */}
           <GlassPanel usage="tiles" testID="tile-sets" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets')}</PGText>
-            <PGText step="title" weight={500} testID="sets-count" style={{ textAlign: 'left', fontSize: pm.n24, lineHeight: pm.n29 }}>{String(weekSetCount(items, now))}</PGText>
+            <PGText step="title" weight={400} testID="sets-count" style={{ textAlign: 'left', fontSize: pm.n24, lineHeight: pm.n28p8 }}>{String(weekSetCount(items, now))}</PGText>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets.sub')}</PGText>
           </GlassPanel>
+          <RestingTile />
           <PGText step="caption" tone={2} testID="week-disclaimer" style={{ textAlign: 'left', paddingHorizontal: space.s4, paddingTop: space.s12, lineHeight: pm.n18 }}>{tr('bodyScr.notMedical')}</PGText>
         </>
       )}

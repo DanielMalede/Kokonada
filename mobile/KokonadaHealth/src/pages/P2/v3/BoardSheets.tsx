@@ -23,7 +23,7 @@ import { TOGGLE_RADIUS } from '../../../state/v3/plate';
 import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
 import type { ContextKey, NextPlan, PlanDir, SetLenMin, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { rgba, space, spacing, type as typeScale } from '../../../app/theme/pebble';
+import { rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
 
 const CONTEXTS: ContextKey[] = ['resting', 'walking', 'running', 'workout', 'commuting'];
 const LENS: SetLenMin[] = [20, 40, 60];
@@ -106,6 +106,8 @@ export function ContextSheet() {
 /** One's own words (:637): kept by the store on this phone only, encrypted, and never sent (DEC-215). */
 const WORDS_MAX = 500;
 const WORDS_RADIUS = 16;
+/** The text area (prototype textarea, :88): flat, white at 6%, a hairline, padding 12/14, 84 high. */
+const WORDS_BOX = { height: 84, padY: 12, padX: 14, wash: 'rgba(255,255,255,0.06)' } as const;
 function OwnWords() {
   const tr = useT();
   const a = useActions();
@@ -114,11 +116,11 @@ function OwnWords() {
   return (
     <View style={{ gap: space.s4 }}>
       <Txt v="label" tone={2}>{tr('words.label')}</Txt>
-      <GlassPanel usage="tiles" radius={WORDS_RADIUS} style={{ minHeight: 96 }}>
+      <View testID="context-words-box" style={{ height: WORDS_BOX.height, borderRadius: WORDS_RADIUS, borderWidth: stroke.hairline, borderColor: rgba(c.hairline), backgroundColor: WORDS_BOX.wash }}>
         <TextInput testID="context-words" accessibilityLabel={tr('words.label')} value={words} onChangeText={(v) => a.setOwnWords(v)}
           maxLength={WORDS_MAX} multiline placeholder={tr('words.placeholder')} importantForAutofill="no" textAlignVertical="top"
-          placeholderTextColor={rgba(c.text3)} style={{ minHeight: 96, padding: space.s12, fontSize: typeScale.body, color: rgba(c.text1), writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }} />
-      </GlassPanel>
+          placeholderTextColor={rgba(c.text3)} style={{ flex: 1, paddingVertical: WORDS_BOX.padY, paddingHorizontal: WORDS_BOX.padX, fontSize: typeScale.body, color: rgba(c.text1), writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }} />
+      </View>
       <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space.s8 }}>
         <Txt v="caption" tone={3} style={{ flex: 1 }}>{tr('words.kept')}</Txt>
         <Txt v="caption" tone={3}>{tr('words.count', { n: words.length })}</Txt>

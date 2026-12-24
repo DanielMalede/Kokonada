@@ -161,6 +161,13 @@ describe('connect — the rows', () => {
     expect(texts(r.root)).not.toContain(he('connect.why.body').slice(0, 30));
   });
 
+  it('the "why" row is a button.row: pressed it washes white at 5% (prototype :119) and does not scale', async () => {
+    const h = await harness();
+    const r = await open(h);
+    expect(byTestId(r.root, 'connect-why')).toHaveLength(1);
+    expect(r.root.findAll((n) => n.props.testID === 'connect-why.wash')).not.toHaveLength(0);
+  });
+
   it('with Spotify connected the primary is "להמשיך" and it goes to the board', async () => {
     const h = await harness();
     const r = await open(h);

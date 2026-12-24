@@ -123,7 +123,7 @@ function Reading({ data, sources, reading, lost }: { data: PulseStateV3; sources
           <GlassPanel usage="tiles" radius={20} testID="tile-resting" style={{ flex: 1, paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
             <Txt v="caption" tone={2}>{tr('bodyScr.restHr')}</Txt>
             <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: pm.n6 }}>
-              <PGText step="voice.s" numeric>{String(rest.bpm)}</PGText>
+              <PGText step="title" weight={400} numeric testID="resting-number" style={{ fontSize: pm.n24, lineHeight: pm.n28p8 }}>{String(rest.bpm)}</PGText>
               <Txt v="caption" tone={2}>{tr('bodyScr.bpm')}</Txt>
             </View>
             <Txt v="caption" tone={2}>{tr(`bodyScr.source.${rest.source}` as StrKey)}</Txt>

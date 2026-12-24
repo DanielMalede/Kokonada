@@ -4,7 +4,7 @@
 // prototype's .enter (the screen's entrance, from below).
 import React from 'react';
 import { act, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
-import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
+import { flush, harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { EnterView } from '../../../../design/pg/motion/Enter';
 import { GenesisScreen } from '../GenesisScreen';
 
@@ -54,10 +54,19 @@ describe('the failure by its reason', () => {
     expect(labelled(r.root, 'לנסות שוב').length).toBeGreaterThan(0);
   });
   it('too long: its words, "לנסות שוב" retries', async () => {
-    const { h, r } = await mountWith(failed('timeout'));
+    // The real path: the server answers TIMEOUT to a board with points, then builds on the retry (a retry with no points
+    // would be refused by the server too, which is not what this pins).
+    const h = await harness({ failBuild: 'TIMEOUT' });
+    h.s().tapPlate({ x: 0.2, y: 0.2 });
+    const r = await h.mount(<GenesisScreen />);
+    await act(() => h.s().makeSet());
+    await flush();
+    expect(h.s().set.failure).toBe('timeout');
     expect(texts(r.root)).toContain('זה לקח יותר מדי זמן.');
     expect(texts(r.root)).toContain('הנקודות שסימנת שמורות. אפשר לנסות שוב.');
+    h.srv.opts.failBuild = null;
     await act(async () => { labelled(r.root, 'לנסות שוב')[0].props.onPress(); });
+    await flush();
     expect(h.s().set.phase).not.toBe('failed');
   });
 });

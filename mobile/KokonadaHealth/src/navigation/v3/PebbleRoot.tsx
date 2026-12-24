@@ -6,11 +6,12 @@
 import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { BackHandler, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
-import { useApp, useActions, useT } from '../../app/AppContext';
-import { Avatar, StatusBarNote, useUi } from '../../app/ui/primitives';
+import { useApp, useActions, useAppStore, useT } from '../../app/AppContext';
+import { StatusBarNote, useUi } from '../../app/ui/primitives';
 import { SystemInsetsContext } from '../../design/v2/insets/systemInsets';
 import { BannerContext } from '../../app/ui/surfaceScreen';
 import { offlineLineOf } from './offlineBar';
+import { phoneLeaves } from './androidBack';
 import { lineOf } from '../../state/v3/boardHeader';
 import { rgba } from '../../app/theme/pebble';
 import { TabBar as PGTabBar } from '../../design/pg/components/TabBar';
@@ -19,7 +20,6 @@ import type { GlyphName } from '../../design/pg/components/PGGlyph';
 import { LayerExitHost } from '../../design/pg/components/layers';
 import { usePG } from '../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../design/pg/color/colour';
-import { avatarLetter } from '../../pages/P3/v3/PageAvatar';
 import { toastMs } from '../../design/pg/motion/motion';
 import { SplashScreen } from '../../pages/P12/v3/SplashScreen';
 import { DownScreen } from '../../pages/P13/v3/DownScreen';
@@ -52,14 +52,11 @@ import { surfaceMoodOf, surfaceScreenOf } from './surface';
 import { SurfaceScreenContext } from '../../app/ui/Pebble';
 
 const TABBED: Screen[] = ['session', 'playing', 'archive', 'body'];
-/** The avatar's corner (prototype archive :58, AV :443), and never under the status bar (MB-482). */
-const ARCHIVE_AVATAR_TOP = 58;
 const UNDER_STATUS_BAR = 8;
 /** The offline bar's place (prototype .offl): 46 from the top, 16 from each side, over the screen and under the sheets. */
 const OFFLINE_TOP = 46;
 const OFFLINE_SIDE = 16;
 const OFFLINE_Z = 7;
-const CORNER_SIDE = 22;
 /** SP-5: the cover stands over every layer the root draws. */
 const COVER_Z = 100;
 
@@ -136,18 +133,20 @@ function CoverWhileOpen({ open }: { open: boolean }) {
   return null;
 }
 
-/** Android's back: the store's back (a sheet first, then the screen's parent); on the board and on the gate screens (the
- *  age check, the lock, a remote end, the terms refusal, a pending deletion: N1) with nothing open the phone handles it
- *  (leaves the app), so a gate is never left for the board. */
-function useAndroidBack(a: ReturnType<typeof useActions>, screen: Screen, sheetOpen: boolean) {
+/** Android's back by the prototype's table (androidBack.ts, :985-:994): the phone leaves the app on the board and the gate
+ *  screens with nothing open, on onboarding's first step and with the remote withdrawal or the terms change open; otherwise
+ *  the store's back handles it (a sheet first, then the screen's parent), so a gate is never left for the board. */
+function useAndroidBack(a: ReturnType<typeof useActions>) {
+  const store = useAppStore();
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (!sheetOpen && (screen === 'session' || GATE_SCREENS.includes(screen))) return false;
+      const s = store.getState();
+      if (phoneLeaves({ screen: s.screen, sheet: s.sheet?.kind ?? null, afterMode: s.afterMode, onbStep: s.onbStep })) return false;
       a.back();
       return true;
     });
     return () => sub.remove();
-  }, [a, screen, sheetOpen]);
+  }, [a, store]);
 }
 
 function Current({ screen }: { screen: Screen }) {
@@ -207,17 +206,17 @@ function useSurfaceMood(screen: Screen) {
 export function PebbleRoot() {
   const tr = useT();
   const a = useActions();
-  const { screen, sheet, ready, lang, startDown, locked, canContinue, liveField, line, spotifyOk, update, covered, email } = useApp(useShallow((s) => ({
+  const { screen, sheet, ready, lang, startDown, locked, canContinue, liveField, line, spotifyOk, update, covered } = useApp(useShallow((s) => ({
     screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang, startDown: s.startDown, locked: s.locked,
     canContinue: !!s.session || s.device.spotify === 'connected', liveField: s.device.prefs.liveField,
     line: lineOf(s), spotifyOk: s.device.spotify === 'connected', update: updateShown(s),
-    covered: s.covered, email: s.session?.email ?? null,
+    covered: s.covered,
   })));
   // The server did not answer the start (V.down :889): its screen stands over every screen, without the tab bar or the avatar,
   // except behind the Kokonada lock, where nothing of the app is drawn.
   const down = startDown !== 'no' && !locked;
   useEffect(() => { if (!ready) void a.boot(); }, [a, ready]);
-  useAndroidBack(a, screen, sheet !== null);
+  useAndroidBack(a);
   const mood = useSurfaceMood(screen);
   // The update screen (version lane) stands over every screen but the lock, without the tab bar or the avatar.
   const surface = surfaceScreenOf(update ? 'update' : down ? 'down' : screen);
@@ -261,12 +260,6 @@ export function PebbleRoot() {
       {down ? (
         <DownScreen kind="server" canContinue={canContinue} busy={startDown === 'retrying'} onRetry={() => { void a.retryStart(); }} onContinue={() => a.continueWithoutServer()} />
       ) : <Current screen={screen} />}
-      {/* The board draws its own avatar; the archive's corner is here until its screen draws it (pages-set). */}
-      {!down && !update && screen === 'archive' ? (
-        <View testID="root-you" style={{ position: 'absolute', top: Math.max(ARCHIVE_AVATAR_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR), end: CORNER_SIDE }}>
-          <Avatar initial={avatarLetter(email, lang)} accessibilityLabel={tr('nav.you')} onPress={() => a.go('you')} />
-        </View>
-      ) : null}
       {!down && !update && TABBED.includes(screen) ? <TabBar /> : null}
     </ScreenSurface>
     </BannerContext.Provider>

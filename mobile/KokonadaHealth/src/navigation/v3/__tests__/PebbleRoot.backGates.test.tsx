@@ -82,6 +82,25 @@ describe('Android back on the gate screens (N1)', () => {
   });
 });
 
+describe('Android back on the sheets that stay (prototype :985)', () => {
+  it.each(['termschg', 'remotewd'] as const)('with "%s" open the phone leaves the app, and the sheet stays open', async (kind) => {
+    const h = await mountAt('you', { signedIn: true });
+    await act(() => h.store.setState({ sheet: { kind } } as never));
+    let handled = true;
+    await act(() => { handled = back(); });
+    expect(handled).toBe(false);
+    expect(h.s().sheet?.kind).toBe(kind);
+  });
+  it('on the board in "ואיך עכשיו?" the back is the app\'s: it cancels (:991)', async () => {
+    const h = await mountAt('session', { signedIn: true });
+    await act(() => h.store.setState({ afterMode: true } as never));
+    let handled = false;
+    await act(() => { handled = back(); });
+    expect(handled).toBe(true);
+    expect(h.s().afterMode).toBe(false);
+  });
+});
+
 describe('the store\'s back with an account and nobody signed in (N1)', () => {
   it.each(GATES)('from "%s" it never falls back to the board', async (screen) => {
     const h = await accountHarness();

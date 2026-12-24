@@ -7,7 +7,7 @@ import React, { useEffect, useState } from 'react';
 import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ExpandGlyph, GlassButton, IconButton, Row, Segmented, Txt, useUi } from '../../../app/ui/primitives';
+import { ExpandGlyph, GlassButton, GlassPanel, Glyph, IconButton, Segmented, Txt, useUi } from '../../../app/ui/primitives';
 import { moodColors, rgba, space, radius } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
@@ -18,6 +18,7 @@ import { AvatarButton } from './PageAvatar';
 import { isLinkable, SpotifyLogo } from './SpotifyMark';
 import { formatClock, progressOf } from './trackProgress';
 import { pm } from '../../pageMetrics';
+import { accentFill } from '../../accentFill';
 
 /** The empty square where a cover has not come: a faint wash of the white of the design system (never Spotify's picture). */
 export const ART_PLACEHOLDER = rgbaString(PEBBLE.constant.white, 0.12);
@@ -88,7 +89,7 @@ export function TitleRow({ track, onOpenFull, loading = false }: { track: Track 
         </Pressable>
         <Txt v="body" tone={2}>{track.artist ?? ''}{loading ? ` · ${tr('play.buffer')}` : ''}</Txt>
       </View>
-      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
+      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" caps label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
     </View>
   );
 }
@@ -106,12 +107,12 @@ export function ProgressBar({ dim = false }: { dim?: boolean }) {
     return () => clearInterval(id);
   }, [playing, clock]);
   const p = progressOf(clock, playing, now);
-  const accent = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'].a;
+  const tri = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'];
   return (
     <View testID="progress-wrap" style={dim ? { opacity: 0.5 } : undefined}>
       <View testID="progress" accessibilityRole="progressbar" accessibilityValue={p ? { min: 0, max: Math.floor(p.durationMs / 1000), now: Math.floor(p.elapsedMs / 1000) } : undefined}
         style={{ direction: 'ltr', height: 5, borderRadius: radius.pill, backgroundColor: rgba(c.hairline), overflow: 'hidden', marginTop: space.s4 }}>
-        <View testID="progress-fill" style={{ width: `${((p?.fraction ?? 0) * 100).toFixed(1)}%` as `${number}%`, height: 5, borderRadius: radius.pill, backgroundColor: accent }} />
+        <View testID="progress-fill" style={{ width: `${((p?.fraction ?? 0) * 100).toFixed(1)}%` as `${number}%`, height: 5, borderRadius: radius.pill, ...accentFill(tri) }} />
       </View>
       <View style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'space-between', marginTop: pm.n6, minHeight: 18 }}>
         {p ? <Txt v="caption" tone={2} testID="clock-elapsed">{formatClock(p.elapsedMs)}</Txt> : null}
@@ -149,9 +150,22 @@ export function SteerPill({ waiting }: { waiting: -1 | 1 | null }) {
   );
 }
 
-/** "למה המוזיקה הזו" / "מה היה בסט": a glass row of its own with the one-line reading of the set and the door to the receipt. */
+/** "למה המוזיקה הזו" / "מה היה בסט" (L540): a glass row of its own, one line: the reading of the set at the start in the second ink at 14, and the door to the
+ *  receipt at the end in 500 at 14 with its arrow. 18 dp corners, 8 / 16 of padding, 48 high at least. A long sentence wraps inside the row; nothing is cut. */
 export function WhyRow({ sentence, label, onPress }: { sentence: string; label: string; onPress: () => void }) {
-  return <Row card testID="why-row" title={label} sub={sentence} accessibilityLabel={label} onPress={onPress} />;
+  const { c } = useUi();
+  return (
+    <GlassPanel usage="tiles" radius={pm.n18}>
+      <Pressable48 testID="why-row" accessibilityLabel={label} onPress={onPress} style={{ alignSelf: 'stretch' }}
+        visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s8, paddingHorizontal: space.s16, paddingVertical: space.s8, minHeight: 48 }}>
+        <PGText step="label" tone={2} testID="why-sentence" style={{ flex: 1, textAlign: 'left' }}>{sentence}</PGText>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>
+          <PGText step="label" weight={500} testID="why-label">{label}</PGText>
+          <View testID="why-row.chevron"><Glyph name="chevron" sizeDp={14} color={rgba(c.text1)} /></View>
+        </View>
+      </Pressable48>
+    </GlassPanel>
+  );
 }
 
 /** "הבא בתור ⌃": a quiet bar the width of the screen (390 x 48 in the prototype, L537), its words centred, 48dp high; its arrow turns over while the queue is open. */

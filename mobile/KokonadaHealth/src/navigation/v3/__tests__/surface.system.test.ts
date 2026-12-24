@@ -1,12 +1,15 @@
-// The system lane's screens (prototype SCN.crash / update / down = [195, 300, 84, 1], :900) stand on the contract's appLock
-// placement, which has the same numbers, and are neutral like every entry screen (ENTRY_SCR :901).
+// The system lane's screens (prototype SCN.crash / update / down = [195, 300, 84, 1], :900) and the remote end and the terms
+// refusal (:941) stand on their own placements and are entry screens (ENTRY_SCR :901, :941): neutral, without quiet bands.
 import { isEntryScreen, isLegalScreen, isNeutralScreen, placementFor } from '../../../design/pg/surface/screens';
 import { surfaceScreenOf } from '../surface';
 
 describe('the system screens on the surface', () => {
-  it.each(['down', 'update', 'crash'] as const)('%s is appLock: [195, 300, 84, 1], neutral', (s) => {
-    expect(surfaceScreenOf(s)).toBe('appLock');
+  // MG-157: crash, update and down are entry screens (ENTRY_SCR :901), so they draw no quiet bands; so are the remote end and
+  // the terms refusal (:941, SCN [195, 300, 84, 1], ENTRY_SCR). None of them borrows the lock's or the deletion's surface.
+  it.each([['down', 'down'], ['update', 'update'], ['crash', 'crash'], ['remote', 'remote'], ['termsno', 'termsNo']] as const)('%s: its own [195, 300, 84, 1], an entry screen, neutral', (s, id) => {
+    expect(surfaceScreenOf(s)).toBe(id);
     expect(placementFor(surfaceScreenOf(s), 390, 844)).toEqual({ cx: 195, cy: 300, r: 84, opacity: 1 });
+    expect(isEntryScreen(surfaceScreenOf(s))).toBe(true);
     expect(isNeutralScreen(surfaceScreenOf(s))).toBe(true);
   });
 });

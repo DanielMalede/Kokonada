@@ -384,17 +384,22 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
  */
 // RA-203: `appliesFrom` ('next' | 'after_next'), when the caller already told the user when the change lands (an
 // accepted offer), is used as given; otherwise it is read from msToTrackEnd.
-async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null }) {
+// RA-204: an offer's change (`offerId`) applies once: a re-send of one already applied changes nothing.
+const MAX_HR_OFFER_IDS = 50;
+async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null, offerId = null }) {
   let result;
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
+    if (offerId && (cur.hrOfferIds || []).includes(offerId)) { result = fail('DUPLICATE'); return undefined; }
     const r = line.applySteer(totalShift(cur), dir, step);
     if (!r.ok) { result = r; return undefined; }
     const appliesFrom = given === 'next' || given === 'after_next' ? given : line.appliesFrom(msToTrackEnd);
     const fromIndex = cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
     const entry = { delta: r.d * step, fromIndex, src };
     result = { ok: true, appliesFrom, shift: r.d, fromIndex, entry };
-    return { ...cur, pendingShifts: [...cur.pendingShifts, entry] };
+    const next = { ...cur, pendingShifts: [...cur.pendingShifts, entry] };
+    if (offerId) next.hrOfferIds = [...(cur.hrOfferIds || []), offerId].slice(-MAX_HR_OFFER_IDS);
+    return next;
   }, liveTtl(setLenMin));
   return result || fail('SET_NOT_PLAYING');
 }
@@ -622,7 +627,7 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
     // offer after a withdrawal or a new grant moves nothing; the user's own presses never pass here.
     const built = (await momentRepo.findOwned(String(e.userId), e.setId))?.plan?.consentGrantId ?? null;
     if (!built || (await currentGrantId(String(e.userId))) !== String(built)) return;
-    const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin, appliesFrom: e.appliesFrom });
+    const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin, appliesFrom: e.appliesFrom, offerId: typeof e.offerId === 'string' && e.offerId ? e.offerId.slice(0, 100) : null });
     // SEC-379-T3-6: a withdrawal (and its erasure) can land between the check above and the write. Read the grant
     // again; if it moved, the set's heart-rate shifts go, as the withdrawal's own erasure takes them (RA-10's rule).
     // RA-31: a failed read counts as moved (currentGrantId answers null), so it takes them too.

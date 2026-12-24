@@ -30,7 +30,7 @@ export const isLegalScreen = (screen: ScreenId): boolean => LEGAL.has(screen);
 export const ALWAYS_NEUTRAL_SCREENS: readonly ScreenId[] = ['lockScreen', 'appLock'];
 
 /** The entry screens (prototype:383): the screens a person meets before any mood, whose ink has no quiet zone and wears the neutral palette. */
-export const ENTRY_SCREENS: readonly ScreenId[] = ['splash', 'onboarding', 'age', 'ageBlocked', 'signIn', 'emailForm', 'connect', 'consent', 'hcEntry'];
+export const ENTRY_SCREENS: readonly ScreenId[] = ['splash', 'onboarding', 'age', 'ageBlocked', 'signIn', 'emailForm', 'connect', 'consent', 'hcEntry', 'remote', 'termsNo', 'crash', 'update', 'down'];
 export const isEntryScreen = (screen: ScreenId): boolean => ENTRY_SCREENS.includes(screen);
 
 /** The surface wears the neutral palette: a legal screen, a lock screen, or an entry screen. */

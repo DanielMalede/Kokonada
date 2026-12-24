@@ -9,7 +9,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Glyph, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
+import { Glyph, LateFade, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
@@ -27,6 +27,7 @@ type Err = { key: StrKey; vars?: Record<string, string | number> } | null;
 const MAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 const RESEND_WAIT_S = 30;
 const MIN_PW = 10;
+const FORM_COLUMN = { gap: space.s12 } as const;
 /** The errors that belong to one field and read as its hint (prototype: FB.email, FB.pw), not as a note above the form. */
 const MAIL_KEYS: StrKey[] = ['e.err.mail'];
 const PW_KEYS: StrKey[] = ['e.err.short', 'e.err.weak'];
@@ -162,6 +163,8 @@ export function EmailScreen() {
   return (
     <EntryFrame testID="email">
       <ScreenColumn>
+        {/* .efade>*: the content is held 450 ms and fades in over 350 (:102); a step or a mode of the form begins it again. */}
+        <LateFade key={`${mode}-${step}`} style={FORM_COLUMN}>
         <BackBar label={tr('common.back')} onPress={() => { if (step === 'code') { a.emailForget(); setStep('form'); setCode(''); setErr(null); } else a.emailBack(); }} />
         <Txt v="voiceM" style={{ marginTop: space.s20 }} testID="email-title">{tr(title)}</Txt>
 
@@ -214,6 +217,7 @@ export function EmailScreen() {
             {cta('e.newpw.save', 'e.newpw.busy', () => { void savePw(); })}
           </>
         ) : null}
+        </LateFade>
       </ScreenColumn>
     </EntryFrame>
   );

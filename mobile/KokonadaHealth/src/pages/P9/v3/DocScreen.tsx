@@ -8,11 +8,12 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { LateFade, Txt, useUi, BackBar } from '../../../app/ui/primitives';
 import { PGText } from '../../../design/pg/components/PGText';
-import { Card, GlassCta, PageScroll, Para } from './kit';
+import { Card, GlassCta, PageList, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { DocId } from '../../../state/v3/accountSlice';
-import { rgba, space, stroke, type } from '../../../app/theme/pebble';
+import { layout, rgba, space, stroke, type } from '../../../app/theme/pebble';
 import { FONT_NOTICES } from './fontNotices.generated';
+import { licenseRows, type LicenseRow } from './libraryLicenseRows';
 
 const SECTIONS: Record<Exclude<DocId, 'what'>, { title: StrKey; parts: Array<[StrKey, StrKey]> }> = {
   privacy: {
@@ -65,6 +66,32 @@ function Section({ heading, body, children, first }: { heading: string; body: st
   );
 }
 
+/** The licences document: the fonts, then every shipped library and each distinct licence text once, in a virtualised list. */
+function LibraryRow({ row }: { row: LicenseRow }) {
+  const tr = useT();
+  const { c } = useUi();
+  const top = { borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline), paddingTop: space.s12 - space.s2 };
+  if (row.kind === 'texts') {
+    return <View style={[top, { gap: space.s4 }]}><PGText step="label" weight={500} style={{ fontSize: type.body, lineHeight: type.body * 1.45, textAlign: 'left' }} accessibilityRole="header">{tr('doc.libs.texts')}</PGText></View>;
+  }
+  if (row.kind === 'text') {
+    return (
+      <View style={[top, { gap: space.s4 }]} testID={`lib-text-${row.n}`}>
+        <Txt v="label" style={LTR}>{`${tr('doc.libs.textN', { n: row.n })} · ${row.licenses}`}</Txt>
+        <Txt v="caption" tone={3} style={LTR}>{tr('doc.libs.usedBy', { names: row.usedBy })}</Txt>
+        <Txt v="caption" tone={2} style={LTR}>{row.text}</Txt>
+      </View>
+    );
+  }
+  return (
+    <View style={[top, { gap: space.s2 }]} testID={`lib-${row.name}`}>
+      <Txt v="label" style={LTR}>{`${row.name} ${row.version}`}</Txt>
+      <Txt v="caption" tone={2} style={LTR}>{row.copyright ? `${row.license} · ${row.copyright}` : row.license}</Txt>
+      <Txt v="caption" tone={3} style={LTR}>{row.n ? tr('doc.libs.textN', { n: row.n }) : tr('doc.libs.noText')}</Txt>
+    </View>
+  );
+}
+
 export function DocScreen() {
   const tr = useT();
   const a = useActions();
@@ -88,6 +115,25 @@ export function DocScreen() {
   }
 
   const sec = SECTIONS[doc.id];
+  if (doc.id === 'licenses') {
+    return (
+      <PageList
+        testID="doc"
+        data={licenseRows}
+        keyExtractor={(r) => r.key}
+        renderItem={({ item }) => <LibraryRow row={item} />}
+        header={(
+          <View style={{ gap: layout.gap, paddingBottom: layout.gap }}>
+            {back}
+            <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr(sec.title)}</PGText>
+            <Section first heading={tr('doc.s.fonts')} body={tr('doc.s.fonts.body')}><FontNotices /></Section>
+            <Section heading={tr('doc.s.libs')} body={tr('doc.s.libs.body')} />
+          </View>
+        )}
+        footer={<Para tone={3} size={12} line={1.5}>{tr('doc.lastUpdated')}: {tr('doc.date')}</Para>}
+      />
+    );
+  }
   return (
     <PageScroll testID="doc">
       {back}

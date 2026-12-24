@@ -7,7 +7,8 @@ import React, { useContext, useEffect, useRef } from 'react';
 import { Animated, ScrollView, TextInput, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { BackBar, Glyph, Txt, useUi } from '../../../app/ui/primitives';
 import { BannerContext } from '../../../app/ui/surfaceScreen';
-import { EnterView } from '../../../design/pg/motion/Enter';
+import { Entrance, EnterView } from '../../../design/pg/motion/Enter';
+import { LINEAR } from '../../../design/pg/motion/motion';
 import type { GlyphName } from '../../../design/pg/components/PGGlyph';
 import { run } from '../../../design/pg/motion/anim';
 import { EASE } from '../../../design/pg/motion/motion';
@@ -47,8 +48,15 @@ export function useProtoY() {
 
 /** A block that rises into place when it appears, as the prototype's .enter does for the text under "why" (L513): the same
  *  entrance as a screen's, taking only its own height. */
-export function EnterBlock({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <EnterView testID="enter-block" style={[{ flex: 0 }, style]}>{children}</EnterView>;
+export function EnterBlock({ children, style, joins = false }: { children: React.ReactNode; style?: StyleProp<ViewStyle>; joins?: boolean }) {
+  const { motion } = usePG();
+  const { kind, durationMs } = motion.screenTransition;
+  const rises = kind === 'enter';
+  return (
+    <Entrance testID="enter-block" joins={joins} style={[{ flex: 0 }, style]} durationMs={durationMs} easing={rises ? motion.enter.easing : LINEAR} riseDp={rises ? motion.enter.fromTranslateYDp : 0}>
+      {children}
+    </Entrance>
+  );
 }
 
 /** Turns its child half a turn when `open` (the prototype's chevron: transition transform .3s, rotate(180deg), L512, which the
@@ -102,11 +110,14 @@ const FOOTER_MAX = 0.6;
 
 /** A glass note (.gs.note): 16 radius, 8 and 14 padding, 14px, at least 48 high. */
 export function GlassNote({ text, testID, role = 'status', children }: { text: string; testID?: string; role?: 'status' | 'alert'; children?: React.ReactNode }) {
+  // A note that appears after the screen did (an error, the end note) comes in as the screen does; one that is there at the start joins it.
   return (
-    <GlassPanel usage="tiles" radius={radius.note} testID={testID} style={{ minHeight: 48, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, flexDirection: 'row', alignItems: 'center', gap: M.pair }}>
-      <Txt v="label" live={role === 'status'} style={{ flex: 1 }}>{text}</Txt>
-      {children}
-    </GlassPanel>
+    <EnterBlock joins>
+      <GlassPanel usage="tiles" radius={radius.note} testID={testID} style={{ minHeight: 48, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, flexDirection: 'row', alignItems: 'center', gap: M.pair }}>
+        <Txt v="label" live={role === 'status'} style={{ flex: 1 }}>{text}</Txt>
+        {children}
+      </GlassPanel>
+    </EnterBlock>
   );
 }
 

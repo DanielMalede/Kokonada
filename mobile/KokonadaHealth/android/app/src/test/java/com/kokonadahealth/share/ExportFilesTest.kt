@@ -49,12 +49,11 @@ class ExportFilesTest {
 
   @Test fun theWordsOfThisPhoneAreAddedOnThisPhone_andTheServersPartIsUnchanged() {
     val kept = files.keep(server)
-    val whole = JSONObject(text(files.whole(kept.handle, words)))
-    val row = whole.getJSONObject(ExportFiles.ON_PHONE).getJSONArray("journal").getJSONObject(0)
+    val whole = text(files.whole(kept.handle, words))
+    val row = JSONObject(whole).getJSONObject(ExportFiles.ON_PHONE).getJSONArray("journal").getJSONObject(0)
     assertEquals("m1", row.getString("momentId"))
     assertEquals("יום \"ארוך\" }", row.getString("words"))
-    whole.remove(ExportFiles.ON_PHONE)
-    assertTrue(whole.similar(JSONObject(server)))
+    assertTrue(whole.startsWith(server.dropLast(1) + ","))
     // The waiting copy itself never holds them.
     assertFalse(File(cache, everything().single()).readText().contains("ארוך"))
   }

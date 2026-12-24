@@ -45,7 +45,7 @@ export function UpNextSheet() {
         </RowGroup>
       ) : <Txt v="body" tone={2}>{tr('upnext.empty')}</Txt>}
       {/* The list ends with the door to Spotify itself; at most 20 of Spotify's items are drawn (owner, 22 Dec). */}
-      {upcoming.length ? <GlassButton testID="upnext-open-spotify" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(); }} style={{ alignSelf: 'flex-start' }} /> : null}
+      {upcoming.length ? <GlassButton testID="upnext-open-spotify" size="pill" caps label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(); }} style={{ alignSelf: 'flex-start' }} /> : null}
       <Txt v="caption" tone={2}>{tr('upnext.sub')}</Txt>
     </Sheet>
   );

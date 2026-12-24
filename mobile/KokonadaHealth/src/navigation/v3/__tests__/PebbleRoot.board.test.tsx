@@ -2,7 +2,6 @@
 // word (tabNow, tabBody, tabArchive, 22 dp), and the corner to "אישי" is the avatar, under the status bar, never a text button
 // at the top edge (MB-482). On the board the screen draws the avatar itself; the root draws none there.
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { act } from '../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../app/ui/__tests__/__fixtures__/harness';
 import { PGGlyph } from '../../../design/pg/components/PGGlyph';
@@ -41,17 +40,15 @@ describe('MB-482 the corner to "אישי"', () => {
     expect(quietYou(r.root)).toHaveLength(0);
     expect(r.root.findAllByType(Avatar)).toHaveLength(1);
   });
-  it('the archive\'s avatar is at the prototype\'s 58 (8 under a taller status bar), 22 in from the end side', async () => {
-    const { r } = await mountAt('archive');
-    expect(quietYou(r.root)).toHaveLength(0);
-    const corner = r.root.findAll((n: any) => n.props.testID === 'root-you' && typeof n.type === 'string')[0];
-    const s = StyleSheet.flatten(corner.props.style);
-    expect({ top: s.top, end: s.end }).toEqual({ top: 58, end: 22 });
-  });
-  it('the archive\'s avatar carries the account\'s letter (AV :443), never a blank orb', async () => {
+  it('the archive draws one avatar, in its own title row (prototype archive :577, AV), labelled "האזור האישי", with the account\'s letter', async () => {
     const { h, r } = await mountAt('archive');
-    const letter = avatarLetter(h.s().session?.email ?? null, 'he');
-    expect(letter).not.toBe('');
-    expect(r.root.findAllByType(Avatar).map((n: any) => n.props.initial)).toEqual([letter]);
+    expect(quietYou(r.root)).toHaveLength(0);
+    expect(r.root.findAll((n: any) => n.props.testID === 'root-you')).toHaveLength(0);
+    const avatars = r.root.findAllByType(Avatar);
+    expect(avatars).toHaveLength(1);
+    const title = r.root.findAll((n: any) => n.props.testID === 'archive-title' && typeof n.type === 'string')[0];
+    expect(title.findAllByType(Avatar)).toHaveLength(1);
+    expect(avatars[0].props.accessibilityLabel).toBe('האזור האישי');
+    expect(avatars[0].props.initial).toBe(avatarLetter(h.s().session?.email ?? null, 'he'));
   });
 });

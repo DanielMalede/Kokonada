@@ -43,6 +43,14 @@ describe('P11 email', () => {
     expect(h.s().session).toBeNull();
   });
 
+  it('the content is held 450 ms and fades in over 350 (prototype .efade>*, :102)', async () => {
+    const h = await accountMount({ emailAccounts: true });
+    h.s().openEmail({ mode: 'signup' });
+    const r = await h.mount(<EmailScreen />);
+    const late = r.root.findAll((n) => n.props.delayMs === 450 && n.props.durationMs === 350);
+    expect(late.length).toBeGreaterThan(0);
+  });
+
   it('the fields tell the password manager what they are', async () => {
     const h = await accountMount({ emailAccounts: true });
     h.s().openEmail({ mode: 'signup' });

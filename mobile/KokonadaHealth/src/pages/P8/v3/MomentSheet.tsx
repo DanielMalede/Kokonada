@@ -9,8 +9,7 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { CheckRow } from '../../../app/ui/forms';
-import { Consequences, ConsequenceHead, ErasureDialog, GlassButton, GlassPanel, IconButton, MiniPebble, QuietButton, Row, Sheet, Skeleton, Txt, useUi } from '../../../app/ui/primitives';
+import { Consequences, ConsequenceHead, ErasureDialog, GlassButton, GlassPanel, IconButton, MiniPebble, QuietButton, Row, Sheet, Skeleton, ToggleRow, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { lastSetOf } from '../../../state/v3/boardHeader';
 import { momentFacts } from '../../../state/v3/momentFacts';
@@ -336,7 +335,8 @@ export function MomentSheet({ momentId }: { momentId: string }) {
         onCancel={() => setConfirm(false)}
       >
         <DeleteWhat />
-        <CheckRow label={tr('mdel.forget')} checked={forget} onChange={setForget} disabled={busy} />
+        {/* L1317: the row is a glass card with the switch at its end (SWR: 46 x 28, the knob slides and the track fills in .3 s), on by default. */}
+        <ToggleRow card testID="mdel-forget" title={tr('mdel.forget')} value={forget} onChange={setForget} disabled={busy} />
         <DeleteKept online={online} />
       </ErasureDialog>
     );

@@ -90,7 +90,7 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
   return (
     <View testID="played-ready" style={{ gap: space.s4 }}>
       {variant === 'group' ? <RowGroup testID="played-rows">{rows}</RowGroup> : rows}
-      {rows.length ? <GlassButton testID="played-open-spotify" size="pill" label={tr('play.openSpotify')} onPress={onOpenSpotify} style={{ alignSelf: 'flex-start' }} /> : null}
+      {rows.length ? <GlassButton testID="played-open-spotify" size="pill" caps label={tr('play.openSpotify')} onPress={onOpenSpotify} style={{ alignSelf: 'flex-start' }} /> : null}
       {!view.complete ? (
         <View testID="played-partial" accessibilityLiveRegion="polite" style={{ gap: space.s2, alignItems: 'flex-start' }}>
           <Txt v="caption" tone={2}>{view.retryAfterSec !== null ? tr('played.partialWait', { w: waitWords(tr, view.retryAfterSec) }) : tr('played.partial')}</Txt>
