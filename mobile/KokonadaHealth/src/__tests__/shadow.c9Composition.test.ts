@@ -181,7 +181,7 @@ describe('shadow · C9 account deletion in the prod composition (PR #321)', () =
     const v3 = require('../state/v3/accountKeys');
     const w = load();
     await signedIn(w);
-    const families = [v3.owedKey, v3.pendingKey, v3.setKey] as ((id: string) => string)[];
+    const families = [v3.owedKey, v3.pendingKey, v3.setKey, v3.exportKey, v3.termsKey] as ((id: string) => string)[];
     for (const uid of [UID_A, UID_B]) for (const k of families) w.keys.set(k(uid), 'x');
     for (const k of families) expect(w.accountKeyPrefixes(UID_A).some((p) => k(UID_A).startsWith(p))).toBe(true);
 

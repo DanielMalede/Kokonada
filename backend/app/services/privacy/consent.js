@@ -30,16 +30,15 @@ const {
 } = require('./consentState');
 
 // ENFORCED go-live gate for the Garmin server-to-server lane's special-category (GDPR Art.9)
-// types — spo2 / respiratory_rate / body_battery (mobile consentApi.ts GARMIN_ONLY_DATA_CATEGORIES).
-// Health Connect on this client does NOT read them, so today they are DISCLOSED but the lane that
-// would actually process them is DORMANT. This constant is the consent version at which processing
-// those three becomes lawful; garminIngest.js DROPS them until the user's granted version reaches
-// it (guard test: tests/garminConsentVersionGate.test.js). It sits ABOVE CURRENT_CONSENT_VERSION
-// on purpose: flipping the lane live means bumping CURRENT_CONSENT_VERSION (and the mobile
-// CONSENT_SCREEN_VERSION in lockstep) to this value, which forces existing v1 grantors to
-// re-consent before any of the three is ever persisted. The tripwire test fails if the two drift
-// into alignment without a conscious bump.
-const GARMIN_CONSENT_MIN_VERSION = 2;
+// types — spo2 / respiratory_rate / body_battery / daily_readiness. The app does NOT read or name them any more
+// (BE-566: the consent names heart rate and resting heart rate only), so the lane that would process them is
+// DORMANT. This constant is the consent version at which processing those types would become lawful; garminIngest.js
+// DROPS them until the user's granted version reaches it (guard test: tests/garminConsentVersionGate.test.js). It
+// sits ABOVE CURRENT_CONSENT_VERSION on purpose: the 2026-12-22 bump to version 2 (heart rate and resting heart rate)
+// must not open this lane, so the gate moved to 3. Flipping the lane live means a consent that names these types,
+// at a bumped CURRENT_CONSENT_VERSION (and the mobile CONSENT_SCREEN_VERSION in lockstep) equal to this value. The
+// tripwire test fails if the two drift into alignment without a conscious bump.
+const GARMIN_CONSENT_MIN_VERSION = 3;
 
 // Records a granted consent at the current version. `dataCategories` is the special-category
 // data the user agreed to; kept as sent so the record reflects exactly what was shown.

@@ -109,7 +109,7 @@ export function VaultScreen() {
       <Card testID="vault-kept" gap={space.s8}>
         <CardTitle>{tr('vault.kept')}</CardTitle>
         {KEPT.map(([k, f]) => <PairRow key={k} label={tr(k)} value={tr(f)} />)}
-        <PairRow label={tr('vault.k.tuning')} value={tr(minor ? 'vault.k.tuningMinor' : 'vault.k.tuningFor')} />
+        <PairRow label={tr('vault.k.tuning')} value={tr('vault.k.tuningFor')} />
         <PairRow label={tr('vault.k.baseline')} value={tr('vault.k.baselineFor')} />
         {minor ? <PairRow label={tr('vault.k.turn18')} value={tr('vault.k.turn18For')} /> : null}
         <Para line={1.55}>{tr('vault.encrypted')}</Para>

@@ -21,3 +21,5 @@ export const DOT_RADIUS = DOT_SIZE / 2;
 export const CHIP_CAPTION_SIZE = 12;
 /** A switch that reads off because the phone's permission was taken away: opacity .4 (prototype `.sw[aria-disabled=true]`, L163). */
 export const SWITCH_DIM = 0.4;
+/** The plain message screens (prototype `PLAIN`, L885): their text scrolls above the buttons and its last 24dp fade, with no fade at the top. */
+export const PLAIN_END_FADE = 24;

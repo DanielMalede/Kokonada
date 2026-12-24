@@ -1,6 +1,6 @@
 // The system lane's screens (prototype SCN.crash / update / down = [195, 300, 84, 1], :900) stand on the contract's appLock
 // placement, which has the same numbers, and are neutral like every entry screen (ENTRY_SCR :901).
-import { isNeutralScreen, placementFor } from '../../../design/pg/surface/screens';
+import { isEntryScreen, isLegalScreen, isNeutralScreen, placementFor } from '../../../design/pg/surface/screens';
 import { surfaceScreenOf } from '../surface';
 
 describe('the system screens on the surface', () => {
@@ -8,5 +8,19 @@ describe('the system screens on the surface', () => {
     expect(surfaceScreenOf(s)).toBe('appLock');
     expect(placementFor(surfaceScreenOf(s), 390, 844)).toEqual({ cx: 195, cy: 300, r: 84, opacity: 1 });
     expect(isNeutralScreen(surfaceScreenOf(s))).toBe(true);
+  });
+});
+
+// Their own placements (prototype SCN :388, :900): notif is a legal surface at [195, 440, 0, .7] (LEGAL :382), not the
+// documents' .6; the Health Connect entry is an entry screen at [195, 170, 84, 1] (ENTRY_SCR :901), not the age check's y 250.
+describe('the screens with their own placement', () => {
+  it('notif: [195, 440, 0, .7], a legal surface', () => {
+    expect(placementFor(surfaceScreenOf('notif'), 390, 844)).toEqual({ cx: 195, cy: 440, r: 0, opacity: 0.7 });
+    expect(isLegalScreen(surfaceScreenOf('notif'))).toBe(true);
+  });
+  it('hcentry: [195, 170, 84, 1], an entry screen', () => {
+    expect(placementFor(surfaceScreenOf('hcentry'), 390, 844)).toEqual({ cx: 195, cy: 170, r: 84, opacity: 1 });
+    expect(isEntryScreen(surfaceScreenOf('hcentry'))).toBe(true);
+    expect(isNeutralScreen(surfaceScreenOf('hcentry'))).toBe(true);
   });
 });

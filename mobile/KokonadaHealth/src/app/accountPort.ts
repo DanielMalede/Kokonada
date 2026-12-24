@@ -89,7 +89,8 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       await beforeShown?.(out.user.id).catch(() => undefined);
       if (authSession.sessionEpoch() !== epoch) return { type: 'failed', kind: 'unknown' }; // it ended, or another sign-in owns it
       // The identity goes where the app reads it, as the v2 sign-in does: the mount and the v2 flow route from it.
-      currentUserStore.getState().setUser(out.user);
+      // The policy in force rides beside the user in the exchange, and on it in GET /me (UI-886).
+      currentUserStore.getState().setUser(out.policyVersion === undefined ? out.user : { ...out.user, policy: { version: out.policyVersion } });
       current = sessionOf(out.user, at);
       own = true;
       return { type: 'signedIn', session: current };

@@ -9,6 +9,8 @@ export const OWED_KEY_PREFIX = 'pebble.wd';
 export const PENDING_KEY_PREFIX = 'pebble.pending';
 export const SET_KEY_PREFIX = 'pebble.set';
 export const DEL_KEY_PREFIX = 'pebble.del';
+export const EXPORT_KEY_PREFIX = 'pebble.exp';
+export const TERMS_KEY_PREFIX = 'pebble.terms';
 
 /** A withdrawal an account still owes the server (SEC-378-2). */
 export const owedKey = (accountId: string): string => `${OWED_KEY_PREFIX}.${accountId}.v1`;
@@ -18,3 +20,7 @@ export const pendingKey = (accountId: string): string => `${PENDING_KEY_PREFIX}.
 export const setKey = (accountId: string): string => `${SET_KEY_PREFIX}.${accountId}.v1`;
 /** A deletion the server accepted and this phone has not seen finished: its receipt (H-47), to ask with after an app kill. */
 export const deletionKey = (accountId: string): string => `${DEL_KEY_PREFIX}.${accountId}.v1`;
+/** The export waiting on this phone: the native copy's handle, its size and when it is deleted. Never its content. */
+export const exportKey = (accountId: string): string => `${EXPORT_KEY_PREFIX}.${accountId}.v1`;
+/** The versions of the terms this account agreed to here and of the last policy notice it was shown. */
+export const termsKey = (accountId: string): string => `${TERMS_KEY_PREFIX}.${accountId}.v1`;

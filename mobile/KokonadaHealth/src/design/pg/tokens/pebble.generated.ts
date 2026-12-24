@@ -2,7 +2,7 @@
 // node scripts/brand/pebbleTokens.mjs rewrites it, and generated.test.ts (T-24) fails while it is stale.
 /* eslint-disable kokonada/no-hit-slop -- the contract names hitSlop as data ("not accepted as the way to reach 48"); no style uses it */
 
-export const PEBBLE_SOURCE_SHA256 = 'e47fdf562224dd37a192b08be4560e8cdafae9adb0ed900913dc3f7e10bfee06';
+export const PEBBLE_SOURCE_SHA256 = 'ec67724c9fb2ad16afb7e22523e5d2d568015a9c3c4aa482f0a8a765e4e8b2a0';
 
 export const PEBBLE = {
   "meta": {
@@ -1694,6 +1694,18 @@ export const PEBBLE = {
           330,
           0,
           0.3
+        ],
+        "notif": [
+          195,
+          440,
+          0,
+          0.7
+        ],
+        "hcEntry": [
+          195,
+          170,
+          84,
+          1
         ]
       }
     },
@@ -2421,6 +2433,22 @@ export const PEBBLE_EXTRAS: Readonly<Record<string, Readonly<Record<string, unkn
     ]
   },
   "layout.pebblePlacement.screens.lockScreen": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.notif": {
+    "fields": [
+      "cx",
+      "cy",
+      "radius",
+      "ink"
+    ]
+  },
+  "layout.pebblePlacement.screens.hcEntry": {
     "fields": [
       "cx",
       "cy",

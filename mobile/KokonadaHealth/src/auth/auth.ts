@@ -74,6 +74,9 @@ export interface KokonadaUser {
   email: string;
   avatarUrl?: string;
   wearableProvider?: string | null;
+  /** The versions in force, when the server names them (state/v3/legalVersions.ts reads them). */
+  terms?: { version?: unknown; accepted?: unknown };
+  policy?: { version?: unknown };
 }
 
 let configured = false;

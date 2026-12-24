@@ -167,7 +167,7 @@ describe('P5 consent: the updated-wording note', () => {
     expect(what).toContain('לא תנודתיות הדופק');
     expect(what).toContain('לא שינה');
     const keep = t('consent.s.keep.body', 'he');
-    expect(keep).toContain('מה שהכוונון למד: 90 יום מהשימוש האחרון, לכולם');
+    expect(keep).toContain('מה שהכוונון למד: 90 יום מהרגע שממנו נלמד, לכולם');
     expect(keep).toContain('דופק מהסשן: 30 יום');
     expect(keep).not.toContain('365');
     expect(keep).not.toContain('16 או 17');

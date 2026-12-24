@@ -17,3 +17,8 @@ export const GEN_DOT_GAP = 9;
 export const GEN_READY_Y = 580;
 /** The slow line's block (L982): 10 between the line and its two buttons. */
 export const GEN_SLOW_GAP = 10;
+/** The list sheet's tiles (.pickg :660): at least 56 high, a 16 dp dot, the chosen one ringed 2 dp (inset 0 0 0 2px t1). */
+export const PICK_TILE_MIN = 56;
+export const PICK_DOT = 16;
+export const PICK_RING = 2;
+export const PICK_COLUMNS = 4;

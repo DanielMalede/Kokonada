@@ -46,6 +46,12 @@ export const M = {
   codeSize: 28,
   codeTracking: 14,
   codeScaleCap: 1.2,
+  // Its six dashes (.code input background): 28 long on a 40 step, 2 high, 6 under the digits.
+  dashLen: 28,
+  dashStep: 40,
+  dashH: 2,
+  codePadBottom: 6,
+  codeDashes: 6,
   // The two edges of a field: the error edge (2) and the gap of its label row.
   errorEdge: 2,
   labelGap: 6,

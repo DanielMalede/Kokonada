@@ -30,6 +30,8 @@ describe('body while loading', () => {
     h.srv.pulse = { body: { bodyState: 'steady', estimate: true, source: 'ble_strap', sampleAt: new Date().toISOString() }, restingHr: null };
     const r = await h.mount(<BodyScreen />);
     await flush();
+    await act(() => h.s().refreshPulse());
+    expect(h.s().pulse.data).not.toBeNull();
     await act(async () => { h.store.setState({ pulse: { ...h.s().pulse, state: 'loading' } } as never); });
     expect(host(r.root, 'body-skeleton')).toHaveLength(0);
     expect(texts(r.root)).toContain(he('body.steady'));

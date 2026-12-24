@@ -14,11 +14,11 @@ const WELLS: Record<WellKind, Well> = {
   missing: { kind: 'missing', text: 'well.missing', button: 'well.missing.btn', action: 'getApp' },
 };
 
-type SpotifyDevice = Pick<DeviceView, 'loaded' | 'spotify' | 'spotifyInstalled'>;
+type SpotifyDevice = Pick<DeviceView, 'spotify' | 'spotifyInstalled'>;
 
-/** The strip's state; null while Spotify is fine or not yet known (nothing flickers on a cold start). */
+/** The strip's state; null while Spotify is fine or not yet known ('unknown' and a null install flag before the device is read, so
+ *  nothing flickers on a cold start). */
 export function wellOf(d: SpotifyDevice): Well | null {
-  if (!d.loaded) return null;
   if (d.spotify === 'expired') return WELLS.expired;
   if (d.spotify === 'not_connected' || d.spotify === 'revoked') return WELLS.none;
   if (d.spotify === 'connected' && d.spotifyInstalled === false) return WELLS.missing;

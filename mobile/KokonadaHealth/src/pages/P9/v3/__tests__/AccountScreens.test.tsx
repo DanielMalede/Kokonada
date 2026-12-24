@@ -307,6 +307,15 @@ describe('P9 remote end, terms dead end and deletion in progress', () => {
     expect(h.s().remote).toBeNull();
   });
 
+  it('the plain message screens fade only the last 24dp of their text, above the buttons (prototype PLAIN)', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().endedRemotely('other_phone');
+    const r = await h.mount(<RemoteScreen />);
+    const scroll = r.root.findAll((n) => n.props.fadingEdgeLength !== undefined)[0];
+    expect(scroll.props.fadingEdgeLength).toEqual({ start: 0, end: 24 });
+  });
+
   it('a deleted account says it was deleted', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);

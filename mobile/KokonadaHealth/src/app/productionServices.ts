@@ -22,6 +22,7 @@ import { warmStore } from '../state/store';
 import { monotonicNow } from '../state/warm/warmStore';
 import { freshLiveHr } from '../health/liveHrLimits';
 import { versionPort } from './versionPort';
+import { installationId } from '../native/installation';
 
 export type GrantFlow = () => Promise<{ ok: boolean; data?: unknown }>;
 export type ProductionOptions = {
@@ -154,7 +155,7 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     socket,
     rest: apiClient,
     remote: v3Remote,
-    deviceId: () => '', // MB-413: the phone keeps no installation or device id yet; the server stores none for ''
+    deviceId: async () => (await installationId()) ?? '', // MB-413; the server stores none for ''
     // SEC-378-17: a Health Connect disconnect turns this account's read switch off.
     device: createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid }),
     grant: grantFlow && (async () => {

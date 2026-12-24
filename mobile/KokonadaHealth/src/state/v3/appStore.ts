@@ -22,7 +22,8 @@ import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { applyConsumed, endAgainChoice, toggleLike, toggleNo, withDir } from './planDraft';
 import { lastSetOf } from './boardHeader';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
-import { deletionKey, owedKey, pendingKey, setKey } from './accountKeys';
+import { deletionKey, exportKey, owedKey, pendingKey, setKey, termsKey } from './accountKeys';
+import { NOTHING_DUE, watchLegal } from './legalVersions';
 import { createAccountSlice, EMPTY_ENTRY, NO_EXPORT, type AccountSlice } from './accountSlice';
 import { createUpdateSlice, watchVersion, type UpdateSlice, type VersionPort } from './updateSlice';
 import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './accountPort';
@@ -443,7 +444,7 @@ export const LANG_KEY = 'pebble.lang.v1';
 /** L916: the server that did not answer at the start is asked again on its own after this. */
 const START_RETRY_MS = 60_000;
 /** The dialogs the person must answer with their own button: neither back nor the scrim closes them. */
-const MUST_ANSWER: readonly Sheet['kind'][] = ['expired', 'remotewd'];
+const MUST_ANSWER: readonly Sheet['kind'][] = ['expired', 'remotewd', 'termschg'];
 
 /** "כמו בטלפון" (L1021): Hebrew on a Hebrew phone (its old tag is iw), else English; with no way to know, Hebrew. */
 const langOf = (choice: LangChoice, systemLang: (() => string) | undefined): Lang =>
@@ -453,6 +454,8 @@ export function createAppStore(svc: AppServices): AppStore {
   const now = svc.now ?? (() => new Date());
   /** UI-820: stops the version watch (the look at the start and at each return to the front). */
   let unVersion: (() => void) | undefined;
+  /** UI-886: stops the watch that raises the changed terms and the policy notice. */
+  let unLegal: (() => void) | undefined;
   let toastSeq = svc.arrived ? 1 : 0;
   let playingSentFor: string | null = null;
   /** S-04: a pause longer than PAUSE_END_MIN ends the set (pause_timeout). */
@@ -1403,7 +1406,7 @@ export function createAppStore(svc: AppServices): AppStore {
         setS({ screen: parent ?? 'session' });
       },
 
-      openSheet(sheet) { setS({ sheet }); },
+      openSheet(sheet) { if (sheet?.kind === 'exp') get().expireExport(); setS({ sheet }); },
       closeSheet() {
         const s = get();
         // L821: leaving the wait for Spotify, by the scrim or by back, cancels it.
@@ -1585,6 +1588,7 @@ export function createAppStore(svc: AppServices): AppStore {
       },
       dispose() {
         unVersion?.();
+        unLegal?.();
         unForeground?.();
         unLockRemoved?.();
         unLive?.();
@@ -2246,7 +2250,7 @@ export function createAppStore(svc: AppServices): AppStore {
             withdrawPending: null, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },
             // SP-6: the body reading, the open receipt, the strap's name, the export and the emailed proof are this person's too.
             pulse: { state: 'idle', data: null }, receipt: { momentId: null, back: 'playing', state: 'idle' }, device: initialDevice(),
-            exportView: NO_EXPORT, stepUp: null, stepUpToken: null, wdHeld: null, consentFrom: null, consentIntent: null,
+            ...NOTHING_DUE, exportView: NO_EXPORT, stepUp: null, stepUpToken: null, wdHeld: null, consentFrom: null, consentIntent: null,
             features: { hrOffers: false },
           });
           // An owed withdrawal is not forgotten here: it stays in the encrypted store for its account (SEC-378-2).
@@ -2279,6 +2283,8 @@ export function createAppStore(svc: AppServices): AppStore {
           svc.local?.removeItem(owedKey(id));
           svc.local?.removeItem(pendingKey(id));
           svc.local?.removeItem(setKey(id));
+          svc.local?.removeItem(exportKey(id));
+          svc.local?.removeItem(termsKey(id));
           svc.local?.removeItem(ONB_SEEN_KEY);
           svc.local?.removeItem(COACH_DONE_KEY);
           if (svc.local) WordsStore.eraseAll(svc.local, id);
@@ -2300,5 +2306,6 @@ export function createAppStore(svc: AppServices): AppStore {
     };
   });
   unVersion = watchVersion(store, svc);
+  unLegal = watchLegal(store, svc, GATE_SCREENS);
   return store;
 }

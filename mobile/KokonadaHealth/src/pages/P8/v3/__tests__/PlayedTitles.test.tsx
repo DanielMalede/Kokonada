@@ -104,6 +104,7 @@ describe('what played in the moment sheet', () => {
     expect(texts(r.root)).not.toContain('Song 21 — Artist 21');
     expect(byTestId(r.root, 'played-open-spotify')).toHaveLength(1);
     expect(texts(r.root)).toContain(he('play.openSpotify'));
+    h.device.sp.installed = false;
     await act(() => byTestId(r.root, 'played-open-spotify')[0].props.onPress());
     expect(h.device.sp.opened).toEqual(['app']);
   });

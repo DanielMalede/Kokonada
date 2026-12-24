@@ -4,7 +4,7 @@
 // and lock screens, mood-coloured elsewhere from the store's taps and body word (surface.ts). No screen transition is
 // drawn yet: A-02's 200 ms cross-fade is open as UI-722.
 import React, { useContext, useEffect, useMemo, useState } from 'react';
-import { BackHandler, View, useWindowDimensions } from 'react-native';
+import { BackHandler, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../app/AppContext';
 import { Avatar, StatusBarNote, useUi } from '../../app/ui/primitives';
@@ -17,6 +17,9 @@ import { TabBar as PGTabBar } from '../../design/pg/components/TabBar';
 import { Toast } from '../../design/pg/components/Toast';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
 import { LayerExitHost } from '../../design/pg/components/layers';
+import { usePG } from '../../design/pg/theme/PGProvider';
+import { rgbaString } from '../../design/pg/color/colour';
+import { avatarLetter } from '../../pages/P3/v3/PageAvatar';
 import { toastMs } from '../../design/pg/motion/motion';
 import { SplashScreen } from '../../pages/P12/v3/SplashScreen';
 import { DownScreen } from '../../pages/P13/v3/DownScreen';
@@ -57,6 +60,8 @@ const OFFLINE_TOP = 46;
 const OFFLINE_SIDE = 16;
 const OFFLINE_Z = 7;
 const CORNER_SIDE = 22;
+/** SP-5: the cover stands over every layer the root draws. */
+const COVER_Z = 100;
 
 /** The tab bar: track 1's (TabBar.tsx), an icon over each name, over the soft dark edge the prototype lays under it (.fadebot). */
 function TabBar() {
@@ -112,6 +117,20 @@ function ToastView() {
 
 /** While a sheet or dialog of the store is open, the surface hides everything behind it (the screen, "אישי", the tab bar)
  *  from TalkBack: a layer registered from the surface's overlays (track 1's modal layer). */
+/** SP-5: while the app is out of the foreground with a set or an account on, the app switcher's picture is one plain view
+ *  in the theme's ground: no words, no fade, nothing for TalkBack. */
+function AppCover() {
+  const env = usePG();
+  return (
+    <View
+      testID="app-cover"
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[StyleSheet.absoluteFill, { zIndex: COVER_Z, backgroundColor: rgbaString(env.t.ground) }]}
+    />
+  );
+}
+
 function CoverWhileOpen({ open }: { open: boolean }) {
   useModalLayer(open, 'v3 layer');
   return null;
@@ -188,10 +207,11 @@ function useSurfaceMood(screen: Screen) {
 export function PebbleRoot() {
   const tr = useT();
   const a = useActions();
-  const { screen, sheet, ready, lang, startDown, locked, canContinue, liveField, line, spotifyOk, update } = useApp(useShallow((s) => ({
+  const { screen, sheet, ready, lang, startDown, locked, canContinue, liveField, line, spotifyOk, update, covered, email } = useApp(useShallow((s) => ({
     screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang, startDown: s.startDown, locked: s.locked,
     canContinue: !!s.session || s.device.spotify === 'connected', liveField: s.device.prefs.liveField,
     line: lineOf(s), spotifyOk: s.device.spotify === 'connected', update: updateShown(s),
+    covered: s.covered, email: s.session?.email ?? null,
   })));
   // The server did not answer the start (V.down :889): its screen stands over every screen, without the tab bar or the avatar,
   // except behind the Kokonada lock, where nothing of the app is drawn.
@@ -234,6 +254,7 @@ export function PebbleRoot() {
           <AccountSheets />
           <ToastView />
           <CoverWhileOpen open={sheet !== null} />
+          {covered ? <AppCover /> : null}
         </>
       )}
     >
@@ -243,7 +264,7 @@ export function PebbleRoot() {
       {/* The board draws its own avatar; the archive's corner is here until its screen draws it (pages-set). */}
       {!down && !update && screen === 'archive' ? (
         <View testID="root-you" style={{ position: 'absolute', top: Math.max(ARCHIVE_AVATAR_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR), end: CORNER_SIDE }}>
-          <Avatar initial="" accessibilityLabel={tr('nav.you')} onPress={() => a.go('you')} />
+          <Avatar initial={avatarLetter(email, lang)} accessibilityLabel={tr('nav.you')} onPress={() => a.go('you')} />
         </View>
       ) : null}
       {!down && !update && TABBED.includes(screen) ? <TabBar /> : null}

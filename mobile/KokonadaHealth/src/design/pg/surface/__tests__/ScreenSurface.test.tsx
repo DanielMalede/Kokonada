@@ -16,7 +16,7 @@ import { byTestId, flat, mount, rerender } from '../../__tests__/__fixtures__/re
 import { usePG } from '../../theme/PGProvider';
 import { InkCanvas } from '../../ink/InkCanvas';
 import { inkOpacity } from '../../ink/inkModel';
-import { LEGAL_SURFACE_SCREENS, SCREENS, isLegalScreen, placementFor, type ScreenId } from '../screens';
+import { LEGAL_SURFACE_SCREENS, SCREENS, firstPlacement, isLegalScreen, placementFor, type ScreenId } from '../screens';
 import { ScreenSurface, type SurfaceMood } from '../ScreenSurface';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
@@ -107,6 +107,24 @@ describe('pebble placement', () => {
       expect(wide.cx).toBeCloseTo(x * 2, 6);
       expect(wide.cy).toBeCloseTo(y * 2, 6);
     }
+  });
+  it('MG-243 the first frame: the pebble starts at 195, 360, r 98 (prototype sc :389), scaled like a placement', () => {
+    expect(firstPlacement(390, 844)).toEqual({ cx: 195, cy: 360, r: 98, opacity: 1 });
+    expect(firstPlacement(780, 1688)).toEqual({ cx: 390, cy: 720, r: 196, opacity: 1 });
+  });
+  it('MG-243 after its first frame the surface hands the canvas the screen\'s own place, so the canvas glides there', () => {
+    const { root } = mount(<ScreenSurface screen="splash"><View /></ScreenSurface>);
+    expect(root.findByType(InkCanvas).props.pebble.r).toBe(PEBBLE.layout.pebblePlacement.screens.splash[2]);
+  });
+  it('MG-214 sign-in at large text (LAYL :1427): 236 and r 56 above 100%, 200 and r 0 at 200%', () => {
+    expect(placementFor('signIn', 390, 844)).toEqual({ cx: 195, cy: 282, r: 82, opacity: 1 });
+    expect(placementFor('signIn', 390, 844, 1.3)).toEqual({ cx: 195, cy: 236, r: 56, opacity: 1 });
+    expect(placementFor('signIn', 390, 844, 2)).toEqual({ cx: 195, cy: 200, r: 0, opacity: 1 });
+    expect(placementFor('age', 390, 844, 1.3)).toEqual(placementFor('age', 390, 844));
+  });
+  it('MG-214 the surface reads the font scale for sign-in', () => {
+    const { root } = mount(<ScreenSurface screen="signIn"><View /></ScreenSurface>, { widthDp: 390, fontScale: 1.3 });
+    expect(root.findByType(InkCanvas).props.pebble.r).toBe(56);
   });
   it('T-14 the plain decoration is 64dp on small screens and absent at 200% text', () => {
     const small = mount(<ScreenSurface screen="age"><View /></ScreenSurface>, { widthDp: 360, fontScale: 1 });

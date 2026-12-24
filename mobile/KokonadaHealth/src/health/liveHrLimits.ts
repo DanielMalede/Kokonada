@@ -5,6 +5,9 @@
 // number below is a placeholder that T9 holds for the owner's ruling. Changing it changes only this line.
 export const LIVE_HR_MAX_AGE_MS = 30_000;
 
+/** P-03 (placeholder, parameters.md): seconds after the strap's link began before its readings count as `settled`. */
+export const STRAP_WARMUP_S = 60;
+
 /**
  * RA-62: the reading when its monotonic stamp is within LIVE_HR_MAX_AGE_MS of `now` (the same clock),
  * otherwise null. It lives here, with the limit, so the warm store imports nothing from src/health.

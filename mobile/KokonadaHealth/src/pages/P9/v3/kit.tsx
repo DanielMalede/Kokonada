@@ -9,11 +9,12 @@ import { GlassPanel, useGlassScroll } from '../../../design/pg/glass/GlassPanel'
 import { PGText } from '../../../design/pg/components/PGText';
 import { PGGlyph } from '../../../design/pg/components/PGGlyph';
 import { EnterView } from '../../../design/pg/motion/Enter';
-import { SecondaryButton } from '../../../design/pg/components/Buttons';
+import { SecondaryButton, WidePill } from '../../../design/pg/components/Buttons';
+import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { layout, radius, rgba, space, spacing, stroke, type } from '../../../app/theme/pebble';
-import { CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, SWITCH_DIM, TILE_TEXT_LEADING, TILE_TEXT_SIZE } from './metrics';
+import { PLAIN_END_FADE, CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, SWITCH_DIM, TILE_TEXT_LEADING, TILE_TEXT_SIZE } from './metrics';
 import { Row as PGRow } from '../../../design/pg/components/Rows';
 import { SwitchTrack, toggleValueText } from '../../../design/pg/components/Toggle';
 import { useUi } from '../../../app/ui/primitives';
@@ -60,19 +61,24 @@ export function Row({ title, sub, onPress, lead, trailing, chevron, testID, role
   /** Content under the title block (a segmented control), the row then stacks. */
   children?: React.ReactNode; stack?: boolean; minHeight?: number;
 }) {
+  // From 130% text a row with a tile and something at its end stands in two lines: the words, then the pill as wide as the row and 48 high;
+  // at 200% the tile goes over the words too (prototype .fsL / .fs2 .row:has(.gtile), :209; the same rule as the connect rows, MG-493).
+  const scale = usePG().fontScale;
+  const big = scale >= LARGE_TEXT && !!lead && !!trailing && !chevron;
+  const huge = big && scale >= HUGE_TEXT;
   const body = (
     <>
-      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s12 - space.s2 }}>
+      <View testID={`${testID ?? 'row'}.head`} style={{ flex: big ? undefined : 1, flexDirection: huge ? 'column' : 'row', alignItems: huge ? 'flex-start' : 'center', gap: space.s12 - space.s2 }}>
         {lead}
         <View style={{ flex: 1 }}>
           <PGText step="label" weight={ROW_TITLE.weight} style={[START, { fontSize: ROW_TITLE.size, lineHeight: ROW_TITLE.size * 1.45 }]}>{title}</PGText>
           {sub ? <PGText step="caption" tone={2} style={[START, { fontSize: ROW_SUB.size, lineHeight: ROW_SUB.size * ROW_SUB.line }]}>{sub}</PGText> : null}
         </View>
       </View>
-      {chevron ? <Chevron /> : trailing}
+      {chevron ? <Chevron /> : big ? <WidePill.Provider value>{trailing}</WidePill.Provider> : trailing}
     </>
   );
-  const base: ViewStyle = { minHeight: minHeight ?? spacing.row.minHeight, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: spacing.row.gap };
+  const base: ViewStyle = { minHeight: minHeight ?? spacing.row.minHeight, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, flexDirection: big ? 'column' : 'row', alignItems: big ? 'stretch' : 'center', justifyContent: 'space-between', gap: spacing.row.gap };
   if (stack) {
     const stacked: ViewStyle = { ...base, flexDirection: 'column', alignItems: 'stretch', gap: space.s8 };
     return <View testID={testID ?? 'row'} style={stacked}><PGText step="label" weight={ROW_TITLE.weight} style={[START, { fontSize: ROW_TITLE.size, lineHeight: ROW_TITLE.size * 1.45 }]}>{title}</PGText>{children}</View>;
@@ -119,8 +125,10 @@ export function Tile({ top, bottom, solid, children }: { top?: string; bottom?: 
  * following the scroll. `covered`: a dialog of the page is open over it, so a screen reader does not read what is behind it.
  * `footer` (a page's one primary button) is pinned under the scroll, above where a tab bar would be.
  */
-export function PageScroll({ children, testID, covered = false, top, footer, gap = layout.gap }: {
+export function PageScroll({ children, testID, covered = false, top, footer, gap = layout.gap, plain = false }: {
   children: React.ReactNode; testID?: string; covered?: boolean; top?: number; footer?: React.ReactNode; gap?: number;
+  /** A plain message screen (prototype PLAIN): only the last 24dp of the text fade, above the buttons; nothing at the top. */
+  plain?: boolean;
 }) {
   const glassScroll = useGlassScroll();
   // Under the connection's bar a screen starts lower (.isoff .scr, prototype :44), as the shared ScreenFrame does.
@@ -128,7 +136,7 @@ export function PageScroll({ children, testID, covered = false, top, footer, gap
   const start = top ?? (banner ? UNDER_BANNER_DP : layout.screenTop);
   return (
     <EnterView testID={testID} covered={covered}>
-      <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1 }} fadingEdgeLength={{ start: EDGE_FADE.topDp, end: footer ? 0 : EDGE_FADE.bottomDp }}
+      <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} style={{ flex: 1 }} fadingEdgeLength={plain ? { start: 0, end: PLAIN_END_FADE } : { start: EDGE_FADE.topDp, end: footer ? 0 : EDGE_FADE.bottomDp }}
         contentContainerStyle={{ paddingTop: start, paddingHorizontal: layout.screenX, paddingBottom: footer ? layout.gap : space.s40, gap }}>
         {children}
       </ScrollView>
@@ -184,7 +192,7 @@ export function CardTitle({ children, testID }: { children: string; testID?: str
 export function LinkButton({ label, onPress, testID }: { label: string; onPress: () => void; testID?: string }) {
   return (
     <View style={{ alignItems: 'flex-start' }}>
-      <Pressable48 testID={testID ?? 'link'} accessibilityLabel={label} onPress={onPress} style={{ alignItems: 'flex-start' }} visualStyle={{ minHeight: layout.touchTargetMin, justifyContent: 'center' }}>
+      <Pressable48 testID={testID ?? 'link'} accessibilityLabel={label} onPress={onPress} scaleOnPress={false} style={{ alignItems: 'flex-start' }} visualStyle={{ minHeight: layout.touchTargetMin, justifyContent: 'center' }}>
         <PGText step="label" tone={2} style={[START, { textDecorationLine: 'underline' }]}>{label}</PGText>
       </Pressable48>
     </View>

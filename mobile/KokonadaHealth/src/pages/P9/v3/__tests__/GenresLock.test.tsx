@@ -3,6 +3,9 @@
 // (If-Match, the server's document); the living background is the real saved preference; the lock and the language are the state
 // store's own members (appLock, langChoice), pressed through the real phone-lock fake of the account harness.
 import React from 'react';
+import { StyleSheet } from 'react-native';
+import { rgbaString } from '../../../../design/pg/color/colour';
+import { PEBBLE } from '../../../../design/pg/tokens/pebble.generated';
 import { act, byTestId, press, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { accountMount, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
@@ -43,6 +46,16 @@ describe('the styles sheet', () => {
     expect(at.every((x, i) => x >= 0 && (i === 0 || x > at[i - 1]))).toBe(true);
     expect(byTestId(r.root, 'genre-like.rock').length).toBe(1);
     expect(byTestId(r.root, 'genre-no.world').length).toBe(1);
+  });
+
+  it('a chosen style takes its fill as a layer of its own, which fades (prototype .chip background-color .2s)', async () => {
+    const h = await harness();
+    const r = await open(h, 'music');
+    await tap(r, 'music-styles');
+    const fill = () => r.root.findAll((n) => n.props.testID === 'genre-like.rock.fill')[0];
+    expect(fill()).toBeDefined();
+    await tap(r, 'genre-like.rock');
+    expect(StyleSheet.flatten(fill().props.style).backgroundColor).toBe(rgbaString(PEBBLE.themes.night.selected.chipFill));
   });
 
   it('"more of this" writes the next plan; "not these" takes the style out of the other list; the row names both', async () => {

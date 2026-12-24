@@ -36,6 +36,8 @@ export function ExpSheet() {
   const save = async (how: 'save' | 'share') => {
     const r = await (how === 'save' ? a.saveExport() : a.shareExport());
     if (r === 'unsupported') setNote('exp.noSave');
+    else if (r === 'gone') setNote('exp.gone'); // the store went back to the start of the sheet
+    else if (r === 'failed') setNote(how === 'save' ? 'exp.saveFailed' : 'share.shareFailed');
     else if (r === 'ok') setNote(null); // the store closes the sheet and says where it was saved; 'no_space' is its toast
   };
 
@@ -64,6 +66,7 @@ export function ExpSheet() {
           {unsent > 0 ? <Txt v="caption" tone={2}>{unsent === 1 ? tr('exp.unsent1') : tr('exp.unsentN', { n: unsent })}</Txt> : null}
           {view.phase === 'busy' ? <Txt v="label" live testID="exp-busy">{tr('exp.busy')}</Txt> : null}
           {view.phase === 'failed' ? <Txt v="label" live testID="exp-fail">{tr('exp.fail')}</Txt> : null}
+          {note === 'exp.gone' && view.phase === 'idle' ? <Txt v="label" live testID="exp-gone">{tr('exp.gone')}</Txt> : null}
           {offline || note === 'exp.offline' ? <Txt v="label" live testID="exp-offline">{tr('exp.offline')}</Txt> : null}
           <PrimaryButton label={tr(view.phase === 'failed' ? 'exp.retry' : 'exp.go')} busy={view.phase === 'busy'} disabled={offline} onPress={() => { void go(); }} />
         </>
@@ -86,7 +89,6 @@ export function ExpAuthDialog({ then }: { then: 'export' | 'delete' }) {
     if (r === 'wrong_password') setErr('del.pwWrong');
     else if (r === 'locked') setErr('del.pwLocked');
     else if (r === 'failed') setErr('exp.fail');
-    else if (r === 'ready') a.closeSheet();
   };
   return (
     <Dialog onClose={() => a.closeSheet()} testID="expauth">
