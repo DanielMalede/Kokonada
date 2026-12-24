@@ -11,6 +11,8 @@ import { Image, View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
 import { GlassButton, Txt, useUi } from '../../../app/ui/primitives';
 import { space } from '../../../app/theme/pebble';
+import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
+import { pm } from '../../pageMetrics';
 
 const LOGO = {
   night: require('../../../../assets/brand/spotify/Spotify_Full_Logo_RGB_White.png'),
@@ -51,7 +53,7 @@ export function SpotifyMark({ uri, variant = 'chip' }: { uri: string | null; var
   return (
     <View testID="spotify-mark" style={{ gap: space.s8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-        <View testID="spotify-chip" style={{ backgroundColor: '#191414', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, flexDirection: 'row' }}>
+        <View testID="spotify-chip" style={{ backgroundColor: PEBBLE.constant.spotifyPlate.hex, borderRadius: pm.n8, paddingVertical: space.s8, paddingHorizontal: pm.n10, flexDirection: 'row' }}>
           <SpotifyLogo on="dark" />
         </View>
         {linkable ? <GlassButton testID="spotify-linkback" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}

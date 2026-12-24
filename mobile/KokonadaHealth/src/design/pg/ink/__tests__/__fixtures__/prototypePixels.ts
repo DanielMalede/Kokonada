@@ -6,6 +6,7 @@
 // the lens alone stands over the contract's ground, because it draws the ground itself.
 export type Px = readonly [x: number, y: number, r: number, g: number, b: number];
 /** The ground the prototype's canvas paints (:399). */
+// eslint-disable-next-line kokonada/no-color-literals -- the prototype's own canvas paint (:399), which differs from the token on purpose: the pixels above were drawn over it
 export const PROTOTYPE_GROUND = { night: '#030A12', day: '#F5F7FA' } as const;
 export const PROTOTYPE = {
   night: {

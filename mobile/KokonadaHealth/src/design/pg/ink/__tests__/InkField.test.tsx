@@ -10,14 +10,17 @@ jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixture
 
 function fakeSkia() {
   const made: Array<{ uniforms: number[]; size: [number, number] }> = [];
+  const blurs: Array<[number, number]> = [];
+  const filters: unknown[] = [];
   let size: [number, number] = [0, 0];
   const skia = {
     RuntimeEffect: { Make: () => null },
     Surface: { MakeOffscreen: (w: number, h: number) => { size = [w, h]; return { getCanvas: () => ({ drawPaint: () => undefined }), flush: () => undefined, makeImageSnapshot: () => 'IMAGE' }; } },
-    Paint: () => ({ setDither: () => undefined, setShader: () => undefined, setBlendMode: () => undefined }),
+    Paint: () => ({ setDither: () => undefined, setShader: () => undefined, setBlendMode: () => undefined, setImageFilter: (f: unknown) => { filters.push(f); } }),
+    ImageFilter: { MakeBlur: (x: number, y: number) => { blurs.push([x, y]); return 'BLUR'; } },
   };
   const effect = { makeShader: (uniforms: number[]) => { made.push({ uniforms, size }); return 'SHADER'; } };
-  return { skia, effect, made };
+  return { skia, effect, made, blurs, filters };
 }
 
 const draw = (over: Partial<React.ComponentProps<typeof InkField>> = {}) => {
@@ -35,6 +38,15 @@ describe('the ink field element', () => {
     const { image } = draw();
     expect(image.props).toMatchObject({ x: 0, y: 0, width: 390, height: 844, fit: 'fill', opacity: 0.8, sampling: { filter: 1, mipmap: 0 } });
     expect(image.props.image).toEqual({ value: 'IMAGE' });
+  });
+
+  it('the phone trial FIELD_BLUR softens the cells by the prototype\'s 6 dp before they are drawn up, and only then', () => {
+    const on = draw({ blurred: true });
+    expect(on.blurs).toEqual([[expect.closeTo((6 * 82) / 390, 9), expect.closeTo((6 * 178) / 844, 9)]]);
+    expect(on.filters).toEqual(['BLUR']);
+    expect(on.image.props.sampling).toEqual({ filter: 1, mipmap: 0 });
+    const off = draw({ blurred: false });
+    expect([off.blurs, off.filters]).toEqual([[], []]);
   });
 
   it('adds to the ground at night and lies over it by day', () => {

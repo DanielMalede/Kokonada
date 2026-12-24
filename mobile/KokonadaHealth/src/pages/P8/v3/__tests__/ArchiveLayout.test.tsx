@@ -3,7 +3,7 @@
 // the moment sheet's parts. A moment is a seeded row on the stateful fake server; the clock is given, never the real one.
 import React from 'react';
 import { StyleSheet } from 'react-native';
-import { byTestId, press, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, byTestId, press, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { ArchiveScreen, Skeleton } from '../ArchiveScreen';
 import { MomentSheetView, type MomentViewProps } from '../MomentSheet';
@@ -93,6 +93,40 @@ describe('archive: the 7-day tab', () => {
     expect(any(r.root, 'week-few')).toHaveLength(0);
   });
 
+  it('the sentence beside the map names the side of the marks and says how many points; under three points it says how many are missing', async () => {
+    const { r } = await archive([
+      moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }, { x: 0.4, y: 0.3 }]),
+      moment('b', at(2, 9, 12), [{ x: 0.2, y: 0.2 }]),
+      moment('old', at(9, 9, 0), [{ x: -0.9, y: -0.9 }]),
+    ]);
+    await press(r.root, '7 ימים');
+    expect(texts(r.root)).toContain('בעיקר בצד הנעים.');
+    expect(texts(r.root)).toContain('רוב הנקודות שלך היו נעימות, ובממוצע עם יותר אנרגיה. 3 נקודות ב-7 ימים.');
+    const few = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }]), moment('o', at(8, 9, 0), [{ x: 0.1, y: 0.1 }])]);
+    await press(few.r.root, '7 ימים');
+    expect(texts(few.r.root)).toContain('עוד מעט נקודות.');
+    expect(texts(few.r.root)).toContain('נקודה אחת השבוע. התמונה תופיע מ-3 נקודות.');
+  });
+
+  it('the resting heart rate of the week: a line before body data is connected; with the average, its number, its source and where the insights come from', async () => {
+    const { h, r } = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }]), moment('o', at(8, 9, 0), [{ x: 0.1, y: 0.1 }])]);
+    await press(r.root, '7 ימים');
+    expect(texts(r.root)).toContain('יופיע כאן אחרי חיבור נתוני גוף.');
+    await act(async () => { h.store.setState({ grantId: 'g1', restingWeek: { bpm: 57, source: 'health_connect' } } as never); });
+    expect(texts(r.root)).not.toContain('יופיע כאן אחרי חיבור נתוני גוף.');
+    expect(texts(r.root)).toContain('57 בממוצע');
+    expect(texts(r.root)).toContain('התובנות מחושבות מהנקודות שסימנת ומהדופק במנוחה מ-Health Connect.');
+  });
+
+  it('away from home: each row shows the time on the home clock with "שעון הבית" under it', async () => {
+    const { h, r } = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }])]);
+    expect(texts(r.root)).not.toContain('שעון הבית');
+    const phone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    await act(async () => { h.store.setState({ homeTz: phone === 'Pacific/Auckland' ? 'Asia/Jerusalem' : 'Pacific/Auckland' } as never); });
+    expect(texts(r.root)).toContain('שעון הבית');
+    expect(any(r.root, 'row-time')).not.toHaveLength(0);
+  });
+
   it('the first week: the days still get their circles, and the summary says there is no full week yet', async () => {
     const { r } = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }]), moment('b', at(2, 9, 12), [{ x: -0.3, y: -0.2 }])]);
     await press(r.root, '7 ימים');
@@ -105,7 +139,7 @@ describe('archive: the 7-day tab', () => {
 
 const view = (over: Partial<MomentViewProps> = {}): MomentViewProps => ({
   summary: { momentId: 'a', kind: 'set', createdAt: at(1, 18, 5), endedAt: null, taps: [{ x: 0.4, y: -0.4 }], contextKey: 'resting', plan: null, answers: { fit: null, reasons: [], howNow: null } },
-  view: 'ready', detail: null, playingFromIt: false, now: NOW, onWhy: jest.fn(), onDelete: jest.fn(), onOpenTrack: jest.fn(), ...over,
+  view: 'ready', detail: null, playingFromIt: false, now: NOW, onWhy: jest.fn(), onDelete: jest.fn(), ...over,
 });
 
 describe('the moment sheet', () => {
@@ -162,16 +196,15 @@ describe('the moment sheet', () => {
     expect(texts(noPoints.root)).not.toContain('סט חדש מהרגע הזה');
   });
 
-  it('what played: each track opens in Spotify; the 30-day note is under the list', async () => {
+  it('what played: the tile with the logo and the 30-day note; the rows are the store\'s titles, so with none yet it shows the wait, never an id', async () => {
     const h = await harness();
-    const open = jest.fn();
-    const detail = moment('a', at(1, 18, 5), [{ x: 0.4, y: -0.4 }], { tracks: [{ id: 'abc123', title: 'Song', artist: 'Band' }] as unknown as MomentDetail['tracks'] });
-    const r = await h.mount(<MomentSheetView {...view({ detail, onOpenTrack: open })} />);
+    const detail = moment('a', at(1, 18, 5), [{ x: 0.4, y: -0.4 }], { tracks: [{ id: 'abc123' }] });
+    const r = await h.mount(<MomentSheetView {...view({ detail })} />);
     const t = texts(r.root);
     expect(t).toContain('מה התנגן');
     expect(t).toContain('נשמר עד 30 יום');
-    await press(r.root, 'Song — Band · פתיחה ב-Spotify');
-    expect(open).toHaveBeenCalledWith('spotify:track:abc123');
+    expect(t).not.toContain('abc123');
+    expect(any(r.root, 'played-loading')).not.toHaveLength(0);
   });
 
   it('gone: the two lines and a close, no pebble and no delete', async () => {

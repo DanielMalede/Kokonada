@@ -27,8 +27,11 @@ import { coachStep, greetingKey, lastSetOf, pillOf, type Pill } from '../../../s
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { CoachMark } from '../../../design/pg/components/Moments';
 import { MiniPlayer } from './MiniPlayer';
+import { CTA_NOTE_TOP, CTX_ROW_GAP, PILL_DOT_GAP, PILL_PAD_X } from './boardMetrics';
+import { INK, WHITE } from '../../../design/pg/components/paint';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
-import { radius } from '../../../app/theme/pebble';
+import { radius, space } from '../../../app/theme/pebble';
+import { BannerContext } from '../../../app/ui/surfaceScreen';
 
 const SIDE = 22; // prototype inset-inline
 const CTA_SIDE = 50;
@@ -47,7 +50,7 @@ function pebbleInk(palette: { p: string; a: string }, day: boolean, coloured: bo
   const mix = (hex: string, k: number, toWhite: number) => rgbOf(hex).map((v) => (toWhite ? v * (1 - toWhite) + 255 * toWhite : v * k));
   const pm = day ? mix(palette.a, 1, 0.55) : mix(palette.p, 0.82, 0);
   const lum = (0.2126 * pm[0] + 0.7152 * pm[1] + 0.0722 * pm[2]) / 255;
-  return lum > 0.55 ? '#0E1B25' : '#FFFFFF';
+  return lum > 0.55 ? INK : WHITE;
 }
 
 export function SessionScreen() {
@@ -65,6 +68,8 @@ export function SessionScreen() {
   const win = useWindowDimensions();
   const frame = useSurfaceFrame() ?? { width: win.width, height: win.height, place: placementFor('session', win.width, win.height) };
   const insets = useContext(SystemInsetsContext);
+  // The root's offline bar is up (prototype :693): the board draws none of its own and gives it the same room.
+  const rootBar = useContext(BannerContext);
   const [ctxHeight, setCtxHeight] = useState<number>(layout.touchTargetMin);
   const [ctaHeight, setCtaHeight] = useState<number>(layout.ctaMinHeight);
   const [headBottom, setHeadBottom] = useState<number | undefined>(undefined);
@@ -83,8 +88,9 @@ export function SessionScreen() {
   // Offline or with the server down the board says so in a banner at the top (prototype .offl :693); the rest moves down under it
   // and the head gives its room to the banner (.isoff .shead).
   // Online, a moment the phone had no room for comes first, with its retry (BNR :929).
-  const banner: StrKey | null = !online ? 'banner.offlineBoard' : saveBlocked ? 'save.noSpace' : serverDown ? 'banner.serverDownSession' : null;
-  const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (banner ? BANNER_ROOM : 0), pebble: frame.place, mini, ctxHeight, ctaHeight, headBottom });
+  const banner: StrKey | null = !online ? null : saveBlocked ? 'save.noSpace' : serverDown ? 'banner.serverDownSession' : null;
+  const barUp = banner !== null || rootBar;
+  const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (barUp ? BANNER_ROOM : 0), pebble: frame.place, mini, ctxHeight, ctaHeight, headBottom });
   const bannerTop = Math.max(BANNER_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR);
 
   // A returning user before a tap may continue the last set (:532), by its archive name.
@@ -125,13 +131,13 @@ export function SessionScreen() {
       <View testID="board-head" style={{ position: 'absolute', top: l.topRow + NOTICE_UNDER_ROW, start: SIDE, end: SIDE, alignItems: 'stretch' }}
         onLayout={(e) => { const { y, height } = e.nativeEvent.layout; setHeadBottom(Math.round(y + height)); }}>
         <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
-        {banner ? null : (
-          <View style={{ alignItems: 'center', marginTop: 4 }}>
+        {barUp ? null : (
+          <View style={{ alignItems: 'center', marginTop: space.s4 }}>
             <Txt v="voiceM" live style={styles.centre}>{title}</Txt>
             {sentence ? <Txt v="body" tone={2} style={styles.centre}>{sentence}</Txt> : null}
           </View>
         )}
-        <View testID="board-actions" style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4 }}>
+        <View testID="board-actions" style={{ flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: space.s4 }}>
           <QuietButton testID="session-pick" label={tr('session.pick')} onPress={() => a.openSheet({ kind: 'pick' })} />
           {taps.length ? <Txt v="label" tone={3}>{DOT}</Txt> : null}
           {taps.length ? <QuietButton testID="session-undo" label={tr('session.undo')} onPress={() => a.undo()} /> : null}
@@ -167,7 +173,7 @@ export function SessionScreen() {
         )}
       </View>
       {!afterMode ? (
-        <View testID="ctx-row" onLayout={measure(setCtxHeight)} style={{ position: 'absolute', top: l.ctxTop, start: SIDE, end: SIDE, flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+        <View testID="ctx-row" onLayout={measure(setCtxHeight)} style={{ position: 'absolute', top: l.ctxTop, start: SIDE, end: SIDE, flexDirection: 'row', gap: CTX_ROW_GAP, alignItems: 'center' }}>
           <GlassButton size="pill" testID="session-context" label={`${tr('session.context')} ${tr('session.contextOptional')}`} accessibilityLabel={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} />
           {nextPlan ? (
             <GlassButton size="pill" testID="session-plan" label={tr('session.planPill', { m: nextPlan.persistent.setLenMin })} accessibilityLabel={tr('session.planPillLabel')}
@@ -180,11 +186,15 @@ export function SessionScreen() {
           <GlassButton testID="session-last" label={lastLabel} onPress={() => { void a.playLastSet(); }} />
         </View>
       ) : null}
-      {primary ? (
+      {primary || afterMode ? (
         <View testID="screen-footer" onLayout={measure(setCtaHeight)} style={{ position: 'absolute', bottom: l.ctaBottom, start: CTA_SIDE, end: CTA_SIDE }}>
-          <View testID="cta-glow" style={{ borderRadius: radius.pill, boxShadow: glowOf(palette.a) }}>
-            <PrimaryButton label={tr(primary.label)} onPress={primary.onPress} />
-          </View>
+          {primary ? (
+            <View testID="cta-glow" style={{ borderRadius: radius.pill, boxShadow: glowOf(palette.a) }}>
+              <PrimaryButton label={tr(primary.label)} onPress={primary.onPress} />
+            </View>
+          ) : null}
+          {/* "ואיך עכשיו?" ends with "ביטול" under the button, points or not (:532 aftercancel): back to the set. */}
+          {afterMode ? <View style={styles.cancel}><QuietButton testID="session-after-cancel" label={tr('common.cancel')} onPress={() => a.cancelAfterMode()} /></View> : null}
           {!afterMode && !online ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.offlineNote')}</Txt> : null}
           {!afterMode && online && serverDown ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.serverNote')}</Txt> : null}
         </View>
@@ -232,7 +242,8 @@ function lastAnchorOf(s: Parameters<typeof lastSetOf>[0]): string | null {
 
 const styles = StyleSheet.create({
   centre: { textAlign: 'center' },
-  note: { marginTop: 6 },
-  pill: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 14 },
-  pillRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  cancel: { alignItems: 'center', marginTop: space.s4 },
+  note: { marginTop: CTA_NOTE_TOP },
+  pill: { minHeight: 34, justifyContent: 'center', paddingHorizontal: PILL_PAD_X },
+  pillRow: { flexDirection: 'row', alignItems: 'center', gap: PILL_DOT_GAP },
 });

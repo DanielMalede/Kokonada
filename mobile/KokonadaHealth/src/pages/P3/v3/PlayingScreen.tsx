@@ -13,8 +13,10 @@ import { endAgainChoice } from '../../../state/v3/planDraft';
 import type { PlanDir, Reason } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
-import { Enter } from './Enter';
+import { EnterView } from '../../../design/pg/motion/Enter';
 import { ArtCard, SteerPill, TitleRow, TopBar, Transport, UpNextLink, WhyRow, ProgressBar } from './PlayingParts';
+import { BgKilledNote, isStopped, PlayIssueNote, useBgKilled, useBleWarm, usePlayIssue } from './playNotes';
+import { pm } from '../../pageMetrics';
 
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
 /** The cards of the end of the set and the offer: tile glass, as the prototype's `.gs.note` (16dp) and `.gs.tile` (20dp). */
@@ -39,10 +41,10 @@ function OfferCard() {
   if (!offer) return null;
   const start = offer.dir === 'slower_rise';
   return (
-    <Enter>
-      <GlassPanel usage="tiles" testID="offer-card" radius={18} style={{ paddingVertical: 12, paddingHorizontal: 14, gap: space.s8 }}>
+    <EnterView style={{ flex: 0 }}>
+      <GlassPanel usage="tiles" testID="offer-card" radius={18} style={{ paddingVertical: space.s12, paddingHorizontal: pm.n14, gap: space.s8 }}>
         <View accessibilityLiveRegion="polite" style={{ gap: space.s8 }}>
-          <Txt v="label" style={{ lineHeight: 20 }}>{tr(`offer.${offer.dir}` as StrKey)}</Txt>
+          <Txt v="label" style={{ lineHeight: pm.n20 }}>{tr(`offer.${offer.dir}` as StrKey)}</Txt>
           <View style={{ flexDirection: 'row', gap: space.s8 }}>
             <GlassButton label={tr(start ? 'offer.keep.start' : 'offer.keep')} onPress={() => { void a.answerOffer(false); }} style={{ flex: 1 }} />
             <GlassButton label={tr(start ? 'offer.accept.start' : 'offer.accept')} onPress={() => { void a.answerOffer(true); }} style={{ flex: 1 }} />
@@ -50,7 +52,7 @@ function OfferCard() {
           <Txt v="caption" tone={3}>{tr(offer.isLast ? 'offer.last' : 'offer.foot')}</Txt>
         </View>
       </GlassPanel>
-    </Enter>
+    </EnterView>
   );
 }
 
@@ -61,43 +63,43 @@ function EndCard() {
   if (!end) return null;
 
   let head: React.ReactNode;
-  if (end.noLearn && !end.fit) head = <Enter><Note>{tr('end.noLearn')}</Note></Enter>;
+  if (end.noLearn && !end.fit) head = <EnterView style={{ flex: 0 }}><Note>{tr('end.noLearn')}</Note></EnterView>;
   else if (end.fitAsk && !end.fit) {
     head = (
-      <Enter>
-        <GlassPanel usage="tiles" radius={NOTE_RADIUS} testID="fit-card" style={{ paddingVertical: 8, paddingHorizontal: 14, gap: 8 }}>
+      <EnterView style={{ flex: 0 }}>
+        <GlassPanel usage="tiles" radius={NOTE_RADIUS} testID="fit-card" style={{ paddingVertical: space.s8, paddingHorizontal: pm.n14, gap: space.s8 }}>
           <Txt v="label">{tr('end.ask')}</Txt>
-          <View accessibilityRole="radiogroup" accessibilityLabel={tr('end.ask')} style={{ flexDirection: 'row', gap: 8 }}>
+          <View accessibilityRole="radiogroup" accessibilityLabel={tr('end.ask')} style={{ flexDirection: 'row', gap: space.s8 }}>
             {(['yes', 'partial', 'no'] as const).map((f) => <GlassButton key={f} label={tr(`fit.${f}`)} onPress={() => { void a.answerFit(f); }} style={{ flex: 1, minWidth: 72 }} />)}
           </View>
         </GlassPanel>
-      </Enter>
+      </EnterView>
     );
   } else if (end.fit && !end.reasonsDone) {
     head = (
-      <Enter>
-        <GlassPanel usage="tiles" radius={20} testID="why-card" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
+      <EnterView style={{ flex: 0 }}>
+        <GlassPanel usage="tiles" radius={20} testID="why-card" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15, gap: space.s8 }}>
           <Txt v="body" style={{ fontWeight: '500' }}>{tr('end.whatNot')}</Txt>
           <Txt v="caption" tone={2}>{tr(end.noLearn ? 'end.whyNoLearn' : 'end.whyHint')}</Txt>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: pm.n6 }}>
             {REASONS.map((r) => (
               <GlassButton key={r} label={tr(`why.${r}`)} selected={end.reasons.includes(r)} onPress={() => a.toggleReason(r)} />
             ))}
           </View>
           {end.reasons.includes('not_style') ? <Txt v="caption" tone={2}>{tr('end.notStyleNote')}</Txt> : null}
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+          <View style={{ flexDirection: 'row', gap: space.s8 }}>
             <GlassButton label={tr('common.save')} onPress={() => { void a.saveReasons(); }} style={{ flex: 1 }} />
             <GlassButton label={tr('common.skip')} onPress={() => { void a.skipReasons(); }} style={{ flex: 1 }} />
           </View>
         </GlassPanel>
-      </Enter>
+      </EnterView>
     );
-  } else if (end.fit) head = <Enter><Note>{tr(end.saved === 'ok' ? 'end.thanks' : 'end.plain')}</Note></Enter>;
+  } else if (end.fit) head = <EnterView style={{ flex: 0 }}><Note>{tr(end.saved === 'ok' ? 'end.thanks' : 'end.plain')}</Note></EnterView>;
   else {
     head = (
-      <Enter>
+      <EnterView style={{ flex: 0 }}>
         <Note action={!end.noLearn ? <QuietButton label={tr('end.sayFit')} onPress={() => a.volunteerFit()} /> : undefined}>{tr('end.plain')}</Note>
-      </Enter>
+      </EnterView>
     );
   }
 
@@ -123,7 +125,7 @@ function EndCard() {
       {asking ? null : end.afterTaps ? (end.saved === 'ok' ? <Note>{tr('end.afterSaved')}</Note> : null) : (
         <GlassButton size="cta" label={`${tr('end.after')} · ${tr('end.afterHint')}`} accessibilityLabel={tr('end.after')} onPress={() => a.startAfter()} />
       )}
-      <View style={{ flexDirection: 'row', gap: 10 }}>
+      <View style={{ flexDirection: 'row', gap: pm.n10 }}>
         {again ? <View style={{ flex: 1 }}><PrimaryButton label={again} onPress={() => { void a.again(); }} /></View> : null}
         <View style={{ flex: 1 }}><GlassButton label={tr('end.newSet')} onPress={() => a.newSet()} /></View>
       </View>
@@ -152,20 +154,28 @@ export function PlayingScreen() {
     // The prototype hides the why row at the end while the "what didn't fit" card is open (L541).
     asking: !!s.set.end && s.set.end.fit !== null && !s.set.end.reasonsDone,
   })));
+  const { issue, ext } = usePlayIssue();
+  const bleWarm = useBleWarm();
+  const bgKilled = useBgKilled();
   const track = ended ? tracks[Math.max(0, Math.min(tracks.length - 1, endTrackIndex))] : index >= 0 ? tracks[index] : undefined;
-  const sentence = tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps }));
+  // The strap is settling: until it has, the row says no offers yet, unless the person just steered (prototype RROW, L1243).
+  const sentence = bleWarm && steer.now === 0 ? tr('play.bleWarmRow') : tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps }));
+  const stopped = isStopped(issue);
+  const noteIssue = issue !== null && issue !== 'buffer';
   const whyLabel = tr(ended ? 'play.whatWas' : 'play.why');
 
   return (
     <ScreenFrame testID="playing">
-      <TopBar showLeft={!ended} />
+      <TopBar showLeft={!ended && (issue === null || issue === 'buffer')} />
+      {bgKilled && !ended ? <BgKilledNote /> : null}
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
       <ArtCard track={track} ended={ended} />
-      <TitleRow track={track} onOpenFull={() => a.openSheet({ kind: 'trackfull' })} />
+      <TitleRow track={track} onOpenFull={() => a.openSheet({ kind: 'trackfull' })} loading={!ended && issue === 'buffer'} />
       {!ended ? (
         <>
-          {!online ? <Enter><Note>{tr('play.offline')}</Note></Enter> : <ProgressBar />}
-          <Transport playing={playing} />
+          {!online ? <EnterView style={{ flex: 0 }}><Note>{tr('play.offline')}</Note></EnterView>
+            : noteIssue ? <PlayIssueNote issue={issue} ext={ext} uri={track?.uri ?? null} /> : <ProgressBar dim={issue === 'buffer'} />}
+          <Transport playing={playing && !stopped} />
           {serverDown && online ? <Txt v="caption" tone={2}>{tr('banner.serverDownPlaying')}</Txt> : null}
           {!online ? <Status text={tr('steer.offline')} />
             : serverDown ? <Status text={tr('steer.server')} />

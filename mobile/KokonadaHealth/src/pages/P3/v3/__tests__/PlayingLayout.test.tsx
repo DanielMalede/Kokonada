@@ -7,6 +7,9 @@ import { act, byTestId, texts } from '../../../../app/ui/__tests__/__fixtures__/
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PlayingScreen } from '../PlayingScreen';
 import { minutesLeft, artOf } from '../PlayingParts';
+import { PEBBLE } from '../../../../design/pg/tokens/pebble.generated';
+import { space } from '../../../../app/theme/pebble';
+import { pm } from '../../../pageMetrics';
 
 const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string');
 const one = (root: any, id: string) => { const f = host(root, id); if (f.length !== 1) throw new Error(`expected one ${id}, found ${f.length}`); return f[0]; };
@@ -36,8 +39,8 @@ describe('playing: the prototype\'s layout', () => {
 
   it('the card is Spotify\'s near-black with 26dp corners; the cover square is inside it and the logo is outside the square', async () => {
     const { r } = await playing();
-    expect(style(one(r.root, 'art-card'))).toMatchObject({ backgroundColor: '#191414', borderRadius: 26, paddingTop: 40, paddingHorizontal: 40, paddingBottom: 20 });
-    expect(style(one(r.root, 'art'))).toMatchObject({ aspectRatio: 1, borderRadius: 8, overflow: 'hidden' });
+    expect(style(one(r.root, 'art-card'))).toMatchObject({ backgroundColor: PEBBLE.constant.spotifyPlate.hex, borderRadius: pm.n26, paddingTop: space.s40, paddingHorizontal: space.s40, paddingBottom: space.s20 });
+    expect(style(one(r.root, 'art'))).toMatchObject({ aspectRatio: 1, borderRadius: pm.n8, overflow: 'hidden' });
     const art = one(r.root, 'art');
     expect(art.findAll((n: any) => n.props.testID === 'spotify-logo')).toHaveLength(0);
     expect(host(one(r.root, 'art-card'), 'spotify-logo')).toHaveLength(1);
@@ -69,7 +72,7 @@ describe('playing: the prototype\'s layout', () => {
     expect(sized('next', 26)).toBe(true);
     const all = r.root.findAllByType(Text).map((t: any) => [].concat(t.props.children).join(''));
     for (const ch of ['‹‹', '››', '▶', 'II', '⌃']) expect(all).not.toContain(ch);
-    expect(style(one(r.root, 'transport-row'))).toMatchObject({ direction: 'ltr', gap: 34 });
+    expect(style(one(r.root, 'transport-row'))).toMatchObject({ direction: 'ltr', gap: pm.n34 });
   });
 
   it('the steering is one 56dp pill with two halves; the one asked for shows "from the next track" under it', async () => {
@@ -159,7 +162,7 @@ describe('playing: what each state replaces', () => {
   it('the end of the set: a smaller card, the track still named, no transport, the why row says what was in the set', async () => {
     const { h, r } = await playing();
     await act(() => h.s().endSet('user_stopped'));
-    expect(style(one(r.root, 'art-card'))).toMatchObject({ paddingTop: 44, paddingHorizontal: 95, paddingBottom: 26 });
+    expect(style(one(r.root, 'art-card'))).toMatchObject({ paddingTop: pm.n44, paddingHorizontal: pm.n95, paddingBottom: pm.n26 });
     expect(host(r.root, 'transport-row')).toHaveLength(0);
     expect(host(r.root, 'progress')).toHaveLength(0);
     expect(host(r.root, 'upnext-open')).toHaveLength(0);

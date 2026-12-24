@@ -2,7 +2,7 @@
 // swollen glow, the tap blooms, the beads, and the lens that turns over what is behind it.
 import React from 'react';
 import { Fill, Rect, Skia, type SkImage } from '@shopify/react-native-skia';
-import { rgbaString } from '../../color/colour';
+import { rgbaString, srgbToHex } from '../../color/colour';
 import type { Theme } from '../../color/mood';
 import { PEBBLE } from '../../tokens/pebble.generated';
 import { GenesisRing, TapBeads, TapBlooms } from '../LiveLayers';
@@ -71,18 +71,19 @@ describe.each(THEMES)('%s: the pebble', (theme) => {
 const LENS_TOL = { night: TOL, day: TOL + 6 };
 
 describe.each(THEMES)('%s: the clear lens', (theme) => {
-  it('turns the backdrop over and enlarges it 1.35 times, with its rim, highlight, glint and contact shadow', async () => {
+  // `blurred` is the phone trial LENS_BLUR (phoneTrials.ts): the prototype's own sum in one layer, so the day has no allowance there.
+  it.each([[false, LENS_TOL[theme]], [true, TOL]])('turns the backdrop over and enlarges it 1.35 times, with its rim, highlight, glint and contact shadow (blurred: %s)', async (blurred, tol) => {
     const blend = theme === 'night' ? 'plus' as const : 'srcOver' as const;
-    const quadrants = (weight: number) => ([[0, 0, 300, '32, 64, 96'], [195, 0, 300, '96, 64, 32'], [0, 300, 544, '32, 96, 64'], [195, 300, 544, '96, 32, 96']] as const).map(([x, y, height, rgb]) => (
-      <Rect key={rgb} x={x} y={y} width={195} height={height} blendMode={blend} color={`rgba(${rgb}, ${0.55 * weight})`} />
+    const quadrants = (weight: number) => ([[0, 0, 300, [32, 64, 96]], [195, 0, 300, [96, 64, 32]], [0, 300, 544, [32, 96, 64]], [195, 300, 544, [96, 32, 96]]] as const).map(([x, y, height, rgb]) => (
+      <Rect key={rgb.join()} x={x} y={y} width={195} height={height} blendMode={blend} color={rgbaString({ hex: srgbToHex([rgb[0] / 255, rgb[1] / 255, rgb[2] / 255]) }, 0.55 * weight)} />
     ));
     const live = scene(theme, { place: { x: 195, y: 300, r: 104, ink: 1 }, mk: 0 });
-    const at = await draw(theme, <>{quadrants(1)}<LivePebble live={live} theme={theme} through={quadrants} /></>, rgbaString(PEBBLE.themes[theme].ground));
+    const at = await draw(theme, <>{quadrants(1)}<LivePebble live={live} theme={theme} through={quadrants} blurred={blurred} /></>, rgbaString(PEBBLE.themes[theme].ground));
     // Up and to the left of the centre the lens shows what is down and to the right of it (the violet quadrant).
     const [r, g, b] = at(175, 280);
     expect(r).toBeGreaterThan(g + 15);
     expect(b).toBeGreaterThan(g + 15);
-    expect(furthest(at, PROTOTYPE[theme].lens)).toBeLessThanOrEqual(LENS_TOL[theme]);
+    expect(furthest(at, PROTOTYPE[theme].lens)).toBeLessThanOrEqual(tol);
   });
 });
 
@@ -128,4 +129,15 @@ describe('the genesis ring', () => {
     const end = await draw('night', <GenesisRing live={scene('night', { genesis: genesisAt(3.8) })} theme="night" scale={1} />);
     expect(end(195, Math.floor(400 - 124 * 1.1 - 206))).toEqual(end(5, 5));
   });
+});
+
+// The phone trial LENS_BLUR: over a hard line the lens is soft by 1.5 dp, and nothing but the lens changes.
+it('the blurred lens softens a line behind it, and touches nothing outside itself', async () => {
+  const line = (weight: number) => <Rect x={195} y={0} width={195} height={H} color={rgbaString({ hex: srgbToHex([1, 1, 1]) }, 0.5 * weight)} />;
+  const live = scene('night', { place: { x: 195, y: 300, r: 104, ink: 1 }, mk: 0 });
+  const [sharp, soft] = [await draw('night', <>{line(1)}<LivePebble live={live} theme="night" through={line} blurred={false} /></>), await draw('night', <>{line(1)}<LivePebble live={live} theme="night" through={line} blurred /></>)];
+  const step = (at: typeof soft) => Math.max(...[191, 192, 193, 194, 195, 196, 197].map((x) => Math.abs(at(x, 330)[0] - at(x + 1, 330)[0])));
+  expect(step(sharp)).toBeGreaterThan(90);
+  expect(step(soft)).toBeLessThan(45); // a Gaussian of 1.5 px climbs at most 0.27 of the step in one pixel
+  for (const [x, y] of [[60, 300], [330, 300], [195, 180], [20, 700]]) expect(soft(x, y)).toEqual(sharp(x, y));
 });

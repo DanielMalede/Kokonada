@@ -1,9 +1,9 @@
 // The ink shader in real Skia (CanvasKit): it compiles, it declares the uniforms the packer writes, and what it draws is the
 // reference arithmetic (inkFieldReference.ts) on every cell sampled, to a few levels of 8 bit. Names the AVD nothing: this is
 // the compile-and-parity half; the device half is the lab capture.
-import { BlendMode, Skia, type SkSurface } from '@shopify/react-native-skia';
+import { BlendMode, Skia, TileMode, type SkSurface } from '@shopify/react-native-skia';
 import { bodyPalette, moodPalette } from '../../color/mood';
-import { createInkEffect, renderInkPixels, type InkSkia } from '../inkEffect';
+import { cellBlur, createInkEffect, renderInkPixels, type InkSkia } from '../inkEffect';
 import { INK_CELLS, INK_UNIFORM_FLOATS, inkUniforms } from '../inkShader';
 import { inkCell } from './__fixtures__/inkFieldReference';
 
@@ -87,4 +87,28 @@ describe('one persistent surface', () => {
   it('draws with the Src blend that replaces the pixels (the literal in inkEffect.ts is the enum\'s value)', () => {
     expect(BlendMode.Src).toBe(1);
   });
+});
+
+// The phone trial FIELD_BLUR, where it matters most: a screen with no pebble, whose field turns about a point in plain sight.
+it('the softened frame is a 6 dp Gaussian of the plain one, on every cell that is not at the frame\'s edge', () => {
+  const e = createInkEffect(skia)();
+  if (e.status !== 'ready') throw new Error(e.reason);
+  expect(TileMode.Clamp).toBe(0); // the literal in inkEffect.ts
+  const { width: w, height: h } = INK_CELLS;
+  const u = inkUniforms({ width: 390, height: 844, cx: 195, cy: 330, r: 0, tt: 0, dark: true, palette: moodPalette(0.7, 0.5, 1, 'night') });
+  const plain = renderInkPixels(skia, e.effect, u, w, h) as Uint8Array;
+  const soft = renderInkPixels(skia, e.effect, u, w, h, undefined, cellBlur(skia, 390, 844)) as Uint8Array;
+  const kernel = (sigma: number) => { const k = Array.from({ length: 11 }, (_, i) => Math.exp(-((i - 5) ** 2) / (2 * sigma * sigma))); const sum = k.reduce((a, b) => a + b); return k.map((v) => v / sum); };
+  const [kx, ky] = [kernel((6 * w) / 390), kernel((6 * h) / 844)];
+  let worst = 0;
+  let moved = 0;
+  for (let y = 5; y < h - 5; y++) for (let x = 5; x < w - 5; x++) for (let c = 0; c < 4; c++) {
+    let want = 0;
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) want += kx[i + 5] * ky[j + 5] * plain[4 * ((y + j) * w + x + i) + c];
+    const got = soft[4 * (y * w + x) + c];
+    worst = Math.max(worst, Math.abs(got - want));
+    moved = Math.max(moved, Math.abs(got - plain[4 * (y * w + x) + c]));
+  }
+  expect(moved).toBeGreaterThan(10); // the turn's centre is really there, so a blur that did nothing would fail
+  expect(worst).toBeLessThanOrEqual(2);
 });

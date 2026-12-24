@@ -8,6 +8,7 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Glyph, Txt } from '../../../app/ui/primitives';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
+import { MINI_PAD_END, MINI_PAD_START } from './boardMetrics';
 
 const M = PEBBLE.layout.miniPlayer;
 const TOUCH = PEBBLE.layout.touchTargetMin;
@@ -37,7 +38,7 @@ export function MiniPlayer() {
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', paddingStart: 14, paddingEnd: 5 },
+  row: { flexDirection: 'row', alignItems: 'center', paddingStart: MINI_PAD_START, paddingEnd: MINI_PAD_END },
   words: { flex: 1, minHeight: TOUCH, justifyContent: 'center' },
   button: { width: TOUCH, height: TOUCH, alignItems: 'center', justifyContent: 'center' },
 });

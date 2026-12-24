@@ -60,7 +60,7 @@ const lookOf = (args: InkLiveArgs, state: MoodState): LiveLook => (args.mood ? {
 const opacityOf = (args: InkLiveArgs): number => (args.mood ? inkOpacity({ theme: args.theme, mk: args.mood.colour ? 1 : 0, fieldOn: args.fieldOn, ink: args.place.ink }) : args.opacity);
 
 export function useInkLive(args: InkLiveArgs): InkLive {
-  const { theme, place: to, mood, palette, mk, opacity: flatOpacity, animate, blooms: blooming, plateR } = args;
+  const { theme, place: to, mood, palette, mk, opacity: flatOpacity, animate } = args;
   const first = useRef<{ mood: MoodState; look: LiveLook; opacity: number } | null>(null);
   if (first.current === null) {
     const state = initialMoodState(mood ?? { v: 0, a: 0, rec: 0, body: null, bodySource: false, colour: false });

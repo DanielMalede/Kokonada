@@ -7,8 +7,9 @@ import { Image, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Row, RowGroup, Sheet, Txt } from '../../../app/ui/primitives';
-import { artOf } from './PlayingParts';
+import { ART_PLACEHOLDER, artOf } from './PlayingParts';
 import { SpotifyMark } from './SpotifyMark';
+import { pm } from '../../pageMetrics';
 
 /** The sheet's head is the Sheet's own: the title in the voice and the 48dp close cross at the end (L639, L943); it does not scroll. */
 
@@ -37,9 +38,9 @@ export function UpNextSheet() {
           {upcoming.map((t, i) => (
             <Row key={`${t.uri}:${i}`} testID="upnext-row" accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
-              leading={<View testID="upnext-art" style={{ width: 40, height: 40, borderRadius: 4, overflow: 'hidden', backgroundColor: '#2d3237' }}>{artOf(t) ? <Image testID="upnext-art-image" source={{ uri: artOf(t) as string }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}</View>}
+              leading={<View testID="upnext-art" style={{ width: 40, height: 40, borderRadius: pm.n4, overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>{artOf(t) ? <Image testID="upnext-art-image" source={{ uri: artOf(t) as string }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}</View>}
               title={t.title ?? ''} sub={t.artist ?? ''}
-              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: 0.6 }}>{tr('upnext.playOn')}</Txt>} />
+              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt>} />
           ))}
         </RowGroup>
       ) : <Txt v="body" tone={2}>{tr('upnext.empty')}</Txt>}

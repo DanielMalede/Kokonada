@@ -50,7 +50,7 @@ export const OUTBOUND: Record<string, Entry> = {
   // The v3 clients over the AckSocket and the HttpPort, and their wiring.
   'src/net/setClient.ts': C('C2', { httpPort: 3, socketEmit: 7, verbCall: 4 }),
   'src/net/offerClient.ts': C('C2', { httpPort: 1, socketEmit: 2, verbCall: 1 }),
-  'src/net/momentsApi.ts': C('C2', { httpPort: 5, verbCall: 5 }),
+  'src/net/momentsApi.ts': C('C2', { httpPort: 6, verbCall: 6 }),
   'src/net/learnedApi.ts': C('C2', { httpPort: 3, verbCall: 3 }),
   'src/state/v3/consentClient.ts': C('C2', { httpPort: 2, verbCall: 2 }),
   'src/state/v3/pulseClient.ts': C('C2', { httpPort: 1, verbCall: 1 }),

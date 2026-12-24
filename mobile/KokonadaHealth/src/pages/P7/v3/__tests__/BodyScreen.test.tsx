@@ -89,6 +89,9 @@ describe('body — with a grant', () => {
     expect(texts(r.root)).toContain('58');
     expect(texts(r.root)).toContain(he('bodyScr.bpm'));
     expect(texts(r.root)).toContain(he('bodyScr.source.health_connect'));
+    // The sample's age, from the day it was taken; never called an average.
+    expect(texts(r.root)).toContain(he('bodyScr.age.hours', { n: 1 }));
+    expect(texts(r.root)).not.toContain('ממוצע');
   });
 
   it('Garmin Connect gives resting heart rate for display only: its source and the line that it sets no body state', async () => {
@@ -206,5 +209,45 @@ describe('body — the live reading in the pebble (L550-L556)', () => {
     h.store.setState({ liveHr: { bpm: 72, at: Date.now() } });
     const r = await open(h);
     expect(bpmOf(r)).toBe('');
+  });
+});
+
+describe('body — the sentence and the line under it (L715-L716)', () => {
+  it('the sentence names the state, and with no personal baseline yet the line says so, then the confidence', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'health_connect', sampleAt: iso(2 * 60_000) }, restingHr: null };
+    const r = await open(h);
+    const all = texts(r.root);
+    expect(all).toContain(he('bodyScr.head.quiet'));
+    expect(all).toContain(he('bodyScr.base.none'));
+    expect(all).toContain(he('bodyScr.confidence'));
+    // The baseline is null today, so no sentence that compares to one is drawn.
+    expect(all).not.toContain('קרוב לבסיס שלך');
+  });
+
+  it('each state has its own sentence, and none of them names HRV', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'slowed', estimate: true, source: 'health_connect', sampleAt: iso(2 * 60_000) }, restingHr: null };
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.head.slowed'));
+    expect(texts(r.root)).not.toMatch(/HRV|תנודתיות/);
+  });
+
+  it('an old reading: "not enough recent data", and the pebble stays neutral until the next reading', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'health_connect', sampleAt: iso(30 * 3_600_000) }, restingHr: null };
+    const r = await open(h);
+    expect(texts(r.root)).toContain(he('bodyScr.head.old'));
+    expect(texts(r.root)).toContain(he('bodyScr.base.old'));
+  });
+
+  it('Health Connect lost with a reading of hours ago: the data is from before, and Health Connect does not update', async () => {
+    const h = await harness({ granted: true });
+    h.device.hc.granted = 'all';
+    h.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'health_connect', sampleAt: iso(3 * 3_600_000) }, restingHr: null };
+    const r = await open(h);
+    h.device.hc.granted = 'none';
+    await act(() => h.s().loadDevice());
+    expect(texts(r.root)).toContain(he('bodyScr.base.hcStale', { n: 3 }));
   });
 });

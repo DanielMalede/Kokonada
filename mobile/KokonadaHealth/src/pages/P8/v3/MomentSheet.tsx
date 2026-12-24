@@ -10,7 +10,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { CheckRow } from '../../../app/ui/forms';
-import { ErasureDialog, GlassButton, GlassPanel, Glyph, IconButton, MiniPebble, QuietButton, Row, Sheet, Skeleton, Txt, useUi } from '../../../app/ui/primitives';
+import { Consequences, ConsequenceHead, ErasureDialog, GlassButton, GlassPanel, IconButton, MiniPebble, QuietButton, Row, Sheet, Skeleton, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { lastSetOf } from '../../../state/v3/boardHeader';
 import { momentFacts } from '../../../state/v3/momentFacts';
@@ -21,13 +21,16 @@ import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { pointsOf } from '../../P3/v3/PageAvatar';
-import { SpotifyLogo, isLinkable } from '../../P3/v3/SpotifyMark';
-import { timeOf, daysAgo, playedOf } from './archiveModel';
-import { rgba } from '../../../app/theme/pebble';
+import { SpotifyLogo } from '../../P3/v3/SpotifyMark';
+import { timeOf, daysAgo, homeCity } from './archiveModel';
+import { useHomeClock } from './homeClock';
+import { PlayedList } from './PlayedList';
+import { rgba, space } from '../../../app/theme/pebble';
+import { pm } from '../../pageMetrics';
 
 type WordsView = NonNullable<AppState['momentWords']>;
 const TILE = 20;
-const TILE_PAD = { paddingHorizontal: 15, paddingVertical: 13 } as const;
+const TILE_PAD = { paddingHorizontal: pm.n15, paddingVertical: pm.n13 } as const;
 const FITS: Fit[] = ['yes', 'partial', 'no'];
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
 
@@ -36,7 +39,7 @@ function SheetHead({ children }: { children: React.ReactNode }) {
   const tr = useT();
   const a = useActions();
   return (
-    <View testID="sheet-head" style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+    <View testID="sheet-head" style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: space.s8 }}>
       <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
       <IconButton testID="sheet-close" icon="close" accessibilityLabel={tr('common.close')} onPress={() => a.closeSheet()} />
     </View>
@@ -56,6 +59,8 @@ export type MomentViewProps = {
   /** What the last "new set from this moment" answered, when it stayed on the sheet. */
   retuneNote?: 'no_points' | 'gone' | null;
   onRetune?: () => void;
+  /** "שיתוף הרגע": opens the share sheet of this moment (drawn only for a moment with points). */
+  onShare?: () => void;
   /** The saved line's "לשנות" link opens the fit edit. */
   onFitEdit?: () => void;
   /** Answers the chips (the question is drawn when this is given and the moment has no answer yet). */
@@ -66,7 +71,6 @@ export type MomentViewProps = {
   onRetry?: () => void;
   onWhy: () => void;
   onDelete: () => void;
-  onOpenTrack: (uri: string) => void;
 };
 
 function useDayWord(iso: string | undefined, now: Date) {
@@ -84,7 +88,7 @@ function useDayWord(iso: string | undefined, now: Date) {
 /** The mini pebble over a label (`MOMAFTER`'s column: 56dp, a 12sp caption under it). */
 function PointsColumn({ taps, label, testID }: { taps: readonly Tap[]; label: string; testID: string }) {
   return (
-    <View testID={testID} style={{ alignItems: 'center', gap: 4 }}>
+    <View testID={testID} style={{ alignItems: 'center', gap: space.s4 }}>
       <MiniPebble points={pointsOf(taps)} sizeDp={56} testID={`${testID}.pebble`} />
       <PGText step="caption" tone={2} weight={400}>{label}</PGText>
     </View>
@@ -95,9 +99,9 @@ function PointsColumn({ taps, label, testID }: { taps: readonly Tap[]; label: st
 function FitChips({ question, onPick, busy }: { question: string; onPick: (f: Fit) => void; busy?: boolean }) {
   const tr = useT();
   return (
-    <GlassPanel usage="tiles" testID="fit-chips" radius={16} style={{ paddingHorizontal: 14, paddingVertical: 8, gap: 8 }}>
+    <GlassPanel usage="tiles" testID="fit-chips" radius={16} style={{ paddingHorizontal: pm.n14, paddingVertical: space.s8, gap: space.s8 }}>
       <PGText step="label" style={{ textAlign: 'left' }}>{question}</PGText>
-      <View accessibilityRole="radiogroup" accessibilityLabel={question} style={{ flexDirection: 'row', gap: 8 }}>
+      <View accessibilityRole="radiogroup" accessibilityLabel={question} style={{ flexDirection: 'row', gap: space.s8 }}>
         {FITS.map((f) => (
           <GlassButton key={f} testID={`fit-${f}`} size="pill" disabled={busy} label={tr(`fit.${f}` as StrKey)} onPress={() => onPick(f)} style={{ flex: 1 }} />
         ))}
@@ -110,16 +114,16 @@ function FitChips({ question, onPick, busy }: { question: string; onPick: (f: Fi
 function WhyTile({ edit, noLearn, onReason, onSave, onSkip }: { edit: FitEdit; noLearn: boolean; onReason: (r: Reason) => void; onSave: () => void; onSkip: () => void }) {
   const tr = useT();
   return (
-    <GlassPanel usage="tiles" testID="fit-reasons" radius={TILE} style={{ ...TILE_PAD, gap: 8 }}>
+    <GlassPanel usage="tiles" testID="fit-reasons" radius={TILE} style={{ ...TILE_PAD, gap: space.s8 }}>
       <Txt v="label" style={{ fontWeight: '500' }}>{tr('end.whatNot')}</Txt>
       <Txt v="caption" tone={2}>{tr(noLearn ? 'end.whyNoLearn' : 'end.whyHint')}</Txt>
-      <View accessibilityRole="none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      <View accessibilityRole="none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: pm.n6 }}>
         {REASONS.map((r) => (
           <GlassButton key={r} testID={`reason-${r}`} size="chip" multi disabled={edit.saving} selected={edit.reasons.includes(r)} label={tr(`why.${r}` as StrKey)} onPress={() => onReason(r)} />
         ))}
       </View>
       {edit.reasons.includes('not_style') ? <Txt v="caption" tone={2}>{tr('end.notStyleNote')}</Txt> : null}
-      <View style={{ flexDirection: 'row', gap: 8 }}>
+      <View style={{ flexDirection: 'row', gap: space.s8 }}>
         <GlassButton testID="fit-save" size="cta" disabled={edit.saving} label={tr('common.save')} onPress={onSave} style={{ flex: 1 }} />
         <GlassButton testID="fit-skip" size="cta" disabled={edit.saving} label={tr('common.skip')} onPress={onSkip} style={{ flex: 1 }} />
       </View>
@@ -128,10 +132,11 @@ function WhyTile({ edit, noLearn, onReason, onSave, onSkip }: { edit: FitEdit; n
 }
 
 export function MomentSheetView(p: MomentViewProps) {
-  const { view, summary, detail, words, fitEdit, now = new Date(), retuneNote, onRetune, onFitEdit, onFitPick, onFitReason, onFitSave, onFitSkip, onRetry, onWhy, onDelete, onOpenTrack } = p;
+  const { view, summary, detail, words, fitEdit, now = new Date(), retuneNote, onRetune, onFitEdit, onFitPick, onFitReason, onFitSave, onFitSkip, onRetry, onShare, onWhy, onDelete } = p;
   const tr = useT();
   const a = useActions();
-  const { c, theme } = useUi();
+  const { c, theme, lang } = useUi();
+  const home = useHomeClock();
   const sm = summary ?? (detail as unknown as MomentSummary | null);
   const day = useDayWord(sm?.createdAt, now);
   const close = <QuietButton testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />;
@@ -140,7 +145,7 @@ export function MomentSheetView(p: MomentViewProps) {
     return (
       <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
         <SheetHead><Txt v="voiceS" testID={view === 'gone' ? 'moment-gone' : 'moment-error'}>{tr(view === 'gone' ? 'moment.gone' : 'archive.error.title')}</Txt></SheetHead>
-        <PGText step="label" tone={2} testID={view === 'gone' ? 'moment-gone-sub' : 'moment-error-sub'} style={{ lineHeight: 21, textAlign: 'left' }}>{tr(view === 'gone' ? 'moment.goneSub' : 'archive.error.sub')}</PGText>
+        <PGText step="label" tone={2} testID={view === 'gone' ? 'moment-gone-sub' : 'moment-error-sub'} style={{ lineHeight: pm.n21, textAlign: 'left' }}>{tr(view === 'gone' ? 'moment.goneSub' : 'archive.error.sub')}</PGText>
         {view === 'error' && onRetry ? <GlassButton size="cta" testID="moment-retry" label={tr('common.tryAgain')} onPress={onRetry} /> : null}
         <GlassButton size="cta" testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />
       </Sheet>
@@ -150,7 +155,7 @@ export function MomentSheetView(p: MomentViewProps) {
     return (
       <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
         <SheetHead><Skeleton heightDp={84} radius={16} testID="moment-skeleton" /></SheetHead>
-        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 24 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.s24 }}>
           {close}
           <QuietButton testID="moment-delete" label={tr('moment.delete')} onPress={onDelete} />
         </View>
@@ -162,11 +167,11 @@ export function MomentSheetView(p: MomentViewProps) {
   const taps = facts.start;
   const title = facts.moodKey ? tr(`mood.${facts.moodKey}` as StrKey) : tr('archive.newMoment');
   const sub = [tr('archive.sub.taps'), facts.contextKey ? tr(`ctx.${facts.contextKey}` as StrKey) : ''].filter(Boolean).join(' · ');
-  const when = `${day}, ${timeOf(sm.createdAt)}`;
+  const when = `${day}, ${timeOf(sm.createdAt, home.tz)}${home.tz ? ` · ${tr('archive.homeClockIn', { city: homeCity(home.tz, lang) })}` : ''}`;
   const reasons = facts.reasons.map((r: Reason) => tr(`why.${r}` as StrKey)).join(', ');
   const fitLine = facts.fit ? tr('moment.fitQ', { a: tr(`fit.${facts.fit}` as StrKey), r: reasons ? ` · ${reasons}` : '' }) : '';
   const trail = detail?.trail ?? [];
-  const played = playedOf(detail?.tracks);
+  const hasTracks = !!detail?.tracks?.length;
   const noLearn = !!detail?.plan?.noLearn;
   const editing = fitEdit && fitEdit.momentId === sm.momentId ? fitEdit : null;
   const askFit = !facts.fit && !facts.expired && sm.kind === 'set' && !noLearn && !!onFitPick;
@@ -174,7 +179,7 @@ export function MomentSheetView(p: MomentViewProps) {
   return (
     <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
       <SheetHead>
-        <View testID="moment-head" style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 6 }}>
+        <View testID="moment-head" style={{ flexDirection: 'row', alignItems: 'center', gap: space.s16, marginTop: pm.n6 }}>
           <MiniPebble points={pointsOf(taps)} sizeDp={84} testID="moment-pebble" />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt v="voiceS" testID="moment-title">{title}</Txt>
@@ -188,7 +193,7 @@ export function MomentSheetView(p: MomentViewProps) {
           ? <FitChips question={tr('moment.fitAsk', { time: timeOf(sm.createdAt) })} busy={editing.saving} onPick={(f) => onFitPick?.(f)} />
           : <WhyTile edit={editing} noLearn={noLearn} onReason={(r) => onFitReason?.(r)} onSave={() => onFitSave?.()} onSkip={() => onFitSkip?.()} />
       ) : facts.fit ? (
-        <GlassPanel usage="tiles" testID="fit-saved" radius={TILE} style={{ paddingHorizontal: 15, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <GlassPanel usage="tiles" testID="fit-saved" radius={TILE} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s8 }}>
           <PGText step="label" tone={2} style={{ flex: 1, textAlign: 'left' }}>{fitLine}</PGText>
           {onFitEdit ? <GlassButton testID="fit-edit" size="pill" label={tr('moment.change')} onPress={onFitEdit} /> : null}
         </GlassPanel>
@@ -197,7 +202,7 @@ export function MomentSheetView(p: MomentViewProps) {
       {facts.end && !facts.expired ? (
         <GlassPanel usage="tiles" testID="points-block" radius={TILE} style={TILE_PAD}>
           <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('moment.points')}</PGText>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', marginTop: 8 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', marginTop: space.s8 }}>
             <PointsColumn testID="points-start" taps={taps} label={tr('moment.atStart')} />
             <PointsColumn testID="points-end" taps={[facts.end]} label={tr('moment.atEnd')} />
           </View>
@@ -206,49 +211,38 @@ export function MomentSheetView(p: MomentViewProps) {
 
       {facts.expired ? (
         <GlassPanel usage="tiles" testID="moment-expired" radius={TILE} style={TILE_PAD}>
-          <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{tr('moment.expired')}</Txt>
+          <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('moment.expired')}</Txt>
         </GlassPanel>
       ) : null}
 
       {words && !facts.expired ? (
         <GlassPanel usage="tiles" testID="words-tile" radius={TILE} style={TILE_PAD}>
           <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('moment.words')}</PGText>
-          <PGText step="body" testID="words-text" style={{ marginTop: 4, lineHeight: 24, textAlign: 'left' }}>{words.words.read()}</PGText>
-          <PGText step="caption" tone={3} style={{ marginTop: 4, textAlign: 'left' }}>{tr('moment.leftDays', { n: words.daysLeft })}</PGText>
+          <PGText step="body" testID="words-text" style={{ marginTop: space.s4, lineHeight: pm.n24, textAlign: 'left' }}>{words.words.read()}</PGText>
+          <PGText step="caption" tone={3} style={{ marginTop: space.s4, textAlign: 'left' }}>{tr('moment.leftDays', { n: words.daysLeft })}</PGText>
         </GlassPanel>
       ) : null}
 
-      {played.length && !facts.expired ? (
+      {hasTracks && !facts.expired ? (
         <GlassPanel usage="tiles" testID="played-tile" radius={TILE} style={TILE_PAD}>
-          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.s8 }}>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('moment.whatPlayed')}</PGText>
             <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={18} />
           </View>
-          {played.map((t) => {
-            const uri = `spotify:track:${t.id}`;
-            const label = `${t.title}${t.artist ? ` — ${t.artist}` : ''}`;
-            return (
-              <Pressable48 key={t.id} testID="played-row" accessibilityLabel={tr('moment.played', { title: label })} disabled={!isLinkable(uri)} onPress={() => onOpenTrack(uri)} style={{ alignSelf: 'stretch' }} visualStyle={{ alignSelf: 'stretch' }}>
-                <View style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-                  <PGText step="label" style={{ flex: 1, writingDirection: 'ltr', textAlign: 'left' }}>{label}</PGText>
-                  <Glyph name="chevron" sizeDp={12} color={rgba(c.text3)} />
-                </View>
-              </Pressable48>
-            );
-          })}
-          <PGText step="caption" tone={3} style={{ textAlign: 'left', marginTop: 4 }}>{words ? tr('moment.leftDays', { n: words.daysLeft }) : tr('moment.keptUpTo30')}</PGText>
+          <PlayedList momentId={sm.momentId} variant="tile" />
+          <PGText step="caption" tone={3} style={{ textAlign: 'left', marginTop: space.s4 }}>{words ? tr('moment.leftDays', { n: words.daysLeft }) : tr('moment.keptUpTo30')}</PGText>
         </GlassPanel>
       ) : null}
 
       {trail.length ? (
-        <GlassPanel usage="tiles" testID="trail-tile" radius={TILE} style={{ ...TILE_PAD, gap: 8 }}>
+        <GlassPanel usage="tiles" testID="trail-tile" radius={TILE} style={{ ...TILE_PAD, gap: space.s8 }}>
           <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('trail.title')}</PGText>
           {trail.map((r, i) => {
             const k = trailKey(r);
             return k ? (
-              <View key={i} style={{ flexDirection: 'row', gap: 10 }}>
-                <PGText step="caption" tone={3} style={{ writingDirection: 'ltr', paddingTop: 2 }}>{timeOf(r.at)}</PGText>
-                <PGText step="label" style={{ flex: 1, textAlign: 'left', lineHeight: 20 }}>{tr(k)}</PGText>
+              <View key={i} style={{ flexDirection: 'row', gap: pm.n10 }}>
+                <PGText step="caption" tone={3} style={{ writingDirection: 'ltr', paddingTop: space.s2 }}>{timeOf(r.at)}</PGText>
+                <PGText step="label" style={{ flex: 1, textAlign: 'left', lineHeight: pm.n20 }}>{tr(k)}</PGText>
               </View>
             ) : null;
           })}
@@ -258,10 +252,11 @@ export function MomentSheetView(p: MomentViewProps) {
       {sm.kind === 'set' && !facts.expired ? <Row card testID="moment-why" title={tr('play.why')} chevron onPress={onWhy} accessibilityLabel={tr('play.why')} /> : null}
 
       {facts.hasPoints ? (onRetune ? <GlassButton size="cta" testID="moment-retune" label={tr('moment.retune')} onPress={onRetune} /> : null)
-        : <View testID="moment-noretune" accessible accessibilityState={{ disabled: true }} style={{ minHeight: 50, borderRadius: 25, borderWidth: 1, borderColor: rgba(c.hairline), alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }}><PGText step="label" tone={3} style={{ textAlign: 'center' }}>{tr('moment.retuneNoPoints')}</PGText></View>}
+        : <View testID="moment-noretune" accessible accessibilityState={{ disabled: true }} style={{ minHeight: 50, borderRadius: pm.n25, borderWidth: pm.n1, borderColor: rgba(c.hairline), alignItems: 'center', justifyContent: 'center', paddingHorizontal: space.s16 }}><PGText step="label" tone={3} style={{ textAlign: 'center' }}>{tr('moment.retuneNoPoints')}</PGText></View>}
+      {facts.hasPoints && onShare ? <GlassButton size="cta" testID="moment-share" label={tr('share.title')} onPress={onShare} /> : null}
       {retuneNote ? <Txt v="caption" tone={2} testID="retune-note" live style={{ textAlign: 'center' }}>{tr(retuneNote === 'gone' ? 'moment.gone' : 'moment.retuneNoPoints')}</Txt> : null}
 
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 24 }}>
+      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: space.s24 }}>
         {close}
         <QuietButton testID="moment-delete" label={tr('moment.delete')} onPress={onDelete} />
       </View>
@@ -269,14 +264,45 @@ export function MomentSheetView(p: MomentViewProps) {
   );
 }
 
+const DELETES: StrKey[] = ['mdel.item.points', 'mdel.item.activity', 'mdel.item.bodyWord', 'mdel.item.set', 'mdel.item.hr', 'mdel.item.words', 'mdel.item.end', 'mdel.item.answers', 'mdel.item.trail'];
+const KEPT: StrKey[] = ['mdel.keep.body', 'mdel.keep.tracks', 'mdel.keep.learned'];
+
+/** SH.mdelc (L653): what goes with the moment, what stays by its retention time (opened by "פרטים"), and the offline note. */
+function DeleteWhat() {
+  const tr = useT();
+  return (
+    <View style={{ gap: space.s8 }}>
+      <ConsequenceHead>{tr('mdel.willDelete')}</ConsequenceHead>
+      <Consequences columns={2} items={DELETES.map((k) => ({ text: tr(k), testID: 'mdel-item' }))} />
+    </View>
+  );
+}
+
+function DeleteKept({ online }: { online: boolean }) {
+  const tr = useT();
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ gap: space.s8 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+        <Txt v="label" tone={2}>{tr('mdel.keepNote')}</Txt>
+        <Pressable48 testID="mdel-keep-toggle" accessibilityLabel={tr(open ? 'mdel.lessDetails' : 'mdel.details')} accessibilityState={{ expanded: open }} onPress={() => setOpen((o) => !o)} visualStyle={{ paddingHorizontal: space.s4 }}>
+          <PGText step="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr(open ? 'mdel.lessDetails' : 'mdel.details')}</PGText>
+        </Pressable48>
+      </View>
+      {open ? <Consequences items={KEPT.map((k) => ({ text: tr(k), testID: 'mdel-kept' }))} /> : null}
+      {online ? null : <Consequences ruled items={[{ text: tr('mdel.offlineNote'), testID: 'mdel-offline' }]} />}
+    </View>
+  );
+}
+
 export function MomentSheet({ momentId }: { momentId: string }) {
   const tr = useT();
   const a = useActions();
-  const { summary, detail, playingFromIt, view, words, fitEdit, latest } = useApp(useShallow((s) => ({
+  const { summary, detail, playingFromIt, view, words, fitEdit, latest, online } = useApp(useShallow((s) => ({
     summary: s.moments.items.find((m) => m.momentId === momentId) ?? null,
     detail: s.momentDetail && s.momentDetail.momentId === momentId ? s.momentDetail : null,
     playingFromIt: s.set.momentId === momentId && s.set.phase === 'playing',
-    view: s.momentView, words: s.momentWords, fitEdit: s.fitEdit, latest: lastSetOf(s) === momentId,
+    view: s.momentView, words: s.momentWords, fitEdit: s.fitEdit, latest: lastSetOf(s) === momentId, online: s.online,
   })));
   const [confirm, setConfirm] = useState(false);
   const [forget, setForget] = useState(true);
@@ -309,7 +335,9 @@ export function MomentSheet({ momentId }: { momentId: string }) {
         onConfirm={() => { void del(); }}
         onCancel={() => setConfirm(false)}
       >
+        <DeleteWhat />
         <CheckRow label={tr('mdel.forget')} checked={forget} onChange={setForget} disabled={busy} />
+        <DeleteKept online={online} />
       </ErasureDialog>
     );
   }
@@ -318,6 +346,7 @@ export function MomentSheet({ momentId }: { momentId: string }) {
     <MomentSheetView
       view={view} summary={summary} detail={detail} words={words} fitEdit={fitEdit} playingFromIt={playingFromIt} retuneNote={retuneNote}
       onRetune={async () => { const r = await a.retune(momentId); setRetuneNote(r === 'ok' ? null : r); }}
+      onShare={() => a.openSheet({ kind: 'share', momentId })}
       onFitEdit={() => a.fitEditOpen(momentId)}
       onFitPick={latest || fitEdit?.momentId === momentId ? (f) => {
         if (fitEdit?.momentId !== momentId) a.fitEditOpen(momentId);
@@ -329,7 +358,6 @@ export function MomentSheet({ momentId }: { momentId: string }) {
       onRetry={() => { void a.openMoment(momentId); }}
       onWhy={() => { void a.openReceipt(momentId, 'archive'); }}
       onDelete={() => setConfirm(true)}
-      onOpenTrack={(uri) => { void a.spotifyOpenApp(uri); }}
     />
   );
 }

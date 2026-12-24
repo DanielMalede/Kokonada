@@ -1,18 +1,19 @@
 // The ink field on screen: the shader's frame at 82 by 178 cells, drawn once per step on the UI thread and upscaled over
-// the canvas with a linear filter (the prototype's blur(6px) over its upscaled cells). At night the layer adds to the
+// the canvas with a linear filter (the prototype's blur(6px) over it is the phone trial FIELD_BLUR). At night the layer adds to the
 // ground ('plus', the prototype's 'lighter'); by day it lies over it. Nothing here runs on the JS thread once mounted:
 // the phase is grown by the frame callback and the image rebuilt by a derived value, so no React state ticks at 30 fps.
 // The derived value reads only the phase, a number the frame callback assigns on the 30 fps steps alone; the time left over
 // between steps lives in a shared value the derived value never reads, so a 60 Hz display wakes it 30 times a second, not 60.
 // One offscreen surface, made on the first draw, serves every frame.
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo } from 'react';
 import { FilterMode, Group, Image, MipmapMode, Skia, type SkRuntimeEffect, type SkSurface } from '@shopify/react-native-skia';
 import { useDerivedValue, useFrameCallback, useSharedValue, type FrameInfo } from 'react-native-reanimated';
 import type { Palette, Theme } from '../color/mood';
-import { renderInkImage, type InkSkia, type SurfaceHolder } from './inkEffect';
+import { cellBlur, renderInkImage, type InkSkia, type SurfaceHolder } from './inkEffect';
 import { advanceInkPhase } from './inkPhase';
 import type { Live } from './PebbleShapes';
 import { INK_CELLS, inkUniforms, packInkUniforms } from './inkShader';
+import { FIELD_BLUR } from './phoneTrials';
 import type { InkLive } from './useInkLive';
 
 /** Where the tt phase sits in the packed uniforms (inkUniforms: cell(2) centre(2) ro floorA tt dark ...). */
@@ -35,11 +36,13 @@ export type InkFieldProps = {
   live?: InkLive;
   /** Draws what lies over the field; it is handed the same frame of the field, to show again through the lens at `strength`. */
   over?: (again: (strength: number) => React.ReactNode) => React.ReactNode;
+  /** The phone trial FIELD_BLUR (phoneTrials.ts); a test sets it by hand. */
+  blurred?: boolean;
   /** A test's Skia; the real one by default. */
   skia?: InkSkia;
 };
 
-export function InkField({ effect, width, height, theme, palette, pebble, opacity, speed, live, over, skia = Skia as unknown as InkSkia }: InkFieldProps) {
+export function InkField({ effect, width, height, theme, palette, pebble, opacity, speed, live, over, blurred = FIELD_BLUR, skia = Skia as unknown as InkSkia }: InkFieldProps) {
   const dark = theme === 'night';
   const args = { width, height, cx: pebble?.cx ?? width / 2, cy: pebble?.cy ?? height / 2, r: pebble?.r ?? 0, tt: 0, dark, palette };
   const params = useSharedValue<number[]>(inkUniforms(args));
@@ -65,6 +68,7 @@ export function InkField({ effect, width, height, theme, palette, pebble, opacit
   useEffect(() => {
     frame.setActive(speed > 0);
   }, [frame, speed]);
+  const soften = useMemo(() => (blurred ? cellBlur(skia, width, height) : undefined), [blurred, skia, width, height]);
   const image = useDerivedValue(() => {
     let u: number[];
     if (live) {
@@ -74,7 +78,7 @@ export function InkField({ effect, width, height, theme, palette, pebble, opacit
       u = params.value.slice();
       u[TT_INDEX] = phase.value;
     }
-    return renderInkImage(skia, effect, u, INK_CELLS.width, INK_CELLS.height, surface as SurfaceHolder);
+    return renderInkImage(skia, effect, u, INK_CELLS.width, INK_CELLS.height, surface as SurfaceHolder, soften);
   });
   const strength = live ? live.opacity : opacity;
   const frameOfField = (key: string, at: Live<number>) => <Image key={key} image={image} x={0} y={0} width={width} height={height} fit="fill" sampling={SAMPLING} blendMode={dark ? 'plus' : 'srcOver'} opacity={at} />;

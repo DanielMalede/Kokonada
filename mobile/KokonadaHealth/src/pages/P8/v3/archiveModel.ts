@@ -8,9 +8,25 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-export function timeOf(iso: string): string {
+/** HH:MM on the phone's clock, or on the clock of `tz` (an IANA zone) when one is given: a moment seen away from home is read on the home clock. */
+export function timeOf(iso: string, tz?: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (Number.isNaN(d.getTime())) return '';
+  if (!tz) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  try {
+    return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(d);
+  } catch {
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+}
+
+/** The person is away from home when a home zone is set and the phone is on another one (prototype tzAway, L576). */
+export const awayFromHome = (homeTz: string | null | undefined, phoneTz: string): boolean => !!homeTz && homeTz !== phoneTz;
+export const phoneZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** The name of the home zone's city for "שעון הבית (ירושלים)": Jerusalem in Hebrew, otherwise the zone's own city name. */
+export function homeCity(tz: string, lang: 'he' | 'en'): string {
+  if (lang === 'he' && tz === 'Asia/Jerusalem') return 'ירושלים';
+  return (tz.split('/').pop() ?? tz).replace(/_/g, ' ');
 }
 
 /** 0 = today, 1 = yesterday, ... by calendar day on the phone's clock. */
@@ -70,12 +86,14 @@ export function weekSetCount<T extends { createdAt: string; kind: string }>(item
   return items.filter((m) => m.kind === 'set' && daysAgo(m.createdAt, now) >= 0 && daysAgo(m.createdAt, now) <= 6).length;
 }
 
-/** A track the archive can name: the wire carries Spotify track ids only (BE-571), so a row is drawn only for an id whose
- *  title and artist have been resolved from Spotify by id (MB-487); an id alone is never drawn as a row. */
-export type PlayedTrack = { id: string; title: string; artist: string };
-export function playedOf(tracks: ReadonlyArray<{ id: string }> | null | undefined): PlayedTrack[] {
-  return (tracks ?? []).flatMap((t) => {
-    const r = t as { id: string; title?: unknown; artist?: unknown };
-    return typeof r.title === 'string' && r.title ? [{ id: r.id, title: r.title, artist: typeof r.artist === 'string' ? r.artist : '' }] : [];
-  });
+/** What the map of the week says (prototype L573): with fewer than three points, how many there are; with three or more, which side
+ *  of the pleasant axis the mean of the points is on and whether it is above the middle of the energy axis. A reading of the person's
+ *  own marks only, never a measurement. */
+export type WeekSummary = { kind: 'few'; n: number } | { kind: 'some'; pleasant: boolean; energetic: boolean; n: number };
+export function weekSummary(points: readonly Tap[]): WeekSummary {
+  const n = points.length;
+  if (n < 3) return { kind: 'few', n };
+  const mx = points.reduce((s, p) => s + p.x, 0) / n;
+  const my = points.reduce((s, p) => s + p.y, 0) / n;
+  return { kind: 'some', pleasant: mx > 0, energetic: my > 0, n };
 }

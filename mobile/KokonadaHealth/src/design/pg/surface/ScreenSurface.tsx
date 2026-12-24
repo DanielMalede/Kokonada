@@ -164,7 +164,7 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
         <GlassSinkContext.Provider value={sink}>
           <GlassScrollContext.Provider value={scrollBus}>
             <GlassScrollNotifyContext.Provider value={notifyScroll}>
-              <PaletteScope palette={palette}>
+              <PaletteScope palette={palette} mk={mk}>
                 <ModalLayerContext.Provider value={layerApi}>
                   <View ref={behind} testID={`${testID}.behind`} collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="box-none">
                     <InkCanvas

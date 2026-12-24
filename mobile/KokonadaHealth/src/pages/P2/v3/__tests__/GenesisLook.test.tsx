@@ -7,6 +7,9 @@ import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harnes
 import { inkSignals } from '../../../../design/pg/ink/inkSignals';
 import { GenesisScreen } from '../GenesisScreen';
 
+/** The prototype's own numbers (:534), pinned here on their own: the dot is 7 round, the failure's pairs 10 apart. */
+const PROTO = { dot: 7, pairGap: 10 } as const;
+
 const mockEntered = jest.fn();
 jest.mock('../../../../design/pg/motion/Enter', () => {
   const real = jest.requireActual('../../../../design/pg/motion/Enter');
@@ -26,7 +29,7 @@ describe('P2 genesis: the look', () => {
     expect(inkSignals.read().genesis).toBeGreaterThan(0);
     expect(byId(r.root, 'genesis-dot-lit')).toHaveLength(1);
     expect(byId(r.root, 'genesis-dot')).toHaveLength(2);
-    expect(StyleSheet.flatten(byId(r.root, 'genesis-dot')[0].props.style as never)).toMatchObject({ width: 7, height: 7, borderRadius: 3.5 });
+    expect(StyleSheet.flatten(byId(r.root, 'genesis-dot')[0].props.style as never)).toMatchObject({ width: PROTO.dot, height: PROTO.dot, borderRadius: PROTO.dot / 2 });
     act(() => r.unmount());
     expect(inkSignals.read().genesis).toBe(0);
   });
@@ -40,7 +43,7 @@ describe('P2 genesis: the look', () => {
     const r = await h.mount(<GenesisScreen />);
     expect(h.s().set.phase).toBe('failed');
     expect(inkSignals.read().genesis).toBe(0);
-    expect(StyleSheet.flatten(byId(r.root, 'genesis-actions')[0].props.style as never)).toMatchObject({ gap: 10 });
+    expect(StyleSheet.flatten(byId(r.root, 'genesis-actions')[0].props.style as never)).toMatchObject({ gap: PROTO.pairGap });
     expect(byId(r.root, 'primary')).toHaveLength(1);
   });
 

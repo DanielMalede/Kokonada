@@ -527,3 +527,21 @@ describe('the scene is mirrored in English', () => {
     expect(centred(true)).toBeCloseTo(centred(false), 6);
   });
 });
+
+// The glass lane's request: the palette scope carries `mk` (how far the mood colour is in, 0 neutral to 1) beside the palette,
+// so plain glass outside the canvas can follow a fade to the neutral ink.
+describe('the palette scope carries mk', () => {
+  function MkProbe({ out }: { out: { mk?: number } }) {
+    out.mk = usePG().mk;
+    return <View />;
+  }
+  it('0 on a neutral surface, and the surface\'s own mk under it', () => {
+    const out: { mk?: number } = {};
+    mount(<ScreenSurface screen="session"><MkProbe out={out} /></ScreenSurface>);
+    expect(out.mk).toBe(0);
+    const canvas: { mk?: number } = {};
+    const r = mount(<ScreenSurface screen="session" mood={{ point: { valence: 0.6, arousal: 0.4 }, recency: 1 }}><MkProbe out={canvas} /></ScreenSurface>);
+    expect(typeof canvas.mk).toBe('number');
+    expect(canvas.mk).toBe(r.root.findByType(InkCanvas).props.mk);
+  });
+});

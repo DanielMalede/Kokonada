@@ -16,7 +16,7 @@ const plan = (over: Partial<NonNullable<MomentDetail['plan']>> = {}): NonNullabl
 const moment = (over: Partial<MomentDetail> = {}): MomentDetail & { learnRows: number } => ({
   momentId: 'mx', kind: 'set', createdAt: '2026-12-17T10:00:00.000Z', endedAt: null, taps: [{ x: 0.3, y: -0.4 }, { x: 0.25, y: -0.75 }],
   contextKey: 'walking', plan: plan(), answers: { fit: null, reasons: [], howNow: null }, trail: [],
-  tracks: [{ id: 't1', title: 'Song 1', artist: 'Artist 1' }, { id: 't2', title: 'Song 2', artist: 'Artist 2' }] as unknown as MomentDetail['tracks'], tracksExpired: false, learnRows: 0, ...over,
+  tracks: [{ id: 't1' }, { id: 't2' }], tracksExpired: false, learnRows: 0, ...over,
 });
 
 async function open(h: Awaited<ReturnType<typeof harness>>, m: MomentDetail & { learnRows: number }, back: 'playing' | 'archive' = 'archive') {
@@ -52,6 +52,16 @@ describe('receipt', () => {
     const r = await open(h, moment({ taps: [], contextKey: null }));
     expect(texts(r.root)).toContain(he('rcpt.points.noneNoBody'));
     expect(texts(r.root)).toContain(he('rcpt.noActivity'));
+  });
+
+  it('the source of the heart-rate rows is named when the moment says it, and not otherwise (L545)', async () => {
+    const trail = [{ src: 'hr' as const, kind: 'offer_accepted' as const, d: -1 as const, bodyState: 'quiet' as const, at: '2026-12-17T10:05:00.000Z', atTrack: 2 }];
+    const h = await harness({ granted: true });
+    const r = await open(h, { ...moment({ trail }), hrSource: 'ble_strap' } as never);
+    expect(texts(r.root)).toContain(he('rcpt.source', { src: he('bodyScr.source.ble_strap') }));
+    const h2 = await harness({ granted: true });
+    const r2 = await open(h2, moment({ trail }));
+    expect(texts(r2.root)).not.toContain(he('rcpt.source', { src: he('bodyScr.source.ble_strap') }));
   });
 
   it('a heart-rate row in the trail: heart rate does not change the set, it can only bring an offer (DEC-208)', async () => {
@@ -119,14 +129,26 @@ describe('receipt', () => {
     expect(texts(r2.root)).toContain(he('rcpt.noTrail'));
   });
 
-  it('what played: the tracks, unless they have expired', async () => {
+  it('what played: the tracks by their titles from Spotify, unless they have expired', async () => {
     const h = await harness({ granted: true });
+    h.srv.titles.set('t1', { title: 'Song 1', artists: ['Artist 1'] });
     const r = await open(h, moment());
     expect(texts(r.root)).toContain(he('rcpt.played'));
     expect(texts(r.root)).toContain('Song 1');
     const h2 = await harness({ granted: true });
     const r2 = await open(h2, moment({ tracks: null, tracksExpired: true }));
     expect(texts(r2.root)).not.toContain('Song 1');
+  });
+
+  it('the strap settling while the set plays: the head and section 1 say there are no offers by heart rate yet; from the archive they do not', async () => {
+    const h = await harness({ granted: true });
+    h.store.setState({ bleWarm: true } as never);
+    const r = await open(h, moment(), 'playing');
+    expect(texts(r.root).split(he('play.bleWarmHead')).length - 1).toBe(2);
+    const h2 = await harness({ granted: true });
+    h2.store.setState({ bleWarm: true } as never);
+    const r2 = await open(h2, moment(), 'archive');
+    expect(texts(r2.root)).not.toContain(he('play.bleWarmHead'));
   });
 
   it('"חזרה" leads where the receipt was opened from: the archive or the playing screen', async () => {

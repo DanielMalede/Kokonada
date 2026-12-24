@@ -56,7 +56,7 @@ describe('playing — up next', () => {
 
   it('a row draws Spotify\'s own picture of its track unaltered (40dp, 4dp corners); another host or none draws no picture', async () => {
     const { h, r } = await playing();
-    h.store.setState({ tracks: h.s().tracks.map((t, i) => (i === 1 ? { ...t, art: 'https://i.scdn.co/image/abc' } : i === 2 ? { ...t, art: 'https://example.com/x.png' } : t)) as never });
+    h.store.setState({ tracks: h.s().tracks.map((tk, i) => (i === 1 ? { ...tk, art: 'https://i.scdn.co/image/abc' } : i === 2 ? { ...tk, art: 'https://example.com/x.png' } : tk)) as never });
     await press(r.root, he('play.upNext'));
     const imgs = r.root.findAll((n) => n.props.testID === 'upnext-art-image' && typeof n.type !== 'string');
     expect(imgs).toHaveLength(1);

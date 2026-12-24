@@ -7,8 +7,11 @@ import React, { useContext, useEffect, useMemo, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../app/AppContext';
-import { Avatar, useUi } from '../../app/ui/primitives';
+import { Avatar, StatusBarNote, useUi } from '../../app/ui/primitives';
 import { SystemInsetsContext } from '../../design/v2/insets/systemInsets';
+import { BannerContext } from '../../app/ui/surfaceScreen';
+import { offlineLineOf } from './offlineBar';
+import { lineOf } from '../../state/v3/boardHeader';
 import { rgba } from '../../app/theme/pebble';
 import { TabBar as PGTabBar } from '../../design/pg/components/TabBar';
 import { Toast } from '../../design/pg/components/Toast';
@@ -16,6 +19,7 @@ import type { GlyphName } from '../../design/pg/components/PGGlyph';
 import { LayerExitHost } from '../../design/pg/components/layers';
 import { toastMs } from '../../design/pg/motion/motion';
 import { SplashScreen } from '../../pages/P12/v3/SplashScreen';
+import { DownScreen } from '../../pages/P13/v3/DownScreen';
 import { OnboardingScreen } from '../../pages/P10/v3/OnboardingScreen';
 import { SessionScreen } from '../../pages/P2/v3/SessionScreen';
 import { GenesisScreen } from '../../pages/P2/v3/GenesisScreen';
@@ -46,6 +50,10 @@ const TABBED: Screen[] = ['session', 'playing', 'archive', 'body'];
 /** The avatar's corner (prototype archive :58, AV :443), and never under the status bar (MB-482). */
 const ARCHIVE_AVATAR_TOP = 58;
 const UNDER_STATUS_BAR = 8;
+/** The offline bar's place (prototype .offl): 46 from the top, 16 from each side, over the screen and under the sheets. */
+const OFFLINE_TOP = 46;
+const OFFLINE_SIDE = 16;
+const OFFLINE_Z = 7;
 const CORNER_SIDE = 22;
 
 /** The tab bar: track 1's (TabBar.tsx), an icon over each name, over the soft dark edge the prototype lays under it (.fadebot). */
@@ -178,21 +186,38 @@ function useSurfaceMood(screen: Screen) {
 export function PebbleRoot() {
   const tr = useT();
   const a = useActions();
-  const { screen, sheet, ready, lang } = useApp(useShallow((s) => ({ screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang })));
+  const { screen, sheet, ready, lang, startDown, locked, canContinue, liveField, line, spotifyOk } = useApp(useShallow((s) => ({
+    screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang, startDown: s.startDown, locked: s.locked,
+    canContinue: !!s.session || s.device.spotify === 'connected', liveField: s.device.prefs.liveField,
+    line: lineOf(s), spotifyOk: s.device.spotify === 'connected',
+  })));
+  // The server did not answer the start (V.down :889): its screen stands over every screen, without the tab bar or the avatar,
+  // except behind the Kokonada lock, where nothing of the app is drawn.
+  const down = startDown !== 'no' && !locked;
   useEffect(() => { if (!ready) void a.boot(); }, [a, ready]);
   useAndroidBack(a, screen, sheet !== null);
   const mood = useSurfaceMood(screen);
-  const surface = surfaceScreenOf(screen);
+  const surface = surfaceScreenOf(down ? 'down' : screen);
   const insets = useContext(SystemInsetsContext);
+  // No connection: one bar over every screen but the splash, with the screen's own words (prototype :693).
+  const offline = line === 'offline' ? offlineLineOf(down ? 'applock' : screen, spotifyOk) : null;
 
   return (
     <View testID="v3-root" style={{ flex: 1, direction: lang === 'he' ? 'rtl' : 'ltr' }}>
     <SurfaceScreenContext.Provider value={surface}>
+    <BannerContext.Provider value={offline !== null}>
     <ScreenSurface
       screen={surface}
       mood={mood}
+      liveField={liveField}
+      mirrored={lang === 'en'}
       overlays={(
         <>
+          {offline ? (
+            <View testID="offline-bar" pointerEvents="box-none" style={{ position: 'absolute', top: Math.max(OFFLINE_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR), start: OFFLINE_SIDE, end: OFFLINE_SIDE, zIndex: OFFLINE_Z }}>
+              <StatusBarNote testID="offline">{tr(offline)}</StatusBarNote>
+            </View>
+          ) : null}
           {screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
           {screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
           {screen === 'session' && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
@@ -205,15 +230,18 @@ export function PebbleRoot() {
         </>
       )}
     >
-      <Current screen={screen} />
+      {down ? (
+        <DownScreen kind="server" canContinue={canContinue} busy={startDown === 'retrying'} onRetry={() => { void a.retryStart(); }} onContinue={() => a.continueWithoutServer()} />
+      ) : <Current screen={screen} />}
       {/* The board draws its own avatar; the archive's corner is here until its screen draws it (pages-set). */}
-      {screen === 'archive' ? (
+      {!down && screen === 'archive' ? (
         <View testID="root-you" style={{ position: 'absolute', top: Math.max(ARCHIVE_AVATAR_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR), end: CORNER_SIDE }}>
           <Avatar initial="" accessibilityLabel={tr('nav.you')} onPress={() => a.go('you')} />
         </View>
       ) : null}
-      {TABBED.includes(screen) ? <TabBar /> : null}
+      {!down && TABBED.includes(screen) ? <TabBar /> : null}
     </ScreenSurface>
+    </BannerContext.Provider>
     </SurfaceScreenContext.Provider>
     </View>
   );

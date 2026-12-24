@@ -134,4 +134,45 @@ describe('the moment sheet on the real store', () => {
     expect(h.s().sheet).toBeNull();
     expect(h.s().taps).toEqual([{ x: 0.4, y: -0.4 }]);
   });
+
+  it('the moment sheet opens share for its own moment', async () => {
+    const h = await harness({ granted: true });
+    h.srv.moments.push(seed());
+    const r = await open(h);
+    await press(r.root, 'שיתוף הרגע');
+    expect(h.s().sheet).toEqual({ kind: 'share', momentId: 'm1' });
+  });
+
+  it('no share button without points', async () => {
+    const h = await harness({ granted: true });
+    h.srv.moments.push(seed({ taps: [] }));
+    const r = await open(h);
+    expect(byTestId(r.root, 'moment-share')).toHaveLength(0);
+    expect(texts(r.root)).toContain('אי אפשר ליצור סט מרגע בלי נקודות');
+  });
+
+  it('the delete dialog lists what goes, what is kept by its retention time (on "פרטים"), and says so when offline', async () => {
+    const h = await harness({ granted: true });
+    h.srv.moments.push(seed());
+    const r = await open(h);
+    await press(r.root, 'מחיקת הרגע');
+    expect(texts(r.root)).toContain('יימחקו מהחשבון ומהמכשיר');
+    expect(texts(r.root)).toContain('קריאת הדופק שנשמרה עם הרגע');
+    expect(texts(r.root)).toContain('חלק מהנתונים נשמרים לפי זמני השמירה.');
+    expect(texts(r.root)).not.toContain('רשומות השירים שהתנגנו (עד 30 יום)');
+    expect(texts(r.root)).not.toContain('אין חיבור כרגע');
+    await press(r.root, 'פרטים');
+    expect(texts(r.root)).toContain('רשומות השירים שהתנגנו (עד 30 יום)');
+    await act(async () => { h.s().setOnline(false); });
+    expect(texts(r.root)).toContain('אין חיבור כרגע');
+  });
+
+  it('away from home the sheet reads the moment on the home clock and names the home city', async () => {
+    const h = await harness({ granted: true });
+    h.srv.moments.push(seed());
+    const phone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    h.store.setState({ homeTz: phone === 'Pacific/Auckland' ? 'Asia/Jerusalem' : 'Pacific/Auckland' } as never);
+    const r = await open(h);
+    expect(texts(r.root)).toMatch(/שעון הבית \((Auckland|ירושלים)\)/);
+  });
 });

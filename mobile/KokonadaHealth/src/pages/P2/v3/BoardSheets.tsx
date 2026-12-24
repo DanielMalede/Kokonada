@@ -7,6 +7,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
+import { DirectionGlyph } from '../../../design/pg/components/PGGlyph';
+import { RadioMark, Row, RowGroup, ToggleRow } from '../../../design/pg/components/Rows';
 import { MOOD_ANCHORS } from '../../../state/v3/pebbleFace';
 import { TOGGLE_RADIUS } from '../../../state/v3/plate';
 import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
@@ -112,10 +114,20 @@ export function SetPlanSheet() {
         {LENS.map((m) => <GlassButton key={m} label={tr('plan.minutes', { m })} selected={draft.persistent.setLenMin === m} onPress={() => setDraft(withSetLen(draft, m))} />)}
       </View>
       <Txt v="label" tone={2}>{tr('plan.where')}</Txt>
-      <View style={{ gap: spacing.chip.gap }}>
-        {DIRS.map((d) => <GlassButton key={d} label={tr(`dir.${d}` as StrKey)} selected={draft.persistent.dir === d} onPress={() => setDraft(withDir(draft, d))} />)}
+      <Txt v="caption" tone={2}>{tr('plan.line')}</Txt>
+      {/* :1289: one row per direction, its name and line, the line it draws and the ring of a choice of one. */}
+      <View accessibilityRole="radiogroup" accessibilityLabel={tr('plan.where')}>
+        <RowGroup>
+          {DIRS.map((d) => {
+            const on = draft.persistent.dir === d;
+            return (
+              <Row key={d} title={tr(`dir.${d}` as StrKey)} sub={tr(`dir.${d}.sub` as StrKey)} onPress={() => setDraft(withDir(draft, d))}
+                accessibilityRole="radio" accessibilityState={{ checked: on }}
+                trailing={<View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s8 }}><DirectionGlyph name={d} /><RadioMark on={on} /></View>} />
+            );
+          })}
+        </RowGroup>
       </View>
-      <Txt v="caption" tone={2}>{tr(`dir.${draft.persistent.dir}.sub` as StrKey)}</Txt>
       <Txt v="label" tone={2}>{tr('plan.styles')}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.chip.gap }}>
         <GlassButton label={tr('plan.asSettings')} selected={one === null} onPress={() => setDraft({ ...draft, oneShot: { ...draft.oneShot, styles: null } })} />
@@ -124,8 +136,9 @@ export function SetPlanSheet() {
         ))}
       </View>
       <Txt v="caption" tone={2}>{tr('plan.oneShotNote')}</Txt>
-      <GlassButton label={tr('plan.noLearn')} selected={draft.oneShot.noLearn} onPress={() => setDraft(toggleNoLearn(draft))} />
-      {draft.oneShot.noLearn ? <Txt v="caption" tone={2}>{tr('plan.noLearnNote')}</Txt> : null}
+      <RowGroup>
+        <ToggleRow testID="plan-nolearn" title={tr('plan.noLearn')} sub={tr('plan.noLearnNote')} value={draft.oneShot.noLearn} onChange={() => setDraft(toggleNoLearn(draft))} />
+      </RowGroup>
     </Sheet>
   );
 }

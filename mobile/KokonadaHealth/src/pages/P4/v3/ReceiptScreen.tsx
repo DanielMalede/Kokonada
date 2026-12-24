@@ -11,15 +11,17 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { BackBar, GlassButton, GlassPanel, Note, Row, RowGroup, ScreenFrame, SectionHead, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { trailKey } from '../../../state/v3/trailCopy';
-import { moodColors, rgba, space } from '../../../app/theme/pebble';
+import { moodColors, rgba, space, radius } from '../../../app/theme/pebble';
 import type { MomentDetail, PlanSnapshot } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
-import { Enter } from '../../P3/v3/Enter';
+import { EnterView } from '../../../design/pg/motion/Enter';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
+import { useBleWarm } from '../../P3/v3/playNotes';
 import { curveKey, samplePath, VIEW_H, VIEW_W } from './energyCurve';
 import { rangesOf } from './ranges';
-import { playedOf } from '../../P8/v3/archiveModel';
+import { PlayedList } from '../../P8/v3/PlayedList';
+import { pm } from '../../pageMetrics';
 
 const TILE = 20;
 const NPT: Record<number, StrKey> = { 1: 'rcpt.npt.1', 2: 'rcpt.npt.2', 3: 'rcpt.npt.3' };
@@ -81,9 +83,11 @@ export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; s
   );
 }
 
-function Built({ d }: { d: MomentDetail }) {
+function Built({ d, warm }: { d: MomentDetail; warm: boolean }) {
   const tr = useT();
   const hr = d.trail.some((r) => r.src === 'hr');
+  // Where the heart-rate rows came from (L545): `hrSource` on the moment is requested of the server; without it no source is named.
+  const hrSource = (d as unknown as { hrSource?: 'ble_strap' | 'health_connect' | null }).hrSource ?? null;
   const n = d.taps.length;
   const last = n ? d.taps[n - 1] : null;
   const points = last
@@ -92,15 +96,17 @@ function Built({ d }: { d: MomentDetail }) {
   return (
     <>
       <SectionHead>{tr('rcpt.s1')}</SectionHead>
-      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-built" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 0 }}>
-        <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{points}</Txt>
+      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-built" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15, gap: pm.n0 }}>
+        <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{points}</Txt>
         {hr ? (
           <>
-            <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{tr('rcpt.hrNoChange')}</Txt>
-            <Txt v="caption" tone={3} style={{ marginTop: 2 }}>{tr('rcpt.hrRows')}</Txt>
+            <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('rcpt.hrNoChange')}</Txt>
+            {hrSource ? <Txt v="caption" tone={3} testID="rcpt-source" style={{ marginTop: space.s2 }}>{tr('rcpt.source', { src: tr(`bodyScr.source.${hrSource}` as StrKey) })}</Txt> : null}
+            <Txt v="caption" tone={3} style={{ marginTop: space.s2 }}>{tr('rcpt.hrRows')}</Txt>
           </>
-        ) : n ? <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{tr('rcpt.noBody')}</Txt> : null}
-        <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{d.contextKey ? tr('rcpt.activity', { ctx: tr(`ctx.${d.contextKey}` as StrKey) }) : tr('rcpt.noActivity')}</Txt>
+        ) : n ? <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('rcpt.noBody')}</Txt> : null}
+        {warm ? <Txt v="label" tone={2} testID="rcpt-warm" style={{ lineHeight: pm.n21 }}>{tr('play.bleWarmHead')}</Txt> : null}
+        <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{d.contextKey ? tr('rcpt.activity', { ctx: tr(`ctx.${d.contextKey}` as StrKey) }) : tr('rcpt.noActivity')}</Txt>
       </GlassPanel>
     </>
   );
@@ -117,8 +123,8 @@ function ValueBar({ name, value, fill, cap, testID }: { name: string; value: str
         <Txt v="label">{name}</Txt>
         <Txt v="label" tone={2}>{value}</Txt>
       </View>
-      <View style={{ height: 5, borderRadius: 99, backgroundColor: rgba(c.hairline), marginTop: 6, overflow: 'visible' }}>
-        {fill ? <View testID={`${testID}.fill`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${fill[0]}%`, width: `${fill[1] - fill[0]}%`, borderRadius: 99, backgroundColor: accent }} /> : null}
+      <View style={{ height: 5, borderRadius: radius.pill, backgroundColor: rgba(c.hairline), marginTop: pm.n6, overflow: 'visible' }}>
+        {fill ? <View testID={`${testID}.fill`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${fill[0]}%`, width: `${fill[1] - fill[0]}%`, borderRadius: radius.pill, backgroundColor: accent }} /> : null}
         {cap ? (
           <>
             <View testID={`${testID}.stripes`} style={{ position: 'absolute', top: 0, bottom: 0, start: `${cap}%`, end: 0, backgroundColor: rgba(c.text3), opacity: 0.7 }} />
@@ -139,8 +145,8 @@ function Asked({ d }: { d: MomentDetail }) {
   return (
     <>
       <SectionHead>{tr('rcpt.s2')}</SectionHead>
-      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-asked" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 13 }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
+      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-asked" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15, gap: pm.n13 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: pm.n10 }}>
           <Txt v="label">{tr('rcpt.styles')}</Txt>
           <Txt v="label" tone={2} style={{ flexShrink: 1, textAlign: 'right' }}>{styles}</Txt>
         </View>
@@ -165,17 +171,17 @@ function Going({ d }: { d: MomentDetail }) {
   return (
     <>
       <SectionHead>{tr('rcpt.s3')}</SectionHead>
-      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-going" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
-        <View style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
-          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ justifyContent: 'space-between', paddingVertical: 2 }}>
+      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-going" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15, gap: space.s8 }}>
+        <View style={{ flexDirection: 'row', gap: space.s8, alignItems: 'stretch' }}>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ justifyContent: 'space-between', paddingVertical: space.s2 }}>
             <Txt v="caption" tone={3}>{tr('steer.livelier')}</Txt>
             <Txt v="caption" tone={3}>{tr('steer.softer')}</Txt>
           </View>
           {plan ? <EnergyCurve dir={dir} soft={soft} shifts={shifts} /> : <View style={{ flex: 1 }} />}
         </View>
-        <Txt v="label" tone={2} style={{ fontSize: 13, lineHeight: 18.85 }}>{dir === 'auto' ? tr('rcpt.dir.auto') : tr('rcpt.dir.chose', { dir: tr(`dir.${dir}` as StrKey), as: tr(`rcpt.dir.as.${dir}` as StrKey) })}</Txt>
-        {soft ? <Txt v="label" tone={2} style={{ fontSize: 13, lineHeight: 18.85 }}>{tr('rcpt.softStart')}</Txt> : null}
-        {shifts.length ? <Txt v="label" tone={2} style={{ fontSize: 13, lineHeight: 18.85 }}>{tr('rcpt.dashNote')}</Txt> : null}
+        <Txt v="label" tone={2} style={{ fontSize: pm.n13, lineHeight: pm.n18p85 }}>{dir === 'auto' ? tr('rcpt.dir.auto') : tr('rcpt.dir.chose', { dir: tr(`dir.${dir}` as StrKey), as: tr(`rcpt.dir.as.${dir}` as StrKey) })}</Txt>
+        {soft ? <Txt v="label" tone={2} style={{ fontSize: pm.n13, lineHeight: pm.n18p85 }}>{tr('rcpt.softStart')}</Txt> : null}
+        {shifts.length ? <Txt v="label" tone={2} style={{ fontSize: pm.n13, lineHeight: pm.n18p85 }}>{tr('rcpt.dashNote')}</Txt> : null}
         <Txt v="caption" tone={3}>{tr('rcpt.dir.note')}</Txt>
         {plan?.noLearn ? <Txt v="caption" tone={3}>{tr('rcpt.noLearn')}</Txt> : null}
       </GlassPanel>
@@ -194,10 +200,10 @@ function Changed({ d }: { d: MomentDetail }) {
   return (
     <>
       <SectionHead>{tr('rcpt.s4')}</SectionHead>
-      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-changed" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 10 }}>
+      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-changed" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15, gap: pm.n10 }}>
         {all.map((r, i) => (
-          <View key={i} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
-            <Txt v="caption" tone={3} style={{ minWidth: 36, paddingTop: 2 }}>{hhmm(r.at)}</Txt>
+          <View key={i} style={{ flexDirection: 'row', gap: pm.n10, alignItems: 'flex-start' }}>
+            <Txt v="caption" tone={3} style={{ minWidth: 36, paddingTop: space.s2 }}>{hhmm(r.at)}</Txt>
             <Txt v="label" style={{ flex: 1 }}>{r.text}</Txt>
           </View>
         ))}
@@ -207,30 +213,31 @@ function Changed({ d }: { d: MomentDetail }) {
   );
 }
 
-/** Section 5: the next two tracks while the set plays, what played once it has ended or from the archive; the logo and its words in the label row. */
+/** Section 5: the next two tracks while the set plays; what played once it has ended or from the archive (the titles the store asks Spotify for
+ *  when the receipt opens: loading, ready, a track with no name, cannot load). The logo and its words sit in the label row. */
 function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
   const tr = useT();
   const a = useActions();
   const queue = useApp(useShallow((s) => s.tracks.slice(s.player.index + 1, s.player.index + 3)));
   const live = playingNow && queue.length > 0;
-  const rows: Array<{ key: string; title: string; artist: string; uri: string | null }> = live
-    ? queue.map((t, i) => ({ key: `${t.uri}:${i}`, title: t.title ?? '', artist: t.artist ?? '', uri: t.uri }))
-    : (!d.tracksExpired ? playedOf(d.tracks).slice(-3).map((t) => ({ key: t.id, title: t.title, artist: t.artist, uri: null })) : []);
-  if (!rows.length) return null;
+  const played = !live && !d.tracksExpired && !!d.tracks?.length;
+  if (!live && !played) return null;
   return (
     <>
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: 6, marginTop: 6 }}>
-        <Txt v="caption" tone={3} style={{ fontSize: 12.5, fontWeight: '500', letterSpacing: 0.4 }}>{tr(live ? 'rcpt.s5.next' : 'rcpt.s5.played')}</Txt>
+      <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginHorizontal: pm.n6, marginTop: pm.n6 }}>
+        <Txt v="caption" tone={3} style={{ fontSize: pm.n12p5, fontWeight: '500', letterSpacing: pm.n0p4 }}>{tr(live ? 'rcpt.s5.next' : 'rcpt.s5.played')}</Txt>
         <SpotifyMark uri={null} variant="inline" />
       </View>
-      <RowGroup testID="rcpt-tracks">
-        {rows.map((t) => (
-          <Row key={t.key} testID="rcpt-track" title={t.title} sub={t.artist}
-            accessibilityLabel={`${t.title} · ${t.artist}`}
-            onPress={t.uri ? () => { void a.spotifyOpenApp(t.uri as string); } : undefined}
-            trailing={t.uri ? <Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: 0.6 }}>{tr('upnext.playOn')}</Txt> : undefined} />
-        ))}
-      </RowGroup>
+      {live ? (
+        <RowGroup testID="rcpt-tracks">
+          {queue.map((t, i) => (
+            <Row key={`${t.uri}:${i}`} testID="rcpt-track" title={t.title ?? ''} sub={t.artist ?? ''}
+              accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
+              onPress={() => { void a.spotifyOpenApp(t.uri); }}
+              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt>} />
+          ))}
+        </RowGroup>
+      ) : <PlayedList momentId={d.momentId} variant="group" />}
     </>
   );
 }
@@ -240,13 +247,15 @@ function Goes() {
   const tr = useT();
   const { bgOffers, strap, consent } = useApp(useShallow((s) => ({ bgOffers: s.device.prefs.bgOffers, strap: !!s.device.strap.name, consent: !!s.grantId })));
   const bg = bgOffers && strap ? tr('rcpt.bg.on') : consent ? tr('rcpt.bg.wait') : tr('rcpt.bg.off');
-  return <Txt v="caption" tone={2} testID="rcpt-goes" style={{ lineHeight: 18, paddingHorizontal: 4, paddingTop: 4 }}>{tr('rcpt.s3.body', { bg })}</Txt>;
+  return <Txt v="caption" tone={2} testID="rcpt-goes" style={{ lineHeight: pm.n18, paddingHorizontal: space.s4, paddingTop: space.s4 }}>{tr('rcpt.s3.body', { bg })}</Txt>;
 }
 
 export function ReceiptScreen() {
   const tr = useT();
   const a = useActions();
   const { receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
+  // While the set plays and the strap is still settling the head says there are no offers by heart rate yet (prototype RHEAD, L1244).
+  const warm = useBleWarm() && receipt.back === 'playing';
   const ready = receipt.state === 'ready' && detail;
   const head: StrKey | null = detail
     ? ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
@@ -257,22 +266,22 @@ export function ReceiptScreen() {
       <PGText step="voice.m" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
       {receipt.state === 'loading' || receipt.state === 'idle' ? <Txt v="body" tone={2} live>{tr('rcpt.loading')}</Txt> : null}
       {receipt.state === 'gone' || receipt.state === 'error' ? (
-        <View style={{ gap: 12, alignItems: 'flex-start' }}>
+        <View style={{ gap: space.s12, alignItems: 'flex-start' }}>
           <Txt v="body" tone={2}>{tr('rcpt.gone')}</Txt>
           {receipt.state === 'error' && receipt.momentId ? <GlassButton label={tr('common.tryAgain')} onPress={() => { void a.openReceipt(receipt.momentId as string, receipt.back); }} /> : null}
         </View>
       ) : null}
       {ready && head ? (
         <>
-          {!online ? <Enter><Note>{tr('rcpt.stale')}</Note></Enter> : null}
-          <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: 13, paddingHorizontal: 15 }}>
-            <Txt v="voiceS" style={{ lineHeight: 30 }}>{tr(head)}</Txt>
+          {!online ? <EnterView style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
+          <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
+            <Txt v="voiceS" style={{ lineHeight: pm.n30 }}>{warm ? tr('play.bleWarmHead') : tr(head)}</Txt>
             <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
               style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
             </Pressable>
           </GlassPanel>
-          <Built d={detail} />
+          <Built d={detail} warm={warm} />
           <Asked d={detail} />
           <Going d={detail} />
           <Changed d={detail} />

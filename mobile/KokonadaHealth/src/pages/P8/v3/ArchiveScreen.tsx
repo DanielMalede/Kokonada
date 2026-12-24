@@ -8,7 +8,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, GlassButton, GlassPanel, MiniPebble, PrimaryButton, Row, ScreenFrame, SectionHead, Segmented, Skeleton as GlassSkeleton, Txt, useUi } from '../../../app/ui/primitives';
-import { moodColors } from '../../../app/theme/pebble';
+import { moodColors, space } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import type { MomentSummary, Tap } from '../../../net/wire';
 import type { PendingMoment } from '../../../state/v3/appStore';
@@ -17,8 +17,10 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { AvatarButton, pointsOf } from '../../P3/v3/PageAvatar';
-import { Enter } from '../../P3/v3/Enter';
-import { groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSetCount, type DayGroup } from './archiveModel';
+import { EnterView } from '../../../design/pg/motion/Enter';
+import { useHomeClock } from './homeClock';
+import { groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSetCount, weekSummary, type DayGroup } from './archiveModel';
+import { pm } from '../../pageMetrics';
 
 export { MomentSheet } from './MomentSheet';
 
@@ -45,12 +47,18 @@ function MomentRow({ m }: { m: MomentSummary }) {
   const word = m.taps.length ? tr(`mood.${moodAnchorOf(m.taps)}` as StrKey) : '';
   const title = word || tr('archive.newMoment');
   const sub = [tr('archive.sub.taps'), ctxLabel(tr, m.contextKey)].filter(Boolean).join(' · ');
-  const time = timeOf(m.createdAt);
+  const home = useHomeClock();
+  const time = timeOf(m.createdAt, home.tz);
   const fit = m.answers.fit ? tr(`fit.${m.answers.fit}` as StrKey) : '';
   return (
     <MomentCard testID="moment-row" taps={m.taps} title={title} sub={sub} accessibilityLabel={[title, sub, fit, time].filter(Boolean).join(' · ')}
       onPress={() => { void a.openMoment(m.momentId); }}
-      end={<PGText step="caption" tone={3} testID="row-time" style={{ writingDirection: 'ltr', textAlign: 'right' }}>{time}</PGText>} />
+      end={(
+        <View style={{ alignItems: 'flex-end' }}>
+          <PGText step="caption" tone={3} testID="row-time" style={{ writingDirection: 'ltr', textAlign: 'right' }}>{time}</PGText>
+          {home.away ? <PGText step="caption" tone={3} testID="row-home" style={{ textAlign: 'right' }}>{tr('archive.homeClock')}</PGText> : null}
+        </View>
+      )} />
   );
 }
 
@@ -65,7 +73,7 @@ function PendingRow({ m }: { m: PendingMoment }) {
     <MomentCard testID="pending-row" taps={m.taps.length ? m.taps : [{ x: 0.3, y: 0.2 }]} title={title} sub={sub} accessibilityLabel={[title, tr('archive.pendingRow'), sub].join(' · ')}
       onPress={() => a.openSheet({ kind: 'pmoment', clientId: m.clientId })}
       end={(
-        <View testID="pending-pill" style={{ height: 28, paddingHorizontal: 12, borderRadius: 14, borderWidth: 1, borderColor: hairline, alignItems: 'center', justifyContent: 'center' }}>
+        <View testID="pending-pill" style={{ height: 28, paddingHorizontal: space.s12, borderRadius: pm.n14, borderWidth: pm.n1, borderColor: hairline, alignItems: 'center', justifyContent: 'center' }}>
           <PGText step="caption" weight={400}>{tr('archive.pendingRow')}</PGText>
         </View>
       )} />
@@ -84,7 +92,7 @@ export function PendingDialog({ clientId }: { clientId: string }) {
 /** Five glass cards that shimmer while the moments load (L575: 64dp, 18dp corners, opacity 1 - 0.15 i); the light is the components lane's. */
 export function Skeleton() {
   return (
-    <View testID="archive-loading" accessible accessibilityLabel="…" style={{ gap: 6, marginTop: 8 }}>
+    <View testID="archive-loading" accessible accessibilityLabel="…" style={{ gap: pm.n6, marginTop: space.s8 }}>
       {[1, 2, 3, 4, 5].map((i) => <GlassSkeleton key={i} testID="skeleton-bar" heightDp={64} radius={18} style={{ opacity: 1 - i * 0.15 }} />)}
     </View>
   );
@@ -92,10 +100,10 @@ export function Skeleton() {
 
 function CenterMessage({ title, sub, children, role }: { title: string; sub: string; children?: React.ReactNode; role?: 'alert' }) {
   return (
-    <View accessibilityRole={role} style={{ marginTop: 110, paddingHorizontal: 14, alignItems: 'center', gap: 6 }}>
+    <View accessibilityRole={role} style={{ marginTop: pm.n110, paddingHorizontal: pm.n14, alignItems: 'center', gap: pm.n6 }}>
       <Txt v="voiceS" style={{ textAlign: 'center' }}>{title}</Txt>
-      <PGText step="label" tone={2} style={{ textAlign: 'center', lineHeight: 21 }}>{sub}</PGText>
-      {children ? <View style={{ marginTop: 16, width: 200 }}>{children}</View> : null}
+      <PGText step="label" tone={2} style={{ textAlign: 'center', lineHeight: pm.n21 }}>{sub}</PGText>
+      {children ? <View style={{ marginTop: space.s16, width: 200 }}>{children}</View> : null}
     </View>
   );
 }
@@ -108,7 +116,7 @@ function OwedDeletes() {
   if (!owed) return null;
   return (
     <View accessibilityLiveRegion="polite" testID="owed-deletes">
-      <GlassPanel usage="tiles" radius={20} style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
+      <GlassPanel usage="tiles" radius={20} style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15, gap: space.s8 }}>
         <Txt v="label" tone={2}>{tr('archive.owedDelete')}</Txt>
         <GlassButton size="cta" testID="owed-retry" label={tr('archive.owedRetry')} onPress={() => { void a.retryDeletes(); }} />
       </GlassPanel>
@@ -119,7 +127,7 @@ function OwedDeletes() {
 function Moments({ groups, pending, lang }: { groups: DayGroup<MomentSummary>[]; pending: PendingMoment[]; lang: 'he' | 'en' }) {
   const tr = useT();
   return (
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: pm.n6 }}>
       <OwedDeletes />
       {pending.length ? (
         <>
@@ -137,6 +145,52 @@ function Moments({ groups, pending, lang }: { groups: DayGroup<MomentSummary>[];
   );
 }
 
+/** The sentence beside the map (L573): which side the marks of the week lean to, or how many there are while there are fewer than three. */
+function WeekSentence({ points }: { points: Tap[] }) {
+  const tr = useT();
+  const s = weekSummary(points);
+  if (s.kind === 'few') {
+    return (
+      <View testID="week-sentence" style={{ flex: 1 }}>
+        <Txt v="voiceS" style={{ lineHeight: pm.n29 }}>{tr('archive.sum.few')}</Txt>
+        <PGText step="label" tone={2} style={{ marginTop: space.s4, lineHeight: pm.n20, textAlign: 'left' }}>{tr(s.n === 0 ? 'archive.sum.few.none' : s.n === 1 ? 'archive.sum.few.one' : 'archive.sum.few.n', { n: s.n })}</PGText>
+      </View>
+    );
+  }
+  const side = s.pleasant ? 'pleasant' : 'unpleasant';
+  return (
+    <View testID="week-sentence" style={{ flex: 1 }}>
+      <Txt v="voiceS" style={{ lineHeight: pm.n29 }}>{tr(`archive.sum.${side}` as StrKey)}</Txt>
+      <PGText step="label" tone={2} style={{ marginTop: space.s4, lineHeight: pm.n20, textAlign: 'left' }}>{tr(`archive.sum.body.${side}${s.energetic ? 'More' : 'Less'}` as StrKey, { n: s.n })}</PGText>
+    </View>
+  );
+}
+
+/** The resting heart rate of the week (L573): its average and where it comes from once the state carries it (`restingWeek`, requested);
+ *  without body data a line says it will appear after connecting. With data connected and no average yet, nothing is said. */
+type RestingWeek = { bpm: number; source: 'health_connect' | 'garmin_connect' | 'ble_strap' } | null;
+function RestingTile() {
+  const tr = useT();
+  const { consent, week } = useApp(useShallow((s) => ({ consent: !!s.grantId, week: ((s as unknown as { restingWeek?: RestingWeek }).restingWeek ?? null) })));
+  if (!consent && !week) {
+    return (
+      <GlassPanel usage="tiles" testID="tile-resting-week" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
+        <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('bodyScr.restHr')}</PGText>
+        <PGText step="caption" tone={2} style={{ marginTop: pm.n6, textAlign: 'left' }}>{tr('archive.rest.none')}</PGText>
+      </GlassPanel>
+    );
+  }
+  if (!week) return null;
+  return (
+    <GlassPanel usage="tiles" testID="tile-resting-week" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
+      <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('bodyScr.restHr')}</PGText>
+      <PGText step="title" weight={500} testID="resting-week-bpm" style={{ textAlign: 'left', fontSize: pm.n24, lineHeight: pm.n29 }}>{`${week.bpm} ${tr('archive.rest.avg')}`}</PGText>
+      <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr(`bodyScr.source.${week.source}` as StrKey)}</PGText>
+      <PGText step="caption" tone={2} testID="insights-from" style={{ marginTop: space.s8, textAlign: 'left' }}>{tr('archive.insights.from', { src: tr(`bodyScr.source.${week.source}` as StrKey) })}</PGText>
+    </GlassPanel>
+  );
+}
+
 /** The map of the week: a 112dp circle with a cross, each point a 7dp dot at 50% +- 42% (L160 `.vamap`, L573). */
 function WeekMap({ points }: { points: Tap[] }) {
   const { t } = usePG();
@@ -146,11 +200,11 @@ function WeekMap({ points }: { points: Tap[] }) {
   const dot = moodColors[theme][points.length ? moodAnchorOf(points) : 'balance'].a;
   return (
     <View testID="week-map" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-      style={{ width: SIZE, height: SIZE, borderRadius: SIZE / 2, borderWidth: 1, borderColor: line, direction: 'ltr' }}>
+      style={{ width: SIZE, height: SIZE, borderRadius: SIZE / 2, borderWidth: pm.n1, borderColor: line, direction: 'ltr' }}>
       <View style={{ position: 'absolute', left: SIZE / 2 - 1, top: SIZE * 0.06, bottom: SIZE * 0.06, width: 1, backgroundColor: line }} />
       <View style={{ position: 'absolute', top: SIZE / 2 - 1, left: SIZE * 0.06, right: SIZE * 0.06, height: 1, backgroundColor: line }} />
       {points.map((p, i) => (
-        <View key={i} testID="map-dot" style={{ position: 'absolute', left: (0.5 + p.x * 0.42) * SIZE - 4, top: (0.5 - p.y * 0.42) * SIZE - 4, width: 7, height: 7, borderRadius: 4, backgroundColor: dot }} />
+        <View key={i} testID="map-dot" style={{ position: 'absolute', left: (0.5 + p.x * 0.42) * SIZE - 4, top: (0.5 - p.y * 0.42) * SIZE - 4, width: 7, height: 7, borderRadius: pm.n4, backgroundColor: dot }} />
       ))}
     </View>
   );
@@ -165,14 +219,14 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
   const loc = lang === 'he' ? 'he-IL' : 'en-GB';
   const dayName = (d: Date, isToday: boolean) => (isToday ? tr('archive.today') : lang === 'he' ? d.toLocaleDateString(loc, { weekday: 'narrow' }) : d.toLocaleDateString(loc, { weekday: 'short' }).slice(0, 2));
   return (
-    <View testID="week-view" style={{ gap: 6 }}>
+    <View testID="week-view" style={{ gap: pm.n6 }}>
       <SectionHead>{tr('archive.week.label')}</SectionHead>
-      <GlassPanel usage="tiles" radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13, gap: 10 }}>
+      <GlassPanel usage="tiles" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13, gap: pm.n10 }}>
         <View testID="week-days" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           {days.map((d, i) => (
-            <View key={i} testID="week-day" style={{ alignItems: 'center', gap: 6 }}>
+            <View key={i} testID="week-day" style={{ alignItems: 'center', gap: pm.n6 }}>
               {d.avg ? <MiniPebble points={pointsOf([d.avg])} sizeDp={34} testID="week-pebble" />
-                : <View testID="week-empty" style={{ width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderStyle: 'dashed', borderColor: hairline }} />}
+                : <View testID="week-empty" style={{ width: 34, height: 34, borderRadius: pm.n17, borderWidth: pm.n1, borderStyle: 'dashed', borderColor: hairline }} />}
               <PGText step="caption" tone={d.isToday ? 1 : 2} weight={400} style={d.isToday ? { fontWeight: '600' } : undefined}>{dayName(d.date, d.isToday)}</PGText>
             </View>
           ))}
@@ -180,22 +234,24 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
         {few ? null : <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.week.note')}</PGText>}
       </GlassPanel>
       {few ? (
-        <View testID="week-few" style={{ marginTop: 34, paddingHorizontal: 14, alignItems: 'center', gap: 6 }}>
+        <View testID="week-few" style={{ marginTop: pm.n34, paddingHorizontal: pm.n14, alignItems: 'center', gap: pm.n6 }}>
           <Txt v="voiceS" style={{ textAlign: 'center' }}>{tr('archive.few.title')}</Txt>
-          <PGText step="label" tone={2} style={{ textAlign: 'center', lineHeight: 21 }}>{tr('archive.few.sub')}</PGText>
+          <PGText step="label" tone={2} style={{ textAlign: 'center', lineHeight: pm.n21 }}>{tr('archive.few.sub')}</PGText>
         </View>
       ) : (
         <>
           <SectionHead>{tr('archive.map.label')}</SectionHead>
-          <GlassPanel usage="tiles" radius={20} style={{ padding: 15, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <GlassPanel usage="tiles" radius={20} style={{ padding: pm.n15, flexDirection: 'row', alignItems: 'center', gap: space.s16 }}>
             <WeekMap points={pts} />
+            <WeekSentence points={pts} />
           </GlassPanel>
-          <GlassPanel usage="tiles" testID="tile-sets" radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13 }}>
+          <RestingTile />
+          <GlassPanel usage="tiles" testID="tile-sets" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets')}</PGText>
-            <PGText step="title" weight={500} testID="sets-count" style={{ textAlign: 'left', fontSize: 24, lineHeight: 29 }}>{String(weekSetCount(items, now))}</PGText>
+            <PGText step="title" weight={500} testID="sets-count" style={{ textAlign: 'left', fontSize: pm.n24, lineHeight: pm.n29 }}>{String(weekSetCount(items, now))}</PGText>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets.sub')}</PGText>
           </GlassPanel>
-          <PGText step="caption" tone={2} testID="week-disclaimer" style={{ textAlign: 'left', paddingHorizontal: 4, paddingTop: 12, lineHeight: 18 }}>{tr('bodyScr.notMedical')}</PGText>
+          <PGText step="caption" tone={2} testID="week-disclaimer" style={{ textAlign: 'left', paddingHorizontal: space.s4, paddingTop: space.s12, lineHeight: pm.n18 }}>{tr('bodyScr.notMedical')}</PGText>
         </>
       )}
     </View>
@@ -236,14 +292,14 @@ export function ArchiveScreen({ now }: { now?: Date }) {
   return (
     <View style={{ flex: 1 }}>
       <ScreenFrame testID="archive">
-        <View testID="archive-title" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
+        <View testID="archive-title" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.s4 }}>
           <Txt v="voiceM">{tr('archive.tab')}</Txt>
           <AvatarButton />
         </View>
         {hasList ? (
           <Segmented testID="archive-tabs" items={[{ id: 'moments', label: tr('archive.moments') }, { id: 'week', label: tr('archive.tab.week') }]} value={tab} onChange={(id) => setTab(id as 'moments' | 'week')} />
         ) : null}
-        <Enter key={`${state}-${tab}`}>{body}</Enter>
+        <EnterView key={`${state}-${tab}`} style={{ flex: 0 }}>{body}</EnterView>
       </ScreenFrame>
     </View>
   );

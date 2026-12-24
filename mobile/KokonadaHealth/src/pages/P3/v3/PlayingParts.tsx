@@ -8,13 +8,21 @@ import { Image, Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ExpandGlyph, GlassButton, IconButton, Row, Segmented, Txt, useUi } from '../../../app/ui/primitives';
-import { moodColors, rgba } from '../../../app/theme/pebble';
+import { moodColors, rgba, space, radius } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
+import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
+import { rgbaString } from '../../../design/pg/color/colour';
 import { AvatarButton } from './PageAvatar';
 import { isLinkable, SpotifyLogo } from './SpotifyMark';
 import { formatClock, progressOf } from './trackProgress';
+import { pm } from '../../pageMetrics';
+
+/** The empty square where a cover has not come: a faint wash of the white of the design system (never Spotify's picture). */
+export const ART_PLACEHOLDER = rgbaString(PEBBLE.constant.white, 0.12);
+const SPOTIFY_PLATE = PEBBLE.constant.spotifyPlate.hex;
+const CARD_SHADOW = PEBBLE.elevation.shareCardShadow.color.hex;
 
 type Track = { uri: string; title: string | null; artist: string | null; art?: string | null };
 
@@ -50,29 +58,29 @@ export function ArtCard({ track, ended }: { track: Track | undefined; ended: boo
   const art = artOf(track);
   return (
     <View testID="art-card" style={{
-      alignSelf: 'stretch', marginHorizontal: 18, borderRadius: 26, backgroundColor: '#191414',
-      paddingTop: ended ? 44 : 40, paddingHorizontal: ended ? 95 : 40, paddingBottom: ended ? 26 : 20,
-      shadowColor: '#000000', shadowOpacity: 0.35, shadowOffset: { width: 0, height: 18 }, shadowRadius: 25, elevation: 12,
+      alignSelf: 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
+      paddingTop: ended ? pm.n44 : space.s40, paddingHorizontal: ended ? pm.n95 : space.s40, paddingBottom: ended ? pm.n26 : space.s20,
+      shadowColor: CARD_SHADOW, shadowOpacity: 0.35, shadowOffset: { width: 0, height: 18 }, shadowRadius: 25, elevation: 12,
     }}>
       <View style={{ position: 'absolute', top: 12, right: 22 }}><SpotifyLogo on="dark" /></View>
-      <View testID="art" style={{ aspectRatio: 1, borderRadius: 8, overflow: 'hidden', backgroundColor: '#2d3237' }}>
+      <View testID="art" style={{ aspectRatio: 1, borderRadius: pm.n8, overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>
         {art ? <Image testID="art-image" source={{ uri: art }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}
       </View>
     </View>
   );
 }
 
-export function TitleRow({ track, onOpenFull }: { track: Track | undefined; onOpenFull: () => void }) {
+export function TitleRow({ track, onOpenFull, loading = false }: { track: Track | undefined; onOpenFull: () => void; /** The song is loading: the artist line says so (prototype, L536). */ loading?: boolean }) {
   const a = useActions();
   const tr = useT();
   if (!track) return null;
   return (
-    <View testID="title-row" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10 }}>
+    <View testID="title-row" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: pm.n10 }}>
       <View style={{ flex: 1, minWidth: 0 }}>
         <Pressable testID="track-open" accessibilityRole="button" accessibilityLabel={`${track.title ?? ''} · ${track.artist ?? ''}`} onPress={onOpenFull} style={{ minHeight: 48, justifyContent: 'center' }}>
           <PGText step="voice.m" numberOfLines={2} style={{ textAlign: 'left' }}>{track.title ?? ''}</PGText>
         </Pressable>
-        <Txt v="body" tone={2}>{track.artist ?? ''}</Txt>
+        <Txt v="body" tone={2}>{track.artist ?? ''}{loading ? ` · ${tr('play.buffer')}` : ''}</Txt>
       </View>
       {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
     </View>
@@ -81,7 +89,7 @@ export function TitleRow({ track, onOpenFull }: { track: Track | undefined; onOp
 
 /** The progress bar (5dp, the hairline's track, the mood's accent) and the clock under it, both read left to right. It runs on Spotify's
  *  own position and length (`playClock`); with neither there is no clock, and the bar stands empty. */
-export function ProgressBar() {
+export function ProgressBar({ dim = false }: { dim?: boolean }) {
   const { c, theme } = useUi();
   const { playing, clock, taps } = useApp(useShallow((s) => ({ playing: s.player.playing, clock: s.playClock, taps: s.taps })));
   const [now, setNow] = useState(() => Date.now());
@@ -94,12 +102,12 @@ export function ProgressBar() {
   const p = progressOf(clock, playing, now);
   const accent = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'].a;
   return (
-    <View>
+    <View testID="progress-wrap" style={dim ? { opacity: 0.5 } : undefined}>
       <View testID="progress" accessibilityRole="progressbar" accessibilityValue={p ? { min: 0, max: Math.floor(p.durationMs / 1000), now: Math.floor(p.elapsedMs / 1000) } : undefined}
-        style={{ direction: 'ltr', height: 5, borderRadius: 99, backgroundColor: rgba(c.hairline), overflow: 'hidden', marginTop: 4 }}>
-        <View testID="progress-fill" style={{ width: `${((p?.fraction ?? 0) * 100).toFixed(1)}%` as `${number}%`, height: 5, borderRadius: 99, backgroundColor: accent }} />
+        style={{ direction: 'ltr', height: 5, borderRadius: radius.pill, backgroundColor: rgba(c.hairline), overflow: 'hidden', marginTop: space.s4 }}>
+        <View testID="progress-fill" style={{ width: `${((p?.fraction ?? 0) * 100).toFixed(1)}%` as `${number}%`, height: 5, borderRadius: radius.pill, backgroundColor: accent }} />
       </View>
-      <View style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'space-between', marginTop: 6, minHeight: 18 }}>
+      <View style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'space-between', marginTop: pm.n6, minHeight: 18 }}>
         {p ? <Txt v="caption" tone={2} testID="clock-elapsed">{formatClock(p.elapsedMs)}</Txt> : null}
         {p ? <Txt v="caption" tone={2} testID="clock-total">{formatClock(p.durationMs)}</Txt> : null}
       </View>
@@ -111,7 +119,7 @@ export function Transport({ playing }: { playing: boolean }) {
   const tr = useT();
   const a = useActions();
   return (
-    <View testID="transport-row" style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 34 }}>
+    <View testID="transport-row" style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: pm.n34 }}>
       <IconButton testID="prev" icon="prev" glyphDp={26} accessibilityLabel={tr('play.prev')} onPress={() => { void a.previous(); }} />
       {playing
         ? <IconButton testID="pp" icon="pause" glassDp={72} glyphDp={28} accessibilityLabel={tr('play.pause')} onPress={() => { void a.pause(); }} />
@@ -144,7 +152,7 @@ export function WhyRow({ sentence, label, onPress }: { sentence: string; label: 
 export function UpNextLink({ label, onPress }: { label: string; onPress: () => void }) {
   const open = useApp((s) => s.sheet?.kind === 'upnext');
   return (
-    <Pressable48 testID="upnext-open" accessibilityLabel={label} onPress={onPress} style={{ alignSelf: 'center' }} visualStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+    <Pressable48 testID="upnext-open" accessibilityLabel={label} onPress={onPress} style={{ alignSelf: 'center' }} visualStyle={{ flexDirection: 'row', alignItems: 'center', gap: pm.n6 }}>
       <PGText step="label" tone={1} weight={400}>{label}</PGText>
       <ExpandGlyph open={!open} sizeDp={14} />
     </Pressable48>

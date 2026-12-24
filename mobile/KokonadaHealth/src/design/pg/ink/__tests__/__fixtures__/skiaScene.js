@@ -1,3 +1,4 @@
+/* global globalThis */
 // Draws a tree of Skia elements in CanvasKit, outside any view: Skia's own reconciler over its static container. The two native
 // parts it would load (the JSI install and the on-screen container) are replaced here, once, for every test that needs them.
 jest.mock('@shopify/react-native-skia/lib/module/skia/NativeSetup', () => ({}));

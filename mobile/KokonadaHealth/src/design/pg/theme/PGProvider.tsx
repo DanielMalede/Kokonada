@@ -42,6 +42,8 @@ export type PGEnv = {
   readonly insets: Insets;
   /** The pebble and ink colours: the mood's, or the neutral palette on a legal surface (T-08). */
   readonly palette: Palette;
+  /** How far the mood colour is in, 0 (the neutral ink) to 1: plain glass outside the canvas follows a fade with it. */
+  readonly mk: number;
 };
 
 export type PGProviderProps = {
@@ -144,6 +146,7 @@ export function PGProvider({ theme, direction, reducedMotion, fontScale, widthDp
       lowPower: lowPower || osLowPower,
       blur,
       palette,
+      mk: 0,
       insets: insets ?? (adapter ? { top: adapter.top, bottom: adapter.bottom, start: adapter.start, end: adapter.end } : NO_INSETS),
     }),
     [theme, scheme, direction, reducedMotion, systemReduced, fontScale, widthDp, window.width, window.fontScale, lowPower, osLowPower, blur, palette, insets, adapter],
@@ -151,10 +154,10 @@ export function PGProvider({ theme, direction, reducedMotion, fontScale, widthDp
   return <Ctx.Provider value={env}>{children}</Ctx.Provider>;
 }
 
-/** A nested provider that changes only the palette (a mood, or the neutral palette of a legal surface). */
-export function PaletteScope({ palette, children }: { palette: Palette; children?: React.ReactNode }) {
+/** A nested provider that changes only the palette (a mood, or the neutral palette of a legal surface) and its mk. */
+export function PaletteScope({ palette, mk = 0, children }: { palette: Palette; mk?: number; children?: React.ReactNode }) {
   const env = usePG();
-  const next = useMemo(() => ({ ...env, palette }), [env, palette]);
+  const next = useMemo(() => ({ ...env, palette, mk }), [env, palette, mk]);
   return <Ctx.Provider value={next}>{children}</Ctx.Provider>;
 }
 

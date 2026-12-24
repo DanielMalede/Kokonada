@@ -52,7 +52,7 @@ describe('opening a moment loads its titles', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const real = h.srv.http.request.bind(h.srv.http);
-    h.srv.http.request = (async (method: string, path: string, body?: unknown, headers?: Record<string, string>) => {
+    h.srv.http.request = (async (method: Parameters<typeof real>[0], path: string, body?: unknown, headers?: Record<string, string>) => {
       if (path.includes('/tracks?')) await gate;
       return real(method, path, body, headers);
     }) as typeof h.srv.http.request;
@@ -156,7 +156,7 @@ describe('released when the sheet closes, never persisted', () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     const real = h.srv.http.request.bind(h.srv.http);
-    h.srv.http.request = (async (method: string, path: string, body?: unknown, headers?: Record<string, string>) => {
+    h.srv.http.request = (async (method: Parameters<typeof real>[0], path: string, body?: unknown, headers?: Record<string, string>) => {
       if (path.includes('/tracks?')) await gate;
       return real(method, path, body, headers);
     }) as typeof h.srv.http.request;

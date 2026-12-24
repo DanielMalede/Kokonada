@@ -167,7 +167,7 @@ describe.each(['night', 'day'] as Theme[])('%s: text on a glass tile over the br
   it.each([true, false])('the plain View a panel paints itself (glassLook, blur %s) holds the same line over the raw ink, scrim included', (blur) => {
     const look = glassLook({ t, blur }, 20) as unknown as { backgroundColor: string; experimental_backgroundImage: { colorStops: { color: string }[] }[] };
     const parse = (css: string) => { const [r, g, b, a] = css.replace(/rgba\(|\)/g, '').split(',').map(Number); return { hex: srgbToHex([r / 255, g / 255, b / 255]), alpha: a }; };
-    const base = parse(look.backgroundColor === 'transparent' ? 'rgba(0, 0, 0, 0)' : look.backgroundColor);
+    const base = look.backgroundColor === 'transparent' ? { hex: t.ground.hex, alpha: 0 } : parse(look.backgroundColor);
     const ends = look.experimental_backgroundImage[0].colorStops.map((s) => parse(s.color));
     expect(ends).toHaveLength(2);
     let worst = Infinity;

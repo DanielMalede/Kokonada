@@ -49,7 +49,9 @@ describe('stepMoodLive', () => {
 describe('css', () => {
   it('scales as the pebble\'s body does (prototype:417) and mixes toward white as its halo does (:414)', () => {
     const c = [100, 200, 51, 0, 0, 0, 0, 0, 0];
+    // eslint-disable-next-line kokonada/no-color-literals -- expected output of the converter under test
     expect(css(c, 0, 0.93, 0.82)).toBe('rgba(82, 164, 42, 0.93)');
+    // eslint-disable-next-line kokonada/no-color-literals -- expected output of the converter under test
     expect(css(c, 0, 0.28, 1, 0.3)).toBe('rgba(147, 217, 112, 0.28)');
   });
 });

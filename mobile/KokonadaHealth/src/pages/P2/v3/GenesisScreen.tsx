@@ -20,6 +20,7 @@ import { placementFor } from '../../../design/pg/surface/screens';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import type { BuildFailure } from '../../../state/v3/setMachine';
 import type { StrKey } from '../../../i18n/v3/t';
+import { GEN_DOT_GAP } from './boardMetrics';
 
 function failureCopy(f: BuildFailure | null, hasLast: boolean): [StrKey, StrKey] {
   if (f === 'offline') return ['gen.fail.offline.title', 'gen.fail.offline.sub'];
@@ -34,7 +35,7 @@ const LINE_Y = 600;
 const FAILED_Y = 560;
 const PAIR_GAP = 10;
 const STEPS = [1, 2, 3] as const;
-const DOT = { size: 7, gap: 9, top: 12, fadeMs: 400 } as const;
+const DOT = { size: 7, gap: GEN_DOT_GAP, top: 12, fadeMs: 400 } as const;
 
 /** The empty room between the pebble and `y` (a y of the prototype's 844 high frame), so the words sit where the prototype has them. */
 function DownTo({ y }: { y: number }) {
@@ -83,9 +84,9 @@ const styles = StyleSheet.create({
 export function GenesisScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, failure, buildCode, firstRun, lastSetMomentId, taps, orphanSet, waking } = useApp(useShallow((s) => ({
+  const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking } = useApp(useShallow((s) => ({
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
-    lastSetMomentId: s.lastSetMomentId, taps: s.taps, orphanSet: s.orphanSet, waking: s.spotifyWaking,
+    lastSetMomentId: s.lastSetMomentId, orphanSet: s.orphanSet, waking: s.spotifyWaking,
   })));
 
   useInkGenesis(phase !== 'failed');

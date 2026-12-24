@@ -103,3 +103,15 @@ describe('the phone had no room for the moment', () => {
     expect(h.s().saveBlocked).toBe(false);
   });
 });
+
+describe('"ואיך עכשיו?" can be cancelled', () => {
+  it('"ביטול" under the button, with or without a point, is the store\'s cancelAfterMode: back to the set', async () => {
+    const { h, r } = await mountWith({ firstRun: false, afterMode: true, taps: [] });
+    const cancel = r.root.findAll((n: any) => n.props.testID === 'session-after-cancel' && typeof n.props.onPress === 'function');
+    expect(cancel.length).toBeGreaterThan(0);
+    expect(texts(host(r.root, 'session-after-cancel')[0])).toBe('ביטול');
+    await act(async () => { cancel[0].props.onPress(); });
+    expect(h.s().afterMode).toBe(false);
+    expect(h.s().screen).toBe('playing');
+  });
+});
