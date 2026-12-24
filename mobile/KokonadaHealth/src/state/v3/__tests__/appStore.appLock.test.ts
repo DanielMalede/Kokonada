@@ -237,3 +237,75 @@ describe('the phone\'s own lock was removed (L1023 lockGone, N-04 deviceLockRemo
     expect([h.fg.listeners(), h.lock.removalListeners(), h.live.listeners()]).toEqual([0, 0, 0]);
   });
 });
+
+// SP-1: the encrypted store may not open, a value may not decrypt, its key may be replaced: the setting then reads as absent.
+describe('the lock\'s mark outside the encrypted store (SP-1)', () => {
+  const dead: Array<[string, () => FakeLocal]> = [
+    ['no value (a store that did not open, a value that did not decrypt)', () => new FakeLocal()],
+    ['a read that throws', () => { const l = new FakeLocal(); l.getItem = (k) => { if (k === APP_LOCK_KEY) throw new Error('key gone'); return null; }; return l; }],
+  ];
+  it.each(dead)('%s, the mark on, somebody signed in: locked from the first frame; the phone\'s yes opens it', async (_n, make) => {
+    const h = await accountHarness({ local: make(), signedIn: true, lockFlag: true, boot: false });
+    expect([h.s().locked, h.s().screen, h.s().appLock.on, h.recents.at(-1)]).toEqual([true, 'applock', true, true]);
+    await h.s().boot();
+    expect([h.s().locked, h.s().screen]).toEqual([true, 'applock']);
+    h.lock.can = 'ok';
+    expect(await h.s().confirmDevice('unlock')).toBe('ok');
+    expect(h.s().locked).toBe(false);
+  });
+
+  it.each([false, null])('no value and the mark %s: the lock was never on', async (lockFlag) => {
+    const h = await accountHarness({ local: new FakeLocal(), signedIn: true, lockFlag, boot: false });
+    expect([h.s().locked, h.s().appLock.on]).toEqual([false, false]);
+  });
+
+  it('nobody signed in: nothing to lock', async () => {
+    const h = await accountHarness({ local: new FakeLocal(), lockFlag: true, boot: false });
+    expect([h.s().locked, h.s().appLock.on]).toEqual([false, false]);
+  });
+
+  it('the mark follows the setting, a start that reads the setting puts it right, and a sign-out clears it', async () => {
+    const h = await lockedOn('5');
+    expect(h.lock.flag).toBe(true);
+    const next = await accountHarness({ local: h.local, signedIn: true, lockFlag: null, boot: false });
+    expect(next.lock.flag).toBe(true);
+    await h.s().toggleAppLock();
+    expect([h.s().appLock.on, h.lock.flag]).toEqual([false, false]);
+    const off = await accountHarness({ local: h.local, signedIn: true, lockFlag: true, boot: false });
+    expect([off.s().locked, off.lock.flag]).toEqual([false, false]); // a readable "off" wins over an old mark
+    await h.s().toggleAppLock();
+    expect(h.lock.flag).toBe(true);
+    await h.s().signOut();
+    expect(h.lock.flag).toBe(false);
+  });
+});
+
+describe('leaving the app with the lock on (SP-5)', () => {
+  it('with a delay the content is covered while away, and uncovered or locked on the way back', async () => {
+    const h = await lockedOn('5');
+    h.fg.leave();
+    expect([h.s().covered, h.s().locked]).toEqual([true, false]);
+    h.lock.clock += 1_000; h.fg.back();
+    expect([h.s().covered, h.s().locked]).toEqual([false, false]);
+    away(h, 300_000);
+    expect([h.s().covered, h.s().locked, h.s().screen]).toEqual([false, true, 'applock']);
+  });
+
+  it('without the lock nothing is covered', async () => {
+    const h = await accountHarness({ local: new FakeLocal(), signedIn: true });
+    h.fg.leave();
+    expect(h.s().covered).toBe(false);
+  });
+
+  it('a trip that never answers stops counting: a later exit locks at once', async () => {
+    const h = await lockedOn('now');
+    h.device.holdSpotify = true;
+    h.s().spotifyOpen(); void h.s().spotifyGo(); await tick();
+    h.fg.leave();
+    expect(h.s().locked).toBe(false); // the way to Spotify
+    h.lock.clock += 1_000; h.fg.back();
+    h.lock.clock += 6 * 60_000;
+    h.fg.leave();
+    expect([h.s().locked, h.s().screen]).toEqual([true, 'applock']);
+  });
+});

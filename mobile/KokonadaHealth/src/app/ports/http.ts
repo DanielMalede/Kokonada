@@ -3,7 +3,10 @@
 // (http.md § Conventions). Tests drive it with a stateful fake server; production adapts the app's REST client.
 export type HttpResult<T> =
   | { ok: true; status?: number; data: T }
-  | { ok: false; status?: number; code?: string; error: string };
+  /** `retryAfterSec`: the wait the server asked for with its code (429 and 503). */
+  | { ok: false; status?: number; code?: string; retryAfterSec?: number;
+    /** MB-608: something answered, but not our server's JSON (a captive portal, a proxy page): not "no connection". */
+    malformed?: true; error: string };
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
 

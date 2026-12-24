@@ -62,6 +62,8 @@ const nameOf = (el: El | null) => el?.attrs['android:name'];
 // the allow-list in scripts/lab/uploadPermissions.mjs (MB-093).
 const SOURCE_PERMISSIONS = [
   'android.permission.INTERNET',
+  // MB-548: read-only, no prompt; the merged manifest already had it through androidx.work.
+  'android.permission.ACCESS_NETWORK_STATE',
   'android.permission.health.READ_HEART_RATE',
   'android.permission.health.READ_RESTING_HEART_RATE',
   'android.permission.BLUETOOTH_SCAN usesPermissionFlags=neverForLocation',

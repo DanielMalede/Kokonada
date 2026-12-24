@@ -109,7 +109,12 @@ exports.momentTracksLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   keyGenerator: (req) => (req.user?._id ? String(req.user._id) : ipKeyGenerator(req.ip)),
-  message: { code: 'RATE_LIMITED' },
+  // MB-607: http.md § Conventions: a 429 of a new route carries retryAfterSec (whole seconds to the window's end), as the
+  // track budget's 429 does.
+  handler: (req, res) => {
+    const resetAt = req.rateLimit?.resetTime instanceof Date ? req.rateLimit.resetTime.getTime() : Date.now() + 60 * 1000;
+    res.status(429).json({ code: 'RATE_LIMITED', retryAfterSec: Math.min(60, Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))) });
+  },
 });
 
 exports._isWatchIngest = isWatchIngest;

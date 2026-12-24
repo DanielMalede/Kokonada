@@ -35,6 +35,12 @@ export function phoneDevicePort(): DevicePort {
   };
 }
 
+/** SP-1: the lock's mark outside the encrypted store (src/native/appLock.ts); a build without it answers "not known". */
+const lockMark = (m: { isSupported(): boolean; readonly flagAtStart?: boolean | null; setFlag?(on: boolean): Promise<void> }) => ({
+  flagAtStart: m.flagAtStart ?? null,
+  setFlag: async (on: boolean) => { await m.setFlag?.(on); },
+});
+
 /** `known`: the account the app already holds a session for (the mount passes it; see googleAccountPort). */
 export function accountServices(known?: () => AccountSession | null, beforeShown?: (accountId: string) => Promise<void>): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
   return {
@@ -44,6 +50,7 @@ export function accountServices(known?: () => AccountSession | null, beforeShown
       canAuthenticate: AppLock.canAuthenticate,
       authenticate: AppLock.authenticate,
       elapsedRealtime: AppLock.elapsedRealtime,
+      ...lockMark(AppLock),
       onDeviceLockRemoved: (cb) => { const sub = AppLock.addListener('deviceLockRemoved', cb); return () => sub.remove(); },
     },
     outbox: { enqueue: (item) => Outbox.enqueue(item), forget: (accountId) => Outbox.forgetAccount(accountId) },

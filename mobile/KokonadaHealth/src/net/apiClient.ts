@@ -144,7 +144,7 @@ export class ApiClient {
       // C-P7-2 (RA-73): a 403's body is read too, so its typed code reaches the caller.
       // Track 6: a send()'s error body is read too, except a session 401 that a refresh may retry.
       const wantsCode = opts.codes && !res.ok && !(viaSession && !retried && res.status === 401);
-      if (res.ok || res.status === 403 || (retried && res.status === 401) || wantsCode) await readOnce(); // inside the deadline
+      if ((res.ok && res.status !== 204) || res.status === 403 || (retried && res.status === 401) || wantsCode) await readOnce(); // inside the deadline
       return { status: res.status, ok: res.ok, read: readOnce };
     }).catch((): Attempt | 'network' => (arrived === 403
       ? { status: 403, ok: false, read: async () => ({ parsed: false, data: undefined }) }
@@ -186,6 +186,9 @@ export class ApiClient {
       const failed = { ok: false as const, status: res.status, error: `request failed (${res.status})` };
       return opts.codes ? { ...failed, ...typedDetails((await res.read()).data) } : failed;
     }
+
+    // H-08, H-10, H-11: a 204 carries no body, so there is nothing to parse and its json() rejects; it is a success.
+    if (res.status === 204) return { ok: true, data: null as T };
 
     const answer = await res.read();
     // RA-401: flagged, so a caller tells an unparseable 200 from a transport failure without the string.

@@ -196,6 +196,24 @@ describe('app store — learned and moment deletion (DEC-213)', () => {
     expect(env.s().toast?.key).toBe('lrnreset.done');
   });
 
+  it('MB-605: a row the server refused to forget is said to be still kept; one whose line dropped is owed and sent again', async () => {
+    const env = await setup();
+    env.srv.learned = { facets: [{ facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1, fromHeart: false }], resetAt: null };
+    await env.s().loadLearned();
+    env.srv.failForget = true;
+    await env.s().forgetFacet('mood:calm');
+    expect([env.s().learned.facets.length, env.s().toast?.key, env.s().pendingForgets]).toEqual([1, 'learned.forgetFailed', []]);
+    env.srv.failForget = false;
+    env.srv.online = false; // the phone does not know it yet
+    await env.s().forgetFacet('mood:calm');
+    expect([env.s().learned.facets.length, env.s().toast?.key, env.s().pendingForgets]).toEqual([0, 'learned.forgetOwed', ['mood:calm']]);
+    env.srv.online = true;
+    await env.s().loadLearned();
+    expect(env.s().learned.facets).toEqual([]);
+    await env.s().flushPending();
+    expect([env.s().pendingForgets, env.srv.learned.facets]).toEqual([[], []]);
+  });
+
   it('forgetting is refused offline with nothing changed', async () => {
     const env = await setup();
     env.srv.learned = { facets: [{ facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1, fromHeart: false }], resetAt: null };

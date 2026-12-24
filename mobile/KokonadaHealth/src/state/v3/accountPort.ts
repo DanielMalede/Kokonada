@@ -100,6 +100,12 @@ export interface DevicePort {
 export interface AppLockPort {
   canAuthenticate(): Promise<'ok' | 'none_enrolled' | 'no_device_lock' | 'unsupported'>;
   authenticate(texts: { title: string; cancel: string }): Promise<'ok' | 'cancel' | 'error'>;
+  /**
+   * SP-1: whether the Kokonada lock was on, kept outside the encrypted store and readable in the first frame; null: not known.
+   * No secret and nothing personal. It decides only when the setting itself cannot be read.
+   */
+  readonly flagAtStart?: boolean | null;
+  setFlag?(on: boolean): Promise<void>;
   /** The lock timer's clock: it runs in deep sleep and never goes back (SystemClock.elapsedRealtime). */
   elapsedRealtime?(): number;
   /** N-04 deviceLockRemoved: the phone's own screen lock was removed. */

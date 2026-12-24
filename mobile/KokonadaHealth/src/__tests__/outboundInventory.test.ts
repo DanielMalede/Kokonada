@@ -57,7 +57,7 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/app/productionServices.ts': C('C2', { rest: 1, socketEmit: 2, verbCall: 2 }),
   // The REST client itself, and the adapter from it to the HttpPort.
   'src/net/apiClient.ts': C('C3', { fetchRef: 2, apiClient: 1, rest: 3, verbCall: 8 }),
-  'src/app/services.ts': C('C3', { apiClient: 2, rest: 4, verbCall: 4 }),
+  'src/app/services.ts': C('C3', { apiClient: 2, rest: 1, verbCall: 1 }),
   // The shared apiClient's v2 callers and the live heart-rate push.
   'src/experience/history/sessionsApi.ts': C('C4', { rest: 2 }),
   'src/experience/pulse/pulseApi.ts': C('C4', { rest: 2 }),
@@ -90,7 +90,8 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/native/outbox.ts': X('N-02 Outbox: the app hands the native worker (Kotlin OutboxModule, WorkManager) queued consent-withdraw, moment-delete and account-delete items and BACKEND_URL, and THE WORKER SENDS THEM over HTTP to the backend after the JS host is gone. The items are the three kinds whose keys are pinned in OUTBOX_ITEM_KEYS (ids, a grant or moment id, a time, a device id), none comes from a text store, and the module drops any other field', { nativeCall: 1 }),
   'src/native/appLock.ts': X('N-04 AppLock: the Kotlin BiometricPrompt for the Kokonada lock; it asks the phone to authenticate and answers ok, cancel or error; no request, no body', { nativeCall: 1 }),
   'src/native/background.ts': X('N-01 Background: the set\'s foreground service and ongoing notification; every visible string comes from the JS catalog and nothing is sent anywhere', { nativeCall: 1 }),
-  'src/native/connectivity.ts': X('MB-548 Connectivity: asks a Kotlin module of ours whether the phone has a connection and listens for the change; one boolean comes in, nothing goes out (the module is not in the app yet)', { nativeCall: 1 }),
+  'src/native/power.ts': X('UI-705 Power: asks a Kotlin module of ours whether the phone is in battery saver and listens for the change; one boolean comes in, nothing goes out', { nativeCall: 1 }),
+  'src/native/connectivity.ts': X('MB-548 Connectivity: asks a Kotlin module of ours whether the phone has a connection and listens for the change; one boolean comes in, nothing goes out', { nativeCall: 1 }),
   'src/native/secure.ts': X('N-03 Secure: the window FLAG_SECURE and the recents screenshot switches (setSecure, setRecentsHidden); a boolean to the window manager, no request', { nativeCall: 1 }),
   'src/native/share.ts': X('N-09 Share: hands the Kotlin module the finished picture of a moment (a PNG whose card holds the points and, only if chosen, the mood word and the date) to save in the phone\'s photos or to open the system share sheet, where the person picks the app that gets it; nothing goes to our server, and the card\'s model refuses any text that is not a mood word or a date', { nativeCall: 1 }),
   'src/pages/P9/v3/share/ShareMoment.tsx': X('The preview of the shared picture: a data:image/png URI drawn on the phone and held in memory, so nothing is requested', { imageUri: 1 }),

@@ -1,8 +1,7 @@
 // The production adapters behind the v3 ports. The socket is the REAL socket.io-client (autoConnect off, so
 // nothing touches the network): the handshake declares wire 3 (socket.md), and an ack with no answer settles as
-// CLIENT_TIMEOUT through socket.io's own timeout. The HTTP adapter runs over the app's REST client, which has no
-// PUT and no per-request headers yet: it refuses those calls with a code instead of dropping If-Match or
-// Idempotency-Key on the floor.
+// CLIENT_TIMEOUT through socket.io's own timeout. Every call of the HTTP adapter goes through the
+// app's REST client's send(): the one that carries If-Match and Idempotency-Key and keeps the server's typed code.
 const mockBuilt: any[] = [];
 jest.mock('socket.io-client', () => {
   const actual = jest.requireActual('socket.io-client');
@@ -41,21 +40,21 @@ describe('createV3Socket', () => {
 describe('restHttpPort', () => {
   const client = () => {
     const calls: string[] = [];
-    const ok = (m: string) => async (path: string, body?: unknown) => { calls.push(`${m} ${path}${body ? ' ' + JSON.stringify(body) : ''}`); return { ok: true as const, data: { m } }; };
+    const untyped = (m: string) => async (path: string) => { calls.push(`UNTYPED ${m} ${path}`); return { ok: false as const, error: 'the code is lost here' }; };
     const send = async (m: string, path: string, o: { body?: unknown; headers?: Record<string, string> }) => {
-      calls.push(`send ${m} ${path} ${JSON.stringify(o.headers ?? {})}`);
+      calls.push(`send ${m} ${path} ${JSON.stringify(o.headers ?? {})}${o.body === undefined ? '' : ` ${JSON.stringify(o.body)}`}`);
       return { ok: true as const, data: { m } };
     };
-    return { calls, api: { get: ok('GET'), post: ok('POST'), delete: ok('DELETE'), send } };
+    return { calls, api: { get: untyped('GET'), post: untyped('POST'), delete: untyped('DELETE'), send } };
   };
 
-  it('GET, POST and DELETE go through the REST client', async () => {
+  it('a plain GET, POST and DELETE go through send() too, so an error keeps its typed code', async () => {
     const c = client();
     const port = restHttpPort(c.api as any);
     expect(await port.request('GET', '/api/plan/next')).toEqual({ ok: true, data: { m: 'GET' } });
     await port.request('POST', '/api/moments', { a: 1 });
     await port.request('DELETE', '/api/moments/m1?forget=true');
-    expect(c.calls).toEqual(['GET /api/plan/next', 'POST /api/moments {"a":1}', 'DELETE /api/moments/m1?forget=true']);
+    expect(c.calls).toEqual(['send GET /api/plan/next {}', 'send POST /api/moments {} {"a":1}', 'send DELETE /api/moments/m1?forget=true {}']);
   });
 
   it('a PUT or a call that needs a header goes through send() with its headers, never without them', async () => {
@@ -63,11 +62,11 @@ describe('restHttpPort', () => {
     const port = restHttpPort(c.api as any);
     expect(await port.request('PUT', '/api/plan/next', {}, { 'If-Match': '3' })).toEqual({ ok: true, data: { m: 'PUT' } });
     expect(await port.request('POST', '/api/learned/reset', {}, { 'Idempotency-Key': 'k' })).toEqual({ ok: true, data: { m: 'POST' } });
-    expect(c.calls).toEqual(['send PUT /api/plan/next {"If-Match":"3"}', 'send POST /api/learned/reset {"Idempotency-Key":"k"}']);
+    expect(c.calls).toEqual(['send PUT /api/plan/next {"If-Match":"3"} {}', 'send POST /api/learned/reset {"Idempotency-Key":"k"} {}']);
   });
 
-  it('a REST failure keeps its status and code', async () => {
-    const port = restHttpPort({ get: async () => ({ ok: false, status: 409, code: 'X', error: 'x' }) } as any);
-    expect(await port.request('GET', '/api/x')).toEqual({ ok: false, status: 409, code: 'X', error: 'x' });
+  it('a REST failure keeps its status, its code and the wait the server asked for', async () => {
+    const port = restHttpPort({ send: async () => ({ ok: false, status: 503, code: 'X', retryAfterSec: 30, error: 'x' }) } as any);
+    expect(await port.request('GET', '/api/x')).toEqual({ ok: false, status: 503, code: 'X', retryAfterSec: 30, error: 'x' });
   });
 });

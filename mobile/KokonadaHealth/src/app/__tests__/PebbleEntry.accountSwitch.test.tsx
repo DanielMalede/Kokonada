@@ -32,7 +32,7 @@ jest.mock('../../net/apiClient', () => {
     const body = init.body === undefined ? undefined : JSON.parse(init.body);
     const r = await mockState.srv.http.request(init.method, url.replace('http://test', ''), body, init.headers);
     const status = r.status ?? (r.ok ? 200 : 500);
-    return { status, ok: status >= 200 && status < 300, json: async () => (r.ok ? r.data : { code: r.code }) };
+    return { status, ok: status >= 200 && status < 300, json: async () => { if (status === 204) throw new SyntaxError('Unexpected end of JSON input'); return r.ok ? r.data : { code: r.code }; } };
   };
   const apiClient = new ApiClient({ baseUrl: 'http://test', getAccessToken: () => 'tok', refresh: async () => null, fetchImpl });
   return { apiClient, apiGet: (p: string) => apiClient.get(p) };

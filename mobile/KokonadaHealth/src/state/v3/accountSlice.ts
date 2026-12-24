@@ -44,6 +44,8 @@ export type StepUpView = {
 };
 /** `sent`: the server accepted the deletion (H-47) and has not finished; `queued`: waiting in the outbox for a connection. */
 export type DeletionView = { phase: 'idle' | 'busy' | 'failed' | 'queued' | 'sent'; receipt: string | null; since: string | null; tries: number; check: 'idle' | 'checking' | 'unknown' };
+export const NO_EXPORT = { phase: 'idle', handle: null, sizeLabel: null } as const;
+export const EMPTY_ENTRY = { mode: 'login', step: 'form', lockEmail: null, relog: false } as const;
 const IDLE_DELETION: DeletionView = { phase: 'idle', receipt: null, since: null, tries: 0, check: 'idle' };
 export type ExportView = { phase: 'idle' | 'busy' | 'ready' | 'failed'; handle: string | null; sizeLabel: string | null };
 export type WdHeld = { at: string; model: string; deleteAt: string };
@@ -279,13 +281,13 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     emailAccounts: !!svc.emailAccounts,
     session: svc.account?.session() ?? null,
     minor: false,
-    emailEntry: { mode: 'login', step: 'form', lockEmail: null, relog: false },
+    emailEntry: EMPTY_ENTRY,
     remote: null,
     remoteAccountKind: null,
     stepUp: null,
     stepUpToken: null,
     deletion: IDLE_DELETION,
-    exportView: { phase: 'idle', handle: null, sizeLabel: null },
+    exportView: NO_EXPORT,
     deviceLock: null,
     wdHeld: null,
     endNote: null,

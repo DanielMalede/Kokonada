@@ -237,3 +237,47 @@ describe('spotifyPlayer — MB-478: v3 owns the App Remote link', () => {
     expect(remote.played).toEqual(['spotify:track:a']);
   });
 });
+
+describe('spotifyPlayer: what it says of the sound (watchSound)', () => {
+  const heard = (player: ReturnType<typeof spotifyPlayer>) => { const out: string[] = []; player.watchSound!((s) => out.push(s)); return out; };
+
+  it('loading while a song is started, ok once it is heard', async () => {
+    const { player } = setup();
+    const out = heard(player);
+    await player.play(URIS);
+    expect(out).toEqual(['loading', 'ok']);
+  });
+
+  it('a song that cannot start mid-set: stopped; "continue" starts that song again, never whatever Spotify had before', async () => {
+    const { remote, player, seen } = setup();
+    await player.play(URIS);
+    const out = heard(player);
+    const real = remote.playUri.bind(remote);
+    remote.playUri = async (uri) => { remote.played.push(uri); throw new Error('refused'); };
+    await player.next();
+    expect([out, seen[seen.length - 1]]).toEqual([['loading', 'stopped'], [1, false, 'skip']]);
+    remote.playUri = real;
+    await player.resume();
+    expect(remote.played.slice(-2)).toEqual([URIS[1], URIS[1]]);
+    expect([out.slice(-1), seen[seen.length - 1], remote.current]).toEqual([['ok'], [1, true, null], URIS[1]]);
+  });
+
+  it('Spotify reports no track at all: stopped, and "continue" starts the song again', async () => {
+    const { remote, player } = setup();
+    await player.play(URIS);
+    const out = heard(player);
+    remote.emit({ trackUri: null, isPaused: true });
+    expect(out).toEqual(['stopped']);
+    await player.resume();
+    expect([out, remote.played]).toEqual([['stopped', 'loading', 'ok'], [URIS[0], URIS[0]]]);
+  });
+
+  it('a plain pause is not "stopped"', async () => {
+    const { player } = setup();
+    await player.play(URIS);
+    const out = heard(player);
+    await player.pause();
+    await player.resume();
+    expect(out).toEqual([]);
+  });
+});

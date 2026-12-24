@@ -1,7 +1,7 @@
 // A stateful fake of the player port (Spotify App Remote behind src/app/ports/player.ts): it holds the queue,
 // the index and play/pause, and reports each change with its cause the way subscribeToPlayerState does — the
 // phone owns the track boundary (socket.md rule 3). Not a test file (under __fixtures__).
-import type { PlayerPort, PlayerState, BoundaryCauseOrNull, PlayerLink } from '../../../../app/ports/player';
+import type { PlayerPort, PlayerState, BoundaryCauseOrNull, PlayerLink, PlayerSound } from '../../../../app/ports/player';
 
 export class FakePlayer implements PlayerPort {
   uris: string[] = [];
@@ -51,8 +51,26 @@ export class FakePlayer implements PlayerPort {
   /** App Remote lost its link to Spotify: pause and resume reject, and nothing changes. */
   controlsFail = false;
   async pause() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = false; this.emit(null); }
-  async resume() { if (this.controlsFail) throw new Error('remote disconnected'); this.playing = true; this.emit(null); }
-  async next() { if (this.index < this.uris.length) { this.index += 1; this.emit('skip'); } }
+  async resume() {
+    if (this.controlsFail) throw new Error('remote disconnected');
+    if (this.sound === 'stopped' && this.songFails) return; // the song is asked for again and still does not start
+    this.playing = true; this.emit(null); this.hear('ok');
+  }
+  /** Like the adapter: "next" plays the next song, out of a pause too; past the last one nothing plays. */
+  async next() {
+    if (this.index >= this.uris.length) return;
+    this.index += 1;
+    const more = this.index < this.uris.length;
+    this.playing = more && !this.songFails;
+    this.emit('skip');
+    this.hear(more && this.songFails ? 'stopped' : 'ok');
+  }
+  /** The next songs cannot be started (the adapter's START_HEARD_MS ran out). */
+  songFails = false;
+  private sound: PlayerSound = 'ok';
+  private sounds = new Set<(s: PlayerSound) => void>();
+  hear(s: PlayerSound) { if (s !== this.sound) { this.sound = s; this.sounds.forEach((cb) => cb(s)); } }
+  watchSound(cb: (s: PlayerSound) => void) { this.sounds.add(cb); return () => { this.sounds.delete(cb); }; }
   async previous() { if (this.index > 0) { this.index -= 1; this.emit('previous'); } }
   async stop() { this.seq += 1; this.playing = false; this.uris = []; this.index = -1; this.emit(null); }
   /** The current track ends on its own. */

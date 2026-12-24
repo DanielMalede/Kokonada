@@ -59,6 +59,8 @@ export type SetHandlers = Partial<{
   bodyState: (e: BodyStateEvent) => void;
   consentWithdrawn: (e: ConsentWithdrawnEvent) => void;
   authRevoked: (e: AuthRevokedEvent) => void;
+  /** S-18: the server refused an event that has no ack; `code` is one of the set's refusals for a set_playback. */
+  refused: (e: { event: string; code: string }) => void;
   /** The socket is (re)connected / dropped (RA-5, RA-6). */
   connected: () => void;
   disconnected: () => void;
@@ -138,6 +140,7 @@ export class SetClient {
       ['body_state', (p) => { if (p?.v === 3) h.bodyState?.(p); }],
       ['consent_withdrawn', (p) => { if (p?.v === 3) h.consentWithdrawn?.(p); }],
       ['auth_revoked', (p) => { if (p?.v === 3) h.authRevoked?.(p); }],
+      ['wire_error', (p) => { const event = str(p?.event); const code = str(p?.code); if (p?.v === 3 && event && code) h.refused?.({ event, code }); }],
       // RA-5, RA-6: socket.io's own connection events (a reconnect after a drop fires 'connect' again).
       ['connect', () => { h.connected?.(); }],
       ['disconnect', () => { h.disconnected?.(); }],

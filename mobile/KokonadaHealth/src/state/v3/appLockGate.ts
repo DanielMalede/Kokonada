@@ -16,9 +16,11 @@ export const TRIP_START_MS = 10_000;
 
 const isAfter = (v: unknown): v is LockAfter => v === 'now' || v === '1' || v === '5';
 
-export function readAppLock(local: LocalStore | undefined): AppLockView {
-  const raw = local?.getItem(APP_LOCK_KEY) ?? null;
-  if (raw === null) return { on: false, after: 'now', gone: false };
+/** `flag`: the mark kept outside the encrypted store (SP-1). With no readable setting it says whether the lock was on. */
+export function readAppLock(local: LocalStore | undefined, flag: boolean | null = null): AppLockView {
+  let raw: string | null = null;
+  try { raw = local?.getItem(APP_LOCK_KEY) ?? null; } catch { if (flag !== false) return { on: true, after: 'now', gone: false }; }
+  if (raw === null) return { on: flag === true, after: 'now', gone: false };
   try {
     const v = JSON.parse(raw) as Partial<AppLockView> | null;
     if (v && typeof v.on === 'boolean') return { on: v.on, after: isAfter(v.after) ? v.after : 'now', gone: v.gone === true && !v.on };
@@ -30,14 +32,15 @@ export const writeAppLock = (local: LocalStore | undefined, v: AppLockView): boo
 export class LockTimer {
   private leftAt: number | null = null;
   private trip = false;
-  private open = 0;
+  private readonly trips = new Set<{ at: number }>();
   private marked: number | null = null;
   constructor(private readonly clock: () => number) {}
 
   /** A system screen the app itself opened (a permission, a confirmation, Spotify's approval) while `run` is out. */
   async during<T>(run: () => Promise<T>): Promise<T> {
-    this.open += 1;
-    try { return await run(); } finally { this.open -= 1; }
+    const trip = { at: this.clock() };
+    this.trips.add(trip);
+    try { return await run(); } finally { this.trips.delete(trip); }
   }
   /** The same, for a trip whose call was already made by the caller. */
   travel<T>(going: Promise<T>): Promise<T> { return this.during(() => going); }
@@ -47,7 +50,9 @@ export class LockTimer {
   /** The app left the screen; true: lock at once, so nothing shows on the way back. */
   left(after: LockAfter): boolean {
     const t = this.clock();
-    this.trip = this.open > 0 || (this.marked !== null && t >= this.marked && t - this.marked < TRIP_START_MS);
+    // A trip that never answers stops counting after TRIP_MAX_MS (SP-5): a later exit is the person's own.
+    const out = [...this.trips].some((x) => t >= x.at && t - x.at < TRIP_MAX_MS);
+    this.trip = out || (this.marked !== null && t >= this.marked && t - this.marked < TRIP_START_MS);
     this.marked = null;
     this.leftAt = t;
     return !this.trip && after === 'now';

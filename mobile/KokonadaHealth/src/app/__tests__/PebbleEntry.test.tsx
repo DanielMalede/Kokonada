@@ -30,7 +30,7 @@ jest.mock('../../net/apiClient', () => {
     const body = init.body === undefined ? undefined : JSON.parse(init.body);
     const r = await mockState.srv.http.request(init.method, url.replace('http://test', ''), body, init.headers);
     const status = r.status ?? (r.ok ? 200 : 500);
-    return { status, ok: status >= 200 && status < 300, json: async () => (r.ok ? r.data : { code: r.code }) };
+    return { status, ok: status >= 200 && status < 300, json: async () => { if (status === 204) throw new SyntaxError('Unexpected end of JSON input'); return r.ok ? r.data : { code: r.code }; } };
   };
   const apiClient = new ApiClient({ baseUrl: 'http://test', getAccessToken: () => 'tok', refresh: async () => null, fetchImpl });
   return { apiClient, apiGet: (route: string) => apiClient.get(route) };
@@ -77,7 +77,7 @@ describe('PebbleEntry', () => {
     mockState.connects = 0; mockState.disconnects = 0; mockState.grants = []; mockState.spotify = true; mockState.health = [];
   });
 
-  it('nobody signed in: the v3 splash, then the onboarding; no socket, no request; a sign-in and a sign-out without a restart', async () => {
+  it('nobody signed in: the v3 splash, then the onboarding; no socket, no request but the version check (H-60, no token, nothing of the person); a sign-in and a sign-out without a restart', async () => {
     const marks: Array<string | null> = [];
     const outbox = { setSignedIn: async (id: string | null) => { marks.push(id); } };
     const r = await render(<PebbleEntry outbox={outbox} />);
@@ -85,7 +85,7 @@ describe('PebbleEntry', () => {
     expect(texts(r.root)).toContain('נושמים פעם אחת, ואז ממשיכים');
     await act(async () => { await new Promise((res) => setTimeout(res, 800)); });
     expect(texts(r.root)).toContain('מה שמרגישים, בנגיעה אחת.');
-    expect([mockState.connects, asked(), marks]).toEqual([0, [], []]);
+    expect([mockState.connects, asked(), marks]).toEqual([0, ['GET /health'], []]);
 
     await act(async () => { await signIn(); });
     expect(mockState.connects).toBe(1);
@@ -108,7 +108,7 @@ describe('PebbleEntry', () => {
     expect([store.getState().ready, store.getState().serverDown, store.getState().startDown]).toEqual([true, false, 'no']);
     store.getState().go('session'); // the splash's way on a phone that saw the onboarding
     expect(store.getState().screen).toBe('age');
-    expect([asked(), mockState.connects]).toEqual([[], 0]);
+    expect([asked(), mockState.connects]).toEqual([['GET /health'], 0]); // the version check alone (H-60)
     store.getState().dispose();
 
     await signIn();

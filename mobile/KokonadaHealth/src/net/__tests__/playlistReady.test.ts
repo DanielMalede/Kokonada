@@ -188,6 +188,8 @@ describe('playlistReady — the cover (BE-717)', () => {
     ['a look-alike host', 'https://i.scdn.co.evil.com/image/a'],
     ['http', 'http://i.scdn.co/image/a'],
     ['a user part', 'https://i.scdn.co@evil.com/image/a'],
+    ['a backslash before an at sign (S3-2)', 'https://i.scdn.co\\@evil.example/x'],
+    ['https with no slashes (S3-2)', 'https:i.scdn.co/x'],
     ['a port', 'https://i.scdn.co:8443/image/a'],
     ['a data URL', 'data:image/png;base64,AAAA'],
     ['a space', 'https://i.scdn.co/image/a b'],

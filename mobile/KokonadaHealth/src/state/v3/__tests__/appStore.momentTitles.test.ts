@@ -95,7 +95,7 @@ describe('partial answers and failures', () => {
   });
 
   it.each([
-    [409, 'SPOTIFY_NOT_CONNECTED'], [409, 'RECONNECT_REQUIRED'], [409, 'SPOTIFY_REFUSED'], [503, 'SPOTIFY_BUSY'], [502, 'SPOTIFY_UNAVAILABLE'],
+    [409, 'SPOTIFY_NOT_CONNECTED'], [409, 'RECONNECT_REQUIRED'], [409, 'SPOTIFY_REFUSED'], [503, 'SPOTIFY_BUSY'], [502, 'SPOTIFY_UNAVAILABLE'], [429, 'RATE_LIMITED'],
   ])('%s %s is "failed" with that code, and a retry after the cause is gone loads them', async (status, code) => {
     const h = await harness();
     const momentId = await momentWith(h, 2);
@@ -105,6 +105,18 @@ describe('partial answers and failures', () => {
     h.srv.titlesFail = null;
     await h.s().loadMomentTitles(momentId); await tick();
     expect(view(h, momentId)).toMatchObject({ state: 'ready', failure: null, tracks: [{ title: 'Song 1' }, { title: 'Song 2' }] });
+  });
+
+  it('a failed answer keeps the wait the server asked for; an answer that is not our server\'s is not "no connection" (MB-606, MB-608)', async () => {
+    const h = await harness();
+    const momentId = await momentWith(h, 2);
+    await h.s().openMoment(momentId); await tick();
+    h.svc.moments.tracks = async () => ({ ok: false, status: 429, code: 'RATE_LIMITED', retryAfterSec: 40, error: 'x' });
+    await h.s().loadMomentTitles(momentId);
+    expect(view(h, momentId)).toMatchObject({ failure: 'RATE_LIMITED', retryAfterSec: 40 });
+    h.svc.moments.tracks = async () => ({ ok: false, malformed: true, error: 'invalid response body' });
+    await h.s().loadMomentTitles(momentId);
+    expect(view(h, momentId)).toMatchObject({ failure: 'SERVER', retryAfterSec: null });
   });
 
   it('no network is "failed" with OFFLINE, and an unknown server answer is SERVER', async () => {

@@ -8,6 +8,11 @@ export const SPLASH_MAX_MS = 1500;
 export const REDUCED_MOTION_CROSSFADE_MS = 200;
 /** P-11: minutes paused before the phone ends the set with `pause_timeout` (placeholder, spec "[15]"). */
 export const PAUSE_END_MIN = 15;
+/**
+ * A pause from outside is said on the screen only once it lasted this long: Spotify reports a short one of its own between
+ * two songs. PROPOSED number.
+ */
+export const EXT_NOTE_MS = 1_500;
 /** RA-2: the waits before set_playing is sent again (same setId, S-03 is idempotent by setId); then the set failed. */
 export const SET_PLAYING_RETRY_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000];
 /** RA-17: a build with no playlist_ready or playlist_error by then has failed as a timeout (the points are kept). */

@@ -8,7 +8,7 @@
 // previous, a natural boundary) supersedes the pending one, whose late answers, reads and timeouts change nothing.
 // While a start is pending a report of a track outside the set is ignored (Spotify's state from before); once it has
 // settled, heard or not, an outside track is a natural boundary again (RA-39).
-import type { BoundaryCauseOrNull, PlayerState } from './ports/player';
+import type { BoundaryCauseOrNull, PlayerSound, PlayerState } from './ports/player';
 
 export type Report = { trackUri: string | null; isPaused: boolean; positionMs?: number; durationMs?: number };
 
@@ -39,6 +39,8 @@ export type MachineState = {
   durationMs?: number;
   /** The URI Spotify reports for the current position (the asked one, or the one it relinked it to). */
   actual: string | null;
+  /** Spotify's last report named no track at all. */
+  noTrack: boolean;
   start: Start | null;
   lastStartId: number;
   /** play() waiting for its play's outcome (its latest start heard, or failed before any was heard). */
@@ -81,12 +83,16 @@ export type Effect =
   | { kind: 'settle'; ref: number; value?: boolean; error?: unknown };
 
 export const initialState = (): MachineState => ({
-  disposed: false, uris: [], index: -1, playing: false, msToTrackEnd: 0, actual: null, start: null, lastStartId: 0,
+  disposed: false, uris: [], index: -1, playing: false, msToTrackEnd: 0, actual: null, noTrack: false, start: null, lastStartId: 0,
   playRef: null, lastOutside: null, abandoned: null, ops: {},
 });
 
 /** The queue is live: a position of the set is the current one. */
 export const live = (s: MachineState) => s.index >= 0 && s.index < s.uris.length;
+
+/** The current song could not be started (nothing of the set is Spotify's current track), or Spotify has no track. */
+const silent = (s: MachineState) => live(s) && !s.start && !s.playing && (s.actual === null || s.noTrack);
+export const soundOf = (s: MachineState): PlayerSound => (s.disposed ? 'ok' : s.start ? 'loading' : silent(s) ? 'stopped' : 'ok');
 
 export function step(prev: MachineState, e: MachineEvent, heardMs: number): [MachineState, Effect[]] {
   const s: MachineState = { ...prev, ops: { ...prev.ops }, start: prev.start ? { ...prev.start, waiters: [...prev.start.waiters] } : null };
@@ -137,7 +143,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     const st = s.start!;
     fx.push({ kind: 'clearTimer', startId: st.id });
     s.start = null;
-    s.index = st.i; s.playing = true; s.actual = uri; s.lastOutside = null; s.abandoned = null;
+    s.index = st.i; s.playing = true; s.actual = uri; s.noTrack = false; s.lastOutside = null; s.abandoned = null;
     emit(st.cause);
     st.waiters.forEach((r) => settle(r));
     if (s.playRef !== null) { settle(s.playRef, true); s.playRef = null; }
@@ -195,6 +201,8 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     case 'resume':
       // With no set live nor starting there is nothing of ours to resume: after a stop no command makes a sound.
       if (!live(s) && !s.start) { settle(e.ref); break; }
+      // Nothing of ours is Spotify's current track: a bare resume would play whatever it had before. The song is started again.
+      if (silent(s)) { begin(s.index, null, e.ref); break; }
       s.ops[e.ref] = { kind: 'resume' };
       fx.push({ kind: 'link', ref: e.ref });
       break;
@@ -294,6 +302,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
         }
         break;
       }
+      s.noTrack = !r.trackUri;
       if (!r.trackUri) {
         // RA-27: no track while the queue is live: nothing plays, whatever was said before.
         if (s.playing) { s.playing = false; emit(null); }

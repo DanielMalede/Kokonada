@@ -13,11 +13,15 @@ const MIN_WIDTH = 300;
 function safeArtUrl(value) {
   if (typeof value !== 'string' || value.length === 0 || value.length > MAX_URL_LENGTH) return null;
   // eslint-disable-next-line no-control-regex
-  if (/[\s\u0000-\u001f\u007f]/.test(value)) return null;
+  if (/[\s\u0000-\u001f\u007f\\]/.test(value)) return null; // a backslash is read as a slash by some parsers and not by others (S3-2)
   let u;
   try { u = new URL(value); } catch { return null; }
   if (u.protocol !== 'https:' || u.hostname !== ART_HOST) return null;
   if (u.username || u.password || u.port) return null;
+  // S3-2: the value is its own parsed form. A URL parser repairs `https:i.scdn.co/x` and `https://i.scdn.co\@evil/x` into the
+  // Spotify host while another reader (the phone, an image loader) sees something else; what passes here is read the same
+  // way by every reader. Spotify's cover URLs are already canonical.
+  if (u.href !== value) return null;
   return value;
 }
 

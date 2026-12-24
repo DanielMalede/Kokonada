@@ -8,7 +8,7 @@ import type {
   SetEndedEvent, OfferCandidateEvent, OfferShownPayload, OfferAnswerPayload, OfferAnswerAck, OfferWithdrawnEvent,
   BiometricPushPayload, BodyStateEvent, AuthRevokedEvent, WireErrorEvent, SocketAuth, NextPlan, PutNextPlanBody,
   SetState, MomentSummary, MomentDetail, PutAnswersBody, Learned, Features, WithdrawConsentBody,
-  WithdrawConsentResponse, PulseStateV3, ServerToClientV3, ClientToServerV3, ApiError, NextPlanError,
+  WithdrawConsentResponse, PulseStateV3, ServerToClientV3, ClientToServerV3, ApiError, NextPlanError, ConsentWithdrawnEvent,
 } from '../net/wire';
 import type {
   Installation, Session, SignupBody, VerifyBody, LoginBody, StepUpAction, StepUpCodeBody, DeleteAccountBody,
@@ -78,6 +78,10 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const put: PutNextPlanBody = { persistent: next.persistent, oneShot: next.oneShot };
     const conflict: ApiError<NextPlanError> = { code: 'PLAN_VERSION_CONFLICT' };
     const set: SetState = { setId: 's', status: 'playing', plan: { v: 1, setLenMin: 20, dir: 'up', line: { start: 0, end: 1, shape: 'ease_up' }, styles: [], excludeStyles: [], noLearn: true, fitAskDrawn: false, lang: 'he' }, trackIndex: 3, shifts: [{ src: 'user', kind: 'steer', d: -1, atTrack: 2, at: 't' }], offers: { shownCount: 1, pendingOfferId: null } };
+    // The server's nulls: a set no longer live has no position (H-03), a withdrawal may name no grant (S-16).
+    const over: SetState = { ...set, status: 'ended', trackIndex: null };
+    const withdrawn: ConsentWithdrawnEvent = { v: 3, grantId: null, at: null };
+    expect([over.trackIndex, withdrawn.grantId, withdrawn.at]).toEqual([null, null, null]);
     const summary: MomentSummary = { momentId: 'm', kind: 'note', createdAt: 't', endedAt: null, taps: [{ x: 0, y: 0 }], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null } };
     const detail: MomentDetail = { ...summary, plan: null, trail: [], tracks: null, tracksExpired: true };
     const answers: PutAnswersBody = { fit: 'partial', reasons: ['too_soft'], howNow: { x: 0.2, y: 0.1 }, mode: 'asked' };

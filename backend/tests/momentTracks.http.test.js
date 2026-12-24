@@ -52,6 +52,9 @@ function makeFakeSpotify() {
     // id -> () => never | undefined: an error to answer with instead of the catalogue
     failures: new Map(),
     failAll: null,
+    rejectAuth: new Set(), // access tokens Spotify answers 401 to
+    timeouts: new Set(), // ids whose request times out (no response at all)
+    timeoutAll: false,
     rateLimitAfter: null, // answer 429 from the (n+1)th request on
     add(n, extra = {}) {
       const id = idOf(n);
@@ -70,6 +73,8 @@ function makeFakeSpotify() {
     fake.maxInFlight = Math.max(fake.maxInFlight, fake.inFlight);
     try {
       await new Promise((r) => setTimeout(r, 5));
+      if (fake.rejectAuth.has(String(cfg.headers?.Authorization ?? '').replace('Bearer ', ''))) throw httpError(401);
+      if (fake.timeoutAll || fake.timeouts.has(url.split('/').pop())) throw Object.assign(new Error('timeout of 8000ms exceeded'), { code: 'ECONNABORTED' });
       const m = /^https:\/\/api\.spotify\.com\/v1\/tracks\/([^/?]+)$/.exec(url);
       if (!m) throw httpError(404); // anything else, the batch GET /tracks included, is not served
       if (fake.rateLimitAfter !== null && nth > fake.rateLimitAfter) throw httpError(429, { 'retry-after': '30' });
@@ -84,10 +89,10 @@ function makeFakeSpotify() {
   return fake;
 }
 
-async function userWithMoment(n, { connected = true, kind = 'set' } = {}) {
+async function userWithMoment(n, { connected = true, kind = 'set', expired = false } = {}) {
   const u = await makeUser();
   if (connected) {
-    u.user.setToken('spotifyToken', { accessToken: 'at-secret', refreshToken: 'rt', expiresAt: Date.now() + 3_600_000 });
+    u.user.setToken('spotifyToken', { accessToken: 'at-secret', refreshToken: 'rt', expiresAt: expired ? Date.now() - 1000 : Date.now() + 3_600_000 });
     await u.user.save();
   }
   const setId = String(new mongoose.Types.ObjectId());
@@ -103,6 +108,7 @@ const get = (u, qs = '') => request(app).get(`/api/moments/${u.momentId}/tracks$
 let fake;
 beforeEach(() => {
   jest.clearAllMocks();
+  axios.post.mockReset();
   spotify._resetProcessState();
   fake = makeFakeSpotify();
 });
@@ -313,5 +319,111 @@ describe('nothing is stored and nothing is logged', () => {
       for (let i = 1; i <= 3; i += 1) expect(logged).not.toContain(idOf(i));
       expect(logged).not.toContain(u.momentId);
     } finally { spies.forEach((s) => s.mockRestore()); }
+  });
+});
+
+// BE-753: the pins the first round of this route lacked.
+describe('a token Spotify no longer accepts', () => {
+  test('a 401 refreshes the token once and asks again with the new one: every title comes back, the refresh went to the token endpoint once', async () => {
+    for (let i = 1; i <= 3; i += 1) fake.add(i);
+    fake.rejectAuth.add('at-secret');
+    axios.post.mockResolvedValue({ data: { access_token: 'at-new', expires_in: 3600 } });
+    const u = await userWithMoment(3);
+    const r = await get(u);
+    expect(r.status).toBe(200);
+    expect(r.body.tracks.map((t) => t.title)).toEqual(['Title 1', 'Title 2', 'Title 3']);
+    expect(r.body.complete).toBe(true);
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(String(axios.post.mock.calls[0][0])).toMatch(/\/api\/token$/);
+    const withNew = fake.requests.filter((q) => q.auth === 'Bearer at-new');
+    expect(withNew.map((q) => q.url).sort()).toEqual([1, 2, 3].map((i) => `${B}/tracks/${idOf(i)}`).sort());
+    // the refreshed token is stored on the user, not echoed anywhere in the answer
+    expect(JSON.stringify(r.body)).not.toMatch(/at-new|at-secret/);
+  });
+
+  test('a 401 that survives the refresh is 409 RECONNECT_REQUIRED, after one refresh and no third try', async () => {
+    fake.add(1);
+    fake.rejectAuth.add('at-secret');
+    fake.rejectAuth.add('at-new');
+    axios.post.mockResolvedValue({ data: { access_token: 'at-new', expires_in: 3600 } });
+    const u = await userWithMoment(1);
+    const r = await get(u);
+    expect(r.status).toBe(409);
+    expect(r.body).toEqual({ code: 'RECONNECT_REQUIRED' });
+    expect(axios.post).toHaveBeenCalledTimes(1);
+    expect(fake.requests).toHaveLength(2); // one with each token
+  });
+
+  test('a refresh Spotify refuses (the user took the access away, invalid_grant) is 409 RECONNECT_REQUIRED with no /tracks request', async () => {
+    fake.add(1);
+    axios.post.mockRejectedValue(Object.assign(new Error('Request failed with status code 400'), { response: { status: 400, data: { error: 'invalid_grant' }, headers: {} } }));
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const u = await userWithMoment(1, { expired: true });
+    const r = await get(u);
+    expect(r.status).toBe(409);
+    expect(r.body).toEqual({ code: 'RECONNECT_REQUIRED' });
+    expect(fake.requests).toHaveLength(0);
+    console.error.mockRestore();
+  });
+});
+
+describe('a Spotify that does not answer in time', () => {
+  test('every request times out: 502 SPOTIFY_UNAVAILABLE, never a 500, and no more than the first burst was sent', async () => {
+    for (let i = 1; i <= 8; i += 1) fake.add(i);
+    fake.timeoutAll = true;
+    const u = await userWithMoment(8);
+    const r = await get(u);
+    expect(r.status).toBe(502);
+    expect(r.body).toEqual({ code: 'SPOTIFY_UNAVAILABLE' });
+  });
+
+  test('a timeout on one track among answers: that track is unnamed, the list is not complete', async () => {
+    for (let i = 1; i <= 3; i += 1) fake.add(i);
+    fake.timeouts.add(idOf(2));
+    const u = await userWithMoment(3);
+    const r = await get(u);
+    expect(r.status).toBe(200);
+    expect(r.body.tracks.map((t) => t.title)).toEqual(['Title 1', null, 'Title 3']);
+    expect(r.body.complete).toBe(false);
+  });
+});
+
+describe('the limits are on the route', () => {
+  test('momentTracksLimiter: the 21st look in a minute is a 429 RATE_LIMITED, another user is not affected', async () => {
+    fake.add(1);
+    const u = await userWithMoment(1);
+    const other = await userWithMoment(1);
+    for (let i = 1; i <= 20; i += 1) expect((await get(u)).status).toBe(200); // 20 tracks in all: far under the track budget
+    const r = await get(u);
+    expect(r.status).toBe(429);
+    // MB-607: http.md promises retryAfterSec in the body of every 429 of a new route, the limiter's included
+    expect(r.body).toEqual({ code: 'RATE_LIMITED', retryAfterSec: expect.any(Number) });
+    expect(r.body.retryAfterSec).toBeGreaterThanOrEqual(1);
+    expect(r.body.retryAfterSec).toBeLessThanOrEqual(60);
+    expect(Math.abs(Number(r.headers['retry-after']) - r.body.retryAfterSec)).toBeLessThanOrEqual(1);
+    expect((await get(other)).status).toBe(200);
+  });
+
+  test('the track budget: two looks of 50 pass, the third is 429 RATE_LIMITED with Retry-After and asks Spotify nothing', async () => {
+    for (let i = 1; i <= 50; i += 1) fake.add(i);
+    const u = await userWithMoment(50);
+    expect((await get(u, '?limit=50')).status).toBe(200);
+    expect((await get(u, '?limit=50')).status).toBe(200);
+    const asked = fake.requests.length;
+    const r = await get(u, '?limit=50');
+    expect(r.status).toBe(429);
+    expect(r.body.code).toBe('RATE_LIMITED');
+    expect(r.body.retryAfterSec).toBeGreaterThanOrEqual(1);
+    expect(Number(r.headers['retry-after'])).toBe(r.body.retryAfterSec);
+    expect(fake.requests).toHaveLength(asked);
+  });
+
+  test('a 429 from Spotify on titles leaves search and discovery on for everyone', async () => {
+    for (let i = 1; i <= 3; i += 1) fake.add(i);
+    fake.rateLimitAfter = 0;
+    const u = await userWithMoment(3);
+    expect((await get(u)).status).toBe(503);
+    expect(spotify.searchPaused()).toBe(false);
+    expect(spotify.discoveryPaused()).toBe(false);
   });
 });

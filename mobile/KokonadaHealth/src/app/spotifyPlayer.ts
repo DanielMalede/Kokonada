@@ -4,8 +4,8 @@
 // boundary — and the adapter starts the next one. Its own playUri calls are expected, never boundaries.
 // What happens on each call, report, answer and timeout is decided by one pure state machine (spotifyPlayerMachine.ts,
 // #378 track 2 round 7); this file only runs its effects against App Remote and feeds their outcomes back as events.
-import type { PlayerPort, PlayerState, BoundaryCauseOrNull, PlayerLink } from './ports/player';
-import { initialState, step, type Effect, type MachineEvent } from './spotifyPlayerMachine';
+import type { PlayerPort, PlayerState, BoundaryCauseOrNull, PlayerLink, PlayerSound } from './ports/player';
+import { initialState, soundOf, step, type Effect, type MachineEvent } from './spotifyPlayerMachine';
 
 export type RemoteState = { trackUri: string | null; isPaused: boolean; positionMs?: number; durationMs?: number };
 
@@ -38,6 +38,8 @@ const attempt = (f: () => Promise<void>): Promise<void> => {
 export function spotifyPlayer(remote: RemoteLike): PlayerPort {
   let state = initialState();
   const subs = new Set<(s: PlayerState, cause: BoundaryCauseOrNull) => void>();
+  const sounds = new Set<(s: PlayerSound) => void>();
+  let sound: PlayerSound = 'ok';
   const refs = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
   let lastRef = 0;
   const timers = new Map<number, ReturnType<typeof setTimeout>>();
@@ -76,6 +78,8 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
         const [next, fx] = step(state, queue.shift()!, START_HEARD_MS);
         state = next;
         fx.forEach(run);
+        const heard = soundOf(state);
+        if (heard !== sound) { sound = heard; sounds.forEach((cb) => cb(heard)); }
       }
     } finally {
       running = false;
@@ -163,6 +167,10 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
       subs.add(cb);
       return () => { subs.delete(cb); };
     },
+    watchSound(cb) {
+      sounds.add(cb);
+      return () => { sounds.delete(cb); };
+    },
     dispose() {
       if (state.disposed) return;
       // RA-7: SpotifyRemote is one module for the whole app; an adapter left behind by a rebuilt store must not act.
@@ -171,6 +179,7 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
       timers.clear();
       unsubscribe();
       subs.clear();
+      sounds.clear();
     },
   };
 }

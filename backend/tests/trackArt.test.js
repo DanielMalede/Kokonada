@@ -54,12 +54,25 @@ describe('safeArtUrl: exact host, https, one URL string', () => {
     ['a space inside', 'https://i.scdn.co/image/a b'],
     ['a newline inside', 'https://i.scdn.co/image/a\nb'],
     ['a leading space', ' https://i.scdn.co/image/a'],
+    ['a backslash that another reader takes for the end of the host (S3-2)', 'https://i.scdn.co\\@evil.example/x'],
+    ['https with no slashes, which a URL parser repairs to the Spotify host (S3-2)', 'https:i.scdn.co/x'],
+    ['https with one slash', 'https:/i.scdn.co/x'],
+    ['a host with no path', 'https://i.scdn.co'],
+    ['an upper-case host a parser would rewrite', 'https://I.SCDN.CO/image/a'],
+    ['a dot segment a parser would resolve', 'https://i.scdn.co/image/../x'],
     ['an empty string', ''],
     ['a very long string', `https://i.scdn.co/${'a'.repeat(400)}`],
     ['a number', 5],
     ['null', null],
     ['an object', { url: 'https://i.scdn.co/image/a' }],
   ])('refuses %s', (_n, v) => { expect(safeArtUrl(v)).toBeNull(); });
+});
+
+describe('safeArtUrl returns exactly what a parser would read: the input is its own canonical href', () => {
+  it.each(['https://i.scdn.co/image/ab67616d00001e02abcdef', 'https://i.scdn.co/image/ab67616d00004851%2Fx', 'https://i.scdn.co/image/a-b_c.d~e'])('%s', (u) => {
+    expect(safeArtUrl(u)).toBe(u);
+    expect(new URL(safeArtUrl(u)).href).toBe(u);
+  });
 });
 
 describe('artOf: a track\'s cover from what it already carries', () => {

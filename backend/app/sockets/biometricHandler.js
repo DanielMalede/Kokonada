@@ -39,6 +39,7 @@ const { readNightHistory } = require('../repositories/sleepHistoryRepo');
 const { admitHealthProcessing, healthProcessingVerdict } = require('../services/privacy/healthConsentGate');
 // HX-1 (F1): the erasure's own derived-aggregate rule, re-applied by the live lane's compensation.
 const { purgeOrphanedAggregates } = require('../services/privacy/wearableErasure');
+const { userLogId } = require('../services/privacy/logId');
 // BE-016 (R-A): a generation's writes that land after a withdrawal undo themselves.
 const { undoRunWrites } = require('../services/privacy/sessionHealthErasure');
 const { Types: { ObjectId } } = require('mongoose');
@@ -1854,12 +1855,13 @@ async function _compensateIfConsentLapsed(userId, key, lane) {
   }
   // One line, closed tokens only — the reading's value, time, activity, offset and source never
   // appear, nor any error text (Mongoose messages quote values; the TYPE is enough to act on). The
-  // user reference is the withdrawal line's own (`consent.js`), so the two join. `deleted1` means
+  // user reference is the withdrawal line's own keyed pseudonym (`consent.js`, services/privacy/logId.js), so the two join and
+  // no raw id is printed (RA-214). `deleted1` means
   // the reading is gone; `deleted0` that nothing was left to delete (the erasure, or another
   // compensation for the same key — /watch/hr feeds every socket in the user's room — removed it);
   // `failed` that the reading, or MedicalProfile and MorningState, may remain: the finding a second
   // erasure pass looks for, never folded into "live persistence failed".
-  const line = `[biometricHandler] compensating-delete user=${userId} lane=${lane} reason=${reason} outcome=${outcome}`;
+  const line = `[biometricHandler] compensating-delete user=${userLogId(userId)} lane=${lane} reason=${reason} outcome=${outcome}`;
   if (outcome.startsWith('failed')) console.error(line);
   else console.warn(line);
 }
@@ -1884,7 +1886,7 @@ async function _stripIfConsentLapsed({ userId, lane, sessionId, servedAt, moodKe
   } catch (e) {
     outcome = `failed error=${_errorType(e)}`;
   }
-  const line = `[sessionHealth] compensating-strip user=${userId} lane=${lane} reason=${reason} outcome=${outcome}`;
+  const line = `[sessionHealth] compensating-strip user=${userLogId(userId)} lane=${lane} reason=${reason} outcome=${outcome}`;
   if (outcome.startsWith('failed')) console.error(line);
   else console.warn(line);
 }

@@ -124,7 +124,8 @@ export type BiometricPushPayload = { source: HrSource; raw: { bpm: number; sampl
 export type BodyStateEvent = { v: WireVersion; bodyState: BodyState | null; estimate: true; source: HrSource | null; sampleAt: IsoTime | null };
 
 // S-16 consent_withdrawn (server → client)
-export type ConsentWithdrawnEvent = { v: WireVersion; grantId: string; at: IsoTime };
+/** `grantId` and `at` are null when the withdrawal reached the server's channel without them (offerEngine.js onConsentMessage). */
+export type ConsentWithdrawnEvent = { v: WireVersion; grantId: string | null; at: IsoTime | null };
 
 // S-17 auth_revoked (server → client), then the server disconnects the socket.
 export type AuthRevokedReason = 'other_phone' | 'signed_out_everywhere' | 'password_reset' | 'email_changed' | 'account_deleted';
@@ -187,7 +188,8 @@ export type SetState = {
   setId: string;
   status: 'pending' | 'playing' | 'ended';
   plan: PlanSnapshot;
-  trackIndex: number;
+  /** Null when the set is no longer live on the server (setEngine.js getSetView): the position went with it. */
+  trackIndex: number | null;
   shifts: SetShift[];
   offers: { shownCount: number; pendingOfferId: string | null };
 };
@@ -237,7 +239,7 @@ export type MomentTracksPage = {
   tracksExpired: boolean;
 };
 /** The closed codes of a refusal: the screens render from these alone. */
-export type MomentTracksFailure = 'SPOTIFY_NOT_CONNECTED' | 'RECONNECT_REQUIRED' | 'SPOTIFY_REFUSED' | 'SPOTIFY_BUSY' | 'SPOTIFY_UNAVAILABLE' | 'NOT_FOUND';
+export type MomentTracksFailure = 'SPOTIFY_NOT_CONNECTED' | 'RECONNECT_REQUIRED' | 'SPOTIFY_REFUSED' | 'SPOTIFY_BUSY' | 'SPOTIFY_UNAVAILABLE' | 'NOT_FOUND' | 'RATE_LIMITED';
 
 // H-07 PUT /api/moments/:momentId/answers (+ Idempotency-Key)
 export type PutAnswersBody = { fit: Fit; reasons: Reason[]; howNow: Tap | null; mode: 'asked' | 'volunteered' };
@@ -277,5 +279,5 @@ export type WithdrawConsentResponse = { status: 'withdrawn'; grantId: string; ne
 // H-26 GET /api/pulse/state (CHANGED): the body block. Garmin Connect appears only as a resting-HR source.
 export type PulseStateV3 = {
   body: { bodyState: BodyState | null; estimate: true; source: HrSource | null; sampleAt: IsoTime | null };
-  restingHr: { bpm: number; source: 'garmin_connect' | 'health_connect'; at: IsoTime } | null;
+  restingHr: { bpm: number; source: 'garmin_connect' | 'health_connect'; at: IsoTime | null } | null;
 };

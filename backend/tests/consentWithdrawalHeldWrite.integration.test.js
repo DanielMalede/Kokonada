@@ -19,6 +19,7 @@
 
 process.env.NODE_ENV = 'test';
 process.env.ENCRYPTION_KEY = 'a'.repeat(64);
+// (the pseudonym the withdrawal line uses is derived from this key)
 process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
 // J1 (BE-074): a withdrawal with a grant on file purges the job queue when REDIS_URL is set. This suite
 // has no Redis (config/redis is mocked below), so it runs without one even if the shell exports it.
@@ -127,6 +128,7 @@ const request = require('supertest');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const mongoose = require('mongoose');
 const User = require('../app/models/User');
+const { userLogId: logId } = require('../app/services/privacy/logId');
 const BiometricLog = require('../app/models/BiometricLog');
 const ConsentRecord = require('../app/models/ConsentRecord');
 const MedicalProfile = require('../app/models/MedicalProfile');
@@ -147,13 +149,13 @@ app.use('/api/consent', consentRouter);
 app.use('/api/integrations', integrationsRouter);
 
 // A6 — the ONE shape a compensating line may take: closed tokens, the withdrawal line's own user
-// reference (consent.js `user=${userId}`), an error TYPE only on a failure. No value, no time.
-const CLOSED_LINE = /^\[biometricHandler\] compensating-delete user=[0-9a-f]{24} lane=(?:socket|watch) reason=(?:consent_not_current|consent_read_error) outcome=(?:deleted0|deleted1|failed error=[A-Za-z][A-Za-z0-9]*)$/;
+// reference (consent.js: the keyed pseudonym `u-…`, never the raw id; RA-214), an error TYPE only on a failure. No value, no time.
+const CLOSED_LINE = /^\[biometricHandler\] compensating-delete user=u-[A-Za-z0-9_-]{22} lane=(?:socket|watch) reason=(?:consent_not_current|consent_read_error) outcome=(?:deleted0|deleted1|failed error=[A-Za-z][A-Za-z0-9]*)$/;
 
 // A6 — the fixture values a compensating line leaks, if any. The line's user reference is a
-// 24-hex ObjectId (timestamp, random and counter bytes), so it can spell "173" or "330" by chance.
+// keyed pseudonym (22 base64url characters), so it can spell "173" or "330" by chance.
 function leakedFixtureValues(line, values) {
-  const withoutId = line.replace(/user=[0-9a-f]{24}/, 'user=');
+  const withoutId = line.replace(/user=u-[A-Za-z0-9_-]{22}/, 'user=');
   return values.filter((value) => withoutId.includes(value));
 }
 
@@ -274,7 +276,10 @@ describe('HX-1 A1 — a live write admitted before withdrawal does not outlive t
     const remaining = await eventually(() => countFor(BiometricLog, user), (n) => n === 0);
     expect(remaining).toBe(0);
     const lines = await eventually(compensatingLines, (l) => l.length > 0);
-    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${user._id} lane=socket reason=consent_not_current outcome=deleted1`]);
+    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${logId(user._id)} lane=socket reason=consent_not_current outcome=deleted1`]);
+    // RA-214: the line names the user by the withdrawal line's keyed pseudonym, never by the raw id
+    expect(lines.join('\n')).not.toContain(String(user._id));
+    expect(logId(user._id)).toMatch(/^u-[A-Za-z0-9_-]{22}$/);
   });
 
   it('watch lane (POST /watch/hr → watchHrIngest): the same held write is removed once it lands', async () => {
@@ -295,7 +300,7 @@ describe('HX-1 A1 — a live write admitted before withdrawal does not outlive t
     const remaining = await eventually(() => countFor(BiometricLog, user), (n) => n === 0);
     expect(remaining).toBe(0);
     const lines = await eventually(compensatingLines, (l) => l.length > 0);
-    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${user._id} lane=watch reason=consent_not_current outcome=deleted1`]);
+    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${logId(user._id)} lane=watch reason=consent_not_current outcome=deleted1`]);
   });
 });
 
@@ -316,7 +321,7 @@ describe('HX-1 A1 (F3) — the compensation removes the READING, not one row of 
     const remaining = await eventually(() => BiometricLog.countDocuments({ userId: user._id, source: 'garmin', recordedAt }), (n) => n === 0);
     expect(remaining).toBe(0);
     expect(await eventually(compensatingLines, (l) => l.length > 0)).toEqual([
-      `[biometricHandler] compensating-delete user=${user._id} lane=socket reason=consent_not_current outcome=deleted1`,
+      `[biometricHandler] compensating-delete user=${logId(user._id)} lane=socket reason=consent_not_current outcome=deleted1`,
     ]);
   });
 });
@@ -337,7 +342,7 @@ describe('HX-1 A1 (deleted0) — a reading the erasure already removed is report
 
     releaseReturn(); // only now does the persist path re-check: withdrawn, and nothing left to delete
     const lines = await eventually(compensatingLines, (l) => l.length > 0);
-    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${user._id} lane=socket reason=consent_not_current outcome=deleted0`]);
+    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${logId(user._id)} lane=socket reason=consent_not_current outcome=deleted0`]);
     expect({ biometricLogs: await countFor(BiometricLog, user), medicalProfiles: await countFor(MedicalProfile, user) })
       .toEqual({ biometricLogs: 0, medicalProfiles: 0 });
   });
@@ -379,7 +384,7 @@ describe('HX-1 A2 (F1) — the compensation leaves the state the erasure would h
       medicalProfiles: await countFor(MedicalProfile, user),
       morningStates: await countFor(MorningState, user),
     }).toEqual({ biometricLogs: 0, medicalProfiles: 0, morningStates: 0 });
-    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${user._id} lane=socket reason=consent_not_current outcome=deleted1`]);
+    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${logId(user._id)} lane=socket reason=consent_not_current outcome=deleted1`]);
   });
 });
 
@@ -404,7 +409,7 @@ describe('HX-1 A3 — a consent-read error after the insert fails closed (real M
 
     await releaseHeldWrite();
     const lines = await eventually(compensatingLines, (l) => l.length > 0);
-    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${user._id} lane=socket reason=consent_read_error outcome=deleted1`]);
+    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${logId(user._id)} lane=socket reason=consent_read_error outcome=deleted1`]);
     expect({
       heldKey: await BiometricLog.countDocuments({ userId: user._id, source: 'garmin', recordedAt }),
       biometricLogs: await countFor(BiometricLog, user),
@@ -431,7 +436,7 @@ describe('HX-1 — an insert that throws after the server applied it is still re
     const remaining = await eventually(() => countFor(BiometricLog, user), (n) => n === 0);
     expect(remaining).toBe(0);
     expect(await eventually(compensatingLines, (l) => l.length > 0)).toEqual([
-      `[biometricHandler] compensating-delete user=${user._id} lane=socket reason=consent_not_current outcome=deleted1`,
+      `[biometricHandler] compensating-delete user=${logId(user._id)} lane=socket reason=consent_not_current outcome=deleted1`,
     ]);
     expect(logged.some((l) => l.line.includes('live persistence failed'))).toBe(true);
     expect(captureException).not.toHaveBeenCalled();
@@ -504,7 +509,7 @@ describe('HX-1 A5 — a failed compensating delete is its own outcome', () => {
 
     await releaseHeldWrite();
     const lines = await eventually(compensatingLines, (l) => l.length > 0);
-    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${user._id} lane=socket reason=consent_not_current outcome=failed error=CastError`]);
+    expect(lines).toEqual([`[biometricHandler] compensating-delete user=${logId(user._id)} lane=socket reason=consent_not_current outcome=failed error=CastError`]);
     expect(logged.find((l) => l.line.includes('compensating-delete'))?.level).toBe('error');
     expect(logged.some((l) => l.line.includes('live persistence failed'))).toBe(false);
     expect(captureException).not.toHaveBeenCalled();
@@ -515,7 +520,7 @@ describe('HX-1 A5 — a failed compensating delete is its own outcome', () => {
 
 describe('HX-1 A6 — the compensating line carries closed tokens only', () => {
   it('a user id that spells a fixture value is not a leak; the same value outside the id is', () => {
-    const idWithValues = '6ac4f1735f6b0330a0431370';
+    const idWithValues = 'u-6ac4f1735f6b0330a04313';
     const clean = `[biometricHandler] compensating-delete user=${idWithValues} lane=socket reason=consent_not_current outcome=deleted1`;
     expect(clean).toMatch(CLOSED_LINE);
     expect(leakedFixtureValues(clean, ['173', '330'])).toEqual([]);

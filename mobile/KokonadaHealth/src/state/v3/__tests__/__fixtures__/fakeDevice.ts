@@ -18,6 +18,8 @@ export class FakeDevice implements DeviceServices {
   sp: { status: SpotifyStatus; recentlyDisconnected: boolean; next: SpotifyConnectResult; disconnectResult: SpotifyDisconnectResult; opened: string[]; installed: boolean | null } = {
     status: 'connected', recentlyDisconnected: false, next: 'connected', disconnectResult: 'done', opened: [], installed: false,
   };
+  /** Spotify's status could not be read (the real layer throws). */
+  statusFails = false;
   spConnects = 0;
   spCancelled = 0;
   /** A connect that never answers until `answerSpotify` is called. */
@@ -49,7 +51,10 @@ export class FakeDevice implements DeviceServices {
   saves = 0;
 
   readonly spotify: DeviceServices['spotify'] = {
-    status: async () => ({ status: this.sp.status, recentlyDisconnected: this.sp.recentlyDisconnected }),
+    status: async () => {
+      if (this.statusFails) throw new Error('status unavailable');
+      return { status: this.sp.status, recentlyDisconnected: this.sp.recentlyDisconnected };
+    },
     connect: async () => {
       this.spConnects += 1;
       if (!this.online) return 'offline';

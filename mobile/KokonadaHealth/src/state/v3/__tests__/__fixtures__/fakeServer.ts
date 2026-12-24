@@ -73,6 +73,8 @@ export class FakeServer {
   /** The build's result never reaches the phone (the socket dropped mid-build after the ack). */
   dropResult = false;
   failLearnedReset = false;
+  /** H-10 refuses with a 500. */
+  failForget = false;
   /** set_end refuses with this code, as setEngine.end can: SET_NOT_PLAYING once the set stopped and its replay
    * window is over, RATE_LIMITED, SERVER_ERROR (RA-31). */
   endRefuse: string | null = null;
@@ -181,6 +183,7 @@ export class FakeServer {
     if (s.status === 'playing' && s.momentId) {
       return { ok: true, momentId: s.momentId, planVersion: this.nextPlan.planVersion, consumed: { styles: false, noLearn: false }, offerToken: null, offerTokenExp: null, duplicate: true };
     }
+    if ([...this.sets.values()].some((x) => x !== s && x.status === 'playing')) return { ok: false, code: 'SET_ALREADY_PLAYING' }; // setEngine claimLive
     s.status = 'playing';
     const momentId = this.id('m');
     s.momentId = momentId;
@@ -307,7 +310,7 @@ export class FakeServer {
     if (method === 'GET' && hs) { // H-03: a set's state, read after a reconnect (socket.md rule 1)
       const st = this.sets.get(decodeURIComponent(hs[1]));
       if (!st) return fail(404, 'NOT_FOUND');
-      return ok({ setId: hs[1], status: st.status, plan: st.plan, trackIndex: st.trackIndex, shifts: [], offers: { shownCount: st.shown.length, pendingOfferId: st.pendingOffer } });
+      return ok({ setId: hs[1], status: st.status, plan: st.plan, trackIndex: st.status === 'ended' ? null : st.trackIndex, shifts: [], offers: { shownCount: st.shown.length, pendingOfferId: st.pendingOffer } });
     }
     if (method === 'GET' && path === '/api/pulse/state') return this.failPulse ? fail(500, 'INTERNAL') : ok(this.pulse);
     if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
@@ -359,6 +362,7 @@ export class FakeServer {
     if (method === 'GET' && path === '/api/learned') return ok(this.learned);
     const lf = path.match(/^\/api\/learned\/facets\/([^/]+)$/);
     if (method === 'DELETE' && lf) {
+      if (this.failForget) return fail(500, 'INTERNAL');
       this.learned = { ...this.learned, facets: this.learned.facets.filter((f) => f.facetKey !== decodeURIComponent(lf[1])) };
       return ok(null, 204);
     }

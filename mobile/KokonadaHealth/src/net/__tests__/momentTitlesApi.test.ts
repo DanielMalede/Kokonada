@@ -1,5 +1,7 @@
 // BE-722 · H-12 as the phone reads it: one GET, every field checked, nothing else kept.
 import { MomentsApi } from '../momentsApi';
+import { ApiClient } from '../apiClient';
+import { restHttpPort } from '../../app/services';
 
 const ID = 'T000000000000000000001';
 const reqs: string[] = [];
@@ -27,6 +29,8 @@ describe('MomentsApi.tracks', () => {
     ['a foreign cover host', { art: 'https://evil.example/c.jpg' }],
     ['a data URL', { art: 'data:image/png;base64,AAAA' }],
     ['a user part', { art: 'https://i.scdn.co@evil.com/x' }],
+    ['a backslash before an at sign', { art: 'https://i.scdn.co\\@evil.example/x' }],
+    ['https with no slashes', { art: 'https:i.scdn.co/x' }],
   ])('%s is a null cover', async (_n, over) => {
     const r = await api(page([{ id: ID, title: 'S', artists: [], uri: null, ...over }])).tracks('m');
     expect(r.ok && r.data.tracks[0].art).toBeNull();
@@ -50,5 +54,20 @@ describe('MomentsApi.tracks', () => {
   it('a refusal passes through with its closed code', async () => {
     const r = await api(null, false).tracks('m');
     expect(r).toMatchObject({ ok: false, code: 'SPOTIFY_REFUSED' });
+  });
+});
+
+// The port above already carries the code, so it cannot show one lost on the way: these run over the real REST client.
+describe('MomentsApi.tracks over the real ApiClient: the refusal as the server sends it', () => {
+  const over = (status: number, body: unknown) => new MomentsApi(restHttpPort(new ApiClient({
+    baseUrl: 'http://test', getAccessToken: () => 'tok', refresh: async () => null,
+    fetchImpl: (async () => ({ status, ok: status < 300, json: async () => JSON.parse(JSON.stringify(body)) })) as unknown as typeof fetch,
+  })));
+
+  it.each([
+    [409, { code: 'RECONNECT_REQUIRED' }], [409, { code: 'SPOTIFY_NOT_CONNECTED' }], [409, { code: 'SPOTIFY_REFUSED' }], [502, { code: 'SPOTIFY_UNAVAILABLE' }],
+    [404, { code: 'NOT_FOUND' }], [429, { code: 'RATE_LIMITED' }], [503, { code: 'SPOTIFY_BUSY', retryAfterSec: 30 }],
+  ])('%i %j keeps its status, its code and its wait', async (status, body) => {
+    expect(await over(status, body).tracks('m')).toEqual({ ok: false, status, ...body, error: expect.any(String) });
   });
 });

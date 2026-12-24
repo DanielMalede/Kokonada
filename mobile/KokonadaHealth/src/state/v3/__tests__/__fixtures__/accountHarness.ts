@@ -22,6 +22,10 @@ export class FakeAppLock implements AppLockPort {
   /** SystemClock.elapsedRealtime. */
   clock = 1_000;
   elapsedRealtime() { return this.clock; }
+  /** SP-1: the mark outside the encrypted store: `flag` as the phone holds it now, `flagAtStart` as this run found it. */
+  flag: boolean | null = null;
+  flagAtStart: boolean | null = null;
+  async setFlag(on: boolean) { this.flag = on; }
   private removed = new Set<() => void>();
   onDeviceLockRemoved(cb: () => void) { this.removed.add(cb); return () => { this.removed.delete(cb); }; }
   /** The person removes the phone's own screen lock. */
@@ -84,12 +88,14 @@ export class FakeLocal implements LocalStore {
 export async function accountHarness(opts: FakeOptions & {
   boot?: boolean; emailAccounts?: boolean; signedIn?: boolean | string; srv?: FakeServer; local?: LocalStore; device?: AppServices['device'];
   systemLang?: string; returnTo?: AppServices['returnTo'];
+  /** The lock's mark the last run left on the phone. */ lockFlag?: boolean | null;
 } = {}) {
   const srv = opts.srv ?? new FakeServer(opts);
   const account = new FakeAccount();
   const closed = { count: 0 };
   const phone = new FakeDevice();
   const lock = new FakeAppLock();
+  lock.flag = lock.flagAtStart = opts.lockFlag ?? null;
   const outbox = new FakeOutbox();
   const fg = new FakeForeground();
   const recents: boolean[] = [];
