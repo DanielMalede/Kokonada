@@ -66,6 +66,10 @@ export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE, bounda
   // MB-401: the set's service and its notification follow this store, and stop with it.
   useEffect(() => (built.store && built.services ? mountSetService(built.store, { set: built.services.set }) : undefined), [built]);
 
+  // MB-401: the screen-off set service, the reminder and the notification entry follow this store from outside; the
+  // cleanup (a sign-out, a revoked session or a deletion rebuilds the store) stops the service and cancels the reminder.
+  useEffect(() => (built.store ? mountSetService(built.store, { set: built.services?.set }) : undefined), [built]);
+
   // Between a change and its rebuild (one commit): a sign-out shows the fallback at once; a new sign-in waits for its
   // own store, never drawing the old one's or remounting the fallback.
   if (built.key !== key && !keeps) return key === null ? fallback : null;

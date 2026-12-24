@@ -162,10 +162,58 @@ class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextB
     promise.resolve(null)
   }
 
+  /**
+   * The reminder "רגע לעצור?" (WorkManager, inexact, no alarm permission): `enabled` with a slot (morning, midday,
+   * evening), the catalog's words, and whether Kokonada lock is on. Re-planned from the phone's current time zone at
+   * every call; disabled, it cancels the job and forgets the words.
+   */
+  @ReactMethod
+  fun configureReminder(cfg: ReadableMap, promise: Promise) {
+    val enabled = cfg.hasKey("enabled") && cfg.getBoolean("enabled")
+    val slot = if (cfg.hasKey("slot") && !cfg.isNull("slot")) cfg.getString("slot") else null
+    val t = cfg.getMap("texts")
+    val words = if (t != null) {
+      val title = t.getString("title"); val body = t.getString("body"); val off = t.getString("off")
+      if (title != null && body != null && off != null) ReminderStore.Words(title, body, off) else null
+    } else null
+    if (!enabled || words == null) {
+      ReminderStore.disable(ctx)
+      ReminderScheduler.cancel(ctx)
+      NotificationManagerCompat.from(ctx).cancel(ReminderNotification.ID)
+    } else {
+      ReminderStore.configure(ctx, true, slot, cfg.hasKey("appLockOn") && cfg.getBoolean("appLockOn"), words)
+      ReminderScheduler.schedule(ctx)
+    }
+    promise.resolve(null)
+  }
+
+  /** A set started or ended on this phone: the reminder skips a set in progress and the whole day that had one. */
+  @ReactMethod
+  fun noteSet(active: Boolean, promise: Promise) {
+    val now = System.currentTimeMillis()
+    ReminderStore.noteSet(ctx, active, ReminderPlan.dayKey(now, java.time.ZoneId.systemDefault()), now)
+    promise.resolve(null)
+  }
+
+  /** "A request that waited for a connection is complete": on or off, with the catalog's words; kept past a sign-out. */
+  @ReactMethod
+  fun configureRequestDone(cfg: ReadableMap, promise: Promise) {
+    val t = cfg.getMap("texts")
+    RequestDoneNotice.configure(
+      ctx, cfg.hasKey("enabled") && cfg.getBoolean("enabled"), cfg.hasKey("appLockOn") && cfg.getBoolean("appLockOn"),
+      t?.getString("title"), t?.getString("body"),
+    )
+    promise.resolve(null)
+  }
+
+  /** True once after "לכבות את התזכורת" on the notification turned the reminder off while the app was not listening. */
+  @ReactMethod
+  fun takeReminderOff(promise: Promise) { promise.resolve(ReminderStore.takeTurnedOff(ctx)) }
+
   /** Where the last notification tap wanted to land: 'session', 'playing' or null. Handed over once. */
   @ReactMethod
   fun takeLaunchTarget(promise: Promise) {
-    val activity = currentActivity
+    val activity = ctx.currentActivity
     val fromIntent = LaunchTarget.of(activity?.intent)
     if (fromIntent != null) activity?.intent?.removeExtra(LaunchTarget.EXTRA)
     val target = launchTarget ?: fromIntent
@@ -177,8 +225,8 @@ class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextB
   @ReactMethod fun addListener(@Suppress("UNUSED_PARAMETER") eventName: String) {}
   @ReactMethod fun removeListeners(@Suppress("UNUSED_PARAMETER") count: Double) {}
 
-  override fun onHostResume() { NativeEvents.attach(ctx) }
-  override fun onHostPause() {}
+  override fun onHostResume() { AppForeground.visible = true; NativeEvents.attach(ctx) }
+  override fun onHostPause() { AppForeground.visible = false }
   override fun onHostDestroy() {}
 
   override fun invalidate() {

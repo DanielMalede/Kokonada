@@ -216,15 +216,3 @@ export function StatusChip({ text, dot, testID }: { text: string; dot?: boolean;
     </View>
   );
 }
-
-/** A crossed circle (the prototype's `⊘`, as a drawn icon): 14dp, before a "not these" chip's label. */
-export function NoGlyph({ testID = 'no-glyph', color }: { testID?: string; color?: string }) {
-  const { c } = useUi();
-  const ink = color ?? rgba(c.text1);
-  return (
-    <View testID={testID} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 14, height: 14, direction: 'ltr' }}>
-      <View style={{ position: 'absolute', left: 0, top: 0, width: 14, height: 14, borderRadius: 7, borderWidth: 1.4, borderColor: ink }} />
-      <View style={{ position: 'absolute', left: 1, top: 6.3, width: 12, height: 1.4, borderRadius: 0.7, backgroundColor: ink, transform: [{ rotate: '-45deg' }] }} />
-    </View>
-  );
-}

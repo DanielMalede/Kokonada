@@ -16,6 +16,7 @@ import java.util.UUID
 class OfferActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     val action = intent.action ?: return
+    if (action == OfferActions.REMINDER_OFF) { reminderOff(context); return }
     val setId = intent.getStringExtra(OfferActions.EXTRA_SET_ID) ?: return
     if (setId != SetState.setId) return
     when (action) {
@@ -29,6 +30,14 @@ class OfferActionReceiver : BroadcastReceiver() {
       }
       OfferActions.OFFER_ACCEPT, OfferActions.OFFER_KEEP -> answer(context, intent, setId, OfferActions.acceptOf(action)!!)
     }
+  }
+
+  /** The reminder's own button: off for good until the person turns it on again; the app hears of it. */
+  private fun reminderOff(context: Context) {
+    ReminderStore.turnOffFromNotification(context)
+    ReminderScheduler.cancel(context)
+    androidx.core.app.NotificationManagerCompat.from(context).cancel(ReminderNotification.ID)
+    NativeEvents.emit("reminderOff", emptyMap())
   }
 
   private fun answer(context: Context, intent: Intent, setId: String, accept: Boolean) {

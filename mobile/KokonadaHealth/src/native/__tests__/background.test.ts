@@ -98,6 +98,43 @@ describe('with the native module', () => {
     await expect(Background.takeLaunchTarget()).resolves.toBeNull();
   });
 
+  it('configures the reminder, notes sets, and hands over a turn-off from the notification once', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    const cfg = { enabled: true as const, slot: 'evening' as const, appLockOn: false, texts: { title: 'a', body: 'b', off: 'c' } };
+    await Background.configureReminder(cfg);
+    expect(s.reminder).toEqual(cfg);
+    await Background.configureReminder({ enabled: false });
+    expect(s.reminder).toBeNull();
+    await Background.noteSet(true);
+    expect(s.setActive).toBe(true);
+    s.turnedOff = true;
+    await expect(Background.takeReminderOff()).resolves.toBe(true);
+    await expect(Background.takeReminderOff()).resolves.toBe(false);
+  });
+
+  it('hands native the finished-request notification: on or off, with the catalog words', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    const cfg = { enabled: true, appLockOn: false, texts: { title: 'a', body: 'b' } };
+    await Background.configureRequestDone(cfg);
+    expect(s.requestDone).toEqual(cfg);
+    await expect(Background.configureRequestDone({ ...cfg, enabled: false })).resolves.toBeUndefined();
+    expect(s.requestDone.enabled).toBe(false);
+  });
+
+  it('the reminder calls never throw without the module or with a rejecting one', async () => {
+    await expect(Background.configureReminder({ enabled: false })).resolves.toBeUndefined();
+    await expect(Background.noteSet(true)).resolves.toBeUndefined();
+    await expect(Background.configureRequestDone({ enabled: true, appLockOn: false, texts: { title: 'a', body: 'b' } })).resolves.toBeUndefined();
+    await expect(Background.takeReminderOff()).resolves.toBe(false);
+    const { mod, broken } = fakeBackground();
+    broken.on = true;
+    install('KokonadaBackground', mod);
+    await expect(Background.takeReminderOff()).resolves.toBe(false);
+    await expect(Background.noteSet(false)).resolves.toBeUndefined();
+  });
+
   it('delivers the module\'s events to listeners until removed', () => {
     install('KokonadaBackground', fakeBackground().mod);
     const got: unknown[] = [];

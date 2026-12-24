@@ -2,7 +2,7 @@
 // in for Spotify: it plays what playUri asks (sometimes another URI of the set, MB-499; sometimes late; sometimes not at
 // all), pauses on pause, autoplays outside tracks, and answers, refuses or never answers commands, in any order. After
 // every step the invariants below must hold; a failing order prints its seed and its events.
-import { initialState, live, step, type Effect, type MachineEvent, type MachineState, type Report } from '../spotifyPlayerMachine';
+import { initialState, live, step, type Effect, type MachineEvent, type MachineState } from '../spotifyPlayerMachine';
 import type { PlayerState } from '../ports/player';
 
 const HEARD_MS = 8_000;
@@ -147,7 +147,7 @@ function runOrder(seed: number, length: number): void {
     const i = Math.floor(r() * pending.length);
     const [p] = pending.splice(i, 1);
     if (p.k === 'event') apply(p.e);
-    else if (p.k === 'read') apply({ type: 'read', startId: p.startId, st: r() < 0.9 ? { ...world } as Report : null });
+    else if (p.k === 'read') apply({ type: 'read', startId: p.startId, st: r() < 0.9 ? { trackUri: world.current, isPaused: world.paused } : null });
     else { world.current = p.uri; world.paused = false; }
   };
   const report = () => {

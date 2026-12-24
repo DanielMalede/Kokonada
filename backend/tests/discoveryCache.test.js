@@ -61,7 +61,7 @@ const USER = '665f1c0a9b1e8a0012345678';
 const OTHER = '665f1c0a9b1e8a0087654321';
 
 // A tagged, taste-filtered candidate as the handler's Spotify closure returns it: a full Spotify
-// track object (album art, preview, popularity, markets…) plus the genre tags the mixer filters on.
+// track object (album images, preview, popularity, markets…) plus the genre tags the mixer filters on.
 const candidate = (id, extra = {}) => ({
   id,
   uri: `spotify:track:${id}`,
@@ -117,12 +117,12 @@ describe('the key and its window', () => {
 });
 
 describe('what is stored: the track ids and URIs and what the tagged candidate needs, nothing else', () => {
-  it('a write then a read returns the candidates projected to id, uri, name, artists, provider, artistIds, genres', async () => {
+  it('a write then a read returns the candidates projected to id, uri, name, artists, provider, artistIds, genres and the cover URL (BE-717)', async () => {
     expect(await cache.writeDiscoveryCandidates(USER, [candidate('a'), candidate('b', { genres: ['indie'] })])).toBe(true);
     const back = await cache.readDiscoveryCandidates(USER);
     expect(back).toEqual([
-      { id: 'a', uri: 'spotify:track:a', name: 'Track a', artists: [{ id: 'art-a', name: 'Artist a' }], provider: 'spotify', artistIds: ['art-a'], genres: ['pop'] },
-      { id: 'b', uri: 'spotify:track:b', name: 'Track b', artists: [{ id: 'art-b', name: 'Artist b' }], provider: 'spotify', artistIds: ['art-b'], genres: ['indie'] },
+      { id: 'a', uri: 'spotify:track:a', name: 'Track a', artists: [{ id: 'art-a', name: 'Artist a' }], provider: 'spotify', artistIds: ['art-a'], genres: ['pop'], art: 'https://i.scdn.co/image/x' },
+      { id: 'b', uri: 'spotify:track:b', name: 'Track b', artists: [{ id: 'art-b', name: 'Artist b' }], provider: 'spotify', artistIds: ['art-b'], genres: ['indie'], art: 'https://i.scdn.co/image/x' },
     ]);
     const raw = redis.store.get(`disc:bio:${USER}`).value;
     for (const dropped of ['album', 'popularity', 'preview_url', 'available_markets', 'duration_ms', 'explicit', 'images', 'href', 'external_urls']) {
@@ -156,7 +156,66 @@ describe('what is stored: the track ids and URIs and what the tagged candidate n
   it('a read re-projects what Redis holds, so a stored extra field never reaches the pipeline', async () => {
     redis.store.set(`disc:bio:${USER}`, { value: JSON.stringify([{ ...candidate('a'), canonicalKey: 'forged', isDiscovery: false }]), expiresAt: null });
     const [t] = await cache.readDiscoveryCandidates(USER);
-    expect(Object.keys(t).sort()).toEqual(['artistIds', 'artists', 'genres', 'id', 'name', 'provider', 'uri']);
+    expect(Object.keys(t).sort()).toEqual(['art', 'artistIds', 'artists', 'genres', 'id', 'name', 'provider', 'uri']);
+  });
+});
+
+describe('BE-717 · the track cover is kept as one URL string, with the same TTL and erase', () => {
+  const stored = async (id) => JSON.parse(redis.store.get(`disc:bio:${USER}`).value);
+
+  it('keeps the 300 px https://i.scdn.co cover as `art`, and never the album object', async () => {
+    await cache.writeDiscoveryCandidates(USER, [candidate('a', {
+      album: { id: 'alb', images: [{ url: 'https://i.scdn.co/image/big', width: 640 }, { url: 'https://i.scdn.co/image/mid', width: 300 }, { url: 'https://i.scdn.co/image/sml', width: 64 }] },
+    })]);
+    const [t] = await cache.readDiscoveryCandidates(USER);
+    expect(t.art).toBe('https://i.scdn.co/image/mid');
+    expect(t).not.toHaveProperty('album');
+    expect(redis.store.get(`disc:bio:${USER}`).value).not.toContain('"album"');
+    expect(redis.store.get(`disc:bio:${USER}`).value).not.toContain('image/big');
+  });
+
+  it('a cover of another host or scheme is dropped (the key is absent, not null)', async () => {
+    await cache.writeDiscoveryCandidates(USER, [
+      candidate('a', { album: { images: [{ url: 'https://evil.example/c.jpg', width: 300 }] } }),
+      candidate('b', { album: { images: [{ url: 'http://i.scdn.co/image/c', width: 300 }] } }),
+      candidate('c', { art: 'https://i.scdn.co.evil.com/x' }),
+    ]);
+    const got = await cache.readDiscoveryCandidates(USER);
+    expect(got).toHaveLength(3);
+    for (const t of got) expect(t).not.toHaveProperty('art');
+  });
+
+  it('a candidate that already carries a valid `art` string (a translated one) keeps it', async () => {
+    await cache.writeDiscoveryCandidates(USER, [candidate('a', { album: undefined, art: 'https://i.scdn.co/image/own' })]);
+    expect((await cache.readDiscoveryCandidates(USER))[0].art).toBe('https://i.scdn.co/image/own');
+  });
+
+  it('a row stored before this field (no `art`) still reads, and the read re-validates what Redis holds', async () => {
+    redis.store.set(`disc:bio:${USER}`, { value: JSON.stringify([
+      { id: 'a', uri: 'spotify:track:a', name: 'A', artists: [], provider: 'spotify', artistIds: [], genres: [] },
+      { id: 'b', uri: 'spotify:track:b', name: 'B', artists: [], provider: 'spotify', artistIds: [], genres: [], art: 'https://evil.example/forged.jpg' },
+    ]), expiresAt: null });
+    const got = await cache.readDiscoveryCandidates(USER);
+    expect(got).toHaveLength(2);
+    expect(got[0]).not.toHaveProperty('art');
+    expect(got[1]).not.toHaveProperty('art');
+  });
+
+  it('it lives in the same key with the same 6 hour TTL as the rest of the candidate', async () => {
+    await cache.writeDiscoveryCandidates(USER, [candidate('a', { album: { images: [{ url: 'https://i.scdn.co/image/mid', width: 300 }] } })]);
+    const entry = redis.store.get(`disc:bio:${USER}`);
+    expect(entry.ttl).toBe(6 * 3600);
+    expect((await stored()).tracks[0].art).toBe('https://i.scdn.co/image/mid');
+  });
+
+  it('a withdrawal, a disconnect and a 403 purge (the strict purge) erase it with the key', async () => {
+    await cache.writeDiscoveryCandidates(USER, [candidate('a', { album: { images: [{ url: 'https://i.scdn.co/image/mid', width: 300 }] } })]);
+    await cache.writeDiscoveryCandidates(OTHER, [candidate('b')]);
+    expect(redis.store.get(`disc:bio:${USER}`).value).toContain('i.scdn.co');
+    await purgeUserKeysStrict(USER);
+    expect(redis.store.has(`disc:bio:${USER}`)).toBe(false);
+    expect([...redis.store.values()].some((e) => String(e.value).includes('image/mid'))).toBe(false);
+    expect(redis.store.has(`disc:bio:${OTHER}`)).toBe(true);
   });
 });
 

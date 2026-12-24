@@ -211,16 +211,16 @@ describe('notifications', () => {
     expect(texts(r.root)).toContain(he('notif.channelOff'));
   });
 
-  it('the two update switches ("בקשה שחיכתה לחיבור הושלמה", "הסט מוכן") are kept', async () => {
+  it('the finished-request switch is kept; "הסט מוכן" stays out until its notification is built (UI-826)', async () => {
     const h = await harness();
     h.device.ntf.enabled = true;
     const r = await open(h, 'notif');
     await act(() => byTestId(r.root, 'notif-req')[0].props.onPress());
-    await act(() => byTestId(r.root, 'notif-ready')[0].props.onPress());
     await flush();
-    expect(h.device.stored).toMatchObject({ notifyRequestDone: true, notifySetReady: true });
+    expect(byTestId(r.root, 'notif-ready')).toHaveLength(0);
+    expect(texts(r.root)).not.toContain(he('notif.setReadySub'));
+    expect(h.device.stored).toMatchObject({ notifyRequestDone: true, notifySetReady: false });
     expect(texts(r.root)).toContain(he('notif.reqDoneSub'));
-    expect(texts(r.root)).toContain(he('notif.setReadySub'));
   });
 
   it('the ongoing notification: explained while offers with the screen off are on, and said to be absent while off', async () => {

@@ -2,6 +2,7 @@ const axios = require('axios');
 const { URLSearchParams } = require('url');
 const { withRetry, parseRetryAfterMs } = require('../utils/retry');
 const { toDiscoveryQuery } = require('./discovery/discoveryQuery');
+const { pickArtUrl } = require('../utils/trackArt');
 const User = require('../models/User');
 
 const BASE_AUTH = 'https://accounts.spotify.com';
@@ -775,7 +776,9 @@ async function searchTrackUri(accessToken, { title, artist } = {}) {
       });
       const hit = data.tracks?.items?.[0];
       if (hit?.uri) {
-        return { id: hit.id, uri: hit.uri, name: hit.name, artist: hit.artists?.[0]?.name ?? null };
+        // BE-717: the cover comes from this same answer (album.images); no further request, null when absent.
+        const art = pickArtUrl(hit.album?.images);
+        return { id: hit.id, uri: hit.uri, name: hit.name, artist: hit.artists?.[0]?.name ?? null, ...(art ? { art } : {}) };
       }
     } catch (err) {
       if (err?.response?.status === 429) {

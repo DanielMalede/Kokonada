@@ -72,7 +72,7 @@ export function DelDialog() {
     <ErasureDialog
       title={tr('del.title')} lines={lines} cannotRestore={tr('del.cannot')}
       confirm={tr('del.go')} cancel={tr('common.cancel')} busy={busy} busyLabel={tr('del.busy')}
-      failed={note ? tr(note) : undefined}
+      failed={note ? tr(note) : undefined} retryLabel={note === 'del.failed' ? undefined : null}
       onConfirm={() => { void go(); }} onCancel={() => a.closeSheet()}
     >
       {needsPassword ? (

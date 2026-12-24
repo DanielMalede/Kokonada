@@ -22,7 +22,7 @@ export function channelNames(lang: Lang): Record<ChannelKey, string> {
   };
 }
 
-const isLocked = (s: StoreState): boolean => (s as { locked?: boolean }).locked === true || s.screen === 'applock';
+const isLocked = (s: StoreState): boolean => s.locked || s.screen === 'applock';
 
 /** Where a tap lands: the playing set when one plays, else the board. */
 export function landingOf(target: LaunchTarget, s: StoreState): 'playing' | 'session' {

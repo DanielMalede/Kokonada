@@ -314,7 +314,7 @@ describe('K · the toasts the prototype raises', () => {
 });
 
 describe('L · the playing track', () => {
-  it('position and length are the player\'s own, null when it does not say; art is null: the server sends none', async () => {
+  it('position and length are the player\'s own, null when it does not say; art is null when the server sends none', async () => {
     const h = await harness();
     await play(h);
     expect(h.s().tracks[0]).toEqual({ uri: 'spotify:track:t1', title: 'Song 1', artist: 'Artist 1', art: null });
@@ -322,6 +322,16 @@ describe('L · the playing track', () => {
     h.player.clock = { positionMs: 12_000, durationMs: 200_000 };
     await h.s().pause();
     expect(h.s().playClock).toMatchObject({ positionMs: 12_000, durationMs: 200_000, at: h.account.clock });
+  });
+});
+
+describe('L2 · the cover (BE-717)', () => {
+  it('a Spotify cover URL the server sends reaches the track; a foreign host, a data URL, an absent key and null are null', async () => {
+    const h = await harness();
+    h.srv.opts.covers = true;
+    await play(h);
+    expect(h.s().tracks.map((t) => t.art)).toEqual(['https://i.scdn.co/image/ab67616d00001e02cover1', null, null, null, null]);
+    expect(h.s().tracks[0]).toEqual({ uri: 'spotify:track:t1', title: 'Song 1', artist: 'Artist 1', art: 'https://i.scdn.co/image/ab67616d00001e02cover1' });
   });
 });
 

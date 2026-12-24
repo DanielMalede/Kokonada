@@ -16,11 +16,13 @@ object OfferActions {
   const val MATCH_BODY = "com.kokonadahealth.action.MATCH_BODY"
   /** "לפתוח": not a receiver action. SetService turns it into a PendingIntent that opens the app on the set. */
   const val OPEN = "com.kokonadahealth.action.OPEN"
+  /** "לכבות את התזכורת" on the reminder's own notification: carries no extras at all. */
+  const val REMINDER_OFF = "com.kokonadahealth.action.REMINDER_OFF"
 
   const val EXTRA_SET_ID = "setId"
   const val EXTRA_OFFER_ID = "offerId"
 
-  private val ALL = listOf(OFFER_ACCEPT, OFFER_KEEP, STOP_OFFERS, MATCH_BODY, OPEN)
+  private val ALL = listOf(OFFER_ACCEPT, OFFER_KEEP, STOP_OFFERS, MATCH_BODY, OPEN, REMINDER_OFF)
 
   fun pendingIntentFlags(): Int = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 

@@ -52,6 +52,16 @@ export type StartResult = 'started' | 'not_allowed' | 'no_strap';
 export type NativeSurface = 'notif' | 'lock';
 /** The channels' short keys: `kokonada.<key>` natively. */
 export type ChannelKey = 'bg_tuning' | 'reminder' | 'set_ready' | 'request_done';
+/** The reminder's configuration (native WorkManager job; docs/contracts/native.md N-01). */
+export type ReminderSlot = 'morning' | 'midday' | 'evening';
+export type ReminderConfig = {
+  enabled: boolean;
+  slot: ReminderSlot;
+  appLockOn: boolean;
+  texts: { title: string; body: string; off: string };
+};
+/** "A request that waited for a connection is complete" (the outbox worker posts it after the server confirmed). */
+export type RequestDoneConfig = { enabled: boolean; appLockOn: boolean; texts: { title: string; body: string } };
 /** Where a notification tap wanted to land: the board, or the set that is playing. */
 export type LaunchTarget = 'session' | 'playing';
 export type NotificationsState = { enabled: boolean; channelBlocked: boolean; channels: Record<ChannelKey, boolean> };
@@ -71,6 +81,8 @@ export type BackgroundEvents = {
   matchBodyRequested: { setId: string };
   /** A notification tap reached the running app (a cold start is read with takeLaunchTarget). */
   launchTarget: { target: LaunchTarget };
+  /** "לכבות את התזכורת" was pressed on the reminder's own notification: the setting is off natively already. */
+  reminderOff: Record<string, never>;
 };
 
 type Native = {
@@ -82,6 +94,10 @@ type Native = {
   notificationsState(): Promise<{ enabled: boolean; channelBlocked: boolean; channels?: Partial<Record<ChannelKey, boolean>> }>;
   ensureChannels(names: Partial<Record<ChannelKey, string>>): Promise<void>;
   takeLaunchTarget(): Promise<string | null>;
+  configureReminder(cfg: ReminderConfig | { enabled: false }): Promise<void>;
+  noteSet(active: boolean): Promise<void>;
+  configureRequestDone(cfg: RequestDoneConfig): Promise<void>;
+  takeReminderOff(): Promise<boolean>;
 };
 
 const NAME = 'KokonadaBackground';
@@ -148,6 +164,34 @@ export async function takeLaunchTarget(): Promise<LaunchTarget | null> {
   if (!m) return null;
   const r = await call(() => m.takeLaunchTarget(), null);
   return r === 'session' || r === 'playing' ? r : null;
+}
+
+/**
+ * The reminder "רגע לעצור?": one inexact WorkManager job (no exact alarm, no new permission), re-planned from the
+ * phone's current time zone at every call. Disabled, it cancels the job and forgets the words.
+ */
+export async function configureReminder(cfg: ReminderConfig | { enabled: false }): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.configureReminder(cfg); }, undefined);
+}
+
+/** The finished-request notification: on or off, with the catalog's words; native keeps it past a sign-out. */
+export async function configureRequestDone(cfg: RequestDoneConfig): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.configureRequestDone(cfg); }, undefined);
+}
+
+/** A set started (true) or ended (false) on this phone: the reminder skips a set in progress and the day that had one. */
+export async function noteSet(active: boolean): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.noteSet(active); }, undefined);
+}
+
+/** True once, after the notification's own button turned the reminder off while the app was not listening. */
+export async function takeReminderOff(): Promise<boolean> {
+  const m = mod();
+  if (!m) return false;
+  return (await call(() => m.takeReminderOff(), false)) === true;
 }
 
 export function addListener<E extends keyof BackgroundEvents>(

@@ -15,7 +15,7 @@ import { space } from '../../../app/theme/pebble';
 import { MAX_STYLES, stylesView, type StyleRow } from '../../../state/v3/planDraft';
 import type { NextPlan, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { Card, CardTitle, NoGlyph, Para } from './kit';
+import { Card, CardTitle, Para } from './kit';
 
 /** One chip of a style (`.chip`, 48 high): a ring and a drawn tick when chosen; the "not these" list draws a crossed circle, at half strength when not chosen. Unavailable: 40%. */
 function StyleChip({ id, label, chosen, unavailable, no, onPress }: { id: string; label: string; chosen: boolean; unavailable: boolean; no?: boolean; onPress: () => void }) {
@@ -27,7 +27,7 @@ function StyleChip({ id, label, chosen, unavailable, no, onPress }: { id: string
       visualStyle={[{ minHeight: 48, paddingHorizontal: 12, borderRadius: 99, justifyContent: 'center', opacity: unavailable ? 0.4 : 1 }, look]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
         {chosen && !no ? <Glyph name="check" sizeDp={16} testID={`${id}.mark`} /> : null}
-        {no ? <View style={{ opacity: chosen ? 1 : 0.5 }}><NoGlyph testID={`${id}.mark`} /></View> : null}
+        {no ? <View style={{ opacity: chosen ? 1 : 0.5 }}><Glyph name="no" sizeDp={14} testID={`${id}.mark`} /></View> : null}
         <PGText step="label" weight={look.fontWeight}>{label}</PGText>
       </View>
     </Pressable48>

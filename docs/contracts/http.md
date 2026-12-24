@@ -74,6 +74,7 @@ Replaces `GET /api/sessions` for v3 clients; `GET /api/sessions` stays for the l
 
 ### H-06 · `GET /api/moments/:momentId` — NEW · access · DEC-209, DEC-213
 200 → `MomentSummary` plus `{ plan: PlanSnapshot, trail: [MomentRow view], tracks: [ { id, title, artist } ] | null, tracksExpired: boolean }`.
+A track here carries **no `art`**: a moment stores track ids only (BE-717; the cover URL of `playlist_ready` is never written to a moment).
 `trail` holds `src:'hr'` rows only while they exist (30 days, erased at withdrawal).
 
 ### H-07 · `PUT /api/moments/:momentId/answers` — NEW · access · DEC-213

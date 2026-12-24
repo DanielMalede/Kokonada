@@ -23,6 +23,12 @@ export function fakeBackground(broken = new Broken()) {
     blocked: { bg_tuning: false, reminder: false, set_ready: false, request_done: false } as Record<string, boolean>,
     channelNames: {} as Record<string, string>,
     launchTarget: null as string | null,
+    /** The reminder as native holds it: null when off. `setActive`, `daysWithSet` as noteSet recorded them. */
+    reminder: null as any,
+    requestDone: null as any,
+    setActive: false,
+    setNotes: 0,
+    turnedOff: false,
   };
   const mod = {
     startSetService: jest.fn((cfg: any) => {
@@ -41,6 +47,10 @@ export function fakeBackground(broken = new Broken()) {
     stopSetService: jest.fn(() => { s.running = false; s.posted.clear(); return broken.guard(null); }),
     notificationsState: jest.fn(() => broken.guard({ enabled: true, channelBlocked: false, channels: { ...s.blocked } })),
     ensureChannels: jest.fn((names: any) => { s.channelNames = { ...names }; return broken.guard(null); }),
+    configureReminder: jest.fn((cfg: any) => { s.reminder = cfg.enabled ? cfg : null; return broken.guard(null); }),
+    configureRequestDone: jest.fn((cfg: any) => { s.requestDone = cfg; return broken.guard(null); }),
+    noteSet: jest.fn((active: boolean) => { s.setActive = active; s.setNotes += 1; return broken.guard(null); }),
+    takeReminderOff: jest.fn(() => { const v = s.turnedOff; s.turnedOff = false; return broken.guard(v); }),
     takeLaunchTarget: jest.fn(() => { const t = s.launchTarget; s.launchTarget = null; return broken.guard(t); }),
   };
   return { mod, s, broken };

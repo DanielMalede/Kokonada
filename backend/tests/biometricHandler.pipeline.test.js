@@ -423,6 +423,79 @@ describe('toClientTrack — receipt (no imageUrl)', () => {
   });
 });
 
+// ── toClientTrack — the cover URL (BE-717) ──
+
+describe('toClientTrack — art (BE-717)', () => {
+  const { toClientTrack } = require('../app/sockets/biometricHandler');
+  const base = { id: 'a1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:a1ZZZZZZZZZZZZZZZZZZZZ', name: 'Song', artists: [{ name: 'A' }] };
+  const images = (...list) => ({ album: { images: list.map(([url, width]) => ({ url, width, height: width })) } });
+
+  it('carries the smallest album image of at least 300 px wide as one URL string', () => {
+    const c = toClientTrack({ ...base, ...images(['https://i.scdn.co/image/b640', 640], ['https://i.scdn.co/image/m300', 300], ['https://i.scdn.co/image/s64', 64]) }, 'spotify', { trigger: 'emotion' });
+    expect(c.art).toBe('https://i.scdn.co/image/m300');
+    expect(typeof c.art).toBe('string');
+  });
+
+  it('with none that wide it carries the largest', () => {
+    const c = toClientTrack({ ...base, ...images(['https://i.scdn.co/image/s64', 64], ['https://i.scdn.co/image/m200', 200]) }, 'spotify', { trigger: 'emotion' });
+    expect(c.art).toBe('https://i.scdn.co/image/m200');
+  });
+
+  it('a track with no cover carries art: null (the key is always present)', () => {
+    const c = toClientTrack(base, 'spotify', { trigger: 'emotion' });
+    expect(c).toHaveProperty('art', null);
+  });
+
+  it.each([
+    ['another host', 'https://example.com/c.jpg'],
+    ['a look-alike host', 'https://i.scdn.co.evil.com/c.jpg'],
+    ['http', 'http://i.scdn.co/image/c'],
+    ['the host in the user part', 'https://i.scdn.co@evil.com/c.jpg'],
+    ['an image as a data URL', 'data:image/png;base64,AAAA'],
+  ])('a cover on %s is dropped to null', (_n, url) => {
+    expect(toClientTrack({ ...base, ...images([url, 640]) }, 'spotify', { trigger: 'emotion' }).art).toBeNull();
+    expect(toClientTrack({ ...base, art: url }, 'spotify', { trigger: 'emotion' }).art).toBeNull();
+  });
+
+  it('a track that already carries a valid art string (a translated or cached one) keeps it', () => {
+    expect(toClientTrack({ ...base, art: 'https://i.scdn.co/image/own' }, 'spotify', { trigger: 'emotion' }).art).toBe('https://i.scdn.co/image/own');
+  });
+
+  it('the receipt, the caption and the other keys are unchanged by it', () => {
+    const c = toClientTrack({ ...base, ...images(['https://i.scdn.co/image/m300', 300]) }, 'spotify', { trigger: 'emotion' });
+    expect(Object.keys(c).sort()).toEqual(['art', 'artist', 'id', 'receipt', 'recordingKey', 'title', 'uri']);
+    expect(JSON.stringify(c.receipt)).not.toContain('scdn');
+  });
+});
+
+describe('generateAndEmitPlaylist — the cover reaches playlist_ready and nothing else (BE-717)', () => {
+  const COVER = 'https://i.scdn.co/image/ab67616d00001e02cover300';
+
+  it('emits art on each track and puts no cover URL in a log line', async () => {
+    const orchestrator = require('../app/services/generation/orchestrator');
+    const withCover = { id: 'd1ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d1ZZZZZZZZZZZZZZZZZZZZ', name: 'Disc 1', isDiscovery: true,
+      album: { images: [{ url: COVER, width: 300, height: 300 }, { url: 'https://i.scdn.co/image/ab67616d00004851small', width: 64, height: 64 }] } };
+    const noCover = { id: 'd2ZZZZZZZZZZZZZZZZZZZZ', uri: 'spotify:track:d2ZZZZZZZZZZZZZZZZZZZZ', name: 'Disc 2', isDiscovery: true };
+    orchestrator.generateV2.mockResolvedValueOnce({
+      familiar: [], discovery: [withCover, noCover], merged: [withCover, noCover],
+      telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },
+    });
+    const spies = ['log', 'info', 'warn', 'error', 'debug'].map((m) => jest.spyOn(console, m).mockImplementation(() => {}));
+    try {
+      const socket = makeSocket();
+      await generateAndEmitPlaylist(socket, 'biometric', makeState());
+      const call = socket.emit.mock.calls.find((c) => c[0] === 'playlist_ready');
+      const byId = Object.fromEntries(call[1].tracks.map((t) => [t.id, t]));
+      expect(byId.d1ZZZZZZZZZZZZZZZZZZZZ.art).toBe(COVER);
+      expect(byId.d2ZZZZZZZZZZZZZZZZZZZZ.art).toBeNull();
+      const logged = spies.flatMap((spy) => spy.mock.calls).map((args) => args.map(String).join(' ')).join('\n');
+      expect(logged).not.toContain('scdn');
+    } finally {
+      spies.forEach((spy) => spy.mockRestore());
+    }
+  });
+});
+
 // ── toClientTrack — recordingKey passthrough (Phase 2 self-heal reporting) ──
 // A discovery track carries its native recordingKey (youtube:<id>) so the client can
 // report a playback failure for THAT catalog entry; a familiar track has none → null.

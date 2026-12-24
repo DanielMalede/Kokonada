@@ -190,13 +190,15 @@ describe('momentRepo for track 4', () => {
     expect(await Moment.countDocuments({ _id: m._id })).toBe(1);
     expect(String((await Moment.findById(m._id)).userId)).toBe(a.userId);
 
-    const tracks = [{ id: 'spotify:track:1', title: 'One', artist: 'A', durMs: 1000 }];
+    const tracks = [{ id: 'spotify:track:1', title: 'One', artist: 'A', durMs: 1000, art: 'https://i.scdn.co/image/cover300' }];
     expect(await momentRepo.saveTracks({ userId: b.userId, momentId: m._id, provider: 'spotify', tracks })).toBeNull();
     expect(await MomentTracks.countDocuments({ momentId: m._id })).toBe(0);
     const mine = await momentRepo.saveTracks({ userId: a.userId, momentId: m._id, provider: 'spotify', tracks });
     expect(String(mine.userId)).toBe(a.userId);
     // IDs only (owner ruling 2026-12-22, round 2): the title, artist and length the set engine holds are not stored.
     expect((await MomentTracks.collection.findOne({ momentId: m._id })).tracks).toEqual([{ id: 'spotify:track:1' }]);
+    // BE-717: the cover URL the set engine holds for the wire is never stored in a moment.
+    expect(JSON.stringify(await MomentTracks.collection.findOne({ momentId: m._id }))).not.toContain('scdn');
     // A repeat by the other user never hands back the owner's tracks.
     expect(await momentRepo.saveTracks({ userId: b.userId, momentId: m._id, provider: 'spotify', tracks })).toBeNull();
   });

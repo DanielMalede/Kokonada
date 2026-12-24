@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.Worker
 import androidx.work.WorkerParameters
 import com.kokonadahealth.background.NativeEvents
+import com.kokonadahealth.background.RequestDoneNotice
 
 /** Sends one account's queue in the background (N-02); the rules are OutboxRunner's. */
 class OutboxWorker(context: Context, params: WorkerParameters) : Worker(context, params) {
@@ -16,6 +17,8 @@ class OutboxWorker(context: Context, params: WorkerParameters) : Worker(context,
       is OutboxWork.Target.Account -> {
         val runner = OutboxRunner(store, JdkHttp, { Outbox.apiBase(applicationContext) }, System::currentTimeMillis) { id, kind, result ->
           NativeEvents.emit("outboxSent", mapOf("id" to id, "kind" to kind, "result" to result))
+          // Only after the server confirmed, and only if the person asked for it and the app is not on screen.
+          RequestDoneNotice.maybePost(applicationContext, result)
         }
         when (runner.runOrRetry(target.accountId)) {
           RunResult.RETRY -> Result.retry()

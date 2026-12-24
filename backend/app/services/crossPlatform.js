@@ -112,7 +112,7 @@ async function translateToSpotify(tracks, accessToken, opts = {}) {
 
       if (hit?.uri) {
         translated++;
-        result[i] = { ...t, id: hit.id, uri: hit.uri, name: hit.name ?? title, artist: hit.artist ?? artist, provider: 'spotify', translatedFrom: _originOf(t) };
+        result[i] = { ...t, id: hit.id, uri: hit.uri, name: hit.name ?? title, artist: hit.artist ?? artist, provider: 'spotify', translatedFrom: _originOf(t), ...(hit.art ? { art: hit.art } : {}) };
       } else {
         missed++;
       }

@@ -19,6 +19,7 @@ const { translateToSpotify } = require('../services/crossPlatform');
 const { withoutYoutube } = require('../services/musicProfileService');
 const { withoutSpotifyTaste } = require('../services/musicProfileView');
 const { canonicalKey } = require('../services/identity/trackIdentity');
+const { artOf } = require('../utils/trackArt');
 const { disabled } = require('../utils/envFlag');
 const { createFilterState, filterReading } = require('../agents/runtime/ingestion/anomalyFilter');
 // DEC-213 / R-05, R-17: the old feedback lane is off the socket; the flag's name stays exported for its suites.
@@ -295,9 +296,12 @@ function toClientTrack(t, provider, context) {
     recordingKey: t.recordingKey ?? null,
     title:  t.title ?? t.name ?? 'Unknown title',
     artist: t.artist ?? t.artists?.[0]?.name ?? 'Unknown artist',
-    // Wave 2.8 mix-receipt (the "why this track"). The Now Playing COVER is intentionally
-    // NOT here — it is resolved on-device from the live App Remote player state (the backend
-    // /v1/tracks art path 403s in Dev Mode), decoupled from the queue payload.
+    // BE-717: the cover as one https://i.scdn.co URL string, read from answers already fetched (album.images);
+    // null when the track has none. Optional for a client (v2 ignores it). No extra Spotify request, and it
+    // is never put in a moment, a learning row, an LLM prompt or a log. Wave 2.8: the Now Playing cover on
+    // the live player still comes from the App Remote state on-device.
+    art: artOf(t),
+    // Wave 2.8 mix-receipt (the "why this track").
     receipt:  buildReceipt(t, context),
   };
 }

@@ -81,6 +81,15 @@ The v2 payload plus, for a set started by `set_start`:
 `plan` omits `consentGrantId` and `source`. On a v3 set the receipt `codes.basis` is never `heart`
 (DEC-208): `basis` is `mood` or null.
 
+**`tracks[i].art: string | null` (BE-717, additive and optional; a v2 client ignores it).** The track's cover as one URL
+string, never image bytes: the smallest album image of at least 300 px wide, else the largest, read from the answer
+the server already fetched (`album.images` on `/search`, a playlist item or a saved track). It is sent only when the
+URL is `https://i.scdn.co/...` (exact host, https, no user part, no port); anything else, and a track with no cover,
+is `null` and the app draws its placeholder. It costs no extra Spotify request. It lives only where the track's other
+Spotify metadata lives (the discovery candidate cache, the pending set, the shadow buffer), with their TTLs and their
+erase (withdrawal, disconnect, 403 purge, account deletion). It is never stored in a moment, a learning row, an LLM
+prompt or a log line.
+
 ## S-03 · `set_playing` (client → server, acked) — NEW · track 3 · DEC-209, DEC-210
 
 Sent when the first planned track is actually playing (App Remote player state), not when the build finishes.

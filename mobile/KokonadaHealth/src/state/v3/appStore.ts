@@ -174,7 +174,7 @@ type CoreState = {
   grantId: string | null;
   nextPlan: NextPlan | null;
   set: SetState;
-  /** `art`: always null today, the server's set carries no cover (playlist_ready v2). */
+  /** `art`: the server's cover URL for the track (BE-717, playlist_ready `tracks[i].art`), null when it sent none. */
   tracks: Array<{ uri: string; title: string | null; artist: string | null; art: string | null }>;
   player: PlayerState;
   lastSetMomentId: string | null;
@@ -849,7 +849,7 @@ export function createAppStore(svc: AppServices): AppStore {
         dispatch({ type: 'ready', reqId: e.reqId, setId: e.setId, plan: e.plan });
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
-        setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist, art: null })) });
+        setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
         void svc.player.play(e.tracks.map((t) => t.uri)).then((ok) => {
           const now = get().set;
           if (!ok) { dispatch({ type: 'play_failed', setId: e.setId }); return; }

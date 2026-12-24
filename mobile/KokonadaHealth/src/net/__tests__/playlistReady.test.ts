@@ -28,12 +28,12 @@ const EXPECTED: Record<string, PlaylistReady> = {
     tracks: [
       {
         id: '4uLU6hMCjMI75M1A2tKUQC', uri: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', recordingKey: 'spotify:4uLU6hMCjMI75M1A2tKUQC',
-        title: 'First Track', artist: 'First Artist',
+        title: 'First Track', artist: 'First Artist', art: null,
         codes: { kind: 'discovery', basis: 'mood', targetBpm: 118, whyKey: 'steady_lift', activitySource: 'chip' },
       },
       {
         id: '7ouMYWpwJ422jRcDASZB7P', uri: 'spotify:track:7ouMYWpwJ422jRcDASZB7P', recordingKey: null,
-        title: 'Second Track', artist: 'Second Artist',
+        title: 'Second Track', artist: 'Second Artist', art: null,
         codes: { kind: 'discovery', basis: 'mood', targetBpm: null, whyKey: null, activitySource: null },
       },
     ],
@@ -41,14 +41,14 @@ const EXPECTED: Record<string, PlaylistReady> = {
   fallback: {
     trigger: 'emotion', mode: 'live', reqId: 8, fallback: true, buffered: false, contextUri: null, aims: null,
     tracks: [{
-      id: '1301WleyT98MSxVHPZCA6M', uri: 'spotify:track:1301WleyT98MSxVHPZCA6M', recordingKey: null, title: 'Third Track', artist: 'Third Artist',
+      id: '1301WleyT98MSxVHPZCA6M', uri: 'spotify:track:1301WleyT98MSxVHPZCA6M', recordingKey: null, title: 'Third Track', artist: 'Third Artist', art: null,
       codes: { kind: null, basis: null, targetBpm: null, whyKey: null, activitySource: null },
     }],
   },
   noPlayback: {
     trigger: 'emotion', mode: 'live', reqId: 9, fallback: true, buffered: false, contextUri: null, aims: null,
     tracks: [{
-      id: '0VjIjW4GlUZAMYd2vXMi3b', uri: 'spotify:track:0VjIjW4GlUZAMYd2vXMi3b', recordingKey: null, title: 'Fourth Track', artist: 'Fourth Artist',
+      id: '0VjIjW4GlUZAMYd2vXMi3b', uri: 'spotify:track:0VjIjW4GlUZAMYd2vXMi3b', recordingKey: null, title: 'Fourth Track', artist: 'Fourth Artist', art: null,
       codes: { kind: null, basis: null, targetBpm: null, whyKey: null, activitySource: null },
     }],
   },
@@ -62,12 +62,12 @@ const EXPECTED: Record<string, PlaylistReady> = {
     tracks: [
       {
         id: '3n3Ppam7vgaVa1iaRUc9Lp', uri: 'spotify:track:3n3Ppam7vgaVa1iaRUc9Lp', recordingKey: 'spotify:3n3Ppam7vgaVa1iaRUc9Lp',
-        title: 'Fifth Track', artist: 'Fifth Artist',
+        title: 'Fifth Track', artist: 'Fifth Artist', art: null,
         codes: { kind: 'discovery', basis: 'heart', targetBpm: null, whyKey: 'steady_lift', activitySource: 'watch' },
       },
       {
         id: '6rqhFgbbKwnb9MLmUQDhG6', uri: 'spotify:track:6rqhFgbbKwnb9MLmUQDhG6', recordingKey: null,
-        title: 'Sixth Track', artist: 'Sixth Artist',
+        title: 'Sixth Track', artist: 'Sixth Artist', art: null,
         codes: { kind: 'discovery', basis: 'heart', targetBpm: null, whyKey: null, activitySource: null },
       },
     ],
@@ -79,7 +79,7 @@ const EXPECTED: Record<string, PlaylistReady> = {
 // producer adds or renames is seen on this side (RA-75).
 const KNOWN = {
   set: { read: ['trigger', 'mode', 'reqId', 'tracks', 'fallback', 'buffered', 'contextUri', 'aims'], notCarried: ['params', 'familiar', 'discovery', 'fallbackTier'] },
-  track: { read: ['id', 'uri', 'recordingKey', 'title', 'artist', 'receipt'], notCarried: [] as string[] },
+  track: { read: ['id', 'uri', 'recordingKey', 'title', 'artist', 'art', 'receipt'], notCarried: [] as string[] },
   receipt: { read: ['codes'], notCarried: ['label', 'detail', 'caption', 'why'] },
   codes: { read: ['kind', 'basis', 'targetBpm', 'whyKey', 'activitySource'], notCarried: [] as string[] },
   aims: { read: ['tempoBand', 'cadenceLocked', 'activityDriven', 'confidenceWord', 'shapedByReadings', 'liveSource', 'energyCeiling', 'energyFloor', 'valenceTarget'], notCarried: [] as string[] },
@@ -162,6 +162,50 @@ describe('playlistReady — item 143: the favorites basis and the familiar kind 
     const out = parsePlaylistReady(p);
     expect(out?.tracks[0].codes?.kind).toBeNull();
     expect(out?.tracks[0].codes?.basis).toBeNull();
+  });
+});
+
+describe('playlistReady — the cover (BE-717)', () => {
+  const COVER = 'https://i.scdn.co/image/ab67616d00001e02abcdef0123456789';
+  const withArt = (art: unknown) => {
+    const p = clone(load().payloads.main);
+    p.tracks[0].art = art;
+    return parsePlaylistReady(p)!.tracks[0].art;
+  };
+
+  it('a Spotify image URL is carried as the track\'s art', () => {
+    expect(withArt(COVER)).toBe(COVER);
+  });
+
+  it('a payload from before the field (no art) parses to null, and the rest of the track is unchanged', () => {
+    const out = parsePlaylistReady(load().payloads.main)!;
+    expect(out.tracks.every((t) => t.art === null)).toBe(true);
+    expect(out.tracks[0].title).toBe('First Track');
+  });
+
+  it.each([
+    ['another host', 'https://example.com/image/a'],
+    ['a look-alike host', 'https://i.scdn.co.evil.com/image/a'],
+    ['http', 'http://i.scdn.co/image/a'],
+    ['a user part', 'https://i.scdn.co@evil.com/image/a'],
+    ['a port', 'https://i.scdn.co:8443/image/a'],
+    ['a data URL', 'data:image/png;base64,AAAA'],
+    ['a space', 'https://i.scdn.co/image/a b'],
+    ['a query', 'https://i.scdn.co/image/a?x=1'],
+    ['an empty string', ''],
+    ['a number', 5],
+    ['an object', { url: COVER }],
+    ['null', null],
+    ['a very long path', `https://i.scdn.co/${'a'.repeat(400)}`],
+  ])('%s is null', (_n, v) => {
+    expect(withArt(v)).toBeNull();
+  });
+
+  it('an inherited art is never read', () => {
+    const p = clone(load().payloads.main);
+    p.tracks[0] = Object.assign(Object.create({ art: COVER }), p.tracks[0]);
+    delete p.tracks[0].art;
+    expect(parsePlaylistReady(p)!.tracks[0].art).toBeNull();
   });
 });
 

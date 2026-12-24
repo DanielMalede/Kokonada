@@ -17,6 +17,7 @@
       "recordingKey": null,
       "title": "Library Song 0",
       "artist": "Library Artist 0",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -34,6 +35,7 @@
       "recordingKey": null,
       "title": "Discovery One",
       "artist": "New Artist 1",
+      "art": null,
       "receipt": {
         "label": "New discovery",
         "detail": "Matched to your mood · 118 BPM",
@@ -52,6 +54,7 @@
       "recordingKey": null,
       "title": "Discovery Two",
       "artist": "New Artist 2",
+      "art": null,
       "receipt": {
         "label": "New discovery",
         "detail": "Matched to your mood · 118 BPM",
@@ -70,6 +73,7 @@
       "recordingKey": null,
       "title": "Library Song 1",
       "artist": "Library Artist 1",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -87,6 +91,7 @@
       "recordingKey": null,
       "title": "Library Song 2",
       "artist": "Library Artist 2",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -104,6 +109,7 @@
       "recordingKey": null,
       "title": "Library Song 3",
       "artist": "Library Artist 3",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -121,6 +127,7 @@
       "recordingKey": null,
       "title": "Library Song 4",
       "artist": "Library Artist 4",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -138,6 +145,7 @@
       "recordingKey": null,
       "title": "Library Song 5",
       "artist": "Library Artist 5",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -155,6 +163,7 @@
       "recordingKey": null,
       "title": "Library Song 6",
       "artist": "Library Artist 6",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {
@@ -172,6 +181,7 @@
       "recordingKey": null,
       "title": "Library Song 7",
       "artist": "Library Artist 7",
+      "art": null,
       "receipt": {
         "detail": "Matched to your mood · 118 BPM",
         "codes": {

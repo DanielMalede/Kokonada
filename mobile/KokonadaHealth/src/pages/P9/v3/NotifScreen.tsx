@@ -15,6 +15,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import type { ReminderTime } from '../../../state/v3/deviceServices';
 import type { StrKey } from '../../../i18n/v3/t';
+import { NOTIF_BUILT } from '../../../app/notifBuilt';
 
 const TIMES: Array<[ReminderTime, 'notif.morning' | 'notif.midday' | 'notif.evening']> = [['morning', 'notif.morning'], ['midday', 'notif.midday'], ['evening', 'notif.evening']];
 
@@ -59,7 +60,9 @@ export function NotifScreen() {
       <SectionHead>{tr('notif.updates')}</SectionHead>
       <Group testID="group-updates">
         <ToggleRow testID="notif-req" title={tr('notif.reqDone')} sub={tr('notif.reqDoneSub')} value={prefs.notifyRequestDone} onChange={() => { void a.notifToggle('req'); }} />
-        <ToggleRow testID="notif-ready" title={tr('notif.setReady')} sub={tr('notif.setReadySub')} value={prefs.notifySetReady} onChange={() => { void a.notifToggle('ready'); }} />
+        {NOTIF_BUILT.setReady ? (
+          <ToggleRow testID="notif-ready" title={tr('notif.setReady')} sub={tr('notif.setReadySub')} value={prefs.notifySetReady} onChange={() => { void a.notifToggle('ready'); }} />
+        ) : null}
       </Group>
 
       <SectionHead>{tr('notif.ongoingHead')}</SectionHead>

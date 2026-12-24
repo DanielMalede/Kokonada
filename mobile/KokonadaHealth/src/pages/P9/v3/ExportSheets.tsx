@@ -1,16 +1,13 @@
 // P9 export and sharing (SH.exp, SH.expauth, SH.share, SH.photodeny). The export needs a connection and the phone's
 // own confirmation (screen lock, or a password / Google when there is none; a code from the email first on a new
-// phone), and sends a mail on every export. Nothing is saved on the phone when the connection drops. The share card
-// carries only the colour, the points and, if chosen, the word and the date: never heart rate, body data or tracks.
+// phone), and sends a mail on every export. Nothing is saved on the phone when the connection drops.
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
-import { CheckRow, Dialog, Field } from '../../../app/ui/forms';
+import { GlassButton, PrimaryButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
+import { Dialog, Field } from '../../../app/ui/forms';
 
-import { MomentPebble } from '../../../app/ui/Pebble';
-import { pebbleFace } from '../../../state/v3/pebbleFace';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 
@@ -103,63 +100,5 @@ export function ExpAuthDialog({ then }: { then: 'export' | 'delete' }) {
   );
 }
 
-function dateLabel(iso: string | undefined, lang: 'he' | 'en'): string {
-  if (!iso) return '';
-  return new Date(iso).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-}
-
-export function ShareSheet({ momentId }: { momentId: string }) {
-  const tr = useT();
-  const a = useActions();
-  const { moment, lang } = useApp(useShallow((s) => ({ moment: s.moments.items.find((m) => m.momentId === momentId) ?? null, lang: s.lang })));
-  const [word, setWord] = useState(false);
-  const [date, setDate] = useState(false);
-  const [note, setNote] = useState<StrKey | null>(null);
-
-  if (!moment) {
-    return (
-      <Sheet onClose={() => a.closeSheet()} testID="share-sheet">
-        <Txt v="voiceS">{tr('share.gone')}</Txt>
-        <QuietButton label={tr('common.close')} onPress={() => a.closeSheet()} />
-      </Sheet>
-    );
-  }
-  const face = pebbleFace({ taps: moment.taps, bodyState: null, afterMode: false });
-  const wordText = moment.taps.length && face.kind === 'mood' ? tr(`mood.${face.anchor}` as StrKey) : '';
-  const act = async (how: 'save' | 'share') => {
-    const r = await a.shareMoment(momentId, how, { word, date });
-    setNote(r === 'unsupported' ? 'share.noSave' : null);
-  };
-  return (
-    <Sheet onClose={() => a.closeSheet()} testID="share-sheet">
-      <Txt v="voiceS">{tr('share.title')}</Txt>
-      <View accessibilityLabel={tr('share.preview')} testID="share-preview" style={{ alignItems: 'center', gap: space.s8 }}>
-        <MomentPebble taps={moment.taps} size={96} />
-        {word && wordText ? <Txt v="voiceS" testID="share-word">{wordText}</Txt> : null}
-        {date ? <Txt v="caption" tone={2} testID="share-date">{dateLabel(moment.createdAt, lang)}</Txt> : null}
-      </View>
-      <Txt v="caption" tone={2}>{tr('share.sub')}</Txt>
-      <Txt v="caption" tone={2}>{tr('share.privacy')}</Txt>
-      {wordText ? <CheckRow label={tr('share.word')} checked={word} onChange={setWord}><View><Txt v="label">{tr('share.word')}</Txt><Txt v="caption" tone={2}>{tr('share.word.sub', { word: wordText })}</Txt></View></CheckRow> : null}
-      <CheckRow label={tr('share.date')} checked={date} onChange={setDate}><View><Txt v="label">{tr('share.date')}</Txt><Txt v="caption" tone={2}>{tr('share.date.sub')}</Txt></View></CheckRow>
-      {note ? <Txt v="label" live testID="share-note">{tr(note)}</Txt> : null}
-      <PrimaryButton label={tr('share.save')} onPress={() => { void act('save'); }} />
-      <GlassButton label={tr('share.go')} onPress={() => { void act('share'); }} />
-      <QuietButton label={tr('share.back')} onPress={() => a.openSheet({ kind: 'moment', momentId })} />
-    </Sheet>
-  );
-}
-
-export function PhotoDenyDialog({ momentId }: { momentId: string }) {
-  const tr = useT();
-  const a = useActions();
-  return (
-    <Dialog onClose={() => a.closeSheet()} testID="photodeny">
-      <Txt v="voiceS">{tr('photodeny.title')}</Txt>
-      <Txt v="body" tone={2}>{tr('photodeny.body')}</Txt>
-      <PrimaryButton label={tr('photodeny.share')} onPress={() => { void a.shareMoment(momentId, 'share', { word: false, date: false }).then(() => a.closeSheet()); }} />
-      <GlassButton label={tr('photodeny.settings')} onPress={() => { void a.openPhoneSettings(); }} />
-      <QuietButton label={tr('photodeny.back')} onPress={() => a.openSheet({ kind: 'share', momentId })} />
-    </Dialog>
-  );
-}
+/** Sharing a moment (SH.share, SH.photodeny) is drawn by the share lane's sheet; the store opens it as {kind:'share'}. */
+export { ShareMoment as ShareSheet } from './share/ShareMoment';

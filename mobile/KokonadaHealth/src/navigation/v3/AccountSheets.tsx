@@ -4,7 +4,7 @@ import React from 'react';
 import { useApp } from '../../app/AppContext';
 import type { Sheet } from '../../state/v3/appStore';
 import { DelDialog, ExpiredDialog, LogoutSheet, WdHeldDelDialog } from '../../pages/P9/v3/DeleteSheets';
-import { ExpAuthDialog, ExpSheet, PhotoDenyDialog, ShareSheet } from '../../pages/P9/v3/ExportSheets';
+import { ExpAuthDialog, ExpSheet, ShareSheet } from '../../pages/P9/v3/ExportSheets';
 import { BioSheet, EmChgSheet, PwChgSheet, StepUpSheet } from '../../pages/P9/v3/StepUpSheets';
 import { LostDialog, NotMe2Dialog, NotMeDialog, RemoteWdDialog } from '../../pages/P9/v3/PhoneSheets';
 import { GenresSheet } from '../../pages/P9/v3/GenresSheet';
@@ -21,7 +21,6 @@ function one(sheet: Sheet | null): React.ReactElement | null {
     case 'exp': return <ExpSheet />;
     case 'expauth': return <ExpAuthDialog then={sheet.then} />;
     case 'share': return <ShareSheet momentId={sheet.momentId} />;
-    case 'photodeny': return <PhotoDenyDialog momentId={sheet.momentId} />;
     case 'pwchg': return <PwChgSheet />;
     case 'emchg': return <EmChgSheet />;
     case 'bio': return <BioSheet reason={sheet.for} />;

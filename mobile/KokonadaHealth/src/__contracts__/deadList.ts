@@ -310,7 +310,6 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/native/outbox.ts', name: 'isSupported', row: 'MB-382' },
   { file: 'src/native/outbox.ts', name: 'takeUnreadable', row: 'MB-428' },
   { file: 'src/auth/accountApi.ts', name: 'createAccountApi', row: 'MB-436' },
-  { file: 'src/auth/authSession.ts', name: 'handleRevoked', row: 'MB-436' },
   { file: 'src/pages/account/codeEntry.ts', name: 'codeOutcome', row: 'MB-436' },
   { file: 'src/pages/account/codeEntry.ts', name: 'normalizeCodeInput', row: 'MB-436' },
   { file: 'src/pages/account/codeEntry.ts', name: 'resendWaitSec', row: 'MB-436' },

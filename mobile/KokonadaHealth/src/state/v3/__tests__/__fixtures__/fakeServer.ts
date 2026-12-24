@@ -12,12 +12,22 @@ import type { HttpPort, HttpResult } from '../../../../app/ports/http';
 
 type Listener = (payload: any) => void;
 
-export type FakeOptions = { failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | null; fitAskDrawn?: boolean; hrOffers?: boolean };
+export type FakeOptions = { failBuild?: 'GENERIC' | 'TIMEOUT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | null; fitAskDrawn?: boolean; hrOffers?: boolean;
+  /** BE-717: playlist_ready tracks carry `art` (1: a Spotify cover, 2: a foreign host, 3: a data URL, 4: absent, 5: null). */
+  covers?: boolean };
 
 /** backend/app/services/privacy/consentState.js HEALTH_CONSENT_PURPOSE. */
 const HEALTH_PURPOSE = 'health_biometric_processing';
 const STEER_STEP = 0.08;
 const STEER_MAX_CUM = 0.24;
+
+const FAKE_ART: Record<number, { art?: unknown }> = {
+  1: { art: 'https://i.scdn.co/image/ab67616d00001e02cover1' },
+  2: { art: 'https://evil.example/cover2.jpg' },
+  3: { art: 'data:image/png;base64,AAAA' },
+  4: {},
+  5: { art: null },
+};
 
 export class FakeServer {
   // ── server state ──
@@ -142,7 +152,7 @@ export class FakeServer {
       }
       this.push('playlist_ready', {
         reqId: p.reqId, setId, plan, trigger: 'set_start', mode: null, fallback: false, buffered: false, contextUri: null, aims: null,
-        tracks: [1, 2, 3, 4, 5].map((i) => ({ id: `t${i}`, uri: `spotify:track:t${i}`, recordingKey: null, title: `Song ${i}`, artist: `Artist ${i}`, receipt: null })),
+        tracks: [1, 2, 3, 4, 5].map((i) => ({ id: `t${i}`, uri: `spotify:track:t${i}`, recordingKey: null, title: `Song ${i}`, artist: `Artist ${i}`, receipt: null, ...(this.opts.covers ? FAKE_ART[i] : {}) })),
       });
     });
     return ack;

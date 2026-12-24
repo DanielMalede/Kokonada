@@ -27,6 +27,8 @@ import type { Lang } from '../net/wire';
 import { setReducer, type SetEvent } from '../state/v3/setMachine';
 import type { AppState as StoreState, AppStore } from '../state/v3/appStore';
 import { mountNotifEntry } from './notifEntry';
+import { mountReminderSync } from './reminderSync';
+import { mountRequestDoneSync } from './requestDoneSync';
 
 /** Whether the app is on screen. Android 12+ allows a foreground service to start only from there. */
 export type AppVisibility = { current(): 'active' | 'background'; subscribe(cb: () => void): () => void };
@@ -77,8 +79,7 @@ export function notifTexts(lang: Lang): NotifTexts {
   };
 }
 
-type LockView = { on?: boolean } | undefined;
-const lockOn = (s: StoreState): boolean => !!(s as { appLock?: LockView }).appLock?.on;
+const lockOn = (s: StoreState): boolean => s.appLock.on;
 
 export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): () => void {
   const apiBase = opts.apiBase ?? BACKEND_URL;
@@ -219,6 +220,8 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
   ];
 
   const unEntry = mountNotifEntry(store, visibility);
+  const unReminder = mountReminderSync(store, visibility);
+  const unRequestDone = mountRequestDoneSync(store);
   const unStore = store.subscribe(reconcile);
   let lastVisible = visibility.current();
   const unVisible = visibility.subscribe(() => {
@@ -233,6 +236,8 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     disposed = true;
     unStore();
     unEntry();
+    unReminder();
+    unRequestDone();
     unVisible();
     subs.forEach((sub) => sub.remove());
     restore?.();

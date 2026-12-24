@@ -170,36 +170,6 @@ describe('export and sharing', () => {
     await flushAll();
     expect(h.account.exportsMade).toBe(1);
   });
-
-  it('share: a card with the word and the date only when ticked; a refused photo permission opens its dialog', async () => {
-    const h = await accountMount();
-    h.signIn(GOOGLE);
-    const id = 'm-share';
-    const taps = [{ x: 0.7, y: 0.6 }];
-    await act(() => h.store.setState({ moments: { state: 'list', items: [{ momentId: id, kind: 'set', createdAt: '2026-12-01T10:00:00Z', endedAt: null, taps, contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null } } as never] } }));
-    h.s().openSheet({ kind: 'share', momentId: id });
-    const r = await h.mount(<Blank />);
-    expect(hostsById(r.root, 'share-word')).toHaveLength(0);
-    expect(hostsById(r.root, 'share-date')).toHaveLength(0);
-    await press(r.root, he('share.date'));
-    expect(hostsById(r.root, 'share-date')).toHaveLength(1);
-    await press(r.root, he('share.save'));
-    await flushAll();
-    expect(h.phone.saved).toEqual([{ momentId: id, word: null, date: '2026-12-01T10:00:00Z' }]);
-    h.phone.photos = 'denied';
-    await act(() => h.s().openSheet({ kind: 'share', momentId: id }));
-    await press(r.root, he('share.save'));
-    await flushAll();
-    expect(h.s().sheet?.kind).toBe('photodeny');
-  });
-
-  it('the photo-denied dialog opens the phone settings', async () => {
-    const h = await accountMount();
-    h.s().openSheet({ kind: 'photodeny', momentId: 'm1' });
-    const r = await h.mount(<Blank />);
-    await press(r.root, he('photodeny.settings'));
-    expect(h.phone.settingsOpened).toBe(1);
-  });
 });
 
 describe('step-up, password and email changes', () => {
