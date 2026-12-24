@@ -17,6 +17,18 @@ const MAX_URIS = 100; // Spotify PUT /items replace limit (we send 50)
 // BE-592: the grant this writer needs. A 403 while it is granted is the endpoint refusing the app,
 // not a missing permission (withFreshToken types it endpoint_rejected).
 const WRITE_SCOPE = { requiredScope: 'playlist-modify-private' };
+// SEC-R6-3: the same bound as the service's other Spotify calls. A call that never answers would hold the
+// run's playlist_ready until the generation wall clock.
+const CALL_TIMEOUT_MS = 8000;
+// A create that times out may still have succeeded on Spotify's side (its id never reached us), and a
+// retry would leave a second private playlist behind. Spotify has no idempotency key and finding the
+// first one would need a playlist-read scope the app does not ask for, so the create is not retried for
+// this long: the run falls back to plain track playback (the attach already fails open), which bounds the
+// strays to one per user per window.
+const CREATE_UNCERTAIN_MS = 30 * 60_000;
+const _createUncertainUntil = new Map(); // user id -> deadline (in-process, by design)
+function _resetCreateUncertain() { _createUncertainUntil.clear(); } // test hook
+const isTimeout = (e) => e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT';
 
 // Tag whichever step failed so a fail-open in the caller is diagnosable (which Spotify
 // call 403'd — profile-read vs create vs replace all surface as the same typed error).
@@ -26,6 +38,12 @@ function tagOp(op, err) {
 }
 
 async function createSessionPlaylist(user) {
+  const key = String(user?._id ?? '');
+  const until = _createUncertainUntil.get(key) ?? 0;
+  if (Date.now() < until) {
+    throw Object.assign(new Error('a session-playlist create timed out earlier; not retried yet'), { code: 'session_playlist_create_uncertain' });
+  }
+  _createUncertainUntil.delete(key);
   return spotify.withFreshToken(user, async (token) => {
     // POST /me/playlists is Spotify's current "Create Playlist" endpoint; it creates the
     // playlist for the authenticated user directly, so the prior GET /me (just to learn the
@@ -34,9 +52,12 @@ async function createSessionPlaylist(user) {
       .post(
         `${BASE_API}/me/playlists`,
         { name: PLAYLIST_NAME, public: false, description: PLAYLIST_DESCRIPTION },
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: CALL_TIMEOUT_MS },
       )
-      .catch((e) => tagOp('POST /me/playlists', e));
+      .catch((e) => {
+        if (isTimeout(e)) _createUncertainUntil.set(key, Date.now() + CREATE_UNCERTAIN_MS);
+        return tagOp('POST /me/playlists', e);
+      });
     return playlist.id;
   }, WRITE_SCOPE);
 }
@@ -49,7 +70,7 @@ async function replaceTracks(user, playlistId, uris) {
       .put(
         `${BASE_API}/playlists/${encodeURIComponent(playlistId)}/items`,
         { uris: uris.slice(0, MAX_URIS) },
-        { headers: { Authorization: `Bearer ${token}` } },
+        { headers: { Authorization: `Bearer ${token}` }, timeout: CALL_TIMEOUT_MS },
       )
       .catch((e) => tagOp('PUT /playlists/{id}/items', e));
   }, WRITE_SCOPE);
@@ -88,4 +109,4 @@ async function writeSessionPlaylist(user, uris) {
   return { playlistId, contextUri: `spotify:playlist:${playlistId}` };
 }
 
-module.exports = { writeSessionPlaylist, PLAYLIST_NAME };
+module.exports = { writeSessionPlaylist, PLAYLIST_NAME, _resetCreateUncertain };

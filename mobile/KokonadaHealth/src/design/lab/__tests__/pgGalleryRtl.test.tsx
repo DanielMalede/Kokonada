@@ -49,9 +49,9 @@ describe.each(CASES)('the gallery in %s, %s face, isRTL %s', (lang, face, rtl) =
     const named = r.root.findAll((n) => isHost(n) && flat(n.props.style).direction !== undefined && flat(n.props.style).direction !== 'inherit');
     expect(named.length).toBeGreaterThan(0);
     // under RTL the deliberate exceptions are the ones that are physical, and say so: a bar fills from the left, the plate's board
-    // is measured from the left of a touch (A3), and the tab icons are drawn left to right (none is directional)
+    // is measured from the left of a touch (A3). The tab icons are pictures now and name no direction
     const wrong = named.filter((n) => flat(n.props.style).direction !== want).map((n) => String(n.props.testID ?? n.props.accessibilityRole ?? n.type));
-    expect(wrong.sort()).toEqual(rtl ? ['gallery.plateView.board', 'gallery.progressBar', 'gallery.tabBar.archive.icon', 'gallery.tabBar.home.icon', 'gallery.tabBar.you.icon'] : []);
+    expect(wrong.sort()).toEqual(rtl ? ['gallery.plateView.board', 'gallery.progressBar'] : []);
     act(() => r.unmount());
   });
 

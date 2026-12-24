@@ -7,8 +7,9 @@ process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
 // (only Redis, absent, and Sentry are replaced):
 //  - set_end writes the set's `hr` rows from its hrLearn, only with the switch on and only while the user's current
 //    grant is the one the set was built with; a grant on an older consent version never learns (T0);
-//  - set_start under a current grant (switch on) puts the folded hrBias in the pending set, and set_playing carries
-//    it into the live state; the line in the plan snapshot does not move with it (it moves selection only, BE-584);
+//  - set_start under a current grant (switch on) puts the folded hrBias in the pending set; set_playing does not copy
+//    it into the live state (RA-38: nothing reads it there); the line in the plan snapshot does not move with it (it
+//    moves selection only, BE-584);
 //  - eraseHrShifts (a withdrawal) zeroes hrLearn and hrBias in the playing and the pending set.
 
 jest.mock('../app/config/redis', () => ({ getRedis: () => null, connectRedis: async () => {} }));
@@ -46,7 +47,8 @@ afterEach(() => { jest.restoreAllMocks(); delete process.env.HR_LEARNING_ENABLED
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const grant = async (userId, consentVersion = CURRENT_CONSENT_VERSION) => {
   await tick();
-  return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion, status: 'granted', grantedAt: new Date(), dataCategories: ['heart_rate'] });
+  // the grant's time is the server's clock, which here is the virtual one (SEC-379-T3-11 compares the two)
+  return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion, status: 'granted', grantedAt: new Date(Date.now()), dataCategories: ['heart_rate'] });
 };
 const withdraw = async (userId) => { await tick(); return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'withdrawn', withdrawnAt: new Date() }); };
 
@@ -126,7 +128,7 @@ test('T0: a grant on an older consent version never learns from heart rate', asy
   expect((await engine.pendingOf(userId, s.setId)).hrBias).toBe(0);
 });
 
-test('set_start under the current grant puts the folded hrBias in the pending set, and set_playing in the live state; the plan line does not move with it', async () => {
+test('set_start under the current grant puts the folded hrBias in the pending set, and set_playing does not copy it into the live state; the plan line does not move with it', async () => {
   const { userId } = await makeUser();
   await grant(userId);
   for (let i = 0; i < 2; i += 1) await learnedSet(userId);
@@ -139,8 +141,11 @@ test('set_start under the current grant puts the folded hrBias in the pending se
   const noHr = await ledger.energyBias({ userId, conds });
   expect(noHr.bias).toBe(expected.bias);
   expect(s.plan.line.start).toBe(require('../app/services/set/line').planLine(require('../app/services/set/line').startEnergy([{ x: 0.1, y: 0.1 }], null) + expected.bias, 'down').start);
+  // this fixture's learned hrBias comes out 0 (CI at b4c986f; BE-588's cap leaves a learned down set no room), so the
+  // pending set is given one: the live state's lack of it is then not vacuous
+  await live.update(engine.keyOf.pending(userId, s.setId), (p) => ({ ...p, hrBias: -0.05 }), P.PENDING_SET_TTL_S);
   await engine.playing({ userId, payload: { v: 3, setId: s.setId } });
-  expect((await live.get(engine.keyOf.live(userId, s.setId))).hrBias).toBe(expected.hrBias);
+  expect(await live.get(engine.keyOf.live(userId, s.setId))).not.toHaveProperty('hrBias');
 });
 
 test('with the switch off, or without a grant, set_start holds no hrBias', async () => {

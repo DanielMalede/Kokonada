@@ -359,3 +359,194 @@ test('RA-26: a Health Connect sample is judged at offset 0 even when the strap g
   for (let i = 0; i < 8; i += 1) sample(userId, 80 + i * 5, cut - 80000 + i * 5000);
   expect(tap._held()).toBe(0);
 });
+
+// ── #379 round 5 at 849ff75 (resilience RA-37 to RA-42; security SEC-379-T3-8, T3-10, T3-11, T3-12) ──────────────
+
+// A. RA-37: the boundary judges a strap sample on the server's clock, so the slope must be computed on that clock too.
+test('RA-37: strap then Health Connect in one track share the server clock in the slope', async () => {
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId);
+  const t0 = clock;
+  for (let i = 0; i < 8; i += 1) {
+    const s = 1 + 17 * i;
+    clock = t0 + s * 1000;
+    const strap = i < 4; // the phone's clock is 150 s ahead
+    sample(userId, 90 - (2 * s) / 60, strap ? clock + 150000 : clock, strap ? 'ble_strap' : 'health_connect');
+  }
+  await boundary(userId, setId, 1);
+  expect(await hrLearn(userId, setId)).toEqual({ sum: 1, n: 1 });
+});
+
+// C. RA-39 with SEC-379-T3-8: with a grantId, the window, hrLearn, the folded shift and the pending shifts go only
+// for a set built under that grant; hrBias goes on the user's pending and live sets whatever their grant (it is
+// learned from `hr` rows the erased grant's sets may have written).
+describe.each([['the erased grant', true], ['a newer grant', false]])('RA-39: a set built under %s', (_n, own) => {
+  test('its window, hrLearn and folded shift go only when the grant is its own; its hrBias goes either way', async () => {
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    if (!own) await grant(userId);
+    const setId = await playingSet(userId);
+    play(userId);
+    await boundary(userId, setId, 1);
+    play(userId);
+    expect(tap._held()).toBe(8);
+    const key = engine.keyOf.live(userId, setId);
+    await live.update(key, (c) => ({ ...c, hrBias: -0.05, hrFolded: -0.1, lineShift: -0.1 }), 3600);
+    if (own) await grant(userId);
+    expect(await engine.eraseHrShifts({ userId, grantId: String(g1._id) })).toEqual({ erased: own ? 1 : 0 });
+    const s = await live.get(key);
+    expect(tap._held()).toBe(own ? 0 : 8);
+    expect(s.hrLearn).toEqual(own ? { sum: 0, n: 0 } : { sum: 1, n: 1 });
+    expect([s.hrBias, s.hrFolded, s.lineShift]).toEqual(own ? [0, 0, 0] : [0, -0.1, -0.1]);
+  });
+
+  test('a pending set\'s hrBias goes whatever its grant', async () => {
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    if (!own) await grant(userId);
+    await nextPlanRepo.getOrCreate(userId);
+    const s = await engine.start({ userId, payload: { v: 3, reqId: ++req, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' }, deps });
+    expect(s.ok).toBe(true);
+    await live.update(engine.keyOf.pending(userId, s.setId), (p) => ({ ...p, hrBias: -0.05 }), P.PENDING_SET_TTL_S);
+    if (own) await grant(userId);
+    expect(await engine.eraseHrShifts({ userId, grantId: String(g1._id) })).toEqual({ erased: own ? 1 : 0 });
+    expect((await engine.pendingOf(userId, s.setId)).hrBias).toBe(0);
+  });
+});
+
+// D. RA-40: the timer itself runs the sweep, every 60 s (liveStore's own 60 s sweep may be captured too; harmless).
+test('RA-40: the timer itself runs the sweep, every 60 s', async () => {
+  const spy = jest.spyOn(global, 'setInterval');
+  const { userId } = await makeUser();
+  await grant(userId);
+  await playingSet(userId);
+  clock += 1000;
+  sample(userId, 80, clock);
+  expect(tap._held()).toBe(1);
+  const sweeps = spy.mock.calls.filter(([, ms]) => ms === 60000).map(([fn]) => fn);
+  expect(sweeps.length).toBeGreaterThan(0);
+  clock += (20 * 60 + P.LIVE_SET_GRACE_S) * 1000 + 1;
+  sweeps.forEach((fn) => fn());
+  expect(tap._held()).toBe(0);
+});
+
+// RA-42: a grantId erasure frees only that grant's window, and frees it even when the live key is already gone.
+describe('RA-42: forgetUser is scoped in the grantId form', () => {
+  test('a G2 set that opens while G1\'s erasure reads the moment keeps its window', async () => {
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    const s1 = await playingSet(userId);
+    play(userId);
+    await grant(userId); // G2 replaces G1
+    const real = momentRepo.findOwned;
+    let armed = true;
+    let s2 = null;
+    jest.spyOn(momentRepo, 'findOwned').mockImplementation(async (...a) => {
+      if (!armed) return real(...a);
+      armed = false;
+      const m = await real(...a);
+      expect((await engine.end({ userId, payload: { v: 3, setId: s1, reason: 'user_stopped' } })).ok).toBe(true);
+      const d = await nextPlanRepo.getOrCreate(userId);
+      const st = await engine.start({ userId, payload: { v: 3, reqId: ++req, from: { kind: 'next', planVersion: d.planVersion }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' }, deps });
+      expect((await engine.playing({ userId, payload: { v: 3, setId: st.setId } })).ok).toBe(true);
+      await tap._drain();
+      s2 = st.setId;
+      play(userId);
+      return m;
+    });
+    await engine.eraseHrShifts({ userId, grantId: String(g1._id) });
+    expect(s2).not.toBeNull();
+    expect(tap._held()).toBe(8);
+    await boundary(userId, s2, 1);
+    expect(await hrLearn(userId, s2)).toEqual({ sum: 1, n: 1 });
+  });
+
+  test('with the live key already gone, G1\'s erasure still frees G1\'s window', async () => {
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    const setId = await playingSet(userId);
+    play(userId);
+    expect(tap._held()).toBe(8);
+    await live.del(engine.keyOf.live(userId, setId));
+    await engine.eraseHrShifts({ userId, grantId: String(g1._id) });
+    expect(tap._held()).toBe(0);
+  });
+
+  test('forgetUser(userId, { setId }) frees only that set\'s window', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    play(userId);
+    tap.forgetUser(userId, { setId: '64b000000000000000000001' });
+    expect(tap._held()).toBe(8);
+    tap.forgetUser(userId, { setId });
+    expect(tap._held()).toBe(0);
+  });
+
+  test('forgetUser(userId, { grantId }) during set_playing\'s read opens no window of that grant', async () => {
+    const { userId } = await makeUser();
+    const g1 = await grant(userId);
+    const real = momentRepo.findOwned;
+    jest.spyOn(momentRepo, 'findOwned').mockImplementation(async (...a) => {
+      const m = await real(...a);
+      tap.forgetUser(userId, { grantId: String(g1._id).toUpperCase() });
+      return m;
+    });
+    await playingSet(userId);
+    jest.restoreAllMocks();
+    jest.spyOn(Date, 'now').mockImplementation(() => clock);
+    play(userId);
+    expect(tap._held()).toBe(0);
+    expect(tap._bookkeeping()).toBe(0);
+  });
+});
+
+// SEC-379-T3-11: the first track's cutoff is the later of the opening minus HR_LEARN_OPEN_LAG_S and the grant's own
+// grantedAt: a sample taken before the user granted is never held.
+test('SEC-379-T3-11: a Health Connect sample dated before the grant was given is dropped', async () => {
+  const { userId } = await makeUser();
+  const g = await grant(userId);
+  const at = g.grantedAt.getTime();
+  await playingSet(userId);
+  clock += 2000;
+  sample(userId, 80, at - 1000);
+  expect(tap._held()).toBe(0);
+  sample(userId, 80, at + 1000);
+  expect(tap._held()).toBe(1);
+});
+
+// SEC-379-T3-12: a push refused for lack of consent also forgets the tap's window (nothing sensed stays in memory
+// without a current grant).
+test('SEC-379-T3-12: a biometric_push refused for lack of consent forgets the tap\'s window', async () => {
+  const handler = require('../app/sockets/biometricHandler');
+  const { userId } = await makeUser();
+  await grant(userId);
+  await playingSet(userId);
+  play(userId);
+  expect(tap._held()).toBe(8);
+  clock += 5;
+  await ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'withdrawn', withdrawnAt: new Date(clock) });
+  const handlers = new Map();
+  handler.registerBiometricHandler({ id: 'sock-t3-12', data: { user: { _id: userId }, wire: 3 }, on: (ev, fn) => handlers.set(ev, fn), emit: () => {} });
+  await handlers.get('biometric_push')({ source: 'ble_strap', raw: { bpm: 80, sampleAt: new Date(clock).toISOString(), settled: true } });
+  expect(tap._held()).toBe(0);
+  expect(tap._bookkeeping()).toBe(0);
+});
+
+// RA-41 (pin): a phone clock step of 60 s either way in the middle of a strap track folds the right sign or nothing,
+// never the wrong sign.
+describe.each([[60], [-60]])('RA-41: the phone clock steps %p s in mid-track', (stepS) => {
+  test('the track folds the right sign or nothing', async () => {
+    const { userId } = await makeUser();
+    await grant(userId);
+    const setId = await playingSet(userId);
+    for (let i = 0; i < 8; i += 1) {
+      clock += i === 0 ? 1000 : (120 / 7) * 1000;
+      sample(userId, 90 + (-2 * (120 * i) / 7) / 60, i < 4 ? clock : clock + stepS * 1000, 'ble_strap');
+    }
+    await boundary(userId, setId, 1);
+    const l = await hrLearn(userId, setId);
+    expect(l.n === 0 || l.sum > 0).toBe(true);
+  });
+});

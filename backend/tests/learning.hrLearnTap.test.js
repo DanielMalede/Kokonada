@@ -41,7 +41,8 @@ afterEach(() => { jest.restoreAllMocks(); delete process.env.HR_LEARNING_ENABLED
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const grant = async (userId, consentVersion = CURRENT_CONSENT_VERSION) => {
   await tick();
-  return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion, status: 'granted', grantedAt: new Date(), dataCategories: ['heart_rate'] });
+  // the grant's time is the server's clock, which here is the virtual one (SEC-379-T3-11 compares the two)
+  return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion, status: 'granted', grantedAt: new Date(Date.now()), dataCategories: ['heart_rate'] });
 };
 const withdraw = async (userId) => { await tick(); return ConsentRecord.create({ userId, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'withdrawn', withdrawnAt: new Date() }); };
 

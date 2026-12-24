@@ -953,3 +953,61 @@ describe('RA-13 · the playlist pass hands back what it gathered when a playlist
     expect(urls()).toEqual(['/search', '/search']);
   });
 });
+
+// RA-29 / SEC-R6-4: two states that look alike and are not. "Artist tags unavailable" is the /artists 403
+// (the app's tier does not serve genres): untagged tracks cost nothing when the listener has no taste to
+// filter by. "Discovery paused" is a 429 or a stalled request: Spotify asked for quiet, so nothing is sent.
+describe('RA-29 · artist tags unavailable is not discovery paused', () => {
+  const forbidden = () => axios.get.mockRejectedValue(httpError(403, 'Forbidden'));
+
+  it('a /artists 403 marks the tags unavailable and does NOT pause discovery', async () => {
+    forbidden();
+    await expect(spotify.getArtistsGenres(SECRET_TOKEN, ['a1'])).resolves.toEqual({});
+    expect(spotify.artistTagsAvailable()).toBe(false);
+    expect(spotify.discoveryPaused()).toBe(false);
+    expect(spotify.artistGenresAvailable()).toBe(false); // the combined gate keeps its meaning
+  });
+
+  it('a pause (markDiscoveryUnavailable) pauses discovery and leaves the tags available', () => {
+    spotify.markDiscoveryUnavailable(60_000);
+    expect(spotify.discoveryPaused()).toBe(true);
+    expect(spotify.artistTagsAvailable()).toBe(true);
+    expect(spotify.artistGenresAvailable()).toBe(false);
+  });
+
+  it('while discovery is paused getArtistsGenres sends nothing', async () => {
+    spotify.markDiscoveryUnavailable(60_000);
+    await expect(spotify.getArtistsGenres(SECRET_TOKEN, ['a1'])).resolves.toEqual({});
+    expect(axios.get).not.toHaveBeenCalled();
+  });
+
+  it('SEC-R6-4: a 429 on /artists with Retry-After 3600 pauses discovery and searches, and still throws as before', async () => {
+    axios.get.mockRejectedValue(rateLimited(3600));
+    await expect(spotify.getArtistsGenres(SECRET_TOKEN, ['a1'])).rejects.toMatchObject({ response: { status: 429 } });
+    expect(spotify.discoveryPaused()).toBe(true);
+    expect(spotify.searchPaused()).toBe(true);
+    expect(spotify.artistTagsAvailable()).toBe(true);
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 3_500_000);
+    expect(spotify.discoveryPaused()).toBe(true);
+    Date.now.mockReturnValue(now + 3_700_000);
+    expect(spotify.discoveryPaused()).toBe(false);
+  });
+
+  it('SEC-R6-4: a 429 on /artists with no readable Retry-After pauses for the one-hour default', async () => {
+    axios.get.mockRejectedValue(rateLimited(undefined));
+    await expect(spotify.getArtistsGenres(SECRET_TOKEN, ['a1'])).rejects.toMatchObject({ response: { status: 429 } });
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockReturnValue(now + 3_500_000);
+    expect(spotify.discoveryPaused()).toBe(true);
+  });
+
+  it('the process-state reset clears both', async () => {
+    forbidden();
+    await spotify.getArtistsGenres(SECRET_TOKEN, ['a1']);
+    spotify.markDiscoveryUnavailable(60_000);
+    spotify._resetProcessState();
+    expect(spotify.artistTagsAvailable()).toBe(true);
+    expect(spotify.discoveryPaused()).toBe(false);
+  });
+});

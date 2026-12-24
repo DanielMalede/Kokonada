@@ -124,6 +124,9 @@ const DISCOVERY_CAPTION_LLM = () => process.env.DISCOVERY_CAPTION_LLM === 'true'
 const DEBUG = process.env.DEBUG_PLAYLIST === '1' || process.env.NODE_ENV === 'development';
 // RA-22: how long one stalled Spotify discovery request pauses discovery for everyone.
 const DISCOVERY_STALL_PAUSE_MS = 5 * 60_000;
+// One Spotify call's own timeout (services/spotify.js): a request pending this long when the budget ends
+// is Spotify not answering, and shorter than that is not.
+const SPOTIFY_CALL_TIMEOUT_MS = 8_000;
 function log(...args) { if (DEBUG) console.log(...args); }
 
 // W4-D03 — the projection a trace line may carry in place of a heart rate. §0.2.2 and ADR-0005
@@ -298,6 +301,20 @@ function toClientTrack(t, provider, context) {
     receipt:  buildReceipt(t, context),
   };
 }
+// RA-21 / RA-27: the one place a merged set becomes what the sink accepts. `served` holds the source
+// tracks whose client form was kept (same order as `clientTracks`), so the serve records (session,
+// ledger, hydration) cover only what reached the client; `refused` is a count, never an id.
+function toServedTracks(merged, provider, context) {
+  const list = Array.isArray(merged) ? merged : [];
+  const clientTracks = [];
+  const served = [];
+  for (const t of list) {
+    const ct = toClientTrack(t, provider, context);
+    if (ct) { clientTracks.push(ct); served.push(t); }
+  }
+  return { clientTracks, served, refused: list.length - clientTracks.length };
+}
+
 function toClientTracks(list, provider, context) {
   return (Array.isArray(list) ? list : []).map((t) => toClientTrack(t, provider, context)).filter(Boolean);
 }
@@ -407,20 +424,40 @@ async function tagSpotifyDiscovery(accessToken, tracks) {
 
 // The ONE Spotify discovery request the handler makes: the query and nothing else, then the genre
 // tags and the taste filter, so what comes back is the list the mixer reads.
-//
 // `exclude` (BE-661, the generation's one discovery refresh) is the serve window's canonical keys. It stays
 // in process: it becomes a local predicate that leaves those tracks out while Spotify's answers are
-// collected, so the pass runs on into later playlists. What Spotify is sent is the query and nothing else.
-async function fetchSpotifyDiscovery(accessToken, musicProfile, query, exclude) {
+// collected, so the pass runs on into later playlists; it is never a request field. `signal` (RA-102) is the
+// cut of the pass: the adapter issues no further request once it is aborted. What Spotify is sent is the
+// query's own lists (seed genres, mood keywords, playlist queries) with the page size and offset a request
+// needs, and no field of `exclude` or of the signal.
+// `run` (optional) is the generation's own state: a run that already missed its budget sends nothing
+// (RA-26), and while a request is out its start time is kept, so the budget catch can tell a Spotify that
+// did not answer from an LLM that left it no time (RA-25). A paused discovery (a 429, a stall) sends
+// nothing for anyone (RA-29); the heart-rate cache refresh reads this function too, so it is covered.
+async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, exclude, signal) {
+  if (run?.budgetMissed || spotify.discoveryPaused() || signal?.aborted) return [];
   const skip = exclude && exclude.size
     ? (t) => exclude.has(canonicalKey({ ...t, provider: t.provider ?? 'spotify' }))
     : undefined;
-  const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip });
-  const tagged = await tagSpotifyDiscovery(accessToken, raw);
-  return personalizeWhitelist(tagged, {
-    genreSet:       musicProfile.genreSet,
-    knownArtistIds: musicProfile.knownArtistIds,
-  });
+  if (run) run.spotifyStartedAt = Date.now();
+  try {
+    const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal });
+    if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
+    const tagged = await tagSpotifyDiscovery(accessToken, raw);
+    return personalizeWhitelist(tagged, {
+      genreSet:       musicProfile.genreSet,
+      knownArtistIds: musicProfile.knownArtistIds,
+    });
+  } finally {
+    if (run) run.spotifyStartedAt = null;
+  }
+}
+
+// The listener has a taste for the mixer to filter by (playlistMixer.personalizeWhitelist passes every
+// candidate when both sets are empty, as they are for every Spotify account since OPS-587).
+function hasTasteToFilter(profile) {
+  const size = (c) => c?.size ?? c?.length ?? 0;
+  return size(profile?.genreSet) > 0 || size(profile?.knownArtistIds) > 0;
 }
 
 // The emotion branch's discovery port, `(params, query)`. `params` are the local, health-shaped
@@ -428,8 +465,9 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, exclude) 
 // generation core's health-free DiscoveryQuery and the ONLY thing sent to Spotify. No query means
 // no Spotify request: a caller that forgets it fails closed, never open. What it fetched refreshes
 // the cache the heart-rate branch reads.
-function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, onSpotifyStart }) {
+function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, run }) {
   return async (params, query, refresh) => {
+    if (run?.budgetMissed) return []; // RA-26: a run that missed its budget sends nothing afterwards
     if (VECTOR_DISCOVERY()) {
       // Spotify-independent discovery over our own corpus (dead /v1/recommendations
       // replacement). Never throws; yields [] on any failure so the fallback ladder
@@ -437,14 +475,15 @@ function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, 
       return vectorDiscoveryFetch({ musicProfile, aiParams: params, blacklistCanonicalKeys: refresh?.excludeCanonicalKeys ?? [], targets: bandTargets });
     }
     if (!query) return [];
-    // Latency cut: when Spotify won't serve artist genres (/artists 403), discovery
-    // candidates can't be tagged → personalization discards them anyway → the whole
-    // discovery sourcing + tagging + critic is pure wasted time (and burns the
-    // Dev-Mode rate budget, slowing everything to a client timeout). Skip it and let
-    // the genre-backfilled familiar library fill the playlist (~20s → ~5s).
-    if (!spotify.artistGenresAvailable()) return [];
-    onSpotifyStart?.(); // RA-22: from here a missed budget is Spotify's (the refresh counts too: it is a Spotify request)
-    const onTaste = await fetchSpotifyDiscovery(accessToken, musicProfile, query, refresh?.excludeCanonicalKeys);
+    // Latency cut: when Spotify won't serve artist genres (/artists 403) AND the listener has a taste to
+    // filter by, discovery candidates can't be tagged → personalization discards them anyway → the whole
+    // discovery sourcing + tagging is pure wasted time. Skip it and let the familiar library fill the
+    // playlist. With no taste to filter by the untagged candidates are fine (RA-29), so missing tags alone
+    // never switch discovery off. A PAUSE (429, stall) is a different state: fetchSpotifyDiscovery skips
+    // it for everyone.
+    if (!spotify.artistTagsAvailable() && hasTasteToFilter(musicProfile)) return [];
+    // The refresh brings its own signal (aborted at its cut); the first fetch uses the run's (RA-102).
+    const onTaste = await fetchSpotifyDiscovery(accessToken, musicProfile, query, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal);
     if (onTaste.length > 0 && await stillLinkedToSpotify(userId)) await writeDiscoveryCandidates(userId, onTaste);
     return onTaste;
   };
@@ -867,6 +906,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
   // so its late emits and its lock-release become no-ops — this stops a stale playlist from
   // reaching the client and stops an abandoned run from clobbering a newer generation's lock.
   const myGen = (state.genSeq = (state.genSeq || 0) + 1);
+  // RA-106: what this run was asked for, read once. An emotion_update replaces both while the run is out, and the
+  // session row, the targets and the logs must describe the run, not what came after it.
+  const runTaps = state.lastEmotionTaps;
+  const runActivity = state.lastActivity;
 
   // Echoed back to the client so it can (a) keep the user's chosen playback mode
   // and (b) drop stale emotion results. Captured up-front so every emit is consistent.
@@ -1049,7 +1092,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // The heart-rate branch now gets a SYNTHETIC, deterministic bio:* moodKey
     // (bio:<band>:<activity>) — closing the old moodKey=null blacklist bypass.
     // Null only when no usable HR exists (degrades to legacy global cooldown).
-    const moodKey   = useEmotion ? resolveMoodKey(state.lastEmotionTaps) : null;
+    const moodKey   = useEmotion ? resolveMoodKey(runTaps) : null;
     // H3a (DT-S4 R-A): did a real heart rate drive THIS mix? Snapshotted with the mood key so every
     // exit of this run tells the receipt the same thing. False on the heart branch with no usable
     // HR — a heart request without a current Art.9 grant, or a mood-only listener's skip_loop.
@@ -1069,11 +1112,11 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // The activity CHIP the user tapped is in lastActivity; latestActivity is watch-detected
     // motion. On the emotion path the chosen chip MUST drive translate()'s biosonic target
     // (running→162bpm cadence, workout→high energy) — otherwise a Run/Workout stays calm.
-    const effectiveActivity = state.lastActivity || null;
+    const effectiveActivity = runActivity || null;
     // C-P4-1 (RB2-P4-1): where this set's activity came from — the chip the person chose, the watch's
     // (a reading), or the note's (only under a current grant, item 108: keepNote read it). 'unknown'
     // is no activity. Snapshotted with the rest of the run's facts so every ready path agrees.
-    const activitySource = useEmotion && state.lastActivity ? 'chip' : null;
+    const activitySource = useEmotion && runActivity ? 'chip' : null;
     // (regulatory §0.2, RB2-P4-1) readings shaped this set: a heart rate drove it, the stored health
     // profile shaped its targets, or the watch's activity did. Read at emit time: profileShaped is
     // only known once the mood branch has read the stored context.
@@ -1083,7 +1126,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // the pipeline key off the SAME object (no double translate). OFF → stays null and every
     // downstream call behaves exactly as today (generateV2's default targets is null → recompute).
     const bandTargets = DISCOVERY_BAND_AWARE()
-      ? await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps })
+      ? await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: runTaps })
       : null;
     // BE-584: a set's track choice reads its plan's line: the energy window spans the line, shifted by the pending
     // hrBias (BE-583). Selection only: discovery keeps the band above, and buildEmotionPlaylist below gets neither,
@@ -1099,9 +1142,24 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       if (lineHrShaped) selectionTargets = { ...selectionTargets, healthInputs: true, healthShaped: true };
     }
     let fetchTracks;
-    // RA-22: set when this run's discovery port sends its Spotify request (the one that can stall).
-    let spotifyDiscoveryStarted = false;
-    let spotifyDiscoveryRequests = 0; // how many such requests this run has sent (the refresh's own is told apart by it)
+    // RA-22 / RA-25 / RA-26 / RA-102: this run's discovery state: when its Spotify request started (null when
+    // none is out), whether the run has missed its budget (after which it sends nothing more), and the abort
+    // that stops a pass already in flight between its calls.
+    const discoveryRun = { budgetMissed: false, spotifyStartedAt: null, abort: new AbortController() };
+    // The ONE policy for a cut discovery pass, the first fetch's and the refresh's (SEC-DR-5): the run sends
+    // nothing more, and Spotify is blamed only when a request of its own is STILL pending and has been for at
+    // least one call's timeout; an LLM or a late start that left Spotify less proves nothing about it (RA-25).
+    const pauseSpotifyDiscoveryOnStall = (what) => {
+      const pendingMs = discoveryRun.spotifyStartedAt === null ? 0 : Date.now() - discoveryRun.spotifyStartedAt;
+      discoveryRun.budgetMissed = true;
+      discoveryRun.abort.abort();
+      if (pendingMs >= SPOTIFY_CALL_TIMEOUT_MS) {
+        spotify.markDiscoveryUnavailable(DISCOVERY_STALL_PAUSE_MS);
+        console.warn(`[generate] ${what} — Spotify request pending ${Math.round(pendingMs / 1000)}s; discovery paused ${DISCOVERY_STALL_PAUSE_MS / 60_000} min reqId=${reqId}`);
+      } else {
+        console.warn(`[generate] ${what} with no Spotify request pending for ${Math.round(SPOTIFY_CALL_TIMEOUT_MS / 1000)}s — discovery left on reqId=${reqId}`);
+      }
+    };
     let spotifyToken = null; // hoisted so the post-mix Spotify translation step can reuse it
     try {
       if (provider === 'spotify') {
@@ -1114,7 +1172,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         // BE-231 RA-1: only the emotion branch sends Spotify a discovery request; the heart-rate
         // branch (biometric, heart, skip_loop) reads the per-user cache the user-driven events fill.
         fetchTracks = useEmotion
-          ? emotionDiscoveryPort({ userId, accessToken: spotifyToken, musicProfile, bandTargets, onSpotifyStart: () => { spotifyDiscoveryStarted = true; spotifyDiscoveryRequests += 1; } })
+          ? emotionDiscoveryPort({ userId, accessToken: spotifyToken, musicProfile, bandTargets, run: discoveryRun })
           : heartDiscoveryPort({ userId, musicProfile, bandTargets });
       } else {
         // YouTube-as-data, no Spotify playback: keep the OAuth token warm for first-party taste
@@ -1152,6 +1210,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // divergence that would silently drop anti-repetition/history for a served no-playback playlist.
     // All fire-and-forget: a failed side effect is reported but never fails generation.
     const recordServeSideEffects = (builtPlaylist, clientTracks, params) => {
+      // RA-28: a run the wall clock (or a newer request) already voided answered nobody, so its tracks are
+      // not recorded as served: History and the serve window would otherwise hold a set the user never saw.
+      // One guard here covers the main path, the deterministic fallback and the no-playback path.
+      if (state.genSeq !== myGen) return;
       // W4-011: a serve starts a track, so it starts a play window. The window carries the
       // coordinates the reward will be FILED under — the state, the band and the listener's hour
       // that CHOSE this mix, not whatever they happen to be when the skip finally arrives. Reading
@@ -1190,7 +1252,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       if (!set) writes.push(PlaylistSession.create({
         _id:               sessionDocId,
         userId,
-        emotionTaps:       useEmotion && state.lastEmotionTaps.length > 0 ? state.lastEmotionTaps : [{ x: 0, y: 0 }],
+        emotionTaps:       useEmotion && runTaps.length > 0 ? runTaps : [{ x: 0, y: 0 }],
         // DAN-131: '' (never null — null is the trim's fingerprint) unless this run may keep its note.
         contextPrompt:     keepNote ? note : '',
         moodKey,
@@ -1255,7 +1317,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       }
       const context = featured > 0
         ? {
-          trigger, params: useEmotion ? buildMoodParams(state.lastEmotionTaps, musicProfile) : {}, hrDriven,
+          trigger, params: useEmotion ? buildMoodParams(runTaps, musicProfile) : {}, hrDriven,
           shapedByReadings: shapedByReadings(), activitySource,
         }
         : { source: 'fallback' };
@@ -1279,7 +1341,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const emitDeterministicFallback = async (emptyMessage) => {
       const fb = await buildDeterministicFallback({
         userId, musicProfile,
-        taps:    state.lastEmotionTaps,
+        taps:    runTaps,
         moodKey, provider,
         targets: selectionTargets,
         crossPlatform: provider === 'spotify' && !!spotifyToken,
@@ -1325,6 +1387,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     if (!playbackProvider) {
       let familiarPlaylist = null;
       let familiarTracks = [];
+      let familiarServed = [];
       try {
         familiarPlaylist = await orchestrator.generateV2({
           userId, musicProfile, moodKey, provider,
@@ -1334,9 +1397,12 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           targets: selectionTargets,
           crossPlatform: false, // no Spotify sink to translate onto
         });
-        familiarTracks = toClientTracks(familiarPlaylist?.merged, provider, {
+        const built = toServedTracks(familiarPlaylist?.merged, provider, {
           trigger, params: {}, hrDriven, shapedByReadings: shapedByReadings(), activitySource,
         });
+        familiarTracks = built.clientTracks;
+        familiarServed = built.served;
+        if (built.refused > 0) console.warn(`[generate] sink refused=${built.refused} of=${built.refused + familiarTracks.length} reqId=${reqId}`);
       } catch (e) {
         // Observability parity with the LLM path (this file's standard): a systemic generateV2
         // failure for no-playback users must NOT masquerade as a plain empty playlist. Always-on
@@ -1358,7 +1424,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         });
         // Side-effect parity: a delivered playlist_ready records the SAME session/ledger/hydration/
         // buffer side effects as the normal path (a legacy Spotify library row can survive here).
-        recordServeSideEffects(familiarPlaylist, familiarTracks, {});
+        recordServeSideEffects({ ...familiarPlaylist, merged: familiarServed }, familiarTracks, {});
       } else {
         console.warn(`[generate] no playback provider + no playable familiar → NO_PLAYABLE_PROVIDER (skipped LLM+vector) reqId=${reqId}`);
         emit('playlist_error', emptyPlaylistError(user, reqId, EMPTY_MESSAGE));
@@ -1381,9 +1447,9 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // note, no heart rate, no stored vitals. A set started by set_start carries its frozen plan's styles.
       aiResult = await withTimeout(buildEmotionPlaylist({
         musicProfile,
-        emotionTaps:   state.lastEmotionTaps,
+        emotionTaps:   runTaps,
         contextKey:    set ? set.contextKey : null,
-        activity:      state.lastActivity || null,
+        activity:      runActivity || null,
         styles:        set?.plan?.styles ?? [],
         excludeStyles: set?.plan?.excludeStyles ?? [],
         fetchTracks,
@@ -1393,12 +1459,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // only when this run's Spotify discovery request had started (a slow LLM alone says nothing about
       // Spotify), and for minutes, not the hour a Spotify 403 earns (RA-22).
       if (err.code === 'gen_budget') {
-        if (spotifyDiscoveryStarted) {
-          spotify.markDiscoveryUnavailable(DISCOVERY_STALL_PAUSE_MS);
-          console.warn(`[generate] ${err.message} — Spotify discovery paused ${DISCOVERY_STALL_PAUSE_MS / 60_000} min; serving library fallback reqId=${reqId}`);
-        } else {
-          console.warn(`[generate] ${err.message} before Spotify discovery started — discovery left on; serving library fallback reqId=${reqId}`);
-        }
+        pauseSpotifyDiscoveryOnStall(`${err.message}; serving library fallback`);
       } else {
         // The generation pipeline threw (LLM/Spotify/mixer). We recover below, but this
         // path was previously only console-logged — report it so a systemic failure that
@@ -1417,7 +1478,6 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     }
 
     const cachedDiscovery = aiResult.tracks;
-    let requestsBeforeRefresh = Infinity; // set when the refresh's fetch starts; Infinity = it never did
     // The v2 engine is the ONLY serving path (Phase 7 sealed the flip): full
     // biosonic targets + ledger windows + scoring + MMR.
     const playlist = await orchestrator.generateV2({
@@ -1427,16 +1487,14 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // BE-661: one bounded fresh-discovery fetch when the serve window holds the whole pool of a listener
       // with no library (the cached params give the same candidates every build). It asks the SAME port with
       // the engine's own query, inside what is left of the AI step's budget, and the window still applies.
-      // RA-22: the refresh is one more Spotify request, so a stall in IT pauses Spotify discovery exactly as the
-      // first fetch's stall does, and only when the refresh's own Spotify request had started.
+      // RA-22: the refresh is one more Spotify request, so a cut of IT goes through the same helper as the first
+      // fetch's (it pauses Spotify discovery only if its own request was pending for a full call timeout).
+      // RA-105: a run that was superseded asks Spotify nothing, and what it fetched is dropped.
       refreshDiscovery: makeRefreshDiscovery({
-        fetchTracks: (...args) => { requestsBeforeRefresh = spotifyDiscoveryRequests; return fetchTracks(...args); },
+        fetchTracks,
         params: aiResult.params, query: aiResult.query, deadlineAt: aiStartedAt + AI_BUDGET_MS,
-        onStall: () => {
-          if (spotifyDiscoveryRequests <= requestsBeforeRefresh) return;
-          spotify.markDiscoveryUnavailable(DISCOVERY_STALL_PAUSE_MS);
-          console.warn(`[generate] discovery refresh exceeded its budget — Spotify discovery paused ${DISCOVERY_STALL_PAUSE_MS / 60_000} min reqId=${reqId}`);
-        },
+        onCut: () => pauseSpotifyDiscoveryOnStall('discovery refresh exceeded its budget'),
+        isStale: () => state.genSeq !== myGen || _supersededByWaiting(state),
       }),
       live: { activity: effectiveActivity },
       // The SAME band discovery filtered against (band-aware ON), so the pipeline enforces an
@@ -1456,7 +1514,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     }
     // Diagnostic (always-on): which coarse tempo band this run built, and how many taps fed it.
     // C-P4-0 (RA-91): nothing user-derived beyond those two (see formatGenTargetsLog).
-    console.warn(formatGenTargetsLog({ reqId, taps: state.lastEmotionTaps, targets: playlist.targets }));
+    console.warn(formatGenTargetsLog({ reqId, taps: runTaps, targets: playlist.targets }));
 
     // Cross-platform translation: playback happens on Spotify's SDK, so every track must
     // carry a spotify: URI. This is a cheap O(n) passthrough for native Spotify tracks (no
@@ -1493,6 +1551,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     // key needs a heart rate, which hrAtStart already covers.
     // Hard-budgeted inside the service and fail-open here: a timeout/error yields no captions and
     // NEVER blocks or fails generation. Attached before toClientTracks so buildReceipt emits them.
+    // (`state.lastActivity` is read live below on purpose: a chip that changed during the run still turns the caption off.)
     const healthShapedCaption = hrAtStart || profileShaped || bandTargets != null || _isBioKey(moodKey)
       || (effectiveActivity != null && effectiveActivity !== state.lastActivity)
       || playlist?.targets?.healthInputs !== false;
@@ -1509,8 +1568,8 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
           // (this could move off the critical path — emit first, patch captions after).
           const captions = await captionService.captionDiscovery(captionable, {
             moodKey,
-            emotionTaps: state.lastEmotionTaps,
-            activity:    useEmotion ? state.lastActivity : null,
+            emotionTaps: runTaps,
+            activity:    useEmotion ? runActivity : null,
           });
           for (const t of captionable) {
             const cap = captions?.get?.(t.recordingKey);
@@ -1538,16 +1597,10 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const readingsShaped = shapedByReadings();
     // RA-21: the serve records (session, ledger, hydration) cover only what reached the client, so a
     // track the sink refused is never counted as served; the refused count is logged as a number.
-    const clientTracks = [];
-    const servedMerged = [];
-    for (const t of Array.isArray(playlist?.merged) ? playlist.merged : []) {
-      const ct = toClientTrack(t, provider, {
-        trigger, params: aiResult.params, targets: playlist?.targets, hrDriven,
-        shapedByReadings: readingsShaped, whyKey, activitySource,
-      });
-      if (ct) { clientTracks.push(ct); servedMerged.push(t); }
-    }
-    const refused = (Array.isArray(playlist?.merged) ? playlist.merged.length : 0) - clientTracks.length;
+    const { clientTracks, served: servedMerged, refused } = toServedTracks(playlist?.merged, provider, {
+      trigger, params: aiResult.params, targets: playlist?.targets, hrDriven,
+      shapedByReadings: readingsShaped, whyKey, activitySource,
+    });
     if (refused > 0) console.warn(`[generate] sink refused=${refused} of=${refused + clientTracks.length} reqId=${reqId}`);
     if (clientTracks.length === 0) {
       // Always-on diagnostic: show WHY the playlist is empty (library size, discovery
@@ -1578,7 +1631,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         targets: playlist?.targets,
         shapedByReadings: readingsShaped,
         confidenceWord,
-        tapsShaped: useEmotion && state.lastEmotionTaps.length > 0,
+        tapsShaped: useEmotion && runTaps.length > 0,
       }),
     });
     log(`[generate] done trigger=${trigger} tracks=${clientTracks.length} familiar=${playlist.familiar.length} discovery=${playlist.discovery.length} reqId=${reqId}`);
@@ -2050,6 +2103,9 @@ function registerBiometricHandler(socket) {
       // exists is withheld — a denied push must never create state for this socket.
       const held = debounceMap.get(socketId);
       if (held) _withholdBiometrics(held);
+      // SEC-379-T3-12: the samples the set engine's learning holds in this process for this user go too (an erasure
+      // only: this path never reads them, DEC-208).
+      setEngine.forgetHeldHeartRate(uid);
       return;
     }
     // S-14 (DEC-207, DEC-208): a strap or Health Connect sample goes to setBus and nowhere else: the offer

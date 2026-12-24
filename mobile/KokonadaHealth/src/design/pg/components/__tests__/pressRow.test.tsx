@@ -82,7 +82,7 @@ describe('the glass buttons', () => {
   it('a cta is 50 high at 16/500, a pill 40 high at 14/500, both on glass and in a 48dp view (:51-52)', () => {
     for (const [size, height, font] of [['cta', 50, 16], ['pill', 40, 14]] as const) {
       const { root } = mount(<SecondaryButton size={size} label="ביטול" onPress={noop} />);
-      const v = flat(root.findAllByType(Animated.View)[0].props.style);
+      const v = flat(byTestId(root, 'secondaryButton.visual').props.style);
       expect(v.minHeight).toBe(height);
       expect(v.backgroundColor).not.toBe('transparent');
       expect(v.borderRadius).toBeGreaterThanOrEqual(99);
@@ -92,7 +92,7 @@ describe('the glass buttons', () => {
   });
   it('the steer is 56 high, two buttons, none chosen at rest (:124-131)', () => {
     const { root } = mount(<Segmented kind="steer" items={[{ id: '-1', label: 'רך יותר' }, { id: '1', label: 'חי יותר' }]} value={null} onChange={noop} testID="steer" />);
-    expect(flat(byTestId(root, 'steer').props.style).minHeight).toBe(56);
+    expect(flat(byTestId(root, 'steer.track').props.style).minHeight).toBe(56);
     expect(findPressables(root).map((p) => [p.props.accessibilityRole, p.props.accessibilityState.selected])).toEqual([['button', false], ['button', false]]);
     expect(flat(root.findAll((n) => (n.type as unknown) === 'Text')[0].props.style)).toMatchObject({ fontSize: 15, fontWeight: '500' });
   });

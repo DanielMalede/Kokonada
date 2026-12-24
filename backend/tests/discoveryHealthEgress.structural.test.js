@@ -123,7 +123,7 @@ function handlerSpotifyClosure(src) {
 }
 // BE-661: the ONE call text the handler's send is pinned to. The real-file check and every mutation check
 // below read this constant, so a mutation can only count when it really moves the call off it.
-const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip })';
+const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal })';
 const sendCalls = (handlerSrc) => calls(handlerFn(handlerSrc, 'send'), 'spotify.fetchVibeDiscovery');
 // BE-231 RA-1: the handler's discovery ports and the one function that sends, by declaration.
 const HANDLER_FN = {
@@ -196,26 +196,38 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(closure).not.toMatch(/fetchVibeDiscovery|fetchSpotifyDiscovery/);
   });
 
-  // SEC-DR-3 (BE-661): the local `skip` is never a request field: no axios `params` block of the discovery
-  // functions in spotify.js carries it, or any exclusion.
-  const REQUEST_FIELD = /params:\s*\{[^}]*\b(?:skip|exclude\w*)\b/;
-  const VIBE_FNS = ['async function searchVibePlaylists(', 'async function getVibePlaylistTracks(', 'async function getRecommendations(', 'async function searchTracksByGenres('];
-  it('the local skip and the serve window are in no request params of the discovery functions in spotify.js', () => {
+  // SEC-DR-3 and SEC-DR-6 (BE-661): the local `skip`, the serve window and the abort signal are never a
+  // request: no axios call of any discovery function in spotify.js (its URL, params or config) names them.
+  const NEVER_SENT = /\b(?:skip|exclude\w*|signal)\b/;
+  const VIBE_FNS = [
+    'async function searchVibePlaylists(', 'async function getVibePlaylistTracks(', 'async function getRecommendations(',
+    'async function searchTracksByGenres(', 'async function fetchVibeDiscovery(', 'async function getArtistsGenres(',
+  ];
+  const axiosCalls = (src, decl) => calls(body(src, decl) ?? '', 'axios.get').join('\n');
+  it('the local skip, the serve window and the abort signal are in no axios request of the discovery functions in spotify.js', () => {
     const src = read('services/spotify.js');
     for (const decl of VIBE_FNS) {
-      const fn = body(src, decl);
-      expect(fn).not.toBeNull();
-      expect(fn).not.toMatch(REQUEST_FIELD);
+      expect(body(src, decl)).not.toBeNull();
+      expect(axiosCalls(src, decl)).not.toMatch(NEVER_SENT);
     }
-    expect(body(src, 'async function fetchVibeDiscovery(')).not.toMatch(REQUEST_FIELD);
+    // not vacuous in the other direction: the fences read the real calls (each of the request functions has one)
+    for (const decl of VIBE_FNS.filter((d) => !/fetchVibeDiscovery|getRecommendations/.test(d))) {
+      expect(axiosCalls(src, decl)).toMatch(/axios\.get\(/);
+    }
   });
 
-  it('not vacuous: a request that carries the skip or an exclusion is caught', () => {
+  it('not vacuous: a request that carries the skip, an exclusion or the signal is caught, in each request function', () => {
     const src = read('services/spotify.js');
-    const leaks = replaceOnce(src, "params:  { limit: per },", "params:  { limit: per, skip },");
-    expect(body(leaks, 'async function getVibePlaylistTracks(')).toMatch(REQUEST_FIELD);
-    const leaks2 = replaceOnce(src, "params:  { q, type: 'playlist',", "params:  { exclude: 1, q, type: 'playlist',");
-    expect(body(leaks2, 'async function searchVibePlaylists(')).toMatch(REQUEST_FIELD);
+    const cases = [
+      ['async function getVibePlaylistTracks(', "params:  { limit: per },", "params:  { limit: per, skip },"],
+      ['async function searchVibePlaylists(', "params:  { q, type: 'playlist',", "params:  { exclude: 1, q, type: 'playlist',"],
+      ['async function searchTracksByGenres(', "params:  offset ? { q, type: 'track', limit: pageLimit, offset } :", "params:  offset ? { q, type: 'track', limit: pageLimit, offset, skip } :"],
+      ['async function getRecommendations(', "timeout: 8_000,\n        })\n      , 0);", "timeout: 8_000, signal,\n        })\n      , 0);"],
+      ['async function getArtistsGenres(', "timeout: 10_000,", "timeout: 10_000, signal,"],
+    ];
+    for (const [decl, from, to] of cases) {
+      expect(axiosCalls(replaceOnce(src, from, to), decl)).toMatch(NEVER_SENT);
+    }
   });
 
   it('the one send is fetchSpotifyDiscovery, and it sends only the query', () => {
@@ -233,7 +245,7 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(port).not.toBeNull();
     expect(port).toMatch(/return async \(params, query, refresh\) =>/);
     expect(port).toMatch(/if \(!query\) return \[\];/);
-    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, query, refresh?.excludeCanonicalKeys)']);
+    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, query, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal)']);
     expect(port.indexOf('if (!query) return [];')).toBeLessThan(port.indexOf('fetchSpotifyDiscovery('));
     expect(calls(port, 'writeDiscoveryCandidates')).toEqual(['writeDiscoveryCandidates(userId, onTaste)']);
   });
@@ -289,10 +301,10 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     const sendsParams = replaceOnce(handler, 'spotify.fetchVibeDiscovery(accessToken, query,', 'spotify.fetchVibeDiscovery(accessToken, params,');
     expect(sendCalls(sendsParams)).not.toEqual([SEND_CALL]);
     // BE-661: a send that put the serve window into the request itself is caught
-    const leaksExclude = replaceOnce(handler, SEND_CALL, 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, exclude })');
+    const leaksExclude = replaceOnce(handler, SEND_CALL, 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, exclude })');
     expect(sendCalls(leaksExclude)).not.toEqual([SEND_CALL]);
     // ... and one that loses the local guard (the call without its skip) is caught too
-    const losesSkip = replaceOnce(handler, SEND_CALL, 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT })');
+    const losesSkip = replaceOnce(handler, SEND_CALL, 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, signal })');
     expect(sendCalls(losesSkip)).not.toEqual([SEND_CALL]);
     // a mutation that changes nothing must NOT count as one: the check is only as good as this difference
     expect(sendCalls(replaceOnce(handler, SEND_CALL, SEND_CALL))).toEqual([SEND_CALL]);

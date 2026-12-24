@@ -24,8 +24,13 @@ const SURFACE: Record<Screen, ScreenId> = {
   hcentry: 'age', remote: 'deletionPending', termsno: 'deletionPending',
 };
 
-export function surfaceScreenOf(screen: Screen): ScreenId {
-  return SURFACE[screen];
+/** The system lane's screens (P13: crash, update required, server down), which the store's Screen does not name yet: the
+ *  prototype places all three as SCN.crash / update / down = [195, 300, 84, 1] (:900), the contract's appLock. */
+export type SystemScreen = 'down' | 'update' | 'crash';
+const SYSTEM_SURFACE: Record<SystemScreen, ScreenId> = { down: 'appLock', update: 'appLock', crash: 'appLock' };
+
+export function surfaceScreenOf(screen: Screen | SystemScreen): ScreenId {
+  return (SYSTEM_SURFACE as Partial<Record<string, ScreenId>>)[screen] ?? SURFACE[screen as Screen];
 }
 
 const LIVE_RECENCY = 0.85;

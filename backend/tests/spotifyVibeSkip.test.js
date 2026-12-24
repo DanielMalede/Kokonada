@@ -80,4 +80,19 @@ describe('fetchVibeDiscovery with a skip predicate', () => {
 
     expect(out.map((t) => t.id)).toEqual(['r2']);
   });
+
+  it('RA-108: the genre-only path (no playlist queries, or sourcing off) honours the skip: removing it there turns this red', async () => {
+    axios.get.mockImplementation(async (url) => {
+      if (url.endsWith('/recommendations')) return { data: { tracks: [tr('r1'), tr('r2'), tr('r3')] } };
+      return { data: { tracks: { items: [] } } };
+    });
+
+    const noQueries = await spotify.fetchVibeDiscovery('tok', { seed_genres: ['electronic'], mood_keywords: [], playlist_queries: [] },
+      { limit: 5, skip: (t) => t.id === 'r1' });
+    process.env.VIBE_PLAYLIST_SOURCING = 'false';
+    const sourcingOff = await spotify.fetchVibeDiscovery('tok', query, { limit: 5, skip: (t) => t.id === 'r1' });
+
+    expect(noQueries.map((t) => t.id)).toEqual(['r2', 'r3']);
+    expect(sourcingOff.map((t) => t.id)).toEqual(['r2', 'r3']);
+  });
 });

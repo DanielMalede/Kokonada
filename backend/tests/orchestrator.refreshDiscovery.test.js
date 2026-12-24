@@ -19,7 +19,8 @@ const ledger = require('../app/services/ledger/serveLedger');
 const { selectPlaylist } = require('../app/services/selection/pipeline');
 const { generateV2 } = require('../app/services/generation/orchestrator');
 
-// Raw-shaped tracks (a title and an artist), as a provider returns them: identity is computed, never read from a key they carry.
+// Fixtures carry a title and an `artist` so each has its own identity, computed and never read from a key they carry.
+// (A raw Spotify track has `artists[]` and no `artist`, so its real key is `at:|title`: BE-707.)
 const disc = (n) => ({ id: `d${n}`, name: `d${n}`, artist: 'a', provider: 'spotify', isDiscovery: true });
 const fam = (n) => ({ id: `f${n}`, name: `f${n}`, artist: 'a', provider: 'spotify' });
 const sel = (tracks, extra = {}) => ({ tracks, telemetry: { poolSize: 60, afterFilters: tracks.length, relaxLevel: 2, stageMs: { total: 1 }, ...extra }, gradients: null });
@@ -107,6 +108,7 @@ describe('generateV2 - bounded discovery refresh (BE-661)', () => {
 
     await generateV2({ ...base, discoveryTracks: [disc(1)], refreshDiscovery });
 
+    expect(selectPlaylist).toHaveBeenCalledTimes(2); // a test with no second pass proves nothing about the second pass (RA-108)
     for (const [args] of selectPlaylist.mock.calls) expect(args.ignoreExclusions ?? null).toBeNull();
   });
 
@@ -130,6 +132,7 @@ describe('generateV2 - bounded discovery refresh (BE-661)', () => {
 
     const out = await generateV2({ ...base, discoveryTracks: [], refreshDiscovery });
 
+    expect(selectPlaylist).toHaveBeenCalledTimes(2); // the second pass really ran, and threw (RA-108)
     expect(out.merged).toEqual([]);
   });
 
