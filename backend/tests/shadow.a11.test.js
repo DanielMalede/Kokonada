@@ -62,74 +62,41 @@ describe('A11 shadow — sessions DTO is a hard whitelist (no leak, fixed shape)
   });
 });
 
-describe('A11 shadow — pulse DTO is a hard whitelist (owner vitals only)', () => {
-  // DELIBERATE RE-PIN (W4-D43, §0.4 S14): the whitelist WIDENS by exactly two keys — `affect`
-  // and `morning`, the coarse surfacing of the nightly consolidation. The property this test
-  // exists to defend is unchanged and still enforced below: nothing outside the whitelist ships,
-  // and the two new blocks are held to a STRICTER rule than the first five (no magnitude at all,
-  // only buckets, counts and confidences — see wave4.pulseSuperset.test.js for that half).
-  const TOP = ['affect', 'lastAnalyzed', 'morning', 'sampleCount', 'sleep', 'stateVector', 'vitals'];
-  const VITALS = ['bodyBattery', 'dailyReadiness', 'hrv', 'restingHeartRate'];
-
-  // Fixed timestamps, not `new Date()`: the leak scan below asserts on digit substrings, and a
-  // live clock's milliseconds would eventually manufacture one of them and fail at random.
-  const FIXED = new Date('2026-08-21T00:00:00.000Z');
-
-  const hostileDoc = () => ({
-    hrv: 60, bodyBattery: 70, dailyReadiness: 80, restingHeartRate: 50,
-    spO2: 98, respirationRate: 14, gpsVelocityKmh: 9, stepsPerMinute: 88,
-    accelerometerVariance: 0.3, maxHeartRate: 190, secret: SECRET,
-    sleepStages: { rem: SECRET }, hrZones: { z: SECRET },
-    lastNightSleep: { deep: 90, light: 200, rem: 80, date: FIXED },
-    stateVector: { status: encrypt('Recovering'), confidence: 0.7, computedAt: FIXED },
-    sampleCount: 10, lastAnalyzed: FIXED,
+// H-26 (DEC-207, R-07, R-16) replaced the owner-vitals whitelist: the pulse DTO is now { body, restingHr } and
+// nothing else. The attack below is the same — hostile inputs must not widen the shape or echo a magnitude —
+// against the new two blocks (this describe used to pin stateVector, vitals, sleep, affect and morning).
+describe('A11 shadow — pulse DTO is a hard whitelist (H-26: body word and resting tile only)', () => {
+  const FIXED = '2026-08-21T00:00:00.000Z';
+  const hostileBody = () => ({
+    v: 3, bodyState: 'brisk', estimate: false, source: 'ble_strap', sampleAt: FIXED,
+    bpm: 137, restingBpm: 58, stateId: SECRET, domain: 'stress', confidence: 0.93, __proto__: { injected: SECRET }, extra: SECRET,
   });
+  const hostileResting = () => ({ bpm: 52, source: 'garmin_connect', at: FIXED, hrv: 41, sleepStages: { deep: SECRET }, userId: SECRET });
 
-  it('never widens beyond the whitelist even with a doc full of extra vitals', () => {
-    const dto = toPulseStateDTO(hostileDoc());
-    expect(Object.keys(dto).sort()).toEqual(TOP);
-    expect(Object.keys(dto.vitals).sort()).toEqual(VITALS);
+  it('never widens beyond the two blocks, and each block beyond its own keys', () => {
+    const dto = toPulseStateDTO({ secret: SECRET, stateVector: { status: encrypt('Recovering') } }, { body: hostileBody(), restingHr: hostileResting() });
+    expect(Object.keys(dto).sort()).toEqual(['body', 'restingHr']);
+    expect(Object.keys(dto.body).sort()).toEqual(['bodyState', 'estimate', 'sampleAt', 'source']);
+    expect(Object.keys(dto.restingHr).sort()).toEqual(['at', 'bpm', 'source']);
     const blob = JSON.stringify(dto);
     expect(blob).not.toContain(SECRET);
-    expect(blob).not.toMatch(/spO2|respirationRate|gpsVelocityKmh|stepsPerMinute|accelerometerVariance|maxHeartRate|hrZones|sleepStages/);
-    expect(dto.stateVector.status).toBe('Recovering'); // decrypted for the owner
+    for (const magnitude of ['137', '58', '0.93', '41']) expect(blob).not.toContain(magnitude);
+    expect(blob).not.toMatch(/stateId|domain|confidence|hrv|sleep|Recovering/);
+    expect(dto.body.estimate).toBe(true); // always an estimate, whatever a reader claims
   });
 
-  it('a hostile MorningState row cannot widen or leak through the new block either', () => {
-    const dto = toPulseStateDTO(hostileDoc(), {
-      morning: {
-        userId: SECRET,
-        date: FIXED,
-        readiness: 0.8, readinessConfidence: 0.9,
-        sleepDebt: { debt: 420, ratio: 0.4, need: 500, ceiling: 900, nights: 9, confidence: 0.5, note: SECRET },
-        night: { deep: 91, light: 201, rem: 81 },
-        cosinor: { M: 61, A: 5.1, phi: 16.1, confidence: 0.8, source: 'fit', raw: SECRET },
-        cusum: { rhr: { cPlus: 4.9, cMinus: 0, flagged: true, direction: 'up', referenceDays: 30, leak: SECRET }, hrv: {} },
-        __proto__: { injected: SECRET },
-        extraField: SECRET,
-      },
-    });
-    expect(Object.keys(dto).sort()).toEqual(TOP);
-    const blob = JSON.stringify(dto);
-    expect(blob).not.toContain(SECRET);
-    // Every physiological MAGNITUDE the row carried must be absent — only its bucket survives.
-    for (const magnitude of ['420', '500', '900', '61', '5.1', '16.1', '4.9', '91', '201', '81']) {
-      expect(blob).not.toContain(magnitude);
-    }
-    expect(dto.morning.readinessBucket).toBe('peak');
-    expect(dto.morning.sleepDebt.bucket).toBe('mid');
+  it('a resting tile from a source outside the closed pair is no tile', () => {
+    expect(toPulseStateDTO(null, { restingHr: { bpm: 52, source: 'garmin', at: FIXED } }).restingHr).toBeNull();
+    expect(toPulseStateDTO(null, { restingHr: { bpm: 'x', source: 'health_connect', at: FIXED } }).restingHr).toBeNull();
   });
 
-  it('a null profile is a full null-safe shape, never a crash', () => {
-    const dto = toPulseStateDTO(null);
-    expect(dto.stateVector.status).toBeNull();
-    expect(dto.vitals).toEqual({ hrv: null, bodyBattery: null, dailyReadiness: null, restingHeartRate: null });
-    expect(dto.sampleCount).toBe(0);
+  it('nothing at all is a full null-safe shape, never a crash', () => {
+    expect(toPulseStateDTO(null)).toEqual({ body: { bodyState: null, estimate: true, source: null, sampleAt: null }, restingHr: null });
   });
 
-  it('a forged/corrupt encrypted status degrades to null, never throws', () => {
-    const dto = toPulseStateDTO({ stateVector: { status: 'garbage-not-ciphertext', confidence: 0.5, computedAt: null } });
-    expect(dto.stateVector.status).toBeNull();
-    expect(dto.stateVector.confidence).toBe(0.5);
+  it('a forged word or source degrades to null, never throws', () => {
+    const dto = toPulseStateDTO(null, { body: { bodyState: 'acute-stress', estimate: true, source: 'garmin', sampleAt: 5 } });
+    expect(dto.body).toEqual({ bodyState: null, estimate: true, source: null, sampleAt: null });
   });
 });
+

@@ -251,9 +251,9 @@ describe('R1–R3 — writes that land after the withdrawal are undone (real Mon
 
     gate.release();
     await until(() => gate.landed, 'the released session write');
-    const [row] = await eventually(() => sessionsOf(user), (rows) => rows[0]?.moodKey === 'bio:');
+    const [row] = await eventually(() => sessionsOf(user), (rows) => rows.length > 0 && rows[0].moodKey === null);
     expect(row).toMatchObject({
-      moodKey: 'bio:', biometricSnapshot: { heartRate: null, activity: null },
+      moodKey: null, biometricSnapshot: { heartRate: null, activity: null },
       targetBpm: null, targetEnergy: null, targetValence: null, targetGenres: [],
     });
     expect(row.trackIds).toEqual(['lib-1']); // the tracks stay (T1)
@@ -352,7 +352,7 @@ describe('R5 — a consent read error at the re-check fails closed, narrowly', (
     expect(lines).toEqual([`[sessionHealth] compensating-strip user=${user._id} lane=generate reason=consent_read_error outcome=stripped`]);
     const rows = await sessionsOf(user);
     expect(rows.find((r) => String(r._id) === String(older._id))).toEqual(olderBefore);
-    expect(rows.find((r) => String(r._id) !== String(older._id))).toMatchObject({ moodKey: 'bio:', biometricSnapshot: { heartRate: null } });
+    expect(rows.find((r) => String(r._id) !== String(older._id))).toMatchObject({ moodKey: null, biometricSnapshot: { heartRate: null } });
     expect((await ServeEvent.collection.findOne({ canonicalKey: 'isrc:OLD' })).bioState).toEqual({ tempoBand: 'active', activity: 'walking' });
     expect(redis.strings.has(`buffer:${user._id}:bio:active:walking`)).toBe(true);
     expect(logged.map((l) => l.line).join('\n')).not.toContain('127.0.0.1');
@@ -455,7 +455,7 @@ describe('R8 — a stale grant at the re-check: a narrow undo, never a user-wide
     expect(lines).toEqual([`[sessionHealth] compensating-strip user=${user._id} lane=generate reason=consent_not_current outcome=stripped`]);
     const rows = await sessionsOf(user);
     expect(rows.find((r) => String(r._id) === String(older._id))).toEqual(olderBefore);
-    expect(rows.find((r) => String(r._id) !== String(older._id)).moodKey).toBe('bio:');
+    expect(rows.find((r) => String(r._id) !== String(older._id)).moodKey).toBeNull();
   });
 });
 

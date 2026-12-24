@@ -51,7 +51,7 @@ const {
   eraseSessionHealth, eraseSessionHealthOnWithdrawal, undoRunWrites,
 } = require('../app/services/privacy/sessionHealthErasure');
 const { signToken } = require('../app/utils/jwt');
-const { withdrawConsent } = require('../app/services/privacy/consent');
+const { withdrawConsent, withdrawalLogId } = require('../app/services/privacy/consent');
 const consentController = require('../app/controllers/consentController');
 const consentRouter = require('../app/routes/consent');
 const sessionsRouter = require('../app/routes/sessions');
@@ -200,9 +200,9 @@ describe('the erasure module on real Mongo (T4) — the operation list', () => {
 
     const after = {};
     for (const [name, id] of Object.entries(rows)) after[name] = await raw(id);
-    // A heart session: the Live mark, no heart rate, no activity, no targets, no band genres. Tracks stay (T1).
+    // A heart session (BE-567): no moodKey (not even the Live mark), no heart rate, no activity, no targets, no band genres. Tracks stay (T1).
     expect(after.heart).toMatchObject({
-      moodKey: 'bio:', biometricSnapshot: { heartRate: null, activity: null },
+      moodKey: null, biometricSnapshot: { heartRate: null, activity: null },
       targetBpm: null, targetEnergy: null, targetValence: null, targetGenres: [],
     });
     // A mood session that carried a heart rate: its activity goes with it (A2); its mood and genres stay.
@@ -296,7 +296,7 @@ describe('the erasure module on real Mongo (T4) — the operation list', () => {
 
     await eraseSessionHealth(a._id, { heartRateBefore: G2, targetsBefore: W });
 
-    expect(await raw(beforeW)).toMatchObject({ moodKey: 'bio:', targetBpm: null });
+    expect(await raw(beforeW)).toMatchObject({ moodKey: null, targetBpm: null });
     // Made between the withdrawal and the re-grant: its heart rate went (no grant covered it); its
     // targets were made after the withdrawal and fall outside P1's window only if it had no heart rate.
     expect(await raw(between)).toMatchObject({ biometricSnapshot: { heartRate: null, activity: null }, targetBpm: null });
@@ -333,7 +333,7 @@ describe('eraseSessionHealthOnWithdrawal — the withdrawal entry point (T4)', (
     const out = await eraseSessionHealthOnWithdrawal(a._id);
 
     expect(out).toEqual({ status: 'purged', counts: { sessions: 1, sessionTargets: 0, serveEvents: 0, redisKeys: 0 } });
-    expect((await raw(heart)).moodKey).toBe('bio:');
+    expect((await raw(heart)).moodKey).toBeNull();
     expect(seenPending.length).toBeGreaterThan(0);
     for (const v of seenPending) expect(v).toBeInstanceOf(Date);
     expect((await User.collection.findOne({ _id: a._id })).healthErasurePendingAt).toBeNull();
@@ -359,7 +359,7 @@ describe('eraseSessionHealthOnWithdrawal — the withdrawal entry point (T4)', (
     expect(err.message).not.toMatch(/10\.0\.0\.7|131/);
     // the band step still ran over all three banded rows, the bio one included
     expect(err.counts).toEqual({ sessions: 4, sessionTargets: 3, serveEvents: 3, redisKeys: 9 });
-    expect((await raw(rows.heart)).moodKey).toBe('bio:');
+    expect((await raw(rows.heart)).moodKey).toBeNull();
     expect((await rawServe(serves.moodBand)).bioState.tempoBand).toBeNull(); // the next serve step ran
     expect((await rawServe(serves.bio)).moodKey).toBe('bio:peak:running'); // the failed one did not
     expect((await User.collection.findOne({ _id: a._id })).healthErasurePendingAt).toBeInstanceOf(Date);
@@ -373,7 +373,7 @@ describe('eraseSessionHealthOnWithdrawal — the withdrawal entry point (T4)', (
     const err = await eraseSessionHealthOnWithdrawal(a._id).then(() => null, (e) => e);
 
     expect(err.failedSteps).toEqual(['redisKeys:ReplyError']);
-    expect((await raw(rows.heart)).moodKey).toBe('bio:');
+    expect((await raw(rows.heart)).moodKey).toBeNull();
     expect((await User.collection.findOne({ _id: a._id })).healthErasurePendingAt).toBeInstanceOf(Date);
   });
 
@@ -450,7 +450,7 @@ describe('undoRunWrites — exactly this run\'s writes, never the user\'s histor
     const out = await undoRunWrites({ userId: a._id, sessionId: run, servedAt, moodKey: 'bio:peak:running', stripActivity: true });
 
     expect(out.changed).toBeGreaterThan(0);
-    expect(await raw(run)).toMatchObject({ moodKey: 'bio:', biometricSnapshot: { heartRate: null, activity: null }, targetBpm: null, targetGenres: [] });
+    expect(await raw(run)).toMatchObject({ moodKey: null, biometricSnapshot: { heartRate: null, activity: null }, targetBpm: null, targetGenres: [] });
     expect(await raw(older)).toEqual(olderBefore);
     expect(await rawServe(runServe)).toMatchObject({ moodKey: null, bioState: { tempoBand: null, activity: null } });
     expect(await rawServe(otherServe)).toMatchObject({ moodKey: 'bio:peak:running', bioState: { tempoBand: 'peak', activity: 'running' } });
@@ -540,7 +540,7 @@ function withdrawOverHttp(user) {
 }
 
 // The ONE accountability line: the BE-015 tokens, then BE-016's. Closed tokens and counts only.
-const WITHDRAWAL_LINE = /^\[consent-withdrawal\] user=[0-9a-f]{24} purpose=health_biometric_processing providerErasureFailures=\d+ learningJobs=(?:\d+|skipped|failed) learning=(?:purged|skipped|failed) rewardEvents=\d+ personalWeights=\d+ sessionHealth=(?:purged|skipped|failed) sessions=\d+ sessionTargets=\d+ serveEvents=\d+ redisKeys=\d+ sessionHealthFailed=(?:none|[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*(?:,[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*)*) stateJobs=(?:\d+|skipped|failed)$/;
+const WITHDRAWAL_LINE = /^\[consent-withdrawal\] user=u-(?:[A-Za-z0-9_-]{22}|unavailable|none) purpose=health_biometric_processing providerErasureFailures=\d+ learningJobs=(?:\d+|skipped|failed) learning=(?:purged|skipped|failed) rewardEvents=\d+ personalWeights=\d+ sessionHealth=(?:purged|skipped|failed) sessions=\d+ sessionTargets=\d+ serveEvents=\d+ redisKeys=\d+ sessionHealthFailed=(?:none|[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*(?:,[a-zA-Z]+:[A-Za-z][A-Za-z0-9]*)*) stateJobs=(?:\d+|skipped|failed)$/;
 
 let lines;
 function captureLogs() {
@@ -567,7 +567,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
     // Read straight after the response, with no wait: the erasure ran before it was written.
     expect(res.status).toBe(200);
     expect(res.body.granted).toBe(false);
-    expect(await raw(rows.heart)).toMatchObject({ moodKey: 'bio:', biometricSnapshot: { heartRate: null, activity: null }, targetBpm: null, targetEnergy: null, targetValence: null, targetGenres: [] });
+    expect(await raw(rows.heart)).toMatchObject({ moodKey: null, biometricSnapshot: { heartRate: null, activity: null }, targetBpm: null, targetEnergy: null, targetValence: null, targetGenres: [] });
     expect((await raw(rows.heart)).trackIds).toEqual(['t1', 't2']);
     expect(await raw(rows.moodWithHr)).toMatchObject({ moodKey: 'calm', biometricSnapshot: { heartRate: null, activity: null }, targetValence: null, targetGenres: ['ambient'] });
     expect(await raw(rows.moodNoHr)).toMatchObject({ biometricSnapshot: { heartRate: null, activity: 'walking' }, targetBpm: null });
@@ -584,7 +584,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
 
     // bio:baseline and bio:affect go first, in the wearable erasure; the strict purge takes the other four.
     expect(withdrawalLines()).toEqual([
-      `[consent-withdrawal] user=${a._id} purpose=${PURPOSE} providerErasureFailures=0 learningJobs=0 learning=purged rewardEvents=0 personalWeights=0 sessionHealth=purged sessions=4 sessionTargets=3 serveEvents=2 redisKeys=4 sessionHealthFailed=none stateJobs=0`,
+      `[consent-withdrawal] user=${withdrawalLogId(a._id)} purpose=${PURPOSE} providerErasureFailures=0 learningJobs=0 learning=purged rewardEvents=0 personalWeights=0 sessionHealth=purged sessions=4 sessionTargets=3 serveEvents=2 redisKeys=4 sessionHealthFailed=none stateJobs=0`,
     ]);
   });
 
@@ -611,7 +611,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
 
     await consentController.withdraw({ user: { _id: a._id }, body: { purpose: PURPOSE } }, res, jest.fn());
 
-    expect(events.filter((e) => e === 'sessions')).toHaveLength(4);
+    expect(events.filter((e) => e === 'sessions')).toHaveLength(5); // heartSessions, liveMarks, heartRates, trimmedActivities, targets
     expect(events.filter((e) => e === 'serves')).toHaveLength(2);
     expect(events).toContain('redis');
     expect(events[events.length - 1]).toBe('response');
@@ -656,7 +656,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
 
     expect((await withdrawOverHttp(a)).status).toBe(200);
 
-    expect((await raw(rows.heart)).moodKey).toBe('bio:');
+    expect((await raw(rows.heart)).moodKey).toBeNull();
     expect((await raw(rows.moodWithHr)).biometricSnapshot.heartRate).toBeNull();
     expect(withdrawalLines()[0]).toMatch(/learning=skipped .* sessionHealth=purged sessions=4 /);
   });
@@ -675,7 +675,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
 
     expect(res.status).toBe(200);
     expect(res.body.granted).toBe(false);
-    expect((await raw(rows.heart)).moodKey).toBe('bio:'); // the steps that could run, ran
+    expect((await raw(rows.heart)).moodKey).toBeNull(); // the steps that could run, ran
     expect((await User.collection.findOne({ _id: a._id })).healthErasurePendingAt).toBeInstanceOf(Date);
     const [line] = withdrawalLines();
     expect(line).toMatch(WITHDRAWAL_LINE);
@@ -710,7 +710,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
   });
 
   it('the line is closed tokens and counts only: no heart rate, band, activity, time or note', async () => {
-    // OPS-092: the line names the user by a random 24-hex ObjectId, which can itself contain "131",
+    // OPS-092: the line names the user by a keyed pseudonym of a random id, which can itself contain "131",
     // "88" or "77" (the HX-3 merge run failed on user=6abe859a17f0e775a7fbe7e7). This id carries all
     // three, so the scan below is decided by what the line says, never by the id it happened to get.
     const a = await listener('a', new mongoose.Types.ObjectId('77a88b131c6abe859a17f0e7'));
@@ -722,7 +722,7 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
     expect(line).toMatch(WITHDRAWAL_LINE);
     // The user id is the line's one random token and WITHDRAWAL_LINE already pins its shape, so it is
     // masked before the scan; every other character of every line is still searched.
-    const all = lines.join('\n').replace(/user=[0-9a-f]{24}\b/g, 'user=<id>');
+    const all = lines.join('\n').replace(/user=u-(?:[A-Za-z0-9_-]{22}|unavailable|none) /g, 'user=<id> ').replace(/user=[0-9a-f]{24}\b/g, 'user=<id>');
     for (const secret of ['131', '88', '77', 'running', 'peak', 'winding down', 'long day', 'edm', 'isrc:']) expect(all).not.toContain(secret);
     expect(all).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
@@ -732,7 +732,9 @@ describe('POST /api/consent/withdraw erases the session health data (T5, real ro
 describe('GET /api/sessions over the real rows after a withdrawal (T8, DEC-118 H1)', () => {
   beforeEach(captureLogs);
 
-  it('the heart session reads "A moment" / Live; mood rows keep their own word; a text-only row reads "A moment"', async () => {
+  // BE-567 (owner ruling 2026-12-22): the Live mark is a heart-rate trace and goes, so an erased heart session reads
+  // like any session with no word: "A moment", manual, no taps, and nothing marks it as erased.
+  it('the heart session reads "A moment" with no Live mark; mood rows keep their own word; a text-only row reads "A moment"', async () => {
     const a = await listener('a');
     const { rows } = await seedConsentingListener(a);
     await withdrawOverHttp(a);
@@ -744,13 +746,13 @@ describe('GET /api/sessions over the real rows after a withdrawal (T8, DEC-118 H
     expect(res.status).toBe(200);
     const byId = Object.fromEntries(res.body.items.map((i) => [i.id, i]));
     expect(res.body.items).toHaveLength(6); // no row disappears from History
-    expect(byId[String(rows.heart)]).toMatchObject({ title: 'A moment', source: 'live', moodKey: null, activity: null, activityLabel: null });
+    expect(byId[String(rows.heart)]).toMatchObject({ title: 'A moment', source: 'manual', moodKey: null, activity: null, activityLabel: null });
     expect(byId[String(rows.moodWithHr)]).toMatchObject({ title: 'Calm', source: 'manual', moodKey: 'calm', activity: null, activityLabel: null });
     expect(byId[String(rows.moodNoHr)]).toMatchObject({ title: 'Calm', source: 'manual', activity: 'walking' });
     expect(byId[String(rows.textWithHr)]).toMatchObject({ title: 'A moment', source: 'manual', contextPrompt: 'long day at work' });
     expect(JSON.stringify(res.body)).not.toMatch(/Peak Energy|bio:|heartRate/);
-    // C-P8-1: the erased heart row says so and has no taps; a withdrawal keeps every manual row's taps
-    expect(byId[String(rows.heart)]).toMatchObject({ erased: true, taps: [] });
+    // C-P8-1: the erased heart row has no taps and no erased flag (the flag read the mark); every manual row keeps its taps
+    expect(byId[String(rows.heart)]).toMatchObject({ erased: false, taps: [] });
     for (const name of ['moodWithHr', 'moodNoHr', 'textWithHr', 'trimmedShared', 'trimmedChip']) {
       expect(byId[String(rows[name])]).toMatchObject({ erased: false, taps: [{ x: 0.3, y: 0.4 }] });
     }

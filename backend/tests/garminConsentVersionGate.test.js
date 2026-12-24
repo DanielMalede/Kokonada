@@ -49,7 +49,8 @@ const USER = 'user-9';
 
 // The three Garmin-only special categories (canonical metric names) and the HC-lane set.
 const SPECIAL = ['spO2', 'respirationRate', 'bodyBattery'];
-const HC_LANE = ['restingHeartRate', 'heartRate', 'hrv'];
+// R-11 (DEC-211): the resting heart rate is the only Garmin metric left; per-minute heart rate and HRV are dropped.
+const HC_LANE = ['restingHeartRate'];
 
 // A single push carrying BOTH lanes: HC-lane (dailies → resting-HR + HR, hrv) AND all three
 // Garmin-only special categories (pulseox → spO2, respiration → respirationRate,
@@ -98,12 +99,12 @@ describe('Garmin consent version gate', () => {
   });
 
   // (b) at/above the min → special categories ARE persisted (alongside the HC-lane).
-  it('consent >= GARMIN_CONSENT_MIN_VERSION → the three special categories ARE persisted', async () => {
+  // R-11 (DEC-211) supersedes the re-consent route: Garmin is resting heart rate only, so even a grant at or
+  // above GARMIN_CONSENT_MIN_VERSION persists no special category (this case used to expect all three).
+  it('consent >= GARMIN_CONSENT_MIN_VERSION → still only the resting heart rate is persisted (R-11)', async () => {
     ConsentRecord.latestFor.mockResolvedValue(grantedAt(GARMIN_CONSENT_MIN_VERSION));
     await ingestSummaries(USER, mixedPush());
-    const persisted = persistedMetrics();
-    for (const s of SPECIAL) expect(persisted).toContain(s);
-    for (const hc of HC_LANE) expect(persisted).toContain(hc);
+    expect(persistedMetrics()).toEqual(['restingHeartRate']);
   });
 
   // Fail-closed, and since BE-205 for the whole push: with no current grant the seam refuses before the

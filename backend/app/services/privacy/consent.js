@@ -4,8 +4,21 @@
 // explicit consent for processing special-category health/biometric data. Writes are append-only
 // rows on ConsentRecord — the user's CURRENT state is always the LATEST row (never "any grant").
 
+const mongoose = require('mongoose');
 const ConsentRecord = require('../../models/ConsentRecord');
 const User = require('../../models/User');
+const BiometricLog = require('../../models/BiometricLog');
+const VitalSample = require('../../models/VitalSample');
+const HealthSample = require('../../models/HealthSample');
+const momentPort = require('../offers/momentPort');
+const setPort = require('../offers/setPort');
+const { eraseAffect, eraseHrPools } = require('./hrCacheErasure');
+const offerChannel = require('../offers/consentChannel');
+
+const { publishConsentWithdrawn } = offerChannel;
+const { captureException } = require('../../config/sentry');
+const { userLogId: withdrawalLogId, closedErrorType } = require('./logId');
+const { eraseHrLearning } = require('./hrLearningPort');
 const { WEARABLE_PROVIDERS, eraseWearableProvider } = require('./wearableErasure');
 const { purgeLearnedPersonalization } = require('./learningErasure');
 const { purgeUserJobs } = require('../../queues/userJobPurge');
@@ -87,10 +100,12 @@ function grantProvenance({ appVersion, locale }) {
 //
 // It ALSO erases the learned personalization (BE-015 / ADR-0015) and the heart-rate snapshot and
 // the values derived from it on every session and serve event (BE-016, DEC-111) — see the blocks below.
-// An error's class name, or 'Error': never its message.
-const closedErrorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
 
-async function withdrawConsent(userId, purpose) {
+async function withdrawConsent(userId, purpose, bound) {
+  // H-25 (DEC-214): a body that names its grant is bound to it (withdrawBoundGrant); a legacy body without one
+  // withdraws the latest grant, exactly as before.
+  if (bound && bound.grantId !== undefined) return withdrawBoundGrant(userId, purpose, bound);
+
   // Read the grant state BEFORE the withdrawal row is written. ORDER IS LOAD-BEARING: after the
   // create() below, `latestFor` IS the withdrawal we just wrote, so this would read 'withdrawn'
   // every time and the learning purge would never run for anyone. The integration test's main
@@ -106,6 +121,15 @@ async function withdrawConsent(userId, purpose) {
     withdrawnAt: new Date(),
   });
 
+  const erasureFailures = await eraseOnWithdrawal(userId, purpose, {
+    hadGrantOnFile, grantId: hadGrantOnFile ? priorConsent._id : null, record,
+  });
+  return { record, erasureFailures };
+}
+
+// Everything a withdrawal of the CURRENT grant erases, after its row is written. Shared by the legacy door and
+// the bound one (withdrawBoundGrant). Returns the closed failure tokens; never throws for a failed step.
+async function eraseOnWithdrawal(userId, purpose, { hadGrantOnFile, grantId, record }) {
   // The withdrawal row is written FIRST and stands regardless of what follows — consent is
   // revoked (the server gate re-checks the record, not erasure completeness) even if an
   // erasure attempt below fails. Each provider is isolated so a mid-loop throw (e.g. a
@@ -216,14 +240,51 @@ async function withdrawConsent(userId, purpose) {
     }
   }
 
+  // ADR-0021 / ADR-0020 (track 4): every instance drops this user's live offer state and held vitals and tells
+  // the user's sockets (kokonada:consent, S-16), then the `src:'hr'` MomentRows go in EVERY moment, through
+  // track 3's momentRepo. Steer rows and the learning ledger stay (DEC-213, R-18), except the ledger's kind 'hr'
+  // rows (the owner-approved heart-rate learning plan, 'hr-learning' below). Their own failure tokens;
+  // their record is the withdrawal row's `erasure` field below, so the line after this stays as pinned.
+  if (purpose === HEALTH_CONSENT_PURPOSE) {
+    try {
+      await publishConsentWithdrawn({ userId, grantId, scope: 'current' });
+    } catch {
+      erasureFailures.push('live-state');
+    }
+    try {
+      await momentPort.eraseHrRows({ userId, before: null });
+    } catch {
+      erasureFailures.push('hr-rows');
+    }
+    // BE-567 (owner ruling 2026-12-22): every other heart-rate-derived trace goes too, each step under its own
+    // token: the HR offer shifts of the playing set (pending and folded), the offer state of every set (counters,
+    // answers, body-match words, samples), the durable offer counters of every moment, the affect posterior and
+    // the band-named candidate pools (round 2; the Live mark is the session-health step's, sessionHealthPolicy).
+    for (const [token, run] of [
+      ['set-hr-shifts', () => setPort.eraseHrShifts({ userId })],
+      ['offer-state', () => offerChannel.scrubOfferState(userId)],
+      ['moment-offers', () => momentPort.eraseOffers({ userId, before: null })],
+      ['bio-affect', () => eraseAffect(userId)],
+      ['hr-pools', () => eraseHrPools(userId)],
+      ['hr-learning', () => eraseHrLearning({ userId })],
+    ]) {
+      try {
+        await run();
+      } catch {
+        erasureFailures.push(token);
+      }
+    }
+  }
+
   // GDPR Art.5(2) accountability: the controller must be able to DEMONSTRATE the erasure ran.
   // consentController.withdraw discards this function's return value, so without this line the
   // `erasureFailures` list an operator is meant to act on reaches nobody, and there is no record
   // anywhere that the promised erasure happened. ONE line, COUNTS ONLY — never a value, never a
   // bucket coordinate (ADR-0005: biometrics are never logged), on the same footing as
-  // utils/biometricAudit's values-free access record.
+  // utils/biometricAudit's values-free access record. The user is named by a keyed pseudonym (owner ruling
+  // 2026-12-22), never the id: see ./logId.
   console.info(
-    `[consent-withdrawal] user=${userId} purpose=${purpose} `
+    `[consent-withdrawal] user=${withdrawalLogId(userId)} purpose=${purpose} `
     + `providerErasureFailures=${providerErasureFailures} learningJobs=${learningJobs} learning=${learning} `
     + `rewardEvents=${learningPurged.rewardEvents} personalWeights=${learningPurged.personalWeights} `
     + `sessionHealth=${sessionHealth} sessions=${sessionCounts.sessions} sessionTargets=${sessionCounts.sessionTargets} `
@@ -231,10 +292,135 @@ async function withdrawConsent(userId, purpose) {
     + `stateJobs=${stateJobs}`,
   );
 
-  // Explicit shape (not a spread of the Mongoose document — `create()` returns a real Document
-  // whose getters/virtuals don't survive `{...record}`; no current caller reads the return
-  // value beyond `record`/`erasureFailures`, but keep the contract unambiguous for the next one).
-  return { record, erasureFailures };
+  await recordErasureState(record, erasureFailures);
+  return erasureFailures;
+}
+
+// D-08: the withdrawal row carries the erasure it triggered ('done', or 'pending' with the failed step tokens), so
+// an owed erasure is demonstrable on the record itself. Best-effort: the withdrawal stands either way.
+async function recordErasureState(record, erasureFailures) {
+  if (!record?._id) return;
+  try {
+    await ConsentRecord.updateOne({ _id: record._id }, {
+      $set: {
+        erasure: {
+          state: erasureFailures.length ? 'pending' : 'done',
+          at: new Date(),
+          failed: erasureFailures.length ? [...erasureFailures] : undefined,
+        },
+      },
+    });
+  } catch (err) {
+    captureException(err instanceof Error ? err : new Error('erasure state write failed'), { scope: 'consent.erasureState' });
+  }
+}
+
+// Body data, `src:'hr'` rows and the offer counters of the moments created before `before` (a newer grant's
+// grantedAt), for a withdrawal of a grant a newer grant already replaced (OPEN-07; BE-567). T6, owner (b).
+// BE-672 / ARCH-2: a set still playing or pending may have been built under the WITHDRAWN grant, before the re-grant;
+// it does not run under the newer one. So its heart-rate shifts, learned response and tap window (track 3's
+// eraseHrShifts) and its offer state (scrubOfferState) go too, both limited to the sets whose plan names `grantId`,
+// the STORED grant's id (never the request's string, SEC-379-T3-10). A set built under the newer grant keeps its own.
+// `set-hr-shifts` runs before `hr-learning` (the architect's contract at 849ff75).
+async function eraseBefore(userId, before, grantId) {
+  const failures = [];
+  const steps = [
+    ['set-hr-shifts', () => setPort.eraseHrShifts({ userId, grantId })],
+    ['offer-state', () => offerChannel.scrubOfferState(userId, { grantId })],
+    ['hr-rows', () => momentPort.eraseHrRows({ userId, before })],
+    ['moment-offers', () => momentPort.eraseOffers({ userId, before })],
+    ['biometric-logs', () => BiometricLog.deleteMany({ userId, recordedAt: { $lt: before } })],
+    ['vital-samples', () => VitalSample.deleteMany({ userId, recordedAt: { $lt: before } })],
+    ['health-samples', () => HealthSample.deleteMany({ userId, createdAt: { $lt: before } })],
+    // RA-35 / security S2: that era's heart-rate learning rows (owed on a deleteHr that cannot take the bound).
+    ['hr-learning', () => eraseHrLearning({ userId, before })],
+  ];
+  for (const [token, run] of steps) {
+    try {
+      await run();
+    } catch {
+      failures.push(token);
+    }
+  }
+  return failures;
+}
+
+const dateOrUndefined = (v) => {
+  const d = typeof v === 'string' ? new Date(v) : null;
+  return d && Number.isFinite(d.getTime()) ? d : undefined;
+};
+const shortOrUndefined = (v, max) => (typeof v === 'string' && v.length > 0 && v.length <= max ? v : undefined);
+
+// H-25 (DEC-214): a withdrawal bound to the grant it names. Only that grant is withdrawn, once (the unique
+// `withdrawsGrantId` index makes a repeat or a race idempotent; a repeat re-runs the erasure, which is the retry
+// for a 'pending' one). If that grant is still the current one, this is today's full withdrawal. If a newer grant
+// replaced it (a queued withdrawal from another or an older phone), the newer grant stays current and only body
+// data and HR rows from before the newer grant's grantedAt are erased (OPEN-07). Returns { notFound } for a grant
+// that is not this user's granted row.
+async function withdrawBoundGrant(userId, purpose, { grantId, clientAt, deviceId, idemKey }) {
+  if (typeof grantId !== 'string' || !mongoose.isValidObjectId(grantId)) return { notFound: true };
+  const target = await ConsentRecord.findOne({ _id: grantId, userId, purpose, status: 'granted' }).read('primary').exec();
+  if (!target) return { notFound: true };
+
+  // RA-20: a grant counts as having raced in only if it was created after this read.
+  const readAt = new Date();
+  const { status, latest } = await getConsentState(userId, purpose);
+  const newer = status.granted && latest && String(latest._id) !== String(target._id) ? latest : null;
+
+  let record = await ConsentRecord.findOne({ withdrawsGrantId: target._id }).read('primary').exec();
+  if (!record) {
+    try {
+      record = await ConsentRecord.create({
+        userId,
+        purpose,
+        consentVersion: CURRENT_CONSENT_VERSION,
+        status: 'withdrawn',
+        withdrawnAt: new Date(),
+        withdrawsGrantId: target._id,
+        clientAt: dateOrUndefined(clientAt),
+        deviceId: shortOrUndefined(deviceId, 64),
+        idemKey: shortOrUndefined(idemKey, 100),
+        supersededTarget: newer ? true : undefined,
+      });
+    } catch (err) {
+      if (err?.code !== 11000) throw err;
+      record = await ConsentRecord.findOne({ withdrawsGrantId: target._id }).read('primary').exec();
+    }
+  }
+
+  // RA-5: a grant that landed between the state read above and the withdrawal row's write was not "newer" yet,
+  // so the row was written as an ordinary withdrawal and became the latest row, hiding the grant the user had
+  // just given. A granted row created after the target and not after the withdrawal row is that grant: the row
+  // is marked superseded (it then never decides the current state) and the older-grant path below runs.
+  let racedIn = null;
+  if (!newer && record && !record.supersededTarget && record.createdAt) {
+    // RA-20: it was created after the state was read (`readAt`), not before it, and no withdrawal row names it: a
+    // grant the user has withdrawn since is not a grant that raced in.
+    const withdrawn = await ConsentRecord.distinct('withdrawsGrantId', { userId, purpose, withdrawsGrantId: { $ne: null } }).read('primary').exec();
+    racedIn = await ConsentRecord.findOne({
+      userId, purpose, status: 'granted', _id: { $nin: [target._id, ...withdrawn] },
+      createdAt: { $gte: readAt, $lte: record.createdAt },
+    }).sort({ createdAt: -1, _id: -1 }).read('primary').exec();
+    if (racedIn) {
+      await ConsentRecord.updateOne({ _id: record._id }, { $set: { supersededTarget: true } });
+      record.supersededTarget = true;
+    }
+  }
+  const replacedBy = newer || racedIn;
+
+  let erasureFailures;
+  if (replacedBy) {
+    erasureFailures = await eraseBefore(userId, replacedBy.grantedAt || replacedBy.createdAt, String(target._id));
+    try {
+      await publishConsentWithdrawn({ userId, grantId: target._id, scope: 'older' });
+    } catch {
+      erasureFailures.push('live-state');
+    }
+    await recordErasureState(record, erasureFailures);
+  } else {
+    erasureFailures = await eraseOnWithdrawal(userId, purpose, { hadGrantOnFile: true, grantId: target._id, record });
+  }
+  return { record, erasureFailures, grantId: String(target._id), newerGrantKept: !!replacedBy };
 }
 
 // J2 (BE-087, DT-6 M1′): account deletion's mark. Both deletion doors (services/privacy/erasure.js,
@@ -286,4 +472,5 @@ module.exports = {
   revokeHealthConsentForDeletion,
   garminSpecialCategoryAllowed,
   getGrantedConsentVersion,
+  withdrawalLogId,
 };

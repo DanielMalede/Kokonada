@@ -80,12 +80,14 @@ const counts = async (userId) => ({
 });
 
 describe('the Garmin lane drops what its stores would reap', () => {
-  it('a dailies summary 120 days old writes 0 rows, and its 3 metrics are counted as dropped', async () => {
+  // R-11 (DEC-211): a dailies summary yields its resting heart rate only; the per-minute samples are dropped
+  // at the normaliser, so no BiometricLog row is ever written from Garmin.
+  it('a dailies summary 120 days old writes 0 rows, and its one metric is counted as dropped', async () => {
     const userId = await consentedUser();
     const res = await ingestSummaries(userId, [daily(daysAgo(120))]);
 
-    expect(res.accepted).toBe(3); // still what cleared the normaliser and the consent gate
-    expect(res.droppedOutsideRetention).toBe(3);
+    expect(res.accepted).toBe(1); // still what cleared the normaliser and the consent gate
+    expect(res.droppedOutsideRetention).toBe(1);
     expect(res.inserted).toBe(0);
     expect(await counts(userId)).toEqual({ heartRate: 0, vitals: 0, profile: 0 });
   });
@@ -95,18 +97,18 @@ describe('the Garmin lane drops what its stores would reap', () => {
     const res = await ingestSummaries(userId, [daily(daysAgo(10))]);
 
     expect(res.droppedOutsideRetention).toBe(0);
-    expect(res.inserted).toBe(2);
-    expect(await counts(userId)).toEqual({ heartRate: 2, vitals: 1, profile: 1 });
+    expect(res.inserted).toBe(0); // heart-rate rows: none from Garmin
+    expect(await counts(userId)).toEqual({ heartRate: 0, vitals: 1, profile: 1 });
   });
 
   it('a backfill reaching back 182 days keeps only its in-window summaries', async () => {
     const userId = await consentedUser();
     const res = await ingestSummaries(userId, [182, 120, 60, 10].map((n) => daily(daysAgo(n))));
 
-    expect(res.accepted).toBe(12);
-    expect(res.droppedOutsideRetention).toBe(6);
-    expect(res.inserted).toBe(4);
-    expect(await counts(userId)).toEqual({ heartRate: 4, vitals: 2, profile: 1 });
+    expect(res.accepted).toBe(4);
+    expect(res.droppedOutsideRetention).toBe(2);
+    expect(res.inserted).toBe(0);
+    expect(await counts(userId)).toEqual({ heartRate: 0, vitals: 2, profile: 1 });
   });
 
   it('the line is the stores\' own TTL: a day inside it is written, a day past it is not', async () => {
@@ -118,18 +120,19 @@ describe('the Garmin lane drops what its stores would reap', () => {
     await ingestSummaries(inside, [daily(daysAgo(shortest - 1))]);
     await ingestSummaries(outside, [daily(daysAgo(longest + 1))]);
 
-    expect(await counts(inside)).toEqual({ heartRate: 2, vitals: 1, profile: 1 });
+    expect(await counts(inside)).toEqual({ heartRate: 0, vitals: 1, profile: 1 });
     expect(await counts(outside)).toEqual({ heartRate: 0, vitals: 0, profile: 0 });
   });
 
-  it('an out-of-window night never reaches MedicalProfile: no median, no last night', async () => {
-    const userId = await consentedUser();
-    const res = await ingestSummaries(userId, [{
-      type: 'sleeps',
-      summary: { startTimeInSeconds: daysAgo(120), durationInSeconds: 8 * HOUR, deepSleepDurationInSeconds: 3600, lightSleepDurationInSeconds: 14400 },
-    }]);
-
-    expect(res.droppedOutsideRetention).toBe(2);
-    expect(await MedicalProfile.countDocuments({ userId })).toBe(0);
+  it('a night, in the window or out of it, never reaches MedicalProfile (R-11, R-16: no sleep from Garmin)', async () => {
+    for (const age of [120, 1]) {
+      const userId = await consentedUser();
+      const res = await ingestSummaries(userId, [{
+        type: 'sleeps',
+        summary: { startTimeInSeconds: daysAgo(age), durationInSeconds: 8 * HOUR, deepSleepDurationInSeconds: 3600, lightSleepDurationInSeconds: 14400 },
+      }]);
+      expect(res.droppedOutsideRetention ?? 0).toBe(0);
+      expect(await MedicalProfile.countDocuments({ userId })).toBe(0);
+    }
   });
 });

@@ -101,7 +101,8 @@ describe('RA-2: a time a Date cannot hold is dropped by the seam, never thrown o
       query: { secret: WEBHOOK_SECRET },
       body: {
         dailies: [
-          { userId: 'g-ra2-a', startTimeInSeconds: FAR, timeOffsetHeartRateSamples: { 0: 61 } },
+          // R-11: the resting rate is the one metric the lane keeps, so it is what carries the far time here.
+          { userId: 'g-ra2-a', startTimeInSeconds: FAR, restingHeartRateInBeatsPerMinute: 50, timeOffsetHeartRateSamples: { 0: 61 } },
           { userId: 'g-ra2-b', startTimeInSeconds: YESTERDAY, restingHeartRateInBeatsPerMinute: 52, timeOffsetHeartRateSamples: { 0: 61 } },
         ],
       },
@@ -110,6 +111,6 @@ describe('RA-2: a time a Date cannot hold is dropped by the seam, never thrown o
     expect(next).not.toHaveBeenCalled();
     expect(res.status).toHaveBeenCalledWith(200);
     expect(await stored(poisoned._id)).toEqual({ heartRate: 0, vitals: 0, profile: 0 });
-    expect(await stored(healthy._id)).toEqual({ heartRate: 1, vitals: 1, profile: 1 });
+    expect(await stored(healthy._id)).toEqual({ heartRate: 0, vitals: 1, profile: 1 });
   });
 });

@@ -6,6 +6,7 @@
 // contract + auth gating; the service semantics are unit-tested in consent.test.js.
 process.env.NODE_ENV   = 'test';
 process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
+process.env.ENCRYPTION_KEY = 'a'.repeat(64);
 
 jest.mock('../app/services/privacy/consent', () => ({
   recordConsent:    jest.fn().mockResolvedValue({ ok: true, record: { _id: 'c1' } }),
@@ -13,6 +14,12 @@ jest.mock('../app/services/privacy/consent', () => ({
   getConsentStatus: jest.fn(),
   CURRENT_CONSENT_VERSION: 1,
   HEALTH_CONSENT_PURPOSE: 'health_biometric_processing',
+}));
+// H-24: the status read carries the current grant's id; the ledger read is stood in here (its real behaviour is
+// proven against real Mongo in withdraw.grantBinding.test.js).
+jest.mock('../app/services/privacy/consentState', () => ({
+  ...jest.requireActual('../app/services/privacy/consentState'),
+  getConsentStatusWithGrant: jest.fn(),
 }));
 // H3b: the live-socket seam a withdrawal reaches. The socket server is a recorder whose room lookup
 // returns the user's live sockets; the per-socket withhold is a recorder (its real effect on held
@@ -57,7 +64,8 @@ describe('POST /api/consent (grant)', () => {
       .send({ purpose: PURPOSE, dataCategories: ['heart_rate', 'hrv'] });
     expect(res.status).toBe(201);
     expect(consentService.recordConsent).toHaveBeenCalledWith('u1', { purpose: PURPOSE, dataCategories: ['heart_rate', 'hrv'] });
-    expect(res.body).toEqual({ granted: true, currentVersion: 1, staleVersion: false });
+    // H-23: the grant answers with the new grant's id.
+    expect(res.body).toEqual({ granted: true, currentVersion: 1, staleVersion: false, grantId: 'c1' });
   });
 
   it('missing purpose → 400 and never records', async () => {
@@ -93,11 +101,13 @@ describe('POST /api/consent (grant)', () => {
 
 describe('GET /api/consent/status', () => {
   it('authed → 200 with the status shape for the requested purpose', async () => {
-    consentService.getConsentStatus.mockResolvedValue({ granted: false, currentVersion: 1, staleVersion: false });
+    const { getConsentStatusWithGrant } = require('../app/services/privacy/consentState');
+    getConsentStatusWithGrant.mockResolvedValue({ granted: true, currentVersion: 1, staleVersion: false, grantId: 'g7' });
     const res = await request(app).get('/api/consent/status').query({ purpose: PURPOSE }).set(...bearer());
     expect(res.status).toBe(200);
-    expect(consentService.getConsentStatus).toHaveBeenCalledWith('u1', PURPOSE);
-    expect(res.body).toEqual({ granted: false, currentVersion: 1, staleVersion: false });
+    expect(getConsentStatusWithGrant).toHaveBeenCalledWith('u1', PURPOSE);
+    // H-24: the status carries the current grant's id (null when none stands).
+    expect(res.body).toEqual({ granted: true, currentVersion: 1, staleVersion: false, grantId: 'g7' });
   });
 
   it('missing purpose → 400', async () => {
@@ -174,6 +184,46 @@ describe('POST /api/consent/withdraw — reaching the user\'s live sockets (H3b)
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ granted: false, currentVersion: 1, staleVersion: false });
     expect(withholdSocketBiometrics).not.toHaveBeenCalled();
+  });
+
+  // Owner ruling 2026-12-22 (BE-598): the purge-failure line names the user by the keyed pseudonym, never the id.
+  it('a failed purge logs the keyed pseudonym, never the user id', async () => {
+    const { userLogId } = require('../app/services/privacy/logId');
+    const hexId = 'a1b2c3d4e5f60718293a4b5c';
+    liveSockets([], { fail: true });
+    consentService.getConsentStatus.mockResolvedValue({ granted: false, currentVersion: 1, staleVersion: false });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await request(app).post('/api/consent/withdraw').set(...bearer(signToken({ userId: hexId }))).send({ purpose: PURPOSE });
+      expect(res.status).toBe(200);
+      const lines = warn.mock.calls.map((c) => c.map(String).join(' ')).filter((l) => l.startsWith('[consent-withdrawal]'));
+      expect(lines).toEqual([`[consent-withdrawal] live-socket purge failed user=${userLogId(hexId)}: Error`]);
+      expect(lines[0]).toMatch(/ user=u-[A-Za-z0-9_-]{22}: /);
+      expect(lines[0]).not.toMatch(/[0-9a-fA-F]{24}/);
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  // RA-28 (resilience audit at 8b29441): the error's message can quote values (a driver message can name an id), so
+  // the line carries the error's class name only, never its message.
+  it('a failed purge logs the error class, never its message', async () => {
+    const { userLogId } = require('../app/services/privacy/logId');
+    const hexId = 'a1b2c3d4e5f60718293a4b5c';
+    const leaky = 'ffeeddccbbaa998877665544';
+    const fetchSockets = jest.fn(async () => { const e = new TypeError(`room user:${leaky} has no adapter`); throw e; });
+    mockLiveSockets.io = { in: jest.fn(() => ({ fetchSockets })) };
+    consentService.getConsentStatus.mockResolvedValue({ granted: false, currentVersion: 1, staleVersion: false });
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const res = await request(app).post('/api/consent/withdraw').set(...bearer(signToken({ userId: hexId }))).send({ purpose: PURPOSE });
+      expect(res.status).toBe(200);
+      const lines = warn.mock.calls.map((c) => c.map(String).join(' ')).filter((l) => l.startsWith('[consent-withdrawal]'));
+      expect(lines).toEqual([`[consent-withdrawal] live-socket purge failed user=${userLogId(hexId)}: TypeError`]);
+      expect(lines[0]).not.toMatch(/[0-9a-fA-F]{24}/);
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('no socket server: the withdrawal is unchanged', async () => {

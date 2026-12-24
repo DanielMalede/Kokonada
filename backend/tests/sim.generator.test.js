@@ -682,7 +682,7 @@ describe('sim/generator — both lanes speak the REAL adapters', () => {
     }
   });
 
-  test('the batch lane carries HR, resting HR, HRV and all three sleep stages', () => {
+  test('the batch lane carries HR, resting HR and HRV, and no sleep stage (R-16)', () => {
     const types = new Set(run.healthStore.batches.flat().map((s) => s.type));
     for (const t of HEALTH_STORE_TYPES) expect([...types]).toContain(t);
     expect([...types].sort()).toEqual([...HEALTH_STORE_TYPES].sort());

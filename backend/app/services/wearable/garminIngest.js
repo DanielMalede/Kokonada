@@ -82,8 +82,9 @@ async function ingestSummaries(userId, items, { now = new Date() } = {}) {
     return fencedDrop(gated.length);
   }
 
-  // Retention (T2). Garmin hands this lane history: the webhook's backfill reaches back 182 days
-  // (garmin.js requestSixMonthBackfill), while BiometricLog and VitalSample keep 90 days by default.
+  // Retention (T2). Garmin hands this lane history: the resting-heart-rate backfill reaches back
+  // GARMIN_BACKFILL_DAYS (30; garmin.js requestRestingHrBackfill), and a late or replayed webhook can carry older
+  // days, while BiometricLog and VitalSample keep 90 days by default.
   // The part older than that used to be written, folded into MedicalProfile, and reaped on arrival;
   // the store now drops it before any write and reports how many metrics it dropped.
   // Future cap (BE-206). The webhook lane has no contract in front of it, so a summary stamped past the
