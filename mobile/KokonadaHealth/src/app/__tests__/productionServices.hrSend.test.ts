@@ -56,11 +56,21 @@ jest.mock('../../health/healthLaneServices', () => ({
 import { AppState, Platform } from 'react-native';
 import { readRecords } from 'react-native-health-connect';
 import { productionServices } from '../productionServices';
-import { publishStrapSample, strapListenerCount } from '../../health/hrSampleTap';
+import * as tap from '../../health/hrSampleTap';
+import { publishStrapSample } from '../../health/hrSampleTap';
 import { configureHealthReadGate, healthReadAllowed } from '../../health/healthReadGate';
 import { currentUserStore } from '../../auth/currentUser';
 
 const kv = new Map<string, string>();
+/** The senders listening on the tap now: each subscription the real tap took, less those given back. */
+let liveTaps = 0;
+jest.spyOn(tap, 'subscribeStrapSamples').mockImplementation((cb) => {
+  const un = jest.requireActual<typeof tap>('../../health/hrSampleTap').subscribeStrapSamples(cb);
+  liveTaps += 1;
+  let done = false;
+  return () => { if (!done) { done = true; liveTaps -= 1; } un(); };
+});
+const strapListenerCount = () => liveTaps;
 const secure = () => ({ getItem: (k: string) => kv.get(k) ?? null, setItem: (k: string, v: string) => { kv.set(k, v); return true; }, removeItem: (k: string) => { kv.delete(k); } });
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const pushes = () => mockSocket.emit.mock.calls.filter(([e]) => e === 'biometric_push');

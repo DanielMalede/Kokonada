@@ -19,7 +19,7 @@ import { rgbaString } from '../../../design/pg/color/colour';
 import type { PulseStateV3 } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { pm } from '../../pageMetrics';
-import { MiniLayer, MiniRoom } from '../../MiniOver';
+import { MiniLayer, useMiniShown } from '../../MiniOver';
 import { useSecureScreen } from '../../../native/secureScreen';
 
 const MIN = 60_000;
@@ -178,6 +178,7 @@ function BodySkeleton() {
 }
 
 export function BodyScreen() {
+  const miniShown = useMiniShown();
   useSecureScreen();
   const tr = useT();
   const a = useActions();
@@ -209,7 +210,7 @@ export function BodyScreen() {
   if (!consent) {
     return (
       <View style={{ flex: 1 }}>
-      <ScreenFrame testID="body">
+      <ScreenFrame testID="body" miniShown={miniShown}>
         <TitleRow refreshLabel="" onRefresh={() => undefined} disabled showRefresh={false} />
         <PebbleSpace />
         <View style={{ alignItems: 'center', gap: pm.n6, paddingHorizontal: pm.n14 }}>
@@ -222,7 +223,6 @@ export function BodyScreen() {
           </GlassPanel>
         ) : <View style={{ alignSelf: 'center', width: 210 }}><PrimaryButton label={tr('bodyScr.connect')} onPress={() => a.openConsent('body')} /></View>}
         <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4 }}>{tr('bodyScr.notMedical')}</Txt>
-        <MiniRoom />
       </ScreenFrame>
       <MiniLayer />
       </View>
@@ -233,10 +233,9 @@ export function BodyScreen() {
   if (loading && !pulse.data) {
     return (
       <View style={{ flex: 1 }}>
-        <ScreenFrame testID="body">
+        <ScreenFrame testID="body" miniShown={miniShown}>
           <TitleRow refreshLabel={tr('bodyScr.syncing')} disabled onRefresh={() => undefined} showRefresh />
           <BodySkeleton />
-          <MiniRoom />
         </ScreenFrame>
         <MiniLayer />
       </View>
@@ -245,7 +244,7 @@ export function BodyScreen() {
 
   return (
     <View style={{ flex: 1 }}>
-    <ScreenFrame testID="body">
+    <ScreenFrame testID="body" miniShown={miniShown}>
       <TitleRow refreshLabel={tr(loading ? 'bodyScr.syncing' : 'bodyScr.refresh')} disabled={loading} onRefresh={() => { void refresh(); }} showRefresh />
       <StatusLine pulse={pulse} lost={lost} syncing={loading} />
       <PebbleReading bpm={reading?.bpm ?? null} dash={reading?.age === 'old'} word={word ? tr(`body.${word}` as StrKey) : null} />
@@ -255,7 +254,6 @@ export function BodyScreen() {
       {done && pulse.state === 'ready' ? <Txt v="label" tone={2} live>{tr('bodyScr.updatedDone')}</Txt> : null}
       <Notice text={aiNoticeKeys(word).map((k) => tr(k)).join(' ')} />
       <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4, paddingHorizontal: space.s8 }}>{tr('bodyScr.notMedical')}</Txt>
-      <MiniRoom />
     </ScreenFrame>
     <MiniLayer />
     </View>

@@ -28,8 +28,8 @@ const KEPT: Array<[StrKey, StrKey]> = [
 export function VaultScreen() {
   const tr = useT();
   const a = useActions();
-  const { grantId, withdrawPending, session, minor, wdHeld, lang } = useApp(useShallow((s) => ({
-    grantId: s.grantId, withdrawPending: s.withdrawPending, session: s.session, minor: s.minor, wdHeld: s.wdHeld, lang: s.lang,
+  const { grantId, withdrawPending, tries, since, needsLogin, bgNote, session, minor, wdHeld, lang } = useApp(useShallow((s) => ({
+    grantId: s.grantId, withdrawPending: s.withdrawPending, tries: s.withdrawTries, since: s.withdrawSince, needsLogin: s.withdrawNeedsLogin, bgNote: s.bgNote, session: s.session, minor: s.minor, wdHeld: s.wdHeld, lang: s.lang,
   })));
   const { hc, strap } = useHealthCardStates();
   const [ageOpen, setAgeOpen] = useState(false);
@@ -52,6 +52,8 @@ export function VaultScreen() {
       <BackBar label={tr('nav.you')} onPress={() => a.back()} />
       <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('vault.title')}</PGText>
 
+      {bgNote && !grantId ? <Card testID="vault-wd-finished"><Para live line={1.5}>{tr('vault.c.finished', { at: when(bgNote) })}</Para></Card> : null}
+
       {wdHeld ? (
         <Card testID="vault-wdheld">
           <CardTitle>{tr('vault.wdh.title')}</CardTitle>
@@ -66,11 +68,14 @@ export function VaultScreen() {
           <View style={{ flex: 1 }}><CardTitle>{tr('vault.consent')}</CardTitle></View>
           <StatusChip testID="vault-consent-state" dot={state === 'active'} text={tr(state === 'active' ? 'vault.c.active' : state === 'device' ? 'vault.c.withdrawnDevice' : state === 'done' ? 'vault.c.withdrawn' : 'vault.c.none')} />
         </View>
-        {state === 'device' ? <Para live>{tr('vault.c.pending')}</Para> : null}
-        {state === 'device' ? <GlassCta label={tr('vault.c.retry')} onPress={() => { void a.withdrawConsent(); }} /> : null}
-        <Para>{tr(state === 'active' ? 'vault.c.immediate' : 'vault.c.anytime')}</Para>
-        <GlassCta label={tr(state === 'active' ? 'vault.c.withdraw' : 'vault.c.give')} onPress={() => a.go('consent')} />
-        <LinkButton label={tr('doc.what')} onPress={() => a.openDoc('what')} />
+        {/* L603: it waits for a sign-in; or how many tries since when (the plain line before a second try); L604: its one button. */}
+        {state === 'device' ? <Para live>{needsLogin ? tr('vault.c.pendingLogin') : tries > 1 && since ? tr('vault.c.pendingTries', { n: tries, since: when(since) }) : tr('vault.c.pending')}</Para> : null}
+        {state === 'device' && needsLogin ? <GlassCta testID="vault-wd-login" label={tr(session?.kind === 'email' ? 'si.email.login' : 'notme2.google.go')} onPress={() => a.relogin()} /> : null}
+        {state === 'device' && !needsLogin ? <GlassCta label={tr('vault.c.retry')} onPress={() => { void a.withdrawConsent(); }} /> : null}
+        {/* While a withdrawal waits for the server the card says only that (prototype L602-604): no "anytime" line, no "give" button; the retry above is the one action. */}
+        {state !== 'device' ? <Para>{tr(state === 'active' ? 'vault.c.immediate' : 'vault.c.anytime')}</Para> : null}
+        {state !== 'device' ? <GlassCta testID="vault-consent-cta" label={tr(state === 'active' ? 'vault.c.withdraw' : 'vault.c.give')} onPress={() => a.go('consent')} /> : null}
+        {state !== 'device' ? <LinkButton label={tr('doc.what')} onPress={() => a.openDoc('what')} /> : null}
       </Card>
 
       <TileRow testID="vault-hc">

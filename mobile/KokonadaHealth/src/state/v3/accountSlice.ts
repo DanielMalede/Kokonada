@@ -781,7 +781,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!id || leaving || get().sheet?.kind === 'expired') return;
       if (get().deletion.phase === 'sent') return; // the session ends with the account; the receipt says how it went
       returnTo = { accountId: id, ...c.whereNow() };
-      set({ sheet: { kind: 'expired' } });
+      set({ sheet: { kind: 'expired' }, ...(get().withdrawPending ? { withdrawNeedsLogin: true } : {}) });
     },
     returnPoint() { return returnTo; },
     async sessionEnded() {

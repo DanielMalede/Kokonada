@@ -13,7 +13,7 @@ import { clearWatchToken } from '../../health/liveHrClient';
 import { healthLane, stopLaneThenClearToken } from '../../health/healthLaneServices';
 import { OWED_WITHDRAW_KEY_PREFIX, HEALTH_PREFS_KEY_PREFIX } from '../../health/healthReadGate';
 import { HEALTH_SYNC_KEY_PREFIX } from '../../health/healthSync';
-import { DEL_KEY_PREFIX, EXPORT_KEY_PREFIX, OWED_KEY_PREFIX, PENDING_KEY_PREFIX, SET_KEY_PREFIX, TERMS_KEY_PREFIX } from '../../state/v3/accountKeys';
+import { DEL_KEY_PREFIX, EXPORT_KEY_PREFIX, OWED_KEY_PREFIX, PENDING_KEY_PREFIX, SET_KEY_PREFIX, TERMS_KEY_PREFIX, WITHDRAW_INFO_KEY_PREFIX } from '../../state/v3/accountKeys';
 import { warmStore } from '../../state/store';
 import { player, kokoSocket, orchestrator } from '../playback/playbackServices';
 import { playerStatusStore } from '../player/playerStatusStore';
@@ -49,6 +49,7 @@ export const accountKeyPrefixes = (uid: string): string[] => [
   `${HEALTH_PREFS_KEY_PREFIX}.${uid}.`,
   `${HEALTH_SYNC_KEY_PREFIX}.${uid}.`,
   `${OWED_KEY_PREFIX}.${uid}.`,
+  `${WITHDRAW_INFO_KEY_PREFIX}.${uid}.`,
   `${PENDING_KEY_PREFIX}.${uid}.`,
   `${SET_KEY_PREFIX}.${uid}.`,
   `${DEL_KEY_PREFIX}.${uid}.`,

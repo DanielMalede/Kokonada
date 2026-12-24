@@ -17,6 +17,13 @@
 // offer engine's strap freshness is 10 s); a Health Connect record once, while it is fresh for the server (P-05), read
 // every HC_POLL_MS while a set plays and no strap spoke lately. Garmin Connect's records never come here: the Health
 // Connect reader drops them (R-09). No heart rate is logged, thrown or reported from here.
+//
+// MB-629 (MB-627): between sets, the Body screen shows the body state "as a colour and a word" (the consent's why,
+// consent.s.why.body), "while the app is open" (consent.s.when.body). While no set exists and the Body screen is in
+// front (`bodyOpen`: the screen open and the app in the foreground), a fresh Health Connect record goes too, under
+// every gate above but the playing set: read at once and every HC_POLL_MS. The strap does not: its row promises
+// "live heart rate during a set" (connect.strap.sub). A paused set stops it as it stops the set's sending, and a
+// record measured during a pause never goes, even once the set ended.
 import type { BiometricPushPayload } from '../net/wire';
 import type { PlayerPort } from './ports/player';
 import type { StrapSample } from '../health/hrSampleTap';
@@ -51,6 +58,8 @@ export interface HrSendDeps {
   strap: { subscribe(cb: (s: StrapSample) => void): () => void };
   /** The newest Health Connect heart rate of any origin but Garmin Connect, behind the read gate. */
   latestHc(): Promise<HcSample | null>;
+  /** MB-629: the Body screen is open with the app in the foreground. */
+  bodyOpen?: { current(): boolean; subscribe(cb: () => void): () => void };
   now?: () => number;
 }
 
@@ -87,9 +96,14 @@ export function createHrSend(d: HrSendDeps): HrSend {
   let poll: ReturnType<typeof setInterval> | null = null;
 
   const safe = (f: () => boolean): boolean => { try { return f() === true; } catch { return false; } };
-  const open = (): boolean =>
-    !stopped && safe(d.armed) && safe(d.account) && safe(() => d.readAllowed('other'))
-    && d.playing.current() === 'playing' && safe(() => d.socket.connected());
+  const inSet = () => d.playing.current() === 'playing';
+  const inBody = () => d.playing.current() === 'off' && !!d.bodyOpen && safe(() => d.bodyOpen!.current());
+  const gates = (): boolean =>
+    !stopped && safe(d.armed) && safe(d.account) && safe(() => d.readAllowed('other')) && safe(() => d.socket.connected());
+  /** The set's own sending (the strap and Health Connect). */
+  const open = (): boolean => gates() && inSet();
+  /** Health Connect's sending: the set's, or the Body screen's between sets. */
+  const openHc = (): boolean => gates() && (inSet() || inBody());
 
   const emit = (source: BiometricPushPayload['source'], bpm: number, at: number, settled: boolean) => {
     try {
@@ -111,11 +125,11 @@ export function createHrSend(d: HrSendDeps): HrSend {
   };
 
   const readHc = async () => {
-    if (!open() || !safe(() => d.readAllowed('healthConnect'))) return;
+    if (!openHc() || !safe(() => d.readAllowed('healthConnect'))) return;
     if (now() - lastStrapSentAt < STRAP_FRESH_MS) return; // the strap is the live source
     let r: HcSample | null = null;
     try { r = await d.latestHc(); } catch { r = null; }
-    if (!r || !open() || !safe(() => d.readAllowed('healthConnect'))) return;
+    if (!r || !openHc() || !safe(() => d.readAllowed('healthConnect'))) return;
     if (!(r.at > lastHcAt) || !measuredNow(r.at) || now() - r.at > HC_FRESH_MS) return;
     lastHcAt = r.at;
     // `settled` is the strap's warm-up and signal check (P-03); a Health Connect record has neither, and the server
@@ -123,14 +137,18 @@ export function createHrSend(d: HrSendDeps): HrSend {
     emit('health_connect', r.bpm, r.at, false);
   };
 
+  let bodyWas = false;
   const arm = () => {
-    const on = !stopped && d.playing.current() === 'playing' && safe(d.armed) && safe(d.account);
+    const body = inBody();
+    const on = !stopped && (inSet() || body) && safe(d.armed) && safe(d.account);
     if (on && !poll) poll = setInterval(() => { void readHc(); }, HC_POLL_MS);
     if (!on && poll) { clearInterval(poll); poll = null; }
+    if (on && body && !bodyWas) void readHc(); // the Body screen opened: its word should not wait a poll
+    bodyWas = on && body;
   };
   const onPlaying = () => {
     const next = d.playing.current();
-    if (was === 'paused' && next === 'playing') cutoff = now(); // nothing measured during the pause goes
+    if (was === 'paused' && next !== 'paused') cutoff = now(); // nothing measured during the pause goes
     was = next;
     arm();
   };
@@ -138,6 +156,7 @@ export function createHrSend(d: HrSendDeps): HrSend {
   const unStrap = d.strap.subscribe(onStrap);
   const unPlaying = d.playing.subscribe(onPlaying);
   const unArmed = d.subscribeArmed(arm);
+  const unBody = d.bodyOpen?.subscribe(arm) ?? (() => undefined);
   arm();
 
   return {
@@ -149,6 +168,7 @@ export function createHrSend(d: HrSendDeps): HrSend {
       unStrap();
       unPlaying();
       unArmed();
+      unBody();
     },
   };
 }

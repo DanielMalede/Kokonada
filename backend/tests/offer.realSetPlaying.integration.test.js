@@ -184,3 +184,30 @@ test('the set applies one offer\'s change once, whatever arrives twice', async (
   const s = await live.get(setEngine.keyOf.live(userId, setId));
   expect(s.pendingShifts.filter((p) => p.src === 'hr')).toHaveLength(1);
 });
+
+// RA-213 (BE-533's family): a "previous" press moved the offer engine's track index back while the set engine kept
+// its own (it never moved back: RA-7). Now the set follows a "previous" press back, a late "natural" frame still never
+// moves it back, and set_boundary carries the set's own index, so both engines read the same track; the offer that was
+// out for the track that was left is withdrawn (RA-17).
+test('a previous press moves both engines to the same track; a late natural frame moves neither back', async () => {
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId);
+  for (const toIndex of [1, 2]) expect((await setEngine.boundary({ userId, payload: { v: 3, setId, toIndex, cause: 'natural' } })).ok).toBe(true);
+  await w.wired.idle();
+  for (let i = 0; i < HR_TRIGGER.minSamples; i += 1) sample(userId, 70);
+  for (let i = 0; i < 3; i += 1) sample(userId, 70 + HR_TRIGGER.k + 10);
+  await w.wired.idle();
+  const offerId = w.got.filter((g) => g.event === 'offer_candidate')[0].payload.offerId;
+  const indexes = async () => [(await live.get(setEngine.keyOf.live(userId, setId))).trackIndex, (await w.store.get(userId, setId)).trackIndex];
+
+  expect((await setEngine.boundary({ userId, payload: { v: 3, setId, toIndex: 1, cause: 'previous' } })).ok).toBe(true);
+  await w.wired.idle();
+  expect(await indexes()).toEqual([1, 1]);
+  expect(w.got.filter((g) => g.event === 'offer_withdrawn').map((g) => g.payload.offerId)).toEqual([offerId]);
+
+  expect((await setEngine.boundary({ userId, payload: { v: 3, setId, toIndex: 3, cause: 'natural' } })).ok).toBe(true);
+  expect((await setEngine.boundary({ userId, payload: { v: 3, setId, toIndex: 2, cause: 'natural' } })).ok).toBe(true); // late
+  await w.wired.idle();
+  expect(await indexes()).toEqual([3, 3]);
+});

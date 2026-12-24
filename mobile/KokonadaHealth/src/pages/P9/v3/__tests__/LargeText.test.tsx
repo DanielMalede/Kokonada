@@ -12,6 +12,8 @@ const hosts = (root: Node, id: string) => root.findAll((n) => n.props.testID ===
 
 async function rows(lang: 'he' | 'en', fontScale: number) {
   const h = await harness();
+  // The harness phone has Spotify connected (the pill then reads 'disconnect', testID you-spotify-off); the connect pill is the not-connected one.
+  h.device.sp.status = 'not_connected';
   if (lang === 'en') await h.s().setLang('en');
   await h.s().loadDevice();
   h.store.setState({ session: GOOGLE, screen: 'you' });

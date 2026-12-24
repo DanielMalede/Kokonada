@@ -129,13 +129,16 @@ function StrapRow() {
   );
 }
 
+/** The wash of a `button.row` covers the whole row (L119): the button takes the row's own padding back and pads itself with it. */
+const WHY_FILLS_ROW = { flex: 1, alignSelf: 'stretch', marginVertical: -space.s12, marginHorizontal: -M.rowPadX, paddingVertical: space.s12, paddingHorizontal: M.rowPadX } as const;
+
 /** The "why do we ask" row (button.row): the words at the start, a chevron that turns over when it is open. */
 function WhyRow({ open, onToggle }: { open: boolean; onToggle: () => void }) {
   const tr = useT();
   const { c } = useUi();
   return (
     <GroupRow>
-      <Pressable48 testID="connect-why" onPress={onToggle} accessibilityLabel={tr('connect.why')} accessibilityState={{ expanded: open }} scaleOnPress={false} colourOnPress style={{ flex: 1 }}
+      <Pressable48 testID="connect-why" onPress={onToggle} accessibilityLabel={tr('connect.why')} accessibilityState={{ expanded: open }} scaleOnPress={false} colourOnPress style={WHY_FILLS_ROW}
         visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch' }}>
         <Txt v="label" tone={2}>{tr('connect.why')}</Txt>
         <HalfTurn testID="connect-why-chevron" open={open}>

@@ -77,8 +77,8 @@ export function MusicScreen() {
 
       <SectionHead>{tr('music.set')}</SectionHead>
       <Group testID="group-set">
-        <SetLength />
         <VarietyRow />
+        <SetLength />
         <Row testID="music-styles" title={tr('music.styles')} sub={stylesLine(plan, tr)} chevron onPress={() => a.openSheet({ kind: 'genres' })} />
         <Row title={tr('music.explicit')} sub={tr('music.explicitBody')} />
       </Group>

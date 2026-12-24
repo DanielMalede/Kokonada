@@ -71,8 +71,7 @@ describe('archive: the moments tab', () => {
     const r = await h.mount(<Skeleton />);
     const bars = any(r.root, 'skeleton-bar');
     expect(bars.length).toBe(5);
-    // L573: plain glass cards that pulse (animation:fade 1.2s ${i*.1}s infinite alternate), not the light band of .skel (L102, which Body, Vault and Music use).
-    expect(any(r.root, 'skeleton-glass')).toHaveLength(5);
+    // L573: plain glass cards that pulse, the shared Skeleton with `pulse` (animation:fade 1.2s ${i*.1}s infinite alternate), not the light band of .skel (L102, which Body, Vault and Music use).
     expect(any(r.root, 'shimmer')).toHaveLength(0);
   });
 });

@@ -23,6 +23,8 @@ import { monotonicNow } from '../state/warm/warmStore';
 import { freshLiveHr } from '../health/liveHrLimits';
 import { versionPort } from './versionPort';
 import { installationId } from '../native/installation';
+import { startProductionHrSend } from './hrSendProduction';
+import { getCurrentUserId } from '../auth/currentUser';
 
 export type GrantFlow = () => Promise<{ ok: boolean; data?: unknown }>;
 export type ProductionOptions = {
@@ -115,8 +117,11 @@ function closable(socket: AckSocket & { disconnect(): void }): { socket: AckSock
   };
 }
 
-/** `close()` disconnects the socket these services opened; the store calls it when its session ends, the mount when the sign-in changes. */
-export function productionServices(grantFlow?: GrantFlow, opts: ProductionOptions = {}): (AppServices & { close(): void }) | null {
+/**
+ * `close()` disconnects the socket these services opened; the store calls it when its session ends, the mount when the
+ * sign-in changes. MB-629: `bodyScreen(open)` tells the heart-rate sender the Body screen opened or closed.
+ */
+export function productionServices(grantFlow?: GrantFlow, opts: ProductionOptions = {}): (AppServices & { close(): void; bodyScreen(open: boolean): void }) | null {
   const token = authSession.getAccessToken();
   if (!token) return null;
   // SEC-378-10: this socket belongs to the account it was opened for. RA-6: every handshake reads the session's
@@ -133,6 +138,12 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     void Promise.resolve().then(closeSocket);
     return null;
   });
+  // MB-625: whether the socket is connected now, as socket.io reports it: the heart-rate sender drops a sample rather
+  // than let socket.io buffer it for a reconnect.
+  let connected = false;
+  raw.on('connect', () => { connected = true; });
+  raw.on('disconnect', () => { connected = false; });
+  raw.on('connect_error', () => { connected = false; });
   // RA-30: a refused token (auth_expired, a refused handshake) is refreshed and the socket connects again, only
   // while the session is still this account's; close() ends it.
   const recovery = recoverV3Auth(raw, {
@@ -148,7 +159,8 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   raw.connect();
   const closed = closable(raw);
   const socket = closed.socket;
-  const close = () => { recovery.stop(); closed.close(); };
+  let stopHr = () => {};
+  const close = () => { stopHr(); recovery.stop(); closed.close(); };
   closeSocket = close;
   const secure: SecureSource = opts.secure ?? (() => null);
   const services = composeServices({
@@ -157,15 +169,18 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     remote: v3Remote,
     deviceId: async () => (await installationId()) ?? '', // MB-413; the server stores none for ''
     // SEC-378-17: a Health Connect disconnect turns this account's read switch off.
-    device: createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid }),
+    device: createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid, me: getCurrentUserId }),
     grant: grantFlow && (async () => {
       const r = await grantFlow();
       const id = r.ok ? (r.data as { grantId?: unknown } | undefined)?.grantId : null;
       return typeof id === 'string' && id ? id : null;
     }),
   });
+  // MB-625: the heart-rate sender of this account's socket; close() stops it first (an account switch closes these).
+  const hr = startProductionHrSend({ socket: { emit: (e, p) => socket.emit(e, p), connected: () => connected }, player: services.player, mine, foreground });
+  stopHr = () => hr.stop();
   return {
-    ...services, ...phoneSide(secure), close, liveHr,
+    ...services, ...phoneSide(secure), close, liveHr, bodyScreen: hr.bodyScreen,
   };
 }
 

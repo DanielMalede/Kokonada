@@ -6,6 +6,7 @@ import { act, press, texts, byTestId, flat } from '../../../../app/ui/__tests__/
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
+import { M } from '../../../P12/v3/entryMetrics';
 
 const he = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'he', v);
 
@@ -166,6 +167,10 @@ describe('connect — the rows', () => {
     const r = await open(h);
     expect(byTestId(r.root, 'connect-why')).toHaveLength(1);
     expect(r.root.findAll((n) => n.props.testID === 'connect-why.wash')).not.toHaveLength(0);
+    // The button takes the row's padding back (12 above and below, the row's side inset), so the wash covers the row whole.
+    const why = flat(byTestId(r.root, 'connect-why')[0]);
+    expect(why.marginVertical).toBe(-12);
+    expect(why.marginHorizontal).toBe(-M.rowPadX);
   });
 
   it('with Spotify connected the primary is "להמשיך" and it goes to the board', async () => {

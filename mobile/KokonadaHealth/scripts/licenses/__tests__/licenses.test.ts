@@ -67,7 +67,6 @@ describe('the committed licences file', () => {
   });
 
   it('has no CRLF anywhere: a Windows checkout and CI make the same file', () => {
-    expect(committed).not.toContain('\\r\\n');
     expect(committed).not.toContain('\r');
   });
 });

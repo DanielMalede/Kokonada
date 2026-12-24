@@ -52,7 +52,7 @@ describe('the styles sheet', () => {
     const h = await harness();
     const r = await open(h, 'music');
     await tap(r, 'music-styles');
-    const fill = () => r.root.findAll((n) => n.props.testID === 'genre-like.rock.fill')[0];
+    const fill = () => r.root.findAll((n) => n.props.testID === 'genre-like.rock.fill' && typeof n.type === 'string')[0];
     expect(fill()).toBeDefined();
     await tap(r, 'genre-like.rock');
     expect(StyleSheet.flatten(fill().props.style).backgroundColor).toBe(rgbaString(PEBBLE.themes.night.selected.chipFill));

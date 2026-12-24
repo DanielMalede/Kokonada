@@ -111,3 +111,34 @@ it('the dialog that took the password was closed while the file was made: the to
   await going;
   expect(h.s().sheet).toBeNull();
 });
+
+// The waiting copy is encrypted and its key lives in the handle alone: the handle stays in the encrypted store, under this
+// account's own key, and goes with the copy.
+describe('the handle opens the copy, so it is kept as a secret', () => {
+  const LOGGERS = ['log', 'info', 'warn', 'error', 'debug'] as const;
+  it.each(['ok', 'failed', 'gone', 'a sign-out'] as const)('%s: it is in the encrypted store alone, never logged, said or sent, and erased with the copy', async (how) => {
+    const logged: unknown[] = [];
+    const spies = LOGGERS.map((m) => jest.spyOn(console, m).mockImplementation((...a: unknown[]) => { logged.push(...a.map((x) => (x instanceof Error ? `${x.message} ${x.stack}` : x))); }));
+    const said: unknown[] = [];
+    try {
+      const h = await made();
+      const handle = h.s().exportView.handle!;
+      expect(handle).toBeTruthy();
+      h.store.subscribe((s) => { said.push(s.toast, s.endNote); });
+      const holding = () => [...h.local.disk.entries()].filter(([k, v]) => `${k} ${v}`.includes(handle)).map(([k]) => k);
+      expect(holding()).toEqual([exportKey('u1')]);
+      if (how === 'a sign-out') await h.s().signOut();
+      else {
+        if (how !== 'ok') h.phone.exportAnswer = how;
+        await h.s().shareExport();
+        await h.s().saveExport();
+      }
+      await tick();
+      expect(said.length).toBeGreaterThan(0);
+      const gone = how === 'gone' || how === 'a sign-out';
+      expect(holding()).toEqual(gone ? [] : [exportKey('u1')]);
+      expect(h.s().exportView.handle).toBe(gone ? null : handle);
+      for (const where of [logged, said, h.srv.log]) expect(JSON.stringify(where)).not.toContain(handle);
+    } finally { spies.forEach((s) => s.mockRestore()); }
+  });
+});

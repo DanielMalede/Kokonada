@@ -30,7 +30,7 @@ import { sizeSp, type Step } from '../../design/pg/type/typeScale';
 export { Row, RowGroup, SectionHead, ToggleRow, RadioMark, Hairline } from '../../design/pg/components/Rows';
 export { BackBar, IconButton, SheetHead, Note, StatusBarNote } from '../../design/pg/components/Bars';
 export { Avatar, MiniPebble } from '../../design/pg/components/Orb';
-export { BusyBar, CoachMark, LateFade, Shimmer, Skeleton, TouchRing, useTouchRing } from '../../design/pg/components/Moments';
+export { BusyBar, CoachMark, LateFade, Shimmer, Skeleton } from '../../design/pg/components/Moments';
 export { Segmented, StepBar } from '../../design/pg/components/Selection';
 export { Consequences, ConsequenceHead } from '../../design/pg/components/Consequences';
 export { EqualPair } from '../../design/pg/components/ErasureDialog';
@@ -168,7 +168,7 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
   /** The head: the title in the voice and, with `closeLabel`, the cross at its end. It does not scroll. */
   title?: string; closeLabel?: string; busy?: boolean; /** 86% high whatever is in it (the prototype's long lists). */ tall?: boolean;
 }) {
-  const where = useRef({ y: 0, scroll: 0 });
+  const where = useRef<{ y: number; scroll: number; height?: number }>({ y: 0, scroll: 0 });
   const close = () => { if (!busy) onClose(); };
   const head = title ? <SheetHead title={title} onClose={closeLabel ? close : undefined} closeLabel={closeLabel} /> : null;
   useLeaving(() => ({ ...where.current, frame: { children, head, actions, tall } }));
@@ -184,7 +184,7 @@ export function Sheet({ onClose, children, testID, actions, title, closeLabel, b
 /** The drawing of one of Android's own sheets (SYS): the sheet's rise and fall over a plain ground in the system's face. A tap on
  *  the scrim does nothing without `onClose`; the prototype's Health Connect one is answered only by its buttons. */
 export function SystemSheet({ note, title, actions, children, onClose, testID }: { note: string; title: string; actions: readonly SystemAction[]; children?: React.ReactNode; onClose?: () => void; testID?: string }) {
-  const where = useRef({ y: 0, scroll: 0 });
+  const where = useRef<{ y: number; scroll: number; height?: number }>({ y: 0, scroll: 0 });
   const body = <SystemSheetBody note={note} title={title} actions={actions}>{children}</SystemSheetBody>;
   useLeaving(() => ({ ...where.current, frame: { children: body, system: true } }));
   useBackToClose(true, () => onClose?.(), !onClose);
@@ -204,27 +204,32 @@ export const DIALOG_MAX_WIDTH = PEBBLE.layout.contentMaxWidth.dialogsMaxDp;
  *  (.enter: it fades in and rises 10 dp). What scrolls fades out under the status bar and above the tab bar (:103-107), and
  *  tells the glass tiles in it where they are. `footer` (a screen's one primary button) is pinned outside the scroll, above the
  *  tab bar, so it shows the moment it appears. `covered`: a dialog of the screen is open over it, so TalkBack does not read what
- *  is behind the dialog. */
-export function ScreenFrame({ children, testID, scroll = true, footer, covered = false }: { children: React.ReactNode; testID?: string; scroll?: boolean; footer?: React.ReactNode; covered?: boolean }) {
+ *  is behind the dialog. `miniShown`: the mini player floats over the tab bar, so the list ends over it (:104-105). */
+export function ScreenFrame({ children, testID, scroll = true, footer, covered = false, miniShown = false }: { children: React.ReactNode; testID?: string; scroll?: boolean; footer?: React.ReactNode; covered?: boolean; miniShown?: boolean }) {
   const { insets } = usePG();
   const keyboard = useKeyboardLift();
   const screenTop = useContext(BannerContext) ? UNDER_BANNER_DP : layout.screenTop;
   const lift = navLift(insets.bottom);
-  const clear = tabBarClearance + lift;
+  const clear = (miniShown ? MINI_CLEARANCE_DP : tabBarClearance) + lift;
   // Where the list itself stops: what is under the masks' clear ends is not drawn at all.
   const top = scroll ? MASK.topClearDp : 0;
-  const masked = useOverTabBar() && !footer;
-  const bottom = scroll && masked ? MASK.bottomClearDp + lift : 0;
+  const overTabs = useOverTabBar();
+  const masked = (overTabs || miniShown) && !footer;
+  const edge = miniShown ? MASK.mini : MASK.tabs;
+  const bottom = scroll && masked ? edge.clearDp + lift : 0;
   // Without the frame's scroll the content fills the screen above the footer, so a screen can bound its own ScrollView (N2).
   const inner = <View style={{ flex: scroll ? undefined : 1, paddingTop: screenTop - top, paddingHorizontal: layout.screenX, paddingBottom: footer ? layout.gap : clear - bottom, gap: layout.gap }}>{children}</View>;
   return (
     <EnterView testID={testID} covered={covered} style={{ paddingBottom: keyboard }}>
-      {scroll ? <GlassScrollView testID="screen-scroll" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadeTop={MASK.topFadeDp} fadeBottom={masked ? MASK.bottomFadeDp : 0} style={{ marginTop: top, marginBottom: bottom }}>{inner}</GlassScrollView> : inner}
+      {scroll ? <GlassScrollView testID="screen-scroll" keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadeTop={MASK.topFadeDp} fadeBottom={masked ? edge.fadeDp : 0} style={{ marginTop: top, marginBottom: bottom }}>{inner}</GlassScrollView> : inner}
       {footer ? <View testID="screen-footer" style={{ paddingHorizontal: layout.screenX, paddingTop: layout.gap, paddingBottom: clear }}>{footer}</View> : null}
     </EnterView>
   );
 }
 /** .isoff .scr (:44): the screen starts under the connection's bar. */
 const UNDER_BANNER_DP = 112;
-/** The masks of .scr.scroll (:103-107): clear to 34 and whole from 84 under the top edge; whole to 170 and clear from 84 above the bottom one. */
-const MASK = { topClearDp: 34, topFadeDp: 50, bottomClearDp: 84, bottomFadeDp: 86 };
+/** The masks of .scr.scroll (:103-107): clear to 34 and whole from 84 under the top edge; whole to 170 and clear from 84 above the bottom one,
+ *  or whole to 220 and clear from 156 with the mini player there. */
+const MASK = { topClearDp: 34, topFadeDp: 50, tabs: { clearDp: 84, fadeDp: 86 }, mini: { clearDp: 156, fadeDp: 64 } };
+/** The last card ends this far above the bottom: over the mini player's top edge, with a gap. */
+const MINI_CLEARANCE_DP = PEBBLE.layout.miniPlayer.bottomDp + PEBBLE.layout.miniPlayer.heightDp + layout.gap;

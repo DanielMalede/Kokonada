@@ -10,18 +10,20 @@ import { byTestId, findPressable, findPressables, flat, mount, rerender, textOf 
 import { BackBar, IconButton, SheetHead } from '../Bars';
 import { PrimaryButton, QuietButton, SecondaryButton, WidePill } from '../Buttons';
 import { Consequences } from '../Consequences';
-import { CoachMark, Shimmer, TouchRing } from '../Moments';
+import { CoachMark, Shimmer, Skeleton } from '../Moments';
 import { Avatar, MiniPebble, orbStops } from '../Orb';
 import { DIRECTIONAL, DIRECTION_NAMES, DirectionGlyph, ExpandGlyph, GLYPH_NAMES, PGGlyph } from '../PGGlyph';
 import { PRESS_WASH } from '../paint';
 import { EqualPair } from '../ErasureDialog';
 import { SystemInsetsContext } from '../../../v2/insets/systemInsets';
-import { SheetFrame } from '../layers';
+import { DialogCard, SheetFrame } from '../layers';
 import { srgbToHex } from '../../color/colour';
 import { PGText } from '../PGText';
 import { SystemSheetBody } from '../SystemSheet';
 import { Row, RowGroup, SectionHead, ToggleRow } from '../Rows';
-import { Segmented } from '../Selection';
+import { Chip, Segmented, StepBar } from '../Selection';
+import { TabBar } from '../TabBar';
+import { Toggle } from '../Toggle';
 import glyphs from '../../../../../scripts/icons/glyphs.json';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
@@ -55,6 +57,25 @@ describe('a row (.row :49-51, :117-119)', () => {
     act(() => findPressable(still.root).props.onPressIn());
     expect(timing).not.toHaveBeenCalled();
     expect(val(flat(byTestId(still.root, 'r.wash').props.style).opacity)).toBe(1);
+    timing.mockRestore();
+  });
+  it('what presses and what does not, of each kind the prototype gives a press (:116-121)', () => {
+    const timing = jest.spyOn(Animated, 'timing');
+    const press = (el: React.ReactElement, env = {}) => {
+      timing.mockClear();
+      act(() => findPressables(mount(el, env).root)[0].props.onPressIn());
+      return timing.mock.calls.map((c) => { const how = c[1] as { toValue: number; duration: number }; return [how.toValue, how.duration]; });
+    };
+    const scales: Record<string, React.ReactElement> = {
+      cta: <SecondaryButton size="cta" label="x" onPress={noop} />, pill: <SecondaryButton label="x" onPress={noop} />, solid: <PrimaryButton label="x" onPress={noop} />, qb: <QuietButton label="x" onPress={noop} />,
+      chip: <Chip label="x" selected={false} onPress={noop} />, seg3: <Segmented items={[{ id: 'a', label: 'a' }, { id: 'b', label: 'b' }]} value="a" onChange={noop} />, step5: <StepBar steps={5} value={0} onChange={noop} accessibilityLabel="x" />,
+      tab: <TabBar items={[{ id: 'a', label: 'a', icon: 'tabNow' }, { id: 'b', label: 'b', icon: 'tabBody' }, { id: 'c', label: 'c', icon: 'tabArchive' }]} value="a" onChange={noop} />,
+    };
+    for (const [kind, el] of Object.entries(scales)) {
+      expect([kind, press(el)]).toEqual([kind, [[0.98, 100]]]);
+      expect([kind, press(el, { reducedMotion: true })]).toEqual([kind, []]);
+    }
+    for (const row of [<Row title="x" onPress={noop} />, <ToggleRow title="x" value onChange={noop} />, <Toggle label="x" value onChange={noop} />]) expect(press(row)).toEqual([[1, 200]]);
     timing.mockRestore();
   });
   it('has the arrow only when it opens something and nothing else stands at its end', () => {
@@ -168,10 +189,10 @@ describe('what lives in time', () => {
     expect(timing).not.toHaveBeenCalled();
     timing.mockRestore();
   });
-  it('the touch ring is centred on the finger, .6 s, and draws nothing under reduced motion (:91-92)', () => {
-    const { root } = mount(<TouchRing at={{ x: 100, y: 60 }} />);
-    expect(flat(byTestId(root, 'touch-ring').props.style)).toMatchObject({ width: 44, height: 44, left: 78, top: 38 });
-    expect(mount(<TouchRing at={{ x: 1, y: 1 }} />, { reducedMotion: true }).tree.toJSON()).toBeNull();
+  it('a skeleton is a block with the light over it (.skel :919), or with `pulse` a plain glass card and no light (:573)', () => {
+    const drawn = (el: React.ReactElement) => { const { root } = mount(el); return [root.findAll((n) => n.props?.testID === 'shimmer' && typeof n.type === 'string').length, root.findAllByType(GlassPanel).length]; };
+    expect(drawn(<Skeleton heightDp={64} />)).toEqual([1, 0]);
+    expect(drawn(<Skeleton heightDp={64} pulse={1} />)).toEqual([0, 1]);
   });
   it('the coach mark says its step, points down, and its presses are 48dp', () => {
     const skip = jest.fn();
@@ -251,6 +272,11 @@ describe('large text and the keyboard', () => {
     expect(at(1.3, false).maxHeight as number).toBeCloseTo((full.height as number) * 0.88, 3);
     expect(at(2, false).maxHeight).toBe(full.height);
   });
+  it('the bar of buttons starts 16 over the end of a sheet and 12 over the end of a dialog (.sbar, .acts :152-153)', () => {
+    const over = (el: React.ReactElement) => parts(flat(byTestId(mount(el).root, 'bar').props.style), 'marginTop', 'paddingTop');
+    expect(over(<SheetFrame actionsTestID="bar" actions={<PGText>x</PGText>} />)).toEqual([-16, 16]);
+    expect(over(<DialogCard actionsTestID="bar" actions={<PGText>x</PGText>} />)).toEqual([-12, 12]);
+  });
   it('a sheet never reaches under the keyboard or over the top of the window (.kbd :196)', () => {
     const insets = { top: 24, bottom: 0, start: 0, end: 0, keyboard: 900 };
     const { root } = mount(<SystemInsetsContext.Provider value={insets}><SheetFrame testID="s" /></SystemInsetsContext.Provider>);
@@ -270,6 +296,16 @@ describe('large text and the keyboard', () => {
   it('a pill under a stacked row is 48 high, 40 at the end of one (:209)', () => {
     const high = (wide: boolean) => flat(byTestId(mount(<WidePill.Provider value={wide}><SecondaryButton label="חיבור" onPress={noop} /></WidePill.Provider>).root, 'secondaryButton.visual').props.style).minHeight;
     expect([high(false), high(true)]).toEqual([40, 48]);
+  });
+  it.each(['rtl', 'ltr'] as const)('%s: a row with a cover puts its end on a line of its own from 130% text, under the words (.fsL :210)', (direction) => {
+    const end = (fontScale: number) => {
+      const { root } = mount(<Row cover leading={null} title="Slow Water" sub="Mira Lund" trailing={<PGText>PLAY</PGText>} onPress={noop} testID="r" />, { fontScale, direction });
+      const own = root.findAll((n) => n.props?.testID === 'r.end' && typeof n.type === 'string');
+      const wraps = root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).flexWrap === 'wrap').length;
+      return [wraps, own.map((n) => [...parts(flat(n.props.style), 'flexBasis', 'paddingStart'), textOf(n)])];
+    };
+    expect(end(1.29)).toEqual([0, []]);
+    expect(end(1.3)).toEqual([1, [['100%', 52, 'PLAY']]]);
   });
   it('a switch goes under its words at 200% (.t200 :204)', () => {
     const wrap = (fontScale: number) => mount(<ToggleRow title="x" value onChange={noop} />, { fontScale }).root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).flexWrap === 'wrap').length;

@@ -6,6 +6,7 @@
 
 /** The family prefixes, ahead of the uid. */
 export const OWED_KEY_PREFIX = 'pebble.wd';
+export const WITHDRAW_INFO_KEY_PREFIX = 'pebble.wdinfo';
 export const PENDING_KEY_PREFIX = 'pebble.pending';
 export const SET_KEY_PREFIX = 'pebble.set';
 export const DEL_KEY_PREFIX = 'pebble.del';
@@ -14,6 +15,8 @@ export const TERMS_KEY_PREFIX = 'pebble.terms';
 
 /** A withdrawal an account still owes the server (SEC-378-2). */
 export const owedKey = (accountId: string): string => `${OWED_KEY_PREFIX}.${accountId}.v1`;
+/** How that withdrawal is going: the sends that did not get through, the first one's time, and when it finished. */
+export const withdrawInfoKey = (accountId: string): string => `${WITHDRAW_INFO_KEY_PREFIX}.${accountId}.v1`;
 /** RA-5: the notes and deletions an account saved offline, kept until the server took them. */
 export const pendingKey = (accountId: string): string => `${PENDING_KEY_PREFIX}.${accountId}.v1`;
 /** RA-3: the set this account has playing, so an app kill mid-set can be recovered. */

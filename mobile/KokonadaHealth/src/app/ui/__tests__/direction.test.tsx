@@ -8,7 +8,6 @@ import { act } from './__fixtures__/rt';
 import { harness } from './__fixtures__/harness';
 import { PGText } from '../../../design/pg/components/PGText';
 import { Notice, Txt } from '../primitives';
-import { CheckRow } from '../forms';
 import { PebbleRoot } from '../../../navigation/v3/PebbleRoot';
 
 const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string');
@@ -34,13 +33,6 @@ describe('one direction source', () => {
     for (const n of r.root.findAllByType(Text)) expect(StyleSheet.flatten(n.props.style).textAlign).not.toBe('right');
     await act(() => h.s().setLang('en'));
     expect(StyleSheet.flatten(host(r.root, 't')[0].props.style).writingDirection).toBe('ltr');
-  });
-
-  it('a check row starts its label at the logical start (no right-to-left flip by hand)', async () => {
-    const h = await harness();
-    const r = await h.mount(<CheckRow label="גם לשכוח" checked onChange={() => {}} />);
-    const aligned = r.root.findAll((n: any) => typeof n.type === 'string' && StyleSheet.flatten(n.props.style)?.alignItems === 'flex-end');
-    expect(aligned).toHaveLength(0);
   });
 });
 

@@ -82,7 +82,7 @@ export function PlayedListView({ view, variant, onOpen, onRetry, onOpenSpotify }
       );
     }
     return (
-      <Row key={t.id} testID="played-row" title={t.title} sub={artists} accessibilityLabel={label} leading={<Thumb art={t.art} />}
+      <Row cover key={t.id} testID="played-row" title={t.title} sub={artists} accessibilityLabel={label} leading={<Thumb art={t.art} />}
         onPress={openable ? () => onOpen(t.uri as string) : undefined}
         trailing={openable ? <Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: pm.n0p6 }}>{tr('upnext.playOn')}</Txt> : undefined} />
     );

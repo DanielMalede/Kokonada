@@ -445,20 +445,24 @@ async function boundary({ userId, payload }) {
   const bad = validV(payload);
   if (bad) return fail(bad);
   const { setId, toIndex, cause } = payload;
-  // `cause` is validated and then dropped: it is never stored and never learned (DEC-213).
+  // `cause` is validated and then dropped: it is never stored and never learned (DEC-213). It decides only whether
+  // the position may move back (RA-213).
   if (!isSetId(setId) || !Number.isSafeInteger(toIndex) || toIndex < 0 || !isVocab('boundaryCause', cause)) return fail('BAD_PAYLOAD');
   const uid = String(userId);
   const { s, err } = await livePlaying(uid, setId);
   if (err) return fail(err);
   let applied = 0;
+  let at = s.trackIndex;
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur) return undefined;
     const due = cur.pendingShifts.filter((p) => p.fromIndex <= toIndex);
     applied = due.length;
+    // RA-7: a boundary that arrives late (an older one after a newer one) never moves the position back. RA-213: a
+    // "previous" press does, so the set and the offer engine read the same track.
+    at = cause === 'previous' ? toIndex : Math.max(cur.trackIndex, toIndex);
     return {
       ...cur,
-      // RA-7: a boundary that arrives late (an older one after a newer one) never moves the position back.
-      trackIndex: Math.max(cur.trackIndex, toIndex),
+      trackIndex: at,
       lineShift: round3(cur.lineShift + due.reduce((a, p) => a + p.delta, 0)),
       // BE-567: the heart-rate part of lineShift, so a withdrawal can take it out and leave the user's presses.
       hrFolded: round3((cur.hrFolded ?? 0) + due.filter((p) => p.src === 'hr').reduce((a, p) => a + p.delta, 0)),
@@ -468,7 +472,8 @@ async function boundary({ userId, payload }) {
   // The provider playlist is rewritten two tracks ahead once #371's /items endpoint is on main (blocked; see
   // docs/build-plan/progress/bp-t3-set-learning.md). Until then the shift is held in the live state and H-03.
   await touchCur(uid, setId);
-  setBus.emit(setBus.EVENTS.SET_BOUNDARY, { userId: uid, setId, toIndex, msToEndKnown: false });
+  // RA-213: the event carries the set's own position after this boundary, so every listener follows the same index.
+  setBus.emit(setBus.EVENTS.SET_BOUNDARY, { userId: uid, setId, toIndex: at, msToEndKnown: false });
   return { ok: true, appliedShifts: applied };
 }
 

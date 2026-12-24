@@ -36,7 +36,7 @@ export function UpNextSheet() {
       {upcoming.length ? (
         <RowGroup>
           {upcoming.map((t, i) => (
-            <Row key={`${t.uri}:${i}`} testID="upnext-row" accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
+            <Row cover key={`${t.uri}:${i}`} testID="upnext-row" accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
               leading={<View testID="upnext-art" style={{ width: 40, height: 40, borderRadius: pm.n4, overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>{artOf(t) ? <Image testID="upnext-art-image" source={{ uri: artOf(t) as string }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}</View>}
               title={t.title ?? ''} sub={t.artist ?? ''}

@@ -204,11 +204,11 @@ describe('export and sharing', () => {
     h.phone.exportAnswer = 'failed';
     await press(r.root, he('exp.save'));
     await flushAll();
-    expect(texts(r.root)).toEqual(expect.arrayContaining([he('exp.saveFailed'), he('exp.ready')]));
+    for (const k of ['exp.saveFailed', 'exp.ready'] as const) expect(texts(r.root)).toContain(he(k));
     h.phone.exportAnswer = 'gone';
     await press(r.root, he('exp.save'));
     await flushAll();
-    expect(texts(r.root)).toEqual(expect.arrayContaining([he('exp.gone'), he('exp.go')]));
+    for (const k of ['exp.gone', 'exp.go'] as const) expect(texts(r.root)).toContain(he(k));
   });
 });
 
