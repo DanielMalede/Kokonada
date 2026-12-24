@@ -98,12 +98,15 @@ export function createAccountApi(deps: AccountApiDeps) {
     stepUpCode: (b: StepUpCodeBody) => own<Accepted>('POST', '/api/auth/step-up/code', b),                     // H-43
     stepUpVerify: (b: StepUpVerifyBody) => own<StepUpVerifyResponse>('POST', '/api/auth/step-up/verify', b),   // H-44
     refreshEraseToken: async (): Promise<ApiResult<EraseTokenResponse>> => {                                   // H-45
+      const uid = session.getSessionUid(); // the account it is asked for, whoever is signed in when the answer comes
       const r = await own<EraseTokenResponse>('POST', '/api/auth/erase-token');
       if (r.ok && isText(r.data?.eraseToken) && isText(r.data?.expiresAt)) {
-        await handErase(session.getSessionUid(), r.data.eraseToken, r.data.expiresAt);
+        await handErase(uid, r.data.eraseToken, r.data.expiresAt);
       }
       return r;
     },
+    /** The erase token of a sign-in's answer (H-51), handed straight to the outbox with its own expiry. Never rejects. */
+    holdEraseToken: (accountId: string, token: string) => handErase(accountId, token, eraseTokenExpiry(token)),
     deleteAccount: (b: DeleteAccountBody, opts: { idempotencyKey: string; stepUpToken?: string }) =>         // H-47
       own<DeleteAccountResponse>('DELETE', '/api/auth/account', b, opts.stepUpToken, { 'Idempotency-Key': opts.idempotencyKey }),
     exportAccount: (stepUpToken?: string) =>                                                                   // H-49

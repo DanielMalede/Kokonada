@@ -78,6 +78,7 @@ type OutboxItem =
   | { kind: 'account_delete'; id: string; accountId: string; clientAt: string; deviceId: string };
 enqueue(item: OutboxItem): Promise<{ queued: true } | { queued: false; reason: 'not_allowed' }>;
 setEraseToken(accountId: string, token: string, expiresAt: string): Promise<void>;
+eraseTokenExpiry(accountId: string): Promise<string | null>; // when the held token ends; the token never comes back
 list(accountId?: string): Promise<Array<OutboxItem & { state: 'queued' | 'sending' | 'needs_sign_in' }>>;
 // events: outboxSent { id, kind, result: 'done' | 'not_found' | 'needs_sign_in' }
 ```
@@ -156,3 +157,35 @@ never an offer (DEC-211; R-09).
 `POST_NOTIFICATIONS` is asked only in context (before the first screen-off offers), our sheet first, then the
 system prompt. On Android 12 and lower there is no "not asked" state: `notificationsState()` reads
 `areNotificationsEnabled()` and the channel importance.
+
+## N-09 · `Share` — the picture of a moment
+
+Kotlin: `com.kokonadahealth.share.ShareModule`. JS: `src/native/share.ts` (`canSave`, `saveImage`, `shareImage`, `clearShared`).
+`clearShared()` removes the shared picture and both copies of the export (N-11): sign-out and account deletion.
+
+## N-10 · `Installation` — this phone's id and signing key · http.md H-34, H-51; data-model.md D-11
+
+Kotlin: `com.kokonadahealth.installation.InstallationModule`, `Installation`, `KeystoreVault`. JS: `src/native/installation.ts`.
+```ts
+sign(nonce: string): Promise<{ installationId; publicKey; model; nonce; sig } | null>;   // null: this phone cannot sign
+installationId(): Promise<string | null>;                                                // null until the first signature
+```
+- An EC P-256 key made in AndroidKeyStore, not exportable; in StrongBox when the phone has one, else a normal key. It asks for
+  no screen lock. `sig` = base64 of the DER ECDSA signature over SHA-256 of the nonce's UTF-8 text; `publicKey` = base64 of the
+  SPKI DER, sent with every sign-in (the server accepts the same one again and refuses another).
+- The id is part of the key's alias, so both survive a sign-out and both are new after the app's data is cleared.
+- `model` is `Build.MODEL`, at most 64 characters (docs/PRIVACY_DECLARATIONS.md states it).
+- The key, the signature and the id are never logged.
+
+## N-11 · `ExportFile` — saving and sharing the copy of the person's data · http.md H-49
+
+Kotlin: `com.kokonadahealth.share.ExportModule`, `ExportFiles`. JS: `src/native/exportFile.ts`.
+```ts
+keep(json: string): Promise<{ handle: string; size: number } | null>;       // the server's answer, in cache/export-kept
+save(handle, journal): Promise<'ok' | 'cancelled' | 'no_space' | 'gone' | 'failed' | 'unsupported'>;   // the system's document picker
+share(handle, journal, title): Promise<'ok' | 'no_space' | 'gone' | 'failed' | 'unsupported'>;         // FileProvider, cache/export
+```
+- One file, `Kokonada-export.json`: the server's answer unchanged, and `onThisPhoneOnly.journal` with the words that live on this
+  phone only, added at the moment of saving or sharing. They are never sent to our server.
+- Both copies are removed by the next export, an hour later (at the first resume), a sign-out and an account deletion.
+- No storage permission. The provider serves cache/share and cache/export and nothing else (scripts/lab/assertManifests.mjs).

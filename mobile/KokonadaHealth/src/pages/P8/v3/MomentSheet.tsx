@@ -22,11 +22,11 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { pointsOf } from '../../P3/v3/PageAvatar';
 import { SpotifyLogo } from '../../P3/v3/SpotifyMark';
-import { timeOf, daysAgo, homeCity } from './archiveModel';
-import { useHomeClock } from './homeClock';
+import { timeOf, daysAgo } from './archiveModel';
 import { PlayedList } from './PlayedList';
 import { rgba, space } from '../../../app/theme/pebble';
 import { pm } from '../../pageMetrics';
+import { useSecureScreen } from '../../../native/secureScreen';
 
 type WordsView = NonNullable<AppState['momentWords']>;
 const TILE = 20;
@@ -135,8 +135,7 @@ export function MomentSheetView(p: MomentViewProps) {
   const { view, summary, detail, words, fitEdit, now = new Date(), retuneNote, onRetune, onFitEdit, onFitPick, onFitReason, onFitSave, onFitSkip, onRetry, onShare, onWhy, onDelete } = p;
   const tr = useT();
   const a = useActions();
-  const { c, theme, lang } = useUi();
-  const home = useHomeClock();
+  const { c, theme } = useUi();
   const sm = summary ?? (detail as unknown as MomentSummary | null);
   const day = useDayWord(sm?.createdAt, now);
   const close = <QuietButton testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />;
@@ -167,7 +166,7 @@ export function MomentSheetView(p: MomentViewProps) {
   const taps = facts.start;
   const title = facts.moodKey ? tr(`mood.${facts.moodKey}` as StrKey) : tr('archive.newMoment');
   const sub = [tr('archive.sub.taps'), facts.contextKey ? tr(`ctx.${facts.contextKey}` as StrKey) : ''].filter(Boolean).join(' · ');
-  const when = `${day}, ${timeOf(sm.createdAt, home.tz)}${home.tz ? ` · ${tr('archive.homeClockIn', { city: homeCity(home.tz, lang) })}` : ''}`;
+  const when = `${day}, ${timeOf(sm.createdAt)}`;
   const reasons = facts.reasons.map((r: Reason) => tr(`why.${r}` as StrKey)).join(', ');
   const fitLine = facts.fit ? tr('moment.fitQ', { a: tr(`fit.${facts.fit}` as StrKey), r: reasons ? ` · ${reasons}` : '' }) : '';
   const trail = detail?.trail ?? [];
@@ -296,6 +295,7 @@ function DeleteKept({ online }: { online: boolean }) {
 }
 
 export function MomentSheet({ momentId }: { momentId: string }) {
+  useSecureScreen();
   const tr = useT();
   const a = useActions();
   const { summary, detail, playingFromIt, view, words, fitEdit, latest, online } = useApp(useShallow((s) => ({

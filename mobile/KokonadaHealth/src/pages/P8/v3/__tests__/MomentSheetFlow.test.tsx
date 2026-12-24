@@ -166,13 +166,4 @@ describe('the moment sheet on the real store', () => {
     await act(async () => { h.s().setOnline(false); });
     expect(texts(r.root)).toContain('אין חיבור כרגע');
   });
-
-  it('away from home the sheet reads the moment on the home clock and names the home city', async () => {
-    const h = await harness({ granted: true });
-    h.srv.moments.push(seed());
-    const phone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    h.store.setState({ homeTz: phone === 'Pacific/Auckland' ? 'Asia/Jerusalem' : 'Pacific/Auckland' } as never);
-    const r = await open(h);
-    expect(texts(r.root)).toMatch(/שעון הבית \((Auckland|ירושלים)\)/);
-  });
 });

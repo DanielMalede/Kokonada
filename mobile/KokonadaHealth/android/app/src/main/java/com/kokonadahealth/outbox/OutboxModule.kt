@@ -57,6 +57,12 @@ class OutboxModule(private val ctx: ReactApplicationContext) : ReactContextBaseJ
     }
   }
 
+  /** When the account's erase token ends, or null while this phone holds none. The token itself is never handed back. */
+  @ReactMethod
+  fun eraseTokenExpiry(accountId: String, promise: Promise) {
+    promise.resolve(try { Outbox.store(ctx).token(accountId)?.expiresAt?.ifEmpty { null } } catch (e: Exception) { null })
+  }
+
   /** F1: the account the app is signed in as; null on every sign-out (the user's or remote). */
   @ReactMethod
   fun setSignedIn(accountId: String?, promise: Promise) {

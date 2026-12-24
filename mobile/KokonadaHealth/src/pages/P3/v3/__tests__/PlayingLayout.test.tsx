@@ -54,7 +54,7 @@ describe('playing: the prototype\'s layout', () => {
     const spy = jest.spyOn(RN, 'useWindowDimensions').mockReturnValue({ width: 390, height: 844, scale: 2, fontScale: 1 });
     try {
       const { r } = await playing();
-      expect(style(one(r.root, 'art'))).toMatchObject({ borderRadius: coverRadius(390) });
+      expect(style(one(r.root, 'art')).borderRadius).toBe(4);
     } finally { spy.mockRestore(); }
   });
 

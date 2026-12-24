@@ -433,7 +433,8 @@ function createOfferEngine({
     const from = accept ? atTrack + (out.appliesFrom === 'after_next' ? 2 : 1) : atTrack;
     await writeRow({ userId: String(userId), momentId: String(setId), kind, d: DIR_D[p.dir], atTrack: from }, st.planGrantId);
     if (accept) {
-      await emitHrShift(st.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId });
+      // RA-203: the set applies the change where the phone and the row say it lands
+      await emitHrShift(st.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId, appliesFrom: out.appliesFrom });
     }
     await mirror(st);
     await fanout(userId, 'offer_answered', v3({ setId: String(setId), offerId, accept, appliesFrom: out.appliesFrom }));
@@ -489,7 +490,7 @@ function createOfferEngine({
     if (dir) {
       const from = atTrack + (appliesFrom === 'after_next' ? 2 : 1);
       await writeRow({ userId: String(userId), momentId: String(setId), kind: BODY_MATCH_ROW_KIND, d: DIR_D[dir], atTrack: from }, pre.planGrantId);
-      await emitHrShift(pre.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[dir], src: 'hr', kind: 'body_match' });
+      await emitHrShift(pre.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[dir], src: 'hr', kind: 'body_match', appliesFrom });
       await fanout(userId, 'body_matched', v3({ setId: String(setId), dir, appliesFrom }));
     }
     if (withdrawn) await fanout(userId, 'offer_withdrawn', v3({ setId: String(setId), offerId: withdrawn.offerId, reason: 'steer' }));

@@ -8,7 +8,8 @@
 //   set_playback { userId, setId, state, at }
 //   set_boundary { userId, setId, toIndex, msToEndKnown }
 //   set_ended    { userId, setId, reason }
-//   line_shift   { userId, setId, d, src: 'user'|'hr', kind, offerId? }
+//   line_shift   { userId, setId, d, src: 'user'|'hr', kind, offerId?, appliesFrom? }  (appliesFrom on src:'hr': when
+//                the phone and the row were told the change lands, 'next' | 'after_next', RA-203)
 // A listener that throws (or rejects) is caught and reported with the event name only; it never breaks the
 // emitter or the listeners after it. No payload is ever logged or reported (T1).
 

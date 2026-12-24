@@ -208,7 +208,7 @@ signup is marked positively (`signupPendingAt` on the User and the Identity); an
 legacy and verified, and a first Google sign-in on its address answers 409 `EMAIL_HAS_PASSWORD_ACCOUNT` (SEC-382-1).
 
 `Installation = { "installationId": "uuid", "publicKey": "base64"?, "model": "…", "nonce": "…", "sig": "base64" }` —
-`publicKey` on first use only; `sig` signs the server nonce from H-34. `Session = { "token": access, "refreshToken", "eraseToken", "user": PublicUser }`.
+`publicKey` is required on first use, and a known phone may send the same one again (the app always does); `sig` signs the server nonce from H-34. `Session = { "token": access, "refreshToken", "eraseToken", "user": PublicUser }`.
 
 ### H-32 · `POST /api/auth/code/resend` — NEW · none
 Body `{ "email", "purpose": "signup" | "reset" }`. 202 always. 30 s cooldown and 5 per hour per (email, purpose)

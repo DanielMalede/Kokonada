@@ -16,30 +16,49 @@ import java.security.SecureRandom
  *
  * Each share gets a folder of its own with a random name. An app keeps the read grant it was given, so with one fixed
  * path the app that received the first picture could read the next one, sent to someone else.
+ *
+ * [ExportFiles] keeps the export the same way, in folders of its own.
  */
-class ShareFiles(cacheDir: File, private val nowMs: () -> Long = System::currentTimeMillis) {
-  private val dir = File(cacheDir, DIR)
+class ShareFiles(
+  cacheDir: File,
+  private val fileName: String = FILE_NAME,
+  folder: String = DIR,
+  private val nowMs: () -> Long = System::currentTimeMillis,
+) {
+  private val dir = File(cacheDir, folder)
 
-  /** Removes what an earlier share left and writes the new picture. */
+  /** Removes what an earlier share left and writes the new file. */
   @Throws(IOException::class)
-  fun write(png: ByteArray): File = synchronized(LOCK) {
+  fun write(bytes: ByteArray): File = synchronized(LOCK) {
     wipe()
     val place = File(dir, random(16) { "0123456789abcdef"[it.nextInt(16)] })
-    if (!place.mkdirs()) throw IOException("no folder for the shared picture")
-    File(place, FILE_NAME).also { it.writeBytes(png) }
+    if (!place.mkdirs()) throw IOException("no folder for the shared file")
+    val file = File(place, fileName)
+    try {
+      file.writeBytes(bytes)
+    } catch (e: IOException) {
+      wipe() // no room: half a file is of no use
+      throw e
+    }
+    file
+  }
+
+  /** The file in the folder of that name which [write] made; null for any other name, and once it was removed. */
+  fun read(place: String): ByteArray? = synchronized(LOCK) {
+    if (PLACE.matches(place)) File(File(dir, place), fileName).takeIf { it.isFile }?.readBytes() else null
   }
 
   fun wipe() = synchronized(LOCK) { dir.listFiles()?.forEach { remove(it) } ?: Unit }
 
-  /** Removes a picture older than an hour, and one whose time lies ahead of the clock: its age cannot be told. */
+  /** Removes a file older than an hour, and one whose time lies ahead of the clock: its age cannot be told. */
   fun wipeStale() = synchronized(LOCK) {
     dir.listFiles()?.forEach { entry ->
-      val written = File(entry, FILE_NAME).lastModified().takeIf { it > 0L } ?: entry.lastModified()
+      val written = File(entry, fileName).lastModified().takeIf { it > 0L } ?: entry.lastModified()
       if (nowMs() - written !in 0L..MAX_AGE_MS) remove(entry)
     } ?: Unit
   }
 
-  /** Deletes one entry of cache/share. The walk does not follow links, so it can reach nothing outside it. */
+  /** Deletes one entry of the folder. The walk does not follow links, so it can reach nothing outside it. */
   private fun remove(entry: File) {
     try {
       Files.walkFileTree(entry.toPath(), object : SimpleFileVisitor<Path>() {
@@ -59,10 +78,11 @@ class ShareFiles(cacheDir: File, private val nowMs: () -> Long = System::current
   }
 
   companion object {
-    /** Also the only path res/xml/share_paths.xml lets the provider serve. */
+    /** Also a path of res/xml/share_paths.xml. */
     const val DIR = "share"
     /** Always the same: no moment id and no date. */
     const val FILE_NAME = "Kokonada.png"
+    private val PLACE = Regex("[0-9a-f]{16}")
     private const val MAX_AGE_MS = 60L * 60L * 1000L
     /** The module and the provider each hold a ShareFiles over the same folder. */
     private val LOCK = Any()

@@ -7,17 +7,17 @@
 // the strap row (read from healthCards), the age-consent card and its withdrawal dialog. The phone before this one is not drawn:
 // no server route answers it (state lane), see the proposed row UI-860.
 // Not built (reason a): the Garmin row, closed by the owner.
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { PGText } from '../../../design/pg/components/PGText';
-import { Secure } from '../../../native';
+import { useSecureScreen } from '../../../native/secureScreen';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 import { Card, CardTitle, GlassCta, Group, LinkButton, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip, Tile, TileRow } from './kit';
 import { AgeWithdrawDialog } from './AgeWithdraw';
-import { useStrapCard } from './stateBridge';
+import { useHealthCardStates } from './stateBridge';
 import { BackBar, Glyph } from '../../../app/ui/primitives';
 
 const KEPT: Array<[StrKey, StrKey]> = [
@@ -28,20 +28,22 @@ const KEPT: Array<[StrKey, StrKey]> = [
 export function VaultScreen() {
   const tr = useT();
   const a = useActions();
-  const { grantId, withdrawPending, session, minor, wdHeld, lang, hcGrant } = useApp(useShallow((s) => ({
+  const { grantId, withdrawPending, session, minor, wdHeld, lang } = useApp(useShallow((s) => ({
     grantId: s.grantId, withdrawPending: s.withdrawPending, session: s.session, minor: s.minor, wdHeld: s.wdHeld, lang: s.lang,
-    hcGrant: s.device.hcGrant,
   })));
-  const strap = useStrapCard();
+  const { hc, strap } = useHealthCardStates();
   const [ageOpen, setAgeOpen] = useState(false);
-  useEffect(() => { Secure.setSecure(true); return () => Secure.setSecure(false); }, []);
+  useSecureScreen();
 
-  const state: 'active' | 'device' | 'none' = grantId ? 'active' : withdrawPending ? 'device' : 'none';
+  const state: 'active' | 'device' | 'done' | 'none' = grantId ? 'active' : withdrawPending ? 'device' : wdHeld ? 'done' : 'none';
   const newPhone = a.isNewPhone();
   const when = (iso: string) => new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB');
   const until = session?.newPhoneUntil ? when(session.newPhoneUntil) : '';
   const held = wdHeld ? when(wdHeld.deleteAt) : '';
-  const hcSub: StrKey = withdrawPending ? 'vault.hc.pending' : hcGrant === 'all' ? 'vault.hc.granted' : hcGrant === 'partial' ? 'connect.hc.partial' : grantId ? 'vault.hc.noPerms' : 'vault.hc.separate';
+  // Health Connect, by the store's card state: the prototype's four lines (withdrawing, allowed, consent without permissions, neither), and for
+  // what the prototype does not draw here the connect screen's own words: partly allowed, access taken away, not installed, needs an update.
+  const hcSub: StrKey = hc === 'withdrawing' ? 'vault.hc.pending' : hc === 'connected' ? 'vault.hc.granted' : hc === 'partial' ? 'connect.hc.partial' : hc === 'lost' ? 'connect.hc.gone'
+    : hc === 'unsupported' ? 'connect.hc.unsupported' : hc === 'notInstalled' ? 'connect.hc.notInstalled' : hc === 'needsUpdate' ? 'connect.hc.needsUpdate' : grantId ? 'vault.hc.noPerms' : 'vault.hc.separate';
   const strapSub: StrKey = strap === 'withdrawing' ? 'vault.strap.off' : strap === 'lost' ? 'vault.strap.lost' : strap === 'needsPermission' ? 'vault.strap.noBt' : strap === 'connected' ? 'vault.strap.on' : 'vault.strap.notOn';
 
   return (
@@ -62,7 +64,7 @@ export function VaultScreen() {
       <Card testID="vault-consent" gap={space.s8 + space.s2}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.s8 }}>
           <View style={{ flex: 1 }}><CardTitle>{tr('vault.consent')}</CardTitle></View>
-          <StatusChip testID="vault-consent-state" dot={state === 'active'} text={tr(state === 'active' ? 'vault.c.active' : state === 'device' ? 'vault.c.withdrawnDevice' : 'vault.c.none')} />
+          <StatusChip testID="vault-consent-state" dot={state === 'active'} text={tr(state === 'active' ? 'vault.c.active' : state === 'device' ? 'vault.c.withdrawnDevice' : state === 'done' ? 'vault.c.withdrawn' : 'vault.c.none')} />
         </View>
         {state === 'device' ? <Para live>{tr('vault.c.pending')}</Para> : null}
         {state === 'device' ? <GlassCta label={tr('vault.c.retry')} onPress={() => { void a.withdrawConsent(); }} /> : null}

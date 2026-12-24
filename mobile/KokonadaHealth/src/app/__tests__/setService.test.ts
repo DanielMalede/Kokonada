@@ -205,6 +205,27 @@ describe('stopping and pausing', () => {
     expect(env.bg.s.running).toBe(false);
   });
 
+  it('a set that ends after a pause stops it too, once, and its notifications go', async () => {
+    const env = setup();
+    await env.s().boot();
+    ready(env);
+    mount(env);
+    await playing(env);
+    await flush();
+    await env.s().pause();
+    await flush();
+    emit('serviceStopped', { reason: 'user' }); // StrapLink.kt PAUSED: the native side's own word after `playing: false`
+    await flush();
+    expect(env.bg.mod.stopSetService).not.toHaveBeenCalled();
+    await env.s().endSet('user_stopped');
+    await flush();
+    env.vis.set('background');
+    env.vis.set('active');
+    await flush();
+    expect(env.bg.mod.stopSetService).toHaveBeenCalledTimes(1);
+    expect([env.bg.s.running, env.bg.s.posted.size]).toEqual([false, 0]);
+  });
+
   it.each([
     ['consent withdrawn', (e: Env) => e.store.setState({ grantId: null })],
     ['the setting turned off', (e: Env) => e.store.setState({ device: { ...e.s().device, prefs: { ...e.s().device.prefs, bgOffers: false } } })],

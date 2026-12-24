@@ -43,6 +43,17 @@ describe('sign-out and deletion', () => {
     expect(h.account.signedOut).toBe(0);
   });
 
+  it('a waiting request to forget something learned counts as unsent too, and is named', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    await act(() => h.store.setState({ pendingForgets: ['tap.low'] }));
+    h.s().openSheet({ kind: 'logout' });
+    const r = await h.mount(<Blank />);
+    expect(texts(r.root)).toContain(he('logout.unsent'));
+    expect(texts(r.root)).toContain(he('logout.pendingForget'));
+    expect(texts(r.root)).toContain(he('logout.goAnyway'));
+  });
+
   it('deletion: equal buttons and the cannot-restore line; with a screen lock the phone confirms and the account goes', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
@@ -306,6 +317,29 @@ describe('lost phone, rights, support and terms', () => {
     await act(() => h.s().openSheet({ kind: 'termschg' }));
     await press(r.root, he('termschg.ok'));
     expect(h.s().sheet).toBeNull();
+  });
+
+  it('changed privacy policy: two equal glass buttons, "הבנתי" closes it and "לקריאה" opens the policy (prototype L674)', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'polchg' });
+    const r = await h.mount(<Blank />);
+    expect(byTestId(r.root, 'polchg-ok')).toHaveLength(1);
+    expect(byTestId(r.root, 'polchg-read')).toHaveLength(1);
+    await press(r.root, he('polchg.read'));
+    expect(h.s().doc.id).toBe('privacy');
+    expect(h.s().screen).toBe('doc');
+    await act(() => h.s().openSheet({ kind: 'polchg' }));
+    await press(r.root, he('common.gotIt'));
+    expect(h.s().sheet).toBeNull();
+  });
+
+  it('changed terms: the link to the full terms comes before the pair, and the "you can still export" line after it', async () => {
+    const h = await accountMount();
+    h.s().openSheet({ kind: 'termschg' });
+    const r = await h.mount(<Blank />);
+    const all = texts(r.root);
+    expect(all.indexOf(he('termschg.read'))).toBeLessThan(all.indexOf(he('termschg.no')));
+    expect(all.indexOf(he('termschg.alt'))).toBeGreaterThan(all.indexOf(he('termschg.ok')));
   });
 
   it('a sentence report needs a reason first and says plainly when the server cannot take it yet', async () => {

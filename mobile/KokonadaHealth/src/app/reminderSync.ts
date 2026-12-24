@@ -69,6 +69,7 @@ export function mountReminderSync(store: AppStore, visibility: AppVisibility): (
     sub.remove();
     unStore();
     unVisible();
-    void Background.configureReminder({ enabled: false });
+    // The store is going away (a sign-out, a deletion, another phone): the setting and the day facts are one account's.
+    void Background.configureReminder({ enabled: false, forget: true });
   };
 }

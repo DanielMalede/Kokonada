@@ -4,7 +4,7 @@
 // and lock screens, mood-coloured elsewhere from the store's taps and body word (surface.ts). No screen transition is
 // drawn yet: A-02's 200 ms cross-fade is open as UI-722.
 import React, { useContext, useEffect, useMemo, useState } from 'react';
-import { BackHandler, View } from 'react-native';
+import { BackHandler, View, useWindowDimensions } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../app/AppContext';
 import { Avatar, StatusBarNote, useUi } from '../../app/ui/primitives';
@@ -20,6 +20,8 @@ import { LayerExitHost } from '../../design/pg/components/layers';
 import { toastMs } from '../../design/pg/motion/motion';
 import { SplashScreen } from '../../pages/P12/v3/SplashScreen';
 import { DownScreen } from '../../pages/P13/v3/DownScreen';
+import { UpdateOverlay } from '../../pages/P13/v3/UpdateOverlay';
+import { updateShown } from '../../state/v3/updateSlice';
 import { OnboardingScreen } from '../../pages/P10/v3/OnboardingScreen';
 import { SessionScreen } from '../../pages/P2/v3/SessionScreen';
 import { GenesisScreen } from '../../pages/P2/v3/GenesisScreen';
@@ -186,10 +188,10 @@ function useSurfaceMood(screen: Screen) {
 export function PebbleRoot() {
   const tr = useT();
   const a = useActions();
-  const { screen, sheet, ready, lang, startDown, locked, canContinue, liveField, line, spotifyOk } = useApp(useShallow((s) => ({
+  const { screen, sheet, ready, lang, startDown, locked, canContinue, liveField, line, spotifyOk, update } = useApp(useShallow((s) => ({
     screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang, startDown: s.startDown, locked: s.locked,
     canContinue: !!s.session || s.device.spotify === 'connected', liveField: s.device.prefs.liveField,
-    line: lineOf(s), spotifyOk: s.device.spotify === 'connected',
+    line: lineOf(s), spotifyOk: s.device.spotify === 'connected', update: updateShown(s),
   })));
   // The server did not answer the start (V.down :889): its screen stands over every screen, without the tab bar or the avatar,
   // except behind the Kokonada lock, where nothing of the app is drawn.
@@ -197,8 +199,11 @@ export function PebbleRoot() {
   useEffect(() => { if (!ready) void a.boot(); }, [a, ready]);
   useAndroidBack(a, screen, sheet !== null);
   const mood = useSurfaceMood(screen);
-  const surface = surfaceScreenOf(down ? 'down' : screen);
+  // The update screen (version lane) stands over every screen but the lock, without the tab bar or the avatar.
+  const surface = surfaceScreenOf(update ? 'update' : down ? 'down' : screen);
   const insets = useContext(SystemInsetsContext);
+  const { width, height } = useWindowDimensions();
+  const frame = useMemo(() => ({ width, height }), [width, height]);
   // No connection: one bar over every screen but the splash, with the screen's own words (prototype :693).
   const offline = line === 'offline' ? offlineLineOf(down ? 'applock' : screen, spotifyOk) : null;
 
@@ -218,6 +223,8 @@ export function PebbleRoot() {
               <StatusBarNote testID="offline">{tr(offline)}</StatusBarNote>
             </View>
           ) : null}
+          {/* Over every screen and the offline bar, under the sheets and the toast (the prototype's toast is z 60, over all). */}
+          <UpdateOverlay frame={frame} />
           {screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
           {screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
           {screen === 'session' && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
@@ -234,12 +241,12 @@ export function PebbleRoot() {
         <DownScreen kind="server" canContinue={canContinue} busy={startDown === 'retrying'} onRetry={() => { void a.retryStart(); }} onContinue={() => a.continueWithoutServer()} />
       ) : <Current screen={screen} />}
       {/* The board draws its own avatar; the archive's corner is here until its screen draws it (pages-set). */}
-      {!down && screen === 'archive' ? (
+      {!down && !update && screen === 'archive' ? (
         <View testID="root-you" style={{ position: 'absolute', top: Math.max(ARCHIVE_AVATAR_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR), end: CORNER_SIDE }}>
           <Avatar initial="" accessibilityLabel={tr('nav.you')} onPress={() => a.go('you')} />
         </View>
       ) : null}
-      {!down && TABBED.includes(screen) ? <TabBar /> : null}
+      {!down && !update && TABBED.includes(screen) ? <TabBar /> : null}
     </ScreenSurface>
     </BannerContext.Provider>
     </SurfaceScreenContext.Provider>

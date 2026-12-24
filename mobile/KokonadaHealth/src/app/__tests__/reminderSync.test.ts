@@ -97,6 +97,30 @@ describe('the reminder follows the setting', () => {
     expect(env.bg.s.reminder).toBeNull();
   });
 
+  it('SP-7: a sign-out forgets the last set\'s day and a pending turn-off; a withdrawn grant or a switch-off does not', async () => {
+    const env = setup();
+    await env.s().boot();
+    env.store.setState({ grantId: 'g1' });
+    prefs(env, { reminder: true });
+    const un = mountReminderSync(env.store, env.vis);
+    await flush();
+    env.s().tapPlate({ x: 0.35, y: -0.6 });
+    await env.s().makeSet();
+    await flush();
+    expect(env.bg.s.lastSetDay).not.toBeNull();
+    env.bg.s.lastPostedDay = '2026-12-23';
+    env.bg.s.turnedOff = true;
+    env.store.setState({ grantId: null });
+    prefs(env, { reminder: false });
+    await flush();
+    expect(env.bg.s.reminder).toBeNull();
+    expect(env.bg.s.lastSetDay).not.toBeNull();
+    expect(env.bg.s.lastPostedDay).toBe('2026-12-23');
+    un();
+    await flush();
+    expect(env.bg.s).toMatchObject({ reminder: null, setActive: false, lastSetDay: null, lastPostedDay: null, turnedOff: false });
+  });
+
   it('sends nothing again for a change that is not about it, and re-plans every return to the app', async () => {
     const env = setup();
     await env.s().boot();

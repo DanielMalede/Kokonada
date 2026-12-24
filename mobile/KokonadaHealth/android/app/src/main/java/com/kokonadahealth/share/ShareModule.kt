@@ -1,10 +1,7 @@
 package com.kokonadahealth.share
 
 import android.annotation.TargetApi
-import android.content.ClipData
 import android.content.ContentValues
-import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -48,16 +45,17 @@ class ShareModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     } else {
       val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.share", files.write(png))
       UiThreadUtil.runOnUiThread {
-        val opened = openShareSheet(uri, title)
+        val opened = ShareSheet.open(ctx.currentActivity, uri, MIME, title)
         if (!opened) work(promise) { files.wipe(); promise.resolve("failed") } else promise.resolve("ok")
       }
     }
   }
 
-  /** Removes the shared file now: sign-out and account deletion. */
+  /** Removes the shared picture and the export's files now: sign-out and account deletion. */
   @ReactMethod
   fun clearShared(promise: Promise) = work(promise) {
     files.wipe()
+    ExportFiles(ctx.cacheDir).wipe()
     promise.resolve(null)
   }
 
@@ -66,23 +64,6 @@ class ShareModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
       worker.execute { try { run() } catch (e: Exception) { promise.resolve("failed") } }
     } catch (e: RejectedExecutionException) {
       promise.resolve("failed")
-    }
-  }
-
-  private fun openShareSheet(uri: Uri, title: String): Boolean {
-    val activity = ctx.currentActivity ?: return false
-    val send = Intent(Intent.ACTION_SEND).apply {
-      type = MIME
-      putExtra(Intent.EXTRA_STREAM, uri)
-      // The read grant follows the clip; the share sheet draws its preview from it.
-      clipData = ClipData.newRawUri(null, uri)
-      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    return try {
-      activity.startActivity(Intent.createChooser(send, title))
-      true
-    } catch (e: RuntimeException) {
-      false
     }
   }
 

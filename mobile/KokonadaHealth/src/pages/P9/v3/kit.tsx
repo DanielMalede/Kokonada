@@ -13,7 +13,9 @@ import { SecondaryButton } from '../../../design/pg/components/Buttons';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { layout, radius, rgba, space, spacing, stroke, type } from '../../../app/theme/pebble';
-import { CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, TILE_TEXT_LEADING, TILE_TEXT_SIZE } from './metrics';
+import { CHIP_CAPTION_SIZE, DOT_RADIUS, DOT_SIZE, SWITCH_DIM, TILE_TEXT_LEADING, TILE_TEXT_SIZE } from './metrics';
+import { Row as PGRow } from '../../../design/pg/components/Rows';
+import { SwitchTrack, toggleValueText } from '../../../design/pg/components/Toggle';
 import { useUi } from '../../../app/ui/primitives';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { BannerContext } from '../../../app/ui/surfaceScreen';
@@ -222,5 +224,19 @@ export function StatusChip({ text, dot, testID }: { text: string; dot?: boolean;
       {dot ? <View testID={testID ? `${testID}.dot` : undefined} accessibilityElementsHidden importantForAccessibility="no" style={{ width: DOT_SIZE, height: DOT_SIZE, borderRadius: DOT_RADIUS, backgroundColor: palette.a }} /> : null}
       <PGText step="caption" weight={400} testID={testID} style={{ fontSize: CHIP_CAPTION_SIZE, lineHeight: CHIP_CAPTION_SIZE * 1.45, textAlign: 'center' }}>{text}</PGText>
     </GlassPanel>
+  );
+}
+
+/**
+ * The shared ToggleRow with one difference the prototype has (`SWR(on, dis)`, L1018 and `.sw[aria-disabled=true]{opacity:.4}`, L163): while
+ * `dim` the switch is drawn at 40% but the row stays pressable, because pressing it is how the person is asked for the permission again.
+ */
+export function DimToggleRow({ title, sub, value, dim, onChange, testID = 'toggle-row' }: {
+  title: string; sub?: string; value: boolean; dim: boolean; onChange: () => void; testID?: string;
+}) {
+  const track = <SwitchTrack value={value} testID={testID} />;
+  return (
+    <PGRow wrapEnd title={title} sub={sub} testID={testID} onPress={onChange} trailing={dim ? <View testID={`${testID}.dim`} style={{ opacity: SWITCH_DIM }}>{track}</View> : track}
+      accessibilityLabel={sub ? `${title}, ${sub}` : title} accessibilityRole="switch" accessibilityState={{ checked: value }} accessibilityValue={{ text: toggleValueText(value) }} />
   );
 }

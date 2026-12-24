@@ -10,6 +10,7 @@ import { Dialog, Field } from '../../../app/ui/forms';
 
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
+import { useSecureScreen } from '../../../native/secureScreen';
 
 const ITEMS: Array<[StrKey, StrKey]> = [
   ['exp.i.account', 'exp.i.account.sub'], ['exp.i.consents', 'exp.i.consents.sub'], ['exp.i.moments', 'exp.i.moments.sub'],
@@ -19,6 +20,7 @@ const ITEMS: Array<[StrKey, StrKey]> = [
 ];
 
 export function ExpSheet() {
+  useSecureScreen();
   const tr = useT();
   const a = useActions();
   const { view, online, serverDown, unsent } = useApp(useShallow((s) => ({ view: s.exportView, online: s.online, serverDown: s.serverDown, unsent: s.pendingMoments.length })));

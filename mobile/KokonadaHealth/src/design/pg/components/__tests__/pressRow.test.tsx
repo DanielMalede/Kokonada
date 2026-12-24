@@ -8,7 +8,7 @@ import path from 'node:path';
 import { GlassPanel } from '../../glass/GlassPanel';
 import { byTestId, findPressable, findPressables, flat, mount, rerender, textOf } from '../../__tests__/__fixtures__/render';
 import { BackBar, IconButton, SheetHead } from '../Bars';
-import { PrimaryButton, QuietButton, SecondaryButton } from '../Buttons';
+import { PrimaryButton, QuietButton, SecondaryButton, WidePill } from '../Buttons';
 import { Consequences } from '../Consequences';
 import { CoachMark, Shimmer, TouchRing } from '../Moments';
 import { Avatar, MiniPebble, orbStops } from '../Orb';
@@ -256,6 +256,20 @@ describe('large text and the keyboard', () => {
     const { root } = mount(<SystemInsetsContext.Provider value={insets}><SheetFrame testID="s" /></SystemInsetsContext.Provider>);
     const { height } = Dimensions.get('window');
     expect(flat(byTestId(root, 's.panel').props.style).maxHeight).toBeLessThanOrEqual(Math.max(0, height - 900));
+  });
+  it.each(['rtl', 'ltr'] as const)('%s: a row stacks its value under its label from 130% text (.fsL :209, UI-871)', (direction) => {
+    const at = (fontScale: number) => {
+      const { root } = mount(<RowGroup><Row title="שפה" value="עברית" testID="r" /></RowGroup>, { fontScale, direction });
+      const row = root.findAll((n) => typeof n.type === 'string' && n.props.testID === 'r')[0];
+      const value = root.findAll((n) => (n.type as unknown) === 'Text').find((n) => textOf(n) === 'עברית')!;
+      return { row: flat(row.props.style).flexDirection, align: flat(value.props.style).textAlign };
+    };
+    expect(at(1.29)).toEqual({ row: 'row', align: 'right' });
+    expect(at(1.3)).toEqual({ row: 'column', align: 'left' });
+  });
+  it('a pill under a stacked row is 48 high, 40 at the end of one (:209)', () => {
+    const high = (wide: boolean) => flat(byTestId(mount(<WidePill.Provider value={wide}><SecondaryButton label="חיבור" onPress={noop} /></WidePill.Provider>).root, 'secondaryButton.visual').props.style).minHeight;
+    expect([high(false), high(true)]).toEqual([40, 48]);
   });
   it('a switch goes under its words at 200% (.t200 :204)', () => {
     const wrap = (fontScale: number) => mount(<ToggleRow title="x" value onChange={noop} />, { fontScale }).root.findAll((n) => typeof n.type === 'string' && flat(n.props.style).flexWrap === 'wrap').length;

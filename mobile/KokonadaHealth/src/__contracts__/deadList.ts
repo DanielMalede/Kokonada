@@ -303,7 +303,6 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/native/outbox.ts', name: 'setEraseToken', row: 'MB-401' },
   { file: 'src/native/appLock.ts', name: 'isSupported', row: 'MB-382' },
   { file: 'src/native/background.ts', name: 'isSupported', row: 'MB-382' },
-  { file: 'src/native/outbox.ts', name: 'isSupported', row: 'MB-382' },
   { file: 'src/native/outbox.ts', name: 'takeUnreadable', row: 'MB-428' },
   { file: 'src/pages/account/codeEntry.ts', name: 'codeOutcome', row: 'MB-436' },
   { file: 'src/pages/account/codeEntry.ts', name: 'normalizeCodeInput', row: 'MB-436' },

@@ -19,3 +19,5 @@ export const DOT_SIZE = 6;
 export const DOT_RADIUS = DOT_SIZE / 2;
 /** The status chip's caption: 12 (prototype `.chip small`). */
 export const CHIP_CAPTION_SIZE = 12;
+/** A switch that reads off because the phone's permission was taken away: opacity .4 (prototype `.sw[aria-disabled=true]`, L163). */
+export const SWITCH_DIM = 0.4;

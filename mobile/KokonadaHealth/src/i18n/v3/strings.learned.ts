@@ -8,12 +8,12 @@
 import type { Str } from './strings';
 
 type Pair = readonly [he: string, en: string];
-const tap = ['pos_low', 'pos_high', 'neg_low', 'neg_high', 'neutral'] as const;
-const ctx = ['resting', 'walking', 'running', 'workout', 'commuting'] as const;
-const time = ['morning', 'midday', 'evening', 'night'] as const;
-const style = ['pop', 'rock', 'indie', 'elec', 'hiphop', 'rnb', 'jazz', 'class', 'amb', 'folk', 'isr', 'mizr', 'latin', 'metal', 'world'] as const;
-const after = ['too_soft', 'too_lively'] as const;
-type Cond = `tap.${(typeof tap)[number]}` | `ctx.${(typeof ctx)[number]}` | `time.${(typeof time)[number]}` | `style.${(typeof style)[number]}` | `after.${(typeof after)[number]}`;
+type Tap = 'pos_low' | 'pos_high' | 'neg_low' | 'neg_high' | 'neutral';
+type Ctx = 'resting' | 'walking' | 'running' | 'workout' | 'commuting';
+type Time = 'morning' | 'midday' | 'evening' | 'night';
+type Style = 'pop' | 'rock' | 'indie' | 'elec' | 'hiphop' | 'rnb' | 'jazz' | 'class' | 'amb' | 'folk' | 'isr' | 'mizr' | 'latin' | 'metal' | 'world';
+type After = 'too_soft' | 'too_lively';
+type Cond = `tap.${Tap}` | `ctx.${Ctx}` | `time.${Time}` | `style.${Style}` | `after.${After}`;
 type Target = 'energy' | 'tempo' | 'acoustic' | 'start' | 'fit';
 type Word = 'livelier' | 'softer' | 'steadier' | 'fits' | 'misses' | 'mixed';
 export type LearnedKey = `learned.${Cond}.${Exclude<Target, 'fit'>}.${'livelier' | 'softer' | 'steadier'}` | `learned.${Cond}.fit.${'fits' | 'misses' | 'mixed'}`;

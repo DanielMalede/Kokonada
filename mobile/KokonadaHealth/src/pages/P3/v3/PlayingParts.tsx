@@ -61,6 +61,7 @@ export const coverRadius = (width: number): number => (width >= COVER_LARGE_MIN_
 export function ArtCard({ track, ended }: { track: Track | undefined; ended: boolean }) {
   const art = artOf(track);
   const { width } = useWindowDimensions();
+  const tr = useT();
   return (
     <View testID="art-card" style={{
       alignSelf: 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
@@ -68,7 +69,7 @@ export function ArtCard({ track, ended }: { track: Track | undefined; ended: boo
       shadowColor: CARD_SHADOW, shadowOpacity: 0.35, shadowOffset: { width: 0, height: 18 }, shadowRadius: 25, elevation: 12,
     }}>
       <View style={{ position: 'absolute', top: 12, right: 22 }}><SpotifyLogo on="dark" /></View>
-      <View testID="art" style={{ aspectRatio: 1, borderRadius: coverRadius(width), overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>
+      <View testID="art" accessible accessibilityRole="image" accessibilityLabel={tr('play.art')} style={{ aspectRatio: 1, borderRadius: coverRadius(width), overflow: 'hidden', backgroundColor: ART_PLACEHOLDER }}>
         {art ? <Image testID="art-image" source={{ uri: art }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}
       </View>
     </View>
@@ -153,11 +154,11 @@ export function WhyRow({ sentence, label, onPress }: { sentence: string; label: 
   return <Row card testID="why-row" title={label} sub={sentence} accessibilityLabel={label} onPress={onPress} />;
 }
 
-/** "הבא בתור ⌃": a quiet centred link, 48dp high; its arrow turns over while the queue is open. */
+/** "הבא בתור ⌃": a quiet bar the width of the screen (390 x 48 in the prototype, L537), its words centred, 48dp high; its arrow turns over while the queue is open. */
 export function UpNextLink({ label, onPress }: { label: string; onPress: () => void }) {
   const open = useApp((s) => s.sheet?.kind === 'upnext');
   return (
-    <Pressable48 testID="upnext-open" accessibilityLabel={label} onPress={onPress} style={{ alignSelf: 'center' }} visualStyle={{ flexDirection: 'row', alignItems: 'center', gap: pm.n6 }}>
+    <Pressable48 testID="upnext-open" accessibilityLabel={label} onPress={onPress} style={{ alignSelf: 'stretch' }} visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: pm.n6 }}>
       <PGText step="label" tone={1} weight={400}>{label}</PGText>
       <ExpandGlyph open={!open} sizeDp={14} />
     </Pressable48>

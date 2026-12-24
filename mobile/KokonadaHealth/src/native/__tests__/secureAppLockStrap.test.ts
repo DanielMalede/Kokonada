@@ -76,6 +76,47 @@ describe('AppLock (N-04)', () => {
   });
 });
 
+describe('AppLock flag (SP-1): "the lock is on" outside the encrypted store', () => {
+  it('without the module it was never written (null), and writing it never throws', async () => {
+    expect(AppLock.flagAtStart()).toBeNull();
+    await expect(AppLock.setFlag(true)).resolves.toBeUndefined();
+  });
+
+  it('is the native constant of the first frame: null, true or false, and nothing else', () => {
+    const { mod } = fakeAppLock();
+    install('KokonadaAppLock', mod);
+    expect(AppLock.flagAtStart()).toBeNull();
+    (mod as any).flagAtStart = true;
+    expect(AppLock.flagAtStart()).toBe(true);
+    (mod as any).flagAtStart = false;
+    expect(AppLock.flagAtStart()).toBe(false);
+    (mod as any).flagAtStart = 'yes';
+    expect(AppLock.flagAtStart()).toBeNull();
+    (mod as any).flagAtStart = 1;
+    expect(AppLock.flagAtStart()).toBeNull();
+  });
+
+  it('setFlag writes the one boolean through the module, and a rejecting module never throws', async () => {
+    const { mod, s, broken } = fakeAppLock();
+    install('KokonadaAppLock', mod);
+    await AppLock.setFlag(true);
+    expect(s.flag).toBe(true);
+    expect(mod.setFlag).toHaveBeenCalledWith(true);
+    await AppLock.setFlag(false);
+    expect(s.flag).toBe(false);
+    broken.on = true;
+    await expect(AppLock.setFlag(true)).resolves.toBeUndefined();
+  });
+
+  it('writes a boolean only: anything else is not sent', async () => {
+    const { mod, s } = fakeAppLock();
+    install('KokonadaAppLock', mod);
+    await AppLock.setFlag('on' as any);
+    expect(mod.setFlag).not.toHaveBeenCalled();
+    expect(s.flag).toBeNull();
+  });
+});
+
 describe('Strap (N-05)', () => {
   it('without the module: the picker reads as cancelled, no associations', async () => {
     await expect(Strap.associate()).resolves.toEqual({ cancelled: true });

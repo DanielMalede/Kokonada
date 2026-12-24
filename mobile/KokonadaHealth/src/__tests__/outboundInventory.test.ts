@@ -94,6 +94,8 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/native/connectivity.ts': X('MB-548 Connectivity: asks a Kotlin module of ours whether the phone has a connection and listens for the change; one boolean comes in, nothing goes out', { nativeCall: 1 }),
   'src/native/secure.ts': X('N-03 Secure: the window FLAG_SECURE and the recents screenshot switches (setSecure, setRecentsHidden); a boolean to the window manager, no request', { nativeCall: 1 }),
   'src/native/share.ts': X('N-09 Share: hands the Kotlin module the finished picture of a moment (a PNG whose card holds the points and, only if chosen, the mood word and the date) to save in the phone\'s photos or to open the system share sheet, where the person picks the app that gets it; nothing goes to our server, and the card\'s model refuses any text that is not a mood word or a date', { nativeCall: 1 }),
+  'src/native/installation.ts': X('N-10 Installation: asks the Kotlin module for this phone\'s installation id, public key, model name and a signature over the server\'s nonce; they go to our server with the sign-in (H-51) and nowhere else, the private key never leaves AndroidKeyStore, and no text store is read', { nativeCall: 1 }),
+  'src/native/exportFile.ts': X('N-11 ExportFile: hands the Kotlin module the server\'s export answer to keep, and at saving or sharing the journal of this phone to add to that file; the file goes where the person picks (the system document picker or share sheet), nothing goes to our server and no HTTP is made there', { nativeCall: 1 }),
   'src/pages/P9/v3/share/ShareMoment.tsx': X('The preview of the shared picture: a data:image/png URI drawn on the phone and held in memory, so nothing is requested', { imageUri: 1 }),
   'src/native/strap.ts': X('N-05 Strap: the CompanionDeviceManager picker for a Bluetooth heart-rate device; it associates a device on the phone and sends nothing to a server', { nativeCall: 1 }),
   'src/app/setService.ts': X('tokens.get(setId) on an in-memory Map of the running set\'s offer tokens; it hands the native service what it needs on the phone and requests nothing itself', { verbCall: 1 }),
@@ -101,12 +103,13 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/pages/P3/v3/PlayingSheets.tsx': X('The up-next list\'s cover Image source={{ uri }}: the same Spotify image URL (https://i.scdn.co only), a GET with no body and no typed text', { imageUri: 1 }),
   'src/pages/P8/v3/PlayedList.tsx': X('The covers in the list of a past moment, Image source={{ uri }}: the same Spotify image URL (https://i.scdn.co only, trackArt.js), a GET with no body and no typed text', { imageUri: 1 }),
   'src/pages/P9/v3/MusicScreen.tsx': X('Opens the phone\'s own settings for the app (Linking.openSettings, the battery row); no URL and no data', { linking: 1 }),
-  'src/app/spotifyPlayer.ts': X('subs.delete(cb) on a Set of in-memory player listeners, and get/delete on two in-memory Maps of the player machine (its running timers, its app references); the player talks to the Spotify app, not to our server; no body', { verbCall: 6 }),
+  'src/app/spotifyPlayer.ts': X('subs.delete(cb) and sounds.delete(cb) on two Sets of in-memory listeners, and get/delete on two in-memory Maps of the player machine (its running timers, its app references); the player talks to the Spotify app, not to our server; no body', { verbCall: 7 }),
   'src/state/v3/accountSlice.ts': X('const { svc, set, get, ... } = c destructures the store\'s own state getter and setter from the slice context; state access, not a request', { verbCall: 1 }),
   'modules/spotify-remote/src/index.ts': X('IPC to the Spotify app on the phone (track URIs and playback commands); the app talks to Spotify, not to our server, and carries no typed text', { native: 6 }),
   'modules/spotify-remote/src/NativeSpotifyRemote.ts': X('The same Spotify App Remote module spec: device IPC, no network of ours, no typed text', { native: 2 }),
-  // 10: the words kept on this phone (WordsStore.get, no request) and the moment read again for a retune (GET, no body).
-  'src/state/v3/appStore.ts': C('C2', { verbCall: 10 }),
+  // 15: the words kept on this phone (WordsStore.get, no request), the moment read again for a retune (GET, no body), and five
+  // missed.delete(...) on the in-memory Set of start reads still to ask again (orphan, consent twice, features, spotify; no request).
+  'src/state/v3/appStore.ts': C('C2', { verbCall: 15 }),
   // MB-515: files the AST scan found that the text scan could not. Each is read and recorded.
   'src/auth/authSession.ts': X('listeners.delete(listener) on a Set of in-memory session listeners; no request, no body', { verbCall: 1 }),
   'src/health/healthLane.ts': X('listeners.delete(l) on a Set of in-memory lane listeners; no request, no body', { verbCall: 1 }),

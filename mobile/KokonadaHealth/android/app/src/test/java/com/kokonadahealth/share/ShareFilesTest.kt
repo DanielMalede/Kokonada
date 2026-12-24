@@ -22,7 +22,7 @@ class ShareFilesTest {
 
   @Before fun setUp() {
     cache = tmp.newFolder("cache")
-    files = ShareFiles(cache) { now }
+    files = ShareFiles(cache, nowMs = { now })
     now = System.currentTimeMillis() + 5_000 // after every file this test writes, whatever the disk rounds a time to
   }
 

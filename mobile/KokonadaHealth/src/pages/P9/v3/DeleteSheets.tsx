@@ -16,15 +16,17 @@ export function LogoutSheet() {
   const tr = useT();
   const a = useActions();
   const pendingDeletes = useApp((s) => s.pendingDeletes.length);
+  const pendingForgets = useApp((s) => s.pendingForgets.length);
   const pendingMoments = useApp((s) => s.pendingMoments.length);
   const withdrawPending = useApp((s) => s.withdrawPending !== null);
   const [busy, setBusy] = useState(false);
-  const unsent = pendingDeletes > 0 || withdrawPending || pendingMoments > 0;
+  const unsent = pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingMoments > 0;
   const lines = [tr('logout.body')];
   if (pendingMoments > 0) lines.push(pendingMoments === 1 ? tr('logout.unsentMoments1') : tr('logout.unsentMomentsN', { n: pendingMoments }));
   if (unsent) lines.push(tr('logout.unsent'), tr('logout.unsentSub'));
   if (withdrawPending) lines.push(tr('logout.pendingWd'));
   if (pendingDeletes > 0) lines.push(tr('logout.pendingMoment'));
+  if (pendingForgets > 0) lines.push(tr('logout.pendingForget'));
   return (
     <ErasureDialog
       title={tr('logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}

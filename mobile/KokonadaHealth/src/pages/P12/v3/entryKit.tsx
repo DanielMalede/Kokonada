@@ -18,6 +18,8 @@ import { GlassPanel, useGlassScroll } from '../../../design/pg/glass/GlassPanel'
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
 import { usePG } from '../../../design/pg/theme/PGProvider';
+import { WidePill } from '../../../design/pg/components/Buttons';
+import { LARGE_TEXT } from '../../../design/pg/components/metrics';
 
 /** The prototype's frame (390 by 844) and its screen padding (.scr: 58px 22px 0). */
 export const PROTO = { width: PEBBLE.layout.baseScreen.widthDp, height: PEBBLE.layout.baseScreen.heightDp, padX: PEBBLE.layout.screenPadding.x } as const;
@@ -190,10 +192,14 @@ export function BusyCta({ text }: { text: string }) {
  * (the password eye) at the physical right. A field with `error` carries a 2dp edge in text.1 and a "!" before its hint; the
  * hint sits under the field, text.2 at 12px (margin -6 6 0). `code`: the 28px six-digit entry, centred, spaced 14.
  */
-export function EntryField({ label, value, onChangeText, secure, error, hint, testID, keyboard, editable = true, maxLength, trailing, code = false, labelOverride }: {
+export function EntryField({ label, value, onChangeText, secure, error, hint, testID, keyboard, editable = true, maxLength, trailing, code = false, labelOverride, focusFor = null }: {
   label: string; value: string; onChangeText: (v: string) => void; secure?: boolean; error?: boolean; hint?: string; testID?: string;
   keyboard?: 'default' | 'email-address' | 'number-pad'; editable?: boolean; maxLength?: number; trailing?: React.ReactNode; code?: boolean; labelOverride?: string;
+  /** The refusal this field must answer: each new one (by identity) puts the cursor here (prototype :747). */
+  focusFor?: object | null;
 }) {
+  const input = useRef<React.ComponentRef<typeof TextInput>>(null);
+  useEffect(() => { if (focusFor) input.current?.focus(); }, [focusFor]);
   const { c } = useUi();
   const { fontScale } = usePG();
   return (
@@ -202,7 +208,7 @@ export function EntryField({ label, value, onChangeText, secure, error, hint, te
         style={[{ minHeight: M.fieldMin, paddingVertical: space.s8, paddingHorizontal: M.fieldPadX, justifyContent: 'center', opacity: editable ? 1 : 0.45 }, error ? { borderWidth: M.errorEdge, borderColor: rgba(c.text1) } : null]}>
         <Txt v="caption" tone={2}>{labelOverride ?? label}</Txt>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s8, direction: 'ltr' }}>
-          <TextInput testID={testID ?? 'field'} accessibilityLabel={label} value={value} onChangeText={onChangeText} secureTextEntry={secure} editable={editable}
+          <TextInput ref={input} testID={testID ?? 'field'} accessibilityLabel={label} value={value} onChangeText={onChangeText} secureTextEntry={secure} editable={editable}
             maxLength={maxLength} keyboardType={keyboard} autoCapitalize="none" autoCorrect={false} spellCheck={false}
             textContentType={code ? 'oneTimeCode' : undefined}
             placeholderTextColor={rgba(c.text3)}
@@ -241,12 +247,14 @@ export function GroupCard({ children, testID }: { children: React.ReactNode; tes
   return <GlassPanel usage="tiles" radius={radius.group} testID={testID}>{children}</GlassPanel>;
 }
 
-/** A row of a group (.row): at least 52 high, 12 and 17 padding, a hairline above every row but the first. */
-export function GroupRow({ children, first = false, testID }: { children: React.ReactNode; first?: boolean; testID?: string }) {
+/** A row of a group (.row): at least 52 high, 12 and 17 padding, a hairline above every row but the first. `stacks`: from 130%
+ *  text its parts stand one under the other, and a pill in it is as wide as the row (.fsL .row:has(.gtile) :209). */
+export function GroupRow({ children, first = false, testID, stacks = false }: { children: React.ReactNode; first?: boolean; testID?: string; stacks?: boolean }) {
   const { c } = useUi();
+  const stacked = usePG().fontScale >= LARGE_TEXT && stacks;
   return (
-    <View testID={testID} style={{ minHeight: M.rowMin, paddingVertical: space.s12, paddingHorizontal: M.rowPadX, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s12, borderTopWidth: first ? M.none : stroke.hairline, borderColor: rgba(c.hairline) }}>
-      {children}
+    <View testID={testID} style={{ minHeight: M.rowMin, paddingVertical: space.s12, paddingHorizontal: M.rowPadX, flexDirection: stacked ? 'column' : 'row', alignItems: stacked ? 'stretch' : 'center', justifyContent: 'space-between', gap: space.s12, borderTopWidth: first ? M.none : stroke.hairline, borderColor: rgba(c.hairline) }}>
+      <WidePill.Provider value={stacked}>{children}</WidePill.Provider>
     </View>
   );
 }

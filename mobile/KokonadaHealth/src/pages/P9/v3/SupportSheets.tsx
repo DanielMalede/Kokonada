@@ -4,7 +4,7 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
+import { EqualPair, GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Dialog } from '../../../app/ui/forms';
 import { Group, Row } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -73,12 +73,12 @@ export function TermsChgSheet() {
     <Sheet onClose={() => undefined} testID="termschg-sheet">
       <Txt v="voiceS">{tr('termschg.title')}</Txt>
       <Txt v="body" tone={2}>{tr('termschg.body')}</Txt>
-      <Txt v="caption" tone={2}>{tr('termschg.alt')}</Txt>
       <QuietButton label={tr('termschg.read')} onPress={() => a.openDoc('terms')} />
-      <View style={{ flexDirection: 'row', gap: space.s12 }}>
-        <GlassButton label={tr('termschg.no')} onPress={() => a.termsDecline()} style={{ flex: 1 }} />
-        <GlassButton label={tr('termschg.ok')} onPress={() => a.termsAccept()} style={{ flex: 1 }} />
-      </View>
+      <EqualPair testID="termschg-actions" buttons={[
+        { testID: 'termschg-no', label: tr('termschg.no'), onPress: () => a.termsDecline() },
+        { testID: 'termschg-ok', label: tr('termschg.ok'), onPress: () => a.termsAccept() },
+      ]} />
+      <Txt v="caption" tone={3}>{tr('termschg.alt')}</Txt>
     </Sheet>
   );
 }
@@ -90,8 +90,10 @@ export function PolChgSheet() {
     <Sheet onClose={() => a.closeSheet()} testID="polchg-sheet">
       <Txt v="voiceS">{tr('polchg.title')}</Txt>
       <Txt v="body" tone={2}>{tr('polchg.body')}</Txt>
-      <PrimaryButton label={tr('common.gotIt')} onPress={() => a.closeSheet()} />
-      <QuietButton label={tr('polchg.read')} onPress={() => a.openDoc('privacy')} />
+      <EqualPair testID="polchg-actions" buttons={[
+        { testID: 'polchg-ok', label: tr('common.gotIt'), onPress: () => a.closeSheet() },
+        { testID: 'polchg-read', label: tr('polchg.read'), onPress: () => a.openDoc('privacy') },
+      ]} />
     </Sheet>
   );
 }

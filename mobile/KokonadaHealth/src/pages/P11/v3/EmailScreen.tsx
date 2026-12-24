@@ -135,6 +135,9 @@ export function EmailScreen() {
   // One error, one place: a field's own refusal is its hint; everything else is a glass note above the form.
   const mailBad = !!err && MAIL_KEYS.includes(err.key);
   const pwBad = !!err && PW_KEYS.includes(err.key);
+  const codeBad = err?.key === 'e.code.wrong';
+  // The cursor goes to the field that was refused, once the call is over and it can be typed in (prototype :747, :755).
+  const answer = (bad: boolean) => (bad && !busy ? err : null);
   const note = err && !mailBad && !pwBad ? <GlassNote role="alert" testID="email-error" text={text(err)} /> : null;
   const retry = err?.key === 'e.err.server';
   const cta = (label: StrKey, busyLabel: StrKey, onPress: () => void) => (busy
@@ -156,10 +159,10 @@ export function EmailScreen() {
             {mode === 'reset' ? body('e.reset.sub') : null}
             {note}
             <EntryField label={tr('e.email')} value={email} onChangeText={setEmail} keyboard="email-address" editable={!entry.lockEmail} testID="email-field"
-              error={mailBad} hint={mailBad && err ? text(err) : undefined} />
+              focusFor={answer(mailBad)} error={mailBad} hint={mailBad && err ? text(err) : undefined} />
             {mode !== 'reset' ? (
               <EntryField label={tr('e.password')} value={pw} onChangeText={setPw} secure={!show} testID="pw-field" trailing={eye}
-                error={pwBad} hint={pwBad && err ? text(err) : mode === 'signup' ? tr('e.pw.hint') : undefined} />
+                focusFor={answer(pwBad)} error={pwBad} hint={pwBad && err ? text(err) : mode === 'signup' ? tr('e.pw.hint') : undefined} />
             ) : null}
             {mode === 'login' ? <QuietButton underline testID="forgot" label={tr('e.forgot')} onPress={() => toMode('reset')} style={LINK_START} /> : null}
             {mode === 'signup' ? <Txt v="caption" tone={2}>{tr('e.signup.note')}</Txt> : null}
@@ -176,7 +179,7 @@ export function EmailScreen() {
             </Txt>
             {note}
             <EntryField label={tr('e.code.label')} labelOverride={deadLabel ? tr(deadLabel) : tr('e.code.field')} value={code} onChangeText={onCode} keyboard="number-pad" maxLength={6}
-              testID="code-field" code editable={!busy && !lockedCode} error={err?.key === 'e.code.wrong'} />
+              testID="code-field" code editable={!busy && !lockedCode} focusFor={answer(codeBad)} error={codeBad} />
             {busy ? <Txt v="label" tone={2} live style={{ textAlign: 'center' }}>{tr('e.code.checking')}…</Txt> : null}
             {!busy && retry && code.length === 6 ? <PrimaryButton label={tr('e.code.check')} onPress={() => { void submitCode(code); }} /> : null}
             <Txt v="caption" tone={2} style={{ lineHeight: 12 * 1.45 }}>{tr('e.code.paste')}</Txt>
@@ -193,7 +196,7 @@ export function EmailScreen() {
           <>
             {note}
             <EntryField label={tr('e.newpw.title')} value={newPw} onChangeText={setNewPw} secure={!show} testID="newpw-field" trailing={eye}
-              error={pwBad} hint={pwBad && err ? text(err) : tr('e.pw.hint')} />
+              focusFor={answer(pwBad)} error={pwBad} hint={pwBad && err ? text(err) : tr('e.pw.hint')} />
             {body('e.newpw.sub')}
             {cta('e.newpw.save', 'e.newpw.busy', () => { void savePw(); })}
           </>

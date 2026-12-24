@@ -21,6 +21,7 @@ import { bootSecureStore, openV3Store, v3Health } from '../prodBootstrap';
 import { nameOf, newPhoneUntilOf } from './accountPort';
 import { productionServices, signedOutServices } from './productionServices';
 import { accountServices } from './accountServices';
+import { keepEraseToken } from './eraseToken';
 import { createIgnition, DEADLINE_MS } from './pebbleIgnition';
 import { withHealthConnect } from './v3Health';
 import { hideSystemSplash, PebbleApp, type MountServices } from './PebbleApp';
@@ -93,6 +94,8 @@ export function PebbleEntry({ outbox = nativeOutbox }: { outbox?: { setSignedIn(
   const known = useSyncExternalStore(ignition.subscribe, ignition.known);
   useEffect(() => { ignition.start(); return endSplash; }, []);
   useEffect(() => (known ? bindOutboxSignedIn(signedIn, outbox) : undefined), [known, outbox]);
+  // A session that was here at the start: its phone may hold no erase token yet. A sign-in brings its own.
+  useEffect(() => { const id = known ? signedIn.current()?.accountId : undefined; if (id) void keepEraseToken(id); }, [known]);
   if (!known) return null;
   return <PebbleApp makeServices={pebbleServices} fallback={null} signedIn={signedIn} />;
 }

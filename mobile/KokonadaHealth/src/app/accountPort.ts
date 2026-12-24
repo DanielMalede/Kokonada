@@ -2,9 +2,12 @@
 // and the backend exchange (H-51) run through googleStep() and exchangeGoogle(); the session pair is installed into
 // the one AuthSession token plane, which the socket and the REST client read. Step-up, deletion, "sign out every other
 // phone" and the export are accountCalls.ts over accountApi (H-42 to H-49). Every email-account route answers NOT_BUILT:
-// the screens that call them stay behind EMAIL_ACCOUNTS_ENABLED (flags.ts, false), and the server needs the phone's
-// installation key for them, which no native module gives yet. The methods the server has no route for (held health data,
-// sentence reports) are left out, so the store answers 'unavailable'.
+// the screens that call them stay behind EMAIL_ACCOUNTS_ENABLED (flags.ts, false). The methods the server has no route
+// for (held health data, sentence reports) are left out, so the store answers 'unavailable'.
+//
+// The sign-in carries this phone's installation (H-34: src/auth/installationProof.ts), and the erase token it brings goes
+// straight to the native outbox. A phone that cannot sign still signs in; it holds no erase token, so a deletion made with
+// no network is refused there and the store says so.
 //
 // TODO(track 6, H-30..H-48; integration): the exchange carries `ageAttestation`, `ageConsent` and `terms` only when the
 // age check and the terms screens hand them over (ExchangeSends); until the coordinator reconciles that wire this adapter
@@ -16,7 +19,10 @@ import { apiClient } from '../net/apiClient';
 import { currentUserStore } from '../auth/currentUser';
 import { exchangeGoogle, googleConfirm, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
 import { accountApi } from '../auth/accountApi';
+import { installationProof } from '../auth/installationProof';
+import * as Installation from '../native/installation';
 import { createAccountCalls } from './accountCalls';
+import { exportKeeper } from './exportFiles';
 import { newId } from './ids';
 import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
 
@@ -53,7 +59,7 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
   return {
     session,
     ...createAccountCalls({
-      api: accountApi, session, newId, now: () => new Date(), confirmGoogle: googleConfirm,
+      api: accountApi, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(),
       async email() {
         const held = session()?.email;
         if (held) return held;
@@ -67,7 +73,8 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       const step = await googleStep();
       if (step.type === 'cancelled' || step.type === 'inProgress') return { type: 'cancelled' };
       if (step.type === 'failed') return { type: 'failed', kind: asKind(step.kind) };
-      const out = await exchangeGoogle(step.idToken);
+      const proof = await installationProof({ supported: Installation.isSupported, nonce: accountApi.nonce, sign: Installation.sign });
+      const out = await exchangeGoogle(step.idToken, proof ? { installation: proof } : {});
       if (out.type === 'failed') return { type: 'failed', kind: asKind(out.kind) };
       const at = Date.now();
       const before = authSession.sessionEpoch();
@@ -78,6 +85,7 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
         if (epoch !== before) await authSession.clear({ onlyIfEpoch: epoch }).catch(() => undefined);
         return { type: 'failed', kind: 'unknown' };
       }
+      if (out.eraseToken) void accountApi.holdEraseToken(out.user.id, out.eraseToken);
       await beforeShown?.(out.user.id).catch(() => undefined);
       if (authSession.sessionEpoch() !== epoch) return { type: 'failed', kind: 'unknown' }; // it ended, or another sign-in owns it
       // The identity goes where the app reads it, as the v2 sign-in does: the mount and the v2 flow route from it.

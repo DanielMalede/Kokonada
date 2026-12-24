@@ -240,7 +240,7 @@ describe('offer engine', () => {
     expect(r1).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: false });
     expect(r2).toEqual({ ok: true, accept: true, appliesFrom: 'next', duplicate: true });
     expect((await w.store.get(U, SET)).shownCount).toBe(1);
-    expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'offer_accepted', offerId }]);
+    expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'offer_accepted', offerId, appliesFrom: 'next' }]);
     expect(w.momentRepo.rows.map((r) => r.kind)).toEqual(['offer_accepted']);
     // The card on instance A learns the answer came another way (S-13).
     expect(events(sa, 'offer_answered')).toEqual([{ v: 3, setId: SET, offerId, accept: true, appliesFrom: 'next' }]);
@@ -447,7 +447,7 @@ describe('match my body now (BE-414)', () => {
     await feed(w, a, 110, 3); // resting 60 → active → livelier
     const r = await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'm1' });
     expect(r).toEqual({ ok: true, applied: true, dir: 'livelier', bodyState: 'active', appliesFrom: 'next', duplicate: false });
-    expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'body_match' }]);
+    expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'body_match', appliesFrom: 'next' }]);
     expect((await w.store.get(U, SET)).shownCount).toBe(0);
     expect(events(s, 'body_matched')).toEqual([{ v: 3, setId: SET, dir: 'livelier', appliesFrom: 'next' }]);
     // The same tap again is a duplicate, not a second shift.

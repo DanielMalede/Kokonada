@@ -45,6 +45,15 @@ describe('P9 vault', () => {
     expect(StyleSheet.flatten(dot.props.style).backgroundColor).toBe(neutralPalette('night').a);
   });
 
+  it('after a withdrawal whose data a new phone holds, the chip says withdrawn, not "not given" (prototype wdHeld)', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().setWdHeld({ at: '2026-12-01T10:00:00Z', model: 'x', deleteAt: '2026-12-31T10:00:00Z' });
+    const r = await h.mount(<VaultScreen />);
+    expect(texts(r.root)).toContain(he('vault.c.withdrawn'));
+    expect(texts(r.root)).not.toContain(he('vault.c.none'));
+  });
+
   it('is FLAG_SECURE while shown and released when it leaves', async () => {
     const on = jest.spyOn(Secure, 'setSecure');
     const h = await accountMount();
@@ -111,6 +120,23 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check', () => {
     expect(texts(r.root)).toContain(he('vault.hc.granted'));
     await act(() => h.store.setState({ grantId: null, withdrawPending: '2026-12-01T10:00:00Z' }));
     expect(texts(r.root)).toContain(he('vault.hc.pending'));
+  });
+
+  it('Health Connect follows the store\'s card state beyond the four lines: partly allowed, access taken away, not installed, needs an update, not supported', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    const r = await h.mount(<VaultScreen />);
+    const set = (d: Record<string, unknown>) => act(() => h.store.setState({ device: { ...h.s().device, ...d } }));
+    await set({ hcGrant: 'partial' });
+    expect(texts(r.root)).toContain(he('connect.hc.partial'));
+    await set({ hcGrant: 'none', hcLost: true });
+    expect(texts(r.root)).toContain(he('connect.hc.gone'));
+    await set({ hcLost: false, hcAvailability: 'notInstalled' });
+    expect(texts(r.root)).toContain(he('connect.hc.notInstalled'));
+    await set({ hcAvailability: 'needsUpdate' });
+    expect(texts(r.root)).toContain(he('connect.hc.needsUpdate'));
+    await set({ hcAvailability: 'unsupported' });
+    expect(texts(r.root)).toContain(he('connect.hc.unsupported'));
   });
 
   it('the strap row says what it sends and keeps, by the store\'s own card state, and leads to the personal area', async () => {

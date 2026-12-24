@@ -2051,20 +2051,24 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     const [token, query, opts] = spotify.fetchVibeDiscovery.mock.calls[0];
     expect(token).toBe('spotify-access-token');
     expect(query).toBe(QUERY); // what Spotify is sent is the engine's health-free query and nothing else
-    expect(Object.keys(opts).sort()).toEqual(['limit', 'signal', 'skip']);
+    expect(Object.keys(opts).sort()).toEqual(['limit', 'probe', 'signal', 'skip']);
     expect(opts.limit).toBe(60);
+    // RA-206: the probe is two local stamping functions, nothing of a person (Spotify never receives it either: the structural suite)
+    expect(Object.keys(opts.probe).sort()).toEqual(['end', 'start']);
+    expect(typeof opts.probe.start).toBe('function');
+    expect(typeof opts.probe.end).toBe('function');
     expect(opts.skip({ id: 'x', name: 'Song served', provider: 'spotify' })).toBe(true); // served: skipped locally
     expect(opts.skip({ id: 'y', name: 'Song other', provider: 'spotify' })).toBe(false);
   });
 
-  it('the first fetch is unchanged but for the run\'s stop signal: no skip, { limit: 60, signal }', async () => {
+  it('the first fetch is unchanged but for the run\'s stop signal and the stall probe: no skip, { limit: 60, signal, probe }', async () => {
     const { captured } = await run();
     spotify.fetchVibeDiscovery.mockClear();
     spotify.fetchVibeDiscovery.mockResolvedValue([]);
 
     await captured(AI_PARAMS, QUERY);
 
-    expect(spotify.fetchVibeDiscovery.mock.calls[0][2]).toEqual({ limit: 60, signal: expect.any(AbortSignal) });
+    expect(spotify.fetchVibeDiscovery.mock.calls[0][2]).toEqual({ limit: 60, signal: expect.any(AbortSignal), probe: { start: expect.any(Function), end: expect.any(Function) } });
     expect(spotify.fetchVibeDiscovery.mock.calls[0][2].skip).toBeUndefined();
   });
 

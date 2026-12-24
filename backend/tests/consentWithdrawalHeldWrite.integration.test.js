@@ -542,8 +542,8 @@ describe('HX-1 A6 — the compensating line carries closed tokens only', () => {
     const [line] = await eventually(compensatingLines, (l) => l.length > 0);
     expect(line).toMatch(CLOSED_LINE);
     expect(leakedFixtureValues(line, [String(n.heartRate), n.recordedAt.toISOString(), String(n.recordedAt.getTime()), n.activity, n.source, String(n.tzOffsetMinutes)])).toEqual([]);
-    // No number anywhere but the user reference and the outcome's own 0/1.
-    expect(line.replace(/user=[0-9a-f]{24}/, '').replace(/outcome=deleted[01]/, '')).not.toMatch(/\d/);
+    // No number anywhere but the user reference (its pseudonym form only: u- and 22 base64url characters) and the outcome's own 0/1.
+    expect(line.replace(/user=u-[A-Za-z0-9_-]{22}/, '').replace(/outcome=deleted[01]/, '')).not.toMatch(/\d/);
   });
 
   it('every compensating line any lane writes matches the same pattern', async () => {

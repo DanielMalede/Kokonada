@@ -18,6 +18,7 @@ import { QuietButton } from '../../../design/pg/components/Buttons';
 import { useConsentOutdated } from '../../P12/v3/entryState';
 import { BusyCta, GlassNote, LINK_CENTER, LINK_START } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
+import { useSecureScreen } from '../../../native/secureScreen';
 
 const SECTIONS: Array<[StrKey, StrKey]> = [
   ['consent.s.who', 'consent.s.who.body'], ['consent.s.from', 'consent.s.from.body'], ['consent.s.what', 'consent.s.what.body'],
@@ -27,6 +28,7 @@ const SECTIONS: Array<[StrKey, StrKey]> = [
 const W500 = { fontWeight: '500' as const };
 
 export function ConsentScreen() {
+  useSecureScreen();
   const tr = useT();
   const a = useActions();
   const { c } = useUi();

@@ -166,6 +166,23 @@ describe('signed-in calls', () => {
     expect(h.store.value.access).toBe('acc-1');
   });
 
+  it('the erase token of a sign-in goes to the outbox with its expiry; one that cannot be read does not', async () => {
+    const h = harness({});
+    await h.account.holdEraseToken(UID, ERASE);
+    await h.account.holdEraseToken(UID, 'not-a-jwt');
+    expect(h.erase).toEqual([[UID, ERASE, new Date(1_800_000_000 * 1000).toISOString()]]);
+    expect(h.seen).toEqual([]);
+  });
+
+  it('an erase token that arrives after another account signed in stays with the account that asked', async () => {
+    const h = await signedIn({ 'POST /api/auth/erase-token': { status: 200, body: { eraseToken: 'e2', expiresAt: '2027-01-01T00:00:00.000Z' } } });
+    h.erase.length = 0;
+    const asked = h.account.refreshEraseToken();
+    await h.session.setSession({ v: 2, access: 'x', refresh: 'y', uid: 'c'.repeat(24) });
+    await asked;
+    expect(h.erase).toEqual([[UID, 'e2', '2027-01-01T00:00:00.000Z']]);
+  });
+
   it('a fresh erase token is handed to the outbox under the held account', async () => {
     const h = await signedIn({ 'POST /api/auth/erase-token': { status: 200, body: { eraseToken: 'e2', expiresAt: '2027-01-01T00:00:00.000Z' } } });
     expect(await h.account.refreshEraseToken()).toEqual({ ok: true, data: { eraseToken: 'e2', expiresAt: '2027-01-01T00:00:00.000Z' } });

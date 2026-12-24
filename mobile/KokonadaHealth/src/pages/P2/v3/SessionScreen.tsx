@@ -9,7 +9,7 @@ import React, { useContext, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Avatar, GlassButton, Notice, PrimaryButton, QuietButton, StatusBarNote, Txt, useUi } from '../../../app/ui/primitives';
+import { GlassButton, Notice, PrimaryButton, QuietButton, StatusBarNote, Txt, useUi } from '../../../app/ui/primitives';
 import { Plate } from '../../../app/ui/Pebble';
 import { aiNoticeKeys, pebbleFace, sectorOf } from '../../../state/v3/pebbleFace';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -22,11 +22,13 @@ import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { boardLayout, type RimKey } from './boardLayout';
-import { boardGreeting, pillText } from './boardStatus';
+import { boardGreeting, pillText, staleSetAt } from './boardStatus';
+import { WELL, spotifyReady, wellOf } from './boardSpotify';
 import { coachStep, greetingKey, lastSetOf, pillOf, type Pill } from '../../../state/v3/boardHeader';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { CoachMark } from '../../../design/pg/components/Moments';
 import { MiniPlayer } from './MiniPlayer';
+import { AvatarButton } from '../../P3/v3/PageAvatar';
 import { CTA_NOTE_TOP, CTX_ROW_GAP, PILL_DOT_GAP, PILL_PAD_X } from './boardMetrics';
 import { INK, WHITE } from '../../../design/pg/components/paint';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
@@ -58,11 +60,11 @@ export function SessionScreen() {
   const a = useActions();
   const { theme } = useUi();
   const { palette } = usePG();
-  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName, coach, spotifyOk, saveBlocked, lastAnchor } = useApp(useShallow((s) => ({
+  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName, coach, well, staleAt, spotifyOk, saveBlocked, lastAnchor } = useApp(useShallow((s) => ({
     taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, online: s.online, serverDown: s.serverDown,
     nextPlan: s.nextPlan, phase: s.set.phase, firstRun: s.firstRun,
     pillKey: JSON.stringify(pillOf(s, Date.now())), strapName: s.device.strap.name,
-    coach: coachStep(s), spotifyOk: s.device.spotify === 'connected', saveBlocked: s.saveBlocked, lastAnchor: lastAnchorOf(s),
+    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, lastAnchor: lastAnchorOf(s),
   })));
   useInkBeads(taps);
   const win = useWindowDimensions();
@@ -77,13 +79,14 @@ export function SessionScreen() {
   const face = pebbleFace({ taps, bodyState, afterMode });
   const last = taps[taps.length - 1];
   // A returning user is greeted by the time of day before a tap (prototype :522 rt); with a body reading the body's own title.
-  const greet = !firstRun && !afterMode && !taps.length && face.kind !== 'body' ? boardGreeting(tr, greetingKey(new Date())) : null;
-  const title = greet ? greet.title : tr(afterMode ? 'session.title.after' : taps.length ? 'session.title.now' : face.kind === 'body' ? 'session.title.body' : 'session.title.how');
-  const sentence: string | null = afterMode && !taps.length ? tr('session.hint.after') : last ? tr(`sect.${sectorOf(last)}` as StrKey) : greet ? greet.ask : face.kind === 'body' ? tr('session.hint.body') : tr('session.hint.empty');
+  const stale = !afterMode && !taps.length ? staleAt : null;
+  const greet = !firstRun && !afterMode && !taps.length && !stale && face.kind !== 'body' ? boardGreeting(tr, greetingKey(new Date())) : null;
+  const title = stale ? tr('session.title.stale', { t: stale }) : greet ? greet.title : tr(afterMode ? 'session.title.after' : taps.length ? 'session.title.now' : face.kind === 'body' ? 'session.title.body' : 'session.title.how');
+  const sentence: string | null = afterMode && !taps.length ? tr('session.hint.after') : last ? tr(`sect.${sectorOf(last)}` as StrKey) : stale ? tr('session.hint.stale') : greet ? greet.ask : face.kind === 'body' ? tr('session.hint.body') : tr('session.hint.empty');
   // The pill as one string (zustand compares a selector's output by value; the reading inside is a fresh object each call).
   const status = pillText(JSON.parse(pillKey) as Pill, tr, strapName);
   const reachable = online && !serverDown;
-  const canBuild = reachable && !!nextPlan && phase !== 'building' && phase !== 'playing';
+  const canBuild = spotifyOk && reachable && !!nextPlan && phase !== 'building' && phase !== 'playing';
   const mini = phase === 'playing';
   // Offline or with the server down the board says so in a banner at the top (prototype .offl :693); the rest moves down under it
   // and the head gives its room to the banner (.isoff .shead).
@@ -126,7 +129,7 @@ export function SessionScreen() {
             <Txt v="caption" medium>{status.text}</Txt>
           </View>
         </GlassPanel>
-        <Avatar initial="" accessibilityLabel={tr('nav.you')} onPress={() => a.go('you')} />
+        <AvatarButton />
       </View>
       <View testID="board-head" style={{ position: 'absolute', top: l.topRow + NOTICE_UNDER_ROW, start: SIDE, end: SIDE, alignItems: 'stretch' }}
         onLayout={(e) => { const { y, height } = e.nativeEvent.layout; setHeadBottom(Math.round(y + height)); }}>
@@ -173,11 +176,17 @@ export function SessionScreen() {
         )}
       </View>
       {!afterMode ? (
-        <View testID="ctx-row" onLayout={measure(setCtxHeight)} style={{ position: 'absolute', top: l.ctxTop, start: SIDE, end: SIDE, flexDirection: 'row', gap: CTX_ROW_GAP, alignItems: 'center' }}>
+        <View testID="ctx-row" onLayout={measure(setCtxHeight)} style={{ position: 'absolute', top: l.ctxTop, start: SIDE, end: SIDE, flexDirection: 'row', flexWrap: 'wrap', gap: CTX_ROW_GAP, alignItems: 'center' }}>
           <GlassButton size="pill" testID="session-context" label={`${tr('session.context')} ${tr('session.contextOptional')}`} accessibilityLabel={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} />
           {nextPlan ? (
             <GlassButton size="pill" testID="session-plan" label={tr('session.planPill', { m: nextPlan.persistent.setLenMin })} accessibilityLabel={tr('session.planPillLabel')}
               onPress={() => a.openSheet({ kind: 'setplan' })} />
+          ) : null}
+          {well ? (
+            <GlassPanel usage="tiles" radius={WELL.radius} testID="spotify-well" style={styles.well}>
+              <Txt v="caption" tone={2} style={styles.wellText}>{tr(well.text)}</Txt>
+              <QuietButton testID="spotify-well-btn" label={tr(well.button)} onPress={() => { if (well.action === 'getApp') void a.spotifyOpenApp(); else a.spotifyOpen(); }} />
+            </GlassPanel>
           ) : null}
         </View>
       ) : null}
@@ -195,8 +204,8 @@ export function SessionScreen() {
           ) : null}
           {/* "ואיך עכשיו?" ends with "ביטול" under the button, points or not (:532 aftercancel): back to the set. */}
           {afterMode ? <View style={styles.cancel}><QuietButton testID="session-after-cancel" label={tr('common.cancel')} onPress={() => a.cancelAfterMode()} /></View> : null}
-          {!afterMode && !online ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.offlineNote')}</Txt> : null}
-          {!afterMode && online && serverDown ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.serverNote')}</Txt> : null}
+          {!afterMode && spotifyOk && !online ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.offlineNote')}</Txt> : null}
+          {!afterMode && spotifyOk && online && serverDown ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.serverNote')}</Txt> : null}
         </View>
       ) : null}
       {!afterMode ? <MiniPlayer /> : null}
@@ -245,5 +254,7 @@ const styles = StyleSheet.create({
   cancel: { alignItems: 'center', marginTop: space.s4 },
   note: { marginTop: CTA_NOTE_TOP },
   pill: { minHeight: 34, justifyContent: 'center', paddingHorizontal: PILL_PAD_X },
+  well: { flexGrow: 1, flexBasis: WELL.basis, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: WELL.gap, minHeight: WELL.minHeight, paddingVertical: WELL.padY, paddingHorizontal: WELL.padX },
+  wellText: { flex: 1, lineHeight: WELL.textSize * WELL.textLine },
   pillRow: { flexDirection: 'row', alignItems: 'center', gap: PILL_DOT_GAP },
 });

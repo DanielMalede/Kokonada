@@ -39,6 +39,7 @@ type Native = {
   configure(apiBase: string): Promise<void>;
   enqueue(item: OutboxItem): Promise<EnqueueResult>;
   setEraseToken(accountId: string, token: string, expiresAt: IsoTime): Promise<void>;
+  eraseTokenExpiry(accountId: string): Promise<string | null>;
   list(accountId: string | null): Promise<Array<OutboxItem & { state: OutboxState }>>;
   setSignedIn(accountId: string | null): Promise<void>;
   forgetAccount(accountId: string): Promise<boolean>;
@@ -70,6 +71,13 @@ export async function enqueue(item: OutboxItem): Promise<EnqueueResult> {
 export async function setEraseToken(accountId: string, token: string, expiresAt: IsoTime): Promise<void> {
   const m = mod();
   if (m) await call(async () => { await ready(m); await m.setEraseToken(accountId, token, expiresAt); }, undefined);
+}
+
+/** When the account's erase token ends, or null while this phone holds none. The token itself never comes back to JS. */
+export async function eraseTokenExpiry(accountId: string): Promise<IsoTime | null> {
+  const m = mod();
+  const until = m ? await call(() => m.eraseTokenExpiry(accountId), null) : null;
+  return typeof until === 'string' && until ? until : null;
 }
 
 /** One account's queue (F3: without an account, nothing; never every account's items). */

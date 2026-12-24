@@ -10,7 +10,7 @@ import { PGGlyph } from './PGGlyph';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { SwitchTrack, toggleValueText } from './Toggle';
-import { BORDER_DP, OFF_OPACITY, RING_DP, WEIGHT_MEDIUM } from './metrics';
+import { BORDER_DP, HUGE_TEXT, LARGE_TEXT, OFF_OPACITY, RING_DP, SPACE, WEIGHT_MEDIUM } from './metrics';
 
 const R = PEBBLE.spacing.row;
 const EXTRA = PEBBLE.typography.extra;
@@ -21,8 +21,6 @@ const SUB = { fontSize: EXTRA.rowCaption, lineHeight: EXTRA.rowCaption * 1.4 };
 const CHEVRON = { sizeDp: 18, opacity: 0.55 };
 /** The archive's cards, which are rows of their own (radius 18). */
 const CARD_RADIUS_DP = 18;
-
-const HUGE_TEXT = 2;
 
 const InGroup = createContext(false);
 /** True under a RowGroup: the group draws the hairlines. */
@@ -58,7 +56,7 @@ export type RowProps = {
   wrapEnd?: boolean;
   title: string;
   sub?: string;
-  /** Text at the row's end (.t2, 14). */
+  /** Text at the row's end (.t2, 14), under the title from 130% text. */
   value?: string;
   /** Before the text: a pebble, a tile, a picture. */
   leading?: React.ReactNode;
@@ -80,22 +78,24 @@ export type RowProps = {
 };
 
 export function Row({ wrapEnd, title, sub, value, leading, trailing, chevron, onPress, disabled, card, children, testID, accessibilityLabel, accessibilityRole, accessibilityState, accessibilityValue }: RowProps) {
-  const wrap = usePG().fontScale >= HUGE_TEXT && wrapEnd;
+  const { fontScale } = usePG();
+  const wrap = fontScale >= HUGE_TEXT && wrapEnd;
+  const stack = fontScale >= LARGE_TEXT && value !== undefined;
   const arrow = chevron ?? (!!onPress && trailing === undefined && value === undefined);
   const inner = (
     <>
       {leading}
-      <View style={[styles.text, wrap ? styles.textWrap : null]}>
+      <View style={[styles.text, wrap ? styles.textWrap : null, stack ? styles.textStack : null]}>
         <PGText step="body" weight={WEIGHT_MEDIUM} style={styles.start}>{title}</PGText>
         {sub ? <PGText step="label" tone={2} style={[styles.start, SUB]}>{sub}</PGText> : null}
         {children}
       </View>
-      {value !== undefined ? <PGText step="label" tone={2} style={styles.value}>{value}</PGText> : null}
+      {value !== undefined ? <PGText step="label" tone={2} style={stack ? styles.start : styles.value}>{value}</PGText> : null}
       {trailing}
       {arrow ? <PGGlyph name="chevron" sizeDp={CHEVRON.sizeDp} opacity={CHEVRON.opacity} testID={testID ? `${testID}.chevron` : undefined} /> : null}
     </>
   );
-  const look = [styles.row, wrap ? styles.wrap : null, disabled ? styles.off : null];
+  const look = [styles.row, wrap ? styles.wrap : null, stack ? styles.stack : null, disabled ? styles.off : null];
   const row = onPress ? (
     <Pressable48 testID={testID} onPress={onPress} disabled={disabled} scaleOnPress={false} colourOnPress accessibilityRole={accessibilityRole}
       accessibilityLabel={accessibilityLabel ?? (sub ? `${title}, ${sub}` : title)} accessibilityState={accessibilityState} accessibilityValue={accessibilityValue} style={styles.stretch} visualStyle={look}>
@@ -139,6 +139,8 @@ const styles = StyleSheet.create({
   text: { flex: 1 },
   textWrap: { flexGrow: 1, flexShrink: 1, flexBasis: 'auto' },
   wrap: { flexWrap: 'wrap' },
+  textStack: { flex: 0 },
+  stack: { flexDirection: 'column', alignItems: 'stretch', gap: SPACE.s4 },
   start: { textAlign: 'left' },
   value: { flexShrink: 1, textAlign: 'right' },
   radio: { width: RADIO_DP, height: RADIO_DP, borderRadius: RADIO_DP / 2, borderWidth: RING_DP, alignItems: 'center', justifyContent: 'center' },

@@ -13,7 +13,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { PrimaryScope } from './Buttons';
 import { MORE_BELOW, SYSTEM_SHEET } from './paint';
 import { actionBarLook } from './glassStyle';
-import { BORDER_DP, SPACE, SQUARE_CORNER, navLift } from './metrics';
+import { BORDER_DP, HUGE_TEXT, LARGE_TEXT, SPACE, SQUARE_CORNER, navLift } from './metrics';
 
 const S = PEBBLE.spacing.sheet;
 const HANDLE = PEBBLE.components.sheet.handle;
@@ -303,8 +303,6 @@ function DialogFrame({ children, actions, testID, actionsTestID, p }: DialogFram
 /** The bar's gradient starts this far over the body (its own top padding: 12 and 16). */
 const BAR_OVERLAP_DP = 16;
 const SCROLL_THROTTLE_MS = 32;
-const LARGE_TEXT = 1.3;
-const HUGE_TEXT = 2;
 const TALL_FRACTION = 0.86;
 const HUGE_DIALOG_INSET_DP = 48;
 const MORE_THRESHOLD_DP = 4;

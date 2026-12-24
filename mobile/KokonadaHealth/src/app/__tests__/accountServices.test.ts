@@ -1,7 +1,9 @@
 // The production account services: the flag is off, the facades cannot unlock or queue, and the phone's side doors
 // say "unsupported" instead of pretending.
-import { Linking } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
+import { fakeOutbox } from '../../native/__tests__/__fixtures__/fakes';
 import { accountServices, phoneDevicePort } from '../accountServices';
+import { sizeLabelOf } from '../exportFiles';
 import { EMAIL_ACCOUNTS_ENABLED } from '../flags';
 
 describe('accountServices', () => {
@@ -26,6 +28,46 @@ describe('accountServices', () => {
     expect(await d.copy('x')).toBe(false);
     expect(await d.saveExport('h', [])).toBe('unsupported');
     expect(d.supportDetails()).toMatch(/^Kokonada .+ · Android /);
+  });
+
+  describe('with the native modules', () => {
+    const modules = NativeModules as Record<string, unknown>;
+    beforeEach(() => { (Platform as any).OS = 'android'; });
+    afterEach(() => { for (const n of ['KokonadaOutbox', 'KokonadaInstallation', 'KokonadaExport']) delete modules[n]; (Platform as any).OS = 'ios'; });
+
+    it('an offline deletion names this phone: the outbox refuses one that does not (Kotlin OutboxItem.fromMap)', async () => {
+      const { mod, s } = fakeOutbox();
+      modules.KokonadaOutbox = mod;
+      modules.KokonadaInstallation = { installationId: async () => 'inst-1' };
+      await mod.setEraseToken('a', 't', '2027-01-01T00:00:00.000Z');
+      await mod.setSignedIn('a');
+      expect(await accountServices().outbox!.enqueue({ kind: 'account_delete', id: 'i', accountId: 'a', clientAt: '2026-12-01T00:00:00Z', deviceId: '' })).toEqual({ queued: true });
+      expect(s.items[0].deviceId).toBe('inst-1');
+    });
+
+    it('the export is saved with the words of this phone, read only now and handed to native code alone', async () => {
+      const calls: unknown[] = [];
+      modules.KokonadaExport = {
+        save: async (...a: unknown[]) => { calls.push(a); return 'ok'; },
+        share: async (...a: unknown[]) => { calls.push(a); return 'ok'; },
+      };
+      const onPhone = [{ momentId: 'm1', at: '2026-12-20T10:00:00.000Z', words: { read: () => 'יום ארוך' } }] as never;
+      const d = phoneDevicePort();
+      expect(await d.saveExport('h', onPhone)).toBe('ok');
+      expect(await d.shareExport('h', onPhone)).toBe('ok');
+      const journal = JSON.stringify([{ momentId: 'm1', at: '2026-12-20T10:00:00.000Z', words: 'יום ארוך' }]);
+      expect(calls).toEqual([['h', journal], ['h', journal, 'Kokonada']]);
+    });
+
+    it.each([['cancelled', 'cancelled'], ['no_space', 'no_space'], ['gone', 'unsupported'], ['failed', 'unsupported']])(
+      'native %s reads as %s: the sheet never says saved', async (native, port) => {
+        modules.KokonadaExport = { save: async () => native, share: async () => native };
+        expect(await phoneDevicePort().saveExport('h', [])).toBe(port);
+      });
+  });
+
+  it.each([[1, '1 KB'], [1023, '1 KB'], [40_960, '40 KB'], [1_048_576, '1 MB'], [1_572_864, '1.5 MB']])('%i bytes read as %s', (n, label) => {
+    expect(sizeLabelOf(n)).toBe(label);
   });
 
   it('a mail app that opens gets the address, the subject and the body, encoded', async () => {

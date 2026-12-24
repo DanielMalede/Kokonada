@@ -54,14 +54,12 @@ describe('receipt', () => {
     expect(texts(r.root)).toContain(he('rcpt.noActivity'));
   });
 
-  it('the source of the heart-rate rows is named when the moment says it, and not otherwise (L545)', async () => {
-    const trail = [{ src: 'hr' as const, kind: 'offer_accepted' as const, d: -1 as const, bodyState: 'quiet' as const, at: '2026-12-17T10:05:00.000Z', atTrack: 2 }];
+  it('a lost heart-rate source in the trail: its line with its time, "the set went on as built" (L1255); the wire has no "settled" row, so that line is not drawn', async () => {
     const h = await harness({ granted: true });
-    const r = await open(h, { ...moment({ trail }), hrSource: 'ble_strap' } as never);
-    expect(texts(r.root)).toContain(he('rcpt.source', { src: he('bodyScr.source.ble_strap') }));
-    const h2 = await harness({ granted: true });
-    const r2 = await open(h2, moment({ trail }));
-    expect(texts(r2.root)).not.toContain(he('rcpt.source', { src: he('bodyScr.source.ble_strap') }));
+    const r = await open(h, moment({ trail: [{ src: 'hr', kind: 'source_lost', d: null, bodyState: null, at: '2026-12-17T10:35:00.000Z', atTrack: 4 }] }));
+    expect(texts(r.root)).toContain(he('trail.source_lost'));
+    expect(texts(r.root)).not.toContain(he('rcpt.noTrail'));
+    expect(he('trail.source_lost')).toContain('הסט המשיך כמו שנבנה');
   });
 
   it('a heart-rate row in the trail: heart rate does not change the set, it can only bring an offer (DEC-208)', async () => {
@@ -138,17 +136,6 @@ describe('receipt', () => {
     const h2 = await harness({ granted: true });
     const r2 = await open(h2, moment({ tracks: null, tracksExpired: true }));
     expect(texts(r2.root)).not.toContain('Song 1');
-  });
-
-  it('the strap settling while the set plays: the head and section 1 say there are no offers by heart rate yet; from the archive they do not', async () => {
-    const h = await harness({ granted: true });
-    h.store.setState({ bleWarm: true } as never);
-    const r = await open(h, moment(), 'playing');
-    expect(texts(r.root).split(he('play.bleWarmHead')).length - 1).toBe(2);
-    const h2 = await harness({ granted: true });
-    h2.store.setState({ bleWarm: true } as never);
-    const r2 = await open(h2, moment(), 'archive');
-    expect(texts(r2.root)).not.toContain(he('play.bleWarmHead'));
   });
 
   it('"חזרה" leads where the receipt was opened from: the archive or the playing screen', async () => {

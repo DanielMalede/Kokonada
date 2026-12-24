@@ -8,6 +8,7 @@ import {
   AuthError, authErrorKindForStatus, googleErrorCode, googleErrorKind, refusalKind, GOOGLE_STATUS, type SignInFailureKind,
 } from './authErrors';
 import { parseRetryAfter } from '../net/serverWait';
+import type { Installation } from './wire';
 
 // C7: a native Google failure, typed by the literal codes authErrors.ts owns (never the library's
 // run-time statusCodes). A cancel never gets here — v16 resolves it.
@@ -231,10 +232,13 @@ export interface ExchangeSends {
   ageConsent?: AgeConsentSent;
   // termsVersion always travels with its termsLanguage (item 93, RA-169).
   terms?: { version: string; language: 'en' | 'he' };
+  // This phone's id, public key and signature (http.md H-51); a sign-in without it still works.
+  installation?: Installation;
 }
 
 export type ExchangeOutcome =
-  | { type: 'exchanged'; stage: 'exchange'; record: SessionRecord; user: KokonadaUser; policyVersion?: number }
+  // `eraseToken` goes from here straight to the native outbox and is kept nowhere in JS.
+  | { type: 'exchanged'; stage: 'exchange'; record: SessionRecord; user: KokonadaUser; policyVersion?: number; eraseToken?: string }
   | { type: 'failed'; stage: 'exchange'; kind: SignInFailureKind; retryAfterSec?: number; holdSec?: number };
 
 type ExchangeFailure = Extract<ExchangeOutcome, { type: 'failed' }>;
@@ -251,6 +255,8 @@ function exchangeBody(idToken: string, sends: ExchangeSends): Record<string, unk
     body.termsVersion = sends.terms.version;
     body.termsLanguage = sends.terms.language;
   }
+  const i = sends.installation;
+  if (i) body.installation = { installationId: i.installationId, publicKey: i.publicKey, model: i.model, nonce: i.nonce, sig: i.sig };
   return body;
 }
 
@@ -297,6 +303,7 @@ async function readExchange(res: Response, body: Record<string, unknown>): Promi
     record: { v: 2, access: a.token, refresh: a.refreshToken, uid: user.id },
     user: user as KokonadaUser,
     ...(Number.isInteger(policy) && policy > 0 ? { policyVersion: policy as number } : {}),
+    ...(typeof a.eraseToken === 'string' && a.eraseToken ? { eraseToken: a.eraseToken } : {}),
   };
 }
 
@@ -316,15 +323,22 @@ export async function exchangeGoogle(idToken: string, sends: ExchangeSends = {},
     signal?.addEventListener('abort', end);
   });
   const run = (async (): Promise<ExchangeOutcome> => {
+    const post = (b: Record<string, unknown>) => fetch(`${BACKEND_URL}/api/auth/google`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b), signal: controller.signal,
+    });
+    let sent = body;
     let res: Response;
     try {
-      res = await fetch(`${BACKEND_URL}/api/auth/google`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal,
-      });
+      res = await post(sent);
+      if (res.status === 400 && body.installation !== undefined) {
+        // The server refused this phone's signature, not the person: they sign in without it, once.
+        sent = { ...body, installation: undefined };
+        res = await post(sent);
+      }
     } catch {
       return failed('network');
     }
-    return readExchange(res, body);
+    return readExchange(res, sent);
   })();
   try {
     return await Promise.race([run, stop]);

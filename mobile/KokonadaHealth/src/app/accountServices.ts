@@ -3,14 +3,16 @@
 // from productionServices, which returns null until one exists; the mount site merges the two.
 // The facades are the src/native seams: until track 5 wires the native modules their isSupported() is false, the
 // app lock never unlocks by default and the outbox queues nothing (a deletion that needs it then says so).
-// The phone's side doors answer 'unsupported' where no library is installed (saving the export to the phone,
-// the clipboard); the screens say so plainly.
+// The phone's side doors answer 'unsupported' where the build has no way (no clipboard library; the export without its
+// native module); the screens say so plainly.
 import { Linking, Platform } from 'react-native';
 import { AppLock, Outbox } from '../native';
+import * as Installation from '../native/installation';
 import * as Share from '../native/share';
 import { APP_VERSION } from '../appVersion';
 import { EMAIL_ACCOUNTS_ENABLED } from './flags';
 import { googleAccountPort } from './accountPort';
+import { exportDoors } from './exportFiles';
 import type { AccountSession, DevicePort } from '../state/v3/accountPort';
 import type { AppServices } from '../state/v3/appStore';
 
@@ -27,10 +29,9 @@ export function phoneDevicePort(): DevicePort {
     // No clipboard library is installed (package.json), so nothing is copied and the screen offers the address to read.
     async copy() { return false; },
     async openSettings() { try { await Linking.openSettings(); } catch { /* the settings screen is the phone's own */ } },
-    // Saving and sharing the export's files need a native module that is not in this build.
+    // Removes the shared picture and both copies of the export.
     clearShared: () => Share.clearShared(),
-    async saveExport() { return 'unsupported'; },
-    async shareExport() { return 'unsupported'; },
+    ...exportDoors,
     supportDetails: () => `Kokonada ${APP_VERSION} · Android ${String(Platform.Version)}`,
   };
 }
@@ -53,7 +54,11 @@ export function accountServices(known?: () => AccountSession | null, beforeShown
       ...lockMark(AppLock),
       onDeviceLockRemoved: (cb) => { const sub = AppLock.addListener('deviceLockRemoved', cb); return () => sub.remove(); },
     },
-    outbox: { enqueue: (item) => Outbox.enqueue(item), forget: (accountId) => Outbox.forgetAccount(accountId) },
+    outbox: {
+      // The outbox takes no item without the id of this phone, and the store has none to give (MB-413).
+      enqueue: async (item) => Outbox.enqueue(item.deviceId ? item : { ...item, deviceId: (await Installation.installationId()) ?? '' }),
+      forget: (accountId) => Outbox.forgetAccount(accountId),
+    },
     emailAccounts: EMAIL_ACCOUNTS_ENABLED,
   };
 }

@@ -29,6 +29,12 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
   private var pending: Promise? = null
   // RA-10: kept in SharedPreferences, so a lock removed while the process was dead is seen at the first resume.
   private val prefs by lazy { ctx.getSharedPreferences("kokonada.applock", android.content.Context.MODE_PRIVATE) }
+  // SP-1: "the lock is on", one plain boolean in its own file (no backup); a native constant, so JS has it in the first frame.
+  private val flagPrefs by lazy { ctx.getSharedPreferences("kokonada.applock_flag", android.content.Context.MODE_PRIVATE) }
+  private val flag = AppLockFlag(
+    load = { if (flagPrefs.contains(KEY_FLAG)) flagPrefs.getBoolean(KEY_FLAG, false) else null },
+    save = { flagPrefs.edit().putBoolean(KEY_FLAG, it).apply() },
+  )
   private val watch = DeviceLockWatch(
     load = { if (prefs.contains(KEY_SECURE)) prefs.getBoolean(KEY_SECURE, false) else null },
     save = { prefs.edit().putBoolean(KEY_SECURE, it).apply() },
@@ -48,6 +54,15 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
   }
 
   override fun getName() = NAME
+
+  override fun getConstants(): Map<String, Any?> = mapOf("flagAtStart" to flag.atStart())
+
+  /** SP-1: the state lane writes it whenever the lock is turned on or off, and clears it with a sign-out. */
+  @ReactMethod
+  fun setFlag(on: Boolean, promise: Promise) {
+    flag.set(on)
+    promise.resolve(null)
+  }
 
   private fun keyguard() = ctx.getSystemService(KeyguardManager::class.java)
   private fun deviceSecure() = keyguard()?.isDeviceSecure == true
@@ -123,5 +138,6 @@ class AppLockModule(private val ctx: ReactApplicationContext) : ReactContextBase
     const val NAME = "KokonadaAppLock"
     private const val REQ_KEYGUARD = 0x4b4c
     private const val KEY_SECURE = "deviceSecure"
+    private const val KEY_FLAG = "on"
   }
 }

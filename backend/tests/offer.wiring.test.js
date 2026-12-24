@@ -61,7 +61,7 @@ test('setBus drives the engine; its own src:hr shift is not a steer; a user stee
   await w.engine.answer({ userId: U, setId: SET, offerId: cand[0].payload.offerId, accept: true, surface: 'card', idemKey: 'k' });
   await w.wired.idle();
   setBus.off(setBus.EVENTS.LINE_SHIFT, spy);
-  expect(shifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'offer_accepted', offerId: 'o1' }]);
+  expect(shifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'offer_accepted', offerId: 'o1', appliesFrom: 'next' }]);
   expect((await w.store.get(U, SET)).steerAtTrack).toBeNull();
 
   setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId: U, setId: SET, d: -1, src: 'user', kind: 'steer' });

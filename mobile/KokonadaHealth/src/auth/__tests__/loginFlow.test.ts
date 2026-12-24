@@ -575,6 +575,48 @@ describe('C7 exchangeGoogle — the POST, stage "exchange", no side effects', ()
     });
   });
 
+  describe('the phone\'s installation (http.md H-51)', () => {
+    const INST = { installationId: 'i-1', publicKey: 'k', model: 'Pixel 8', nonce: 'n', sig: 's' };
+    const ok = { token: 'acc', refreshToken: 'ref', user: V2_USER };
+    const answers = (...all: unknown[]) => {
+      const f = jest.fn();
+      for (const a of all) f.mockResolvedValueOnce(a);
+      (globalThis as any).fetch = f;
+      return () => f.mock.calls.map((c) => JSON.parse(c[1].body));
+    };
+
+    it('is sent whole and nothing beside it; the erase token of the answer is handed on', async () => {
+      const bodies = answers(answer(200, { ...ok, eraseToken: 'e.j.t' }));
+      await expect(exchangeGoogle('idtok', { installation: { ...INST, extra: 'x' } as any })).resolves.toMatchObject({ type: 'exchanged', eraseToken: 'e.j.t' });
+      expect(bodies()).toEqual([{ idToken: 'idtok', platform: 'android', client: 'mobile', installation: INST }]);
+    });
+
+    it.each([null, undefined, '', 42])('an erase token of %p is none, and the sign-in still exchanges', async (eraseToken) => {
+      answers(answer(200, { ...ok, eraseToken }));
+      const out = await exchangeGoogle('idtok', { installation: INST });
+      expect(out.type).toBe('exchanged');
+      expect(out).not.toHaveProperty('eraseToken');
+    });
+
+    it('a refused installation does not refuse the person: the same sign-in goes once more without it', async () => {
+      const bodies = answers(answer(400, { code: 'BAD_REQUEST' }), answer(200, ok));
+      await expect(exchangeGoogle('idtok', { installation: INST })).resolves.toMatchObject({ type: 'exchanged' });
+      expect(bodies().map((b) => 'installation' in b)).toEqual([true, false]);
+    });
+
+    it('once only, and only for that refusal', async () => {
+      let bodies = answers(answer(400, { code: 'BAD_REQUEST' }), answer(400, { code: 'BAD_REQUEST' }), answer(200, ok));
+      await expect(exchangeGoogle('idtok', { installation: INST })).resolves.toMatchObject({ type: 'failed' });
+      expect(bodies()).toHaveLength(2);
+      bodies = answers(answer(401, {}), answer(200, ok));
+      await expect(exchangeGoogle('idtok', { installation: INST })).resolves.toMatchObject({ type: 'failed' });
+      expect(bodies()).toHaveLength(1);
+      bodies = answers(answer(400, {}), answer(200, ok));
+      await expect(exchangeGoogle('idtok')).resolves.toMatchObject({ type: 'failed' });
+      expect(bodies()).toHaveLength(1);
+    });
+  });
+
   describe('the policy version rides on the 200, never required (C10)', () => {
     const ok = { token: 'acc', refreshToken: 'ref', user: V2_USER };
 

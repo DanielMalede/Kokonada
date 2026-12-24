@@ -6,17 +6,18 @@
 // group (21 radius) with the Health Connect row, the strap row and the "why" row; every row has a 36 px tile, the title (16, 500), a
 // 13 px line in text.2 and its action at the end. At the bottom, pinned: with Spotify connected the one primary "להמשיך",
 // otherwise the Spotify "חיבור" is the one ivory control and "אחר כך" is a link under it (L505).
-import React, { useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Glyph, GlassButton, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
-import { radius, rgba, space } from '../../../app/theme/pebble';
+import { layout, radius, rgba, space } from '../../../app/theme/pebble';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
 import type { StrKey } from '../../../i18n/v3/t';
-import { QuietButton } from '../../../design/pg/components/Buttons';
+import { QuietButton, WidePill } from '../../../design/pg/components/Buttons';
+import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
 import { BackBar, EnterBlock, EntryFrame, GroupCard, GroupRow, HalfTurn, LINK_CENTER, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
@@ -27,16 +28,19 @@ function Label({ children }: { children: string }) {
 
 /** A row: the tile, the title and its 13 px line, and what the row offers at the end. */
 function Row({ icon, title, sub, first, children }: { icon: IconName; title: string; sub?: string; first?: boolean; children?: React.ReactNode }) {
+  const { fontScale } = usePG();
+  const stacked = fontScale >= LARGE_TEXT;
+  const huge = fontScale >= HUGE_TEXT;
   return (
-    <GroupRow first={first} testID="connect-row">
-      <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.s12 }}>
+    <GroupRow first={first} testID="connect-row" stacks>
+      <View testID="connect-row.head" style={{ flex: stacked ? undefined : 1, flexDirection: huge ? 'column' : 'row', alignItems: huge ? 'flex-start' : 'center', gap: space.s12 }}>
         <RowTile icon={icon} />
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: huge ? undefined : 1 }}>
           <Txt v="body" style={{ fontWeight: '500' }}>{title}</Txt>
           {sub ? <Txt v="notice" tone={2} style={{ lineHeight: 13 * 1.4 }}>{sub}</Txt> : null}
         </View>
       </View>
-      {children ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s8 }}>{children}</View> : null}
+      {children ? <View testID="connect-row.end" style={{ flexDirection: stacked ? 'column' : 'row', alignItems: stacked ? 'stretch' : 'center', gap: space.s8 }}>{children}</View> : null}
     </GroupRow>
   );
 }
@@ -54,9 +58,10 @@ function Done() {
 /** .pill.gs.solid: the ivory pill of the prototype's Spotify "חיבור" (the screen's one ivory control while Spotify is not connected). */
 function SolidPill({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
   const { t } = usePG();
+  const wide = useContext(WidePill);
   return (
-    <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={label}
-      visualStyle={{ height: M.pill, paddingHorizontal: space.s16, borderRadius: radius.pill, backgroundColor: rgbaString(t.primary.fill), alignItems: 'center', justifyContent: 'center' }}>
+    <Pressable48 testID={testID} visualTestID={`${testID}.visual`} onPress={onPress} accessibilityLabel={label}
+      visualStyle={{ minHeight: wide ? layout.touchTargetMin : M.pill, paddingHorizontal: space.s16, borderRadius: radius.pill, backgroundColor: rgbaString(t.primary.fill), alignItems: 'center', justifyContent: 'center' }}>
       <Txt v="label" style={{ fontWeight: '600', color: rgbaString(t.primary.text) }}>{label}</Txt>
     </Pressable48>
   );

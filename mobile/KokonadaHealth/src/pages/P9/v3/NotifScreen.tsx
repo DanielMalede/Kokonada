@@ -9,8 +9,8 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Segmented } from '../../../design/pg/components/Selection';
-import { SectionHead, ToggleRow, BackBar } from '../../../app/ui/primitives';
-import { Card, GlassCta, Group, PageScroll, Para, Row } from './kit';
+import { SectionHead, BackBar } from '../../../app/ui/primitives';
+import { Card, DimToggleRow, GlassCta, Group, PageScroll, Para, Row } from './kit';
 import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import type { ReminderTime } from '../../../state/v3/deviceServices';
@@ -45,8 +45,8 @@ export function NotifScreen() {
 
       <SectionHead>{tr('notif.remindHead')}</SectionHead>
       <Group testID="group-remind">
-        <ToggleRow testID="notif-remind" title={tr('notif.remind')} sub={tr(enabled && channelBlocked ? 'notif.channelOff' : 'notif.remindSub')} value={remindOn}
-          onChange={toggle('remind')} />
+        <DimToggleRow testID="notif-remind" title={tr('notif.remind')} sub={tr(enabled && channelBlocked ? 'notif.channelOff' : 'notif.remindSub')} value={remindOn}
+          dim={!enabled || channelBlocked} onChange={toggle('remind')} />
         {enabled && channelBlocked ? (
           <View style={{ paddingHorizontal: space.s16, paddingBottom: space.s12 }}>
             <GlassCta label={tr('notif.phoneSettings')} onPress={() => { void a.openNotifSettings(); }} />
@@ -63,9 +63,9 @@ export function NotifScreen() {
 
       <SectionHead>{tr('notif.updates')}</SectionHead>
       <Group testID="group-updates">
-        <ToggleRow testID="notif-req" title={tr('notif.reqDone')} sub={tr('notif.reqDoneSub')} value={prefs.notifyRequestDone && enabled} onChange={toggle('req')} />
+        <DimToggleRow testID="notif-req" title={tr('notif.reqDone')} sub={tr('notif.reqDoneSub')} value={prefs.notifyRequestDone && enabled} dim={!enabled} onChange={toggle('req')} />
         {NOTIF_BUILT.setReady ? (
-          <ToggleRow testID="notif-ready" title={tr('notif.setReady')} sub={tr('notif.setReadySub')} value={prefs.notifySetReady && enabled} onChange={toggle('ready')} />
+          <DimToggleRow testID="notif-ready" title={tr('notif.setReady')} sub={tr('notif.setReadySub')} value={prefs.notifySetReady && enabled} dim={!enabled} onChange={toggle('ready')} />
         ) : null}
       </Group>
 

@@ -5,6 +5,8 @@
 // (the REST client is the app's real ApiClient, its fetch answered by the fake's routes); the outbox marker is a stateful
 // fake (MB-383). The launch itself (a stored session, one that cannot be read) is pebbleIgnition.test.ts's.
 import React from 'react';
+import { NativeModules, Platform } from 'react-native';
+import { fakeOutbox } from '../../native/__tests__/__fixtures__/fakes';
 import { authSession } from '../../auth/session';
 import { currentUserStore } from '../../auth/currentUser';
 import { render, texts, act } from '../ui/__tests__/__fixtures__/rt';
@@ -98,6 +100,27 @@ describe('PebbleEntry', () => {
     expect(currentUserStore.getState().user).toBeNull();
     expect(marks).toEqual([mockUid, null]);
     expect(mockState.health).toEqual(['stop', 'start', 'stop']);
+  });
+
+  it('a session that was here at the start asks for the erase token its phone lacks (H-45); a sign-in made here does not ask', async () => {
+    const { mod } = fakeOutbox();
+    (NativeModules as Record<string, unknown>).KokonadaOutbox = mod;
+    (Platform as { OS: string }).OS = 'android';
+    const settle = () => act(async () => { await new Promise((res) => setTimeout(res, 0)); });
+    try {
+      const out = await render(<PebbleEntry />);
+      await act(async () => { await signIn(); });
+      await settle();
+      expect(asked()).not.toContain('POST /api/auth/erase-token');
+      await act(async () => { out.unmount(); });
+      const again = await render(<PebbleEntry />);
+      await settle();
+      expect(asked().filter((e: string) => e === 'POST /api/auth/erase-token')).toHaveLength(1);
+      await act(async () => { again.unmount(); });
+    } finally {
+      delete (NativeModules as Record<string, unknown>).KokonadaOutbox;
+      (Platform as { OS: string }).OS = 'ios';
+    }
   });
 
   it('the services: with nobody, the phone\'s side and the account alone; with a session, its part merged with them', async () => {

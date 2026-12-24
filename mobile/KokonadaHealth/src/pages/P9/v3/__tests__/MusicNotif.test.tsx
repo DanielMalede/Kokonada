@@ -2,6 +2,7 @@
 // (the next set's plan, H-01/H-02), "Spotify בזמן סט", offers with the screen off (DEC-210, N-08: our sheet first,
 // then the system prompt) and the silent, unnamed notifications.
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
@@ -9,7 +10,7 @@ import { t } from '../../../../i18n/v3/t';
 
 const he = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'he', v);
 
-async function open(h: Awaited<ReturnType<typeof harness>>, screen: 'music' | 'notif') {
+async function open(h: Awaited<ReturnType<typeof harness>>, screen: 'music' | 'notif' | 'you') {
   h.s().go(screen);
   const r = await h.mount(<PebbleRoot />);
   await flush();
@@ -142,6 +143,23 @@ describe('music settings', () => {
   });
 });
 
+// Prototype L654 (SH-spotify-T02, -T04): opened from "אישי" the Spotify sheet says "try later" and closes with "סגירה". The sheet is
+// pages-entry's (P6/v3/ConnectSheets.tsx); this pins that it reads the same from the personal area.
+describe.each([['denied', 'spotify.deniedLater'], ['no_answer', 'spotify.noAnswerLater']] as const)('the Spotify sheet from "אישי", %s', (next, later) => {
+  it('says the try-later words and closes with "סגירה", never "בלי מוזיקה"', async () => {
+    const h = await harness();
+    h.device.sp.status = 'not_connected';
+    h.device.sp.next = next;
+    const r = await open(h, 'you');
+    await act(async () => { h.s().openSheet({ kind: 'spotify' }); });
+    await press(r.root, he('spotify.go'));
+    const sheet = r.root.findAll((n) => n.props.testID === 'spotify-sheet')[0];
+    expect(texts(sheet)).toContain(he(later));
+    expect(texts(sheet)).toContain(he('common.close'));
+    expect(texts(sheet)).not.toContain(he('spotify.noMusic'));
+  });
+});
+
 describe('notifications', () => {
   it('the intro says all are silent, unnamed and local; the back bar says "אישי" and leads there', async () => {
     const h = await harness();
@@ -201,8 +219,12 @@ describe('notifications', () => {
     await act(() => byTestId(r.root, 'notif-ready')[0].props.onPress());
     await flush();
     expect(byTestId(r.root, 'notif-ready')[0].props.accessibilityState.checked).toBe(true);
+    expect(r.root.findAll((n) => n.props.testID === 'notif-ready.dim')).toHaveLength(0);
     await act(() => h.store.setState({ device: { ...h.s().device, notif: { enabled: false, channelBlocked: false, denied: true } } }));
     expect(byTestId(r.root, 'notif-ready')[0].props.accessibilityState.checked).toBe(false);
+    const dim = r.root.findAll((n) => n.props.testID === 'notif-ready.dim' && typeof n.type === 'string');
+    expect(dim).toHaveLength(1);
+    expect(StyleSheet.flatten(dim[0].props.style).opacity).toBe(0.4);
     await act(() => byTestId(r.root, 'notif-ready')[0].props.onPress());
     expect(h.s().sheet).toEqual({ kind: 'ntfask', after: 'ready' });
     expect(h.s().device.prefs.notifySetReady).toBe(true);

@@ -102,6 +102,8 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
 
   /** What is running now: the set, and the last things told to it. */
   let run: { setId: string; appLockOn: boolean; lang: Lang; offerId: string | null } | null = null;
+  /** The set whose service was told of a pause: `run` is null then, and its end still owes the native side a stop. */
+  let pausedSet: string | null = null;
   /** The inputs of the last refused start: not tried again until one of them, or the app's return, changes. */
   let refused: string | null = null;
   /** Sets whose offers the person stopped from the notification: no restart for them. */
@@ -120,6 +122,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
 
   const stopNow = async () => {
     run = null;
+    pausedSet = null;
     await Background.stopSetService();
   };
 
@@ -128,11 +131,14 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     const want = wanted(s);
     const visible = visibility.current() === 'active';
 
-    if (run && (!want || want.setId !== run.setId)) await stopNow();
+    // Paused first or not: endSet stops the player before the server answers, so an end is seen here as a pause and then an end.
+    const held = run?.setId ?? pausedSet;
+    if (held && (!want || want.setId !== held)) await stopNow();
 
     if (run && want) {
       if (!s.player.playing) {
         // A pause: the service stops itself (it runs only while the set plays); the resume starts it from the app.
+        pausedSet = run.setId;
         run = null;
         await Background.updateSetService({ playing: false });
       } else if (want.appLockOn !== run.appLockOn || want.lang !== run.lang) {
@@ -148,7 +154,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
         const result = await Background.startSetService({
           setId: want.setId, offerToken: tokens.get(want.setId) ?? null, apiBase, texts: want.texts, appLockOn: want.appLockOn,
         });
-        if (result === 'started') { run = { setId: want.setId, appLockOn: want.appLockOn, lang: want.lang, offerId: null }; refused = null; }
+        if (result === 'started') { run = { setId: want.setId, appLockOn: want.appLockOn, lang: want.lang, offerId: null }; pausedSet = null; refused = null; }
         else refused = key;
       }
     }

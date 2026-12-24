@@ -60,6 +60,12 @@ export type ReminderConfig = {
   appLockOn: boolean;
   texts: { title: string; body: string; off: string };
 };
+/**
+ * Off. `forget: true` is a sign-out, a deletion or another phone (SP-7): native also forgets the last set's day, the
+ * last day it posted and a pending turn-off, which belong to one account and must not shift the next one's reminder.
+ * A plain switch-off or a withdrawn grant keeps them (the same account's day).
+ */
+export type ReminderOff = { enabled: false; forget?: true };
 /** "A request that waited for a connection is complete" (the outbox worker posts it after the server confirmed). */
 export type RequestDoneConfig = { enabled: boolean; appLockOn: boolean; texts: { title: string; body: string } };
 /** "הסט מוכן": the catalog's two lines; the name alone shows under the Kokonada lock (native decides, as for the others). */
@@ -96,7 +102,7 @@ type Native = {
   notificationsState(): Promise<{ enabled: boolean; channelBlocked: boolean; channels?: Partial<Record<ChannelKey, boolean>> }>;
   ensureChannels(names: Partial<Record<ChannelKey, string>>): Promise<void>;
   takeLaunchTarget(): Promise<string | null>;
-  configureReminder(cfg: ReminderConfig | { enabled: false }): Promise<void>;
+  configureReminder(cfg: ReminderConfig | ReminderOff): Promise<void>;
   noteSet(active: boolean): Promise<void>;
   configureRequestDone(cfg: RequestDoneConfig): Promise<void>;
   takeReminderOff(): Promise<boolean>;
@@ -172,9 +178,9 @@ export async function takeLaunchTarget(): Promise<LaunchTarget | null> {
 
 /**
  * The reminder "רגע לעצור?": one inexact WorkManager job (no exact alarm, no new permission), re-planned from the
- * phone's current time zone at every call. Disabled, it cancels the job and forgets the words.
+ * phone's current time zone at every call. Disabled, it cancels the job and forgets the words (and, with `forget`, the day facts).
  */
-export async function configureReminder(cfg: ReminderConfig | { enabled: false }): Promise<void> {
+export async function configureReminder(cfg: ReminderConfig | ReminderOff): Promise<void> {
   const m = mod();
   if (m) await call(async () => { await m.configureReminder(cfg); }, undefined);
 }

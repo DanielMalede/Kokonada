@@ -5,13 +5,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * No heart-rate value, track name or state word reaches a log from the background or outbox packages: they do not
- * log at all. A source that starts to has to say why here (and in review), not in a log line nobody reads.
+ * No heart-rate value, track name or state word reaches a log from these packages, nor a key, a signature, a token, a
+ * picture or an export: they do not log at all. A source that starts to has to say why here (and in review), not in a log line nobody reads.
  * The Gradle unit-test working directory is the app module.
  */
 class NativeSourcesTest {
-  private val roots = listOf("src/main/java/com/kokonadahealth/background", "src/main/java/com/kokonadahealth/outbox",
-    "src/main/java/com/kokonadahealth/net", "src/main/java/com/kokonadahealth/power")
+  private val roots = listOf("background", "outbox", "installation", "share", "net", "power").map { "src/main/java/com/kokonadahealth/$it" }
   private val banned = listOf("android.util.Log", "Log.d(", "Log.i(", "Log.w(", "Log.e(", "Log.v(", "println(", "Timber.", "printStackTrace")
 
   private fun sources(): List<File> =

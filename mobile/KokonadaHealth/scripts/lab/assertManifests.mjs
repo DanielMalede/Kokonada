@@ -216,13 +216,17 @@ export function checkShareProvider(xml) {
   return problems;
 }
 
-/** Problems in res/xml/share_paths.xml. [] when the provider can serve cache/share and nothing else. */
+/** The folders the provider may serve: the picture of a moment, and the shared copy of the person's data. */
+const SERVED = ['share', 'export'];
+
+/** Problems in res/xml/share_paths.xml. [] when the provider can serve cache/share and cache/export and nothing else. */
 export function checkSharePaths(xml) {
   const root = parseXml(xml).children[0];
-  const only = root && root.name === 'paths' && root.children.length === 1 ? root.children[0] : null;
-  const clean = only !== null && only.name === 'cache-path' && only.children.length === 0
-    && only.attrs.name === 'share' && only.attrs.path === 'share/' && Object.keys(only.attrs).length === 2;
-  return clean ? [] : ['share_paths.xml must expose only <cache-path name="share" path="share/">'];
+  const paths = root && root.name === 'paths' ? root.children : [];
+  const serves = (dir) => (c) => c.name === 'cache-path' && c.children.length === 0
+    && c.attrs.name === dir && c.attrs.path === `${dir}/` && Object.keys(c.attrs).length === 2;
+  const clean = paths.length === SERVED.length && SERVED.every((dir) => paths.some(serves(dir)));
+  return clean ? [] : ['share_paths.xml must expose only cache/share and cache/export, each as <cache-path name="x" path="x/">'];
 }
 
 /** Every share_paths.xml of the app's own source sets (a build type can override main's): [{ file, problems }]. */

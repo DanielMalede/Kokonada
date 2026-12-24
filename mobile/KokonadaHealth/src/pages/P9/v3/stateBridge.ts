@@ -8,7 +8,8 @@ import { useApp, useActions } from '../../../app/AppContext';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { inkEffect } from '../../../design/pg/ink/inkEffect';
 import type { LockAfter } from '../../../state/v3/appLockGate';
-import { healthCards, type StrapCardState } from '../../../state/v3/healthCards';
+import { useShallow } from 'zustand/react/shallow';
+import { healthCards, type HcCardState, type StrapCardState } from '../../../state/v3/healthCards';
 
 export type { LockAfter };
 
@@ -61,14 +62,15 @@ export function useAccountName(): string | null {
 const STRAP_TICK_MS = 10_000;
 
 /**
- * What the vault says of the strap (prototype L607): the store's own card state (healthCards), read with a clock that ticks, since a
- * strap that stops sending has no event of its own. 'needsPermission' is the Bluetooth permission refused or taken away.
+ * What the vault says of Health Connect and of the strap (prototype L601-L612): the store's own card states (healthCards), read with a
+ * clock that ticks, since a strap that stops sending has no event of its own. For the strap 'needsPermission' is the Bluetooth
+ * permission refused or taken away.
  */
-export function useStrapCard(): StrapCardState {
+export function useHealthCardStates(): { hc: HcCardState; strap: StrapCardState } {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), STRAP_TICK_MS);
     return () => clearInterval(id);
   }, []);
-  return useApp((s) => healthCards(s, now).strap.state);
+  return useApp(useShallow((s) => { const c = healthCards(s, now); return { hc: c.hc.state, strap: c.strap.state }; }));
 }

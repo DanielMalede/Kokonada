@@ -1,4 +1,4 @@
-import { avgTap, daysAgo, groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSummary, awayFromHome, homeCity } from '../archiveModel';
+import { avgTap, daysAgo, groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSummary } from '../archiveModel';
 
 const NOW = new Date(2026, 11, 23, 14, 20);
 const at = (daysBack: number, h: number, m: number) => new Date(2026, 11, 23 - daysBack, h, m).toISOString();
@@ -54,23 +54,5 @@ describe('weekSummary (L573: the sentence beside the map)', () => {
   it('three or more: the side of the mean (pleasant or less pleasant) and the energy of the mean', () => {
     expect(weekSummary([{ x: 0.5, y: 0.4 }, { x: 0.2, y: 0.3 }, { x: -0.1, y: 0.2 }])).toEqual({ kind: 'some', pleasant: true, energetic: true, n: 3 });
     expect(weekSummary([{ x: -0.5, y: -0.4 }, { x: -0.2, y: -0.3 }, { x: 0.1, y: -0.2 }])).toEqual({ kind: 'some', pleasant: false, energetic: false, n: 3 });
-  });
-});
-
-describe('the home clock (L576, L642: a moment seen away from home)', () => {
-  it('a time can be read on another clock', () => {
-    const iso = '2026-12-23T12:30:00.000Z';
-    expect(timeOf(iso, 'UTC')).toBe('12:30');
-    expect(timeOf(iso, 'Asia/Jerusalem')).toBe('14:30');
-  });
-  it('away from home only when a home zone is set and it differs from the phone\'s', () => {
-    expect(awayFromHome(null, 'Asia/Jerusalem')).toBe(false);
-    expect(awayFromHome('Asia/Jerusalem', 'Asia/Jerusalem')).toBe(false);
-    expect(awayFromHome('Asia/Jerusalem', 'America/New_York')).toBe(true);
-  });
-  it('the city is named by the zone: Jerusalem in Hebrew, else the zone\'s own city', () => {
-    expect(homeCity('Asia/Jerusalem', 'he')).toBe('ירושלים');
-    expect(homeCity('Asia/Jerusalem', 'en')).toBe('Jerusalem');
-    expect(homeCity('America/New_York', 'en')).toBe('New York');
   });
 });

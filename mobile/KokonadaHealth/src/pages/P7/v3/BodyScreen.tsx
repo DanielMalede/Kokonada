@@ -6,11 +6,11 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useAppStore, useT } from '../../../app/AppContext';
-import { GlassPanel, Glyph, Notice, PrimaryButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
+import { GlassPanel, Glyph, Notice, PrimaryButton, ScreenFrame, Skeleton, Txt, useUi } from '../../../app/ui/primitives';
 import { PebbleSpace } from '../../../app/ui/Pebble';
 import { aiNoticeKeys } from '../../../state/v3/pebbleFace';
 import { bodyReading, type BodyReading } from '../../../state/v3/bodyReading';
-import { rgba, space } from '../../../app/theme/pebble';
+import { radius, rgba, space } from '../../../app/theme/pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { AvatarButton } from '../../P3/v3/PageAvatar';
@@ -19,6 +19,8 @@ import { rgbaString } from '../../../design/pg/color/colour';
 import type { PulseStateV3 } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { pm } from '../../pageMetrics';
+import { MiniLayer, MiniRoom } from '../../MiniOver';
+import { useSecureScreen } from '../../../native/secureScreen';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -88,17 +90,11 @@ function StatusLine({ pulse, lost, syncing }: { pulse: { data: PulseStateV3 | nu
   return <View accessibilityLiveRegion="polite" testID="body-status" style={{ minHeight: 18 }}>{line}</View>;
 }
 
-/** How the heart rate stands against the person's own baseline (L715). The baseline is not computed yet (`bodyReading().baseline` is null),
- *  so this is read as a field that may arrive: until it does, the line says there is none. */
-export type BaselineRel = 'near' | 'above' | 'slightlyAbove' | 'below';
-export const baselineKeyOf = (rel: BaselineRel): StrKey => `bodyScr.base.${rel}` as StrKey;
-
-/** The line under the sentence (prototype data-bs, L716): too old to compare, Health Connect no longer updating, no baseline yet, or
- *  how the heart rate stands against the person's own baseline. Says nothing the data cannot back. */
-export function lineUnder(p: { old: boolean; lost: boolean; hours: number | null; baseline: BaselineRel | null }): { key: StrKey; n?: number } {
+/** The line under the sentence (prototype data-bs, L716): too old to compare, Health Connect no longer updating, or no personal baseline yet
+ *  (`bodyReading().baseline` is null: the state computes none, so the line never compares to one). Says nothing the data cannot back. */
+export function lineUnder(p: { old: boolean; lost: boolean; hours: number | null }): { key: StrKey; n?: number } {
   if (p.old) return { key: 'bodyScr.base.old' };
-  if (p.baseline === null) return p.lost && p.hours !== null ? { key: 'bodyScr.base.hcStale', n: p.hours } : { key: 'bodyScr.base.none' };
-  return { key: baselineKeyOf(p.baseline) };
+  return p.lost && p.hours !== null ? { key: 'bodyScr.base.hcStale', n: p.hours } : { key: 'bodyScr.base.none' };
 }
 
 /** The reading: the sentence that names the state, the line under it with how sure (the data's age), the resting heart rate and the sources. */
@@ -111,7 +107,7 @@ function Reading({ data, sources, reading, lost }: { data: PulseStateV3; sources
   const rest = data.restingHr;
   const restAge = rest ? ageOf(rest.at, Date.now()).when : null;
   const hours = when?.key === 'bodyScr.age.hours' ? when.n ?? null : null;
-  const under = lineUnder({ old, lost, hours, baseline: (reading as unknown as { baseline?: BaselineRel | null } | null)?.baseline ?? null });
+  const under = lineUnder({ old, lost, hours });
   const low = reading ? reading.confidence === 'low' : old || when?.key === 'bodyScr.age.hours' || when?.key === 'bodyScr.age.day';
   return (
     <View style={{ gap: pm.n10 }}>
@@ -170,7 +166,19 @@ function TitleRow({ refreshLabel, onRefresh, disabled, showRefresh }: { refreshL
   );
 }
 
+/** What the first read looks like (prototype L919-920): four glass tiles 110, 64, 64 and 150 high with the shimmer, one label for a screen reader. */
+const SKELETON_TILES = [110, 64, 64, 150] as const;
+function BodySkeleton() {
+  const tr = useT();
+  return (
+    <View testID="body-loading" accessible accessibilityRole="progressbar" accessibilityLabel={tr('bodyScr.loading')} accessibilityLiveRegion="polite" style={{ gap: space.s16 }}>
+      {SKELETON_TILES.map((h, i) => <Skeleton key={i} testID="body-skeleton" heightDp={h} radius={radius.tile} />)}
+    </View>
+  );
+}
+
 export function BodyScreen() {
+  useSecureScreen();
   const tr = useT();
   const a = useActions();
   const store = useAppStore();
@@ -200,6 +208,7 @@ export function BodyScreen() {
 
   if (!consent) {
     return (
+      <View style={{ flex: 1 }}>
       <ScreenFrame testID="body">
         <TitleRow refreshLabel="" onRefresh={() => undefined} disabled showRefresh={false} />
         <PebbleSpace />
@@ -213,21 +222,42 @@ export function BodyScreen() {
           </GlassPanel>
         ) : <View style={{ alignSelf: 'center', width: 210 }}><PrimaryButton label={tr('bodyScr.connect')} onPress={() => a.openConsent('body')} /></View>}
         <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4 }}>{tr('bodyScr.notMedical')}</Txt>
+        <MiniRoom />
       </ScreenFrame>
+      <MiniLayer />
+      </View>
+    );
+  }
+
+  // The first read, with nothing on the screen yet: the title and the four tiles. A refresh over a reading keeps the reading.
+  if (loading && !pulse.data) {
+    return (
+      <View style={{ flex: 1 }}>
+        <ScreenFrame testID="body">
+          <TitleRow refreshLabel={tr('bodyScr.syncing')} disabled onRefresh={() => undefined} showRefresh />
+          <BodySkeleton />
+          <MiniRoom />
+        </ScreenFrame>
+        <MiniLayer />
+      </View>
     );
   }
 
   return (
+    <View style={{ flex: 1 }}>
     <ScreenFrame testID="body">
       <TitleRow refreshLabel={tr(loading ? 'bodyScr.syncing' : 'bodyScr.refresh')} disabled={loading} onRefresh={() => { void refresh(); }} showRefresh />
       <StatusLine pulse={pulse} lost={lost} syncing={loading} />
       <PebbleReading bpm={reading?.bpm ?? null} dash={reading?.age === 'old'} word={word ? tr(`body.${word}` as StrKey) : null} />
       <PebbleCaption reading={reading} />
-      {pulse.data ? <Reading data={pulse.data} sources={Math.max(1, sources)} reading={reading} lost={lost} /> : loading ? <Txt v="body" tone={2} live style={{ textAlign: 'center' }}>{tr('bodyScr.syncing')}</Txt> : <Txt v="voiceS" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt>}
+      {pulse.data ? <Reading data={pulse.data} sources={Math.max(1, sources)} reading={reading} lost={lost} /> : <Txt v="voiceS" tone={2} style={{ textAlign: 'center' }}>{tr('bodyScr.noReading')}</Txt>}
       {pulse.state === 'error' ? <Txt v="label" live>{tr('bodyScr.error')}</Txt> : null}
       {done && pulse.state === 'ready' ? <Txt v="label" tone={2} live>{tr('bodyScr.updatedDone')}</Txt> : null}
       <Notice text={aiNoticeKeys(word).map((k) => tr(k)).join(' ')} />
       <Txt v="caption" tone={2} style={{ textAlign: 'center', lineHeight: pm.n17p4, paddingHorizontal: space.s8 }}>{tr('bodyScr.notMedical')}</Txt>
+      <MiniRoom />
     </ScreenFrame>
+    <MiniLayer />
+    </View>
   );
 }

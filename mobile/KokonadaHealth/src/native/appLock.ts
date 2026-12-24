@@ -14,6 +14,9 @@ export type AppLockEvents = {
 };
 
 type Native = {
+  /** SP-1: a native constant, so it is there in the first frame (null: never written). */
+  flagAtStart?: unknown;
+  setFlag(on: boolean): Promise<void>;
   canAuthenticate(): Promise<CanAuthenticate>;
   authenticate(texts: { title: string; cancel: string }): Promise<AuthenticateResult>;
   elapsedRealtime(): number;
@@ -40,6 +43,23 @@ export async function authenticate(texts: { title: string; cancel: string }): Pr
   if (!m) return 'error';
   const r = await call(() => m.authenticate(texts), 'error' as AuthenticateResult);
   return AUTH.includes(r) ? r : 'error';
+}
+
+/**
+ * SP-1: whether the Kokonada lock was on when the app last said so, a plain native boolean outside the encrypted store,
+ * known in the first frame (a native constant, fixed when the module starts; it does not follow `setFlag` within the
+ * process). Null: never written, or no module. It holds nothing but that boolean; the state lane writes it.
+ */
+export function flagAtStart(): boolean | null {
+  const v = mod()?.flagAtStart;
+  return typeof v === 'boolean' ? v : null;
+}
+
+/** SP-1: records "the lock is on" (true), "off" (false). Best effort, never throws; anything but a boolean is not sent. */
+export async function setFlag(on: boolean): Promise<void> {
+  const m = mod();
+  if (!m || typeof on !== 'boolean') return;
+  await call(async () => { await m.setFlag(on); }, undefined);
 }
 
 /** The lock timer clock: SystemClock.elapsedRealtime natively (it runs in deep sleep); the JS monotonic clock otherwise. */

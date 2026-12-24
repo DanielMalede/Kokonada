@@ -88,12 +88,14 @@ describe('glass the canvas does not draw behind: its flat scrim is sized for the
   const colour = (css: string) => { const [r, g, b, a] = css.replace(/rgba\(|\)/g, '').split(',').map(Number); return { hex: srgbToHex([r / 255, g / 255, b / 255]), alpha: a }; };
   // The neutral ink is worn at mk 0 and nowhere else (paletteOfState); every other palette may be at full strength.
   const opacityOf = (theme: Theme, palette: Palette) => inkOpacity({ theme, mk: palette.p === neutralPalette(theme).p ? 0 : 1, fieldOn: true, ink: 1 });
-  const worst = (theme: Theme, palette: Palette, blur: boolean, kind: 'panel' | 'button') => {
+  /** The base alpha of a night and a day panel at mk 0.5, on the ink of a warm calm mood. */
+  const HALF = { night: 0.508, day: 0 };
+  const worst = (theme: Theme, palette: Palette, blur: boolean, kind: 'panel' | 'button', mk?: number) => {
     const t = PEBBLE.themes[theme];
-    const s = glassLook({ t, blur, palette }, 20, kind) as unknown as { backgroundColor: string; experimental_backgroundImage: { colorStops: { color: string }[] }[] };
+    const s = glassLook({ t, blur, palette, mk }, 20, kind) as unknown as { backgroundColor: string; experimental_backgroundImage: { colorStops: { color: string }[] }[] };
     const base = s.backgroundColor === 'transparent' ? { hex: SW.WHITE, alpha: 0 } : colour(s.backgroundColor);
     return Math.min(...[palette.p, palette.s, palette.a].flatMap((hex) => {
-      const ink = { hex: inkPixel(theme, hexToRgb255(hex).map((v) => v / 255), FIELD_PEAK_ALPHA[theme], 0, opacityOf(theme, palette)) };
+      const ink = { hex: inkPixel(theme, hexToRgb255(hex).map((v) => v / 255), FIELD_PEAK_ALPHA[theme], 0, mk === undefined ? opacityOf(theme, palette) : inkOpacity({ theme, mk, fieldOn: true, ink: 1 })) };
       const under = { hex: srgbToHex(compositeOver(base, ink)) };
       return s.experimental_backgroundImage[0].colorStops.flatMap((stop) => {
         const top = { hex: srgbToHex(compositeOver(colour(stop.color), under)) };
@@ -116,6 +118,23 @@ describe('glass the canvas does not draw behind: its flat scrim is sized for the
     expect(of(neutralPalette('night'))).toBeLessThan(own + 0.03);
     expect(Math.max(...scrims) - Math.min(...scrims)).toBeGreaterThan(0.1);
     for (const m of MOOD_ANCHORS) { const p = moodPalette(m.valence, m.arousal, 1, 'night'); expect(of(p, 'button')).toBeLessThan(of(p)); }
+  });
+  it.each([['night', 0.26], ['day', 0]] as const)('%s: half way through the fade out of the neutral the scrim is sized for the ink at half its colour, and text still holds', (theme, own) => {
+    const half = paletteOfState({ v: 0.35, a: -0.6, rec: 1, bk: 0, mk: 0.5 }, null, theme);
+    const alphaAt = (mk: number, palette: Palette) => alphaOf(String(glassLook({ t: PEBBLE.themes[theme], blur: true, palette, mk }, 20).backgroundColor));
+    const full = paletteOfState({ v: 0.35, a: -0.6, rec: 1, bk: 0, mk: 1 }, null, theme);
+    const steps = [alphaAt(0, neutralPalette(theme)), alphaAt(0.5, half), alphaAt(1, full)];
+    expect(steps[0]).toBeLessThan(own + 0.03);
+    expect(steps[1]).toBeGreaterThanOrEqual(steps[0]);
+    expect(steps[2]).toBeGreaterThanOrEqual(steps[1]);
+    expect(steps[1]).toBeCloseTo(HALF[theme], 2);
+    expect(worst(theme, half, true, 'panel', 0.5)).toBeGreaterThanOrEqual(4.5);
+  });
+  it('a mood palette that comes with no mk, or with 0, is sized at full strength: never too little', () => {
+    const mood = moodPalette(0.35, -0.6, 1, 'night');
+    const at = (mk?: number) => glassLook({ t: PEBBLE.themes.night, blur: true, palette: mood, mk }, 20).backgroundColor;
+    expect(at(0)).toBe(at(1));
+    expect(at()).toBe(at(1));
   });
   it.each(THEMES)('%s: on the canvas it paints the prototype\'s fill and no scrim: the canvas holds the light down', (theme) => {
     for (const blur of [true, false]) {

@@ -8,25 +8,9 @@ const pad = (n: number) => String(n).padStart(2, '0');
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 
-/** HH:MM on the phone's clock, or on the clock of `tz` (an IANA zone) when one is given: a moment seen away from home is read on the home clock. */
-export function timeOf(iso: string, tz?: string): string {
+export function timeOf(iso: string): string {
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
-  if (!tz) return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  try {
-    return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz }).format(d);
-  } catch {
-    return `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-  }
-}
-
-/** The person is away from home when a home zone is set and the phone is on another one (prototype tzAway, L576). */
-export const awayFromHome = (homeTz: string | null | undefined, phoneTz: string): boolean => !!homeTz && homeTz !== phoneTz;
-export const phoneZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
-/** The name of the home zone's city for "שעון הבית (ירושלים)": Jerusalem in Hebrew, otherwise the zone's own city name. */
-export function homeCity(tz: string, lang: 'he' | 'en'): string {
-  if (lang === 'he' && tz === 'Asia/Jerusalem') return 'ירושלים';
-  return (tz.split('/').pop() ?? tz).replace(/_/g, ' ');
+  return Number.isNaN(d.getTime()) ? '' : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 /** 0 = today, 1 = yesterday, ... by calendar day on the phone's clock. */

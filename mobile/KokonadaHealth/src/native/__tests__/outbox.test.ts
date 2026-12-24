@@ -17,6 +17,7 @@ describe('without the native module', () => {
     await expect(Outbox.setEraseToken('acc-1', 't', '2027-01-01T00:00:00.000Z')).resolves.toBeUndefined();
     await expect(Outbox.list()).resolves.toEqual([]);
     await expect(Outbox.takeUnreadable()).resolves.toEqual([]);
+    await expect(Outbox.eraseTokenExpiry('acc-1')).resolves.toBeNull();
   });
 });
 
@@ -38,6 +39,9 @@ describe('with the native module', () => {
     await Outbox.setEraseToken('acc-1', token, '2027-01-16T00:00:00.000Z');
     expect(s.tokens.get('acc-1')).toBe(token);
     expect(JSON.stringify(Outbox)).not.toContain(token);
+    // What comes back is when it ends, for its own account only; never the token.
+    await expect(Outbox.eraseTokenExpiry('acc-1')).resolves.toBe('2027-01-16T00:00:00.000Z');
+    await expect(Outbox.eraseTokenExpiry('acc-2')).resolves.toBeNull();
   });
 
   // Security review of #381, F3: no account, no items; never every account's queue.

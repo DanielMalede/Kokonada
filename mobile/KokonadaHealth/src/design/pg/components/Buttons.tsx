@@ -7,7 +7,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { PGGlyph, type GlyphName } from './PGGlyph';
-import { BORDER_DP, CTA_DP, CTA_MIN_HEIGHT_DP, OFF_OPACITY, PILL, VISUAL_PAD_Y, WEIGHT_MEDIUM, WEIGHT_STRONG } from './metrics';
+import { BORDER_DP, CTA_DP, CTA_MIN_HEIGHT_DP, HIT_DP, OFF_OPACITY, PILL, VISUAL_PAD_Y, WEIGHT_MEDIUM, WEIGHT_STRONG } from './metrics';
 
 // One primary button per screen. A screen (or sheet) wraps its content in a PrimaryScope; a second PrimaryButton mounted in
 // the same scope is refused: in development it throws, in a release it is drawn as a glass secondary so a layout bug
@@ -81,6 +81,9 @@ export function PrimaryButton({ label, onPress, busy = false, busyLabel, disable
   );
 }
 
+/** Provided by a row that put its end part on a line of its own (large text): a pill there is as wide as the row and 48 high (:209). */
+export const WidePill = createContext(false);
+
 export type SecondaryButtonProps = ButtonBase & {
   disabled?: boolean;
   /** pill: 40dp, 14/500, as wide as its label asks (.pill). cta: 50dp, 16/500, the width it is given (.cta.gs), for a sheet's or a screen's action. */
@@ -99,10 +102,11 @@ export type SecondaryButtonProps = ButtonBase & {
 /** The glass button. The 40dp pill is drawn inside the 48dp view (OPEN-6). */
 export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, caps = false, second, tone = 1, style }: SecondaryButtonProps) {
   const cta = size === 'cta';
+  const wide = useContext(WidePill);
   const name = accessibilityLabel ?? (second ? `${label} ${second}` : label);
   return (
     <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={name} accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
-      style={[cta ? styles.stretch : null, style]} glassRadius={PILL} visualTestID={`${testID}.visual`} visualStyle={[cta ? styles.cta : styles.secondary, disabled ? styles.off : null]}>
+      style={[cta ? styles.stretch : null, style]} glassRadius={PILL} visualTestID={`${testID}.visual`} visualStyle={[cta ? styles.cta : styles.secondary, wide && !cta ? styles.wide : null, disabled ? styles.off : null]}>
       {icon ? <PGGlyph name={icon} sizeDp={BUTTON_GLYPH_DP} tone={tone} /> : null}
       <PGText step={caps ? 'caption' : cta ? 'body' : 'label'} caps={caps} tone={tone} weight={caps ? WEIGHT_STRONG : WEIGHT_MEDIUM} style={[styles.centred, caps ? styles.caps : null]}>{label}</PGText>
       {second ? <PGText step="label" tone={2} weight={WEIGHT_MEDIUM} style={styles.centred}>{second}</PGText> : null}
@@ -140,6 +144,7 @@ const styles = StyleSheet.create({
   primary: { minHeight: Math.max(CTA_MIN_HEIGHT_DP, PEBBLE.components.primaryButton.heightMinDp), paddingVertical: VISUAL_PAD_Y, borderRadius: PILL, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
   secondary: { minHeight: PEBBLE.components.secondaryButton.visualHeightDp, paddingVertical: VISUAL_PAD_Y, flexDirection: 'row', gap: PILL_GAP_DP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
   cta: { minHeight: CTA_DP, paddingVertical: VISUAL_PAD_Y, flexDirection: 'row', gap: CTA_GAP_DP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
+  wide: { minHeight: HIT_DP },
   quiet: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: QUIET_PAD_X_DP },
   off: { opacity: OFF_OPACITY },
   underline: { textDecorationLine: 'underline' },

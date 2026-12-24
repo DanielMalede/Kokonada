@@ -177,7 +177,7 @@ class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextB
       if (title != null && body != null && off != null) ReminderStore.Words(title, body, off) else null
     } else null
     if (!enabled || words == null) {
-      ReminderStore.disable(ctx)
+      if (cfg.hasKey("forget") && cfg.getBoolean("forget")) ReminderStore.forgetAll(ctx) else ReminderStore.disable(ctx)
       ReminderScheduler.cancel(ctx)
       NotificationManagerCompat.from(ctx).cancel(ReminderNotification.ID)
     } else {

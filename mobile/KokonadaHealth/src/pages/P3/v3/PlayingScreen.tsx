@@ -15,7 +15,7 @@ import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { ArtCard, SteerPill, TitleRow, TopBar, Transport, UpNextLink, WhyRow, ProgressBar } from './PlayingParts';
-import { BgKilledNote, isStopped, PlayIssueNote, useBgKilled, useBleWarm, usePlayIssue } from './playNotes';
+import { isStopped, PlayIssueNote, usePlayIssue } from './playNotes';
 import { pm } from '../../pageMetrics';
 
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
@@ -155,11 +155,8 @@ export function PlayingScreen() {
     asking: !!s.set.end && s.set.end.fit !== null && !s.set.end.reasonsDone,
   })));
   const { issue, ext } = usePlayIssue();
-  const bleWarm = useBleWarm();
-  const bgKilled = useBgKilled();
   const track = ended ? tracks[Math.max(0, Math.min(tracks.length - 1, endTrackIndex))] : index >= 0 ? tracks[index] : undefined;
-  // The strap is settling: until it has, the row says no offers yet, unless the person just steered (prototype RROW, L1243).
-  const sentence = bleWarm && steer.now === 0 ? tr('play.bleWarmRow') : tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps }));
+  const sentence = tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps }));
   const stopped = isStopped(issue);
   const noteIssue = issue !== null && issue !== 'buffer';
   const whyLabel = tr(ended ? 'play.whatWas' : 'play.why');
@@ -167,14 +164,13 @@ export function PlayingScreen() {
   return (
     <ScreenFrame testID="playing">
       <TopBar showLeft={!ended && (issue === null || issue === 'buffer')} />
-      {bgKilled && !ended ? <BgKilledNote /> : null}
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
       <ArtCard track={track} ended={ended} />
       <TitleRow track={track} onOpenFull={() => a.openSheet({ kind: 'trackfull' })} loading={!ended && issue === 'buffer'} />
       {!ended ? (
         <>
           {!online ? <EnterView style={{ flex: 0 }}><Note>{tr('play.offline')}</Note></EnterView>
-            : noteIssue ? <PlayIssueNote issue={issue} ext={ext} uri={track?.uri ?? null} /> : <ProgressBar dim={issue === 'buffer'} />}
+            : noteIssue ? <PlayIssueNote issue={issue} ext={ext} /> : <ProgressBar dim={issue === 'buffer'} />}
           <Transport playing={playing && !stopped} />
           {serverDown && online ? <Txt v="caption" tone={2}>{tr('banner.serverDownPlaying')}</Txt> : null}
           {!online ? <Status text={tr('steer.offline')} />
@@ -182,7 +178,13 @@ export function PlayingScreen() {
               : offerOpen ? null : <SteerPill waiting={steer.waiting} />}
           <OfferCard />
         </>
-      ) : <EndCard />}
+      ) : (
+        <>
+          {/* After a long pause the pause timer ended the set (P-11): the note is drawn in the ended state, words only. */}
+          {issue === 'ext' && ext === 'long' ? <PlayIssueNote issue={issue} ext={ext} /> : null}
+          <EndCard />
+        </>
+      )}
       {momentId && !offerOpen && !(ended && asking) ? <WhyRow sentence={sentence} label={whyLabel} onPress={() => { void a.openReceipt(momentId, 'playing'); }} /> : null}
       {!ended && !offerOpen ? <UpNextLink label={tr('play.upNext')} onPress={() => a.openSheet({ kind: 'upnext' })} /> : null}
       {/* RA-3: a quiet way to end the set (not in the prototype; reported to the owner). */}

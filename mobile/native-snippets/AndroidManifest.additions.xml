@@ -5,6 +5,8 @@
 
 <!-- ① <uses-permission> entries: put these directly under <manifest>, above <application>. -->
 <uses-permission android:name="android.permission.INTERNET" />
+<!-- A normal permission, no prompt: whether the default network is validated (KokonadaConnectivity). -->
+<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
 <!-- Health Connect: heart rate only (DEC-212). Heart rate and resting heart rate; no sleep, no heart-rate
      variability, no over-30-days history (the window is 30 days) and no background read. -->

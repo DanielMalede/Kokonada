@@ -13,3 +13,7 @@ export const MINI_PAD_START = 14;
 export const MINI_PAD_END = 5;
 /** Genesis's progress dots (:534 .dots i): 9 apart. */
 export const GEN_DOT_GAP = 9;
+/** "הסט מוכן." stands at y 580 of the 844 frame (L981). */
+export const GEN_READY_Y = 580;
+/** The slow line's block (L982): 10 between the line and its two buttons. */
+export const GEN_SLOW_GAP = 10;

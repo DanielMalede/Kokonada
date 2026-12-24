@@ -31,6 +31,9 @@ export function fakeBackground(broken = new Broken()) {
     setActive: false,
     setNotes: 0,
     turnedOff: false,
+    /** The day facts native keeps for the reminder (the last set's day, the last day it posted): one account's must not reach the next. */
+    lastSetDay: null as string | null,
+    lastPostedDay: null as string | null,
   };
   const mod = {
     startSetService: jest.fn((cfg: any) => {
@@ -49,7 +52,12 @@ export function fakeBackground(broken = new Broken()) {
     stopSetService: jest.fn(() => { s.running = false; s.posted.clear(); return broken.guard(null); }),
     notificationsState: jest.fn(() => broken.guard({ enabled: true, channelBlocked: false, channels: { ...s.blocked } })),
     ensureChannels: jest.fn((names: any) => { s.channelNames = { ...names }; return broken.guard(null); }),
-    configureReminder: jest.fn((cfg: any) => { s.reminder = cfg.enabled ? cfg : null; return broken.guard(null); }),
+    configureReminder: jest.fn((cfg: any) => {
+      s.reminder = cfg.enabled ? cfg : null;
+      // SP-7: a sign-out ("forget") wipes the day facts and a pending turn-off; a plain switch-off keeps them (the same account's day).
+      if (!cfg.enabled && cfg.forget === true) { s.setActive = false; s.lastSetDay = null; s.lastPostedDay = null; s.turnedOff = false; }
+      return broken.guard(null);
+    }),
     configureRequestDone: jest.fn((cfg: any) => { s.requestDone = cfg; return broken.guard(null); }),
     postSetReady: jest.fn((cfg: any) => {
       // The native floor: only while the app is away, and not when the person turned the channel off.
@@ -58,7 +66,7 @@ export function fakeBackground(broken = new Broken()) {
       return broken.guard({ posted });
     }),
     clearSetReady: jest.fn(() => { s.setReady = null; return broken.guard(null); }),
-    noteSet: jest.fn((active: boolean) => { s.setActive = active; s.setNotes += 1; return broken.guard(null); }),
+    noteSet: jest.fn((active: boolean) => { s.setActive = active; s.setNotes += 1; s.lastSetDay = '2026-12-24'; return broken.guard(null); }),
     takeReminderOff: jest.fn(() => { const v = s.turnedOff; s.turnedOff = false; return broken.guard(v); }),
     takeLaunchTarget: jest.fn(() => { const t = s.launchTarget; s.launchTarget = null; return broken.guard(t); }),
   };
@@ -66,7 +74,7 @@ export function fakeBackground(broken = new Broken()) {
 }
 
 export function fakeOutbox(broken = new Broken()) {
-  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>(), signedIn: null as string | null, unreadable: [] as string[] };
+  const s = { apiBase: null as string | null, items: [] as any[], tokens: new Map<string, string>(), expiries: new Map<string, string>(), signedIn: null as string | null, unreadable: [] as string[] };
   const mod = {
     configure: jest.fn((apiBase: string) => { s.apiBase = apiBase; return broken.guard(null); }),
     enqueue: jest.fn((item: any) => {
@@ -77,11 +85,13 @@ export function fakeOutbox(broken = new Broken()) {
       s.items.push({ ...item, state: 'queued' });
       return broken.guard({ queued: true });
     }),
-    setEraseToken: jest.fn((accountId: string, token: string) => { s.tokens.set(accountId, token); return broken.guard(null); }),
+    setEraseToken: jest.fn((accountId: string, token: string, expiresAt: string) => { s.tokens.set(accountId, token); s.expiries.set(accountId, expiresAt); return broken.guard(null); }),
+    eraseTokenExpiry: jest.fn((accountId: string) => broken.guard(s.expiries.get(accountId) ?? null)),
     setSignedIn: jest.fn((accountId: string | null) => { s.signedIn = accountId; return broken.guard(null); }),
     forgetAccount: jest.fn((accountId: string) => {
       if (s.items.some((i) => i.accountId === accountId)) return broken.guard(false);
       s.tokens.delete(accountId);
+      s.expiries.delete(accountId);
       if (s.signedIn === accountId) s.signedIn = null;
       return broken.guard(true);
     }),
@@ -102,11 +112,14 @@ export function fakeSecure() {
 }
 
 export function fakeAppLock(broken = new Broken()) {
-  const s = { enrolled: true, nextAnswer: 'ok' as 'ok' | 'cancel' | 'error', clock: 1000 };
+  const s = { enrolled: true, nextAnswer: 'ok' as 'ok' | 'cancel' | 'error', clock: 1000, flag: null as boolean | null };
   const mod = {
     canAuthenticate: jest.fn(() => broken.guard(s.enrolled ? 'ok' : 'none_enrolled')),
     authenticate: jest.fn((_t: any) => broken.guard(s.nextAnswer)),
     elapsedRealtime: jest.fn(() => s.clock),
+    // SP-1: a native constant (read in the first frame, fixed at module start) and the writer.
+    flagAtStart: s.flag as boolean | null,
+    setFlag: jest.fn((on: boolean) => { s.flag = on; return broken.guard(null); }),
   };
   return { mod, s, broken };
 }

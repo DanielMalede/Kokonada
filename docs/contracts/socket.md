@@ -253,8 +253,9 @@ sweep (P-28) is the fallback. Replaces nothing: `auth_expired` (`sockets/index.j
 `backend/app/services/set/setBus.js` (seam SM-3): a Node `EventEmitter` singleton. Events and payloads:
 `hr_sample { userId, socketId, source, bpm, sampleAt, settled }` · `set_playing { userId, setId, plan, consentGrantId, contextKey }` ·
 `set_playback { userId, setId, state, at }` · `set_boundary { userId, setId, toIndex, msToEndKnown }` ·
-`set_ended { userId, setId, reason }` · `line_shift { userId, setId, d, src: 'user'|'hr', kind, offerId? }`
-(emitted by track 4 for an accepted offer; track 3 applies it). A listener that throws is caught and reported; it
+`set_ended { userId, setId, reason }` · `line_shift { userId, setId, d, src: 'user'|'hr', kind, offerId?, appliesFrom? }`
+(emitted by track 4 for an accepted offer; track 3 applies it, from the track `appliesFrom` names, `'next'` or
+`'after_next'`, the one the phone and the row were told: RA-203). A listener that throws is caught and reported; it
 never breaks the emitter. No payload is logged (T1).
 
 `set_playing` carries, in process only, the set's own `consentGrantId` (the grant its plan was built under, or null)

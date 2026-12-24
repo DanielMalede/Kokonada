@@ -71,7 +71,7 @@ describe('P3: the start the server did not answer', () => {
 describe('P4: the withdrawal of an older consent', () => {
   async function owedG1() {
     const srv = new FakeServer();
-    srv.consent.grantId = 'g1';
+    srv.consent.grantId = 'g-old'; // not 'g1': the fake names its first new grant 'g1', and the two would be one id
     const device = new FakeDevice();
     device.hc.granted = 'all';
     const local = new FakeLocal();
@@ -93,18 +93,33 @@ describe('P4: the withdrawal of an older consent', () => {
     h.srv.withdrawFails = null;
     expect(await h.s().giveConsent()).toBe('ok');
     const g2 = h.s().grantId;
+    expect(g2).toBeTruthy();
+    expect(g2).not.toBe('g-old');
     const before = [h.stops(), h.device.hc.disconnected];
-    h.srv.push('consent_withdrawn', { v: 3, grantId: 'g1', at: 'x' }); await tick();
+    h.srv.push('consent_withdrawn', { v: 3, grantId: 'g-old', at: 'x' }); await tick();
     expect([h.s().grantId, h.s().sheet, h.stops(), h.device.hc.disconnected]).toEqual([g2, null, ...before]);
     h.srv.push('consent_withdrawn', { v: 3, grantId: g2, at: 'x' }); await tick();
     expect(h.s().grantId).toBeNull(); // the current one's still counts
+  });
+
+  it.each(['the owed grant is still the server\'s', 'another phone gave a newer consent first'])('the server\'s own echo of the retried withdrawal, late: %s', async (which) => {
+    const h = await owedG1();
+    if (which.startsWith('another')) h.srv.consent.grantId = 'g-other';
+    h.srv.withdrawFails = null;
+    h.srv.heldEchoes = [];
+    expect(await h.s().giveConsent()).toBe('ok');
+    const g2 = h.s().grantId;
+    expect([g2, h.srv.heldEchoes.length]).toEqual([h.srv.consent.grantId, 1]);
+    const before = [h.stops(), h.device.hc.disconnected];
+    h.srv.heldEchoes.forEach((send) => send()); await tick();
+    expect([h.s().grantId, h.s().sheet, h.stops(), h.device.hc.disconnected]).toEqual([g2, null, ...before]);
   });
 
   it('a new consent is sent only after the owed withdrawal; while that is refused there is no new consent', async () => {
     const h = await owedG1();
     const posts = () => h.srv.log.map((l) => l.event).filter((e) => e.startsWith('POST /api/consent'));
     expect(await h.s().giveConsent()).toBe('error');
-    expect([h.s().grantId, h.s().withdrawPending, h.s().toast?.key, posts().includes('POST /api/consent')]).toEqual([null, 'g1', 'connect.afterWd', false]);
+    expect([h.s().grantId, h.s().withdrawPending, h.s().toast?.key, posts().includes('POST /api/consent')]).toEqual([null, 'g-old', 'connect.afterWd', false]);
     h.srv.withdrawFails = null;
     expect(await h.s().giveConsent()).toBe('ok');
     expect(posts().slice(-2)).toEqual(['POST /api/consent/withdraw', 'POST /api/consent']);

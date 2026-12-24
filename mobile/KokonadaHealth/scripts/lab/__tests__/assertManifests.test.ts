@@ -253,7 +253,8 @@ describe('the background runtime in an uploadable manifest (N-06, R-27)', () => 
 });
 
 // Sharing a moment (row MB-560): the picture leaves the app only through this provider, one file at a time, by a read
-// grant on the intent. No other app can open the provider, and it can serve nothing outside cache/share.
+// grant on the intent. No other app can open the provider, and it can serve nothing outside cache/share and cache/export
+// (the copy of the person's data, row MB-585; its waiting copy in cache/export-kept is not served).
 describe('the share provider in an uploadable manifest', () => {
   const ATTRS = 'android:exported="false" android:grantUriPermissions="true"';
   const META = '<meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />';
@@ -261,9 +262,9 @@ describe('the share provider in an uploadable manifest', () => {
     if (!RELEASE.includes(find)) throw new Error(`fixture anchor missing: ${find}`);
     return RELEASE.replace(find, replace);
   };
-  const PATHS = '<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="share" path="share/" /></paths>';
+  const PATHS = '<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="share" path="share/" /><cache-path name="export" path="export/" /></paths>';
 
-  it('the share provider is not exported and exposes only cache/share', () => {
+  it('the share provider is not exported and exposes only cache/share and cache/export', () => {
     expect(checkShareProvider(RELEASE)).toEqual([]);
     expect(checkSharePaths(PATHS)).toEqual([]);
     const shipped = path.resolve(__dirname, '../../../android/app/src/main/res/xml/share_paths.xml');
@@ -300,10 +301,14 @@ describe('the share provider in an uploadable manifest', () => {
     ['the files folder', '<paths><files-path name="share" path="share/" /></paths>'],
     ['the root', '<paths><root-path name="share" path="" /></paths>'],
     ['a second path', '<paths><cache-path name="share" path="share/" /><external-path name="x" path="." /></paths>'],
+    ['only one of the two', '<paths><cache-path name="share" path="share/" /></paths>'],
+    ['the same path twice', '<paths><cache-path name="share" path="share/" /><cache-path name="share" path="share/" /></paths>'],
+    ['the waiting export', PATHS.replace('path="export/"', 'path="export-kept/"')],
+    ['a third path', PATHS.replace('</paths>', '<cache-path name="x" path="x/" /></paths>')],
     ['no path', '<paths />'],
     ['another document', '<resources><cache-path name="share" path="share/" /></resources>'],
   ])('refuses paths that expose %s', (_label, xml) => {
-    expect(checkSharePaths(xml)).toEqual([expect.stringMatching(/must expose only <cache-path name="share" path="share\/">/)]);
+    expect(checkSharePaths(xml)).toEqual([expect.stringMatching(/must expose only cache\/share and cache\/export/)]);
   });
 
   it('the CLI exits 1 when a release manifest exports the provider', () => {

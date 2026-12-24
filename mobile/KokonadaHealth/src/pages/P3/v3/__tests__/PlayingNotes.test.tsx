@@ -1,7 +1,6 @@
 // The notes the playing screen shows when the music is not simply playing (prototype V.playing, L538): playback stopped on the
-// phone, playing on another device, Spotify closed, another account, the strap gone, an outside pause, the song loading; and the
-// two lines about the strap settling and Android stopping the app in the background. The view reads four fields of the state
-// (`playIssue`, `extKind`, `bleWarm`, `bgKilled`) that the state lane adds; here they are set on the real store.
+// phone, Spotify not answering, an outside pause, a long pause that ended the set, the song loading. The state lane derives
+// `playIssue` and `extKind` (state/v3/playNote.ts); here they are set on the real store the way it sets them.
 import React from 'react';
 import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
@@ -22,14 +21,11 @@ describe('playing: the notes (L538)', () => {
   it('nothing of them while the music plays', async () => {
     const { r } = await playing();
     const all = texts(r.root);
-    for (const k of ['play.fail', 'play.device', 'play.spclosed', 'play.acct', 'play.source', 'play.bgKilled'] as const) expect(all).not.toContain(he(k));
+    for (const k of ['play.fail', 'play.source', 'play.ext.out', 'play.ext.long'] as const) expect(all).not.toContain(he(k));
   });
 
   it.each([
     ['fail', 'play.fail', 'play.fail.go'],
-    ['device', 'play.device', 'play.device.go'],
-    ['spclosed', 'play.spclosed', 'play.spclosed.go'],
-    ['acct', 'play.acct', 'play.acct.go'],
     ['source', 'play.source', 'play.source.go'],
   ] as const)('%s: its words and its one button', async (issue, line, go) => {
     const { r } = await playing({ playIssue: issue });
@@ -47,15 +43,20 @@ describe('playing: the notes (L538)', () => {
     expect(h.player.playing).toBe(true);
   });
 
-  it('an outside pause says what stopped it, that steering waits and that no heart rate is kept during the pause', async () => {
-    const { r } = await playing({ playIssue: 'ext', extKind: 'call' });
-    expect(texts(r.root)).toContain(he('play.ext.call'));
+  it('an outside pause says that the set is held and that no heart rate is kept during the pause, with its one button', async () => {
+    const { r } = await playing({ playIssue: 'ext', extKind: 'out' });
+    expect(texts(r.root)).toContain(he('play.ext.out'));
     expect(texts(r.root)).toContain(he('play.ext.go'));
+    expect(byTestId(r.root, 'play-note-go')).toHaveLength(1);
   });
 
-  it('after a long pause the set is over and the points are kept', async () => {
-    const { r } = await playing({ playIssue: 'ext', extKind: 'long' });
+  it('after a long pause the set is over: the note is drawn in the ended state, in words only, above the end card', async () => {
+    const { h, r } = await playing();
+    await act(() => h.s().endSet('user_stopped'));
+    await act(async () => { h.store.setState({ playIssue: 'ext', extKind: 'long' } as never); });
     expect(texts(r.root)).toContain(he('play.ext.long'));
+    expect(texts(r.root)).not.toContain(he('play.ext.go'));
+    expect(byTestId(r.root, 'play-note-go')).toHaveLength(0);
   });
 
   it('while the song loads the artist line says so and the bar is half faded', async () => {
@@ -65,16 +66,5 @@ describe('playing: the notes (L538)', () => {
     expect(bar).toBeTruthy();
     const flat = JSON.stringify(bar.props.style);
     expect(flat).toContain('"opacity":0.5');
-  });
-
-  it('the strap settling: the why row says there are no offers yet', async () => {
-    const { r } = await playing({ bleWarm: true });
-    expect(texts(r.root)).toContain(he('play.bleWarmRow'));
-  });
-
-  it('Android stopped the app in the background: the line and "לסוללה"', async () => {
-    const { r } = await playing({ bgKilled: true });
-    expect(texts(r.root)).toContain(he('play.bgKilled'));
-    expect(texts(r.root)).toContain(he('play.bgKilled.go'));
   });
 });

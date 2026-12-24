@@ -18,9 +18,9 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { AvatarButton, pointsOf } from '../../P3/v3/PageAvatar';
 import { EnterView } from '../../../design/pg/motion/Enter';
-import { useHomeClock } from './homeClock';
 import { groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSetCount, weekSummary, type DayGroup } from './archiveModel';
 import { pm } from '../../pageMetrics';
+import { MiniLayer, MiniRoom } from '../../MiniOver';
 
 export { MomentSheet } from './MomentSheet';
 
@@ -47,18 +47,12 @@ function MomentRow({ m }: { m: MomentSummary }) {
   const word = m.taps.length ? tr(`mood.${moodAnchorOf(m.taps)}` as StrKey) : '';
   const title = word || tr('archive.newMoment');
   const sub = [tr('archive.sub.taps'), ctxLabel(tr, m.contextKey)].filter(Boolean).join(' · ');
-  const home = useHomeClock();
-  const time = timeOf(m.createdAt, home.tz);
+  const time = timeOf(m.createdAt);
   const fit = m.answers.fit ? tr(`fit.${m.answers.fit}` as StrKey) : '';
   return (
     <MomentCard testID="moment-row" taps={m.taps} title={title} sub={sub} accessibilityLabel={[title, sub, fit, time].filter(Boolean).join(' · ')}
       onPress={() => { void a.openMoment(m.momentId); }}
-      end={(
-        <View style={{ alignItems: 'flex-end' }}>
-          <PGText step="caption" tone={3} testID="row-time" style={{ writingDirection: 'ltr', textAlign: 'right' }}>{time}</PGText>
-          {home.away ? <PGText step="caption" tone={3} testID="row-home" style={{ textAlign: 'right' }}>{tr('archive.homeClock')}</PGText> : null}
-        </View>
-      )} />
+      end={<PGText step="caption" tone={3} testID="row-time" style={{ writingDirection: 'ltr', textAlign: 'right' }}>{time}</PGText>} />
   );
 }
 
@@ -166,27 +160,16 @@ function WeekSentence({ points }: { points: Tap[] }) {
   );
 }
 
-/** The resting heart rate of the week (L573): its average and where it comes from once the state carries it (`restingWeek`, requested);
- *  without body data a line says it will appear after connecting. With data connected and no average yet, nothing is said. */
-type RestingWeek = { bpm: number; source: 'health_connect' | 'garmin_connect' | 'ble_strap' } | null;
+/** The resting heart rate of the week (L573). The server sends the newest resting sample, not an average of seven days, so the tile draws only
+ *  what is true without body data: that it will appear after connecting. With data connected nothing is said (no average exists to show). */
 function RestingTile() {
   const tr = useT();
-  const { consent, week } = useApp(useShallow((s) => ({ consent: !!s.grantId, week: ((s as unknown as { restingWeek?: RestingWeek }).restingWeek ?? null) })));
-  if (!consent && !week) {
-    return (
-      <GlassPanel usage="tiles" testID="tile-resting-week" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
-        <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('bodyScr.restHr')}</PGText>
-        <PGText step="caption" tone={2} style={{ marginTop: pm.n6, textAlign: 'left' }}>{tr('archive.rest.none')}</PGText>
-      </GlassPanel>
-    );
-  }
-  if (!week) return null;
+  const consent = useApp((s) => !!s.grantId);
+  if (consent) return null;
   return (
-    <GlassPanel usage="tiles" testID="tile-resting-week" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
+    <GlassPanel usage="tiles" testID="tile-resting-week" radius={radius.tile} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
       <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('bodyScr.restHr')}</PGText>
-      <PGText step="title" weight={500} testID="resting-week-bpm" style={{ textAlign: 'left', fontSize: pm.n24, lineHeight: pm.n29 }}>{`${week.bpm} ${tr('archive.rest.avg')}`}</PGText>
-      <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr(`bodyScr.source.${week.source}` as StrKey)}</PGText>
-      <PGText step="caption" tone={2} testID="insights-from" style={{ marginTop: space.s8, textAlign: 'left' }}>{tr('archive.insights.from', { src: tr(`bodyScr.source.${week.source}` as StrKey) })}</PGText>
+      <PGText step="caption" tone={2} style={{ marginTop: pm.n6, textAlign: 'left' }}>{tr('archive.rest.none')}</PGText>
     </GlassPanel>
   );
 }
@@ -300,7 +283,9 @@ export function ArchiveScreen({ now }: { now?: Date }) {
           <Segmented testID="archive-tabs" items={[{ id: 'moments', label: tr('archive.moments') }, { id: 'week', label: tr('archive.tab.week') }]} value={tab} onChange={(id) => setTab(id as 'moments' | 'week')} />
         ) : null}
         <EnterView key={`${state}-${tab}`} style={{ flex: 0 }}>{body}</EnterView>
+        <MiniRoom />
       </ScreenFrame>
+      <MiniLayer />
     </View>
   );
 }

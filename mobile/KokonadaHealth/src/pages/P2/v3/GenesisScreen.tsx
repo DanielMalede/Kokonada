@@ -20,14 +20,17 @@ import { placementFor } from '../../../design/pg/surface/screens';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import type { BuildFailure } from '../../../state/v3/setMachine';
 import type { StrKey } from '../../../i18n/v3/t';
-import { GEN_DOT_GAP } from './boardMetrics';
+import { GEN_DOT_GAP, GEN_READY_Y, GEN_SLOW_GAP } from './boardMetrics';
+import { EnterView } from '../../../design/pg/motion/Enter';
+import { genFailOf } from '../../../state/v3/genesis';
 
 function failureCopy(f: BuildFailure | null, hasLast: boolean): [StrKey, StrKey] {
+  // prototype L979: the three reasons with their own words.
   if (f === 'offline') return ['gen.fail.offline.title', 'gen.fail.offline.sub'];
-  if (f === 'already_playing') return ['gen.fail.busy.title', 'gen.fail.busy.sub'];
+  if (f === 'busy' || f === 'already_playing') return ['gen.fail.busy.title', 'gen.fail.busy.sub'];
+  if (f === 'timeout') return ['gen.fail.timeout.title', 'gen.fail.first'];
   // Designer must-fix 10, RA-1: the set was built and Spotify did not start it.
   if (f === 'no_provider') return ['gen.fail.noProvider.title', 'gen.fail.noProvider.sub'];
-  if (f === 'timeout') return ['gen.fail.timeout.title', hasLast ? 'gen.fail.last' : 'gen.fail.first'];
   return ['gen.fail.title', hasLast ? 'gen.fail.last' : 'gen.fail.first'];
 }
 
@@ -79,12 +82,14 @@ const styles = StyleSheet.create({
   stack: { gap: PAIR_GAP },
   pairs: { flexDirection: 'row', flexWrap: 'wrap', gap: PAIR_GAP },
   half: { flexGrow: 1, flexBasis: '45%' },
+  slow: { flex: 0, marginTop: GEN_SLOW_GAP, gap: GEN_SLOW_GAP },
 });
 
 export function GenesisScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking } = useApp(useShallow((s) => ({
+  const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking, slow, waits, why } = useApp(useShallow((s) => ({
+    slow: s.genSlow, waits: s.genReady, why: genFailOf(s)?.why ?? null,
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
     lastSetMomentId: s.lastSetMomentId, orphanSet: s.orphanSet, waking: s.spotifyWaking,
   })));
@@ -100,14 +105,31 @@ export function GenesisScreen() {
         <DownTo y={FAILED_Y} />
         <Txt v="voiceS" live style={styles.centre}>{tr(title)}</Txt>
         <Txt v="label" tone={2} style={styles.sub}>{tr(sub)}</Txt>
-        <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void a.retryBuild(); }} />
+        {/* The line dropped (L980): no "try again"; the set is built when it is back, and waits. */}
+        {why === 'off' ? null : <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void a.retryBuild(); }} />}
         {/* A1: a live line while Spotify wakes (the store ignores a second press meanwhile); no spinner. */}
         {failure === 'no_provider' && waking ? <Txt v="label" tone={2} live style={styles.centre}>{tr('gen.wake.pending')}</Txt> : null}
         <Pairs>
           {failure === 'already_playing' && orphanSet ? <GlassButton label={tr('play.endOther')} onPress={() => { void a.endOrphan(); }} /> : null}
           {failure === 'no_provider' ? <GlassButton label={tr('play.openSpotify')} onPress={() => { void a.spotifyWake(); }} /> : null}
-          {lastSetMomentId ? <GlassButton label={tr('gen.playLast')} onPress={() => { void a.playLastSet(); }} /> : null}
+          {lastSetMomentId && why === 'other' ? <GlassButton label={tr('gen.playLast')} onPress={() => { void a.playLastSet(); }} /> : null}
           <GlassButton label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
+          <GlassButton label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
+        </Pairs>
+      </ScreenFrame>
+    );
+  }
+
+  // A set that was built while the person was elsewhere waits for "לנגן" (L981).
+  if (waits) {
+    return (
+      <ScreenFrame key="ready" testID="genesis-ready">
+        <PebbleSpace />
+        <DownTo y={GEN_READY_Y} />
+        <Txt v="voiceS" live style={styles.centre}>{tr('gen.ready.title')}</Txt>
+        <Txt v="label" tone={2} style={styles.sub}>{tr('gen.ready.sub')}</Txt>
+        <Pairs>
+          <PrimaryButton label={tr('gen.play')} onPress={() => a.genPlay()} />
           <GlassButton label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
         </Pairs>
       </ScreenFrame>
@@ -127,6 +149,16 @@ export function GenesisScreen() {
       <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {STEPS.map((n) => <StepDot key={n} lit={n <= step} />)}
       </View>
+      {/* The stage takes longer than it should (L982): a plain line and the two ways out, coming in as the prototype's .enter. */}
+      {slow ? (
+        <EnterView testID="genesis-slow" style={styles.slow}>
+          <Txt v="label" tone={2} live style={styles.centre}>{tr('gen.slow')}</Txt>
+          <Pairs>
+            <GlassButton label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
+            <GlassButton label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />
+          </Pairs>
+        </EnterView>
+      ) : null}
     </ScreenFrame>
   );
 }

@@ -382,13 +382,15 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
  * A shift of the rest of the line (a steer press, or an accepted offer): capped at STEER_MAX_CUM from the
  * planned line; lands from the next track, or the one after inside the late cutoff.
  */
-async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin }) {
+// RA-203: `appliesFrom` ('next' | 'after_next'), when the caller already told the user when the change lands (an
+// accepted offer), is used as given; otherwise it is read from msToTrackEnd.
+async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null }) {
   let result;
   await live.update(liveKey(uid, setId), (cur) => {
     if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
     const r = line.applySteer(totalShift(cur), dir, step);
     if (!r.ok) { result = r; return undefined; }
-    const appliesFrom = line.appliesFrom(msToTrackEnd);
+    const appliesFrom = given === 'next' || given === 'after_next' ? given : line.appliesFrom(msToTrackEnd);
     const fromIndex = cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
     const entry = { delta: r.d * step, fromIndex, src };
     result = { ok: true, appliesFrom, shift: r.d, fromIndex, entry };
@@ -581,17 +583,22 @@ async function getSetView({ userId, setId, hrRowsVisible = null }) {
   if (!m) return null;
   const s = await live.get(liveKey(uid, setId));
   const status = s && s.status === 'playing' ? 'playing' : 'ended';
-  const showHr = hrRowsVisible ?? !!(await currentGrantId(uid));
-  const rows = (await momentRepo.rowsOf(uid, setId)).filter((r) => r.src === 'user' || showHr);
-  const offerState = await live.get(`offer:set:${setId}`).catch(() => null);
   const plan = m.plan.toObject ? m.plan.toObject() : m.plan;
+  // RA-202 / S3-5: a set's heart-rate rows show only while the user's current grant is the one the set was built
+  // under (the rule every other heart-rate path of the set follows), never under any grant.
+  const built = plan?.consentGrantId ? String(plan.consentGrantId) : null;
+  const showHr = hrRowsVisible ?? (!!built && (await currentGrantId(uid)) === built);
+  const rows = (await momentRepo.rowsOf(uid, setId)).filter((r) => r.src === 'user' || showHr);
+  // The pending offer through track 4's own reader (its key is per user and set; it never throws, null otherwise).
+  // Lazy: the offer channel is track 4's, and this module loads before it.
+  const pendingOfferId = await require('../offers/consentChannel').pendingOfferOf({ userId: uid, setId }).catch(() => null);
   return {
     setId,
     status,
     plan: publicPlan({ ...plan, line: { ...plan.line } }),
     trackIndex: s ? s.trackIndex : null,
     shifts: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, atTrack: r.atTrack, at: r.at })),
-    offers: { shownCount: m.offers?.shownCount ?? 0, pendingOfferId: offerState?.pending?.offerId ?? null },
+    offers: { shownCount: m.offers?.shownCount ?? 0, pendingOfferId: pendingOfferId ?? null },
   };
 }
 
@@ -615,7 +622,7 @@ setBus.on(setBus.EVENTS.LINE_SHIFT, (e) => {
     // offer after a withdrawal or a new grant moves nothing; the user's own presses never pass here.
     const built = (await momentRepo.findOwned(String(e.userId), e.setId))?.plan?.consentGrantId ?? null;
     if (!built || (await currentGrantId(String(e.userId))) !== String(built)) return;
-    const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin });
+    const r = await shiftLine(String(e.userId), e.setId, { dir: e.d < 0 ? 'softer' : 'livelier', step: P.OFFER_STEP, msToTrackEnd: undefined, src: 'hr', setLenMin: s.setLenMin, appliesFrom: e.appliesFrom });
     // SEC-379-T3-6: a withdrawal (and its erasure) can land between the check above and the write. Read the grant
     // again; if it moved, the set's heart-rate shifts go, as the withdrawal's own erasure takes them (RA-10's rule).
     // RA-31: a failed read counts as moved (currentGrantId answers null), so it takes them too.
@@ -700,6 +707,7 @@ async function dropPendingSet({ userId, provider }) {
 async function eraseUser({ userId, notify = null }) {
   const uid = String(userId);
   if (!ID_RE.test(uid)) throw new Error('eraseUser: not a user id');
+  hrLearnTap.forgetUser(uid); // BE-730 (S3-3): the in-process heart-rate window goes first, before the set ends
   const { ended } = await endUserSets({ userId: uid, reason: 'account_deleted', notify, learn: false });
   const { pending } = await curOf(uid);
   if (pending) await live.del(pendingKey(uid, pending));

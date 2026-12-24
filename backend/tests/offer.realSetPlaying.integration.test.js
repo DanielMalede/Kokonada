@@ -127,3 +127,22 @@ test('withdrawing a replaced grant clears the sample of the set built under it',
   expect(out.erasureFailures).not.toContain('offer-state');
   expect(await w.store.getSample(userId, setId)).toBeNull();
 });
+
+// RA-203: an accept in the last seconds of a track tells the phone and the row "the track after next"; the shift the
+// set applies must land there too, not on the next track.
+test('an accept in the last seconds of a track lands on the track after next, in the set as on the row', async () => {
+  const { userId } = await makeUser();
+  await grant(userId);
+  const setId = await playingSet(userId);
+  for (let i = 0; i < HR_TRIGGER.minSamples; i += 1) sample(userId, 70);
+  for (let i = 0; i < 3; i += 1) sample(userId, 70 + HR_TRIGGER.k + 10);
+  await w.wired.idle();
+  const cand = w.got.filter((g) => g.event === 'offer_candidate');
+  expect(cand).toHaveLength(1);
+  const r = await w.engine.answer({ userId, setId, offerId: cand[0].payload.offerId, accept: true, surface: 'card', idemKey: 'k2', msToTrackEnd: 2000 });
+  expect(r.appliesFrom).toBe('after_next');
+  await w.wired.idle();
+  await setEngine._drain();
+  const s = await live.get(setEngine.keyOf.live(userId, setId));
+  expect(s.pendingShifts.filter((p) => p.src === 'hr').map((p) => p.fromIndex)).toEqual([s.trackIndex + 2]);
+});

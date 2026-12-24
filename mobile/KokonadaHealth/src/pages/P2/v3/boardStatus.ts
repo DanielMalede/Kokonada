@@ -27,3 +27,20 @@ export function pillText(pill: Pill, tr: Tr, strapName: string | null): { text: 
 export function boardGreeting(tr: Tr, part: DayPart): { title: string; ask: string } {
   return { title: `${tr(`greet.${part}` as StrKey)}.`, ask: tr(`greet.ask.${part}` as StrKey) };
 }
+
+const TWO = 2;
+/** A time of day as HH:MM in the phone's own zone; '' for a value that is not a time. */
+export function hhmm(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : `${String(d.getHours()).padStart(TWO, '0')}:${String(d.getMinutes()).padStart(TWO, '0')}`;
+}
+
+/** The board's "set that ended" line (prototype :522 staleSet): when the set the person just left began, once it has ended. Null while a
+ *  set plays, with no ended set, or when the set's row is not known yet (the state has no start time of its own: request in requests.md). */
+export function staleSetAt(s: { set: { phase: string; momentId: string | null }; lastSetMomentId: string | null; moments: { items: ReadonlyArray<{ momentId: string; createdAt: string }> } }): string | null {
+  if (s.set.phase !== 'ended') return null;
+  const id = s.set.momentId ?? s.lastSetMomentId;
+  const row = id ? s.moments.items.find((m) => m.momentId === id) : undefined;
+  const t = row ? hhmm(row.createdAt) : '';
+  return t || null;
+}

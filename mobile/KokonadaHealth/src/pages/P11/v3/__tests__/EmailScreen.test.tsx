@@ -2,7 +2,7 @@
 // SEC-382-2: the signup password is held in memory only and goes to the server once, with the code.
 import React from 'react';
 import { accountMount, act, flushAll, typeInto } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
-import { press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { press, texts, byTestId, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { peekSignupSecret, clearSignupSecret } from '../../../../state/v3/signupSecret';
 import { EmailScreen } from '../EmailScreen';
@@ -52,6 +52,56 @@ describe('P11 email', () => {
     await press(r.root, he('e.signup.go'));
     expect(texts(r.root)).toContain(he('e.err.short'));
     expect(h.account.calls).not.toContain('signup');
+  });
+
+  describe('a refused press puts the cursor in the first wrong field (prototype :747, :755; UI-870)', () => {
+    const FOCUS = (root: Node) => root.findAll((n) => n.props.testID === 'email-field' || n.props.testID === 'code-field' || n.props.testID === 'newpw-field').find((n) => n.instance?.focus)!.instance.focus as jest.Mock;
+    /** The fields that were given the focus since the last look, in order. */
+    const focused = (root: Node) => { const f = FOCUS(root); const ids = f.mock.contexts.map((x) => (x as { props: { testID: string } }).props.testID); f.mockClear(); return ids; };
+
+    it.each(['he', 'en'] as const)('%s: the address first, then the password; the same mistake again asks again', async (lang) => {
+      const h = await accountMount({ emailAccounts: true });
+      if (lang === 'en') await act(() => h.s().setLang('en'));
+      const tr = (k: StrKey) => t(k, lang);
+      h.s().openEmail({ mode: 'signup' });
+      const r = await h.mount(<EmailScreen />);
+      focused(r.root);
+      await press(r.root, tr('e.signup.go'));
+      await flushAll();
+      expect(focused(r.root)).toEqual(['email-field']);
+      await press(r.root, tr('e.signup.go'));
+      await flushAll();
+      expect(focused(r.root)).toEqual(['email-field']);
+      await typeInto(r.root, tr('e.email'), MAIL);
+      expect(focused(r.root)).toEqual([]);
+      await typeInto(r.root, tr('e.password'), 'short');
+      await press(r.root, tr('e.signup.go'));
+      await flushAll();
+      expect(focused(r.root)).toEqual(['pw-field']);
+    });
+
+    it('a wrong code: the emptied code field, once it can be typed in again', async () => {
+      const h = await accountMount({ emailAccounts: true });
+      const r = await toCodeStep(h);
+      focused(r.root);
+      await typeInto(r.root, he('e.code.label'), '000000');
+      await flushAll();
+      expect(r.root.findAll((n) => n.props.testID === 'code-field')[0].props.editable).toBe(true);
+      expect(focused(r.root)).toEqual(['code-field']);
+    });
+
+    it('a refusal that belongs to no field moves nothing', async () => {
+      const h = await accountMount({ emailAccounts: true });
+      h.s().openEmail({ mode: 'login' });
+      const r = await h.mount(<EmailScreen />);
+      await typeInto(r.root, he('e.email'), MAIL);
+      await typeInto(r.root, he('e.password'), 'not the password');
+      focused(r.root);
+      await press(r.root, he('e.login.go'));
+      await flushAll();
+      expect(texts(r.root)).toContain(he('e.err.creds'));
+      expect(focused(r.root)).toEqual([]);
+    });
   });
 
   it('login with a wrong password reads as one generic line; an unknown address reads the same', async () => {

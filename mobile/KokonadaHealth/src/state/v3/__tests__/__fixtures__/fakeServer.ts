@@ -91,6 +91,12 @@ export class FakeServer {
     if (opts.variety) this.nextPlan = { ...this.nextPlan, persistent: { ...this.nextPlan.persistent, variety: opts.variety } };
   }
 
+  /** Not null: the pushes of a withdrawal wait here (the backend publishes them through Redis, so they can come late). */
+  heldEchoes: (() => void)[] | null = null;
+  private echoWithdrawn(grantId: string, at: string) {
+    const send = () => this.push('consent_withdrawn', { v: 3, grantId, at });
+    if (this.heldEchoes) this.heldEchoes.push(send); else queueMicrotask(send);
+  }
   private id(p: string) { this.seq += 1; return `${p}${this.seq}`; }
 
   /** Server → client. */
@@ -385,10 +391,14 @@ export class FakeServer {
       if (body?.purpose !== HEALTH_PURPOSE) return fail(400, 'purpose is required');
       if (this.withdrawFails) return fail(this.withdrawFails.status, this.withdrawFails.code);
       if (this.withdrawGrantNotFound) return fail(404, 'GRANT_NOT_FOUND');
-      if (body.grantId !== this.consent.grantId) return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: !!this.consent.grantId, erasure: 'done' });
+      if (body.grantId !== this.consent.grantId) {
+        // consent.js: a withdrawal of a grant a newer one replaced is told to the sockets too (scope 'older').
+        if (this.consent.grantId) this.echoWithdrawn(body.grantId, body.clientAt);
+        return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: !!this.consent.grantId, erasure: 'done' });
+      }
       this.consent.grantId = null;
       for (const m of this.moments) m.trail = m.trail.filter((r) => r.src === 'user');
-      queueMicrotask(() => this.push('consent_withdrawn', { v: 3, grantId: body.grantId, at: body.clientAt }));
+      this.echoWithdrawn(body.grantId, body.clientAt);
       return ok({ status: 'withdrawn', grantId: body.grantId, newerGrantKept: false, erasure: this.erasurePending ? 'pending' : 'done' });
     }
     return fail(404, 'NOT_FOUND');

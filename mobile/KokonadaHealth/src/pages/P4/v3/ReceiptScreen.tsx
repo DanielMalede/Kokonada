@@ -17,7 +17,6 @@ import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
-import { useBleWarm } from '../../P3/v3/playNotes';
 import { curveKey, samplePath, VIEW_H, VIEW_W } from './energyCurve';
 import { rangesOf } from './ranges';
 import { PlayedList } from '../../P8/v3/PlayedList';
@@ -83,11 +82,9 @@ export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; s
   );
 }
 
-function Built({ d, warm }: { d: MomentDetail; warm: boolean }) {
+function Built({ d }: { d: MomentDetail }) {
   const tr = useT();
   const hr = d.trail.some((r) => r.src === 'hr');
-  // Where the heart-rate rows came from (L545): `hrSource` on the moment is requested of the server; without it no source is named.
-  const hrSource = (d as unknown as { hrSource?: 'ble_strap' | 'health_connect' | null }).hrSource ?? null;
   const n = d.taps.length;
   const last = n ? d.taps[n - 1] : null;
   const points = last
@@ -101,11 +98,9 @@ function Built({ d, warm }: { d: MomentDetail; warm: boolean }) {
         {hr ? (
           <>
             <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('rcpt.hrNoChange')}</Txt>
-            {hrSource ? <Txt v="caption" tone={3} testID="rcpt-source" style={{ marginTop: space.s2 }}>{tr('rcpt.source', { src: tr(`bodyScr.source.${hrSource}` as StrKey) })}</Txt> : null}
             <Txt v="caption" tone={3} style={{ marginTop: space.s2 }}>{tr('rcpt.hrRows')}</Txt>
           </>
         ) : n ? <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{tr('rcpt.noBody')}</Txt> : null}
-        {warm ? <Txt v="label" tone={2} testID="rcpt-warm" style={{ lineHeight: pm.n21 }}>{tr('play.bleWarmHead')}</Txt> : null}
         <Txt v="label" tone={2} style={{ lineHeight: pm.n21 }}>{d.contextKey ? tr('rcpt.activity', { ctx: tr(`ctx.${d.contextKey}` as StrKey) }) : tr('rcpt.noActivity')}</Txt>
       </GlassPanel>
     </>
@@ -254,8 +249,6 @@ export function ReceiptScreen() {
   const tr = useT();
   const a = useActions();
   const { receipt, detail, online, liveMoment, phase } = useApp(useShallow((s) => ({ receipt: s.receipt, detail: s.momentDetail, online: s.online, liveMoment: s.set.momentId, phase: s.set.phase })));
-  // While the set plays and the strap is still settling the head says there are no offers by heart rate yet (prototype RHEAD, L1244).
-  const warm = useBleWarm() && receipt.back === 'playing';
   const ready = receipt.state === 'ready' && detail;
   const head: StrKey | null = detail
     ? ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
@@ -275,13 +268,13 @@ export function ReceiptScreen() {
         <>
           {!online ? <EnterView style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
           <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
-            <Txt v="voiceS" style={{ lineHeight: pm.n30 }}>{warm ? tr('play.bleWarmHead') : tr(head)}</Txt>
+            <Txt v="voiceS" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
             <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
               style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
             </Pressable>
           </GlassPanel>
-          <Built d={detail} warm={warm} />
+          <Built d={detail} />
           <Asked d={detail} />
           <Going d={detail} />
           <Changed d={detail} />

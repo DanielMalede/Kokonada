@@ -53,11 +53,11 @@ export function glassShadow(t: PGEnv['t']): BoxShadowValue[] {
  * The scrim is sized for the palette in `env` (usePG gives the one on screen) and the text the kind carries. `onCanvas`: the
  * ink canvas holds the light behind this glass down itself (GlassPanel says so), and no scrim is painted.
  */
-export function glassLook(env: Pick<PGEnv, 't' | 'blur'> & { palette?: Palette }, radius: number, kind: GlassKind = 'panel', onCanvas = false): ViewStyle {
+export function glassLook(env: Pick<PGEnv, 't' | 'blur'> & { palette?: Palette; mk?: number }, radius: number, kind: GlassKind = 'panel', onCanvas = false): ViewStyle {
   const { t } = env;
   const fill = env.blur ? t.glass.fill : t.glass.fallbackFill;
   return {
-    ...fillStyle(onCanvas ? (fill as Fill) : withScrim(fill as Fill, glassScrim(t, env.blur ? 'blur' : 'fallback', env.palette, kind === 'button' ? BUTTON_TEXT : undefined))),
+    ...fillStyle(onCanvas ? (fill as Fill) : withScrim(fill as Fill, glassScrim(t, env.blur ? 'blur' : 'fallback', env.palette, kind === 'button' ? BUTTON_TEXT : undefined, env.mk))),
     borderColor: rgbaString(kind === 'button' ? t.controlBorder : t.glass.border),
     borderWidth: BORDER_DP,
     borderRadius: radius,

@@ -108,23 +108,13 @@ describe('archive: the 7-day tab', () => {
     expect(texts(few.r.root)).toContain('נקודה אחת השבוע. התמונה תופיע מ-3 נקודות.');
   });
 
-  it('the resting heart rate of the week: a line before body data is connected; with the average, its number, its source and where the insights come from', async () => {
+  it('the resting heart rate of the week: only the line "appears after connecting body data" before consent; with consent no average is invented', async () => {
     const { h, r } = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }]), moment('o', at(8, 9, 0), [{ x: 0.1, y: 0.1 }])]);
     await press(r.root, '7 ימים');
     expect(texts(r.root)).toContain('יופיע כאן אחרי חיבור נתוני גוף.');
-    await act(async () => { h.store.setState({ grantId: 'g1', restingWeek: { bpm: 57, source: 'health_connect' } } as never); });
+    await act(async () => { h.store.setState({ grantId: 'g1' } as never); });
     expect(texts(r.root)).not.toContain('יופיע כאן אחרי חיבור נתוני גוף.');
-    expect(texts(r.root)).toContain('57 בממוצע');
-    expect(texts(r.root)).toContain('התובנות מחושבות מהנקודות שסימנת ומהדופק במנוחה מ-Health Connect.');
-  });
-
-  it('away from home: each row shows the time on the home clock with "שעון הבית" under it', async () => {
-    const { h, r } = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }])]);
-    expect(texts(r.root)).not.toContain('שעון הבית');
-    const phone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    await act(async () => { h.store.setState({ homeTz: phone === 'Pacific/Auckland' ? 'Asia/Jerusalem' : 'Pacific/Auckland' } as never); });
-    expect(texts(r.root)).toContain('שעון הבית');
-    expect(any(r.root, 'row-time')).not.toHaveLength(0);
+    expect(texts(r.root)).not.toContain('בממוצע');
   });
 
   it('the first week: the days still get their circles, and the summary says there is no full week yet', async () => {

@@ -76,7 +76,7 @@ export type PlaylistReadyV3Fields = { setId: string; plan: PlanSnapshot };
 export type SetPlayingPayload = { v: WireVersion; setId: string; startedAt: IsoTime };
 export type SetPlayingAck =
   | ({ ok: true; momentId: string; planVersion: number; consumed: { styles: boolean; noLearn: boolean }; offerToken: string | null; offerTokenExp: IsoTime | null } & Dup)
-  | AckRefusal<'SET_EXPIRED'>;
+  | AckRefusal<'SET_EXPIRED' | 'SET_ALREADY_PLAYING'>; // the second from setEngine.js playing(): another set holds the live claim
 
 // S-04 set_playback (client → server, no ack)
 export type SetPlaybackPayload = { v: WireVersion; setId: string; state: Playback; at: IsoTime };

@@ -23,6 +23,9 @@ export const WEIGHT_MEDIUM = PEBBLE.typography.scale.label.weights[1];
 export const CTA_DP = PEBBLE.components.primaryButton.heightMinDp;
 /** A button that is off (.cta[disabled], :53). */
 export const OFF_OPACITY = 0.45;
+/** Text from which a row, a sheet and a field take the prototype's large layout (.fsL: 130%), and its largest (.fs2: 200%). */
+export const LARGE_TEXT = 1.3;
+export const HUGE_TEXT = 2;
 /** A square corner: the sheet's bottom edge, or its top when it fills the screen. */
 export const SQUARE_CORNER = 0;
 /** Vertical room inside a control whose height is a minimum: text at 200% grows it instead of clipping (the 8dp step of the spacing scale). */
