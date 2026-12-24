@@ -177,7 +177,7 @@ describe('the health-derived inputs are gone from the prompt builders', () => {
       .toEqual(['_buildBiometricPrompt', 'intensity band']);
 
     const handler = read('sockets/biometricHandler.js');
-    const mutated = inject(handler, '            emotionTaps: state.lastEmotionTaps,', '            hrBand: bandFromHeartRate(state.stableHR),\n');
+    const mutated = inject(handler, '            emotionTaps: runTaps,', '            hrBand: bandFromHeartRate(state.stableHR),\n');
     expect(captionArgs(mutated)).toMatch(ARG_BANS);
   });
 });

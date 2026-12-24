@@ -1,5 +1,5 @@
-// The erasure dialog (R-04, T-05). Every one of the seven carries the line "אי אפשר לשחזר" (fixed here, not a prop, so no
-// dialog can be built without it) and exactly two buttons of identical width, height, fill, border, weight and font size,
+// The erasure dialog (R-04, T-05), the only one: the app's (src/app/ui/primitives) is this with the app's words. Every one of the
+// seven carries the line "אי אפשר לשחזר" (fixed here; a caller's own sentence must contain it, so no dialog can be built without it) and exactly two buttons of identical width, height, fill, border, weight and font size,
 // both glass, neither the primary fill: deleting is never the visually favoured choice. The action row sits outside the
 // scrolling body so long text cannot push it off the screen. Drawn in the root, never in a Modal.
 import React, { useState } from 'react';
@@ -12,6 +12,8 @@ import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { glassLook } from './glassStyle';
 import { DialogCard, Scrim } from './layers';
+import { BusyBar } from './Moments';
+import { sizeSp } from '../type/typeScale';
 import { CTA_DP, OFF_OPACITY, PILL, VISUAL_PAD_Y, WEIGHT_MEDIUM } from './metrics';
 
 /** The two buttons stand 10 apart (the prototype's grid gap). */
@@ -31,12 +33,17 @@ export type ErasureLine = { kind: 'deleted' | 'stays'; text: string };
 export type ErasureRow = ErasureLine | { kind: 'cannotRestore'; text: string; emphasis: 'bold' };
 
 /** The rows of a dialog: what is deleted, what stays, and always the line that it cannot be restored, flagged as data. */
-export function erasureRows(lines: readonly ErasureLine[]): ErasureRow[] {
-  return [...lines, { kind: 'cannotRestore', text: ERASURE_COPY.cannotRestore, emphasis: 'bold' }];
+export function erasureRows(lines: readonly ErasureLine[], cannotRestore: string = ERASURE_COPY.cannotRestore): ErasureRow[] {
+  return [...lines, { kind: 'cannotRestore', text: cannotRestore, emphasis: 'bold' }];
 }
 
+/** The phrase in the app's two languages. */
+const CANNOT_RESTORE = /אי אפשר לשחזר|can(?:no|['’])t be restored/i;
+
+const IDS = { root: undefined as string | undefined, scrim: 'erasure.scrim', panel: 'erasure.panel', title: 'erasure.title', cannotRestore: 'erasure.cannotRestore', cancel: 'erasure.cancel', confirm: 'erasure.confirm' };
+
 export type ErasureDialogProps = {
-  kind: ErasureKind;
+  kind?: ErasureKind;
   title: string;
   lines: readonly ErasureLine[];
   cancelLabel: string;
@@ -44,30 +51,53 @@ export type ErasureDialogProps = {
   onCancel: () => void;
   onConfirm: () => void;
   status?: 'idle' | 'busy' | 'failed';
-  /** The sentence shown when the action failed; the row stays and the confirm button offers a retry. */
+  /** The sentence shown just above the buttons when the action failed; the row stays and the confirm button offers a retry. */
   failedText?: string;
+  /** The caller's own sentence around the fixed phrase ("אי אפשר לשחזר את הרגע."). One without the phrase is refused. */
+  cannotRestore?: string;
+  /** The confirm button's words while it runs, and after a failure. */
+  busyLabel?: string;
+  retryLabel?: string;
+  /** A sentence for a long wait: while busy the dialog itself becomes the wait, busyLabel its title (:658). */
+  waitText?: string;
+  /** Between the list and the buttons (a password field), never a third button. */
+  children?: React.ReactNode;
+  /** False where the app's root has already registered the layer it draws this in. */
+  layer?: boolean;
+  ids?: Partial<typeof IDS>;
 };
 
-export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, onCancel, onConfirm, status = 'idle', failedText }: ErasureDialogProps) {
+export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, onCancel, onConfirm, status = 'idle', failedText, cannotRestore = ERASURE_COPY.cannotRestore, busyLabel = ERASURE_COPY.busy, retryLabel = ERASURE_COPY.retry, waitText, children, layer = true, ids }: ErasureDialogProps) {
+  if (!CANNOT_RESTORE.test(cannotRestore)) throw new Error('ErasureDialog needs the line "אי אפשר לשחזר"');
   const busy = status === 'busy';
+  const failed = status === 'failed';
+  const id = { ...IDS, root: kind && `erasure.${kind}`, ...ids };
   // On screen for as long as it is mounted: it hides what is behind it, and the back button cancels it (not while busy).
-  useModalLayer(true, 'ErasureDialog');
+  useModalLayer(layer, 'ErasureDialog');
   useBackToClose(true, onCancel, busy);
 
-  const confirmShown = busy ? ERASURE_COPY.busy : status === 'failed' ? ERASURE_COPY.retry : confirmLabel;
-  const rows = erasureRows(lines);
-
+  const waiting = busy && waitText !== undefined;
+  const pair: readonly [EqualButton, EqualButton] = [
+    { testID: id.cancel, label: cancelLabel, onPress: onCancel },
+    { testID: id.confirm, label: busy ? busyLabel : failed ? retryLabel : confirmLabel, busy, onPress: onConfirm },
+  ];
   return (
-    <View style={styles.overlay} pointerEvents="box-none" accessibilityViewIsModal testID={`erasure.${kind}`}>
-      <Scrim testID="erasure.scrim" onPress={busy ? undefined : onCancel} />
-      <DialogCard
-        testID="erasure.panel"
-        actionsTestID="erasure.actionBar"
-        actions={<EqualPair testID="erasure.actions" busy={busy} buttons={[{ testID: 'erasure.cancel', label: cancelLabel, onPress: onCancel }, { testID: 'erasure.confirm', label: confirmShown, busy, onPress: onConfirm }]} />}
-      >
-        <PGText step="voice.s" accessibilityRole="header" style={styles.start}>{title}</PGText>
-        <Consequences items={rows.map((row) => (row.kind === 'cannotRestore' ? { text: row.text, strong: true, testID: 'erasure.cannotRestore' } : { text: row.text, tone: row.kind === 'deleted' ? 1 : 2 }))} />
-        {status === 'failed' && failedText ? <PGText step="body" accessibilityLiveRegion="polite" style={styles.start}>{`! ${failedText}`}</PGText> : null}
+    <View style={styles.overlay} pointerEvents="box-none" accessibilityViewIsModal testID={id.root}>
+      <Scrim testID={id.scrim} onPress={() => { if (!busy) onCancel(); }} />
+      <DialogCard testID={id.panel} actionsTestID="erasure.actionBar" actions={waiting ? undefined : <EqualPair testID="erasure.actions" busy={busy} buttons={pair} />}>
+        <PGText step="voice.s" testID={id.title} accessibilityRole="header" style={[styles.start, styles.title]}>{waiting ? busyLabel : title}</PGText>
+        {waiting ? (
+          <>
+            <PGText step="label" tone={2} accessibilityLiveRegion="polite" style={[styles.start, styles.sentence]}>{waitText}</PGText>
+            <BusyBar />
+          </>
+        ) : (
+          <>
+            <Consequences items={erasureRows(lines, cannotRestore).map((row) => (row.kind === 'cannotRestore' ? { text: row.text, strong: true, testID: id.cannotRestore } : { text: row.text, tone: row.kind === 'deleted' ? 1 : 2 }))} />
+            {children}
+            {failed && failedText ? <PGText step="label" accessibilityLiveRegion="polite" style={[styles.start, styles.sentence]}>{failedText}</PGText> : null}
+          </>
+        )}
       </DialogCard>
     </View>
   );
@@ -112,6 +142,8 @@ function DialogButton({ id, label, onPress, disabled, busy = false, stack, onWra
 const styles = StyleSheet.create({
   overlay: { ...StyleSheet.absoluteFill, justifyContent: 'center' },
   start: { textAlign: 'left' },
+  title: { lineHeight: sizeSp('voice.s', 1) * 1.25 },
+  sentence: { lineHeight: Math.round(sizeSp('label', 1) * 15.5) / 10 },
   centred: { textAlign: 'center' },
   actions: { gap: PAIR_GAP_DP, alignItems: 'stretch' },
   half: { flex: 1 },

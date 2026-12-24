@@ -1,7 +1,7 @@
 // The production account port: Google only. Google's mockStep and the mockExchange are the auth module's; here they are
 // replaced by an in-memory stand-in with the same outcomes, to prove the port's own translation and that every
 // email route is refused as not built (never silently "ok").
-import { googleAccountPort } from '../accountPort';
+import { googleAccountPort, newPhoneUntilOf } from '../accountPort';
 import { currentUserStore } from '../../auth/currentUser';
 
 const mockInstalled: unknown[] = [];
@@ -17,19 +17,32 @@ jest.mock('../../auth/auth', () => ({
   exchangeGoogle: async () => mockExchange,
   signOut: async () => { mockSignedOut += 1; },
 }));
-jest.mock('../../auth/session', () => ({ authSession: { setSession: async (r: unknown) => { mockInstalled.push(r); } } }));
+// The token plane as AuthSession keeps it: the epoch moves with a session installed or ended; the keychain can refuse a save.
+const mockPlane = { epoch: 0, refresh: null as string | null, saveFails: false };
+const mockPosts: Array<{ path: string; body: unknown; held: string | null }> = [];
+jest.mock('../../auth/session', () => ({ authSession: {
+  setSession: async (r: { refresh: string }) => { mockPlane.epoch += 1; mockPlane.refresh = r.refresh; if (mockPlane.saveFails) throw new Error('keychain'); mockInstalled.push(r); },
+  sessionEpoch: () => mockPlane.epoch,
+  getRefreshToken: () => mockPlane.refresh,
+  clear: async (o: { onlyIfEpoch?: number } = {}) => { if (o.onlyIfEpoch !== undefined && o.onlyIfEpoch !== mockPlane.epoch) return; mockPlane.epoch += 1; mockPlane.refresh = null; },
+} }));
+jest.mock('../../net/apiClient', () => ({ apiClient: { post: async (path: string, body: unknown) => { mockPosts.push({ path, body, held: mockPlane.refresh }); return { ok: true, data: {} }; } } }));
 
 describe('googleAccountPort', () => {
   beforeEach(() => {
-    mockInstalled.length = 0; mockSignedOut = 0;
+    mockInstalled.length = 0; mockSignedOut = 0; mockPosts.length = 0; mockPlane.refresh = null; mockPlane.saveFails = false;
+    jest.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
     mockStep = { type: 'idToken', stage: 'google', idToken: 'tok' };
   });
 
   it('a successful sign-in installs the session pair and holds the account', async () => {
     const p = googleAccountPort();
     const r = await p.signInGoogle('he');
-    expect(r).toEqual({ type: 'signedIn', session: { id: 'u'.repeat(24), kind: 'google', email: 'd@example.com', newPhoneUntil: null } });
-    expect(mockInstalled).toHaveLength(1);
+    expect(r).toEqual({ type: 'signedIn', session: { id: 'u'.repeat(24), kind: 'google', email: 'd@example.com', newPhoneUntil: newPhoneUntilOf(1_800_000_000_000) } });
+    // MB-442: the sign-in time is kept with the session record; the 24 h window (spec r12) runs from it.
+    expect(mockInstalled).toEqual([expect.objectContaining({ v: 2, signedInAt: 1_800_000_000_000 })]);
+    expect(Date.parse(newPhoneUntilOf(1_800_000_000_000)!) - 1_800_000_000_000).toBe(24 * 3_600_000);
+    expect(newPhoneUntilOf(null)).toBeNull();
     expect(p.session()?.email).toBe('d@example.com');
   });
 
@@ -52,6 +65,38 @@ describe('googleAccountPort', () => {
     await p.signOut();
     known = held;
     expect(p.session()).toEqual(held);
+    currentUserStore.getState().clear();
+  });
+
+  it('a session the keychain did not take is a failed sign-in, not a session that is gone at the next start', async () => {
+    currentUserStore.getState().clear();
+    mockPlane.saveFails = true;
+    const p = googleAccountPort();
+    expect(await p.signInGoogle('he')).toEqual({ type: 'failed', kind: 'unknown' });
+    expect([p.session(), mockPlane.refresh, currentUserStore.getState().user]).toEqual([null, null, null]);
+  });
+
+  it('the mount looks ahead after the session is in and before the app hears who it is; its failure does not fail the sign-in', async () => {
+    currentUserStore.getState().clear();
+    const seen: unknown[] = [];
+    const p = googleAccountPort(undefined, async (id) => { seen.push(id, mockPlane.refresh, currentUserStore.getState().user); throw new Error('x'); });
+    expect((await p.signInGoogle('he')).type).toBe('signedIn');
+    expect(seen).toEqual(['u'.repeat(24), 'r', null]);
+    currentUserStore.getState().clear();
+  });
+
+  it('a sign-in whose session ended while it looked ahead is not a sign-in', async () => {
+    currentUserStore.getState().clear();
+    const p = googleAccountPort(undefined, async () => { mockPlane.epoch += 1; });
+    expect((await p.signInGoogle('he')).type).toBe('failed');
+    expect([p.session(), currentUserStore.getState().user]).toEqual([null, null]);
+  });
+
+  it('sign-out hands the server the held refresh token before the phone forgets it', async () => {
+    const p = googleAccountPort();
+    await p.signInGoogle('he');
+    await p.signOut();
+    expect(mockPosts).toEqual([{ path: '/api/auth/logout', body: { refreshToken: 'r' }, held: 'r' }]);
     currentUserStore.getState().clear();
   });
 

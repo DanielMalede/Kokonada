@@ -2,7 +2,9 @@
 //
 // It models what socket.io-client 4.8.3 and the backend's socket auth actually do, because those are
 // the behaviours a screen must survive:
-//   · connect() starts a handshake that completes on flush(), never synchronously (the network is async);
+//   · connect() starts a handshake that completes on flush(), never synchronously (the network is async); a
+//     connect() while one is out sends a second CONNECT on the open manager, as the real client does (socket.js
+//     connect(): it returns early only once connected), with the token read again (SEC-378-18);
 //   · the server middleware refuses a token it does not accept (backend/app/sockets/index.js:42-71):
 //     the client gets connect_error 'unauthorized' and the socket is DESTROYED, so it never retries
 //     on its own (socket.io-client build/cjs/socket.js:520-527);
@@ -71,7 +73,7 @@ export class FakeSocket implements SocketLike {
   }
 
   connect(): void {
-    if (this.state === 'connected' || this.state === 'connecting') return;
+    if (this.state === 'connected') return;
     this.state = 'connecting';
     this.active = true;
     if (this.source) this.token = this.source();
@@ -101,6 +103,7 @@ export class FakeSocket implements SocketLike {
   /** @internal the server's side of the handshake */
   completeHandshake(accepted: boolean): void {
     if (!this.active) return; // closed by the client while the handshake was in flight
+    if (this.state === 'connected') return; // a second CONNECT's answer once the first one was taken
     if (!accepted) {
       this.state = 'disconnected';
       this.active = false;

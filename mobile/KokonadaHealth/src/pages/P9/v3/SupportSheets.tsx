@@ -4,9 +4,9 @@
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt } from '../../../app/ui/primitives';
+import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Dialog } from '../../../app/ui/forms';
-import { Group, Row, SheetHead } from './kit';
+import { Group, Row } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 

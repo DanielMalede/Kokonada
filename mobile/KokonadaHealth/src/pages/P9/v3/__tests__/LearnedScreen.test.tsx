@@ -6,8 +6,8 @@ import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harnes
 import { LearnedScreen } from '../LearnedScreen';
 
 const FACETS = [
-  { facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1 },
-  { facetKey: 'ctx:walking', copyKey: 'walking.livelier', fromMoments: 2, fromAnswers: 0 },
+  { facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1, fromHeart: false },
+  { facetKey: 'ctx:walking', copyKey: 'walking.livelier', fromMoments: 2, fromAnswers: 0, fromHeart: false },
 ];
 
 describe('P9 learned', () => {

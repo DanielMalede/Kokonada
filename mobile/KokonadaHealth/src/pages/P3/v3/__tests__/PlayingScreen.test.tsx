@@ -30,7 +30,7 @@ describe('P3 playing', () => {
     await h.toPlaying();
     const r = await h.mount(<PlayingScreen />);
     // the group's name is the pill's aria-label (prototype L1239), no longer a line of text
-    expect(r.root.findAll((n) => n.props.accessibilityRole === 'radiogroup' && n.props.accessibilityLabel === 'לכוון מהשיר הבא').length).toBeGreaterThan(0);
+    expect(r.root.findAll((n) => n.props.testID === 'steer' && n.props.accessibilityLabel === 'לכוון מהשיר הבא').length).toBeGreaterThan(0);
     await press(r.root, 'רך יותר');
     expect(button(r.root, 'רך יותר').props.accessibilityState).toMatchObject({ selected: true });
     await act(() => h.player.finishTrack());

@@ -160,7 +160,8 @@ export async function isLoggedIn(): Promise<boolean> {
 }
 
 export async function signOut(): Promise<void> {
-  try { await GoogleSignin.signOut(); } catch { /* ignore */ }
+  // The SDK refuses signOut until configure() ran in this process, and a restored session never ran the sign-in that does.
+  try { ensureConfigured(); await GoogleSignin.signOut(); } catch { /* ignore */ }
   await authSession.clear();
 }
 

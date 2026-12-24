@@ -54,6 +54,17 @@ describe('playing — up next', () => {
     expect(h.device.sp.opened).toEqual(['spotify:track:t3']);
   });
 
+  it('a row draws Spotify\'s own picture of its track unaltered (40dp, 4dp corners); another host or none draws no picture', async () => {
+    const { h, r } = await playing();
+    h.store.setState({ tracks: h.s().tracks.map((t, i) => (i === 1 ? { ...t, art: 'https://i.scdn.co/image/abc' } : i === 2 ? { ...t, art: 'https://example.com/x.png' } : t)) as never });
+    await press(r.root, he('play.upNext'));
+    const imgs = r.root.findAll((n) => n.props.testID === 'upnext-art-image' && typeof n.type !== 'string');
+    expect(imgs).toHaveLength(1);
+    expect(imgs[0].props.source).toEqual({ uri: 'https://i.scdn.co/image/abc' });
+    expect(imgs[0].props.resizeMode).toBe('contain');
+    expect(imgs[0].props.tintColor).toBeUndefined();
+  });
+
   it('on the last track there is nothing after it and the sheet says so', async () => {
     const { h, r } = await playing();
     for (let i = 0; i < 4; i++) await h.s().next();

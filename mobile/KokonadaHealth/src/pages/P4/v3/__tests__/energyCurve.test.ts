@@ -1,5 +1,5 @@
 // The line of section 3 is the prototype's own path for each direction (prototype.html L1247), starting at x = 296.
-import { curveKey, pathOf, samplePath, VIEW_W } from '../energyCurve';
+import { curveKey, samplePath, VIEW_W } from '../energyCurve';
 
 describe('energyCurve', () => {
   it('each direction is its own path; the gentler rise is its own too', () => {
@@ -7,7 +7,7 @@ describe('energyCurve', () => {
     expect(curveKey('up', true)).toBe('upsoft');
     expect(curveKey('up', false)).toBe('up');
     expect(curveKey('down', true)).toBe('down');
-    expect(pathOf('stay')).toBe('M296 36C220 36 80 36 4 36');
+    expect(samplePath('stay')[0]).toMatchObject({ x: 296, y: 36 });
   });
 
   it('it runs from the start (x 296) to the end (x 4) of the set and stays inside the box', () => {

@@ -105,7 +105,7 @@ describe('archive: the 7-day tab', () => {
 
 const view = (over: Partial<MomentViewProps> = {}): MomentViewProps => ({
   summary: { momentId: 'a', kind: 'set', createdAt: at(1, 18, 5), endedAt: null, taps: [{ x: 0.4, y: -0.4 }], contextKey: 'resting', plan: null, answers: { fit: null, reasons: [], howNow: null } },
-  detail: null, playingFromIt: false, now: NOW, onWhy: jest.fn(), onDelete: jest.fn(), onOpenTrack: jest.fn(), ...over,
+  view: 'ready', detail: null, playingFromIt: false, now: NOW, onWhy: jest.fn(), onDelete: jest.fn(), onOpenTrack: jest.fn(), ...over,
 });
 
 describe('the moment sheet', () => {
@@ -123,8 +123,7 @@ describe('the moment sheet', () => {
 
   it('with the end point the two small pebbles say where the set began and ended', async () => {
     const h = await harness();
-    const detail = moment('a', at(1, 18, 5), [{ x: 0.4, y: -0.4 }], { answers: { fit: 'yes', reasons: [], howNow: { x: 0.6, y: 0.2 } } });
-    const r = await h.mount(<MomentSheetView {...view({ detail })} />);
+    const r = await h.mount(<MomentSheetView {...view({ summary: { ...view().summary!, answers: { fit: 'yes', reasons: [], howNow: { x: 0.6, y: 0.2 } } } })} />);
     const t = texts(r.root);
     expect(t).toContain('הנקודות שסימנת ברגע הזה');
     expect(t).toContain('בתחילת הסט');
@@ -135,12 +134,12 @@ describe('the moment sheet', () => {
 
   it('the fit answer: the saved line gets "לשנות" only when a handler exists; the chips draw only when a handler picks', async () => {
     const h = await harness();
-    const saved = moment('a', at(1, 18, 5), [{ x: 0.4, y: -0.4 }], { answers: { fit: 'partial', reasons: ['too_soft'], howNow: null } });
-    const none = await h.mount(<MomentSheetView {...view({ detail: saved })} />);
+    const saved = { ...view().summary!, answers: { fit: 'partial' as const, reasons: ['too_soft' as const], howNow: null } };
+    const none = await h.mount(<MomentSheetView {...view({ summary: saved })} />);
     expect(texts(none.root)).toContain('התאים לרגע? חלקית · רך מדי');
     expect(byTestId(none.root, 'fit-edit')).toHaveLength(0);
     const edit = jest.fn();
-    const withEdit = await h.mount(<MomentSheetView {...view({ detail: saved, onFitEdit: edit })} />);
+    const withEdit = await h.mount(<MomentSheetView {...view({ summary: saved, onFitEdit: edit })} />);
     await press(withEdit.root, 'לשנות');
     expect(edit).toHaveBeenCalled();
     const pick = jest.fn();
@@ -166,18 +165,18 @@ describe('the moment sheet', () => {
   it('what played: each track opens in Spotify; the 30-day note is under the list', async () => {
     const h = await harness();
     const open = jest.fn();
-    const detail = moment('a', at(1, 18, 5), [{ x: 0.4, y: -0.4 }], { tracks: [{ id: 'abc123', title: 'Song', artist: 'Band' }] });
+    const detail = moment('a', at(1, 18, 5), [{ x: 0.4, y: -0.4 }], { tracks: [{ id: 'abc123', title: 'Song', artist: 'Band' }] as unknown as MomentDetail['tracks'] });
     const r = await h.mount(<MomentSheetView {...view({ detail, onOpenTrack: open })} />);
     const t = texts(r.root);
     expect(t).toContain('מה התנגן');
     expect(t).toContain('נשמר עד 30 יום');
-    await press(r.root, 'Song — Band · פתיחה ב־Spotify');
+    await press(r.root, 'Song — Band · פתיחה ב-Spotify');
     expect(open).toHaveBeenCalledWith('spotify:track:abc123');
   });
 
   it('gone: the two lines and a close, no pebble and no delete', async () => {
     const h = await harness();
-    const r = await h.mount(<MomentSheetView {...view({ gone: true })} />);
+    const r = await h.mount(<MomentSheetView {...view({ view: 'gone' })} />);
     const t = texts(r.root);
     expect(t).toContain('הרגע הזה כבר לא זמין.');
     expect(t).toContain('ייתכן שנמחק מהאתר או מטלפון קודם.');

@@ -3,12 +3,12 @@
 // tuning, so it is read from the player, never kept. Both open with the prototype's head: a serif 24 title and the
 // 48dp close icon at the end (L639, L943), on the sheet's glass.
 import React from 'react';
-import { View } from 'react-native';
+import { Image, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Sheet, Txt } from '../../../app/ui/primitives';
+import { Row, RowGroup, Sheet, Txt } from '../../../app/ui/primitives';
+import { artOf } from './PlayingParts';
 import { SpotifyMark } from './SpotifyMark';
-import { GlassGroup, GlassRow } from './pageGlass';
 
 /** The sheet's head is the Sheet's own: the title in the voice and the 48dp close cross at the end (L639, L943); it does not scroll. */
 
@@ -33,15 +33,15 @@ export function UpNextSheet() {
       {/* Each row carries its own link-back, so the mark here is the logo and the words only. */}
       <SpotifyMark uri={null} variant="inline" />
       {upcoming.length ? (
-        <GlassGroup>
+        <RowGroup>
           {upcoming.map((t, i) => (
-            <GlassRow key={`${t.uri}:${i}`} testID="upnext-row" accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
+            <Row key={`${t.uri}:${i}`} testID="upnext-row" accessibilityLabel={`${t.title ?? ''} · ${t.artist ?? ''}`}
               onPress={() => { void a.spotifyOpenApp(t.uri); }}
-              lead={<View testID="upnext-art" style={{ width: 40, height: 40, borderRadius: 4, backgroundColor: '#2d3237' }} />}
+              leading={<View testID="upnext-art" style={{ width: 40, height: 40, borderRadius: 4, overflow: 'hidden', backgroundColor: '#2d3237' }}>{artOf(t) ? <Image testID="upnext-art-image" source={{ uri: artOf(t) as string }} resizeMode="contain" accessibilityIgnoresInvertColors style={{ width: '100%', height: '100%' }} /> : null}</View>}
               title={t.title ?? ''} sub={t.artist ?? ''}
-              trail={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: 0.6 }}>{tr('upnext.playOn')}</Txt>} />
+              trailing={<Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: 0.6 }}>{tr('upnext.playOn')}</Txt>} />
           ))}
-        </GlassGroup>
+        </RowGroup>
       ) : <Txt v="body" tone={2}>{tr('upnext.empty')}</Txt>}
       <Txt v="caption" tone={2}>{tr('upnext.sub')}</Txt>
     </Sheet>

@@ -3,9 +3,9 @@
 // learned, "Spotify בזמן סט" (keep the set's order, kept on the phone) and offers with the screen off (DEC-210; it needs a
 // strap, and its notification question is asked in context, N-08). Drawn as the prototype draws it: a back bar to "אישי",
 // the title in the voice face, and glass groups under labels.
-// The styles row opens the styles sheet (GenresSheet). Not built, for want of a place in the store (TASKS row UI-807): the
+// The styles row opens the styles sheet ({kind:'genres'}, drawn by AccountSheets). Not built (TASKS row UI-807): the
 // variety steps ("כמה גיוון"), left out for now: an architect is planning its contract.
-import React, { useState } from 'react';
+import React from 'react';
 import { Linking, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
@@ -13,9 +13,9 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { Segmented } from '../../../design/pg/components/Selection';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { withSetLen } from '../../../state/v3/planDraft';
-import { ToggleRow } from './SettingsRows';
-import { GenresSheet, stylesLine } from './GenresSheet';
-import { BackBar, Group, Lbl, PageScroll, Pill, Row, Tile } from './kit';
+import { SectionHead, ToggleRow, BackBar } from '../../../app/ui/primitives';
+import { stylesLine } from './GenresSheet';
+import { Group, PageScroll, Pill, Row, Tile } from './kit';
 import { radius, space, spacing } from '../../../app/theme/pebble';
 import type { SetLenMin } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -61,7 +61,6 @@ export function MusicScreen() {
   const tr = useT();
   const a = useActions();
   const online = useApp((s) => s.online);
-  const [genres, setGenres] = useState(false);
   const plan = useApp((s) => s.nextPlan);
   const { keepOrder, bgOffers, strap } = useApp(useShallow((s) => ({ keepOrder: s.device.prefs.keepOrder, bgOffers: s.device.prefs.bgOffers, strap: !!s.device.strap.name })));
   return (
@@ -72,30 +71,30 @@ export function MusicScreen() {
       <PGText step="label" tone={2} style={{ textAlign: 'left', marginTop: -space.s4 - space.s2 }}>{tr('music.sub')}</PGText>
       {!online ? <OfflineTile text={tr('music.offline')} /> : null}
 
-      <Lbl>{tr('music.provider')}</Lbl>
+      <SectionHead>{tr('music.provider')}</SectionHead>
       <Group><ProviderRow /></Group>
 
-      <Lbl>{tr('music.set')}</Lbl>
+      <SectionHead>{tr('music.set')}</SectionHead>
       <Group testID="group-set">
         <SetLength />
-        <Row testID="music-styles" title={tr('music.styles')} sub={stylesLine(plan, tr)} chevron onPress={() => setGenres(true)} />
+        <Row testID="music-styles" title={tr('music.styles')} sub={stylesLine(plan, tr)} chevron onPress={() => a.openSheet({ kind: 'genres' })} />
         <Row title={tr('music.explicit')} sub={tr('music.explicitBody')} />
       </Group>
 
-      <Lbl>{tr('music.learning')}</Lbl>
+      <SectionHead>{tr('music.learning')}</SectionHead>
       <Group>
         <Row title={tr('learned.title')} sub={tr('music.learnedSub')} chevron onPress={() => a.go('learned')} />
       </Group>
 
-      <Lbl>{tr('music.during')}</Lbl>
+      <SectionHead>{tr('music.during')}</SectionHead>
       <Group>
-        <ToggleRow testID="music-keep-order" title={tr('music.keepOrder')} on={keepOrder} sub={tr(keepOrder ? 'music.keepOrderOn' : 'music.keepOrderOff')}
-          onPress={() => { void a.setPrefs({ keepOrder: !keepOrder }); }} />
+        <ToggleRow testID="music-keep-order" title={tr('music.keepOrder')} value={keepOrder} sub={tr(keepOrder ? 'music.keepOrderOn' : 'music.keepOrderOff')}
+          onChange={() => { void a.setPrefs({ keepOrder: !keepOrder }); }} />
       </Group>
 
-      <Lbl>{tr('music.bgHead')}</Lbl>
+      <SectionHead>{tr('music.bgHead')}</SectionHead>
       <Group>
-        <ToggleRow testID="music-bg" title={tr('music.bgTitle')} on={bgOffers} sub={tr(bgOffers ? 'music.bgOn' : 'music.bgOff')} onPress={() => { void a.bgToggle(); }} />
+        <ToggleRow testID="music-bg" title={tr('music.bgTitle')} value={bgOffers} sub={tr(bgOffers ? 'music.bgOn' : 'music.bgOff')} onChange={() => { void a.bgToggle(); }} />
         {bgOffers ? <Row testID="music-battery" title={tr('music.battery')} sub={tr('music.batterySub')} chevron onPress={() => { void Linking.openSettings(); }} /> : null}
       </Group>
       <View style={{ gap: space.s8 }}>
@@ -104,7 +103,6 @@ export function MusicScreen() {
       </View>
       <PGText step="caption" tone={3} testID="music-data-note" style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>{tr('music.dataNote')}</PGText>
     </PageScroll>
-    {genres ? <GenresSheet onClose={() => setGenres(false)} /> : null}
     </View>
   );
 }

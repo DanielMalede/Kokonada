@@ -33,7 +33,11 @@ describe('RA-31: ending the set left playing', () => {
     const { srv, local, b, setId } = await orphaned();
     srv.sets.get(setId)!.status = 'ended';
     srv.endRefuse = 'SET_NOT_PLAYING';
+    const reads = srv.log.filter((l) => l.event === `GET /api/sets/${setId}`).length;
     await b.s().endOrphan();
+    // RA-48: the end is done on the ack alone: no H-03 read is added, and nothing is logged as refused.
+    expect(srv.log.filter((l) => l.event === `GET /api/sets/${setId}`).length).toBe(reads);
+    expect(warn).not.toHaveBeenCalled();
     expect(b.s().toast?.key).not.toBe('play.noEnd');
     expect(b.s().orphanSet).toBeNull();
     expect(local.getItem(setKey('uA'))).toBeNull();
@@ -59,7 +63,10 @@ describe('RA-31: ending the set left playing', () => {
   it('RA-38: SET_NOT_FOUND (the server holds no such set) is the end done', async () => {
     const { srv, local, b, setId } = await orphaned();
     srv.sets.delete(setId);
+    const reads = srv.log.filter((l) => l.event === `GET /api/sets/${setId}`).length;
     await b.s().endOrphan();
+    expect(srv.log.filter((l) => l.event === `GET /api/sets/${setId}`).length).toBe(reads); // RA-48
+    expect(warn).not.toHaveBeenCalled();
     expect(b.s().toast?.key).not.toBe('play.noEnd');
     expect(b.s().orphanSet).toBeNull();
     expect(local.getItem(setKey('uA'))).toBeNull();
@@ -83,5 +90,28 @@ describe('RA-31: ending the set left playing', () => {
     const logged = warn.mock.calls.map((c) => c.join(' ')).join('\n');
     expect(logged).toContain('DISCONNECTED');
     expect(logged).not.toContain(setId);
+  });
+
+  it('the end\'s late answer is not acted on by a store that ended meanwhile: the next store\'s set keeps its mark', async () => {
+    const { srv, local, b, setId } = await orphaned();
+    let release!: () => void;
+    srv.holdAck.set('set_end', new Promise<void>((r) => { release = r; }));
+    const ending = b.s().endOrphan();
+    await flush();
+    // The same account's next store (the app rebuilt it while the answer was out) starts a set of its own.
+    b.s().dispose();
+    const c = await accountHarness({ srv, local, signedIn: 'uA' });
+    await flush();
+    srv.holdAck.delete('set_end');
+    srv.sets.get(setId)!.status = 'ended'; // the left set stopped on the server meanwhile (its replay window over)
+    c.s().tapPlate({ x: 0.4, y: 0.6 });
+    await c.s().makeSet();
+    await flush();
+    const mine = c.s().set.setId!;
+    expect(mine).not.toBe(setId);
+    expect(local.getItem(setKey('uA'))).toBe(mine);
+    release();
+    await ending;
+    expect(local.getItem(setKey('uA'))).toBe(mine);
   });
 });

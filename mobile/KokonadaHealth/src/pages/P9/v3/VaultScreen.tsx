@@ -13,7 +13,8 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { Secure } from '../../../native';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
-import { BackBar, Card, CardTitle, GlassCta, Group, LinkButton, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip } from './kit';
+import { Card, CardTitle, GlassCta, Group, LinkButton, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip } from './kit';
+import { BackBar } from '../../../app/ui/primitives';
 
 const KEPT: Array<[StrKey, StrKey]> = [
   ['vault.k.moments', 'vault.k.momentsFor'], ['vault.k.words', 'vault.k.wordsFor'], ['vault.k.body', 'vault.k.bodyFor'],

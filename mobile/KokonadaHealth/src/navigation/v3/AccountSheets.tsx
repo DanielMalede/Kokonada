@@ -7,6 +7,8 @@ import { DelDialog, ExpiredDialog, LogoutSheet, WdHeldDelDialog } from '../../pa
 import { ExpAuthDialog, ExpSheet, PhotoDenyDialog, ShareSheet } from '../../pages/P9/v3/ExportSheets';
 import { BioSheet, EmChgSheet, PwChgSheet, StepUpSheet } from '../../pages/P9/v3/StepUpSheets';
 import { LostDialog, NotMe2Dialog, NotMeDialog, RemoteWdDialog } from '../../pages/P9/v3/PhoneSheets';
+import { GenresSheet } from '../../pages/P9/v3/GenresSheet';
+import { LangSheet } from '../../pages/P9/v3/LangSheet';
 import { AiReportSheet, NoMailDialog, PolChgSheet, RightsSheet, SupportSheet, TermsChgSheet } from '../../pages/P9/v3/SupportSheets';
 
 function one(sheet: Sheet | null): React.ReactElement | null {
@@ -32,6 +34,8 @@ function one(sheet: Sheet | null): React.ReactElement | null {
     case 'nomail': return <NoMailDialog />;
     case 'termschg': return <TermsChgSheet />;
     case 'polchg': return <PolChgSheet />;
+    case 'genres': return <GenresSheet />;
+    case 'lang': return <LangSheet />;
     case 'aireport': return <AiReportSheet sentence={sheet.sentence} />;
     default: return null;
   }

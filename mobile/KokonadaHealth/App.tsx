@@ -7,7 +7,7 @@
  * AppFlow runs the full ignition sequence (startApp) behind the native BootSplash, reveals
  * the JS splash, then routes: Splash → Onboarding (first run) / SignIn / the tab shell.
  * With PEBBLE_APP_ENABLED on (src/app/flags.ts), the v3 mount site (PebbleEntry) takes AppFlow's place inside the same
- * shell and keeps AppFlow as its fallback: AppFlow signs in, and the v3 app comes up once a session exists.
+ * shell and starts, signs in and routes on its own: nothing of the v2 flow is mounted or started (MB-441).
  * AppErrorBoundary is outside the store and the providers, so a failure of any of them shows the crash screen (P13).
  */
 import React from 'react';
@@ -29,7 +29,7 @@ export default function App() {
         <Provider store={store}>
           <SafeAreaProvider initialMetrics={initialWindowMetrics}>
             <SystemInsetsRoot>
-              {PEBBLE_APP_ENABLED ? <PebbleEntry fallback={<AppFlow />} /> : <AppFlow />}
+              {PEBBLE_APP_ENABLED ? <PebbleEntry /> : <AppFlow />}
             </SystemInsetsRoot>
           </SafeAreaProvider>
         </Provider>

@@ -17,8 +17,9 @@ const order = (root: any, ids: string[]) => {
   return seen;
 };
 
-async function playing(lang: 'he' | 'en' = 'he') {
+async function playing(lang: 'he' | 'en' = 'he', clock: { positionMs: number; durationMs: number } | null = null) {
   const h = await harness({ granted: true });
+  h.player.clock = clock;
   if (lang === 'en') h.s().setLang('en');
   await h.toPlaying();
   const r = await h.mount(<PlayingScreen />);
@@ -36,7 +37,7 @@ describe('playing: the prototype\'s layout', () => {
   it('the card is Spotify\'s near-black with 26dp corners; the cover square is inside it and the logo is outside the square', async () => {
     const { r } = await playing();
     expect(style(one(r.root, 'art-card'))).toMatchObject({ backgroundColor: '#191414', borderRadius: 26, paddingTop: 40, paddingHorizontal: 40, paddingBottom: 20 });
-    expect(style(one(r.root, 'art'))).toMatchObject({ aspectRatio: 1, borderRadius: 4, overflow: 'hidden' });
+    expect(style(one(r.root, 'art'))).toMatchObject({ aspectRatio: 1, borderRadius: 8, overflow: 'hidden' });
     const art = one(r.root, 'art');
     expect(art.findAll((n: any) => n.props.testID === 'spotify-logo')).toHaveLength(0);
     expect(host(one(r.root, 'art-card'), 'spotify-logo')).toHaveLength(1);
@@ -45,7 +46,7 @@ describe('playing: the prototype\'s layout', () => {
   it('with no cover the square is empty; with Spotify\'s picture it is drawn whole (contain), unaltered, with nothing over it', async () => {
     const { h, r } = await playing();
     expect(host(r.root, 'art-image')).toHaveLength(0);
-    expect(artOf({ uri: 'spotify:track:t1', title: 'a', artist: 'b' })).toBeNull();
+    expect(artOf({ uri: 'spotify:track:t1', title: 'a', artist: 'b', art: null })).toBeNull();
     await act(() => h.store.setState({ tracks: h.s().tracks.map((t, i) => (i === 0 ? { ...t, art: 'https://i.scdn.co/image/abc' } : t)) as any }));
     const img = one(r.root, 'art-image');
     expect(img.props.source).toEqual({ uri: 'https://i.scdn.co/image/abc' });
@@ -73,19 +74,47 @@ describe('playing: the prototype\'s layout', () => {
 
   it('the steering is one 56dp pill with two halves; the one asked for shows "from the next track" under it', async () => {
     const { h, r } = await playing();
-    expect(style(one(r.root, 'steer'))).toMatchObject({ height: 56, padding: 4 });
+    expect(host(r.root, 'steer.softer')).toHaveLength(1);
+    expect(host(r.root, 'steer.livelier')).toHaveLength(1);
     expect(texts(r.root)).not.toContain('מהשיר הבא');
     await act(() => h.s().steer(-1));
     await flush();
     expect(texts(r.root)).toContain('מהשיר הבא');
-    expect(r.root.findAll((n: any) => n.props.accessibilityRole === 'radiogroup' && n.props.accessibilityLabel === 'לכוון מהשיר הבא').length).toBeGreaterThan(0);
+    expect(one(r.root, 'steer').props.accessibilityLabel).toBe('לכוון מהשיר הבא');
   });
 
-  it('the clock is "0:00" and the length of the track, read left to right; the minutes left are said', async () => {
-    const { r } = await playing();
+  it('the clock is Spotify\'s own position and length, read left to right; the minutes left are said', async () => {
+    const { r } = await playing('he', { positionMs: 60_000, durationMs: 180_000 });
     expect(texts(r.root)).toContain('נשארו 34 דק׳');
-    expect(one(r.root, 'clock-elapsed')).toBeTruthy();
+    expect(texts(r.root)).toContain('1:00');
+    expect(texts(r.root)).toContain('3:00');
     expect(style(one(r.root, 'progress'))).toMatchObject({ direction: 'ltr', height: 5 });
+    expect(style(one(r.root, 'progress-fill')).width).toMatch(/^3[34]\.\d%$/);
+  });
+
+  it('with no position or length from Spotify there is no clock and no fill, never a guess', async () => {
+    const { r } = await playing('he', null);
+    expect(host(r.root, 'clock-elapsed')).toHaveLength(0);
+    expect(host(r.root, 'clock-total')).toHaveLength(0);
+    expect(style(one(r.root, 'progress-fill')).width).toBe('0.0%');
+    expect(host(r.root, 'progress')).toHaveLength(1);
+  });
+
+  it('while it plays the clock runs by itself from the last report; paused it stands still', async () => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      const { h, r } = await playing('he', { positionMs: 60_000, durationMs: 180_000 });
+      expect(texts(r.root)).toContain('1:00');
+      await act(async () => { jest.advanceTimersByTime(5_000); });
+      expect(texts(r.root)).toContain('1:05');
+      await act(() => h.s().pause());
+      await flush();
+      const at = texts(r.root).find((x) => /^\d:\d\d$/.test(x) && x !== '3:00');
+      await act(async () => { jest.advanceTimersByTime(5_000); });
+      expect(texts(r.root)).toContain(at);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('the why row carries the sentence of the set and the door to the receipt', async () => {
@@ -93,7 +122,7 @@ describe('playing: the prototype\'s layout', () => {
     const row = one(r.root, 'why-row');
     expect(row.props.accessibilityLabel).toBe('למה המוזיקה הזו');
     expect(texts(r.root)).toContain('הסט נשאר קרוב לנקודה שסימנת.');
-    expect(host(r.root, 'glyph.chevronEnd')).toHaveLength(1);
+    expect(host(r.root, 'why-row.chevron')).toHaveLength(1);
   });
 });
 

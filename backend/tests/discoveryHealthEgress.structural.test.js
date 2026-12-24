@@ -223,7 +223,7 @@ describe('no numeric audio target is sent, and the query is the only input', () 
       ['async function searchVibePlaylists(', "params:  { q, type: 'playlist',", "params:  { exclude: 1, q, type: 'playlist',"],
       ['async function searchTracksByGenres(', "params:  offset ? { q, type: 'track', limit: pageLimit, offset } :", "params:  offset ? { q, type: 'track', limit: pageLimit, offset, skip } :"],
       ['async function getRecommendations(', "timeout: 8_000,\n        })\n      , 0);", "timeout: 8_000, signal,\n        })\n      , 0);"],
-      ['async function getArtistsGenres(', "timeout: 10_000,", "timeout: 10_000, signal,"],
+      ['async function getArtistsGenres(', "/artists`, {\n          headers: authHeader(accessToken),\n          params:  { ids: batch.join(',') },\n          timeout: 10_000,", "/artists`, {\n          headers: authHeader(accessToken),\n          params:  { ids: batch.join(',') },\n          timeout: 10_000, signal,"],
     ];
     for (const [decl, from, to] of cases) {
       expect(axiosCalls(replaceOnce(src, from, to), decl)).toMatch(NEVER_SENT);

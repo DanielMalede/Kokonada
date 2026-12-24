@@ -44,7 +44,11 @@ function makeWorld({ flag = true } = {}) {
       this.rows = keep;
       return { deleted };
     },
-    async mirrorOffers({ userId, momentId }, offers) { this.mirrors.set(momentId, offers); this.mirrorOwners.set(momentId, userId); },
+    async mirrorOffers(owner, offers) {
+      if (!owner || typeof owner !== 'object' || !('userId' in owner) || !('momentId' in owner)) throw new TypeError('mirrorOffers({ userId, momentId }, counters)');
+      this.mirrors.set(owner.momentId, offers);
+      this.mirrorOwners.set(owner.momentId, owner.userId);
+    },
   };
 
   const lineShifts = [];

@@ -7,10 +7,10 @@
 import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { PrimaryButton } from '../../../app/ui/primitives';
+import { PrimaryButton, BackBar } from '../../../app/ui/primitives';
 import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
-import { BackBar, Card, CardTitle, PageScroll, Para } from './kit';
+import { Card, CardTitle, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 
 export function LockPreviewScreen() {

@@ -11,7 +11,8 @@
 //     permission gate (uploadPermissions.mjs, MB-093): location only as FINE capped at API 30, no
 //     <uses-permission-sdk-23> location, a neverForLocation scan, nothing off the allow-list, and none
 //     of the Health Connect permissions DEC-212 removed (no READ_SLEEP, R-14); and the set's foreground
-//     service and its action receiver are declared, unexported (N-06, R-27);
+//     service and its action receiver are declared, unexported (N-06, R-27); and the provider that hands a
+//     shared moment's picture to the app the person picked is declared, unexported, and serves cache/share alone;
 //   · the lab variant: the lab package; exactly one launcher, the lab activity; none of the real
 //     app's activities (MainActivity, the Health Connect rationale and its alias); no INTERNET, no
 //     health and no Bluetooth or location permission; none of the real app's URL schemes
@@ -190,6 +191,52 @@ export function checkBackgroundRuntime(xml) {
   return problems;
 }
 
+const SHARE_PROVIDER = 'com.kokonadahealth.share.ShareFileProvider';
+const SHARE_PATHS = '@xml/share_paths';
+
+/**
+ * Sharing a moment: problems with the provider of an uploadable variant. [] when it is declared once, exported="false"
+ * (another app reads one picture, by the read grant on the share intent, and never opens the provider), under the
+ * app's own authority alone, with its paths in res/xml/share_paths.xml (checkSharePaths).
+ */
+export function checkShareProvider(xml) {
+  const manifest = parseXml(xml).children.find((c) => c.name === 'manifest');
+  const app = manifest ? manifest.children.find((c) => c.name === 'application') : null;
+  const found = (app ? app.children : []).filter((c) => c.name === 'provider' && c.attrs['android:name'] === SHARE_PROVIDER);
+  if (found.length === 0) return [`${SHARE_PROVIDER} is not declared: sharing the picture of a moment`];
+  if (found.length > 1) return [`${SHARE_PROVIDER} is declared ${found.length} times`];
+  const { attrs, children } = found[0];
+  const problems = [];
+  if (attrs['android:exported'] !== 'false') problems.push(`${SHARE_PROVIDER} must be exported="false"`);
+  if (attrs['android:grantUriPermissions'] !== 'true') problems.push(`${SHARE_PROVIDER} must have grantUriPermissions="true": the receiving app reads by a grant`);
+  const authority = `${manifest.attrs.package}.share`;
+  if (attrs['android:authorities'] !== authority) problems.push(`${SHARE_PROVIDER} must have the one authority ${authority} (has ${attrs['android:authorities'] ?? 'none'})`);
+  const paths = children.filter((c) => c.name === 'meta-data' && c.attrs['android:name'] === 'android.support.FILE_PROVIDER_PATHS');
+  if (paths.length !== 1 || paths[0].attrs['android:resource'] !== SHARE_PATHS) problems.push(`${SHARE_PROVIDER} must read its paths from ${SHARE_PATHS}`);
+  return problems;
+}
+
+/** Problems in res/xml/share_paths.xml. [] when the provider can serve cache/share and nothing else. */
+export function checkSharePaths(xml) {
+  const root = parseXml(xml).children[0];
+  const only = root && root.name === 'paths' && root.children.length === 1 ? root.children[0] : null;
+  const clean = only !== null && only.name === 'cache-path' && only.children.length === 0
+    && only.attrs.name === 'share' && only.attrs.path === 'share/' && Object.keys(only.attrs).length === 2;
+  return clean ? [] : ['share_paths.xml must expose only <cache-path name="share" path="share/">'];
+}
+
+/** Every share_paths.xml of the app's own source sets (a build type can override main's): [{ file, problems }]. */
+function sharePathsProblems(appRoot) {
+  const src = path.join(appRoot, 'android/app/src');
+  const files = fs.readdirSync(src).flatMap((set) => {
+    const res = path.join(src, set, 'res');
+    if (!fs.existsSync(res)) return [];
+    return fs.readdirSync(res).filter((d) => /^xml(-|$)/.test(d)).map((d) => path.join(res, d, 'share_paths.xml')).filter((f) => fs.existsSync(f));
+  });
+  if (files.length === 0) return [{ file: src, problems: ['no share_paths.xml: the share provider has no paths'] }];
+  return files.map((file) => ({ file, problems: checkSharePaths(fs.readFileSync(file, 'utf8')) }));
+}
+
 /** Problems in the lab's merged manifest. [] when it is the lab as designed. */
 export function checkLabManifest(xml) {
   const f = manifestFacts(xml);
@@ -262,13 +309,21 @@ function main(argv) {
   }
 
   let failed = false;
+  try {
+    for (const { file, problems } of sharePathsProblems(appRoot)) {
+      if (problems.length === 0) continue;
+      failed = true;
+      console.error(`${path.relative(appRoot, file)}:`);
+      for (const p of problems) console.error(`  ${p}`);
+    }
+  } catch (e) { console.error(`cannot read the share provider's paths: ${e.message}`); return 2; }
   for (const m of manifests) {
     const where = `${m.variant} (${m.kind})`;
     let problems;
     let permissionCount;
     try {
       const xml = fs.readFileSync(m.file, 'utf8');
-      problems = isLabVariant(m.variant) ? checkLabManifest(xml) : [...checkUploadManifest(xml, m.variant), ...checkBackgroundRuntime(xml)];
+      problems = isLabVariant(m.variant) ? checkLabManifest(xml) : [...checkUploadManifest(xml, m.variant), ...checkBackgroundRuntime(xml), ...checkShareProvider(xml)];
       permissionCount = manifestFacts(xml).permissionEntries.length;
     } catch (e) {
       console.error(`${where}: unreadable: ${e.message}`);

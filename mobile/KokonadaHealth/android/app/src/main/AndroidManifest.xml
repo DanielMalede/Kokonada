@@ -98,6 +98,18 @@
           android:name=".background.OfferActionReceiver"
           android:exported="false" />
 
+      <!-- Sharing a moment: hands the one picture in cache/share to the app the person picked, by the read grant on
+           the share intent. Not exported, and res/xml/share_paths.xml allows no other folder. -->
+      <provider
+          android:name=".share.ShareFileProvider"
+          android:authorities="${applicationId}.share"
+          android:exported="false"
+          android:grantUriPermissions="true">
+        <meta-data
+            android:name="android.support.FILE_PROVIDER_PATHS"
+            android:resource="@xml/share_paths" />
+      </provider>
+
       <!-- The privacy policy, as Health Connect opens it from its privacy-policy link (HX-5).
            Android <=13: Health Connect sends this action, declared here and nowhere else. -->
       <activity

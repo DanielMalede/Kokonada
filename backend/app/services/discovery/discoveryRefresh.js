@@ -18,8 +18,10 @@
 // `isStale` (RA-105): a run that was superseded gets `[]` before the fetch and after it.
 
 const MIN_REFRESH_BUDGET_MS = 2000;
+// The clock is read at each call (`() => Date.now()`), never bound once at construction: a test that installs fake timers
+// after the port was built, and a process whose clock is adjusted, both see the time the call really starts at.
 
-function makeRefreshDiscovery({ fetchTracks, params, query, deadlineAt, now = Date.now, onCut = null, isStale = null }) {
+function makeRefreshDiscovery({ fetchTracks, params, query, deadlineAt, now = () => Date.now(), onCut = null, isStale = null }) {
   const stale = () => { try { return !!(isStale && isStale()); } catch { return false; } };
   return async ({ excludeCanonicalKeys } = {}) => {
     // No query, no request: the same fail-closed rule the discovery ports themselves keep.

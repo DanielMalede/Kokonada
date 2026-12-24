@@ -7,11 +7,11 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog } from '../../../app/ui/primitives';
+import { ErasureDialog, BackBar } from '../../../app/ui/primitives';
 import { PGText } from '../../../design/pg/components/PGText';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius, space, spacing } from '../../../app/theme/pebble';
-import { BackBar, GlassCta, Group, PageScroll, Pill, Row } from './kit';
+import { GlassCta, Group, PageScroll, Pill, Row } from './kit';
 
 /** A note on a glass tile (`.gs.tile`): 14/1.5 at text.2. */
 function Tile({ text, live, testID, line = 1.5 }: { text: string; live?: boolean; testID?: string; line?: number }) {

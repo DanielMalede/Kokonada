@@ -1,0 +1,176 @@
+// The Spotify player machine under thousands of short random event orders (#378 track 2, round 7). A small world stands
+// in for Spotify: it plays what playUri asks (sometimes another URI of the set, MB-499; sometimes late; sometimes not at
+// all), pauses on pause, autoplays outside tracks, and answers, refuses or never answers commands, in any order. After
+// every step the invariants below must hold; a failing order prints its seed and its events.
+import { initialState, live, step, type Effect, type MachineEvent, type MachineState, type Report } from '../spotifyPlayerMachine';
+import type { PlayerState } from '../ports/player';
+
+const HEARD_MS = 8_000;
+const SETS = [
+  ['s:a1', 's:a2', 's:a3'],
+  ['s:b1'],
+  ['s:c1', 's:c2', 's:c3', 's:c4'],
+];
+const OUTSIDE = ['s:x1', 's:x2', 's:x3'];
+
+/** mulberry32: a small seeded generator, so a failing order replays exactly. */
+const rng = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+};
+
+type Pending =
+  | { k: 'event'; e: MachineEvent }
+  | { k: 'read'; startId: number }
+  | { k: 'late'; uri: string };
+
+function runOrder(seed: number, length: number): void {
+  const r = rng(seed);
+  const pick = <T,>(xs: T[]): T => xs[Math.floor(r() * xs.length)];
+  const log: string[] = [];
+  const fail = (why: string) => {
+    throw new Error(`seed ${seed}: ${why}\n  ${log.slice(-25).join('\n  ')}`);
+  };
+
+  let s: MachineState = initialState();
+  const world = { current: null as string | null, paused: true };
+  let pending: Pending[] = [];
+  const timers = new Set<number>();
+  let lastEmit: PlayerState | null = null;
+  let ref = 0;
+  const plays = new Set<number>();
+  const settled = new Map<number, boolean | undefined>();
+  let stopped = false; // a stop came and no play since
+  let failedSet: string[] | null = null; // the set of the last play that answered false, until the next play
+  let currentSet: string[] = [];
+
+  const apply = (e: MachineEvent) => {
+    log.push(JSON.stringify(e));
+    const wasDisposed = s.disposed;
+    const [next, fx] = step(s, e, HEARD_MS);
+    s = next;
+    let paused = false;
+    fx.forEach((f: Effect) => {
+      if (wasDisposed && f.kind !== 'settle') fail(`an effect after dispose: ${f.kind}`);
+      if (stopped && (f.kind === 'playUri' || f.kind === 'resume' || f.kind === 'link')) fail(`a ${f.kind} after a stop`);
+      switch (f.kind) {
+        case 'link':
+          pending.push({ k: 'event', e: { type: 'linked', startId: f.startId, ref: f.ref, ok: r() < 0.9 } });
+          break;
+        case 'playUri': {
+          const roll = r();
+          const set = currentSet;
+          const relinked = r() < 0.2 ? pick(set) : f.uri;
+          if (roll < 0.6) { world.current = relinked; world.paused = false; }
+          else if (roll < 0.8) pending.push({ k: 'late', uri: relinked });
+          const answer = r();
+          if (answer < 0.8) pending.push({ k: 'event', e: { type: 'answer', startId: f.startId, ok: true } });
+          else if (answer < 0.92) pending.push({ k: 'event', e: { type: 'answer', startId: f.startId, ok: false } });
+          // else: the command never answers
+          break;
+        }
+        case 'pause':
+          world.paused = true;
+          paused = true;
+          if (f.ref !== undefined) pending.push({ k: 'event', e: { type: 'answer', ref: f.ref, ok: r() < 0.9 } });
+          break;
+        case 'resume':
+          if (world.current) world.paused = false;
+          pending.push({ k: 'event', e: { type: 'answer', ref: f.ref, ok: r() < 0.9 } });
+          break;
+        case 'timer':
+          timers.add(f.startId);
+          pending.push({ k: 'event', e: { type: 'timeout', startId: f.startId } });
+          break;
+        case 'clearTimer':
+          timers.delete(f.startId);
+          pending = pending.filter((p) => !(p.k === 'event' && p.e.type === 'timeout' && p.e.startId === f.startId));
+          break;
+        case 'read':
+          pending.push({ k: 'read', startId: f.startId });
+          break;
+        case 'emit':
+          lastEmit = f.state;
+          break;
+        case 'settle':
+          if (settled.has(f.ref)) fail(`ref ${f.ref} settled twice`);
+          settled.set(f.ref, f.value);
+          if (plays.has(f.ref)) {
+            if (f.value === true && !lastEmit?.playing) fail(`play() true while the last state said ${JSON.stringify(lastEmit)}`);
+            if (f.value === false && f.ref === ref && !wasDisposed) { failedSet = currentSet; movedOn = false; pausedOnce = false; }
+          }
+          break;
+      }
+    });
+    if (e.type === 'timeout') timers.delete(e.startId);
+
+    // Invariants after every step.
+    if (timers.size > 1) fail(`${timers.size} start waits at once`);
+    if (s.start?.phase === 'sent' && !timers.has(s.start.id)) fail('a sent start with no wait');
+    if (s.start?.phase === 'reading' && !pending.some((p) => p.k === 'read' && p.startId === s.start!.id)) fail('a start waiting on no read');
+    if (!s.disposed && lastEmit?.playing && !s.playing && !s.start) {
+      fail(`the screen says playing, nothing plays, no start is out: ${JSON.stringify(lastEmit)}`);
+    }
+    // A set never plays under a failed set: the first report after a failed play of one of its tracks playing (with no
+    // other track reported in between and no set live) is paused at once.
+    if (e.type === 'report' && failedSet && !s.disposed && !live(s) && !s.start && e.st.trackUri) {
+      if (!failedSet.includes(e.st.trackUri)) movedOn = true;
+      else if (!e.st.isPaused && !movedOn && !pausedOnce) {
+        if (!paused) fail(`a track of the failed set plays with no set live: ${e.st.trackUri}`);
+        pausedOnce = true;
+      }
+    }
+  };
+  let movedOn = false;
+  let pausedOnce = false;
+
+  const user = () => {
+    const roll = r();
+    ref += 1;
+    if (roll < 0.25) {
+      currentSet = pick(SETS);
+      plays.add(ref);
+      stopped = false;
+      failedSet = null;
+      apply({ type: 'play', uris: currentSet, ref });
+    } else if (roll < 0.45) apply({ type: 'next', ref });
+    else if (roll < 0.55) apply({ type: 'previous', ref });
+    else if (roll < 0.68) apply({ type: 'pause', ref });
+    else if (roll < 0.8) apply({ type: 'resume', ref });
+    else if (roll < 0.95) { stopped = true; apply({ type: 'stop', ref }); }
+    else apply({ type: 'dispose' });
+  };
+  const deliver = () => {
+    if (!pending.length) return;
+    const i = Math.floor(r() * pending.length);
+    const [p] = pending.splice(i, 1);
+    if (p.k === 'event') apply(p.e);
+    else if (p.k === 'read') apply({ type: 'read', startId: p.startId, st: r() < 0.9 ? { ...world } as Report : null });
+    else { world.current = p.uri; world.paused = false; }
+  };
+  const report = () => {
+    apply({ type: 'report', st: { trackUri: world.current, isPaused: world.paused, positionMs: 0, durationMs: 1 } });
+  };
+
+  for (let n = 0; n < length; n++) {
+    const roll = r();
+    if (roll < 0.3) user();
+    else if (roll < 0.65) deliver();
+    else if (roll < 0.9) report();
+    else { world.current = pick(OUTSIDE); world.paused = false; }
+  }
+  // Drain: everything Spotify will ever answer is answered, every wait runs out. Every play() then has its answer.
+  for (let guard = 0; pending.length && guard < 500; guard++) deliver();
+  plays.forEach((p) => { if (!settled.has(p) && !s.disposed) fail(`play ref ${p} never answered`); });
+}
+
+// A fixed seed list: the same orders on every run, so a failure is reproducible from the printed seed.
+const SEEDS = Array.from({ length: 60 }, (_, i) => 1_000 + i * 7_919);
+
+describe('the Spotify player machine under random event orders', () => {
+  it.each(SEEDS)('seed %i: 100 orders of 40 steps keep every invariant', (seed) => {
+    for (let k = 0; k < 100; k++) runOrder(seed * 1_000 + k, 40);
+  });
+});

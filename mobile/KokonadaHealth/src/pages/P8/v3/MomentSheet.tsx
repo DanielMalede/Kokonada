@@ -1,29 +1,38 @@
 // P8 moment sheet (prototype SH.moment L642, MOMX L1109, MOMAFTER L1271, MOMREC L1384) and the delete dialog (SH.mdelc L653).
 // The sheet draws from what the list already holds (the points, the context, the time) the moment it opens, and fills the
-// trail and the track list when the detail arrives. The parts that need a handler the state does not have yet
-// (a new set from this moment, changing the fit answer, "gone") are typed props: drawn when given, never a dead button.
+// trail and the track list when the detail arrives. Its states are the store's `momentView`: loading (the head from the list),
+// ready, gone (deleted on the site or on an earlier phone) and error (could not be read: try again), two different texts.
+// The fit answer is changed here (the saved line's "לשנות", then the chips and the reasons) through the store's fit edit;
+// "yes" saves at once. The words of the moment are the phone's own (OnPhoneWords): read only to draw them, never passed on.
+// The share button is not drawn (it waits for the owner).
 import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { CheckRow } from '../../../app/ui/forms';
-import { ErasureDialog, IconButton, Sheet, Txt } from '../../../app/ui/primitives';
+import { ErasureDialog, GlassButton, GlassPanel, Glyph, IconButton, MiniPebble, QuietButton, Row, Sheet, Skeleton, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
+import { lastSetOf } from '../../../state/v3/boardHeader';
+import { momentFacts } from '../../../state/v3/momentFacts';
 import { trailKey } from '../../../state/v3/trailCopy';
+import type { FitEdit, MomentViewState } from '../../../state/v3/appStore';
+import type { WordsView } from '../../../storage/wordsStore';
 import type { Fit, MomentDetail, MomentSummary, Reason, Tap } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
-import { MiniPebble } from '../../P3/v3/MiniPebble';
-import { Glyph } from '../../P3/v3/glyphs';
+import { pointsOf } from '../../P3/v3/PageAvatar';
 import { SpotifyLogo, isLinkable } from '../../P3/v3/SpotifyMark';
-import { GlassCard, GlassCardButton, GlassCta, GlassPill } from '../../P3/v3/pageGlass';
-import { timeOf, daysAgo } from './archiveModel';
-import { useUi } from '../../../app/ui/primitives';
+import { timeOf, daysAgo, playedOf } from './archiveModel';
 import { rgba } from '../../../app/theme/pebble';
 
+const TILE = 20;
+const TILE_PAD = { paddingHorizontal: 15, paddingVertical: 13 } as const;
+const FITS: Fit[] = ['yes', 'partial', 'no'];
+const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
+
 /** A sheet's head with a cluster of our own (the moment's pebble, title and sub) and the 48dp close cross at the end. */
-function SheetHead({ children }: { children: React.ReactNode; align?: 'center' | 'flex-start' }) {
+function SheetHead({ children }: { children: React.ReactNode }) {
   const tr = useT();
   const a = useActions();
   return (
@@ -34,20 +43,27 @@ function SheetHead({ children }: { children: React.ReactNode; align?: 'center' |
   );
 }
 
-const FITS: Fit[] = ['yes', 'partial', 'no'];
-
 export type MomentViewProps = {
+  /** The store's `momentView`: 'gone' and 'error' are two texts (L642 `GONE()`, and a moment that could not be read). */
+  view: MomentViewState;
   summary: MomentSummary | null;
   detail: MomentDetail | null;
-  /** The moment cannot be read (deleted on the site or on an earlier phone): the GONE variant (L642 `GONE()`). */
-  gone?: boolean;
+  /** The words of the moment, kept only on this phone, with the days left. */
+  words?: WordsView | null;
+  fitEdit?: FitEdit | null;
   playingFromIt: boolean;
   now?: Date;
-  /** "New set from this moment" (state: retune). Drawn only when given and the moment has points. */
+  /** What the last "new set from this moment" answered, when it stayed on the sheet. */
+  retuneNote?: 'no_points' | 'gone' | null;
   onRetune?: () => void;
-  /** Change the saved fit answer (state: fit edit). The saved line's "לשנות" link; the chips draw when `onFitPick` is given. */
+  /** The saved line's "לשנות" link opens the fit edit. */
   onFitEdit?: () => void;
+  /** Answers the chips (the question is drawn when this is given and the moment has no answer yet). */
   onFitPick?: (fit: Fit) => void;
+  onFitReason?: (r: Reason) => void;
+  onFitSave?: () => void;
+  onFitSkip?: () => void;
+  onRetry?: () => void;
   onWhy: () => void;
   onDelete: () => void;
   onOpenTrack: (uri: string) => void;
@@ -69,74 +85,97 @@ function useDayWord(iso: string | undefined, now: Date) {
 function PointsColumn({ taps, label, testID }: { taps: readonly Tap[]; label: string; testID: string }) {
   return (
     <View testID={testID} style={{ alignItems: 'center', gap: 4 }}>
-      <MiniPebble taps={taps} size={56} testID={`${testID}.pebble`} />
+      <MiniPebble points={pointsOf(taps)} sizeDp={56} testID={`${testID}.pebble`} />
       <PGText step="caption" tone={2} weight={400}>{label}</PGText>
     </View>
   );
 }
 
-function FitChips({ question, onPick }: { question: string; onPick: (f: Fit) => void }) {
+/** FITC: the question over three pills (yes, partly, no) in one row. */
+function FitChips({ question, onPick, busy }: { question: string; onPick: (f: Fit) => void; busy?: boolean }) {
   const tr = useT();
   return (
-    <GlassCard testID="fit-chips" radius={16} style={{ paddingHorizontal: 14, paddingVertical: 8, gap: 8 }}>
+    <GlassPanel usage="tiles" testID="fit-chips" radius={16} style={{ paddingHorizontal: 14, paddingVertical: 8, gap: 8 }}>
       <PGText step="label" style={{ textAlign: 'left' }}>{question}</PGText>
       <View accessibilityRole="radiogroup" accessibilityLabel={question} style={{ flexDirection: 'row', gap: 8 }}>
         {FITS.map((f) => (
-          <View key={f} style={{ flex: 1 }}>
-            <GlassPill testID={`fit-${f}`} label={tr(`fit.${f}` as StrKey)} onPress={() => onPick(f)} padStart={16} style={{ alignSelf: 'stretch' }} />
-          </View>
+          <GlassButton key={f} testID={`fit-${f}`} size="pill" disabled={busy} label={tr(`fit.${f}` as StrKey)} onPress={() => onPick(f)} style={{ flex: 1 }} />
         ))}
       </View>
-    </GlassCard>
+    </GlassPanel>
   );
 }
 
-export function MomentSheetView({ summary, detail, gone, playingFromIt, now = new Date(), onRetune, onFitEdit, onFitPick, onWhy, onDelete, onOpenTrack }: MomentViewProps) {
+/** ENDC's "what did not fit?" tile (L1265): the reasons to choose several of, the hint, save or skip. */
+function WhyTile({ edit, noLearn, onReason, onSave, onSkip }: { edit: FitEdit; noLearn: boolean; onReason: (r: Reason) => void; onSave: () => void; onSkip: () => void }) {
+  const tr = useT();
+  return (
+    <GlassPanel usage="tiles" testID="fit-reasons" radius={TILE} style={{ ...TILE_PAD, gap: 8 }}>
+      <Txt v="label" style={{ fontWeight: '500' }}>{tr('end.whatNot')}</Txt>
+      <Txt v="caption" tone={2}>{tr(noLearn ? 'end.whyNoLearn' : 'end.whyHint')}</Txt>
+      <View accessibilityRole="none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+        {REASONS.map((r) => (
+          <GlassButton key={r} testID={`reason-${r}`} size="chip" multi disabled={edit.saving} selected={edit.reasons.includes(r)} label={tr(`why.${r}` as StrKey)} onPress={() => onReason(r)} />
+        ))}
+      </View>
+      {edit.reasons.includes('not_style') ? <Txt v="caption" tone={2}>{tr('end.notStyleNote')}</Txt> : null}
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <GlassButton testID="fit-save" size="cta" disabled={edit.saving} label={tr('common.save')} onPress={onSave} style={{ flex: 1 }} />
+        <GlassButton testID="fit-skip" size="cta" disabled={edit.saving} label={tr('common.skip')} onPress={onSkip} style={{ flex: 1 }} />
+      </View>
+    </GlassPanel>
+  );
+}
+
+export function MomentSheetView(p: MomentViewProps) {
+  const { view, summary, detail, words, fitEdit, now = new Date(), retuneNote, onRetune, onFitEdit, onFitPick, onFitReason, onFitSave, onFitSkip, onRetry, onWhy, onDelete, onOpenTrack } = p;
   const tr = useT();
   const a = useActions();
   const { c, theme } = useUi();
   const sm = summary ?? (detail as unknown as MomentSummary | null);
   const day = useDayWord(sm?.createdAt, now);
-  void playingFromIt;
+  const close = <QuietButton testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />;
 
-  if (!gone && !sm) {
+  if (view === 'gone' || view === 'error') {
     return (
       <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
-        <SheetHead align="flex-start"><View style={{ height: 84 }} /></SheetHead>
+        <SheetHead><Txt v="voiceS" testID={view === 'gone' ? 'moment-gone' : 'moment-error'}>{tr(view === 'gone' ? 'moment.gone' : 'archive.error.title')}</Txt></SheetHead>
+        <PGText step="label" tone={2} testID={view === 'gone' ? 'moment-gone-sub' : 'moment-error-sub'} style={{ lineHeight: 21, textAlign: 'left' }}>{tr(view === 'gone' ? 'moment.goneSub' : 'archive.error.sub')}</PGText>
+        {view === 'error' && onRetry ? <GlassButton size="cta" testID="moment-retry" label={tr('common.tryAgain')} onPress={onRetry} /> : null}
+        <GlassButton size="cta" testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />
+      </Sheet>
+    );
+  }
+  if (!sm) {
+    return (
+      <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
+        <SheetHead><Skeleton heightDp={84} radius={16} testID="moment-skeleton" /></SheetHead>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 24 }}>
-          <GlassLink testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />
-          <GlassLink testID="moment-delete" label={tr('moment.delete')} onPress={onDelete} />
+          {close}
+          <QuietButton testID="moment-delete" label={tr('moment.delete')} onPress={onDelete} />
         </View>
       </Sheet>
     );
   }
-  if (gone || !sm) {
-    return (
-      <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
-        <SheetHead align="flex-start"><Txt v="voiceS">{tr('moment.gone')}</Txt></SheetHead>
-        <PGText step="label" tone={2} testID="moment-gone-sub" style={{ lineHeight: 21, textAlign: 'left' }}>{tr('moment.goneSub')}</PGText>
-        <GlassCta testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />
-      </Sheet>
-    );
-  }
 
-  const taps = sm.taps;
-  const word = taps.length ? tr(`mood.${moodAnchorOf(taps)}` as StrKey) : '';
-  const title = word || tr('archive.newMoment');
-  const sub = [tr('archive.sub.taps'), sm.contextKey ? tr(`ctx.${sm.contextKey}` as StrKey) : ''].filter(Boolean).join(' · ');
+  const facts = momentFacts(sm, now.getTime());
+  const taps = facts.start;
+  const title = facts.moodKey ? tr(`mood.${facts.moodKey}` as StrKey) : tr('archive.newMoment');
+  const sub = [tr('archive.sub.taps'), facts.contextKey ? tr(`ctx.${facts.contextKey}` as StrKey) : ''].filter(Boolean).join(' · ');
   const when = `${day}, ${timeOf(sm.createdAt)}`;
-  const answers = detail?.answers ?? sm.answers;
-  const reasons = answers.reasons.map((r: Reason) => tr(`why.${r}` as StrKey)).join(', ');
-  const fitLine = answers.fit ? tr('moment.fitQ', { a: tr(`fit.${answers.fit}` as StrKey), r: reasons ? ` · ${reasons}` : '' }) : '';
-  const after = answers.howNow;
+  const reasons = facts.reasons.map((r: Reason) => tr(`why.${r}` as StrKey)).join(', ');
+  const fitLine = facts.fit ? tr('moment.fitQ', { a: tr(`fit.${facts.fit}` as StrKey), r: reasons ? ` · ${reasons}` : '' }) : '';
   const trail = detail?.trail ?? [];
-  const tracks = detail?.tracks ?? null;
+  const played = playedOf(detail?.tracks);
+  const noLearn = !!detail?.plan?.noLearn;
+  const editing = fitEdit && fitEdit.momentId === sm.momentId ? fitEdit : null;
+  const askFit = !facts.fit && !facts.expired && sm.kind === 'set' && !noLearn && !!onFitPick;
 
   return (
     <Sheet onClose={() => a.closeSheet()} testID="moment-sheet">
-      <SheetHead align="flex-start">
+      <SheetHead>
         <View testID="moment-head" style={{ flexDirection: 'row', alignItems: 'center', gap: 16, marginTop: 6 }}>
-          <MiniPebble taps={taps} size={84} testID="moment-pebble" />
+          <MiniPebble points={pointsOf(taps)} sizeDp={84} testID="moment-pebble" />
           <View style={{ flex: 1, minWidth: 0 }}>
             <Txt v="voiceS" testID="moment-title">{title}</Txt>
             <PGText step="label" tone={2} testID="moment-sub" style={{ textAlign: 'left' }}>{`${sub} · ${when}`}</PGText>
@@ -144,47 +183,65 @@ export function MomentSheetView({ summary, detail, gone, playingFromIt, now = ne
         </View>
       </SheetHead>
 
-      {answers.fit ? (
-        <GlassCard testID="fit-saved" radius={20} style={{ paddingHorizontal: 15, paddingLeft: 15, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+      {facts.expired ? null : editing ? (
+        editing.fit === null || editing.fit === 'yes'
+          ? <FitChips question={tr('moment.fitAsk', { time: timeOf(sm.createdAt) })} busy={editing.saving} onPick={(f) => onFitPick?.(f)} />
+          : <WhyTile edit={editing} noLearn={noLearn} onReason={(r) => onFitReason?.(r)} onSave={() => onFitSave?.()} onSkip={() => onFitSkip?.()} />
+      ) : facts.fit ? (
+        <GlassPanel usage="tiles" testID="fit-saved" radius={TILE} style={{ paddingHorizontal: 15, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
           <PGText step="label" tone={2} style={{ flex: 1, textAlign: 'left' }}>{fitLine}</PGText>
-          {onFitEdit ? <GlassPill testID="fit-edit" label={tr('moment.change')} onPress={onFitEdit} /> : null}
-        </GlassCard>
-      ) : onFitPick ? <FitChips question={tr('moment.fitAsk', { time: timeOf(sm.createdAt) })} onPick={onFitPick} /> : null}
+          {onFitEdit ? <GlassButton testID="fit-edit" size="pill" label={tr('moment.change')} onPress={onFitEdit} /> : null}
+        </GlassPanel>
+      ) : askFit ? <FitChips question={tr('moment.fitAsk', { time: timeOf(sm.createdAt) })} onPick={(f) => onFitPick?.(f)} /> : null}
 
-      {after ? (
-        <GlassCard testID="points-block" radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13 }}>
+      {facts.end && !facts.expired ? (
+        <GlassPanel usage="tiles" testID="points-block" radius={TILE} style={TILE_PAD}>
           <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('moment.points')}</PGText>
           <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', marginTop: 8 }}>
             <PointsColumn testID="points-start" taps={taps} label={tr('moment.atStart')} />
-            <PointsColumn testID="points-end" taps={[after]} label={tr('moment.atEnd')} />
+            <PointsColumn testID="points-end" taps={[facts.end]} label={tr('moment.atEnd')} />
           </View>
-        </GlassCard>
+        </GlassPanel>
       ) : null}
 
-      {tracks?.length ? (
-        <GlassCard testID="played-tile" radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13 }}>
+      {facts.expired ? (
+        <GlassPanel usage="tiles" testID="moment-expired" radius={TILE} style={TILE_PAD}>
+          <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{tr('moment.expired')}</Txt>
+        </GlassPanel>
+      ) : null}
+
+      {words && !facts.expired ? (
+        <GlassPanel usage="tiles" testID="words-tile" radius={TILE} style={TILE_PAD}>
+          <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('moment.words')}</PGText>
+          <PGText step="body" testID="words-text" style={{ marginTop: 4, lineHeight: 24, textAlign: 'left' }}>{words.words.read()}</PGText>
+          <PGText step="caption" tone={3} style={{ marginTop: 4, textAlign: 'left' }}>{tr('moment.leftDays', { n: words.daysLeft })}</PGText>
+        </GlassPanel>
+      ) : null}
+
+      {played.length && !facts.expired ? (
+        <GlassPanel usage="tiles" testID="played-tile" radius={TILE} style={TILE_PAD}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('moment.whatPlayed')}</PGText>
             <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={18} />
           </View>
-          {tracks.map((t) => {
+          {played.map((t) => {
             const uri = `spotify:track:${t.id}`;
             const label = `${t.title}${t.artist ? ` — ${t.artist}` : ''}`;
             return (
               <Pressable48 key={t.id} testID="played-row" accessibilityLabel={tr('moment.played', { title: label })} disabled={!isLinkable(uri)} onPress={() => onOpenTrack(uri)} style={{ alignSelf: 'stretch' }} visualStyle={{ alignSelf: 'stretch' }}>
                 <View style={{ minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                   <PGText step="label" style={{ flex: 1, writingDirection: 'ltr', textAlign: 'left' }}>{label}</PGText>
-                  <Glyph name="chevronEnd" size={12} color={rgba(c.text3)} />
+                  <Glyph name="chevron" sizeDp={12} color={rgba(c.text3)} />
                 </View>
               </Pressable48>
             );
           })}
-          <PGText step="caption" tone={3} style={{ textAlign: 'left', marginTop: 4 }}>{tr('moment.keptUpTo30')}</PGText>
-        </GlassCard>
+          <PGText step="caption" tone={3} style={{ textAlign: 'left', marginTop: 4 }}>{words ? tr('moment.leftDays', { n: words.daysLeft }) : tr('moment.keptUpTo30')}</PGText>
+        </GlassPanel>
       ) : null}
 
       {trail.length ? (
-        <GlassCard testID="trail-tile" radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13, gap: 8 }}>
+        <GlassPanel usage="tiles" testID="trail-tile" radius={TILE} style={{ ...TILE_PAD, gap: 8 }}>
           <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('trail.title')}</PGText>
           {trail.map((r, i) => {
             const k = trailKey(r);
@@ -195,48 +252,37 @@ export function MomentSheetView({ summary, detail, gone, playingFromIt, now = ne
               </View>
             ) : null;
           })}
-        </GlassCard>
+        </GlassPanel>
       ) : null}
 
-      {sm.kind === 'set' ? (
-        <GlassCardButton testID="moment-why" onPress={onWhy} accessibilityLabel={tr('play.why')} style={{ paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
-          <PGText step="label" weight={500}>{tr('play.why')}</PGText>
-          <Glyph name="chevronEnd" size={14} color={rgba(c.text2)} />
-        </GlassCardButton>
-      ) : null}
+      {sm.kind === 'set' && !facts.expired ? <Row card testID="moment-why" title={tr('play.why')} chevron onPress={onWhy} accessibilityLabel={tr('play.why')} /> : null}
 
-      {taps.length ? (onRetune ? <GlassCta testID="moment-retune" label={tr('moment.retune')} onPress={onRetune} /> : null)
-        : <View testID="moment-noretune" style={{ minHeight: 50, borderRadius: 25, borderWidth: 1, borderColor: rgba(c.hairline), alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }}><PGText step="label" tone={3} style={{ textAlign: 'center' }}>{tr('moment.retuneNoPoints')}</PGText></View>}
+      {facts.hasPoints ? (onRetune ? <GlassButton size="cta" testID="moment-retune" label={tr('moment.retune')} onPress={onRetune} /> : null)
+        : <View testID="moment-noretune" accessible accessibilityState={{ disabled: true }} style={{ minHeight: 50, borderRadius: 25, borderWidth: 1, borderColor: rgba(c.hairline), alignItems: 'center', justifyContent: 'center', paddingHorizontal: 16 }}><PGText step="label" tone={3} style={{ textAlign: 'center' }}>{tr('moment.retuneNoPoints')}</PGText></View>}
+      {retuneNote ? <Txt v="caption" tone={2} testID="retune-note" live style={{ textAlign: 'center' }}>{tr(retuneNote === 'gone' ? 'moment.gone' : 'moment.retuneNoPoints')}</Txt> : null}
 
       <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 24 }}>
-        <GlassLink testID="moment-close" label={tr('common.close')} onPress={() => a.closeSheet()} />
-        <GlassLink testID="moment-delete" label={tr('moment.delete')} onPress={onDelete} />
+        {close}
+        <QuietButton testID="moment-delete" label={tr('moment.delete')} onPress={onDelete} />
       </View>
     </Sheet>
-  );
-}
-
-/** `.link` (L89): a quiet text button, 48dp high, 12dp of padding either side. */
-function GlassLink({ label, onPress, testID }: { label: string; onPress: () => void; testID: string }) {
-  return (
-    <Pressable48 testID={testID} accessibilityLabel={label} onPress={onPress}>
-      <View style={{ height: 48, paddingHorizontal: 12, justifyContent: 'center' }}><PGText step="label" weight={500}>{label}</PGText></View>
-    </Pressable48>
   );
 }
 
 export function MomentSheet({ momentId }: { momentId: string }) {
   const tr = useT();
   const a = useActions();
-  const { summary, detail, playingFromIt } = useApp(useShallow((s) => ({
+  const { summary, detail, playingFromIt, view, words, fitEdit, latest } = useApp(useShallow((s) => ({
     summary: s.moments.items.find((m) => m.momentId === momentId) ?? null,
     detail: s.momentDetail && s.momentDetail.momentId === momentId ? s.momentDetail : null,
     playingFromIt: s.set.momentId === momentId && s.set.phase === 'playing',
+    view: s.momentView, words: s.momentWords, fitEdit: s.fitEdit, latest: lastSetOf(s) === momentId,
   })));
   const [confirm, setConfirm] = useState(false);
   const [forget, setForget] = useState(true);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [retuneNote, setRetuneNote] = useState<'no_points' | 'gone' | null>(null);
   const day = useDayWord(summary?.createdAt, new Date());
 
   const del = async () => {
@@ -270,7 +316,17 @@ export function MomentSheet({ momentId }: { momentId: string }) {
 
   return (
     <MomentSheetView
-      summary={summary} detail={detail} playingFromIt={playingFromIt}
+      view={view} summary={summary} detail={detail} words={words} fitEdit={fitEdit} playingFromIt={playingFromIt} retuneNote={retuneNote}
+      onRetune={async () => { const r = await a.retune(momentId); setRetuneNote(r === 'ok' ? null : r); }}
+      onFitEdit={() => a.fitEditOpen(momentId)}
+      onFitPick={latest || fitEdit?.momentId === momentId ? (f) => {
+        if (fitEdit?.momentId !== momentId) a.fitEditOpen(momentId);
+        void a.fitEditPick(f);
+      } : undefined}
+      onFitReason={(r) => a.fitEditReason(r)}
+      onFitSave={() => { void a.fitEditSave(); }}
+      onFitSkip={() => { void (async () => { if (fitEdit?.fit) await a.fitEditPick(fitEdit.fit); await a.fitEditSave(); })(); }}
+      onRetry={() => { void a.openMoment(momentId); }}
       onWhy={() => { void a.openReceipt(momentId, 'archive'); }}
       onDelete={() => setConfirm(true)}
       onOpenTrack={(uri) => { void a.spotifyOpenApp(uri); }}

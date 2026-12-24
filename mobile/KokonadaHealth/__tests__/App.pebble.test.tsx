@@ -1,8 +1,8 @@
 /**
  * @format
  */
-// PEBBLE_APP_ENABLED decides what App mounts inside the same provider shell: on, the v3 mount site (PebbleEntry) with
-// the v2 flow as its fallback; off, the v2 flow alone, exactly as before. The mount site's own behaviour is pinned in
+// PEBBLE_APP_ENABLED decides what App mounts inside the same provider shell: on, the v3 mount site (PebbleEntry) and
+// nothing of v2 (MB-441); off, the v2 flow alone, exactly as before. The mount site's own behaviour is pinned in
 // src/app/__tests__/PebbleEntry.test.tsx.
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
@@ -20,9 +20,10 @@ jest.mock('../src/navigation/AppFlow', () => {
 jest.mock('../src/app/PebbleEntry', () => {
   const { createElement } = jest.requireActual('react');
   const { View: MockView } = jest.requireActual('react-native');
-  return { PebbleEntry: ({ fallback }: { fallback: unknown }) => {
+  const { useSystemInsets: read } = jest.requireActual('../src/design/v2/insets/systemInsets');
+  return { PebbleEntry: () => {
     if (mockBroken) throw new Error('boom');
-    return createElement(MockView, { testID: 'pebble-entry' }, fallback);
+    return createElement(MockView, { testID: 'pebble-entry', insets: read() });
   } };
 });
 jest.mock('react-native-safe-area-context', () => ({
@@ -48,12 +49,12 @@ test('off: the v2 flow alone, no v3 mount', async () => {
   await ReactTestRenderer.act(async () => { tree.unmount(); });
 });
 
-test('on: the v3 mount site, with the v2 flow as its fallback, inside the same inset shell', async () => {
+test('on: the v3 mount site alone, inside the same inset shell; the v2 flow is never mounted', async () => {
   mockFlags.PEBBLE_APP_ENABLED = true;
   const { tree, ids } = await mount();
-  expect(ids('pebble-entry').length).toBeGreaterThan(0);
-  const flow = ids('app-flow')[0];
-  expect(flow.props.insets).toEqual({ top: 31, bottom: 17, start: 3, end: 5, keyboard: 0 });
+  expect(ids('app-flow')).toHaveLength(0);
+  const entry = ids('pebble-entry')[0];
+  expect(entry.props.insets).toEqual({ top: 31, bottom: 17, start: 3, end: 5, keyboard: 0 });
   await ReactTestRenderer.act(async () => { tree.unmount(); });
   mockFlags.PEBBLE_APP_ENABLED = false;
 });

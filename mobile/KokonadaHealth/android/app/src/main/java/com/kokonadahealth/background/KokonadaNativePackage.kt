@@ -8,10 +8,11 @@ import com.facebook.react.module.model.ReactModuleInfoProvider
 import com.kokonadahealth.outbox.OutboxModule
 import com.kokonadahealth.security.AppLockModule
 import com.kokonadahealth.security.SecureModule
+import com.kokonadahealth.share.ShareModule
 import com.kokonadahealth.strap.StrapModule
 
 /**
- * The five track-5 modules (docs/contracts/native.md N-01 to N-05), registered in MainApplication. Legacy
+ * The five track-5 modules (docs/contracts/native.md N-01 to N-05) and the share module, registered in MainApplication. Legacy
  * (non-Turbo) modules, served on the new architecture through its interop layer; created on first use.
  */
 class KokonadaNativePackage : BaseReactPackage() {
@@ -21,11 +22,12 @@ class KokonadaNativePackage : BaseReactPackage() {
     SecureModule.NAME -> SecureModule(reactContext)
     AppLockModule.NAME -> AppLockModule(reactContext)
     StrapModule.NAME -> StrapModule(reactContext)
+    ShareModule.NAME -> ShareModule(reactContext)
     else -> null
   }
 
   override fun getReactModuleInfoProvider() = ReactModuleInfoProvider {
-    listOf(BackgroundModule.NAME, OutboxModule.NAME, SecureModule.NAME, AppLockModule.NAME, StrapModule.NAME).associateWith { name ->
+    listOf(BackgroundModule.NAME, OutboxModule.NAME, SecureModule.NAME, AppLockModule.NAME, StrapModule.NAME, ShareModule.NAME).associateWith { name ->
       ReactModuleInfo(name, name, canOverrideExistingModule = false, needsEagerInit = false, isCxxModule = false, isTurboModule = false)
     }
   }

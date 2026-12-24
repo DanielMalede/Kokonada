@@ -16,7 +16,7 @@ const plan = (over: Partial<NonNullable<MomentDetail['plan']>> = {}): NonNullabl
 const moment = (over: Partial<MomentDetail> = {}): MomentDetail & { learnRows: number } => ({
   momentId: 'mx', kind: 'set', createdAt: '2026-12-17T10:00:00.000Z', endedAt: null, taps: [{ x: 0.3, y: -0.4 }, { x: 0.25, y: -0.75 }],
   contextKey: 'walking', plan: plan(), answers: { fit: null, reasons: [], howNow: null }, trail: [],
-  tracks: [{ id: 't1', title: 'Song 1', artist: 'Artist 1' }, { id: 't2', title: 'Song 2', artist: 'Artist 2' }], tracksExpired: false, learnRows: 0, ...over,
+  tracks: [{ id: 't1', title: 'Song 1', artist: 'Artist 1' }, { id: 't2', title: 'Song 2', artist: 'Artist 2' }] as unknown as MomentDetail['tracks'], tracksExpired: false, learnRows: 0, ...over,
 });
 
 async function open(h: Awaited<ReturnType<typeof harness>>, m: MomentDetail & { learnRows: number }, back: 'playing' | 'archive' = 'archive') {

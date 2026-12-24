@@ -1914,7 +1914,7 @@ describe('vibe pipeline wiring (Spotify)', () => {
     const result = await captured({ ...AI_PARAMS, target_bpm: 151, mood_keywords: ['heavy'], playlist_queries: ['beast mode'] }, query);
 
     expect(spotify.fetchVibeDiscovery).toHaveBeenCalledTimes(1);
-    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledWith('spotify-access-token', query, { limit: 60 });
+    expect(spotify.fetchVibeDiscovery).toHaveBeenCalledWith('spotify-access-token', query, { limit: 60, signal: expect.any(AbortSignal) });
     expect(spotify.fetchVibeDiscovery.mock.calls[0][1]).toBe(query);
     expect(playlistMixer.personalizeWhitelist).toHaveBeenCalledWith(
       expect.arrayContaining([expect.objectContaining({ id: 'r1', genres: ['afrobeat'] })]),

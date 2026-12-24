@@ -5,7 +5,6 @@
 //   • the calls with their own headers (H-02's If-Match, H-25's Idempotency-Key) go through the real client and the
 //     server takes them: never CLIENT_UNSUPPORTED.
 import React from 'react';
-import { Text } from 'react-native';
 import { authSession } from '../../auth/session';
 import { currentUserStore } from '../../auth/currentUser';
 import { render, texts, act } from '../ui/__tests__/__fixtures__/rt';
@@ -35,10 +34,14 @@ jest.mock('../../net/apiClient', () => {
     const status = r.status ?? (r.ok ? 200 : 500);
     return { status, ok: status >= 200 && status < 300, json: async () => (r.ok ? r.data : { code: r.code }) };
   };
-  return { apiClient: new ApiClient({ baseUrl: 'http://test', getAccessToken: () => 'tok', refresh: async () => null, fetchImpl }) };
+  const apiClient = new ApiClient({ baseUrl: 'http://test', getAccessToken: () => 'tok', refresh: async () => null, fetchImpl });
+  return { apiClient, apiGet: (p: string) => apiClient.get(p) };
 });
 jest.mock('../../health/consentApi', () => ({ grantConsent: async () => ({ ok: true, data: { granted: true, grantId: 'g7' } }) }));
-jest.mock('../../prodBootstrap', () => ({ bootSecureStore: () => mockState.secure }));
+jest.mock('../../prodBootstrap', () => ({
+  bootSecureStore: () => mockState.secure, openV3Store: async () => undefined,
+  v3Health: { start: () => undefined, stop: async () => undefined, withdrawn: async () => undefined },
+}));
 jest.mock('../../../modules/spotify-remote/src', () => ({
   SpotifyRemote: { configure: () => undefined, connect: async () => undefined, isConnected: async () => true, isSpotifyInstalled: async () => true, playUri: async () => undefined, pause: async () => undefined, resume: async () => undefined, onPlayerStateChanged: () => () => undefined },
 }));
@@ -64,11 +67,13 @@ describe('PebbleEntry — account switch and the real REST client', () => {
   });
 
   it('A then B with no sign-out between: A\'s socket is closed, a fresh one carries B\'s token, nothing more reaches A\'s', async () => {
-    const r = await render(<PebbleEntry fallback={<Text>v2</Text>} outbox={outbox} />);
+    const r = await render(<PebbleEntry outbox={outbox} />);
+    await act(async () => { await new Promise((res) => setTimeout(res, 0)); });
+    expect(mockState.sockets).toEqual([]);
     await act(async () => { await signInAs(A, 'a1', 'a@example.com'); });
     expect(mockState.sockets.map((s) => s.token)).toEqual(['a1']);
     await act(async () => { await signInAs(B, 'b1', 'b@example.com'); });
-    expect(texts(r.root)).not.toBe('v2');
+    expect(texts(r.root)).not.toBe('');
     const [sa, sb] = mockState.sockets;
     expect(sa.disconnects).toBe(1);
     expect(sb?.token).toBe('b1');

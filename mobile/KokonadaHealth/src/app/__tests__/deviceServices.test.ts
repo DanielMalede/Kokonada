@@ -4,6 +4,7 @@
 // "unsupported" honestly rather than pretending.
 import { createDeviceServices, type DeviceDeps } from '../deviceServices';
 import { defaultPrefs } from '../../state/v3/deviceServices';
+import { configureHealthReadGate, hcReadKey, healthReadAllowed, subscribeHealthReadGate } from '../../health/healthReadGate';
 
 type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
 
@@ -283,6 +284,60 @@ describe('MB-480: Health Connect bound to the phone (heart rate and resting hear
     expect(await e.d.healthConnect.granted()).toBe('none');
     hc.revokeFails = true;
     expect(await e.d.healthConnect.disconnect()).toBe(false);
+  });
+
+  describe('SEC-378-17: a disconnect turns this account\'s Health Connect reads off before the revoke', () => {
+    // Health Connect applies revokeAllPermissions() only after an app restart: until then the grant may still read.
+    // The phone's own read switch (healthReadGate) is what stops the reads at once.
+    const setup = () => {
+      const { hc, deps } = hcFake(3);
+      hc.granted = new Set(['HeartRate', 'RestingHeartRate']);
+      const e = env({ healthConnect: deps, account: () => 'u-a' });
+      configureHealthReadGate({ kv: { getString: (k) => e.kv.get(k) ?? null } });
+      return { hc, deps, e };
+    };
+    afterEach(() => configureHealthReadGate({ kv: null }));
+
+    it('the switch is off, and readers are told, before Health Connect is asked to revoke', async () => {
+      const { hc, deps, e } = setup();
+      const seen: boolean[] = [];
+      const un = subscribeHealthReadGate(() => seen.push(healthReadAllowed('u-a')));
+      let allowedAtRevoke: boolean | null = null;
+      const revoke = deps.revokeAll;
+      deps.revokeAll = async () => { allowedAtRevoke = healthReadAllowed('u-a'); await revoke(); };
+      expect(healthReadAllowed('u-a')).toBe(true);
+      expect(await e.d.healthConnect.disconnect()).toBe(true);
+      un();
+      expect(allowedAtRevoke).toBe(false);
+      expect(seen[0]).toBe(false);
+      expect(healthReadAllowed('u-a')).toBe(false);
+      expect(hc.revoked).toBe(1);
+      expect(healthReadAllowed('u-b')).toBe(true); // another account's switch is its own
+    });
+
+    it('a revoke that fails leaves the reads off', async () => {
+      const { hc, e } = setup();
+      hc.revokeFails = true;
+      expect(await e.d.healthConnect.disconnect()).toBe(false);
+      expect(healthReadAllowed('u-a')).toBe(false);
+    });
+
+    it('only a new grant turns them on again; a refusal or a failed request does not', async () => {
+      const { hc, deps, e } = setup();
+      await e.d.healthConnect.disconnect();
+      hc.answer = [];
+      expect(await e.d.healthConnect.request()).toBe('none');
+      expect(healthReadAllowed('u-a')).toBe(false);
+      const req = deps.request;
+      deps.request = async () => { throw new Error('no activity'); };
+      expect(await e.d.healthConnect.request()).toBe('error');
+      expect(healthReadAllowed('u-a')).toBe(false);
+      deps.request = req;
+      hc.answer = ['HeartRate'];
+      expect(await e.d.healthConnect.request()).toBe('partial');
+      expect(healthReadAllowed('u-a')).toBe(true);
+      expect(e.kv.get(hcReadKey('u-a'))).toBe('1');
+    });
   });
 
   it('the request asks for exactly the two heart-rate reads (T4: the scope never grows); the grant is all, partial or none', async () => {

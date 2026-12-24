@@ -50,6 +50,8 @@ export class FakeServer {
   /** set_end refuses with this code, as setEngine.end can: SET_NOT_PLAYING once the set stopped and its replay
    * window is over, RATE_LIMITED, SERVER_ERROR (RA-31). */
   endRefuse: string | null = null;
+  /** An event's answers wait for this (a slow line): the server acts on the packet only once it is released. */
+  holdAck = new Map<string, Promise<void>>();
   opts: FakeOptions;
   log: Array<{ event: string; payload: any }> = [];
   private startAcks = new Map<number, ClientAcksV3['set_start']>();
@@ -79,6 +81,8 @@ export class FakeServer {
       this.log.push({ event, payload });
       if (!this.online) throw new Error('disconnected');
       await Promise.resolve();
+      const held = this.holdAck.get(event);
+      if (held) await held;
       return this.handle(event as keyof ClientAcksV3, payload as any) as any;
     },
   };

@@ -9,9 +9,8 @@
 import React from 'react';
 import { Image, View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
-import { Txt, useUi } from '../../../app/ui/primitives';
+import { GlassButton, Txt, useUi } from '../../../app/ui/primitives';
 import { space } from '../../../app/theme/pebble';
-import { GlassPill } from './pageGlass';
 
 const LOGO = {
   night: require('../../../../assets/brand/spotify/Spotify_Full_Logo_RGB_White.png'),
@@ -55,7 +54,7 @@ export function SpotifyMark({ uri, variant = 'chip' }: { uri: string | null; var
         <View testID="spotify-chip" style={{ backgroundColor: '#191414', borderRadius: 8, paddingVertical: 8, paddingHorizontal: 10, flexDirection: 'row' }}>
           <SpotifyLogo on="dark" />
         </View>
-        {linkable ? <GlassPill testID="spotify-linkback" label={tr('play.openSpotify')} size={12} weight={600} letterSpacing={0.72} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}
+        {linkable ? <GlassButton testID="spotify-linkback" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}
       </View>
       <Txt v="caption" tone={3}>{tr('play.fromSpotify')}</Txt>
     </View>

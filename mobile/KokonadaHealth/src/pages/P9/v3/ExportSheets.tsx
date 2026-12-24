@@ -6,9 +6,9 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt } from '../../../app/ui/primitives';
+import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { CheckRow, Dialog, Field } from '../../../app/ui/forms';
-import { SheetHead } from './kit';
+
 import { MomentPebble } from '../../../app/ui/Pebble';
 import { pebbleFace } from '../../../state/v3/pebbleFace';
 import type { StrKey } from '../../../i18n/v3/t';
@@ -37,7 +37,7 @@ export function ExpSheet() {
   const save = async (how: 'save' | 'share') => {
     const r = await (how === 'save' ? a.saveExport() : a.shareExport());
     if (r === 'unsupported') setNote('exp.noSave');
-    else if (r === 'ok') { setNote(null); if (how === 'save') a.showToast('exp.saved'); }
+    else if (r === 'ok') setNote(null); // the store closes the sheet and says where it was saved; 'no_space' is its toast
   };
 
   return (

@@ -69,3 +69,13 @@ export function isFirstWeek(items: readonly { createdAt: string }[], now: Date):
 export function weekSetCount<T extends { createdAt: string; kind: string }>(items: readonly T[], now: Date): number {
   return items.filter((m) => m.kind === 'set' && daysAgo(m.createdAt, now) >= 0 && daysAgo(m.createdAt, now) <= 6).length;
 }
+
+/** A track the archive can name: the wire carries Spotify track ids only (BE-571), so a row is drawn only for an id whose
+ *  title and artist have been resolved from Spotify by id (MB-487); an id alone is never drawn as a row. */
+export type PlayedTrack = { id: string; title: string; artist: string };
+export function playedOf(tracks: ReadonlyArray<{ id: string }> | null | undefined): PlayedTrack[] {
+  return (tracks ?? []).flatMap((t) => {
+    const r = t as { id: string; title?: unknown; artist?: unknown };
+    return typeof r.title === 'string' && r.title ? [{ id: r.id, title: r.title, artist: typeof r.artist === 'string' ? r.artist : '' }] : [];
+  });
+}

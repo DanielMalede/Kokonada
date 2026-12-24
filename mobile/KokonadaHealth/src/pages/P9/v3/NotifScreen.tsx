@@ -9,8 +9,8 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { Segmented } from '../../../design/pg/components/Selection';
-import { Head, ToggleRow } from './SettingsRows';
-import { BackBar, Card, GlassCta, Group, PageScroll, Para, Row } from './kit';
+import { SectionHead, ToggleRow, BackBar } from '../../../app/ui/primitives';
+import { Card, GlassCta, Group, PageScroll, Para, Row } from './kit';
 import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import type { ReminderTime } from '../../../state/v3/deviceServices';
@@ -38,10 +38,10 @@ export function NotifScreen() {
         </Card>
       ) : null}
 
-      <Head>{tr('notif.remindHead')}</Head>
+      <SectionHead>{tr('notif.remindHead')}</SectionHead>
       <Group testID="group-remind">
-        <ToggleRow testID="notif-remind" title={tr('notif.remind')} sub={tr(enabled && channelBlocked ? 'notif.channelOff' : 'notif.remindSub')} on={prefs.reminder}
-          onPress={() => { void a.notifToggle('remind'); }} />
+        <ToggleRow testID="notif-remind" title={tr('notif.remind')} sub={tr(enabled && channelBlocked ? 'notif.channelOff' : 'notif.remindSub')} value={prefs.reminder}
+          onChange={() => { void a.notifToggle('remind'); }} />
         {enabled && channelBlocked ? (
           <View style={{ paddingHorizontal: space.s16, paddingBottom: space.s12 }}>
             <GlassCta label={tr('notif.phoneSettings')} onPress={() => { void a.openNotifSettings(); }} />
@@ -56,13 +56,13 @@ export function NotifScreen() {
         ) : null}
       </Group>
 
-      <Head>{tr('notif.updates')}</Head>
+      <SectionHead>{tr('notif.updates')}</SectionHead>
       <Group testID="group-updates">
-        <ToggleRow testID="notif-req" title={tr('notif.reqDone')} sub={tr('notif.reqDoneSub')} on={prefs.notifyRequestDone} onPress={() => { void a.notifToggle('req'); }} />
-        <ToggleRow testID="notif-ready" title={tr('notif.setReady')} sub={tr('notif.setReadySub')} on={prefs.notifySetReady} onPress={() => { void a.notifToggle('ready'); }} />
+        <ToggleRow testID="notif-req" title={tr('notif.reqDone')} sub={tr('notif.reqDoneSub')} value={prefs.notifyRequestDone} onChange={() => { void a.notifToggle('req'); }} />
+        <ToggleRow testID="notif-ready" title={tr('notif.setReady')} sub={tr('notif.setReadySub')} value={prefs.notifySetReady} onChange={() => { void a.notifToggle('ready'); }} />
       </Group>
 
-      <Head>{tr('notif.ongoingHead')}</Head>
+      <SectionHead>{tr('notif.ongoingHead')}</SectionHead>
       <Group testID="group-ongoing">
         <Row title={tr('notif.ongoingHead')} sub={tr(ongoing)} chevron onPress={() => a.go('music')} />
       </Group>

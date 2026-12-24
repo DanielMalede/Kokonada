@@ -211,9 +211,13 @@ describe('the CLI runs the gate on every merged manifest of an uploadable varian
   });
 
   it('exits 0 on the fixed manifests and says how many permissions it checked', () => {
-    place('release', CLEAN);
+    // Track 5's manifest is older than the share provider, which the same command requires (assertManifests.test.ts).
+    const withShare = (xml: string) => xml.replace('</application>', `<provider android:name="com.kokonadahealth.share.ShareFileProvider"
+      android:authorities="com.kokonadahealth.share" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" /></provider></application>`);
+    place('release', withShare(CLEAN));
     place('lab', LAB);
-    place('debug', plant(`<uses-permission android:name="${P('SYSTEM_ALERT_WINDOW')}" />`));
+    place('debug', withShare(plant(`<uses-permission android:name="${P('SYSTEM_ALERT_WINDOW')}" />`)));
     const r = cli();
     expect(r.stderr).toBe('');
     expect(r.status).toBe(0);

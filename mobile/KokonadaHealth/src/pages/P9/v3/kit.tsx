@@ -1,9 +1,8 @@
 // The "אישי" area's glass vocabulary, drawn from the prototype's own classes (prototype.html lines 29-45, 168, 305): the
-// section label (.lbl), the glass group (.grp.gs: radius 21, a hairline between rows), the row (.row: 17/12 padding,
-// 52 high, a press colour), the chevron and back icons (I.chev, I.back, drawn, never text characters), the logo tile
-// (.gtile) and the back bar (backBar). Every screen of this area builds from these, so a list looks the same on every
-// page of it. Track 1's own components (the glass secondary pill, the switch, the segmented control) are used where they
-// exist; this file only draws what the prototype has and they do not.
+// glass group (.grp.gs: radius 21, a hairline between rows), the row (.row: 17/12 padding, 52 high, a press colour), the
+// chevron and the logo tile (.gtile), the cards, the glass and outline buttons, the page scroll. Every screen of this area
+// builds from these, so a list looks the same on every page of it. The shared parts (BackBar, SheetHead, SectionHead,
+// ToggleRow, Segmented, Glyph, the switch track) come from app/ui/primitives; this file only draws what they do not.
 import React from 'react';
 import { ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 import { GlassPanel, useGlassScroll } from '../../../design/pg/glass/GlassPanel';
@@ -12,7 +11,6 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import { PGText } from '../../../design/pg/components/PGText';
 import { PGGlyph } from '../../../design/pg/components/PGGlyph';
 import { EnterView } from '../../../design/pg/motion/Enter';
-import { BackBar as SharedBackBar, SheetHead as SharedSheetHead } from '../../../design/pg/components/Bars';
 import { SecondaryButton } from '../../../design/pg/components/Buttons';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
@@ -24,19 +22,9 @@ export const ROW_PRESS = 'rgba(255,255,255,0.05)';
 /** The row title is 16/500 (the prototype's `.row b`); its sub line is 13/1.4 (`.row small`). */
 export const ROW_TITLE = { size: PEBBLE.typography.scale.body.sizeSp['100%'], weight: PEBBLE.typography.scale.label.weights[1] };
 export const ROW_SUB = { size: PEBBLE.typography.extra.rowCaption, line: 1.4 };
-/** The section label (`.lbl`): 12.5/500 at text.3, 6dp in from the edge, 4dp closer to what it heads. */
-export const LBL = { size: 12.5, weight: PEBBLE.typography.scale.label.weights[1], inset: 6 };
 
 /** Plain text at the logical start of the page's direction. */
 const START = { textAlign: 'left' } as const;
-
-export function Lbl({ children, testID }: { children: string; testID?: string }) {
-  return (
-    <View style={{ paddingHorizontal: LBL.inset, marginBottom: -space.s4 }}>
-      <PGText step="label" tone={3} weight={LBL.weight} testID={testID} style={[START, { fontSize: LBL.size, lineHeight: LBL.size * 1.45, letterSpacing: LBL.size * 0.03 }]}>{children}</PGText>
-    </View>
-  );
-}
 
 /**
  * One glass group: its rows, with a hairline between each pair. Inside a sheet or a dialog the shared GlassPanel paints the full
@@ -59,9 +47,6 @@ export function Group({ children, testID }: { children: React.ReactNode; testID?
 export function Chevron() {
   return <PGGlyph name="chevron" sizeDp={18} opacity={0.55} testID="chev" />;
 }
-
-/** The back bar (prototype backBar): the shared bar, 48 high, the arrow and where it leads, 14 at text.2. */
-export const BackBar = SharedBackBar;
 
 /**
  * A row of a group (`.row`): its text block at the start, `trailing` (a chevron, a switch, a pill) at the end. With
@@ -122,28 +107,6 @@ export function Tile({ top, bottom, solid, children }: { top?: string; bottom?: 
   );
 }
 
-/** The heart-rate strap's tile icon (`ST()`): a ring with a pulse line through it, 18dp at 1.6 stroke. */
-export function PulseGlyph() {
-  const { c } = useUi();
-  const ink = rgba(c.text3);
-  const k = 18 / 24;
-  const w = 1.6 * k;
-  const seg = (x1: number, y1: number, x2: number, y2: number, key: string) => {
-    const dx = (x2 - x1) * k; const dy = (y2 - y1) * k; const len = Math.hypot(dx, dy) + w;
-    return <View key={key} style={{ position: 'absolute', left: ((x1 + x2) / 2) * k - len / 2, top: ((y1 + y2) / 2) * k - w / 2, width: len, height: w, borderRadius: w / 2, backgroundColor: ink, transform: [{ rotate: `${(Math.atan2(dy, dx) * 180) / Math.PI}deg` }] }} />;
-  };
-  const pts: Array<[number, number]> = [[5, 12], [9, 12], [11, 9], [13, 15], [15, 12], [19, 12]];
-  return (
-    <View testID="pulse-glyph" style={{ width: 18, height: 18, direction: 'ltr' }}>
-      <View style={{ position: 'absolute', left: 4 * k - w / 2, top: 4 * k - w / 2, width: 16 * k + w, height: 16 * k + w, borderRadius: 9, borderWidth: w, borderColor: ink }} />
-      {pts.slice(1).map((p, i) => seg(pts[i][0], pts[i][1], p[0], p[1], String(i)))}
-    </View>
-  );
-}
-
-
-/** A sheet's title line: the title at voice.s and the 48dp close X at the end (shared). */
-export const SheetHead = SharedSheetHead;
 
 /**
  * A page of this area: the screen padding over a clear background (the surface behind it shows through), the glass groups
@@ -250,23 +213,6 @@ export function StatusChip({ text, dot, testID }: { text: string; dot?: boolean;
     <View style={[glassLook(env, radius.pill, 'button'), { height: 28, paddingHorizontal: space.s12, flexDirection: 'row', alignItems: 'center', gap: space.s4 + space.s2, justifyContent: 'center' }]}>
       {dot ? <View accessibilityElementsHidden importantForAccessibility="no" style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: rgba(c.text1) }} /> : null}
       <PGText step="caption" weight={400} testID={testID} style={{ fontSize: 12, lineHeight: 12 * 1.45, textAlign: 'center' }}>{text}</PGText>
-    </View>
-  );
-}
-
-/** The download arrow (I.dl), the shared glyph at 18dp. */
-export function DownloadGlyph() {
-  return <PGGlyph name="download" sizeDp={18} testID="download-glyph" />;
-}
-
-/** A tick, drawn from two strokes (the prototype's `✓`, as a drawn icon): 16dp. */
-export function CheckGlyph({ testID = 'check', color }: { testID?: string; color?: string }) {
-  const { c } = useUi();
-  const ink = color ?? rgba(c.text1);
-  return (
-    <View testID={testID} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: 16, height: 16, direction: 'ltr' }}>
-      <View style={{ position: 'absolute', left: 2.2, top: 8.3, width: 6, height: 1.8, borderRadius: 0.9, backgroundColor: ink, transform: [{ rotate: '45deg' }] }} />
-      <View style={{ position: 'absolute', left: 5, top: 7.2, width: 11, height: 1.8, borderRadius: 0.9, backgroundColor: ink, transform: [{ rotate: '-50deg' }] }} />
     </View>
   );
 }

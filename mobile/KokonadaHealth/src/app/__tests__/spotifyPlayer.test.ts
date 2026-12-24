@@ -39,6 +39,19 @@ function setup() {
 }
 
 describe('spotifyPlayer', () => {
+  it('the player state carries Spotify\'s own clock for the track when it reports finite numbers, and leaves it out otherwise', async () => {
+    const { remote, player } = setup();
+    const states: Array<Record<string, unknown>> = [];
+    player.subscribe((s) => states.push({ ...s }));
+    await player.play(URIS);
+    remote.emit({ positionMs: 42_000, durationMs: 180_000 });
+    expect(states[states.length - 1]).toMatchObject({ index: 0, positionMs: 42_000, durationMs: 180_000, msToTrackEnd: 138_000 });
+    remote.emit({ positionMs: Number.NaN, durationMs: undefined });
+    const last = states[states.length - 1];
+    expect('positionMs' in last).toBe(false);
+    expect('durationMs' in last).toBe(false);
+  });
+
   it('play starts the first track and reports index 0 playing, with no boundary', async () => {
     const { remote, player, seen } = setup();
     expect(await player.play(URIS)).toBe(true);

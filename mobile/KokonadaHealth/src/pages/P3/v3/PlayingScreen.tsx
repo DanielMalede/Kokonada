@@ -7,28 +7,18 @@ import React, { useEffect } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
+import { GlassButton, GlassPanel, Note, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
 import { aiNoticeKeys } from '../../../state/v3/pebbleFace';
 import { endAgainChoice } from '../../../state/v3/planDraft';
 import type { PlanDir, Reason } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
 import { Enter } from './Enter';
-import { GlassCard, GlassCta } from './pageGlass';
 import { ArtCard, SteerPill, TitleRow, TopBar, Transport, UpNextLink, WhyRow, ProgressBar } from './PlayingParts';
 
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
-/** The note card of the prototype (`.gs.note`, L178): glass, 16dp corners, a 48dp minimum, text with an optional action. */
+/** The cards of the end of the set and the offer: tile glass, as the prototype's `.gs.note` (16dp) and `.gs.tile` (20dp). */
 const NOTE_RADIUS = 16;
-
-export function Note({ children, action, column }: { children: React.ReactNode; action?: React.ReactNode; column?: boolean }) {
-  return (
-    <GlassCard radius={NOTE_RADIUS} testID="note" style={{ paddingVertical: 8, paddingHorizontal: 14, minHeight: 48, flexDirection: column ? 'column' : 'row', alignItems: column ? 'stretch' : 'center', justifyContent: 'space-between', gap: column ? 8 : 10 }}>
-      <Txt v="label" style={{ flex: column ? undefined : 1 }}>{children}</Txt>
-      {action}
-    </GlassCard>
-  );
-}
 
 /** A centred 12sp line where a control cannot work (the steering offline or with the server down): 48dp high, `role=status`. */
 function Status({ text }: { text: string }) {
@@ -50,7 +40,7 @@ function OfferCard() {
   const start = offer.dir === 'slower_rise';
   return (
     <Enter>
-      <GlassCard testID="offer-card" radius={18} style={{ paddingVertical: 12, paddingHorizontal: 14, gap: space.s8 }}>
+      <GlassPanel usage="tiles" testID="offer-card" radius={18} style={{ paddingVertical: 12, paddingHorizontal: 14, gap: space.s8 }}>
         <View accessibilityLiveRegion="polite" style={{ gap: space.s8 }}>
           <Txt v="label" style={{ lineHeight: 20 }}>{tr(`offer.${offer.dir}` as StrKey)}</Txt>
           <View style={{ flexDirection: 'row', gap: space.s8 }}>
@@ -59,7 +49,7 @@ function OfferCard() {
           </View>
           <Txt v="caption" tone={3}>{tr(offer.isLast ? 'offer.last' : 'offer.foot')}</Txt>
         </View>
-      </GlassCard>
+      </GlassPanel>
     </Enter>
   );
 }
@@ -75,18 +65,18 @@ function EndCard() {
   else if (end.fitAsk && !end.fit) {
     head = (
       <Enter>
-        <GlassCard radius={NOTE_RADIUS} testID="fit-card" style={{ paddingVertical: 8, paddingHorizontal: 14, gap: 8 }}>
+        <GlassPanel usage="tiles" radius={NOTE_RADIUS} testID="fit-card" style={{ paddingVertical: 8, paddingHorizontal: 14, gap: 8 }}>
           <Txt v="label">{tr('end.ask')}</Txt>
           <View accessibilityRole="radiogroup" accessibilityLabel={tr('end.ask')} style={{ flexDirection: 'row', gap: 8 }}>
             {(['yes', 'partial', 'no'] as const).map((f) => <GlassButton key={f} label={tr(`fit.${f}`)} onPress={() => { void a.answerFit(f); }} style={{ flex: 1, minWidth: 72 }} />)}
           </View>
-        </GlassCard>
+        </GlassPanel>
       </Enter>
     );
   } else if (end.fit && !end.reasonsDone) {
     head = (
       <Enter>
-        <GlassCard radius={20} testID="why-card" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
+        <GlassPanel usage="tiles" radius={20} testID="why-card" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
           <Txt v="body" style={{ fontWeight: '500' }}>{tr('end.whatNot')}</Txt>
           <Txt v="caption" tone={2}>{tr(end.noLearn ? 'end.whyNoLearn' : 'end.whyHint')}</Txt>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
@@ -99,7 +89,7 @@ function EndCard() {
             <GlassButton label={tr('common.save')} onPress={() => { void a.saveReasons(); }} style={{ flex: 1 }} />
             <GlassButton label={tr('common.skip')} onPress={() => { void a.skipReasons(); }} style={{ flex: 1 }} />
           </View>
-        </GlassCard>
+        </GlassPanel>
       </Enter>
     );
   } else if (end.fit) head = <Enter><Note>{tr(end.saved === 'ok' ? 'end.thanks' : 'end.plain')}</Note></Enter>;
@@ -131,7 +121,7 @@ function EndCard() {
         </View>
       ) : null}
       {asking ? null : end.afterTaps ? (end.saved === 'ok' ? <Note>{tr('end.afterSaved')}</Note> : null) : (
-        <GlassCta label={tr('end.after')} sub={tr('end.afterHint')} onPress={() => a.startAfter()} />
+        <GlassButton size="cta" label={`${tr('end.after')} · ${tr('end.afterHint')}`} accessibilityLabel={tr('end.after')} onPress={() => a.startAfter()} />
       )}
       <View style={{ flexDirection: 'row', gap: 10 }}>
         {again ? <View style={{ flex: 1 }}><PrimaryButton label={again} onPress={() => { void a.again(); }} /></View> : null}

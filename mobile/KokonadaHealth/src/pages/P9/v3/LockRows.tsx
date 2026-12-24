@@ -8,7 +8,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { Segmented } from '../../../design/pg/components/Selection';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
-import { ToggleRow } from './SettingsRows';
+import { ToggleRow } from '../../../app/ui/primitives';
 import { Row } from './kit';
 import type { FieldPrefs, LockAfter, LockPrefs } from './stateBridge';
 
@@ -18,7 +18,7 @@ const AFTER: { id: LockAfter; label: StrKey }[] = [{ id: 'now', label: 'lockrow.
 export function AppLockToggle({ lock }: { lock: LockPrefs }) {
   const tr = useT();
   const sub: StrKey = lock.blocked === 'gone' ? 'lockrow.gone' : lock.blocked === 'noScreenLock' ? 'lockrow.noScreenLock' : lock.on ? 'lockrow.on' : 'lockrow.off';
-  return <ToggleRow testID="lock-row" title={tr('lockrow.title')} sub={tr(sub)} on={lock.on} disabled={!!lock.blocked} onPress={lock.toggle} />;
+  return <ToggleRow testID="lock-row" title={tr('lockrow.title')} sub={tr(sub)} value={lock.on} disabled={!!lock.blocked} onChange={() => lock.toggle()} />;
 }
 
 /** "When to lock", shown while the lock is on: the three delays in one glass segmented control, and the note. A row of its own, so the group draws a hairline above it. */
@@ -38,5 +38,5 @@ export function AppLockAfter({ lock }: { lock: LockPrefs }) {
 export function FieldRow({ field }: { field: FieldPrefs }) {
   const tr = useT();
   const sub: StrKey = field.fail ? 'field.fail' : field.saver ? 'field.saver' : 'field.sub';
-  return <ToggleRow testID="field-row" title={tr('field.row')} sub={tr(sub)} on={field.on} onPress={field.toggle} />;
+  return <ToggleRow testID="field-row" title={tr('field.row')} sub={tr(sub)} value={field.on} onChange={() => field.toggle()} />;
 }

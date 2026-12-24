@@ -3,27 +3,25 @@
 // and the legal documents. The pebble itself is the surface's (SCN.you, radius 40 at y 128); this screen keeps its band
 // clear with PebbleSpace and puts the letter on it.
 // The Kokonada lock (with "when to lock"), the living-background switch and the language "like the phone" are drawn from
-// stateBridge.ts and show once the state lane publishes them. Not built (TASKS rows UI-806, UI-808): Garmin Connect, the
-// settings-until-18 group, a Google link or unlink.
-import React, { useState } from 'react';
+// stateBridge.ts (the store's own members). The language sheet is LangSheet, opened by the store. Not built (TASKS rows UI-806,
+// UI-808): Garmin Connect, the settings-until-18 group, a Google link or unlink.
+import React from 'react';
 import { ScrollView, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { Sheet } from '../../../app/ui/primitives';
+import { SectionHead, BackBar } from '../../../app/ui/primitives';
 import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { useGlassScroll } from '../../../design/pg/glass/GlassPanel';
 import { layout, space } from '../../../app/theme/pebble';
-import type { Lang } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { HealthConnectConnRow, SpotifyConnRow, StrapConnRow } from './ConnectionRows';
-import { BackBar, CheckGlyph, Group, Lbl, Row, SheetHead } from './kit';
+import { Group, Row } from './kit';
+import { LANG_NAMES } from './LangSheet';
 import { AppLockAfter, AppLockToggle, FieldRow } from './LockRows';
-import { useFieldPrefs, useLockPrefs, useSystemLang, type SystemLang } from './stateBridge';
+import { useFieldPrefs, useLockPrefs, useSystemLang } from './stateBridge';
 
-/** Each language by its own name, whatever the app's language (endonyms; not translated). */
-const LANG_NAMES: Record<Lang, string> = { he: 'עברית', en: 'English' };
 /** The letter on the pebble is dark ink: the pebble's centre is its brightest part, by night and by day. */
 const LETTER_INK = 'rgb(14, 27, 37)';
 /** The account block sits 10dp under the pebble (prototype: the name at y 178, the pebble ends at 168). */
@@ -60,39 +58,10 @@ function AccountBlock({ email, kind, letter }: { email: string | null; kind: 'em
   );
 }
 
-/** The language sheet: a choice of one (a radio group with a drawn tick). "Like the phone" and the note under the list show when the state lane offers them (SystemLang). */
-export function LangSheet({ onClose, sys }: { onClose: () => void; sys?: SystemLang | null }) {
-  const tr = useT();
-  const a = useActions();
-  const lang = useApp((s) => s.lang);
-  const current: 'sys' | 'he' | 'en' = sys ? sys.value : lang;
-  const pick = (v: 'sys' | 'he' | 'en') => {
-    if (sys) { sys.set(v); onClose(); return; }
-    if (v !== 'sys') { a.setLang(v); onClose(); }
-  };
-  const options: { id: 'sys' | 'he' | 'en'; name: string; sub?: string }[] = [
-    ...(sys ? [{ id: 'sys' as const, name: tr('lang.sys'), sub: tr('lang.sysSub') }] : []),
-    { id: 'he', name: LANG_NAMES.he }, { id: 'en', name: LANG_NAMES.en },
-  ];
-  return (
-    <Sheet onClose={onClose} testID="lang-sheet">
-      <SheetHead title={tr('you.langSheet.title')} closeLabel={tr('common.close')} onClose={onClose} />
-      <Group testID="lang-options">
-        {options.map((o) => (
-          <Row key={o.id} testID={`lang-${o.id}`} role="radio" state={{ checked: current === o.id, selected: current === o.id }} title={o.name} sub={o.sub}
-            trailing={current === o.id ? <CheckGlyph testID="lang-check" /> : <View style={{ width: 16 }} />} onPress={() => pick(o.id)} />
-        ))}
-      </Group>
-      {sys ? <PGText step="caption" tone={3} testID="lang-note" style={{ textAlign: 'left', lineHeight: 12 * 1.5 }}>{tr(sys.blocked ? 'lang.noteSet' : 'lang.note')}</PGText> : null}
-    </Sheet>
-  );
-}
-
 export function YouScreen() {
   const tr = useT();
   const a = useActions();
   const glassScroll = useGlassScroll();
-  const [langOpen, setLangOpen] = useState(false);
   const lock = useLockPrefs();
   const field = useFieldPrefs();
   const sysLang = useSystemLang();
@@ -117,27 +86,27 @@ export function YouScreen() {
       </View>
       <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} fadingEdgeLength={{ start: 84, end: 170 }} style={{ flex: 1 }}
         contentContainerStyle={{ paddingTop: space.s12 + space.s8, paddingHorizontal: layout.screenX, paddingBottom: space.s40, gap: space.s8 }}>
-        <Lbl>{tr('you.connections')}</Lbl>
+        <SectionHead>{tr('you.connections')}</SectionHead>
         <Group testID="group-connections">
           <SpotifyConnRow />
           <HealthConnectConnRow />
           <StrapConnRow />
         </Group>
 
-        <Lbl>{tr('you.musicSection')}</Lbl>
+        <SectionHead>{tr('you.musicSection')}</SectionHead>
         <Group>
           <Row title={tr('you.music')} sub={nextLen ? tr('you.musicSub', { m: nextLen }) : undefined} chevron onPress={() => a.go('music')} />
         </Group>
 
-        <Lbl>{tr('you.onPhone')}</Lbl>
+        <SectionHead>{tr('you.onPhone')}</SectionHead>
         <Group testID="group-phone">
           <Row title={tr('notif.title')} sub={tr(ntfSub, { at: tr(remTime) })} chevron onPress={() => a.go('notif')} />
-          <Row title={tr('you.lang')} sub={sysLang?.value === 'sys' ? tr('lang.sys') : LANG_NAMES[lang]} chevron onPress={() => setLangOpen(true)} />
-          {lock ? <AppLockToggle lock={lock} /> : null}
-          {lock?.on ? <AppLockAfter lock={lock} /> : null}
+          <Row title={tr('you.lang')} sub={sysLang.value === 'sys' ? tr('lang.sys') : LANG_NAMES[lang]} chevron onPress={() => a.openSheet({ kind: 'lang' })} />
+          <AppLockToggle lock={lock} />
+          {lock.on ? <AppLockAfter lock={lock} /> : null}
         </Group>
 
-        <Lbl>{tr('you.data')}</Lbl>
+        <SectionHead>{tr('you.data')}</SectionHead>
         <Group testID="group-data">
           {isEmail ? <Row title={tr('you.pw')} chevron onPress={() => a.openSheet({ kind: 'pwchg' })} /> : null}
           {isEmail ? <Row title={tr('you.em')} sub={email ?? undefined} chevron onPress={() => a.openSheet({ kind: 'emchg' })} /> : null}
@@ -147,7 +116,8 @@ export function YouScreen() {
           <Row title={tr('logout.go')} chevron onPress={() => a.openSheet({ kind: 'logout' })} />
         </Group>
 
-        {field ? <><Lbl>{tr('field.title')}</Lbl><Group testID="group-field"><FieldRow field={field} /></Group></> : null}
+        <SectionHead>{tr('field.title')}</SectionHead>
+        <Group testID="group-field"><FieldRow field={field} /></Group>
 
         <Group testID="group-docs">
           <Row title={tr('doc.what')} sub={tr(grantId ? 'you.consentSub.given' : 'you.consentSub.preview')} chevron onPress={() => a.openDoc('what')} />
@@ -156,7 +126,6 @@ export function YouScreen() {
           <Row title={tr('you.about')} chevron onPress={() => a.go('about')} />
         </Group>
       </ScrollView>
-      {langOpen ? <LangSheet sys={sysLang} onClose={() => setLangOpen(false)} /> : null}
     </EnterView>
   );
 }

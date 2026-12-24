@@ -8,6 +8,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { pressables, byTestId } from './__fixtures__/rt';
 import { PrimaryButton, QuietButton, GlassButton, ErasureDialog, Notice, UiProvider } from '../primitives';
+import { ErasureDialog as DesignErasureDialog } from '../../../design/pg/components/ErasureDialog';
 
 async function mount(el: React.ReactElement) {
   let r!: ReactTestRenderer.ReactTestRenderer;
@@ -108,6 +109,29 @@ describe('v3 primitives', () => {
     const ps = byTestId((await mount(dialog('המחיקה לא הושלמה.'))).root, 'erasure-action');
     expect(ps[1].props.accessibilityLabel).toBe('לנסות שוב');
     expect(flat(ps[0])).toEqual(flat(ps[1]));
+  });
+
+  it.each([
+    ['למחוק', 'מוחקים…'],
+    ['לאפס', 'לאפס…'],
+  ])('busy without words of its own: the action %s reads %s in its place, and both buttons are held (:653)', async (confirm, shown) => {
+    const r = await mount(<ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm={confirm} cancel="ביטול" busy onConfirm={() => {}} onCancel={() => {}} />);
+    const ps = byTestId(r.root, 'erasure-action');
+    expect(ps.map((p) => p.props.accessibilityLabel)).toEqual(['ביטול', shown]);
+    expect(ps.every((p) => p.props.disabled === true)).toBe(true);
+    expect(ps[1].props.accessibilityState).toMatchObject({ busy: true });
+  });
+
+  it('failed without words of its own offers "לנסות שוב", the sentence just above the buttons; null keeps the action (a wrong password)', async () => {
+    const dialog = (retryLabel?: null) => <ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" failed="המחיקה לא הושלמה." retryLabel={retryLabel} onConfirm={() => {}} onCancel={() => {}}><Text>תוכן</Text></ErasureDialog>;
+    const r = await mount(dialog());
+    expect(texts(r)).toBe('t אי אפשר לשחזר. תוכן המחיקה לא הושלמה. ביטול לנסות שוב');
+    expect(byTestId((await mount(dialog(null))).root, 'erasure-action')[1].props.accessibilityLabel).toBe('למחוק');
+  });
+
+  it('it is the design dialog itself, one drawing of it in the app', async () => {
+    const r = await mount(<ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" onConfirm={() => {}} onCancel={() => {}} />);
+    expect(r.root.findAllByType(DesignErasureDialog)).toHaveLength(1);
   });
 
   it('the disclosure notice renders its whole text and is never truncated', async () => {

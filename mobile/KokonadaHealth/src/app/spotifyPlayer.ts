@@ -2,7 +2,10 @@
 // queue lives here. The phone owns the track boundary (socket.md rule 3): when Spotify reports a track other than
 // the one this adapter started, the current track ended on its own (Spotify auto-played past it) — a natural
 // boundary — and the adapter starts the next one. Its own playUri calls are expected, never boundaries.
+// What happens on each call, report, answer and timeout is decided by one pure state machine (spotifyPlayerMachine.ts,
+// #378 track 2 round 7); this file only runs its effects against App Remote and feeds their outcomes back as events.
 import type { PlayerPort, PlayerState, BoundaryCauseOrNull, PlayerLink } from './ports/player';
+import { initialState, step, type Effect, type MachineEvent } from './spotifyPlayerMachine';
 
 export type RemoteState = { trackUri: string | null; isPaused: boolean; positionMs?: number; durationMs?: number };
 
@@ -27,58 +30,22 @@ export const START_HEARD_MS = 8_000;
 
 const codeOf = (e: unknown): string => String((e as { code?: unknown } | null)?.code ?? '');
 
+/** A command's promise, even when the module throws before returning one. */
+const attempt = (f: () => Promise<void>): Promise<void> => {
+  try { return Promise.resolve(f()); } catch (e) { return Promise.reject(e); }
+};
+
 export function spotifyPlayer(remote: RemoteLike): PlayerPort {
-  let uris: string[] = [];
-  let index = -1;
-  let playing = false;
-  let msToTrackEnd = 0;
-  /** The URI this adapter last asked for; a report of it is never a boundary. */
-  let expected: string | null = null;
+  let state = initialState();
   const subs = new Set<(s: PlayerState, cause: BoundaryCauseOrNull) => void>();
-
-  const emit = (cause: BoundaryCauseOrNull) => {
-    const s: PlayerState = { index, playing, msToTrackEnd, count: uris.length };
-    subs.forEach((cb) => cb(s, cause));
-  };
-
-  /** RA-7: SpotifyRemote is one module for the whole app; an adapter left behind by a rebuilt store must not act. */
-  let disposed = false;
+  const refs = new Map<number, { resolve: (v: unknown) => void; reject: (e: unknown) => void }>();
+  let lastRef = 0;
+  const timers = new Map<number, ReturnType<typeof setTimeout>>();
 
   // MB-478: the v3 app owns App Remote's link. The v1 boot connected it only when the server said "linked" at launch,
   // so a Spotify linked later in the app never had a link and every playUri was refused "not connected". The link is
-  // made here, once at a time, before the commands that need it (play, next, previous, resume).
+  // made here, once at a time, before the commands that need it (a start, a resume).
   let linking: Promise<PlayerLink> | null = null;
-  /** RA-29: each play() (and stop) takes a new number; a start of an older one stops where it is. */
-  let seq = 0;
-  /**
-   * RA-27, RA-35: each start waits on its own to hear its track play (a report of it, unpaused). A newer start
-   * settles the older one's wait at once (false), never leaves it to time out; stop and dispose settle them all.
-   */
-  const waits = new Set<{ uri: string; done: (ok: boolean) => void }>();
-  const settleAll = () => { [...waits].forEach((w) => w.done(false)); };
-  const waitHeard = (uri: string): { promise: Promise<boolean>; cancel: () => void } => {
-    settleAll(); // a newer start supersedes every older wait
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let settle!: (ok: boolean) => void;
-    const promise = new Promise<boolean>((resolve) => {
-      let open = true;
-      const w = { uri, done: (ok: boolean) => { if (!open) return; open = false; if (timer) clearTimeout(timer); waits.delete(w); resolve(ok); } };
-      settle = w.done;
-      waits.add(w);
-      timer = setTimeout(() => {
-        // No report of it: one read of the player decides (a lost state stream is not silence).
-        const read = remote.getPlayerState ? remote.getPlayerState().catch(() => null) : Promise.resolve(null);
-        void read.then((st) => settle(!!st && st.trackUri === uri && !st.isPaused));
-      }, START_HEARD_MS);
-    });
-    return { promise, cancel: () => settle(false) };
-  };
-  /** RA-35: the expected track was reported at least once since its start (until then a report of another track is
-   *  Spotify's previous state, never a boundary). */
-  let expectedSeen = false;
-  /** RA-35: the latest start of the current play, and whether a track of its queue was heard playing. */
-  let latest: Promise<boolean> | null = null;
-  let heardQueue = false;
   const open = async (interactive: boolean): Promise<PlayerLink> => {
     if (!remote.connect) return 'connected';
     try {
@@ -96,127 +63,114 @@ export function spotifyPlayer(remote: RemoteLike): PlayerPort {
     return linking;
   };
 
-  const start = (i: number, mine = seq): Promise<boolean> => {
-    const p = startOne(i, mine);
-    if (mine === seq) latest = p;
-    return p;
-  };
-  const startOne = async (i: number, mine: number): Promise<boolean> => {
-    if (disposed || mine !== seq) return false;
-    index = i;
-    if (i >= uris.length) {
-      expected = null;
-      playing = false;
-      await remote.pause().catch(() => undefined);
-      return true;
-    }
-    const uri = uris[i];
-    expected = uri;
-    expectedSeen = false;
+  // Events are handled one at a time, in order: an event raised while effects run (a subscriber calling back, a
+  // module answering synchronously) waits for the current one to finish.
+  const queue: MachineEvent[] = [];
+  let running = false;
+  const dispatch = (e: MachineEvent) => {
+    queue.push(e);
+    if (running) return;
+    running = true;
     try {
-      if ((await link()) !== 'connected') throw new Error('no link');
-      if (disposed || mine !== seq) return false; // RA-29: a newer play took the player while the link opened
-      // RA-27: App Remote accepting playUri is not Spotify playing it (the owner's phone: accepted, then "no track,
-      // paused" and silence). The start counts only once the track is heard playing, or one read says so.
-      const wait = waitHeard(uri);
-      try { await remote.playUri(uri); } catch (e) { wait.cancel(); throw e; }
-      const ok = await wait.promise;
-      if (mine !== seq) return false;
-      playing = ok;
-      return ok;
-    } catch {
-      playing = false;
-      return false;
+      while (queue.length) {
+        const [next, fx] = step(state, queue.shift()!, START_HEARD_MS);
+        state = next;
+        fx.forEach(run);
+      }
+    } finally {
+      running = false;
     }
   };
 
-  const unsubscribe = remote.onPlayerStateChanged((st) => {
-    if (disposed) return;
-    if (typeof st.positionMs === 'number' && typeof st.durationMs === 'number') msToTrackEnd = Math.max(0, st.durationMs - st.positionMs);
-    if (st.trackUri && !st.isPaused) {
-      [...waits].forEach((w) => { if (w.uri === st.trackUri) w.done(true); });
-      if (uris.includes(st.trackUri)) heardQueue = true;
+  const run = (f: Effect) => {
+    switch (f.kind) {
+      case 'link':
+        void link().then((r) => dispatch({ type: 'linked', startId: f.startId, ref: f.ref, ok: r === 'connected' }));
+        break;
+      case 'playUri':
+        attempt(() => remote.playUri(f.uri)).then(
+          () => dispatch({ type: 'answer', startId: f.startId, ok: true }),
+          (error) => dispatch({ type: 'answer', startId: f.startId, ok: false, error }),
+        );
+        break;
+      case 'pause':
+      case 'resume': {
+        const ref = f.ref;
+        attempt(() => (f.kind === 'pause' ? remote.pause() : remote.resume())).then(
+          () => { if (ref !== undefined) dispatch({ type: 'answer', ref, ok: true }); },
+          (error) => { if (ref !== undefined) dispatch({ type: 'answer', ref, ok: false, error }); },
+        );
+        break;
+      }
+      case 'timer': {
+        const id = f.startId;
+        timers.set(id, setTimeout(() => { timers.delete(id); dispatch({ type: 'timeout', startId: id }); }, f.ms));
+        break;
+      }
+      case 'clearTimer': {
+        const t = timers.get(f.startId);
+        if (t !== undefined) clearTimeout(t);
+        timers.delete(f.startId);
+        break;
+      }
+      case 'read': {
+        // No report of the started track: one read of the player decides (a lost state stream is not silence).
+        const id = f.startId;
+        const read = remote.getPlayerState ? attemptRead() : Promise.resolve(null);
+        void read.then((st) => dispatch({ type: 'read', startId: id, st }));
+        break;
+      }
+      case 'emit':
+        subs.forEach((cb) => cb(f.state, f.cause));
+        break;
+      case 'settle': {
+        const r = refs.get(f.ref);
+        if (!r) break;
+        refs.delete(f.ref);
+        if (f.error !== undefined) r.reject(f.error); else r.resolve(f.value);
+        break;
+      }
     }
-    if (st.trackUri && st.trackUri === expected) expectedSeen = true;
-    if (index < 0 || index >= uris.length) return;
-    if (!st.trackUri) {
-      // RA-27: Spotify reports no track while the set's queue is live: nothing plays, whatever was said before.
-      if (playing) { playing = false; emit(null); }
-      return;
-    }
-    if (expected && expectedSeen && st.trackUri && st.trackUri !== expected && !uris.includes(st.trackUri)) {
-      // Spotify moved past our track by itself (to a track outside the set): a natural boundary. A late report of
-      // a track of the set itself (the one just left) is not one.
-      void start(index + 1).then(() => emit('natural'));
-      return;
-    }
-    if (st.trackUri === expected) {
-      // Every report of the current track: play state and the time left (steer_set's msToTrackEnd) stay fresh.
-      playing = !st.isPaused;
-      emit(null);
-    }
-  });
+  };
+  const attemptRead = (): Promise<RemoteState | null> => {
+    try { return Promise.resolve(remote.getPlayerState!()).catch(() => null); } catch { return Promise.resolve(null); }
+  };
+
+  const call = <T>(make: (ref: number) => MachineEvent): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      lastRef += 1;
+      const ref = lastRef;
+      refs.set(ref, { resolve: resolve as (v: unknown) => void, reject });
+      dispatch(make(ref));
+    });
+
+  const unsubscribe = remote.onPlayerStateChanged((st) => dispatch({ type: 'report', st }));
 
   return {
-    async play(list) {
-      if (disposed) return false;
-      seq += 1;
-      const mine = seq;
-      settleAll();
-      uris = list.slice();
-      heardQueue = false;
-      // RA-35: the answer is the latest start of this play (a boundary or a next pressed meanwhile starts another), or
-      // any track of its queue heard playing.
-      let p = start(0, mine);
-      let ok = await p;
-      while (mine === seq && latest && latest !== p) { p = latest; ok = await p; }
-      if (mine !== seq) return false;
-      ok = ok || heardQueue;
-      if (!ok) { uris = []; index = -1; return false; }
-      emit(null);
-      return true;
-    },
-    async pause() { await remote.pause(); playing = false; emit(null); },
-    async resume() { await link(); await remote.resume(); playing = true; emit(null); },
+    play: (list) => call<boolean>((ref) => ({ type: 'play', uris: list, ref })).then((ok) => ok === true),
+    pause: () => call<void>((ref) => ({ type: 'pause', ref })),
+    resume: () => call<void>((ref) => ({ type: 'resume', ref })),
     async connect({ interactive }) {
-      if (disposed) return 'failed';
+      if (state.disposed) return 'failed';
       // A button press may need the interactive path even while a silent attempt is out: wait for it, then go.
       const first = await link(interactive);
       return first === 'connected' || !interactive ? first : link(true);
     },
-    async next() {
-      if (index < 0 || index >= uris.length) return;
-      await start(index + 1);
-      emit('skip');
-    },
-    async previous() {
-      if (index <= 0) return;
-      await start(index - 1);
-      emit('previous');
-    },
-    async stop() {
-      const mine = ++seq;
-      settleAll();
-      expected = null;
-      await remote.pause().catch(() => undefined);
-      if (mine !== seq) return; // RA-36: a play that came during the pause owns the player now
-      uris = []; index = -1; playing = false;
-      emit(null);
-    },
+    next: () => call<void>((ref) => ({ type: 'next', ref })),
+    previous: () => call<void>((ref) => ({ type: 'previous', ref })),
+    stop: () => call<void>((ref) => ({ type: 'stop', ref })),
     subscribe(cb) {
       subs.add(cb);
       return () => { subs.delete(cb); };
     },
     dispose() {
-      if (disposed) return;
-      disposed = true;
-      settleAll(); // RA-36: no wait (nor its timer) outlives the adapter
+      if (state.disposed) return;
+      // RA-7: SpotifyRemote is one module for the whole app; an adapter left behind by a rebuilt store must not act.
+      dispatch({ type: 'dispose' });
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
       unsubscribe();
       subs.clear();
-      // RA-26: a track this adapter started is still Spotify's current one (an account switch mid-set): it is paused,
-      // so the old account's set does not play on under the new one. Music it did not start is left alone.
-      if (expected && index >= 0 && index < uris.length) void remote.pause().catch(() => undefined);
-      uris = []; index = -1; expected = null; playing = false;
     },
   };
 }

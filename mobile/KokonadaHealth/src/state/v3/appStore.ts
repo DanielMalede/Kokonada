@@ -66,6 +66,14 @@ export type AppServices = {
   foreground?: (cb: (active: boolean) => void) => () => void;
   /** The phone's own word on its connection: now, then each change; one that never calls back counts as connected (MB-548). */
   connectivity?: (cb: (online: boolean) => void) => () => void;
+  /** Nobody is signed in (MB-441): these services send nothing, so the boot reads nothing and the board is not a place to go. */
+  signedOut?: boolean;
+  /** The session was already on this phone when the app started: not a first run, so no onboarding. */
+  restored?: boolean;
+  /** The person signed in a moment ago: where this store starts, and what it says. */
+  arrived?: { screen: 'connect' | 'session'; toast: StrKey };
+  /** Stops the health lane and forgets this phone's wearable link: the consent was withdrawn, here or elsewhere. */
+  stopHealth?: () => Promise<void>;
   /** N-03 setRecentsHidden: with the Kokonada lock on, the recents picture shows nothing. */
   hideRecents?: (on: boolean) => void;
   /** This phone's own live strap reading (the warm lane). `ageMs`: how old the held one is. Display only. */
@@ -378,7 +386,7 @@ const langOf = (choice: LangChoice, systemLang: (() => string) | undefined): Lan
 
 export function createAppStore(svc: AppServices): AppStore {
   const now = svc.now ?? (() => new Date());
-  let toastSeq = 0;
+  let toastSeq = svc.arrived ? 1 : 0;
   let playingSentFor: string | null = null;
   /** S-04: a pause longer than PAUSE_END_MIN ends the set (pause_timeout). */
   let pauseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -395,7 +403,7 @@ export function createAppStore(svc: AppServices): AppStore {
   const lockAtStart = readAppLock(svc.local);
   const startLocked = lockAtStart.on && !svc.returnTo?.unlocked && (!svc.account || !!svc.account.session());
   /** What is behind the lock screen: every move the app makes while locked lands here, and unlocking shows it. */
-  let behind: { screen: Screen; sheet: Sheet | null } = { screen: svc.returnTo?.screen ?? 'splash', sheet: null };
+  let behind: { screen: Screen; sheet: Sheet | null } = { screen: svc.returnTo?.screen ?? svc.arrived?.screen ?? 'splash', sheet: null };
   if (lockAtStart.on) svc.hideRecents?.(true);
   const savedLang = svc.local?.getItem(LANG_KEY);
   const langChoice: LangChoice = savedLang === 'he' || savedLang === 'en' ? savedLang : 'sys';
@@ -609,6 +617,8 @@ export function createAppStore(svc: AppServices): AppStore {
     let flushTries = 0;
     let flushing = 0;
     let disposed = false;
+    /** This session's services were closed (a sign-out, an end, an expiry). */
+    let closed = false;
     const owesServer = () => { const s = get(); return !!s.withdrawPending || s.pendingMoments.length > 0 || s.pendingDeletes.length > 0; };
     const armFlush = () => {
       if (flushTimer || disposed) return;
@@ -877,6 +887,7 @@ export function createAppStore(svc: AppServices): AppStore {
         dispatch({ type: 'consent_withdrawn' });
         closeWords();
         setS({ grantId: null, bodyState: null, liveHr: null, pulse: { state: 'idle', data: null } });
+        void safe(svc.stopHealth?.() ?? Promise.resolve(), undefined);
         if (!had) return;
         // Withdrawn on another phone (L1011): what the body said about the open moment goes, reading stops here too.
         setS((st) => ({
@@ -890,7 +901,7 @@ export function createAppStore(svc: AppServices): AppStore {
       },
       authRevoked: (e) => get().endedRemotely(e.reason),
       // RA-5: the socket is the app's line to the server; while it is down nothing can be built or sent.
-      disconnected: () => setS({ serverDown: true }),
+      disconnected: () => { if (!closed) setS({ serverDown: true }); },
       connected: () => {
         void (async () => {
           await resyncSet();
@@ -968,7 +979,7 @@ export function createAppStore(svc: AppServices): AppStore {
       coachDone: !!svc.local?.getItem(COACH_DONE_KEY),
       coachAck: 0,
       startDown: 'no',
-      screen: startLocked ? 'applock' : svc.returnTo?.screen ?? 'splash',
+      screen: startLocked ? 'applock' : svc.returnTo?.screen ?? svc.arrived?.screen ?? 'splash',
       sheet: null,
       onbStep: 0,
       firstRun: true,
@@ -986,7 +997,7 @@ export function createAppStore(svc: AppServices): AppStore {
       tracks: [],
       player: { index: -1, playing: false, msToTrackEnd: 0, count: 0 },
       lastSetMomentId: null,
-      toast: null,
+      toast: svc.arrived ? { key: svc.arrived.toast, id: 1 } : null,
       moments: { state: 'idle', items: [] },
       momentDetail: null,
       pendingMoments: [],
@@ -1002,6 +1013,7 @@ export function createAppStore(svc: AppServices): AppStore {
       consentIntent: null,
 
       async boot() {
+        if (svc.signedOut) { setS({ ready: true }); return; }
         const connectsBefore = connects;
         kept(); // another account's words go, and what is past its 30 days
         const [plan, features, consent] = await Promise.all([svc.plan.get(), svc.offers.features(), svc.consent.status()]);
@@ -1034,9 +1046,11 @@ export function createAppStore(svc: AppServices): AppStore {
 
       go(to) {
         // Onboarding seen on this phone (the encrypted store): the splash goes to the board instead.
-        const screen: Screen = to === 'onb' && svc.local?.getItem(ONB_SEEN_KEY) ? 'session' : to;
+        const past: Screen = to === 'onb' && (svc.restored || svc.local?.getItem(ONB_SEEN_KEY)) ? 'session' : to;
+        const screen: Screen = svc.signedOut && past === 'session' ? 'age' : past;
         if (screen !== 'session') cancelAfter();
-        setS({ screen, sheet: null });
+        const open = seen().sheet; // the splash ending never takes away a dialog the person must answer
+        setS({ screen, sheet: open && MUST_ANSWER.includes(open.kind) ? open : null });
         if (screen === 'connect' || screen === 'music' || screen === 'notif') void get().loadDevice();
         if (screen === 'body') { void get().loadDevice(); void get().refreshPulse(); }
       },
@@ -1283,6 +1297,8 @@ export function createAppStore(svc: AppServices): AppStore {
         const left = get().orphanSet;
         if (!left) return;
         const ack = await svc.set.end(left, 'user_stopped');
+        // As after the H-03 read: a store that ended, or a mark that changed, while the answer was out is not this end's.
+        if (disposed || get().orphanSet !== left) return;
         // RA-31: the server saying it holds no such set, or that the set no longer plays, is the end done.
         const done = ack.ok || ack.code === 'SET_NOT_FOUND' || ack.code === 'SET_NOT_PLAYING';
         if (!done) {
@@ -1290,7 +1306,7 @@ export function createAppStore(svc: AppServices): AppStore {
           if (ack.code === 'CLIENT_TIMEOUT' || ack.code === 'DISCONNECTED') { toast('play.noEndOffline'); return; }
           // Any other refusal: the server's word (H-03) decides whether a set is still there to end.
           const r = await svc.plan.set(left);
-          if (get().orphanSet !== left) return;
+          if (disposed || get().orphanSet !== left) return;
           const gone = (r.ok && r.data.status !== 'playing') || (!r.ok && r.status === 404 && r.code === 'NOT_FOUND');
           if (!gone) { toast('play.noEnd'); return; }
         }
@@ -1481,6 +1497,7 @@ export function createAppStore(svc: AppServices): AppStore {
         // closes, and what was typed and not kept goes.
         closeWords();
         setS({ grantId: null, bodyState: null, liveHr: null, withdrawPending: g, pulse: { state: 'idle', data: null } });
+        void safe(svc.stopHealth?.() ?? Promise.resolve(), undefined);
         if (!g) return 'done';
         owe(g); // kept in the encrypted store until the server took it: survives a sign-out, a remote end, a kill
         if (!reachable()) { toast('wd.offlineDone'); return 'pending'; }
@@ -1842,12 +1859,19 @@ export function createAppStore(svc: AppServices): AppStore {
           await svc.player.stop();
         },
         onSignedIn: async () => {
+          closed = false;
           const wd = owed();
           if (wd) setS({ withdrawPending: wd, grantId: get().grantId === wd ? null : get().grantId });
           loadPending();
           await get().flushPending();
         },
-        closeSession: () => { try { svc.close?.(); } catch { /* already closed */ } },
+        closeSession: () => {
+          // The line closed by the person's own end is not a server that does not answer: the next sign-in may go out.
+          closed = true;
+          clearStart();
+          try { svc.close?.(); } catch { /* already closed */ }
+          setS({ serverDown: false, startDown: 'no' });
+        },
         forgetAccount: (id) => {
           svc.local?.removeItem(owedKey(id));
           svc.local?.removeItem(pendingKey(id));

@@ -30,6 +30,7 @@ const SOURCES = {
   chevronDown: require('../../../../assets/glyphs/chevronDown.png'),
   music: require('../../../../assets/glyphs/music.png'),
   heart: require('../../../../assets/glyphs/heart.png'),
+  no: require('../../../../assets/glyphs/no.png'),
 } as const satisfies Record<string, ImageSourcePropType>;
 export type GlyphName = keyof typeof SOURCES;
 export const GLYPH_NAMES = Object.keys(SOURCES) as GlyphName[];

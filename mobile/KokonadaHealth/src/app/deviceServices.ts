@@ -6,6 +6,7 @@
 // binds it to the library), and is "unsupported" where there is no binding; the strap is "unsupported" until the
 // native strap module answers. No heart-rate value passes through this file.
 import { parseSpotifyConnectReturn } from '../experience/profile/spotifyConnectReturn';
+import { hcReadKey, notifyHealthReadGateChanged } from '../health/healthReadGate';
 import {
   defaultPrefs, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type ReminderTime, type SpotifyConnectResult,
 } from '../state/v3/deviceServices';
@@ -53,6 +54,8 @@ export type DeviceDeps = {
   spotifyInstalled?(): Promise<boolean>;
   /** RA-18: the app came back to the foreground (AppState 'active'); returns the unsubscribe. */
   onActive?(cb: () => void): () => void;
+  /** SEC-378-17: the account these services belong to (its Health Connect read switch is the one a disconnect turns off). */
+  account?(): string | null;
 };
 
 const PREFS_KEY = 'pebble.prefs.v1';
@@ -103,6 +106,13 @@ function readPrefs(raw: string | undefined): Prefs {
 }
 
 export function createDeviceServices(deps: DeviceDeps): DeviceServices {
+  /** SEC-378-17: this account's Health Connect read switch (healthReadGate), written here and announced at once. */
+  const hcReads = (on: boolean) => {
+    const uid = deps.account?.();
+    if (!uid) return;
+    deps.kv.set(hcReadKey(uid), on ? '1' : '0');
+    notifyHealthReadGateChanged();
+  };
   // RA-18: a Spotify login can take minutes; the wait ends on the way back, a cancel, or this long.
   const timeoutMs = deps.connectTimeoutMs ?? 5 * 60_000;
   let leave: (() => void) | null = null;
@@ -198,7 +208,10 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       },
       request: async () => {
         if (!deps.healthConnect) return 'none';
-        try { return grantOf(await deps.healthConnect.request(HC_READS)); } catch { return 'error'; } // C3: not a refusal
+        let g: HcGrant;
+        try { g = grantOf(await deps.healthConnect.request(HC_READS)); } catch { return 'error'; } // C3: not a refusal
+        if (g !== 'none') hcReads(true); // SEC-378-17: only a new grant turns the reads on again
+        return g;
       },
       openSettings: async () => {
         const hc = deps.healthConnect;
@@ -211,8 +224,11 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       },
       // SEC-378-13: the dialog promises Health Connect is asked to close the permissions: it is, and only a revoke that
       // succeeded is "done".
+      // SEC-378-17: Health Connect applies the revoke only after an app restart, so this account's read switch is
+      // turned off first (and the readers told): no read starts from here on, whether the revoke succeeds or not.
       disconnect: async () => {
         if (!deps.healthConnect) return false;
+        hcReads(false);
         try { await deps.healthConnect.revokeAll(); return true; } catch { return false; }
       },
     },

@@ -74,6 +74,8 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/experience/profile/profileController.ts': X(GET_ONLY + '; account deletion is a DELETE with no body', { rest: 10 }),
   'src/experience/profile/profileServices.ts': X(GET_ONLY + '; the logout body is the session\'s own refresh token', { rest: 8 }),
   'src/prodBootstrap.ts': X('Boot reads: GET /api/auth/me and GET /api/integrations/status, no body', { rest: 6 }),
+  'src/app/PebbleEntry.tsx': X('The v3 start (MB-441): GET /api/auth/me and GET /api/integrations/status, no body', { rest: 3 }),
+  'src/app/accountPort.ts': X('The v3 sign-out: the logout body is the session\'s own refresh token and nothing else, as the v2 sign-out; it reads no text store', { rest: 1, verbCall: 1 }),
   'src/app/deviceServices.ts': X(GET_ONLY, { rest: 3 }),
   'src/app/accountServices.ts': X('Opens the phone\'s mail app with the support details (app and Android version) for the person to read and send from their own mail client; it reads no text store and sends nothing through our server', { linking: 2 }),
   'src/app/productionDevice.ts': X('The phone\'s generic link opener (Linking.openURL) and its settings opener: it opens whatever URL deviceServices hands it. Every URL is fixed except one, the Spotify connect link, which is the backend address with the one-time connect token from POST /api/integrations/connect-token and returnTo=app in its query (?ct=<token>&returnTo=app); the token is a credential the server issued, never typed text, and it reads no text store. The exact open() calls are pinned in PINNED_CALLS', { linking: 2 }),
@@ -87,13 +89,17 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/native/outbox.ts': X('N-02 Outbox: the app hands the native worker (Kotlin OutboxModule, WorkManager) queued consent-withdraw, moment-delete and account-delete items and BACKEND_URL, and THE WORKER SENDS THEM over HTTP to the backend after the JS host is gone. The items are the three kinds whose keys are pinned in OUTBOX_ITEM_KEYS (ids, a grant or moment id, a time, a device id), none comes from a text store, and the module drops any other field', { nativeCall: 1 }),
   'src/native/appLock.ts': X('N-04 AppLock: the Kotlin BiometricPrompt for the Kokonada lock; it asks the phone to authenticate and answers ok, cancel or error; no request, no body', { nativeCall: 1 }),
   'src/native/background.ts': X('N-01 Background: the set\'s foreground service and ongoing notification; every visible string comes from the JS catalog and nothing is sent anywhere', { nativeCall: 1 }),
+  'src/native/connectivity.ts': X('MB-548 Connectivity: asks a Kotlin module of ours whether the phone has a connection and listens for the change; one boolean comes in, nothing goes out (the module is not in the app yet)', { nativeCall: 1 }),
   'src/native/secure.ts': X('N-03 Secure: the window FLAG_SECURE and the recents screenshot switches (setSecure, setRecentsHidden); a boolean to the window manager, no request', { nativeCall: 1 }),
+  'src/native/share.ts': X('N-09 Share: hands the Kotlin module the finished picture of a moment (a PNG whose card holds the points and, only if chosen, the mood word and the date) to save in the phone\'s photos or to open the system share sheet, where the person picks the app that gets it; nothing goes to our server, and the card\'s model refuses any text that is not a mood word or a date', { nativeCall: 1 }),
+  'src/pages/P9/v3/share/ShareMoment.tsx': X('The preview of the shared picture: a data:image/png URI drawn on the phone and held in memory, so nothing is requested', { imageUri: 1 }),
   'src/native/strap.ts': X('N-05 Strap: the CompanionDeviceManager picker for a Bluetooth heart-rate device; it associates a device on the phone and sends nothing to a server', { nativeCall: 1 }),
   'src/app/spotifyPlayer.ts': X('subs.delete(cb) on a Set of in-memory player listeners; the player talks to the Spotify app, not to our server; no body', { verbCall: 1 }),
   'src/state/v3/accountSlice.ts': X('const { svc, set, get, ... } = c destructures the store\'s own state getter and setter from the slice context; state access, not a request', { verbCall: 1 }),
   'modules/spotify-remote/src/index.ts': X('IPC to the Spotify app on the phone (track URIs and playback commands); the app talks to Spotify, not to our server, and carries no typed text', { native: 6 }),
   'modules/spotify-remote/src/NativeSpotifyRemote.ts': X('The same Spotify App Remote module spec: device IPC, no network of ours, no typed text', { native: 2 }),
-  'src/state/v3/appStore.ts': C('C2', { verbCall: 8 }),
+  // 10: the words kept on this phone (WordsStore.get, no request) and the moment read again for a retune (GET, no body).
+  'src/state/v3/appStore.ts': C('C2', { verbCall: 10 }),
   // MB-515: files the AST scan found that the text scan could not. Each is read and recorded.
   'src/auth/authSession.ts': X('listeners.delete(listener) on a Set of in-memory session listeners; no request, no body', { verbCall: 1 }),
   'src/health/healthLane.ts': X('listeners.delete(l) on a Set of in-memory lane listeners; no request, no body', { verbCall: 1 }),
@@ -320,6 +326,13 @@ export const PINNED_CALLS: Record<string, string[]> = {
     'apiGet(\'/api/integrations/status\')',
     'apiGet(\'/api/auth/me\')',
     'apiGet(\'/api/integrations/status\')',
+  ],
+  'src/app/PebbleEntry.tsx': [
+    'apiGet(\'/api/auth/me\')',
+    'apiGet(\'/api/integrations/status\')',
+  ],
+  'src/app/accountPort.ts': [
+    'post(\'/api/auth/logout\', { refreshToken })',
   ],
   'src/app/deviceServices.ts': [
     'get(\'/api/integrations/status\')',

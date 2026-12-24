@@ -8,7 +8,8 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
-import { Pill, PulseGlyph, Row, Tile } from './kit';
+import { Pill, Row, Tile } from './kit';
+import { Glyph } from '../../../app/ui/primitives';
 
 export function SpotifyConnRow() {
   const tr = useT();
@@ -48,7 +49,7 @@ export function StrapConnRow() {
   const a = useActions();
   const { name, state, consent } = useApp(useShallow((s) => ({ name: s.device.strap.name, state: s.device.strap.state, consent: !!s.grantId })));
   const title = tr('connect.strap');
-  const lead = <Tile solid><PulseGlyph /></Tile>;
+  const lead = <Tile solid><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>;
   if (name) {
     return <Row title={title} sub={tr('connect.strap.on', { name })} lead={lead}
       trailing={<Pill testID="you-strap-off" label={tr('music.disconnect')} onPress={() => { void a.strapForget(); }} />} />;

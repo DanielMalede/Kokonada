@@ -99,11 +99,13 @@ describe('the sign-in expired for good', () => {
     expect([w.s().screen, w.s().sheet]).toEqual(['music', null]);
   });
 
-  it('a sign-out and a revoke still end in the fallback, not in this dialog', async () => {
+  it('a sign-out and a revoke land on the v3 entry, not in this dialog, and never on the fallback (MB-441)', async () => {
     for (const end of ['clear', 'revoke'] as const) {
       const w = await world();
       await act(async () => { if (end === 'clear') await w.session.clear(); else await w.session.endAsRevoked('other_phone'); });
-      expect(texts(w.r.root)).toBe('v2');
+      await settle();
+      expect(texts(w.r.root)).not.toContain('v2');
+      expect([w.s().screen, w.s().sheet, w.s().session, w.made()]).toEqual(['age', null, null, 1]);
       await act(async () => { w.r.unmount(); });
     }
   });

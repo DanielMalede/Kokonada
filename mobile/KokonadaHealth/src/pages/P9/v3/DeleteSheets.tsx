@@ -5,12 +5,12 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog, PrimaryButton, QuietButton, Txt } from '../../../app/ui/primitives';
+import { ErasureDialog, PrimaryButton, QuietButton, Txt, Glyph } from '../../../app/ui/primitives';
 import { Dialog, Field } from '../../../app/ui/forms';
 import type { DeleteOutcome } from '../../../state/v3/accountSlice';
 import type { StrKey } from '../../../i18n/v3/t';
 import { space } from '../../../app/theme/pebble';
-import { DownloadGlyph, GlassCta } from './kit';
+import { GlassCta } from './kit';
 
 export function LogoutSheet() {
   const tr = useT();
@@ -33,7 +33,7 @@ export function LogoutSheet() {
       onConfirm={() => { setBusy(true); void a.signOut(); }}
       onCancel={() => a.closeSheet()}
     >
-      <GlassCta label={tr('logout.export')} icon={<DownloadGlyph />} onPress={() => a.openSheet({ kind: 'exp' })} />
+      <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />
     </ErasureDialog>
   );
 }
@@ -81,7 +81,7 @@ export function DelDialog() {
           <QuietButton label={tr('del.noPassword')} onPress={() => a.openEmail({ mode: 'reset' })} />
         </View>
       ) : null}
-      <GlassCta label={tr('logout.export')} icon={<DownloadGlyph />} onPress={() => a.openSheet({ kind: 'exp' })} />
+      <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />
     </ErasureDialog>
   );
 }

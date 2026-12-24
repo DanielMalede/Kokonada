@@ -7,9 +7,8 @@ import * as Outbox from './outbox';
 import * as Secure from './secure';
 import * as AppLock from './appLock';
 import * as Strap from './strap';
-import * as Connectivity from './connectivity';
 
-export { Background, Outbox, Secure, AppLock, Strap, Connectivity };
+export { Background, Outbox, Secure, AppLock, Strap };
 
 export type { NotifTexts, SetServiceConfig, SetServiceUpdate, StartResult, NativeSurface, BackgroundEvents, ChannelKey, LaunchTarget, NotificationsState } from './background';
 export type { OutboxItem, OutboxState, EnqueueResult, OutboxEvents } from './outbox';

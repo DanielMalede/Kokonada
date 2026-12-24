@@ -10,7 +10,8 @@ import { PebbleSpace } from '../../../app/ui/Pebble';
 import { PGText } from '../../../design/pg/components/PGText';
 import { APP_VERSION } from '../../../appVersion';
 import { space } from '../../../app/theme/pebble';
-import { BackBar, Group, PageScroll, Row } from './kit';
+import { Group, PageScroll, Row } from './kit';
+import { BackBar } from '../../../app/ui/primitives';
 
 const ROW_MIN = 58;
 

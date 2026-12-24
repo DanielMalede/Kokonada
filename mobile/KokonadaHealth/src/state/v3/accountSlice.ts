@@ -120,6 +120,10 @@ export type AccountActions = {
   deleteHeldNow(): Promise<'ok' | 'failed' | 'unavailable'>;
   /** The server refused this sign-in for good (a dead refresh, never a single 401): the "expired" dialog over the screen. */
   sessionExpired(): void;
+  /** The session is gone and this store did not end it: today's teardown, then the entry. Nothing when it did. */
+  sessionEnded(): Promise<void>;
+  /** The signed-in account's details arrived or changed (the same account). */
+  refreshSession(): void;
   /** Where that person was, for the same person's next sign-in (AC-relogin); null when nothing expired. */
   returnPoint(): ReturnPoint | null;
   /** The sign-in expired: back to the age check with the moments kept (the phone is not wiped). */
@@ -186,6 +190,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const newPhone = () => isNewPhone(get().session, now().getTime());
   const lang = (): Lang => get().lang;
   let returnTo: ReturnPoint | null = null;
+  /** This store's own sign-out is running: the end of the session it causes is not news. */
+  let leaving = false;
   /** The phone's own confirmation; the prompt can put the app in the background, which is not leaving it. */
   const askPhone = (lock: NonNullable<AppServices['appLock']>, titleKey: StrKey) =>
     c.during(() => lock.authenticate({ title: t(titleKey, lang()), cancel: t('bio.cancel', lang()) }));
@@ -244,6 +250,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     if (id) c.forgetAccount(id);
     bound = null;
     c.closeSession();
+    await port()?.ended?.('account_deleted');
     await c.wipeLocal();
     set({ screen: 'age', sheet: null });
     toast('del.done');
@@ -401,15 +408,17 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     async signOut() {
       clearSignupSecret();
+      leaving = true;
       // What this account still owes (an offline withdrawal, notes, deletions) goes under its own session while it
       // has one; what cannot be sent now stays owed in the encrypted store for its next sign-in (SEC-378-2).
       if (reachable()) await get().flushPending();
-      await port()?.signOut();
+      await port()?.signOut().catch(() => undefined); // the session ended in memory whatever the keychain said
       c.closeSession();
       bound = null;
       returnTo = null;
       set({ session: null, remote: null, sheet: null });
       await c.wipeLocal();
+      leaving = false;
       set({ screen: 'age', sheet: null });
       toast('logout.done');
     },
@@ -646,6 +655,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
       c.closeSession();
       bound = null;
+      void port()?.ended?.(reason);
       void c.wipeLocal();
     },
 
@@ -666,11 +676,26 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     sessionExpired() {
       const id = get().session?.id;
-      if (!id || get().sheet?.kind === 'expired') return;
+      if (!id || leaving || get().sheet?.kind === 'expired') return;
       returnTo = { accountId: id, ...c.whereNow() };
       set({ sheet: { kind: 'expired' } });
     },
     returnPoint() { return returnTo; },
+    async sessionEnded() {
+      if (leaving || !get().session) return;
+      clearSignupSecret();
+      c.closeSession();
+      bound = null;
+      returnTo = null;
+      set({ session: null, remote: null, sheet: null, stepUp: null, stepUpToken: null });
+      await c.wipeLocal();
+      set({ screen: 'age', sheet: null });
+    },
+    refreshSession() {
+      const now = port()?.session() ?? null;
+      const held = get().session;
+      if (now && held && now.id === held.id && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil)) set({ session: now });
+    },
 
     relogin() {
       // The moments stay for the same account (`bound`); a sign-in of another one wipes them first (signedInTo).

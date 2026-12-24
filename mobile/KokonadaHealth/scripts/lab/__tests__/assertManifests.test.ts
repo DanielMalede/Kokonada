@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { checkBackgroundRuntime, checkLabManifest, checkUploadManifest, findMergedManifests, manifestFacts, parseXml } from '../assertManifests.mjs';
+import { checkBackgroundRuntime, checkLabManifest, checkSharePaths, checkShareProvider, checkUploadManifest, findMergedManifests, manifestFacts, parseXml } from '../assertManifests.mjs';
 
 // The merged-manifest half of the Design Lab exclusion (MB-084). The merged manifest is what an
 // APK or an AAB of a variant actually declares, after every library manifest is folded in, so it
@@ -39,6 +39,9 @@ const RELEASE = `<?xml version="1.0" encoding="utf-8"?>
         </activity>
         <service android:name="com.kokonadahealth.background.SetService" android:exported="false" android:foregroundServiceType="connectedDevice" />
         <receiver android:name="com.kokonadahealth.background.OfferActionReceiver" android:exported="false" />
+        <provider android:name="com.kokonadahealth.share.ShareFileProvider" android:authorities="com.kokonadahealth.share" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />
+        </provider>
     </application>
 </manifest>`;
 
@@ -73,6 +76,7 @@ describe('parseXml / manifestFacts', () => {
     expect(facts.components.map((c: { name: string }) => c.name)).toEqual([
       'com.kokonadahealth.MainActivity', 'com.spotify.sdk.android.auth.LoginActivity',
       'com.kokonadahealth.background.SetService', 'com.kokonadahealth.background.OfferActionReceiver',
+      'com.kokonadahealth.share.ShareFileProvider',
     ]);
     expect(facts.launchers).toEqual(['com.kokonadahealth.MainActivity']);
     expect(facts.permissions).toEqual(['android.permission.INTERNET', 'android.permission.health.READ_HEART_RATE']);
@@ -242,6 +246,77 @@ describe('the background runtime in an uploadable manifest (N-06, R-27)', () => 
       const r = spawnSync(process.execPath, [path.resolve(__dirname, '../assertManifests.mjs'), '--build-dir', build], { encoding: 'utf8' });
       expect(r.status).toBe(1);
       expect(r.stderr).toMatch(/SetService is not declared/);
+    } finally {
+      fs.rmSync(build, { recursive: true, force: true });
+    }
+  });
+});
+
+// Sharing a moment (row MB-560): the picture leaves the app only through this provider, one file at a time, by a read
+// grant on the intent. No other app can open the provider, and it can serve nothing outside cache/share.
+describe('the share provider in an uploadable manifest', () => {
+  const ATTRS = 'android:exported="false" android:grantUriPermissions="true"';
+  const META = '<meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/share_paths" />';
+  const swap = (find: string, replace: string) => {
+    if (!RELEASE.includes(find)) throw new Error(`fixture anchor missing: ${find}`);
+    return RELEASE.replace(find, replace);
+  };
+  const PATHS = '<?xml version="1.0" encoding="utf-8"?>\n<paths><cache-path name="share" path="share/" /></paths>';
+
+  it('the share provider is not exported and exposes only cache/share', () => {
+    expect(checkShareProvider(RELEASE)).toEqual([]);
+    expect(checkSharePaths(PATHS)).toEqual([]);
+    const shipped = path.resolve(__dirname, '../../../android/app/src/main/res/xml/share_paths.xml');
+    expect(checkSharePaths(fs.readFileSync(shipped, 'utf8'))).toEqual([]);
+  });
+
+  it('the source manifest declares it as the merged one must', () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../../../android/app/src/main/AndroidManifest.xml'), 'utf8');
+    const merged = source
+      .replace('android:name=".share.ShareFileProvider"', 'android:name="com.kokonadahealth.share.ShareFileProvider"')
+      .replace('${applicationId}.share', 'com.kokonadahealth.share')
+      .replace('<manifest ', '<manifest package="com.kokonadahealth" ');
+    expect(checkShareProvider(merged)).toEqual([]);
+  });
+
+  it.each([
+    ['no provider', swap('com.kokonadahealth.share.ShareFileProvider', 'x.Other'), /ShareFileProvider is not declared/],
+    ['an exported provider', swap(ATTRS, ATTRS.replace('exported="false"', 'exported="true"')), /ShareFileProvider must be exported="false"/],
+    ['no exported attribute', swap(ATTRS, 'android:grantUriPermissions="true"'), /ShareFileProvider must be exported="false"/],
+    ['no grants', swap(ATTRS, 'android:exported="false"'), /ShareFileProvider must have grantUriPermissions="true"/],
+    ['another authority', swap('authorities="com.kokonadahealth.share"', 'authorities="com.kokonadahealth.share;other"'), /ShareFileProvider must have the one authority com\.kokonadahealth\.share/],
+    ['another paths file', swap(META, META.replace('share_paths', 'file_paths')), /ShareFileProvider must read its paths from @xml\/share_paths/],
+    ['no paths file', swap(META, ''), /ShareFileProvider must read its paths from @xml\/share_paths/],
+    ['a second provider of the class', swap('</application>', '<provider android:name="com.kokonadahealth.share.ShareFileProvider" android:authorities="y" android:exported="true" /></application>'), /ShareFileProvider is declared 2 times/],
+  ])('fails with %s', (_label, xml, why) => {
+    const problems = checkShareProvider(xml);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(why);
+  });
+
+  it.each([
+    ['the whole cache', '<paths><cache-path name="share" path="." /></paths>'],
+    ['a way up', '<paths><cache-path name="share" path="share/../" /></paths>'],
+    ['the files folder', '<paths><files-path name="share" path="share/" /></paths>'],
+    ['the root', '<paths><root-path name="share" path="" /></paths>'],
+    ['a second path', '<paths><cache-path name="share" path="share/" /><external-path name="x" path="." /></paths>'],
+    ['no path', '<paths />'],
+    ['another document', '<resources><cache-path name="share" path="share/" /></resources>'],
+  ])('refuses paths that expose %s', (_label, xml) => {
+    expect(checkSharePaths(xml)).toEqual([expect.stringMatching(/must expose only <cache-path name="share" path="share\/">/)]);
+  });
+
+  it('the CLI exits 1 when a release manifest exports the provider', () => {
+    const build = fs.mkdtempSync(path.join(os.tmpdir(), 'share-provider-'));
+    try {
+      for (const [variant, xml] of [['release', swap(ATTRS, ATTRS.replace('exported="false"', 'exported="true"'))], ['lab', LAB]] as const) {
+        const dir = path.join(build, 'intermediates', 'merged_manifest', variant, 'x');
+        fs.mkdirSync(dir, { recursive: true });
+        fs.writeFileSync(path.join(dir, 'AndroidManifest.xml'), xml);
+      }
+      const r = spawnSync(process.execPath, [path.resolve(__dirname, '../assertManifests.mjs'), '--build-dir', build], { encoding: 'utf8' });
+      expect(r.status).toBe(1);
+      expect(r.stderr).toMatch(/ShareFileProvider must be exported="false"/);
     } finally {
       fs.rmSync(build, { recursive: true, force: true });
     }

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What ShareFileProvider can serve: the picture of a shared moment in cache/share, and nothing else
+     (scripts/lab/assertManifests.mjs checks this file). -->
+<paths>
+    <cache-path name="share" path="share/" />
+</paths>

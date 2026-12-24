@@ -57,6 +57,8 @@ jest.mock('../app/services/spotify', () => ({
   fetchVibeDiscovery: jest.fn(async () => []),
   getArtistsGenres: jest.fn(async () => ({})),
   artistGenresAvailable: jest.fn(() => true),
+  artistTagsAvailable: jest.fn(() => true), // RA-29: the handler reads the two states apart
+  discoveryPaused: jest.fn(() => false),
   markDiscoveryUnavailable: jest.fn(),
 }));
 jest.mock('../app/services/crossPlatform', () => ({

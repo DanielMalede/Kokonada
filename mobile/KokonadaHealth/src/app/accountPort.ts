@@ -10,6 +10,8 @@
 // sends none, and a server that requires them answers `attestationRequired` / `termsOutdated`, which the sign-in screen
 // shows as its own lines.
 import { authSession } from '../auth/session';
+import { handleRevoked } from '../auth/authSession';
+import { apiClient } from '../net/apiClient';
 import { currentUserStore } from '../auth/currentUser';
 import { exchangeGoogle, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
 import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
@@ -23,13 +25,21 @@ const FAIL_KINDS: readonly GoogleFailKind[] = [
 ];
 const asKind = (k: string): GoogleFailKind => (FAIL_KINDS as readonly string[]).includes(k) ? (k as GoogleFailKind) : 'unknown';
 
-const sessionOf = (u: KokonadaUser): AccountSession => ({ id: u.id, kind: 'google', email: u.email, newPhoneUntil: null });
+/** Spec r12: the first 24 h after this phone signed in. The server names no such time, so it runs from the session record's. */
+const NEW_PHONE_MS = 24 * 3_600_000;
+export const newPhoneUntilOf = (signedInAt: number | null): string | null => (signedInAt === null ? null : new Date(signedInAt + NEW_PHONE_MS).toISOString());
+/** The server's own logout is waited for this long; the phone signs out whatever it answers. */
+const LOGOUT_WAIT_MS = 3_000;
+
+const sessionOf = (u: KokonadaUser, at: number): AccountSession => ({ id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at) });
 
 /**
  * `known`: the account the app already holds a session for (signed in before this store, through the v2 flow or a
  * launch that restored it; src/app/sessionWatch.ts). The port answers it until it signs in or out itself.
+ * `beforeShown`: runs once the session is installed and before the app is told who signed in (the mount looks up there
+ * where the new store starts); it never fails a sign-in.
  */
-export function googleAccountPort(known: () => AccountSession | null = () => null): AccountPort {
+export function googleAccountPort(known: () => AccountSession | null = () => null, beforeShown?: (accountId: string) => Promise<void>): AccountPort {
   let current: AccountSession | null = null;
   let own = false;
   return {
@@ -41,10 +51,20 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       if (step.type === 'failed') return { type: 'failed', kind: asKind(step.kind) };
       const out = await exchangeGoogle(step.idToken);
       if (out.type === 'failed') return { type: 'failed', kind: asKind(out.kind) };
-      await authSession.setSession(out.record);
+      const at = Date.now();
+      const before = authSession.sessionEpoch();
+      const install = authSession.setSession({ ...out.record, signedInAt: at });
+      const epoch = authSession.sessionEpoch();
+      // A session the keychain did not take would be gone at the next start: this sign-in fails now, where it can be retried.
+      try { await install; } catch {
+        if (epoch !== before) await authSession.clear({ onlyIfEpoch: epoch }).catch(() => undefined);
+        return { type: 'failed', kind: 'unknown' };
+      }
+      await beforeShown?.(out.user.id).catch(() => undefined);
+      if (authSession.sessionEpoch() !== epoch) return { type: 'failed', kind: 'unknown' }; // it ended, or another sign-in owns it
       // The identity goes where the app reads it, as the v2 sign-in does: the mount and the v2 flow route from it.
       currentUserStore.getState().setUser(out.user);
-      current = sessionOf(out.user);
+      current = sessionOf(out.user, at);
       own = true;
       return { type: 'signedIn', session: current };
     },
@@ -52,7 +72,19 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
     async signOut() {
       current = null;
       own = false;
+      // Security L2, as the v2 sign-out: the server revokes the held refresh token's whole family.
+      const refreshToken = authSession.getRefreshToken();
+      if (refreshToken) {
+        const told = apiClient.post('/api/auth/logout', { refreshToken }).catch(() => undefined);
+        await Promise.race([told, new Promise((r) => setTimeout(r, LOGOUT_WAIT_MS))]);
+      }
       await googleSignOut();
+    },
+
+    async ended(reason) {
+      current = null;
+      own = false;
+      await handleRevoked({ reason });
     },
 
     signup: notBuilt, verify: notBuilt, resendCode: notBuilt, login: notBuilt, resetRequest: notBuilt, resetVerify: notBuilt,

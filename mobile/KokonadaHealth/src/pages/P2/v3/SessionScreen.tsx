@@ -22,7 +22,8 @@ import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { boardLayout, type RimKey } from './boardLayout';
-import { boardGreeting, statusLine, type BodyLink } from './boardStatus';
+import { boardGreeting, pillText } from './boardStatus';
+import { greetingKey, pillOf, type Pill } from '../../../state/v3/boardHeader';
 import { MiniPlayer } from './MiniPlayer';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius } from '../../../app/theme/pebble';
@@ -52,9 +53,10 @@ export function SessionScreen() {
   const a = useActions();
   const { theme } = useUi();
   const { palette } = usePG();
-  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, link } = useApp(useShallow((s) => ({
+  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName } = useApp(useShallow((s) => ({
     taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, online: s.online, serverDown: s.serverDown,
-    nextPlan: s.nextPlan, phase: s.set.phase, firstRun: s.firstRun, link: bodyLinkKey(s),
+    nextPlan: s.nextPlan, phase: s.set.phase, firstRun: s.firstRun,
+    pillKey: JSON.stringify(pillOf(s, Date.now())), strapName: s.device.strap.name,
   })));
   useInkBeads(taps);
   const win = useWindowDimensions();
@@ -67,10 +69,11 @@ export function SessionScreen() {
   const face = pebbleFace({ taps, bodyState, afterMode });
   const last = taps[taps.length - 1];
   // A returning user is greeted by the time of day before a tap (prototype :522 rt); with a body reading the body's own title.
-  const greet = !firstRun && !afterMode && !taps.length && face.kind !== 'body' ? boardGreeting(tr, Date.now()) : null;
+  const greet = !firstRun && !afterMode && !taps.length && face.kind !== 'body' ? boardGreeting(tr, greetingKey(new Date())) : null;
   const title = greet ? greet.title : tr(afterMode ? 'session.title.after' : taps.length ? 'session.title.now' : face.kind === 'body' ? 'session.title.body' : 'session.title.how');
   const sentence: string | null = afterMode && !taps.length ? tr('session.hint.after') : last ? tr(`sect.${sectorOf(last)}` as StrKey) : greet ? greet.ask : face.kind === 'body' ? tr('session.hint.body') : tr('session.hint.empty');
-  const status = statusLine(parseLink(link), tr, Date.now());
+  // The pill as one string (zustand compares a selector's output by value; the reading inside is a fresh object each call).
+  const status = pillText(JSON.parse(pillKey) as Pill, tr, strapName);
   const reachable = online && !serverDown;
   const canBuild = reachable && !!nextPlan && phase !== 'building' && phase !== 'playing';
   const mini = phase === 'playing';
@@ -198,22 +201,3 @@ const styles = StyleSheet.create({
   pill: { minHeight: 34, justifyContent: 'center', paddingHorizontal: 14 },
   pillRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });
-
-type LinkState = { grantId: string | null; device: { hcLost: boolean; hcDenied: boolean; strap: { name: string | null; state: string } }; pulse: { data: { body: { source: string | null; sampleAt: string | null } } | null } };
-
-/** What the store knows of the body reading, as one string (zustand compares a selector's output by value): a live number joins
- *  it when the state hands one over. */
-function bodyLinkKey(s: LinkState): string {
-  if (!s.grantId) return 'moodOnly';
-  if (s.device.hcLost || s.device.hcDenied) return 'noAccess';
-  if (s.device.strap.state === 'searching') return 'reconnecting';
-  const body = s.pulse.data?.body;
-  const source = body?.source === 'ble_strap' ? s.device.strap.name ?? 'Bluetooth' : 'Health Connect';
-  return `source|${source}|${body?.sampleAt ?? ''}`;
-}
-function parseLink(key: string): BodyLink {
-  if (key === 'moodOnly' || key === 'noAccess' || key === 'reconnecting') return { kind: key };
-  const [, source, at] = key.split('|');
-  const sampleAt = at ? Date.parse(at) : NaN;
-  return { kind: 'source', source, sampleAt: Number.isFinite(sampleAt) ? sampleAt : null };
-}

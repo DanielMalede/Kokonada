@@ -12,10 +12,9 @@ import { GlassScrollView } from '../../design/pg/glass/GlassScrollView';
 import { PEBBLE } from '../../design/pg/tokens/pebble.generated';
 import { PrimaryButton as PGPrimaryButton, QuietButton as PGQuietButton, SecondaryButton } from '../../design/pg/components/Buttons';
 import { Chip } from '../../design/pg/components/Selection';
-import { Consequences } from '../../design/pg/components/Consequences';
 import { DisclosurePlate, SheetHead } from '../../design/pg/components/Bars';
-import { EqualPair } from '../../design/pg/components/ErasureDialog';
-import { BusyBar } from '../../design/pg/components/Moments';
+import { ErasureDialog as DesignErasureDialog } from '../../design/pg/components/ErasureDialog';
+import { STRINGS } from '../../i18n/v3/strings';
 import { useKeyboardLift } from '../../design/pg/components/keyboard';
 import { navLift } from '../../design/pg/components/metrics';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
@@ -120,44 +119,37 @@ export function Notice({ text, testID }: { text: string; testID?: string }) {
   return <DisclosurePlate testID={testID ?? 'notice'}>{text}</DisclosurePlate>;
 }
 
-const CANNOT_RESTORE: Record<Lang, RegExp> = { he: /אי אפשר לשחזר/, en: /can(?:no|')t be restored/i };
+/** The app's test ids of the dialog's parts: its two buttons share one, since nothing may tell them apart (R-04). */
+const ERASURE_IDS = { scrim: 'scrim', title: 'dialog-title', cannotRestore: 'cannot-restore', cancel: 'erasure-action', confirm: 'erasure-action' };
+const DELETE_WORD: Record<Lang, string> = { he: 'למחוק', en: 'Delete' };
 
-/** An erasure dialog (rule R-04): exactly two identical glass buttons and the line "אי אפשר לשחזר" in bold. */
+/**
+ * An erasure dialog (rule R-04): the design's dialog (components/ErasureDialog) with the app's words: exactly two identical glass
+ * buttons and the line "אי אפשר לשחזר" in bold. While busy the action says so in its place: "מוחקים…" for a deletion, its own words
+ * with an ellipsis for any other (a sign-out deletes nothing it could say so of); after a failure it offers another try.
+ */
 export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, busyLabel, busyText, failed, retryLabel, children }: {
   title: string; lines: string[]; cannotRestore: string; confirm: string; cancel: string;
-  onConfirm: () => void; onCancel: () => void; busy?: boolean; /** The action's words while it runs. */ busyLabel?: string;
+  onConfirm: () => void; onCancel: () => void; busy?: boolean; /** The action's words while it runs, where they are its own. */ busyLabel?: string;
   /** A sentence for a long wait: with it, the dialog itself becomes the wait (busyLabel its title), as deleting the account does (:658). */
   busyText?: string;
-  failed?: string; /** The action's words after a failure that another try can mend. */ retryLabel?: string;
+  failed?: string; /** The action's words after a failure. Null keeps `confirm`: a wrong password, which the same try would not mend. */ retryLabel?: string | null;
   /** Extra content between the "cannot be restored" line and the buttons (a password field), never a third button. */
   children?: React.ReactNode;
 }) {
   const { lang } = useUi();
-  if (!CANNOT_RESTORE[lang].test(cannotRestore)) throw new Error('ErasureDialog needs the line "אי אפשר לשחזר"');
-  useBackToClose(true, onCancel, busy);
-  if (busy && busyLabel && busyText) {
-    return (
-      <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
-        <Scrim testID="scrim" onPress={() => undefined} />
-        <DialogCard>
-          <Txt v="voiceS" line={1.25} testID="dialog-title">{busyLabel}</Txt>
-          <Txt v="label" tone={2} line={1.55} live>{busyText}</Txt>
-          <BusyBar />
-        </DialogCard>
-      </View>
-    );
-  }
-  const action = busy && busyLabel ? { label: busyLabel, busy: true } : { label: failed && retryLabel ? retryLabel : confirm };
+  const running = busyLabel ?? (confirm === DELETE_WORD[lang] ? STRINGS['mdel.busy'][lang] : `${confirm}…`);
   return (
-    <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
-      <Scrim testID="scrim" onPress={() => { if (!busy) onCancel(); }} />
-      <DialogCard actions={<EqualPair busy={busy} buttons={[{ testID: 'erasure-action', label: cancel, onPress: onCancel }, { testID: 'erasure-action', ...action, onPress: onConfirm }]} />}>
-        <Txt v="voiceS" line={1.25} testID="dialog-title">{title}</Txt>
-        <Consequences items={[...lines.map((text) => ({ text })), { text: cannotRestore, strong: true, testID: 'cannot-restore' }]} />
-        {children}
-        {failed ? <Txt v="label" live>{failed}</Txt> : null}
-      </DialogCard>
-    </View>
+    <DesignErasureDialog
+      layer={false} ids={ERASURE_IDS}
+      title={title} lines={lines.map((text) => ({ kind: 'stays', text }))} cannotRestore={cannotRestore}
+      cancelLabel={cancel} confirmLabel={confirm} busyLabel={running} waitText={busyText}
+      retryLabel={retryLabel === null ? confirm : retryLabel ?? STRINGS['common.tryAgain'][lang]}
+      status={busy ? 'busy' : failed ? 'failed' : 'idle'} failedText={failed}
+      onCancel={onCancel} onConfirm={onConfirm}
+    >
+      {children}
+    </DesignErasureDialog>
   );
 }
 

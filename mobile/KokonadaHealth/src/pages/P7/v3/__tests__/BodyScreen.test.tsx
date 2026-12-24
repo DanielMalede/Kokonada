@@ -153,3 +153,60 @@ describe('body — with a grant', () => {
     expect(texts(r.root)).toContain(he('bodyScr.emptyTitle'));
   });
 });
+
+describe('body — the live reading in the pebble (L550-L556)', () => {
+  const flat = (r: { root: { findAll: (f: (n: { props: { testID?: string } }) => boolean) => Array<{ props: { children?: unknown } }> } }, id: string) =>
+    r.root.findAll((n) => n.props.testID === id);
+
+  it('a fresh strap number is drawn big in the pebble, with "per minute · live" and the confidence, and nothing but display', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'active', estimate: true, source: 'ble_strap', sampleAt: iso(10_000) }, restingHr: null };
+    h.store.setState({ liveHr: { bpm: 72, at: Date.now() - 2_000 } });
+    const r = await open(h);
+    expect(flat(r as never, 'pebble-bpm').length).toBeGreaterThan(0);
+    expect(texts(r.root)).toContain('72');
+    expect(texts(r.root)).toContain(`${he('bodyScr.bpm')} · ${he('bodyScr.liveWord')}`);
+    expect(texts(r.root)).toContain(he('bodyScr.conf.mid'));
+  });
+
+  it('without a fresh number the pebble shows the word and no number', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'quiet', estimate: true, source: 'health_connect', sampleAt: iso(10_000) }, restingHr: null };
+    const r = await open(h);
+    expect(flat(r as never, 'pebble-bpm')).toHaveLength(0);
+    expect(texts(r.root)).toContain(he('body.quiet'));
+  });
+
+  it('an old reading draws a dash and "no recent reading", never a number', async () => {
+    const h = await harness({ granted: true });
+    h.srv.pulse = { body: { bodyState: 'active', estimate: true, source: 'health_connect', sampleAt: iso(30 * 3_600_000) }, restingHr: null };
+    const r = await open(h);
+    expect(texts(r.root)).toContain('—');
+    expect(texts(r.root)).toContain(he('bodyScr.noReading'));
+    expect(texts(r.root)).toContain(he('bodyScr.conf.low'));
+  });
+
+  it('the number is read again on a timer of 5 seconds, not on every sample', async () => {
+    jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+    try {
+      const h = await harness({ granted: true });
+      h.store.setState({ liveHr: { bpm: 72, at: Date.now() } });
+      const r = await open(h);
+      expect(texts(r.root)).toContain('72');
+      h.store.setState({ liveHr: { bpm: 80, at: Date.now() } });
+      await flush();
+      expect(texts(r.root)).not.toContain('80');
+      await act(async () => { jest.advanceTimersByTime(5_000); });
+      expect(texts(r.root)).toContain('80');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('with no consent there is no number', async () => {
+    const h = await harness();
+    h.store.setState({ liveHr: { bpm: 72, at: Date.now() } });
+    const r = await open(h);
+    expect(texts(r.root)).not.toContain('72');
+  });
+});

@@ -200,4 +200,41 @@ describe('RA-30: the v3 socket recovers from an expired token', () => {
       expect(sock.state).toBe('connected');
     } finally { jest.useRealTimers(); }
   });
+
+  it('SEC-378-18: the fake, as socket.io-client: a connect() while a handshake is out sends a second CONNECT', () => {
+    const srv = new FakeSocketServer();
+    const auth = session(srv);
+    const sock = srv.createV3Socket(() => auth.current ?? '');
+    sock.connect();
+    sock.connect();
+    srv.flush();
+    expect(srv.handshakes.filter((h) => h.socket === sock)).toHaveLength(2);
+    expect(sock.state).toBe('connected');
+  });
+
+  it('SEC-378-18: a timed try while a handshake is out refreshes nothing and sends no second CONNECT', async () => {
+    jest.useFakeTimers();
+    try {
+      const srv = new FakeSocketServer();
+      const auth = session(srv);
+      auth.unreachable = true;
+      const sock = srv.createV3Socket(() => auth.current ?? '');
+      recover(sock, auth);
+      sock.connect();
+      srv.flush();
+      srv.expire('t1');
+      sock.emit('x'); // auth_expired: a refresh with no verdict, and a timed try after the wait
+      await jest.advanceTimersByTimeAsync(0);
+      expect(auth.refreshes).toBe(1);
+      auth.unreachable = false;
+      srv.accept('t1'); // the app's own connect() goes out before the timed try
+      sock.connect();
+      const before = srv.handshakes.length;
+      await jest.advanceTimersByTimeAsync(10_000);
+      srv.flush();
+      expect(auth.refreshes).toBe(1);
+      expect(srv.handshakes.length - before).toBe(1);
+      expect(sock.state).toBe('connected');
+    } finally { jest.useRealTimers(); }
+  });
 });

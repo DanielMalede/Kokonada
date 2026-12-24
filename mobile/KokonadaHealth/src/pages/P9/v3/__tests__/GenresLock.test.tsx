@@ -1,10 +1,14 @@
 // The styles sheet (prototype SH.genres, line 1281), the Kokonada lock rows, the living-background row and the language
 // sheet's third choice ("like the phone"), each against the real behaviour: the styles go through the real next-plan edit
 // (If-Match, the server's document); the living background is the real saved preference; the lock and the language are the state
-// lane's members of the store (interfaces.md "## state"), which a stateful stand-in keeps and changes when pressed.
+// store's own members (appLock, langChoice), pressed through the real phone-lock fake of the account harness.
 import React from 'react';
 import { act, byTestId, press, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
+import { accountMount, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
+import { FakeLocal } from '../../../../state/v3/__tests__/__fixtures__/accountHarness';
+import { FakeDevice } from '../../../../state/v3/__tests__/__fixtures__/fakeDevice';
+import { YouScreen } from '../YouScreen';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
 
@@ -87,56 +91,41 @@ describe('the styles sheet', () => {
   });
 });
 
-type H = Awaited<ReturnType<typeof harness>>;
-/** The state lane's lock and language, as members of the real store that change when their actions run. */
-function laneStore(h: H, o: { lock?: { on: boolean; after: 'now' | '1' | '5'; gone: boolean }; lang?: 'sys' | 'he' | 'en' }) {
-  const set = h.store.setState as (p: Record<string, unknown>) => void;
-  const get = h.store.getState as () => Record<string, any>;
-  const patch: Record<string, unknown> = {};
-  if (o.lock) {
-    patch.appLock = o.lock;
-    patch.toggleAppLock = () => { if (!get().appLock.gone) set({ appLock: { ...get().appLock, on: !get().appLock.on } }); };
-    patch.setLockAfter = (k: string) => set({ appLock: { ...get().appLock, after: k } });
-  }
-  if (o.lang) {
-    patch.langChoice = o.lang;
-    patch.chooseLang = (k: string) => set({ langChoice: k });
-  }
-  set(patch);
-}
 const langRow = (r: Awaited<ReturnType<typeof open>>) => byTestId(r.root, 'row').find((x) => x.props.accessibilityLabel?.startsWith(he('you.lang')))!;
 
-describe('the Kokonada lock, the living background and the language "like the phone"', () => {
-  it('without the state lane\'s lock and language the rows are not drawn (a control that does nothing never shows)', async () => {
-    const h = await harness();
-    const r = await open(h, 'you');
-    expect(texts(r.root)).not.toContain(he('lockrow.title'));
-    await act(() => langRow(r).props.onPress());
-    expect(byTestId(r.root, 'lang-sys').length).toBe(0);
-    expect(texts(r.root)).not.toContain(he('lang.note'));
-  });
+/** "אישי" over the account harness (the phone's own lock, the app lock and the sheets of the account), as the root draws it. */
+async function openAccount(opts: { gone?: boolean } = {}) {
+  const local = new FakeLocal();
+  const h = await accountMount({ local, signedIn: true, device: new FakeDevice() });
+  h.lock.can = 'ok';
+  if (opts.gone) h.store.setState({ appLock: { on: false, after: 'now', gone: true } });
+  h.s().go('you');
+  const r = await h.mount(<YouScreen />);
+  await flushAll();
+  return { h, r };
+}
+const press$ = async (r: { root: any }, id: string) => { await act(() => byTestId(r.root, id)[0].props.onPress()); await flushAll(); };
 
+describe('the Kokonada lock, the living background and the language "like the phone"', () => {
   it('the lock row is a switch with its state in words; turning it on shows "when to lock", and a delay is chosen', async () => {
-    const h = await harness();
-    laneStore(h, { lock: { on: false, after: 'now', gone: false } });
-    const r = await open(h, 'you');
+    const { h, r } = await openAccount();
     expect(texts(r.root)).toContain(he('lockrow.off'));
     expect(byTestId(r.root, 'lock-after-seg.5').length).toBe(0);
-    await tap(r, 'lock-row');
+    await press$(r, 'lock-row');
+    expect(h.s().appLock.on).toBe(true);
     expect(texts(r.root)).toContain(he('lockrow.on'));
     expect(texts(r.root)).toContain(he('lockrow.when'));
     expect(texts(r.root)).toContain(he('lockrow.note'));
-    await tap(r, 'lock-after-seg.5');
-    expect((h.store.getState() as any).appLock.after).toBe('5');
+    await press$(r, 'lock-after-seg.5');
+    expect(h.s().appLock.after).toBe('5');
     expect(byTestId(r.root, 'lock-after-seg.5')[0].props.accessibilityState.selected).toBe(true);
   });
 
   it('the lock turned itself off because the phone\'s screen lock went: said in words, dimmed, and does not turn on', async () => {
-    const h = await harness();
-    laneStore(h, { lock: { on: false, after: 'now', gone: true } });
-    const r = await open(h, 'you');
+    const { h, r } = await openAccount({ gone: true });
     expect(texts(r.root)).toContain(he('lockrow.gone'));
     expect(byTestId(r.root, 'lock-row')[0].props.accessibilityState).toMatchObject({ disabled: true });
+    expect(h.s().appLock.on).toBe(false);
   });
 
   it('the living background: its label and switch; pressing it saves the preference on the phone, and the sub line follows battery saver', async () => {
@@ -153,9 +142,8 @@ describe('the Kokonada lock, the living background and the language "like the ph
     expect(h.device.stored.liveField).toBe(true);
   });
 
-  it('the language sheet offers "like the phone" first, ticks the chosen one and carries the note', async () => {
+  it('the language sheet offers "like the phone" first, ticks the chosen one, carries the note, and a choice applies and closes it', async () => {
     const h = await harness();
-    laneStore(h, { lang: 'sys' });
     const r = await open(h, 'you');
     expect(texts(r.root)).toContain(he('lang.sys'));
     await act(() => langRow(r).props.onPress());
@@ -164,17 +152,21 @@ describe('the Kokonada lock, the living background and the language "like the ph
     expect(all).toContain(he('lang.sysSub'));
     expect(all).toContain(he('lang.note'));
     expect(byTestId(r.root, 'lang-sys')[0].props.accessibilityState.selected).toBe(true);
-    await tap(r, 'lang-he');
-    expect((h.store.getState() as any).langChoice).toBe('he');
+    await tap(r, 'lang-en');
+    expect(h.s().langChoice).toBe('en');
+    expect(h.s().lang).toBe('en');
+    expect(byTestId(r.root, 'lang-sheet').length).toBe(0);
   });
 
-  it('a set is playing: the note says a change waits until it ends', async () => {
+  it('a set is playing: the note says a change waits until it ends, and the store says so in a toast and keeps the language', async () => {
     const h = await harness();
-    laneStore(h, { lang: 'he' });
-    h.store.setState({ set: { ...h.store.getState().set, phase: 'playing' } } as never);
+    await h.toPlaying();
     const r = await open(h, 'you');
     await act(() => langRow(r).props.onPress());
     expect(texts(r.root)).toContain(he('lang.noteSet'));
+    await tap(r, 'lang-en');
+    expect(h.s().langChoice).toBe('sys');
+    expect(h.s().toast?.key).toBe('lang.afterSet');
   });
 });
 

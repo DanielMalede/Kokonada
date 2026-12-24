@@ -8,29 +8,21 @@ import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, ScreenFrame, Txt, useUi } from '../../../app/ui/primitives';
+import { BackBar, GlassButton, GlassPanel, Note, Row, RowGroup, ScreenFrame, SectionHead, Txt, useUi } from '../../../app/ui/primitives';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { trailKey } from '../../../state/v3/trailCopy';
 import { moodColors, rgba, space } from '../../../app/theme/pebble';
 import type { MomentDetail, PlanSnapshot } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
-import { Pressable48 } from '../../../design/pg/components/Pressable48';
-import { Glyph } from '../../P3/v3/glyphs';
 import { Enter } from '../../P3/v3/Enter';
-import { GlassCard, GlassGroup, GlassRow } from '../../P3/v3/pageGlass';
-import { Note } from '../../P3/v3/PlayingScreen';
 import { SpotifyMark } from '../../P3/v3/SpotifyMark';
 import { curveKey, samplePath, VIEW_H, VIEW_W } from './energyCurve';
 import { rangesOf } from './ranges';
+import { playedOf } from '../../P8/v3/archiveModel';
 
 const TILE = 20;
 const NPT: Record<number, StrKey> = { 1: 'rcpt.npt.1', 2: 'rcpt.npt.2', 3: 'rcpt.npt.3' };
-
-/** `.lbl` (L48, L127): 12.5sp, 500, the third text level, a little inside the card edge. */
-function Label({ children }: { children: React.ReactNode }) {
-  return <Txt v="caption" tone={3} style={{ fontSize: 12.5, fontWeight: '500', letterSpacing: 0.4, marginHorizontal: 6, marginTop: 6, marginBottom: -4 }}>{children}</Txt>;
-}
 
 const hhmm = (iso: string): string => {
   const d = new Date(iso);
@@ -89,19 +81,6 @@ export function EnergyCurve({ dir, soft, shifts }: { dir: PlanSnapshot['dir']; s
   );
 }
 
-/** The back bar (`backBar`, L446): the chevron toward the start edge and the place it returns to, 14sp on the second level. */
-function BackBar({ label, onPress }: { label: string; onPress: () => void }) {
-  const { c } = useUi();
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-      <Pressable48 testID="receipt-back" accessibilityLabel={label} onPress={onPress} visualStyle={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <Glyph name="chevronStart" size={22} color={rgba(c.text2)} />
-        <Txt v="label" tone={2}>{label}</Txt>
-      </Pressable48>
-    </View>
-  );
-}
-
 function Built({ d }: { d: MomentDetail }) {
   const tr = useT();
   const hr = d.trail.some((r) => r.src === 'hr');
@@ -112,8 +91,8 @@ function Built({ d }: { d: MomentDetail }) {
     : tr(hr ? 'rcpt.points.none' : 'rcpt.points.noneNoBody');
   return (
     <>
-      <Label>{tr('rcpt.s1')}</Label>
-      <GlassCard radius={TILE} testID="rcpt-built" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 0 }}>
+      <SectionHead>{tr('rcpt.s1')}</SectionHead>
+      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-built" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 0 }}>
         <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{points}</Txt>
         {hr ? (
           <>
@@ -122,7 +101,7 @@ function Built({ d }: { d: MomentDetail }) {
           </>
         ) : n ? <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{tr('rcpt.noBody')}</Txt> : null}
         <Txt v="label" tone={2} style={{ lineHeight: 21 }}>{d.contextKey ? tr('rcpt.activity', { ctx: tr(`ctx.${d.contextKey}` as StrKey) }) : tr('rcpt.noActivity')}</Txt>
-      </GlassCard>
+      </GlassPanel>
     </>
   );
 }
@@ -159,8 +138,8 @@ function Asked({ d }: { d: MomentDetail }) {
   const r = rangesOf(plan ? plan.line.start : last);
   return (
     <>
-      <Label>{tr('rcpt.s2')}</Label>
-      <GlassCard radius={TILE} testID="rcpt-asked" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 13 }}>
+      <SectionHead>{tr('rcpt.s2')}</SectionHead>
+      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-asked" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 13 }}>
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 10 }}>
           <Txt v="label">{tr('rcpt.styles')}</Txt>
           <Txt v="label" tone={2} style={{ flexShrink: 1, textAlign: 'right' }}>{styles}</Txt>
@@ -169,7 +148,7 @@ function Asked({ d }: { d: MomentDetail }) {
         <ValueBar testID="val-tempo" name={tr('rcpt.val.tempo')} value={`${r.tempo.lo}–${r.tempo.hi} BPM`} fill={[r.tempo.fillFrom, r.tempo.fillTo]} />
         <ValueBar testID="val-energy" name={tr('rcpt.val.energy')} value={tr('rcpt.val.capTo', { n: r.cap })} cap={r.cap} />
         <ValueBar testID="val-acoustic" name={tr('rcpt.val.acoustic')} value={tr(`rcpt.val.${r.acoustic}` as StrKey)} />
-      </GlassCard>
+      </GlassPanel>
     </>
   );
 }
@@ -185,8 +164,8 @@ function Going({ d }: { d: MomentDetail }) {
     .map((r) => ({ d: r.d as -1 | 1, t: Math.max(0.05, Math.min(0.95, r.atTrack / total)) }));
   return (
     <>
-      <Label>{tr('rcpt.s3')}</Label>
-      <GlassCard radius={TILE} testID="rcpt-going" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
+      <SectionHead>{tr('rcpt.s3')}</SectionHead>
+      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-going" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'stretch' }}>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ justifyContent: 'space-between', paddingVertical: 2 }}>
             <Txt v="caption" tone={3}>{tr('steer.livelier')}</Txt>
@@ -199,7 +178,7 @@ function Going({ d }: { d: MomentDetail }) {
         {shifts.length ? <Txt v="label" tone={2} style={{ fontSize: 13, lineHeight: 18.85 }}>{tr('rcpt.dashNote')}</Txt> : null}
         <Txt v="caption" tone={3}>{tr('rcpt.dir.note')}</Txt>
         {plan?.noLearn ? <Txt v="caption" tone={3}>{tr('rcpt.noLearn')}</Txt> : null}
-      </GlassCard>
+      </GlassPanel>
     </>
   );
 }
@@ -214,8 +193,8 @@ function Changed({ d }: { d: MomentDetail }) {
   const all = [{ at: d.createdAt, text: start }, ...rows.map((r) => ({ at: r.at, text: tr(r.key) }))];
   return (
     <>
-      <Label>{tr('rcpt.s4')}</Label>
-      <GlassCard radius={TILE} testID="rcpt-changed" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 10 }}>
+      <SectionHead>{tr('rcpt.s4')}</SectionHead>
+      <GlassPanel usage="tiles" radius={TILE} testID="rcpt-changed" style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 10 }}>
         {all.map((r, i) => (
           <View key={i} style={{ flexDirection: 'row', gap: 10, alignItems: 'flex-start' }}>
             <Txt v="caption" tone={3} style={{ minWidth: 36, paddingTop: 2 }}>{hhmm(r.at)}</Txt>
@@ -223,7 +202,7 @@ function Changed({ d }: { d: MomentDetail }) {
           </View>
         ))}
         {rows.length ? null : <Txt v="label" tone={2}>{tr('rcpt.noTrail')}</Txt>}
-      </GlassCard>
+      </GlassPanel>
     </>
   );
 }
@@ -236,7 +215,7 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
   const live = playingNow && queue.length > 0;
   const rows: Array<{ key: string; title: string; artist: string; uri: string | null }> = live
     ? queue.map((t, i) => ({ key: `${t.uri}:${i}`, title: t.title ?? '', artist: t.artist ?? '', uri: t.uri }))
-    : (!d.tracksExpired && d.tracks ? d.tracks.slice(-3).map((t) => ({ key: t.id, title: t.title, artist: t.artist, uri: null })) : []);
+    : (!d.tracksExpired ? playedOf(d.tracks).slice(-3).map((t) => ({ key: t.id, title: t.title, artist: t.artist, uri: null })) : []);
   if (!rows.length) return null;
   return (
     <>
@@ -244,14 +223,14 @@ function NextUp({ d, playingNow }: { d: MomentDetail; playingNow: boolean }) {
         <Txt v="caption" tone={3} style={{ fontSize: 12.5, fontWeight: '500', letterSpacing: 0.4 }}>{tr(live ? 'rcpt.s5.next' : 'rcpt.s5.played')}</Txt>
         <SpotifyMark uri={null} variant="inline" />
       </View>
-      <GlassGroup testID="rcpt-tracks">
-        {rows.map((t, i) => (
-          <GlassRow key={t.key} first={i === 0} testID="rcpt-track" title={t.title} sub={t.artist}
+      <RowGroup testID="rcpt-tracks">
+        {rows.map((t) => (
+          <Row key={t.key} testID="rcpt-track" title={t.title} sub={t.artist}
             accessibilityLabel={`${t.title} · ${t.artist}`}
             onPress={t.uri ? () => { void a.spotifyOpenApp(t.uri as string); } : undefined}
-            trail={t.uri ? <Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: 0.6 }}>{tr('upnext.playOn')}</Txt> : undefined} />
+            trailing={t.uri ? <Txt v="caption" tone={2} style={{ fontWeight: '600', letterSpacing: 0.6 }}>{tr('upnext.playOn')}</Txt> : undefined} />
         ))}
-      </GlassGroup>
+      </RowGroup>
     </>
   );
 }
@@ -274,7 +253,7 @@ export function ReceiptScreen() {
     : null;
   return (
     <ScreenFrame testID="receipt">
-      <BackBar label={tr(receipt.back === 'playing' ? 'rcpt.back.playing' : 'archive.tab')} onPress={() => a.back()} />
+      <BackBar testID="receipt-back" label={tr(receipt.back === 'playing' ? 'rcpt.back.playing' : 'archive.tab')} onPress={() => a.back()} />
       <PGText step="voice.m" style={{ textAlign: 'left' }}>{tr('rcpt.title')}</PGText>
       {receipt.state === 'loading' || receipt.state === 'idle' ? <Txt v="body" tone={2} live>{tr('rcpt.loading')}</Txt> : null}
       {receipt.state === 'gone' || receipt.state === 'error' ? (
@@ -286,13 +265,13 @@ export function ReceiptScreen() {
       {ready && head ? (
         <>
           {!online ? <Enter><Note>{tr('rcpt.stale')}</Note></Enter> : null}
-          <GlassCard radius={TILE} testID="rcpt-head" style={{ paddingVertical: 13, paddingHorizontal: 15 }}>
+          <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: 13, paddingHorizontal: 15 }}>
             <Txt v="voiceS" style={{ lineHeight: 30 }}>{tr(head)}</Txt>
             <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
               style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
             </Pressable>
-          </GlassCard>
+          </GlassPanel>
           <Built d={detail} />
           <Asked d={detail} />
           <Going d={detail} />

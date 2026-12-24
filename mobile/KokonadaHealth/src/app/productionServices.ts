@@ -16,7 +16,8 @@ import { bindDeviceDeps, type SecureSource } from './productionDevice';
 import { composeServices } from './services';
 import type { AckSocket } from '../net/setClient';
 import type { AppServices, LocalStore } from '../state/v3/appStore';
-import { Connectivity, Secure } from '../native';
+import { Secure } from '../native';
+import { subscribe as onConnectivity } from '../native/connectivity';
 import { warmStore } from '../state/store';
 import { monotonicNow } from '../state/warm/warmStore';
 import { freshLiveHr } from '../health/liveHrLimits';
@@ -72,6 +73,22 @@ function memoryStore(): LocalStore {
   return { getItem: (k) => m.get(k) ?? null, setItem: (k, v) => { m.set(k, v); return true; }, removeItem: (k) => { m.delete(k); } };
 }
 
+/** What the phone itself gives the store, signed in or not. */
+function phoneSide(secure: SecureSource): Pick<AppServices, 'local' | 'foreground' | 'connectivity' | 'hideRecents' | 'systemLang'> {
+  const fallback = memoryStore();
+  return {
+    local: {
+      getItem: (k) => { const st = secure(); return st ? st.getItem(k) : fallback.getItem(k); },
+      setItem: (k, v) => { const st = secure(); return st ? st.setItem(k, v) : fallback.setItem(k, v); },
+      removeItem: (k) => { fallback.removeItem(k); secure()?.removeItem(k); },
+    },
+    foreground,
+    connectivity: onConnectivity,
+    hideRecents: (on) => Secure.setRecentsHidden(on),
+    systemLang: () => String(I18nManager.getConstants?.()?.localeIdentifier ?? ''),
+  };
+}
+
 /**
  * SEC-378-1: the socket these services hand out stops at close(): it is disconnected once, and anything the old
  * store still tries afterwards (a set_start, a steer, an offer answer) is refused here, so nothing of the person who
@@ -102,17 +119,21 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   // current token (a refresh rotates it), but only while that session is still this account's: after a switch or a
   // sign-out the handshake carries none and the socket closes, never B's token on A's socket nor A's last token.
   const uid = authSession.getSessionUid();
+  // MB-504: a v1 pair has no uid (null), so two of them are told apart only by the session's epoch (a sign-in, a
+  // switch or a sign-out moves it; a refresh does not).
+  const epoch = authSession.sessionEpoch();
+  const mine = () => authSession.sessionEpoch() === epoch && authSession.getSessionUid() === uid;
   let closeSocket = () => {};
   const raw = createV3Socket(() => {
-    if (authSession.getSessionUid() === uid) return authSession.getAccessToken();
+    if (mine()) return authSession.getAccessToken();
     void Promise.resolve().then(closeSocket);
     return null;
   });
   // RA-30: a refused token (auth_expired, a refused handshake) is refreshed and the socket connects again, only
   // while the session is still this account's; close() ends it.
   const recovery = recoverV3Auth(raw, {
-    refresh: () => (authSession.getSessionUid() === uid ? authSession.refresh() : Promise.resolve(null)),
-    hasSession: () => authSession.hasSession() && authSession.getSessionUid() === uid,
+    refresh: () => (mine() ? authSession.refresh() : Promise.resolve(null)),
+    hasSession: () => authSession.hasSession() && mine(),
     holdMs: () => authSession.refreshHold(), // RA-30 residue: a hold after a 429 is waited out, never hammered
   }, {
     onActive: (cb) => {
@@ -126,18 +147,13 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   const close = () => { recovery.stop(); closed.close(); };
   closeSocket = close;
   const secure: SecureSource = opts.secure ?? (() => null);
-  const fallback = memoryStore();
-  const local: LocalStore = {
-    getItem: (k) => { const st = secure(); return st ? st.getItem(k) : fallback.getItem(k); },
-    setItem: (k, v) => { const st = secure(); return st ? st.setItem(k, v) : fallback.setItem(k, v); },
-    removeItem: (k) => { fallback.removeItem(k); secure()?.removeItem(k); },
-  };
   const services = composeServices({
     socket,
     rest: apiClient,
     remote: v3Remote,
     deviceId: () => '', // MB-413: the phone keeps no installation or device id yet; the server stores none for ''
-    device: createDeviceServices(bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure })),
+    // SEC-378-17: a Health Connect disconnect turns this account's read switch off.
+    device: createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid }),
     grant: grantFlow && (async () => {
       const r = await grantFlow();
       const id = r.ok ? (r.data as { grantId?: unknown } | undefined)?.grantId : null;
@@ -145,8 +161,28 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     }),
   });
   return {
-    ...services, local, close, foreground, liveHr, connectivity: Connectivity.subscribe,
-    hideRecents: (on) => Secure.setRecentsHidden(on),
-    systemLang: () => String(I18nManager.getConstants?.()?.localeIdentifier ?? ''),
+    ...services, ...phoneSide(secure), close, liveHr,
   };
+}
+
+/** Nobody is signed in: every call answers so here, and nothing is requested. */
+const signedOut = async () => ({ ok: false as const, code: 'SIGNED_OUT', error: 'signed out' });
+const NO_REST = { get: signedOut, post: signedOut, delete: signedOut, send: signedOut };
+const NO_SOCKET: AckSocket = { on: () => undefined, off: () => undefined, emit: () => undefined, emitWithAck: () => Promise.reject(new Error('signed out')) };
+const NO_REMOTE: RemoteLike = {
+  playUri: () => Promise.reject(new Error('signed out')), pause: async () => undefined, resume: async () => undefined,
+  onPlayerStateChanged: () => () => undefined,
+};
+
+/**
+ * MB-441: the v3 app before a sign-in: the phone's side alone (the encrypted store, the settings, the device layer). No
+ * socket is opened, no request is made and Spotify is not touched; the account ports are the mount's (accountServices).
+ */
+export function signedOutServices(opts: ProductionOptions = {}): AppServices {
+  const secure: SecureSource = opts.secure ?? (() => null);
+  const services = composeServices({
+    socket: NO_SOCKET, rest: NO_REST, remote: NO_REMOTE, deviceId: () => '',
+    device: createDeviceServices(bindDeviceDeps({ rest: NO_REST, backendUrl: BACKEND_URL, secure })),
+  });
+  return { ...services, ...phoneSide(secure), signedOut: true };
 }

@@ -8,6 +8,7 @@ const {
   recordConsent, withdrawConsent, getConsentStatus, HEALTH_CONSENT_PURPOSE,
 } = require('../services/privacy/consent');
 const { getConsentStatusWithGrant } = require('../services/privacy/consentState');
+const { userLogId, closedErrorType } = require('../services/privacy/logId');
 
 // H3b (DT-S6 W-A) — a withdrawal must also reach the user's OPEN sockets. Each one holds the last
 // heart rate, the play window's samples and the baseline blob in memory, and without this they were
@@ -16,7 +17,9 @@ const { getConsentStatusWithGrant } = require('../services/privacy/consentState'
 // their held Art.9 state is withheld. Lazy requires, like authController: the socket module drags
 // the whole handler chain in. Per process only — a second instance would need a shared adapter
 // (ARCH-004). Best-effort: the withdrawal row already stands, and every later biometric the socket
-// receives is refused by the gate anyway, so a failed purge is logged, never a failed response.
+// receives is refused by the gate anyway, so a failed purge is logged, never a failed response. The line names
+// the user by the keyed pseudonym (services/privacy/logId, owner ruling 2026-12-22), never the id, and the error by
+// its class name, never its message (RA-28).
 async function withholdLiveSockets(userId) {
   try {
     const io = require('../sockets/index').getIo();
@@ -25,7 +28,7 @@ async function withholdLiveSockets(userId) {
     const sockets = await io.in(`user:${userId}`).fetchSockets();
     for (const s of sockets) withholdSocketBiometrics(s.id);
   } catch (err) {
-    console.warn(`[consent-withdrawal] live-socket purge failed user=${userId}: ${err?.message ?? err}`);
+    console.warn(`[consent-withdrawal] live-socket purge failed user=${userLogId(userId)}: ${closedErrorType(err)}`);
   }
 }
 

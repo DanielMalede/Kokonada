@@ -36,9 +36,9 @@ export function phoneDevicePort(): DevicePort {
 }
 
 /** `known`: the account the app already holds a session for (the mount passes it; see googleAccountPort). */
-export function accountServices(known?: () => AccountSession | null): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
+export function accountServices(known?: () => AccountSession | null, beforeShown?: (accountId: string) => Promise<void>): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
   return {
-    account: googleAccountPort(known),
+    account: googleAccountPort(known, beforeShown),
     phone: phoneDevicePort(),
     appLock: {
       canAuthenticate: AppLock.canAuthenticate,

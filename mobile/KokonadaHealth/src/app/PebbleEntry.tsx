@@ -1,55 +1,88 @@
-// The v3 app's mount site: App.tsx renders it in place of the v2 flow when PEBBLE_APP_ENABLED is on (src/app/flags.ts).
+// The v3 app's mount site: App.tsx renders it, and nothing of v2, when PEBBLE_APP_ENABLED is on (src/app/flags.ts).
 //
-// The v3 store cannot run before a session exists (it subscribes to the set socket and the player when it is made, and
-// its boot reads the plan, the features and the consent), so without a signed-in session the fallback (the v2 flow)
-// owns sign-in and the restore of a stored session. Once a session and its identity are there (src/app/sessionWatch.ts)
-// the v3 services are made, the session part (productionServices, the v3 socket opened with the token) merged with
-// the account part (accountServices: the account, the phone's side doors, the app lock, the outbox, the email flag),
-// and the v3 app comes up without a restart; a sign-out, a dead session or a revoke puts the fallback back.
+// MB-441: it starts the app itself (pebbleIgnition.ts). While the stored session is being read nothing is drawn and the
+// system splash stays. Then the v3 app is built over the services of whoever is signed in: the session part
+// (productionServices, the v3 socket opened with the token) or, with nobody, the signed-out part that sends nothing;
+// both merged with the account part (accountServices). A sign-in brings the signed-in store up without a restart
+// (src/app/sessionWatch.ts); the end of a session leaves the store on the v3 entry (PebbleApp.tsx).
 //
 // The grant flow is the existing one with its provenance, grantConsent(grantProvenance()) (MB-062, owner (c)).
 // MB-383: the native outbox's signed-in marker follows the same sign-in.
-import React, { useEffect, useSyncExternalStore } from 'react';
-import BootSplash from 'react-native-bootsplash';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { AppState } from 'react-native';
 import { authSession } from '../auth/session';
+import type { KokonadaUser } from '../auth/auth';
 import { currentUserStore } from '../auth/currentUser';
 import { grantConsent } from '../health/consentApi';
 import { grantProvenance } from '../health/grantProvenance';
 import { Outbox } from '../native';
-import { bootSecureStore } from '../prodBootstrap';
-import { productionServices } from './productionServices';
+import { apiGet } from '../net/apiClient';
+import { bootSecureStore, openV3Store, v3Health } from '../prodBootstrap';
+import { newPhoneUntilOf } from './accountPort';
+import { productionServices, signedOutServices } from './productionServices';
 import { accountServices } from './accountServices';
-import { PebbleApp, type MountServices } from './PebbleApp';
+import { createIgnition, DEADLINE_MS } from './pebbleIgnition';
+import { hideSystemSplash, PebbleApp, type MountServices } from './PebbleApp';
 import { bindOutboxSignedIn, signedInSource } from './sessionWatch';
 
 const signedIn = signedInSource(authSession, currentUserStore);
 const nativeOutbox = { setSignedIn: (accountId: string | null) => Outbox.setSignedIn(accountId) };
+const ignition = createIgnition({
+  openStore: openV3Store,
+  session: authSession,
+  users: currentUserStore,
+  source: signedIn,
+  me: () => apiGet<KokonadaUser>('/api/auth/me'),
+  health: v3Health,
+  onActive: (cb) => {
+    const sub = AppState.addEventListener('change', (st) => { if (st === 'active') cb(); });
+    return () => sub?.remove(); // the test preset's AppState mock returns no subscription
+  },
+});
 
-/** The services of the signed-in person, or null when nobody is signed in. */
-export function pebbleServices(): MountServices | null {
-  const who = signedIn.current();
-  if (!who) return null;
-  // SEC-378-5: the settings, an owed withdrawal and the onboarding mark go to the encrypted store the boot opened.
-  const session = productionServices(() => grantConsent(grantProvenance()), { secure: bootSecureStore });
-  if (!session) return null;
-  const known = () => {
-    const now = signedIn.current();
-    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: null } : null;
-  };
-  return { ...session, ...accountServices(known) };
+/** How long a sign-in waits to hear whether Spotify is connected; no answer means the connect screen, which asks again. */
+const LOOK_AHEAD_MS = 3_000;
+/** The account that signed in a moment ago, and whether its Spotify is connected: read once, by the store built for it. */
+let arrival: { accountId: string; spotify: boolean } | null = null;
+async function lookAhead(accountId: string): Promise<void> {
+  const status = apiGet<{ spotifyConnected?: boolean }>('/api/integrations/status').then((r) => r.ok && r.data.spotifyConnected === true, () => false);
+  const spotify = await Promise.race([status, new Promise<boolean>((r) => { setTimeout(() => r(false), LOOK_AHEAD_MS); })]);
+  arrival = { accountId, spotify };
 }
 
-export function PebbleEntry({ fallback, outbox = nativeOutbox }: {
-  fallback: React.ReactElement;
-  outbox?: { setSignedIn(accountId: string | null): Promise<void> };
-}) {
-  const key = useSyncExternalStore(signedIn.subscribe, signedIn.key);
-  useEffect(() => bindOutboxSignedIn(signedIn, outbox), [outbox]);
-  // The fallback hides the native splash itself; the v3 app may come up first when the fallback's ignition restores
-  // the session, so it hides it too (hiding twice is harmless).
-  useEffect(() => {
-    if (key === null) return;
-    try { void BootSplash.hide({ fade: true }); } catch { /* native BootSplash unavailable */ }
-  }, [key]);
-  return <PebbleApp makeServices={pebbleServices} fallback={fallback} signedIn={signedIn} />;
+/** The services of the signed-in person, or those of an app nobody is signed in to. */
+export function pebbleServices(): MountServices {
+  const known = () => {
+    const now = signedIn.current();
+    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()) } : null;
+  };
+  const account = accountServices(known, lookAhead);
+  const who = signedIn.current();
+  // SEC-378-5: the settings, an owed withdrawal and the onboarding mark go to the encrypted store the boot opened.
+  const session = who ? productionServices(() => grantConsent(grantProvenance()), { secure: bootSecureStore }) : null;
+  if (!who || !session) return { ...signedOutServices({ secure: bootSecureStore }), ...account };
+  const here = arrival?.accountId === who.accountId ? arrival : null;
+  arrival = null;
+  return {
+    ...session, ...account,
+    stopHealth: v3Health.withdrawn,
+    restored: ignition.restoredKey() === who.key,
+    ...(here ? { arrived: { screen: here.spotify ? 'session' as const : 'connect' as const, toast: 'toast.googleIn' as const } } : {}),
+  };
+}
+
+/** Whatever happens to the first render, the system splash does not stay longer than this. */
+let deadline: ReturnType<typeof setTimeout> | null = null;
+function armSplashDeadline(): true {
+  deadline ??= setTimeout(hideSystemSplash, DEADLINE_MS);
+  return true;
+}
+
+export function PebbleEntry({ outbox = nativeOutbox }: { outbox?: { setSignedIn(accountId: string | null): Promise<void> } }) {
+  useState(armSplashDeadline); // in the render, so a first render that fails has it too
+  const known = useSyncExternalStore(ignition.subscribe, ignition.known);
+  useEffect(() => { ignition.start(); }, []);
+  useEffect(() => (known ? bindOutboxSignedIn(signedIn, outbox) : undefined), [known, outbox]);
+  if (!known) return null;
+  return <PebbleApp makeServices={pebbleServices} fallback={null} signedIn={signedIn} />;
 }

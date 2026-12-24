@@ -18,7 +18,6 @@ const PATHS = {
 export type CurveKey = keyof typeof PATHS;
 
 export const curveKey = (dir: PlanDir, soft: boolean): CurveKey => (dir === 'up' && soft ? 'upsoft' : dir);
-export const pathOf = (k: CurveKey): string => PATHS[k];
 
 type Seg = [Pt, Pt, Pt, Pt];
 

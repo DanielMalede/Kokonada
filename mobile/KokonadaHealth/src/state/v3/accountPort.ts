@@ -9,7 +9,7 @@
 //
 // Every call answers `{ ok: true, data }` or `{ ok: false, code }` and never throws; the screens render from `code`
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
-import type { Lang } from '../../net/wire';
+import type { AuthRevokedReason, Lang } from '../../net/wire';
 import type { OnPhoneExport } from '../../storage/wordsStore';
 
 export type AccountKind = 'google' | 'email';
@@ -45,6 +45,8 @@ export interface AccountPort {
   signInGoogle(lang: Lang): Promise<GoogleOutcome>;
   /** Ends the session on this phone (the server keeps the account). */
   signOut(): Promise<void>;
+  /** The server ended this session itself (S-17, a finished deletion): the tokens this phone still holds go too. */
+  ended?(reason: AuthRevokedReason): Promise<void>;
 
   // ── email accounts (EMAIL_ACCOUNTS_ENABLED) ──
   signup(email: string, password: string, lang: Lang): Promise<PortResult<Record<string, never>>>; // H-30

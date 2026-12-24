@@ -56,9 +56,22 @@ function recordingRedis({ now = () => Date.now() } = {}) {
       for (const k of keys) if (live(k) && data.delete(k)) n += 1;
       return n;
     },
-    async eval(_script, _n, key, token) {
-      if (live(key)?.value === token) { data.delete(key); return 1; }
-      return 0;
+    // The store's two scripts, by their key count: the lock release (1 key), and the fenced write (2 keys: the lock,
+    // then the set key), which sets (EX, PX or no expiry) or deletes only while the lock still holds the token,
+    // recording the write.
+    async eval(_script, n, ...rest) {
+      if (Number(n) === 1) {
+        const [key, token] = rest;
+        if (live(key)?.value === token) { data.delete(key); return 1; }
+        return 0;
+      }
+      const [lock, key, token, mode, value, ttlSec] = rest;
+      if (live(lock)?.value !== token) return -1;
+      if (mode === 'del') { data.delete(key); return 1; }
+      const ms = { ex: Number(ttlSec) * 1000, px: Number(ttlSec) }[mode];
+      data.set(key, { value: String(value), exp: ms === undefined ? null : now() + ms });
+      writes.push({ key, value: String(value) });
+      return 1;
     },
     async scan(_cursor, _match, pattern) {
       const re = glob(pattern);

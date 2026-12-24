@@ -1,17 +1,20 @@
 // The v3 app (Pebble & Glass), mounted by App.tsx only when PEBBLE_APP_ENABLED is on (through PebbleEntry). It builds
-// one store over the services it is given; with no signed-in session (makeServices → null) it shows the fallback, the
-// v2 flow, which owns sign-in until the v3 store can run before a session exists.
+// one store over the services it is given, signed in or not; with no services (makeServices → null) it shows the fallback.
 //
 // `signedIn`: who is signed in (src/app/sessionWatch.ts). When its key moves (a sign-in, a sign-out, another account)
 // the services are made again and the store with them, so a sign-in brings the v3 app up without a restart; the old
 // services are closed (their socket disconnected). Without it the services are made once.
 //
+// When the session ends (MB-441), a store with an account stays: its own teardown runs, or ran, and it stands on the v3
+// entry; the next sign-in makes the next store.
+//
 // A sign-in the server refused for good (`signedIn.expired`) is not a sign-out (prototype L687): the store stays with its
 // "expired" dialog over the screen, the person signs in again inside it, and the new store starts where they were when
-// the same account comes back. An app that starts with a dead session has no store to keep: the fallback signs in.
+// the same account comes back.
 // `boundary`: wraps the v3 root (the crash screen's error boundary).
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
 import { useColorScheme } from 'react-native';
+import BootSplash from 'react-native-bootsplash';
 import { createAppStore, type AppServices, type AppStore } from '../state/v3/appStore';
 import { AppProvider } from './AppContext';
 import { PebbleRoot } from '../navigation/v3/PebbleRoot';
@@ -31,23 +34,32 @@ function build(makeServices: () => MountServices | null, key: string | null, fro
   const same = !!back && back.accountId === services?.account?.session()?.id;
   return { id: builds, key, services, store: services ? createAppStore(same ? { ...services, returnTo: back } : services) : null };
 }
+/** Hiding it twice is harmless; a build without the native module has none. */
+export function hideSystemSplash(): void {
+  try { void BootSplash.hide({ fade: true }); } catch { /* native BootSplash unavailable */ }
+}
 const NoBoundary = ({ children }: { children: React.ReactNode }) => <>{children}</>;
 
 export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE, boundary: Boundary = NoBoundary }: {
   makeServices: () => MountServices | null;
-  fallback: React.ReactElement;
+  fallback: React.ReactElement | null;
   signedIn?: KeySource;
   boundary?: React.ComponentType<{ children: React.ReactNode }>;
 }) {
   const scheme = useColorScheme();
   const key = useSyncExternalStore(signedIn.subscribe, signedIn.key);
   const [built, setBuilt] = useState<Built>(() => build(makeServices, key));
-  const expired = key === null && !!built.store && !!signedIn.expired?.();
+  const keeps = key === null && !!built.store && !!built.services?.account;
   useEffect(() => {
     if (built.key === key) return;
-    if (expired) built.store?.getState().sessionExpired();
-    else setBuilt(build(makeServices, key, built.store));
-  }, [key, built, expired, makeServices]);
+    if (!keeps) setBuilt(build(makeServices, key, built.store));
+    else if (signedIn.expired?.()) built.store?.getState().sessionExpired();
+    else void built.store?.getState().sessionEnded();
+  }, [key, built, keeps, signedIn, makeServices]);
+  // The same session, more of its details (GET /me answered after the app opened).
+  useEffect(() => signedIn.subscribe(() => built.store?.getState().refreshSession()), [signedIn, built]);
+  // The v3 splash hides the system's own once it is drawn; a start on any other screen (the app lock) has no such splash.
+  useEffect(() => { if (!built.store || built.store.getState().screen !== 'splash') hideSystemSplash(); }, [built]);
   // RA-7: the old store lets go of everything (its socket and player listeners, its timer, the session's socket);
   // without a store, the services alone are closed.
   useEffect(() => () => { if (built.store) built.store.getState().dispose(); else built.services?.close?.(); }, [built]);
@@ -56,7 +68,7 @@ export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE, bounda
 
   // Between a change and its rebuild (one commit): a sign-out shows the fallback at once; a new sign-in waits for its
   // own store, never drawing the old one's or remounting the fallback.
-  if (built.key !== key && !expired) return key === null ? fallback : null;
+  if (built.key !== key && !keeps) return key === null ? fallback : null;
   if (!built.store) return fallback;
   return (
     <AppProvider key={built.id} store={built.store} theme={scheme === 'light' ? 'day' : 'night'}>

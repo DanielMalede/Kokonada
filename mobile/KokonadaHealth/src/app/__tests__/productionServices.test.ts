@@ -10,8 +10,10 @@ const mockGrant = jest.fn();
 
 const mockRefresh = jest.fn(async (): Promise<string | null> => { mockToken = 'tok-2'; return mockToken; });
 let mockHold: number | null = null;
+/** authSession.sessionEpoch(): a sign-in, a switch or a sign-out moves it (a refresh does not). */
+let mockEpoch = 1;
 jest.mock('../../auth/session', () => ({
-  authSession: { getAccessToken: () => mockToken, getSessionUid: () => mockUid, refresh: () => mockRefresh(), hasSession: () => mockToken !== null, refreshHold: () => mockHold },
+  authSession: { getAccessToken: () => mockToken, getSessionUid: () => mockUid, refresh: () => mockRefresh(), hasSession: () => mockToken !== null, refreshHold: () => mockHold, sessionEpoch: () => mockEpoch },
 }));
 // The socket reads its token at every handshake (RA-6): the mock records what the first handshake would carry.
 jest.mock('../../net/socketFactory', () => ({ createV3Socket: (t: () => string | null) => { mockReader = t; return mockCreate(t() as string); } }));
@@ -213,6 +215,28 @@ describe('productionServices', () => {
     expect(mockReader!()).toBeNull();
     await Promise.resolve();
     expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it('MB-504: two sessions with no uid (v1 pairs) are told apart by the session epoch: B is never read, refreshed or kept for A', async () => {
+    mockToken = 'tokA'; mockUid = null; mockEpoch = 7;
+    mockSocket.disconnect.mockClear();
+    mockRefresh.mockClear();
+    const handlers = new Map<string, (p?: unknown) => void>();
+    mockSocket.on.mockImplementation((e: string, cb: (p?: unknown) => void) => { handlers.set(e, cb); });
+    try {
+      productionServices();
+      expect(mockReader!()).toBe('tokA');
+      mockToken = 'tokB'; mockEpoch = 8; // another v1 pair signed in: its uid is null too
+      handlers.get('disconnect')!('io server disconnect'); // A's socket refused before its next handshake
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+      expect(mockRefresh).not.toHaveBeenCalled(); // B's refresh family is never spent for A's socket
+      expect(mockReader!()).toBeNull();
+      await Promise.resolve();
+      expect(mockSocket.disconnect).toHaveBeenCalledTimes(1);
+    } finally {
+      mockEpoch = 1;
+      mockSocket.on.mockReset();
+    }
   });
 
   it('the grant passed in maps to its grantId, and to null when there is none or it failed', async () => {

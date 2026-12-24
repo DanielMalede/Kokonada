@@ -1,24 +1,21 @@
 // The styles sheet (prototype SH.genres, line 1281): up to three styles to hear more of and up to three to leave out, from the
 // next set on, until changed. A style in one list is unavailable in the other, and once three are chosen the rest wait (the
-// prototype dims them and says "בחרת 3"). Each press is one whole-document edit of the next plan (planDraft.toggleLike /
-// toggleNo, written with If-Match through `editPlan`); nothing is kept on the phone. The sentence that says where the styles go
+// prototype dims them and says "בחרת 3"). The rows come from the store's `stylesView(nextPlan)` and each press is the store's
+// `likeStyle` or `excludeStyle` (one whole-document edit of the next plan, written with If-Match); nothing is kept on the phone. The sentence that says where the styles go
 // is the prototype's, word for word (legal-surface copy; owner class (c) before a merge).
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
-import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { PrimaryButton, Sheet } from '../../../app/ui/primitives';
+import { PrimaryButton, Sheet, SheetHead, Glyph } from '../../../app/ui/primitives';
 import { PGText } from '../../../design/pg/components/PGText';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { selectionLook } from '../../../design/pg/components/Selection';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { space } from '../../../app/theme/pebble';
-import { MAX_STYLES, toggleLike, toggleNo } from '../../../state/v3/planDraft';
+import { MAX_STYLES, stylesView, type StyleRow } from '../../../state/v3/planDraft';
 import type { NextPlan, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { Card, CardTitle, CheckGlyph, NoGlyph, Para, SheetHead } from './kit';
-
-export const STYLE_KEYS: StyleKey[] = ['pop', 'rock', 'indie', 'elec', 'hiphop', 'rnb', 'jazz', 'class', 'amb', 'folk', 'isr', 'mizr', 'latin', 'metal', 'world'];
+import { Card, CardTitle, NoGlyph, Para } from './kit';
 
 /** One chip of a style (`.chip`, 48 high): a ring and a drawn tick when chosen; the "not these" list draws a crossed circle, at half strength when not chosen. Unavailable: 40%. */
 function StyleChip({ id, label, chosen, unavailable, no, onPress }: { id: string; label: string; chosen: boolean; unavailable: boolean; no?: boolean; onPress: () => void }) {
@@ -29,7 +26,7 @@ function StyleChip({ id, label, chosen, unavailable, no, onPress }: { id: string
       onPress={unavailable ? () => undefined : onPress}
       visualStyle={[{ minHeight: 48, paddingHorizontal: 12, borderRadius: 99, justifyContent: 'center', opacity: unavailable ? 0.4 : 1 }, look]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        {chosen && !no ? <CheckGlyph testID={`${id}.mark`} /> : null}
+        {chosen && !no ? <Glyph name="check" sizeDp={16} testID={`${id}.mark`} /> : null}
         {no ? <View style={{ opacity: chosen ? 1 : 0.5 }}><NoGlyph testID={`${id}.mark`} /></View> : null}
         <PGText step="label" weight={look.fontWeight}>{label}</PGText>
       </View>
@@ -46,25 +43,22 @@ export function stylesLine(plan: NextPlan | null, tr: (k: StrKey, v?: Record<str
 }
 
 export type GenresViewProps = {
-  like: readonly StyleKey[]; no: readonly StyleKey[]; disabled: boolean; failed: boolean;
+  rows: readonly StyleRow[]; failed: boolean;
   onLike: (k: StyleKey) => void; onNo: (k: StyleKey) => void; onClose: () => void;
 };
 
-export function GenresView({ like, no, disabled, failed, onLike, onNo, onClose }: GenresViewProps) {
+export function GenresView({ rows, failed, onLike, onNo, onClose }: GenresViewProps) {
   const tr = useT();
-  const list = (act: 'like' | 'no') => {
-    const mine = act === 'like' ? like : no;
-    const other = act === 'like' ? no : like;
-    const full = mine.length >= MAX_STYLES;
-    return (
-      <View testID={`genres-${act}-chips`} accessibilityRole="none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-        {STYLE_KEYS.map((k) => (
-          <StyleChip key={k} id={`genre-${act}.${k}`} no={act === 'no'} label={tr(`style.${k}` as StrKey)} chosen={mine.includes(k)}
-            unavailable={disabled || other.includes(k) || (full && !mine.includes(k))} onPress={() => (act === 'like' ? onLike(k) : onNo(k))} />
-        ))}
-      </View>
-    );
-  };
+  const nLike = rows.filter((r) => r.liked).length;
+  const nNo = rows.filter((r) => r.excluded).length;
+  const list = (act: 'like' | 'no') => (
+    <View testID={`genres-${act}-chips`} accessibilityRole="none" style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+      {rows.map((r) => (
+        <StyleChip key={r.key} id={`genre-${act}.${r.key}`} no={act === 'no'} label={tr(`style.${r.key}` as StrKey)} chosen={act === 'like' ? r.liked : r.excluded}
+          unavailable={act === 'like' ? r.likeDisabled : r.excludeDisabled} onPress={() => (act === 'like' ? onLike(r.key) : onNo(r.key))} />
+      ))}
+    </View>
+  );
   return (
     <Sheet onClose={onClose} testID="genres-sheet" actions={<>
       {failed ? <PGText step="caption" tone={2} accessibilityLiveRegion="polite">{tr('genres.notSaved')}</PGText> : null}
@@ -75,26 +69,29 @@ export function GenresView({ like, no, disabled, failed, onLike, onNo, onClose }
       <Card testID="genres-like">
         <CardTitle>{tr('genres.more')}</CardTitle>
         {list('like')}
-        {like.length >= MAX_STYLES ? <Para size={12} tone={3} live>{tr('genres.full')}</Para> : null}
+        {nLike >= MAX_STYLES ? <Para size={12} tone={3} live>{tr('genres.full')}</Para> : null}
       </Card>
       <Card testID="genres-no">
         <CardTitle>{tr('genres.no')}</CardTitle>
         {list('no')}
-        {no.length >= MAX_STYLES ? <Para size={12} tone={3} live>{tr('genres.full')}</Para> : null}
+        {nNo >= MAX_STYLES ? <Para size={12} tone={3} live>{tr('genres.full')}</Para> : null}
       </Card>
       <Para size={12} tone={3} line={1.5} testID="genres-disclosure" style={{ marginBottom: space.s4 }}>{tr('genres.disclosure')}</Para>
     </Sheet>
   );
 }
 
-/** The sheet over the music settings, wired to the next plan. */
-export function GenresSheet({ onClose }: { onClose: () => void }) {
+/** The sheet the store opens ({kind:'genres'}), drawn over the music settings, on the next plan's rows. */
+export function GenresSheet() {
   const a = useActions();
-  const { plan, online } = useApp(useShallow((s) => ({ plan: s.nextPlan, online: s.online })));
+  const plan = useApp((s) => s.nextPlan);
+  const online = useApp((s) => s.online);
+  // Offline nothing is written (music.offline says so on the page), so every chip waits, whatever the plan allows.
+  const rows = useMemo(() => stylesView(plan).map((r) => (online ? r : { ...r, likeDisabled: true, excludeDisabled: true })), [plan, online]);
   const [failed, setFailed] = useState(false);
-  const edit = async (fn: (p: NextPlan) => NextPlan) => { const r = await a.editPlan(fn); setFailed(r !== 'ok'); };
+  const edit = async (run: Promise<'ok' | 'conflict' | 'error'>) => { setFailed((await run) !== 'ok'); };
   return (
-    <GenresView like={plan?.persistent.styles ?? []} no={plan?.persistent.excludeStyles ?? []} disabled={!online || !plan} failed={failed}
-      onLike={(k) => { void edit((p) => toggleLike(p, k)); }} onNo={(k) => { void edit((p) => toggleNo(p, k)); }} onClose={onClose} />
+    <GenresView rows={rows} failed={failed}
+      onLike={(k) => { void edit(a.likeStyle(k)); }} onNo={(k) => { void edit(a.excludeStyle(k)); }} onClose={() => a.closeSheet()} />
   );
 }

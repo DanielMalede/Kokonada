@@ -8,11 +8,11 @@ import type { KokonadaUser } from './auth/auth';
 import { playbackSocket, player, orchestrator, kokoSocket } from './experience/playback/playbackServices';
 import { connectPlayerIfLinked } from './experience/player/playerBootGate';
 import type { IntegrationsStatus } from './experience/profile/profileController';
-import { healthLane, createInterimPushDemand } from './health/healthLaneServices';
+import { healthLane, createInterimPushDemand, onConsentWithdrawn } from './health/healthLaneServices';
 import { configureHealthReadGate } from './health/healthReadGate';
 import { bindLiveHrSwitchKV } from './health/liveHrSwitch';
 import { syncMedicalProfile } from './health/healthSync';
-import { store } from './state/store';
+import { store, warmStore } from './state/store';
 import { resetEmotion } from './state/cold/emotionSlice';
 import { ColdPersistence } from './state/cold/coldPersistence';
 import { setColdPersistence } from './state/cold/coldPersistenceHolder';
@@ -546,3 +546,27 @@ export async function completeSignIn(input: SignInCompletion): Promise<SignInCom
   if (input.policyVersion !== undefined) state.deps.policy.serverVersion(input.policyVersion);
   return { ok: true, uid: record.uid, epoch: mine };
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// MB-441: what the v3 app needs of this file (src/app/pebbleIgnition.ts runs it). The encrypted store, the health-read
+// gate and the live-HR switch over it, and the health lane. No push demand: under v3 nothing sets it, so it stays off.
+export async function openV3Store(): Promise<void> {
+  if (secureStore) return;
+  try { secureStore = await createSecureStore(); } catch { secureStore = null; }
+  const s = secureStore;
+  if (s) bindLiveHrSwitchKV({ ...kvOver(s), delete: (k: string) => { s.removeItem(k); } });
+  runStep('readGate', () => configureHealthReadGate({ kv: s ? { getString: (k: string) => s.getItem(k) } : null }));
+}
+
+export const v3Health = {
+  /** As startApp for a restored session (the lane, then the sync if it opened), as onSignedIn for a new one (the lane alone). */
+  start(restored: boolean): void {
+    if (restored) startHealthLane();
+    else void healthLane.evaluate({ allowStart: true }).catch(() => {});
+  },
+  async stop(): Promise<void> {
+    try { await healthLane.stop({ forgetToken: true }); } finally { warmStore.getState().reset(); }
+  },
+  /** A withdrawal, here or on another phone: the feed stops and this phone's wearable link ends. */
+  withdrawn: (): Promise<void> => onConsentWithdrawn(),
+};

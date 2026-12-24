@@ -7,27 +7,20 @@ import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog, PrimaryButton, Row, ScreenFrame, Skeleton as GlassSkeleton, Txt, useUi } from '../../../app/ui/primitives';
+import { ErasureDialog, GlassButton, GlassPanel, MiniPebble, PrimaryButton, Row, ScreenFrame, SectionHead, Segmented, Skeleton as GlassSkeleton, Txt, useUi } from '../../../app/ui/primitives';
 import { moodColors } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import type { MomentSummary, Tap } from '../../../net/wire';
 import type { PendingMoment } from '../../../state/v3/appStore';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
-import { Segmented } from '../../../design/pg/components/Selection';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
-import { MiniPebble, AvatarButton } from '../../P3/v3/MiniPebble';
-import { GlassCard, GlassCta, useHairline } from '../../P3/v3/pageGlass';
+import { AvatarButton, pointsOf } from '../../P3/v3/PageAvatar';
 import { Enter } from '../../P3/v3/Enter';
 import { groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSetCount, type DayGroup } from './archiveModel';
 
 export { MomentSheet } from './MomentSheet';
-
-/** `.lbl` (L127): 12.5sp at weight 500, the third text tone, a little air above. */
-export function Lbl({ children, testID }: { children: React.ReactNode; testID?: string }) {
-  return <PGText step="label" tone={3} weight={500} testID={testID} style={{ fontSize: 12.5, lineHeight: 17, letterSpacing: 0.4, marginTop: 8, textAlign: 'left' }}>{children}</PGText>;
-}
 
 /** The day header of a group: "היום", "אתמול", the weekday inside the week, then the date. */
 function dayLabel(g: DayGroup<unknown>, lang: 'he' | 'en', tr: ReturnType<typeof useT>): string {
@@ -43,7 +36,7 @@ const ctxLabel = (tr: ReturnType<typeof useT>, k: MomentSummary['contextKey']) =
 function MomentCard({ taps, title, sub, end, onPress, accessibilityLabel, testID }: {
   taps: readonly Tap[]; title: string; sub: string; end: React.ReactNode; onPress: () => void; accessibilityLabel: string; testID: string;
 }) {
-  return <Row card testID={testID} title={title} sub={sub} leading={<MiniPebble taps={taps} size={44} testID="row-pebble" />} trailing={end} onPress={onPress} accessibilityLabel={accessibilityLabel} />;
+  return <Row card testID={testID} title={title} sub={sub} leading={<MiniPebble points={pointsOf(taps)} sizeDp={44} testID="row-pebble" />} trailing={end} onPress={onPress} accessibilityLabel={accessibilityLabel} />;
 }
 
 function MomentRow({ m }: { m: MomentSummary }) {
@@ -65,7 +58,7 @@ function MomentRow({ m }: { m: MomentSummary }) {
 function PendingRow({ m }: { m: PendingMoment }) {
   const tr = useT();
   const a = useActions();
-  const hairline = useHairline();
+  const hairline = rgbaString(usePG().t.hairline);
   const title = tr('archive.newMoment');
   const sub = tr('archive.pendingWhen');
   return (
@@ -107,19 +100,36 @@ function CenterMessage({ title, sub, children, role }: { title: string; sub: str
   );
 }
 
+/** L577 `mqretry`: a deletion the server has not received yet, shown while the server can be reached, with a button that sends it again. */
+function OwedDeletes() {
+  const tr = useT();
+  const a = useActions();
+  const owed = useApp((s) => s.pendingDeletes.length > 0 && s.online);
+  if (!owed) return null;
+  return (
+    <View accessibilityLiveRegion="polite" testID="owed-deletes">
+      <GlassPanel usage="tiles" radius={20} style={{ paddingVertical: 13, paddingHorizontal: 15, gap: 8 }}>
+        <Txt v="label" tone={2}>{tr('archive.owedDelete')}</Txt>
+        <GlassButton size="cta" testID="owed-retry" label={tr('archive.owedRetry')} onPress={() => { void a.retryDeletes(); }} />
+      </GlassPanel>
+    </View>
+  );
+}
+
 function Moments({ groups, pending, lang }: { groups: DayGroup<MomentSummary>[]; pending: PendingMoment[]; lang: 'he' | 'en' }) {
   const tr = useT();
   return (
     <View style={{ gap: 6 }}>
+      <OwedDeletes />
       {pending.length ? (
         <>
-          <Lbl testID="pending-label">{tr('archive.waitingSync')}</Lbl>
+          <SectionHead testID="pending-label">{tr('archive.waitingSync')}</SectionHead>
           {pending.map((m) => <PendingRow key={m.clientId} m={m} />)}
         </>
       ) : null}
       {groups.map((g) => (
         <React.Fragment key={g.key}>
-          <Lbl testID="day-label">{dayLabel(g, lang, tr)}</Lbl>
+          <SectionHead testID="day-label">{dayLabel(g, lang, tr)}</SectionHead>
           {g.items.map((m) => <MomentRow key={m.momentId} m={m} />)}
         </React.Fragment>
       ))}
@@ -148,7 +158,7 @@ function WeekMap({ points }: { points: Tap[] }) {
 
 function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lang: 'he' | 'en' }) {
   const tr = useT();
-  const hairline = useHairline();
+  const hairline = rgbaString(usePG().t.hairline);
   const days = weekDays(items, now);
   const few = isFirstWeek(items, now);
   const pts = weekPoints(items, now);
@@ -156,19 +166,19 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
   const dayName = (d: Date, isToday: boolean) => (isToday ? tr('archive.today') : lang === 'he' ? d.toLocaleDateString(loc, { weekday: 'narrow' }) : d.toLocaleDateString(loc, { weekday: 'short' }).slice(0, 2));
   return (
     <View testID="week-view" style={{ gap: 6 }}>
-      <Lbl>{tr('archive.week.label')}</Lbl>
-      <GlassCard radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13, gap: 10 }}>
+      <SectionHead>{tr('archive.week.label')}</SectionHead>
+      <GlassPanel usage="tiles" radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13, gap: 10 }}>
         <View testID="week-days" style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
           {days.map((d, i) => (
             <View key={i} testID="week-day" style={{ alignItems: 'center', gap: 6 }}>
-              {d.avg ? <MiniPebble taps={[d.avg]} size={34} testID="week-pebble" />
+              {d.avg ? <MiniPebble points={pointsOf([d.avg])} sizeDp={34} testID="week-pebble" />
                 : <View testID="week-empty" style={{ width: 34, height: 34, borderRadius: 17, borderWidth: 1, borderStyle: 'dashed', borderColor: hairline }} />}
               <PGText step="caption" tone={d.isToday ? 1 : 2} weight={400} style={d.isToday ? { fontWeight: '600' } : undefined}>{dayName(d.date, d.isToday)}</PGText>
             </View>
           ))}
         </View>
         {few ? null : <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.week.note')}</PGText>}
-      </GlassCard>
+      </GlassPanel>
       {few ? (
         <View testID="week-few" style={{ marginTop: 34, paddingHorizontal: 14, alignItems: 'center', gap: 6 }}>
           <Txt v="voiceS" style={{ textAlign: 'center' }}>{tr('archive.few.title')}</Txt>
@@ -176,15 +186,15 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
         </View>
       ) : (
         <>
-          <Lbl>{tr('archive.map.label')}</Lbl>
-          <GlassCard radius={20} style={{ padding: 15, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
+          <SectionHead>{tr('archive.map.label')}</SectionHead>
+          <GlassPanel usage="tiles" radius={20} style={{ padding: 15, flexDirection: 'row', alignItems: 'center', gap: 16 }}>
             <WeekMap points={pts} />
-          </GlassCard>
-          <GlassCard testID="tile-sets" radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13 }}>
+          </GlassPanel>
+          <GlassPanel usage="tiles" testID="tile-sets" radius={20} style={{ paddingHorizontal: 15, paddingVertical: 13 }}>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets')}</PGText>
             <PGText step="title" weight={500} testID="sets-count" style={{ textAlign: 'left', fontSize: 24, lineHeight: 29 }}>{String(weekSetCount(items, now))}</PGText>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets.sub')}</PGText>
-          </GlassCard>
+          </GlassPanel>
           <PGText step="caption" tone={2} testID="week-disclaimer" style={{ textAlign: 'left', paddingHorizontal: 4, paddingTop: 12, lineHeight: 18 }}>{tr('bodyScr.notMedical')}</PGText>
         </>
       )}
@@ -208,7 +218,7 @@ export function ArchiveScreen({ now }: { now?: Date }) {
     if (state === 'error') {
       return (
         <CenterMessage role="alert" title={tr('archive.error.title')} sub={tr('archive.error.sub')}>
-          <GlassCta label={tr('common.tryAgain')} onPress={() => { void a.loadMoments(); }} testID="archive-retry" />
+          <GlassButton size="cta" label={tr('common.tryAgain')} onPress={() => { void a.loadMoments(); }} testID="archive-retry" />
         </CenterMessage>
       );
     }

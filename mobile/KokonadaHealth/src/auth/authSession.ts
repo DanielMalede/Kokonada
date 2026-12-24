@@ -16,7 +16,8 @@ export interface TokenPair {
 // language and hash travel only in the sign-in exchange and are never written to the device. A stored
 // pair without a uid reads as v1, and v1's sign-in still installs a bare pair (v1 call sites unchanged).
 export interface AgePass { over16: true; on: string }
-export interface SessionRecord extends TokenPair { v: 2; uid: string; age?: AgePass }
+// MB-442: `signedInAt` (ms) is when this phone signed in; the 24 h new-phone window (spec r12) runs from it.
+export interface SessionRecord extends TokenPair { v: 2; uid: string; age?: AgePass; signedInAt?: number }
 export type StoredSession = TokenPair | SessionRecord;
 
 export const SESSION_UID_PATTERN = /^[a-f0-9]{24}$/;
@@ -48,6 +49,8 @@ export type SessionEvent =
 
 const isToken = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
+const readTime = (t: unknown): number | null => (typeof t === 'number' && Number.isFinite(t) && t > 0 ? t : null);
+
 function readAge(age: unknown): AgePass | undefined {
   const a = age as { over16?: unknown; on?: unknown } | null | undefined;
   if (a?.over16 === true && typeof a.on === 'string' && DAY_PATTERN.test(a.on)) return { over16: true, on: a.on };
@@ -56,14 +59,14 @@ function readAge(age: unknown): AgePass | undefined {
 
 // What bootstrap() holds from a stored item: a v2 record only when its uid is well formed; any other
 // pair keeps its tokens as v1, exactly as v1 installed whatever it loaded. A malformed age is dropped.
-function readStored(stored: StoredSession | null): { tokens: TokenPair; uid: string | null; age: AgePass | null } | null {
+function readStored(stored: StoredSession | null): { tokens: TokenPair; uid: string | null; age: AgePass | null; at: number | null } | null {
   if (!stored) return null;
   const r = stored as Partial<SessionRecord> & { v?: unknown };
   if (r.v === 2 && typeof r.uid === 'string' && SESSION_UID_PATTERN.test(r.uid)) {
-    return { tokens: { access: r.access as string, refresh: r.refresh as string }, uid: r.uid, age: readAge(r.age) ?? null };
+    return { tokens: { access: r.access as string, refresh: r.refresh as string }, uid: r.uid, age: readAge(r.age) ?? null, at: readTime(r.signedInAt) };
   }
-  if (r.v === 2) return { tokens: { access: r.access as string, refresh: r.refresh as string }, uid: null, age: null };
-  return { tokens: stored, uid: null, age: null };
+  if (r.v === 2) return { tokens: { access: r.access as string, refresh: r.refresh as string }, uid: null, age: null, at: null };
+  return { tokens: stored, uid: null, age: null, at: null };
 }
 
 // RA-11: whatever the endpoint hands back, refresh() reads a verdict it can use, or `unavailable` —
@@ -109,6 +112,7 @@ export class AuthSession {
   // C1: set only for a v2 record; null for a v1 pair. Ended with the tokens.
   private uid: string | null = null;
   private age: AgePass | null = null;
+  private at: number | null = null;
   private inFlightRefresh: Promise<string | null> | null = null;
   // Bumped whenever the held session is replaced or ended, so a refresh answer that lands after a
   // sign-out (or a sign-in as another account) can never install or clear the newer session.
@@ -158,6 +162,7 @@ export class AuthSession {
       this.tokens = loaded.tokens;
       this.uid = loaded.uid;
       this.age = loaded.age;
+      this.at = loaded.at;
     }
     return this.tokens !== null;
   }
@@ -189,6 +194,11 @@ export class AuthSession {
     return this.tokens ? this.uid : null;
   }
 
+  // MB-442: when this phone signed in, from the held record; null for a record without it.
+  getSignedInAt(): number | null {
+    return this.tokens ? this.at : null;
+  }
+
   // C1: read-only. The ms left of the hold after an unavailable refresh, or null when none holds; for
   // the connection port's retryAfterMs. Reading it changes nothing.
   refreshHold(): number | null {
@@ -213,7 +223,7 @@ export class AuthSession {
       if (typeof r.uid !== 'string' || !SESSION_UID_PATTERN.test(r.uid)) throw new Error('session record: malformed uid');
       const age = r.age === undefined ? undefined : readAge(r.age);
       if (r.age !== undefined && !age) throw new Error('session record: malformed age');
-      record = { v: 2, access: r.access, refresh: r.refresh, uid: r.uid, ...(age ? { age } : {}) };
+      record = { v: 2, access: r.access, refresh: r.refresh, uid: r.uid, ...(age ? { age } : {}), ...(readTime(r.signedInAt) !== null ? { signedInAt: r.signedInAt } : {}) };
     }
     this.epoch += 1;
     this.inFlightRefresh = null; // a new session never joins the old one's refresh
@@ -222,11 +232,13 @@ export class AuthSession {
       this.tokens = { access: record.access, refresh: record.refresh };
       this.uid = record.uid;
       this.age = record.age ?? null;
+      this.at = record.signedInAt ?? null;
       await this.deps.saveTokens(record);
     } else {
       this.tokens = input;
       this.uid = null;
       this.age = null;
+      this.at = null;
       await this.deps.saveTokens(input);
     }
   }
@@ -234,7 +246,7 @@ export class AuthSession {
   // The item a held session is stored as: a v2 record keeps its uid and age through a rotation.
   private stored(tokens: TokenPair): StoredSession {
     if (this.uid === null) return tokens;
-    return { v: 2, access: tokens.access, refresh: tokens.refresh, uid: this.uid, ...(this.age ? { age: this.age } : {}) };
+    return { v: 2, access: tokens.access, refresh: tokens.refresh, uid: this.uid, ...(this.age ? { age: this.age } : {}), ...(this.at !== null ? { signedInAt: this.at } : {}) };
   }
 
   // C1 (RA-119): a hold whose remaining time exceeds its own length is over, so a clock that stepped
@@ -320,6 +332,7 @@ export class AuthSession {
     this.tokens = null;
     this.uid = null;
     this.age = null;
+    this.at = null;
     try {
       await this.deps.clearTokens();
     } finally {

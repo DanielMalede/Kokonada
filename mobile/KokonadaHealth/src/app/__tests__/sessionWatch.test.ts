@@ -29,15 +29,25 @@ function world() {
 }
 
 describe('signedInOf', () => {
-  it('needs both the session and its identity; an identity of another account is nobody', async () => {
+  it('a session that names its account is somebody, before /me answered too; an identity of another account is nobody', async () => {
     const w = world();
     expect(signedInOf(w.session, w.users)).toBeNull();
     await w.session.setSession({ v: 2, access: 'a1', refresh: 'r1', uid: UID });
-    expect(signedInOf(w.session, w.users)).toBeNull();
+    const before = signedInOf(w.session, w.users);
+    expect(before).toMatchObject({ accountId: UID, email: '' });
     w.users.getState().setUser(user(OTHER));
     expect(signedInOf(w.session, w.users)).toBeNull();
     w.users.getState().setUser(user(UID));
-    expect(signedInOf(w.session, w.users)).toMatchObject({ accountId: UID, email: 'a@example.com' });
+    // The same sign-in, with its email: the key does not move, so the store is not built again.
+    expect(signedInOf(w.session, w.users)).toEqual({ key: before?.key, accountId: UID, email: 'a@example.com' });
+  });
+
+  it('a v1 pair names nobody: it waits for the identity', async () => {
+    const w = world();
+    await w.session.setSession({ access: 'a1', refresh: 'r1' });
+    expect(signedInOf(w.session, w.users)).toBeNull();
+    w.users.getState().setUser(user(UID));
+    expect(signedInOf(w.session, w.users)?.accountId).toBe(UID);
   });
 });
 

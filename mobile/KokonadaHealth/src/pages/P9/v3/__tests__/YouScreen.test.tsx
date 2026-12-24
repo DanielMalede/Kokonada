@@ -7,12 +7,14 @@ import { act, byTestId, flat, texts, type Node } from '../../../../app/ui/__test
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { PEBBLE } from '../../../../design/pg/tokens/pebble.generated';
+import type { AccountSession } from '../../../../state/v3/accountPort';
+import { AccountSheets } from '../../../../navigation/v3/AccountSheets';
 import { YouScreen } from '../YouScreen';
 
 const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
 const en = (k: StrKey, v?: Record<string, string | number>) => t(k, 'en', v);
-const GOOGLE = { id: 'u1', kind: 'google' as const, email: 'g@example.com', newPhoneUntil: null };
-const EMAIL = { id: 'u2', kind: 'email' as const, email: 'dana@example.com', newPhoneUntil: null };
+const GOOGLE: AccountSession = { id: 'u1', kind: 'google', email: 'g@example.com', newPhoneUntil: null };
+const EMAIL: AccountSession = { id: 'u2', kind: 'email', email: 'dana@example.com', newPhoneUntil: null };
 const hosts = (root: Node, id: string) => root.findAll((n) => n.props.testID === id && typeof n.type === 'string');
 const order = (all: string, ...parts: string[]) => parts.map((p) => all.indexOf(p));
 const inOrder = (xs: number[]) => xs.every((x, i) => x >= 0 && (i === 0 || x > xs[i - 1]));
@@ -22,7 +24,7 @@ async function mount(session = GOOGLE, opts: { spotify?: 'not_connected' | 'expi
   if (opts.spotify) h.device.sp.status = opts.spotify;
   await h.s().loadDevice();
   h.store.setState({ session, screen: 'you' });
-  const r = await h.mount(<YouScreen />);
+  const r = await h.mount(<><YouScreen /><AccountSheets /></>);
   await flush();
   return { h, r };
 }
@@ -122,7 +124,7 @@ describe('אישי: what each row does', () => {
     expect(h.s().screen).toBe('notif');
   });
 
-  it('on this phone: the language row opens a sheet whose two choices set the language', async () => {
+  it('on this phone: the language row opens a sheet whose choices set the language and the store closes it', async () => {
     const { h, r } = await mount();
     await act(() => byTestId(r.root, 'row').find((x) => x.props.accessibilityLabel === he('you.lang'))!.props.onPress());
     await flush();

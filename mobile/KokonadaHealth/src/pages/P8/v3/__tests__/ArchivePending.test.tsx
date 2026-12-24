@@ -93,3 +93,43 @@ describe('P8 archive: moments waiting on the phone', () => {
     expect(h.srv.moments).toHaveLength(1);
   });
 });
+
+describe('P8 archive: a moment deletion the server has not received (L577 mqretry)', () => {
+  const seed = (h: Awaited<ReturnType<typeof harness>>) => {
+    h.srv.moments.push({
+      momentId: 'owed1', kind: 'set', createdAt: new Date().toISOString(), endedAt: null, taps: [{ x: 0.2, y: 0.2 }], contextKey: 'walking', plan: null,
+      answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0,
+    });
+    h.srv.moments.push({ ...h.srv.moments[0], momentId: 'keep1' });
+  };
+
+  it('shows the note with "try now" while a deletion is owed and the server can be reached, and the button sends it again', async () => {
+    const h = await harness({ granted: true });
+    seed(h);
+    const r = await h.mount(<ArchiveScreen />);
+    await flush();
+    expect(byTestId(r.root, 'owed-retry')).toHaveLength(0);
+    h.s().setOnline(false); h.srv.online = false;
+    await act(() => h.s().deleteMoment('owed1'));
+    h.srv.online = true; h.s().setOnline(true);
+    h.store.setState({ pendingDeletes: [{ momentId: 'owed1', forget: false }] });
+    await flush();
+    expect(texts(r.root)).toContain(he('archive.owedDelete'));
+    expect(texts(r.root)).toContain(he('archive.owedRetry'));
+    await press(r.root, he('archive.owedRetry'));
+    await flush();
+    expect(h.s().pendingDeletes).toEqual([]);
+    expect(texts(r.root)).not.toContain(he('archive.owedDelete'));
+  });
+
+  it('is not drawn while the phone is offline: nothing could be tried', async () => {
+    const h = await harness({ granted: true });
+    seed(h);
+    const r = await h.mount(<ArchiveScreen />);
+    await flush();
+    h.store.setState({ pendingDeletes: [{ momentId: 'owed1', forget: false }] });
+    h.s().setOnline(false);
+    await flush();
+    expect(texts(r.root)).not.toContain(he('archive.owedDelete'));
+  });
+});
