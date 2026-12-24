@@ -419,6 +419,28 @@ describe('O · the board\'s header (L431-L443, L521, L924)', () => {
   });
 });
 
+describe('MB-548 · the phone says whether it has a connection', () => {
+  it('no connection is said as no connection, not as a server that does not answer', async () => {
+    const h = await harness();
+    await play(h); await h.s().endSet('user_stopped'); h.s().newSet();
+    h.net.set(false);
+    expect([h.s().online, lineOf(h.s())]).toEqual([false, 'offline']);
+    await h.s().playLastSet();
+    expect(h.s().toast?.key).toBe('last.offline');
+  });
+  it('what waited is sent when the connection is back; a phone that says nothing counts as connected; dispose lets go', async () => {
+    const h = await harness();
+    expect(h.s().online).toBe(true);
+    h.net.set(false);
+    h.s().tapPlate({ x: 0, y: 0.3 }); await h.s().saveMoment();
+    expect(h.s().pendingMoments).toHaveLength(1);
+    h.net.set(true); await tick();
+    expect(h.s().pendingMoments).toEqual([]);
+    h.s().dispose();
+    expect(h.net.listeners()).toBe(0);
+  });
+});
+
 describe('P · the server does not answer at the start', () => {
   const noServer = () => { const srv = new FakeServer(); const real = srv.http.request; let up = false; srv.http.request = ((...a: Parameters<typeof real>) => (up ? real(...a) : Promise.resolve({ ok: false, status: 503, error: 'down' }))) as typeof real; return { srv, up: () => { up = true; } }; };
   it('is down; trying again says not yet; when it answers the app goes on', async () => {

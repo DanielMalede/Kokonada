@@ -16,7 +16,7 @@ import { bindDeviceDeps, type SecureSource } from './productionDevice';
 import { composeServices } from './services';
 import type { AckSocket } from '../net/setClient';
 import type { AppServices, LocalStore } from '../state/v3/appStore';
-import { Secure } from '../native';
+import { Connectivity, Secure } from '../native';
 import { warmStore } from '../state/store';
 import { monotonicNow } from '../state/warm/warmStore';
 import { freshLiveHr } from '../health/liveHrLimits';
@@ -145,7 +145,7 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
     }),
   });
   return {
-    ...services, local, close, foreground, liveHr,
+    ...services, local, close, foreground, liveHr, connectivity: Connectivity.subscribe,
     hideRecents: (on) => Secure.setRecentsHidden(on),
     systemLang: () => String(I18nManager.getConstants?.()?.localeIdentifier ?? ''),
   };

@@ -10,11 +10,12 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { ErasureDialog, GlassButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
+import { ErasureDialog, Glyph, GlassButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import type { StrKey } from '../../../i18n/v3/t';
 import { radius, rgba, space, stroke } from '../../../app/theme/pebble';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
-import { BusyCta, GlassNote, LinkButton, OfflineBanner, PathIcon } from '../../P12/v3/entryKit';
+import { QuietButton } from '../../../design/pg/components/Buttons';
+import { BusyCta, GlassNote, LINK_CENTER, LINK_START, OfflineBanner } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
 const SECTIONS: Array<[StrKey, StrKey]> = [
@@ -64,15 +65,15 @@ export function ConsentScreen() {
           <GlassButton testID="consent-choice" label={tr('consent.yes')} onPress={() => { void agree(); }} style={{ flex: 1, minHeight: 50 }} />
         </View>
       )}
-      <LinkButton testID="consent-privacy" label={tr('consent.privacy')} onPress={() => a.openDoc('privacy')} />
+      <QuietButton underline testID="consent-privacy" label={tr('consent.privacy')} onPress={() => a.openDoc('privacy')} style={LINK_CENTER} />
     </>
   );
 
   return (
     <View testID="consent" style={{ flex: 1 }} importantForAccessibility={confirm ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={confirm}>
       <Sheet testID="consent-sheet" onClose={() => undefined} actions={actions}>
-        <View style={{ marginTop: space.s4 }}><PathIcon name="shield" size={28} color={rgba(c.text2)} strokeWidth={1.6} testID="consent-shield" /></View>
-        {grantId ? <LinkButton testID="consent-back" label={tr('common.back')} onPress={() => a.back()} align="start" /> : null}
+        <View style={{ marginTop: space.s4 }}><Glyph name="shield" sizeDp={28} color={rgba(c.text2)} testID="consent-shield" /></View>
+        {grantId ? <QuietButton underline testID="consent-back" label={tr('common.back')} onPress={() => a.back()} style={LINK_START} /> : null}
         <Txt v="voiceM">{tr('consent.title')}</Txt>
         <Txt v="label" tone={2} style={{ marginTop: -M.leadPull }}>{tr('consent.sub')}</Txt>
         <GlassPanel usage="tiles" radius={radius.tile} testID="consent-short" style={{ paddingVertical: M.tilePadY, paddingHorizontal: M.tilePadX, gap: M.labelGap }}>

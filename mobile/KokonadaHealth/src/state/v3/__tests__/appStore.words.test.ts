@@ -157,6 +157,16 @@ describe('what erases them', () => {
     expect(text(h)).not.toContain('gone soon');
   });
 
+  it('30 days with the app only left and opened again: coming back erases them, with no moment opened', async () => {
+    const { h } = await saved();
+    h.fg.leave();
+    h.account.clock += 30 * DAY - 1; h.fg.back();
+    expect(text(h)).toContain('gone soon');
+    h.fg.leave();
+    h.account.clock += 1; h.fg.back();
+    expect(text(h)).not.toContain('gone soon');
+  });
+
   it('a withdrawal closes the field and drops what was not saved; saved words stay their 30 days (prototype L657, DEC-118)', async () => {
     const { h, id } = await saved();
     h.s().setOwnWords('not saved yet');

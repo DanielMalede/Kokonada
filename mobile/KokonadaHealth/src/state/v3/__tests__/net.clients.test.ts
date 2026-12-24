@@ -144,7 +144,7 @@ describe('MomentsApi and LearnedApi (H-04…H-11)', () => {
 
   it('learned: list, forget one facet (URL-encoded), reset all', async () => {
     const srv = new FakeServer();
-    srv.learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0 }, { facetKey: 'time.evening.fit', copyKey: 'x', fromMoments: 0, fromAnswers: 5 }], resetAt: null };
+    srv.learned = { facets: [{ facetKey: 'ctx.walking.tempo', copyKey: 'learned.ctx.walking.tempo.steadier', fromMoments: 4, fromAnswers: 0, fromHeart: false }, { facetKey: 'time.evening.fit', copyKey: 'x', fromMoments: 0, fromAnswers: 5, fromHeart: false }], resetAt: null };
     const api = new LearnedApi(srv.http);
     expect((await api.get() as any).data.facets).toHaveLength(2);
     await api.forget('ctx.walking.tempo');

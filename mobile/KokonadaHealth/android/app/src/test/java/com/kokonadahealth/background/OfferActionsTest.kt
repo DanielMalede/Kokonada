@@ -16,6 +16,7 @@ class OfferActionsTest {
     assertEquals("com.kokonadahealth.action.OFFER_KEEP", OfferActions.OFFER_KEEP)
     assertEquals("com.kokonadahealth.action.STOP_OFFERS", OfferActions.STOP_OFFERS)
     assertEquals("com.kokonadahealth.action.MATCH_BODY", OfferActions.MATCH_BODY)
+    assertEquals("com.kokonadahealth.action.OPEN", OfferActions.OPEN)
   }
 
   @Test fun pendingIntentsAreImmutable_andNeverMutable() {
@@ -30,7 +31,7 @@ class OfferActionsTest {
   }
 
   @Test fun eachActionAndOfferGetsItsOwnRequestCode_soOneNeverReplacesAnother() {
-    val codes = listOf(OfferActions.OFFER_ACCEPT, OfferActions.OFFER_KEEP, OfferActions.STOP_OFFERS, OfferActions.MATCH_BODY)
+    val codes = listOf(OfferActions.OFFER_ACCEPT, OfferActions.OFFER_KEEP, OfferActions.STOP_OFFERS, OfferActions.MATCH_BODY, OfferActions.OPEN)
       .map { OfferActions.requestCode(it, "o1") }
     assertEquals(codes.size, codes.toSet().size)
   }
@@ -39,6 +40,7 @@ class OfferActionsTest {
     assertEquals(true, OfferActions.acceptOf(OfferActions.OFFER_ACCEPT))
     assertEquals(false, OfferActions.acceptOf(OfferActions.OFFER_KEEP))
     assertEquals(null, OfferActions.acceptOf(OfferActions.STOP_OFFERS))
+    assertEquals(null, OfferActions.acceptOf(OfferActions.OPEN))
     assertEquals(null, OfferActions.acceptOf("com.example.SPOOF"))
   }
 }

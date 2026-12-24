@@ -6,12 +6,15 @@ import * as Background from '../background';
 import { emit, fakeBackground, install, uninstallAll } from './__fixtures__/fakes';
 
 const TEXTS: Background.NotifTexts = {
+  title: 'Kokonada פעילה', continues: 'הסט ממשיך כמו שנבנה.', open: 'לפתוח',
   idle: 'סט פעיל · אפשר לעצור את ההצעות מכאן.', locked: 'סט פעיל.', stop: 'לעצור את ההצעות',
   accept: 'לעבור', keep: 'להשאיר כך',
   offer: { softer: 'soft', livelier: 'lively', slower_rise: 'slow' } as any,
   lastOffer: 'זו ההצעה האחרונה בסט הזה.', afterAccept: { next: 'n', after_next: 'an' } as any, expired: 'x',
 };
 const CFG = { setId: 'set-1', offerToken: 'tok', apiBase: 'https://api.example', texts: TEXTS, appLockOn: false };
+
+const NONE = { enabled: false, channelBlocked: false, channels: { bg_tuning: false, reminder: false, set_ready: false, request_done: false } };
 
 afterEach(() => { uninstallAll(); (Platform as any).OS = 'ios'; });
 beforeEach(() => { (Platform as any).OS = 'android'; });
@@ -21,7 +24,9 @@ describe('without the native module', () => {
     expect(Background.isSupported()).toBe(false);
     await expect(Background.startSetService(CFG)).resolves.toBe('not_allowed');
     await expect(Background.postOffer({ offerId: 'o1', dir: 'softer' as any, isLast: false })).resolves.toEqual({ posted: false });
-    await expect(Background.notificationsState()).resolves.toEqual({ enabled: false, channelBlocked: false });
+    await expect(Background.notificationsState()).resolves.toEqual(NONE);
+    await expect(Background.ensureChannels({ reminder: 'x' })).resolves.toBeUndefined();
+    await expect(Background.takeLaunchTarget()).resolves.toBeNull();
     await expect(Background.stopSetService()).resolves.toBeUndefined();
     const sub = Background.addListener('offerShown', () => { throw new Error('never'); });
     emit('offerShown', { offerId: 'o1', surface: 'notif' });
@@ -62,7 +67,35 @@ describe('with the native module', () => {
     await expect(Background.updateSetService({ playing: true })).resolves.toBeUndefined();
     await expect(Background.clearOffer('o1')).resolves.toBeUndefined();
     await expect(Background.stopSetService()).resolves.toBeUndefined();
-    await expect(Background.notificationsState()).resolves.toEqual({ enabled: false, channelBlocked: false });
+    await expect(Background.notificationsState()).resolves.toEqual(NONE);
+    await expect(Background.ensureChannels({ reminder: 'x' })).resolves.toBeUndefined();
+    await expect(Background.takeLaunchTarget()).resolves.toBeNull();
+  });
+
+  it('says, per channel, which one the person turned off in the phone\'s settings', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    s.blocked.reminder = true;
+    await expect(Background.notificationsState()).resolves.toEqual({
+      enabled: true, channelBlocked: false, channels: { bg_tuning: false, reminder: true, set_ready: false, request_done: false },
+    });
+  });
+
+  it('gives the channels the catalog\'s names', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    await Background.ensureChannels({ bg_tuning: 'התראה קבועה', reminder: 'תזכורת' });
+    expect(s.channelNames).toEqual({ bg_tuning: 'התראה קבועה', reminder: 'תזכורת' });
+  });
+
+  it('hands over the last tap\'s target once, and only the two words', async () => {
+    const { mod, s } = fakeBackground();
+    install('KokonadaBackground', mod);
+    s.launchTarget = 'playing';
+    await expect(Background.takeLaunchTarget()).resolves.toBe('playing');
+    await expect(Background.takeLaunchTarget()).resolves.toBeNull();
+    s.launchTarget = 'somewhere';
+    await expect(Background.takeLaunchTarget()).resolves.toBeNull();
   });
 
   it('delivers the module\'s events to listeners until removed', () => {

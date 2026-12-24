@@ -15,7 +15,8 @@ const press = async (root: any, label: string) => {
 
 async function playing(isPlaying: boolean) {
   const h = await harness();
-  h.store.setState((s: any) => ({ set: { ...s.set, phase: 'playing' }, tracks: [{ uri: 'u1', title: 'Slow Water', artist: 'Mira Lund' }], player: { ...s.player, index: 0, playing: isPlaying } }));
+  const st = h.s();
+  h.store.setState({ set: { ...st.set, phase: 'playing' }, tracks: [{ uri: 'u1', title: 'Slow Water', artist: 'Mira Lund' }], player: { ...st.player, index: 0, playing: isPlaying } });
   const r = await h.mount(<MiniPlayer />);
   return { h, r };
 }

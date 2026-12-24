@@ -1,4 +1,5 @@
-// The ink's clock and the pebble's glide, as small JS-thread tickers (no worklets: the model they feed is plain code).
+// The ink's clock, a small JS-thread ticker for the blob fallback (no worklets: the model it feeds is plain code). The pebble's
+// glide lives on the UI thread in the canvas's scene (InkCanvas `scene`).
 // Reduced motion starts no timer at all, so the field is one frame and nothing wakes the JS thread (T-15).
 import { useEffect, useRef, useState } from 'react';
 import { INK_FRAME_MS } from './inkModel';
@@ -20,32 +21,3 @@ export function useInkClock(frozen: boolean, ticker: Ticker = realTicker): numbe
 }
 
 export type Placement = { cx: number; cy: number; r: number; opacity: number };
-
-const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - ((-2 * x + 2) ** 2) / 2); // ease-in-out
-
-/** The pebble's placement, gliding from the last one to `target` over `durationMs` (0: it jumps). */
-export function usePebbleGlide(target: Placement, durationMs: number, ticker: Ticker = realTicker): Placement {
-  const [shown, setShown] = useState<Placement>(target);
-  const from = useRef<Placement>(target);
-  const current = useRef<Placement>(target);
-  current.current = shown;
-  useEffect(() => {
-    if (durationMs === 0) {
-      from.current = target;
-      setShown(target);
-      return undefined;
-    }
-    from.current = current.current;
-    const begun = ticker.now();
-    const handle = ticker.setInterval(() => {
-      const k = Math.min(1, (ticker.now() - begun) / durationMs);
-      const e = ease(k);
-      const a = from.current;
-      setShown({ cx: a.cx + (target.cx - a.cx) * e, cy: a.cy + (target.cy - a.cy) * e, r: a.r + (target.r - a.r) * e, opacity: a.opacity + (target.opacity - a.opacity) * e });
-      if (k >= 1) ticker.clearInterval(handle);
-    }, INK_FRAME_MS);
-    return () => ticker.clearInterval(handle);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- a new target restarts the glide; the object identity is not the key
-  }, [target.cx, target.cy, target.r, target.opacity, durationMs, ticker]);
-  return shown;
-}

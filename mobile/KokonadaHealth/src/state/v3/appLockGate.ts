@@ -39,6 +39,8 @@ export class LockTimer {
     this.open += 1;
     try { return await run(); } finally { this.open -= 1; }
   }
+  /** The same, for a trip whose call was already made by the caller. */
+  travel<T>(going: Promise<T>): Promise<T> { return this.during(() => going); }
   /** The app is about to open another app and will not hear when that ends. */
   mark(): void { this.marked = this.clock(); }
 

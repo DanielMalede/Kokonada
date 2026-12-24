@@ -22,7 +22,7 @@ export { ProgressBar, RangeText } from './components/Numbers';
 export { GlassPanel, GlassSinkContext, useGlassScroll } from './glass/GlassPanel';
 export { GLASS_USAGES, GlassRegistry, glassSpec, type GlassUsage } from './glass/glassModel';
 export { InkCanvas } from './ink/InkCanvas';
-export { useInkClock, usePebbleGlide, type Placement } from './ink/useInkClock';
+export { useInkClock, type Placement } from './ink/useInkClock';
 export { ScreenSurface, type ScreenSurfaceProps, type SurfaceMood } from './surface/ScreenSurface';
 export { SCREENS, LEGAL_SURFACE_SCREENS, ALWAYS_NEUTRAL_SCREENS, isLegalScreen, isNeutralScreen, type ScreenId } from './surface/screens';
 export { ComponentGallery, GALLERY_SECTIONS } from './gallery/ComponentGallery';

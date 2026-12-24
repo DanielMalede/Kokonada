@@ -11,7 +11,8 @@ import { useActions, useT } from '../../../app/AppContext';
 import { PrimaryButton, Txt } from '../../../app/ui/primitives';
 import { radius, space } from '../../../app/theme/pebble';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
-import { EntryFrame, LinkButton, useProtoY } from '../../P12/v3/entryKit';
+import { QuietButton } from '../../../design/pg/components/Buttons';
+import { EntryFrame, LINK_CENTER, LINK_START, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
 export function HcEntryScreen() {
@@ -26,9 +27,9 @@ export function HcEntryScreen() {
         <GlassPanel usage="tiles" radius={radius.tile} testID="hcentry-nothing" style={{ paddingVertical: M.tilePadY, paddingHorizontal: M.tilePadX }}>
           <Txt v="label" tone={2} style={{ lineHeight: 14 * 1.55 }}>{tr('hcentry.nothing')}</Txt>
         </GlassPanel>
-        <LinkButton testID="hcentry-privacy" label={tr('consent.privacy')} onPress={() => a.openDoc('privacy')} align="start" />
+        <QuietButton underline testID="hcentry-privacy" label={tr('consent.privacy')} onPress={() => a.openDoc('privacy')} style={LINK_START} />
         <PrimaryButton label={tr('hcentry.start')} onPress={() => a.openConsent('hcentry')} />
-        <LinkButton testID="hcentry-notnow" label={tr('hcentry.notNow')} onPress={() => a.go('session')} />
+        <QuietButton underline testID="hcentry-notnow" label={tr('hcentry.notNow')} onPress={() => a.go('session')} style={LINK_CENTER} />
       </View>
     </EntryFrame>
   );

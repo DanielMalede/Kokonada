@@ -4,10 +4,12 @@
 import React from 'react';
 import { act } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
+import { PrimaryButton } from '../../../../app/ui/primitives';
 import { ContextSheet, PickSheet, SetPlanSheet } from '../BoardSheets';
 
 const closers = (root: any) => root.findAll((n: any) => n.props.accessibilityLabel === 'סגירה' && typeof n.props.onPress === 'function' && typeof n.type !== 'string');
-const primaries = (root: any) => root.findAll((n: any) => n.props.testID === 'primary' && typeof n.type !== 'string');
+// The screen-level PrimaryButton (app/ui/primitives), once per button, never the shared button's own inner views.
+const primaries = (root: any) => root.findAllByType(PrimaryButton);
 
 describe.each([
   ['pick', () => <PickSheet />, 'pick'],

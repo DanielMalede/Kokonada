@@ -9,6 +9,7 @@ import android.os.Looper
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.BaseActivityEventListener
 import com.facebook.react.bridge.LifecycleEventListener
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -29,9 +30,21 @@ import com.kokonadahealth.strap.StrapModule
  * Connect never starts it (ADR-0022 §1). Every visible string comes in `texts`.
  */
 class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextBaseJavaModule(ctx), LifecycleEventListener {
+  /** A tap that reached the running app (singleTask: onNewIntent): kept until JS takes it, and told to JS at once. */
+  @Volatile private var launchTarget: String? = null
+
+  private val intents = object : BaseActivityEventListener() {
+    override fun onNewIntent(intent: Intent) {
+      val target = LaunchTarget.of(intent) ?: return
+      launchTarget = target
+      NativeEvents.emit("launchTarget", mapOf("target" to target))
+    }
+  }
+
   init {
     NativeEvents.attach(ctx)
     ctx.addLifecycleEventListener(this)
+    ctx.addActivityEventListener(intents)
   }
 
   override fun getName() = NAME
@@ -135,7 +148,29 @@ class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextB
   fun notificationsState(promise: Promise) {
     NotificationChannels.ensure(ctx)
     val (enabled, blocked) = NotificationChannels.state(ctx)
-    promise.resolve(Arguments.createMap().apply { putBoolean("enabled", enabled); putBoolean("channelBlocked", blocked) })
+    promise.resolve(Arguments.createMap().apply {
+      putBoolean("enabled", enabled)
+      putBoolean("channelBlocked", blocked)
+      putMap("channels", Arguments.createMap().apply { for ((k, v) in NotificationChannels.blocked(ctx)) putBoolean(k, v) })
+    })
+  }
+
+  /** The channel names the phone's settings show, from the JS catalog (prototype :1040): the four channels, one name each. */
+  @ReactMethod
+  fun ensureChannels(names: ReadableMap, promise: Promise) {
+    NotificationChannels.ensure(ctx, NotificationChannels.namesFrom(names.toHashMap()))
+    promise.resolve(null)
+  }
+
+  /** Where the last notification tap wanted to land: 'session', 'playing' or null. Handed over once. */
+  @ReactMethod
+  fun takeLaunchTarget(promise: Promise) {
+    val activity = currentActivity
+    val fromIntent = LaunchTarget.of(activity?.intent)
+    if (fromIntent != null) activity?.intent?.removeExtra(LaunchTarget.EXTRA)
+    val target = launchTarget ?: fromIntent
+    launchTarget = null
+    promise.resolve(target)
   }
 
   // NativeEventEmitter's bookkeeping on Android; the facades listen through DeviceEventEmitter.
@@ -148,6 +183,7 @@ class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextB
 
   override fun invalidate() {
     ctx.removeLifecycleEventListener(this)
+    ctx.removeActivityEventListener(intents)
     NativeEvents.detach(ctx)
     super.invalidate()
   }

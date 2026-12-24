@@ -515,6 +515,7 @@ export const STRINGS = {
   'connect.strap.on': { he: 'מחוברת · {name}', en: 'Connected · {name}', enStatus: 'drafted' },
   'connect.strap.notFound': { he: 'לא נמצאה רצועה. כדאי לוודא שהיא על החזה ולנסות שוב.', en: "No strap was found. Make sure it's on your chest and try again.", enStatus: 'drafted' },
   'connect.strap.unsupported': { he: 'חיבור רצועה לא זמין בטלפון הזה.', en: "Connecting a strap isn't available on this phone.", enStatus: 'drafted' },
+  'connect.strap.searching': { he: 'מחפש רצועה בקרבת מקום…', en: 'Looking for a strap nearby…', enStatus: 'drafted' },
   'connect.strap.toast': { he: 'הרצועה מחוברת', en: 'The strap is connected' },
   'connect.strap.forget': { he: 'לנתק את הרצועה', en: 'Disconnect the strap', enStatus: 'drafted' },
   'connect.strap.off': { he: 'הרצועה נותקה. Health Connect לא משתנה.', en: 'Strap disconnected. Health Connect is not affected.', enStatus: 'drafted' },

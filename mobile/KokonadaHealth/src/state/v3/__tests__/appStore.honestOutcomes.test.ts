@@ -83,7 +83,7 @@ describe('the end-of-set answers are "saved" only when the server kept them (des
 describe('the learned reset (H-11, an erasure request) never fails silently (SEC-378-6)', () => {
   it('refused by the server: an error toast, the rows kept on the screen', async () => {
     const env = await setup();
-    env.srv.learned = { facets: [{ facetKey: 'style:jazz', copyKey: 'learned.row.unknown', fromMoments: 3, fromAnswers: 1 }], resetAt: null };
+    env.srv.learned = { facets: [{ facetKey: 'style:jazz', copyKey: 'learned.row.unknown', fromMoments: 3, fromAnswers: 1, fromHeart: false }], resetAt: null };
     await env.s().loadLearned();
     env.s().openSheet({ kind: 'why' });
     env.srv.failLearnedReset = true;

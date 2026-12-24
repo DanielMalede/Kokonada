@@ -20,6 +20,9 @@ export function fakeBackground(broken = new Broken()) {
     offersStopped: false,
     posted: new Set<string>(),
     lastConfig: null as any,
+    blocked: { bg_tuning: false, reminder: false, set_ready: false, request_done: false } as Record<string, boolean>,
+    channelNames: {} as Record<string, string>,
+    launchTarget: null as string | null,
   };
   const mod = {
     startSetService: jest.fn((cfg: any) => {
@@ -36,7 +39,9 @@ export function fakeBackground(broken = new Broken()) {
     }),
     clearOffer: jest.fn((id: string) => { s.posted.delete(id); return broken.guard(null); }),
     stopSetService: jest.fn(() => { s.running = false; s.posted.clear(); return broken.guard(null); }),
-    notificationsState: jest.fn(() => broken.guard({ enabled: true, channelBlocked: false })),
+    notificationsState: jest.fn(() => broken.guard({ enabled: true, channelBlocked: false, channels: { ...s.blocked } })),
+    ensureChannels: jest.fn((names: any) => { s.channelNames = { ...names }; return broken.guard(null); }),
+    takeLaunchTarget: jest.fn(() => { const t = s.launchTarget; s.launchTarget = null; return broken.guard(t); }),
   };
   return { mod, s, broken };
 }

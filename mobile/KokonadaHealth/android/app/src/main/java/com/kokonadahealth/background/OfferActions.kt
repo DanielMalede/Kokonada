@@ -14,11 +14,13 @@ object OfferActions {
   const val STOP_OFFERS = "com.kokonadahealth.action.STOP_OFFERS"
   /** BE-414 "match my body now": user-tapped only, shown only when JS sent its label (the feature flag is on). */
   const val MATCH_BODY = "com.kokonadahealth.action.MATCH_BODY"
+  /** "לפתוח": not a receiver action. SetService turns it into a PendingIntent that opens the app on the set. */
+  const val OPEN = "com.kokonadahealth.action.OPEN"
 
   const val EXTRA_SET_ID = "setId"
   const val EXTRA_OFFER_ID = "offerId"
 
-  private val ALL = listOf(OFFER_ACCEPT, OFFER_KEEP, STOP_OFFERS, MATCH_BODY)
+  private val ALL = listOf(OFFER_ACCEPT, OFFER_KEEP, STOP_OFFERS, MATCH_BODY, OPEN)
 
   fun pendingIntentFlags(): Int = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
 

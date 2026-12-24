@@ -1,5 +1,5 @@
-// Draws the prototype's line icons (src/design/pg/components/glyphs/glyphs.json: the paths of its I table, on their 24 grid,
-// stroke 1.6 with round caps and joins) as white PNG masks at 1x to 4x, which PGGlyph tints. There is no SVG renderer in the
+// Draws the prototype's line icons (scripts/icons/glyphs.json: the paths of its I table, on their 24 grid,
+// stroke 1.6 with round caps and joins) as white PNG masks at 1x to 4x (assets/glyphs/), which PGGlyph tints. There is no SVG renderer in the
 // app, and strokes built from views show their joints in a translucent ink. Run from mobile/KokonadaHealth:
 //   node scripts/icons/renderGlyphs.mjs
 import fs from 'node:fs';
@@ -8,7 +8,8 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const CanvasKitInit = require('canvaskit-wasm/bin/canvaskit.js');
-const DIR = path.resolve('src/design/pg/components/glyphs');
+const DIR = path.resolve('scripts/icons');
+const OUT = path.resolve('assets/glyphs');
 const GRID = 24;
 const STROKE = 1.6;
 const SCALES = [1, 2, 3, 4];
@@ -37,7 +38,7 @@ for (const [name, g] of Object.entries(glyphs)) {
     }
     surface.flush();
     const png = surface.makeImageSnapshot().encodeToBytes();
-    fs.writeFileSync(path.join(DIR, 'png', `${name}${k === 1 ? '' : `@${k}x`}.png`), png);
+    fs.writeFileSync(path.join(OUT, `${name}${k === 1 ? '' : `@${k}x`}.png`), png);
   }
 }
 // The lines of a set's direction (DGLY :1246): a 300 by 70 drawing, stroke 14, fitted into 40 by 24 as the browser fits it.
@@ -61,7 +62,7 @@ for (const [name, d] of Object.entries(directions)) {
     if (d.dash) paint.setPathEffect(CK.PathEffect.MakeDash(d.dash, 0));
     canvas.drawPath(CK.Path.MakeFromSVGString(d.path), paint);
     surface.flush();
-    fs.writeFileSync(path.join(DIR, 'png', `dir-${name}${k === 1 ? '' : `@${k}x`}.png`), surface.makeImageSnapshot().encodeToBytes());
+    fs.writeFileSync(path.join(OUT, `dir-${name}${k === 1 ? '' : `@${k}x`}.png`), surface.makeImageSnapshot().encodeToBytes());
   }
 }
 console.log(`${Object.keys(glyphs).length} glyphs at ${SCALES.length} sizes`);

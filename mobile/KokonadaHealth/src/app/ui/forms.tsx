@@ -73,7 +73,7 @@ export function CheckRow({ label, checked, onChange, disabled, testID, children 
     <Pressable48 testID={testID ?? 'check'} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled: !!disabled }}
       disabled={disabled} onPress={() => onChange(!checked)} scaleOnPress={false} visualStyle={[styles.check, disabled ? styles.off : null]}>
       <View style={[styles.box, { borderColor: rgba(checked ? c.selectedRing : c.text2), backgroundColor: checked ? rgba(c.chipFill) : 'transparent' }]}>
-        {checked ? <Txt v="label" bold style={styles.tick}>✓</Txt> : null}
+        {checked ? <Txt v="label" style={styles.tick}>✓</Txt> : null}
       </View>
       <View style={styles.checkText}>{children ?? <Txt v="label">{label}</Txt>}</View>
     </Pressable48>
@@ -91,11 +91,13 @@ export function ListRow({ title, sub, onPress, trailing, testID, accessibilityLa
 
 /** .fld.bad: a 2dp edge in the full ink. */
 const BAD_EDGE_DP = 2;
+/** .fhint (:102): 6 under the field. */
+const HINT_GAP_DP = 6;
 const BOX_DP = 24;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   off: { opacity: OFF_OPACITY },
-  fieldBox: { gap: space.s4 },
+  fieldBox: { gap: HINT_GAP_DP },
   field: { flexDirection: 'row', alignItems: 'center', minHeight: FIELD_MIN_HEIGHT_DP, paddingHorizontal: FIELD_PAD_X_DP },
   fieldLabel: { position: 'absolute', top: FIELD_PAD_Y_DP, left: 0, right: 0 },
   input: { minHeight: FIELD_MIN_HEIGHT_DP - 2 * stroke.hairline, paddingBottom: FIELD_PAD_Y_DP, paddingHorizontal: 0, fontSize: typeScale.body, textAlign: 'left' },

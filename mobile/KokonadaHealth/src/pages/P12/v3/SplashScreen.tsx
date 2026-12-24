@@ -4,16 +4,19 @@
 // .01em) over the tagline (16, text.2, 4 under it). No offline banner on the splash (render(): S.scr !== 'splash').
 import React, { useEffect, useRef } from 'react';
 import { View } from 'react-native';
+import BootSplash from 'react-native-bootsplash';
 import { createSplashGate, type SplashHide } from '../../../splash/splashGate';
 import { useUi } from '../../../app/ui/primitives';
 import { t } from '../../../i18n/v3/t';
-import { Enter, Wordmark, useProtoY } from './entryKit';
+import { EnterView } from '../../../design/pg/motion/Enter';
+import { Wordmark, useProtoY } from './entryKit';
 import { M } from './entryMetrics';
 
 export function SplashScreen({ ready, onDone }: { ready: boolean; onDone: (e: SplashHide) => void }) {
   const { lang } = useUi();
   const y = useProtoY();
   const gate = useRef<ReturnType<typeof createSplashGate> | null>(null);
+  const handed = useRef(false);
   const done = useRef(onDone);
   done.current = onDone;
 
@@ -26,11 +29,19 @@ export function SplashScreen({ ready, onDone }: { ready: boolean; onDone: (e: Sp
     if (ready) gate.current?.markReady();
   }, [ready]);
 
+  // The hand-over from the system splash: it fades out once this screen has laid out its first frame (PebbleEntry hides it
+  // too, when the session key arrives; hiding twice is harmless).
+  const handOver = () => {
+    if (handed.current) return;
+    handed.current = true;
+    try { void BootSplash.hide({ fade: true }); } catch { /* native BootSplash unavailable */ }
+  };
+
   return (
-    <View testID="splash" style={{ flex: 1, paddingTop: y(M.splashY) }}>
-      <Enter>
+    <View testID="splash" onLayout={handOver} style={{ flex: 1, paddingTop: y(M.splashY) }}>
+      <EnterView testID="enter">
         <Wordmark text={t('splash.wordmark', lang)} line={t('splash.tagline', lang)} />
-      </Enter>
+      </EnterView>
     </View>
   );
 }

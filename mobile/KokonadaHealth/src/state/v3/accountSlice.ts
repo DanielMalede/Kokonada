@@ -17,8 +17,7 @@ import { clearSignupSecret, holdSignupSecret, peekSignupSecret } from './signupS
 import type {
   AccountKind, AccountPort, AccountSession, DeviceResult, GoogleFailKind, PortFail, PortResult, Proof, PurposeOfCode, StepUpAction,
 } from './accountPort';
-import type { AppServices, AppState, Screen, Sheet, Toast } from './appStore';
-import type { ReturnPoint } from './returnPoint';
+import type { AppServices, AppState, ReturnPoint, Screen, Sheet, Toast } from './appStore';
 import type { OnPhoneExport } from '../../storage/wordsStore';
 
 /** Where sign-in leads (designer round 2, item 11): connect while the phone has the device layer and Spotify is not

@@ -6,7 +6,7 @@
 import React, { createContext, useContext, useEffect, useRef } from 'react';
 import { Animated, ScrollView, TextInput, View, useWindowDimensions, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import { useApp } from '../../../app/AppContext';
-import { BackBar, Glyph, QuietButton, StatusBarNote, Txt, useUi } from '../../../app/ui/primitives';
+import { BackBar, Glyph, StatusBarNote, Txt, useUi } from '../../../app/ui/primitives';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import type { GlyphName } from '../../../design/pg/components/PGGlyph';
 import { run } from '../../../design/pg/motion/anim';
@@ -33,6 +33,9 @@ export function protoY(y: number, windowHeight: number): number {
 
 export { BackBar };
 
+/** The glyphs a row's leading tile draws (the components lane's Glyph names). */
+export type IconName = Extract<GlyphName, 'music' | 'heart' | 'strap'>;
+
 const OfflineContext = createContext(false);
 /** True while the entry banner is up (the content under it makes room). */
 export const useEntryOffline = () => useContext(OfflineContext);
@@ -42,21 +45,6 @@ export function useProtoY() {
   const { height } = useWindowDimensions();
   const offline = useEntryOffline();
   return (y: number, opts: { shift?: boolean } = { shift: true }) => protoY(y, height) + (offline && opts.shift !== false ? OFFLINE_SHIFT : 0);
-}
-
-/** The icons of the entry screens: the components lane's Glyph (the prototype's own drawings as tinted masks, mirrored by itself
- *  where they point). The prototype's `cloud` is Glyph's cloudOff. */
-export type IconName = 'back' | 'close' | 'cloud' | 'eye' | 'eyeOff' | 'check' | 'chevronDown' | 'shield' | 'music' | 'heart' | 'strap';
-const GLYPH_OF: Record<IconName, GlyphName> = {
-  back: 'back', close: 'close', cloud: 'cloudOff', eye: 'eye', eyeOff: 'eyeOff', check: 'check', chevronDown: 'chevronDown', shield: 'shield', music: 'music', heart: 'heart', strap: 'strap',
-};
-export function PathIcon({ name, size = 22, color, testID }: { name: IconName; size?: number; color: string; strokeWidth?: number; testID?: string }) {
-  return <Glyph name={GLYPH_OF[name]} sizeDp={size} color={color} testID={testID ?? `icon-${name}`} />;
-}
-
-/** The screen's entrance (prototype .enter: 450 ms, up 10 dp and in; still under reduced motion): the components lane's EnterView. */
-export function Enter({ children, style }: { children: React.ReactNode; style?: StyleProp<ViewStyle> }) {
-  return <EnterView testID="enter" style={style}>{children}</EnterView>;
 }
 
 /** A block that rises into place when it appears, as the prototype's .enter does for the text under "why" (L513): the same
@@ -107,7 +95,7 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
   return (
     <OfflineContext.Provider value={!online}>
       <View testID={testID} style={{ flex: 1 }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
-        <Enter>
+        <EnterView testID="enter">
           <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: space.s24 }}>
             {children}
           </ScrollView>
@@ -119,7 +107,7 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
             </ScrollView>
           ) : null}
           {overlay}
-        </Enter>
+        </EnterView>
         {!online ? <OfflineBanner text={offlineText} /> : null}
       </View>
     </OfflineContext.Provider>
@@ -137,26 +125,27 @@ export function GlassNote({ text, testID, role = 'status', children }: { text: s
   );
 }
 
-/** A text link (.link): the components lane's underlined QuietButton; `small` (the 12 px legal line) is the same, smaller. */
-export function LinkButton({ label, onPress, testID, align = 'center', accessibilityLabel, small = false, style }: {
-  label: string; onPress: () => void; testID?: string; align?: 'center' | 'start'; accessibilityLabel?: string; small?: boolean; style?: StyleProp<ViewStyle>;
+/** The shared QuietButton's place in a column: centred, or at the start of the line. */
+export const LINK_CENTER = { alignSelf: 'center' } as const;
+export const LINK_START = { alignSelf: 'flex-start' } as const;
+
+/** The 12 px legal link of the age screen (.link at the legal line's size): the shared QuietButton has no small size yet
+ *  (requests.md, pages-entry to components), so this one line of underlined words is drawn here on Pressable48. */
+export function SmallLink({ label, onPress, testID, align = 'center', accessibilityLabel }: {
+  label: string; onPress: () => void; testID?: string; align?: 'center' | 'start'; accessibilityLabel?: string;
 }) {
-  const where = { alignSelf: align === 'center' ? 'center' : 'flex-start' } as const;
-  if (small) {
-    return (
-      <Pressable48 testID={testID ?? 'link'} onPress={onPress} accessibilityLabel={accessibilityLabel ?? label} scaleOnPress={false} style={[where, style]}>
-        <Txt v="caption" tone={2} style={{ textDecorationLine: 'underline', textAlign: 'center' }}>{label}</Txt>
-      </Pressable48>
-    );
-  }
-  return <QuietButton underline testID={testID ?? 'link'} label={label} accessibilityLabel={accessibilityLabel} onPress={onPress} style={[where, style]} />;
+  return (
+    <Pressable48 testID={testID ?? 'link'} onPress={onPress} accessibilityLabel={accessibilityLabel ?? label} scaleOnPress={false} style={{ alignSelf: align === 'center' ? 'center' : 'flex-start' }}>
+      <Txt v="caption" tone={2} style={{ textDecorationLine: 'underline', textAlign: 'center' }}>{label}</Txt>
+    </Pressable48>
+  );
 }
 
 /** The 24 dp box of a checkbox (.cbx): radius 7, a 1.5 dp edge in text.2, a drawn check when on. */
 export function CheckBox({ checked, color }: { checked: boolean; color: string }) {
   return (
     <View testID="checkbox-box" style={{ width: 24, height: 24, borderRadius: radius.checkbox, borderWidth: stroke.ring, borderColor: color, alignItems: 'center', justifyContent: 'center' }}>
-      {checked ? <PathIcon name="check" size={16} color={color} strokeWidth={2} testID="checkbox-check" /> : null}
+      {checked ? <Glyph name="check" sizeDp={16} color={color} testID="checkbox-check" /> : null}
     </View>
   );
 }
@@ -259,7 +248,7 @@ export function RowTile({ icon }: { icon: IconName }) {
   const { c } = useUi();
   return (
     <View testID={`tile-${icon}`} style={{ width: 36, height: 36, borderRadius: PEBBLE.radius.genreTile, borderWidth: stroke.hairline, borderColor: rgba(c.text3), alignItems: 'center', justifyContent: 'center' }}>
-      <PathIcon name={icon} size={18} color={rgba(c.text2)} />
+      <Glyph name={icon} sizeDp={18} color={rgba(c.text2)} />
     </View>
   );
 }

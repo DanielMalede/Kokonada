@@ -1,7 +1,7 @@
 import React from 'react';
 import renderer, { act } from 'react-test-renderer';
 import { INK_FRAME_MS } from '../inkModel';
-import { usePebbleGlide, useInkClock, type Placement, type Ticker } from '../useInkClock';
+import { useInkClock, type Ticker } from '../useInkClock';
 
 function fakeTicker() {
   let now = 0;
@@ -54,40 +54,6 @@ describe('useInkClock', () => {
     act(() => { tree = renderer.create(<Clock frozen={false} ticker={f.ticker} out={out} />); });
     expect(f.count()).toBe(1);
     act(() => tree.unmount());
-    expect(f.count()).toBe(0);
-  });
-});
-
-function Glide({ target, ms, ticker, out }: { target: Placement; ms: number; ticker: Ticker; out: { p: Placement } }) {
-  out.p = usePebbleGlide(target, ms, ticker);
-  return null;
-}
-
-describe('usePebbleGlide', () => {
-  const A: Placement = { cx: 195, cy: 300, r: 100, opacity: 1 };
-  const B: Placement = { cx: 195, cy: 120, r: 40, opacity: 0.85 };
-
-  it('glides to the new place over the duration and arrives exactly', () => {
-    const f = fakeTicker();
-    const out = { p: A };
-    let tree!: renderer.ReactTestRenderer;
-    act(() => { tree = renderer.create(<Glide target={A} ms={600} ticker={f.ticker} out={out} />); });
-    act(() => tree.update(<Glide target={B} ms={600} ticker={f.ticker} out={out} />));
-    f.advance(300);
-    expect(out.p.cy).toBeLessThan(A.cy);
-    expect(out.p.cy).toBeGreaterThan(B.cy);
-    f.advance(400);
-    expect(out.p).toEqual(B);
-    expect(f.count()).toBe(0);
-  });
-
-  it('T-15 duration 0: it jumps, no timer', () => {
-    const f = fakeTicker();
-    const out = { p: A };
-    let tree!: renderer.ReactTestRenderer;
-    act(() => { tree = renderer.create(<Glide target={A} ms={0} ticker={f.ticker} out={out} />); });
-    act(() => tree.update(<Glide target={B} ms={0} ticker={f.ticker} out={out} />));
-    expect(out.p).toEqual(B);
     expect(f.count()).toBe(0);
   });
 });

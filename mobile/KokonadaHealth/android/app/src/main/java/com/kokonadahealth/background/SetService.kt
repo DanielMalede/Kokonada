@@ -57,8 +57,16 @@ class SetService : Service() {
       val address = deviceOf(i)?.address
       val associated = StrapModule.addresses(c)
       when (i.action) {
-        BluetoothDevice.ACTION_ACL_CONNECTED -> link.connected(address, associated)
+        BluetoothDevice.ACTION_ACL_CONNECTED -> {
+          link.connected(address, associated)
+          val back = NotificationPlanner.afterStrapBack(SetState.notif)
+          if (back != SetState.notif) { SetState.notif = back; refresh() }
+        }
         BluetoothDevice.ACTION_ACL_DISCONNECTED -> link.disconnected(address, associated, SystemClock.elapsedRealtime())?.let { token ->
+          // The grace is running: the line says the set goes on as it was built, until the strap is back or the service stops.
+          SetState.notif = NotificationPlanner.afterStrapLost()
+          SetState.waitingForScreen = null
+          refresh()
           main.postDelayed({
             if (SetState.running && link.shouldStop(token, SystemClock.elapsedRealtime(), gattConnected(address!!))) {
               finish(link.stopReason())
@@ -146,6 +154,7 @@ class SetService : Service() {
     val setId = SetState.setId ?: ""
     val b = NotificationCompat.Builder(this, NotificationChannels.BG_TUNING)
       .setSmallIcon(R.drawable.ic_notification)
+      .setContentTitle(plan?.title ?: "")
       .setContentText(plan?.text ?: "")
       .setStyle(NotificationCompat.BigTextStyle().bigText(plan?.text ?: ""))
       .setOngoing(true)
@@ -155,14 +164,18 @@ class SetService : Service() {
       .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
       .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
       .setDeleteIntent(actionIntent(OfferActions.STOP_OFFERS, setId, null))
-    packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
-      b.setContentIntent(PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-    }
+    // A tap, and "לפתוח", open the app on the set (LaunchTarget.PLAYING); the app's own lock still comes first.
+    val open = openIntent(LaunchTarget.PLAYING, OfferActions.requestCode(OfferActions.OPEN, null))
+    open?.let { b.setContentIntent(it) }
     for (a in plan?.actions.orEmpty()) {
-      b.addAction(0, a.label, actionIntent(a.action, setId, plan?.offerId))
+      val intent = if (a.action == OfferActions.OPEN) open else actionIntent(a.action, setId, plan?.offerId)
+      if (intent != null) b.addAction(0, a.label, intent)
     }
     return b.build()
   }
+
+  private fun openIntent(target: String, requestCode: Int): PendingIntent? =
+    LaunchTarget.pendingIntent(this, target, requestCode)
 
   private fun actionIntent(action: String, setId: String, offerId: String?): PendingIntent {
     val i = Intent(this, OfferActionReceiver::class.java).setAction(action)

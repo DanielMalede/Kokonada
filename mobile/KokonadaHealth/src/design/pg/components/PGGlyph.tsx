@@ -1,5 +1,5 @@
 // The prototype's icons (its I table, :349-359), as white masks tinted with the ink they are given (scripts/icons/renderGlyphs.mjs
-// draws them from glyphs/glyphs.json). Decorative: hidden from TalkBack and from touch, the control they sit in has the name.
+// draws them from scripts/icons/glyphs.json into assets/glyphs/). Decorative: hidden from TalkBack and from touch, the control they sit in has the name.
 // The drawings are the Hebrew ones; a directional glyph is mirrored in English, as the prototype does (:165).
 import React, { useEffect, useRef } from 'react';
 import { Animated, Image, type ImageSourcePropType } from 'react-native';
@@ -9,27 +9,27 @@ import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 
 const SOURCES = {
-  back: require('./glyphs/png/back.png'),
-  chevron: require('./glyphs/png/chevron.png'),
-  download: require('./glyphs/png/download.png'),
-  shield: require('./glyphs/png/shield.png'),
-  close: require('./glyphs/png/close.png'),
-  cloudOff: require('./glyphs/png/cloudOff.png'),
-  refresh: require('./glyphs/png/refresh.png'),
-  eye: require('./glyphs/png/eye.png'),
-  eyeOff: require('./glyphs/png/eyeOff.png'),
-  strap: require('./glyphs/png/strap.png'),
-  tabNow: require('./glyphs/png/tabNow.png'),
-  tabBody: require('./glyphs/png/tabBody.png'),
-  tabArchive: require('./glyphs/png/tabArchive.png'),
-  pause: require('./glyphs/png/pause.png'),
-  play: require('./glyphs/png/play.png'),
-  next: require('./glyphs/png/next.png'),
-  prev: require('./glyphs/png/prev.png'),
-  check: require('./glyphs/png/check.png'),
-  chevronDown: require('./glyphs/png/chevronDown.png'),
-  music: require('./glyphs/png/music.png'),
-  heart: require('./glyphs/png/heart.png'),
+  back: require('../../../../assets/glyphs/back.png'),
+  chevron: require('../../../../assets/glyphs/chevron.png'),
+  download: require('../../../../assets/glyphs/download.png'),
+  shield: require('../../../../assets/glyphs/shield.png'),
+  close: require('../../../../assets/glyphs/close.png'),
+  cloudOff: require('../../../../assets/glyphs/cloudOff.png'),
+  refresh: require('../../../../assets/glyphs/refresh.png'),
+  eye: require('../../../../assets/glyphs/eye.png'),
+  eyeOff: require('../../../../assets/glyphs/eyeOff.png'),
+  strap: require('../../../../assets/glyphs/strap.png'),
+  tabNow: require('../../../../assets/glyphs/tabNow.png'),
+  tabBody: require('../../../../assets/glyphs/tabBody.png'),
+  tabArchive: require('../../../../assets/glyphs/tabArchive.png'),
+  pause: require('../../../../assets/glyphs/pause.png'),
+  play: require('../../../../assets/glyphs/play.png'),
+  next: require('../../../../assets/glyphs/next.png'),
+  prev: require('../../../../assets/glyphs/prev.png'),
+  check: require('../../../../assets/glyphs/check.png'),
+  chevronDown: require('../../../../assets/glyphs/chevronDown.png'),
+  music: require('../../../../assets/glyphs/music.png'),
+  heart: require('../../../../assets/glyphs/heart.png'),
 } as const satisfies Record<string, ImageSourcePropType>;
 export type GlyphName = keyof typeof SOURCES;
 export const GLYPH_NAMES = Object.keys(SOURCES) as GlyphName[];
@@ -56,11 +56,11 @@ export function PGGlyph({ name, sizeDp = GLYPH_DP, tone = 1, color, opacity, tes
 }
 
 const DIRECTIONS = {
-  upsoft: require('./glyphs/png/dir-upsoft.png'),
-  auto: require('./glyphs/png/dir-auto.png'),
-  stay: require('./glyphs/png/dir-stay.png'),
-  down: require('./glyphs/png/dir-down.png'),
-  up: require('./glyphs/png/dir-up.png'),
+  upsoft: require('../../../../assets/glyphs/dir-upsoft.png'),
+  auto: require('../../../../assets/glyphs/dir-auto.png'),
+  stay: require('../../../../assets/glyphs/dir-stay.png'),
+  down: require('../../../../assets/glyphs/dir-down.png'),
+  up: require('../../../../assets/glyphs/dir-up.png'),
 } as const satisfies Record<string, ImageSourcePropType>;
 export type DirectionName = keyof typeof DIRECTIONS;
 export const DIRECTION_NAMES = Object.keys(DIRECTIONS) as DirectionName[];

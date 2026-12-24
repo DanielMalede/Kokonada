@@ -15,6 +15,7 @@ import { Chip } from '../../design/pg/components/Selection';
 import { Consequences } from '../../design/pg/components/Consequences';
 import { DisclosurePlate, SheetHead } from '../../design/pg/components/Bars';
 import { EqualPair } from '../../design/pg/components/ErasureDialog';
+import { BusyBar } from '../../design/pg/components/Moments';
 import { useKeyboardLift } from '../../design/pg/components/keyboard';
 import { navLift } from '../../design/pg/components/metrics';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
@@ -29,7 +30,7 @@ import { sizeSp, type Step } from '../../design/pg/type/typeScale';
 export { Row, RowGroup, SectionHead, ToggleRow, RadioMark, Hairline } from '../../design/pg/components/Rows';
 export { BackBar, IconButton, SheetHead, Note, StatusBarNote } from '../../design/pg/components/Bars';
 export { Avatar, MiniPebble } from '../../design/pg/components/Orb';
-export { CoachMark, LateFade, Shimmer, Skeleton, TouchRing, useTouchRing } from '../../design/pg/components/Moments';
+export { BusyBar, CoachMark, LateFade, Shimmer, Skeleton, TouchRing, useTouchRing } from '../../design/pg/components/Moments';
 export { Segmented, StepBar } from '../../design/pg/components/Selection';
 export { Consequences, ConsequenceHead } from '../../design/pg/components/Consequences';
 export { EqualPair } from '../../design/pg/components/ErasureDialog';
@@ -122,22 +123,37 @@ export function Notice({ text, testID }: { text: string; testID?: string }) {
 const CANNOT_RESTORE: Record<Lang, RegExp> = { he: /אי אפשר לשחזר/, en: /can(?:no|')t be restored/i };
 
 /** An erasure dialog (rule R-04): exactly two identical glass buttons and the line "אי אפשר לשחזר" in bold. */
-export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, busyLabel, failed, children }: {
+export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, busyLabel, busyText, failed, retryLabel, children }: {
   title: string; lines: string[]; cannotRestore: string; confirm: string; cancel: string;
-  onConfirm: () => void; onCancel: () => void; busy?: boolean; busyLabel?: string; failed?: string;
+  onConfirm: () => void; onCancel: () => void; busy?: boolean; /** The action's words while it runs. */ busyLabel?: string;
+  /** A sentence for a long wait: with it, the dialog itself becomes the wait (busyLabel its title), as deleting the account does (:658). */
+  busyText?: string;
+  failed?: string; /** The action's words after a failure that another try can mend. */ retryLabel?: string;
   /** Extra content between the "cannot be restored" line and the buttons (a password field), never a third button. */
   children?: React.ReactNode;
 }) {
   const { lang } = useUi();
   if (!CANNOT_RESTORE[lang].test(cannotRestore)) throw new Error('ErasureDialog needs the line "אי אפשר לשחזר"');
   useBackToClose(true, onCancel, busy);
+  if (busy && busyLabel && busyText) {
+    return (
+      <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
+        <Scrim testID="scrim" onPress={() => undefined} />
+        <DialogCard>
+          <Txt v="voiceS" line={1.25} testID="dialog-title">{busyLabel}</Txt>
+          <Txt v="label" tone={2} line={1.55} live>{busyText}</Txt>
+          <BusyBar />
+        </DialogCard>
+      </View>
+    );
+  }
+  const action = busy && busyLabel ? { label: busyLabel, busy: true } : { label: failed && retryLabel ? retryLabel : confirm };
   return (
     <View style={StyleSheet.absoluteFill} accessibilityViewIsModal>
       <Scrim testID="scrim" onPress={() => { if (!busy) onCancel(); }} />
-      <DialogCard actions={<EqualPair busy={busy} buttons={[{ testID: 'erasure-action', label: cancel, onPress: onCancel }, { testID: 'erasure-action', label: confirm, onPress: onConfirm }]} />}>
+      <DialogCard actions={<EqualPair busy={busy} buttons={[{ testID: 'erasure-action', label: cancel, onPress: onCancel }, { testID: 'erasure-action', ...action, onPress: onConfirm }]} />}>
         <Txt v="voiceS" line={1.25} testID="dialog-title">{title}</Txt>
         <Consequences items={[...lines.map((text) => ({ text })), { text: cannotRestore, strong: true, testID: 'cannot-restore' }]} />
-        {busy && busyLabel ? <Txt v="label" tone={2} live>{busyLabel}</Txt> : null}
         {children}
         {failed ? <Txt v="label" live>{failed}</Txt> : null}
       </DialogCard>

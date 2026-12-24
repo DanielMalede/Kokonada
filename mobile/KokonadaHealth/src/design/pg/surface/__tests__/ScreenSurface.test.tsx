@@ -193,9 +193,10 @@ describe('a list in the surface tells the glass tiles in it that it scrolled (A2
       return <View testID="list" {...scroll}><GlassPanel usage="tiles" radius={20} testID="tile"><View /></GlassPanel></View>;
     }
     const { root } = mount(<ScreenSurface screen="session"><List /></ScreenSurface>, { blur: true });
-    const view = root.findAll((n) => n.props?.testID === 'tile' && n.instance && typeof n.instance.measureInWindow === 'function')[0];
-    const measured = jest.fn((cb: (x: number, y: number) => void) => cb(0, 10));
-    view.instance.measureInWindow = measured;
+    // The surface names its backdrop (glass -> surface), so a tile measures itself against that view, not the window.
+    const view = root.findAll((n) => n.props?.testID === 'tile' && n.instance && typeof n.instance.measureLayout === 'function')[0];
+    const measured = jest.fn((_root: unknown, cb: (x: number, y: number, w: number, h: number) => void) => cb(0, 10, 200, 60));
+    view.instance.measureLayout = measured;
     const tile = root.findAll((n) => n.props?.testID === 'tile' && typeof n.type === 'string')[0];
     act(() => tile.props.onLayout({ nativeEvent: { layout: { width: 200, height: 60 } } }));
     expect(measured).toHaveBeenCalledTimes(1);
@@ -465,7 +466,7 @@ describe('the canvas is given the scene, never a glide', () => {
   it('scene.mood is the target of the colour: the tap, its recency, the body and whether the screen wears colour', () => {
     const tapped = mount(<ScreenSurface screen="session" mood={{ point: { valence: 0.4, arousal: -0.2 }, recency: 0.65 }}><View /></ScreenSurface>).root.findByType(InkCanvas).props.scene.mood;
     expect(tapped).toEqual({ v: 0.4, a: -0.2, rec: 0.65, body: null, bodySource: false, colour: true });
-    const legal = mount(<ScreenSurface screen="doc" mood={{ point: { valence: 0.4, arousal: -0.2 } }}><View /></ScreenSurface>).root.findByType(InkCanvas).props.scene.mood;
+    const legal = mount(<ScreenSurface screen="document" mood={{ point: { valence: 0.4, arousal: -0.2 } }}><View /></ScreenSurface>).root.findByType(InkCanvas).props.scene.mood;
     expect(legal.colour).toBe(false);
   });
   it('battery saver slows the field to the prototype\'s share and does not stop it; reduced motion stops it', () => {

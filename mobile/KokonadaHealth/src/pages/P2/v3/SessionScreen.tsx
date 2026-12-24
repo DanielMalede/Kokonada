@@ -60,8 +60,8 @@ export function SessionScreen() {
   const win = useWindowDimensions();
   const frame = useSurfaceFrame() ?? { width: win.width, height: win.height, place: placementFor('session', win.width, win.height) };
   const insets = useContext(SystemInsetsContext);
-  const [ctxHeight, setCtxHeight] = useState(layout.touchTargetMin);
-  const [ctaHeight, setCtaHeight] = useState(layout.ctaMinHeight);
+  const [ctxHeight, setCtxHeight] = useState<number>(layout.touchTargetMin);
+  const [ctaHeight, setCtaHeight] = useState<number>(layout.ctaMinHeight);
   const [headBottom, setHeadBottom] = useState<number | undefined>(undefined);
 
   const face = pebbleFace({ taps, bodyState, afterMode });

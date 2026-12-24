@@ -20,7 +20,7 @@ import { SheetFrame } from '../layers';
 import { SystemSheetBody } from '../SystemSheet';
 import { Row, RowGroup, SectionHead, ToggleRow } from '../Rows';
 import { Segmented } from '../Selection';
-import glyphs from '../glyphs/glyphs.json';
+import glyphs from '../../../../../scripts/icons/glyphs.json';
 
 jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixtures__/skiaMock').skiaMock());
 
@@ -101,7 +101,7 @@ describe('the glass buttons', () => {
 describe('the icons', () => {
   it('every glyph has its four files, and a source drawing', () => {
     expect([...GLYPH_NAMES].sort()).toEqual(Object.keys(glyphs).sort());
-    for (const n of GLYPH_NAMES) for (const k of ['', '@2x', '@3x', '@4x']) expect(fs.existsSync(path.join(__dirname, `../glyphs/png/${n}${k}.png`))).toBe(true);
+    for (const n of GLYPH_NAMES) for (const k of ['', '@2x', '@3x', '@4x']) expect(fs.existsSync(path.join(__dirname, `../../../../../assets/glyphs/${n}${k}.png`))).toBe(true);
   });
   it('an arrow points the other way in English; the transport does not', () => {
     const flip = (name: (typeof GLYPH_NAMES)[number], direction: 'rtl' | 'ltr') => flat(mount(<PGGlyph name={name} />, { direction }).root.findByType(Image).props.style).transform;

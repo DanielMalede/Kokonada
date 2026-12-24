@@ -30,6 +30,8 @@ export type DeviceDeps = {
     forget(): Promise<void>;
   };
   notifications: { check(): Promise<boolean>; request(): Promise<boolean>; openSettings(): Promise<void> };
+  /** The reminder's notification channel was turned off in the phone settings (native.md N-01); absent: not known, so on. */
+  reminderChannelOff?: () => Promise<boolean>;
   location: { has(): Promise<boolean>; request(): Promise<boolean> };
   androidApi(): number;
   now(): number;
@@ -229,7 +231,7 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
       forget: () => deps.strap.forget(),
     },
     notifications: {
-      state: async () => ({ enabled: await deps.notifications.check(), channelBlocked: false }),
+      state: async () => ({ enabled: await deps.notifications.check(), channelBlocked: (await deps.reminderChannelOff?.()) === true }),
       request: () => deps.notifications.request(),
       openSettings: () => deps.notifications.openSettings(),
     },

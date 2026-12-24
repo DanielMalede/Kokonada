@@ -12,6 +12,8 @@ import type { Subscription } from './subscription';
 
 /** Every visible string comes from the JS catalog: one key per offer, the card and the notification alike. */
 export type NotifTexts = {
+  /** The notification's title (prototype :1035). */
+  title: string;
   idle: string;
   locked: string;
   stop: string;
@@ -21,6 +23,13 @@ export type NotifTexts = {
   lastOffer: string;
   afterAccept: Record<AppliesFrom, string>;
   expired: string;
+  /** The line while the strap's link is down inside its grace: the set goes on as it was built (:1020). */
+  continues: string;
+  /** "לפתוח": the button that opens the app on the set. */
+  open: string;
+  /** The start offer's own button words ("לאט יותר" / "כמו שבחרתי", :1258); the plain ones when left out. */
+  acceptStart?: string;
+  keepStart?: string;
   /**
    * BE-414 "match my body now": the label of the notification's user-tapped action. Send it only while the
    * feature is on (behind HR_OFFERS_ENABLED, H-22); without it the action is never shown. Pending its contract
@@ -41,6 +50,11 @@ export type SetServiceUpdate = { playing?: boolean; appLockOn?: boolean; texts?:
  */
 export type StartResult = 'started' | 'not_allowed' | 'no_strap';
 export type NativeSurface = 'notif' | 'lock';
+/** The channels' short keys: `kokonada.<key>` natively. */
+export type ChannelKey = 'bg_tuning' | 'reminder' | 'set_ready' | 'request_done';
+/** Where a notification tap wanted to land: the board, or the set that is playing. */
+export type LaunchTarget = 'session' | 'playing';
+export type NotificationsState = { enabled: boolean; channelBlocked: boolean; channels: Record<ChannelKey, boolean> };
 
 /** Events on NativeEventEmitter('KokonadaBackground'). */
 export type BackgroundEvents = {
@@ -55,6 +69,8 @@ export type BackgroundEvents = {
   serviceStopped: { reason: 'user' | 'system' | 'not_allowed' | 'strap_never_connected' };
   /** BE-414: the user tapped "match my body now" on the notification (never fired under Kokonada lock). */
   matchBodyRequested: { setId: string };
+  /** A notification tap reached the running app (a cold start is read with takeLaunchTarget). */
+  launchTarget: { target: LaunchTarget };
 };
 
 type Native = {
@@ -63,7 +79,9 @@ type Native = {
   postOffer(o: { offerId: string; dir: OfferDir; isLast: boolean }): Promise<{ posted: boolean }>;
   clearOffer(offerId: string): Promise<void>;
   stopSetService(): Promise<void>;
-  notificationsState(): Promise<{ enabled: boolean; channelBlocked: boolean }>;
+  notificationsState(): Promise<{ enabled: boolean; channelBlocked: boolean; channels?: Partial<Record<ChannelKey, boolean>> }>;
+  ensureChannels(names: Partial<Record<ChannelKey, string>>): Promise<void>;
+  takeLaunchTarget(): Promise<string | null>;
 };
 
 const NAME = 'KokonadaBackground';
@@ -103,12 +121,33 @@ export async function stopSetService(): Promise<void> {
   if (m) await call(async () => { await m.stopSetService(); }, undefined);
 }
 
-export async function notificationsState(): Promise<{ enabled: boolean; channelBlocked: boolean }> {
-  const off = { enabled: false, channelBlocked: false };
+const CHANNELS: readonly ChannelKey[] = ['bg_tuning', 'reminder', 'set_ready', 'request_done'];
+const noneBlocked = (): Record<ChannelKey, boolean> => ({ bg_tuning: false, reminder: false, set_ready: false, request_done: false });
+
+/** Whether notifications are on at all, and, per channel, whether the person turned that channel off in the phone's settings. */
+export async function notificationsState(): Promise<NotificationsState> {
+  const off: NotificationsState = { enabled: false, channelBlocked: false, channels: noneBlocked() };
   const m = mod();
   if (!m) return off;
-  const r = await call(() => m.notificationsState(), off);
-  return { enabled: r?.enabled === true, channelBlocked: r?.channelBlocked === true };
+  const r = await call(() => m.notificationsState(), null);
+  if (!r) return off;
+  const channels = noneBlocked();
+  for (const k of CHANNELS) channels[k] = r.channels?.[k] === true;
+  return { enabled: r.enabled === true, channelBlocked: r.channelBlocked === true, channels };
+}
+
+/** Names the four channels in the phone's settings with the catalog's words (prototype :1040). */
+export async function ensureChannels(names: Partial<Record<ChannelKey, string>>): Promise<void> {
+  const m = mod();
+  if (m) await call(async () => { await m.ensureChannels(names); }, undefined);
+}
+
+/** Where the last notification tap wanted to land; handed over once. */
+export async function takeLaunchTarget(): Promise<LaunchTarget | null> {
+  const m = mod();
+  if (!m) return null;
+  const r = await call(() => m.takeLaunchTarget(), null);
+  return r === 'session' || r === 'playing' ? r : null;
 }
 
 export function addListener<E extends keyof BackgroundEvents>(

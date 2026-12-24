@@ -8,6 +8,7 @@ import { OfferClient } from '../../../../net/offerClient';
 import { MomentsApi } from '../../../../net/momentsApi';
 import { LearnedApi } from '../../../../net/learnedApi';
 import { ConsentClient } from '../../consentClient';
+import { PulseClient } from '../../pulseClient';
 import type { AppLockPort, OutboxPort } from '../../accountPort';
 
 export class FakeAppLock implements AppLockPort {
@@ -34,6 +35,15 @@ export class FakeForeground {
   readonly subscribe = (cb: (active: boolean) => void) => { this.subs.add(cb); return () => { this.subs.delete(cb); }; };
   leave() { this.subs.forEach((cb) => cb(false)); }
   back() { this.subs.forEach((cb) => cb(true)); }
+  listeners() { return this.subs.size; }
+}
+
+/** The phone's own word on whether it has a connection (native.md: none yet): it tells its state on subscribe, then each change. */
+export class FakeConnectivity {
+  online: boolean | null = null;
+  private subs = new Set<(online: boolean) => void>();
+  readonly subscribe = (cb: (online: boolean) => void) => { this.subs.add(cb); if (this.online !== null) cb(this.online); return () => { this.subs.delete(cb); }; };
+  set(online: boolean) { this.online = online; this.subs.forEach((cb) => cb(online)); }
   listeners() { return this.subs.size; }
 }
 
@@ -82,11 +92,13 @@ export async function accountHarness(opts: FakeOptions & {
   const fg = new FakeForeground();
   const recents: boolean[] = [];
   const live = new FakeLiveHr();
+  const net = new FakeConnectivity();
   const player = new FakePlayer();
   if (opts.signedIn) account.current = { id: typeof opts.signedIn === 'string' ? opts.signedIn : 'u1', kind: 'google', email: 'g@example.com', newPhoneUntil: null };
   const svc: AppServices = {
     set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
     moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'device-1'),
+    pulse: new PulseClient(srv.http), connectivity: net.subscribe,
     player, account, phone, appLock: lock, outbox, emailAccounts: !!opts.emailAccounts,
     now: () => new Date(account.clock),
     local: opts.local, device: opts.device, close: () => { closed.count += 1; },
@@ -98,5 +110,5 @@ export async function accountHarness(opts: FakeOptions & {
   const s = () => store.getState();
   /** Signs the fake account in and tells the store (a session that exists before the app opens). */
   const signIn = (session: NonNullable<FakeAccount['current']>) => { account.current = session; store.setState({ session }); };
-  return { srv, account, phone, fg, recents, live, svc, lock, outbox, player, store, s, signIn, closed };
+  return { srv, account, phone, fg, recents, live, net, svc, lock, outbox, player, store, s, signIn, closed };
 }

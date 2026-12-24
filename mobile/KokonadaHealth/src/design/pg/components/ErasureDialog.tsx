@@ -63,7 +63,7 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
       <DialogCard
         testID="erasure.panel"
         actionsTestID="erasure.actionBar"
-        actions={<EqualPair testID="erasure.actions" busy={busy} buttons={[{ testID: 'erasure.cancel', label: cancelLabel, onPress: onCancel }, { testID: 'erasure.confirm', label: confirmShown, onPress: onConfirm }]} />}
+        actions={<EqualPair testID="erasure.actions" busy={busy} buttons={[{ testID: 'erasure.cancel', label: cancelLabel, onPress: onCancel }, { testID: 'erasure.confirm', label: confirmShown, busy, onPress: onConfirm }]} />}
       >
         <PGText step="voice.s" accessibilityRole="header" style={styles.start}>{title}</PGText>
         <Consequences items={rows.map((row) => (row.kind === 'cannotRestore' ? { text: row.text, strong: true, testID: 'erasure.cannotRestore' } : { text: row.text, tone: row.kind === 'deleted' ? 1 : 2 }))} />
@@ -73,7 +73,7 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
   );
 }
 
-export type EqualButton = { testID: string; label: string; onPress: () => void };
+export type EqualButton = { testID: string; label: string; onPress: () => void; /** The one that is running: it says so in its own place and is not dimmed (:653). */ busy?: boolean };
 /** Two buttons nobody can tell apart but by their words (R-04): the same glass, size and weight, side by side, or one above the other when they do not fit. */
 export function EqualPair({ buttons, busy = false, testID }: { buttons: readonly [EqualButton, EqualButton]; busy?: boolean; testID?: string }) {
   const env = usePG();
@@ -83,13 +83,13 @@ export function EqualPair({ buttons, busy = false, testID }: { buttons: readonly
   const stackPairs = env.stackPairs || wrapped === words;
   return (
     <View testID={testID} style={[styles.actions, { flexDirection: stackPairs ? 'column' : 'row' }]}>
-      {buttons.map((b, i) => <DialogButton key={i} id={b.testID} label={b.label} onPress={b.onPress} disabled={busy} stack={stackPairs} onWrap={() => setWrapped(words)} />)}
+      {buttons.map((b, i) => <DialogButton key={i} id={b.testID} label={b.label} onPress={b.onPress} busy={b.busy} disabled={busy} stack={stackPairs} onWrap={() => setWrapped(words)} />)}
     </View>
   );
 }
 
 /** One of the two equal buttons: the same glass pill whichever it is. */
-function DialogButton({ id, label, onPress, disabled, stack, onWrap }: { id: string; label: string; onPress: () => void; disabled: boolean; stack: boolean; onWrap: () => void }) {
+function DialogButton({ id, label, onPress, disabled, busy = false, stack, onWrap }: { id: string; label: string; onPress: () => void; disabled: boolean; busy?: boolean; stack: boolean; onWrap: () => void }) {
   const env = usePG();
   return (
     <View style={stack ? styles.fullWidth : styles.half}>
@@ -98,11 +98,12 @@ function DialogButton({ id, label, onPress, disabled, stack, onWrap }: { id: str
         visualTestID={`${id}.visual`}
         onPress={onPress}
         accessibilityLabel={label}
+        accessibilityState={busy ? { busy } : undefined}
         disabled={disabled}
         style={styles.stretch}
-        visualStyle={[styles.button, glassLook(env, PILL, 'button'), disabled ? styles.off : null]}
+        visualStyle={[styles.button, glassLook(env, PILL, 'button'), disabled && !busy ? styles.off : null]}
       >
-        <PGText step="body" weight={WEIGHT_MEDIUM} onTextLayout={stack ? undefined : (e) => { if (e.nativeEvent.lines.length > 1) onWrap(); }} style={styles.centred}>{label}</PGText>
+        <PGText step="body" weight={WEIGHT_MEDIUM} tone={busy ? 2 : 1} accessibilityLiveRegion={busy ? 'polite' : undefined} onTextLayout={stack ? undefined : (e) => { if (e.nativeEvent.lines.length > 1) onWrap(); }} style={styles.centred}>{label}</PGText>
       </Pressable48>
     </View>
   );

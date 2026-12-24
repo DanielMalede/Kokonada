@@ -6,6 +6,8 @@ package com.kokonadahealth.background
  * "match my body now" action (BE-414); JS sends it only while that feature is on.
  */
 data class NotifTexts(
+  /** The notification's title (prototype :1035, "Kokonada פעילה"). */
+  val title: String,
   val idle: String,
   val locked: String,
   val stop: String,
@@ -15,6 +17,13 @@ data class NotifTexts(
   val lastOffer: String,
   val afterAccept: Map<String, String>,
   val expired: String,
+  /** The line while the strap's link is down inside its grace: the set goes on as it was built (:1020). */
+  val continues: String,
+  /** The "open the app" button, on every notification but the one under Kokonada lock. */
+  val open: String,
+  /** Button labels of the start offer ("slower_rise"): "לאט יותר" / "כמו שבחרתי" (:1258); the plain ones when null. */
+  val acceptStart: String? = null,
+  val keepStart: String? = null,
   val matchBody: String?,
 ) {
   companion object {
@@ -30,6 +39,7 @@ data class NotifTexts(
         return if (out.values.any { it == null }) null else out.mapValues { it.value!! }
       }
       return NotifTexts(
+        title = str("title") ?: return null,
         idle = str("idle") ?: return null,
         locked = str("locked") ?: return null,
         stop = str("stop") ?: return null,
@@ -39,6 +49,10 @@ data class NotifTexts(
         lastOffer = str("lastOffer") ?: return null,
         afterAccept = sub("afterAccept", APPLIES) ?: return null,
         expired = str("expired") ?: return null,
+        continues = str("continues") ?: return null,
+        open = str("open") ?: return null,
+        acceptStart = str("acceptStart"),
+        keepStart = str("keepStart"),
         matchBody = str("matchBody"),
       )
     }

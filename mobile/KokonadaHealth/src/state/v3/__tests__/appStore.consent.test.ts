@@ -184,7 +184,7 @@ describe('app store — consent withdrawal (DEC-214)', () => {
 describe('app store — learned and moment deletion (DEC-213)', () => {
   it('"מה Kokonada למדה": load, forget one row, reset all', async () => {
     const env = await setup();
-    env.srv.learned = { facets: [{ facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1 }, { facetKey: 'ctx:walking', copyKey: 'walking.livelier', fromMoments: 2, fromAnswers: 0 }], resetAt: null };
+    env.srv.learned = { facets: [{ facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1, fromHeart: false }, { facetKey: 'ctx:walking', copyKey: 'walking.livelier', fromMoments: 2, fromAnswers: 0, fromHeart: false }], resetAt: null };
     await env.s().loadLearned();
     expect(env.s().learned.state).toBe('list');
     expect(env.s().learned.facets.map((f) => f.facetKey)).toEqual(['mood:calm', 'ctx:walking']);
@@ -198,7 +198,7 @@ describe('app store — learned and moment deletion (DEC-213)', () => {
 
   it('forgetting is refused offline with nothing changed', async () => {
     const env = await setup();
-    env.srv.learned = { facets: [{ facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1 }], resetAt: null };
+    env.srv.learned = { facets: [{ facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1, fromHeart: false }], resetAt: null };
     await env.s().loadLearned();
     env.s().setOnline(false);
     await env.s().forgetFacet('mood:calm');

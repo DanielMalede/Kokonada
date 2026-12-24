@@ -83,6 +83,33 @@ describe('v3 primitives', () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
+  it('while busy the action itself says so, not dimmed, and cancel is off (prototype :653)', async () => {
+    const r = await mount(<ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" busyLabel="מוחקים…" busy onConfirm={() => {}} onCancel={() => {}} />);
+    const ps = byTestId(r.root, 'erasure-action');
+    expect(ps.map((p) => p.props.accessibilityLabel)).toEqual(['ביטול', 'מוחקים…']);
+    expect(ps[1].props.accessibilityState).toMatchObject({ busy: true, disabled: true });
+    const faces = r.root.findAll((n) => n.props.testID === 'erasure-action.visual' && typeof n.type === 'string');
+    expect(faces.map((f) => flat(f).opacity ?? 1)).toEqual([0.45, 1]);
+  });
+
+  it('with a sentence for the wait, the whole dialog becomes the wait: no buttons, no question, and a bar that claims no progress (prototype :658)', async () => {
+    const r = await mount(<ErasureDialog title="למחוק?" lines={['שורה']} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" busyLabel="מוחקים את החשבון" busyText="קודם בשרת, ואז במכשיר." busy onConfirm={() => {}} onCancel={() => {}} />);
+    expect(texts(r)).toBe('מוחקים את החשבון קודם בשרת, ואז במכשיר.');
+    expect(byTestId(r.root, 'erasure-action')).toHaveLength(0);
+    const bar = r.root.findAll((n) => n.props.testID === 'busy-bar' && typeof n.type === 'string')[0];
+    expect(flat(bar).height).toBe(5);
+    expect(bar.props).toMatchObject({ accessibilityRole: 'progressbar', accessibilityState: { busy: true } });
+    expect(bar.props.accessibilityValue).toBeUndefined();
+  });
+
+  it('after a failure the action offers another try in the words it is given, still equal to cancel', async () => {
+    const dialog = (failed?: string) => <ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" retryLabel="לנסות שוב" failed={failed} onConfirm={() => {}} onCancel={() => {}} />;
+    expect(byTestId((await mount(dialog())).root, 'erasure-action')[1].props.accessibilityLabel).toBe('למחוק');
+    const ps = byTestId((await mount(dialog('המחיקה לא הושלמה.'))).root, 'erasure-action');
+    expect(ps[1].props.accessibilityLabel).toBe('לנסות שוב');
+    expect(flat(ps[0])).toEqual(flat(ps[1]));
+  });
+
   it('the disclosure notice renders its whole text and is never truncated', async () => {
     const r = await mount(<Notice text="שירות AI מציע את השירים לפי מה שסימנת. הוא עלול לטעות." />);
     const t = r.root.findByProps({ testID: 'notice' });

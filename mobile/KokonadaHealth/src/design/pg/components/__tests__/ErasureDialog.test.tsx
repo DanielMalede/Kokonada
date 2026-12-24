@@ -125,7 +125,9 @@ describe('the dialog itself', () => {
     const scrim = busy.root.findAll((n) => n.props?.testID === 'erasure.scrim')[0];
     act(() => scrim.props.onPress?.());
     expect(busyCancel).not.toHaveBeenCalled();
-    expect(visualOf(busy.root, 'erasure.cancel')).toEqual(visualOf(busy.root, 'erasure.confirm'));
+    // The one that runs says so in its place at full strength; cancel is off (prototype :653). Nothing else differs.
+    expect({ ...visualOf(busy.root, 'erasure.cancel'), opacity: 1 }).toEqual({ ...visualOf(busy.root, 'erasure.confirm'), opacity: 1 });
+    expect(visualOf(busy.root, 'erasure.confirm').opacity).toBeUndefined();
   });
 
   it('failed keeps the row and offers "לנסות שוב" on the confirm button, still equal', () => {

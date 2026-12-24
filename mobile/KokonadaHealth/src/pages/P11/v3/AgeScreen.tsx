@@ -7,12 +7,12 @@
 import React, { useState } from 'react';
 import { ScrollView, View } from 'react-native';
 import { useActions, useT } from '../../../app/AppContext';
-import { PrimaryButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
+import { Glyph, PrimaryButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
 import { Chip } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import type { StrKey } from '../../../i18n/v3/t';
-import { CheckLine, EntryFrame, GlassNote, GlassSelect, LinkButton, PROTO, PathIcon, useProtoY } from '../../P12/v3/entryKit';
+import { CheckLine, EntryFrame, GlassNote, GlassSelect, PROTO, SmallLink, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
@@ -80,7 +80,7 @@ export function AgeScreen() {
           </CheckLine>
           <View testID="age-legal-line" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: space.s8, rowGap: space.s4, marginTop: space.s4 }}>
             <Txt v="caption" tone={2}>{tr('age.controller')} ·</Txt>
-            <LinkButton testID="age-privacy" small label={tr('age.privacy')} onPress={() => a.openDoc('privacy')} align="start" />
+            <SmallLink testID="age-privacy" label={tr('age.privacy')} onPress={() => a.openDoc('privacy')} align="start" />
           </View>
         </View>
         {invalid || band === 'invalid' ? <View style={{ marginTop: space.s12 }}><GlassNote role="alert" testID="age-invalid" text={tr('age.invalid')} /></View> : null}
@@ -90,7 +90,7 @@ export function AgeScreen() {
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
             <Txt v="voiceS">{tr(picker === 'm' ? 'age.monthLabel' : 'age.yearLabel')}</Txt>
             <Pressable48 testID="age-picker-close" onPress={() => setPicker(null)} accessibilityLabel={tr('common.close')} scaleOnPress={false}>
-              <PathIcon name="close" size={22} color={rgba(c.text1)} />
+              <Glyph name="close" sizeDp={22} color={rgba(c.text1)} />
             </Pressable48>
           </View>
           {picker === 'm' ? (

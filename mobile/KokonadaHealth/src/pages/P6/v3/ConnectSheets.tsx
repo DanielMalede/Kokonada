@@ -40,7 +40,8 @@ export function SpotifySheet() {
   const waiting = flow === 'waiting';
   const retry = flow === 'denied' || flow === 'no_answer';
   // Prototype L654: the same sheet in every state; title 24, body 14, then one or two 50 dp glass buttons on the action bar.
-  const close = () => (waiting ? a.spotifyCancel() : a.spotifyNoMusic());
+  // The scrim and the way back of the waiting sheet go through closeSheet(), which cancels and says so (the state lane's rule).
+  const close = () => (waiting ? a.closeSheet() : a.spotifyNoMusic());
   if (!online && !waiting) {
     return (
       <Sheet onClose={close} testID="spotify-sheet" actions={<GlassButton size="cta" label={tr('common.close')} onPress={() => a.spotifyNoMusic()} />}>
@@ -70,7 +71,7 @@ export function SpotifySheet() {
   return (
     <Sheet onClose={close} testID="spotify-sheet"
       actions={<><PrimaryButton label={tr('spotify.go')} onPress={() => { void a.spotifyGo(); }} /><QuietButton underline label={tr('common.cancel')} onPress={() => a.spotifyNoMusic()} /></>}>
-      <Txt v="voiceS">{tr('connect.music')}</Txt>
+      <Txt v="voiceS">{tr('spotify.going')}</Txt>
       <SheetBody>{tr('spotify.intro')}</SheetBody>
     </Sheet>
   );

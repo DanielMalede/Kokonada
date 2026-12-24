@@ -157,7 +157,7 @@ describe('the v3 root draws the Pebble & Glass surface', () => {
 // the phone (the surface's own log: playing, target r 0, glided to r 0) and the canvas was what stood still; this pins the JS
 // contract with motion on, through the real store: once the glide ends, the canvas is told the placement of the screen.
 describe('MB-507 with motion on, each screen ends its glide on its own placement', () => {
-  const placed = (r: { root: { findByType: (t: typeof InkCanvas) => { props: { pebble: unknown } } } }) => r.root.findByType(InkCanvas).props.pebble as { cx: number; cy: number; r: number } | null;
+  const placed = (r: { root: { findByType(t: unknown): { props: { pebble?: unknown } } } }) => r.root.findByType(InkCanvas).props.pebble as { cx: number; cy: number; r: number } | null;
   it.each(['playing', 'archive', 'body', 'you', 'genesis', 'session'] as Screen[])('board, then %s', async (to) => {
     jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
     const h = await harness();

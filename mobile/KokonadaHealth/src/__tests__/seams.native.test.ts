@@ -7,6 +7,7 @@ import { Background, Outbox, Secure, AppLock, Strap } from '../native';
 import type { NotifTexts, OutboxItem } from '../native';
 
 const TEXTS: NotifTexts = {
+  title: 't', continues: 'c', open: 'op',
   idle: 'i', locked: 'l', stop: 's', accept: 'a', keep: 'k',
   offer: { softer: 'so', livelier: 'li', slower_rise: 'sr' },
   lastOffer: 'lo', afterAccept: { next: 'n', after_next: 'an' }, expired: 'e',
@@ -35,7 +36,10 @@ describe('N-01 Background fallback', () => {
     expect(posted).toEqual({ posted: false });
     await expect(Background.clearOffer('o1')).resolves.toBeUndefined();
     await expect(Background.stopSetService()).resolves.toBeUndefined();
-    await expect(Background.notificationsState()).resolves.toEqual({ enabled: false, channelBlocked: false });
+    await expect(Background.notificationsState()).resolves.toEqual({
+      enabled: false, channelBlocked: false, channels: { bg_tuning: false, reminder: false, set_ready: false, request_done: false },
+    });
+    await expect(Background.takeLaunchTarget()).resolves.toBeNull();
   });
 
   it('a listener subscribes and unsubscribes without throwing, and never fires', () => {

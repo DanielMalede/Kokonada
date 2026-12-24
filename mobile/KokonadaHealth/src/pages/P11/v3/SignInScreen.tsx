@@ -13,7 +13,8 @@ import { rgba, space } from '../../../app/theme/pebble';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { GoogleResult } from '../../../state/v3/accountSlice';
-import { CheckBox, EntryFrame, GlassNote, LinkButton, Wordmark, useProtoY } from '../../P12/v3/entryKit';
+import { QuietButton } from '../../../design/pg/components/Buttons';
+import { CheckBox, EntryFrame, GlassNote, LINK_CENTER, Wordmark, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
 const ERR: Partial<Record<GoogleResult, StrKey>> = {
@@ -96,7 +97,7 @@ export function SignInScreen() {
               <GlassButton testID="glass" label={tr('si.email.login')} onPress={() => email('login')} style={{ flex: 1, minHeight: 50 }} />
             </View>
           ) : null}
-          <LinkButton testID="signin-privacy" label={tr('si.privacy')} onPress={() => a.openDoc('privacy')} />
+          <QuietButton underline testID="signin-privacy" label={tr('si.privacy')} onPress={() => a.openDoc('privacy')} style={LINK_CENTER} />
         </View>
       )}>
       <View testID="signin-wordmark" style={{ marginTop: y(M.signinY) }}>

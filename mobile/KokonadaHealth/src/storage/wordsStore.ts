@@ -88,6 +88,7 @@ export class WordsStore {
     return this.write(this.alive().filter((r) => r.id !== id).concat({ id, at: this.now(), w: words.read().trim() }));
   }
   get(id: string): WordsView | null {
+    this.prune(); // an app that stays open past the 30 days erases them too
     const r = this.alive().find((x) => x.id === id);
     if (!r) return null;
     return { words: new OnPhoneWords(r.w), daysLeft: Math.max(1, Math.ceil((r.at + WORDS_DAYS * DAY - this.now()) / DAY)) };
@@ -102,6 +103,6 @@ export class WordsStore {
     if (rows.some((r) => r.id === id)) this.write(rows.filter((r) => r.id !== id));
   }
   /** For the export file written on this phone (prototype L677), and nothing else. */
-  forExport(): OnPhoneExport { return this.alive().map((r) => ({ momentId: r.id, at: new Date(r.at).toISOString(), words: new OnPhoneWords(r.w) })); }
+  forExport(): OnPhoneExport { this.prune(); return this.alive().map((r) => ({ momentId: r.id, at: new Date(r.at).toISOString(), words: new OnPhoneWords(r.w) })); }
 }
 export type OnPhoneExport = Array<{ momentId: string; at: string; words: OnPhoneWords }>;

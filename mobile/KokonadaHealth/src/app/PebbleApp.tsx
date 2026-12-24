@@ -15,6 +15,7 @@ import { useColorScheme } from 'react-native';
 import { createAppStore, type AppServices, type AppStore } from '../state/v3/appStore';
 import { AppProvider } from './AppContext';
 import { PebbleRoot } from '../navigation/v3/PebbleRoot';
+import { mountSetService } from './setService';
 
 export type MountServices = AppServices & { close?: () => void };
 type KeySource = { key(): string | null; expired?(): boolean; subscribe(onChange: () => void): () => void };
@@ -50,6 +51,8 @@ export function PebbleApp({ makeServices, fallback, signedIn = NO_SOURCE, bounda
   // RA-7: the old store lets go of everything (its socket and player listeners, its timer, the session's socket);
   // without a store, the services alone are closed.
   useEffect(() => () => { if (built.store) built.store.getState().dispose(); else built.services?.close?.(); }, [built]);
+  // MB-401: the set's service and its notification follow this store, and stop with it.
+  useEffect(() => (built.store && built.services ? mountSetService(built.store, { set: built.services.set }) : undefined), [built]);
 
   // Between a change and its rebuild (one commit): a sign-out shows the fallback at once; a new sign-in waits for its
   // own store, never drawing the old one's or remounting the fallback.

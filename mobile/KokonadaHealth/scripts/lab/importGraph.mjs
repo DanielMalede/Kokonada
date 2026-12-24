@@ -137,13 +137,13 @@ export const LAB_B1_MODULES = Object.freeze({
 /**
  * Pebble & Glass (build-plan track 1): the lab's gallery scene draws src/design/pg, so the lab may reach its source files:
  * .ts and .tsx at any depth under it, never a test, a mock or a fixture (LAB_NEVER), and the glyph masks its own PGGlyph
- * draws, the .png files directly in that one folder. Nothing else of src/design joins it, and no other image.
+ * draws, the .png files directly in assets/glyphs/. Nothing else of src/design joins it, and no other image.
  * labExclusion.test.ts pins the class beside planted denials and checks the barrel's closure stays inside the allow-lists.
  */
 export const LAB_PG_MODULES = Object.freeze({
   classes: Object.freeze([
     /^src\/design\/pg\/(?:[^/]+\/)*[^/]+\.(?:ts|tsx)$/,
-    /^src\/design\/pg\/components\/glyphs\/png\/[^/]+\.png$/,
+    /^assets\/glyphs\/[^/]+\.png$/,
   ]),
 });
 

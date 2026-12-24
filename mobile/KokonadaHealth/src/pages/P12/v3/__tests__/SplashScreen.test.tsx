@@ -6,6 +6,7 @@ import { Dimensions, StyleSheet, Text } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { protoY } from '../entryKit';
 import { UiProvider } from '../../../../app/ui/primitives';
+import BootSplash from 'react-native-bootsplash';
 import { SplashScreen } from '../SplashScreen';
 import { isNeutralScreen } from '../../../../design/pg/surface/screens';
 import { surfaceScreenOf } from '../../../../navigation/v3/surface';
@@ -42,6 +43,19 @@ describe('P12 splash', () => {
     expect(onDone).toHaveBeenCalledTimes(1);
     await act(() => { jest.advanceTimersByTime(2000); });
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  // The hand-over (UI-703): the system splash (the same pebble on the same ground) stays until this screen has laid out its
+  // first frame, then fades out once; before that the ground would show alone, or the pebble twice.
+  it('hands over from the system splash only after its own first layout, once', async () => {
+    (BootSplash.hide as jest.Mock).mockClear();
+    const r = await mount(false, jest.fn());
+    expect(BootSplash.hide).not.toHaveBeenCalled();
+    const frame = r.root.findAll((n) => n.props.testID === 'splash')[0];
+    await act(() => { frame.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 750, height: 1334 } } }); });
+    await act(() => { frame.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 750, height: 1334 } } }); });
+    expect(BootSplash.hide).toHaveBeenCalledTimes(1);
+    expect(BootSplash.hide).toHaveBeenCalledWith({ fade: true });
   });
 
   it('a neutral pebble and the tagline: the surface draws the pebble, neutral on the splash; the screen draws none', async () => {

@@ -28,7 +28,6 @@ import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './account
 import { NO_WORDS, OnPhoneWords, WordsStore, type WordsView } from '../../storage/wordsStore';
 import { LockTimer, readAppLock, writeAppLock, type AppLockView, type LockAfter } from './appLockGate';
 import type { LiveHr } from './bodyReading';
-import type { ReturnPoint } from './returnPoint';
 
 export type AppServices = {
   set: SetClient;
@@ -65,6 +64,8 @@ export type AppServices = {
   // ── design round 3 ──
   /** The app came to the front (true) or left the screen (false): the Kokonada lock's trigger. */
   foreground?: (cb: (active: boolean) => void) => () => void;
+  /** The phone's own word on its connection: now, then each change; one that never calls back counts as connected (MB-548). */
+  connectivity?: (cb: (online: boolean) => void) => () => void;
   /** N-03 setRecentsHidden: with the Kokonada lock on, the recents picture shows nothing. */
   hideRecents?: (on: boolean) => void;
   /** This phone's own live strap reading (the warm lane). `ageMs`: how old the held one is. Display only. */
@@ -73,6 +74,15 @@ export type AppServices = {
   systemLang?: () => string;
   /** The same person signed in again after their sign-in expired: start where they were (AC-relogin). */
   returnTo?: ReturnPoint;
+};
+/**
+ * Where a person was when the server refused their sign-in for good (prototype L687, L767; AC-relogin): in memory only, and
+ * given back to nobody but the same account. The words are the ones typed and not yet kept, still the on-phone object.
+ */
+export type ReturnPoint = {
+  accountId: string; screen: Screen; taps: Tap[]; contextKey: ContextKey | null; words: OnPhoneWords;
+  /** The app lock was open at that moment: the new store does not ask again. */
+  unlocked: boolean;
 };
 /** The shape of src/storage/secureStore.ts's SecureStore the store uses. */
 export type LocalStore = { getItem(key: string): string | null; setItem(key: string, value: string): boolean; removeItem(key: string): void };
@@ -441,6 +451,7 @@ export function createAppStore(svc: AppServices): AppStore {
     const unForeground = svc.foreground?.((active) => {
       const { after } = get().appLock;
       if (active ? timer.back(after) : timer.left(after)) lockNow();
+      if (active) kept()?.prune(); // words past their 30 days go when the app comes back, not only when it starts
     });
     const unLockRemoved = svc.appLock?.onDeviceLockRemoved?.(deviceLockGone);
 
@@ -935,6 +946,12 @@ export function createAppStore(svc: AppServices): AppStore {
       return false;
     };
 
+    let unNet: (() => void) | undefined;
+    // After the store exists: the first answer may come at once.
+    void Promise.resolve().then(() => {
+      if (!disposed) unNet = svc.connectivity?.((online) => { if (online !== get().online) get().setOnline(online); });
+    });
+
     return {
       ready: false,
       langChoice,
@@ -1222,6 +1239,7 @@ export function createAppStore(svc: AppServices): AppStore {
         unForeground?.();
         unLockRemoved?.();
         unLive?.();
+        unNet?.();
         clearStart();
         unPlayer();
         unSet();
@@ -1636,7 +1654,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (get().spotifyWaking) return;
         setS({ spotifyWaking: true });
         try {
-          const r = svc.player.connect ? await timer.during(() => safe(svc.player.connect!({ interactive: true }), 'failed' as const)) : 'failed';
+          const r = svc.player.connect ? await timer.travel(safe(svc.player.connect({ interactive: true }), 'failed' as const)) : 'failed';
           if (r === 'connected') { await get().retryBuild(); return; }
           // A3: each answer its own line; the Play listing only after saying Spotify is not on this phone.
           if (r === 'needs_sign_in') { toast('play.wake.signIn'); return; }

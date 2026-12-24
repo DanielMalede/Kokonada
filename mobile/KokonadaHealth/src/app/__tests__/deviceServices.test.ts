@@ -361,6 +361,9 @@ describe('device services — notifications and settings', () => {
     expect((await e.d.notifications.state()).enabled).toBe(true);
     await e.d.notifications.openSettings();
     expect(e.state.settings).toBe(1);
+    // The reminder's own channel, turned off in the phone settings, is said; a phone that cannot tell counts as on.
+    expect((await env({ reminderChannelOff: async () => true }).d.notifications.state()).channelBlocked).toBe(true);
+    expect((await env({ reminderChannelOff: async () => false }).d.notifications.state()).channelBlocked).toBe(false);
     const denied = env();
     denied.state.notifAnswer = false;
     expect(await denied.d.notifications.request()).toBe(false);

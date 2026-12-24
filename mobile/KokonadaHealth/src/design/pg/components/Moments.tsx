@@ -49,6 +49,32 @@ export function Skeleton({ heightDp, radius = PEBBLE.radius.tile, style, testID 
   );
 }
 
+/**
+ * The bar of a wait whose length nobody knows (.bar :75, 5 high). The prototype's stands at 60% for the whole wait (:658), which
+ * claims a progress there is no measure of; here a light crosses the track instead, and under reduced motion the track is bare.
+ */
+export function BusyBar({ testID = 'busy-bar' }: { testID?: string }) {
+  const { t, motion } = usePG();
+  const x = useRef(new Animated.Value(0)).current;
+  const [width, setWidth] = useState(0);
+  const still = motion.skeletonMs === 0;
+  useEffect(() => {
+    if (still || width === 0) return undefined;
+    x.setValue(0);
+    const loop = Animated.loop(Animated.timing(x, { toValue: 1, duration: motion.skeletonMs, easing: easingOf(LINEAR), useNativeDriver: true }));
+    loop.start();
+    return () => loop.stop();
+  }, [still, width, motion.skeletonMs, x]);
+  const part = width * BUSY_PART;
+  return (
+    <View testID={testID} accessible accessibilityRole="progressbar" accessibilityState={{ busy: true }} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
+      style={[styles.busyBar, styles.clip, { backgroundColor: rgbaString(t.hairline) }]}>
+      {still || width === 0 ? null : <Animated.View testID={`${testID}.light`} style={[styles.busyPart, { width: part, backgroundColor: rgbaString(t.text[2]), transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [-part, width] }) }] }]} />}
+    </View>
+  );
+}
+const BUSY_PART = 0.4;
+
 /** Each part of a legal screen fades in once the pebble has left (.35 s after .45 s). */
 export function LateFade({ children, style }: { children?: React.ReactNode; style?: StyleProp<ViewStyle> }) {
   const { motion } = usePG();
@@ -122,6 +148,8 @@ const D = PEBBLE.motion.coachDots;
 const ARROW_DP = 16;
 const styles = StyleSheet.create({
   clip: { overflow: 'hidden' },
+  busyBar: { height: 5, borderRadius: PILL, marginTop: 6, alignSelf: 'stretch', direction: 'ltr' },
+  busyPart: { height: 5, borderRadius: PILL },
   band: { position: 'absolute', left: 0, top: 0, bottom: 0, direction: 'ltr' },
   skeleton: { borderWidth: 1, overflow: 'hidden' },
   ring: { position: 'absolute', backgroundColor: TOUCH_RING.fill, borderWidth: 1, borderColor: TOUCH_RING.edge },

@@ -1,7 +1,7 @@
 // The v3 app's mount point: off until the v3 server ships (tracks 3 and 4); when on, it boots the v3 root over
 // the services it is given, and without a signed-in session it shows the fallback (the v2 flow owns sign-in).
 import React from 'react';
-import { Text } from 'react-native';
+import { Platform, Text } from 'react-native';
 import { FakeServer } from '../../state/v3/__tests__/__fixtures__/fakeServer';
 import { FakePlayer } from '../../state/v3/__tests__/__fixtures__/fakePlayer';
 import { SetClient, PlanApi } from '../../net/setClient';
@@ -12,6 +12,7 @@ import { ConsentClient } from '../../state/v3/consentClient';
 import { render, texts, act } from '../ui/__tests__/__fixtures__/rt';
 import { PEBBLE_APP_ENABLED } from '../flags';
 import { PebbleApp } from '../PebbleApp';
+import { fakeBackground, install, uninstallAll } from '../../native/__tests__/__fixtures__/fakes';
 
 describe('PebbleApp', () => {
   it('is on in the tester build only (this branch is never merged; on main it stays off until the v3 server ships)', () => {
@@ -95,5 +96,27 @@ describe('PebbleApp', () => {
     await act(async () => { r.unmount(); });
     expect(srv.listenerCount('playlist_ready')).toBe(0);
     expect(players[1].listeners()).toBe(0);
+  });
+
+  it('MB-401: the set service lives with the store: named channels at the mount, one hold on set_playing, all let go at the end', async () => {
+    (Platform as { OS: string }).OS = 'android';
+    const bg = fakeBackground();
+    install('KokonadaBackground', bg.mod);
+    try {
+      const srv = new FakeServer();
+      const set = new SetClient(srv.socket);
+      const own = set.playing;
+      const services = {
+        set, plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
+        moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'd'),
+        player: new FakePlayer(),
+      };
+      const r = await render(<PebbleApp makeServices={() => services} fallback={<Text>v2</Text>} />);
+      expect(set.playing).not.toBe(own); // it reads the offer token from the ack
+      expect(Object.keys(bg.s.channelNames).sort()).toEqual(['bg_tuning', 'reminder', 'request_done', 'set_ready']);
+      await act(async () => { r.unmount(); });
+      expect(set.playing).toBe(own);
+      expect(bg.mod.stopSetService).toHaveBeenCalled();
+    } finally { uninstallAll(); (Platform as { OS: string }).OS = 'ios'; }
   });
 });

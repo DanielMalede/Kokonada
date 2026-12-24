@@ -9,13 +9,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
+import { Glyph, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { EmailMode, EmailResult } from '../../../state/v3/accountSlice';
-import { BackBar, BusyCta, EntryField, EntryFrame, GlassNote, LinkButton, PathIcon, ScreenColumn } from '../../P12/v3/entryKit';
+import { QuietButton } from '../../../design/pg/components/Buttons';
+import { BackBar, BusyCta, EntryField, EntryFrame, GlassNote, LINK_CENTER, LINK_START, ScreenColumn } from '../../P12/v3/entryKit';
 
 type Step = 'form' | 'code' | 'newpw';
 type Err = { key: StrKey; vars?: Record<string, string | number> } | null;
@@ -127,7 +128,7 @@ export function EmailScreen() {
   // The password eye (EYE, L448): a 48 box with the drawn eye, struck while the password shows.
   const eye = (
     <Pressable48 testID="pw-toggle" onPress={() => setShow(!show)} accessibilityLabel={tr(show ? 'e.pw.hide' : 'e.pw.show')} accessibilityState={{ selected: show }} scaleOnPress={false}>
-      <PathIcon name={show ? 'eyeOff' : 'eye'} size={22} color={rgba(c.text2)} />
+      <Glyph name={show ? 'eyeOff' : 'eye'} sizeDp={22} color={rgba(c.text2)} />
     </Pressable48>
   );
 
@@ -160,11 +161,11 @@ export function EmailScreen() {
               <EntryField label={tr('e.password')} value={pw} onChangeText={setPw} secure={!show} testID="pw-field" trailing={eye}
                 error={pwBad} hint={pwBad && err ? text(err) : mode === 'signup' ? tr('e.pw.hint') : undefined} />
             ) : null}
-            {mode === 'login' ? <LinkButton testID="forgot" label={tr('e.forgot')} onPress={() => toMode('reset')} align="start" /> : null}
+            {mode === 'login' ? <QuietButton underline testID="forgot" label={tr('e.forgot')} onPress={() => toMode('reset')} style={LINK_START} /> : null}
             {mode === 'signup' ? <Txt v="caption" tone={2}>{tr('e.signup.note')}</Txt> : null}
             {cta(mode === 'login' ? 'e.login.go' : mode === 'signup' ? 'e.signup.go' : 'e.reset.send', mode === 'login' ? 'e.login.busy' : mode === 'signup' ? 'e.signup.busy' : 'e.reset.busy', () => { void submitForm(); })}
-            {mode === 'login' ? <LinkButton testID="to-signup" label={tr('e.toSignup')} onPress={() => toMode('signup')} /> : null}
-            {mode === 'signup' ? <LinkButton testID="to-login" label={tr('e.toLogin')} onPress={() => toMode('login')} /> : null}
+            {mode === 'login' ? <QuietButton underline testID="to-signup" label={tr('e.toSignup')} onPress={() => toMode('signup')} style={LINK_CENTER} /> : null}
+            {mode === 'signup' ? <QuietButton underline testID="to-login" label={tr('e.toLogin')} onPress={() => toMode('login')} style={LINK_CENTER} /> : null}
           </>
         ) : null}
 
@@ -182,8 +183,8 @@ export function EmailScreen() {
             <View style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', columnGap: space.s20 }}>
               {err?.key === 'e.err.sends' ? null : wait > 0 && !lockedCode
                 ? <Txt v="label" tone={3} testID="resend-wait" style={{ lineHeight: PEBBLE.layout.touchTargetMin }}>{tr('e.resend.wait', { s: wait })}</Txt>
-                : <LinkButton testID="resend" label={tr('e.resend')} onPress={() => { void resend(); }} />}
-              {entry.lockEmail ? null : <LinkButton testID="fix-mail" label={tr('e.fixMail')} onPress={() => { a.emailForget(); setStep('form'); setCode(''); setErr(null); }} />}
+                : <QuietButton underline testID="resend" label={tr('e.resend')} onPress={() => { void resend(); }} style={LINK_CENTER} />}
+              {entry.lockEmail ? null : <QuietButton underline testID="fix-mail" label={tr('e.fixMail')} onPress={() => { a.emailForget(); setStep('form'); setCode(''); setErr(null); }} style={LINK_CENTER} />}
             </View>
           </>
         ) : null}

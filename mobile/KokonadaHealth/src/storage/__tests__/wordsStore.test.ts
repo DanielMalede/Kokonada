@@ -53,6 +53,19 @@ describe('WordsStore', () => {
     expect(w.disk.has(wordsKey('u1'))).toBe(false);
   });
 
+  it('a store that stays open past the 30 days erases them at the read that finds them old, not only at the next open', () => {
+    const w = world();
+    const s = w.open();
+    s.attach('m1', W('a'));
+    w.now += 30 * DAY;
+    expect(s.get('m1')).toBeNull();
+    expect(w.disk.has(wordsKey('u1'))).toBe(false);
+    s.attach('m2', W('b'));
+    w.now += 30 * DAY;
+    expect(s.forExport()).toEqual([]);
+    expect(w.disk.has(wordsKey('u1'))).toBe(false);
+  });
+
   it('a clock set back never gives more than 30 days from now', () => {
     const w = world();
     w.open().attach('m1', W('a'));

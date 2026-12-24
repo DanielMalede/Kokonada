@@ -10,13 +10,14 @@ import React, { useState } from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
+import { Glyph, GlassButton, PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
 import { radius, rgba, space } from '../../../app/theme/pebble';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
 import type { StrKey } from '../../../i18n/v3/t';
-import { BackBar, EnterBlock, EntryFrame, GroupCard, GroupRow, HalfTurn, LinkButton, PathIcon, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
+import { QuietButton } from '../../../design/pg/components/Buttons';
+import { BackBar, EnterBlock, EntryFrame, GroupCard, GroupRow, HalfTurn, LINK_CENTER, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
 /** The label over a group (.lbl: 12.5 px, weight 500, text.3, 6 in from each side). */
@@ -45,7 +46,7 @@ function Done() {
   const { c } = useUi();
   return (
     <View testID="connect-done">
-      <PathIcon name="check" size={18} color={rgba(c.text2)} strokeWidth={1.8} />
+      <Glyph name="check" sizeDp={18} color={rgba(c.text2)} />
     </View>
   );
 }
@@ -114,7 +115,7 @@ function StrapRow() {
     );
   }
   if (state === 'unsupported') return <Row icon="strap" title={title} sub={tr('connect.strap.unsupported')} />;
-  const sub = state === 'notFound' ? 'connect.strap.notFound' : consent ? 'connect.strap.sub' : 'connect.strap.afterConsent';
+  const sub = state === 'searching' ? 'connect.strap.searching' : state === 'notFound' ? 'connect.strap.notFound' : consent ? 'connect.strap.sub' : 'connect.strap.afterConsent';
   return (
     <Row icon="strap" title={title} sub={tr(sub)}>
       <GlassButton testID="connect-strap" label={tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')}
@@ -133,7 +134,7 @@ function WhyRow({ open, onToggle }: { open: boolean; onToggle: () => void }) {
         visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', alignSelf: 'stretch' }}>
         <Txt v="label" tone={2}>{tr('connect.why')}</Txt>
         <HalfTurn testID="connect-why-chevron" open={open}>
-          <PathIcon name="chevronDown" size={18} color={rgba(c.text2)} />
+          <Glyph name="chevronDown" sizeDp={18} color={rgba(c.text2)} />
         </HalfTurn>
       </Pressable48>
     </GroupRow>
@@ -152,7 +153,7 @@ export function ConnectScreen() {
         <View style={{ paddingTop: M.connectFootTop }}>
           {connected
             ? <PrimaryButton label={tr('common.continue')} onPress={() => a.go('session')} />
-            : <LinkButton testID="connect-later" label={tr('connect.later')} onPress={() => a.go('session')} style={{ paddingHorizontal: space.s16 }} />}
+            : <QuietButton underline testID="connect-later" label={tr('connect.later')} onPress={() => a.go('session')} style={[LINK_CENTER, { paddingHorizontal: space.s16 }]} />}
         </View>
       )}>
       <ScreenColumn>

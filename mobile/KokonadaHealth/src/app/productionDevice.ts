@@ -6,7 +6,7 @@
 // AES MMKV whose key lives in the Keystore), never to a plaintext MMKV of their own. When no encrypted store could
 // be opened they are kept in memory only, for this run.
 import { AppState, Linking, PermissionsAndroid, Platform } from 'react-native';
-import { Strap } from '../native';
+import { Background, Strap } from '../native';
 import { SpotifyRemote } from '../../modules/spotify-remote/src';
 import { getGrantedPermissions, getSdkStatus, initialize, requestPermission, revokeAllPermissions, type Permission } from 'react-native-health-connect';
 import { openHealthConnectInStore, openHealthConnectSettings } from '../health/healthConnect';
@@ -74,6 +74,7 @@ export function bindDeviceDeps({ rest, backendUrl, secure }: { rest: DeviceDeps[
         for (const a of await Strap.associations()) await Strap.disassociate(a.associationId);
       },
     },
+    reminderChannelOff: async () => (await Background.notificationsState()).channels.reminder,
     notifications: {
       // Before Android 13 notifications are on unless the person turned them off in the phone settings.
       check: async () => (version() < 33 ? true : PermissionsAndroid.check(NOTIFICATIONS)),

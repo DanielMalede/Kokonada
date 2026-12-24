@@ -168,7 +168,7 @@ describe('runtime canary — typed text reaches no outbound client', () => {
 
     const srv = new FakeServer({ hrOffers: true });
     srv.consent.grantId = 'g0';
-    srv.learned = { facets: [{ facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1 }], resetAt: null };
+    srv.learned = { facets: [{ facetKey: 'mood:calm', copyKey: 'calm.softer', fromMoments: 3, fromAnswers: 1, fromHeart: false }], resetAt: null };
     const sent: Sent[] = [];
     const socket = {
       ...srv.socket,

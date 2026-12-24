@@ -481,7 +481,7 @@ describe('device — the receipt (H-06) and a moment waiting on the phone', () =
   const detail = (over: Partial<MomentDetail> = {}): MomentDetail & { learnRows: number } => ({
     momentId: 'mx', kind: 'set', createdAt: '2026-12-17T10:00:00.000Z', endedAt: null, taps: [{ x: 0.3, y: -0.4 }], contextKey: 'walking',
     plan: { v: 1, setLenMin: 40, dir: 'auto', line: { start: 0, end: 0, shape: 'auto' }, styles: ['pop'], excludeStyles: [], noLearn: false, fitAskDrawn: true, lang: 'he' },
-    answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: [{ id: 't1', title: 'Song 1', artist: 'Artist 1' }], tracksExpired: false, learnRows: 0, ...over,
+    answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: [{ id: 't1' }], tracksExpired: false, learnRows: 0, ...over,
   });
 
   it('opening the receipt loads the moment and remembers where "חזרה" leads', async () => {

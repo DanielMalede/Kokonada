@@ -120,6 +120,17 @@ describe('connect — the rows', () => {
     expect(byTestId(r.root, 'connect-strap')).toHaveLength(1);
   });
 
+  it('while the phone looks for the strap its row says so (prototype L771, S.ble), with the button off and no toast', async () => {
+    const h = await harness({ granted: true });
+    const r = await open(h);
+    await act(async () => { h.store.setState((st) => ({ device: { ...st.device, strap: { name: null, state: 'searching' as const } } })); });
+    await flush();
+    expect(texts(r.root)).toContain(he('connect.strap.searching'));
+    expect(texts(r.root)).not.toContain(he('connect.strap.sub'));
+    expect(byTestId(r.root, 'connect-strap')[0].props.accessibilityState?.disabled).toBe(true);
+    expect(h.s().toast).toBeNull();
+  });
+
   it('a phone that cannot connect a strap says so, with no button', async () => {
     const h = await harness({ granted: true });
     h.device.strapSupported = false;
@@ -198,6 +209,34 @@ describe('connect — the Spotify sheets', () => {
     await press(r.root, he('spotify.go'));
     await press(r.root, he('common.cancel'));
     expect(h.s().sheet).toBeNull();
+    expect(texts(r.root)).toContain(he('spotify.cancelled'));
+  });
+
+  it('the explanation reads as the prototype draws it (L654): "עוברים ל-Spotify", the words, one solid "להמשיך ל-Spotify" and an underlined "ביטול"', async () => {
+    const h = await harness();
+    h.device.sp.status = 'not_connected';
+    const r = await open(h);
+    await act(() => byTestId(r.root, 'connect-spotify')[0].props.onPress());
+    expect(texts(r.root)).toContain(he('spotify.going'));
+    expect(texts(r.root)).not.toContain(he('connect.music'));
+    expect(texts(r.root)).toContain(he('spotify.intro'));
+    expect(byTestId(r.root, 'primary')).toHaveLength(1);
+    const cancel = r.root.findAll((n) => n.props.testID === 'quiet' && n.props.onPress);
+    expect(cancel.length).toBeGreaterThan(0);
+  });
+
+  it('the scrim of the waiting sheet cancels the wait and says it did not finish (closeSheet)', async () => {
+    const h = await harness();
+    h.device.sp.status = 'not_connected';
+    h.device.holdSpotify = true;
+    const r = await open(h);
+    await act(() => byTestId(r.root, 'connect-spotify')[0].props.onPress());
+    await press(r.root, he('spotify.go'));
+    expect(texts(r.root)).toContain(he('spotify.waiting'));
+    await act(async () => { r.root.findAll((n) => n.props.testID === 'scrim')[0].props.onPress(); });
+    await flush();
+    expect(h.s().sheet).toBeNull();
+    expect(h.s().device.spotifyFlow).toBe('idle');
     expect(texts(r.root)).toContain(he('spotify.cancelled'));
   });
 
