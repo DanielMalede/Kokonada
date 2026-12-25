@@ -144,7 +144,7 @@ export function ShareMomentSheet({ moment, lang, onBack, onClose, onOpenSettings
       </View>
       {drawFailed ? <Txt v="label" live testID="share-draw-failed">{tr('share.drawFailed')}</Txt> : null}
       <ToggleRow card testID="share-word" title={tr('share.word')} sub={tr('share.word.sub', { word: anchorWord })} value={word} disabled={busy !== null} onChange={(on) => { setNote(null); setWord(on); }} />
-      <ToggleRow card testID="share-date" title={tr('share.date')} sub={tr('share.date.sub')} value={date} disabled={busy !== null} onChange={(on) => { setNote(null); setDate(on); }} />
+      <ToggleRow card testID="share-date" title={tr('share.date')} sub={tr('share.date.sub')} value={date} disabled={false} onChange={(on) => { setNote(null); setDate(on); }} />
       <Txt v="caption" tone={2}>{tr('share.privacy')}</Txt>
       {said}
     </Sheet>

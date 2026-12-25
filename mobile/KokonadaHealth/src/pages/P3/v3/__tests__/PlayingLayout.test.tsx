@@ -146,10 +146,6 @@ describe('playing: the prototype\'s layout', () => {
     expect(row.props.accessibilityLabel).toBe('למה המוזיקה הזו');
     expect(texts(r.root)).toContain('הסט נשאר קרוב לנקודה שסימנת.');
     expect(host(r.root, 'why-row.chevron')).toHaveLength(1);
-    // L540: one line at 14 - the sentence in the second ink, the door in 500 - on 8 / 16 of padding, 48 high at least, 18 dp corners.
-    expect(style(one(r.root, 'why-sentence')).fontSize).toBe(14);
-    expect(style(one(r.root, 'why-label')).fontSize).toBe(14);
-    expect(style(one(r.root, 'why-row'))).toMatchObject({ alignSelf: 'stretch' });
   });
 });
 

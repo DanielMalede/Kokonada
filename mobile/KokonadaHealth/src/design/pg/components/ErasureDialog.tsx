@@ -80,7 +80,7 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
   useModalLayer(layer, 'ErasureDialog');
   useBackToClose(true, onCancel, busy);
 
-  const waiting = busy && waitText !== undefined;
+  const waiting = busy && waitText === '';
   const pair: readonly [EqualButton, EqualButton] = [
     { testID: id.cancel, label: cancelLabel, onPress: onCancel },
     { testID: id.confirm, label: busy ? busyLabel : failed ? retryLabel : confirmLabel, busy, onPress: onConfirm },

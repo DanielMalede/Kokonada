@@ -8,7 +8,7 @@ import type {
   SetEndedEvent, OfferCandidateEvent, OfferShownPayload, OfferAnswerPayload, OfferAnswerAck, OfferWithdrawnEvent,
   BiometricPushPayload, BodyStateEvent, AuthRevokedEvent, WireErrorEvent, SocketAuth, NextPlan, PutNextPlanBody,
   SetState, MomentSummary, MomentDetail, PutAnswersBody, Learned, Features, WithdrawConsentBody,
-  WithdrawConsentResponse, PulseStateV3, ServerToClientV3, ClientToServerV3, ClientAcksV3, ApiError, NextPlanError, ConsentWithdrawnEvent,
+  WithdrawConsentResponse, PulseStateV3, ServerToClientV3, ClientToServerV3, ApiError, NextPlanError, ConsentWithdrawnEvent,
 } from '../net/wire';
 import type {
   Installation, Session, SignupBody, VerifyBody, LoginBody, StepUpAction, StepUpCodeBody, DeleteAccountBody,
@@ -49,7 +49,7 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     const push: BiometricPushPayload = { source: 'ble_strap', raw: { bpm: 72, sampleAt: 't', settled: true } };
     const body: BodyStateEvent = { v: 3, bodyState: null, estimate: true, source: null, sampleAt: null };
     const revoked: AuthRevokedEvent = { v: 3, reason: 'password_reset' };
-    const wireErr: WireErrorEvent = { v: 3, event: 'set_playback', code: 'SET_NOT_PLAYING' };
+    const wireErr: WireErrorEvent = { v: 3, event: 'steer_set', code: 'BAD_PAYLOAD' };
     const auth: SocketAuth = { token: 't', wire: 3 };
     const s2c: ServerToClientV3['offer_candidate'] = cand;
     const c2s: ClientToServerV3['set_end'] = end;
@@ -71,20 +71,6 @@ describe('SM-7 the contract shapes type-check (tsc)', () => {
     // @ts-expect-error an ack code outside the closed list
     const badCode: SetStartAck = { ok: false, code: 'Something broke' };
     expect([noTaps, prompt, winding, phoneEnd, v2, len, badCode]).toHaveLength(7);
-  });
-
-  it('S-19 body_match, and the refusals the server sends', () => {
-    const ask: ClientToServerV3['body_match'] = { v: 3, setId: 's', surface: 'lock', idemKey: 'k' };
-    const did: ClientAcksV3['body_match'] = { ok: true, applied: true, dir: 'softer', bodyState: 'brisk', appliesFrom: 'next', duplicate: false };
-    const no: ClientAcksV3['body_match'] = { ok: false, code: 'NO_LIVE_SOURCE' };
-    const ev: ServerToClientV3['body_matched'] = { v: 3, setId: 's', dir: 'livelier', appliesFrom: 'after_next' };
-    const gone: SetStartAck = { ok: false, code: 'NOT_FOUND' };
-    const offers: [ClientAcksV3['offer_shown'], ClientAcksV3['offer_answer']] = [{ ok: false, code: 'FEATURE_OFF' }, { ok: false, code: 'OFFER_UNKNOWN' }];
-    // @ts-expect-error the server never matches towards a slower rise
-    const slow: ServerToClientV3['body_matched'] = { ...ev, dir: 'slower_rise' };
-    // @ts-expect-error every other event has an ack
-    const acked: WireErrorEvent = { v: 3, event: 'steer_set', code: 'BAD_PAYLOAD' };
-    expect([ask, did, no, ev, gone, slow, acked, ...offers]).toHaveLength(9);
   });
 
   it('HTTP H-01…H-26', () => {

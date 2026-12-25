@@ -43,7 +43,7 @@ export function versionPort(local: LocalStore): VersionPort {
     },
     async owed(accountId) {
       const items = await Outbox.list(accountId);
-      return { deletion: items.some((i) => i.kind === 'account_delete'), withdrawal: items.some((i) => i.kind === 'consent_withdraw') };
+      return { deletion: items.some((i) => i.kind === 'account_delete'), withdrawal: items.some((i) => i.kind !== 'account_delete') };
     },
   };
 }

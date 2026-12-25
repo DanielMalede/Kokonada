@@ -54,13 +54,7 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/net/learnedApi.ts': C('C2', { httpPort: 3, verbCall: 3 }),
   'src/state/v3/consentClient.ts': C('C2', { httpPort: 2, verbCall: 2 }),
   'src/state/v3/pulseClient.ts': C('C2', { httpPort: 1, verbCall: 1 }),
-  // MB-625: the third emit is the heart-rate sender's, handed the services' own closable socket (no text in it).
-  'src/app/productionServices.ts': C('C2', { rest: 1, socketEmit: 3, verbCall: 2 }),
-  // MB-625: the heart-rate sender. Its one emit is biometric_push (S-14) with a closed payload: the source, a bpm, the
-  // time it was measured and the warm-up flag. It reads no text store and sends no typed text; the other verb is a
-  // listener set's own delete.
-  'src/app/hrSendProduction.ts': X('No call of its own: it binds the sender (hrSend.ts) to the lane, the tap and the Health Connect reader; its one verb is a listener set\'s own delete', { verbCall: 1 }),
-  'src/app/hrSend.ts': X('biometric_push only: { source, raw: { bpm, sampleAt, settled } } built from a strap reading or a Health Connect record; no text store is read and no typed text is sent', { socketEmit: 1, verbCall: 2 }),
+  'src/app/productionServices.ts': C('C2', { rest: 1, socketEmit: 2, verbCall: 2 }),
   // The REST client itself, and the adapter from it to the HttpPort.
   'src/net/apiClient.ts': C('C3', { fetchRef: 2, apiClient: 1, rest: 3, verbCall: 8 }),
   'src/app/services.ts': C('C3', { apiClient: 2, rest: 1, verbCall: 1 }),

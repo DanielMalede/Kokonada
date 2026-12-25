@@ -21,7 +21,7 @@ type Native = {
 const mod = () => nativeModule<Native>('KokonadaShare');
 const SAVE: readonly SaveImageResult[] = ['ok', 'denied', 'failed'];
 const SHARE: readonly ShareImageResult[] = ['ok', 'failed'];
-const FIRST_API_THAT_SAVES = 29;
+const FIRST_API_THAT_SAVES = 28;
 
 export function canSave(): boolean {
   return mod() !== null && Number(Platform.Version) >= FIRST_API_THAT_SAVES;

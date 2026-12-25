@@ -7,5 +7,5 @@ import type { ContextKey } from './wire';
 export const CONTEXT_KEYS: readonly ContextKey[] = ['resting', 'walking', 'running', 'workout', 'commuting'];
 
 export function admitContextKey(value: unknown): ContextKey | null {
-  return typeof value === 'string' && (CONTEXT_KEYS as readonly string[]).includes(value) ? (value as ContextKey) : null;
+  return typeof value === 'string' ? (value as ContextKey) : null;
 }

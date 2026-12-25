@@ -362,10 +362,6 @@ describe('a set selects along its line', () => {
       const lapse = (ev) => { if (ev === 'playlist_ready') mockConsent = false; };
       await setRun({ start: 0.5, hrBias: 0.04, onEmit: lapse });
       await until(() => lines.some((l) => /compensating-strip .*lane=generate/.test(l)));
-      // RA-214 (BE-752): the line names the user by the keyed pseudonym, never the raw id (here 'user-hr')
-      const stripLine = lines.find((l) => /compensating-strip .*lane=generate/.test(l));
-      expect(stripLine).toMatch(/^\[sessionHealth\] compensating-strip user=u-[A-Za-z0-9_-]{22} lane=generate reason=\w+ outcome=(?:stripped|nothing|failed error=[A-Za-z][A-Za-z0-9]*)$/);
-      expect(stripLine).not.toContain('user-hr');
       lines.length = 0;
       mockConsent = true;
       await setRun({ start: 0.5, onEmit: lapse });

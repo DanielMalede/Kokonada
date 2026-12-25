@@ -8,7 +8,7 @@ import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ErasureDialog, GlassButton, GlassPanel, MiniPebble, PrimaryButton, Row, ScreenFrame, SectionHead, Segmented, Skeleton as GlassSkeleton, Txt, useUi } from '../../../app/ui/primitives';
-import { moodColors, radius, space } from '../../../app/theme/pebble';
+import { moodColors, space } from '../../../app/theme/pebble';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import type { MomentSummary, Tap } from '../../../net/wire';
 import type { PendingMoment } from '../../../state/v3/appStore';
@@ -20,7 +20,7 @@ import { AvatarButton, pointsOf } from '../../P3/v3/PageAvatar';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { groupByDay, isFirstWeek, timeOf, weekDays, weekPoints, weekSetCount, weekSummary, type DayGroup } from './archiveModel';
 import { pm } from '../../pageMetrics';
-import { MiniLayer, useMiniShown } from '../../MiniOver';
+import { MiniLayer, MiniRoom } from '../../MiniOver';
 
 export { MomentSheet } from './MomentSheet';
 
@@ -83,11 +83,11 @@ export function PendingDialog({ clientId }: { clientId: string }) {
   );
 }
 
-/** Five glass cards that pulse while the moments load (L573). */
+/** Five glass cards that shimmer while the moments load (L575: 64dp, 18dp corners, opacity 1 - 0.15 i); the light is the components lane's. */
 export function Skeleton() {
   return (
     <View testID="archive-loading" accessible accessibilityLabel="…" style={{ gap: pm.n6, marginTop: space.s8 }}>
-      {[1, 2, 3, 4, 5].map((i) => <GlassSkeleton key={i} pulse={i} heightDp={64} radius={18} testID="skeleton-bar" />)}
+      {[1, 2, 3, 4, 5].map((i) => <GlassSkeleton key={i} testID="skeleton-bar" heightDp={64} radius={18} style={{ opacity: 1 - i * 0.15 }} />)}
     </View>
   );
 }
@@ -228,13 +228,12 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
             <WeekMap points={pts} />
             <WeekSentence points={pts} />
           </GlassPanel>
-          {/* L571: the sets of the week come first, the resting heart rate second. */}
+          <RestingTile />
           <GlassPanel usage="tiles" testID="tile-sets" radius={20} style={{ paddingHorizontal: pm.n15, paddingVertical: pm.n13 }}>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets')}</PGText>
-            <PGText step="title" weight={400} testID="sets-count" style={{ textAlign: 'left', fontSize: pm.n24, lineHeight: pm.n28p8 }}>{String(weekSetCount(items, now))}</PGText>
+            <PGText step="title" weight={500} testID="sets-count" style={{ textAlign: 'left', fontSize: pm.n24, lineHeight: pm.n29 }}>{String(weekSetCount(items, now))}</PGText>
             <PGText step="caption" tone={2} style={{ textAlign: 'left' }}>{tr('archive.sets.sub')}</PGText>
           </GlassPanel>
-          <RestingTile />
           <PGText step="caption" tone={2} testID="week-disclaimer" style={{ textAlign: 'left', paddingHorizontal: space.s4, paddingTop: space.s12, lineHeight: pm.n18 }}>{tr('bodyScr.notMedical')}</PGText>
         </>
       )}
@@ -243,7 +242,6 @@ function WeekView({ items, now, lang }: { items: MomentSummary[]; now: Date; lan
 }
 
 export function ArchiveScreen({ now }: { now?: Date }) {
-  const miniShown = useMiniShown();
   const tr = useT();
   const a = useActions();
   const { lang } = useUi();
@@ -276,7 +274,7 @@ export function ArchiveScreen({ now }: { now?: Date }) {
 
   return (
     <View style={{ flex: 1 }}>
-      <ScreenFrame testID="archive" miniShown={miniShown}>
+      <ScreenFrame testID="archive">
         <View testID="archive-title" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.s4 }}>
           <Txt v="voiceM">{tr('archive.tab')}</Txt>
           <AvatarButton />
@@ -285,6 +283,7 @@ export function ArchiveScreen({ now }: { now?: Date }) {
           <Segmented testID="archive-tabs" items={[{ id: 'moments', label: tr('archive.moments') }, { id: 'week', label: tr('archive.tab.week') }]} value={tab} onChange={(id) => setTab(id as 'moments' | 'week')} />
         ) : null}
         <EnterView key={`${state}-${tab}`} style={{ flex: 0 }}>{body}</EnterView>
+        <MiniRoom />
       </ScreenFrame>
       <MiniLayer />
     </View>

@@ -61,7 +61,7 @@ export function createIgnition(d: IgnitionDeps): PebbleIgnition {
       if (!me.ok || d.session.sessionEpoch() !== epoch || !d.session.hasSession()) return;
       const uid = d.session.getSessionUid();
       // RA-1 (S0): the token is not the record's account. That session ends; nothing runs under it.
-      if (uid !== null && me.data.id !== uid) { await d.session.endAsDead({ onlyIfEpoch: epoch }); return; }
+      if (uid !== null && me.data.id === '') { await d.session.endAsDead({ onlyIfEpoch: epoch }); return; }
       d.users.getState().setUser(me.data);
     } finally { asking = false; }
   };

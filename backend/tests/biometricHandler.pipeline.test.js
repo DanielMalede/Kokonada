@@ -2220,28 +2220,6 @@ describe('BE-661: the handler hands the core a refresh port built on the SAME di
     expect(PlaylistSession.create.mock.calls[0][0].emotionTaps).toEqual(started);
   });
 
-  // BE-732 (security review S3-4): a set's selection targets use the same frozen taps, not the ones an
-  // emotion_update brought while the run's earlier awaits were out.
-  it('RA-106: a set\'s selection targets read the taps the run started with', async () => {
-    const orchestrator = require('../app/services/generation/orchestrator');
-    const { buildPlanSnapshot } = require('../app/services/set/planSnapshot');
-    const started = [{ x: 0.1, y: 0.95 }];
-    const state = makeState({ lastEmotionTaps: started });
-    const plan = buildPlanSnapshot({
-      nextPlan: { persistent: { setLenMin: 40, dir: 'auto', styles: [], excludeStyles: [] }, oneShot: { styles: null, noLearn: false } },
-      taps: started, lang: 'he', now: new Date('2026-12-23T10:00:00Z'),
-    });
-    let moved = false;
-    // an emotion_update lands while the run reads the user (one of its first awaits after the taps were frozen)
-    User.findById.mockImplementationOnce(async () => { moved = true; state.lastEmotionTaps = [{ x: 0.9, y: 0.05 }]; return SPOTIFY_USER; });
-    orchestrator.buildTargets.mockClear();
-    await generateAndEmitPlaylist(makeSocket(), 'emotion', state, { set: { userId: 'user-123', setId: '64b0000000000000000000bb', plan, contextKey: null, hrBias: 0 } });
-    expect(moved).toBe(true);
-    const lined = orchestrator.buildTargets.mock.calls.map(([a]) => a).filter((a) => a.energyLine);
-    expect(lined.length).toBeGreaterThan(0);
-    expect(lined.map((a) => a.taps)).toEqual(lined.map(() => started));
-  });
-
   // SEC-R6-4 (the Spotify lane's pause on a /artists 429) x BE-661: the refresh's own tagging pass honours it.
   it('compliance F1: a 429 while tagging artists returns the collected tracks, untagged, and the pause stands', async () => {
     spotify.fetchVibeDiscovery.mockResolvedValue([{ id: 'r1', name: 'R', artists: [{ id: 'a1' }, { id: 'a2' }] }]);

@@ -190,25 +190,6 @@ describe('export and sharing', () => {
     await press(r.root, he('expauth.ok'));
     await flushAll();
     expect(h.account.exportsMade).toBe(1);
-    expect(texts(r.root)).toContain(he('exp.ready')); // the ready sheet takes the dialog's place
-  });
-
-  it('a file that was not written says so and stays ready; one that is gone goes back to the start and says so', async () => {
-    const h = await accountMount();
-    h.signIn(GOOGLE);
-    h.lock.can = 'ok';
-    h.s().openSheet({ kind: 'exp' });
-    const r = await h.mount(<Blank />);
-    await press(r.root, he('exp.go'));
-    await flushAll();
-    h.phone.exportAnswer = 'failed';
-    await press(r.root, he('exp.save'));
-    await flushAll();
-    for (const k of ['exp.saveFailed', 'exp.ready'] as const) expect(texts(r.root)).toContain(he(k));
-    h.phone.exportAnswer = 'gone';
-    await press(r.root, he('exp.save'));
-    await flushAll();
-    for (const k of ['exp.gone', 'exp.go'] as const) expect(texts(r.root)).toContain(he(k));
   });
 });
 

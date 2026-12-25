@@ -37,7 +37,7 @@ export async function save(handle: string, journal: string): Promise<SaveFileRes
   const m = mod();
   if (!m) return 'unsupported';
   const r = await call(() => m.save(handle, journal), 'failed' as SaveFileResult);
-  return SAVE.includes(r) ? r : 'failed';
+  return r ?? 'failed';
 }
 
 /** `title` is the share sheet's own heading; Android 10 and up may not show it. */

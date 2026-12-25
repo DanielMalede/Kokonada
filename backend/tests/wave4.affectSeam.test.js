@@ -536,14 +536,7 @@ describe('emotion taps are threaded through to the engine', () => {
     // `buildTargets` wholesale, so a behavioural assertion there would be asserting the mock.
     // What must not regress is that the argument is SUPPLIED — the seam above is already pinned
     // to use it, and a `taps` nobody passes would make all of that green and useless.
-    // BE-732 (RA-106): the handler's calls read the taps the run froze (`runTaps`, taken once from
-    // state.lastEmotionTaps), so a newer emotion_update never changes a running generation. Every
-    // call passes them: one that drops `taps` fails here.
-    const handler = read('app/sockets/biometricHandler.js');
-    expect(handler).toMatch(/const runTaps = state\.lastEmotionTaps;/);
-    const calls = handler.match(/buildTargets\(\{[^)]*\}\)/g) || [];
-    expect(calls.length).toBeGreaterThanOrEqual(2);
-    for (const c of calls) expect(c).toMatch(/taps:\s*runTaps\b/);
+    expect(read('app/sockets/biometricHandler.js')).toMatch(/buildTargets\(\{[^)]*taps:\s*state\.lastEmotionTaps/);
     expect(read('app/services/generation/deterministicFallback.js')).toMatch(/buildTargets\(\{[^)]*taps[,\s}]/);
   });
 

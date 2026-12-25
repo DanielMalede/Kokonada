@@ -23,8 +23,6 @@ import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { boardLayout, type RimKey } from './boardLayout';
 import { boardGreeting, pillText, staleSetAt } from './boardStatus';
-import { navLift } from '../../../design/pg/components/metrics';
-import { WORD_SUB_OPACITY, WORD_TRACKING } from './boardWords';
 import { WELL, spotifyReady, wellOf } from './boardSpotify';
 import { coachStep, greetingKey, lastSetOf, pillOf, type Pill } from '../../../state/v3/boardHeader';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
@@ -62,11 +60,11 @@ export function SessionScreen() {
   const a = useActions();
   const { theme } = useUi();
   const { palette } = usePG();
-  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName, coach, well, staleAt, contextKey, spotifyOk, saveBlocked, lastAnchor } = useApp(useShallow((s) => ({
+  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName, coach, well, staleAt, spotifyOk, saveBlocked, lastAnchor } = useApp(useShallow((s) => ({
     taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, online: s.online, serverDown: s.serverDown,
     nextPlan: s.nextPlan, phase: s.set.phase, firstRun: s.firstRun,
     pillKey: JSON.stringify(pillOf(s, Date.now())), strapName: s.device.strap.name,
-    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), contextKey: s.contextKey, spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, lastAnchor: lastAnchorOf(s),
+    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, lastAnchor: lastAnchorOf(s),
   })));
   useInkBeads(taps);
   const win = useWindowDimensions();
@@ -90,11 +88,6 @@ export function SessionScreen() {
   const reachable = online && !serverDown;
   const canBuild = spotifyOk && reachable && !!nextPlan && phase !== 'building' && phase !== 'playing';
   const mini = phase === 'playing';
-  // Three-button navigation with the mini player up: the row under the pebble is gone and the pill rides in the top row (prototype :192, :524).
-  const ctxUp = mini && navLift(insets?.bottom ?? 0) > 0;
-  const ctxPill = (
-    <GlassButton size="pill" testID="session-context" label={`${tr('session.context')} ${contextKey ? `· ${tr(`ctx.${contextKey}` as StrKey)}` : tr('session.contextOptional')}`} accessibilityLabel={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} />
-  );
   // Offline or with the server down the board says so in a banner at the top (prototype .offl :693); the rest moves down under it
   // and the head gives its room to the banner (.isoff .shead).
   // Online, a moment the phone had no room for comes first, with its retry (BNR :929).
@@ -136,7 +129,6 @@ export function SessionScreen() {
             <Txt v="caption" medium>{status.text}</Txt>
           </View>
         </GlassPanel>
-        {ctxUp && !afterMode ? ctxPill : null}
         <AvatarButton />
       </View>
       <View testID="board-head" style={{ position: 'absolute', top: l.topRow + NOTICE_UNDER_ROW, start: SIDE, end: SIDE, alignItems: 'stretch' }}
@@ -160,7 +152,7 @@ export function SessionScreen() {
       <View testID="rim-row" style={[StyleSheet.absoluteFill, { direction: 'ltr' }]} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
         {(['up', 'down', 'right', 'left'] as RimKey[]).map((k) => (l.hidden.includes(k) ? null : (
           <View key={k} testID={`rim-${k}`} style={{ position: 'absolute', left: l.rim[k].x - RIM_BOX.width / 2, top: l.rim[k].y - RIM_BOX.height / 2, width: RIM_BOX.width, height: RIM_BOX.height, alignItems: 'center', justifyContent: 'center' }}>
-            <Txt v="caption" tone={2} style={[styles.centre, styles.tracked]}>{tr(`rim.${k}` as StrKey)}</Txt>
+            <Txt v="caption" tone={2} style={styles.centre}>{tr(`rim.${k}` as StrKey)}</Txt>
           </View>
         )))}
       </View>
@@ -172,20 +164,20 @@ export function SessionScreen() {
         {face.kind === 'mood' ? (
           <>
             <Txt v="voiceM" style={[styles.centre, ink ? { color: ink } : null]}>{tr(`mood.${face.anchor}` as StrKey)}</Txt>
-            <Txt v="caption" style={[styles.centre, styles.wordSub, ink ? { color: ink } : null]}>{tr('session.plateCount', { n: taps.length })}</Txt>
+            <Txt v="caption" style={[styles.centre, ink ? { color: ink } : null]}>{tr('session.plateCount', { n: taps.length })}</Txt>
           </>
         ) : face.kind === 'body' ? (
           <>
             <Txt v="voiceM" style={[styles.centre, ink ? { color: ink } : null]}>{tr(`body.${face.bodyState}` as StrKey)}</Txt>
-            <Txt v="caption" style={[styles.centre, styles.wordSub, ink ? { color: ink } : null]}>{tr('session.plateBody')}</Txt>
+            <Txt v="caption" style={[styles.centre, ink ? { color: ink } : null]}>{tr('session.plateBody')}</Txt>
           </>
         ) : (
           <Txt v="body" tone={2} style={styles.centre}>{tr('session.plateTouch')}</Txt>
         )}
       </View>
-      {!afterMode && !ctxUp ? (
+      {!afterMode ? (
         <View testID="ctx-row" onLayout={measure(setCtxHeight)} style={{ position: 'absolute', top: l.ctxTop, start: SIDE, end: SIDE, flexDirection: 'row', flexWrap: 'wrap', gap: CTX_ROW_GAP, alignItems: 'center' }}>
-          {ctxPill}
+          <GlassButton size="pill" testID="session-context" label={`${tr('session.context')} ${tr('session.contextOptional')}`} accessibilityLabel={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} />
           {nextPlan ? (
             <GlassButton size="pill" testID="session-plan" label={tr('session.planPill', { m: nextPlan.persistent.setLenMin })} accessibilityLabel={tr('session.planPillLabel')}
               onPress={() => a.openSheet({ kind: 'setplan' })} />
@@ -259,8 +251,6 @@ function lastAnchorOf(s: Parameters<typeof lastSetOf>[0]): string | null {
 
 const styles = StyleSheet.create({
   centre: { textAlign: 'center' },
-  tracked: { letterSpacing: WORD_TRACKING },
-  wordSub: { letterSpacing: WORD_TRACKING, opacity: WORD_SUB_OPACITY },
   cancel: { alignItems: 'center', marginTop: space.s4 },
   note: { marginTop: CTA_NOTE_TOP },
   pill: { minHeight: 34, justifyContent: 'center', paddingHorizontal: PILL_PAD_X },

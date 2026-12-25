@@ -66,7 +66,7 @@ export function VarietyRow({ testID = 'music-variety-row' }: { testID?: string }
       busy.current = false;
       if (!alive.current) return;
       setWanted(null);
-      if (!ok) setFailed(true);
+
     })();
   };
 

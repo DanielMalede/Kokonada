@@ -66,7 +66,7 @@ type SetStartBase = { v: WireVersion; reqId: number; contextKey: ContextKey | nu
 export type SetStartPayload =
   | (SetStartBase & { from: { kind: 'next'; planVersion: number }; taps: Tap[] })
   | (SetStartBase & { from: { kind: 'repeat'; momentId: string }; taps?: Tap[] });
-export type SetStartRefusal = 'PLAN_VERSION_CONFLICT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | 'OFFLINE_SERVER' | 'SET_ALREADY_PLAYING' | 'NOT_FOUND';
+export type SetStartRefusal = 'PLAN_VERSION_CONFLICT' | 'NO_PROVIDER' | 'SPOTIFY_NOT_PREMIUM' | 'OFFLINE_SERVER' | 'SET_ALREADY_PLAYING';
 export type SetStartAck = ({ ok: true; setId: string } & Dup) | AckRefusal<SetStartRefusal>;
 
 // S-02 playlist_ready (server → client): the v2 payload plus these, for a set started by set_start.
@@ -101,13 +101,13 @@ export type OfferCandidateEvent = { v: WireVersion; setId: string; offerId: stri
 
 // S-10 offer_shown (client → server, acked): the card surface only; notif and lock go over H-20.
 export type OfferShownPayload = { v: WireVersion; setId: string; offerId: string; surface: 'card' };
-export type OfferShownAck = { ok: true; counted: true; isLast: boolean; duplicate: boolean } | AckRefusal<'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'FEATURE_OFF'>;
+export type OfferShownAck = { ok: true; counted: true; isLast: boolean; duplicate: boolean } | AckRefusal<'OFFER_EXPIRED' | 'OFFER_UNKNOWN'>;
 
 // S-11 offer_answer (client → server, acked): JS answers from the card; the other surfaces answer over H-21.
 export type OfferAnswerPayload = { v: WireVersion; setId: string; offerId: string; accept: boolean; surface: 'card'; idemKey: string };
 export type OfferAnswerAck =
   | { ok: true; accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean }
-  | AckRefusal<'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'CONSENT_WITHDRAWN' | 'FEATURE_OFF'>;
+  | AckRefusal<'OFFER_EXPIRED' | 'CONSENT_WITHDRAWN'>;
 
 // S-12 offer_withdrawn (server → client)
 export type OfferWithdrawnReason = 'boundary' | 'source_lost' | 'steer' | 'consent' | 'set_ended' | 'gate';
@@ -131,15 +131,8 @@ export type ConsentWithdrawnEvent = { v: WireVersion; grantId: string | null; at
 export type AuthRevokedReason = 'other_phone' | 'signed_out_everywhere' | 'password_reset' | 'email_changed' | 'account_deleted';
 export type AuthRevokedEvent = { v: WireVersion; reason: AuthRevokedReason };
 
-// S-18 wire_error (server → client) for the one un-acked event, when it was refused.
-export type WireErrorEvent = { v: WireVersion; event: 'set_playback'; code: 'BAD_PAYLOAD' | 'UNSUPPORTED_VERSION' | 'SET_NOT_FOUND' | 'SET_NOT_PLAYING' | 'RATE_LIMITED' | 'SERVER_ERROR' };
-
-// S-19 body_match (client → server, acked) and body_matched (server → client). Typed only: no screen of the design uses it.
-export type BodyMatchPayload = { v: WireVersion; setId: string; surface: OfferSurface; idemKey: string; msToTrackEnd?: number };
-export type BodyMatchResult = { applied: boolean; dir: SteerDir | null; bodyState: BodyState; appliesFrom: AppliesFrom | null; duplicate: boolean };
-export type BodyMatchRefusal = 'FEATURE_OFF' | 'CONSENT_WITHDRAWN' | 'NOT_PLAYING' | 'NO_LIVE_SOURCE';
-export type BodyMatchAck = ({ ok: true } & BodyMatchResult) | AckRefusal<BodyMatchRefusal>;
-export type BodyMatchedEvent = { v: WireVersion; setId: string; dir: SteerDir; appliesFrom: AppliesFrom };
+// S-18 wire_error (server → client) for an un-acked event that was refused.
+export type WireErrorEvent = { v: WireVersion; event: string; code: 'BAD_PAYLOAD' | 'UNSUPPORTED_VERSION' };
 
 /** Server-initiated v3 events, by name. */
 export type ServerToClientV3 = {
@@ -151,7 +144,6 @@ export type ServerToClientV3 = {
   consent_withdrawn: ConsentWithdrawnEvent;
   auth_revoked: AuthRevokedEvent;
   wire_error: WireErrorEvent;
-  body_matched: BodyMatchedEvent;
 };
 
 /** Client-sent v3 events, by name: the payload and, for an acked event, the ack. */
@@ -164,7 +156,6 @@ export type ClientToServerV3 = {
   set_end: SetEndPayload;
   offer_shown: OfferShownPayload;
   offer_answer: OfferAnswerPayload;
-  body_match: BodyMatchPayload;
   biometric_push: BiometricPushPayload;
 };
 export type ClientAcksV3 = {
@@ -175,7 +166,6 @@ export type ClientAcksV3 = {
   set_end: SetEndAck;
   offer_shown: OfferShownAck;
   offer_answer: OfferAnswerAck;
-  body_match: BodyMatchAck;
 };
 
 // ── HTTP (http.md § Conventions) ────────────────────────────────────────────────────────────────────────────
@@ -253,7 +243,7 @@ export type MomentTracksFailure = 'SPOTIFY_NOT_CONNECTED' | 'RECONNECT_REQUIRED'
 
 // H-07 PUT /api/moments/:momentId/answers (+ Idempotency-Key)
 export type PutAnswersBody = { fit: Fit; reasons: Reason[]; howNow: Tap | null; mode: 'asked' | 'volunteered' };
-export type PutAnswersResponse = { momentId: string; answers: MomentAnswers & { mode: PutAnswersBody['mode'] } };
+export type PutAnswersResponse = { momentId: string; answers: MomentAnswers };
 export type PutAnswersError = 'NO_LEARN_SET';
 
 // H-08 DELETE /api/moments/:momentId?forget=true|false → 204 (also when not found)
@@ -272,11 +262,7 @@ export type OfferShownHttpResponse = { counted: true; isLast: boolean; duplicate
 // H-21 POST /api/sets/:setId/offers/:offerId/answer (offer or access token)
 export type OfferAnswerHttpBody = { accept: boolean; surface: OfferSurface; idemKey: string };
 export type OfferAnswerHttpResponse = { accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean };
-export type OfferHttpError = 'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'CONSENT_WITHDRAWN' | 'SET_NOT_FOUND' | 'SET_NOT_PLAYING' | 'FEATURE_OFF';
-// H-27 POST /api/sets/:setId/body-match (offer or access token): S-19 over HTTP
-export type BodyMatchHttpBody = Omit<BodyMatchPayload, 'v' | 'setId'>;
-export type BodyMatchHttpResponse = BodyMatchResult;
-export type BodyMatchHttpError = OfferHttpError | 'NOT_PLAYING' | 'NO_LIVE_SOURCE';
+export type OfferHttpError = 'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'CONSENT_WITHDRAWN';
 
 // H-22 GET /api/features
 export type Features = { hrOffers: boolean };

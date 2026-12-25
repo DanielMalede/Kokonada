@@ -18,8 +18,6 @@ import type {
 } from './accountPort';
 import type { AppServices, AppState, ReturnPoint, Screen, Sheet, Toast } from './appStore';
 import type { OnPhoneExport } from '../../storage/wordsStore';
-import { exportKey } from './accountKeys';
-import { legalKeeper, NOTHING_DUE } from './legalVersions';
 
 /** Where sign-in leads (designer round 2, item 11): connect while the phone has the device layer and Spotify is not
  *  connected (the rule onboarding's end uses), so the first set does not fail for want of a provider; else the board. */
@@ -50,8 +48,6 @@ export const NO_EXPORT = { phase: 'idle', handle: null, sizeLabel: null } as con
 export const EMPTY_ENTRY = { mode: 'login', step: 'form', lockEmail: null, relog: false } as const;
 const IDLE_DELETION: DeletionView = { phase: 'idle', receipt: null, since: null, tries: 0, check: 'idle' };
 export type ExportView = { phase: 'idle' | 'busy' | 'ready' | 'failed'; handle: string | null; sizeLabel: string | null };
-/** prototype L677 (exp.saveNote): the copy waiting on the phone is deleted after 24 hours or at a sign-out. */
-export const EXPORT_WAITS_MS = 24 * 3_600_000;
 export type WdHeld = { at: string; model: string; deleteAt: string };
 /** What the age check opens with after an account ended here (prototype S.endNote, L460). `at`: a ready date. */
 export type EndNote = { kind: 'out' } | { kind: 'deleted' } | { kind: 'deletedOn'; at: string };
@@ -78,9 +74,6 @@ export type AccountState = {
   deviceLock: 'ok' | 'none' | null;
   wdHeld: WdHeld | null;
   endNote: EndNote | null;
-  /** UI-886: a newer version of the terms this account has not agreed to, and a policy change it was not told of. */
-  termsDue: number | null;
-  policyDue: number | null;
   /** The document the reader shows and where it goes back to. */
   doc: DocView;
 };
@@ -119,8 +112,6 @@ export type AccountActions = {
   exportAll(opts?: { password?: string; reauth?: boolean }): Promise<ExportOutcome>;
   saveExport(): Promise<DeviceResult>;
   shareExport(): Promise<DeviceResult>;
-  /** Forgets a waiting export whose 24 hours passed; true when it did. */
-  expireExport(): boolean;
   requestStepUp(action: StepUpAction, back: Sheet | null, resume: () => Promise<unknown>): void;
   sendStepUpCode(): Promise<void>;
   verifyStepUp(code: string): Promise<EmailResult>;
@@ -150,8 +141,6 @@ export type AccountActions = {
   openPhoneSettings(): Promise<void>;
   termsDecline(): void;
   termsAccept(): void;
-  /** The policy notice, once for a version. */
-  policyShown(): void;
   writeSupport(kind: 'mail' | 'abuse' | 'rights'): Promise<boolean>;
   copySupport(what: 'address' | 'details'): Promise<void>;
 };
@@ -214,42 +203,9 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   const askPhone = (lock: NonNullable<AppServices['appLock']>, titleKey: StrKey) =>
     c.during(() => lock.authenticate({ title: t(titleKey, lang()), cancel: t('bio.cancel', lang()) }));
 
-  const legal = legalKeeper(svc.local);
-  const dueOf = (s: AccountSession | null) => (s ? legal.due(s.id, s.legal) : NOTHING_DUE);
-  const startSession = (s: AccountSession) => set({ session: s, endNote: null, ...dueOf(s) });
+  const startSession = (s: AccountSession) => set({ session: s, endNote: null });
   /** The account whose data this store holds (the last one signed in here); a relogin keeps it until someone signs in. */
   let bound: string | null = svc.account?.session()?.id ?? null;
-
-  // ── the export waiting on this phone (L677, L817) ──
-  /** When the waiting copy is deleted. */
-  let exportUntil = 0;
-  const waitingExport = (id: string | undefined): ExportView => {
-    if (!id || !svc.local) return NO_EXPORT;
-    try {
-      const k = JSON.parse(svc.local.getItem(exportKey(id)) ?? 'null') as { handle?: unknown; size?: unknown; until?: unknown } | null;
-      const left = typeof k?.until === 'number' ? k.until - now().getTime() : 0;
-      // More than 24 hours to go is a clock that was set back: the native side judges that copy, not this one.
-      if (typeof k?.handle === 'string' && k.handle && typeof k.size === 'string' && left > 0 && left <= EXPORT_WAITS_MS) {
-        exportUntil = k.until as number;
-        return { phase: 'ready', handle: k.handle, sizeLabel: k.size };
-      }
-    } catch { /* not ours */ }
-    svc.local.removeItem(exportKey(id));
-    return NO_EXPORT;
-  };
-  const dropExport = () => {
-    const id = get().session?.id ?? bound;
-    if (id) svc.local?.removeItem(exportKey(id));
-    set({ exportView: NO_EXPORT });
-  };
-  /** The end of a session also erases the waiting copy (clearShared) and what this store keeps of it. */
-  const closeSession = () => { dropExport(); c.closeSession(); };
-  /** The phone's answer about the copy: one that is gone is asked for again. */
-  const fileAnswer = (r: DeviceResult): DeviceResult => {
-    if (r === 'gone') dropExport();
-    if (r === 'no_space') toast('exp.noSpace', { size: get().exportView.sizeLabel ?? '' });
-    return r;
-  };
 
   const signedInTo = async (s: AccountSession, toastKey: StrKey) => {
     // SEC-378-1: another account than the one whose moments, deletions and withdrawal this store holds: wipe them
@@ -314,7 +270,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     set({ session: null, deletion: IDLE_DELETION, stepUp: null, stepUpToken: null });
     if (id) { c.forgetAccount(id); c.keepReceipt(id, null); void svc.outbox?.forget?.(id).catch(() => undefined); }
     bound = null;
-    closeSession();
+    c.closeSession();
     await port()?.ended?.('account_deleted');
     await c.wipeLocal();
     const note: EndNote = resumed ? { kind: 'deletedOn', at: new Date(resumed).toLocaleDateString(lang() === 'he' ? 'he-IL' : 'en-GB') } : { kind: 'deleted' };
@@ -331,11 +287,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     stepUp: null,
     stepUpToken: null,
     deletion: IDLE_DELETION,
-    exportView: waitingExport(svc.account?.session()?.id),
+    exportView: NO_EXPORT,
     deviceLock: null,
     wdHeld: null,
     endNote: null,
-    ...dueOf(svc.account?.session() ?? null),
     clearEndNote() { set({ endNote: null }); },
     doc: { id: 'privacy', back: 'you' },
 
@@ -481,7 +436,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       // has one; what cannot be sent now stays owed in the encrypted store for its next sign-in (SEC-378-2).
       if (reachable()) await get().flushPending();
       await port()?.signOut().catch(() => undefined); // the session ended in memory whatever the keychain said
-      closeSession();
+      c.closeSession();
       bound = null;
       returnTo = null;
       set({ session: null, remote: null, sheet: null });
@@ -572,21 +527,11 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const wasOpen = get().sheet?.kind === 'exp';
       const got = await proofFor('export', { kind: 'exp' }, opts, () => get().exportAll(opts));
       if ('stop' in got) return got.stop === 'needs_connection' || got.stop === 'no_lock_offline' ? 'offline' : got.stop === 'failed' ? 'failed' : got.stop;
-      const who = get().session?.id;
-      const asking = get().sheet?.kind; // the sheet, or the dialog that took the password
       set({ exportView: { phase: 'busy', handle: null, sizeLabel: null } });
       const r = await ask(got.proof, () => p.exportData(got.proof));
       set({ stepUpToken: null });
-      if (get().session?.id !== who) { // the person left while it was made: nothing of theirs stays on the phone
-        void svc.phone?.clearShared?.().catch(() => undefined);
-        set({ exportView: NO_EXPORT });
-        return 'failed';
-      }
       if (r.ok) {
-        const open = get().sheet?.kind;
-        const closed = (wasOpen || !!asking) && open !== 'exp' && (!open || open !== asking);
-        exportUntil = now().getTime() + EXPORT_WAITS_MS;
-        if (who) svc.local?.setItem(exportKey(who), JSON.stringify({ handle: r.data.handle, size: r.data.sizeLabel, until: exportUntil }));
+        const closed = wasOpen && get().sheet?.kind !== 'exp';
         set({ exportView: { phase: 'ready', handle: r.data.handle, sizeLabel: r.data.sizeLabel }, ...(closed ? {} : { sheet: { kind: 'exp' } as Sheet }) });
         if (closed) toast('exp.readyLater');
         return 'ready';
@@ -603,24 +548,18 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     async saveExport() {
-      if (get().expireExport()) return 'gone';
-      const { handle } = get().exportView;
+      const { handle, sizeLabel } = get().exportView;
       const phone = svc.phone;
       if (!handle || !phone) return 'unsupported';
       const r = await c.during(() => phone.saveExport(handle, c.wordsForExport()));
       if (r === 'ok') { set({ sheet: null }); toast('exp.savedWhere'); }
-      return fileAnswer(r);
+      if (r === 'no_space') toast('exp.noSpace', { size: sizeLabel ?? '' });
+      return r;
     },
     async shareExport() {
-      if (get().expireExport()) return 'gone';
       const h = get().exportView.handle;
       const phone = svc.phone;
-      return h && phone ? fileAnswer(await c.during(() => phone.shareExport(h, c.wordsForExport()))) : 'unsupported';
-    },
-    expireExport() {
-      if (get().exportView.phase !== 'ready' || now().getTime() < exportUntil) return false;
-      dropExport();
-      return true;
+      return h && phone ? c.during(() => phone.shareExport(h, c.wordsForExport())) : 'unsupported';
     },
 
     requestStepUp(action, back, again) {
@@ -755,7 +694,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const erased = reason === 'account_deleted' ? (get().session?.id ?? bound) : null;
       if (erased) { c.forgetAccount(erased); c.keepReceipt(erased, null); void svc.outbox?.forget?.(erased).catch(() => undefined); }
       set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
-      closeSession();
+      c.closeSession();
       bound = null;
       void port()?.ended?.(reason);
       void c.wipeLocal();
@@ -781,13 +720,13 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!id || leaving || get().sheet?.kind === 'expired') return;
       if (get().deletion.phase === 'sent') return; // the session ends with the account; the receipt says how it went
       returnTo = { accountId: id, ...c.whereNow() };
-      set({ sheet: { kind: 'expired' }, ...(get().withdrawPending ? { withdrawNeedsLogin: true } : {}) });
+      set({ sheet: { kind: 'expired' } });
     },
     returnPoint() { return returnTo; },
     async sessionEnded() {
       if (leaving || !get().session) return;
       clearSignupSecret();
-      closeSession();
+      c.closeSession();
       bound = null;
       returnTo = null;
       set({ session: null, remote: null, sheet: null, stepUp: null, stepUpToken: null });
@@ -797,12 +736,12 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     refreshSession() {
       const now = port()?.session() ?? null;
       const held = get().session;
-      if (now && held && now.id === held.id && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil || (now.name ?? null) !== (held.name ?? null) || JSON.stringify(now.legal) !== JSON.stringify(held.legal))) set({ session: now, ...dueOf(now) });
+      if (now && held && now.id === held.id && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil || (now.name ?? null) !== (held.name ?? null))) set({ session: now });
     },
 
     relogin() {
       // The moments stay for the same account (`bound`); a sign-in of another one wipes them first (signedInTo).
-      closeSession();
+      c.closeSession();
       set({ session: null, sheet: null, screen: 'age' });
       toast('expired.note');
     },
@@ -828,7 +767,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       }
       const r = await askPhone(lock, `bio.${reason}` as StrKey);
       if (reason === 'unlock' && get().locked) {
-        if (r === 'ok') c.unlock();
+        if (r) c.unlock();
         // N-04: a phone with no screen lock can never answer 'ok'; only its own word for that opens the app.
         else if ((await lock.canAuthenticate()) === 'no_device_lock') c.deviceLockGone();
         return r;
@@ -853,22 +792,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     async openPhoneSettings() { await svc.phone?.openSettings(); },
 
-    termsDecline() { // L959; the question stays open for the next start
-      set({ sheet: null, screen: 'termsno' });
-      void get().endSet('user_stopped'); // that screen has no way to stop a set that plays
-    },
-    termsAccept() {
-      const { session, termsDue, screen } = get();
-      if (session && termsDue !== null) legal.agreed(session.id, termsDue);
-      // L958; "read again" on the refusal screen leads here too, and that screen has no other way into the app.
-      set({ sheet: null, termsDue: null, ...(screen === 'termsno' ? { screen: 'session' as Screen } : {}) });
-      toast('termschg.done');
-    },
-    policyShown() {
-      const { session, policyDue } = get();
-      if (session && policyDue !== null) legal.told(session.id, policyDue);
-      set({ sheet: { kind: 'polchg' }, policyDue: null });
-    },
+    termsDecline() { set({ sheet: null, screen: 'termsno' }); },
+    termsAccept() { set({ sheet: null }); },
 
     async writeSupport(kind) {
       const addr = t('support.address', lang());

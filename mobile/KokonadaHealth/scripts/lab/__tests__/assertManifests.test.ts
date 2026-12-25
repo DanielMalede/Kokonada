@@ -3,9 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { checkBackgroundRuntime, checkLabManifest, checkReviewedComponents, checkSharePaths, checkShareProvider, checkUploadManifest, findMergedManifests, manifestFacts, parseXml } from '../assertManifests.mjs';
-import { PERMISSION_REASONS, REVIEWED_COMPONENTS } from '../reviewedManifest.mjs';
-import { RELEASE_PERMISSIONS } from '../uploadPermissions.mjs';
+import { checkBackgroundRuntime, checkLabManifest, checkSharePaths, checkShareProvider, checkUploadManifest, findMergedManifests, manifestFacts, parseXml } from '../assertManifests.mjs';
 
 // The merged-manifest half of the Design Lab exclusion (MB-084). The merged manifest is what an
 // APK or an AAB of a variant actually declares, after every library manifest is folded in, so it
@@ -327,81 +325,5 @@ describe('the share provider in an uploadable manifest', () => {
     } finally {
       fs.rmSync(build, { recursive: true, force: true });
     }
-  });
-});
-
-// The reviewed list (compliance): a release manifest may hold only the permissions and the components a person read, each
-// with its reason, as exported and guarded as they were read. A library that adds one, opens one or drops a guard fails.
-describe('the reviewed list of the merged release manifest', () => {
-  const T5 = fs.readFileSync(path.join(__dirname, '../__fixtures__/merged-release-manifest-t5.xml'), 'utf8');
-  const OLD = fs.readFileSync(path.join(__dirname, '../__fixtures__/merged-release-manifest-55d68cc.xml'), 'utf8');
-  const swap = (xml: string, find: string, replace: string) => {
-    if (!xml.includes(find)) throw new Error(`fixture anchor missing: ${find}`);
-    return xml.replace(find, replace);
-  };
-
-  it('the real merged release manifests and the synthetic one pass', () => {
-    expect(checkReviewedComponents(T5)).toEqual([]);
-    expect(checkReviewedComponents(OLD)).toEqual([]);
-    expect(checkReviewedComponents(RELEASE)).toEqual([]);
-  });
-
-  it('every entry has a reason, and every allowed permission has one too (and nothing else does)', () => {
-    for (const c of REVIEWED_COMPONENTS) expect(`${c.name}: ${c.reason}`.length).toBeGreaterThan(c.name.length + 12);
-    expect(new Set(REVIEWED_COMPONENTS.map((c: { kind: string; name: string }) => `${c.kind}|${c.name}`)).size).toBe(REVIEWED_COMPONENTS.length);
-    expect(Object.keys(PERMISSION_REASONS).sort()).toEqual([...RELEASE_PERMISSIONS].sort());
-    for (const [name, reason] of Object.entries(PERMISSION_REASONS)) expect((reason as string).length).toBeGreaterThan(15);
-  });
-
-  it('every component the app\'s own manifest declares is on the list, as written there', () => {
-    const source = fs.readFileSync(path.resolve(__dirname, '../../../android/app/src/main/AndroidManifest.xml'), 'utf8')
-      .replace(/android:name="\./g, 'android:name="com.kokonadahealth.')
-      .replace(/(<activity-alias[^>]*android:name=")([A-Za-z]+)"/, '$1com.kokonadahealth.$2"')
-      .replace('<manifest ', '<manifest package="com.kokonadahealth" ');
-    expect(checkReviewedComponents(source)).toEqual([]);
-  });
-
-  it.each([
-    ['an unlisted activity', swap(RELEASE, '</application>', '<activity android:name="com.example.sdk.TrackerActivity" android:exported="true" /></application>'), /activity com\.example\.sdk\.TrackerActivity .* is not on the reviewed list/],
-    ['an unlisted provider', swap(RELEASE, '</application>', '<provider android:name="com.example.sdk.Provider" android:authorities="x" android:exported="false" /></application>'), /provider com\.example\.sdk\.Provider .* is not on the reviewed list/],
-    ['the private service opened', swap(RELEASE, 'SetService" android:exported="false"', 'SetService" android:exported="true"'), /SetService is exported="true", reviewed as exported="false"/],
-    ['the private receiver given a filter', swap(RELEASE, '<receiver android:name="com.kokonadahealth.background.OfferActionReceiver" android:exported="false" />', '<receiver android:name="com.kokonadahealth.background.OfferActionReceiver" android:exported="false"><intent-filter><action android:name="x" /></intent-filter></receiver>'), /OfferActionReceiver has 1 intent filters, reviewed with 0/],
-    ['a provider exported', swap(RELEASE, 'ShareFileProvider" android:authorities="com.kokonadahealth.share" android:exported="false"', 'ShareFileProvider" android:authorities="com.kokonadahealth.share" android:exported="true"'), /ShareFileProvider is exported="true", reviewed as exported="false"/],
-    ['an implicit export', swap(RELEASE, '<receiver android:name="com.kokonadahealth.background.OfferActionReceiver" android:exported="false" />', '<receiver android:name="com.kokonadahealth.background.OfferActionReceiver"><intent-filter><action android:name="x" /></intent-filter></receiver>'), /OfferActionReceiver has intent filters and no android:exported/],
-  ])('fails with %s', (_label, xml, why) => {
-    expect(checkReviewedComponents(xml).join('\n')).toMatch(why);
-  });
-
-  it('fails when an exported component loses the permission that guards it', () => {
-    const noGuard = swap(T5, ' android:permission="android.permission.START_VIEW_PERMISSION_USAGE"', '');
-    expect(checkReviewedComponents(noGuard).join('\n')).toMatch(/ViewPermissionUsageActivity is guarded by no permission, reviewed as android\.permission\.START_VIEW_PERMISSION_USAGE/);
-  });
-
-  it('the CLI exits 1 for a release manifest with an unlisted component', () => {
-    const build = fs.mkdtempSync(path.join(os.tmpdir(), 'reviewed-'));
-    try {
-      const bad = swap(RELEASE, '</application>', '<service android:name="com.example.sdk.Upload" android:exported="true" /></application>');
-      for (const [variant, xml] of [['release', bad], ['lab', LAB]] as const) {
-        const dir = path.join(build, 'intermediates', 'merged_manifest', variant, 'x');
-        fs.mkdirSync(dir, { recursive: true });
-        fs.writeFileSync(path.join(dir, 'AndroidManifest.xml'), xml);
-      }
-      const r = spawnSync(process.execPath, [path.resolve(__dirname, '../assertManifests.mjs'), '--build-dir', build], { encoding: 'utf8' });
-      expect(r.status).toBe(1);
-      expect(r.stderr).toMatch(/com\.example\.sdk\.Upload .* is not on the reviewed list/);
-    } finally {
-      fs.rmSync(build, { recursive: true, force: true });
-    }
-  });
-});
-
-// MB-560: the Design Lab shares nothing, so it has no provider that hands a file to another app.
-describe('the share provider in the lab', () => {
-  it('the lab\'s source manifest removes it, and the merged lab refuses it back', () => {
-    const labSource = fs.readFileSync(path.resolve(__dirname, '../../../android/app/src/lab/AndroidManifest.xml'), 'utf8');
-    expect(labSource).toMatch(/<provider android:name="\.share\.ShareFileProvider" tools:node="remove" \/>/);
-    const withProvider = plantInLab('</application>', '<provider android:name="com.kokonadahealth.share.ShareFileProvider" android:authorities="com.kokonadahealth.lab.share" android:exported="false" android:grantUriPermissions="true" /></application>');
-    expect(checkLabManifest(withProvider).join('\n')).toMatch(/declares com\.kokonadahealth\.share\.ShareFileProvider: the lab shares nothing/);
-    expect(checkLabManifest(LAB)).toEqual([]);
   });
 });

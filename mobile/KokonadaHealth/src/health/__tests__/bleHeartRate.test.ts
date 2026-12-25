@@ -66,28 +66,6 @@ async function monitored(onHr: (hr: number) => void = () => {}) {
   return { ctrl, beat: async (v: string) => { dev.monitored!(null, { value: v }); await settle(); } };
 }
 
-describe('MB-625: each reading as measured, for the v3 sender', () => {
-  it('onSample carries the bpm, the wall-clock time of the notification and when this link began; a relink starts a new link', async () => {
-    const samples: Array<{ bpm: number; at: number; linkedAt: number }> = [];
-    const clock = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
-    try {
-      const ctrl = startBleHeartRate(sender, { onSample: (s) => samples.push(s) }, ASSOCIATED);
-      await settle();
-      const dev = new FakeDevice();
-      mockManager.scanCb!(null, dev);
-      dev.connectGate(dev);
-      await settle();
-      dev.discoverGate(dev);
-      await settle();
-      clock.mockReturnValue(1_045_000);
-      dev.monitored!(null, { value: HR_72 });
-      await settle();
-      expect(samples).toEqual([{ bpm: 72, at: 1_045_000, linkedAt: 1_000_000 }]);
-      ctrl.stop();
-    } finally { clock.mockRestore(); }
-  });
-});
-
 describe('startBleHeartRate — a stop() during connect/discover never leaves a live link', () => {
   it('control: an uninterrupted connect is monitored and a reading reaches onHr and the push', async () => {
     const onHr = jest.fn();

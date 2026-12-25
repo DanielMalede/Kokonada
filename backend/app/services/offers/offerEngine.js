@@ -133,20 +133,14 @@ function createOfferEngine({
   // withdrawn grant behind; the row is then erased with the rest of the user's HR rows (the grant is gone or was
   // replaced, and nothing may be kept for it). The real momentRepo refuses a late row only when its own read
   // happens after the withdrawal; this does not rely on that.
-  // Returns true when the row was written and kept (RA-204 keeps that with the answer).
   async function writeRow(row, planGrantId) {
     try {
       const plan = planGrantId ? String(planGrantId) : null;
-      if (!plan || (await freshGrant(row.userId)) !== plan) return false;
+      if (!plan || (await freshGrant(row.userId)) !== plan) return;
       await momentRepo.appendRow({ src: 'hr', d: null, bodyState: null, ...row });
-      if ((await freshGrant(row.userId)) !== plan) {
-        await momentRepo.eraseHrRows({ userId: row.userId, before: null });
-        return false;
-      }
-      return true;
+      if ((await freshGrant(row.userId)) !== plan) await momentRepo.eraseHrRows({ userId: row.userId, before: null });
     } catch (err) {
       report(err, 'appendRow');
-      return false;
     }
   }
   // The counters are mirrored through track 3's owner-scoped door (SEC-379-3: never a bare momentId). SEC-380 S2:
@@ -173,19 +167,9 @@ function createOfferEngine({
   async function emitHrShift(planGrantId, payload) {
     try {
       const plan = planGrantId ? String(planGrantId) : null;
-      if (!plan || (await freshGrant(payload.userId)) !== plan) return false;
+      if (!plan || (await freshGrant(payload.userId)) !== plan) return;
       emitLineShift(payload);
-      return true;
-    } catch (err) { report(err, 'lineShift'); return false; }
-  }
-
-  // RA-204: what an accepted answer still owes is kept with it ({ rowed, applied }); a mark is set once its step ran.
-  async function markAnswer(userId, setId, offerId, marks) {
-    await store.update(String(userId), setId, (st) => {
-      const a = st?.answers?.[offerId];
-      if (!st || st.userId !== String(userId) || !a) return { state: undefined, result: null };
-      return { state: { ...st, answers: { ...st.answers, [offerId]: { ...a, ...marks } } }, result: null };
-    }, TTL).catch((err) => report(err, 'answerMark'));
+    } catch (err) { report(err, 'lineShift'); }
   }
 
   // Reads the set for a client request and applies the common refusals.
@@ -419,22 +403,14 @@ function createOfferEngine({
       const grantId = await freshGrant(userId);
       if (!grantId || grantId !== st.planGrantId) return { state: undefined, result: refuse('CONSENT_WITHDRAWN') };
       const first = st.answers[offerId];
-      if (first) {
-        // RA-204: an accept whose change was never marked sent goes again (an older answer, with no mark, does not)
-        const owed = first.accept === true && first.applied === false ? { ...first, planGrantId: st.planGrantId } : null;
-        return { state: undefined, result: { ok: true, accept: first.accept, appliesFrom: first.appliesFrom, duplicate: true, owed } };
-      }
+      if (first) return { state: undefined, result: { ok: true, accept: first.accept, appliesFrom: first.appliesFrom, duplicate: true } };
       const p = st.pending;
       if (!p || p.offerId !== offerId) return { state: undefined, result: refuse(st.closed[offerId] ? 'OFFER_EXPIRED' : 'OFFER_UNKNOWN') };
       const appliesFrom = accept ? appliesFromOf(msToTrackEnd) : null;
-      const kindOf = p.kind === 'start' ? (accept ? 'start_offer_accepted' : 'start_offer_declined') : (accept ? 'offer_accepted' : 'offer_declined');
-      const answer = accept
-        ? { accept, appliesFrom, kind: kindOf, d: DIR_D[p.dir], atTrack: st.trackIndex + (appliesFrom === 'after_next' ? 2 : 1), rowed: false, applied: false }
-        : { accept, appliesFrom };
       const next = {
         ...st,
         pending: null,
-        answers: trimKeys({ ...st.answers, [offerId]: answer }),
+        answers: trimKeys({ ...st.answers, [offerId]: { accept, appliesFrom } }),
         closed: { ...st.closed, [offerId]: 'answered' },
       };
       if (!p.shown) { // an answer implies it was shown
@@ -448,32 +424,17 @@ function createOfferEngine({
         result: { ok: true, accept, appliesFrom, duplicate: false, p, st: next, atTrack: st.trackIndex },
       };
     }, TTL);
-    if (out.ok && out.duplicate) {
-      const { owed } = out;
-      delete out.owed;
-      if (owed) {
-        if (!owed.rowed && await writeRow({ userId: String(userId), momentId: String(setId), kind: owed.kind, d: owed.d, atTrack: owed.atTrack }, owed.planGrantId)) {
-          await markAnswer(userId, setId, offerId, { rowed: true });
-        }
-        if (await emitHrShift(owed.planGrantId, { userId: String(userId), setId: String(setId), d: owed.d, src: 'hr', kind: owed.kind, offerId, appliesFrom: owed.appliesFrom })) {
-          await markAnswer(userId, setId, offerId, { applied: true });
-        }
-      }
-      return out;
-    }
-    if (!out.ok) return out;
+    if (!out.ok || out.duplicate) return out;
 
     const { p, st, atTrack } = out;
     const kind = p.kind === 'start'
       ? (accept ? 'start_offer_accepted' : 'start_offer_declined')
       : (accept ? 'offer_accepted' : 'offer_declined');
     const from = accept ? atTrack + (out.appliesFrom === 'after_next' ? 2 : 1) : atTrack;
-    const rowed = await writeRow({ userId: String(userId), momentId: String(setId), kind, d: DIR_D[p.dir], atTrack: from }, st.planGrantId);
+    await writeRow({ userId: String(userId), momentId: String(setId), kind, d: DIR_D[p.dir], atTrack: from }, st.planGrantId);
     if (accept) {
-      if (rowed) await markAnswer(userId, setId, offerId, { rowed: true });
       // RA-203: the set applies the change where the phone and the row say it lands
-      const sent = await emitHrShift(st.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId, appliesFrom: out.appliesFrom });
-      if (sent) await markAnswer(userId, setId, offerId, { applied: true });
+      await emitHrShift(st.planGrantId, { userId: String(userId), setId: String(setId), d: DIR_D[p.dir], src: 'hr', kind, offerId, appliesFrom: out.appliesFrom });
     }
     await mirror(st);
     await fanout(userId, 'offer_answered', v3({ setId: String(setId), offerId, accept, appliesFrom: out.appliesFrom }));

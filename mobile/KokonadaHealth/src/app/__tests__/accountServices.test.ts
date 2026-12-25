@@ -59,7 +59,7 @@ describe('accountServices', () => {
       expect(calls).toEqual([['h', journal], ['h', journal, 'Kokonada']]);
     });
 
-    it.each([['cancelled', 'cancelled'], ['no_space', 'no_space'], ['gone', 'gone'], ['failed', 'failed']])(
+    it.each([['cancelled', 'cancelled'], ['no_space', 'no_space'], ['gone', 'unsupported'], ['failed', 'unsupported']])(
       'native %s reads as %s: the sheet never says saved', async (native, port) => {
         modules.KokonadaExport = { save: async () => native, share: async () => native };
         expect(await phoneDevicePort().saveExport('h', [])).toBe(port);

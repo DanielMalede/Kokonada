@@ -17,8 +17,6 @@ export const M = {
   hcentryY: 300,
   // L455: the onboarding dots (.dot width 6, the current one 20, 6 high, 8 apart) and the notice under the button.
   dot: { current: 20, other: 6, height: 6, between: 8 },
-  // The dots' width and colour change over .3 s (L457 transition:all .3s), not the app's 200 ms state change.
-  dotMs: 300,
   noticeTop: 40,
   // L460: the age sub line (14 px, line 21) and the consent line (14 px, 1.4).
   ageSubLine: 21,
@@ -48,15 +46,6 @@ export const M = {
   codeSize: 28,
   codeTracking: 14,
   codeScaleCap: 1.2,
-  // A note that holds its own two buttons (L518): 12 above and below, 10 between the words and the buttons and between them.
-  noteChoicePadY: 12,
-  noteChoiceGap: 10,
-  // Its six dashes (.code input background): 28 long on a 40 step, 2 high, 6 under the digits.
-  dashLen: 28,
-  dashStep: 40,
-  dashH: 2,
-  codePadBottom: 6,
-  codeDashes: 6,
   // The two edges of a field: the error edge (2) and the gap of its label row.
   errorEdge: 2,
   labelGap: 6,

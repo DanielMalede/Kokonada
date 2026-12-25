@@ -1,17 +1,18 @@
-// The v3 form and dialog primitives the account screens share (lane B): a centred dialog, a text field
-// and a list row (the tick box is gone: the prototype's yes/no control is a switch, `ToggleRow`). Same tokens and rules as primitives.tsx: 48dp hit boxes (R-05), glass fills, no vibration (R-06).
+// The v3 form and dialog primitives the account screens share (lane B): a centred dialog, a text field, a check row
+// and a list row. Same tokens and rules as primitives.tsx: 48dp hit boxes (R-05), glass fills, no vibration (R-06).
 // Erasure dialogs stay ErasureDialog (R-04); this Dialog is for everything else that is centred.
 import React, { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { DialogCard, Scrim } from '../../design/pg/components/layers';
 import { OFF_OPACITY } from '../../design/pg/components/metrics';
+import { Pressable48 } from '../../design/pg/components/Pressable48';
 import { useInRowGroup } from '../../design/pg/components/Rows';
 import { GlassPanel } from '../../design/pg/glass/GlassPanel';
 import { useBackToClose } from '../../design/pg/surface/modalLayer';
 import { usePG } from '../../design/pg/theme/PGProvider';
 import { lineHeightFor } from '../../design/pg/type/typeScale';
 import { fontFace } from '../../design/v2/typeface/faces';
-import { radius, rgba, stroke, type as typeScale } from '../theme/pebble';
+import { layout, radius, rgba, space, stroke, type as typeScale } from '../theme/pebble';
 import { Hairline, IconButton, Row, Txt, useUi } from './primitives';
 
 /** .fld.gs (:102): 64 high, a caption over a 16 line. The input fills the box under its caption, so a touch anywhere in it types. */
@@ -63,6 +64,22 @@ export function Field({ label, value, onChangeText, secure, error, hint, testID,
   );
 }
 
+/** A checkbox row: 48dp, role checkbox, the whole row presses. */
+export function CheckRow({ label, checked, onChange, disabled, testID, children }: {
+  label: string; checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; testID?: string; children?: React.ReactNode;
+}) {
+  const { c } = useUi();
+  return (
+    <Pressable48 testID={testID ?? 'check'} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked, disabled: !!disabled }}
+      disabled={disabled} onPress={() => onChange(!checked)} scaleOnPress={false} visualStyle={[styles.check, disabled ? styles.off : null]}>
+      <View style={[styles.box, { borderColor: rgba(checked ? c.selectedRing : c.text2), backgroundColor: checked ? rgba(c.chipFill) : 'transparent' }]}>
+        {checked ? <Txt v="label" style={styles.tick}>✓</Txt> : null}
+      </View>
+      <View style={styles.checkText}>{children ?? <Txt v="label">{label}</Txt>}</View>
+    </Pressable48>
+  );
+}
+
 /** A list row with a title, an optional sub line and an optional trailing text: track 1's Row. Outside a RowGroup it keeps a hairline under it. */
 export function ListRow({ title, sub, onPress, trailing, testID, accessibilityLabel }: {
   title: string; sub?: string; onPress?: () => void; trailing?: string; testID?: string; accessibilityLabel?: string;
@@ -76,6 +93,7 @@ export function ListRow({ title, sub, onPress, trailing, testID, accessibilityLa
 const BAD_EDGE_DP = 2;
 /** .fhint (:102): 6 under the field. */
 const HINT_GAP_DP = 6;
+const BOX_DP = 24;
 const NO_PAD_DP = 0;
 const styles = StyleSheet.create({
   flex: { flex: 1 },
@@ -85,4 +103,8 @@ const styles = StyleSheet.create({
   fieldLabel: { position: 'absolute', top: FIELD_PAD_Y_DP, left: 0, right: 0 },
   input: { minHeight: FIELD_MIN_HEIGHT_DP - 2 * stroke.hairline, paddingBottom: FIELD_PAD_Y_DP, paddingHorizontal: NO_PAD_DP, fontSize: typeScale.body, textAlign: 'left' },
   hint: { marginHorizontal: HINT_GAP_DP },
+  check: { minHeight: layout.touchTargetMin, flexDirection: 'row', alignItems: 'center', gap: space.s12 },
+  box: { width: BOX_DP, height: BOX_DP, borderRadius: radius.checkbox, borderWidth: stroke.ring, alignItems: 'center', justifyContent: 'center' },
+  tick: { lineHeight: typeScale.label * 1.3, textAlign: 'center' },
+  checkText: { flex: 1, alignItems: 'flex-start' },
 });

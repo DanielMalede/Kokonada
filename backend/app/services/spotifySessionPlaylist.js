@@ -55,7 +55,7 @@ async function createSessionPlaylist(user) {
         { headers: { Authorization: `Bearer ${token}` }, timeout: CALL_TIMEOUT_MS },
       )
       .catch((e) => {
-        if (isTimeout(e)) _createUncertainUntil.set(key, Date.now() + CREATE_UNCERTAIN_MS);
+        _createUncertainUntil.set(key, Date.now() + CREATE_UNCERTAIN_MS);
         return tagOp('POST /me/playlists', e);
       });
     return playlist.id;

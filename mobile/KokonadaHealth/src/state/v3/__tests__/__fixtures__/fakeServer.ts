@@ -78,8 +78,6 @@ export class FakeServer {
   /** set_end refuses with this code, as setEngine.end can: SET_NOT_PLAYING once the set stopped and its replay
    * window is over, RATE_LIMITED, SERVER_ERROR (RA-31). */
   endRefuse: string | null = null;
-  /** offer_shown refuses with this code (offerEngine.js shown: FEATURE_OFF, OFFER_UNKNOWN; the limiter: RATE_LIMITED). */
-  shownRefuse: string | null = null;
   /** An event's answers wait for this (a slow line): the server acts on the packet only once it is released. */
   holdAck = new Map<string, Promise<void>>();
   opts: FakeOptions;
@@ -159,7 +157,7 @@ export class FakeServer {
       taps = given;
     } else {
       const from = this.moments.find((m) => m.momentId === (p.from as { momentId: string }).momentId);
-      if (!from || !from.plan) return { ok: false, code: 'NOT_FOUND' }; // setEngine.js start()
+      if (!from || !from.plan) return { ok: false, code: 'SET_NOT_FOUND' };
       plan = { ...from.plan, fitAskDrawn: !!this.opts.fitAskDrawn };
       taps = p.taps ?? from.taps;
     }
@@ -265,7 +263,6 @@ export class FakeServer {
   }
 
   private offerShown(p: ClientToServerV3['offer_shown']): ClientAcksV3['offer_shown'] {
-    if (this.shownRefuse) return { ok: false, code: this.shownRefuse } as ClientAcksV3['offer_shown'];
     const s = this.sets.get(p.setId);
     if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
     if (s.shown.includes(p.offerId)) return { ok: true, counted: true, isLast: s.shown.length >= 2, duplicate: true };

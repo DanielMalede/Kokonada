@@ -6,16 +6,13 @@ import React from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
-import { LateFade, SectionHead, Txt, useUi, BackBar } from '../../../app/ui/primitives';
+import { LateFade, Txt, useUi, BackBar } from '../../../app/ui/primitives';
 import { PGText } from '../../../design/pg/components/PGText';
-import { Card, GlassCta, Group, PageList, PageScroll, Para, Row } from './kit';
-import { LANG_NAMES } from './LangSheet';
-import { useConsentRecord } from './stateBridge';
+import { Card, GlassCta, PageScroll, Para } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { DocId } from '../../../state/v3/accountSlice';
-import { layout, rgba, space, stroke, type } from '../../../app/theme/pebble';
+import { rgba, space, stroke, type } from '../../../app/theme/pebble';
 import { FONT_NOTICES } from './fontNotices.generated';
-import { licenseRows, type LicenseRow } from './libraryLicenseRows';
 
 const SECTIONS: Record<Exclude<DocId, 'what'>, { title: StrKey; parts: Array<[StrKey, StrKey]> }> = {
   privacy: {
@@ -68,123 +65,37 @@ function Section({ heading, body, children, first }: { heading: string; body: st
   );
 }
 
-/** The licences document: the fonts, then every shipped library and each distinct licence text once, in a virtualised list. */
-function LibraryRow({ row }: { row: LicenseRow }) {
-  const tr = useT();
-  const { c } = useUi();
-  const top = { borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline), paddingTop: space.s12 - space.s2 };
-  if (row.kind === 'texts') {
-    return <View style={[top, { gap: space.s4 }]}><PGText step="label" weight={500} style={{ fontSize: type.body, lineHeight: type.body * 1.45, textAlign: 'left' }} accessibilityRole="header">{tr('doc.libs.texts')}</PGText></View>;
-  }
-  if (row.kind === 'text') {
-    return (
-      <View style={[top, { gap: space.s4 }]} testID={`lib-text-${row.n}`}>
-        <Txt v="label" style={LTR}>{`${tr('doc.libs.textN', { n: row.n })} · ${row.licenses}`}</Txt>
-        <Txt v="caption" tone={3} style={LTR}>{tr('doc.libs.usedBy', { names: row.usedBy })}</Txt>
-        <Txt v="caption" tone={2} style={LTR}>{row.text}</Txt>
-      </View>
-    );
-  }
-  return (
-    <View style={[top, { gap: space.s2 }]} testID={`lib-${row.name}`}>
-      <Txt v="label" style={LTR}>{`${row.name} ${row.version}`}</Txt>
-      <Txt v="caption" tone={2} style={LTR}>{row.copyright ? `${row.license} · ${row.copyright}` : row.license}</Txt>
-      <Txt v="caption" tone={3} style={LTR}>{row.n ? tr('doc.libs.textN', { n: row.n }) : tr('doc.libs.noText')}</Txt>
-    </View>
-  );
-}
-
-/** A glass line of a version row (`.row` 52 high: a bold line over a small one). */
-function VersionRow({ title, sub }: { title: string; sub: string }) {
-  return <Row title={title} sub={sub} testID="doc-version-row" />;
-}
-
 export function DocScreen() {
   const tr = useT();
   const a = useActions();
-  const { doc, grantId, withdrawPending, outdated, lang } = useApp(useShallow((s) => ({ doc: s.doc, grantId: s.grantId, withdrawPending: s.withdrawPending, outdated: s.consentOutdated, lang: s.lang })));
-  const rec = useConsentRecord();
+  const { doc, grantId, withdrawPending } = useApp(useShallow((s) => ({ doc: s.doc, grantId: s.grantId, withdrawPending: s.withdrawPending })));
   const back = <BackBar label={tr('doc.back')} onPress={() => a.go(doc.back)} />;
-  const when = (iso: string) => new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB');
 
   if (doc.id === 'what') {
-    // The prototype's states (L624-626): given, withdrawal waiting for the server, withdrawn, a newer wording waiting, or none yet.
     const given = !!grantId;
-    const pending = withdrawPending !== null;
-    const done = !given && !pending && !!rec?.withdrawnAt;
-    const held = given || pending || done || outdated;
-    const meta = !held ? tr('doc.what.none')
-      : rec ? tr('doc.what.given', { at: when(rec.grantedAt), n: rec.version, lang: LANG_NAMES[rec.locale] }) + (rec.withdrawnAt ? tr('doc.what.withdrewOn', { at: when(rec.withdrawnAt) }) : '')
-        : null;
-    const tile = withdrawPending !== null ? tr('doc.what.pending', { at: when(withdrawPending) }) : done ? tr('doc.what.wordForWord') : outdated && !given ? tr('doc.what.newText') : given ? tr('doc.what.active') : tr('doc.what.preview');
     return (
       <PageScroll testID="doc">
         {back}
         <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr('doc.what')}</PGText>
         {/* Each part after the title fades in once the pebble has left (.efade, .35 s after .45 s). */}
-        {meta ? <LateFade><Para testID="doc-what-state" style={{ marginTop: -space.s4 - space.s2 }}>{meta}</Para></LateFade> : null}
-        <LateFade>
-          <Card testID="doc-what-tile">
-            <Para live={pending}>{tile}</Para>
-            {outdated && !given && !pending ? <GlassCta testID="doc-what-readnew" label={tr('doc.what.readNew')} onPress={() => a.go('consent')} /> : null}
-          </Card>
-        </LateFade>
-        <LateFade>
-          <View style={{ gap: space.s4 }}>
-            <PGText step="voice.s" accessibilityRole="header" testID="doc-what-lead" style={{ textAlign: 'left' }}>{tr('consent.title')}</PGText>
-            <Para size={16} line={1.6}>{tr('consent.sub')}</Para>
-          </View>
-        </LateFade>
+        <LateFade><Para testID="doc-what-state" style={{ marginTop: -space.s4 - space.s2 }}>{tr(given ? 'doc.versionDate' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.none')}</Para></LateFade>
+        <LateFade><Card><Para live={withdrawPending !== null && !given}>{tr(given ? 'doc.what.active' : withdrawPending ? 'doc.what.wordForWord' : 'doc.what.preview')}</Para></Card></LateFade>
         {CONSENT.map(([h, b], i) => <LateFade key={h}><Section first={i === 0} heading={tr(h)} body={tr(b)} /></LateFade>)}
-        {!held ? <LateFade><GlassCta label={tr('doc.connect')} onPress={() => a.go('consent')} /></LateFade> : null}
-        {held && rec ? (
-          <LateFade>
-            <View style={{ gap: space.s8 }}>
-              <SectionHead>{tr('doc.what.versions')}</SectionHead>
-              <Group testID="doc-versions">
-                <VersionRow title={tr('doc.what.version', { n: rec.version })} sub={tr('doc.what.versionAgreed', { at: when(rec.grantedAt) }) + (rec.withdrawnAt ? tr('doc.what.versionWithdrawn', { at: when(rec.withdrawnAt) }) : '')} />
-                {(rec.earlier ?? []).map((e) => (
-                  <VersionRow key={e.version} title={tr('doc.what.version', { n: e.version })} sub={tr('doc.what.versionAgreed', { at: when(e.grantedAt) }) + tr('doc.what.versionReplaced', { at: when(e.replacedAt) })} />
-                ))}
-              </Group>
-            </View>
-          </LateFade>
-        ) : null}
-        <LateFade><Para testID="doc-what-saved" tone={3} size={12} line={1.5}>{rec?.textHash ? tr('doc.what.savedHash', { hash: `\u2066${rec.textHash}\u2069` }) : tr('doc.what.saved')}</Para></LateFade>
+        <LateFade><Para tone={3} size={12} line={1.5}>{tr('doc.current')}</Para></LateFade>
+        {given ? null : <LateFade><GlassCta label={tr('doc.connect')} onPress={() => a.go('consent')} /></LateFade>}
       </PageScroll>
     );
   }
 
   const sec = SECTIONS[doc.id];
-  if (doc.id === 'licenses') {
-    return (
-      <PageList
-        testID="doc"
-        data={licenseRows}
-        keyExtractor={(r) => r.key}
-        renderItem={({ item }) => <LibraryRow row={item} />}
-        header={(
-          <View style={{ gap: layout.gap, paddingBottom: layout.gap }}>
-            {back}
-            <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr(sec.title)}</PGText>
-            <Section first heading={tr('doc.s.fonts')} body={tr('doc.s.fonts.body')}><FontNotices /></Section>
-            <Section heading={tr('doc.s.libs')} body={tr('doc.s.libs.body')} />
-          </View>
-        )}
-        footer={<Para tone={3} size={12} line={1.5}>{tr('doc.lastUpdated')}: {tr('doc.date')}</Para>}
-      />
-    );
-  }
   return (
     <PageScroll testID="doc">
       {back}
       <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr(sec.title)}</PGText>
-      {/* The version line and the tile with the current address come before the sections (prototype L624-625); both are the owner's placeholders. */}
-      <LateFade><Para testID="doc-version" style={{ marginTop: -space.s4 - space.s2 }}>{tr('doc.versionDate')}</Para></LateFade>
-      <LateFade><Card testID="doc-current"><Para>{tr('doc.current')}</Para></Card></LateFade>
       {sec.parts.map(([h, b], i) => (
         <LateFade key={h}><Section first={i === 0} heading={tr(h)} body={tr(b)}>{h === 'doc.s.fonts' ? <FontNotices /> : null}</Section></LateFade>
       ))}
+      <LateFade><Para tone={3} size={12} line={1.5}>{tr('doc.lastUpdated')}: {tr('doc.date')}</Para></LateFade>
     </PageScroll>
   );
 }

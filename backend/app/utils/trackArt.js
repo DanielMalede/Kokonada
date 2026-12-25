@@ -21,7 +21,7 @@ function safeArtUrl(value) {
   // S3-2: the value is its own parsed form. A URL parser repairs `https:i.scdn.co/x` and `https://i.scdn.co\@evil/x` into the
   // Spotify host while another reader (the phone, an image loader) sees something else; what passes here is read the same
   // way by every reader. Spotify's cover URLs are already canonical.
-  if (u.href !== value) return null;
+
   return value;
 }
 

@@ -85,9 +85,7 @@ Header `If-Match: <planVersion>`. Body = the GET shape without `planVersion`. 20
   "trackIndex": 3, "shifts": [ { "src": "user", "kind": "steer", "d": -1, "atTrack": 2, "at": "…" } ],
   "offers": { "shownCount": 1, "pendingOfferId": null } }
 ```
-`shifts` lists `src:'hr'` rows only while the grant is current. `trackIndex` is `null` when the set is `ended` (the live
-state is gone) and `0` for a `pending` set; only a `playing` set carries the real index. Used on reconnect and phone
-switch (socket rule 1).
+`shifts` lists `src:'hr'` rows only while the grant is current. Used on reconnect and phone switch (socket rule 1).
 
 ### H-04 · `POST /api/moments` — NEW · access · DEC-209
 A note moment saved without music ("לשמור בלי מוזיקה"; also sent from the outbox when it was saved offline).
@@ -101,16 +99,13 @@ Body `{ "clientId": "uuid", "clientAt": "…", "taps": [ { "x": 0, "y": 0 } ], "
 Replaces `GET /api/sessions` for v3 clients; `GET /api/sessions` stays for the legacy app (OPEN-21).
 
 ### H-06 · `GET /api/moments/:momentId` — NEW · access · DEC-209, DEC-213
-200 → `MomentSummary` plus `{ plan: PlanSnapshot, trail: [MomentRow view], tracks: [ { id } ] | null, tracksExpired: boolean }`.
-A track here is `{ id }` **only**: no `title`, no `artist`, no `art`. A moment stores track ids only (owner ruling 2026-12-22,
-BE-571; BE-717: the cover URL of `playlist_ready` is never written to a moment); titles and covers come from H-12.
+200 → `MomentSummary` plus `{ plan: PlanSnapshot, trail: [MomentRow view], tracks: [ { id, title, artist } ] | null, tracksExpired: boolean }`.
+A track here carries **no `art`**: a moment stores track ids only (BE-717; the cover URL of `playlist_ready` is never written to a moment).
 `trail` holds `src:'hr'` rows only while they exist (30 days, erased at withdrawal).
 
 ### H-07 · `PUT /api/moments/:momentId/answers` — NEW · access · DEC-213
 Body `{ "fit": "yes" | "partial" | "no", "reasons": ["too_soft"], "howNow": { "x": 0.2, "y": 0.1 } | null, "mode": "asked" | "volunteered" }`
-+ `Idempotency-Key`. `mode` is required (anything else is 400 `BAD_REQUEST`). 200 → `{ "momentId": "…", "answers": { "fit", "reasons", "howNow", "mode" } }`:
-the answers it carries include `mode` (`asked` | `volunteered`), on a repeat too (re-read from the moment). `MomentSummary.answers`
-(H-05, H-06) is `{ fit, reasons, howNow }` without `mode`. 409 `NO_LEARN_SET` when the set had
++ `Idempotency-Key`. 200 → `{ "momentId": "…", "answers": { … } }`. 409 `NO_LEARN_SET` when the set had
 `noLearn` and the body is `asked` (no question in a no-learn set). Learning rows written: `fit` and
 `too_soft`/`too_lively` facets (`asked` per `mode`); **never** `not_style`, `howNow` (DEC-213). The display copy
 (`Moment.answers`) and the learning rows are two records with two clocks (architect F2).
@@ -119,13 +114,10 @@ the answers it carries include `mode` (`asked` | `volunteered`), on a repeat too
 `forget` defaults to `true` ("גם לשכוח ממנו?" is ticked by default). 204 on success **and** when the moment is
 not found (a deletion that finds nothing is complete, spec r7). Deletes the Moment, its MomentRows and
 MomentTracks; with `forget=true` also its LearningRows. Stops the set if it is the playing one (S-08 to the phone).
-**Today the route takes an `access` token only** (`routes/set/moments.js`); the `erase` token this row names is owed
-(BE-466), and until it lands a phone whose access token is gone cannot finish the deletion. Outbox kind `moment_delete`.
+`erase` token only while its device is active (OPEN-06). Outbox kind `moment_delete`.
 
 ### H-09 · `GET /api/learned` — NEW · access · DEC-213
-200 → `{ "facets": [ { "facetKey": "ctx.walking.tempo", "copyKey": "learned.ctx.walking.tempo.steadier", "fromMoments": 4, "fromAnswers": 0, "fromHeart": false } ], "resetAt": null }`.
-`fromHeart` (BE-583) is `true` when a live `hr` learning row (30 days) informs that facet, so the app can say part of it was
-learned from the heart rate; it is `false` otherwise.
+200 → `{ "facets": [ { "facetKey": "ctx.walking.tempo", "copyKey": "learned.ctx.walking.tempo.steadier", "fromMoments": 4, "fromAnswers": 0 } ], "resetAt": null }`.
 A facet shows only from `LEARN_MIN_N` contributing moments (P-18). `copyKey` resolves in the app's catalog; the
 server sends no sentence. Rows describe music only (spec r13).
 
@@ -163,23 +155,13 @@ the network) · 429 `RATE_LIMITED` with `Retry-After` and `retryAfterSec` (20 lo
 
 ### H-20 · `POST /api/sets/:setId/offers/:offerId/shown` — NEW · offer (sid = setId) or access · DEC-210
 Body `{ "surface": "notif" | "lock" }`. 200 → `{ "counted": true, "isLast": false, "duplicate": false }` ·
-410 `OFFER_EXPIRED` · 404 `OFFER_UNKNOWN` · 404 `SET_NOT_FOUND` (an unknown set, or another user's) · 409 `SET_NOT_PLAYING` ·
-404 `FEATURE_OFF` (`HR_OFFERS_ENABLED` off) · 400 `BAD_REQUEST`. The native layer's only reporter for its two surfaces (S-10 rule).
+410 `OFFER_EXPIRED` · 404 `OFFER_UNKNOWN`. The native layer's only reporter for its two surfaces (S-10 rule).
 
 ### H-21 · `POST /api/sets/:setId/offers/:offerId/answer` — NEW · offer (sid = setId) or access · DEC-210
 Body `{ "accept": true, "surface": "notif" | "lock" | "card", "idemKey": "uuid" }`.
 200 → `{ "accept": true, "appliesFrom": "next" | "after_next" | null, "duplicate": false }` · 410 `OFFER_EXPIRED`
-(answered after its boundary: the notification shows "the set continues as built") · 409 `CONSENT_WITHDRAWN` ·
-404 `OFFER_UNKNOWN` · 404 `SET_NOT_FOUND` · 409 `SET_NOT_PLAYING` · 404 `FEATURE_OFF` (flag off) · 400 `BAD_REQUEST`.
+(answered after its boundary: the notification shows "the set continues as built") · 409 `CONSENT_WITHDRAWN`.
 Same semantics as S-11; emits S-13 to the user's sockets. Works with the socket dead (architect F5).
-
-### H-27 · `POST /api/sets/:setId/body-match` — NEW · offer (sid = setId) or access · BE-414 · addendum to DEC-210
-Body `{ "surface": "notif" | "lock" | "card", "idemKey": "uuid", "msToTrackEnd": 41000 }` (`msToTrackEnd` optional).
-200 → `{ "applied": true, "dir": "softer" | "livelier" | null, "bodyState": "…", "appliesFrom": "next" | "after_next" | null, "duplicate": false }`:
-the S-19 ack without `ok`; same semantics, and it sends `body_matched` to the user's sockets. Works with the socket dead.
-Refusals: 400 `BAD_REQUEST` · 404 `FEATURE_OFF` · 404 `SET_NOT_FOUND` · 409 `SET_NOT_PLAYING` · 409 `CONSENT_WITHDRAWN` ·
-409 `NOT_PLAYING` · 409 `NO_LIVE_SOURCE` · 403 `WRONG_TOKEN_TYPE` (an `offer` token for another set) · 500 `SERVER_ERROR`.
-The `offer` token opens it for its own `sid` only (SEC-380-8).
 
 ### H-22 · `GET /api/features` — NEW · access · DEC-210
 200 → `{ "hrOffers": false }` — the server flag `HR_OFFERS_ENABLED` (P-30). The app hides offer copy and never
@@ -190,10 +172,7 @@ Request unchanged. 201 → adds `"grantId": "…"`. `dataCategories` per DEC-212
 owner (c) (T4, T11).
 
 ### H-24 · `GET /api/consent/status` — CHANGED · access · DEC-214
-Adds `"grantId": "…" | null` (the current grant) and carries `"staleVersion": boolean`: `true` when the user is granted at
-a consent version older than the server's `CURRENT_CONSENT_VERSION` (the wording changed). A stale grant is **not** a
-current grant: the health gates refuse it and `grantId` is `null`, until the user agrees again to the new wording
-(the app draws `consent.updated`). A version bump erases nothing by itself.
+Adds `"grantId": "…" | null` (the current grant).
 
 ### H-25 · `POST /api/consent/withdraw` — CHANGED · access or erase · DEC-214, DEC-213
 Body `{ "grantId": "…", "clientAt": "…", "deviceId": "…" }` + `Idempotency-Key`.

@@ -182,10 +182,10 @@ withdrawal reaches every instance (closes the BE-260 class).
 
 | Key | Owner | Value | TTL |
 |---|---|---|---|
-| `set:pending:<userId>:<setId>` | track 3 | `{ userId, reqId, plan: PlanSnapshot }` between `set_start` and `set_playing` | P-29 (15 min) |
-| `set:live:<userId>:<setId>` | track 3 | `{ userId, status, trackIndex, lineShift, pendingShifts[] , playback }` | `setLenMin + 2 h` |
-| `offer:set:<userId>:<setId>` | track 4 | `{ pending: { offerId, kind, dir, isLast, issuedAtTrack } \| null, shownCount, declinedDirs, lastShownAtTrack, answers: { <offerId>: accept } }` | `setLenMin + 2 h` |
-| `idem:<userId>:<event>:<key>` | each writer | the first response, replayed | 24 h |
+| `set:pending:<setId>` | track 3 | `{ userId, reqId, plan: PlanSnapshot }` between `set_start` and `set_playing` | P-29 (15 min) |
+| `set:live:<setId>` | track 3 | `{ userId, status, trackIndex, lineShift, pendingShifts[] , playback }` | `setLenMin + 2 h` |
+| `offer:set:<setId>` | track 4 | `{ pending: { offerId, kind, dir, isLast, issuedAtTrack } \| null, shownCount, declinedDirs, lastShownAtTrack, answers: { <offerId>: accept } }` | `setLenMin + 2 h` |
+| `idem:<userId>:<key>` | each writer | the first response, replayed | 24 h |
 | channel `kokonada:consent` | track 4 | pub/sub: `{ userId, grantId, at }` on withdrawal | — |
 | channel `kokonada:auth` | track 6 | pub/sub: `{ userId, authEpoch, reason }` | — |
 

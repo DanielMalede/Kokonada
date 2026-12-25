@@ -32,7 +32,7 @@ export function ConsentScreen() {
   const tr = useT();
   const a = useActions();
   const { c } = useUi();
-  const { grantId, online, serverDown, minor } = useApp(useShallow((s) => ({ grantId: s.grantId, online: s.online, serverDown: s.serverDown, minor: s.minor })));
+  const { grantId, online, serverDown } = useApp(useShallow((s) => ({ grantId: s.grantId, online: s.online, serverDown: s.serverDown })));
   const outdated = useConsentOutdated();
   const [note, setNote] = useState<StrKey | null>(null);
   const [saving, setSaving] = useState(false);
@@ -43,7 +43,7 @@ export function ConsentScreen() {
     setSaving(true);
     const r = await a.giveConsent();
     setSaving(false);
-    setNote(r === 'offline' ? 'consent.offline' : r === 'error' ? 'consent.notSaved' : null);
+    setNote(r === 'offline' ? 'consent.notSaved' : r === 'error' ? 'consent.notSaved' : null);
   };
 
   const withdraw = async () => {
@@ -56,20 +56,11 @@ export function ConsentScreen() {
   const actions = (
     <>
       <View testID="consent-actions-rule" style={{ height: stroke.hairline, backgroundColor: rgba(c.hairline), marginHorizontal: -space.s24, marginBottom: space.s12 }} />
-      {note && grantId ? <GlassNote role="alert" testID="consent-note" text={tr(note)} /> : null}
+      {note ? <GlassNote role="alert" testID="consent-note" text={tr(note)} /> : null}
       {grantId ? (
         <GlassButton label={tr('wd.go')} onPress={() => setConfirm(true)} size="cta" style={{ minHeight: 50 }} />
       ) : saving ? (
         <BusyCta text={tr('consent.saving')} />
-      ) : note ? (
-        // A save that failed (L518): the words and the two ways on are one note, 12/14 inside, the buttons in two equal columns, 10 apart.
-        <GlassPanel usage="tiles" radius={radius.note} testID="consent-note" style={{ paddingVertical: M.noteChoicePadY, paddingHorizontal: M.fieldPadX, gap: M.noteChoiceGap }}>
-          <Txt v="label" live>{tr(note)}</Txt>
-          <View style={{ flexDirection: 'row', gap: M.noteChoiceGap }}>
-            <GlassButton testID="consent-choice" label={tr('consent.notNow')} onPress={() => { setNote(null); a.back(); }} style={{ flex: 1, minHeight: 50 }} />
-            <GlassButton testID="consent-retry" label={tr('common.tryAgain')} onPress={() => { setNote(null); void agree(); }} style={{ flex: 1, minHeight: 50 }} />
-          </View>
-        </GlassPanel>
       ) : (
         // A consent choice: the two answers are equal (R-04), side by side, neither one the primary. The prototype puts the
         // refusal first (L515: consentNo, consentYes).
@@ -95,7 +86,6 @@ export function ConsentScreen() {
         <GlassPanel usage="tiles" radius={radius.tile} testID="consent-short" style={{ paddingVertical: M.tilePadY, paddingHorizontal: M.tilePadX, gap: M.labelGap }}>
           <Txt v="label" style={[W500, { lineHeight: 14 * 1.5 }]}>{tr('consent.shortTitle')}</Txt>
           <Txt v="label" tone={2} style={{ lineHeight: 14 * 1.5 }}>{tr('consent.short')}</Txt>
-          {minor ? <Txt v="label" tone={2} testID="consent-minor-ask" style={{ lineHeight: 14 * 1.5 }}>{tr('consent.minorAsk')}</Txt> : null}
         </GlassPanel>
         {SECTIONS.map(([h, b]) => (
           <View key={h} testID="consent-section" style={{ borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline), paddingTop: M.sectionTop }}>

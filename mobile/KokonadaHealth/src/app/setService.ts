@@ -115,7 +115,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
   const wanted = (s: StoreState): Wanted | null => {
     const setId = s.set.setId;
     if (s.set.phase !== 'playing' || !setId || stopped.has(setId)) return null;
-    if (!s.grantId || !s.features.hrOffers || !s.device.prefs.bgOffers || !s.device.strap.name) return null;
+    if (!s.features.hrOffers || !s.device.prefs.bgOffers || !s.device.strap.name) return null;
     if (!tokens.has(setId)) return null;
     return { setId, appLockOn: lockOn(s), texts: notifTexts(s.lang), lang: s.lang };
   };

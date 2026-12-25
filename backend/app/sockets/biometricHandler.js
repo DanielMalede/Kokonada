@@ -1148,7 +1148,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const lineHrShaped = !!setLine?.hrShaped;
     let selectionTargets = bandTargets;
     if (setLine) {
-      selectionTargets = await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: runTaps, energyLine: setLine.line });
+      selectionTargets = await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps, energyLine: setLine.line });
       if (lineHrShaped) selectionTargets = { ...selectionTargets, healthInputs: true, healthShaped: true };
     }
     let fetchTracks;

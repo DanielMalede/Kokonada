@@ -20,7 +20,7 @@ const isAfter = (v: unknown): v is LockAfter => v === 'now' || v === '1' || v ==
 export function readAppLock(local: LocalStore | undefined, flag: boolean | null = null): AppLockView {
   let raw: string | null = null;
   try { raw = local?.getItem(APP_LOCK_KEY) ?? null; } catch { if (flag !== false) return { on: true, after: 'now', gone: false }; }
-  if (raw === null) return { on: flag === true, after: 'now', gone: false };
+  if (raw === null) return { on: false, after: 'now', gone: false };
   try {
     const v = JSON.parse(raw) as Partial<AppLockView> | null;
     if (v && typeof v.on === 'boolean') return { on: v.on, after: isAfter(v.after) ? v.after : 'now', gone: v.gone === true && !v.on };

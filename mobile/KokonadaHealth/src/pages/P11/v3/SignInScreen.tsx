@@ -58,7 +58,7 @@ export function SignInScreen() {
 
   const google = async () => {
     setErr(null);
-    if (!terms) { setNag('si.terms.nagLogin'); return; }
+
     setNag(null);
     setBusy(true);
     const r = await a.signInGoogle(true);

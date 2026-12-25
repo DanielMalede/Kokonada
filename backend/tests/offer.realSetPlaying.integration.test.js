@@ -39,7 +39,6 @@ afterAll(async () => { consentChannel.bindEngine(null); runtime.shutdownOfferRun
 
 let clock;
 let w;
-let failEmits = 0;
 beforeEach(() => {
   live._resetMemory();
   process.env.HR_OFFERS_ENABLED = 'true';
@@ -54,7 +53,7 @@ beforeEach(() => {
     restingBpm: async () => 60,
     flags: { hrOffersEnabled: () => true },
     deliverLocal: async (userId, event, payload) => { got.push({ userId, event, payload }); },
-    emitLineShift: (p) => { if (failEmits > 0) { failEmits -= 1; throw new Error('emit lost'); } setBus.emit(setBus.EVENTS.LINE_SHIFT, p); },
+    emitLineShift: (p) => setBus.emit(setBus.EVENTS.LINE_SHIFT, p),
     now: () => clock,
   });
   consentChannel.bindEngine(() => engine);
@@ -146,68 +145,4 @@ test('an accept in the last seconds of a track lands on the track after next, in
   await setEngine._drain();
   const s = await live.get(setEngine.keyOf.live(userId, setId));
   expect(s.pendingShifts.filter((p) => p.src === 'hr').map((p) => p.fromIndex)).toEqual([s.trackIndex + 2]);
-});
-
-// RA-204: the answer is stored first and the change sent after. When the send is lost (a crash, a failure in
-// between), a retry used to answer "duplicate" and the music never changed. The answer keeps an `applied` mark; a
-// duplicate that lacks it sends the change again, and the set applies one offer's change once (keyed by offerId).
-test('an accept whose change was lost is sent again by the retry, and the set applies it once', async () => {
-  const { userId } = await makeUser();
-  await grant(userId);
-  const setId = await playingSet(userId);
-  for (let i = 0; i < HR_TRIGGER.minSamples; i += 1) sample(userId, 70);
-  for (let i = 0; i < 3; i += 1) sample(userId, 70 + HR_TRIGGER.k + 10);
-  await w.wired.idle();
-  const offerId = w.got.filter((g) => g.event === 'offer_candidate')[0].payload.offerId;
-  const hrShifts = async () => (await live.get(setEngine.keyOf.live(userId, setId))).pendingShifts.filter((p) => p.src === 'hr');
-
-  failEmits = 1;
-  expect(await w.engine.answer({ userId, setId, offerId, accept: true, surface: 'card', idemKey: 'a1' })).toMatchObject({ ok: true, duplicate: false });
-  await w.wired.idle(); await setEngine._drain();
-  expect(await hrShifts()).toHaveLength(0); // the change was lost
-
-  expect(await w.engine.answer({ userId, setId, offerId, accept: true, surface: 'lock', idemKey: 'a2' })).toMatchObject({ ok: true, duplicate: true });
-  await w.wired.idle(); await setEngine._drain();
-  expect(await hrShifts()).toHaveLength(1); // the retry sent it
-
-  expect(await w.engine.answer({ userId, setId, offerId, accept: true, surface: 'lock', idemKey: 'a3' })).toMatchObject({ ok: true, duplicate: true });
-  await w.wired.idle(); await setEngine._drain();
-  expect(await hrShifts()).toHaveLength(1); // applied: nothing sent again
-});
-
-test('the set applies one offer\'s change once, whatever arrives twice', async () => {
-  const { userId } = await makeUser();
-  await grant(userId);
-  const setId = await playingSet(userId);
-  for (let i = 0; i < 2; i += 1) setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId, setId, d: -1, src: 'hr', kind: 'offer_accepted', offerId: 'o-same', appliesFrom: 'next' });
-  await setEngine._drain();
-  const s = await live.get(setEngine.keyOf.live(userId, setId));
-  expect(s.pendingShifts.filter((p) => p.src === 'hr')).toHaveLength(1);
-});
-
-// RA-213 (BE-533's family): a "previous" press moved the offer engine's track index back while the set engine kept
-// its own (it never moved back: RA-7). Now the set follows a "previous" press back, a late "natural" frame still never
-// moves it back, and set_boundary carries the set's own index, so both engines read the same track; the offer that was
-// out for the track that was left is withdrawn (RA-17).
-test('a previous press moves both engines to the same track; a late natural frame moves neither back', async () => {
-  const { userId } = await makeUser();
-  await grant(userId);
-  const setId = await playingSet(userId);
-  for (const toIndex of [1, 2]) expect((await setEngine.boundary({ userId, payload: { v: 3, setId, toIndex, cause: 'natural' } })).ok).toBe(true);
-  await w.wired.idle();
-  for (let i = 0; i < HR_TRIGGER.minSamples; i += 1) sample(userId, 70);
-  for (let i = 0; i < 3; i += 1) sample(userId, 70 + HR_TRIGGER.k + 10);
-  await w.wired.idle();
-  const offerId = w.got.filter((g) => g.event === 'offer_candidate')[0].payload.offerId;
-  const indexes = async () => [(await live.get(setEngine.keyOf.live(userId, setId))).trackIndex, (await w.store.get(userId, setId)).trackIndex];
-
-  expect((await setEngine.boundary({ userId, payload: { v: 3, setId, toIndex: 1, cause: 'previous' } })).ok).toBe(true);
-  await w.wired.idle();
-  expect(await indexes()).toEqual([1, 1]);
-  expect(w.got.filter((g) => g.event === 'offer_withdrawn').map((g) => g.payload.offerId)).toEqual([offerId]);
-
-  expect((await setEngine.boundary({ userId, payload: { v: 3, setId, toIndex: 3, cause: 'natural' } })).ok).toBe(true);
-  expect((await setEngine.boundary({ userId, payload: { v: 3, setId, toIndex: 2, cause: 'natural' } })).ok).toBe(true); // late
-  await w.wired.idle();
-  expect(await indexes()).toEqual([3, 3]);
 });

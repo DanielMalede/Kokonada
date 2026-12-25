@@ -27,7 +27,7 @@ function readMinVersion(env = process.env) {
 
   if (rawBuild) {
     const build = BUILD_RE.test(rawBuild) ? Number(rawBuild) : NaN;
-    if (Number.isSafeInteger(build) && build <= MAX_BUILD) fields.minBuild = build;
+    if (Number.isSafeInteger(build)) fields.minBuild = build;
     else malformed = true;
   }
   if (rawName) {

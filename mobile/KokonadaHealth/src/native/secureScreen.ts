@@ -14,7 +14,7 @@ export function useSecureScreen(): void {
     if (users === 1) setSecure(true);
     return () => {
       users = Math.max(0, users - 1);
-      if (users === 0) setSecure(false);
+      setSecure(false);
     };
   }, []);
 }

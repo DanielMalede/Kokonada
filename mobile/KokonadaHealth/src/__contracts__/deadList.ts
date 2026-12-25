@@ -28,6 +28,7 @@ export const DEAD_LIST: readonly { readonly file: string; readonly name: string;
   { file: 'src/design/pg/motion/splash.ts', name: 'createSplashController', row: 'UI-700' },
   { file: 'src/design/pg/motion/splash.ts', name: 'splashHideAfterMs', row: 'UI-700' },
   { file: 'src/design/pg/theme/PGProvider.tsx', name: 'createPowerSaveSignal', row: 'UI-700' },
+  { file: 'src/design/pg/type/typeScale.ts', name: 'bidiIsolate', row: 'UI-700' },
   { file: 'src/design/v2/clock/fieldClock.ts', name: 'advanceFieldMotion', row: 'UI-294' },
   { file: 'src/design/v2/color/blendSpace.ts', name: 'graphSegments', row: 'UI-295' },
   { file: 'src/design/v2/color/blendSpace.ts', name: 'pivotComposite', row: 'UI-295' },

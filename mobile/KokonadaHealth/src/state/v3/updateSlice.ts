@@ -33,7 +33,7 @@ export type UpdateSlice = {
 };
 
 /** The update screen is on (it is drawn over everything but the Kokonada lock): the tab bar and the avatar are not. */
-export const updateShown = (s: AppState): boolean => s.update !== null && !s.locked;
+export const updateShown = (s: AppState): boolean => s.update !== null;
 /** A deletion request that is waiting to be sent: queued for the connection, or being sent. */
 export const deletionOwed = (s: AppState): boolean => s.deletion.phase === 'queued' || s.deletion.phase === 'busy' || s.outboxOwes.deletion;
 /** A consent withdrawal that is waiting to be sent. */
@@ -53,7 +53,7 @@ export function createUpdateSlice(c: { svc: AppServices; set: (p: Partial<AppSta
       const port = svc.version;
       if (!port) return;
       const answer = await port.check().catch(() => undefined);
-      if (answer === undefined) return; // no answer blocks nothing, and un-blocks nothing
+      if (answer === undefined) { set({ update: null }); return; } // no answer blocks nothing, and un-blocks nothing
       set({ update: answer });
     },
   };

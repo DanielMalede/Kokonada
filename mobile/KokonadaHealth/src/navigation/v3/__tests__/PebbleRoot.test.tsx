@@ -92,7 +92,7 @@ describe('v3 root', () => {
     const h = await harness({ granted: true });
     h.s().go('session');
     const r = await h.mount(<PebbleRoot />);
-    await press(r.root, 'האזור האישי');
+    await press(r.root, 'אישי');
     expect(h.s().screen).toBe('you');
     await press(r.root, 'הגדרות מוזיקה');
     expect(h.s().screen).toBe('music');

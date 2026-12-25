@@ -8,8 +8,6 @@ import { View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { PrimaryButton, Sheet, SheetHead, Glyph } from '../../../app/ui/primitives';
 import { PGText } from '../../../design/pg/components/PGText';
-import { ChosenFill } from '../../../design/pg/components/ChosenFill';
-import { rgbaString } from '../../../design/pg/color/colour';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { selectionLook } from '../../../design/pg/components/Selection';
 import { usePG } from '../../../design/pg/theme/PGProvider';
@@ -24,13 +22,10 @@ import { Card, CardTitle, Para } from './kit';
 function StyleChip({ id, label, chosen, unavailable, no, onPress }: { id: string; label: string; chosen: boolean; unavailable: boolean; no?: boolean; onPress: () => void }) {
   const { t } = usePG();
   const look = selectionLook(t, 'chip', chosen);
-  // The chosen fill is a layer of its own that fades in .2 s (prototype :116 `.chip` background-color .2s), as the shared Chip draws it; the ring is the shape's.
-  const ring = { borderWidth: look.borderWidth, borderColor: look.borderColor };
   return (
     <Pressable48 testID={id} accessibilityRole="checkbox" accessibilityLabel={label} accessibilityState={{ checked: chosen, disabled: unavailable }}
       onPress={unavailable ? () => undefined : onPress}
-      visualStyle={[{ minHeight: 48, paddingHorizontal: space.s12, borderRadius: radius.pill, justifyContent: 'center', opacity: unavailable ? 0.4 : 1 }, ring]}>
-      <ChosenFill testID={`${id}.fill`} on={chosen} color={rgbaString(t.selected.chipFill)} radius={radius.pill} borderWidth={look.borderWidth} />
+      visualStyle={[{ minHeight: 48, paddingHorizontal: space.s12, borderRadius: radius.pill, justifyContent: 'center', opacity: unavailable ? 0.4 : 1 }, look]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: CHIP_GAP }}>
         {chosen && !no ? <Glyph name="check" sizeDp={16} testID={`${id}.mark`} /> : null}
         {no ? <View style={{ opacity: chosen ? 1 : 0.5 }}><Glyph name="no" sizeDp={14} testID={`${id}.mark`} /></View> : null}
@@ -93,7 +88,7 @@ export function GenresSheet() {
   const plan = useApp((s) => s.nextPlan);
   const online = useApp((s) => s.online);
   // Offline nothing is written (music.offline says so on the page), so every chip waits, whatever the plan allows.
-  const rows = useMemo(() => stylesView(plan).map((r) => (online ? r : { ...r, likeDisabled: true, excludeDisabled: true })), [plan, online]);
+  const rows = useMemo(() => stylesView(plan).map((r) => (online ? r : { ...r })), [plan, online]);
   const [failed, setFailed] = useState(false);
   const edit = async (run: Promise<'ok' | 'conflict' | 'error'>) => { setFailed((await run) !== 'ok'); };
   return (

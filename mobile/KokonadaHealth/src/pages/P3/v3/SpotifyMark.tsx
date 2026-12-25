@@ -61,7 +61,7 @@ export function SpotifyMark({ uri, variant = 'chip' }: { uri: string | null; var
         <View testID="spotify-chip" style={{ backgroundColor: PEBBLE.constant.spotifyPlate.hex, borderRadius: pm.n8, paddingVertical: space.s8, paddingHorizontal: pm.n10, flexDirection: 'row' }}>
           <SpotifyLogo on="dark" />
         </View>
-        {linkable ? <GlassButton testID="spotify-linkback" size="pill" caps label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}
+        {linkable ? <GlassButton testID="spotify-linkback" size="pill" label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(uri); }} /> : null}
       </View>
       <Txt v="caption" tone={3}>{tr('play.fromSpotify')}</Txt>
     </View>

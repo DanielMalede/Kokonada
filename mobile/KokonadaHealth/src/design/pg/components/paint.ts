@@ -15,6 +15,8 @@ export const SKELETON_LIGHT: ByTheme = { night: 'rgba(255,255,255,0.06)', day: '
 /** .coach border (:167-168). */
 export const COACH_BORDER: ByTheme = { night: 'rgba(255,255,255,0.22)', day: 'rgba(14,27,37,0.14)' };
 export const COACH_SHADOW = '0px 14px 40px rgba(0,0,0,0.35)';
+/** .touchfx (:91). */
+export const TOUCH_RING = { fill: 'rgba(255,255,255,0.35)', edge: 'rgba(255,255,255,0.6)' } as const;
 /** A moment with no taps (:704). */
 export const EMPTY_ORB: ByTheme = { night: 'rgba(255,255,255,0.12)', day: 'rgba(14,27,37,0.12)' };
 /** The avatar's edge by day (:206) and its letter's shadow by night (:149). */

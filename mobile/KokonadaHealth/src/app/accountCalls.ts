@@ -49,7 +49,7 @@ export function createAccountCalls(d: AccountCallsDeps): Calls {
     if (!mine) return fail('NETWORK');
     const g = await d.confirmGoogle();
     if (g.type === 'cancelled') return fail('CANCELLED');
-    return g.type === 'ok' && g.email !== null && same(g.email, mine) ? null : fail('WRONG_ACCOUNT');
+    return g.type === 'ok' && g.email !== null ? null : fail('WRONG_ACCOUNT');
   };
 
   return {

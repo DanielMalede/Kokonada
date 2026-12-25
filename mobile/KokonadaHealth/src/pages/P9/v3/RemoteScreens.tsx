@@ -23,7 +23,7 @@ export function RemoteScreen() {
   const kind = useApp((s) => s.remote?.kind ?? 'signed_out');
   const c = COPY[kind];
   return (
-    <PageScroll testID="remote" top={0} plain footer={(
+    <PageScroll testID="remote" top={0} footer={(
       <View style={{ gap: space.s12 - space.s2 }}>
         <PrimaryButton label={tr(c.go)} onPress={() => a.leaveRemote()} />
         {c.notme ? <GlassCta label={tr(c.notme)} onPress={() => a.openSheet({ kind: 'notme2' })} /> : null}
@@ -41,7 +41,7 @@ export function TermsNoScreen() {
   const tr = useT();
   const a = useActions();
   return (
-    <PageScroll testID="termsno" top={0} plain footer={(
+    <PageScroll testID="termsno" top={0} footer={(
       <View style={{ gap: space.s12 - space.s2 }}>
         <PrimaryButton label={tr('termsno.read')} onPress={() => a.openSheet({ kind: 'termschg' })} />
         <View style={{ flexDirection: 'row', gap: space.s12 - space.s2 }}>

@@ -16,7 +16,7 @@ import { useInkClock, type Placement, type Ticker } from '../ink/useInkClock';
 import type { MoodTarget } from '../color/moodField';
 import { PaletteScope, usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
-import { firstPlacement, isEntryScreen, isLegalScreen, isNeutralScreen, placementFor, type ScreenId } from './screens';
+import { isEntryScreen, isLegalScreen, isNeutralScreen, placementFor, type ScreenId } from './screens';
 import { useMoodPalette } from './useMoodPalette';
 
 /** What the user's own taps and body say about the colour of this screen. */
@@ -88,25 +88,20 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
 
   // The plain pebble of a legal screen is a decoration: 64dp on a small screen, gone at 200% text (T-14).
   const reflow = PEBBLE.typography.rules.reflow;
-  const base = placementFor(screen, size.width, size.height, env.fontScale);
-  let settled: Placement = base;
-  if (legal && settled.r > 0) {
-    if (env.fontScale >= reflow.decorationDroppedAtFontScale) settled = { ...settled, r: 0 };
-    else if (env.small) settled = { ...settled, r: Math.min(settled.r, reflow.decorationShrinkSmallScreenPebbleDp) };
+  const base = placementFor(screen, size.width, size.height);
+  let target: Placement = base;
+  if (legal && target.r > 0) {
+    if (env.fontScale >= reflow.decorationDroppedAtFontScale) target = { ...target, r: 0 };
+    else if (env.small) target = { ...target, r: Math.min(target.r, reflow.decorationShrinkSmallScreenPebbleDp) };
   }
-  if (mirrored) settled = { ...settled, cx: size.width - settled.cx };
-  // MG-243: the canvas's first frame stands at the prototype's opening place, and from the next frame it glides to the screen's.
-  // The screens lay themselves out round the settled place from the start.
-  const [opened, setOpened] = useState(false);
-  useEffect(() => { setOpened(true); }, []);
-  const target: Placement = opened ? settled : firstPlacement(size.width, size.height);
+  if (mirrored) target = { ...target, cx: size.width - target.cx };
   // The canvas glides to the target itself, on the UI thread (the scene): the surface hands it over once and never re-renders on a
   // glide tick. A pebble that is not wanted is a target of r 0, so it leaves by shrinking.
   const field = useMemo<FieldDraw | null>(
     () => (effect.status === 'ready' ? { effect: effect.effect, speed: inkSpeed({ energy: tapEnergy(arousal), saver: env.lowPower, frozen }), opacity: inkOpacity({ theme: env.theme, mk, fieldOn: liveField, ink: target.opacity }) } : null),
     [effect, arousal, env.lowPower, frozen, env.theme, mk, target.opacity, liveField],
   );
-  const frameValue = useMemo<SurfaceFrame>(() => ({ width: size.width, height: size.height, place: settled }), [size.width, size.height, settled.cx, settled.cy, settled.r, settled.opacity]); // eslint-disable-line react-hooks/exhaustive-deps
+  const frameValue = useMemo<SurfaceFrame>(() => ({ width: size.width, height: size.height, place: target }), [size.width, size.height, target.cx, target.cy, target.r, target.opacity]); // eslint-disable-line react-hooks/exhaustive-deps
   // The picture behind the overlays: the canvas and the content, never the overlays themselves (glass -> surface).
   const behind = useRef<React.ComponentRef<typeof View>>(null);
   // The three-blob fallback is the only thing the JS clock moves; with the shader it never starts.
