@@ -96,7 +96,7 @@ export function recoverV3Auth(socket: V3AuthSocket, session: V3AuthSession, opts
     running = true;
     try {
       const token = await session.refresh();
-
+      if (stopped) return;
       if (token) { if (!socket.active) socket.connect(); return; }
       if (!session.hasSession()) return; // a dead session ends here
       // RA-30 residue: no verdict (unreachable, or inside the hold after a 429) was no refusal of a token: it spends

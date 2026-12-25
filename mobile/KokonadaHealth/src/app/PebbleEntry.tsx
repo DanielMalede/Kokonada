@@ -21,6 +21,7 @@ import { bootSecureStore, openV3Store, v3Health } from '../prodBootstrap';
 import { nameOf, newPhoneUntilOf } from './accountPort';
 import { productionServices, signedOutServices } from './productionServices';
 import { accountServices } from './accountServices';
+import { appLang } from './appLang';
 import { keepEraseToken } from './eraseToken';
 import { createIgnition, DEADLINE_MS } from './pebbleIgnition';
 import { withHealthConnect } from './v3Health';
@@ -56,13 +57,14 @@ async function lookAhead(accountId: string): Promise<void> {
 export function pebbleServices(): MountServices {
   const known = () => {
     const now = signedIn.current();
-    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }) } : null;
+    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }), ...(now.legal ? { legal: now.legal } : {}) } : null;
   };
-  const account = accountServices(known, lookAhead);
+  const account = accountServices(known, lookAhead, () => appLang(phone));
   const who = signedIn.current();
   // SEC-378-5: the settings, an owed withdrawal and the onboarding mark go to the encrypted store the boot opened.
   const session = who ? productionServices(() => grantConsent(grantProvenance()), { secure: bootSecureStore }) : null;
-  if (!who || !session) return { ...signedOutServices({ secure: bootSecureStore }), ...account };
+  const phone = session ?? signedOutServices({ secure: bootSecureStore });
+  if (!who || !session) return { ...phone, ...account };
   const here = arrival?.accountId === who.accountId ? arrival : null;
   arrival = null;
   return {

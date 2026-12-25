@@ -104,6 +104,13 @@ describe('what played in the moment sheet', () => {
     expect(texts(r.root)).not.toContain('Song 21 — Artist 21');
     expect(byTestId(r.root, 'played-open-spotify')).toHaveLength(1);
     expect(texts(r.root)).toContain(he('play.openSpotify'));
+    // L943, L537: OPEN SPOTIFY is 12 / 600 with .06em of tracking, not the pill's 14 / 500.
+    const label = byTestId(r.root, 'played-open-spotify')[0].findAll((n: any) => typeof n.type === 'string' && n.type === 'Text' && StyleSheet.flatten(n.props.style)?.fontSize !== undefined)[0];
+    const ls = StyleSheet.flatten(label.props.style);
+    expect(ls.fontSize).toBe(12);
+    if (ls.fontWeight !== undefined) expect(String(ls.fontWeight)).toBe('600');
+    expect(ls.letterSpacing).toBeCloseTo(0.72, 2);
+    h.device.sp.installed = false;
     await act(() => byTestId(r.root, 'played-open-spotify')[0].props.onPress());
     expect(h.device.sp.opened).toEqual(['app']);
   });

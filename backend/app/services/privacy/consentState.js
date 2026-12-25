@@ -12,7 +12,16 @@ const ConsentRecord = require('../../models/ConsentRecord');
 // CROSS-PACKAGE CONTRACT: the mobile client reads this to decide whether an on-file grant is
 // still current (a bump re-prompts before the OS health sheet). Bump this — and update the
 // consent copy / dataCategories it stands for — whenever the terms materially change.
-const CURRENT_CONSENT_VERSION = 1;
+// Version 2 (owner ruling 2026-12-22, one bump with BE-566): the record names the two categories the app reads, and
+// the wording says so. A grant held at version 1 reads as granted but stale ("the wording was updated"): it is not
+// a current grant until the person agrees again, and the bump alone erases nothing. The phone's
+// CONSENT_SCREEN_VERSION is the same number (backend/tests/consentVersionLockstep.test.js reads it).
+const CURRENT_CONSENT_VERSION = 2;
+
+// The special-category categories a grant at this version names: the two Health Connect read permissions in the
+// manifest (READ_HEART_RATE, READ_RESTING_HEART_RATE). The phone sends exactly these (mobile consentApi.ts
+// CONSENT_DATA_CATEGORIES); the record keeps what the client sent, so this list is the one the lockstep test compares.
+const CONSENT_DATA_CATEGORIES = Object.freeze(['heart_rate', 'resting_heart_rate']);
 
 // The one purpose enum value in use today (ConsentRecord.js schema). Exported so every call
 // site (routes/integrations.js's requireConsent mounts, watchHrIngest's inline gate, the mobile
@@ -73,6 +82,7 @@ async function getConsentStatusWithGrant(userId, purpose) {
 module.exports = {
   getConsentStatusWithGrant,
   CURRENT_CONSENT_VERSION,
+  CONSENT_DATA_CATEGORIES,
   HEALTH_CONSENT_PURPOSE,
   statusOf,
   getConsentState,

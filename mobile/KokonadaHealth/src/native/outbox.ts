@@ -83,8 +83,8 @@ export async function eraseTokenExpiry(accountId: string): Promise<IsoTime | nul
 /** One account's queue (F3: without an account, nothing; never every account's items). */
 export async function list(accountId?: string): Promise<Array<OutboxItem & { state: OutboxState }>> {
   const m = mod();
-  if (!m) return [];
-  const r = await call(() => m.list(accountId ?? null), []);
+  if (!m || !accountId) return [];
+  const r = await call(() => m.list(accountId), []);
   return Array.isArray(r) ? r : [];
 }
 

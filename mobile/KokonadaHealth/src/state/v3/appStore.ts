@@ -22,7 +22,10 @@ import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { applyConsumed, endAgainChoice, toggleLike, toggleNo, withDir } from './planDraft';
 import { lastSetOf } from './boardHeader';
 import { initialSetState, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
-import { deletionKey, owedKey, pendingKey, setKey } from './accountKeys';
+import { deletionKey, exportKey, owedKey, pendingKey, setKey, termsKey } from './accountKeys';
+import { countSaving, createSaving } from './savingCalls';
+import { NO_WITHDRAW_NOTES, readWithdrawInfo, watchBodyScreen, writeWithdrawInfo, type WithdrawNotes } from './withdrawNotes';
+import { NOTHING_DUE, watchLegal } from './legalVersions';
 import { createAccountSlice, EMPTY_ENTRY, NO_EXPORT, type AccountSlice } from './accountSlice';
 import { createUpdateSlice, watchVersion, type UpdateSlice, type VersionPort } from './updateSlice';
 import type { AccountPort, AppLockPort, DevicePort, OutboxPort } from './accountPort';
@@ -81,6 +84,8 @@ export type AppServices = {
   stopHealth?: () => Promise<void>;
   /** MB-557: the health lane's own moments: a source was just linked, or taken away; whether this account linked one here. */
   health?: { linked(): Promise<void>; changed(): Promise<void>; isLinked(): boolean };
+  /** MB-629: the Body screen opened (true) or was left (false), for a fresh reading between sets. */
+  bodyScreen?: (open: boolean) => void;
   /** N-03 setRecentsHidden: with the Kokonada lock on, the recents picture shows nothing. */
   hideRecents?: (on: boolean) => void;
   /** This phone's own live strap reading (the warm lane). `ageMs`: how old the held one is. Display only. */
@@ -233,6 +238,13 @@ type CoreState = {
   spotifyWaking: boolean;
   /** A withdrawn grant the server has not confirmed yet: readings stopped on the phone already (DEC-214). */
   withdrawPending: string | null;
+  /** L603: the sends of that withdrawal that did not get through, and when the first of them was. */
+  withdrawTries: number;
+  withdrawSince: string | null;
+  /** L603: it waits for a new sign-in (the server refused this one). */
+  withdrawNeedsLogin: boolean;
+  /** L601: when a withdrawal that had waited finished on the server, readings erased; until a consent is given again. */
+  bgNote: string | null;
   learned: LearnedView;
   device: DeviceView;
   pulse: PulseView;
@@ -271,7 +283,8 @@ type CoreState = {
 
   boot(): Promise<void>;
   go(screen: Screen): void;
-  back(): void;
+  /** `system`: Android's own back, which also says that a consent was not saved (L988); a button on the screen does not. */
+  back(system?: boolean): void;
   openSheet(sheet: Sheet): void;
   closeSheet(): void;
   setLang(lang: Lang): void;
@@ -427,6 +440,8 @@ const HC_SHEET_LIMIT = 2;
 const SERVER_END_REASONS: readonly string[] = ['other_phone', 'session_revoked', 'account_deleted'] satisfies readonly SetEndReasonServer[];
 /** RA-24: the waits between the offline queue's retries while the socket stays up (each ±25% jitter). */
 const FLUSH_RETRY_MS: readonly number[] = [5_000, 15_000, 45_000, 120_000, 300_000];
+/** The refusals of S-10 after which that offer cannot be answered. */
+const OFFER_OVER: readonly string[] = ['OFFER_EXPIRED', 'OFFER_UNKNOWN', 'FEATURE_OFF', 'SET_NOT_FOUND', 'SET_NOT_PLAYING'];
 const failureOf = (code: string | null | undefined): BuildFailure => (code && BUILD_FAILURE[code]) || 'server';
 
 const TITLE_FAILURES: readonly string[] = ['SPOTIFY_NOT_CONNECTED', 'RECONNECT_REQUIRED', 'SPOTIFY_REFUSED', 'SPOTIFY_BUSY', 'SPOTIFY_UNAVAILABLE', 'NOT_FOUND', 'RATE_LIMITED'];
@@ -443,7 +458,7 @@ export const LANG_KEY = 'pebble.lang.v1';
 /** L916: the server that did not answer at the start is asked again on its own after this. */
 const START_RETRY_MS = 60_000;
 /** The dialogs the person must answer with their own button: neither back nor the scrim closes them. */
-const MUST_ANSWER: readonly Sheet['kind'][] = ['expired', 'remotewd'];
+const MUST_ANSWER: readonly Sheet['kind'][] = ['expired', 'remotewd', 'termschg'];
 
 /** "כמו בטלפון" (L1021): Hebrew on a Hebrew phone (its old tag is iw), else English; with no way to know, Hebrew. */
 const langOf = (choice: LangChoice, systemLang: (() => string) | undefined): Lang =>
@@ -453,6 +468,11 @@ export function createAppStore(svc: AppServices): AppStore {
   const now = svc.now ?? (() => new Date());
   /** UI-820: stops the version watch (the look at the start and at each return to the front). */
   let unVersion: (() => void) | undefined;
+  /** UI-886: stops the watch that raises the changed terms and the policy notice. */
+  let unLegal: (() => void) | undefined;
+  let unBody: (() => void) | undefined;
+  /** What is being saved right now; back waits for it. */
+  const saving = createSaving();
   let toastSeq = svc.arrived ? 1 : 0;
   let playingSentFor: string | null = null;
   /** S-04: a pause longer than PAUSE_END_MIN ends the set (pause_timeout). */
@@ -488,7 +508,7 @@ export function createAppStore(svc: AppServices): AppStore {
      */
     const setS = (partial: Partial<AppState> | ((s: AppState) => Partial<AppState>)): void => {
       applyS(partial);
-
+      releaseClosedTitles();
     };
     /** BE-722: the titles are for the open moment sheet or receipt (behind the lock too) and for nothing else: gone when it is. */
     const titlesOpenFor = (momentId: string): boolean => {
@@ -716,6 +736,26 @@ export function createAppStore(svc: AppServices): AppStore {
       const id = accountId();
       return svc.local && id ? svc.local.getItem(owedKey(id)) : null;
     };
+    /** L601-603: how that withdrawal is going, on the screen and in the account's own key. */
+    const noteWithdraw = (p: Partial<WithdrawNotes>) => {
+      setS(p);
+      const { withdrawTries, withdrawSince, bgNote } = get();
+      writeWithdrawInfo(svc.local, accountId(), { withdrawTries, withdrawSince, bgNote });
+    };
+    /** One send of the withdrawal: a try that did not get through is counted, whoever made it. */
+    const sendWithdraw = async (g: string) => {
+      const r = await svc.consent.withdraw(g);
+      if (!r.ok && !disposed && get().withdrawPending === g && !(r.status === 404 && r.code === 'GRANT_NOT_FOUND')) {
+        noteWithdraw({ withdrawTries: get().withdrawTries + 1, withdrawSince: get().withdrawSince ?? now().toISOString(), withdrawNeedsLogin: r.status === 401 });
+      }
+      return r;
+    };
+    /** The server holds that grant no more. `waited`: it had been pending. The note claims an erasure only when the server said done. */
+    const withdrawSettled = (waited: boolean, erased: boolean) => {
+      setS({ withdrawPending: null });
+      owe(null);
+      noteWithdraw({ ...NO_WITHDRAW_NOTES, bgNote: waited && erased ? now().toISOString() : null });
+    };
     /** A deletion this account asked for and the phone has not seen finished. */
     const heldDeletion = (): { receipt: string; since: string } | null => {
       const id = accountId();
@@ -760,7 +800,7 @@ export function createAppStore(svc: AppServices): AppStore {
       }
       missed.delete('consent');
       const current = r.data.grantId ?? null;
-      return { grantId: wd && current === wd ? null : current, consentOutdated: false };
+      return { grantId: wd && current === wd ? null : current, consentOutdated: r.data.staleVersion === true && current === null && !wd };
     };
     const redoConsent = async () => {
       const { grantId, withdrawPending } = get();
@@ -868,7 +908,7 @@ export function createAppStore(svc: AppServices): AppStore {
       }
       for (const item of get().pendingMoments) {
         const r = await svc.moments.saveNote(item);
-
+        if (disposed) return;
         if (r.ok) {
           kept()?.move(item.clientId, r.data.momentId);
           setS((st) => ({ pendingMoments: st.pendingMoments.filter((x) => x.clientId !== item.clientId) }));
@@ -878,14 +918,14 @@ export function createAppStore(svc: AppServices): AppStore {
     };
     /** Sends an owed withdrawal; true once the server holds no such grant any more. */
     const settleWithdrawal = async (g: string): Promise<boolean> => {
-      const r = await svc.consent.withdraw(g);
+      const r = await sendWithdraw(g);
       if (disposed) return false;
       // SEC-378-11: a 404 GRANT_NOT_FOUND is the server saying it holds no such grant: there is nothing left to
       // withdraw, so the debt is settled and the queue goes on. SEC-378-12: only that typed answer settles it; a
       // 404 without it (an unmounted route, a proxy, an older server) stays owed. 401, 5xx and no network stay owed
       // and wait; so does any other answer, since nothing in this queue settles a refusal it cannot read.
-      if (!r.ok && !(r.status === 404)) return false;
-      if (get().withdrawPending === g) { setS({ withdrawPending: null }); owe(null); }
+      if (!r.ok && !(r.status === 404 && r.code === 'GRANT_NOT_FOUND')) return false;
+      if (get().withdrawPending === g) withdrawSettled(true, r.ok && r.data.erasure === 'done');
       return true;
     };
     /** RA-24: what is owed is sent again on a bounded backoff with jitter while the server is reachable, not only at
@@ -954,6 +994,12 @@ export function createAppStore(svc: AppServices): AppStore {
       buildFailed(reqId, failureOf(ack.code));
       // RA-21: a set this account left playing (a lost answer, a failed end) is looked for now, so the end button shows.
       if (ack.code === 'SET_ALREADY_PLAYING') await findOrphan();
+      // S-01: the moment this repeats is gone, so trying again cannot help: the board, and the prototype's words for it (L430).
+      if (ack.code === 'NOT_FOUND' && source.kind === 'repeat' && get().set.reqId === reqId && get().set.phase === 'failed') {
+        dispatch({ type: 'reset' });
+        setS((st) => ({ lastSetMomentId: st.lastSetMomentId === source.momentId ? null : st.lastSetMomentId, ...(st.screen === 'genesis' ? { screen: 'session' as const } : {}) }));
+        toast('share.gone');
+      }
       // The draft moved under us: re-read it, so the next try sends the current version (S-01).
       if (ack.code === 'PLAN_VERSION_CONFLICT') await reloadPlan();
     };
@@ -1028,7 +1074,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (ack.code === 'SET_ALREADY_PLAYING') await findOrphan();
         return;
       }
-      dispatch({ type: 'playing_ack', setId, momentId: ack.momentId });
+      dispatch({ type: 'playing_ack', setId, momentId: ack.momentId, startedAt });
       if (get().set.momentId !== ack.momentId) return;
       rememberSet(setId);
       if (wordsOf && wordsOf.reqId === get().set.reqId) attachWords(ack.momentId, wordsOf.words);
@@ -1165,7 +1211,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
         setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
         // L977: a set that became ready behind another app (or after a lost connection) waits for the press.
-        if (waits) { setS({ genReady: true }); return; }
+        if (away || waits) { setS({ genReady: true }); return; }
         startMusic(e.setId);
       },
       ended: (e) => {
@@ -1180,7 +1226,7 @@ export function createAppStore(svc: AppServices): AppStore {
       },
       offerCandidate: (e) => {
         const s = get();
-        if (!s.grantId || e.setId !== s.set.setId) return;
+        if (!s.features.hrOffers || !s.grantId || e.setId !== s.set.setId) return;
         if (s.set.phase === 'ready') { earlyOffer = { setId: e.setId, offer: { offerId: e.offerId, kind: e.kind, dir: e.dir, isLast: e.isLast } }; return; }
         dispatch({ type: 'offer_candidate', offer: { offerId: e.offerId, kind: e.kind, dir: e.dir, isLast: e.isLast } });
       },
@@ -1189,7 +1235,7 @@ export function createAppStore(svc: AppServices): AppStore {
       bodyState: (e) => setS({ bodyState: get().grantId ? e.bodyState : null }),
       consentWithdrawn: (e) => {
         // P4: the echo of an older grant's withdrawal says nothing about the consent this phone holds now.
-
+        if (e.grantId && e.grantId !== get().grantId) return;
         const had = !!get().grantId; // this phone's own withdrawal cleared it already: its echo says nothing new
         dispatch({ type: 'consent_withdrawn' });
         closeWords();
@@ -1324,6 +1370,7 @@ export function createAppStore(svc: AppServices): AppStore {
       pendingDeletes: [],
       pendingForgets: [],
       withdrawPending: null,
+      ...NO_WITHDRAW_NOTES,
       orphanSet: null,
       spotifyWaking: false,
       learned: { state: 'idle', facets: [], resetAt: null },
@@ -1355,6 +1402,7 @@ export function createAppStore(svc: AppServices): AppStore {
           features,
           ...consentOf(consent, wd),
           withdrawPending: wd,
+          ...readWithdrawInfo(svc.local, accountId()),
           serverDown: plan.ok ? false : reconnected ? get().serverDown : true,
           ready: true,
         });
@@ -1381,10 +1429,15 @@ export function createAppStore(svc: AppServices): AppStore {
         if (screen === 'body') { void get().loadDevice(); void get().refreshPulse(); }
       },
 
-      back() {
+      back(system) {
         const s = get();
         if (s.locked) { if (s.sheet) setS({ sheet: null }); return; }
-        if (s.sheet) { if (!MUST_ANSWER.includes(s.sheet.kind)) get().closeSheet(); return; }
+        // The prototype's BACK, in its order (L985-994). A notice that must be answered keeps the press.
+        if (s.sheet?.kind === 'ntfask' || s.sheet?.kind === 'ntfsys') { get().ntfNo(); return; }
+        if (s.sheet?.kind === 'bgintro') { void get().bgNo(); return; }
+        if (s.sheet && MUST_ANSWER.includes(s.sheet.kind)) return;
+        if (saving.now() || s.deletion.phase === 'busy' || s.exportView.phase === 'busy') { toast('saving.wait'); return; }
+        if (s.sheet) { get().closeSheet(); return; }
         if (s.screen === 'genesis' && s.set.phase === 'building') {
           dispatch({ type: 'reset' });
           setS({ screen: 'session' });
@@ -1392,8 +1445,11 @@ export function createAppStore(svc: AppServices): AppStore {
           return;
         }
         if (s.screen === 'genesis') { get().backToBoard(); return; }
+        if (s.screen === 'onb' && s.onbStep > 0) { setS({ onbStep: s.onbStep - 1 }); return; }
+        if (s.afterMode && s.screen === 'session') { get().cancelAfterMode(); return; }
         cancelAfter();
         if (s.screen === 'receipt') { setS({ screen: s.receipt.back }); return; }
+        if (system && s.screen === 'consent' && !s.grantId) toast('consent.notSaved');
         if (s.screen === 'consent' && s.consentFrom) { setS({ screen: s.consentFrom, consentFrom: null, consentIntent: null }); return; }
         if (s.screen === 'doc') { setS({ screen: s.doc.back }); return; }
         if (GATE_SCREENS.includes(s.screen)) return;
@@ -1403,7 +1459,7 @@ export function createAppStore(svc: AppServices): AppStore {
         setS({ screen: parent ?? 'session' });
       },
 
-      openSheet(sheet) { setS({ sheet }); },
+      openSheet(sheet) { if (sheet?.kind === 'exp') get().expireExport(); setS({ sheet }); },
       closeSheet() {
         const s = get();
         // L821: leaving the wait for Spotify, by the scrim or by back, cancels it.
@@ -1585,6 +1641,8 @@ export function createAppStore(svc: AppServices): AppStore {
       },
       dispose() {
         unVersion?.();
+        unLegal?.();
+        unBody?.();
         unForeground?.();
         unLockRemoved?.();
         unLive?.();
@@ -1631,7 +1689,7 @@ export function createAppStore(svc: AppServices): AppStore {
         let stopped: Promise<void> | null = null;
         if (reason !== 'completed') {
           endingAt = s.player;
-
+          stopped = safe(svc.player.stop(), undefined);
         }
         const ack = await svc.set.end(s.set.setId, reason);
         const last = endingAt;
@@ -1639,7 +1697,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (last && last.index < 0) setS({ player: last });
         dispatch({ type: 'ended', fitAsk: ack.ok ? ack.fitAsk : false });
         if (ack.ok) rememberSet(null);
-        await stopped; if (reason !== 'completed') await safe(svc.player.stop(), undefined);
+        await stopped;
       },
 
       async endOrphan() {
@@ -1730,7 +1788,8 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!o || o.shown || !s.set.setId) return;
         const ack = await svc.offers.shown(s.set.setId, o.offerId);
         if (ack.ok) dispatch({ type: 'offer_shown', offerId: o.offerId, isLast: ack.isLast });
-        else if (ack.code === 'OFFER_EXPIRED') dispatch({ type: 'offer_cleared', offerId: o.offerId }); // RA-19
+        // RA-19: the server holds no such offer (any more), so the card would answer nothing: it goes, as an offer that ends does.
+        else if (OFFER_OVER.includes(ack.code)) dispatch({ type: 'offer_cleared', offerId: o.offerId });
       },
 
       async answerOffer(accept) {
@@ -1852,11 +1911,12 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!reachable()) return 'offline';
         // The owed withdrawal of the older consent goes first: sent after the new one, it would speak of it too (P4).
         const old = get().withdrawPending;
-        if (old && !(await settleWithdrawal(old))) { toast('connect.afterWd'); return 'error'; }
-        const g = svc.grantConsent ? await svc.grantConsent() : null;
+        if (old && !(await saving.run(() => settleWithdrawal(old)))) { toast('connect.afterWd'); return 'error'; }
+        const g = svc.grantConsent ? await saving.run(svc.grantConsent) : null;
         if (!g) { toast('consent.notSaved'); return 'error'; }
         missed.delete('consent');
         setS({ grantId: g, consentOutdated: false });
+        noteWithdraw(NO_WITHDRAW_NOTES);
         takeLive();
         // The consent was asked for by Health Connect or the strap: go back to where it started and go on.
         const { consentIntent: intent, consentFrom: from } = get();
@@ -1868,6 +1928,7 @@ export function createAppStore(svc: AppServices): AppStore {
       },
 
       async withdrawConsent() {
+        const waited = !get().grantId && !!get().withdrawPending;
         const g = get().grantId ?? get().withdrawPending;
         // Readings stop on the phone at once, whatever the network says (prototype A.wdnext, PURGEHR).
         dispatch({ type: 'consent_withdrawn' });
@@ -1877,12 +1938,12 @@ export function createAppStore(svc: AppServices): AppStore {
         setS({ grantId: null, bodyState: null, liveHr: null, withdrawPending: g, pulse: { state: 'idle', data: null } });
         void safe(svc.stopHealth?.() ?? Promise.resolve(), undefined);
         if (!g) return 'done';
+        if (!waited) noteWithdraw(NO_WITHDRAW_NOTES);
         owe(g); // kept in the encrypted store until the server took it: survives a sign-out, a remote end, a kill
         if (!reachable()) { toast('wd.offlineDone'); return 'pending'; }
-        const r = await svc.consent.withdraw(g);
+        const r = await sendWithdraw(g);
         if (!r.ok) { toast(get().online ? 'wd.retryServer' : 'wd.retryOffline'); owedNow(); return 'pending'; }
-        setS({ withdrawPending: null });
-        owe(null);
+        withdrawSettled(waited, r.data.erasure === 'done');
         // An erasure step that failed is owed by the server's sweep; it is never reported as done (spec r15).
         if (r.data.erasure !== 'done') { toast('wd.retryServer'); return 'erasure_pending'; }
         toast('wd.done');
@@ -2231,7 +2292,7 @@ export function createAppStore(svc: AppServices): AppStore {
       },
       ...createUpdateSlice({ svc, set: (p) => rawSet(p) }),
       // ── lane B: sign-in, account and privacy (accountSlice.ts) ──
-      ...createAccountSlice({
+      ...countSaving(createAccountSlice({
         svc, set: setS, get, toast, reachable, now,
         wipeLocal: async () => {
           clearPause();
@@ -2243,10 +2304,10 @@ export function createAppStore(svc: AppServices): AppStore {
             momentWords: null, momentView: 'idle', fitEdit: null, saveBlocked: false, liveHr: null,
             taps: [], boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, consentOutdated: false, bodyState: null, tracks: [],
             lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentDetail: null, momentTitles: NO_MOMENT_TITLES, pendingMoments: [], pendingDeletes: [], pendingForgets: [],
-            withdrawPending: null, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },
+            withdrawPending: null, ...NO_WITHDRAW_NOTES, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },
             // SP-6: the body reading, the open receipt, the strap's name, the export and the emailed proof are this person's too.
-            receipt: { momentId: null, back: 'playing', state: 'idle' }, device: initialDevice(),
-            exportView: NO_EXPORT, stepUp: null, stepUpToken: null, wdHeld: null, consentFrom: null, consentIntent: null,
+            pulse: { state: 'idle', data: null }, receipt: { momentId: null, back: 'playing', state: 'idle' }, device: initialDevice(),
+            ...NOTHING_DUE, exportView: NO_EXPORT, stepUp: null, stepUpToken: null, wdHeld: null, consentFrom: null, consentIntent: null,
             features: { hrOffers: false },
           });
           // An owed withdrawal is not forgotten here: it stays in the encrypted store for its account (SEC-378-2).
@@ -2260,6 +2321,7 @@ export function createAppStore(svc: AppServices): AppStore {
           if (get().appLock.on) markLock(true);
           const wd = owed();
           if (wd) setS({ withdrawPending: wd, grantId: get().grantId === wd ? null : get().grantId });
+          setS(readWithdrawInfo(svc.local, accountId()));
           loadPending();
           await get().flushPending();
         },
@@ -2277,8 +2339,11 @@ export function createAppStore(svc: AppServices): AppStore {
         },
         forgetAccount: (id) => {
           svc.local?.removeItem(owedKey(id));
+          writeWithdrawInfo(svc.local, id, null);
           svc.local?.removeItem(pendingKey(id));
           svc.local?.removeItem(setKey(id));
+          svc.local?.removeItem(exportKey(id));
+          svc.local?.removeItem(termsKey(id));
           svc.local?.removeItem(ONB_SEEN_KEY);
           svc.local?.removeItem(COACH_DONE_KEY);
           if (svc.local) WordsStore.eraseAll(svc.local, id);
@@ -2296,9 +2361,11 @@ export function createAppStore(svc: AppServices): AppStore {
         unlock: unlockNow,
         deviceLockGone,
         wordsForExport: () => kept()?.forExport() ?? [],
-      }),
+      }), saving),
     };
   });
   unVersion = watchVersion(store, svc);
+  unLegal = watchLegal(store, svc, GATE_SCREENS);
+  unBody = watchBodyScreen(store, svc);
   return store;
 }

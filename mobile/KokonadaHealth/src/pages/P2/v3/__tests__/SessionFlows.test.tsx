@@ -80,8 +80,11 @@ describe('"להמשיך את …" the last set', () => {
     expect(host(r.root, 'session-last')).toHaveLength(1);
     expect(texts(host(r.root, 'session-last')[0])).toMatch(/^להמשיך את ".+"$/);
     const button = r.root.findAll((n: any) => n.props.testID === 'session-last' && typeof n.props.onPress === 'function');
+    // The server is still building: it holds its answer, so the screen is the one the press opened.
+    h.srv.holdAck.set('set_start', new Promise<void>(() => undefined));
     await act(async () => { button[0].props.onPress(); });
     expect(h.s().screen).toBe('genesis');
+    expect(h.srv.log.filter((l) => l.event === 'set_start').map((l) => l.payload.from)).toEqual([{ kind: 'repeat', momentId: 'm1' }]);
   });
   it('none on the first run, after a tap, or with no set', async () => {
     const none = (root: any) => root.findAll((n: any) => n.props.testID === 'session-last');

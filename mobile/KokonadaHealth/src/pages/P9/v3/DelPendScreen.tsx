@@ -19,6 +19,7 @@ export function DelPendScreen() {
   const { del, unsent, lang } = useApp(useShallow((s) => ({ del: s.deletion, unsent: s.pendingMoments.length, lang: s.lang })));
   const since = del.since ? new Date(del.since).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
   const queued = del.phase === 'queued';
+  const lostLine = unsent === 0 ? '' : unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent });
   const unknown = del.check === 'unknown';
   const check = del.receipt ? (
     queued
@@ -41,8 +42,12 @@ export function DelPendScreen() {
       {del.check === 'checking' ? <Para size={16} line={1.55} live>{tr('delpend.checking')}</Para> : null}
       {queued && del.tries > 0 ? <Para size={16} line={1.55}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
       <Para size={16} line={1.55}>{tr('delpend.locked')}</Para>
-      {queued ? <Card testID="delpend-uninstall"><Para>{tr('delpend.uninstall')}</Para></Card> : null}
-      {unsent > 0 ? <Para>{unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent })}</Para> : null}
+      {/* One tile (prototype L629): the moments that never went up come first, then the warning about uninstalling; shown while the request is only queued. */}
+      {queued ? (
+        <Card testID="delpend-uninstall">
+          <Para>{lostLine ? `${lostLine} ${tr('delpend.uninstall')}` : tr('delpend.uninstall')}</Para>
+        </Card>
+      ) : null}
     </PageScroll>
   );
 }

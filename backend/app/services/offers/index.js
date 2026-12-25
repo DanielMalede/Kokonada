@@ -22,6 +22,10 @@ let engine = null;
 let wired = null;
 let sweep = null;
 let subscriber = null;
+// 'memory' | 'redis' | 'custom': how `engine` was built. RA-212: an engine built in memory while REDIS_URL is set
+// (the client was not connected yet) is built again on Redis at the first use after it is, so this instance shares
+// the offers and the kokonada:* channels with the others instead of keeping its own for the life of the process.
+let mode = null;
 
 const hrOffersEnabled = () => features.hrOffersEnabled();
 
@@ -49,8 +53,10 @@ function buildPorts() {
 }
 
 function getOfferEngine() {
+  if (engine && mode === 'memory' && process.env.REDIS_URL && getRedis()) shutdownOfferRuntime();
   if (engine) return engine;
   const { store, bus } = buildPorts();
+  mode = subscriber ? 'redis' : 'memory';
   engine = createOfferEngine({
     store,
     bus,
@@ -83,13 +89,14 @@ function peekOfferEngine() {
 function useOfferEngine(custom) {
   shutdownOfferRuntime();
   engine = custom;
+  mode = 'custom';
 }
 
 function shutdownOfferRuntime() {
   if (sweep) clearInterval(sweep);
   if (wired) wired.detach();
   if (subscriber) subscriber.disconnect();
-  engine = null; wired = null; sweep = null; subscriber = null;
+  engine = null; wired = null; sweep = null; subscriber = null; mode = null;
 }
 
 require('./consentChannel').bindEngine(peekOfferEngine);

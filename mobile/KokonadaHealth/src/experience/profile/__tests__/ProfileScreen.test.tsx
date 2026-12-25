@@ -25,7 +25,7 @@ jest.mock('../profileServices', () => ({
 // WS-5 (Art.9 consent) native + network seams. The real consentStore/ConsentSheet run against
 // these fakes so the ProfileScreen gate wiring is tested against real component behaviour.
 // Faithful to the REAL consentApi exports (audit correction): CONSENT_DATA_CATEGORIES is the
-// UNION across every wearable lane (HC + Garmin), and HEALTH_CONNECT_DATA_CATEGORIES is the
+// the same two categories the app reads (BE-566), and HEALTH_CONNECT_DATA_CATEGORIES is the
 // on-device read set the Vault panel mirrors. The old mock listed an invented/stale set
 // (spo2/respiratory/background_access as if they were the HC set) — corrected here to source truth.
 jest.mock('../../../health/consentApi', () => ({
@@ -33,8 +33,8 @@ jest.mock('../../../health/consentApi', () => ({
   grantConsent: jest.fn(),
   withdrawConsent: jest.fn(),
   CONSENT_PURPOSE: 'health_biometric_processing',
-  HEALTH_CONNECT_DATA_CATEGORIES: ['heart_rate', 'hrv', 'sleep', 'resting_heart_rate', 'historical_access_182d'],
-  CONSENT_DATA_CATEGORIES: ['heart_rate', 'hrv', 'sleep', 'resting_heart_rate', 'historical_access_182d', 'spo2', 'respiratory_rate', 'body_battery'],
+  HEALTH_CONNECT_DATA_CATEGORIES: ['heart_rate', 'resting_heart_rate'],
+  CONSENT_DATA_CATEGORIES: ['heart_rate', 'resting_heart_rate'],
 }));
 jest.mock('../../../health/healthConnect', () => ({
   requestHealthPermissions: jest.fn(),

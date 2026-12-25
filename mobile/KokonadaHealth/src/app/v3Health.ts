@@ -134,7 +134,7 @@ export function withHealthConnect(strap: LiveSource | undefined, health: Pick<V3
       const live = strap?.current() ?? null;
       if (live) return live;
       const r = health.reading();
-      return r ? { bpm: r.bpm, ageMs: Math.max(0, now() - r.at) } : null;
+      return r ? { bpm: r.bpm, ageMs: Math.max(0, now() - r.at), source: 'health_connect' } : null;
     },
     subscribe(cb) {
       const a = strap?.subscribe(cb);

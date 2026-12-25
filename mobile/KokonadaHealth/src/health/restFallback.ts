@@ -50,7 +50,7 @@ export async function readLatestHealthConnectSample(
 
   let latest: { at: number; bpm: number } | null = null;
   for (const rec of (records as any[]) ?? []) {
-    if (rec == null) continue; // R-09: Garmin Connect is display-only, never pushed live
+    if (isGarminOrigin(rec)) continue; // R-09: Garmin Connect is display-only, never pushed live
     for (const s of rec.samples ?? []) {
       const at = new Date(s.time).getTime();
       const bpm = s.beatsPerMinute;

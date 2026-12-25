@@ -12,6 +12,8 @@ import * as Strap from '../native/strap';
 
 export interface LiveHrCallbacks {
   onHr?: (hr: number) => void;
+  /** MB-625: the reading as measured: the notification's wall-clock time and when the strap's current link began. */
+  onSample?: (s: { bpm: number; at: number; linkedAt: number }) => void;
   onStatus?: (status: string) => void;
   onError?: (err: Error) => void;
 }
@@ -101,6 +103,7 @@ export function startBleHeartRate(sender: LiveHrSender, cb: LiveHrCallbacks = {}
         await device.discoverAllServicesAndCharacteristics();
         if (stopped) { connected.cancelConnection().catch(() => {}); return; }
         cb.onStatus?.('Streaming live heart rate');
+        const linkedAt = Date.now(); // P-03's warm-up counts from here; a relink starts it again
 
         device.monitorCharacteristicForService(
           HR_SERVICE_UUID,
@@ -115,6 +118,7 @@ export function startBleHeartRate(sender: LiveHrSender, cb: LiveHrCallbacks = {}
             cb.onHr?.(hr);
 
             const now = Date.now();
+            cb.onSample?.({ bpm: hr, at: now, linkedAt });
             // The delta gate advances only on a push that may start, so the first reading after
             // the demand turns on is sent.
             if (sender.canSend() && shouldSend(hr, gate, now)) {

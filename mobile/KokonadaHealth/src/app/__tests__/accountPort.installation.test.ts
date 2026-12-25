@@ -90,16 +90,26 @@ describe('a Google sign-in on a phone with an installation key', () => {
 
 describe('the export on a phone that can keep its file (http.md H-49)', () => {
   const kept: string[] = [];
+  const pages: string[] = [];
   const room = { left: true };
   beforeEach(() => {
-    kept.length = 0; room.left = true;
-    modules.KokonadaExport = { keep: async (json: string) => { if (!room.left) return null; kept.push(json); return { handle: 'h1', size: 1_572_864 }; } };
+    kept.length = 0; pages.length = 0; room.left = true;
+    modules.KokonadaExport = { keep: async (json: string, html: string) => { if (!room.left) return null; kept.push(json); pages.push(html); return { handle: 'h1', size: 1_572_864 }; } };
   });
 
-  it('the server\'s answer goes to the native file, and the store gets its handle and real size', async () => {
+  it('the server\'s answer and a page to read made from it go to native code, and the store gets their handle and real size', async () => {
     const p = googleAccountPort(() => ({ id: UID, kind: 'google', email: 'd@example.com', newPhoneUntil: null, name: null }));
     expect(await p.exportData({})).toEqual({ ok: true, data: { handle: 'h1', sizeLabel: '1.5 MB' } });
     expect(kept.map((j) => JSON.parse(j))).toEqual([mockNet.exportAnswer]);
+    expect(pages[0]).toMatch(/^<!doctype html>\n<html lang="he" dir="rtl">/);
+  });
+
+  it('the page is in the language the app speaks when it is made', async () => {
+    let lang: 'he' | 'en' = 'he';
+    const p = googleAccountPort(() => ({ id: UID, kind: 'google', email: 'd@example.com', newPhoneUntil: null, name: null }), undefined, () => lang);
+    lang = 'en';
+    await p.exportData({});
+    expect(pages[0]).toContain('<html lang="en" dir="ltr">');
   });
 
   it('a phone with no room says so', async () => {

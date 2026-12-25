@@ -38,11 +38,8 @@ export type ServiceDeps = {
   socket: AckSocket;
   rest: Rest;
   remote: RemoteLike;
-  /**
-   * The device id H-25 carries. BLOCKED (MB-413): the app keeps no installation or device id on the phone yet, so
-   * production passes an empty one.
-   */
-  deviceId: () => string;
+  /** The device id H-25 carries: this phone's installation id (src/native/installation.ts), '' while it has none. */
+  deviceId: () => string | Promise<string>;
   /** The existing grant flow (src/health/consentApi.ts grantConsent, owner (c)) → the new grantId, or null. */
   grant?: () => Promise<string | null>;
   /** The device layer (Spotify link, Health Connect, strap, notifications, on-phone settings); see deviceServices.ts. */

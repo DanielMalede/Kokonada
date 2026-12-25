@@ -4,7 +4,7 @@ import React from 'react';
 import { StyleSheet } from 'react-native';
 import { neutralPalette } from '../../../../design/pg/color/mood';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
-import { press, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { press, pressables, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { Secure } from '../../../../native';
 import { VaultScreen } from '../VaultScreen';
@@ -33,6 +33,22 @@ describe('P9 vault', () => {
     expect(texts(r.root)).toContain(he('vault.c.withdraw'));
     await press(r.root, he('vault.c.withdraw'));
     expect(h.s().screen).toBe('consent');
+  });
+
+  it('a withdrawal waiting for the server shows only its pending text and the retry: no "anytime" line, no give or withdraw button (prototype L602-604)', async () => {
+    const h = await accountMount({ signedIn: true });
+    h.signIn(GOOGLE);
+    await act(() => h.store.setState({ grantId: null, withdrawPending: '2026-12-01T10:00:00Z' }));
+    const r = await h.mount(<VaultScreen />);
+    expect(texts(r.root)).toContain(he('vault.c.pending'));
+    expect(texts(r.root)).toContain(he('vault.c.retry'));
+    expect(texts(r.root)).not.toContain(he('vault.c.anytime'));
+    // The buttons themselves, not a substring: the pending sentence starts with the words of the withdraw button.
+    const labels = pressables(r.root).map((p) => p.props.accessibilityLabel);
+    expect(labels).not.toContain(he('vault.c.give'));
+    expect(labels).not.toContain(he('vault.c.withdraw'));
+    expect(labels).not.toContain(he('doc.what'));
+    expect(byTestId(r.root, 'vault-consent-cta')).toHaveLength(0);
   });
 
   it('the active chip carries a dot in the pebble\'s accent (prototype data-acc); no dot while there is no consent', async () => {
@@ -95,6 +111,27 @@ describe('P9 vault', () => {
     h.s().closeSheet();
     await press(r.root, he('vault.wdh.keep'));
     expect(h.s().wdHeld).toBeNull();
+  });
+
+  it('a withdrawal that waits: the tries and since when, then the sign-in it needs, then the note that it finished (prototype L601-604)', async () => {
+    const h = await accountMount({ signedIn: true });
+    h.signIn(GOOGLE);
+    const when = (iso: string) => new Date(iso).toLocaleString('he-IL');
+    const r = await h.mount(<VaultScreen />);
+    const since = '2026-12-20T10:00:00.000Z';
+    await act(() => h.store.setState({ grantId: null, withdrawPending: 'gA' }));
+    expect(texts(r.root)).toContain(he('vault.c.pending'));
+    await act(() => h.store.setState({ withdrawTries: 3, withdrawSince: since }));
+    expect(texts(r.root)).toContain(he('vault.c.pendingTries', { n: 3, since: when(since) }));
+    expect(texts(r.root)).not.toContain(he('vault.c.pending'));
+    await act(() => h.store.setState({ withdrawNeedsLogin: true }));
+    expect(texts(r.root)).toContain(he('vault.c.pendingLogin'));
+    expect(texts(r.root)).not.toContain(he('vault.c.retry'));
+    expect(hostsById(r.root, 'vault-wd-login').length).toBeGreaterThan(0);
+    await act(() => h.store.setState({ withdrawPending: null, withdrawTries: 0, withdrawSince: null, withdrawNeedsLogin: false, bgNote: since }));
+    expect(texts(r.root)).toContain(he('vault.c.finished', { at: when(since) }));
+    await act(() => h.store.setState({ grantId: 'gB' }));
+    expect(texts(r.root)).not.toContain(he('vault.c.finished', { at: when(since) }));
   });
 
   it('a minor sees the "turns 18" retention row; an adult does not', async () => {
@@ -240,6 +277,70 @@ describe('P9 documents and about', () => {
     expect(texts(r.root)).not.toContain(he('doc.connect'));
   });
 
+  it('every document opens with its version line and the tile with the current address, before the sections; the "last updated" line is gone (prototype L624-625)', async () => {
+    const h = await accountMount();
+    for (const id of ['privacy', 'terms', 'licenses', 'a11y'] as const) {
+      h.s().openDoc(id);
+      const r = await h.mount(<DocScreen />);
+      const all = texts(r.root);
+      expect(all).toContain(he('doc.versionDate'));
+      expect(all).toContain(he('doc.current'));
+      expect(all.indexOf(he('doc.versionDate'))).toBeLessThan(all.indexOf(he('doc.current')));
+      expect(all).not.toContain(he('doc.lastUpdated'));
+      await act(() => r.unmount());
+    }
+  });
+
+  it('"what I agreed to": the lead heading and the eight sections come with every state, the connect button only before any consent', async () => {
+    const h = await accountMount();
+    h.s().openDoc('what');
+    const r = await h.mount(<DocScreen />);
+    const none = texts(r.root);
+    expect(none).toContain(he('doc.what.none'));
+    expect(none).toContain(he('doc.what.preview'));
+    expect(none).toContain(he('consent.title'));
+    expect(none).toContain(he('consent.sub'));
+    expect(none.indexOf(he('consent.title'))).toBeLessThan(none.indexOf(he('consent.sub')));
+    expect(none).toContain(he('doc.connect'));
+    expect(none).not.toContain(he('doc.what.versions'));
+    await act(() => h.store.setState({ grantId: 'g0' }));
+    expect(texts(r.root)).toContain(he('doc.what.active'));
+    expect(texts(r.root)).not.toContain(he('doc.connect'));
+    await act(() => h.store.setState({ grantId: null, withdrawPending: '2026-12-01T10:00:00.000Z' }));
+    expect(texts(r.root)).toContain(he('doc.what.pending', { at: new Date('2026-12-01T10:00:00.000Z').toLocaleString('he-IL') }));
+    expect(texts(r.root)).not.toContain(he('doc.connect'));
+  });
+
+  it('"what I agreed to": a newer wording says so and offers to read and agree; it does not offer to connect', async () => {
+    const h = await accountMount();
+    h.s().openDoc('what');
+    const r = await h.mount(<DocScreen />);
+    await act(() => h.store.setState({ grantId: null, consentOutdated: true }));
+    expect(texts(r.root)).toContain(he('doc.what.newText'));
+    expect(texts(r.root)).not.toContain(he('doc.connect'));
+    await press(r.root, he('doc.what.readNew'));
+    expect(h.s().screen).toBe('consent');
+  });
+
+  it('"what I agreed to": with a consent record it draws the agreed line, the versions list and the hash note; each line only when the record holds its value', async () => {
+    const h = await accountMount();
+    h.s().openDoc('what');
+    const r = await h.mount(<DocScreen />);
+    // The store holds no record today: only the sentence that stays true (no fingerprint clause).
+    await act(() => h.store.setState({ grantId: 'g0' }));
+    expect(texts(r.root)).toContain(he('doc.what.saved'));
+    expect(texts(r.root)).not.toContain(he('doc.what.versions'));
+    const at = '2026-11-01T08:30:00.000Z';
+    await act(() => h.store.setState({ consentRecord: { grantedAt: at, version: 3, locale: 'he', withdrawnAt: null, textHash: 'a1b2c3d4', earlier: [{ version: 2, grantedAt: '2026-06-01T08:30:00.000Z', replacedAt: at }] } } as never));
+    const all = texts(r.root);
+    expect(all).toContain('גרסה 3');
+    expect(all).toContain('גרסה 2');
+    expect(all).toContain(he('doc.what.versions'));
+    expect(all).toContain('a1b2c3d4');
+    expect(all).not.toContain(he('doc.what.saved'));
+    expect(hostsById(r.root, 'doc-version-row')).toHaveLength(2);
+  });
+
   it('about: the version and the links to the licences, the accessibility statement and support', async () => {
     const h = await accountMount();
     const r = await h.mount(<AboutScreen />);
@@ -307,6 +408,15 @@ describe('P9 remote end, terms dead end and deletion in progress', () => {
     expect(h.s().remote).toBeNull();
   });
 
+  it('the plain message screens fade only the last 24dp of their text, above the buttons (prototype PLAIN)', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    h.s().endedRemotely('other_phone');
+    const r = await h.mount(<RemoteScreen />);
+    const scroll = r.root.findAll((n) => n.props.fadingEdgeLength !== undefined)[0];
+    expect(scroll.props.fadingEdgeLength).toEqual({ start: 0, end: 24 });
+  });
+
   it('a deleted account says it was deleted', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
@@ -324,6 +434,19 @@ describe('P9 remote end, terms dead end and deletion in progress', () => {
     expect(h.s().sheet?.kind).toBe('del');
     await press(r.root, he('termsno.read'));
     expect(h.s().sheet?.kind).toBe('termschg');
+  });
+
+  it('a queued deletion: the unsent-moments line and the uninstall warning are one tile, the moments first (prototype L629)', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    await act(() => h.store.setState({ deletion: { phase: 'queued', receipt: null, since: '2026-12-01T10:00:00Z', tries: 0, check: 'idle' }, pendingMoments: [{}, {}] as never, screen: 'delpend' }));
+    const r = await h.mount(<DelPendScreen />);
+    const tile = hostsById(r.root, 'delpend-uninstall')[0];
+    const inside = texts(tile);
+    expect(inside).toContain(he('delpend.momentsN', { n: 2 }));
+    expect(inside).toContain(he('delpend.uninstall'));
+    expect(inside.indexOf(he('delpend.momentsN', { n: 2 }))).toBeLessThan(inside.indexOf(he('delpend.uninstall')));
+    expect(texts(r.root).split(he('delpend.momentsN', { n: 2 })).length).toBe(2);
   });
 
   it('deletion sent but not confirmed: "check again" asks the server; the account stays locked', async () => {

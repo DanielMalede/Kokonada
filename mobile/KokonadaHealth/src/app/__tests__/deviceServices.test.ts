@@ -315,6 +315,19 @@ describe('MB-480: Health Connect bound to the phone (heart rate and resting hear
       expect(healthReadAllowed('u-b')).toBe(true); // another account's switch is its own
     });
 
+    it('SP-8: a session with no uid (an old v1 pair) turns off the switch of the account /me named, never nothing', async () => {
+      const { hc, deps } = hcFake(3);
+      hc.granted = new Set(['HeartRate', 'RestingHeartRate']);
+      const e = env({ healthConnect: deps, account: () => null, me: () => 'u-me' });
+      configureHealthReadGate({ kv: { getString: (k) => e.kv.get(k) ?? null } });
+      expect(healthReadAllowed('u-me')).toBe(true);
+      expect(await e.d.healthConnect.disconnect()).toBe(true);
+      expect(healthReadAllowed('u-me')).toBe(false);
+      hc.answer = ['HeartRate'];
+      expect(await e.d.healthConnect.request()).toBe('partial');
+      expect(healthReadAllowed('u-me')).toBe(true);
+    });
+
     it('a revoke that fails leaves the reads off', async () => {
       const { hc, e } = setup();
       hc.revokeFails = true;

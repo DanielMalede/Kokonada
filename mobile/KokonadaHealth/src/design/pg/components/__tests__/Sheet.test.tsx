@@ -133,9 +133,32 @@ describe('T-16 motion and T-15 reduced motion', () => {
   beforeEach(() => { timing = jest.spyOn(Animated, 'timing'); });
   afterEach(() => timing.mockRestore());
 
-  it('rises in 380 ms (prototype :80, .38s)', () => {
-    mount(sheet());
-    expect(timing).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ duration: 380 }));
+  const layOut = (m: ReturnType<typeof mount>, height: number) => act(() => byTestId(m.root, 'sheet-body').props.onLayout({ nativeEvent: { layout: { height } } }));
+  const moves = () => timing.mock.calls.map((c) => c[1] as { toValue: number; duration: number });
+  const rise = (m: ReturnType<typeof mount>) => {
+    const dock = m.root.findAll((n) => typeof n.type === 'string' && (flat(n.props.style).transform as Array<{ translateY?: number }> | undefined)?.[0]?.translateY !== undefined)[0];
+    return (flat(dock.props.style).transform as Array<{ translateY: number }>)[0].translateY;
+  };
+
+  it('rises in 380 ms from its own height (translateY(100%), prototype :82, :94), once, and waits under the window until it is laid out', () => {
+    const m = mount(sheet());
+    expect(moves().filter((c) => c.duration === 380)).toHaveLength(0);
+    expect(rise(m)).toBeGreaterThanOrEqual(windowHeight());
+    const setValue = jest.spyOn(Animated.Value.prototype, 'setValue');
+    layOut(m, 240);
+    expect(setValue).toHaveBeenCalledWith(240);
+    setValue.mockRestore();
+    expect(moves().filter((c) => c.duration === 380)).toEqual([expect.objectContaining({ toValue: 0 })]);
+    layOut(m, 300);
+    expect(moves().filter((c) => c.duration === 380)).toHaveLength(1);
+  });
+  it('falls by the height it has now', () => {
+    const m = mount(sheet());
+    layOut(m, 240);
+    layOut(m, 300);
+    timing.mockClear();
+    rerender(m, sheet({ visible: false }));
+    expect(moves()).toContainEqual(expect.objectContaining({ toValue: 300, duration: PEBBLE.motion.sheet.fallMs }));
   });
   it('falls in 240 ms when it is hidden', () => {
     const m = mount(sheet());

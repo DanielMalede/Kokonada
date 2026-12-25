@@ -15,6 +15,7 @@ import { createConsentFlow } from '../../../health/consentStore';
 import type { ConsentStatus } from '../../../health/consentApi';
 import type { ThemeName } from '../../../design/tokens';
 import { PRIVACY_POLICY_HOSTED } from '../../../legal/legalLinks';
+import { mainFacesWithTheTwoPermissions } from './consentSheetMainFixture';
 
 // HX-5 under DEC-117 (the regulatory brief's O2 conditions). The consent sheet's privacy-policy link
 // renders only once the policy page is hosted, and the designer's scroll-cue padding change ships
@@ -81,7 +82,8 @@ const canonical = (tree: ReactTestRenderer.ReactTestRenderer) => JSON.parse(JSON
 const settled = (j: any) => ({ ...j, props: { ...j.props, style: { ...j.props.style, opacity: undefined } } });
 
 describe('this build’s consent sheet is main’s consent sheet, node for node', () => {
-  const recorded: Record<string, Record<string, unknown>> = RECORD ? {} : JSON.parse(fs.readFileSync(FIXTURE, 'utf8')).faces;
+  // Main's sheet, with the one list of permissions the owner changed (consentSheetMainFixture.ts says which words and why).
+  const recorded: Record<string, Record<string, unknown>> = RECORD ? {} : mainFacesWithTheTwoPermissions();
 
   it('the page is not hosted yet, so this build renders the sheet without its link (DEC-117)', () => {
     expect(PRIVACY_POLICY_HOSTED).toBe(false);

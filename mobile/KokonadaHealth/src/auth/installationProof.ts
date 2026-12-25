@@ -20,7 +20,7 @@ export async function installationProof(d: InstallationProofDeps): Promise<Insta
   const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PROOF_WAIT_MS); });
   const proof = (async () => {
     const r = await d.nonce();
-    return r.ok && r.data?.nonce ? d.sign(r.data.nonce) : null;
+    return r.ok && typeof r.data?.nonce === 'string' && r.data.nonce ? d.sign(r.data.nonce) : null;
   })().catch(() => null);
   try { return await Promise.race([proof, late]); } finally { clearTimeout(timer); }
 }

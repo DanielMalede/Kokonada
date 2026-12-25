@@ -9,22 +9,19 @@ import { PrivacyPolicyLink } from '../../legal/PrivacyPolicyLink';
 
 // §10 Health-data VAULT panel. Three jobs on one calm surface: (1) a trust summary, (2) the
 // "what we read, and why" disclosure — its list mirrors the ON-DEVICE Health Connect read set
-// exactly (HEALTH_CONNECT_DATA_CATEGORIES), while the FULL legal document (incl. the Garmin-only
-// categories) stays ONLY in the reused-unchanged §11 ConsentSheet — and (3) the consent WITHDRAWAL
+// exactly (HEALTH_CONNECT_DATA_CATEGORIES), while the FULL legal document
+// stays ONLY in the reused-unchanged §11 ConsentSheet — and (3) the consent WITHDRAWAL
 // right, echoing §11's neutral treatment. Withdrawal is a RIGHT, not destruction: NEUTRAL brand
 // (accent.ctaFill), never state.danger — that hue is reserved for account deletion.
 //
 // STATIC trust surface — FIXED brand accent only, NEVER a reactive emotion re-tint.
 
-// Friendly labels for the on-device read set (the five Health Connect categories the OS actually
+// Friendly labels for the on-device read set (the two Health Connect categories the OS actually
 // reads). Derived from HEALTH_CONNECT_DATA_CATEGORIES so this summary can never drift from what is
 // requested; final wording is placeholder pending legal.
 const READ_LABELS: Record<(typeof HEALTH_CONNECT_DATA_CATEGORIES)[number], string> = {
   heart_rate: 'Heart rate',
-  hrv: 'Heart-rate variability (HRV)',
-  sleep: 'Sleep',
   resting_heart_rate: 'Resting heart rate',
-  historical_access_182d: 'Historical readings (up to ~6 months back)',
 };
 const WHAT_WE_READ_BODY = HEALTH_CONNECT_DATA_CATEGORIES.map((k) => `• ${READ_LABELS[k]}`).join('\n');
 

@@ -51,6 +51,31 @@ describe('P5 consent', () => {
     expect(texts(r.root)).toContain('ההסכמה לא נשמרה כי אין חיבור. שום דבר לא נקרא ממקורות הגוף.');
   });
 
+  it('a save that failed: one note holds the words and its two buttons, "לא עכשיו" and "לנסות שוב" (prototype L518)', async () => {
+    const h = await harness();
+    h.s().setOnline(false);
+    const r = await h.mount(<ConsentScreen />);
+    await press(r.root, 'לאשר');
+    const note = r.root.findAll((n) => n.props.testID === 'consent-note' && typeof n.type === 'string')[0];
+    expect(texts(note)).toContain('ההסכמה לא נשמרה כי אין חיבור. שום דבר לא נקרא ממקורות הגוף.');
+    expect(texts(note)).toContain('לא עכשיו');
+    expect(texts(note)).toContain('לנסות שוב');
+    expect(byTestId(r.root, 'consent-choice')).toHaveLength(0);
+    h.s().setOnline(true);
+    await press(r.root, 'לנסות שוב');
+    await flush();
+    expect(h.s().grantId).toEqual(expect.any(String));
+  });
+
+  it('a minor sees the line that asks a parent or a trusted adult (SC-consent-37); an adult does not', async () => {
+    const h = await harness();
+    const r = await h.mount(<ConsentScreen />);
+    expect(byTestId(r.root, 'consent-minor-ask')).toHaveLength(0);
+    expect(texts(r.root)).not.toContain('אם משהו לא ברור, אפשר לשאול הורה או מבוגר שסומכים עליו לפני שמאשרים.');
+    await act(() => h.store.setState({ minor: true } as never));
+    expect(texts(r.root)).toContain('אם משהו לא ברור, אפשר לשאול הורה או מבוגר שסומכים עליו לפני שמאשרים.');
+  });
+
   it('granted: the withdrawal dialog — equal buttons, "אי אפשר לשחזר", "להשאיר" keeps it', async () => {
     const h = await harness({ granted: true });
     const r = await h.mount(<ConsentScreen />);
@@ -167,7 +192,7 @@ describe('P5 consent: the updated-wording note', () => {
     expect(what).toContain('לא תנודתיות הדופק');
     expect(what).toContain('לא שינה');
     const keep = t('consent.s.keep.body', 'he');
-    expect(keep).toContain('מה שהכוונון למד: 90 יום מהשימוש האחרון, לכולם');
+    expect(keep).toContain('מה שהכוונון למד: 90 יום מהרגע שממנו נלמד, לכולם');
     expect(keep).toContain('דופק מהסשן: 30 יום');
     expect(keep).not.toContain('365');
     expect(keep).not.toContain('16 או 17');

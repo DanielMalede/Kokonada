@@ -4,7 +4,7 @@
 // "התאים?" only when the server drew it and the set learns; "עוד N דק׳ …" is the one primary (prototype ENDC). The AI notice,
 // plus the body sentence only while body data is live (DEC-216).
 import React, { useEffect } from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, GlassPanel, Note, Notice, PrimaryButton, QuietButton, ScreenFrame, Txt } from '../../../app/ui/primitives';
@@ -17,6 +17,9 @@ import { EnterView } from '../../../design/pg/motion/Enter';
 import { ArtCard, SteerPill, TitleRow, TopBar, Transport, UpNextLink, WhyRow, ProgressBar } from './PlayingParts';
 import { isStopped, PlayIssueNote, usePlayIssue } from './playNotes';
 import { pm } from '../../pageMetrics';
+import { playingLayout } from './playingLayout';
+import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
+import { usePG } from '../../../design/pg/theme/PGProvider';
 
 const REASONS: Reason[] = ['too_soft', 'too_lively', 'not_style'];
 /** The cards of the end of the set and the offer: tile glass, as the prototype's `.gs.note` (16dp) and `.gs.tile` (20dp). */
@@ -159,13 +162,18 @@ export function PlayingScreen() {
   const sentence = tr(rowKey({ steerNow: steer.now, dir: plan?.dir ?? null, taps }));
   const stopped = isStopped(issue);
   const noteIssue = issue !== null && issue !== 'buffer';
+  // The phone's edges (prototype :192, :1427-:1433): three buttons scale the card, large text shrinks it to the room that is left.
+  const win = useWindowDimensions();
+  const frame = useSurfaceFrame();
+  const { insets, fontScale } = usePG();
+  const lay = playingLayout({ width: frame?.width ?? win.width, height: frame?.height ?? win.height, navBottom: insets.bottom, fontScale, ended, offer: offerOpen, note: noteIssue || !online });
   const whyLabel = tr(ended ? 'play.whatWas' : 'play.why');
 
   return (
     <ScreenFrame testID="playing">
       <TopBar showLeft={!ended && (issue === null || issue === 'buffer')} />
       <Notice text={aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ')} />
-      <ArtCard track={track} ended={ended} />
+      <ArtCard track={track} ended={ended} fit={lay.cover} />
       <TitleRow track={track} onOpenFull={() => a.openSheet({ kind: 'trackfull' })} loading={!ended && issue === 'buffer'} />
       {!ended ? (
         <>

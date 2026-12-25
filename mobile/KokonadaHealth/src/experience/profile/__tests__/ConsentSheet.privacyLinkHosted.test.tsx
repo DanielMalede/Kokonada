@@ -1,6 +1,4 @@
 /// <reference types="node" />
-import * as fs from 'fs';
-import * as path from 'path';
 import React from 'react';
 import ReactTestRenderer from 'react-test-renderer';
 import * as RN from 'react-native';
@@ -17,6 +15,7 @@ import { createConsentFlow } from '../../../health/consentStore';
 import type { ConsentStatus } from '../../../health/consentApi';
 import { space, type ThemeName } from '../../../design/tokens';
 import { PRIVACY_POLICY_HOSTED, PRIVACY_POLICY_URL } from '../../../legal/legalLinks';
+import { mainFacesWithTheTwoPermissions } from './consentSheetMainFixture';
 
 // HX-5 under DEC-117: what the consent sheet does once the policy page is hosted. The link sits in
 // the chrome directly below the scroll cue — outside the consent document and outside
@@ -25,9 +24,8 @@ import { PRIVACY_POLICY_HOSTED, PRIVACY_POLICY_URL } from '../../../legal/legalL
 // and leaves the flow where it was (Play User Data policy: navigation away is not consent). Apart
 // from the link and the designer's scroll-cue padding, the sheet is node for node main's.
 
-// Outside src/: the design-system gate admits only lintable source there.
-const FIXTURE = path.resolve(__dirname, '../../../../__tests__/fixtures/consentSheetMain.json');
-const MAIN: Record<string, Record<string, any>> = JSON.parse(fs.readFileSync(FIXTURE, 'utf8')).faces;
+// Main's sheet, with the one list of permissions the owner changed (consentSheetMainFixture.ts says which words and why).
+const MAIN: Record<string, Record<string, any>> = mainFacesWithTheTwoPermissions();
 const FACES: ThemeName[] = ['light', 'dark'];
 const WALL_STATES = ['consent_required', 'consent_stale', 'submitting_grant', 'submit_error'] as const;
 type WallState = (typeof WALL_STATES)[number];

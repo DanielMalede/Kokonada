@@ -16,6 +16,6 @@ export function subscribe(cb: (online: boolean) => void): () => void {
   let heard = false; // a change that came first is newer than the first answer
   const tell = (v: unknown) => { if (open && typeof v === 'boolean') cb(v); };
   const sub = listen<{ online: boolean }>(NAME, 'connectivityChanged', (p) => { heard = true; tell(p?.online); });
-  void call<boolean | null>(() => m.isOnline(), null).then((v) => { tell(v); });
+  void call<boolean | null>(() => m.isOnline(), null).then((v) => { if (!heard) tell(v); });
   return () => { open = false; sub.remove(); };
 }

@@ -7,7 +7,7 @@ import * as Outbox from '../native/outbox';
 import { accountApi } from '../auth/accountApi';
 
 /** Half of the token's 30 days (backend/app/services/auth/params.js), so a phone opened twice a month always holds one. */
-const RENEW_BEFORE_MS = 13 * 24 * 3_600_000;
+const RENEW_BEFORE_MS = 15 * 24 * 3_600_000;
 
 export type EraseTokenDeps = {
   supported(): boolean;

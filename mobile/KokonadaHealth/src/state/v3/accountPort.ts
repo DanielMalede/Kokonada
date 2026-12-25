@@ -10,12 +10,14 @@
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
 import type { AuthRevokedReason, Lang } from '../../net/wire';
 import type { OnPhoneExport } from '../../storage/wordsStore';
+import type { LegalVersions } from './legalVersions';
 
 export type AccountKind = 'google' | 'email';
 
 /** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. `name`: what the
- *  server calls the person (GET /me); absent or null while it is not known. */
-export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null };
+ *  server calls the person (GET /me); absent or null while it is not known. `legal`: the versions of the terms and the policy
+ *  it names; absent while it names none. */
+export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions };
 
 export type PortFail = { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type PortResult<T> = { ok: true; data: T } | PortFail;
@@ -78,7 +80,8 @@ export interface AccountPort {
 }
 
 /** The phone's own side doors the account screens use (mail app, clipboard, settings, the export's files). */
-export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space';
+/** 'gone': the waiting copy of the export was removed (24 hours). 'failed': the file was not written, or the share sheet did not open. */
+export type DeviceResult = 'ok' | 'denied' | 'unsupported' | 'cancelled' | 'no_space' | 'gone' | 'failed';
 export interface DevicePort {
   /** Opens the mail app with the address, subject and body; false when there is none. */
   openMail(to: string, subject: string, body: string): Promise<boolean>;

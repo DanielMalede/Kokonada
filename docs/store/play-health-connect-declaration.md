@@ -120,7 +120,7 @@ the uploaded build declares (MB-093) — **no location is read, stored, or trans
 The permission-rationale screen reached via `PermissionsRationaleActivity` (Android ≤13) and
 the `ViewPermissionUsageActivity` alias (Android 14+) MUST state the **same** data types,
 purposes, background-read use, history-read use, and "never shared/never for ads" claim as this
-declaration **and** the consent screen. **PENDING CODE FIX BE-566:** the consent screen still lists `hrv`, `sleep` and `historical_access_182d` (`mobile/KokonadaHealth/src/health/consentApi.ts:25-31`), so the three do not match yet. <!-- verified: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:113-134 --> Do not author divergent copy in any one of the three places — a mismatch between the declaration, the rationale WebView, and the consent screen is a direct Health Connect rejection/enforcement risk. (Rationale copy itself is drafted with `designer` alongside the consent screen; this document only fixes the requirement.)
+declaration **and** the consent screen. The consent screen lists the same two (`mobile/KokonadaHealth/src/health/consentApi.ts:23-26`, `BE-566` closed), so the three match. <!-- verified: mobile/KokonadaHealth/android/app/src/main/AndroidManifest.xml:113-134 --> Do not author divergent copy in any one of the three places — a mismatch between the declaration, the rationale WebView, and the consent screen is a direct Health Connect rejection/enforcement risk. (Rationale copy itself is drafted with `designer` alongside the consent screen; this document only fixes the requirement.)
 
 ## 6. Pre-submission gate
 

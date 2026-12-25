@@ -2,6 +2,10 @@
 // (layout.pebblePlacement), and a screen keeps that band clear with PebbleSpace.
 import React from 'react';
 import { harness } from './__fixtures__/harness';
+import { SurfaceFrameContext } from '../../../design/pg/surface/ScreenSurface';
+import { placementFor } from '../../../design/pg/surface/screens';
+import { layout } from '../../theme/pebble';
+import { act } from './__fixtures__/rt';
 import { PebbleSpace, SurfaceScreenContext, pebbleSpaceHeight } from '../Pebble';
 
 describe('pebbleSpaceHeight: the room a screen keeps for the surface pebble', () => {
@@ -25,5 +29,15 @@ describe('PebbleSpace', () => {
     expect(space.props.importantForAccessibility).toBe('no-hide-descendants');
     expect(space.props.style).toEqual(expect.objectContaining({ height: 0 }));
     expect(r.root.findAll((n) => n.props.testID === 'pebble')).toHaveLength(0);
+  });
+  it('ends under the pebble the surface draws, by the surface\'s own frame and not the window (three buttons: 48 taller)', async () => {
+    const h = await harness();
+    const frame = { width: 390, height: 892, place: placementFor('genesis', 390, 892) };
+    const r = await h.mount(<SurfaceFrameContext.Provider value={frame}><SurfaceScreenContext.Provider value="genesis"><PebbleSpace /></SurfaceScreenContext.Provider></SurfaceFrameContext.Provider>);
+    const view = r.root.findAll((n) => n.props.testID === 'pebble-space' && n.instance && typeof n.instance.measureInWindow === 'function')[0];
+    view.instance.measureInWindow = (cb: (x: number, y: number) => void) => cb(22, 112);
+    const space = () => r.root.findAll((n) => n.props.testID === 'pebble-space' && typeof n.type === 'string')[0];
+    await act(() => space().props.onLayout());
+    expect(space().props.style.height).toBe(pebbleSpaceHeight(112, frame.place, layout.gap));
   });
 });

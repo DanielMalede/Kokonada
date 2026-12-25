@@ -48,6 +48,7 @@ describe('the strip on the board', () => {
   it('not installed: GET SPOTIFY FREE goes to the app\'s store listing', async () => {
     const { h, r } = await board({ spotifyInstalled: false });
     expect(texts(r.root)).toContain('Spotify לא מותקנת במכשיר הזה.');
+    h.device.sp.installed = false; // the phone says what the store was told
     await press(r.root, 'GET SPOTIFY FREE');
     expect(h.device.sp.opened).toContain('app');
   });

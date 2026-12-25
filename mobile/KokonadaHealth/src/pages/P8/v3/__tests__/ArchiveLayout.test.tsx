@@ -71,6 +71,8 @@ describe('archive: the moments tab', () => {
     const r = await h.mount(<Skeleton />);
     const bars = any(r.root, 'skeleton-bar');
     expect(bars.length).toBe(5);
+    // L573: plain glass cards that pulse, the shared Skeleton with `pulse` (animation:fade 1.2s ${i*.1}s infinite alternate), not the light band of .skel (L102, which Body, Vault and Music use).
+    expect(any(r.root, 'shimmer')).toHaveLength(0);
   });
 });
 
@@ -88,6 +90,8 @@ describe('archive: the 7-day tab', () => {
     expect(any(r.root, 'week-empty').length).toBe(5);
     expect(any(r.root, 'map-dot').length).toBe(2);
     expect(any(r.root, 'sets-count').map((n) => n.props.children)).toContain('2');
+    // L57 .k b: 24 / 400 on a 1.2 line.
+    expect(StyleSheet.flatten(any(r.root, 'sets-count')[0].props.style)).toMatchObject({ fontSize: 24, lineHeight: 28.8 });
     expect(texts(r.root)).toContain('7 הימים האחרונים לפי הסימונים שלך');
     expect(texts(r.root)).toContain('אינה מכשיר רפואי');
     expect(any(r.root, 'week-few')).toHaveLength(0);
@@ -112,6 +116,10 @@ describe('archive: the 7-day tab', () => {
     const { h, r } = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }]), moment('o', at(8, 9, 0), [{ x: 0.1, y: 0.1 }])]);
     await press(r.root, '7 ימים');
     expect(texts(r.root)).toContain('יופיע כאן אחרי חיבור נתוני גוף.');
+    // L571: the two tiles are the sets of the week, then the resting heart rate.
+    const ids = r.root.findAll((n) => typeof n.type === 'string' && (n.props.testID === 'tile-sets' || n.props.testID === 'tile-resting-week')).map((n) => n.props.testID);
+    expect(ids[0]).toBe('tile-sets');
+    expect(ids[ids.length - 1]).toBe('tile-resting-week');
     await act(async () => { h.store.setState({ grantId: 'g1' } as never); });
     expect(texts(r.root)).not.toContain('יופיע כאן אחרי חיבור נתוני גוף.');
     expect(texts(r.root)).not.toContain('בממוצע');

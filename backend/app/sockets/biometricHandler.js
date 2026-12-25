@@ -531,6 +531,9 @@ function heartDiscoveryPort({ userId, musicProfile, bandTargets }) {
 // DISCOVERY_REFRESH_FLOOR_MS across sockets and processes (claimDiscoveryRefresh, recorded before any
 // Mongo read or Spotify request, whatever the outcome).
 const discoveryRefreshInFlight = new Map(); // userId → the running refresh's promise
+// The live readings' writes still running (fire-and-forget on purpose: they never block the trigger pipeline), so a
+// test or a shutdown can wait for them before the database closes.
+const liveWritesInFlight = new Set();
 
 // What the refresh reads from the taste profile: the ranked genres and the taste filter's two lists,
 // and the library fields withoutYoutube and withoutSpotifyTaste need to drop YouTube and Spotify rows and re-derive the
@@ -1148,7 +1151,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
     const lineHrShaped = !!setLine?.hrShaped;
     let selectionTargets = bandTargets;
     if (setLine) {
-      selectionTargets = await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: state.lastEmotionTaps, energyLine: setLine.line });
+      selectionTargets = await orchestrator.buildTargets({ userId, live: { activity: effectiveActivity }, moodKey, taps: runTaps, energyLine: setLine.line });
       if (lineHrShaped) selectionTargets = { ...selectionTargets, healthInputs: true, healthShaped: true };
     }
     let fetchTracks;
@@ -1970,9 +1973,11 @@ function handleBiometricReading(socket, source, raw, opts = {}) {
   // The lane, for the HX-1 compensating line only. `immediate` is the /watch/hr ingest's own mode:
   // this function has exactly two callers, biometric_push and watchHrIngest (pinned by
   // art9GateClass.structural.test.js), and only the second passes it.
-  _maybePersistLiveReading(
+  const liveWrite = _maybePersistLiveReading(
     socket.data.user._id.toString(), normalized, filtered, state, now, opts.immediate ? 'watch' : 'socket',
   ).catch(() => {}); // logged inside; never blocks the trigger pipeline
+  liveWritesInFlight.add(liveWrite);
+  liveWrite.then(() => liveWritesInFlight.delete(liveWrite));
   // DEC-208 / R-02: a reading is persisted and acked, and nothing else. It never moves the set, the
   // targets or a generation; a v3 sample reaches the offer engine through setBus only (biometric_push).
 }
@@ -2196,6 +2201,7 @@ module.exports = {
   _resetDebounceState,
   // a suite awaits every background discovery refresh it started before the next test begins
   _settleDiscoveryRefreshes: () => Promise.all([...discoveryRefreshInFlight.values()]),
+  _settleLiveWrites: () => Promise.all([...liveWritesInFlight]),
   _hrBand,
   _shouldRecalibrate,
   HR_NOISE_FLOOR,

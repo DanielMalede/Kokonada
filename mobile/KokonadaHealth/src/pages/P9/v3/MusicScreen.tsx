@@ -32,7 +32,7 @@ function ProviderRow() {
   const pill = sp === 'connected'
     ? <Pill testID="music-spotify-off" label={tr('music.disconnect')} onPress={() => a.openSheet({ kind: 'spotoff' })} />
     : <Pill testID="music-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} onPress={() => a.spotifyOpen()} />;
-  return <Row title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
+  return <Row testID="music-spotify-row" title="Spotify" sub={tr(sub)} lead={<Tile top={tr('you.logo')} bottom="Spotify" />} trailing={pill} />;
 }
 
 /** "אורך הסט": a stacked row, the title and the three lengths in one glass segmented control (`.seg3`). */
@@ -77,8 +77,8 @@ export function MusicScreen() {
 
       <SectionHead>{tr('music.set')}</SectionHead>
       <Group testID="group-set">
-        <SetLength />
         <VarietyRow />
+        <SetLength />
         <Row testID="music-styles" title={tr('music.styles')} sub={stylesLine(plan, tr)} chevron onPress={() => a.openSheet({ kind: 'genres' })} />
         <Row title={tr('music.explicit')} sub={tr('music.explicitBody')} />
       </Group>

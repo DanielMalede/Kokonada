@@ -134,18 +134,20 @@ export function SheetFrame({ children, head, actions, actionsTestID, full: asked
   );
 }
 
-/** Rises on mount; follows a finger on its handle; `closing` drops it from where it stands and then calls `onGone`. */
+/** Rises on mount by its own height (translateY(100%) :94), so a short sheet is as calm as a tall one; follows a finger on its handle; `closing` drops it from where it stands and then calls `onGone`. */
 export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }: Omit<SheetFrameProps, 'dragHandlers' | 'onScrollY' | 'startAtY'> & {
   /** The handle was pulled far enough or flicked: the owner decides whether to close. */
   onPull: () => void; closing?: boolean; onGone?: () => void;
   /** Reports where it stands, for a fall drawn after it has gone. */
-  from?: React.MutableRefObject<{ y: number; scroll: number }>;
+  from?: React.MutableRefObject<{ y: number; scroll: number; height?: number }>;
 }) {
   const { motion } = usePG();
   const keyboard = useKeyboardLift();
   const window = useWindowDimensions();
   const y = useRef(new Animated.Value(motion.sheet.riseMs === 0 ? 0 : window.height)).current;
   const drag = useRef(new Animated.Value(0)).current;
+  /** Its own height, once it has been laid out: until then it waits under the window's edge. */
+  const height = useRef<number | null>(null);
   // Where the two stand now, kept by listeners (an Animated.Value cannot be read synchronously): a fall folds the drag into y.
   const where = useRef({ y: motion.sheet.riseMs === 0 ? 0 : window.height, drag: 0 });
   useEffect(() => {
@@ -156,13 +158,25 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
   }, [y, drag, from]);
 
   useEffect(() => {
-    if (!closing) { drag.setValue(0); run(y, 0, motion.sheet.riseMs, motion.sheet.easing); return; }
+    if (!closing) {
+      drag.setValue(0);
+      if (height.current !== null || motion.sheet.riseMs === 0) run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
+      return;
+    }
     // The finger may have left the sheet pulled down: fall from there, not from the top (y plus the drag, then the drag is spent).
     y.setValue(where.current.y + where.current.drag);
     drag.setValue(0);
-    run(y, window.height, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGoneRef.current?.(); });
+    run(y, height.current === null ? window.height : height.current + keyboard, motion.sheet.fallMs, motion.sheet.easing, 0, (finished) => { if (finished) onGoneRef.current?.(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of `closing` starts a rise or a fall
   }, [closing]);
+  const laidOut = (e: LayoutChangeEvent) => {
+    const first = height.current === null;
+    height.current = e.nativeEvent.layout.height;
+    if (from) from.current.height = height.current;
+    if (!first || closing || motion.sheet.riseMs === 0) return;
+    y.setValue(height.current);
+    run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
+  };
   const onGoneRef = useRef(onGone);
   onGoneRef.current = onGone;
   const onPullRef = useRef(onPull);
@@ -182,7 +196,9 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 
   return (
     <Animated.View style={[styles.dock, { bottom: keyboard, transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
-      <SheetFrame {...frame} dragHandlers={responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
+      <View testID="sheet-body" pointerEvents="box-none" onLayout={laidOut}>
+        <SheetFrame {...frame} dragHandlers={responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
+      </View>
     </Animated.View>
   );
 }
@@ -192,7 +208,7 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 // showed last is handed to the host, which lets it fall for motion.sheet.fallMs: untouchable, unread, and only if nothing
 // else has opened in its place.
 
-type Leaving = { id: number; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall'> };
+type Leaving = { id: number; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall'> };
 export type ExitRegistry = { open: number; host: ((l: Omit<Leaving, 'id'>) => void) | null };
 const ExitContext = createContext<ExitRegistry | null>(null);
 export function LayerExitProvider({ children }: { children?: React.ReactNode }) {
@@ -242,7 +258,7 @@ function FallingSheet({ leaving, onGone }: { leaving: Leaving; onGone: () => voi
   return (
     <View testID="sheet-leaving" pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.overlay}>
       <Scrim opacity={p} />
-      <Animated.View style={[styles.dock, { transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [window.height, leaving.y] }) }] }]}>
+      <Animated.View style={[styles.dock, { transform: [{ translateY: p.interpolate({ inputRange: [0, 1], outputRange: [leaving.height ?? window.height, leaving.y] }) }] }]}>
         <SheetFrame {...leaving.frame} startAtY={leaving.scroll} />
       </Animated.View>
     </View>
@@ -292,16 +308,17 @@ function DialogFrame({ children, actions, testID, actionsTestID, p }: DialogFram
     <Animated.View style={[styles.center, huge ? styles.centerHuge : null, { bottom: keyboard }, popStyle(p, from)]} pointerEvents="box-none">
       <GlassPanel usage="dialogs" radius={PEBBLE.radius.dialog} testID={testID} style={[styles.card, { maxHeight: window.height - keyboard - (huge ? HUGE_DIALOG_INSET_DP : DG.maxHeightInsetDp), direction: env.direction }]}>
         <PrimaryScope>
-          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...scroll} contentContainerStyle={[styles.cardContent, actions ? { paddingBottom: DG.gapDp + BAR_OVERLAP_DP } : null]}>{children}</ScrollView>
-          {actions ? <ActionBar where="dialog" testID={actionsTestID} padX={DG.padDp} padTop={0} padBottom={DG.padDp} overlap={BAR_OVERLAP_DP} more={more}>{actions}</ActionBar> : null}
+          <ScrollView style={styles.body} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} {...scroll} contentContainerStyle={[styles.cardContent, actions ? { paddingBottom: DG.gapDp + DIALOG_BAR_OVERLAP_DP } : null]}>{children}</ScrollView>
+          {actions ? <ActionBar where="dialog" testID={actionsTestID} padX={DG.padDp} padTop={0} padBottom={DG.padDp} overlap={DIALOG_BAR_OVERLAP_DP} more={more}>{actions}</ActionBar> : null}
         </PrimaryScope>
       </GlassPanel>
     </Animated.View>
   );
 }
 
-/** The bar's gradient starts this far over the body (its own top padding: 12 and 16). */
+/** The bar's gradient starts this far over the body: its own top padding, 16 in a sheet (.sbar :153) and 12 in a dialog (.acts :152). */
 const BAR_OVERLAP_DP = 16;
+const DIALOG_BAR_OVERLAP_DP = 12;
 const SCROLL_THROTTLE_MS = 32;
 const TALL_FRACTION = 0.86;
 const HUGE_DIALOG_INSET_DP = 48;

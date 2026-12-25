@@ -13,6 +13,7 @@ import { APP_VERSION } from '../appVersion';
 import { EMAIL_ACCOUNTS_ENABLED } from './flags';
 import { googleAccountPort } from './accountPort';
 import { exportDoors } from './exportFiles';
+import type { Lang } from '../i18n/v3/t';
 import type { AccountSession, DevicePort } from '../state/v3/accountPort';
 import type { AppServices } from '../state/v3/appStore';
 
@@ -29,34 +30,30 @@ export function phoneDevicePort(): DevicePort {
     // No clipboard library is installed (package.json), so nothing is copied and the screen offers the address to read.
     async copy() { return false; },
     async openSettings() { try { await Linking.openSettings(); } catch { /* the settings screen is the phone's own */ } },
-    // Removes the shared picture and both copies of the export.
+    // Removes the shared picture, the waiting export and its shared files.
     clearShared: () => Share.clearShared(),
     ...exportDoors,
     supportDetails: () => `Kokonada ${APP_VERSION} · Android ${String(Platform.Version)}`,
   };
 }
 
-/** SP-1: the lock's mark outside the encrypted store (src/native/appLock.ts); a build without it answers "not known". */
-const lockMark = (m: { isSupported(): boolean; readonly flagAtStart?: boolean | null; setFlag?(on: boolean): Promise<void> }) => ({
-  flagAtStart: m.flagAtStart ?? null,
-  setFlag: async (on: boolean) => { await m.setFlag?.(on); },
-});
-
-/** `known`: the account the app already holds a session for (the mount passes it; see googleAccountPort). */
-export function accountServices(known?: () => AccountSession | null, beforeShown?: (accountId: string) => Promise<void>): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
+/** `known`: the account the app already holds a session for (the mount passes it; see googleAccountPort). `lang`: what the app speaks now. */
+export function accountServices(known?: () => AccountSession | null, beforeShown?: (accountId: string) => Promise<void>, lang?: () => Lang): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
   return {
-    account: googleAccountPort(known, beforeShown),
+    account: googleAccountPort(known, beforeShown, lang),
     phone: phoneDevicePort(),
     appLock: {
       canAuthenticate: AppLock.canAuthenticate,
       authenticate: AppLock.authenticate,
       elapsedRealtime: AppLock.elapsedRealtime,
-      ...lockMark(AppLock),
+      // SP-1: the lock's mark outside the encrypted store, read once as the services are made; null is "not known".
+      flagAtStart: AppLock.flagAtStart(),
+      setFlag: (on: boolean) => AppLock.setFlag(on),
       onDeviceLockRemoved: (cb) => { const sub = AppLock.addListener('deviceLockRemoved', cb); return () => sub.remove(); },
     },
     outbox: {
       // The outbox takes no item without the id of this phone, and the store has none to give (MB-413).
-      enqueue: async (item) => Outbox.enqueue({ ...item, deviceId: item.deviceId ?? '' }),
+      enqueue: async (item) => Outbox.enqueue(item.deviceId ? item : { ...item, deviceId: (await Installation.installationId()) ?? '' }),
       forget: (accountId) => Outbox.forgetAccount(accountId),
     },
     emailAccounts: EMAIL_ACCOUNTS_ENABLED,

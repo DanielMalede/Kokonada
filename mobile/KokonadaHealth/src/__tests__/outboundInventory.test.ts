@@ -54,7 +54,13 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/net/learnedApi.ts': C('C2', { httpPort: 3, verbCall: 3 }),
   'src/state/v3/consentClient.ts': C('C2', { httpPort: 2, verbCall: 2 }),
   'src/state/v3/pulseClient.ts': C('C2', { httpPort: 1, verbCall: 1 }),
-  'src/app/productionServices.ts': C('C2', { rest: 1, socketEmit: 2, verbCall: 2 }),
+  // MB-625: the third emit is the heart-rate sender's, handed the services' own closable socket (no text in it).
+  'src/app/productionServices.ts': C('C2', { rest: 1, socketEmit: 3, verbCall: 2 }),
+  // MB-625: the heart-rate sender. Its one emit is biometric_push (S-14) with a closed payload: the source, a bpm, the
+  // time it was measured and the warm-up flag. It reads no text store and sends no typed text; the other verb is a
+  // listener set's own delete.
+  'src/app/hrSendProduction.ts': X('No call of its own: it binds the sender (hrSend.ts) to the lane, the tap and the Health Connect reader; its one verb is a listener set\'s own delete', { verbCall: 1 }),
+  'src/app/hrSend.ts': X('biometric_push only: { source, raw: { bpm, sampleAt, settled } } built from a strap reading or a Health Connect record; no text store is read and no typed text is sent', { socketEmit: 1, verbCall: 2 }),
   // The REST client itself, and the adapter from it to the HttpPort.
   'src/net/apiClient.ts': C('C3', { fetchRef: 2, apiClient: 1, rest: 3, verbCall: 8 }),
   'src/app/services.ts': C('C3', { apiClient: 2, rest: 1, verbCall: 1 }),
@@ -95,7 +101,7 @@ export const OUTBOUND: Record<string, Entry> = {
   'src/native/secure.ts': X('N-03 Secure: the window FLAG_SECURE and the recents screenshot switches (setSecure, setRecentsHidden); a boolean to the window manager, no request', { nativeCall: 1 }),
   'src/native/share.ts': X('N-09 Share: hands the Kotlin module the finished picture of a moment (a PNG whose card holds the points and, only if chosen, the mood word and the date) to save in the phone\'s photos or to open the system share sheet, where the person picks the app that gets it; nothing goes to our server, and the card\'s model refuses any text that is not a mood word or a date', { nativeCall: 1 }),
   'src/native/installation.ts': X('N-10 Installation: asks the Kotlin module for this phone\'s installation id, public key, model name and a signature over the server\'s nonce; they go to our server with the sign-in (H-51) and nowhere else, the private key never leaves AndroidKeyStore, and no text store is read', { nativeCall: 1 }),
-  'src/native/exportFile.ts': X('N-11 ExportFile: hands the Kotlin module the server\'s export answer to keep, and at saving or sharing the journal of this phone to add to that file; the file goes where the person picks (the system document picker or share sheet), nothing goes to our server and no HTTP is made there', { nativeCall: 1 }),
+  'src/native/exportFile.ts': X('N-11 ExportFile: hands the Kotlin module the server\'s export answer and the page made from it to keep, and at saving or sharing the journal of this phone to add to both; the files go where the person picks (the system folder picker or share sheet), nothing goes to our server and no HTTP is made there', { nativeCall: 1 }),
   'src/pages/P9/v3/share/ShareMoment.tsx': X('The preview of the shared picture: a data:image/png URI drawn on the phone and held in memory, so nothing is requested', { imageUri: 1 }),
   'src/native/strap.ts': X('N-05 Strap: the CompanionDeviceManager picker for a Bluetooth heart-rate device; it associates a device on the phone and sends nothing to a server', { nativeCall: 1 }),
   'src/app/setService.ts': X('tokens.get(setId) on an in-memory Map of the running set\'s offer tokens; it hands the native service what it needs on the phone and requests nothing itself', { verbCall: 1 }),

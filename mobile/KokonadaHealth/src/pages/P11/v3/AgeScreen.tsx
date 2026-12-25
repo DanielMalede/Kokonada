@@ -11,6 +11,7 @@ import { Glyph, PrimaryButton, Sheet, Txt, useUi } from '../../../app/ui/primiti
 import { rgba, space } from '../../../app/theme/pebble';
 import { Chip } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
+import { useBackToClose } from '../../../design/pg/surface/modalLayer';
 import type { StrKey } from '../../../i18n/v3/t';
 import { useEndNote } from '../../P12/v3/entryState';
 import { CheckLine, EntryFrame, GlassNote, GlassSelect, PROTO, SmallLink, useProtoY } from '../../P12/v3/entryKit';
@@ -49,6 +50,9 @@ export function AgeScreen() {
   const [picker, setPicker] = useState<'m' | 'y' | null>(null);
   const [invalid, setInvalid] = useState(false);
 
+  // L986: Android's back on the year steps back to the month; on the month the sheet's own listener closes it.
+  useBackToClose(picker === 'y', () => setPicker('m'));
+
   const band = month && year ? a.ageBand(month, year) : null;
   const minor = band === 'minor';
   const bounds = a.ageBounds();
@@ -69,7 +73,7 @@ export function AgeScreen() {
   return (
     <View style={{ flex: 1 }}>
       <EntryFrame testID="age" covered={picker !== null} footerBottom={60} footerInset={CTA_INSET + PROTO.padX}
-        footer={<PrimaryButton label={tr('common.continue')} disabled={!month || !year || band === 'invalid'} onPress={go} />}>
+        footer={<PrimaryButton label={tr('common.continue')} disabled={!month || !year || !consented || band === 'invalid'} onPress={go} />}>
         <View testID="age-title-block" style={{ marginTop: y(endText ? M.ageTitleNoteY : M.ageTitleY), marginHorizontal: EDGE, alignItems: 'center' }}>
           {endText ? <View style={{ alignSelf: 'stretch', marginBottom: M.ageNoteGap }}><GlassNote testID="age-end-note" text={endText} /></View> : null}
           <Txt v="voiceM" style={{ textAlign: 'center' }}>{tr('age.title')}</Txt>

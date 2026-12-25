@@ -126,7 +126,7 @@ export function createVersionGate(deps: GateDeps): VersionGate {
       if (inFlight) return inFlight;
       if (lastAnswerAt !== null && last === null) {
         const age = deps.now() - lastAnswerAt;
-        if (age < RECHECK_MS) return Promise.resolve(null); // a clock that went back is never "recent"
+        if (age >= 0 && age < RECHECK_MS) return Promise.resolve(null); // a clock that went back is never "recent"
       }
       inFlight = ask().finally(() => { inFlight = null; });
       return inFlight;

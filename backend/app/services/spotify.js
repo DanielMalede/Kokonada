@@ -443,7 +443,7 @@ function titlesPauseRemainingMs() {
   _titlesPausedUntil = clampedUntil(_titlesPausedUntil);
   const own = _titlesPausedUntil - Date.now();
   const shared = _searchPausedUntil - Date.now();
-  return Math.max(0, own);
+  return Math.max(0, own, shared);
 }
 function _resetArtistGenresCache() { _artistTagsDownUntil = 0; _discoveryPausedUntil = 0; _searchPausedUntil = 0; _titlesPausedUntil = 0; } // test hook
 // The generation pipeline trips this when a discovery fetch blows its time budget (a 429
@@ -483,10 +483,10 @@ async function getArtistsGenres(accessToken, ids) {
     }
     // SEC-R6-4: a 429 here is Spotify asking the app to hold: the shared pause is set through the same
     // reader as every other 429 (Retry-After, or an hour), then the error goes up as before.
+    if (err.response?.status === 429) pauseOnRateLimit(err);
     throw err;
   }
   return map;
-
 }
 
 // ── Deep-pagination helpers ───────────────────────────────────────────────────
@@ -813,7 +813,7 @@ async function getTrackById(accessToken, id, { signal = null } = {}) {
     const { data } = await axios.get(`${BASE_API}/tracks/${id}`, { headers: authHeader(accessToken), timeout: 8_000, ...(signal ? { signal } : {}) });
     // RA-208: a track relinked to the user's market answers with the playable track's own id and `linked_from` naming the
     // id that was asked; that is still the asked track, and the entry keeps the asked id. Any other id is not this track.
-    if (!data || typeof data !== 'object' || data.id !== id) return null;
+    if (!data || typeof data !== 'object' || (data.id !== id && data.linked_from?.id !== id)) return null;
     const artists = (Array.isArray(data.artists) ? data.artists : []).map((a) => a?.name).filter((n) => typeof n === 'string' && n.length > 0);
     return {
       id,

@@ -59,7 +59,7 @@ async function fetchTitles(user, ids) {
   if (wanted.length === 0) return { tracks: list.map(emptyEntry), complete: true, retryAfterSec: null };
   const paused = spotify.titlesPauseRemainingMs();
   if (paused > 0) throw closedError('SPOTIFY_BUSY', Math.max(1, Math.ceil(paused / 1000)));
-  takeBudget(String(user?._id ?? ''), list.length);
+  takeBudget(String(user?._id ?? ''), wanted.length);
 
   const startedAt = Date.now();
   let run;

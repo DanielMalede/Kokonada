@@ -38,6 +38,8 @@ export type SetState = {
   setId: string | null;
   plan: Readonly<PlanSnapshot> | null;
   momentId: string | null;
+  /** When the set began (ISO), as the server was told; kept after the end. */
+  startedAt: string | null;
   trackIndex: number;
   steer: { waiting: -1 | 1 | null; now: -1 | 0 | 1 };
   shifts: Shift[];
@@ -54,7 +56,7 @@ export type SetEvent =
   | { type: 'build_progress'; reqId: number; code: string }
   | { type: 'build_failed'; reqId: number; failure: BuildFailure }
   | { type: 'ready'; reqId: number; setId: string; plan: PlanSnapshot }
-  | { type: 'playing_ack'; setId: string; momentId: string }
+  | { type: 'playing_ack'; setId: string; momentId: string; startedAt?: string }
   /** RA-1: the set was ready but the player could not start it (Spotify did not play). */
   | { type: 'play_failed'; setId: string; failure?: BuildFailure }
   | { type: 'boundary'; toIndex: number }
@@ -80,6 +82,7 @@ export type SetEvent =
 
 /** The per-set fields RESETSET zeroes (prototype L1362). */
 const perSet = () => ({
+  startedAt: null as string | null,
   trackIndex: 0,
   steer: { waiting: null, now: 0 } as SetState['steer'],
   shifts: [] as Shift[],
@@ -124,7 +127,7 @@ export function setReducer(s: SetState, e: SetEvent): SetState {
     case 'play_failed':
       return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'failed', failure: e.failure ?? 'no_provider' } : s;
     case 'playing_ack':
-      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId } : s;
+      return s.phase === 'ready' && e.setId === s.setId ? { ...s, phase: 'playing', momentId: e.momentId, startedAt: e.startedAt ?? null } : s;
     case 'boundary': {
       if (s.phase !== 'playing') return s;
       let next: SetState = { ...s, trackIndex: e.toIndex, steer: { waiting: null, now: s.steer.waiting ?? 0 } };

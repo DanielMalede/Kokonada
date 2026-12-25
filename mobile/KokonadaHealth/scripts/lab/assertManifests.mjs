@@ -13,8 +13,12 @@
 //     of the Health Connect permissions DEC-212 removed (no READ_SLEEP, R-14); and the set's foreground
 //     service and its action receiver are declared, unexported (N-06, R-27); and the provider that hands a
 //     shared moment's picture to the app the person picked is declared, unexported, and serves cache/share alone;
+//     and every component (activity, service, receiver, provider) is on the reviewed list with the exported flag,
+//     guard permission and intent filters it was reviewed with (reviewedManifest.mjs), so a library cannot add or open
+//     one silently;
 //   · the lab variant: the lab package; exactly one launcher, the lab activity; none of the real
-//     app's activities (MainActivity, the Health Connect rationale and its alias); no INTERNET, no
+//     app's activities (MainActivity, the Health Connect rationale and its alias) and not the share provider (the lab
+//     shares nothing); no INTERNET, no
 //     health and no Bluetooth or location permission; none of the real app's URL schemes
 //     (kokonada:// is its OAuth return, kokonadahealth:// its Spotify redirect); no cleartext.
 //
@@ -24,6 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { allowListName, permissionProblems } from './uploadPermissions.mjs';
+import { reviewedComponentProblems } from './reviewedManifest.mjs';
 
 // ---- a small, strict XML reader: enough for a merged manifest, and it throws on anything else ----
 
@@ -112,6 +117,11 @@ export function manifestFacts(xml) {
   return {
     package: manifest.attrs.package ?? null,
     components: components.map(({ kind, name, target }) => ({ kind, name, target })),
+    // What the reviewed list (reviewedManifest.mjs) compares: exported as written (null when absent), the guard permission, the filters.
+    reviewable: components.map((c) => ({
+      kind: c.kind, name: c.name, exported: c.el.attrs['android:exported'] ?? null, permission: c.el.attrs['android:permission'] ?? null,
+      filters: c.el.children.filter((x) => x.name === 'intent-filter').length,
+    })),
     launchers: components
       .filter((c) => (c.kind === 'activity' || c.kind === 'activity-alias'))
       .filter((c) => c.el.children.some((f) => f.name === 'intent-filter' && isLauncherFilter(f)))
@@ -158,6 +168,11 @@ export function checkUploadManifest(xml, variant = 'release') {
   }
   if (problems.length === 0 && /DesignLabActivity/.test(xml)) problems.push('names DesignLabActivity');
   return [...problems, ...permissionProblems(f.permissionEntries, { variant, pkg: f.package })];
+}
+
+/** Problems with the components of an uploadable variant against the reviewed list (reviewedManifest.mjs). [] when each is as reviewed. */
+export function checkReviewedComponents(xml, variant = 'release') {
+  return reviewedComponentProblems(manifestFacts(xml).reviewable, variant);
 }
 
 const SET_SERVICE = 'com.kokonadahealth.background.SetService';
@@ -254,6 +269,9 @@ export function checkLabManifest(xml) {
       problems.push(`declares the real app's ${c.name.split('.').pop()}`);
     }
   }
+  if (f.components.some((c) => c.kind === 'provider' && c.name === SHARE_PROVIDER)) {
+    problems.push(`declares ${SHARE_PROVIDER}: the lab shares nothing, so it has no provider that hands a file to another app`);
+  }
   if (f.browsable) problems.push('has a BROWSABLE intent filter: the lab has no deep link');
   const allowed = new Set([...LAB_ALLOWED_PERMISSIONS, `${f.package}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`]);
   for (const p of f.permissions) {
@@ -327,7 +345,7 @@ function main(argv) {
     let permissionCount;
     try {
       const xml = fs.readFileSync(m.file, 'utf8');
-      problems = isLabVariant(m.variant) ? checkLabManifest(xml) : [...checkUploadManifest(xml, m.variant), ...checkBackgroundRuntime(xml), ...checkShareProvider(xml)];
+      problems = isLabVariant(m.variant) ? checkLabManifest(xml) : [...checkUploadManifest(xml, m.variant), ...checkBackgroundRuntime(xml), ...checkShareProvider(xml), ...checkReviewedComponents(xml, m.variant)];
       permissionCount = manifestFacts(xml).permissionEntries.length;
     } catch (e) {
       console.error(`${where}: unreadable: ${e.message}`);

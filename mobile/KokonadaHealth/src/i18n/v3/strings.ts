@@ -11,7 +11,7 @@
 import { ACCOUNT_STRINGS } from './strings.account';
 import { LEARNED_STRINGS } from './strings.learned';
 import { SYSTEM_STRINGS } from './strings.system';
-import { MEDICAL_DISCLAIMER } from '../../legal/legalCopy';
+import { MEDICAL_CONSULT_REMINDER, MEDICAL_DISCLAIMER } from '../../legal/legalCopy';
 
 export type Str = { he: string; en: string; enStatus?: 'pending' | 'drafted' | 'open' };
 
@@ -418,7 +418,7 @@ export const STRINGS = {
   'moment.keptUpTo30': { he: 'נשמר עד 30 יום', en: 'Kept up to 30 days' },
   'moment.words': { he: 'במילים שלך · שמור רק בטלפון הזה', en: 'In your words · kept only on this phone', enStatus: 'drafted' },
   'moment.leftDays': { he: 'נמחק בעוד {n} ימים', en: 'Deleted in {n} days', enStatus: 'drafted' },
-  'moment.expired': { he: 'המילים, הדופק ורשימת השירים של הרגע הזה נמחקו אחרי 30 יום. הנקודות והשעה נשארו.', en: 'The words, heart rate and track list of this moment were deleted after 30 days. The points and the time stayed.', enStatus: 'drafted' },
+  'moment.expired': { he: 'המילים, הדופק ורשימת השירים של הרגע הזה נמחקו תוך 30 יום. הנקודות והשעה נשארו.', en: 'The words, heart rate and track list of this moment were deleted within 30 days. The points and the time stayed.', enStatus: 'drafted' },
   'mdel.title': { he: 'למחוק את הרגע הזה?', en: 'Delete this moment?' },
   'mdel.cannot': { he: 'אי אפשר לשחזר את הרגע.', en: "It can't be restored." },
   'mdel.stopsSet': { he: 'הסט שמתנגן עכשיו ייעצר.', en: 'The set playing now will stop.' },
@@ -452,6 +452,7 @@ export const STRINGS = {
   'consent.title': { he: 'לפני שמחברים נתוני גוף', en: 'Before connecting body data' },
   'consent.sub': { he: 'נתוני בריאות הם מידע רגיש. כאן כתוב מה נקרא, למה, ואיך מבטלים.', en: 'Health data is sensitive. Here is what is read, why, and how to withdraw.' },
   'consent.shortTitle': { he: 'בקצרה', en: 'In short' },
+  'consent.minorAsk': { he: 'אם משהו לא ברור, אפשר לשאול הורה או מבוגר שסומכים עליו לפני שמאשרים.', en: 'If anything is unclear, you can ask a parent or an adult you trust before you agree.', enStatus: 'drafted' },
   'consent.short': { he: 'Kokonada קוראת דופק ודופק במנוחה כדי להעריך את מצב הגוף ולהציע כוונון לסט. הסט עצמו נבנה רק ממה שסימנת, והמוזיקה משתנה רק כשמאשרים. זה מידע רגיש, ולכן צריך הסכמה. אפשר לסרב ולהמשיך רק עם הנקודות שמסמנים, ואפשר לבטל בכל רגע.', en: 'Kokonada reads heart rate and resting heart rate to estimate your body state and suggest tuning for the set. The set itself is built only from what you marked, and the music changes only when you agree. This is sensitive information, so consent is needed. You can say no and carry on with only the points you mark, and you can withdraw at any moment.', enStatus: 'drafted' },
   'consent.s.who': { he: 'מי אחראי', en: 'Who is responsible' },
   // The controller's identity is a placeholder in the prototype (owner (c), counsel-free ruling): open until named.
@@ -467,7 +468,7 @@ export const STRINGS = {
   'consent.s.sees': { he: 'מי רואה', en: 'Who sees it' },
   'consent.s.sees.body': { he: 'הקריאות מוצפנות בדרך ובשרת. ספק הבינה המלאכותית [Groq, ארה״ב] לא מקבל קריאות גוף או משהו שנגזר מהן, ולא את השם שלך. הוא מקבל רק את הנקודות שסימנת, ואת ההקשר והסגנונות שבחרת מרשימות סגורות. הכיוון שבחרת, הכפתורים והסיבות מופעלים אצלנו ולא נשלחים אליו. המילים שכתבת לא יוצאות מהטלפון.', en: 'Readings are encrypted in transit and on the server. The AI provider [Groq, USA] does not receive body readings or anything derived from them, or your name. It receives only the points you marked, and the context and styles you chose from closed lists. The direction you chose, the buttons and the reasons are applied by us and are not sent to it. The words you wrote do not leave the phone.' },
   'consent.s.keep': { he: 'כמה זמן נשמר', en: 'How long it is kept' },
-  'consent.s.keep.body': { he: 'רגעים וסשנים נשמרים עד שמוחקים אותם. מילים שכתבת בסשן: 30 יום, רק בטלפון. קריאות גוף: 90 יום. דופק מהסשן: 30 יום. שירים שהתנגנו: עד 30 יום. מה שהכוונון למד: 90 יום מהשימוש האחרון, לכולם. קו הבסיס האישי: 90 יום מהקריאה האחרונה.', en: 'Moments and sessions are kept until you delete them. Words you wrote in a session: 30 days, only on the phone. Body readings: 90 days. Heart rate from a session: 30 days. Songs that played: up to 30 days. What tuning learned: 90 days from last use, for everyone. Personal baseline: 90 days from the last reading.', enStatus: 'drafted' },
+  'consent.s.keep.body': { he: 'רגעים וסשנים נשמרים עד שמוחקים אותם. מילים שכתבת בסשן: 30 יום, רק בטלפון. קריאות גוף: 90 יום. דופק מהסשן: 30 יום. שירים שהתנגנו: עד 30 יום. מה שהכוונון למד: 90 יום מהרגע שממנו נלמד, לכולם. קו הבסיס האישי: 90 יום מהקריאה האחרונה.', en: 'Moments and sessions are kept until you delete them. Words you wrote in a session: 30 days, only on the phone. Body readings: 90 days. Heart rate from a session: 30 days. Songs that played: up to 30 days. What tuning learned: 90 days from the moment it was learned from, for everyone. Personal baseline: 90 days from the last reading.', enStatus: 'drafted' },
   'consent.s.how': { he: 'איך מבטלים', en: 'How to withdraw' },
   'consent.s.how.body': { he: 'בכל רגע, באזור האישי, תחת נתוני בריאות וחשבון. הביטול קל כמו ההסכמה, והמוזיקה ממשיכה לעבוד לפי מצב הרוח.', en: 'At any time, in You, under Health data and account. Withdrawing is as easy as agreeing, and the music keeps working from your mood.' },
   'consent.saving': { he: 'שומרים את ההסכמה שלך…', en: 'Saving your consent…', enStatus: 'drafted' },
@@ -547,8 +548,7 @@ export const STRINGS = {
   'field.saver': { he: "חיסכון בסוללה פעיל: הרקע זז לאט יותר ובלי הבהובים.", en: "Battery saver is on: the background moves more slowly and without flicker." },
   'learned.title': { he: 'מה Kokonada למדה', en: 'What Kokonada has learned' },
   'learned.intro': { he: 'Kokonada לומדת רק ממה שעשית בעצמך: הנקודות, ההקשר, התשובות ל"התאים?", הכפתורים "רך יותר" ו"חי יותר" והסיבות שבחרת, חוץ מ"לא הסגנון", שנשמרת רק עם הרגע. דילוג על שיר משנה רק את הסט שמתנגן, ולא נשמר. היא לא לומדת מניתוח של השירים, ולא מהנקודה של "ואיך עכשיו?", שנשמרת רק עם הרגע. כשהתשובות שלך יציבות, השאלה "התאים?" מופיעה רק בחלק מהסטים, באקראי.', en: 'Kokonada learns only from what you did yourself: your points, the context, your "Did it fit?" answers, the "Softer" and "Livelier" buttons and the reasons you picked, except "Not the style", which is kept only with the moment. Skipping a track changes only the set that is playing, and is not kept. It never learns from analysing the tracks, or from the "How is it now?" point, which is kept only with the moment. When your answers are stable, "Did it fit?" appears only in some sets, at random.' },
-  'learned.keep': { he: 'נשמר 365 יום מהשימוש האחרון.', en: 'Kept 365 days from last use.' },
-  'learned.keepMinor': { he: 'נשמר 90 יום מהשימוש האחרון, עד גיל 18.', en: 'Kept 90 days from last use, until 18.', enStatus: 'drafted' },
+  'learned.keep': { he: 'כל שורה נשמרת 90 יום מהרגע שממנו נלמדה.', en: 'Each row is kept 90 days from the moment it was learned from.', enStatus: 'drafted' },
   'learned.rowsNote': { he: 'השורות מתארות את המוזיקה שביקשנו, לא אותך. Kokonada לא לומדת מהדופק או מהתשובות להצעות. קו הבסיס של הדופק, שמשמש רק למילת מצב הגוף ולהצעות, נשמר בנפרד 90 יום, ונמחק כשמבטלים את ההסכמה לנתוני בריאות.', en: "The rows describe the music we asked for, not you. Kokonada doesn't learn from heart rate or from your answers to offers. The heart-rate baseline, used only for the body-state word and for offers, is kept separately for 90 days, and is deleted when you withdraw the health data consent." },
   'learned.offline': { he: 'אין חיבור. אפשר לשכוח שורות כשהחיבור יחזור.', en: 'No connection. You can forget rows when the connection is back.' },
   'learned.forget': { he: 'לשכוח', en: 'Forget' },
@@ -680,7 +680,7 @@ export const STRINGS = {
   'os.allow': { he: 'אישור', en: 'Confirm' },
   'os.deny': { he: 'לא עכשיו', en: 'Not now' },
   'hcd.title': { he: 'לנתק את Health Connect?', en: 'Disconnect Health Connect?' },
-  'hcd.body': { he: 'Kokonada תפסיק לקרוא מ-Health Connect, ונבקש מ-Health Connect לסגור את ההרשאות. מה שכבר נקרא נשמר עד 30 יום, ונמחק מיד אם מבטלים את ההסכמה. הרצועה לא משתנה.', en: 'Kokonada will stop reading from Health Connect, and we will ask Health Connect to close the permissions. What was already read is kept for up to 30 days, and deleted at once if you withdraw consent. The strap does not change.', enStatus: 'drafted' },
+  'hcd.body': { he: 'Kokonada תפסיק לקרוא מ-Health Connect, ונבקש מ-Health Connect לסגור את ההרשאות. מה שכבר נקרא נשמר עד 90 יום, ונמחק מיד אם מבטלים את ההסכמה. הרצועה לא משתנה.', en: 'Kokonada will stop reading from Health Connect, and we will ask Health Connect to close the permissions. What was already read is kept for up to 90 days, and deleted at once if you withdraw consent. The strap does not change.', enStatus: 'drafted' },
   'hcd.keep': { he: 'להשאיר', en: 'Keep' },
   'hcd.go': { he: 'לנתק', en: 'Disconnect' },
   'hcd.done': { he: 'Health Connect נותק.', en: 'Health Connect disconnected.', enStatus: 'drafted' },
@@ -718,10 +718,10 @@ export const STRINGS = {
   'bodyScr.empty': { he: 'כרגע Kokonada עובדת רק לפי מצב הרוח, וזה בסדר גמור. אחרי חיבור רצועת דופק או Health Connect יופיעו כאן דופק ודופק במנוחה.', en: 'For now Kokonada works from your mood alone, and that is completely fine. After you connect a heart-rate strap or Health Connect, your heart rate and resting heart rate appear here.', enStatus: 'drafted' },
   'bodyScr.wdPending': { he: 'ביטול ההסכמה ממתין לחיבור. אפשר לחבר נתוני גוף שוב אחרי שהביטול יושלם.', en: 'Consent withdrawal is waiting for a connection. You can connect body data again after the withdrawal completes.' },
   'bodyScr.connect': { he: 'לחבר נתוני גוף', en: 'Connect body data' },
-  'bodyScr.notMedical': { he: 'Kokonada אינה מכשיר רפואי, ואינה מיועדת לאבחון, לטיפול, לריפוי או למניעה של מצב רפואי כלשהו.', en: MEDICAL_DISCLAIMER },
-  'bodyScr.confidence': { he: 'ביטחון:', en: 'Confidence:' },
-  'bodyScr.conf.low': { he: 'נמוך', en: 'Low' },
-  'bodyScr.conf.mid': { he: 'בינוני', en: 'Medium' },
+  'bodyScr.notMedical': { he: 'Kokonada אינה מכשיר רפואי, ואינה מיועדת לאבחון, לטיפול, לריפוי או למניעה של מצב רפואי כלשהו. לשאלות על הבריאות שלך כדאי לפנות לגורם רפואי.', en: `${MEDICAL_DISCLAIMER} ${MEDICAL_CONSULT_REMINDER}`, enStatus: 'drafted' },
+  'bodyScr.confidence': { he: 'עד כמה הנתון עדכני:', en: 'How recent the reading is:', enStatus: 'drafted' },
+  'bodyScr.conf.low': { he: 'ישן', en: 'Old', enStatus: 'drafted' },
+  'bodyScr.conf.mid': { he: 'עדכני', en: 'Recent', enStatus: 'drafted' },
   // The sentence and the line under it (prototype BODY and data-bs, L715-L716). The HRV word of the 'slowed' line is dropped (DEC-212).
   'bodyScr.head.quiet': { he: 'לפי הדופק, הגוף שקט.', en: 'By your heart rate, your body is quiet.', enStatus: 'drafted' },
   'bodyScr.head.active': { he: 'לפי הדופק, הגוף פעיל.', en: 'By your heart rate, your body is active.', enStatus: 'drafted' },
@@ -730,8 +730,8 @@ export const STRINGS = {
   'bodyScr.head.steady': { he: 'לפי הדופק, הגוף יציב.', en: 'By your heart rate, your body is steady.', enStatus: 'drafted' },
   'bodyScr.head.old': { he: 'אין מספיק נתונים עדכניים.', en: 'Not enough recent data.', enStatus: 'drafted' },
   'bodyScr.base.old': { he: 'לכן החלוק ניטרלי עד הקריאה הבאה.', en: 'So the pebble stays neutral until the next reading.', enStatus: 'drafted' },
-  'bodyScr.base.none': { he: 'עוד אין בסיס אישי. בינתיים משווים לטווח כללי, ואחרי כמה ימים של קריאות נשווה אליך.', en: 'There is no personal baseline yet. For now we compare with a general range, and after a few days of readings we will compare with you.', enStatus: 'drafted' },
-  'bodyScr.base.hcStale': { he: 'הנתונים מלפני {n} שעות. Health Connect לא מעדכן.', en: 'The data is from {n} hours ago. Health Connect is not updating.', enStatus: 'drafted' },
+  'bodyScr.base.none': { he: 'ההערכה משווה את הדופק לדופק במנוחה שלך. אם עוד אין כזה, היא משווה לערך כללי.', en: 'The estimate compares your heart rate with your resting heart rate. If there is none yet, it compares with a general value.', enStatus: 'drafted' },
+  'bodyScr.base.hcStale': { he: 'הנתונים מלפני {n} שעות. ל-Kokonada אין כרגע גישה ל-Health Connect.', en: 'The data is from {n} hours ago. Kokonada has no access to Health Connect right now.', enStatus: 'drafted' },
   'bodyScr.sources': { he: 'מקורות', en: 'Sources' },
   'bodyScr.sources.one': { he: 'מקור אחד', en: '1 source' },
   'bodyScr.sources.two': { he: '2 מקורות', en: '2 sources' },

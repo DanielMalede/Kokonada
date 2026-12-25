@@ -31,7 +31,7 @@ describe('P2 genesis — no_provider', () => {
     await flush();
     expect(h.s().set.phase).toBe('playing');
     expect(h.device.sp.opened).toEqual([]);
-    const h2 = await harness();
+    const h2 = await harness({ installed: false });
     h2.player.link = 'not_installed';
     h2.s().tapPlate({ x: 0.3, y: -0.4 });
     await h2.s().makeSet();

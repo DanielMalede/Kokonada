@@ -54,6 +54,8 @@ export type ErasureDialogProps = {
   confirmLabel: string;
   onCancel: () => void;
   onConfirm: () => void;
+  /** Android's back while it runs: the dialog stays, and the app says why (:986). */
+  onBusy?: () => void;
   status?: 'idle' | 'busy' | 'failed';
   /** The sentence shown just above the buttons when the action failed; the row stays and the confirm button offers a retry. */
   failedText?: string;
@@ -71,16 +73,16 @@ export type ErasureDialogProps = {
   ids?: Partial<typeof IDS>;
 };
 
-export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, onCancel, onConfirm, status = 'idle', failedText, cannotRestore = ERASURE_COPY.cannotRestore, busyLabel = ERASURE_COPY.busy, retryLabel = ERASURE_COPY.retry, waitText, children, layer = true, ids }: ErasureDialogProps) {
+export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, onCancel, onConfirm, onBusy, status = 'idle', failedText, cannotRestore = ERASURE_COPY.cannotRestore, busyLabel = ERASURE_COPY.busy, retryLabel = ERASURE_COPY.retry, waitText, children, layer = true, ids }: ErasureDialogProps) {
   if (!CANNOT_RESTORE.test(cannotRestore)) throw new Error('ErasureDialog needs the line "אי אפשר לשחזר"');
   const busy = status === 'busy';
   const failed = status === 'failed';
   const id = { ...IDS, root: kind && `erasure.${kind}`, ...ids };
   // On screen for as long as it is mounted: it hides what is behind it, and the back button cancels it (not while busy).
   useModalLayer(layer, 'ErasureDialog');
-  useBackToClose(true, onCancel, busy);
+  useBackToClose(true, onCancel, busy, onBusy);
 
-  const waiting = busy && waitText === '';
+  const waiting = busy && waitText !== undefined;
   const pair: readonly [EqualButton, EqualButton] = [
     { testID: id.cancel, label: cancelLabel, onPress: onCancel },
     { testID: id.confirm, label: busy ? busyLabel : failed ? retryLabel : confirmLabel, busy, onPress: onConfirm },

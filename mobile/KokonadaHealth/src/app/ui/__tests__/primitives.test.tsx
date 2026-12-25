@@ -74,7 +74,7 @@ describe('v3 primitives', () => {
     const onCancel = jest.fn();
     const r = await mount(
       <ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="להשאיר" busyLabel="מוחקים…"
-        busy onConfirm={() => {}} onCancel={onCancel} />,
+        busy onBusy={() => {}} onConfirm={() => {}} onCancel={onCancel} />,
     );
     expect(texts(r)).toContain('מוחקים…');
     expect(r.root.findAllByType(ActivityIndicator)).toHaveLength(0);
@@ -85,7 +85,7 @@ describe('v3 primitives', () => {
   });
 
   it('while busy the action itself says so, not dimmed, and cancel is off (prototype :653)', async () => {
-    const r = await mount(<ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" busyLabel="מוחקים…" busy onConfirm={() => {}} onCancel={() => {}} />);
+    const r = await mount(<ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" busyLabel="מוחקים…" busy onBusy={() => {}} onConfirm={() => {}} onCancel={() => {}} />);
     const ps = byTestId(r.root, 'erasure-action');
     expect(ps.map((p) => p.props.accessibilityLabel)).toEqual(['ביטול', 'מוחקים…']);
     expect(ps[1].props.accessibilityState).toMatchObject({ busy: true, disabled: true });
@@ -94,7 +94,7 @@ describe('v3 primitives', () => {
   });
 
   it('with a sentence for the wait, the whole dialog becomes the wait: no buttons, no question, and a bar that claims no progress (prototype :658)', async () => {
-    const r = await mount(<ErasureDialog title="למחוק?" lines={['שורה']} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" busyLabel="מוחקים את החשבון" busyText="קודם בשרת, ואז במכשיר." busy onConfirm={() => {}} onCancel={() => {}} />);
+    const r = await mount(<ErasureDialog title="למחוק?" lines={['שורה']} cannotRestore="אי אפשר לשחזר." confirm="למחוק" cancel="ביטול" busyLabel="מוחקים את החשבון" busyText="קודם בשרת, ואז במכשיר." busy onBusy={() => {}} onConfirm={() => {}} onCancel={() => {}} />);
     expect(texts(r)).toBe('מוחקים את החשבון קודם בשרת, ואז במכשיר.');
     expect(byTestId(r.root, 'erasure-action')).toHaveLength(0);
     const bar = r.root.findAll((n) => n.props.testID === 'busy-bar' && typeof n.type === 'string')[0];
@@ -115,7 +115,7 @@ describe('v3 primitives', () => {
     ['למחוק', 'מוחקים…'],
     ['לאפס', 'לאפס…'],
   ])('busy without words of its own: the action %s reads %s in its place, and both buttons are held (:653)', async (confirm, shown) => {
-    const r = await mount(<ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm={confirm} cancel="ביטול" busy onConfirm={() => {}} onCancel={() => {}} />);
+    const r = await mount(<ErasureDialog title="t" lines={[]} cannotRestore="אי אפשר לשחזר." confirm={confirm} cancel="ביטול" busy onBusy={() => {}} onConfirm={() => {}} onCancel={() => {}} />);
     const ps = byTestId(r.root, 'erasure-action');
     expect(ps.map((p) => p.props.accessibilityLabel)).toEqual(['ביטול', shown]);
     expect(ps.every((p) => p.props.disabled === true)).toBe(true);

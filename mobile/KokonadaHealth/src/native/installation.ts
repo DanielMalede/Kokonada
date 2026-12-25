@@ -22,7 +22,7 @@ export function isSupported(): boolean {
 export async function sign(nonce: string): Promise<Installation | null> {
   const m = mod();
   const r = m ? await call(() => m.sign(nonce), null) : null;
-  if (!r || !isText(r.installationId) || !isText(r.publicKey)) return null;
+  if (!r || !isText(r.installationId) || !isText(r.publicKey) || !isText(r.sig)) return null;
   return { installationId: r.installationId, publicKey: r.publicKey, model: isText(r.model) ? r.model : '', nonce, sig: r.sig };
 }
 
