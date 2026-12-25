@@ -30,6 +30,8 @@ const shadowBufferRepo = require('../repositories/shadowBufferRepo');
 const { vectorDiscoveryFetch } = require('../services/discovery/discoveryFetch');
 const { makeRefreshDiscovery } = require('../services/discovery/discoveryRefresh');
 const { bioDiscoveryQuery } = require('../services/discovery/discoveryQuery');
+const { shapeQuery } = require('../services/discovery/varietyPlan');
+const { STYLE_GENRES } = require('../services/discovery/styleWords');
 const { readDiscoveryCandidates, writeDiscoveryCandidates, claimDiscoveryRefresh } = require('../services/discovery/discoveryCache');
 const captionService = require('../services/discovery/captionService');
 const { peekBaselines } = require('../services/biosonic/baselines');
@@ -439,7 +441,7 @@ async function tagSpotifyDiscovery(accessToken, tracks) {
 // (RA-26), and while a request is out its start time is kept, so the budget catch can tell a Spotify that
 // did not answer from an LLM that left it no time (RA-25). A paused discovery (a 429, a stall) sends
 // nothing for anyone (RA-29); the heart-rate cache refresh reads this function too, so it is covered.
-async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, exclude, signal) {
+async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, exclude, signal, variety = null) {
   if (run?.budgetMissed || spotify.discoveryPaused() || signal?.aborted) return [];
   const skip = exclude && exclude.size
     ? (t) => exclude.has(canonicalKey({ ...t, provider: t.provider ?? 'spotify' }))
@@ -448,7 +450,7 @@ async function fetchSpotifyDiscovery(accessToken, musicProfile, query, run, excl
   const stamp = (at) => { if (run) run.spotifyStartedAt = at; };
   const probe = run ? { start: () => stamp(Date.now()), end: () => stamp(null) } : null;
   try {
-    const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe });
+    const raw = await spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}) });
     if (signal?.aborted) return []; // the pass was cut: what it gathered is not tagged, and nothing more is asked
     stamp(Date.now()); // the genre tagging is the pass's last request
     const tagged = await tagSpotifyDiscovery(accessToken, raw);
@@ -473,7 +475,7 @@ function hasTasteToFilter(profile) {
 // generation core's health-free DiscoveryQuery and the ONLY thing sent to Spotify. No query means
 // no Spotify request: a caller that forgets it fails closed, never open. What it fetched refreshes
 // the cache the heart-rate branch reads.
-function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, run, variety = null }) {
+function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, run, variety = null, styles = [], excludeStyles = [] }) {
   return async (params, query, refresh) => {
     if (run?.budgetMissed) return []; // RA-26: a run that missed its budget sends nothing afterwards
     if (VECTOR_DISCOVERY()) {
@@ -491,7 +493,9 @@ function emotionDiscoveryPort({ userId, accessToken, musicProfile, bandTargets, 
     // it for everyone.
     if (!spotify.artistTagsAvailable() && hasTasteToFilter(musicProfile)) return [];
     // The refresh brings its own signal (aborted at its cut); the first fetch uses the run's (RA-102).
-    const onTaste = await fetchSpotifyDiscovery(accessToken, musicProfile, query, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal);
+    // "כמה גיוון": the step narrows or widens the seed genres inside the person's own plan (varietyPlan.shapeQuery); a null step, and middle, send the query as it is.
+    const sent = shapeQuery(query, { variety, params, styles, excludeStyles, styleWords: STYLE_GENRES });
+    const onTaste = await fetchSpotifyDiscovery(accessToken, musicProfile, sent, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal, variety);
     if (onTaste.length > 0 && await stillLinkedToSpotify(userId)) await writeDiscoveryCandidates(userId, onTaste);
     return onTaste;
   };
@@ -1185,7 +1189,7 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
         // BE-231 RA-1: only the emotion branch sends Spotify a discovery request; the heart-rate
         // branch (biometric, heart, skip_loop) reads the per-user cache the user-driven events fill.
         fetchTracks = useEmotion
-          ? emotionDiscoveryPort({ userId, accessToken: spotifyToken, musicProfile, bandTargets, run: discoveryRun, variety })
+          ? emotionDiscoveryPort({ userId, accessToken: spotifyToken, musicProfile, bandTargets, run: discoveryRun, variety, styles: set?.plan?.styles ?? [], excludeStyles: set?.plan?.excludeStyles ?? [] })
           : heartDiscoveryPort({ userId, musicProfile, bandTargets });
       } else {
         // YouTube-as-data, no Spotify playback: keep the OAuth token warm for first-party taste

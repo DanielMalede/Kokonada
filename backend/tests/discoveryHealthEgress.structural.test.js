@@ -28,9 +28,13 @@ const NAMES = [
 // exports and calls alike.
 const ALLOWED = {
   'services/spotify.js': {
-    getRecommendations: 3, searchTracksByGenres: 2, searchVibePlaylists: 3,
-    getVibePlaylistTracks: 3, fetchVibeDiscovery: 2, toDiscoveryQuery: 2,
+    // "כמה גיוון" (docs/contracts P-36): fetchVibeDiscoveryPlanned makes one more of each of the same requests (a playlist
+    // search, a playlist read, the genre top-up through getRecommendations); no function and no endpoint is new.
+    getRecommendations: 4, searchTracksByGenres: 2, searchVibePlaylists: 4,
+    getVibePlaylistTracks: 4, fetchVibeDiscovery: 2, toDiscoveryQuery: 2,
   },
+  // The variety plan shapes the query it is handed (fewer or more of the query's own seed genres); it builds it with the same allow-list.
+  'services/discovery/varietyPlan.js':    { toDiscoveryQuery: 2 },
   'services/discovery/discoveryQuery.js': { toDiscoveryQuery: 3, bioDiscoveryQuery: 2 },
   // DEC-208 (2026-12-17): adjustBiometricPlaylist, the engine's bioDiscoveryQuery caller, is deleted.
   'services/geminiEngine.js':             { toDiscoveryQuery: 2 },
@@ -124,7 +128,9 @@ function handlerSpotifyClosure(src) {
 // BE-661: the ONE call text the handler's send is pinned to. The real-file check and every mutation check
 // below read this constant, so a mutation can only count when it really moves the call off it.
 // RA-206 (BE-750): `probe` is the stall clock's two local stamping functions; it is the adapter's, never a request field.
-const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe })';
+// "כמה גיוון": the other key is the plan's closed step name (very_close .. very_varied), set only for a set; it picks WHICH of the
+// query's own requests are made and how the answers are ordered, and is never a request field.
+const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}) })';
 const sendCalls = (handlerSrc) => calls(handlerFn(handlerSrc, 'send'), 'spotify.fetchVibeDiscovery');
 // BE-231 RA-1: the handler's discovery ports and the one function that sends, by declaration.
 const HANDLER_FN = {
@@ -253,7 +259,9 @@ describe('no numeric audio target is sent, and the query is the only input', () 
     expect(port).not.toBeNull();
     expect(port).toMatch(/return async \(params, query, refresh\) =>/);
     expect(port).toMatch(/if \(!query\) return \[\];/);
-    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, query, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal)']);
+    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, sent, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal, variety)']);
+    // what it sends is the query shaped by the person's own step, built from the query's lists and the plan's own styles, nothing else
+    expect(port).toMatch(/const sent = shapeQuery\(query, \{ variety, params, styles, excludeStyles, styleWords: STYLE_GENRES \}\);/);
     expect(port.indexOf('if (!query) return [];')).toBeLessThan(port.indexOf('fetchSpotifyDiscovery('));
     expect(calls(port, 'writeDiscoveryCandidates')).toEqual(['writeDiscoveryCandidates(userId, onTaste)']);
   });

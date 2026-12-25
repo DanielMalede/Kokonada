@@ -5,7 +5,7 @@ const featureRepo = require('../../repositories/audioFeatureRepo');
 const { buildPool } = require('./candidatePool');
 const { applyHardFilters } = require('./hardFilters');
 const { scoreTrack, activeVersion, resolveWeights } = require('./score');
-const { select } = require('./mmr');
+const { select, similarityByArtistList } = require('./mmr');
 // Namespace import, not a destructure: the S12 block below is a DIAGNOSTIC whose failure must
 // be provable to be non-fatal, and a test can only stub a throwing compare through the module
 // object. Destructuring here would make that path untestable and therefore unexercised.
@@ -273,7 +273,8 @@ async function selectPlaylist({
 
   // Stage 5: MMR diversity selection.
   t = Date.now();
-  const picks = select(selectable, { k, lambda: lambdaOrDefault(variety) });
+  // A set (a step) also reads the artist of a track in Spotify's own shape; a null step is today's selection exactly.
+  const picks = select(selectable, { k, lambda: lambdaOrDefault(variety), ...(variety != null ? { similarity: similarityByArtistList } : {}) });
   mark('mmr', t);
 
   // Stage 6: trajectory sequencing (W4-008). MMR chose WHICH tracks; this chooses the ORDER,

@@ -2812,6 +2812,72 @@ describe('variety threading ("כמה גיוון")', () => {
   });
 });
 
+describe('variety on the Spotify path ("כמה גיוון", VECTOR_DISCOVERY off)', () => {
+  const { buildPlanSnapshot } = require('../app/services/set/planSnapshot');
+  const setFor = (variety, styles = [], excludeStyles = []) => ({
+    userId: 'user-123', setId: '64b0000000000000000000bb', contextKey: null, hrBias: 0,
+    plan: buildPlanSnapshot({
+      nextPlan: { persistent: { setLenMin: 40, dir: 'auto', variety, styles, excludeStyles }, oneShot: { styles: null, noLearn: false } },
+      taps: [{ x: 0.2, y: 0.3 }], lang: 'he', now: new Date('2026-12-23T10:00:00Z'),
+    }),
+  });
+  const PARAMS = { ...AI_PARAMS, allow_genres: ['ambient', 'chill', 'piano', 'lo-fi', 'downtempo', 'classical'], exclude_genres: ['lo-fi'] };
+  const QUERY = Object.freeze({ seed_genres: Object.freeze(['ambient', 'chill', 'piano']), mood_keywords: Object.freeze(['calm']), playlist_queries: Object.freeze(['calm vibes', 'relaxing']) });
+  let captured;
+  beforeEach(() => {
+    delete process.env.VECTOR_DISCOVERY;
+    spotify.fetchVibeDiscovery.mockResolvedValue([{ id: 'r1', artists: [{ id: 'a1' }] }]);
+    spotify.getArtistsGenres.mockResolvedValue({ a1: ['ambient'] });
+    geminiEngine.buildEmotionPlaylist.mockImplementation(async ({ fetchTracks }) => { captured = fetchTracks; return { params: PARAMS, tracks: [] }; });
+  });
+  const run = async (opts) => {
+    spotify.fetchVibeDiscovery.mockClear();
+    await generateAndEmitPlaylist(makeSocket(), 'emotion', makeState({ lastEmotionTaps: [{ x: 0.2, y: 0.3 }] }), opts);
+    await captured(PARAMS, QUERY);
+    return spotify.fetchVibeDiscovery.mock.calls;
+  };
+
+  it('a set sends its step and the query shaped by it; the playlist queries and mood words are the query\'s own', async () => {
+    const calls = await run({ set: setFor('very_varied') });
+    expect(calls).toHaveLength(1);
+    const [token, query, opts] = calls[0];
+    expect(token).toBe('spotify-access-token');
+    expect(opts).toEqual({ limit: 60, signal: expect.any(AbortSignal), variety: 'very_varied' });
+    expect([...query.seed_genres]).toEqual(['ambient', 'chill', 'piano', 'downtempo', 'classical']); // 'lo-fi' is excluded by the mood
+    expect([...query.playlist_queries]).toEqual([...QUERY.playlist_queries]);
+    expect([...query.mood_keywords]).toEqual([...QUERY.mood_keywords]);
+  });
+
+  it('very_close narrows to one genre', async () => {
+    const [[, query, opts]] = await run({ set: setFor('very_close') });
+    expect([...query.seed_genres]).toEqual(['ambient']);
+    expect(opts.variety).toBe('very_close');
+  });
+
+  it('middle sends the generation\'s own query object, untouched', async () => {
+    const [[, query, opts]] = await run({ set: setFor('middle') });
+    expect(query).toBe(QUERY);
+    expect(opts.variety).toBe('middle');
+  });
+
+  it('request_playlist (no set) sends exactly what it sent before: the query, the limit, the signal, no step', async () => {
+    const [[, query, opts]] = await run(undefined);
+    expect(query).toBe(QUERY);
+    expect(opts).toEqual({ limit: 60, signal: expect.any(AbortSignal) });
+    expect(Object.keys(opts)).not.toContain('variety');
+  });
+
+  it('the person\'s excluded and locked styles are read from the set\'s own plan: an excluded style is not sent, a locked one is the only addition', async () => {
+    const [[, excl]] = await run({ set: setFor('very_varied', [], ['amb']) });
+    expect([...excl.seed_genres]).not.toContain('ambient');
+    const [[, lock]] = await run({ set: setFor('very_varied', ['folk', 'indie']) });
+    const added = [...lock.seed_genres].filter((g) => !QUERY.seed_genres.includes(g));
+    expect(added.length).toBeGreaterThan(0);
+    for (const g of added) expect(['folk', 'indie']).toContain(g);
+  });
+
+});
+
 // H3b — what a consent withdrawal does to a socket that is still open (consentController calls this
 // for every live socket of the user, after the withdrawal row is written).
 describe('withholdSocketBiometrics (H3b)', () => {
