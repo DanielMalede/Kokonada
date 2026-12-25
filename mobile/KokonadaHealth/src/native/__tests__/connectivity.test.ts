@@ -42,3 +42,25 @@ it('a change that came before the first answer wins; a failed or odd answer tell
   await settle();
   expect(seen).toEqual([true]);
 });
+
+// UI-1159: Android's own flag for a network with a sign-in page, as the module reports it. Anything else is "cannot tell" (null),
+// never a guess: the down screen draws its captive-portal variant only on a true.
+describe('captivePortal', () => {
+  it('with no module, or a module without the method, it cannot tell', async () => {
+    expect(await Connectivity.captivePortal()).toBeNull();
+    NM.KokonadaConnectivity = { isOnline: async () => false };
+    expect(await Connectivity.captivePortal()).toBeNull();
+  });
+  it('passes the module\'s true and false as they are', async () => {
+    NM.KokonadaConnectivity = { isCaptivePortal: async () => true };
+    expect(await Connectivity.captivePortal()).toBe(true);
+    NM.KokonadaConnectivity = { isCaptivePortal: async () => false };
+    expect(await Connectivity.captivePortal()).toBe(false);
+  });
+  it('a failed or odd answer cannot tell', async () => {
+    NM.KokonadaConnectivity = { isCaptivePortal: async () => { throw new Error('x'); } };
+    expect(await Connectivity.captivePortal()).toBeNull();
+    NM.KokonadaConnectivity = { isCaptivePortal: async () => 'yes' };
+    expect(await Connectivity.captivePortal()).toBeNull();
+  });
+});

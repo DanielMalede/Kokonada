@@ -13,6 +13,7 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import { Card, GlassCta, LinkButton, PageScroll, Para } from './kit';
 import { useOnce } from './useOnce';
+import { dayText } from '../../../i18n/v3/format';
 
 /** The page is one centred column (prototype L627: `.ab.c`); only the warning tile reads from the start (`text-align:start`). */
 const CENTRED = { textAlign: 'center' } as const;
@@ -21,10 +22,12 @@ export function DelPendScreen() {
   const tr = useT();
   const a = useActions();
   const { del, unsent, lang } = useApp(useShallow((s) => ({ del: s.deletion, unsent: s.pendingMoments.length, lang: s.lang })));
-  const since = del.since ? new Date(del.since).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
+  const since = del.since ? dayText(del.since, lang) : '';
   const queued = del.phase === 'queued';
   const lostLine = unsent === 0 ? '' : unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent });
   const unknown = del.check === 'unknown';
+  // L627: the title is by state: waiting for a connection while nothing has been tried, "not done yet" once a try went nowhere (or the answer is not confirmed).
+  const waiting = queued && del.tries === 0;
   // "Delete now" and "cancel" share one guard (UI-985): a second press, or the other one, while a request is out does nothing.
   const once = useOnce();
   // A try that went nowhere says so (D-6); the deletion stays queued and the store counts the tries.
@@ -47,11 +50,11 @@ export function DelPendScreen() {
       </View>
     )}>
       <PebbleSpace />
-      <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr(del.phase === 'busy' ? 'delpend.busy' : 'delpend.title')}</PGText>
-      <Para size={16} line={1.55} style={CENTRED}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Para>
+      <PGText step="voice.m" style={{ textAlign: 'center' }} accessibilityRole="header">{tr(del.phase === 'busy' ? 'delpend.busy' : waiting ? 'delpend.waiting' : 'delpend.title')}</PGText>
+      {queued ? null : <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.step1')}</Para>}
       {unknown ? <Para size={16} line={1.55} live testID="delpend-unknown" style={CENTRED}>{tr('delpend.unknown')}</Para> : null}
       {del.check === 'checking' ? <Para size={16} line={1.55} live style={CENTRED}>{tr('delpend.checking')}</Para> : null}
-      {queued && del.tries > 0 ? <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
+      {queued && del.tries > 0 ? <Para size={16} line={1.55} style={CENTRED}>{tr(since ? 'delpend.tries' : 'delpend.triesNoSince', { n: del.tries, since })}</Para> : null}
       <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.locked')}</Para>
       {/* One tile (prototype L629): the moments that never went up come first, then the warning about uninstalling; shown while the request is only queued. */}
       {queued ? (

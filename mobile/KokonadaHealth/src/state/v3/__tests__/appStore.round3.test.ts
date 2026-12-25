@@ -317,7 +317,7 @@ describe('L · the playing track', () => {
   it('position and length are the player\'s own, null when it does not say; art is null when the server sends none', async () => {
     const h = await harness();
     await play(h);
-    expect(h.s().tracks[0]).toEqual({ uri: 'spotify:track:t1', title: 'Song 1', artist: 'Artist 1', art: null });
+    expect(h.s().tracks[0]).toEqual({ id: 't1', uri: 'spotify:track:t1', title: 'Song 1', artist: 'Artist 1', art: null });
     expect(h.s().playClock).toMatchObject({ positionMs: null, durationMs: null });
     h.player.clock = { positionMs: 12_000, durationMs: 200_000 };
     await h.s().pause();
@@ -331,7 +331,7 @@ describe('L2 · the cover (BE-717)', () => {
     h.srv.opts.covers = true;
     await play(h);
     expect(h.s().tracks.map((t) => t.art)).toEqual(['https://i.scdn.co/image/ab67616d00001e02cover1', null, null, null, null]);
-    expect(h.s().tracks[0]).toEqual({ uri: 'spotify:track:t1', title: 'Song 1', artist: 'Artist 1', art: 'https://i.scdn.co/image/ab67616d00001e02cover1' });
+    expect(h.s().tracks[0]).toEqual({ id: 't1', uri: 'spotify:track:t1', title: 'Song 1', artist: 'Artist 1', art: 'https://i.scdn.co/image/ab67616d00001e02cover1' });
   });
 });
 
@@ -381,7 +381,7 @@ describe('N · the live reading (L521, L548-L556): display only', () => {
     g.live.read(187);
     expect(mood()).toEqual(before);
     await play(g);
-    expect(JSON.stringify(g.srv.log)).not.toContain('187');
+    expect(JSON.stringify(g.srv.log)).not.toMatch(/(?<!\d)187(?!\d)/); // the number itself: the digits of a clock time may hold them
   });
 });
 
@@ -467,6 +467,31 @@ describe('P · the server does not answer at the start', () => {
     const h = await accountHarness({ srv: noServer().srv, signedIn: true, local: new FakeLocal() });
     h.s().continueWithoutServer();
     expect([h.s().startDown, h.s().serverDown]).toEqual(['no', true]);
+  });
+  // UI-1159: Android's own flag says the network has a sign-in page: that is its own screen (prototype V.down, the captive variant).
+  // It is never a guess: a phone with no connection and no flag, or one that cannot tell, stays offline as before.
+  it('a network with a sign-in page that gave no answer is the captive-portal down screen, and the sign-in page is not the server', async () => {
+    const n = noServer();
+    const h = await accountHarness({ srv: n.srv, signedIn: true, local: new FakeLocal(), boot: false });
+    h.net.set(false); h.net.portal = true;
+    await h.s().boot();
+    expect([h.s().startDown, h.s().downKind]).toEqual(['down', 'captive']);
+    n.up(); h.net.portal = false; h.net.set(true);
+    for (let i = 0; i < 6; i += 1) await new Promise((r) => setTimeout(r, 0));
+    await h.s().retryStart();
+    expect([h.s().startDown, h.s().downKind, h.s().serverDown]).toEqual(['no', 'server', false]);
+  });
+  it('no flag, or a phone that cannot tell, is the offline line as before; a server that is down on a good connection is the server screen', async () => {
+    for (const portal of [false, null]) {
+      const h = await accountHarness({ srv: noServer().srv, signedIn: true, local: new FakeLocal(), boot: false });
+      h.net.set(false); h.net.portal = portal;
+      await h.s().boot();
+      expect([portal, h.s().startDown, h.s().downKind]).toEqual([portal, 'no', 'server']);
+    }
+    const up = await accountHarness({ srv: noServer().srv, signedIn: true, local: new FakeLocal(), boot: false });
+    up.net.set(true); up.net.portal = true; // a flag on a network the phone counts as connected is not read
+    await up.s().boot();
+    expect([up.s().startDown, up.s().downKind]).toEqual(['down', 'server']);
   });
   it('a phone with no connection is offline, not a server that is down', async () => {
     const srv = new FakeServer(); srv.online = false;

@@ -8,8 +8,10 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
+import { isolated } from '../../../i18n/v3/format';
 import { Pill, Row, Tile } from './kit';
 import { Glyph } from '../../../app/ui/primitives';
+import { useHealthCardStates } from './stateBridge';
 
 export function SpotifyConnRow() {
   const tr = useT();
@@ -49,15 +51,27 @@ export function StrapConnRow() {
   const tr = useT();
   const a = useActions();
   const { name, state, consent } = useApp(useShallow((s) => ({ name: s.device.strap.name, state: s.device.strap.state, consent: !!s.grantId })));
+  const card = useHealthCardStates().strap;
   const title = tr('connect.strap');
   const rowId = 'you-strap-row';
   const lead = <Tile solid><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>;
-  if (name) {
-    return <Row testID={rowId} title={title} sub={tr('connect.strap.on', { name })} lead={lead}
-      trailing={<Pill testID="you-strap-off" label={tr('music.disconnect')} onPress={() => { void a.strapForget(); }} />} />;
+  const off = <Pill testID="you-strap-off" label={tr('music.disconnect')} onPress={() => { void a.strapForget(); }} />;
+  // Prototype L582: connected "מחוברת" + "ניתוק"; lost "הרצועה התנתקה" + "לחבר שוב"; no Bluetooth permission "אין הרשאת Bluetooth…" + "להגדרות".
+  // A strap that is paired but not reading can still be let go, so "ניתוק" stands beside the mending pill (UI-1150).
+  if (name && card === 'connected') {
+    return <Row testID={rowId} title={title} sub={tr('connect.strap.on', { name: isolated(name) })} lead={lead} trailing={off} />;
+  }
+  if (name && card === 'lost') {
+    return <Row testID={rowId} title={title} sub={tr('connect.strap.lost')} lead={lead}
+      trailing={<View style={{ gap: space.s4 }}><Pill testID="you-strap" label={tr('connect.strap.relink')} onPress={() => { void a.strapLink(); }} />{off}</View>} />;
+  }
+  if (name && card === 'needsPermission') {
+    return <Row testID={rowId} title={title} sub={tr('vault.strap.noBt')} lead={lead}
+      trailing={<View style={{ gap: space.s4 }}><Pill testID="you-strap-settings" label={tr('connect.hc.settings')} onPress={() => { void a.openPhoneSettings(); }} />{off}</View>} />;
   }
   if (state === 'unsupported') return <Row testID={rowId} title={title} sub={tr('connect.strap.unsupported')} lead={lead} />;
   const sub: StrKey = state === 'notFound' ? 'connect.strap.notFound' : consent ? 'connect.strap.sub' : 'connect.strap.afterConsent';
+  // L582: "חיבור" only with the consent given and no withdrawal on its way.
   return <Row testID={rowId} title={title} sub={tr(sub)} lead={lead}
-    trailing={<Pill testID="you-strap" label={tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')} disabled={state === 'searching'} onPress={() => { void a.strapLink(); }} />} />;
+    trailing={consent ? <Pill testID="you-strap" label={tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')} disabled={state === 'searching'} onPress={() => { void a.strapLink(); }} /> : undefined} />;
 }

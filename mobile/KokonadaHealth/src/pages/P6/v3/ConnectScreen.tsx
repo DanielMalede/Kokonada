@@ -16,9 +16,12 @@ import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
 import type { StrKey } from '../../../i18n/v3/t';
+import { isolated } from '../../../i18n/v3/format';
 import { QuietButton, WidePill } from '../../../design/pg/components/Buttons';
 import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
 import { useOnce } from '../../../app/ui/useOnce';
+import { useHealthCardStates } from '../../P9/v3/stateBridge';
+import { useLiveBpm } from './useLiveBpm';
 import { BackBar, EnterBlock, EntryFrame, GlassNote, GroupCard, GroupRow, HalfTurn, LINK_CENTER, RowTile, ScreenColumn, type IconName } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 
@@ -78,10 +81,8 @@ function SpotifyRow() {
   return (
     <Row icon="music" first title="Spotify" sub={sub}>
       {connected ? (
-        <>
-          <Txt v="label" tone={2}>{tr('connect.sp.on')}</Txt>
-          <GlassButton testID="connect-spotify-off" label={tr('music.disconnect')} accessibilityLabel={`${tr('music.disconnect')}, Spotify`} onPress={() => a.openSheet({ kind: 'spotoff' })} />
-        </>
+        // The prototype's connected row is the word "✓ מחובר" and nothing else (L507); disconnecting is on "אישי" and "הגדרות מוזיקה" (L582, L591).
+        <Txt v="label" tone={2}>{tr('connect.sp.on')}</Txt>
       ) : <SolidPill testID="connect-spotify" label={tr(again ? 'connect.reconnect' : 'connect.connect')} who="Spotify" onPress={() => a.spotifyOpen()} />}
     </Row>
   );
@@ -102,9 +103,8 @@ function HealthConnectRow() {
   const link = (label: StrKey) => wdPending ? null : <GlassButton testID="connect-hc" label={tr(label)} accessibilityLabel={`${tr(label)}, ${title}`} onPress={() => { void once.run(() => a.hcLink()); }} />;
   if (av === 'notInstalled') return <Row icon="heart" first title={title} sub={tr('connect.hc.notInstalled')}>{link('connect.hc.install')}</Row>;
   if (av === 'needsUpdate') return <Row icon="heart" first title={title} sub={tr('connect.hc.needsUpdate')}>{link('connect.hc.update')}</Row>;
-  const off = <GlassButton testID="connect-hc-off" label={tr('music.disconnect')} accessibilityLabel={`${tr('music.disconnect')}, ${title}`} onPress={() => a.openSheet({ kind: 'hcdisc' })} />;
-  if (grant === 'all') return <Row icon="heart" first title={title} sub={tr('connect.hc.on')}><Done />{off}</Row>;
-  if (grant === 'partial') return <Row icon="heart" first title={title} sub={tr('connect.hc.partial')}>{link('connect.hc.complete')}{off}</Row>;
+  if (grant === 'all') return <Row icon="heart" first title={title} sub={tr('connect.hc.on')}><Done /></Row>;
+  if (grant === 'partial') return <Row icon="heart" first title={title} sub={tr('connect.hc.partial')}>{link('connect.hc.complete')}</Row>;
   // Not connected: say why when it was lost or refused; after two refusals Android shows nothing, so the
   // button leads to Health Connect's own settings.
   const sub = lost ? 'connect.hc.gone' : denials >= 2 ? 'connect.hc.throttled' : denied ? 'connect.hc.denied' : 'connect.hc.sub';
@@ -115,22 +115,26 @@ function StrapRow() {
   const tr = useT();
   const a = useActions();
   const { name, state, consent } = useApp(useShallow((s) => ({ name: s.device.strap.name, state: s.device.strap.state, consent: !!s.grantId })));
+  const card = useHealthCardStates().strap;
+  const bpm = useLiveBpm();
   const wdPending = useApp((s) => !!s.withdrawPending);
   const title = tr('connect.strap');
-  if (name) {
-    return (
-      <Row icon="strap" title={title} sub={tr('connect.strap.on', { name })}>
-        <Done />
-        <GlassButton testID="connect-strap-off" label={tr('connect.strap.forget')} accessibilityLabel={`${tr('connect.strap.forget')}, ${title}`} onPress={() => { void a.strapForget(); }} />
-      </Row>
-    );
+  const pill = (testID: string, label: StrKey, onPress: () => void, disabled?: boolean) => (
+    <GlassButton testID={testID} label={tr(label)} accessibilityLabel={`${tr(label)}, ${title}`} disabled={disabled} onPress={onPress} />
+  );
+  // Prototype L507: a connected strap is "מחוברת · {hr} לדקה" and a ✓, nothing to press; disconnecting is on "אישי" (L582). A strap that
+  // lost its link, or has no Bluetooth permission, says so with the words of L582 and offers what mends it (UI-1150).
+  if (name && card === 'connected') {
+    return <Row icon="strap" title={title} sub={bpm !== null ? tr('connect.strap.onLive', { bpm }) : tr('connect.strap.on', { name: isolated(name) })}><Done /></Row>;
   }
+  if (name && card === 'lost') return <Row icon="strap" title={title} sub={tr('connect.strap.lost')}>{pill('connect-strap', 'connect.strap.relink', () => { void a.strapLink(); })}</Row>;
+  if (name && card === 'needsPermission') return <Row icon="strap" title={title} sub={tr('vault.strap.noBt')}>{pill('connect-strap-settings', 'connect.hc.settings', () => { void a.openPhoneSettings(); })}</Row>;
   if (state === 'unsupported') return <Row icon="strap" title={title} sub={tr('connect.strap.unsupported')} />;
   const sub = state === 'searching' ? 'connect.strap.searching' : state === 'notFound' ? 'connect.strap.notFound' : consent ? 'connect.strap.sub' : 'connect.strap.afterConsent';
+  // Before the consent the row is words alone (L507: "נפתח אחרי ההסכמה"); a withdrawal on its way offers nothing either.
   return (
     <Row icon="strap" title={title} sub={tr(sub)}>
-      {wdPending ? null : <GlassButton testID="connect-strap" label={tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')} accessibilityLabel={`${tr(state === 'notFound' ? 'connect.tryAgain' : 'connect.connect')}, ${title}`}
-        disabled={state === 'searching'} onPress={() => { void a.strapLink(); }} />}
+      {wdPending || !consent ? null : pill('connect-strap', state === 'notFound' ? 'connect.tryAgain' : 'connect.connect', () => { void a.strapLink(); }, state === 'searching')}
     </Row>
   );
 }

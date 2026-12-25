@@ -67,6 +67,17 @@ describe('playing: the notes (L538)', () => {
     expect(texts(r.root)).toContain(he('steer.now.softer'));
   });
 
+  it('a press that lands after the next song says so under its half, and "from the next track" once that song plays', async () => {
+    const { h, r } = await playing();
+    const at = (steerAt: number, trackIndex: number) => act(async () => { h.store.setState((s) => ({ set: { ...s.set, steer: { waiting: -1, now: 0 }, steerAt, trackIndex } })); });
+    await at(2, 0);
+    expect(texts(r.root)).toContain(he('steer.fromLater'));
+    expect(texts(r.root)).not.toContain(he('steer.fromNext'));
+    await at(2, 1);
+    expect(texts(r.root)).toContain(he('steer.fromNext'));
+    expect(texts(r.root)).not.toContain(he('steer.fromLater'));
+  });
+
   it('after a long pause the set is over: the note is drawn in the ended state, in words only, above the end card', async () => {
     const { h, r } = await playing();
     await act(() => h.s().endSet('user_stopped'));

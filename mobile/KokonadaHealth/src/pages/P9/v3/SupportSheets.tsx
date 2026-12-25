@@ -8,6 +8,8 @@ import { EqualPair, GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHe
 import { Dialog } from '../../../app/ui/forms';
 import { Card, Group, Row } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
+import { addressIsSet } from '../../../i18n/v3/supportAddress';
+import type { SentenceKey } from '../../../net/wire';
 import { space } from '../../../app/theme/pebble';
 import { useOnce } from './useOnce';
 
@@ -61,7 +63,7 @@ export function NoMailDialog() {
   const a = useActions();
   return (
     <Dialog onClose={() => a.closeSheet()} testID="nomail">
-      <Txt v="voiceS">{tr('nomail.title')}</Txt>
+      <Txt v="voiceS">{tr(addressIsSet(tr('support.address')) ? 'nomail.title' : 'nomail.unset')}</Txt>
       <Txt v="body" tone={2}>{tr('nomail.body')}</Txt>
       {/* L1119: the address is a glass tile, centred; the two copies stand side by side; "close" is the link under them */}
       <Card testID="nomail-address"><Txt v="body" style={styles.centred}>{tr('support.address')}</Txt></Card>
@@ -114,8 +116,11 @@ const styles = StyleSheet.create({
 
 const KINDS: Array<['offensive' | 'untrue' | 'other', StrKey]> = [['offensive', 'aireport.offensive'], ['untrue', 'aireport.untrue'], ['other', 'aireport.other']];
 
-/** Report the explanation sentence of a set (rules-built on the phone, so there is nothing to look up server-side). */
-export function AiReportSheet({ sentence }: { sentence: string }) {
+/**
+ * Report the explanation sentence of a set (H-13, BE-843). `sentence` is the text shown here; the server is told only which
+ * sentence of which moment (`momentId`, `sentenceKey`) and the reason, never the text.
+ */
+export function AiReportSheet({ sentence, momentId, sentenceKey }: { sentence: string; momentId: string; sentenceKey: SentenceKey }) {
   const tr = useT();
   const a = useActions();
   const [kind, setKind] = useState<'offensive' | 'untrue' | 'other' | null>(null);
@@ -123,9 +128,9 @@ export function AiReportSheet({ sentence }: { sentence: string }) {
   const once = useOnce();
   const send = async () => {
     if (!kind) return;
-    const r = await once.run(() => a.reportSentence(kind, sentence).catch(() => 'failed' as const));
+    const r = await once.run(() => a.reportSentence(kind, { momentId, sentenceKey }).catch(() => 'failed' as const));
     if (r === undefined) return;
-    setNote(r === 'unavailable' ? 'aireport.unavailable' : r === 'failed' ? 'e.err.offline' : null);
+    setNote(r === 'unavailable' ? 'aireport.unavailable' : r === 'gone' ? 'aireport.gone' : r === 'failed' ? 'e.err.offline' : null);
   };
   return (
     <Sheet onClose={() => a.closeSheet()} testID="aireport-sheet">

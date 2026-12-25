@@ -25,3 +25,35 @@ describe('the row is kept unless three buttons and a set', () => {
     expect([l.ctxInTop, l.ctxRowGone]).toEqual([false, false]);
   });
 });
+
+// UI-1139 (C-14): at 200% text on a three-button phone the row without the context pill (about 126) still has no room between the
+// plate and the button (about 100): the plan pill goes to the top row too, and whatever the row then holds ends above the button.
+describe('200% text, three buttons: the row never runs under the button', () => {
+  const BIG: BoardInput = { ...S22, ctxHeight: 170, ctaHeight: 56, navBottom: 48 };
+  const ctaTop = (l: ReturnType<typeof boardLayout>) => 832 - l.ctaBottom - 56;
+  it('rowHeight 126: the plan pill goes up, and the row ends above the button', () => {
+    const l = boardLayout({ ...BIG, rowHeight: 126 });
+    expect([l.ctxInTop, l.planInTop, l.ctxRowGone]).toEqual([true, true, false]);
+    expect(l.ctxTop + 126).toBeLessThanOrEqual(ctaTop(l) - 8 + 1e-9);
+  });
+  it('the strip alone, once measured, is placed by its own height: under the plate when it fits', () => {
+    const l = boardLayout({ ...BIG, rowHeight: 126, stripHeight: 70 });
+    expect(l.planInTop).toBe(true);
+    expect(l.ctxTop).toBeGreaterThanOrEqual(394.3 + 122.1 + 4 - 1e-9);
+    expect(l.ctxTop + 70).toBeLessThanOrEqual(ctaTop(l) - 8 + 1e-9);
+  });
+  it('a strip taller than the room still ends above the button (it rises over the plate\'s edge, never under the button)', () => {
+    const l = boardLayout({ ...BIG, rowHeight: 126, stripHeight: 120 });
+    expect(l.ctxTop + 120).toBeLessThanOrEqual(ctaTop(l) - 8 + 1e-9);
+  });
+  it('the plan pill stays in the row until the row without the context pill was measured, and when that row fits', () => {
+    expect(boardLayout(BIG).planInTop).toBe(false);
+    expect(boardLayout({ ...BIG, rowHeight: 48 }).planInTop).toBe(false);
+  });
+  it('nothing changes at 100% and 130%', () => {
+    for (const [ctx, row, cta] of [[48, 48, 50], [62, 62, 64]] as const) for (const nav of [24, 48]) {
+      const l = boardLayout({ ...S22, ctxHeight: ctx, rowHeight: row, ctaHeight: cta, navBottom: nav });
+      expect(l.planInTop).toBe(false);
+    }
+  });
+});

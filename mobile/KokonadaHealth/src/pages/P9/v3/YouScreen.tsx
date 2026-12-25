@@ -4,7 +4,7 @@
 // clear with PebbleSpace and puts the letter on it.
 // The Kokonada lock (with "when to lock"), the living-background switch and the language "like the phone" are drawn from
 // stateBridge.ts (the store's own members). The language sheet is LangSheet, opened by the store. Not built (TASKS rows UI-806,
-// UI-808): Garmin Connect, the settings-until-18 group, a Google link or unlink.
+// UI-808): Garmin Connect, the settings-until-18 group.
 import React from 'react';
 import { View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
@@ -79,8 +79,8 @@ export function YouScreen() {
   const lock = useLockPrefs();
   const field = useFieldPrefs();
   const sysLang = useSystemLang();
-  const { lang, grantId, session, nextLen, notif, prefs } = useApp(useShallow((s) => ({
-    lang: s.lang, grantId: s.grantId, session: s.session, nextLen: s.nextPlan?.persistent.setLenMin ?? null,
+  const { lang, grantId, session, nextLen, notif, prefs, emailAccounts } = useApp(useShallow((s) => ({
+    emailAccounts: s.emailAccounts, lang: s.lang, grantId: s.grantId, session: s.session, nextLen: s.nextPlan?.persistent.setLenMin ?? null,
     notif: s.device.notif, prefs: s.device.prefs,
   })));
   const email = session?.email ?? null;
@@ -127,6 +127,7 @@ export function YouScreen() {
         <Group testID="group-data">
           {isEmail ? <Row title={tr('you.pw')} chevron onPress={() => a.openSheet({ kind: 'pwchg' })} /> : null}
           {isEmail ? <Row title={tr('you.em')} sub={email ?? undefined} chevron onPress={() => a.openSheet({ kind: 'emchg' })} /> : null}
+          {isEmail && emailAccounts ? <Row title={tr('you.google')} sub={tr(session?.googleLinked ? 'you.google.on' : 'you.google.off')} chevron onPress={() => a.openSheet({ kind: session?.googleLinked ? 'gunlink' : 'glinkacct' })} /> : null}
           {session && !isEmail ? <Row title={tr('you.mailRow')} sub={tr('you.mailFromGoogle')} /> : null}
           <Row title={tr('vault.export')} chevron onPress={() => a.openSheet({ kind: 'exp' })} />
           {/* Always the prototype's title (L584), which says phones, rights and account deletion are in there too; with a consent given the sub line keeps saying that it can be withdrawn there. */}

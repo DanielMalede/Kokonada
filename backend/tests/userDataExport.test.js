@@ -28,6 +28,7 @@ const MomentRow       = require('../app/models/MomentRow');
 const MomentTracks    = require('../app/models/MomentTracks');
 const LearningRow     = require('../app/models/LearningRow');
 const NextPlan        = require('../app/models/NextPlan');
+const SentenceReport  = require('../app/models/SentenceReport'); // BE-843 (H-13)
 const Device          = require('../app/models/Device');
 const EmailChange     = require('../app/models/EmailChange');
 const AuthCode        = require('../app/models/AuthCode');
@@ -96,6 +97,8 @@ beforeEach(() => {
   stubFind(MomentTracks, []);
   stubFind(LearningRow, []); // its facet naming is proven on a real Mongo in learning.ledger.test.js
   stubFind(NextPlan, [new NextPlan({ userId: OID, planVersion: 2, persistent: { setLenMin: 60, dir: 'down', variety: 'varied', styles: ['jazz'] } })]);
+  // BE-843: a REAL report, so the collection's content in the file is asserted, not only its presence.
+  stubFind(SentenceReport, [new SentenceReport({ userId: OID, momentId: OID, sentenceKey: 'rcpt.head.down', reason: 'untrue', lang: 'he' })]);
   // Track 6 (RA-1): the account's phones, email changes and one-time codes.
   stubFind(Device, [new Device({ userId: OID, installationId: 'inst-1', publicKey: 'pk', model: 'Pixel 8', firstSeenAt: new Date(), eraseJti: 'jti-secret' })]);
   stubFind(EmailChange, [new EmailChange({ userId: OID, oldEmail: 'me@x.c', newEmail: 'new@x.c', createdAt: new Date(), undoUntil: new Date(), undoTokenHash: 'undo-secret' })]);
@@ -109,10 +112,18 @@ beforeEach(() => {
 afterEach(() => jest.restoreAllMocks());
 
 describe('exportUserData', () => {
+  it('BE-843: the subject\'s sentence reports are in the file, by key and reason, and the query is the subject\'s alone', async () => {
+    const out = JSON.parse(JSON.stringify(await exportUserData(OID)));
+    expect(SentenceReport.find).toHaveBeenCalledWith({ userId: OID });
+    expect(SentenceReport.find).toHaveBeenCalledTimes(1);
+    expect(out.collections.sentencereports).toHaveLength(1);
+    expect(out.collections.sentencereports[0]).toMatchObject({ userId: String(OID), sentenceKey: 'rcpt.head.down', reason: 'untrue', lang: 'he' });
+  });
+
   it('scopes every collection query to the subject userId (never another user)', async () => {
     await exportUserData(OID);
     for (const model of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord, Device, EmailChange,
-      Moment, MomentRow, MomentTracks, LearningRow, NextPlan]) {
+      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, SentenceReport]) {
       expect(model.find).toHaveBeenCalledWith({ userId: OID });
     }
     // The one-time codes: the account's, and those of its address that carry no userId yet.
@@ -164,6 +175,7 @@ describe('exportUserData', () => {
       'playlistsessions', 'refreshtokens', 'serveevents', 'unclassifiedtracks',
       'moments', 'momentrows', 'momenttracks', 'learningrows', 'nextplans',
       'devices', 'emailchanges', 'authcodes',
+      'sentencereports', // BE-843 (H-13)
     ].sort());
   });
 

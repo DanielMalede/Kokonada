@@ -23,7 +23,6 @@ const QUERY = Object.freeze({ seed_genres: ['electronic'], mood_keywords: ['upbe
 
 beforeEach(() => {
   jest.resetAllMocks();
-  spotify._resetRecommendationsCache();
   spotify._resetArtistGenresCache();
 });
 afterEach(() => {

@@ -204,9 +204,11 @@ class OutboxStore(
     textOf(read(dFile(accountId), "d:$accountId")) == id
   }
 
-  fun setAllStates(accountId: String, state: OutboxState) = synchronized(lock) {
+  /** The items this moved: those that were in another state. */
+  fun setAllStates(accountId: String, state: OutboxState): List<OutboxItem> = synchronized(lock) {
     val list = items(accountId)
     if (list.isNotEmpty()) save(accountId, list.map { it.copy(state = state) })
+    list.filter { it.state != state }
   }
 
   fun setToken(accountId: String, token: String, expiresAt: String) = synchronized(lock) {

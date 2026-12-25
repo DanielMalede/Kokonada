@@ -56,9 +56,11 @@ export type ChipProps = { label: string; selected: boolean; onPress: () => void;
 export function Chip({ label, selected, onPress, testID = 'chip', multi = false, exclude = false, disabled, accessibilityLabel, style }: ChipProps) {
   const { t } = usePG();
   const look = selectionLook(t, 'chip', selected);
+  /** One of several that may stand together is a checkbox (:1232, :1265); a single choice is a pressed button (:948). */
+  const several = multi || exclude;
   const mark = exclude ? NO : multi && selected ? CHECK : null;
   return (
-    <Pressable48 testID={testID} onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} accessibilityState={{ selected }} style={style} visualStyle={[styles.chip, ringOf(look), disabled ? styles.off : null]}>
+    <Pressable48 testID={testID} onPress={onPress} disabled={disabled} accessibilityLabel={accessibilityLabel ?? label} accessibilityRole={several ? 'checkbox' : 'button'} accessibilityState={several ? { checked: selected } : { selected }} style={style} visualStyle={[styles.chip, ringOf(look), disabled ? styles.off : null]}>
       <ChosenFill testID={`${testID}.fill`} on={selected} color={chosenFill(t, 'chip')} radius={PILL} borderWidth={look.borderWidth} />
       <View style={styles.chipRow}>
         {mark ? <PGText testID={`${testID}.check`} step="label" weight={look.fontWeight} importantForAccessibility="no" accessibilityElementsHidden style={exclude && !selected ? styles.faint : null}>{mark}</PGText> : null}
@@ -130,7 +132,7 @@ export type StepBarProps = { steps: number; value: number; onChange: (step: numb
 
 /** The stepped track (diversity, .step5 :133-141): a line, filled up to the chosen step, and a 12dp dot on each step, the chosen one 24 and full. */
 export function StepBar({ steps, value, onChange, accessibilityLabel, stepLabels, disabled, testID = 'stepBar' }: StepBarProps) {
-  const { t, direction, theme } = usePG();
+  const { t, direction } = usePG();
   const inset = `${50 / steps}%` as const; // the line runs from the middle of the first step to the middle of the last
   return (
     <View testID={testID} accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel} style={[styles.bar, { direction }, disabled ? styles.off : null]}>
@@ -140,7 +142,7 @@ export function StepBar({ steps, value, onChange, accessibilityLabel, stepLabels
       {Array.from({ length: steps }, (_, i) => (
         <View key={i} style={styles.flex}>
           <Pressable48 testID={`${testID}.${i}`} onPress={() => onChange(i)} disabled={disabled} accessibilityRole="radio" accessibilityLabel={stepLabels?.[i] ?? `${i + 1}/${steps}`} accessibilityState={{ selected: i === value }} visualStyle={styles.step}>
-            <StepDot on={i === value} testID={`${testID}.${i}.dot`} offFill={theme === 'night' ? STEP_OFF.night : STEP_OFF.day} ring={rgbaString(t.text[3])} full={rgbaString({ hex: t.selected.ring.hex })} />
+            <StepDot on={i === value} testID={`${testID}.${i}.dot`} offFill={STEP_OFF} ring={rgbaString(t.text[3])} full={rgbaString({ hex: t.selected.ring.hex })} />
           </Pressable48>
         </View>
       ))}

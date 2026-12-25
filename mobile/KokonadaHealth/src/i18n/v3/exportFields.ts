@@ -91,6 +91,13 @@ const USER: Collection = {
   fields: {
     email: f('כתובת המייל', 'Email address'), displayName: f('השם', 'Name'), avatarUrl: f('כתובת התמונה', 'Address of the picture'),
     ssoProvider: f('דרך הכניסה', 'How you sign in', { v: SIGN_IN }), musicProvider: f('שירות המוזיקה', 'Music service', { v: MUSIC }),
+    spotifyLinkedAt: d('Spotify חובר לחשבון', 'Spotify linked to the account', { s: 'spotify' }),
+    emailVerified: f('כתובת המייל אומתה', 'Email address confirmed', { s: 'kokonada', v: YES_NO }), emailVerifiedAt: d('כתובת המייל אומתה בתאריך', 'Email address confirmed on', { s: 'kokonada' }),
+    signupPendingAt: d('ההרשמה התחילה ועוד לא הושלמה', 'Sign-up started and not finished', { s: 'kokonada' }),
+    activeDeviceId: f('מספר ההתקנה של הטלפון הפעיל', 'Installation number of the active phone', { s: 'phone' }),
+    ssoId: f('המזהה שלך בכניסה', 'Your sign-in identifier', { s: 'kokonada' }),
+    spotifyScopes: f('מה הרשית ל-Spotify לעשות', 'What you allowed Spotify to do', { s: 'spotify' }), spotifyRevocationErasedAt: d('Spotify ניתק את הגישה והמידע ממנו נמחק', 'Spotify cut the access and what came from it was erased', { s: 'spotify' }),
+    'watchToken.createdAt': d('השעון חובר לחשבון', 'The watch was paired with the account', { s: 'kokonada' }), 'watchToken.lastSeenAt': d('השעון התחבר לאחרונה', 'The watch last connected', { s: 'kokonada' }),
     wearableProvider: f('מקור נתוני הגוף', 'Source of body data', { v: PROVIDER }), garminUserId: f('מספר החשבון ב-Garmin', 'Garmin account number', { s: 'garmin' }),
     'entitlements.tier': f('סוג החשבון', 'Account type', { s: 'kokonada', v: { free: ['חינם', 'Free'], premium: ['בתשלום', 'Paid'] } }),
     'entitlements.source': f('איך נפתח החשבון בתשלום', 'How the paid account was opened', { s: 'kokonada', v: { revenuecat: ['רכישה בחנות', 'A store purchase'], manual: ['פתחנו אותו', 'We opened it'] } }),
@@ -170,7 +177,8 @@ const MOMENT_ROWS: Collection = {
     }),
     d: f('לאן האנרגיה זזה', 'Which way the energy moved', { v: { '-1': ['רך יותר', 'Softer'], '1': ['חי יותר', 'Livelier'] } }), bodyState: f('מילת מצב הגוף, הערכה אוטומטית', 'Body-state word, an automatic estimate', { v: 'body.', s: 'body' }),
     source: f('מאיפה הגיע הדופק', 'Where the heart rate came from', { s: 'phone', v: { ble_strap: EXPORT_SOURCES.ble_strap, health_connect: EXPORT_SOURCES.health_connect } }),
-    at: d('מתי', 'When'), atTrack: f('באיזה שיר (הראשון הוא 0)', 'At which track (the first is 0)'), expiresAt: d('נמחק בתאריך', 'Deleted on'),
+    at: d('מתי', 'When'), atTrack: f('באיזה שיר (הראשון הוא 0)', 'At which track (the first is 0)'),
+    changed: f('האם השירים הבאים השתנו', 'Whether the songs that follow changed', { v: YES_NO }), expiresAt: d('נמחק בתאריך', 'Deleted on'),
   },
 };
 const LEARNING: Collection = {
@@ -212,6 +220,18 @@ const MOMENT_TRACKS: Collection = {
   fields: {
     momentId: f('הרגע', 'The moment', { s: 'kokonada' }), provider: f('שירות המוזיקה', 'Music service', { s: 'kokonada', v: MUSIC }),
     'tracks.id': f('מספר השיר בשירות המוזיקה. את שמו אנחנו לא שומרים', 'The track\'s number at the music service. We do not keep its name'), createdAt: d('נרשם', 'Recorded', { s: 'kokonada' }), expiresAt: d('נמחק בתאריך', 'Deleted on', { s: 'kokonada' }),
+  },
+};
+/** H-13 (BE-843): the sentences you reported, named by their key; the value reads as the sentence the app showed. */
+const SENTENCE_KEYS = ['rcpt.head.auto', 'rcpt.head.autoNone', 'rcpt.head.bleWarm', 'rcpt.head.stay', 'rcpt.head.down', 'rcpt.head.up'] as const;
+const SENTENCE_REPORTS: Collection = {
+  name: 'sentencereports', title: ['דיווחים על משפטים', 'Sentence reports'], source: 'you',
+  fields: {
+    momentId: f('הרגע', 'The moment', { s: 'kokonada' }),
+    sentenceKey: f('המשפט שדיווחת עליו', 'The sentence you reported', { v: Object.fromEntries(SENTENCE_KEYS.map((k) => [k, [STRINGS[k].he, STRINGS[k].en] as Pair])) }),
+    reason: f('הסיבה', 'The reason', { v: 'aireport.' }),
+    lang: f('שפת האפליקציה', 'App language', { s: 'phone', v: { he: ['עברית', 'Hebrew'], en: ['אנגלית', 'English'] } }),
+    createdAt: d('דווח', 'Reported', { s: 'kokonada' }), expiresAt: d('נמחק בתאריך', 'Deleted on', { s: 'kokonada' }),
   },
 };
 const SESSIONS: Collection = {
@@ -347,7 +367,7 @@ export const EXPORT_SECTIONS: readonly Section[] = [
   { title: 'exp.i.account', sub: 'exp.i.account.sub', collections: [USER, IDENTITIES, EMAIL_CHANGES] },
   { title: 'exp.i.consents', sub: 'exp.i.consents.sub', collections: [CONSENTS] },
   { title: 'exp.i.moments', sub: 'exp.i.moments.sub', collections: [MOMENTS] },
-  { title: 'exp.i.feedback', sub: 'exp.i.feedback.sub', collections: [MOMENT_ROWS] },
+  { title: 'exp.i.feedback', sub: 'exp.i.feedback.sub', collections: [MOMENT_ROWS, SENTENCE_REPORTS] },
   { title: 'exp.i.learned', sub: 'exp.i.learned.sub', collections: [LEARNING, REWARDS, WEIGHTS] },
   { title: 'exp.i.music', sub: 'exp.i.music.sub', collections: [NEXT_PLAN] },
   { title: 'exp.i.tracks', sub: 'exp.i.tracks.sub', collections: [MOMENT_TRACKS, SESSIONS, SERVES, PROFILE, UNCLASSIFIED] },

@@ -25,7 +25,7 @@ const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
 const ConsentRecord     = require('../../models/ConsentRecord');
 const Moment            = require('../../models/Moment');
 const MomentRow         = require('../../models/MomentRow');
-const MomentTracks      = require('../../models/MomentTracks');
+const MomentTracks      = require('../../models/MomentTracks'); const SentenceReport = require('../../models/SentenceReport'); // BE-843
 const LearningRow       = require('../../models/LearningRow');
 const NextPlan          = require('../../models/NextPlan');
 // Track 6 (RA-1): the account's phones, its email-change history and its one-time codes.
@@ -65,6 +65,7 @@ const COLLECTIONS = [
   { model: Device,      redact: ['eraseJti'] },        // the account's phones (a token id is never exported)
   { model: EmailChange, redact: ['undoTokenHash'] },   // address-change history (H-39, H-41)
   { model: AuthCode,    redact: ['codeHash'], byEmailHash: true }, // one-time codes, also those of the address with no userId yet (never another account's, SEC-382-11)
+  { model: SentenceReport },                           // BE-843: the sentences the person reported (H-13), by key and reason only
 ];
 
 // Curated, non-secret slice of the User doc. Deliberately excludes OAuth token blobs
@@ -75,12 +76,12 @@ function _publicProfile(u) {
     email:            u.email,
     displayName:      u.displayName,
     avatarUrl:        u.avatarUrl,
-    ssoProvider:      u.ssoProvider,
-    musicProvider:    u.musicProvider,
+    ssoProvider:      u.ssoProvider, ssoId: u.ssoId, // BE-895: the sign-in identifier, one line (line citations)
+    musicProvider:    u.musicProvider, spotifyLinkedAt: u.spotifyLinkedAt, // BE-890: when Spotify was linked (BE-865); one line, the declarations cite this file's line numbers
     wearableProvider: u.wearableProvider,
     garminUserId:     u.garminUserId, // subject's own Garmin account id (decrypted)
     entitlements:     u.entitlements,
-    createdAt:        u.createdAt,
+    createdAt:        u.createdAt, emailVerified: u.emailVerified ?? null, emailVerifiedAt: u.emailVerifiedAt ?? null, signupPendingAt: u.signupPendingAt ?? null, activeDeviceId: u.activeDeviceId ?? null, spotifyScopes: u.spotifyScopes ?? null, spotifyRevocationErasedAt: u.spotifyRevocationErasedAt ?? null, watchToken: { createdAt: u.watchToken?.createdAt ?? null, lastSeenAt: u.watchToken?.lastSeenAt ?? null }, // BE-891, BE-895, one line (line citations); null = a legacy account
   };
 }
 
@@ -112,4 +113,4 @@ async function exportUserData(userId) {
   };
 }
 
-module.exports = { exportUserData, COLLECTIONS };
+module.exports = { exportUserData, COLLECTIONS, _publicProfile };

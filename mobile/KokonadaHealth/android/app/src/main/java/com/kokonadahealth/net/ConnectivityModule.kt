@@ -11,7 +11,7 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.modules.core.DeviceEventManagerModule
 
 /**
- * "KokonadaConnectivity" (src/native/connectivity.ts, MB-548): `isOnline()` and the event `connectivityChanged
+ * "KokonadaConnectivity" (src/native/connectivity.ts, MB-548): `isOnline()`, `isCaptivePortal()` (UI-1159) and the event `connectivityChanged
  * { online }`. JavaScript cannot tell "no connection" from "the server does not answer"; Android can. Uses the
  * default network's capabilities only (ACCESS_NETWORK_STATE, a normal permission); no network name, address or
  * type leaves this class, and nothing is logged.
@@ -44,6 +44,17 @@ class ConnectivityModule(private val ctx: ReactApplicationContext) : ReactContex
   fun isOnline(promise: Promise) {
     if (cm == null) return promise.reject("unsupported", "no connectivity service") // JS then tells nothing: counts as connected
     promise.resolve(currentOnline())
+  }
+
+  /** UI-1159: whether the default network has a sign-in page, by Android's own flag (the down screen's captive-portal variant). */
+  @ReactMethod
+  fun isCaptivePortal(promise: Promise) {
+    val m = cm ?: return promise.reject("unsupported", "no connectivity service") // JS then cannot tell: no captive screen
+    val caps = m.activeNetwork?.let { m.getNetworkCapabilities(it) }
+    promise.resolve(ConnectivityPolicy.captive(
+      caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_CAPTIVE_PORTAL) == true,
+      caps?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true,
+    ))
   }
 
   // NativeEventEmitter's bookkeeping on Android; the facade listens through DeviceEventEmitter.

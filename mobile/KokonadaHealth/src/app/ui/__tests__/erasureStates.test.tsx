@@ -39,6 +39,15 @@ describe('the deletion dialog', () => {
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 
+  it('a caller may name the way out of the failure (the moment\'s "ביטול", :653), and the failure is told at once as an alert', async () => {
+    const r = await dialog({ failed: 'הרגע לא נמחק.', failedTitle: 'המחיקה לא הושלמה.', failedClose: 'ביטול' });
+    expect(texts(r.root)).toBe('המחיקה לא הושלמה. | הרגע לא נמחק. | ביטול | לנסות שוב');
+    const at = (root: Node, words: string) => root.findAll((n) => (n.type as unknown) === 'Text' && n.props.children === words)[0].props;
+    expect(at(r.root, 'הרגע לא נמחק.')).toMatchObject({ accessibilityLiveRegion: 'assertive', accessibilityRole: 'alert' });
+    const inPlace = await dialog({ failed: 'הסיסמה לא נכונה.' });
+    expect(at(inPlace.root, 'הסיסמה לא נכונה.')).toMatchObject({ accessibilityLiveRegion: 'assertive', accessibilityRole: 'alert' });
+  });
+
   it('says what offline means on a glass note of 14 on 1.5, and how it is confirmed in lines under it, before the content', async () => {
     const r = await dialog({ note: 'אין חיבור כרגע.', remarks: [{ text: 'אין נעילת מסך.', strong: true }, { text: 'מאשרים עם טביעת האצבע.' }] });
     expect(texts(r.root)).toBe('למחוק את החשבון? | שורה | אי אפשר לשחזר אותם. | אין חיבור כרגע. | אין נעילת מסך. | מאשרים עם טביעת האצבע. | תוכן | ביטול | למחוק');

@@ -24,6 +24,12 @@ export const STACK_BOTTOM = tabBarClearance - space.s32;
 /** The screen starts under a bar of the connection or the server (ScreenFrame's own .isoff). */
 export const UNDER_BANNER = 112;
 
+/** The glass bar over the top (StatusBarNote): 8 over and under its words, a glyph and a gap before them, the action (a 48 high link) after. */
+const BAR_SIDE = space.s16;
+const BAR_PAD_Y = space.s12;
+const BAR_GLYPH = space.s16;
+const BAR_ACTION_W = 64;
+
 const TOP_BAR = 48;
 const TRANSPORT = 72;
 const STEER = 56;
@@ -60,6 +66,8 @@ export type PlayingIn = {
   noticeChars: number;
   /** A bar of the connection or the server is over the top: the screen starts at 112. */
   bannerUp: boolean;
+  /** How far the bar's bottom is under 112 (`bannerExtraOf`): a longer sentence, a bigger text. */
+  bannerExtra?: number;
   /** The why row is hidden (the "what did not fit" card is open at the end). */
   asking: boolean;
   /** The set is playing: "end set" is drawn. */
@@ -107,6 +115,15 @@ export function titleLinesOf(titleChars: readonly number[], width: number, fontS
   return titleChars.some((c) => linesOf(c, room, size) > 1) ? 2 : 1;
 }
 
+/** How far the top glass bar's bottom (plus a gap) is under the 112 the screen starts at: 0 for the short bars, more for a long sentence with its link or a big text. */
+export function bannerExtraOf({ chars, width, fontScale, top }: { chars: number; width: number; fontScale: number; top: number }): number {
+  if (chars <= 0) return 0;
+  const textW = width - 2 * BAR_SIDE - 2 * NOTE_PAD_X_DP - BAR_GLYPH - 2 * space.s8 - BAR_ACTION_W * fontScale;
+  const lh = lineHeightFor('caption', fontScale);
+  const h = Math.max(TARGET, linesOf(chars, textW, sizeSp('caption', fontScale)) * lh + 2 * BAR_PAD_Y);
+  return Math.max(0, Math.ceil(top + h + space.s8 - UNDER_BANNER));
+}
+
 /** How many lines `chars` letters of `sizePx` take in `widthDp`: an estimate by the glyph's mean width. */
 export function linesOf(chars: number, widthDp: number, sizePx: number): number {
   if (chars <= 0) return 0;
@@ -150,7 +167,7 @@ export function playingLayout(i: PlayingIn): PlayingLayout {
   const lift = navLift(i.navBottom);
   const large = fs >= LARGE_TEXT;
   const n = coverNatural(i.width, i.ended);
-  const start = i.bannerUp ? UNDER_BANNER : layout.screenTop;
+  const start = i.bannerUp ? UNDER_BANNER + Math.max(0, i.bannerExtra ?? 0) : layout.screenTop;
 
   const noticeW = i.width - 2 * layout.screenX - 2 * NOTE_PAD_X_DP - 2;
   const noticeHeight = i.noticeChars > 0 ? linesOf(i.noticeChars, noticeW, ptype.notice * fs) * ptype.notice * fs * NOTICE_LINE + 2 * PLATE_PAD_Y : 0;

@@ -14,6 +14,10 @@ import { EqualPair, ErasureDialog, GlassButton, PrimaryButton, QuietButton, Shee
 import { rgba, stroke } from '../../../app/theme/pebble';
 import { BusyCta } from '../../P12/v3/entryKit';
 import { useOnce } from '../../../app/ui/useOnce';
+import { useForegroundWait } from './useForegroundWait';
+
+/** Prototype L654 / L769: the wait for Spotify's answer says "no answer" after this long in the foreground. The phone keeps listening past it. */
+export const SPOTIFY_NO_ANSWER_MS = 30_000;
 
 /** The prototype's sheet text: 14 px, text.2, line height 1.55 (every sheet body in P6). */
 const BODY_LH = 14 * 1.55;
@@ -40,11 +44,15 @@ export function SpotifySheet() {
   const { flow, online, screen } = useApp(useShallow((s) => ({ flow: s.device.spotifyFlow, online: s.online, screen: s.screen })));
   // Prototype L654: opened from "מוזיקה" or "אישי" the way back is "סגירה" and the words say "try later"; from the entry flow it is "בלי מוזיקה".
   const later = screen === 'music' || screen === 'you';
-  const waiting = flow === 'waiting';
-  const retry = flow === 'denied' || flow === 'no_answer';
+  // UI-1151 (row 6): after 30 s in the foreground the wait says so and offers "try again" (the seconds in Spotify do not count). The store goes on
+  // waiting under it: an answer that comes later is still taken and closes the sheet; "try again" starts one clean wait.
+  const slow = useForegroundWait(flow === 'waiting', SPOTIFY_NO_ANSWER_MS);
+  const waiting = flow === 'waiting' && !slow.elapsed;
+  const retry = flow === 'denied' || flow === 'no_answer' || (flow === 'waiting' && slow.elapsed);
+  const noAnswer = flow === 'no_answer' || (flow === 'waiting' && slow.elapsed);
   // Prototype L654: the same sheet in every state; title 24, body 14, then one or two 50 dp glass buttons on the action bar.
   // The scrim and the way back of the waiting sheet go through closeSheet(), which cancels and says so (the state lane's rule).
-  const close = () => (waiting ? a.closeSheet() : a.spotifyNoMusic());
+  const close = () => (flow === 'waiting' && !slow.elapsed ? a.closeSheet() : a.spotifyNoMusic());
   if (!online && !waiting) {
     return (
       <Sheet onClose={close} testID="spotify-sheet" actions={<GlassButton size="cta" label={tr('common.close')} onPress={() => a.spotifyNoMusic()} />}>
@@ -65,9 +73,9 @@ export function SpotifySheet() {
   if (retry) {
     return (
       <Sheet onClose={close} testID="spotify-sheet"
-        actions={<EqualPair buttons={[{ testID: 'glass', label: tr(later ? 'common.close' : 'spotify.noMusic'), onPress: () => a.spotifyNoMusic() }, { testID: 'glass', label: tr('common.tryAgain'), onPress: () => { void a.spotifyGo(); } }]} />}>
+        actions={<EqualPair buttons={[{ testID: 'glass', label: tr(later ? 'common.close' : 'spotify.noMusic'), onPress: () => a.spotifyNoMusic() }, { testID: 'glass', label: tr('common.tryAgain'), onPress: () => { slow.restart(); void a.spotifyGo(); } }]} />}>
         <Txt v="voiceS">{tr('spotify.failed')}</Txt>
-        <SheetBody live>{tr(flow === 'denied' ? (later ? 'spotify.deniedLater' : 'spotify.denied') : later ? 'spotify.noAnswerLater' : 'spotify.noAnswer')}</SheetBody>
+        <SheetBody live>{tr(!noAnswer ? (later ? 'spotify.deniedLater' : 'spotify.denied') : later ? 'spotify.noAnswerLater' : 'spotify.noAnswer')}</SheetBody>
       </Sheet>
     );
   }
@@ -114,8 +122,9 @@ export function SpNotListedSheet() {
 export function SpReconnDialog() {
   const tr = useT();
   const a = useActions();
+  const revoked = useApp((s) => s.device.spotify === 'revoked'); // that person disconnected nothing (MB-811)
   return (
-    <Question title={tr('sprc.title')} body={tr('sprc.body')} cancel={tr('common.cancel')} confirm={tr('sprc.go')}
+    <Question title={tr('sprc.title')} body={tr(revoked ? 'sprc.bodyRevoked' : 'sprc.body')} cancel={tr('common.cancel')} confirm={tr('sprc.go')}
       onCancel={() => a.closeSheet()} onConfirm={() => a.spotifyReconnect()} testID="spreconn-dialog" />
   );
 }

@@ -19,8 +19,9 @@ export const COACH_BORDER: ByTheme = { night: 'rgba(255,255,255,0.22)', day: 'rg
 export const COACH_SHADOW = '0px 14px 40px rgba(0,0,0,0.35)';
 /** A moment with no taps (:704). */
 export const EMPTY_ORB: ByTheme = { night: 'rgba(255,255,255,0.12)', day: 'rgba(14,27,37,0.12)' };
-/** The avatar's edge by day (:206) and its letter's shadow by night (:149). */
+/** The avatar's edge by day (:205) and its letter's two shadows by night (.mp :124): one all round it, one close under it. */
 export const AVATAR_DAY_RING = 'inset 0px 0px 0px 1px rgba(14,27,37,0.4)';
+export const AVATAR_LETTER_HALO = 'rgba(0,0,0,0.7)';
 export const AVATAR_LETTER_SHADOW = 'rgba(0,0,0,0.8)';
 /** .dot (:65). */
 export const DOT_GLOW = '0px 0px 6px rgba(255,255,255,0.85)';
@@ -28,8 +29,8 @@ export const DOT_GLOW = '0px 0px 6px rgba(255,255,255,0.85)';
 export const THUMB_SHADOW = '0px 1px 4px rgba(0,0,0,0.25)';
 /** The chosen tab's pill (:59-60). */
 export const TAB_ON: ByTheme = { night: 'rgba(255,255,255,0.12)', day: 'rgba(14,27,37,0.07)' };
-/** A step that is not chosen (.step5 i :139: var(--s2)); by day a paper tone, the prototype leaves its night blue there. */
-export const STEP_OFF: ByTheme = { night: '#10212D', day: '#F0F4F7' };
+/** A step that is not chosen (.step5 i :141: var(--s2), which has no value of its own by day). */
+export const STEP_OFF = '#10212D';
 /** .sheet.morebelow .sbar::before (:206). */
 export const MORE_BELOW: Readonly<Record<Theme, { from: string; to: string }>> = {
   night: { from: 'rgba(14,26,36,0)', to: 'rgba(14,26,36,0.55)' },

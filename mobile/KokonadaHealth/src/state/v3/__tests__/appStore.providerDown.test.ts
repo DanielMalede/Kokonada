@@ -69,6 +69,18 @@ describe('MB-802: the reads of a start that were refused', () => {
     expect([h.s().grantId, h.s().nextPlan !== null, h.s().serverDown]).toEqual(['gA', true, false]);
   });
 
+  it('MB-821: a 429 while the socket is up is an answer: the server is not called down, and the plan is asked again after the wait', async () => {
+    const srv = new FakeServer(); srv.limited = 30;
+    const h = await accountHarness({ srv, signedIn: 'uA', boot: false });
+    h.srv.push('connect' as never, undefined); await pass(0);
+    await h.s().boot(); // the start that was put off (a deletion taken back)
+    expect([h.s().serverDown, h.s().startDown, h.s().nextPlan]).toEqual([false, 'no', null]);
+    srv.limited = null;
+    await pass(31_000);
+    expect([h.s().nextPlan !== null, h.s().serverDown]).toEqual([true, false]);
+    h.s().dispose();
+  });
+
   it("Spotify's status refused with a wait holds the others too", async () => {
     const device = new FakeDevice(); device.statusWait = 300;
     const { h } = await open(new FakeServer(), device);

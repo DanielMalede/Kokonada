@@ -67,8 +67,8 @@ export function glassLook(env: Pick<PGEnv, 't' | 'blur'> & { palette?: Palette; 
 
 /**
  * The look of a layer that sits over scrolling content or other panels: a sheet, a dialog, a toast. Its own fill is the
- * fallback sheet fill (0.94 at night, 0.97 by day), whatever blur says: that is what battery saver shows, and what shows for
- * the moment before the frosted picture of the screen behind it (FrostLayer) fades in over it.
+ * fallback sheet fill (0.94 at night, 0.97 by day), whatever blur says: that is what a phone without the blur shows, and what
+ * a layer comes in with when the frosted picture of the screen behind it (FrostLayer) is later than its wait (frostFirst.ts).
  */
 export function overlayLook(env: Pick<PGEnv, 't' | 'blur'>, radius: number): ViewStyle {
   const { t } = env;

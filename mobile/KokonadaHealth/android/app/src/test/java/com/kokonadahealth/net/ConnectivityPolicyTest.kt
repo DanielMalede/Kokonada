@@ -19,4 +19,11 @@ class ConnectivityPolicyTest {
     assertTrue(ConnectivityPolicy.afterLost(lostIsStillDefault = false, defaultOnlineNow = true))
     assertFalse(ConnectivityPolicy.afterLost(lostIsStillDefault = false, defaultOnlineNow = false))
   }
+
+  @Test fun aCaptivePortalIsAndroidsOwnFlagOnANetworkItHasNotValidated() {
+    assertTrue(ConnectivityPolicy.captive(flagged = true, validated = false)) // a sign-in page: Android found one
+    assertFalse(ConnectivityPolicy.captive(flagged = true, validated = true)) // the person signed in: the flag outlives the page
+    assertFalse(ConnectivityPolicy.captive(flagged = false, validated = false)) // a dead uplink is not a portal
+    assertFalse(ConnectivityPolicy.captive(flagged = false, validated = true))
+  }
 }

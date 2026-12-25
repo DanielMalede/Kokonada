@@ -12,7 +12,7 @@ import { BackBar, GlassButton, GlassPanel, Note, Row, RowGroup, ScreenFrame, Sec
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { trailKey } from '../../../state/v3/trailCopy';
 import { rgba, space, radius } from '../../../app/theme/pebble';
-import type { MomentDetail, PlanSnapshot } from '../../../net/wire';
+import type { MomentDetail, PlanSnapshot, SentenceKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
@@ -181,7 +181,8 @@ function Going({ d }: { d: MomentDetail }) {
   const soft = d.trail.some((r) => r.kind === 'start_offer_accepted');
   const total = d.tracks?.length || 5;
   const shifts: Shift[] = d.trail
-    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.d !== null)
+    // A press that changed no song bends nothing (H-06 `changed`).
+    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.d !== null && r.changed !== false)
     .map((r) => ({ d: r.d as -1 | 1, t: Math.max(0.05, Math.min(0.95, r.atTrack / total)) }));
   return (
     <>
@@ -210,8 +211,8 @@ function Changed({ d }: { d: MomentDetail }) {
   const tr = useT();
   const n = d.taps.length;
   const start = tr('rcpt.trail.start', { x: n ? tr(NPT[n] ?? 'rcpt.npt.3') : tr('rcpt.trail.context') });
-  const rows = d.trail.map((r) => ({ at: r.at, key: trailKey(r) })).filter((r): r is { at: string; key: StrKey } => r.key !== null);
-  const all = [{ at: d.createdAt, text: start }, ...rows.map((r) => ({ at: r.at, text: tr(r.key) }))];
+  const rows = d.trail.flatMap((r) => { const key = trailKey(r); return key ? [{ at: r.at, text: tr(key) }] : []; });
+  const all = [{ at: d.createdAt, text: start }, ...rows];
   return (
     <>
       <SectionHead>{tr('rcpt.s4')}</SectionHead>
@@ -273,8 +274,8 @@ export function ReceiptScreen() {
   // The strap is still settling in the set this receipt belongs to (L1244 says it in the head, L545 again in section 1).
   const warm = !!detail && bleWarm && phase === 'playing' && liveMoment === detail.momentId;
   const ready = receipt.state === 'ready' && detail;
-  const head: StrKey | null = detail
-    ? warm ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
+  const head: SentenceKey | null = detail
+    ? warm ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as SentenceKey))
     : null;
   return (
     <ScreenFrame testID="receipt">
@@ -292,7 +293,7 @@ export function ReceiptScreen() {
           {!online ? <EnterView joins style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
           <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
             <Txt v="voiceS" role="text" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
-            <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
+            <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head), momentId: detail.momentId, sentenceKey: head })}
               style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
             </Pressable>

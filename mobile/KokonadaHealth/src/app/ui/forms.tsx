@@ -12,7 +12,11 @@ import { usePG } from '../../design/pg/theme/PGProvider';
 import { lineHeightFor } from '../../design/pg/type/typeScale';
 import { fontFace } from '../../design/v2/typeface/faces';
 import { radius, rgba, stroke, type as typeScale } from '../theme/pebble';
+import { codeDigits } from './codeDigits';
 import { Hairline, IconButton, Row, Txt, useUi } from './primitives';
+
+type Autofill = 'current-password' | 'new-password' | 'one-time-code' | 'email';
+const CONTENT_TYPE = { 'current-password': 'password', 'new-password': 'newPassword', 'one-time-code': 'oneTimeCode', email: 'emailAddress' } as const;
 
 /** .fld.gs (:102): 64 high, a caption over a 16 line. The input fills the box under its caption, so a touch anywhere in it types. */
 const FIELD_MIN_HEIGHT_DP = 64;
@@ -33,16 +37,23 @@ export function Dialog({ children, onClose, locked, testID, actions }: { childre
 }
 
 /** A labelled text field (.gs.fld :102): the label over the line it names, on glass, 64 high; the line itself runs left to
- *  right for a mail, a password and a number. An error is a 2dp edge and a sentence under it, read politely. */
-export function Field({ label, value, onChangeText, secure, error, hint, testID, keyboard, editable = true, maxLength, showLabel, hideLabel }: {
+ *  right for a mail, a password and a number. An error is a 2dp edge and a sentence under it, told at once. `code` is the six digits
+ *  of a mail: the number keyboard, offered to the phone's one-time codes, plain digits from any keyboard. */
+export function Field({ label, value, onChangeText, secure, error, hint, testID, keyboard, editable = true, maxLength, showLabel, hideLabel, code = false, autofill = code ? 'one-time-code' : secure ? 'current-password' : undefined, description }: {
   label: string; value: string; onChangeText: (v: string) => void; secure?: boolean; error?: string | null; hint?: string;
   testID?: string; keyboard?: 'default' | 'email-address' | 'number-pad'; editable?: boolean; maxLength?: number;
   /** With both, a secure field gets the eye that shows and hides what was typed. */
-  showLabel?: string; hideLabel?: string;
+  showLabel?: string; hideLabel?: string; code?: boolean;
+  /** What a password manager may fill (F() :477 autocomplete). A secure field is the current password unless it says otherwise. */
+  autofill?: Autofill;
+  /** The sentence its sheet draws under it (aria-describedby, #sumeta :1166): read with the field. Its own hint or error is read too. */
+  description?: string;
 }) {
   const env = usePG();
   const { c, rtl } = useUi();
   const [open, setOpen] = useState(false);
+  const keys = code ? 'number-pad' : keyboard;
+  const about = [error || hint, description].filter(Boolean).join(' ');
   const eye = secure && showLabel && hideLabel;
   return (
     <View style={styles.fieldBox}>
@@ -50,16 +61,18 @@ export function Field({ label, value, onChangeText, secure, error, hint, testID,
         <View style={styles.flex}>
           <View pointerEvents="none" style={styles.fieldLabel}><Txt v="caption" tone={2} silent>{label}</Txt></View>
           <TextInput
-            testID={testID ?? 'field'} accessibilityLabel={label} value={value} onChangeText={onChangeText}
-            secureTextEntry={secure && !open} editable={editable} maxLength={maxLength} keyboardType={keyboard}
+            testID={testID ?? 'field'} accessibilityLabel={label} accessibilityHint={about || undefined} value={value}
+            onChangeText={code ? (v) => onChangeText(codeDigits(v)) : onChangeText}
+            autoComplete={autofill} textContentType={autofill && CONTENT_TYPE[autofill]} importantForAutofill={autofill ? 'yes' : 'no'}
+            secureTextEntry={secure && !open} editable={editable} maxLength={maxLength} keyboardType={keys}
             autoCapitalize="none" autoCorrect={false} spellCheck={false}
             placeholderTextColor={rgba(c.text3)} selectionColor={rgba(c.text2)} cursorColor={rgba(c.text1)}
-            style={[styles.input, { paddingTop: FIELD_PAD_Y_DP + lineHeightFor('caption', env.fontScale) }, fontFace(typeScale.families.ui, 400), { color: rgba(c.text1), writingDirection: secure || keyboard === 'email-address' || keyboard === 'number-pad' ? 'ltr' : rtl ? 'rtl' : 'ltr' }]}
+            style={[styles.input, { paddingTop: FIELD_PAD_Y_DP + lineHeightFor('caption', env.fontScale) }, fontFace(typeScale.families.ui, 400), { color: rgba(c.text1), writingDirection: secure || keys === 'email-address' || keys === 'number-pad' ? 'ltr' : rtl ? 'rtl' : 'ltr' }]}
           />
         </View>
         {eye ? <IconButton icon={open ? 'eyeOff' : 'eye'} tone={2} accessibilityLabel={open ? hideLabel : showLabel} onPress={() => setOpen(!open)} testID="field-eye" /> : null}
       </GlassPanel>
-      {error ? <View style={styles.hint}><Txt v="caption" medium live testID="field-error">{error}</Txt></View> : hint ? <View style={styles.hint}><Txt v="caption" tone={2}>{hint}</Txt></View> : null}
+      {error ? <View style={styles.hint}><Txt v="caption" medium live="assertive" alert testID="field-error">{error}</Txt></View> : hint ? <View style={styles.hint}><Txt v="caption" tone={2}>{hint}</Txt></View> : null}
     </View>
   );
 }

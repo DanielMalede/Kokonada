@@ -33,7 +33,8 @@ class OutboxRunner(
   fun run(accountId: String): RunResult {
     val token = store.token(accountId)
     if (token == null || expired(token.expiresAt)) {
-      store.setAllStates(accountId, OutboxState.NEEDS_SIGN_IN)
+      // MB-837: an open page must not go on saying that it goes by itself. Told once per item: a later run moves nothing.
+      store.setAllStates(accountId, OutboxState.NEEDS_SIGN_IN).forEach { onSent(it.id, it.kind.wire, "needs_sign_in") }
       if (store.items(accountId).isNotEmpty()) return RunResult.NEEDS_SIGN_IN
       if (token != null) store.deleteToken(accountId) // F6: expired, and nothing left to send with it
       return RunResult.DONE

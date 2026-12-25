@@ -19,7 +19,7 @@ import { composeServices } from './services';
 import type { AckSocket } from '../net/setClient';
 import type { AppServices, LocalStore } from '../state/v3/appStore';
 import { Secure, Signals } from '../native';
-import { subscribe as onConnectivity } from '../native/connectivity';
+import { subscribe as onConnectivity, captivePortal } from '../native/connectivity';
 import { warmStore } from '../state/store';
 import { monotonicNow } from '../state/warm/warmStore';
 import { freshLiveHr, strapWarming } from '../health/liveHrLimits';
@@ -111,7 +111,7 @@ function memoryStore(): LocalStore {
 }
 
 /** What the phone itself gives the store, signed in or not. */
-function phoneSide(secure: SecureSource): Pick<AppServices, 'local' | 'foreground' | 'connectivity' | 'hideRecents' | 'systemLang' | 'version'> {
+function phoneSide(secure: SecureSource): Pick<AppServices, 'local' | 'foreground' | 'connectivity' | 'captivePortal' | 'hideRecents' | 'systemLang' | 'version'> {
   const fallback = memoryStore();
   const local: LocalStore = {
     getItem: (k) => { const st = secure(); return st ? st.getItem(k) : fallback.getItem(k); },
@@ -123,6 +123,7 @@ function phoneSide(secure: SecureSource): Pick<AppServices, 'local' | 'foregroun
     version: versionPort(local), // UI-820: signed in or not, a build the server no longer accepts shows its screen
     foreground,
     connectivity: onConnectivity,
+    captivePortal,
     hideRecents: (on) => Secure.setRecentsHidden(on),
     systemLang: () => String(I18nManager.getConstants?.()?.localeIdentifier ?? ''),
   };

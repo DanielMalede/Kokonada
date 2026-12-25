@@ -21,5 +21,8 @@ export const SW = {
   WHITE_85: 'rgba(255, 255, 255, 0.85)',
   INK_55: 'rgba(14, 27, 37, 0.55)',
   WHITE_13: 'rgba(255, 255, 255, 0.13)',
+  STEP_OFF: '#10212D',
+  LETTER_HALO: 'rgba(0,0,0,0.7)',
+  LETTER_EDGE: 'rgba(0,0,0,0.8)',
 } as const;
 /* eslint-enable kokonada/no-color-literals */

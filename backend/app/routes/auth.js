@@ -48,6 +48,9 @@ function createAuthRouter({
   router.post('/email/change/request', emailOnly, requireToken('access'), requireStepUp('email'), ctl.emailChangeRequest);
   router.post('/email/change/confirm', emailOnly, requireToken('access'), ctl.emailChangeConfirm);
   router.post('/email/change/undo',    undoLimiter, ctl.emailChangeUndo);
+  // H-69, H-70: an email account adds a Google sign-in to itself, or takes it off.
+  router.post('/google/link',   emailOnly, requireToken('access'), requireStepUp('google_link'), ctl.googleLink);
+  router.post('/google/unlink', emailOnly, requireToken('access'), requireStepUp('google_unlink'), ctl.googleUnlink);
 
   // Refresh-token rotation, on its own budget.
   router.post('/refresh',  refreshLimiter, ctl.refresh);

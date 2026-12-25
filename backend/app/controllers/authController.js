@@ -11,6 +11,8 @@ const devices = require('../services/auth/devices');
 const sessions = require('../services/auth/sessions');
 const stepUp = require('../services/auth/stepUp');
 const accountChanges = require('../services/auth/accountChanges');
+const googleLink = require('../services/auth/googleLink');
+const { emailAccountsEnabled } = require('../config/features');
 const authChannel = require('../services/auth/authChannel');
 const authParams = require('../services/auth/params');
 const mail = require('../services/mail');
@@ -57,7 +59,7 @@ async function verifyAppleToken(identityToken) {
 
 // ── Shared SSO handler ────────────────────────────────────────────────────────
 
-async function handleSso(provider, profile, { installation } = {}, res) {
+async function handleSso(provider, profile, { installation } = {}, res, again = false) {
   // Deliberate: accounts are keyed by (provider, ssoId) and are NOT auto-linked by
   // email across providers. Auto-linking on email is an account-takeover footgun
   // here — Apple may return a private relay address, so a matching email is not
@@ -65,7 +67,14 @@ async function handleSso(provider, profile, { installation } = {}, res) {
   // duplicated (H-51).
   let user = await User.findOne({ ssoProvider: provider, ssoId: profile.ssoId });
 
-  if (!user) {
+  // H-69: a Google account the person linked to their email account opens that one, by its id and whatever its address is now.
+  const linked = user ? null : await googleLink.linkedAccount(provider, profile.ssoId);
+  let created = false;
+  if (linked) {
+    // Off, an email account has no way in (P-31), this one included; it must not become a second account either.
+    if (!emailAccountsEnabled()) return res.status(409).json({ code: 'EMAIL_HAS_PASSWORD_ACCOUNT' });
+    user = linked;
+  } else if (!user) {
     // RA-15: the provider's verdict on the address matters where the address is used to make or reach an account,
     // not for a returning (provider, sub) user, who is known by the subject alone.
     if (!profile.emailVerified) {
@@ -94,6 +103,7 @@ async function handleSso(provider, profile, { installation } = {}, res) {
       emailVerifiedAt: new Date(),
       // no avatarUrl: it keeps its schema default, no provider's picture is stored (BE-276)
     });
+    created = true;
   } else if (!user.emailVerified && profile.emailVerified) {
     await User.updateOne({ _id: user._id }, { $set: { emailVerified: true, emailVerifiedAt: new Date() } });
   }
@@ -102,11 +112,18 @@ async function handleSso(provider, profile, { installation } = {}, res) {
 
   // Keep the provider-agnostic Identity ledger current (auth source of truth
   // going forward; legacy User.ssoProvider/ssoId fields stay mirrored).
-  await Identity.updateOne(
-    { provider, providerUserId: profile.ssoId },
-    { $set: { userId: user._id, email: user.email, lastLoginAt: new Date(), emailVerified: Boolean(user.emailVerified) || profile.emailVerified === true } }, // RA-31: never more than the User holds
-    { upsert: true },
-  );
+  if (linked) {
+    await Identity.updateOne({ provider, providerUserId: profile.ssoId, userId: user._id }, { $set: { lastLoginAt: new Date() } });
+  } else {
+    const row = await googleLink.claimRow(provider, profile.ssoId, user._id, {
+      email: user.email, lastLoginAt: new Date(), emailVerified: Boolean(user.emailVerified) || profile.emailVerified === true, // RA-31: never more than the User holds
+    });
+    if (!row.ok && created) {
+      // Linked to an email account (H-69) while this sign-in was making one: that account is the one it opens.
+      await User.deleteOne({ _id: user._id });
+      return again ? res.status(409).json({ code: 'CONFLICT' }) : handleSso(provider, profile, { installation }, res, true);
+    }
+  }
 
   // H-51: the installation (when sent) makes this phone the account's one active phone.
   const bound = await emailAccounts.bindInstallation(user, installation, `${provider}:${profile.ssoId}`);
@@ -162,7 +179,7 @@ exports.refresh = async (req, res, next) => {
   try {
     // H-50: the family's epoch is checked against the account's; a family signed out elsewhere answers
     // SESSION_REVOKED and is revoked whole.
-    const rotated = await tokenService.rotate(req.body?.refreshToken, new Date(), { currentEpoch });
+    const rotated = await tokenService.rotate(req.body?.refreshToken, new Date(), { currentEpoch, signedOut: devices.phoneSignedOut });
     if (!rotated.ok) {
       if (rotated.reason === 'revoked') return res.status(401).json({ error: 'Session revoked', code: 'SESSION_REVOKED' });
       return res.status(401).json({ error: 'Invalid refresh token' });
@@ -173,12 +190,17 @@ exports.refresh = async (req, res, next) => {
 };
 
 // GET /api/auth/me  (auth required)
-exports.me = async (req, res) => {
-  res.json({ ...(await sessions.userFor(req.user, stepUp.didOf(req))), id: req.user._id, entitlements: resolveEntitlements(req.user) });
+exports.me = async (req, res, next) => {
+  try {
+    res.json({ ...(await sessions.userFor(req.user, stepUp.didOf(req))), id: req.user._id, entitlements: resolveEntitlements(req.user) });
+  } catch (err) { next(err); }
 };
 
 exports.logout = async (req, res) => {
-  if (req.auth?.did && req.user?._id) await devices.markSignedOut(req.user._id, req.auth.did); // BE-824, first: its erase token only withdraws now (OPEN-06); a failed write is a 5xx, the session still whole
+  if (req.auth?.did && req.user?._id) {
+    await devices.markSignedOut(req.user._id, req.auth.did); // BE-824, first: its erase token only withdraws now (OPEN-06); a failed write is a 5xx, the session still whole
+    await tokenService.revokeForDevice(req.user._id, req.auth.did); // BE-873: whether or not the request brings a refresh token
+  }
   // Revoke the presented token server-side so it can't be replayed if it was captured before logout. (audit F7)
   if (req.auth?.jti) {
     const ttl = req.auth.exp ? req.auth.exp - Math.floor(Date.now() / 1000) : 7 * 24 * 3600;
@@ -297,6 +319,8 @@ exports.revokeOthers = async (req, res, next) => {
     if (ep === null) return bad(res, 401, 'UNAUTHENTICATED');
     tellSockets(res)({ userId, ep, reason: 'signed_out_everywhere', keepDid: did, keepJti: req.auth.jti });
     await devices.revokeOthers(userId, did);
+    // BE-871: a set another of them plays ends. One whose phone is not known may be this phone's own, and stays.
+    await require('../services/set/otherPhoneSet').endBeforeSignIn({ userId, did });
     if (reason === 'not_me') await accountChanges.startNotMeReset(req.user);
     return res.status(200).json(await sessions.issueFor(req.user, { did, ep, erase: false }));
   } catch (err) { next(err); }
@@ -340,3 +364,7 @@ exports.passwordChange = flow(accountChanges.changePassword, (req, res) => [{ ..
 exports.emailChangeRequest = flow(accountChanges.requestEmailChange, (req) => [who(req), req.body || {}]);
 exports.emailChangeConfirm = flow(accountChanges.confirmEmailChange, (req, res) => [{ ...who(req), tell: tellSockets(res) }, req.body || {}]);
 exports.emailChangeUndo = flow(accountChanges.undoEmailChange);
+
+// H-69, H-70: a Google sign-in on an email account (services/auth/googleLink.js).
+exports.googleLink = flow(googleLink.link, (req) => [who(req), req.body || {}, verifyGoogleToken]);
+exports.googleUnlink = flow(googleLink.unlink, (req, res) => [{ ...who(req), tell: tellSockets(res) }, req.body || {}]);

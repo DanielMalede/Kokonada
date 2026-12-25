@@ -1,6 +1,6 @@
-// The production account port: Google only. Google's mockStep and the mockExchange are the auth module's; here they are
-// replaced by an in-memory stand-in with the same outcomes, to prove the port's own translation and that every
-// email route is refused as not built (never silently "ok").
+// The production account port: its Google side. Google's mockStep and the mockExchange are the auth module's; here they are
+// replaced by an in-memory stand-in with the same outcomes, to prove the port's own translation. The e-mail accounts are
+// accountPort.email.test.ts's (MB-810).
 import { googleAccountPort, newPhoneUntilOf } from '../accountPort';
 import { currentUserStore } from '../../auth/currentUser';
 
@@ -130,16 +130,11 @@ describe('googleAccountPort', () => {
     expect(mockSignedOut).toBe(1);
   });
 
-  it('every email-account route answers NOT_BUILT, so nothing pretends to work', async () => {
+  // MB-810: the e-mail routes left this list when they were built.
+  it('what is not built says so, so nothing pretends to work', async () => {
     const p = googleAccountPort();
-    const calls = [
-      p.signup('a@b.co', 'x', 'he'), p.verify('a@b.co', '123456', 'x'), p.resendCode('a@b.co', 'signup'), p.login('a@b.co', 'x'),
-      p.resetRequest('a@b.co'), p.resetVerify('a@b.co', '1'), p.resetConfirm('t', 'x'), p.changePassword('a', 'b', {}),
-      p.requestEmailChange('a', 'b', {}), p.confirmEmailChange('1'),
-      p.exportData({}), // while the phone cannot keep a file (the server's routes: accountCalls.test.ts)
-    ];
-    for (const r of await Promise.all(calls)) expect(r).toEqual({ ok: false, code: 'NOT_BUILT' });
+    expect(await p.exportData({})).toEqual({ ok: false, code: 'NOT_BUILT' }); // while the phone cannot keep a file (accountCalls.test.ts)
     expect(p.deleteHeldHealthData).toBeUndefined();
-    expect(p.reportSentence).toBeUndefined();
+    expect('reportSentence' in p).toBe(false); // BE-843: a sentence report goes through the moments client (H-13), not this port
   });
 });

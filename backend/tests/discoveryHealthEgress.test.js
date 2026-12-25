@@ -11,8 +11,8 @@
 // generation core and the mood descriptors run for real too; the fake Groq of llmHealthEgress.test.js
 // answers the emotion prompt. Every assertion reads the requests spotify.js actually produced.
 //
-// Three kinds of proof, each with /recommendations answering 200 and answering 403 (the fallback
-// search path):
+// Three kinds of proof (BE-880: Spotify's /recommendations is never asked, in any run; the genre search is the only
+// top-up path):
 //   · invariance — the Spotify request log is byte-identical while the heart rate, the baseline
 //     ratio, the state label, the watch activity, the kill switch, band-aware targets, the stored
 //     health profile and a note about sleep vary. A request that does not change cannot carry what
@@ -165,7 +165,7 @@ function installFakeGroq(axios) {
 
 // ── The fake Spotify: deterministic per request, stateful in what it records ────────────────────
 
-const fake = { recommendationsStatus: 200, hold: null };
+const fake = { hold: null };
 const tag = (v) => crypto.createHash('md5').update(JSON.stringify(v)).digest('hex').slice(0, 8);
 // A Spotify track id is 22 base-62 characters (BE-627 F-1, RA-15): the label is hashed to one.
 const spotifyId = (label) => require('crypto').createHash('md5').update(String(label)).digest('hex').slice(0, 22);
@@ -180,10 +180,6 @@ function installFakeSpotify(axios) {
     if (fake.hold) await fake.hold.promise; // a test holds every Spotify answer while it races a purge
     const p = config.params || {};
     const route = u.slice(SPOTIFY_API.length);
-    if (route === '/recommendations') {
-      if (fake.recommendationsStatus !== 200) throw httpError(fake.recommendationsStatus);
-      return { data: { tracks: [1, 2, 3].map((i) => track(`rec-${tag(p)}-${i}`)) } };
-    }
     if (route === '/search' && p.type === 'track') return { data: { tracks: { items: [1, 2].map((i) => track(`s-${tag(p.q)}-${i}`)) } } };
     if (route === '/search' && p.type === 'playlist') return { data: { playlists: { items: [{ id: `pl-${tag(p.q)}`, owner: { id: 'someone' } }] } } };
     // Since February 2026: /playlists/{id}/tracks is removed (403), /items replaces it and a
@@ -268,15 +264,13 @@ function arrange(m) {
 // One generate run through the real handler. Returns the Spotify discovery request log, the full
 // Spotify request log and what the run served.
 async function run(m, trigger, st) {
-  // CMP-590-1: spotify.js remembers a 404/403 from /recommendations for the process; each run here
-  // starts as a fresh process would, so its request log is comparable with the others.
-  m.spotify._resetRecommendationsCache();
   m.axios.get.mockClear();
   m.axios.post.mockClear();
   const s = socket();
   await m.handler.generateAndEmitPlaylist(s, trigger, st);
   const ready = readyOf(s);
   expect(ready).toBeDefined(); // the run served a playlist: a silent failure is not a pass
+  expect(spotifyRequests(m.axios).join('\n')).not.toMatch(/^\/recommendations\b/m); // BE-880: the dead endpoint is never asked
   return { log: discoveryRequests(m.axios).join('\n'), all: spotifyRequests(m.axios), ready };
 }
 
@@ -293,14 +287,12 @@ afterEach(() => {
   groqPlan.playlistQueries = null;
 });
 
-describe.each([200, 403])('with /recommendations answering %i', (status) => {
-  beforeEach(() => { fake.recommendationsStatus = status; });
-
+describe('discovery through the genre search and the playlists', () => {
   // A log that is identical across runs proves nothing if nothing was asked: every comparison
   // below first checks that discovery reached Spotify and that its tracks were served.
   function expectLive(r) {
     expect(r.log).not.toBe('');
-    expect(r.log).toMatch(status === 200 ? /^\/recommendations /m : /^\/search .*"type":"track"/m);
+    expect(r.log).toMatch(/^\/search .*"type":"track"/m);
     expect(r.ready.discovery).toBeGreaterThan(0);
     expect(r.log).not.toMatch(AUDIO_KEY);
   }
@@ -452,7 +444,7 @@ describe.each([200, 403])('with /recommendations answering %i', (status) => {
 // refreshed only by what the user does: opening a live session, and the emotion branch's own runs.
 // The Redis here is the stateful fake above, so the cache really is written and read back.
 
-describe.each([200, 403])('RA-1, with /recommendations answering %i: the heart-rate branch sends Spotify no discovery request', (status) => {
+describe('RA-1: the heart-rate branch sends Spotify no discovery request', () => {
   const KEY = 'disc:bio:user-123';
   const redisFake = W.redis.__fake;
   const HRS = [50, 65, 80, 95, 110, 125, 140, 155, 170, 180];
@@ -462,7 +454,6 @@ describe.each([200, 403])('RA-1, with /recommendations answering %i: the heart-r
   let n = 0;
 
   beforeEach(() => {
-    fake.recommendationsStatus = status;
     redisFake.store.clear();
     W.redis.getRedis.mockImplementation(() => redisFake);
     fetchVibe = jest.spyOn(W.spotify, 'fetchVibeDiscovery');
@@ -653,7 +644,6 @@ describe('the DiscoveryQuery against a prompt-sensitive model (RA-2)', () => {
   });
 
   it.each(RELAX_PAIRS)('BE-261: %p with %p, through the real handler: the Spotify log is the relaxing word\'s own', async (relax, sleep) => {
-    fake.recommendationsStatus = 200;
     const alone = await run(W, 'emotion', state({ lastTextPrompt: relax }));
     const both  = await run(W, 'emotion', state({ lastTextPrompt: `${relax} ${sleep}` }));
     expect(alone.log).not.toBe('');
@@ -687,23 +677,17 @@ describe('spotify.fetchVibeDiscovery fails closed', () => {
     ['targets only', { target_bpm: 151, target_energy: 0.9, target_acousticness: 0.1, tempo_category: 'peak' }],
     ['inherited lists only', Object.create({ seed_genres: ['pop'], playlist_queries: ['beast mode'] })],
   ])('%s → no request and no tracks', async (_name, query) => {
-    for (const status of [200, 403]) {
-      fake.recommendationsStatus = status;
-      W.axios.get.mockClear();
-      expect(await W.spotify.fetchVibeDiscovery('tok', query, { limit: 10 })).toEqual([]);
-      expect(W.axios.get).not.toHaveBeenCalled();
-    }
+    W.axios.get.mockClear();
+    expect(await W.spotify.fetchVibeDiscovery('tok', query, { limit: 10 })).toEqual([]);
+    expect(W.axios.get).not.toHaveBeenCalled();
   });
 
   it('a query with targets beside its lists sends the lists only', async () => {
-    for (const status of [200, 403]) {
-      fake.recommendationsStatus = status;
-      W.axios.get.mockClear();
-      await W.spotify.fetchVibeDiscovery('tok', { seed_genres: ['pop'], mood_keywords: ['calm'], target_bpm: 88, target_energy: 0.2 }, { limit: 10 });
-      const log = discoveryRequests(W.axios);
-      expect(log.length).toBeGreaterThan(0);
-      for (const l of log) expect(l).not.toMatch(AUDIO_KEY);
-    }
+    W.axios.get.mockClear();
+    await W.spotify.fetchVibeDiscovery('tok', { seed_genres: ['pop'], mood_keywords: ['calm'], target_bpm: 88, target_energy: 0.2 }, { limit: 10 });
+    const log = discoveryRequests(W.axios);
+    expect(log.length).toBeGreaterThan(0);
+    for (const l of log) expect(l).not.toMatch(AUDIO_KEY);
   });
 });
 
@@ -728,8 +712,7 @@ describe('the handler\'s Spotify closure fails closed without a query', () => {
   });
   beforeEach(() => arrange(iso));
 
-  it.each([200, 403])('with /recommendations answering %i: no Spotify discovery request on either branch', async (status) => {
-    fake.recommendationsStatus = status;
+  it('no Spotify discovery request on either branch', async () => {
     const heart = await run(iso, 'biometric', state({ stableHR: 180, latestActivity: 'running', lastEmotionTaps: [] }));
     const mood  = await run(iso, 'emotion', state());
     expect(heart.log).toBe('');
@@ -749,8 +732,7 @@ describe('the handler\'s Spotify closure fails closed without a query', () => {
 // /items, send no audio target, and serve a playlist track.
 
 describe('RA-2 · vibe-playlist sourcing reads /playlists/{id}/items', () => {
-  it.each([200, 403])('with /recommendations answering %i: the emotion branch reads /items and serves a playlist track', async (status) => {
-    fake.recommendationsStatus = status;
+  it('the emotion branch reads /items and serves a playlist track', async () => {
     groqPlan.playlistQueries = ['peaceful piano'];
     const r = await run(W, 'emotion', state());
     expect(r.all.some((l) => /^\/playlists\/pl-[0-9a-f]+\/items /.test(l))).toBe(true);

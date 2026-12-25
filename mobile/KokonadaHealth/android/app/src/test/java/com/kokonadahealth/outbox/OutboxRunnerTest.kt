@@ -103,6 +103,29 @@ class OutboxRunnerTest {
     assertEquals(0, server.requests.size)
   }
 
+  // MB-837: the app hears of it when the item stops going by itself, not at every run of the worker.
+  @Test fun noToken_orAnExpiredOne_isToldOncePerItem_andAgainOnlyAfterANewTokenArmedIt() {
+    val told = listOf(Triple("w1", "consent_withdraw", "needs_sign_in"), Triple("m1", "moment_delete", "needs_sign_in"))
+    store.add(withdraw); store.add(moment)
+    repeat(3) { assertEquals(RunResult.NEEDS_SIGN_IN, runner().run("acc-A")) }
+    assertEquals(told, sent)
+    store.add(account) // queued later: only this one is news
+    runner().run("acc-A")
+    assertEquals(told + Triple("a1", "account_delete", "needs_sign_in"), sent)
+
+    sent.clear()
+    store.setToken("acc-A", "erase-A", "2027-01-01T00:00:00.000Z") // before now
+    store.setAllStates("acc-A", OutboxState.QUEUED) // as setEraseToken does
+    repeat(3) { runner().run("acc-A") }
+    assertEquals(listOf("w1", "m1", "a1"), sent.map { it.first })
+    assertEquals(0, server.requests.size)
+  }
+
+  @Test fun anEmptyQueueWithNoToken_tellsNothing() {
+    assertEquals(RunResult.DONE, runner().run("acc-A"))
+    assertEquals(emptyList<Triple<String, String, String>>(), sent)
+  }
+
   @Test fun noNetwork_isRetry_andKeepsTheItem() {
     store.setToken("acc-A", "erase-A", "2027-02-01T00:00:00.000Z")
     store.add(withdraw)

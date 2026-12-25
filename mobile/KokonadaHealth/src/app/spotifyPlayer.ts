@@ -127,7 +127,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   const queue: MachineEvent[] = [];
   let running = false;
   const dispatch = (e: MachineEvent) => {
-    queue.push(e);
+    queue.push({ at: Date.now(), ...e });
     if (running) return;
     running = true;
     try {
@@ -146,8 +146,8 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   };
 
   const tell = (was: MachineState, is: MachineState) => {
-    if (!opts.trace || (was.index === is.index && was.playing === is.playing && was.context === is.context)) return;
-    opts.trace(`player mode=${is.context ? 'playlist' : 'single'} index=${is.index} count=${is.uris.length} playing=${is.playing}`);
+    if (!opts.trace || (was.index === is.index && was.playing === is.playing && was.context === is.context && was.alone === is.alone)) return;
+    opts.trace(`player mode=${is.context && !is.alone ? 'playlist' : 'single'} index=${is.index} count=${is.uris.length} playing=${is.playing}`);
   };
 
   /** The phone's own signals are read only while a set is on (docs/contracts/native.md N-12). */
@@ -213,7 +213,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
         // No report of the started track: one read of the player decides (a lost state stream is not silence).
         const id = f.startId;
         const read = remote.getPlayerState ? attemptRead() : Promise.resolve(null);
-        void read.then((st) => dispatch({ type: 'read', startId: id, st, at: Date.now() }));
+        void read.then((st) => dispatch({ type: 'read', startId: id, st }));
         break;
       }
       case 'why': {
@@ -275,7 +275,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     const at = state.lastStartId;
     const st = await attemptRead();
     if (!st || !ours() || state.lastStartId !== at) return false;
-    dispatch({ type: 'report', st, at: Date.now() });
+    dispatch({ type: 'report', st });
     return true;
   };
   const playsNow = async (): Promise<boolean | null> => {
@@ -290,8 +290,8 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     if (state.start || state.lastStartId !== at) return null;
     if (!st) return (await remote.phone?.sounding().catch(() => null)) === false ? false : null;
     if (st.isPaused || !st.trackUri) return false;
-    const ours = st.trackUri === (state.actual ?? state.uris[state.index]) || (state.context !== null && state.uris.includes(st.trackUri));
-    if (ours) dispatch({ type: 'report', st, at: Date.now() }); else theirs = true;
+    const ours = st.trackUri === (state.actual ?? state.uris[state.index]) || (state.context !== null && !state.alone && state.uris.includes(st.trackUri));
+    if (ours) dispatch({ type: 'report', st }); else theirs = true;
     return ours;
   };
   // MB-661: song by song, every start opens the link. A playlist needs none, so a link that went would leave the set unseen.
@@ -306,14 +306,14 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   };
   const unDropped = remote.onDropped?.(() => linkAgain(RELINK_MS));
   const unClosed = remote.onClosed?.(() => { void onClosed(); linkAgain(RELINK_MS); });
-  const unsubscribe = remote.onPlayerStateChanged((st) => { theirs = false; dispatch({ type: 'report', st, at: Date.now() }); });
+  const unsubscribe = remote.onPlayerStateChanged((st) => { theirs = false; dispatch({ type: 'report', st }); });
 
   return {
     play: (list, { contextUri: context } = {}) => { theirs = false; return call<boolean>((ref) => ({
       type: 'play', uris: list, ref,
       context: context && remote.playAt && opts.asPlaylist?.() && sameOrder(list, context) ? context : null,
     })).then((ok) => ok === true); },
-    replaceTail: (from, uris) => call<boolean>((ref) => ({ type: 'tail', from, uris, ref })).then((ok) => ok === true),
+    replaceTail: (from, uris) => call<number | null>((ref) => ({ type: 'tail', from, uris, ref })),
     look: async () => { await look(); },
     playsNow,
     pause: () => call<void>((ref) => ({ type: 'pause', ref })),

@@ -2,6 +2,7 @@
 // what the pill is (pillOf) and the time of day (greetingKey, src/state/v3/boardHeader.ts); this turns them into words. The
 // reading is a plain line with its age, never drawn on the pebble, and the pill says "רק מצב רוח" without consent (BRIEF ruling 3).
 import type { StrKey } from '../../../i18n/v3/t';
+import { isolated } from '../../../i18n/v3/format';
 import type { DayPart, Pill } from '../../../state/v3/boardHeader';
 import type { ReadingAge } from '../../../state/v3/bodyReading';
 import type { BodyState } from '../../../net/wire';
@@ -13,6 +14,7 @@ export function pillText(pill: Pill, tr: Tr, strapName: string | null): { text: 
   switch (pill.kind) {
     case 'live': return { text: tr('status.live', { bpm: pill.bpm }), dot: true };
     case 'strapSearching': return { text: tr('status.reconnecting'), dot: false };
+    case 'strapLost': return { text: tr('status.strapLost', { when: tr(pill.age === 'min' ? 'age.min' : 'age.hours', { n: pill.ageN }) }), dot: false };
     case 'hcNoAccess': return { text: tr('bodyScr.hcGone'), dot: false };
     case 'noReading': return { text: tr('status.stale'), dot: false };
     case 'reading': {
@@ -41,13 +43,14 @@ export function bodyGreetAsk(tr: Tr, body: BodyState, part: DayPart): string {
 export type BoardBanner = { key: StrKey; action: 'retrySave' | 'hcAgain' | 'battery' | null };
 
 /**
- * The board's banner (BNR :929, BNRB :930), online only, in the prototype's order: no room on the phone, Health Connect gone,
- * the server down; then the app's own note that Android stopped it. "Music out for everyone" (S.musicOut) has no server signal
- * yet: no closed code says the provider is down for all, so it is not drawn (UI-1108, asked of the server lane).
+ * The board's banner (BNR :929, BNRB :930), online only, in the prototype's order: no room on the phone, Health Connect gone after
+ * music out for everyone (device.providerDown, set by the server's PROVIDER_DOWN, UI-1130), the server down; then the app's own
+ * note that Android stopped it. Health Connect's "לאשר שוב" only when its banner is the one shown (BNRB :930).
  */
-export function boardBanner(s: { online: boolean; saveBlocked: boolean; hcGone: boolean; serverDown: boolean; bgKilled: 'system' | 'crash' | null }): BoardBanner | null {
+export function boardBanner(s: { online: boolean; saveBlocked: boolean; musicOut: boolean; hcGone: boolean; serverDown: boolean; bgKilled: 'system' | 'crash' | null }): BoardBanner | null {
   if (!s.online) return null;
   if (s.saveBlocked) return { key: 'save.noSpace', action: 'retrySave' };
+  if (s.musicOut) return { key: 'banner.musicOut', action: null };
   if (s.hcGone) return { key: 'banner.hcGone', action: 'hcAgain' };
   if (s.serverDown) return { key: 'banner.serverDownSession', action: null };
   if (s.bgKilled) return { key: `banner.cut.${s.bgKilled}` as StrKey, action: s.bgKilled === 'system' ? 'battery' : null };
@@ -55,8 +58,10 @@ export function boardBanner(s: { online: boolean; saveBlocked: boolean; hcGone: 
 }
 
 /** DP (:924): the greeting's title and its question for the part of the day. */
-export function boardGreeting(tr: Tr, part: DayPart): { title: string; ask: string } {
-  return { title: `${tr(`greet.${part}` as StrKey)}.`, ask: tr(`greet.ask.${part}` as StrKey) };
+/** :522 ho: a Google account's name after the greeting, isolated (UI-1144); none, an empty one or an e-mail account: as before. */
+export function boardGreeting(tr: Tr, part: DayPart, name: string | null = null): { title: string; ask: string } {
+  const who = isolated(name);
+  return { title: `${tr(`greet.${part}` as StrKey)}${who ? `, ${who}` : ''}.`, ask: tr(`greet.ask.${part}` as StrKey) };
 }
 
 const TWO = 2;

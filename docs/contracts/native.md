@@ -147,7 +147,8 @@ Guarantees:
   removed when sent (spec r19).
 - Unique work `outbox-<accountId>`, constraint `NetworkType.CONNECTED`, exponential backoff from 30 s. Sends
   with that account's `erase` token: H-25, H-08, H-47. 2xx, or 404 for a deletion, is done; 401 on the erase
-  token → `needs_sign_in` (the spec r7 screen).
+  token → `needs_sign_in` (the spec r7 screen). With no token, or an expired one, nothing is sent and each item that moves to
+  `needs_sign_in` is told once by `outboxSent`, not again at later runs (MB-837).
 - **Bound to the grant:** a `consent_withdraw` carries the `grantId` current when the user withdrew; the server
   revokes that grant only (D-08).
 - **Order per account:** a `consent_withdraw` is sent before anything else of that account, and pending note
@@ -290,7 +291,7 @@ nothing is sent by the app: the person picks the receiving app in the system's s
 
 Kotlin: `com.kokonadahealth.installation.InstallationModule`, `Installation`, `KeystoreVault`. JS: `src/native/installation.ts`.
 ```ts
-sign(purpose: 'sign_in' | 'erase_token' | 'sign_out_others', account: string, nonce: string): Promise<{ installationId; publicKey; model; nonce; sig } | null>;   // null: this phone cannot sign
+sign(purpose: 'sign_in' | 'erase_token' | 'sign_out_others' | 'google_link', account: string, nonce: string): Promise<{ installationId; publicKey; model; nonce; sig } | null>;   // null: this phone cannot sign
 installationId(): Promise<string | null>;                                                // null until the first signature
 ```
 - An EC P-256 key made in AndroidKeyStore, not exportable; in StrongBox when the phone has one, else a normal key. It asks for

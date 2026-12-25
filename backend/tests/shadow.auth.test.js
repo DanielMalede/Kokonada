@@ -176,9 +176,9 @@ jest.mock('../app/models/DeletionReceipt', () => {
 });
 
 // Child collections for the GDPR sweep — arrays with real userId filtering. Track 3's five (DEC-209, ADR-0019) and
-// track 6's three (SEC-382-3) too.
+// track 6's three (SEC-382-3) too, and the sentence reports (BE-843).
 for (const model of ['BiometricLog', 'HealthSample', 'VitalSample', 'MedicalProfile', 'MorningState', 'MusicProfile', 'PlaylistSession', 'ServeEvent', 'UnclassifiedTrack', 'ConsentRecord',
-  'Moment', 'MomentRow', 'MomentTracks', 'LearningRow', 'NextPlan', 'Device', 'EmailChange', 'AuthCode']) {
+  'Moment', 'MomentRow', 'MomentTracks', 'LearningRow', 'NextPlan', 'Device', 'EmailChange', 'AuthCode', 'SentenceReport']) {
   jest.mock(`../app/models/${model}`, () => {
     const store = [];
     return {
@@ -444,7 +444,7 @@ describe('ATTACK: GDPR erasure completeness', () => {
     await issueSession(uid);
 
     for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack,
-      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode')]) {
+      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode'), require('../app/models/SentenceReport')]) {
       m.__store.push({ userId: uid }, { userId: USER_1 });
     }
     // Track 3's live state (SEC-379-2): idempotency records, a pending set and a playing set, the victim's and a
@@ -468,7 +468,7 @@ describe('ATTACK: GDPR erasure completeness', () => {
     expect(Identity.__store.some((i) => String(i.userId) === uid)).toBe(false);
     expect(RefreshToken.__store.some((r) => String(r.userId) === uid)).toBe(false);
     for (const m of [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile, PlaylistSession, ServeEvent, UnclassifiedTrack,
-      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode')]) {
+      Moment, MomentRow, MomentTracks, LearningRow, NextPlan, require('../app/models/Device'), require('../app/models/EmailChange'), require('../app/models/AuthCode'), require('../app/models/SentenceReport')]) {
       expect(m.__store.some((d) => String(d.userId) === uid)).toBe(false);
       expect(m.__store.some((d) => d.userId === USER_1)).toBe(true); // bystander intact
     }

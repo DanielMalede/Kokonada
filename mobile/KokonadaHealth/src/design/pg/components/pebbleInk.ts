@@ -7,6 +7,9 @@ export function rgbOf(hex: string): [number, number, number] {
   try { return hexToRgb255(hex); } catch { return [225, 238, 242]; }
 }
 
+/** The pebble counts as coloured from this share of its colour on (prototype :700, `cur.mk<0.5`). */
+export const WORN_FROM = 0.5;
+
 /** The words inside the pebble take its colour's ink once it wears colour (prototype :700): dark on a light pebble, white on a
  *  deep one; on the clear lens the screen's own text colour. */
 export function pebbleInk(palette: { p: string; a: string }, day: boolean, coloured: boolean): string | undefined {

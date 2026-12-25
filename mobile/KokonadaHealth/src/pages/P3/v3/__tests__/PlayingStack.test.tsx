@@ -3,7 +3,7 @@
 // the list above. The offer card takes the stack's place, the end of the set keeps the why row alone, a server that does not answer draws the
 // glass bar over the top, and the notes join the screen's own entrance instead of rising twice.
 import React from 'react';
-import { act, press, byTestId, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, byTestId, phone, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PlayingScreen } from '../PlayingScreen';
 import { t } from '../../../../i18n/v3/t';
@@ -38,6 +38,7 @@ describe('playing: the stack is pinned outside the list', () => {
   });
 
   it('large text: the steering and the why row stay in the footer and "end set" goes under the transport, in the list', async () => {
+    phone({ fontScale: 2 });
     const h = await harness({ granted: true });
     await h.toPlaying();
     const r = await h.mount(<PlayingScreen />);
@@ -179,5 +180,58 @@ describe('playing: what TalkBack hears (A11Y-11, A11Y-12, A11Y-14)', () => {
     expect(card).toBeDefined();
     expect(card.findAll((n: any) => n.props.accessibilityRole === 'radiogroup')).toHaveLength(0);
     for (const f of ['yes', 'partial', 'no'] as const) expect(texts(card as never)).toContain(he(`fit.${f}`));
+  });
+});
+
+describe('playing: Android stopped the app in the background (UI-1127, prototype L929)', () => {
+  const said = 'Android עצר את Kokonada ברקע לזמן מה, אז לא הגיעו הצעות כוונון. הסט המשיך לנגן כמו שנבנה.';
+  async function up() {
+    const h = await harness({ granted: true });
+    await h.toPlaying();
+    const open = jest.fn(async () => undefined);
+    h.store.setState({ openPhoneSettings: open } as never);
+    const r = await h.mount(<PlayingScreen />);
+    return { h, r, open };
+  }
+
+  it('the flag draws the prototype sentence word for word with the battery link beside it, in the one glass bar', async () => {
+    const { h, r } = await up();
+    expect(host(r.root, 'play-banner')).toHaveLength(0);
+    await act(async () => { h.store.setState({ bgKilledPlaying: true } as never); });
+    const bar = host(r.root, 'play-banner');
+    expect(bar).toHaveLength(1);
+    expect(he('banner.killedPlaying')).toBe(said);
+    expect(texts(bar[0] as never)).toContain(said);
+    expect(texts(bar[0] as never)).toContain(he('banner.cut.battery'));
+  });
+
+  it('it ranks above the server being down: one bar at a time, and the server sentence waits', async () => {
+    const { h, r } = await up();
+    await act(async () => { h.store.setState({ serverDown: true, bgKilledPlaying: true } as never); });
+    expect(host(r.root, 'play-banner')).toHaveLength(1);
+    expect(texts(r.root)).toContain(said);
+    expect(texts(r.root)).not.toContain(he('banner.serverDownPlaying'));
+    await act(async () => { h.store.setState({ bgKilledPlaying: false } as never); });
+    expect(texts(r.root)).not.toContain(said);
+    expect(texts(host(r.root, 'play-banner')[0] as never)).toContain(he('banner.serverDownPlaying'));
+  });
+
+  it('it is gone when the flag clears, and the link opens the phone\'s settings', async () => {
+    const { h, r, open } = await up();
+    await act(async () => { h.store.setState({ bgKilledPlaying: true } as never); });
+    await press(r.root, he('banner.cut.battery'));
+    expect(open).toHaveBeenCalledTimes(1);
+    await act(async () => { h.store.setState({ bgKilledPlaying: false } as never); });
+    expect(host(r.root, 'play-banner')).toHaveLength(0);
+  });
+
+  it('at 200% text the bar never covers the steering: it is above the list, which starts under it, and the steering is in the pinned footer', async () => {
+    const h = await harness({ granted: true });
+    await h.toPlaying();
+    await act(async () => { h.store.setState({ bgKilledPlaying: true } as never); });
+    const r = await h.mount(<PlayingScreen />);
+    const footer = host(r.root, 'screen-footer')[0];
+    expect(footer.findAll((x: any) => x.props.testID === 'steer' && typeof x.type === 'string').length).toBeGreaterThan(0);
+    expect(host(r.root, 'play-banner')).toHaveLength(1);
   });
 });

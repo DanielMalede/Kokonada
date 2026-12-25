@@ -41,7 +41,7 @@ export class FakeServer {
     persistent: { setLenMin: 40, dir: 'auto', styles: [], excludeStyles: [] },
     oneShot: { styles: null, noLearn: false },
   };
-  sets = new Map<string, { status: 'pending' | 'playing' | 'ended'; from: 'next' | 'repeat'; plan: PlanSnapshot; reqId: number; momentId: string | null; cum: number; trackIndex: number; shown: string[]; answered: Map<string, boolean>; pendingOffer: string | null; /** The pending offer's change of the line (null: none), and the accepted offers whose change the line refused (S-11). */ pendingD: -1 | 1 | null; unapplied: Set<string>; taps: Tap[] }>();
+  sets = new Map<string, { status: 'pending' | 'playing' | 'ended'; from: 'next' | 'repeat'; plan: PlanSnapshot; reqId: number; momentId: string | null; cum: number; trackIndex: number; shown: string[]; answered: Map<string, boolean>; pendingOffer: string | null; /** The pending offer's change of the line (null: none), and the accepted offers whose change the line refused (S-11). */ pendingD: -1 | 1 | null; unapplied: Set<string>; taps: Tap[]; /** The songs' numbers in the set's order, and how often they changed (S-20). */ songs?: number[]; rev?: number }>();
   moments: Array<MomentDetail & { learnRows: number }> = [];
   learned: Learned = { facets: [], resetAt: null };
   /** `stale`: the latest grant is of an older wording, so it is not a current one (consentState.js statusOf). */
@@ -60,6 +60,9 @@ export class FakeServer {
   withdrawFails: { status: number; code: string } | null = null;
   /** H-08 fails with a 500. */
   failDelete = false;
+  /** H-13 (BE-843): the sentence reports kept, one per (moment, sentence), as the server keeps them; a refusal to answer with instead. */
+  reports: Array<{ momentId: string; sentenceKey: string; reason: string; lang: string | null }> = [];
+  reportFails: { status: number; code: string; retryAfterSec?: number } | null = null;
   /** H-04 answered with this instead. */
   noteFails: { status: number; code: string } | null = null;
   /** H-12 (BE-722): what the fake Spotify names by track id; an id it has not is answered with `title: null`. */
@@ -96,6 +99,8 @@ export class FakeServer {
   endRefuse: string | null = null;
   /** offer_shown refuses with this code (offerEngine.js shown: FEATURE_OFF, OFFER_UNKNOWN; the limiter: RATE_LIMITED). */
   shownRefuse: string | null = null;
+  /** The answer of a steer press or an offer's answer when the server refuses it before it looks at the set. */
+  pressRefuse: string | null = null;
   /** An event's answers wait for this (a slow line): the server acts on the packet only once it is released. */
   holdAck = new Map<string, Promise<void>>();
   opts: FakeOptions;
@@ -239,6 +244,8 @@ export class FakeServer {
     if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
     if (s.status !== 'playing') return { ok: false, code: 'SET_NOT_PLAYING' };
     s.trackIndex = p.toIndex;
+    const really = p.trackId && /^t\d+$/.test(p.trackId) ? Number(p.trackId.slice(1)) : null; // the phone was ahead of a change
+    if (really !== null) { s.songs = s.songs ?? [1, 2, 3, 4, 5]; s.songs[p.toIndex] = really; }
     if (s.pendingOffer) {
       const shown = s.shown.includes(s.pendingOffer);
       const offerId = s.pendingOffer;
@@ -249,6 +256,7 @@ export class FakeServer {
   }
 
   private steerSet(p: ClientToServerV3['steer_set']): ClientAcksV3['steer_set'] {
+    if (this.pressRefuse) return { ok: false, code: this.pressRefuse } as ClientAcksV3['steer_set'];
     const prior = this.steerAcks.get(`${p.setId}:${p.reqId}`);
     if (prior) return { ...prior, duplicate: true } as ClientAcksV3['steer_set'];
     const s = this.sets.get(p.setId);
@@ -258,15 +266,46 @@ export class FakeServer {
     if (Math.abs(s.cum + d * STEER_STEP) > STEER_MAX_CUM + 1e-9) return { ok: false, code: 'STEER_LIMIT' };
     s.cum += d * STEER_STEP;
     const m = this.moments.find((x) => x.momentId === s.momentId);
-    m?.trail.push({ src: 'user', kind: 'steer', d, bodyState: null, at: new Date(0).toISOString(), atTrack: s.trackIndex });
     if (s.pendingOffer) {
       const offerId = s.pendingOffer;
       s.pendingOffer = null;
       if (s.shown.includes(offerId)) this.push('offer_withdrawn', { v: 3, setId: p.setId, offerId, reason: 'steer' });
     }
-    const ack: ClientAcksV3['steer_set'] = { ok: true, appliesFrom: p.msToTrackEnd < 15_000 ? 'after_next' : 'next', shift: d as -1 | 1 };
+    const after = p.msToTrackEnd < 15_000;
+    let ack: ClientAcksV3['steer_set'] = { ok: true, appliesFrom: after ? 'after_next' : 'next', shift: d as -1 | 1 };
+    if (this.steerSongs) {
+      const songs = this.steerSongs(p.dir);
+      const fromIndex = s.trackIndex + (after ? 2 : 1);
+      if (songs) this.retail(p.setId, songs, fromIndex);
+      ack = { ...ack, rev: s.rev ?? 0, fromIndex, changed: songs !== null };
+      // setEngine.steer: the row says where the press lands and whether songs changed; a waiting press the other way is gone (D-03).
+      if (m) m.trail = m.trail.filter((r) => !(r.src === 'user' && r.kind === 'steer' && r.d === -d && r.atTrack > s.trackIndex));
+      m?.trail.push({ src: 'user', kind: 'steer', d, bodyState: null, at: new Date(0).toISOString(), atTrack: fromIndex, changed: songs !== null });
+    } else m?.trail.push({ src: 'user', kind: 'steer', d, bodyState: null, at: new Date(0).toISOString(), atTrack: s.trackIndex });
     this.steerAcks.set(`${p.setId}:${p.reqId}`, ack);
     return ack;
+  }
+
+  /** BE-417: the songs a press chooses from its place on, by number; null: none fits. Unset: a server that has no S-20. */
+  steerSongs: ((dir: 'softer' | 'livelier') => number[] | null) | null = null;
+  /** The reserve lands after a press that found no song (MB-763): the songs change now, and the press's row says so. */
+  lateSongs(setId: string, songs: number[]) {
+    this.moments.find((x) => x.momentId === this.sets.get(setId)!.momentId)?.trail.forEach((r) => { if (r.src === 'user' && r.kind === 'steer' && r.changed === false) r.changed = true; });
+    this.retail(setId, songs);
+  }
+  /** The set's songs from `at` on are now these: rev + 1, and S-20 with the whole list after the song the server knows is playing. */
+  retail(setId: string, songs: number[], at?: number) {
+    const s = this.sets.get(setId)!;
+    const from = at ?? s.trackIndex + 1;
+    s.songs = (s.songs ?? [1, 2, 3, 4, 5]).slice(0, from).concat(songs);
+    s.rev = (s.rev ?? 0) + 1;
+    if (this.online) this.push('set_tail', { v: 3, setId, ...this.tailOf(setId)! });
+  }
+  tailOf(setId: string) {
+    const s = this.sets.get(setId)!;
+    if (!s.rev || s.status !== 'playing') return null;
+    const fromIndex = s.trackIndex + 1;
+    return { rev: s.rev, fromIndex, tracks: s.songs!.slice(fromIndex).map((n) => ({ id: `t${n}`, uri: `spotify:track:t${n}`, title: `Song ${n}`, artist: `Artist ${n}`, art: null })) };
   }
 
   private setEnd(p: ClientToServerV3['set_end']): ClientAcksV3['set_end'] {
@@ -306,15 +345,14 @@ export class FakeServer {
     return { ok: true, counted: true, isLast: s.shown.length >= 2, duplicate: false };
   }
 
-  /** Where an accepted offer lands (S-11): 'after_next' when the song ends within 15 s. */
-  offerLands: 'next' | 'after_next' = 'next';
   private offerAnswer(p: ClientToServerV3['offer_answer']): ClientAcksV3['offer_answer'] {
+    if (this.pressRefuse) return { ok: false, code: this.pressRefuse } as ClientAcksV3['offer_answer'];
     const s = this.sets.get(p.setId);
     if (!s) return { ok: false, code: 'SET_NOT_FOUND' };
     if (!this.consent.grantId) return { ok: false, code: 'CONSENT_WITHDRAWN' };
     const prior = s.answered.get(p.offerId);
     const refused = () => (s.unapplied.has(p.offerId) ? { applied: false as const } : {});
-    if (prior !== undefined) return { ok: true, accept: prior, appliesFrom: prior ? this.offerLands : null, duplicate: true, ...refused() };
+    if (prior !== undefined) return { ok: true, accept: prior, appliesFrom: prior ? 'next' : null, duplicate: true, ...refused() };
     if (s.pendingOffer !== p.offerId) return { ok: false, code: 'OFFER_EXPIRED' };
     if (!s.shown.includes(p.offerId)) s.shown.push(p.offerId); // an answer implies it was shown
     s.answered.set(p.offerId, p.accept);
@@ -325,7 +363,7 @@ export class FakeServer {
       if (Math.abs(cum) > STEER_MAX_CUM + 1e-9) s.unapplied.add(p.offerId);
       else s.cum = cum;
     }
-    return { ok: true, accept: p.accept, appliesFrom: p.accept ? this.offerLands : null, duplicate: false, ...refused() };
+    return { ok: true, accept: p.accept, appliesFrom: p.accept ? ((p.msToTrackEnd ?? Infinity) < 15_000 ? 'after_next' : 'next') : null, duplicate: false, ...refused() };
   }
 
   // ── the HTTP side the client sees ──
@@ -361,7 +399,7 @@ export class FakeServer {
     if (method === 'GET' && hs) { // H-03: a set's state, read after a reconnect (socket.md rule 1)
       const st = this.sets.get(decodeURIComponent(hs[1]));
       if (!st) return fail(404, 'NOT_FOUND');
-      return ok({ setId: hs[1], status: st.status, plan: st.plan, trackIndex: st.status === 'ended' ? null : st.trackIndex, shifts: [], offers: { shownCount: st.shown.length, pendingOfferId: st.pendingOffer } });
+      return ok({ setId: hs[1], status: st.status, plan: st.plan, trackIndex: st.status === 'ended' ? null : st.trackIndex, shifts: [], offers: { shownCount: st.shown.length, pendingOfferId: st.pendingOffer }, tail: this.tailOf(hs[1]) });
     }
     if (method === 'GET' && path === '/api/pulse/state') return this.failPulse ? fail(500, 'INTERNAL') : ok(this.pulse);
     if (method === 'GET' && path === '/api/features') return ok({ hrOffers: !!this.opts.hrOffers });
@@ -394,6 +432,19 @@ export class FakeServer {
       const end = offset + page.length;
       return ok({ tracks, total: all.length, offset, next: end < all.length ? end : null, complete: this.titlesPartial === null || named >= page.length, retryAfterSec: null, tracksExpired: false });
     }
+    const rp = path.match(/^\/api\/moments\/([^/?]+)\/report$/);
+    if (method === 'POST' && rp) { // H-13 (sentenceReportController.js): closed fields only, the caller's own set moment, one per sentence
+      if (this.reportFails) return { ...fail(this.reportFails.status, this.reportFails.code), ...(this.reportFails.retryAfterSec ? { retryAfterSec: this.reportFails.retryAfterSec } : {}) };
+      const keys = ['rcpt.head.auto', 'rcpt.head.autoNone', 'rcpt.head.bleWarm', 'rcpt.head.stay', 'rcpt.head.down', 'rcpt.head.up'];
+      const b = body ?? {};
+      if (Object.keys(b).some((k) => !['sentenceKey', 'reason', 'lang'].includes(k)) || !keys.includes(b.sentenceKey)
+        || !['offensive', 'untrue', 'other'].includes(b.reason) || (b.lang !== undefined && !['he', 'en'].includes(b.lang))) return fail(400, 'BAD_REQUEST');
+      const id = decodeURIComponent(rp[1]);
+      if (!this.moments.some((x) => x.momentId === id && x.kind === 'set')) return fail(404, 'NOT_FOUND');
+      if (this.reports.some((x) => x.momentId === id && x.sentenceKey === b.sentenceKey)) return ok({});
+      this.reports.push({ momentId: id, sentenceKey: b.sentenceKey, reason: b.reason, lang: b.lang ?? null });
+      return ok({}, 201);
+    }
     const byClient = path.match(/^\/api\/moments\/by-client\/([^/?]+)\?forget=(true|false)$/);
     if (method === 'DELETE' && byClient) { // H-61: 204 whether or not there is such a note
       if (this.failDelete) return fail(500, 'INTERNAL');
@@ -415,6 +466,7 @@ export class FakeServer {
       if (method === 'DELETE') {
         if (this.failDelete) return fail(500, 'INTERNAL');
         this.moments = this.moments.filter((x) => x.momentId !== mm[1]);
+        this.reports = this.reports.filter((x) => x.momentId !== mm[1]); // its reports go with it (momentRepo.deleteMoment)
         return ok(null, 204);
       }
     }

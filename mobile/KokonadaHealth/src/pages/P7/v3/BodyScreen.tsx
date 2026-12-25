@@ -46,6 +46,8 @@ function ageOf(sampleAt: string | null, now: number): { when: { key: StrKey; n?:
 
 /** How often the number is read again (the board's rule: 5 s or slower, never per sample, never inside a motion). */
 export const READ_EVERY_MS = 5_000;
+/** While a strap is on or the reading is live, the number is redrawn this often (prototype L883: `hrT>1.6`). */
+export const LIVE_EVERY_MS = 1_600;
 
 /** Colour on the pebble from this share on counts as worn (prototype L700: `cur.mk<0.5` leaves the ink to the screen). */
 const WORN_FROM = 0.5;
@@ -258,21 +260,22 @@ export function BodyScreen() {
     consent: !!s.grantId, wdPending: !!s.withdrawPending, pulse: s.pulse, lost: s.device.hcLost, strap: !!s.device.strap.name, hcGrant: s.device.hcGrant, hcImport: s.hcImport,
   })));
   const word = pulse.data?.body.bodyState ?? null;
-  // The number is read again every few seconds from the store, never on each sample and never inside a motion; it reaches nothing but this text.
+  // The number is read again from the store on a timer, never on each sample and never inside a motion; it reaches nothing but this text.
   // The timer runs only while the app is in front (a headless task keeps JS timers alive in the background), and the number is read once on the way back.
+  // While a strap is on or the reading is live it turns every 1.6 s, as the prototype redraws it (L883); the text is not a live region, so a screen reader is not told each time.
   const [tick, setTick] = useState(0);
   const active = useAppActive();
   const wasAway = useRef(false);
-  useEffect(() => {
-    if (!active) { wasAway.current = true; return undefined; }
-    if (wasAway.current) { wasAway.current = false; setTick((n) => n + 1); }
-    const id = setInterval(() => setTick((n) => n + 1), READ_EVERY_MS);
-    return () => clearInterval(id);
-  }, [active]);
-  // `tick` is the timer: the number is read again when it turns, never per sample.
   // The number is read from the store when the timer turns or the consent or the data changes, never per sample: the store is not a dependency of the render.
   // eslint-disable-next-line react-hooks/exhaustive-deps -- tick is the timer, consent and pulse.data are what a new reading follows
   const reading = useMemo(() => bodyReading(store.getState(), Date.now()), [store, tick, consent, pulse.data]);
+  const fast = strap || reading?.age === 'live';
+  useEffect(() => {
+    if (!active) { wasAway.current = true; return undefined; }
+    if (wasAway.current) { wasAway.current = false; setTick((n) => n + 1); }
+    const id = setInterval(() => setTick((n) => n + 1), fast ? LIVE_EVERY_MS : READ_EVERY_MS);
+    return () => clearInterval(id);
+  }, [active, fast]);
   const loading = pulse.state === 'loading';
   const sources = (strap ? 1 : 0) + (hcGrant === 'all' || hcGrant === 'partial' ? 1 : 0) + (pulse.data?.restingHr?.source === 'garmin_connect' ? 1 : 0);
 

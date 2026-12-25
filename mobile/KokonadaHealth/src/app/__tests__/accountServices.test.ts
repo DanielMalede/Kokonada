@@ -47,6 +47,19 @@ describe('accountServices', () => {
       expect(s.items[0].deviceId).toBe('inst-1');
     });
 
+    it('the answer to a waiting withdrawal is told by its item, and only a withdrawal\'s (MB-834)', () => {
+      const { mod } = fakeOutbox();
+      modules.KokonadaOutbox = mod;
+      const told = jest.fn();
+      const off = accountServices().outbox!.onWithdrawal!(told);
+      emit('outboxSent', { id: 'd', kind: 'account_delete', result: 'needs_sign_in' });
+      emit('outboxSent', { id: 'wd-g', kind: 'consent_withdraw', result: 'needs_sign_in' });
+      emit('outboxSent', { id: 'wd-g', kind: 'consent_withdraw', result: 'done' });
+      off();
+      emit('outboxSent', { id: 'wd-g', kind: 'consent_withdraw', result: 'done' });
+      expect(told.mock.calls).toEqual([['wd-g', 'needs_sign_in'], ['wd-g', 'done']]);
+    });
+
     it('a waiting deletion is taken back by its account and id, and only its own confirmation is told', async () => {
       const { mod, s } = fakeOutbox();
       modules.KokonadaOutbox = mod;

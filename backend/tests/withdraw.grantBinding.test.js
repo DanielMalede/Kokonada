@@ -115,7 +115,7 @@ test('withdrawing the latest grant: full erasure of HR rows in every moment, ste
     .send({ purpose: PURPOSE, grantId: g, clientAt: '2026-12-17T09:00:00.000Z', deviceId: 'phone-1' });
   expect(r.status).toBe(200);
   expect(r.body).toEqual({
-    granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, status: 'withdrawn', grantId: g, newerGrantKept: false, erasure: 'done',
+    granted: false, currentVersion: CURRENT_CONSENT_VERSION, staleVersion: false, record: 'withdrawn', status: 'withdrawn', grantId: g, newerGrantKept: false, erasure: 'done',
   });
   expect(await mockMomentRows().countDocuments({ src: 'hr' })).toBe(0);
   expect(await mockMomentRows().countDocuments({ src: 'user' })).toBe(1);

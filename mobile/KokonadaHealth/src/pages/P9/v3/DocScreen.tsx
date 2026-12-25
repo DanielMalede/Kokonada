@@ -12,6 +12,7 @@ import { Card, GlassCta, Group, PageList, PageScroll, Para, Row } from './kit';
 import { LANG_NAMES } from './LangSheet';
 import { useConsentRecord } from './stateBridge';
 import type { StrKey } from '../../../i18n/v3/t';
+import { whenText } from '../../../i18n/v3/format';
 import type { DocId } from '../../../state/v3/accountSlice';
 import { layout, rgba, space, stroke, type } from '../../../app/theme/pebble';
 import { FONT_NOTICES } from './fontNotices.generated';
@@ -57,10 +58,11 @@ function FontNotices() {
 }
 
 /** One section of a document: a hairline over it, its heading at 16/500 and its text at 16/1.6 (the prototype's `.t2` body). */
-function Section({ heading, body, children, first }: { heading: string; body: string; children?: React.ReactNode; first?: boolean }) {
+/** One section of a document: the hairline over it and 10 under it, on every section including the first (prototype L626). */
+function Section({ heading, body, children }: { heading: string; body: string; children?: React.ReactNode }) {
   const { c } = useUi();
   return (
-    <View style={[{ gap: space.s4 }, first ? null : { borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline), paddingTop: space.s12 - space.s2 }]}>
+    <View testID="doc-section" style={{ gap: space.s4, borderTopWidth: stroke.hairline, borderColor: rgba(c.hairline), paddingTop: space.s12 - space.s2 }}>
       <PGText step="label" weight={500} style={{ fontSize: type.body, lineHeight: type.body * 1.45, textAlign: 'left' }} accessibilityRole="header">{heading}</PGText>
       <Para size={16} line={1.6}>{body}</Para>
       {children}
@@ -102,21 +104,23 @@ function VersionRow({ title, sub }: { title: string; sub: string }) {
 export function DocScreen() {
   const tr = useT();
   const a = useActions();
-  const { doc, grantId, withdrawPending, outdated, lang } = useApp(useShallow((s) => ({ doc: s.doc, grantId: s.grantId, withdrawPending: s.withdrawPending, outdated: s.consentOutdated, lang: s.lang })));
+  const { doc, grantId, withdrawPending, since, outdated, lang, word } = useApp(useShallow((s) => ({ doc: s.doc, grantId: s.grantId, withdrawPending: s.withdrawPending, since: s.withdrawSince, outdated: s.consentOutdated, lang: s.lang, word: s.consentRecord })));
   const rec = useConsentRecord();
   const back = <BackBar label={tr('doc.back')} onPress={() => a.go(doc.back)} />;
-  const when = (iso: string) => new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB');
+  const when = (iso: string) => whenText(iso, lang);
 
   if (doc.id === 'what') {
     // The prototype's states (L624-626): given, withdrawal waiting for the server, withdrawn, a newer wording waiting, or none yet.
     const given = !!grantId;
     const pending = withdrawPending !== null;
-    const done = !given && !pending && !!rec?.withdrawnAt;
+    // The server's one word (BE-863): a consent that was withdrawn is never called "not given yet", and one nobody read says nothing.
+    const done = !given && !pending && !outdated && (word === 'withdrawn' || !!rec?.withdrawnAt);
     const held = given || pending || done || outdated;
-    const meta = !held ? tr('doc.what.none')
+    const meta = !held ? (word === 'none' ? tr('doc.what.none') : null)
       : rec ? tr('doc.what.given', { at: when(rec.grantedAt), n: rec.version, lang: LANG_NAMES[rec.locale] }) + (rec.withdrawnAt ? tr('doc.what.withdrewOn', { at: when(rec.withdrawnAt) }) : '')
         : null;
-    const tile = withdrawPending !== null ? tr('doc.what.pending', { at: when(withdrawPending) }) : done ? tr('doc.what.wordForWord') : outdated && !given ? tr('doc.what.newText') : given ? tr('doc.what.active') : tr('doc.what.preview');
+    // `withdrawPending` is the grant's id, never a date. One owed from a version that kept no date says the vault's line, with none in it.
+    const tile = pending ? (since ? tr('doc.what.pending', { at: when(since) }) : tr('vault.c.pending')) : done ? tr('doc.what.wordForWord') : outdated && !given ? tr('doc.what.newText') : given ? tr('doc.what.active') : tr('doc.what.preview');
     return (
       <PageScroll testID="doc">
         {back}
@@ -135,7 +139,7 @@ export function DocScreen() {
             <Para size={16} line={1.6}>{tr('consent.sub')}</Para>
           </View>
         </LateFade>
-        {CONSENT.map(([h, b], i) => <LateFade key={h}><Section first={i === 0} heading={tr(h)} body={tr(b)} /></LateFade>)}
+        {CONSENT.map(([h, b], i) => <LateFade key={h}><Section heading={tr(h)} body={tr(b)} /></LateFade>)}
         {!held ? <LateFade><GlassCta label={tr('doc.connect')} onPress={() => a.go('consent')} /></LateFade> : null}
         {held && rec ? (
           <LateFade>
@@ -169,7 +173,7 @@ export function DocScreen() {
             <PGText step="voice.m" style={{ textAlign: 'left' }} accessibilityRole="header">{tr(sec.title)}</PGText>
             <Para testID="doc-version" style={{ marginTop: -space.s4 - space.s2 }}>{tr('doc.versionDate')}</Para>
             <Card testID="doc-current"><Para>{tr('doc.current')}</Para></Card>
-            <Section first heading={tr('doc.s.fonts')} body={tr('doc.s.fonts.body')}><FontNotices /></Section>
+            <Section heading={tr('doc.s.fonts')} body={tr('doc.s.fonts.body')}><FontNotices /></Section>
             <Section heading={tr('doc.s.libs')} body={tr('doc.s.libs.body')} />
           </View>
         )}
@@ -184,7 +188,7 @@ export function DocScreen() {
       <LateFade><Para testID="doc-version" style={{ marginTop: -space.s4 - space.s2 }}>{tr('doc.versionDate')}</Para></LateFade>
       <LateFade><Card testID="doc-current"><Para>{tr('doc.current')}</Para></Card></LateFade>
       {sec.parts.map(([h, b], i) => (
-        <LateFade key={h}><Section first={i === 0} heading={tr(h)} body={tr(b)}>{h === 'doc.s.fonts' ? <FontNotices /> : null}</Section></LateFade>
+        <LateFade key={h}><Section heading={tr(h)} body={tr(b)}>{h === 'doc.s.fonts' ? <FontNotices /> : null}</Section></LateFade>
       ))}
     </PageScroll>
   );

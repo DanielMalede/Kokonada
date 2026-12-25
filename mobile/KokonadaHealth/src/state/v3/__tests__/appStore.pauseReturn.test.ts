@@ -155,6 +155,24 @@ describe('MB-707: an owed end says when it happened', () => {
     expect(h.local.getItem(endKey('uA'))).toBeNull();
   });
 
+  it('MB-839: with no connection the set is over on this phone at once, and the server hears of it later', async () => {
+    const h = await playing();
+    const pressed = new Date(h.account.clock).toISOString();
+    h.s().setOnline(false);
+    h.svc.set.end = (() => new Promise(() => undefined)) as typeof h.svc.set.end; // no answer comes
+    await h.s().endSet('user_stopped');
+    expect([h.s().set.phase, h.player.playing, h.s().player.index]).toEqual(['ended', false, -1]);
+    expect(JSON.parse(h.local.getItem(endKey('uA'))!)).toEqual([{ setId: h.setId, reason: 'user_stopped', at: pressed }]);
+  });
+
+  it('MB-839: a server that does not answer is no reason to wait either', async () => {
+    const h = await playing();
+    h.srv.push('disconnect' as never, 'transport close' as never);
+    h.svc.set.end = (() => new Promise(() => undefined)) as typeof h.svc.set.end;
+    await h.s().endSet('user_stopped');
+    expect(h.s().set.phase).toBe('ended');
+  });
+
   it('an end sent at once carries no time: the server\'s own clock is the better one', async () => {
     const h = await playing();
     await h.s().endSet('user_stopped');

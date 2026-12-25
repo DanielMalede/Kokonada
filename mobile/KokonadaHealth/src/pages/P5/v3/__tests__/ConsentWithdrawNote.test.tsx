@@ -13,7 +13,7 @@ describe('the consent screen while a withdrawal is on its way', () => {
     const yes = () => byTestId(r.root, 'consent-choice').find((b) => b.props.accessibilityLabel === t('consent.yes', 'he'))!;
     expect(yes().props.disabled).toBeFalsy();
     expect(texts(r.root)).not.toContain(t('connect.afterWd', 'he'));
-    await act(() => h.store.setState({ withdrawPending: '2026-12-01T10:00:00.000Z' }));
+    await act(() => h.store.setState({ withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00.000Z' }));
     expect(yes().props.disabled).toBe(true);
     expect(texts(r.root)).toContain(t('connect.afterWd', 'he'));
     expect(byTestId(r.root, 'consent-choice').find((b) => b.props.accessibilityLabel === t('consent.no', 'he'))!.props.disabled).toBeFalsy();

@@ -5,7 +5,8 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { OnPhoneWords } from '../storage/wordsStore';
 import type { ClientToServerV3, PutAnswersBody, PutNextPlanBody } from '../net/wire';
-import type { AccountPort, Proof } from '../state/v3/accountPort';
+import type { Proof } from '../state/v3/accountPort';
+import type { MomentsApi } from '../net/momentsApi';
 import type { ShareCard } from '../design/pg/share/shareCardModel';
 import type { StartArgs } from '../net/setClient';
 
@@ -60,7 +61,7 @@ describe('the words stay on the phone', () => {
     // @ts-expect-error a share card
     const card: Partial<ShareCard> = { word: w };
     // @ts-expect-error a sentence report
-    const report: Parameters<NonNullable<AccountPort['reportSentence']>>[1] = w;
+    const report: Parameters<MomentsApi['report']>[1] = w; // BE-843: H-13 goes through the moments client
     expect(JSON.stringify([s, start, args, answers, plan, proof, card, report])).not.toContain('kn-canary');
   });
 });

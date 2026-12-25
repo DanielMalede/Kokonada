@@ -50,10 +50,14 @@ export type SetServiceOptions = {
   set?: TappableSet;
   apiBase?: string;
   appState?: AppVisibility;
+  now?: () => number;
 };
 
 /** Two readings of the strap further apart than this are two readings, never one told twice. */
 const NEW_READING_MS = 1_000;
+/** The service gives a silent strap 30 s and then stops with the same reason as Android's own stop (StrapLink.kt GRACE_MS): a strap heard
+ *  less than this long ago was not silent, so Android did it. */
+const STRAP_HEARD_MS = 25_000;
 
 type Wanted = { setId: string; appLockOn: boolean; texts: NotifTexts; lang: Lang };
 
@@ -109,6 +113,9 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
   let pausedSet: string | null = null;
   /** The inputs of the last refused start: not tried again until one of them, or the app's return, changes. */
   let refused: string | null = null;
+  const clock = opts.now ?? Date.now;
+  /** The set during which Android stopped the service (UI-1127). */
+  let cutSet: string | null = null;
   /** RA-B15: the service stopped for a lost strap; the strap's last reading as it was then. A newer one lifts the refusal. */
   let strapStop: { seenAt: number | null } | null = null;
   /** Sets whose offers the person stopped from the notification: no restart for them. */
@@ -135,6 +142,9 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
     const s = store.getState();
     const want = wanted(s);
     const visible = visibility.current() === 'active';
+
+    // The set is over, or offers are off for it: there is nothing to say about offers that did not come.
+    if (cutSet && want?.setId !== cutSet) { cutSet = null; store.setState({ bgKilledPlaying: false }); }
 
     // Paused first or not: endSet stops the player before the server answers, so an end is seen here as a pause and then an end.
     const held = run?.setId ?? pausedSet;
@@ -235,6 +245,7 @@ export function mountSetService(store: AppStore, opts: SetServiceOptions = {}): 
       // A stop the app did not ask for is not undone until the next return to the app, or, for a lost strap, its next reading.
       if (was && e.reason !== 'user') {
         const { strap, strapSeenAt } = store.getState().device;
+        if (e.reason === 'system' && strapSeenAt !== null && clock() - strapSeenAt < STRAP_HEARD_MS) { cutSet = was.setId; store.setState({ bgKilledPlaying: true }); }
         refused = `${was.setId}|${was.appLockOn}|${strap.name}|true`;
         strapStop = e.reason === 'not_allowed' ? null : { seenAt: strapSeenAt };
       }

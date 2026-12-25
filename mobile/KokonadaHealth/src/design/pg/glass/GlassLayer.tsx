@@ -1,7 +1,8 @@
 // The canvas half of the glass: the ink behind every tile, blurred at 18 and saturated at 1.3. The tile's own View paints the
 // rest (fill, sheen, border, highlight, shadow), so what a person sees as the tile is one native view that scrolls as one,
 // and this layer only softens what shows through it. All tiles share one clip and one backdrop filter: the blur costs at
-// most one pass over the screen, whatever their number (two for the .45 s in which a screen comes in over glass that stands).
+// most one pass over the screen, whatever their number (two for the .45 s in which a screen comes in over glass that stands). A tile
+// with a blur of its own (the legal plate, 14) has a small pass of its own, over that tile alone.
 // The clip follows each list's offset on the UI thread.
 // One shader ends the filter (ceiling.ts): the saturation, and the light ceiling that keeps the tiles' text readable. With blur
 // off (battery saver) only the ceiling is drawn. Without the shader (it did not compile) the blur is drawn alone.
@@ -24,14 +25,29 @@ type Live<T> = T | SharedValue<T>;
 const fullCeiling = (theme: Theme, blur: boolean): CeilingUniforms => ({ edge: ceilingEdge(theme, blur ? 'blur' : 'fallback'), day: theme === 'day' ? 1 : 0, vivid: blur ? saturate : 1 });
 
 export function GlassLayer({ tiles, theme, blur }: Props) {
-  const { standing, entering } = useMemo(() => apart(tiles), [tiles]);
+  const groups = useMemo(() => byBlur(tiles).map((g) => ({ ...g, ...apart(g.tiles) })), [tiles]);
   if (!blur && !ceilingEffect()) return null;
   return (
     <>
-      {standing.length > 0 ? <Standing tiles={standing} theme={theme} blur={blur} /> : null}
-      {entering.map(({ enter, tiles: own }) => <Entering key={enter.id} enter={enter} tiles={own} theme={theme} blur={blur} />)}
+      {groups.map(({ dp, standing, entering }) => (
+        <React.Fragment key={dp}>
+          {standing.length > 0 ? <Standing dp={dp} tiles={standing} theme={theme} blur={blur} /> : null}
+          {entering.map(({ enter, tiles: own }) => <Entering key={enter.id} dp={dp} enter={enter} tiles={own} theme={theme} blur={blur} />)}
+        </React.Fragment>
+      ))}
     </>
   );
+}
+
+/** The tiles that share a blur, the glass's own first. */
+function byBlur(tiles: readonly GlassRect[]): { dp: number; tiles: GlassRect[] }[] {
+  const groups = new Map<number, GlassRect[]>([[radiusDp, []]]);
+  for (const tile of tiles) {
+    const dp = tile.blurDp ?? radiusDp;
+    const same = groups.get(dp);
+    if (same) same.push(tile); else groups.set(dp, [tile]);
+  }
+  return [...groups].map(([dp, own]) => ({ dp, tiles: own }));
 }
 
 /** The tiles that stand, and those of each screen that is coming in. */
@@ -48,21 +64,21 @@ function apart(tiles: readonly GlassRect[]) {
   return { standing, entering: entering.map((e) => ({ enter: e.tiles[Math.floor((e.tiles.length - 1) / 2)].enter ?? e.enter, tiles: e.tiles })) };
 }
 
-function Standing({ tiles, theme, blur }: Props) {
+function Standing({ dp, tiles, theme, blur }: Props & { dp: number }) {
   const uniforms = useMemo(() => fullCeiling(theme, blur), [theme, blur]);
-  return <Behind tiles={tiles} blurDp={blur ? radiusDp : null} uniforms={uniforms} />;
+  return <Behind tiles={tiles} blurDp={blur ? dp : null} uniforms={uniforms} />;
 }
 
 /**
  * The glass of a screen that is coming in. A backdrop filter cannot be made transparent (Skia lays it down whole, whatever the
  * opacity of its group), so the filter itself grows from nothing to the full glass, as the tile's View goes from clear to opaque.
  */
-function Entering({ enter, tiles, theme, blur }: Props & { enter: GlassEnterLink }) {
+function Entering({ dp, enter, tiles, theme, blur }: Props & { dp: number; enter: GlassEnterLink }) {
   const { progress } = enter;
   const full = useMemo(() => fullCeiling(theme, blur), [theme, blur]);
   const blurDp = useDerivedValue(() => {
     'worklet';
-    return Math.max(LEAST_BLUR_DP, radiusDp * progress.value);
+    return Math.max(LEAST_BLUR_DP, dp * progress.value);
   });
   const uniforms = useDerivedValue(() => {
     'worklet';

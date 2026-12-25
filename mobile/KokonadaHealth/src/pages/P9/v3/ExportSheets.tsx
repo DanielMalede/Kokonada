@@ -9,6 +9,7 @@ import { GoogleButton } from '../../../app/ui/GoogleButton';
 import { GlassButton, GlassPanel, Glyph, Note, PrimaryButton, Sheet, Txt, SheetHead } from '../../../app/ui/primitives';
 import { Dialog, Field } from '../../../app/ui/forms';
 import { Group, Row } from './kit';
+import { useOnce } from './useOnce';
 import { NOTE_PAD_X_DP } from '../../../design/pg/components/metrics';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 
@@ -46,6 +47,8 @@ export function ExpSheet() {
   const tr = useT();
   const a = useActions();
   const env = usePG();
+  // W-02: the mail sentences are true only where mail is sent, which is where email accounts are on (no mail transport otherwise).
+  const emailOn = useApp((s) => s.emailAccounts);
   const { view, online, serverDown, unsent } = useApp(useShallow((s) => ({ view: s.exportView, online: s.online, serverDown: s.serverDown, unsent: s.pendingMoments.length })));
   const consent = useApp(bodyConsent);
   const owed = consent === 'owed';
@@ -66,6 +69,8 @@ export function ExpSheet() {
     else if (resumed.outcome === 'offline') setNote('exp.offline');
   }, [resumed]);
 
+  // MB-828: one request at a time; the phone answers a second one "error" while its prompt is up, and the sheet said "failed" under it.
+  const once = useOnce();
   const go = async () => {
     setNote(null);
     const r = await a.exportAll();
@@ -94,7 +99,7 @@ export function ExpSheet() {
         <>
           <Txt v="body" tone={2}>{tr('exp.files', { size: view.sizeLabel ?? '' })}</Txt>
           <ShieldNote testID="exp-health">{tr('exp.health')}</ShieldNote>
-          {note ? <Txt v="label" live testID="exp-note">{tr(note)}</Txt> : null}
+          {note ? <Txt v="label" live="assertive" alert testID="exp-note">{tr(note)}</Txt> : null}
           {/* L677: share is glass, "save on the phone" is the solid one; side by side, one above the other when they do not fit */}
           <View style={env.stackPairs ? styles.stack : styles.pair}>
             <View style={env.stackPairs ? null : styles.half}><GlassButton size="cta" testID="exp-share" label={tr('exp.share')} disabled={saving !== null} onPress={() => { void save('share'); }} /></View>
@@ -104,7 +109,7 @@ export function ExpSheet() {
         </>
       ) : (
         <>
-          {view.phase === 'failed' || note === 'exp.fail' ? <Note testID="exp-fail">{tr('exp.fail')}</Note> : null}
+          {view.phase === 'failed' || note === 'exp.fail' ? <Note alert testID="exp-fail">{tr('exp.fail')}</Note> : null}
           <Txt v="body" tone={2}>
             {tr('exp.intro')}{' '}
             {unsent > 0 ? <Txt v="body" tone={2} medium>{unsent === 1 ? tr('exp.unsent1') : tr('exp.unsentN', { n: unsent })}</Txt> : null}
@@ -113,8 +118,8 @@ export function ExpSheet() {
           <Group testID="exp-contents">
             {items.map(([h, b]) => <Row key={h} title={tr(h)} sub={b ? tr(b) : undefined} />)}
           </Group>
-          <Txt v="caption" tone={2}>{tr('exp.mail')}</Txt>
-          {note === 'exp.gone' && view.phase === 'idle' ? <Txt v="label" live testID="exp-gone">{tr('exp.gone')}</Txt> : null}
+          {emailOn ? <Txt v="caption" tone={2}>{tr('exp.mail')}</Txt> : null}
+          {note === 'exp.gone' && view.phase === 'idle' ? <Txt v="label" live="assertive" alert testID="exp-gone">{tr('exp.gone')}</Txt> : null}
           {view.phase !== 'busy' && (offline || note === 'exp.offline') ? <Note testID="exp-offline">{tr('exp.offline')}</Note> : null}
           {view.phase === 'busy'
             // L679: while it is made the sentence stands where the button was, and says the sheet may be closed.
@@ -122,14 +127,15 @@ export function ExpSheet() {
             // L679: offline there is nothing to start, so "close" takes the button's place
             : offline
               ? <GlassButton size="cta" testID="exp-close" label={tr('common.close')} onPress={() => a.closeSheet()} />
-              : <PrimaryButton label={tr(view.phase === 'failed' ? 'exp.retry' : 'exp.go')} onPress={() => { void go(); }} />}
+              : <PrimaryButton label={tr(view.phase === 'failed' ? 'exp.retry' : 'exp.go')} onPress={() => { void once.run(go); }} />}
         </>
       )}
     </Sheet>
   );
 }
 
-export function ExpAuthDialog({ then }: { then: 'export' | 'delete' }) {
+/** The confirmation of the export on a phone with no screen lock (SH.expauth). A deletion has its own dialog (DelDialog), never this one (UI-1142). */
+export function ExpAuthDialog() {
   const tr = useT();
   const a = useActions();
   const kind = useApp((s) => s.session?.kind);
@@ -144,7 +150,7 @@ export function ExpAuthDialog({ then }: { then: 'export' | 'delete' }) {
     setBusy(true);
     setErr(null);
     const opts = google ? { reauth: true } : { password: pw };
-    const r = await (then === 'export' ? a.exportAll(opts) : a.deleteAccount(opts)).catch(() => 'failed' as const);
+    const r = await a.exportAll(opts).catch(() => 'failed' as const);
     if (!alive.current) return;
     setBusy(false);
     if (r === 'wrong_password') setErr('del.pwWrong');
@@ -154,23 +160,23 @@ export function ExpAuthDialog({ then }: { then: 'export' | 'delete' }) {
   };
   return (
     <Dialog onClose={() => a.closeSheet()} testID="expauth">
-      <Txt v="voiceS">{tr(then === 'export' ? 'expauth.title' : 'expauth.deleteTitle')}</Txt>
+      <Txt v="voiceS">{tr('expauth.title')}</Txt>
       <Txt v="body" tone={2}>{tr(google ? 'expauth.google' : 'expauth.pw')}</Txt>
       {google ? null : <Field label={tr('expauth.password')} value={pw} onChangeText={setPw} secure testID="expauth-password" error={err ? tr(err) : null} />}
-      {google && err ? <Txt v="label" live>{tr(err)}</Txt> : null}
+      {google && err ? <Txt v="label" live="assertive" alert>{tr(err)}</Txt> : null}
       {google ? (
         <>
           {busy ? <Txt v="caption" tone={2} live style={styles.centred}>{tr('si.google.busy')}…</Txt> : null}
           {/* Google's image keeps its size, so cancel takes what is left of the row, or a row of its own where that is too little. */}
           <View style={styles.beside}>
             <GlassButton size="cta" label={tr('common.cancel')} onPress={() => a.closeSheet()} style={styles.rest} />
-            <GoogleButton testID="expauth-google" label={tr('expauth.google.go')} busy={busy} onPress={() => { void go(); }} />
+            <GoogleButton testID="expauth-google" hint={tr('expauth.title')} busy={busy} onPress={() => { void go(); }} />
           </View>
         </>
       ) : (
         <View style={{ flexDirection: 'row', gap: space.s12 }}>
           <GlassButton label={tr('common.cancel')} onPress={() => a.closeSheet()} style={{ flex: 1 }} />
-          <PrimaryButton label={tr('expauth.ok')} busy={busy} disabled={pw.length === 0} onPress={() => { void go(); }} />
+          <View style={{ flex: 1 }}><PrimaryButton label={tr('expauth.ok')} busy={busy} disabled={pw.length === 0} onPress={() => { void go(); }} /></View>
         </View>
       )}
     </Dialog>

@@ -1,22 +1,39 @@
 // P10 onboarding: three steps, the AI notice on every step (DEC-216), one primary button.
 import React from 'react';
-import { Dimensions, LayoutAnimation, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Animated, Dimensions, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { protoY } from '../../../P12/v3/entryKit';
-import { press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
+import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { OnboardingScreen } from '../OnboardingScreen';
 
 const AI = 'שירות AI מציע את השירים לפי מה שסימנת. הוא עלול לטעות.';
 
 describe('P10 onboarding', () => {
-  it('the dots change over .3 s (prototype L457), not over the 200 ms of a state change', async () => {
-    const spy = jest.spyOn(LayoutAnimation, 'configureNext').mockImplementation(() => undefined);
+  // `transition: all .3s` (L457): the width and the colour are one move of one value, 300 ms on CSS's `ease` (.25,.1,.25,1).
+  it('the dots change over .3 s (prototype L457): width and colour on one timing, the two that change', async () => {
     const h = await harness();
     h.s().go('onb');
     const r = await h.mount(<OnboardingScreen />);
+    const spy = jest.spyOn(Animated, 'timing');
     await press(r.root, 'להמשיך');
-    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ duration: 300 }));
+    const own = spy.mock.calls.filter(([, c]) => c.duration === 300);
+    expect(own).toHaveLength(2);
+    expect(own.every(([, c]) => c.toValue === 0 || c.toValue === 1)).toBe(true);
+    expect(own.map(([, c]) => c.toValue).sort()).toEqual([0, 1]);
     spy.mockRestore();
+  });
+
+  it('after the move the new dot is wide and in text.1, the old one narrow and in text.3', async () => {
+    const h = await harness();
+    h.s().go('onb');
+    const r = await h.mount(<OnboardingScreen />);
+    const dot = (i: number) => StyleSheet.flatten(r.root.findAll((n) => typeof n.type === 'string' && n.props.testID === `onb-dot-${i}`)[0].props.style);
+    const before = [dot(0).backgroundColor, dot(1).backgroundColor];
+    expect(before[0]).not.toBe(before[1]);
+    await press(r.root, 'להמשיך');
+    await act(() => new Promise((res) => setTimeout(res, 450)));
+    expect([dot(0).width, dot(1).width]).toEqual([6, 20]);
+    expect([dot(0).backgroundColor, dot(1).backgroundColor]).toEqual([before[1], before[0]]);
   });
 
   it('three steps, each with the AI notice and one primary; "להתחיל" opens the board', async () => {
@@ -106,10 +123,11 @@ describe('P10 onboarding', () => {
       const h = await harness();
       h.s().go('onb');
       const r = await h.mount(<OnboardingScreen />);
-      const widths = () => [0, 1, 2].map((i) => styleOf(r.root.findAll((n) => n.props.testID === `onb-dot-${i}`)[0]));
+      const widths = () => [0, 1, 2].map((i) => styleOf(r.root.findAll((n) => typeof n.type === 'string' && n.props.testID === `onb-dot-${i}`)[0]));
       expect(widths().map((d) => d.width)).toEqual([20, 6, 6]);
       expect(widths().every((d) => d.height === 6 && d.borderRadius >= 3)).toBe(true);
       await press(r.root, 'להמשיך');
+      await act(() => new Promise((res) => setTimeout(res, 450)));
       expect(widths().map((d) => d.width)).toEqual([6, 20, 6]);
     });
 

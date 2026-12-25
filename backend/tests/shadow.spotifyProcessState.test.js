@@ -1,7 +1,7 @@
 'use strict';
 
-// RA-7 — the Spotify service keeps four pieces of process state (the /artists gate, the search
-// pause, the /recommendations flag, the logged-rejection set). A test resets them with ONE hook,
+// RA-7 — the Spotify service keeps three pieces of process state (the /artists gate, the search
+// pause, the logged-rejection set; the /recommendations flag went with the endpoint, BE-880). A test resets them with ONE hook,
 // _resetProcessState, and the hook is a test seam only: no production file may call any reset.
 
 const fs = require('fs');
@@ -9,7 +9,8 @@ const path = require('path');
 
 const APP = path.join(__dirname, '..', 'app');
 // Any `_reset…` identifier reached through a spotify module object (a call, a reference or a
-// destructure), and any of the four Spotify reset names on their own, call or not.
+// destructure), and any Spotify reset name on their own, call or not (the removed RecommendationsCache stays in the pattern, so a
+// revived hook is caught too).
 const RESET = /\b_reset(ArtistGenresCache|RecommendationsCache|LoggedRejections|ProcessState)\b|\bspotify\w*\s*\.\s*_reset\w+\b|\{[^}]*\b_reset\w+\b[^}]*\}\s*=\s*require\([^)]*spotify/i;
 
 function walk(dir) {
@@ -49,7 +50,7 @@ describe('the Spotify process-state reset hook', () => {
     expect(RESET.test('baselines._resetRefreshCooldown()')).toBe(false);
   });
 
-  it('_resetProcessState clears all four markers', async () => {
+  it('_resetProcessState clears all three markers', async () => {
     jest.resetModules();
     process.env.NODE_ENV = 'test';
     jest.doMock('axios');
@@ -58,7 +59,6 @@ describe('the Spotify process-state reset hook', () => {
     const spotify = require('../app/services/spotify');
     const err = Object.assign(new Error('429'), { response: { status: 429, headers: { 'retry-after': '3600' }, data: {} } });
     axios.get.mockImplementation(async (url) => {
-      if (url.endsWith('/recommendations')) throw Object.assign(new Error('404'), { response: { status: 404, data: {} } });
       throw err;
     });
     jest.spyOn(console, 'info').mockImplementation(() => {});
@@ -69,11 +69,11 @@ describe('the Spotify process-state reset hook', () => {
     spotify._resetProcessState();
     expect(spotify.artistGenresAvailable()).toBe(true);
     expect(spotify.searchPaused()).toBe(false);
-    // /recommendations is asked again (its flag is cleared) and a logged rejection can log again
+    // the genre search is asked again (the pause is cleared; BE-880: it was /recommendations before) and a logged rejection can log again
     axios.get.mockClear();
-    axios.get.mockImplementation(async () => ({ data: { tracks: [{ id: 'r1' }] } }));
+    axios.get.mockImplementation(async () => ({ data: { tracks: { items: [{ id: 'r1' }] } } }));
     const out = await spotify.getRecommendations('tok', { seed_genres: ['pop'], limit: 1 });
-    expect(axios.get.mock.calls[0][0]).toMatch(/\/recommendations$/);
+    expect(axios.get.mock.calls[0][0]).toMatch(/\/search$/);
     expect(out).toEqual([{ id: 'r1' }]);
     const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const e400 = Object.assign(new Error('400'), { response: { status: 400, data: {} } });

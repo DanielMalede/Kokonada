@@ -26,9 +26,9 @@ export interface PlayerPort {
   play(uris: string[], opts?: { contextUri?: string | null }): Promise<boolean>;
   /**
    * Replaces the songs from place `fromIndex` to the end while the set plays. The current song, one being started and the
-   * songs before them never change. False: no set plays, or the set has no such place.
+   * songs before them never change. Answers the first place that was replaced; null: no set plays, or it has no such place.
    */
-  replaceTail?(fromIndex: number, uris: string[]): Promise<boolean>;
+  replaceTail?(fromIndex: number, uris: string[]): Promise<number | null>;
   /** Reads where the player is now and tells it as a change (the app was away and may have missed some). */
   look?(): Promise<void>;
   /**

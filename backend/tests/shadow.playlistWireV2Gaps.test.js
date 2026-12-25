@@ -328,6 +328,7 @@ describe('RA-2: a run superseded by a live waiting run records no serve side eff
     let releaseUser;
     User.findById.mockReturnValueOnce(new Promise((r) => { releaseUser = r; }));
     geminiEngine.buildEmotionPlaylist.mockRejectedValueOnce(new Error('LLM timeout'));
+    spotify.fetchVibeDiscovery.mockResolvedValue([]); // BE-669: Spotify gives nothing, so it is the deterministic fallback's ready point
     const socket = makeSocket();
     registerBiometricHandler(socket);
 

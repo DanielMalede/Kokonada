@@ -53,6 +53,8 @@ async function buildDeterministicFallback({
   live = {},
   now = Date.now(),
   resolveToPlayable,
+  styles = [],          // BE-835: the set's own style choice; an excluded style filters the library fallback too
+  excludeStyles = [],
 } = {}) {
   const library = Array.isArray(musicProfile.library) ? musicProfile.library : [];
   // Fork 3: zero personal history → NEVER the global corpus. Return empty + reason so the
@@ -67,7 +69,7 @@ async function buildDeterministicFallback({
   const key = moodKey ?? resolveMoodKey(taps);
   // Genre allow/exclude honors the emotion EVEN when AudioFeature coverage is 0 (intense drops
   // acoustic/classical; calm drops metal/edm). Null for the heart/no-mood path → no genre gate.
-  const moodParams = buildMoodParams(taps, musicProfile) || {};
+  const moodParams = buildMoodParams(taps, musicProfile, { styles, excludeStyles }) || {};
 
   // Resolve the on-vibe targets ONCE so the band-drop tier can reuse the feature centers with a
   // zeroed confidence (widest band tolerance) — keeping featureFit ordering while widening.

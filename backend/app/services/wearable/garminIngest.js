@@ -17,12 +17,10 @@ const { normalizeGarminSummaries } = require('./adapter');
 const { persistMetrics } = require('./metricStore');
 const { NO_REJECTS } = require('./insertAccounted');
 const { GARMIN_SPECIAL_CATEGORY_METRICS } = require('./specialCategoryMetrics');
-const {
-  HEALTH_CONSENT_PURPOSE,
-  garminSpecialCategoryAllowed,
-  getConsentState,
-} = require('../privacy/consent');
-const { isCurrentGrant } = require('../privacy/consentState');
+// The consent reads and the version gate, never privacy/consent.js: that module runs the withdrawal, which reaches
+// the socket layer, and R4 of the music fence keeps sockets/ out of this file's import closure.
+const { garminSpecialCategoryAllowed } = require('../privacy/garminConsentGate');
+const { HEALTH_CONSENT_PURPOSE, getConsentState, isCurrentGrant } = require('../privacy/consentState');
 const { garminMayShapeMusic } = require('./garminMusicFence');
 
 // What the seam returns when the user holds no current Art. 9 grant: nothing was read past the consent

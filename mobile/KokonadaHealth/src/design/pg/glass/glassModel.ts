@@ -169,6 +169,8 @@ export type GlassEnterLink = { readonly id: string; readonly progress: { value: 
 export type GlassRect = {
   x: number; y: number; width: number; height: number; radius: number; usage: GlassUsage;
   link?: GlassScrollLink; clipTop?: number; clipBottom?: number;
+  /** Its own blur, where it is not the glass's. */
+  blurDp?: number;
   /** Only while its screen is coming in; the place is where it will rest. */
   enter?: GlassEnterLink;
 };

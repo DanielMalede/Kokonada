@@ -31,8 +31,8 @@ const inOrder = (xs: number[]) => xs.every((x, i) => x >= 0 && (i === 0 || x > x
 /** A row's label is its title and its sub line ("title, sub", for TalkBack, LOOK-3 20): find a row by its title at the start of that label. */
 const rowOf = (root: Node, title: string) => byTestId(root, 'row').find((x) => x.props.accessibilityLabel === title || String(x.props.accessibilityLabel).startsWith(`${title}, `))!;
 
-async function mount(session = GOOGLE, opts: { spotify?: 'not_connected' | 'expired' | 'revoked' } = {}) {
-  const h = await harness();
+async function mount(session = GOOGLE, opts: { spotify?: 'not_connected' | 'expired' | 'revoked'; granted?: boolean } = {}) {
+  const h = await harness({ granted: opts.granted });
   if (opts.spotify) h.device.sp.status = opts.spotify;
   await h.s().loadDevice();
   h.store.setState({ session, screen: 'you' });
@@ -98,7 +98,7 @@ describe('אישי: what each row does', () => {
     expect(byTestId(on.r.root, 'you-spotify-off')).toHaveLength(1);
     await act(() => byTestId(on.r.root, 'you-spotify-off')[0].props.onPress());
     expect(on.h.s().sheet).toEqual({ kind: 'spotoff' });
-    const { h, r } = await mount(GOOGLE, { spotify: 'not_connected' });
+    const { h, r } = await mount(GOOGLE, { spotify: 'not_connected', granted: true }); // the strap's "חיבור" stands only with the consent (L582)
     expect(byTestId(r.root, 'you-spotify')).toHaveLength(1);
     expect(byTestId(r.root, 'you-hc').length + byTestId(r.root, 'you-hc-off').length).toBe(1);
     expect(byTestId(r.root, 'you-strap')).toHaveLength(1);
@@ -115,7 +115,7 @@ describe('אישי: what each row does', () => {
   });
 
   it('every pill is a 48dp press area around a 40dp glass pill', async () => {
-    const { r } = await mount();
+    const { r } = await mount(GOOGLE, { granted: true });
     for (const id of ['you-spotify-off', 'you-strap']) {
       const p = byTestId(r.root, id)[0];
       expect(StyleSheet.flatten(p.props.style).minHeight).toBe(PEBBLE.layout.touchTargetMin);

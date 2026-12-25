@@ -108,7 +108,7 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
       <Scrim testID={id.scrim} onPress={() => { if (!busy) onCancel(); }} />
       <DialogCard testID={id.panel} actionsTestID="erasure.actionBar" actions={waiting ? undefined : <EqualPair testID="erasure.actions" busy={busy} buttons={pair} />}>
         <PGText step="voice.s" testID={id.title} accessibilityRole="header" style={styles.start}>{waiting ? busyLabel : lost ? failedTitle : title}</PGText>
-        {lost ? <PGText step="label" tone={2} accessibilityLiveRegion="polite" style={[styles.start, styles.sentence]}>{failedText}</PGText> : waiting ? (
+        {lost ? <PGText step="label" tone={2} accessibilityLiveRegion="assertive" accessibilityRole="alert" style={[styles.start, styles.sentence]}>{failedText}</PGText> : waiting ? (
           <>
             <PGText step="label" tone={2} accessibilityLiveRegion="polite" style={[styles.start, styles.sentence]}>{waitText}</PGText>
             <BusyBar />
@@ -125,7 +125,7 @@ export function ErasureDialog({ kind, title, lines, cancelLabel, confirmLabel, o
               ? <PGText key={r.text} step="label" accessibilityLiveRegion="polite" style={[styles.start, styles.noteText]}>{r.text}</PGText>
               : <PGText key={r.text} step="caption" tone={2} style={styles.start}>{r.text}</PGText>))}
             {children}
-            {failed && failedText ? <PGText step="label" accessibilityLiveRegion="polite" style={[styles.start, styles.sentence]}>{failedText}</PGText> : null}
+            {failed && failedText ? <PGText step="label" accessibilityLiveRegion="assertive" accessibilityRole="alert" style={[styles.start, styles.sentence]}>{failedText}</PGText> : null}
           </>
         )}
       </DialogCard>

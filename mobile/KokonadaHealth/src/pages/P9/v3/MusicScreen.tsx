@@ -49,7 +49,7 @@ function SetLength() {
   const off = !online || !plan;
   return (
     <Row stack title={tr('music.setLen')} testID="music-setlen">
-      <Segmented testID="music-setlen-seg" disabled={off} items={LENS.map((m) => ({ id: String(m), label: tr('plan.minutes', { m }) }))} value={String(plan?.persistent.setLenMin ?? '')}
+      <Segmented testID="music-setlen-seg" accessibilityLabel={tr('music.setLen')} disabled={off} items={LENS.map((m) => ({ id: String(m), label: tr('plan.minutes', { m }) }))} value={String(plan?.persistent.setLenMin ?? '')}
           onChange={(id) => { void a.editPlan((p) => withSetLen(p, Number(id) as SetLenMin)).then((r) => { if (r !== 'ok') a.showToast('plan.notSaved'); }); }} />
     </Row>
   );

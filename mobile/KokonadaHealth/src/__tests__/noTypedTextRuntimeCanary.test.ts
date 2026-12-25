@@ -39,12 +39,12 @@ const V2_SOCKET: Record<string, string[]> = {
 const V3_SOCKET: Record<string, string[]> = {
   set_start: ['contextKey', 'from', 'lang', 'reqId', 'taps', 'tz', 'v'],
   set_playing: ['setId', 'startedAt', 'v'],
-  set_boundary: ['cause', 'setId', 'toIndex', 'v'],
+  set_boundary: ['cause', 'setId', 'toIndex', 'trackId', 'v'],
   steer_set: ['dir', 'msToTrackEnd', 'reqId', 'setId', 'v'],
   set_end: ['at', 'reason', 'setId', 'v'],
   set_playback: ['at', 'setId', 'state', 'v'],
   offer_shown: ['offerId', 'setId', 'surface', 'v'],
-  offer_answer: ['accept', 'idemKey', 'offerId', 'setId', 'surface', 'v'],
+  offer_answer: ['accept', 'idemKey', 'msToTrackEnd', 'offerId', 'setId', 'surface', 'v'],
 };
 const HTTP: Record<string, string[]> = {
   'GET /api/plan/next': [],
@@ -56,6 +56,7 @@ const HTTP: Record<string, string[]> = {
   'GET /api/moments/:id': [],
   'PUT /api/moments/:id/answers': ['fit', 'howNow', 'mode', 'reasons'],
   'DELETE /api/moments/:id': [],
+  'POST /api/moments/:id/report': ['lang', 'reason', 'sentenceKey'], // H-13 (BE-843): a sentence by its key, never a person's words
   'DELETE /api/moments/by-client/:id': [],
   'GET /api/learned': [],
   'DELETE /api/learned/facets/:id': [],
@@ -155,7 +156,7 @@ describe('runtime canary — typed text reaches no outbound client', () => {
     kokoSocket.disconnect();
   });
 
-  it('C2 v3 app store: a whole session (set, steer, offer, end, answers, learned, moments, withdrawal) over the socket and HTTP ports', async () => {
+  it('C2 v3 app store: a whole session (set, steer, offer, end, answers, a sentence report, learned, moments, withdrawal) over the socket and HTTP ports', async () => {
     const { FakeServer } = require('../state/v3/__tests__/__fixtures__/fakeServer');
     const { FakePlayer } = require('../state/v3/__tests__/__fixtures__/fakePlayer');
     const { createAppStore } = require('../state/v3/appStore');
@@ -218,6 +219,9 @@ describe('runtime canary — typed text reaches no outbound client', () => {
     await flush();
     await s().answerFit('fit');
     await flush();
+    // H-13 (BE-843): a sentence of the receipt reported as 'other', the reason a person's own words would ride on.
+    expect(await s().reportSentence('other', { momentId, sentenceKey: 'rcpt.head.down' })).toBe('sent');
+    expect(srv.reports).toEqual([expect.objectContaining({ momentId, sentenceKey: 'rcpt.head.down', reason: 'other' })]);
     await s().loadMoments();
     await s().loadLearned();
     await s().forgetFacet('mood:calm');
@@ -238,7 +242,7 @@ describe('runtime canary — typed text reaches no outbound client', () => {
 
     assertClean(sent, 12);
     const events = new Set(sent.map((x) => x.key));
-    for (const e of ['set_start', 'set_playing', 'steer_set', 'set_end', 'offer_shown', 'offer_answer', 'POST /api/moments', 'POST /api/consent/withdraw']) expect(events).toContain(e);
+    for (const e of ['set_start', 'set_playing', 'steer_set', 'set_end', 'offer_shown', 'offer_answer', 'POST /api/moments', 'POST /api/moments/:id/report', 'POST /api/consent/withdraw']) expect(events).toContain(e);
     assertClosed(sent, (x) => (x.channel === 'v3 socket' ? V3_SOCKET[x.key] : HTTP[x.key]));
   });
 

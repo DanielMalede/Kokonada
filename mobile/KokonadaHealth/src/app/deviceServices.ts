@@ -68,6 +68,8 @@ export type DeviceDeps = {
 
 const PREFS_KEY = 'pebble.prefs.v1';
 const DISCONNECTED_KEY = 'pebble.spotify.disconnectedAt';
+/** H-67: the server refuses an older press than this. */
+const AGO_MAX_MS = 30 * 24 * 3_600_000;
 const RECENT_MS = 5 * 24 * 3_600_000;
 const STORE_PAGE = 'https://play.google.com/store/apps/details?id=com.spotify.music';
 const TIMES: ReminderTime[] = ['morning', 'midday', 'evening'];
@@ -126,12 +128,16 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
   let leave: (() => void) | null = null;
 
   const status = async () => {
-    const r = await deps.rest.get<{ spotifyConnected?: boolean }>('/api/integrations/status');
+    const r = await deps.rest.get<{ spotifyConnected?: boolean; spotifyRevoked?: boolean; spotifyEraseOwed?: boolean }>('/api/integrations/status');
     if (!r.ok) throw Object.assign(new Error('status unavailable'), { status: r.status, retryAfterSec: r.retryAfterSec });
     const connected = r.data.spotifyConnected === true;
     const at = Number(deps.kv.get(DISCONNECTED_KEY));
-    const recent = !connected && Number.isFinite(at) && at > 0 && deps.now() - at < RECENT_MS;
-    return { status: connected ? ('connected' as const) : ('not_connected' as const), recentlyDisconnected: recent };
+    // BE-864 (MB-809): Spotify refused the grant (the server says so, H-63 spotifyRevoked), marked or already erased: the
+    // prototype's spRevoked, never "expired". Anything but a literal true is not a revocation.
+    const revoked = r.data.spotifyRevoked === true;
+    // MB-811: a disconnect here ends a revocation, so one remembered while revoked was before that link: the server's word alone counts.
+    const recent = !connected && !revoked && Number.isFinite(at) && at > 0 && deps.now() - at < RECENT_MS;
+    return { status: revoked ? ('revoked' as const) : connected ? ('connected' as const) : ('not_connected' as const), recentlyDisconnected: recent || r.data.spotifyEraseOwed === true };
   };
 
   return {
@@ -160,7 +166,7 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
             const back = parseSpotifyConnectReturn(url);
             if (back.kind === 'none') return;
             if (back.kind === 'cancelled') { finish('denied'); return; }
-            if (back.kind === 'failed') { finish('error'); return; }
+            if (back.kind === 'failed') { finish(back.reason === 'not_listed' ? 'not_listed' : 'error'); return; }
             // Only the server knows whether the link was made.
             status().then((s) => finish(s.status === 'connected' ? 'connected' : 'error'), () => finish('error'));
           });
@@ -177,10 +183,14 @@ export function createDeviceServices(deps: DeviceDeps): DeviceServices {
         });
       },
       cancel() { leave?.(); },
-      async disconnect() {
-        const r = await deps.rest.delete<{ message?: string }>('/api/integrations/spotify/disconnect');
+      // BE-865, BE-888: how long ago an owed disconnect was pressed, never the phone's own time (its clock may be wrong, MB-823); the
+      // server keeps a link made after the press.
+      async disconnect(agoMs?: number) {
+        const when = typeof agoMs === 'number' && Number.isFinite(agoMs) && agoMs >= 0 ? `?agoMs=${Math.min(Math.round(agoMs), AGO_MAX_MS)}` : '';
+        const r = await deps.rest.delete<{ message?: string; superseded?: boolean }>(`/api/integrations/spotify/disconnect${when}`);
         // MB-807: nothing answered, so the server may still hold the link: the store keeps the request and sends it again.
         if (!r.ok) return r.status === undefined && !r.malformed ? 'queued' : 'failed';
+        if (r.data?.superseded === true) return 'superseded'; // a newer link stands: the request is complete, nothing was disconnected
         deps.kv.set(DISCONNECTED_KEY, String(deps.now()));
         return 'done';
       },

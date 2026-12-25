@@ -68,7 +68,7 @@ describe('record: the status of the latest row, and nothing else', () => {
     expect(Object.keys(await read(row('granted'))).sort()).toEqual(['currentVersion', 'granted', 'record', 'staleVersion']);
     ConsentRecord.latestFor.mockResolvedValue(row('granted'));
     expect(Object.keys(await getConsentStatusWithGrant('u1', HEALTH_CONSENT_PURPOSE)).sort())
-      .toEqual(['currentVersion', 'granted', 'grantId', 'record', 'staleVersion']);
+      .toEqual(['currentVersion', 'grantId', 'granted', 'record', 'staleVersion']);
   });
 
   it('no gate moves: a verdict is the same for every row with or without the field', async () => {

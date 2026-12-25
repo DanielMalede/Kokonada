@@ -11,6 +11,7 @@ import { GlassButton, GlassPanel, Note, Notice, PrimaryButton, QuietButton, Scre
 import { BannerContext } from '../../../app/ui/surfaceScreen';
 import { aiNoticeKeys } from '../../../state/v3/pebbleFace';
 import { endAgainChoice } from '../../../state/v3/planDraft';
+import { landsLater } from '../../../state/v3/setMachine';
 import type { PlanDir, Reason } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { layout, space, tabBarClearance } from '../../../app/theme/pebble';
@@ -18,7 +19,7 @@ import { EnterView } from '../../../design/pg/motion/Enter';
 import { ArtCard, SteerPill, TitleRow, TopBar, Transport, UpNextLink, WhyRow, ProgressBar } from './PlayingParts';
 import { isStopped, PlayIssueNote, usePlayIssue } from './playNotes';
 import { pm } from '../../pageMetrics';
-import { playingLayout, STACK_BOTTOM, titleLinesOf } from './playingLayout';
+import { bannerExtraOf, playingLayout, STACK_BOTTOM, titleLinesOf } from './playingLayout';
 import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 
@@ -165,9 +166,9 @@ export function rowKey(p: { steerNow: -1 | 0 | 1; dir: PlanDir | null; taps: num
 export function PlayingScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, steer, tracks, index, playing, online, serverDown, momentId, offerOpen, plan, taps, ended, endTrackIndex, asking, bodyState, bleWarm } = useApp(useShallow((s) => ({
-    momentId: s.set.momentId, phase: s.set.phase, steer: s.set.steer, tracks: s.tracks, index: s.player.index, playing: s.player.playing,
-    online: s.online, serverDown: s.serverDown, offerOpen: !!s.set.offer, plan: s.set.plan, taps: s.taps.length, ended: s.set.phase === 'ended',
+  const { phase, steer, later, tracks, index, playing, online, serverDown, killed, momentId, offerOpen, plan, taps, ended, endTrackIndex, asking, bodyState, bleWarm } = useApp(useShallow((s) => ({
+    momentId: s.set.momentId, phase: s.set.phase, steer: s.set.steer, later: landsLater(s.set), tracks: s.tracks, index: s.player.index, playing: s.player.playing,
+    online: s.online, serverDown: s.serverDown, killed: s.bgKilledPlaying, offerOpen: !!s.set.offer, plan: s.set.plan, taps: s.taps.length, ended: s.set.phase === 'ended',
     endTrackIndex: s.set.trackIndex, bodyState: s.bodyState, bleWarm: s.bleWarm,
     // The prototype hides the why row at the end while the "what didn't fit" card is open (L541).
     asking: !!s.set.end && s.set.end.fit !== null && !s.set.end.reasonsDone,
@@ -183,12 +184,18 @@ export function PlayingScreen() {
   const frame = useSurfaceFrame();
   const { insets, fontScale } = usePG();
   const rootBar = useContext(BannerContext);
-  const serverBar = serverDown && online && !ended;
-  const bannerUp = rootBar || serverBar;
+  // One bar at a time, the prototype's BNR (L929): Android ending the app in the background ranks above the server not answering.
+  const killedBar = killed && !ended;
+  const serverBar = serverDown && online && !ended && !killedBar;
+  const topBar = killedBar || serverBar;
+  const bannerUp = rootBar || topBar;
+  const barTop = Math.max(BANNER_TOP, insets.top + UNDER_STATUS_BAR);
+  const barWords = killedBar ? tr('banner.killedPlaying') : serverBar ? tr('banner.serverDownPlaying') : '';
+  const bannerExtra = topBar ? bannerExtraOf({ chars: barWords.length + (killedBar ? 1 : 0), width: frame?.width ?? win.width, fontScale, top: barTop }) : 0;
   const notice = aiNoticeKeys(bodyState).map((k) => tr(k)).join(' ');
   const lay = playingLayout({
     width: frame?.width ?? win.width, height: frame?.height ?? win.height, navBottom: insets.bottom, fontScale, ended, offer: offerOpen, note: noteIssue || !online,
-    noticeChars: notice.length, bannerUp, asking: ended && asking, endSet: phase === 'playing',
+    noticeChars: notice.length, bannerUp, bannerExtra, asking: ended && asking, endSet: phase === 'playing',
     titleLines: titleLinesOf(tracks.map((t) => (t.title ?? '').length), frame?.width ?? win.width, fontScale),
   });
   const whyLabel = tr(ended ? 'play.whatWas' : 'play.why');
@@ -199,7 +206,7 @@ export function PlayingScreen() {
   const endSet = phase === 'playing' ? <QuietButton testID="end-set" label={tr('play.endSet')} onPress={() => { void a.endSet('user_stopped'); }} /> : null;
   const steerSlot = !online ? <Status text={tr('steer.offline')} />
     : serverDown ? <Status text={tr('steer.server')} />
-      : offerOpen ? null : <SteerPill waiting={steer.waiting} />;
+      : offerOpen ? null : <SteerPill waiting={steer.waiting} later={later} />;
   const gapUp = lay.large ? space.s8 : space.s4;
   const gapWhy = lay.large ? space.s8 : space.s2;
 
@@ -220,12 +227,13 @@ export function PlayingScreen() {
   return (
     <BannerContext.Provider value={bannerUp}>
       <View style={{ flex: 1 }}>
-        {serverBar ? (
-          <View testID="play-banner" pointerEvents="box-none" style={{ position: 'absolute', top: Math.max(BANNER_TOP, insets.top + UNDER_STATUS_BAR), start: BANNER_SIDE, end: BANNER_SIDE }}>
-            <StatusBarNote>{tr('banner.serverDownPlaying')}</StatusBarNote>
+        {topBar ? (
+          <View testID="play-banner" pointerEvents="box-none" style={{ position: 'absolute', top: barTop, start: BANNER_SIDE, end: BANNER_SIDE }}>
+            <StatusBarNote action={killedBar ? <QuietButton testID="play-banner-battery" label={tr('banner.cut.battery')} onPress={() => { void a.openPhoneSettings(); }} /> : undefined}>{barWords}</StatusBarNote>
           </View>
         ) : null}
         <ScreenFrame testID="playing" footer={footer}>
+          {bannerExtra > 0 ? <View testID="play-banner-room" style={{ height: bannerExtra, marginBottom: -layout.gap }} /> : null}
           <TopBar showLeft={!ended && (issue === null || issue === 'buffer')} />
           <Notice text={notice} />
           <ArtCard track={track} ended={ended} cardFit={lay.cover} />

@@ -130,7 +130,7 @@ describe('RA-A1: a boundary and a playback report lost the same way', () => {
     expect(h.srv.sets.get(h.setId)!.trackIndex).toBe(0);
     connect(h.srv);
     await flush();
-    expect(sent(h.srv, 'set_boundary')).toEqual([{ v: 3, setId: h.setId, toIndex: 1, cause: 'natural' }]);
+    expect(sent(h.srv, 'set_boundary')).toEqual([{ v: 3, setId: h.setId, toIndex: 1, cause: 'natural', trackId: 't2' }]);
     expect(h.srv.sets.get(h.setId)!.trackIndex).toBe(1);
     expect(sent(h.srv, 'set_playback').pop()).toMatchObject({ setId: h.setId, state: 'playing' });
     await h.s().pause();

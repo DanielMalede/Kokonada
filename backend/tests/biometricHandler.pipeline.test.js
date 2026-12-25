@@ -1494,6 +1494,8 @@ describe('error handling', () => {
 describe('deterministic emotion-fallback (§5 Fork 4B)', () => {
   readStoredLibraryAsIs();
   const orchestrator = require('../app/services/generation/orchestrator');
+  // BE-669: a model failure on an emotion build now goes on to Spotify with the mood's own parameters; this block pins the library ladder that runs when Spotify gives nothing.
+  beforeEach(() => { spotify.fetchVibeDiscovery.mockResolvedValue([]); });
 
   it('G-1: LLM throw + library>0 + Spotify sink → playlist_ready{fallback:true}, never playlist_error', async () => {
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Groq 500'));
@@ -1976,6 +1978,8 @@ describe('serve ledger wiring (variance engine, Phase 3)', () => {
 
 describe('mood-aware fallback when the LLM fails (zero-tolerance holds without AI)', () => {
   readStoredLibraryAsIs();
+  // BE-669: a model failure on an emotion build now goes on to Spotify with the mood's own parameters; this block pins the library ladder that runs when Spotify gives nothing.
+  beforeEach(() => { spotify.fetchVibeDiscovery.mockResolvedValue([]); });
   it('builds a strictly on-vibe playlist instead of off-vibe library tracks', async () => {
     const orchestrator = require('../app/services/generation/orchestrator');
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Groq 429'));
@@ -3144,6 +3148,7 @@ describe('round 7 · the AI budget, the served record and the two discovery stat
       serveLedger.recordServes.mockClear();
       PlaylistSession.create.mockClear();
       geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('Groq 500')); // → deterministic fallback
+      spotify.fetchVibeDiscovery.mockResolvedValue([]); // BE-669: Spotify gives nothing, so the library ladder runs as before
       const good = { id: '7ouMYWpwJ422jRcDASZB7P', uri: 'spotify:track:7ouMYWpwJ422jRcDASZB7P', provider: 'spotify', name: 'G', artist: 'A', canonicalKey: 'at:a|g' };
       orch.generateV2.mockImplementationOnce(() => new Promise((r) => setTimeout(() => r({
         familiar: [good], discovery: [], merged: [good], telemetry: { stageMs: {} }, targets: { bpmCenter: 120 },

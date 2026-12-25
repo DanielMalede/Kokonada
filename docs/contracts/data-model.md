@@ -96,6 +96,7 @@ One row of "מה השתנה בדרך", tagged by source so a withdrawal filters 
 | `source` | encryptedString \| null | closed `hrSource`; required on `kind:'hr_live'`, refused on every other kind | T4, T7 |
 | `at` | Date | server time | |
 | `atTrack` | Number | index of the track the change applies from | |
+| `changed` | Boolean \| absent | BE-417, MB-763: only on `kind:'steer'`: whether the press changed the songs that follow. Set to `true` later when the reserve lands and serves it. Absent on every other kind and on a row from before the field: say nothing about the songs then | |
 | `expiresAt` | Date \| absent | `src:'hr'`: `at + HR_ROW_RETENTION_DAYS` (P-16, 30 days); `src:'user'`: absent (lives as long as the moment) | T5 |
 
 Two kinds say where the heart rate of a set came from (MB-603, UI-883, UI-884):
@@ -194,8 +195,8 @@ withdrawal reaches every instance (closes the BE-260 class).
 | Key | Owner | Value | TTL |
 |---|---|---|---|
 | `set:pending:<userId>:<setId>` | track 3 | `{ userId, reqId, plan: PlanSnapshot, tracks, ready? }` between `set_start` and `set_playing` (`ready`: the rest of the built `playlist_ready`, for a repeat of the `set_start`, BE-807; never aims a reading had a part in) | P-29 (15 min) |
-| `set:live:<userId>:<setId>` | track 3 | `{ userId, status, trackIndex, lineShift, pendingShifts[], hrOfferIds[], playback, boundaryAt, order[], rev, heard[], hasContext }` (`order`: the set's songs as indexes into its pool; `rev`: S-20; `heard`: the indexes that played, in order; `hasContext`: the build attached a playlist; BE-417. `hrOfferIds`: the heart-rate changes already applied, so none applies twice; a withdrawal erases them with the shifts, BE-806) | `setLenMin + 2 h` |
-| `set:pending:<userId>:<setId>:pool`, then `set:live:<userId>:<setId>:pool` | track 3 | BE-417: the songs a press can choose from, the built ones and a reserve on both sides, softer and livelier: `{ tracks: [{ id, uri, title, artist, art, canonicalKey, genres, isDiscovery, affinity, features?, level? }], … }`. `level` is our own label of the search that brought the song. No receipt, embedding, heart value or word derived from one. Never in Mongo, a log or an LLM prompt. Deleted with its set: at every end, a provider disconnect, an account erasure, and when a newer `set_start` replaces a pending set | P-29, then `setLenMin + 2 h` |
+| `set:live:<userId>:<setId>` | track 3 | `{ userId, status, did, trackIndex, lineShift, pendingShifts[], hrOfferIds[], playback, boundaryAt, order[], rev, heard[], hasContext, reserve?, poolSize?, noSide? }` (`did`: the installation that plays it, so a set of another phone can be told apart, BE-871; `order`: the set's songs as indexes into its pool; `rev`: S-20; `heard`: the indexes that played, in order; `hasContext`: the build attached a playlist; it turns false for the rest of the set with the first accepted heart-rate offer, so no such order reaches the provider's playlist; `reserve`: `fetching` once the reserve was claimed, `ready` once it was tried, so it is fetched once a set; `poolSize`: how many of the pool's tracks `order` may name; `noSide`: the sides whose reserve came back empty; BE-417. `hrOfferIds`: the heart-rate changes already applied, so none applies twice; a withdrawal erases them with the shifts, BE-806) | `setLenMin + 2 h` |
+| `set:pending:<userId>:<setId>:pool`, then `set:live:<userId>:<setId>:pool` | track 3 | BE-417: the songs a press can choose from, the built ones and a reserve on both sides, softer and livelier: `{ tracks: [{ id, uri, title, artist, art, canonicalKey, genres, isDiscovery, affinity, features?, side?, level? }], mode, … }`. `mode`: `level` (the pick goes by side) or `measured` (by audio features). `side` (-1, 0, 1) and `level` are our own label of the search that brought the song (the reserve's, and the end's mood of a `down` or `up` set, BE-815), never read from the track itself; in `level` mode a reserve song with no `level` is never picked. Append-once: the reserve is added after the built songs one time, and an index never changes its song. Never used in a later set, never added up per person. No receipt, embedding, heart value or word derived from one. Never in Mongo, a log or an LLM prompt. Deleted with its set: at every end, a provider disconnect (at once, also when ending the set failed), an account erasure, and when a newer `set_start` replaces a pending set | P-29, then `setLenMin`, counted again from each song that starts (no grace: after a longer pause a press answers `changed:false`) |
 | `offer:set:<userId>:<setId>` | track 4 | `{ pending: { offerId, kind, dir, isLast, issuedAtTrack } \| null, shownCount, declinedDirs, lastShownAtTrack, answers: { <offerId>: { accept, appliesFrom, owed?, moved? } } }` (`owed`: an accepted change not yet applied, RA-305) | `setLenMin + 2 h` |
 | `idem:<userId>:<event>:<key>` | each writer | the first response, replayed | 24 h |
 | channel `kokonada:consent` | track 4 | pub/sub: `{ userId, grantId, at }` on withdrawal | — |
@@ -232,11 +233,13 @@ withdrawal reaches every instance (closes the BE-260 class).
 | Field | Type | Rule | Marks |
 |---|---|---|---|
 | `authEpoch` | Number, default 0 | carried as `ep` in `access`, `offer` and `stepup` tokens; bumped by every "sign out elsewhere" | T4 |
-| `emailVerified` | Boolean, default false | `true` for Google with `email_verified` | T4 |
-| `emailVerifiedAt` | Date \| null | | T4 |
-| `activeDeviceId` | String \| null | the one active phone (`Device.installationId`) | T4 |
-| `adultFrom` | Date \| null | first day of the month after the 18th birthday month; null for adults (OPEN-23) | T4 |
-| `pushTokens` | — | **removed** (no FCM, no push token; `User.js:79`) | T4 |
+| `emailVerified` | Boolean, **no default** (SEC-382-1) | `true` for Google with `email_verified`; missing is a legacy, verified account; the export sends `null` for it (BE-891) | T4 |
+| `emailVerifiedAt` | Date \| null | when the address was confirmed; in the export (BE-891) | T4 |
+| `signupPendingAt` | Date, none | set by the email signup (H-30), cleared when its code is verified (H-31) or a reset proves the address; in the export, `null` when none (BE-891) | T4 |
+| `activeDeviceId` | String \| null | the one active phone (`Device.installationId`); in the export (BE-891) | T4 |
+| `adultFrom` | — | **not in the model** (`User.js` has no such path; nothing reads or writes one). It was drafted for OPEN-23, the rule for a person who turns 18; until that is ruled and built the age gate keeps no date on the account (BE-896) | T4 |
+| `pushTokens` | Array of `{ token (encrypted), platform, createdAt }`, **still in the schema, never filled** | the server stores none since R-31 (no FCM): a device token in a request body is ignored (`auth.noPushTokens.test.js`). The path is a leftover, not part of the export (a credential-like secret, on the exclusion list of `userExport.coverage.test.js`); removing it from the model is a separate, safe change (BE-896) | T4 |
+| `spotifyLinkedAt` | Date \| null | the server's time of the current Spotify link: written when the OAuth callback stores the token, cleared by every unlink; H-67's `clientAt` is compared with it (BE-865) | T4 |
 
 ## D-11 · `Device` (collection `devices`) — NEW · track 6
 
@@ -293,3 +296,27 @@ JWTs carry a `typ` claim; opaque tokens are stored only as SHA-256 hashes. Full 
 decrypted for the subject), `MomentRow`, `MomentTracks`, `LearningRow`, `NextPlan`, `Device` (model and dates
 only) and the withdrawn-grant fields. Account deletion (`erasure.js`, the orphan sweep's `CASCADE_MODELS`) covers
 every new collection: T6, owner (b). `backend/scripts/gdpr-delete.js` is J17: owner (b), outside the six tracks.
+`SentenceReport` (D-18) is in the export (last in `COLLECTIONS`), in `eraseUserChildData`, the orphan sweep's `CASCADE_MODELS`
+and `scripts/gdpr-delete.js`, and goes with its moment (`momentRepo.deleteMoment`, H-08 and H-61). A withdrawal of health-data
+consent deletes its health-telling rows (the step `sentence-reports`, `services/privacy/sentenceReportErasure.js`; for a replaced
+grant, those of the moments made before the newer grant): T6, owner (b). `User.spotifyLinkedAt` (D-10) is in the export
+(`_publicProfile`, `userDataExport.js`, BE-890) and is erased with the User document. So are `emailVerified`, `emailVerifiedAt`,
+`signupPendingAt` and `activeDeviceId` (BE-891). `authEpoch` stays out as internal session state, like the token hashes. BE-895 added `ssoId`, `spotifyScopes`, `spotifyRevocationErasedAt` and
+`watchToken.createdAt` and `.lastSeenAt` (never the hash); `spotifySessionPlaylistId` stays out (an internal pointer; the app says where the playlist is). The export is not allowed to
+forget a field: `backend/tests/userExport.coverage.test.js` lists every path of the `User` schema as exported, carried elsewhere (`_id` as
+`subjectId`), or excluded with a reason, and a new path on none of them goes red.
+
+## D-18 · `SentenceReport` (collection `sentencereports`) — NEW · track 4 · BE-843, BE-876, BE-886
+
+| Field | Type | Rule | Marks |
+|---|---|---|---|
+| `userId`, `momentId` | ObjectId | the caller's own set moment only (H-13); one report per (`userId`, `momentId`, `sentenceKey`) | T4 |
+| `sentenceKey` | String | closed: `rcpt.head.auto`, `autoNone`, `bleWarm`, `stay`, `down`, `up` (the receipt's head sentence). Never the sentence's text. `HEALTH_TELLING` decides for each key whether it tells of the heart rate or the strap (today `rcpt.head.bleWarm` alone); a key added without a decision fails `sentenceReport.withdrawal.integration.test.js` | T4 |
+| `reason` | String | closed: `offensive`, `untrue`, `other` | T4 |
+| `lang` | String \| null | `he`, `en` | |
+| `createdAt` | Date | | |
+| `expiresAt` | Date | `createdAt + SENTENCE_REPORT_DAYS` (P-44, 90 days, `backend/app/config/retention.js`) | T5 |
+
+Indexes (T5 · owner (b) at deploy): `{ userId: 1, momentId: 1, sentenceKey: 1 }` unique; TTL `{ expiresAt: 1 }, { expireAfterSeconds: 0 }`.
+Deleted with its moment, with the account, and, for a health-telling key, at a withdrawal of health-data consent (D-17).
+The phone keeps an offline queue of at most 10 (`pendingReports`, BE-848); the withdrawal's press drops its health-telling items.

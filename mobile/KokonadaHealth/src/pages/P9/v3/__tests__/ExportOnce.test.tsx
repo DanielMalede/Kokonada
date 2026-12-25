@@ -30,7 +30,7 @@ describe('one request at a time', () => {
     const h = await harness();
     h.s().openSheet({ kind: 'expauth', then: 'export' } as never);
     const exp = jest.spyOn(h.s(), 'exportAll').mockImplementation(never as never);
-    const r = await h.mount(<ExpAuthDialog then="export" />);
+    const r = await h.mount(<ExpAuthDialog />);
     const field = r.root.findAll((n: any) => n.props.testID === 'expauth-password' && typeof n.props.onChangeText === 'function')[0];
     await act(async () => { field.props.onChangeText('secret-pw'); });
     await act(async () => { primary(r.root).props.onPress(); });
@@ -41,7 +41,7 @@ describe('one request at a time', () => {
     const h = await harness();
     h.s().openSheet({ kind: 'expauth', then: 'export' } as never);
     jest.spyOn(h.s(), 'exportAll').mockRejectedValue(new Error('net'));
-    const r = await h.mount(<ExpAuthDialog then="export" />);
+    const r = await h.mount(<ExpAuthDialog />);
     const field = r.root.findAll((n: any) => n.props.testID === 'expauth-password' && typeof n.props.onChangeText === 'function')[0];
     await act(async () => { field.props.onChangeText('secret-pw'); });
     await act(async () => { primary(r.root).props.onPress(); });

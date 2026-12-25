@@ -75,7 +75,7 @@ describe('every sheet a Playing or receipt button opens is mounted, once', () =>
     const h = await harness({ granted: true });
     const r = await h.mount(<PebbleRoot />);
     await act(() => h.s().go('receipt'));
-    await act(() => h.s().openSheet({ kind: 'aireport', sentence: 'x' }));
+    await act(() => h.s().openSheet({ kind: 'aireport', sentence: 'x', momentId: 'm-set', sentenceKey: 'rcpt.head.down' }));
     await flush();
     expect(r.root.findAllByType(AiReportSheet)).toHaveLength(1);
     expect(r.root.findAllByType(ReceiptScreen)).toHaveLength(1);

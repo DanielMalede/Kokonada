@@ -18,7 +18,8 @@ export type Decision = 'allow' | 'deny';
 
 export type SpotifyStatus = 'connected' | 'not_connected' | 'expired' | 'revoked';
 export type SpotifyConnectResult = 'connected' | 'denied' | 'no_answer' | 'not_listed' | 'no_premium' | 'offline' | 'error';
-export type SpotifyDisconnectResult = 'done' | 'queued' | 'failed';
+/** `superseded` (MB-811): the request is complete and nothing was disconnected: a link made after the press stands. */
+export type SpotifyDisconnectResult = 'done' | 'queued' | 'failed' | 'superseded';
 
 /** C2: `unknown` is a status that could not be read (asked again), never taken for `unsupported`. */
 export type HcAvailability = 'unsupported' | 'notInstalled' | 'needsUpdate' | 'available' | 'unknown';
@@ -58,7 +59,8 @@ export interface DeviceServices {
     connect(): Promise<SpotifyConnectResult>;
     /** The person left the wait: a late answer is dropped. */
     cancel(): void;
-    disconnect(): Promise<SpotifyDisconnectResult>;
+    /** BE-865, BE-888: `agoMs` is how long ago an owed request was pressed; the server keeps a link another phone made after it. */
+    disconnect(agoMs?: number): Promise<SpotifyDisconnectResult>;
     /** Opens Spotify: a track, album or playlist when `uri` is one, Spotify itself for SPOTIFY_HOME, else the app's store page (only when it is missing). */
     open(uri?: string): Promise<void>;
     /** B1: whether the Spotify app is on the phone; null when that cannot be told. */

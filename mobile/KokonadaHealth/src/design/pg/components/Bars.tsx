@@ -55,12 +55,12 @@ export function SheetHead({ title, onClose, closeLabel, testID }: { title: strin
 }
 
 /** A short sentence on glass, with room for one button (.note): it fades and rises in when it appears, or comes in with its screen. */
-export function Note({ children, action, testID, live = true }: { children: string; action?: React.ReactNode; testID?: string; live?: boolean }) {
+export function Note({ children, action, testID, live = true, alert = false }: { children: string; action?: React.ReactNode; testID?: string; live?: boolean; /** What it says is a failure: told at once, not when the reader is free (role="alert"). */ alert?: boolean }) {
   const { motion } = usePG();
   return (
     <Entrance joins durationMs={motion.enter.durationMs} easing={motion.enter.easing} riseDp={motion.enter.fromTranslateYDp}>
       <GlassPanel usage="tiles" radius={PEBBLE.radius.note} testID={testID} style={styles.note}>
-        <View accessibilityLiveRegion={live ? 'polite' : undefined} style={styles.fill}><PGText step="label" style={styles.noteText}>{children}</PGText></View>
+        <View testID={testID ? `${testID}.words` : undefined} accessibilityLiveRegion={alert ? 'assertive' : live ? 'polite' : undefined} accessibilityRole={alert ? 'alert' : undefined} style={styles.fill}><PGText step="label" style={styles.noteText}>{children}</PGText></View>
         {action}
       </GlassPanel>
     </Entrance>
@@ -80,20 +80,21 @@ export function StatusBarNote({ children, icon = 'cloudOff', action, testID }: {
 
 /**
  * A sentence the law asks for, on its own dark (by day light) plate so the ink never lowers its contrast (.aib :108): glass, so the ink
- * behind it is blurred and its light held down, with the plate's own flat fill and border in place of the glass's. It shares the one
- * blur of the screen's tiles (18, where the prototype has 14: a blur of its own would cost a pass of its own). With blur off, or
- * before the canvas knows it, the plate is the same fill over the ink as it is.
+ * behind it is blurred and its light held down, with the plate's own flat fill and border in place of the glass's. Its blur is its
+ * own 14, one pass more, over the plate alone. With blur off, or before the canvas knows it, the plate is the same fill over the
+ * ink as it is.
  */
 export function DisclosurePlate({ children, testID }: { children: string; testID?: string }) {
   const { t } = usePG();
   const n = t.disclosureNotice;
   return (
-    <GlassPanel usage="tiles" radius={PEBBLE.radius.disclosureNotice} testID={testID ? `${testID}.plate` : undefined} style={[styles.plate, { backgroundColor: rgbaString(n.fill), borderColor: rgbaString(n.border) }]}>
+    <GlassPanel usage="tiles" blurDp={PLATE_BLUR_DP} radius={PEBBLE.radius.disclosureNotice} testID={testID ? `${testID}.plate` : undefined} style={[styles.plate, { backgroundColor: rgbaString(n.fill), borderColor: rgbaString(n.border) }]}>
       <PGText step="caption" testID={testID} color={rgbaString(n.text)} style={styles.plateText}>{children}</PGText>
     </GlassPanel>
   );
 }
 
+const PLATE_BLUR_DP = 14;
 const STATUS_GLYPH_DP = 18;
 /** .offl padding 9 (:88). */
 const STATUS_PAD_Y_DP = 9;

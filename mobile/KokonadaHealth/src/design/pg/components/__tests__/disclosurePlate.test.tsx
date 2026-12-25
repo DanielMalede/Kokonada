@@ -36,7 +36,7 @@ describe('the AI notice', () => {
     }
   });
 
-  it('adds no blur of its own to the board: seven pieces of glass or eight, one pass', () => {
+  it('the tiles share one blur, seven pieces of glass or eight; the plate asks for its own 14 (.aib :108), one more over the plate alone', () => {
     const pass = (count: number) => {
       const glass = Array.from({ length: count }, (_, i) => ({ id: `t${i}`, x: 22, y: 40 + i * 60, width: 200, height: 44, radius: 14, usage: 'tiles' as const }));
       let tree!: renderer.ReactTestRenderer;
@@ -46,5 +46,6 @@ describe('the AI notice', () => {
       return filters;
     };
     expect([pass(7), pass(8)]).toEqual([1, 1]);
+    expect(plate('night').set).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ blurDp: 14 }));
   });
 });

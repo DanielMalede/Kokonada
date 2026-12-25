@@ -18,6 +18,7 @@ import { QuietButton } from '../../../design/pg/components/Buttons';
 import { CheckBox, EntryFrame, GlassNote, LINK_CENTER, Wordmark, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 import { entryDraft, useDraftEnds } from '../../P12/v3/entryDraft';
+import { useOwedGoesAlone, useWithdrawRefused } from '../../P12/v3/entryState';
 
 const ERR: Partial<Record<GoogleResult, StrKey>> = {
   cancelled: 'si.err.cancel', noAccount: 'si.err.noAccount', playServices: 'si.err.playServices', network: 'si.err.offline',
@@ -30,6 +31,8 @@ export function SignInScreen() {
   const { c } = useUi();
   const minor = useApp((s) => s.minor);
   const emailOn = useApp((s) => s.emailAccounts);
+  const refused = useWithdrawRefused();
+  const goesAlone = useOwedGoesAlone();
   useDraftEnds();
   // The tick outlives a read of the terms (D-9): kept above the screen, in memory only.
   const [terms, setTerms] = useState(() => entryDraft.read().terms);
@@ -52,7 +55,8 @@ export function SignInScreen() {
     const r = await a.signInGoogle(true).catch((): GoogleResult => 'unknown');
     inFlight.current = false;
     setBusy(false);
-    if (r !== 'ok') setErr(ERR[r] ?? 'si.err.generic');
+    if (r === 'ok') entryDraft.clear(); // MB-830: the app is on the account's own store by now, so `useDraftEnds` of this one never hears of it
+    else setErr(ERR[r] ?? 'si.err.generic');
   };
   const email = (mode: 'signup' | 'login') => {
     if (a.emailGo(mode, terms) === 'terms') setNag(mode === 'signup' ? 'si.terms.nagSignup' : 'si.terms.nagLogin');
@@ -63,6 +67,7 @@ export function SignInScreen() {
     <EntryFrame testID="signin" footerBottom={36} footerInset={26}
       footer={(
         <View testID="signin-actions" style={{ gap: space.s12 }}>
+          {refused ? <GlassNote testID="signin-wd-note" text={tr('vault.c.pendingLogin')} /> : goesAlone ? <GlassNote testID="signin-prev-note" text={tr('si.prevWaits')} /> : null}
           {err ? <GlassNote role="alert" testID="signin-error" text={tr(err)} /> : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s12, minHeight: 48 }}>
             <Pressable48 testID="terms-box" accessibilityRole="checkbox" accessibilityLabel={tr('si.terms.check')} accessibilityState={{ checked: terms }}
@@ -76,9 +81,9 @@ export function SignInScreen() {
               </Pressable48>
             </View>
           </View>
-          {nag ? <Txt v="caption" tone={2} live testID="terms-nag" style={{ marginTop: -space.s8 }}>{tr(nag)}</Txt> : null}
+          {nag ? <Txt v="caption" tone={2} live="assertive" alert testID="terms-nag" style={{ marginTop: -space.s8 }}>{tr(nag)}</Txt> : null}
           {minor ? <Txt v="caption" tone={2} style={{ textAlign: 'center' }}>{tr('si.terms.parent')}</Txt> : null}
-          <GoogleButton label={tr('si.google')} busy={busy} onPress={() => { void google(); }} />
+          <GoogleButton hint={tr('si.google')} busy={busy} onPress={() => { void google(); }} />
           {busy ? <Txt v="caption" tone={2} live style={{ textAlign: 'center' }}>{tr('si.google.busy')}…</Txt> : null}
           {emailOn ? (
             <View testID="signin-email-row" style={{ flexDirection: 'row', gap: M.pair }}>

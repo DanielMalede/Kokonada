@@ -17,6 +17,7 @@ import { trailKey } from '../../../state/v3/trailCopy';
 import type { AppState, FitEdit, MomentViewState } from '../../../state/v3/appStore';
 import type { Fit, MomentDetail, MomentSummary, Reason, Tap } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
+import { isolated } from '../../../i18n/v3/format';
 import { PGText } from '../../../design/pg/components/PGText';
 import { PrimaryButton } from '../../../design/pg/components/Buttons';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
@@ -99,7 +100,7 @@ function FitChips({ question, onPick, busy }: { question: string; onPick: (f: Fi
       <PGText step="label" style={{ textAlign: 'left' }}>{question}</PGText>
       <View accessibilityRole="radiogroup" accessibilityLabel={question} style={{ flexDirection: 'row', gap: space.s8 }}>
         {FITS.map((f) => (
-          <GlassButton key={f} testID={`fit-${f}`} size="pill" disabled={busy} label={tr(`fit.${f}` as StrKey)} onPress={() => onPick(f)} style={{ flex: 1 }} />
+          <GlassButton key={f} testID={`fit-${f}`} size="pill" radio disabled={busy} label={tr(`fit.${f}` as StrKey)} onPress={() => onPick(f)} style={{ flex: 1 }} />
         ))}
       </View>
     </GlassPanel>
@@ -163,7 +164,7 @@ export function MomentSheetView(p: MomentViewProps) {
   const title = facts.moodKey ? tr(`mood.${facts.moodKey}` as StrKey) : tr('archive.newMoment');
   const sub = offlineSaved ? tr('archive.sub.onPhone') : [tr(subKeyOf(detail?.hrUsed ?? sm.hrUsed)), facts.contextKey ? tr(`ctx.${facts.contextKey}` as StrKey) : ''].filter(Boolean).join(' · ');
   const zone = clockZoneOf(detail?.tz ?? sm.tz, phoneZone());
-  const when = `${day}, ${timeOf(sm.createdAt, zone)}${zone ? ` · ${tr('archive.homeClockIn', { city: homeCity(zone, lang) })}` : ''}`;
+  const when = `${day}, ${timeOf(sm.createdAt, zone)}${zone ? ` · ${tr('archive.homeClockIn', { city: isolated(homeCity(zone, lang)) })}` : ''}`;
   const reasons = facts.reasons.map((r: Reason) => tr(`why.${r}` as StrKey)).join(', ');
   const fitLine = facts.fit ? tr('moment.fitQ', { a: tr(`fit.${facts.fit}` as StrKey), r: reasons ? ` · ${reasons}` : '' }) : '';
   const trail = detail?.trail ?? [];
@@ -330,13 +331,14 @@ export function MomentSheet({ momentId }: { momentId: string }) {
         cancel={tr('common.cancel')}
         busy={busy} onBusy={() => a.showToast('saving.wait')}
         busyLabel={tr('mdel.busy')}
-        failed={failed ? `${tr('mdel.failed')} ${tr('mdel.failedSub')}` : undefined}
+        failedTitle={tr('mdel.failed')} failedClose={tr('common.cancel')} failed={failed ? tr('mdel.failedSub') : undefined}
         onConfirm={() => { void del(); }}
         onCancel={() => setConfirm(false)}
       >
         <DeleteWhat />
-        {/* L1317: the row is a glass card with the switch at its end (SWR: 46 x 28, the knob slides and the track fills in .3 s), on by default. */}
-        <ToggleRow card testID="mdel-forget" title={tr('mdel.forget')} value={forget} onChange={setForget} disabled={busy} />
+        {/* L1317: the row is a glass card with the switch at its end (SWR: 46 x 28, the knob slides and the track fills in .3 s), on by default.
+            MDSW (L653): a moment whose details are gone (a.exp) is asked about without it. */}
+        {summary && momentFacts(summary, Date.now()).expired ? null : <ToggleRow card testID="mdel-forget" title={tr('mdel.forget')} value={forget} onChange={setForget} disabled={busy} />}
         <DeleteKept online={online} />
       </ErasureDialog>
     );

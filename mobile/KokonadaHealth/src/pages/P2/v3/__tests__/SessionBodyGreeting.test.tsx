@@ -5,6 +5,7 @@ import { act, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 import { greetingKey } from '../../../../state/v3/boardHeader';
+import { isolated } from '../../../../i18n/v3/format';
 import { SessionScreen } from '../SessionScreen';
 
 const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
@@ -22,3 +23,20 @@ describe('the greeting with a body reading', () => {
     expect(tx).not.toContain('הגוף שלך עכשיו.');
   });
 });
+
+// UI-1144 (:522 ho): a returning Google account is greeted by its name; an e-mail account by the time of day alone.
+describe('the greeting with the name', () => {
+  const session = (kind: 'google' | 'email', name: string | null) => ({ id: 'u1', kind, email: 'a@b.c', newPhoneUntil: null, name });
+  it.each([
+    ['google', 'דניאל', (g: string) => `${g}, ${isolated('דניאל')}.`],
+    ['email', 'דניאל', (g: string) => `${g}.`],
+    ['google', null, (g: string) => `${g}.`],
+  ] as const)('%s, name %s', async (kind, name, want) => {
+    const h = await harness();
+    await act(() => h.store.setState({ firstRun: false, session: session(kind, name) } as never));
+    const r = await h.mount(<SessionScreen />);
+    const part = greetingKey(new Date());
+    expect(texts(r.root)).toContain(want(he(`greet.${part}` as StrKey)));
+  });
+});
+

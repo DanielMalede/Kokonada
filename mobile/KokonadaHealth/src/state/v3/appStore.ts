@@ -4,10 +4,10 @@
 // Prototype: the S object and A.* actions (docs/build-plan/prototype.html); digest/state.md, actions.md.
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
-  PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, MomentTrackTitle, MomentTracksFailure, NextPlan, PutAnswersBody, Reason,
-  SetEndReasonPhone, SetEndReasonServer, StyleKey, Tap, ConsentStatusV3Fields,
+  SetTail, PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, MomentTrackTitle, MomentTracksFailure, NextPlan, PutAnswersBody, Reason,
+  ReportReason, SentenceKey, SetEndReasonPhone, SetEndReasonServer, StyleKey, Tap, ConsentStatusV3Fields,
 } from '../../net/wire';
-import type { SetClient, PlanApi, SetSourceWire } from '../../net/setClient';
+import { tailOf, type SetClient, type PlanApi, type SetSourceWire } from '../../net/setClient';
 import type { OfferClient } from '../../net/offerClient';
 import type { MomentsApi } from '../../net/momentsApi';
 import type { LearnedApi } from '../../net/learnedApi';
@@ -22,12 +22,12 @@ import {
 } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';
-import { defaultPrefs, SPOTIFY_HOME, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyStatus } from './deviceServices';
+import { defaultPrefs, SPOTIFY_HOME, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyDisconnectResult, type SpotifyStatus } from './deviceServices';
 import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { meanOf } from './pebbleFace';
 import { applyConsumed, endAgainChoice, toggleLike, toggleNo, withDir } from './planDraft';
 import { lastSetOf } from './boardHeader';
-import { initialSetState, isStartOffer, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
+import { initialSetState, isStartOffer, landsLater, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
 import { deletionKey, endKey, exportKey, owedKey, pendingKey, setKey, termsKey } from './accountKeys';
 import { notifyHealthReadGateChanged } from '../../health/healthReadGate';
 import { createJoined } from './joined';
@@ -92,6 +92,8 @@ export type AppServices = {
   foreground?: (cb: (active: boolean) => void) => () => void;
   /** The phone's own word on its connection: now, then each change; one that never calls back counts as connected (MB-548). */
   connectivity?: (cb: (online: boolean) => void) => () => void;
+  /** UI-1159: Android's own flag for a network with a sign-in page; null: the phone cannot tell (and nothing is guessed). */
+  captivePortal?: () => Promise<boolean | null>;
   /** Nobody is signed in (MB-441): these services send nothing, so the boot reads nothing and the board is not a place to go. */
   signedOut?: boolean;
   /** The session was already on this phone when the app started: not a first run, so no onboarding. */
@@ -150,16 +152,25 @@ export type Sheet =
   | { kind: 'ntfask'; after: NtfAfter } | { kind: 'ntfsys'; after: NtfAfter } | { kind: 'bgintro' }
   // lane B
   | { kind: 'logout' } | { kind: 'del' } | { kind: 'wdheldel' } | { kind: 'share'; momentId: string }
-  | { kind: 'exp' } | { kind: 'expauth'; then: 'export' | 'delete' } | { kind: 'expired' } | { kind: 'stepup'; back: Sheet | null }
-  | { kind: 'pwchg' } | { kind: 'emchg' } | { kind: 'nomail' } | { kind: 'notme' } | { kind: 'notme2' } | { kind: 'lost' }
+  | { kind: 'exp' } | { kind: 'expauth'; then: 'export' } | { kind: 'expired' } | { kind: 'stepup'; back: Sheet | null }
+  | { kind: 'pwchg' } | { kind: 'emchg' } | { kind: 'glinkacct' } | { kind: 'gunlink' } | { kind: 'nomail' } | { kind: 'notme' } | { kind: 'notme2' } | { kind: 'lost' }
   | { kind: 'remotewd' } | { kind: 'rights' } | { kind: 'support' } | { kind: 'bio'; for: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }
-  | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport'; sentence: string };
+  | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport'; sentence: string; momentId: string; sentenceKey: SentenceKey };
 export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: number };
 export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null; clientAt?: string; /** The zone the phone was in then (MB-666). */ tz?: string | null; /** It left for the server at least once. */ sent?: true;
   /** Saved while there was no connection. */ offline?: true; /** MB-797: the server refused it for good; it stays here and is not sent again. */ refused?: true };
 /** `note` (MB-737): a waiting moment deleted after it left for the server. `momentId` is then its client id, and `note` its clientAt,
  *  until the server says which moment it became. */
 export type PendingDelete = { momentId: string; forget: boolean; note?: string };
+/** BE-848: a sentence report (H-13) that waits for the line; `notBefore`: the server's 429 asked to wait until then (ms). */
+export type PendingReport = { momentId: string; sentenceKey: SentenceKey; reason: ReportReason; lang: Lang; notBefore?: number };
+/** BE-848: the server takes 10 reports an hour an account (H-13); no more wait here. */
+export const REPORTS_HELD_MAX = 10;
+/** BE-876: whether each reportable sentence tells of the heart rate or the strap, as the server decides (models/SentenceReport.js
+ *  HEALTH_TELLING). Such a waiting report leaves the queue at the withdrawal's press; the server deletes the ones it holds. */
+export const HEALTH_TELLING_SENTENCES: Readonly<Record<SentenceKey, boolean>> = {
+  'rcpt.head.auto': false, 'rcpt.head.autoNone': false, 'rcpt.head.bleWarm': true, 'rcpt.head.stay': false, 'rcpt.head.down': false, 'rcpt.head.up': false,
+};
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };
 export type EditResult = 'ok' | 'conflict' | 'error';
 export type WithdrawResult = 'done' | 'pending' | 'erasure_pending';
@@ -260,7 +271,7 @@ type CoreState = {
   nextPlan: NextPlan | null;
   set: SetState;
   /** `art`: the server's cover URL for the track (BE-717, playlist_ready `tracks[i].art`), null when it sent none. */
-  tracks: Array<{ uri: string; title: string | null; artist: string | null; art: string | null }>;
+  tracks: Array<{ id?: string | null; uri: string; title: string | null; artist: string | null; art: string | null }>;
   player: PlayerState;
   lastSetMomentId: string | null;
   toast: Toast | null;
@@ -281,6 +292,8 @@ type CoreState = {
   consentRecord: ConsentRecord;
   /** MB-605: rows the person asked to forget whose request got no answer (the line dropped): sent again, like the deletions. */
   pendingForgets: string[];
+  /** BE-848: sentence reports made offline or left unanswered, sent after everything else that is owed. */
+  pendingReports: PendingReport[];
   /** RA-3: a set this account left playing (an app kill mid-set) that the server still has playing; it can be ended. */
   orphanSet: string | null;
   /** A1: OPEN SPOTIFY was pressed and Spotify is waking; another press does nothing until it answered. */
@@ -325,6 +338,8 @@ type CoreState = {
   coachDone: boolean;
   coachAck: number;
   startDown: StartDown;
+  /** UI-1159: which down screen: the server does not answer, or the network has a sign-in page (Android's own flag, never a guess). */
+  downKind: 'server' | 'captive';
   /** The build's stage has taken longer than GEN_SLOW_MS; gone when it moves on. */
   genSlow: boolean;
   /** The set is built and waits for the press (genPlay): it became ready behind another app, or after a lost connection. */
@@ -336,6 +351,8 @@ type CoreState = {
   bleWarm: boolean;
   /** The last run of the app ended with a set playing: Android stopped it in the background, or it crashed (MB-600). */
   bgKilled: 'system' | 'crash' | null;
+  /** UI-1127: Android stopped the background reading during the set that still plays, so no offers came (setService.ts sets and clears it). */
+  bgKilledPlaying: boolean;
 
   boot(): Promise<void>;
   go(screen: Screen): void;
@@ -364,6 +381,8 @@ type CoreState = {
   playLastSet(): Promise<void>;
   saveMoment(): Promise<void>;
   flushPending(): Promise<void>;
+  /** BE-848: keeps a sentence report for the line's return; false when REPORTS_HELD_MAX already wait. */
+  queueReport(r: PendingReport): boolean;
   editPlan(fn: (p: NextPlan) => NextPlan): Promise<EditResult>;
   steer(dir: -1 | 1): Promise<void>;
   pause(): Promise<void>;
@@ -495,6 +514,12 @@ const PARENT: Partial<Record<Screen, Screen>> = {
 export const GATE_SCREENS: readonly Screen[] = ['splash', 'onb', 'age', 'blocked', 'applock', 'remote', 'termsno', 'delpend'];
 const NO_PLAYER: PlayerState = { index: -1, playing: false, msToTrackEnd: 0, count: 0 };
 const NO_CLOCK: PlayClock = { positionMs: null, durationMs: null, at: 0 };
+/** What is left of the song now. The player reports at changes only, so its own `msToTrackEnd` is as old as the last one (MB-761). */
+const leftOfSong = (s: Pick<AppState, 'player' | 'playClock'>, nowMs: number): number => {
+  const { positionMs, durationMs, at } = s.playClock;
+  if (positionMs === null || durationMs === null) return s.player.msToTrackEnd;
+  return Math.max(0, durationMs - positionMs - (s.player.playing ? Math.max(0, nowMs - at) : 0));
+};
 const initialDevice = (): DeviceView => ({
   loaded: false, spotify: 'unknown', spotifyRecent: false, spotifyFlow: 'idle', spotifyInstalled: null, spotifyPremium: null, spotifyElsewhere: false, providerDown: false, hcAvailability: 'unknown', hcGrant: 'unknown',
   hcDenied: false, hcDenials: 0, hcLost: false, strap: { name: null, state: 'idle' }, strapBlocked: false, strapSeenAt: null, notif: { enabled: false, channelBlocked: false, denied: false },
@@ -507,11 +532,15 @@ const STOP_WAIT_MS = 2_000;
 const unanswered = (r: { ok: boolean; status?: number; malformed?: true }): boolean => !r.ok && r.status === undefined && !r.malformed;
 /** The room Android gives the Health Connect sheet: it is not shown a third time. */
 const HC_SHEET_LIMIT = 2;
+/** MB-817: a press on "connect Health Connect" that got no answer for this long lets the next one through. */
+const HC_ASK_MAX_MS = 30_000;
 
 const SERVER_END_REASONS: readonly string[] = ['other_phone', 'session_revoked', 'account_deleted'] satisfies readonly SetEndReasonServer[];
 /** S-18 as the contract has it: what else a server might put there does not reach the log (MB-781). */
 const REFUSED_CODES: readonly string[] = ['BAD_PAYLOAD', 'UNSUPPORTED_VERSION', 'SET_NOT_FOUND', 'SET_NOT_PLAYING', 'RATE_LIMITED', 'SERVER_ERROR'];
 /** MB-797: H-04's refusals of the moment itself; every other answer may be another one the next time. */
+/** BE-848: one report per (moment, sentence), as the server keeps it (H-13). */
+const sameReport = (a: { momentId: string; sentenceKey: string }, b: { momentId: string; sentenceKey: string }): boolean => a.momentId === b.momentId && a.sentenceKey === b.sentenceKey;
 const refusedForGood = (r: { ok: boolean; status?: number }): boolean => !r.ok && (r.status === 400 || r.status === 409);
 /** H-61 leaves no tombstone: a save still under way when its deletion was answered has landed or died by then. */
 const LATE_SAVE_MS = 60_000;
@@ -531,6 +560,8 @@ const titlesFailure = (r: { status?: number; code?: string; malformed?: true }):
 // The per-account keys (owedKey, pendingKey, setKey) live in ./accountKeys, where the deletion teardown reads their prefixes.
 /** The device has shown the onboarding (designer must-fix 11); cleared when the account is deleted. */
 export const ONB_SEEN_KEY = 'pebble.onb.seen';
+/** MB-840: Android's notification question was answered on this phone: a permission that is off now was refused, not "never asked". */
+const NTF_ANSWERED_KEY = 'pebble.ntf.answered';
 /** The board's first-run coach was finished or skipped on this phone. */
 export const COACH_DONE_KEY = 'pebble.coach.done';
 /** The person's language choice on this phone: 'sys' | 'he' | 'en'. */
@@ -553,6 +584,7 @@ export function createAppStore(svc: AppServices): AppStore {
   let unVersion: (() => void) | undefined;
   let unOutbox: (() => void) | undefined;
   let unSent: (() => void) | undefined;
+  let unWithdrawal: (() => void) | undefined;
   /** UI-886: stops the watch that raises the changed terms and the policy notice. */
   let unLegal: (() => void) | undefined;
   let unBody: (() => void) | undefined;
@@ -660,6 +692,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (covered !== get().covered) rawSet({ covered });
       // MB-661: Spotify may have gone on through the set while this app slept.
       if (active && !late && get().set.phase === 'playing') void safe(svc.player.look?.() ?? Promise.resolve(), undefined);
+      if (active) hcLetGo?.();
       if (active) void readSources();
       if (active) get().emailCameBack();
       if (active && get().device.spotifyPremium === false) svc.player.askOnDemand?.(); // it may have been bought meanwhile
@@ -782,6 +815,10 @@ export function createAppStore(svc: AppServices): AppStore {
       if (Date.now() + ms > holdUntil) { holdUntil = Date.now() + ms; holdMs = ms; }
     };
     const holdLeft = () => Math.min(Math.max(0, holdUntil - Date.now()), holdMs); // never longer than was asked, whatever the clock does
+    /** Android's own flag for a sign-in page; anything but an answer is "cannot tell". */
+    const askPortal = async (): Promise<boolean | null> => {
+      try { return (await svc.captivePortal?.()) ?? null; } catch { return null; }
+    };
     const clearStart = () => { if (startTimer) { clearTimeout(startTimer); startTimer = null; } };
     const armStart = () => {
       clearStart();
@@ -910,7 +947,7 @@ export function createAppStore(svc: AppServices): AppStore {
     };
     /** One send of the withdrawal: a try that did not get through is counted, whoever made it. */
     const sendWithdraw = async (g: string) => {
-      const r = await svc.consent.withdraw(g);
+      const r = await svc.consent.withdraw(g, get().withdrawSince ?? undefined); // MB-835: the press, as the outbox sends it
       if (!r.ok && !disposed && get().withdrawPending === g && !(r.status === 404 && r.code === 'GRANT_NOT_FOUND')) {
         noteWithdraw({ withdrawTries: get().withdrawTries + 1, withdrawSince: get().withdrawSince ?? now().toISOString(), withdrawNeedsLogin: r.status === 401 });
       }
@@ -1083,17 +1120,21 @@ export function createAppStore(svc: AppServices): AppStore {
     };
     /** MB-780: deletions by client id the server took before the save they undo was known to be over: each is sent once more. */
     let lateDeletes: Array<{ clientId: string; due: number }> = [];
+    /** MB-822: a Spotify disconnect being sent now: on the phone until it is answered, so an app that closes meanwhile still owes it. */
+    let unlinking: { who: string | null; pressed: string } | null = null;
     /** The account whose keys this store last read, for what goes with its sign-out. */
     let heldFor: string | null = null;
     /** RA-5: writes this account's offline queue to the encrypted store (removes it when empty). */
     const keepPending = (): boolean => {
       const id = accountId();
       if (!svc.local || !id) return true;
-      const { pendingMoments, pendingDeletes, pendingForgets, offlineSaved, spotifyOwed } = get();
-      if (!pendingMoments.length && !pendingDeletes.length && !pendingForgets.length && !offlineSaved.length && !lateDeletes.length && !spotifyOwed) { svc.local.removeItem(pendingKey(id)); return true; }
+      const { pendingMoments, pendingDeletes, pendingForgets, offlineSaved, pendingReports } = get();
+      const spotifyOwed = get().spotifyOwed ?? (unlinking?.who === id ? unlinking.pressed : null);
+      if (!pendingMoments.length && !pendingDeletes.length && !pendingForgets.length && !offlineSaved.length && !lateDeletes.length && !spotifyOwed && !pendingReports.length) { svc.local.removeItem(pendingKey(id)); return true; }
       return svc.local.setItem(pendingKey(id), JSON.stringify({
         moments: pendingMoments, deletes: pendingDeletes, forgets: pendingForgets,
         ...(lateDeletes.length ? { lateDeletes } : {}), ...(offlineSaved.length ? { offlineSaved } : {}), ...(spotifyOwed ? { spotifyOwed } : {}),
+        ...(pendingReports.length ? { reports: pendingReports } : {}),
       }));
     };
     /** RA-5: this account's offline queue from the encrypted store, merged with what the store holds. */
@@ -1103,7 +1144,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const raw = svc.local && id ? svc.local.getItem(pendingKey(id)) : null;
       if (!raw) return;
       try {
-        const q = JSON.parse(raw) as { moments?: PendingMoment[]; deletes?: PendingDelete[]; forgets?: string[]; lateDeletes?: typeof lateDeletes; offlineSaved?: string[]; spotifyOwed?: string };
+        const q = JSON.parse(raw) as { moments?: PendingMoment[]; deletes?: PendingDelete[]; forgets?: string[]; lateDeletes?: typeof lateDeletes; offlineSaved?: string[]; spotifyOwed?: string; reports?: PendingReport[] };
         if (typeof q.spotifyOwed === 'string') {
           setS({ spotifyOwed: q.spotifyOwed });
           setDevice({ spotify: 'not_connected', spotifyRecent: true }); // whatever the server still says
@@ -1114,6 +1155,7 @@ export function createAppStore(svc: AppServices): AppStore {
           pendingForgets: st.pendingForgets.concat((q.forgets ?? []).filter((k) => !st.pendingForgets.includes(k))),
           pendingMoments: st.pendingMoments.concat((q.moments ?? []).filter((m) => !st.pendingMoments.some((x) => x.clientId === m.clientId))),
           pendingDeletes: st.pendingDeletes.concat((q.deletes ?? []).filter((d) => !st.pendingDeletes.some((x) => x.momentId === d.momentId))),
+          pendingReports: st.pendingReports.concat((q.reports ?? []).filter((r) => !st.pendingReports.some((x) => sameReport(x, r)))).slice(0, REPORTS_HELD_MAX),
         }));
       } catch { /* unreadable: kept as it is, never sent half */ }
     };
@@ -1126,15 +1168,19 @@ export function createAppStore(svc: AppServices): AppStore {
       if (!svc.local || !id) return;
       try {
         const q = JSON.parse(svc.local.getItem(pendingKey(id)) ?? 'null') as Record<string, unknown[] | undefined> | null;
-        if (q?.offlineSaved) {
+        if (q?.offlineSaved || q?.reports) {
           delete q.offlineSaved;
+          delete q.reports; // BE-848: a sentence report goes with the sign-out
           if (Object.values(q).some((v) => v?.length)) svc.local.setItem(pendingKey(id), JSON.stringify(q)); else svc.local.removeItem(pendingKey(id));
         }
       } catch { /* unreadable: nothing of it is shown either */ }
       if (readConsentRecord(svc.local, id) !== 'unknown') writeWithdrawInfo(svc.local, id, readWithdrawInfo(svc.local, id));
     };
+    /** The server's id of each moment that went up in this session, by client id: its delete dialog may still be open (MB-820). */
+    const arrived = new Map<string, string>();
     /** A waiting moment is on the server now: it leaves the queue, and one saved offline is remembered as such. */
     const wentUp = (item: PendingMoment, momentId: string) => {
+      arrived.set(item.clientId, momentId);
       setS((st) => ({
         pendingMoments: st.pendingMoments.filter((x) => x.clientId !== item.clientId),
         ...(item.offline ? { offlineSaved: st.offlineSaved.filter((k) => k !== momentId).concat(momentId).slice(-OFFLINE_SAVED_MAX) } : {}),
@@ -1176,11 +1222,13 @@ export function createAppStore(svc: AppServices): AppStore {
         await safe(svc.player.stop(), undefined);
         return;
       }
+      if (r.ok && r.data.status === 'playing') await takeTail(st.setId, tailOf(r.data.tail)); // S-20 missed while the line was down
       const cur = get().set;
+      if (cur.setId !== st.setId) return;
       if (!back || !r.ok || r.data.status !== 'playing' || cur.phase !== 'playing' || endingAt) return;
       const there = r.data.trackIndex;
       // MB-661: a boundary already on its way (the player told it first) is not sent twice.
-      if (there !== null && there !== cur.trackIndex && crossing !== cur.trackIndex) void svc.set.boundary(st.setId, cur.trackIndex, cur.trackIndex < there ? 'previous' : 'natural');
+      if (there !== null && there !== cur.trackIndex && crossing !== cur.trackIndex) void svc.set.boundary(st.setId, cur.trackIndex, cur.trackIndex < there ? 'previous' : 'natural', get().tracks[cur.trackIndex]?.id);
       svc.set.playback(st.setId, !paused ? 'playing' : extPaused ? 'ext_paused' : 'paused', now().toISOString());
     };
 
@@ -1205,18 +1253,50 @@ export function createAppStore(svc: AppServices): AppStore {
       setS((st) => ({ pendingDeletes: st.pendingDeletes.filter((d) => d.momentId !== momentId) }));
       keepPending();
     };
+    /** MB-820: the waiting moment whose deletion was confirmed is no longer waiting: it went up meanwhile. It is deleted at the server, by its
+     *  id there or by its client id (H-61), owed on the phone first; what is said is what happened. */
+    const deleteArrived = async (clientId: string) => {
+      const who = accountId();
+      const momentId = arrived.get(clientId) ?? clientId;
+      const owedNote: PendingDelete = arrived.has(clientId) ? { momentId, forget: true } : { momentId, forget: true, note: now().toISOString() };
+      erased.add(momentId);
+      kept()?.remove(momentId);
+      setS((st) => ({
+        pendingDeletes: st.pendingDeletes.filter((d) => d.momentId !== momentId).concat(owedNote),
+        pendingReports: st.pendingReports.filter((x) => x.momentId !== momentId),
+        offlineSaved: st.offlineSaved.filter((k) => k !== momentId),
+        moments: { ...st.moments, items: st.moments.items.filter((m) => m.momentId !== momentId) },
+      }));
+      keepPending();
+      await get().flushPending();
+      if (disposed || accountId() !== who) return;
+      toast(!get().pendingDeletes.some((d) => d.momentId === momentId) ? 'mdel.doneForgot' : reachable() ? 'mdel.notYet' : 'mdel.offline');
+    };
     /** MB-807: moved by every link made or taken away here, so a status asked for before it is known to be older. */
     let spotifyMoves = 0;
-    let settlingSpotify: Promise<SpotifyDisconnectOutcome> | null = null;
-    /** Sends the owed disconnect, one at a time; 'done' once the server holds no such link. */
-    const settleSpotify = (): Promise<SpotifyDisconnectOutcome> => {
+    let settlingSpotify: Promise<SpotifyDisconnectResult> | null = null;
+    /** MB-811: the last owed disconnect ended with a newer link kept, so nobody is told Spotify was disconnected. */
+    let spotifyKept = false;
+    /** Sends the owed disconnect with how long ago it was pressed, one at a time; 'done' once the server holds no such link, 'superseded'
+     *  when a link another phone made after the press stands: the phone then shows what the server says of it. */
+    const settleSpotify = (): Promise<SpotifyDisconnectResult> => {
       if (settlingSpotify) return settlingSpotify;
       const d = svc.device;
-      if (!get().spotifyOwed || !d) return Promise.resolve('done');
+      const owed = get().spotifyOwed;
+      if (!owed || !d) return Promise.resolve('done');
       const who = accountId();
       settlingSpotify = (async () => {
-        const r = await safe(d.spotify.disconnect(), 'failed' as const);
+        const r = await safe<SpotifyDisconnectResult>(d.spotify.disconnect(Math.max(0, now().getTime() - Date.parse(owed))), 'failed');
         if (disposed || accountId() !== who) return 'failed'; // still owed on the phone, for its own account
+        if (r === 'superseded') {
+          // Unreadable, it is "connected": the server has just said that a link stands.
+          const sp = await safe(d.spotify.status(), { status: 'connected' as const, recentlyDisconnected: false });
+          if (disposed || accountId() !== who) return 'failed';
+          spotifyKept = true;
+          spotifyMoves += 1;
+          setS((st) => ({ spotifyOwed: null, device: { ...st.device, spotify: sp.status, spotifyRecent: sp.recentlyDisconnected } }));
+          keepPending();
+        }
         if (r === 'done') { spotifyMoves += 1; setS({ spotifyOwed: null }); keepPending(); }
         return r;
       })().finally(() => { settlingSpotify = null; });
@@ -1284,6 +1364,23 @@ export function createAppStore(svc: AppServices): AppStore {
           wentUp(item, r.data.momentId);
         } else if (refusedForGood(r)) markItem(item.clientId, { refused: true });
       }
+      // BE-848: last, the sentence reports (H-13). The server keeps one per sentence, so a repeat is safe.
+      for (const p of get().pendingReports) {
+        if (p.notBefore !== undefined && p.notBefore > now().getTime()) break; // the server asked to wait (429): the others wait too
+        const r = await svc.moments.report(p.momentId, { sentenceKey: p.sentenceKey, reason: p.reason, lang: p.lang });
+        if (over() || unanswered(r)) return;
+        if (r.ok || r.status === 400 || r.status === 404) { dropReport(p); continue; } // taken, or never takeable
+        if (r.status === 429) {
+          const wait = (typeof r.retryAfterSec === 'number' && r.retryAfterSec > 0 ? r.retryAfterSec : 3600) * 1000;
+          setS((st) => ({ pendingReports: st.pendingReports.map((x) => (sameReport(x, p) ? { ...x, notBefore: now().getTime() + wait } : x)) }));
+          keepPending();
+        }
+        return; // 401, 429, 5xx: kept, and the rest waits with it
+      }
+    };
+    const dropReport = (p: PendingReport) => {
+      setS((st) => ({ pendingReports: st.pendingReports.filter((x) => !sameReport(x, p)) }));
+      keepPending();
     };
     /** Sends an owed withdrawal; true once the server holds no such grant any more. */
     const settleWithdrawal = async (g: string): Promise<boolean> => {
@@ -1305,7 +1402,7 @@ export function createAppStore(svc: AppServices): AppStore {
     let disposed = false;
     /** This session's services were closed (a sign-out, an end, an expiry). */
     let closed = false;
-    const owesServer = () => { const s = get(); return !!s.withdrawPending || lateDeletes.length > 0 || s.pendingMoments.some((m) => !m.refused) || s.pendingDeletes.length > 0 || s.pendingForgets.length > 0 || s.spotifyOwed !== null; };
+    const owesServer = () => { const s = get(); return !!s.withdrawPending || lateDeletes.length > 0 || s.pendingMoments.some((m) => !m.refused) || s.pendingDeletes.length > 0 || s.pendingForgets.length > 0 || s.spotifyOwed !== null || s.pendingReports.length > 0; };
     const armFlush = () => {
       if (flushTimer || disposed) return;
       if (!owesServer() || !reachable() || (svc.account && !get().session)) { flushTries = 0; return; }
@@ -1343,6 +1440,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const wd = get().withdrawPending;
       const dels = get().pendingDeletes.length > 0;
       const spotify = get().spotifyOwed !== null;
+      spotifyKept = false;
       await get().flushPending();
       if (lineMoves !== mine) return;
       unsaid = null;
@@ -1359,7 +1457,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (left) toast('back.delWait');
       else if (wd) toast(dels ? 'back.wdDelDone' : 'back.wdDone');
       else if (dels) toast('back.delDone');
-      else if (spotify && !s.spotifyOwed) toast('back.spotifyDone');
+      else if (spotify && !s.spotifyOwed && !spotifyKept) toast('back.spotifyDone');
       else if (!owesServer() && !s.pendingMoments.length && !ends.of(who).length) toast('back.synced');
     };
 
@@ -1373,7 +1471,16 @@ export function createAppStore(svc: AppServices): AppStore {
     /** MB-791: the app knows the link is gone, so the way on is connecting Spotify, here and on the board. */
     const linkLost = (reqId: number, code: string | null) => {
       const spotify = code ? LINK_LOST[code] : undefined;
-      if (spotify && get().set.reqId === reqId) setDevice({ spotify });
+      if (!spotify || get().set.reqId !== reqId) return;
+      if (get().device.spotify !== 'revoked') setDevice({ spotify });
+      // MB-811: the same code comes when Spotify took the access back, and only the status tells (H-63). Any other word of it is not
+      // taken: the server says "connected" for an expired token too.
+      const moves = spotifyMoves;
+      const who = accountId();
+      void svc.device?.spotify.status().then((sp) => {
+        if (disposed || accountId() !== who || moves !== spotifyMoves || get().spotifyOwed) return;
+        if (sp.status === 'revoked') setDevice({ spotify: 'revoked', spotifyRecent: sp.recentlyDisconnected });
+      }, () => undefined);
     };
 
     /** A refused build. */
@@ -1695,6 +1802,30 @@ export function createAppStore(svc: AppServices): AppStore {
     /** RA-B19: the person's pause that Spotify did not answer in time; its report, when it comes, is still theirs. */
     let latePause: { setId: string; until: number } | null = null;
 
+    /** The set whose songs can be replaced, and the last change of them taken (S-20 `rev`). */
+    let tailOn: { setId: string; rev: number } | null = null;
+    /** S-20: the songs after the current one are now these. The player says from which place it took them, and the screen shows the same. */
+    const takeTail = async (setId: string, t: SetTail | null): Promise<void> => {
+      const on = tailOn;
+      if (!t || !on || on.setId !== setId || get().set.setId !== setId || t.rev <= on.rev || endingAt) return;
+      const before = on.rev;
+      on.rev = t.rev;
+      const first = await safe(svc.player.replaceTail?.(t.fromIndex, t.tracks.map((x) => x.uri)) ?? Promise.resolve(null), null);
+      if (first === null) { if (on.rev === t.rev) on.rev = before; return; } // nothing plays: H-03 tells it again
+      if (get().set.setId !== setId) return;
+      setS((s) => ({ tracks: s.tracks.slice(0, first).concat(t.tracks.slice(first - t.fromIndex)) }));
+    };
+
+    /**
+     * A steer press or an offer's answer the server did not take (MB-796, MB-795): it says so, while that set still plays. With no
+     * answer, or an error in the middle, nobody knows what the server did, so nothing is said of the set.
+     */
+    const toastRefused = (setId: string, code: string, refused: StrKey): void => {
+      const st = get().set;
+      if (st.setId !== setId || st.phase !== 'playing') return;
+      toast(!['CLIENT_TIMEOUT', 'DISCONNECTED', 'SERVER_ERROR'].includes(code) ? refused : get().online ? 'steer.server' : 'steer.offline');
+    };
+
     /** The place a boundary was sent for and not answered yet. */
     let crossing: number | null = null;
     /** The playlist of the ready set (S-02 `contextUri`). */
@@ -1756,7 +1887,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const mine = p.index;
       crossing = mine;
       const over = () => { if (crossing === mine) crossing = null; };
-      void svc.set.boundary(st.setId, p.index, cause).then(over, over);
+      void svc.set.boundary(st.setId, p.index, cause, get().tracks[p.index]?.id).then(over, over);
       // MB-624: the next song did not start. The set is silent from here: told as a pause, and P-11's timer runs.
       if (!p.playing && before.playing) {
         extPaused = true;
@@ -1813,7 +1944,8 @@ export function createAppStore(svc: AppServices): AppStore {
         dispatch({ type: 'ready', reqId: e.reqId, setId: e.setId, plan: e.plan });
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
-        setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
+        setS({ tracks: e.tracks.map((t) => ({ id: t.id, uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
+        if (tailOn?.setId !== e.setId) tailOn = { setId: e.setId, rev: 0 };
         playlistOf = e.contextUri ? { setId: e.setId, uri: e.contextUri } : null;
         // L977: a set that became ready behind another app (or after a lost connection) waits for the press.
         if (away || waits) { setS({ genReady: true }); return; }
@@ -1835,6 +1967,7 @@ export function createAppStore(svc: AppServices): AppStore {
         if (s.set.phase === 'ready') { earlyOffer = { setId: e.setId, offer: { offerId: e.offerId, kind: e.kind, dir: e.dir, isLast: e.isLast } }; return; }
         dispatch({ type: 'offer_candidate', offer: { offerId: e.offerId, kind: e.kind, dir: e.dir, isLast: e.isLast } });
       },
+      tail: (e) => { void takeTail(e.setId, e.tail); },
       offerWithdrawn: (e) => dispatch({ type: 'offer_withdrawn', offerId: e.offerId, reason: e.reason }),
       offerAnswered: (e) => {
         const was = get().set;
@@ -1874,7 +2007,7 @@ export function createAppStore(svc: AppServices): AppStore {
       authRevoked: (e) => get().endedRemotely(e.reason),
       // RA-5: the socket is the app's line to the server; while it is down nothing can be built or sent.
       // RA-A3: a build in progress gives it GEN_OFF_GRACE_MS, then says the connection was lost.
-      disconnected: () => { line += 1; setS({ serverDown: true }); armOff(); lineMoved(); },
+      disconnected: () => { line += 1; if (!closed) { setS({ serverDown: true }); armOff(); lineMoved(); } },
       connected: () => {
         line += 1;
         const mine = line;
@@ -1920,11 +2053,15 @@ export function createAppStore(svc: AppServices): AppStore {
       return sh && (sh.kind === 'ntfask' || sh.kind === 'ntfsys') ? sh.after : 'none';
     };
 
+    let hcLetGo: (() => void) | null = null;
+    /** The requests made of Health Connect: only the last one's refusal counts toward Android's two sheets (MB-817). */
+    let hcRequests = 0;
     /** Health Connect: only after the consent. The system sheet is Android's (native) or the prototype's illustration. */
-    const startHc = async () => {
+    const askHc = async (letGo: () => void) => {
       const d = svc.device;
       if (!d) return;
       const av = await safe(d.healthConnect.availability(), 'unknown' as HcAvailability);
+      if (hcLetGo !== letGo) return; // given up meanwhile: a later press asks
       setDevice({ hcAvailability: av });
       // C2: a status that could not be read is asked again on the next press, never shown as unsupported.
       if (av === 'unknown') { toast('connect.hc.error'); return; }
@@ -1935,6 +2072,16 @@ export function createAppStore(svc: AppServices): AppStore {
       if (get().device.hcDenials >= HC_SHEET_LIMIT) { timer.mark(); await d.healthConnect.openSettings(); return; }
       if (d.systemDialogs === 'illustrated') { setS({ sheet: { kind: 'os' } }); return; }
       await get().hcAnswer(undefined);
+    };
+    /** MB-817: one press at a time, from any of its places. It lets go on the answer, a throw, the way back to the app, or a limit. */
+    const startHc = async () => {
+      if (hcLetGo) return;
+      let free: () => void = () => undefined;
+      const freed = new Promise<void>((r) => { free = r; });
+      const letGo = () => { if (hcLetGo === letGo) hcLetGo = null; clearTimeout(limit); free(); };
+      const limit = setTimeout(letGo, HC_ASK_MAX_MS);
+      hcLetGo = letGo;
+      try { await Promise.race([askHc(letGo), freed]); } finally { letGo(); }
     };
 
     const searchStrap = async () => {
@@ -1984,12 +2131,14 @@ export function createAppStore(svc: AppServices): AppStore {
       coachDone: !!svc.local?.getItem(COACH_DONE_KEY),
       coachAck: 0,
       startDown: 'no',
+      downKind: 'server',
       genSlow: false,
       genReady: false,
       playIssue: null,
       extKind: null,
       bleWarm: false,
       bgKilled: null,
+      bgKilledPlaying: false,
       screen: startLocked ? 'applock' : svc.returnTo?.screen ?? svc.arrived?.screen ?? 'splash',
       sheet: null,
       onbStep: 0,
@@ -2021,6 +2170,7 @@ export function createAppStore(svc: AppServices): AppStore {
       spotifyOwed: null,
       consentRecord: 'unknown',
       pendingForgets: [],
+      pendingReports: [],
       withdrawPending: null,
       ...NO_WITHDRAW_NOTES,
       orphanSet: null,
@@ -2063,21 +2213,26 @@ export function createAppStore(svc: AppServices): AppStore {
             ? { ...consentOf(consent, wd ?? wdBefore), withdrawPending: wd, ...readWithdrawInfo(svc.local, accountId()) }
             : { withdrawPending: get().withdrawPending ?? wd }),
           // MB-705: a line that dropped (or came back) since is newer than the plan's answer, as in RA-A5.
-          serverDown: plan.ok ? line !== lineBefore && get().serverDown : reconnected ? get().serverDown : true,
+          // MB-821: a refusal (a 429, a 4xx) is an answer, so it says nothing against the line.
+          serverDown: plan.ok ? line !== lineBefore && get().serverDown : reconnected || (plan.status !== undefined && plan.status < 500) ? get().serverDown : true,
           ready: true,
         });
         noteWithdraw({});
         if (!plan.ok) { noteWait(plan); if (!get().nextPlan) missed.add('plan'); }
         // P: the server gave no answer (a 5xx, or nothing at all) while the phone believes it has a connection.
-        const silent = !plan.ok && (plan.status === undefined || plan.status >= 500) && get().serverDown && get().online;
-        setS({ startDown: silent ? 'down' : 'no' });
+        const unanswered = !plan.ok && (plan.status === undefined || plan.status >= 500) && get().serverDown;
+        // UI-1159: no connection, but Android itself says the network has a sign-in page: that is the captive screen, not an offline line.
+        const captive = unanswered && !get().online && (await askPortal()) === true && !get().online;
+        const silent = unanswered && (get().online || captive);
+        setS({ startDown: silent ? 'down' : 'no', downKind: silent && captive ? 'captive' : 'server' });
         if (silent) armStart(); else clearStart();
         takeLive();
         void get().loadDevice();
         void tellCut();
         await findOrphan();
         if (connects > connectsBefore) void redoStart(); else armRedo();
-        if (wd || get().pendingMoments.length || get().pendingDeletes.length || get().pendingForgets.length || get().spotifyOwed) void get().flushPending();
+        // lateDeletes too: a phone closed within the minute after a deletion owes only its second one (MB-780).
+        if (wd || get().pendingMoments.length || get().pendingDeletes.length || lateDeletes.length || get().pendingForgets.length || get().spotifyOwed || get().pendingReports.length) void get().flushPending();
       },
 
       go(to) {
@@ -2126,7 +2281,8 @@ export function createAppStore(svc: AppServices): AppStore {
       openSheet(sheet) {
         if (sheet?.kind === 'exp') get().expireExport();
         // MB-777: a dialog that is opened starts with nothing said; an earlier deletion that failed was said where it was asked.
-        setS((s) => ({ sheet, resumed: null, ...(sheet?.kind === 'del' && s.deletion.phase === 'failed' ? { deletion: { ...s.deletion, phase: 'idle' as const } } : {}) }));
+        // L791: the Google sheet opens with no old refusal on it.
+        setS((s) => ({ sheet, resumed: null, ...(sheet?.kind === 'glinkacct' ? { googleLink: { ...s.googleLink, err: null } } : {}), ...(sheet?.kind === 'del' && s.deletion.phase === 'failed' ? { deletion: { ...s.deletion, phase: 'idle' as const } } : {}) }));
       },
       closeSheet() {
         const s = get();
@@ -2167,7 +2323,7 @@ export function createAppStore(svc: AppServices): AppStore {
 
       setOnline(v) { setS({ online: v }); armOff(); lineMoved(); if (v) { buildAfterLoss(); void redoStart(); } },
       setServerDown(v) {
-        setS(v ? { serverDown: true } : { serverDown: false, startDown: 'no' });
+        setS(v ? { serverDown: true } : { serverDown: false, startDown: 'no', downKind: 'server' });
         armOff();
         if (!v) clearStart();
         lineMoved();
@@ -2249,6 +2405,7 @@ export function createAppStore(svc: AppServices): AppStore {
           if (disposed || accountId() !== who) return; // left meanwhile: the queue on the phone is its account's
           if (takenBack.has(item.clientId)) { if (r.ok) await unsave(item.clientId, r.data.momentId); else owedNow(); return; }
           if (r.ok) {
+            arrived.set(item.clientId, r.data.momentId);
             if (onPhone) kept()?.move(item.clientId, r.data.momentId); else attachWords(r.data.momentId, words);
             setS((st) => ({ saveBlocked: false, pendingMoments: st.pendingMoments.filter((m) => m.clientId !== item.clientId) }));
             keepPending();
@@ -2289,6 +2446,20 @@ export function createAppStore(svc: AppServices): AppStore {
         armFlush();
       },
 
+      queueReport(r) {
+        const st = get();
+        if (!st.pendingReports.some((x) => sameReport(x, r)) && st.pendingReports.length >= REPORTS_HELD_MAX) return false;
+        const item: PendingReport = { momentId: r.momentId, sentenceKey: r.sentenceKey, reason: r.reason, lang: r.lang, ...(r.notBefore !== undefined ? { notBefore: r.notBefore } : {}) };
+        // A repeat of a waiting sentence keeps the first: the server keeps the first reason too (H-13).
+        if (!st.pendingReports.some((x) => sameReport(x, r))) {
+          setS({ pendingReports: st.pendingReports.concat(item) });
+          // MB-824: no room on the phone: it would be lost with the app, so it is not taken and nothing is promised.
+          if (!keepPending()) { setS({ pendingReports: st.pendingReports }); return false; }
+        }
+        armFlush();
+        return true;
+      },
+
       async editPlan(fn) { return queueEdit(fn); },
 
       async steer(dir) {
@@ -2296,20 +2467,24 @@ export function createAppStore(svc: AppServices): AppStore {
         if (s.set.phase !== 'playing' || !s.set.setId) return;
         if (!s.online) { toast('steer.offline'); return; }
         if (s.serverDown) { toast('steer.server'); return; }
-        if (s.set.steer.waiting === dir) { toast('steer.already'); return; }
+        if (s.set.steer.waiting === dir) { toast(landsLater(s.set) ? 'steer.already.later' : 'steer.already'); return; }
         if (steering === dir) return;
         steering = dir;
         const press = { setId: s.set.setId, dir, track: s.set.trackIndex };
         const again = lostSteer && lostSteer.setId === press.setId && lostSteer.dir === dir && lostSteer.track === press.track ? lostSteer.reqId : null;
         const reqId = again ?? newId();
-        const ack = await svc.set.steer(press.setId, dir, s.player.msToTrackEnd, reqId).finally(() => { if (steering === dir) steering = null; });
+        const ack = await svc.set.steer(press.setId, dir, leftOfSong(s, now().getTime()), reqId).finally(() => { if (steering === dir) steering = null; });
         lostSteer = !ack.ok && ['CLIENT_TIMEOUT', 'DISCONNECTED', 'SERVER_ERROR'].includes(ack.code) ? { ...press, reqId } : null;
         if (!ack.ok) {
-          if (ack.code === 'CLIENT_TIMEOUT' || ack.code === 'DISCONNECTED') toast('steer.server');
+          toastRefused(press.setId, ack.code, 'offer.toast.notApplied');
           return;
         }
-        dispatch({ type: 'steer_applied', dir, appliesFrom: ack.appliesFrom });
-        toast(dir < 0 ? 'steer.toast.softer' : 'steer.toast.livelier');
+        const fromIndex = ack.fromIndex ?? press.track + (ack.appliesFrom === 'after_next' ? 2 : 1);
+        dispatch({ type: 'steer_applied', dir, appliesFrom: ack.appliesFrom, fromIndex, changed: ack.changed });
+        if (get().set.setId !== press.setId || get().set.phase !== 'playing') return;
+        if (ack.changed === false) toast('steer.toast.kept');
+        else if (landsLater(get().set)) toast(dir < 0 ? 'steer.toast.later.softer' : 'steer.toast.later.livelier');
+        else toast(dir < 0 ? 'steer.toast.softer' : 'steer.toast.livelier');
       },
 
       async pause() {
@@ -2334,9 +2509,11 @@ export function createAppStore(svc: AppServices): AppStore {
         startPauseTimer(id);
       },
       dispose() {
+        hcLetGo?.();
         unVersion?.();
         unOutbox?.();
         unSent?.();
+        unWithdrawal?.();
         unLegal?.();
         unBody?.();
         unForeground?.();
@@ -2367,12 +2544,14 @@ export function createAppStore(svc: AppServices): AppStore {
       async playHere() {
         ownControl = true;
         const done = await safe(svc.player.playHere?.() ?? Promise.resolve(false), false).finally(() => { ownControl = false; });
-        if (!done) toast('play.noControl');
+        toast(done ? 'play.resumedHere' : 'play.noControl');
       },
       async resume() {
         if (overdue()) { await pressLate(); return; } // music that plays already needs no "continue"
         if (sound === 'elsewhere') { await get().playHere(); return; } // "לנגן כאן": it plays already, only not here
         const id = get().set.setId;
+        // Prototype :761, :925: "continue" on one of these notes says where the music goes on; the person's own pause says nothing.
+        const stopped = ['ext', 'spclosed', 'fail'].includes(get().playIssue ?? '');
         ownControl = true;
         latePause = null;
         const done = await playerDid(() => svc.player.resume()).finally(() => { ownControl = false; });
@@ -2381,6 +2560,7 @@ export function createAppStore(svc: AppServices): AppStore {
         clearPause();
         extOver();
         if (id && get().set.phase === 'playing') svc.set.playback(id, 'playing', now().toISOString());
+        if (stopped) toast('play.resumedHere');
       },
       async next() {
         if (get().set.phase !== 'playing' || (overdue() && (await pressLate()))) return;
@@ -2401,6 +2581,22 @@ export function createAppStore(svc: AppServices): AppStore {
         if (reason !== 'completed') {
           endingAt = s.player;
           stopped = safe(svc.player.stop(), undefined);
+        }
+        if (!reachable()) {
+          // MB-839: nobody will answer, so the set is over here at once; its end is owed with its time, and sent when the line is back.
+          const { setId } = s.set;
+          const who = accountId();
+          void sendEnd(setId, reason, at ?? now().toISOString()).then((ack) => {
+            if (disposed || accountId() !== who || !ack.ok) return;
+            if (markedSet() === setId) rememberSet(null);
+            if (ack.fitAsk) dispatch({ type: 'fit_due', setId });
+          });
+          dispatch({ type: 'ended', fitAsk: false });
+          if (stopped) await within(stopped, STOP_WAIT_MS, () => undefined);
+          const silent = endingAt;
+          endingAt = null;
+          if (silent && silent.index < 0) setS({ player: silent });
+          return;
         }
         const ack = await sendEnd(s.set.setId, reason, at);
         const last = endingAt;
@@ -2508,8 +2704,13 @@ export function createAppStore(svc: AppServices): AppStore {
         const s = get();
         const o = s.set.offer;
         if (!o || !s.set.setId) return;
-        const ack = await svc.offers.answer(s.set.setId, o.offerId, accept);
-        if (!ack.ok) { dispatch({ type: 'offer_cleared', offerId: o.offerId }); return; }
+        const setId = s.set.setId;
+        const ack = await svc.offers.answer(setId, o.offerId, accept, leftOfSong(s, now().getTime()));
+        if (!ack.ok) {
+          dispatch({ type: 'offer_cleared', offerId: o.offerId });
+          toastRefused(setId, ack.code, 'lock.continues');
+          return;
+        }
         dispatch({ type: 'offer_answered', offerId: o.offerId, accept: ack.accept, applied: ack.applied });
         const start = o.dir === 'slower_rise';
         if (ack.accept && ack.applied === false) toast(start ? 'offer.toast.startNo' : 'offer.toast.notApplied'); // BE-805
@@ -2643,7 +2844,7 @@ export function createAppStore(svc: AppServices): AppStore {
         await get().boot();
         if (get().startDown === 'down') toast('down.stillDown');
       },
-      continueWithoutServer() { clearStart(); setS({ startDown: 'no' }); },
+      continueWithoutServer() { clearStart(); setS({ startDown: 'no', downKind: 'server' }); },
 
       showToast(key, vars) { toast(key, vars); },
       clearToast(id) { if (get().toast?.id === id) setS({ toast: null }); },
@@ -2686,9 +2887,13 @@ export function createAppStore(svc: AppServices): AppStore {
           closeWords();
           setS({ grantId: null, bodyState: null, liveHr: null, withdrawPending: g, pulse: { state: 'idle', data: null } });
           clearHr();
+          if (get().pendingReports.some((x) => HEALTH_TELLING_SENTENCES[x.sentenceKey])) { // BE-876: a heart-rate trace waiting here goes too
+            setS((s0) => ({ pendingReports: s0.pendingReports.filter((x) => !HEALTH_TELLING_SENTENCES[x.sentenceKey]) }));
+            keepPending();
+          }
           void safe(svc.stopHealth?.() ?? Promise.resolve(), undefined);
           if (!g) return 'done';
-          if (!waited) noteWithdraw(NO_WITHDRAW_NOTES);
+          if (!waited) noteWithdraw({ ...NO_WITHDRAW_NOTES, withdrawSince: now().toISOString() }); // MB-826: dated by the press, not by a send
           owe(g); // kept in the encrypted store until the server took it: survives a sign-out, a remote end, a kill
           if (!reachable()) { toast('wd.offlineDone'); return 'pending'; }
           const r = await sendWithdraw(g);
@@ -2744,6 +2949,7 @@ export function createAppStore(svc: AppServices): AppStore {
           const st = seen();
           erased.add(momentId);
           kept()?.remove(momentId); // the words kept with it go with it (L1251)
+          if (get().pendingReports.some((x) => x.momentId === momentId)) { setS((s0) => ({ pendingReports: s0.pendingReports.filter((x) => x.momentId !== momentId) })); keepPending(); } // BE-848
           unmark(momentId);
           setS({
             momentWords: null, fitEdit: st.fitEdit?.momentId === momentId ? null : st.fitEdit,
@@ -2793,7 +2999,7 @@ export function createAppStore(svc: AppServices): AppStore {
           device: {
             ...st.device, loaded: true, spotify: word ? word.status : st.device.spotify, spotifyRecent: word ? word.recentlyDisconnected : st.device.spotifyRecent, spotifyInstalled: installed,
             hcAvailability: av, ...sourcesOf(st.device, g, strap, blocked),
-            notif: { ...st.device.notif, enabled: ntf.enabled, channelBlocked: ntf.channelBlocked },
+            notif: { enabled: ntf.enabled, channelBlocked: ntf.channelBlocked, denied: !ntf.enabled && (st.device.notif.denied || !!svc.local?.getItem(NTF_ANSWERED_KEY)) },
           },
         }));
       },
@@ -2820,7 +3026,13 @@ export function createAppStore(svc: AppServices): AppStore {
         if (get().spotifyOwed) {
           const gone = await settleSpotify();
           if (mine !== spotifyWait) return;
-          if (gone !== 'done') { setDevice({ spotifyFlow: 'idle' }); toast('spoff.failed'); return; }
+          if (gone === 'superseded' && get().device.spotify === 'connected') { // MB-811: another phone's link is the connection
+            setDevice({ spotifyFlow: 'idle' });
+            setS({ sheet: null });
+            toast('spotify.ok');
+            return;
+          }
+          if (gone !== 'done' && gone !== 'superseded') { setDevice({ spotifyFlow: 'idle' }); toast('spoff.failed'); return; }
         }
         const r = await timer.during(() => safe(d.spotify.connect(), 'error' as const));
         if (mine !== spotifyWait) return; // the person left the wait; a late answer is dropped
@@ -2858,12 +3070,18 @@ export function createAppStore(svc: AppServices): AppStore {
         const d = svc.device;
         if (!d) return 'failed';
         const who = accountId();
-        const r = reachable() ? await safe(d.spotify.disconnect(), 'failed' as const) : 'queued';
-        if (disposed || accountId() !== who) return 'failed';
-        if (r === 'failed') { toast('spoff.failed'); return r; }
+        const pressed = now().toISOString(); // before the wait for an answer: a link made elsewhere meanwhile is newer (MB-811)
+        // Sent at once it says nothing about its time: the server's own clock is the time of the press.
+        const direct = reachable();
+        if (direct) { unlinking = { who, pressed }; keepPending(); }
+        const r = direct ? await safe<SpotifyDisconnectResult>(d.spotify.disconnect(), 'failed') : 'queued';
+        unlinking = null;
+        if (disposed || accountId() !== who) return 'failed'; // still on the phone, for its own account
+        if (direct && r !== 'queued') keepPending();
+        if (r !== 'done' && r !== 'queued') { toast('spoff.failed'); return 'failed'; }
         spotifyMoves += 1;
         if (r === 'queued') { // on the phone first, for this account, until the server took it (MB-807)
-          setS({ spotifyOwed: now().toISOString() });
+          setS({ spotifyOwed: pressed });
           keepPending();
         }
         // The music stops now and a set playing from it ends (prototype A.spotoff).
@@ -2923,9 +3141,12 @@ export function createAppStore(svc: AppServices): AppStore {
         const d = svc.device;
         if (!d) return;
         setS({ sheet: null });
+        hcRequests += 1;
+        const mine = hcRequests;
         const g = await timer.during(() => safe(d.healthConnect.request(decision), 'error' as HcGrant));
         // C3: a request that failed is not a refusal: nothing is counted toward Android's two sheets.
         if (g === 'error') { toast('connect.hc.error'); return; }
+        if (g === 'none' && mine !== hcRequests) return;
         if (g === 'none') setDevice({ hcGrant: 'none', hcDenied: true, hcDenials: get().device.hcDenials + 1 });
         else {
           setDevice({ hcGrant: g, hcDenied: false, hcDenials: 0, hcLost: false });
@@ -2984,7 +3205,11 @@ export function createAppStore(svc: AppServices): AppStore {
         toast('connect.strap.off');
       },
 
-      ntfAsk(after) { setS({ sheet: { kind: 'ntfask', after } }); },
+      ntfAsk(after) {
+        // Prototype :1056: refused once, the reminder says where it is allowed instead of asking again.
+        if (after === 'remind' && !get().device.notif.enabled && get().device.notif.denied) { toast('notif.offInSettings'); return; }
+        setS({ sheet: { kind: 'ntfask', after } });
+      },
 
       async ntfGo() {
         const after = afterOf();
@@ -2999,6 +3224,7 @@ export function createAppStore(svc: AppServices): AppStore {
           const after = afterOf();
           const granted = await timer.during(() => safe(d.notifications.request(decision), false));
           const st = await safe(d.notifications.state(), { enabled: granted, channelBlocked: false });
+          svc.local?.setItem(NTF_ANSWERED_KEY, '1');
           setDevice({ notif: { enabled: st.enabled, channelBlocked: st.channelBlocked, denied: !granted } });
           setS({ sheet: null });
           if (!granted) { toast('notif.denied'); return; }
@@ -3044,12 +3270,15 @@ export function createAppStore(svc: AppServices): AppStore {
 
       async bgToggle() {
         if (get().device.prefs.bgOffers) { await get().setPrefs({ bgOffers: false }); return; }
+        // Prototype :1066: a consent of an earlier wording is given again first.
+        if (get().consentOutdated) { toast('bgi.consentFirst'); get().openDoc('what'); return; }
         setS({ sheet: { kind: 'bgintro' } });
       },
 
       async bgYes() {
         await get().setPrefs({ bgOffers: true });
         if (get().device.notif.enabled) { setS({ sheet: null }); toast('bgi.toastYes'); return; }
+        if (get().device.notif.denied) { setS({ sheet: null }); toast('notif.denied'); return; } // answered already: not asked twice (:1061)
         setS({ sheet: { kind: 'ntfask', after: 'bg' } });
       },
 
@@ -3086,10 +3315,12 @@ export function createAppStore(svc: AppServices): AppStore {
       async openNotifSettings() { timer.mark(); await safe(svc.device?.notifications.openSettings() ?? Promise.resolve(), undefined); },
 
       deletePending(clientId) {
+        const again = takenBack.has(clientId);
         takenBack.add(clientId);
         const was = get().pendingMoments.find((m) => m.clientId === clientId);
+        if (!was) { setS({ sheet: null }); if (!again) void deleteArrived(clientId); return; }
         // MB-737: it may be on the server already, or arrive there: the deletion is owed and on the phone before anything is sent.
-        const owedToo: PendingDelete[] = was?.sent ? [{ momentId: clientId, forget: true, note: was.clientAt ?? now().toISOString() }] : [];
+        const owedToo: PendingDelete[] = was.sent ? [{ momentId: clientId, forget: true, note: was.clientAt ?? now().toISOString() }] : [];
         setS((st) => ({ pendingMoments: st.pendingMoments.filter((m) => m.clientId !== clientId), pendingDeletes: st.pendingDeletes.concat(owedToo), sheet: null }));
         keepPending();
         kept()?.remove(clientId);
@@ -3106,6 +3337,7 @@ export function createAppStore(svc: AppServices): AppStore {
           closeWords();
           wordsBox = null;
           momentsRead += 1;
+          arrived.clear();
           forgetPrefs();
           forgetMarks();
           spotifyMoves += 1;
@@ -3114,9 +3346,9 @@ export function createAppStore(svc: AppServices): AppStore {
           unsaid = null;
           try { if (svc.local) WordsStore.eraseAll(svc.local, null); } catch { /* the rest is still erased (MB-718) */ } // logout.body, remote.out.body: the words leave this phone
           setS({
-            bgKilled: null, momentWords: null, momentView: 'idle', fitEdit: null, saveBlocked: false, liveHr: null, hcImport: 'idle',
+            bgKilled: null, bgKilledPlaying: false, momentWords: null, momentView: 'idle', fitEdit: null, saveBlocked: false, liveHr: null, hcImport: 'idle',
             taps: [], lastMood: null, boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, consentOutdated: false, bodyState: null, tracks: [],
-            lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentsNext: null, momentsMore: 'idle', momentDetail: null, momentTitles: NO_MOMENT_TITLES, pendingMoments: [], pendingDeletes: [], pendingForgets: [], offlineSaved: [], consentRecord: 'unknown', spotifyOwed: null,
+            lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentsNext: null, momentsMore: 'idle', momentDetail: null, momentTitles: NO_MOMENT_TITLES, pendingMoments: [], pendingDeletes: [], pendingForgets: [], pendingReports: [], offlineSaved: [], consentRecord: 'unknown', spotifyOwed: null,
             withdrawPending: null, ...NO_WITHDRAW_NOTES, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },
             // SP-6: the body reading, the open receipt, the strap's name, the export and the emailed proof are this person's too.
             pulse: { state: 'idle', data: null }, receipt: { momentId: null, back: 'playing', state: 'idle' }, device: initialDevice(),
@@ -3130,6 +3362,18 @@ export function createAppStore(svc: AppServices): AppStore {
           await safe((async () => svc.device?.clearLocal())(), undefined);
           await within(stopped, STOP_WAIT_MS, () => undefined);
           setS({ player: NO_PLAYER, playClock: NO_CLOCK });
+        },
+        // MB-838: as endSet, for a person who leaves: no answer changes the screen or the next account's set, and Spotify is not waited for.
+        endPlaying: async () => {
+          const { phase, setId } = get().set;
+          const who = accountId();
+          if ((phase !== 'playing' && phase !== 'ready') || !setId) return;
+          clearPause();
+          const sent = sendEnd(setId, 'user_stopped'); // owed on the phone before it is sent
+          dispatch({ type: 'ended', fitAsk: false }); // before the stop, whose report is then no pause of a set that plays
+          void safe((async () => svc.player.stop())(), undefined);
+          const ack = await sent;
+          if (ack.ok && accountId() === who && markedSet() === setId) rememberSet(null);
         },
         onSignedIn: async () => {
           closed = false;
@@ -3150,7 +3394,7 @@ export function createAppStore(svc: AppServices): AppStore {
           stopRedo();
           try { svc.close?.(); } catch { /* already closed */ }
           // The age check, the email form and what was being said (UI-978) belong to the person who left.
-          setS({ toast: null, serverDown: false, startDown: 'no', minor: false, emailEntry: EMPTY_ENTRY });
+          setS({ toast: null, serverDown: false, startDown: 'no', downKind: 'server', minor: false, emailEntry: EMPTY_ENTRY });
         },
         forgetAccount: (id) => {
           svc.local?.removeItem(owedKey(id));
@@ -3161,6 +3405,7 @@ export function createAppStore(svc: AppServices): AppStore {
           svc.local?.removeItem(exportKey(id));
           svc.local?.removeItem(termsKey(id));
           svc.local?.removeItem(ONB_SEEN_KEY);
+          svc.local?.removeItem(NTF_ANSWERED_KEY);
           svc.local?.removeItem(COACH_DONE_KEY);
           if (svc.local) WordsStore.eraseAll(svc.local, id);
         },
@@ -3199,6 +3444,7 @@ export function createAppStore(svc: AppServices): AppStore {
     if (store.getState().withdrawPending) void store.getState().flushPending();
   });
   unSent = svc.outbox?.onDeletionSent?.(() => { void store.getState().requeueDeletion(); }); // it asks first whether it was carried out (MB-744)
+  unWithdrawal = svc.outbox?.onWithdrawal?.((id, result) => store.getState().withdrawalAnswered(id, result));
   unLegal = watchLegal(store, svc, GATE_SCREENS);
   unBody = watchBodyScreen(store, svc);
   return store;

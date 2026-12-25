@@ -122,6 +122,7 @@ export function ShareMomentSheet({ moment, lang, onBack, onClose, onOpenSettings
   const uri = picture?.png ?? null;
   return (
     <Sheet
+      maxFraction={0.94}
       onClose={onClose}
       testID="share-sheet"
       actions={(

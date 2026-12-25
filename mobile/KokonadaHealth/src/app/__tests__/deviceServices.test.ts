@@ -6,10 +6,10 @@ import { createDeviceServices, type DeviceDeps } from '../deviceServices';
 import { defaultPrefs } from '../../state/v3/deviceServices';
 import { configureHealthReadGate, hcReadKey, healthReadAllowed, subscribeHealthReadGate } from '../../health/healthReadGate';
 
-type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string };
+type Res<T> = { ok: true; data: T } | { ok: false; error: string; code?: string; status?: number };
 
 function env(over: Partial<DeviceDeps> = {}) {
-  const server = { spotifyConnected: false, tokenFails: false, disconnectFails: false, noAnswer: false, statusFails: false, calls: [] as string[] };
+  const server = { superseded: false, spotifyConnected: false, spotifyRevoked: false, spotifyEraseOwed: false, tokenFails: false, disconnectFails: false, noAnswer: false, statusFails: false, calls: [] as string[] };
   const urls: Array<(u: string) => void> = [];
   const kv = new Map<string, string>();
   const opened: string[] = [];
@@ -20,7 +20,7 @@ function env(over: Partial<DeviceDeps> = {}) {
       get: async <T,>(p: string): Promise<Res<T>> => {
         server.calls.push(`GET ${p}`);
         if (server.statusFails) return { ok: false, error: 'down' };
-        return { ok: true, data: { spotifyConnected: server.spotifyConnected } as unknown as T };
+        return { ok: true, data: { spotifyConnected: server.spotifyConnected, spotifyRevoked: server.spotifyRevoked, spotifyEraseOwed: server.spotifyEraseOwed } as unknown as T };
       },
       post: async <T,>(p: string): Promise<Res<T>> => {
         server.calls.push(`POST ${p}`);
@@ -30,6 +30,7 @@ function env(over: Partial<DeviceDeps> = {}) {
         server.calls.push(`DELETE ${p}`);
         if (server.noAnswer) return { ok: false, error: 'network error' };
         if (server.disconnectFails) return { ok: false, status: 500, error: 'down' };
+        if (server.superseded) return { ok: true, data: { message: 'kept', superseded: true } as unknown as T }; // a newer link stays (BE-865)
         server.spotifyConnected = false;
         return { ok: true, data: { message: 'ok' } as unknown as T };
       },
@@ -68,6 +69,56 @@ describe('device services — Spotify', () => {
     expect(await e.d.spotify.status()).toEqual({ status: 'connected', recentlyDisconnected: false });
   });
 
+  // BE-864 (MB-809): "revoked" is the server's word (spotifyRevoked, H-63), never a guess from "not connected" or from an old token.
+  it('revoked: the server says Spotify refused the grant, whether the token is still stored (marked) or already erased, and it wins over connected', async () => {
+    const e = env();
+    e.server.spotifyConnected = true; // marked: the token is still stored, the erasure is days away
+    e.server.spotifyRevoked = true;
+    expect(await e.d.spotify.status()).toEqual({ status: 'revoked', recentlyDisconnected: false });
+    e.server.spotifyConnected = false; // erased
+    expect(await e.d.spotify.status()).toEqual({ status: 'revoked', recentlyDisconnected: false });
+    e.server.spotifyConnected = true; // a new link: the server clears it
+    e.server.spotifyRevoked = false;
+    expect(await e.d.spotify.status()).toEqual({ status: 'connected', recentlyDisconnected: false });
+  });
+
+  // MB-809 (spMarked): the server knows a purge is owed before a link; the phone's own 5-day memory is the other half.
+  it('recentlyDisconnected is true when the server says an erasure is owed (marked or a failed purge), whatever this phone remembers; only a literal true counts', async () => {
+    const e = env();
+    e.server.spotifyEraseOwed = true;
+    expect(await e.d.spotify.status()).toEqual({ status: 'not_connected', recentlyDisconnected: true });
+    e.server.spotifyConnected = true;
+    e.server.spotifyRevoked = true; // marked: still stored, revoked, a purge ahead
+    expect(await e.d.spotify.status()).toEqual({ status: 'revoked', recentlyDisconnected: true });
+    for (const v of [undefined, null, false, 'true', 1]) {
+      e.server.spotifyEraseOwed = v as unknown as boolean;
+      e.server.spotifyConnected = false;
+      e.server.spotifyRevoked = false;
+      expect((await e.d.spotify.status()).recentlyDisconnected).toBe(false);
+    }
+  });
+
+  it('MB-811: revoked never leans on this phone\'s own memory of a disconnect: that one was before the link Spotify refused', async () => {
+    const e = env();
+    e.server.spotifyConnected = true;
+    await e.d.spotify.disconnect();
+    e.server.spotifyRevoked = true; // linked again since, and refused; what came from it is erased already
+    expect(await e.d.spotify.status()).toEqual({ status: 'revoked', recentlyDisconnected: false });
+    e.server.spotifyEraseOwed = true;
+    expect(await e.d.spotify.status()).toEqual({ status: 'revoked', recentlyDisconnected: true });
+  });
+
+  it('an ordinary expired or unlinked state is not revoked: only spotifyRevoked === true is (a missing or other value is not)', async () => {
+    const e = env();
+    for (const v of [undefined, null, false, 'true', 1]) {
+      e.server.spotifyRevoked = v as unknown as boolean;
+      e.server.spotifyConnected = true;
+      expect((await e.d.spotify.status()).status).toBe('connected');
+      e.server.spotifyConnected = false;
+      expect((await e.d.spotify.status()).status).toBe('not_connected');
+    }
+  });
+
   it('a status the server cannot answer is an error, not a made-up "not connected"', async () => {
     const e = env();
     e.server.statusFails = true;
@@ -92,6 +143,18 @@ describe('device services — Spotify', () => {
     await tick();
     e.deliver('kokonada://integrations?music=spotify');
     expect(await p).toBe('error');
+  });
+
+  // MB-809: the server's own closed code opens the "not on the tester list" sheet; no server status call is made for it.
+  it('spotify_not_listed on the way back is "not_listed", never "error" or "denied", and the listener is released', async () => {
+    const e = env();
+    const p = e.d.spotify.connect();
+    await tick();
+    const before = e.server.calls.length;
+    e.deliver('kokonada://integrations?error=spotify_not_listed');
+    expect(await p).toBe('not_listed');
+    expect(e.listeners()).toBe(0);
+    expect(e.server.calls.slice(before)).toEqual([]);
   });
 
   it('pressing Cancel on Spotify is "denied"; a failed return is an error', async () => {
@@ -174,6 +237,36 @@ describe('device services — Spotify', () => {
     expect((await e.d.spotify.status()).recentlyDisconnected).toBe(true);
     e.advance(5 * 24 * 3_600_000 + 1);
     expect((await e.d.spotify.status()).recentlyDisconnected).toBe(false);
+  });
+
+  // BE-865, BE-888 (MB-823): a press sent late says how long ago it was, so it cannot take away a link another phone made after it, and a
+  // phone clock that is wrong changes nothing.
+  it('a disconnect that says how long ago it was pressed sends it as ?agoMs= (whole ms), and one without sends nothing extra', async () => {
+    const e = env();
+    e.server.spotifyConnected = true;
+    expect(await e.d.spotify.disconnect(3_600_000.4)).toBe('done');
+    expect(await e.d.spotify.disconnect(0)).toBe('done');
+    expect(e.server.calls.filter((c) => c.startsWith('DELETE'))).toEqual(['DELETE /api/integrations/spotify/disconnect?agoMs=3600000', 'DELETE /api/integrations/spotify/disconnect?agoMs=0']);
+    const e2 = env();
+    await e2.d.spotify.disconnect();
+    await e2.d.spotify.disconnect(Number.NaN);
+    await e2.d.spotify.disconnect(-1);
+    expect(e2.server.calls.filter((c) => c.startsWith('DELETE'))).toEqual(Array(3).fill('DELETE /api/integrations/spotify/disconnect'));
+  });
+
+  it('a press more than 30 days old is sent as 30 days: the server refuses more (H-67), and the disconnect would be owed for ever', async () => {
+    const e = env();
+    await e.d.spotify.disconnect(40 * 24 * 3_600_000);
+    expect(e.server.calls).toContain('DELETE /api/integrations/spotify/disconnect?agoMs=2592000000');
+  });
+
+  it('a disconnect the server did not carry out because a newer link stands says so (MB-811), and remembers no disconnect: nothing was disconnected', async () => {
+    const e = env();
+    e.server.spotifyConnected = true;
+    e.server.superseded = true;
+    expect(await e.d.spotify.disconnect(3_600_000)).toBe('superseded');
+    expect(e.kv.get('pebble.spotify.disconnectedAt')).toBeUndefined();
+    expect(await e.d.spotify.status()).toEqual({ status: 'connected', recentlyDisconnected: false });
   });
 
   it('a disconnect nothing answered is "queued": the server half still waits (MB-807)', async () => {

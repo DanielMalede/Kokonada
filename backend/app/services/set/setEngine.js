@@ -23,6 +23,10 @@ const live = require('./liveStore');
 const idemClaim = require('./idemClaim');
 const erasing = require('./erasing');
 const setBus = require('./setBus');
+const tailPool = require('./tailPool');
+const tailPick = require('./tailPick');
+const tailPlaylist = require('./tailPlaylist');
+const notifier = require('./notify');
 const { buildPlanSnapshot, buildRepeatSnapshot, publicPlan } = require('./planSnapshot');
 const { zoneOf } = require('../../utils/timeZone');
 const { isVocab, VOCAB } = require('../../contracts/wire');
@@ -37,6 +41,8 @@ const { captureException } = require('../../config/sentry');
 
 const pendingKey = (userId, setId) => `set:pending:${userId}:${setId}`;
 const liveKey = (userId, setId) => `set:live:${userId}:${setId}`;
+// BE-417: the songs a press can choose from, beside the set they belong to (tailPool.js).
+const poolKeyOf = (setKey) => `${setKey}:pool`;
 const idemKey = (userId, event, key) => `idem:${userId}:${event}:${key}`;
 // RA-5 (#379): the user's set index, { pending, live } setIds, so a door reads exact keys and never SCANs the
 // keyspace. Written by the same doors that write the sets; an id in it whose key is gone counts for nothing.
@@ -45,6 +51,9 @@ const CUR_TTL_S = P.IDEM_TTL_S; // outlives the longest playing set (60 min + 2 
 
 const fail = (code) => ({ ok: false, code });
 const liveTtl = (setLenMin) => setLenMin * 60 + P.LIVE_SET_GRACE_S;
+// BE-417 (compliance, condition 2c-4): the songs held for a press live one set length, counted from the start and from
+// each song that starts, with none of the live state's grace.
+const poolTtl = (setLenMin) => setLenMin * 60;
 
 function validV(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return 'BAD_PAYLOAD';
@@ -81,6 +90,12 @@ async function replayOr(key, ttl, compute, { record = (a) => a, replay = async (
   }
   if (r.first) return r.out;
   return { ...(await replay(r.stored)), duplicate: true };
+}
+
+// A set's key goes first and its pool after it, so whatever is still on its way (the reserve) finds no set to write for.
+async function dropSet(key) {
+  await live.del(key);
+  await live.del(poolKeyOf(key));
 }
 
 async function curOf(uid) {
@@ -171,7 +186,7 @@ async function currentGrant(userId) {
 // ── S-01 ───────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * set_start. deps.resolveProvider(userId) → 'spotify' | 'youtube' | null. Builds the frozen snapshot into a
+ * set_start. deps.resolveProvider(userId) → 'spotify' | 'youtube' | null; deps.providerDown(provider) → { retryAfterSec } | null. Builds the frozen snapshot into a
  * pending set. Creates no Moment and consumes nothing: a failed build leaves the draft as it was.
  */
 async function start({ userId, payload, deps = {} }) {
@@ -193,6 +208,8 @@ async function start({ userId, payload, deps = {} }) {
     if (await playingSetOf(uid)) return fail('SET_ALREADY_PLAYING');
     const provider = await (deps.resolveProvider ? deps.resolveProvider(userId) : null);
     if (!provider) return fail('NO_PROVIDER');
+    const down = deps.providerDown ? deps.providerDown(provider) : null; // BE-860: { retryAfterSec } while Spotify fails everyone
+    if (down) return { ...fail('PROVIDER_DOWN'), retryAfterSec: down.retryAfterSec };
 
     let snapshot;
     let taps;
@@ -234,7 +251,7 @@ async function start({ userId, payload, deps = {} }) {
       replaced = c?.pending ?? null;
       return { pending: setId, live: c?.live ?? null };
     }, CUR_TTL_S);
-    if (replaced && replaced !== setId) await live.del(pendingKey(uid, replaced));
+    if (replaced && replaced !== setId) await dropSet(pendingKey(uid, replaced));
     // RA-38 / SEC-379-T3-9: an erasure that ran between the grant read above and this write found no pending id.
     // Read the grant again now the pending set is findable: when it moved, the hrBias goes.
     if (hrBias !== 0 && (await currentGrantId(userId)) !== consentGrantId) {
@@ -263,12 +280,22 @@ function heldReady(ready) {
 
 /**
  * The build's playable tracks, held with the pending set until set_playing stores them (D-04), and with `ready` the rest
- * of its playlist_ready (BE-807). Called again once the context is attached: the later call only adds.
+ * of its playlist_ready (BE-807). Called again once the context is attached: the later call only adds. BE-417: `built` is
+ * what the generation knows of the songs (tailPool.buildPool); the pool it makes is held beside the pending set, and never
+ * without it.
  */
-async function recordBuilt(userId, setId, tracks, ready = null) {
-  await live.update(pendingKey(String(userId), setId), (p) => (p ? {
+async function recordBuilt(userId, setId, tracks, ready = null, built = null) {
+  const uid = String(userId);
+  const key = pendingKey(uid, setId);
+  const pending = await live.get(key);
+  if (!pending) return;
+  const pool = tailPool.buildPool({ plan: pending.plan, tracks, built });
+  if (built) await live.set(poolKeyOf(key), pool, P.PENDING_SET_TTL_S);
+  else await live.setNX(poolKeyOf(key), pool, P.PENDING_SET_TTL_S);
+  const held = await live.update(key, (p) => (p ? {
     ...p, tracks: (tracks || []).slice(0, 50), ...(ready ? { ready: { ...p.ready, ...heldReady(ready) } } : {}),
   } : undefined), P.PENDING_SET_TTL_S);
+  if (!held) await live.del(poolKeyOf(key));
 }
 
 /** BE-807: the playlist_ready of a built pending set, to send again under `reqId`; null when none is held. */
@@ -289,17 +316,17 @@ function pendingGone(setId) {
   return Date.now() - born > P.PENDING_SET_TTL_S * 1000 ? 'SET_EXPIRED' : 'SET_NOT_FOUND';
 }
 
-function mintOfferToken(userId, setId, plan, grantId) {
+function mintOfferToken(userId, setId, plan, grantId, session = {}) {
   if (!features.hrOffersEnabled() || !plan.consentGrantId || grantId !== plan.consentGrantId) return { offerToken: null, offerTokenExp: null };
   // eslint-disable-next-line global-require
   const { signTyped } = require('../auth/typedTokens');
   const ttl = (plan.setLenMin + 30) * 60; // P-22
-  // signTyped mints the jti itself and refuses one in the claims.
-  const offerToken = signTyped('offer', { userId: String(userId), sid: setId }, ttl);
+  // signTyped mints the jti; BE-855: the session's ep and did ride along (http.md § Tokens), or requireToken refuses it.
+  const offerToken = signTyped('offer', { userId: String(userId), ep: Number.isInteger(session.ep) ? session.ep : 0, did: session.did ?? null, sid: setId }, ttl);
   return { offerToken, offerTokenExp: new Date(Date.now() + ttl * 1000).toISOString() };
 }
 
-async function playing({ userId, payload }) {
+async function playing({ userId, payload, session }) {
   const bad = validV(payload);
   if (bad) return fail(bad);
   const { setId } = payload;
@@ -323,10 +350,14 @@ async function playing({ userId, payload }) {
         ({ consumed, planVersion } = await nextPlanRepo.consumeOneShot(uid, pending.built));
         // RA-38 / SEC-379-T3-9: the pending set's hrBias is not copied here. Nothing reads it in the live state (the
         // build reads the pending set's), and a copy written after an erasure that ran during this call would stay.
+        const pool = await live.get(poolKeyOf(pendingKey(uid, setId)));
+        if (pool) await live.set(poolKeyOf(liveKey(uid, setId)), pool, poolTtl(plan.setLenMin));
         await live.set(liveKey(uid, setId), {
           userId: uid, status: 'playing', trackIndex: 0, lineShift: 0, hrFolded: 0, hrLearn: { sum: 0, n: 0 },
           pendingShifts: [], playback: 'playing',
+          did: session?.did ?? null, // BE-871: the phone that plays it (otherPhoneSet.js)
           setLenMin: plan.setLenMin, noLearn: plan.noLearn, fitAskDrawn: plan.fitAskDrawn, provider: pending.provider ?? null,
+          ...(pool ? firstTail(pool, pending) : {}),
         }, liveTtl(plan.setLenMin));
       }
     } catch (err) {
@@ -341,9 +372,9 @@ async function playing({ userId, payload }) {
       await momentRepo.saveTracks({ userId: uid, momentId: setId, provider: pending.provider, tracks: pending.tracks })
         .catch((err) => captureException(err, { scope: 'set.saveTracks' }));
     }
-    await live.del(pendingKey(uid, setId));
+    await dropSet(pendingKey(uid, setId));
     const grantId = plan.consentGrantId ? await currentGrantId(uid) : null;
-    const token = mintOfferToken(uid, setId, plan, grantId);
+    const token = mintOfferToken(uid, setId, plan, grantId, session);
     // BE-727 (S2-1): the in-process event carries the set's own grant and context beside the phone's plan shape;
     // the offer engine needs both, and publicPlan (what the phone sees) never holds either.
     setBus.emit(setBus.EVENTS.SET_PLAYING, {
@@ -360,11 +391,11 @@ async function playing({ userId, payload }) {
       delete rec.offerTokenExp;
       return rec;
     },
-    replay: async (rec) => ({ ...rec, ...(await reMintOfferToken(uid, setId)) }),
+    replay: async (rec) => ({ ...rec, ...(await reMintOfferToken(uid, setId, session)) }),
   });
 }
 
-async function reMintOfferToken(uid, setId) {
+async function reMintOfferToken(uid, setId, session) {
   const none = { offerToken: null, offerTokenExp: null };
   const s = await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid || s.status !== 'playing') return none;
@@ -372,7 +403,7 @@ async function reMintOfferToken(uid, setId) {
   const plan = m && m.plan ? (m.plan.toObject ? m.plan.toObject() : m.plan) : null;
   if (!plan || !plan.consentGrantId) return none;
   const grantId = await currentGrantId(uid);
-  return mintOfferToken(uid, setId, { ...plan, consentGrantId: String(plan.consentGrantId) }, grantId);
+  return mintOfferToken(uid, setId, { ...plan, consentGrantId: String(plan.consentGrantId) }, grantId, session);
 }
 
 // ── S-04, S-05, S-06 ──────────────────────────────────────────────────────────────────────────────────
@@ -399,6 +430,98 @@ async function playback({ userId, payload }) {
   return { ok: true };
 }
 
+// ── BE-417: the songs after a press ───────────────────────────────────────────────────────────────────
+//
+// The live set holds `order` (pool indexes), `rev` (0 at the build, one more with every change), `heard` (the indexes that
+// played, in order), `poolSize` (how much of the pool this state has taken in), `hasContext` (a playlist on Spotify still
+// follows the tail), `reserve` (absent, 'fetching', 'ready') and `noSide` (the sides no press can reach). A press, an
+// accepted offer, a withdrawal, a boundary and the reserve change them inside one compare-and-set with the shifts.
+
+/** The tail of a set that starts: the built order, as it is. */
+function firstTail(pool, pending) {
+  const n = (pending.tracks || []).length;
+  const order = Array.from({ length: Math.min(n, pool.tracks.length) }, (_, i) => i);
+  return {
+    order, rev: 0, heard: order.length ? [0] : [], poolSize: pool.tracks.length, hasContext: !!pending.ready?.contextUri,
+    noSide: tailPick.missingSides(pool, pool.tracks.length, order, false),
+  };
+}
+
+const hasTail = (s) => Array.isArray(s?.order) && s.order.length > 0;
+
+/**
+ * live.update on a set, with its pool. The pool is read first; when the state already counts songs that read did not have
+ * (the reserve landed between), it is read again.
+ */
+async function updateWithPool(uid, setId, ttl, fn) {
+  for (let i = 0; i < 4; i += 1) {
+    const pool = await live.get(poolKeyOf(liveKey(uid, setId)));
+    let behind = false;
+    await live.update(liveKey(uid, setId), (cur) => {
+      behind = !!pool && hasTail(cur) && cur.poolSize > pool.tracks.length;
+      return behind ? undefined : fn(cur, hasTail(cur) ? pool : null);
+    }, ttl);
+    if (!behind) return;
+  }
+  throw Object.assign(new Error('set: the pool did not settle'), { code: 'SERVER_ERROR' });
+}
+
+/** The state with the songs from `from` on chosen for the shifts in force. */
+function retail(cur, pool, from, dir = 0, { restore = false } = {}) {
+  // Without its pool (it expired in a long pause) only a withdrawal touches the order: back to the built songs.
+  if (!hasTail(cur) || (!pool && !restore)) return { cur, changed: false, refused: false };
+  const shiftAt = (i) => cur.pendingShifts.reduce((a, p) => (p.fromIndex <= i ? a + p.delta : a), cur.lineShift);
+  const r = tailPick.pickTail({ pool, size: cur.poolSize, order: cur.order, heard: cur.heard, from: Math.max(from, cur.trackIndex + 1), shiftAt, dir });
+  return r.changed ? { cur: { ...cur, order: r.order, rev: cur.rev + 1 }, changed: true, refused: false } : { cur, changed: false, refused: r.refused };
+}
+
+/** On songs without features: how many presses that way can act (the sides are few, so more would only pile up). */
+const roomFor = (cur, d) => ((cur.noSide || []).includes(d) ? 0 : P.STEER_LEVEL_MAX_PRESSES);
+
+/** The stored presses, cut to the room each side has: the newest waiting ones first, then the part already on the line. */
+function clampShifts(cur) {
+  const next = { ...cur, pendingShifts: [...cur.pendingShifts] };
+  for (const d of [-1, 1]) {
+    let over = tailPick.presses(totalShift(next)) * d - roomFor(next, d);
+    for (let i = next.pendingShifts.length - 1; i >= 0 && over > 0; i -= 1) {
+      if (Math.sign(next.pendingShifts[i].delta) !== d) continue;
+      next.pendingShifts.splice(i, 1);
+      over -= 1;
+    }
+    if (over > 0) {
+      const cut = over * P.STEER_STEP * d;
+      const hr = (next.hrFolded ?? 0) * d > 0 ? d * Math.min(Math.abs(cut), Math.abs(next.hrFolded)) : 0;
+      next.hrFolded = round3((next.hrFolded ?? 0) - hr);
+      next.lineShift = round3(next.lineShift - cut);
+    }
+  }
+  return next;
+}
+
+/** S-20 and H-03: the songs after the one that plays, or null while they are the built ones. */
+async function tailOf(uid, setId, state = null) {
+  const s = state ?? await live.get(liveKey(uid, setId));
+  if (!s || s.userId !== uid || s.status !== 'playing' || !hasTail(s) || !(s.rev > 0)) return null;
+  const pool = await live.get(poolKeyOf(liveKey(uid, setId)));
+  if (!pool) return null;
+  const fromIndex = s.trackIndex + 1;
+  return { rev: s.rev, fromIndex, tracks: s.order.slice(fromIndex).map((i) => pool.tracks[i]).filter(Boolean).map(tailPool.wireTrack) };
+}
+
+/** Tells the user's v3 sockets of a new tail. Never awaited by an ack, never fails a press; carries no cause. */
+function sendTail(uid, setId) {
+  return track((async () => {
+    const tail = await tailOf(uid, setId);
+    if (tail && tail.tracks.length) await notifier.v3Notifier(uid)('set_tail', { v: 3, setId, ...tail });
+  })().catch((err) => captureException(err, { scope: 'set.tail' })));
+}
+
+/** After a change the person's own press made: the phones, then the playlist on Spotify. */
+function tailChanged(uid, setId) {
+  sendTail(uid, setId);
+  track(tailPlaylist.schedule(uid, setId));
+}
+
 const totalShift = (s) => s.lineShift + s.pendingShifts.reduce((a, p) => a + p.delta, 0);
 const round3 = (n) => Math.round(n * 1000) / 1000;
 
@@ -410,34 +533,65 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 // accepted offer), is used as given; otherwise it is read from msToTrackEnd.
 // RA-204: an offer's change (`offerId`) applies once: a re-send of one already applied changes nothing.
 const MAX_HR_OFFER_IDS = 50;
+// BE-417: the songs are chosen in the same compare-and-set. A user press the other way, before the first one landed,
+// replaces it (`replaced`). A user press that can never act (its side is used up or not held, or no measured song would
+// answer it) stores no shift and answers changed:false; an accepted offer that can never act is STEER_LIMIT.
 async function shiftLine(uid, setId, { dir, step, msToTrackEnd, src, setLenMin, appliesFrom: given = null, offerId = null, atTrack = null }) {
   let result;
-  await live.update(liveKey(uid, setId), (cur) => {
+  await updateWithPool(uid, setId, liveTtl(setLenMin), (cur, pool) => {
     if (!cur || cur.status !== 'playing') { result = fail('SET_NOT_PLAYING'); return undefined; }
     if (offerId && (cur.hrOfferIds || []).includes(offerId)) { result = fail('DUPLICATE'); return undefined; }
-    const r = line.applySteer(totalShift(cur), dir, step);
-    if (!r.ok) { result = r; return undefined; }
+    const d = dir === 'softer' ? -1 : 1;
+    const replaced = src === 'user' ? cur.pendingShifts.filter((p) => p.src === 'user' && Math.sign(p.delta) === -d) : [];
+    const base = replaced.length ? { ...cur, pendingShifts: cur.pendingShifts.filter((p) => !replaced.includes(p)) } : cur;
     const appliesFrom = given === 'next' || given === 'after_next' ? given : line.appliesFrom(msToTrackEnd);
     // RA-305: a change sent again names the track it was told to land on; past that, it lands on the next one.
     const fromIndex = Number.isInteger(atTrack) ? Math.max(cur.trackIndex + 1, atTrack) : cur.trackIndex + (appliesFrom === 'next' ? 1 : 2);
+    const answer = (entry, t) => {
+      result = { ok: true, appliesFrom, shift: d, fromIndex, entry, replaced, trackIndex: cur.trackIndex, rev: t.cur.rev ?? 0, changed: t.changed };
+      return entry || replaced.length ? t.cur : undefined;
+    };
+    const kept = () => (src === 'hr' ? ((result = fail('STEER_LIMIT')), undefined) : answer(null, retail(base, pool, fromIndex)));
+    if (!pool && hasTail(cur)) return kept(); // the songs are no longer held: nothing can answer it
+    if (pool?.mode === 'level' && tailPick.presses(totalShift(base)) * d >= roomFor(base, d)) return kept();
+    const r = line.applySteer(totalShift(base), dir, step);
+    if (!r.ok) { result = r; return undefined; }
     const entry = { delta: r.d * step, fromIndex, src };
-    result = { ok: true, appliesFrom, shift: r.d, fromIndex, entry };
-    const next = { ...cur, pendingShifts: [...cur.pendingShifts, entry] };
+    const next = { ...base, pendingShifts: [...base.pendingShifts, entry] };
     if (offerId) next.hrOfferIds = [...(cur.hrOfferIds || []), offerId].slice(-MAX_HR_OFFER_IDS);
-    return next;
-  }, liveTtl(setLenMin));
+    // RULING-2 item 2: from the first accepted offer on, this set's playlist on Spotify stays as it is.
+    if (src === 'hr' && next.hasContext) next.hasContext = false;
+    const t = retail(next, pool, fromIndex, d);
+    return t.refused ? kept() : answer(entry, t);
+  });
   return result || fail('SET_NOT_PLAYING');
 }
 
-// RA-205: takes back one pending shift equal to `entry` (the one shiftLine just added; equal entries are
-// interchangeable), when what had to follow it failed. The newest such entry goes.
-async function unshiftLine(uid, setId, entry, setLenMin) {
-  await live.update(liveKey(uid, setId), (cur) => {
+// RA-205: takes back what shiftLine just did (its entry, or the presses it replaced), when what had to follow it failed.
+// Equal entries are interchangeable: the newest such entry goes.
+async function unshiftLine(uid, setId, { entry, replaced = [], fromIndex }, setLenMin) {
+  await updateWithPool(uid, setId, liveTtl(setLenMin), (cur, pool) => {
     if (!cur || cur.userId !== uid) return undefined;
-    const i = cur.pendingShifts.map((p) => p.delta === entry.delta && p.fromIndex === entry.fromIndex && p.src === entry.src).lastIndexOf(true);
-    if (i < 0) return undefined;
-    return { ...cur, pendingShifts: [...cur.pendingShifts.slice(0, i), ...cur.pendingShifts.slice(i + 1)] };
-  }, liveTtl(setLenMin));
+    const pendingShifts = [...cur.pendingShifts];
+    if (entry) {
+      const i = pendingShifts.map((p) => p.delta === entry.delta && p.fromIndex === entry.fromIndex && p.src === entry.src).lastIndexOf(true);
+      if (i < 0) return undefined;
+      pendingShifts.splice(i, 1);
+    }
+    const landed = replaced.filter((p) => p.fromIndex <= cur.trackIndex);
+    pendingShifts.push(...replaced.filter((p) => p.fromIndex > cur.trackIndex));
+    return retail({ ...cur, pendingShifts, lineShift: round3(cur.lineShift + landed.reduce((a, p) => a + p.delta, 0)) }, pool, fromIndex).cur;
+  });
+}
+
+// One user's presses, one after the other in this process (a phone holds one socket): a press that replaces an earlier one
+// finds the earlier one's row written.
+const pressing = new Map();
+async function inTurn(uid, fn) {
+  const before = pressing.get(uid) ?? Promise.resolve();
+  const mine = before.catch(() => {}).then(fn);
+  pressing.set(uid, mine);
+  try { return await mine; } finally { if (pressing.get(uid) === mine) pressing.delete(uid); }
 }
 
 async function steer({ userId, payload }) {
@@ -447,7 +601,7 @@ async function steer({ userId, payload }) {
   if (!isSetId(setId) || !isVocab('steerDir', dir) || !isReqKey(reqId)) return fail('BAD_PAYLOAD');
   if (msToTrackEnd !== undefined && !(Number.isFinite(msToTrackEnd) && msToTrackEnd >= 0)) return fail('BAD_PAYLOAD');
   const uid = String(userId);
-  return replayOr(idemKey(uid, 'steer_set', `${setId}:${reqId}`), P.IDEM_TTL_S, async () => {
+  return replayOr(idemKey(uid, 'steer_set', `${setId}:${reqId}`), P.IDEM_TTL_S, () => inTurn(uid, async () => {
     const { s, err } = await livePlaying(uid, setId);
     if (err) return fail(err);
     const r = await shiftLine(uid, setId, { dir, step: P.STEER_STEP, msToTrackEnd, src: 'user', setLenMin: s.setLenMin });
@@ -455,21 +609,42 @@ async function steer({ userId, payload }) {
     // RA-205: a press whose row cannot be written is taken back before the error goes out, so the press the user
     // makes next is the only change, never a second one on top of a change nobody recorded.
     try {
-      await momentRepo.appendRow({ userId: uid, momentId: setId, src: 'user', kind: 'steer', d: r.shift, atTrack: r.fromIndex });
-    } catch (err) {
-      await unshiftLine(uid, setId, r.entry, s.setLenMin).catch(() => {});
-      throw err;
+      await momentRepo.appendRow({ userId: uid, momentId: setId, src: 'user', kind: 'steer', d: r.shift, atTrack: r.fromIndex, changed: r.changed });
+    } catch (rowErr) {
+      await unshiftLine(uid, setId, r, s.setLenMin).catch(() => {});
+      throw rowErr;
     }
+    // The press this one replaced is gone from the line, so its row goes too: it is neither shown nor learned.
+    await momentRepo.dropWaitingSteers({ userId: uid, momentId: setId, d: -r.shift, after: r.trackIndex })
+      .catch((dropErr) => captureException(dropErr, { scope: 'set.replacedPress' }));
     // Track 4 withdraws a shown offer (and drops an unshown candidate) on the user's own steer (S-06).
     setBus.emit(setBus.EVENTS.LINE_SHIFT, { userId: uid, setId, d: r.shift, src: 'user', kind: 'steer' });
-    return { ok: true, appliesFrom: r.appliesFrom, shift: r.shift };
-  });
+    if (r.changed) tailChanged(uid, setId);
+    return { ok: true, appliesFrom: r.appliesFrom, shift: r.shift, rev: r.rev, fromIndex: r.fromIndex, changed: r.changed };
+  }));
+}
+
+const bareId = (v) => String(v ?? '').split(':').pop();
+const indexOfTrack = (pool, size, trackId) => pool.tracks.slice(0, size).findIndex((t) => t.id != null && bareId(t.id) === bareId(trackId));
+
+async function recordStarted(uid, setId, keys) {
+  try {
+    if (await erasing.isErasing(uid)) return;
+    const pool = await live.get(poolKeyOf(liveKey(uid, setId)));
+    if (!pool) return; // the set is gone: an erasure may have run
+    // eslint-disable-next-line global-require
+    await require('../ledger/serveLedger').recordServes({
+      userId: uid, sessionId: setId, entries: keys.map((canonicalKey) => ({ canonicalKey, moodKey: pool.moodKey, bioState: null })),
+    });
+  } catch (err) {
+    captureException(err, { scope: 'set.recordStarted' });
+  }
 }
 
 async function boundary({ userId, payload }) {
   const bad = validV(payload);
   if (bad) return fail(bad);
-  const { setId, toIndex, cause } = payload;
+  const { setId, toIndex, cause, trackId } = payload;
   // `cause` is validated and then dropped: it is never stored and never learned (DEC-213). It decides only whether
   // the position may move back (RA-213).
   if (!isSetId(setId) || !Number.isSafeInteger(toIndex) || toIndex < 0 || !isVocab('boundaryCause', cause)) return fail('BAD_PAYLOAD');
@@ -478,7 +653,9 @@ async function boundary({ userId, payload }) {
   if (err) return fail(err);
   let applied = 0;
   let at = s.trackIndex;
-  await live.update(liveKey(uid, setId), (cur) => {
+  let moved = false;
+  let started = [];
+  await updateWithPool(uid, setId, liveTtl(s.setLenMin), (cur, pool) => {
     if (!cur) return undefined;
     const due = cur.pendingShifts.filter((p) => p.fromIndex <= toIndex);
     applied = due.length;
@@ -493,11 +670,35 @@ async function boundary({ userId, payload }) {
       // BE-567: the heart-rate part of lineShift, so a withdrawal can take it out and leave the user's presses.
       hrFolded: round3((cur.hrFolded ?? 0) + due.filter((p) => p.src === 'hr').reduce((a, p) => a + p.delta, 0)),
       pendingShifts: cur.pendingShifts.filter((p) => p.fromIndex > toIndex),
+      ...tailAt(),
     };
-  }, liveTtl(s.setLenMin));
-  // The provider playlist is rewritten two tracks ahead once #371's /items endpoint is on main (blocked; see
-  // docs/build-plan/progress/bp-t3-set-learning.md). Until then the shift is held in the live state and H-03.
+
+    // BE-417: the song that really plays, and the ones heard. A song between two boundaries (one was lost) was heard too.
+    function tailAt() {
+      if (!hasTail(cur)) return {};
+      const order = [...cur.order];
+      moved = false;
+      if (pool && at === toIndex && at < order.length && typeof trackId === 'string') {
+        const real = indexOfTrack(pool, cur.poolSize, trackId);
+        if (real >= 0 && real !== order[at]) {
+          const later = order.indexOf(real, at + 1);
+          if (later >= 0) order[later] = order[at];
+          order[at] = real;
+          moved = later >= 0;
+        }
+      }
+      const heard = [...cur.heard];
+      for (let i = Math.min(at, cur.trackIndex + 1); i <= at; i += 1) if (order[i] !== undefined && !heard.includes(order[i])) heard.push(order[i]);
+      // A reserve song counts as served when it starts, never when it is chosen; the built ones were recorded at the build.
+      started = pool ? heard.slice(cur.heard.length).filter((i) => i >= order.length).map((i) => pool.tracks[i].canonicalKey) : [];
+      return { order, heard, rev: cur.rev + (moved ? 1 : 0) };
+    }
+  });
   await touchCur(uid, setId);
+  await live.update(poolKeyOf(liveKey(uid, setId)), (p) => p ?? undefined, poolTtl(s.setLenMin));
+  // BE-901: the record is announced to the ledger now, before it has asked `isErasing` or read the pool, so a read of this account waits for it.
+  if (started.length) track(require('../ledger/pendingWrites').track(uid, recordStarted(uid, setId, started))); // eslint-disable-line global-require
+  if (moved) tailChanged(uid, setId);
   // RA-213: the event carries the set's own position after this boundary, so every listener follows the same index.
   setBus.emit(setBus.EVENTS.SET_BOUNDARY, { userId: uid, setId, toIndex: at, msToEndKnown: false });
   return { ok: true, appliedShifts: applied };
@@ -526,10 +727,22 @@ async function finish(uid, setId, reason, at) {
     }
     if (!(await momentRepo.findOwned(uid, setId))) await ledger.forgetMoment({ userId: uid, momentId: setId });
   }
-  await live.del(liveKey(uid, setId));
+  await keepHeard(uid, setId, s);
+  await dropSet(liveKey(uid, setId));
   await clearCur(uid, 'live', setId);
   setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason });
   return m;
+}
+
+/** BE-417 (D-04): the moment's songs become the ones that were heard, in order. The built list stays when they are not known. */
+async function keepHeard(uid, setId, s) {
+  if (!s || s.userId !== uid || !hasTail(s) || !(s.heard || []).length) return;
+  try {
+    const pool = await live.get(poolKeyOf(liveKey(uid, setId)));
+    if (pool) await momentRepo.replaceTracks({ userId: uid, momentId: setId, tracks: s.heard.map((i) => pool.tracks[i]).filter(Boolean) });
+  } catch (err) {
+    captureException(err, { scope: 'set.keepHeard' });
+  }
 }
 
 const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/;
@@ -596,7 +809,7 @@ async function serverEnd({ userId, setId, reason, notify = null, learn = true })
   if (!s || s.userId !== uid) return { ended: false };
   if (learn) await finish(uid, setId, reason);
   else {
-    await live.del(liveKey(uid, setId));
+    await dropSet(liveKey(uid, setId));
     await clearCur(uid, 'live', setId);
     setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason });
   }
@@ -615,12 +828,12 @@ async function stopForDeletion({ userId, setId }) {
   // The owner is checked before anything is deleted (SEC-379-10); the keys are the owner's own as well.
   const p = await live.get(pendingKey(uid, setId));
   if (p && p.userId === uid) {
-    await live.del(pendingKey(uid, setId));
+    await dropSet(pendingKey(uid, setId));
     await clearCur(uid, 'pending', setId);
   }
   const s = await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid) return { stopped: false };
-  await live.del(liveKey(uid, setId));
+  await dropSet(liveKey(uid, setId));
   await clearCur(uid, 'live', setId);
   setBus.emit(setBus.EVENTS.SET_ENDED, { userId: uid, setId, reason: 'user_stopped' });
   return { stopped: true };
@@ -632,7 +845,7 @@ async function getSetView({ userId, setId, hrRowsVisible = null }) {
   if (!isSetId(setId)) return null;
   const pending = await pendingOf(uid, setId);
   if (pending) {
-    return { setId, status: 'pending', plan: publicPlan(pending.plan), trackIndex: 0, shifts: [], offers: { shownCount: 0, pendingOfferId: null } };
+    return { setId, status: 'pending', plan: publicPlan(pending.plan), trackIndex: 0, shifts: [], offers: { shownCount: 0, pendingOfferId: null }, tail: null };
   }
   const m = await momentRepo.findOwned(uid, setId);
   if (!m) return null;
@@ -652,8 +865,9 @@ async function getSetView({ userId, setId, hrRowsVisible = null }) {
     status,
     plan: publicPlan({ ...plan, line: { ...plan.line } }),
     trackIndex: s ? s.trackIndex : null,
-    shifts: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, atTrack: r.atTrack, at: r.at })),
+    shifts: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, atTrack: r.atTrack, at: r.at, ...(r.changed === undefined ? {} : { changed: r.changed }) })),
     offers: { shownCount: m.offers?.shownCount ?? 0, pendingOfferId: pendingOfferId ?? null },
+    tail: status === 'playing' ? await tailOf(uid, setId, s) : null,
   };
 }
 
@@ -696,6 +910,7 @@ async function applyHrShift(e) {
     await dropHrShifts(uid, e.setId, s.setLenMin);
     return fail('CONSENT_WITHDRAWN');
   }
+  if (r.ok && r.changed) sendTail(uid, e.setId); // never the playlist on Spotify (RULING-2 item 2)
   return r;
 }
 
@@ -726,6 +941,64 @@ async function recordHrFollow({ userId, setId, follow }) {
     return none;
   }
   return { recorded };
+}
+
+// ── BE-417: the reserve's doors (tailReserve.js) ──────────────────────────────────────────────────────
+
+/** One fetch a set, on whichever server asks first: absent to 'fetching'. */
+async function claimReserve(uid, setId) {
+  const s = await live.get(liveKey(uid, setId));
+  let mine = false;
+  await live.update(liveKey(uid, setId), (cur) => {
+    mine = !!cur && cur.userId === uid && cur.status === 'playing' && hasTail(cur) && cur.reserve === undefined;
+    return mine ? { ...cur, reserve: 'fetching' } : undefined;
+  }, liveTtl(s?.setLenMin ?? 0));
+  return mine;
+}
+
+/** Appends the reserve to the pool, only while the pool is there: a set that ended or was erased gets nothing back. */
+async function storeReserve(uid, setId, tracks) {
+  const s = await live.get(liveKey(uid, setId));
+  if (!s || s.status !== 'playing') return;
+  await live.update(poolKeyOf(liveKey(uid, setId)), (p) => (p ? { ...p, tracks: [...p.tracks, ...tracks] } : undefined), poolTtl(s.setLenMin));
+}
+
+/** The reserve is settled, with whatever it got: the sides are known, and a press that waited for it changes the songs now. */
+async function landReserve(uid, setId) {
+  const s = await live.get(liveKey(uid, setId));
+  if (!s) return;
+  let changed = false;
+  let own = 0;
+  await updateWithPool(uid, setId, liveTtl(s.setLenMin), (cur, pool) => {
+    changed = false;
+    if (!cur || cur.userId !== uid || cur.status !== 'playing' || cur.reserve !== 'fetching') return undefined;
+    if (!pool) return { ...cur, reserve: 'ready' };
+    const poolSize = pool.tracks.length;
+    let next = { ...cur, reserve: 'ready', poolSize, noSide: tailPick.missingSides(pool, poolSize, cur.order, true) };
+    if (pool.mode === 'level') next = clampShifts(next);
+    if (next.lineShift === 0 && next.pendingShifts.length === 0) return next;
+    const t = retail(next, pool, cur.trackIndex + 1);
+    changed = t.changed;
+    own = tailPick.presses(totalShift({ ...next, lineShift: next.lineShift - (next.hrFolded ?? 0), pendingShifts: next.pendingShifts.filter((p) => p.src === 'user') }));
+    return t.cur;
+  });
+  if (!changed) return;
+  tailChanged(uid, setId);
+  // MB-763: the presses that waited have changed the songs now
+  if (own !== 0) await momentRepo.markSteersChanged({ userId: uid, momentId: setId, d: Math.sign(own), count: Math.abs(own) });
+}
+
+/**
+ * A provider was disconnected: the songs held for its sets go at once, also when ending the set failed (then the set is
+ * ended by the next try, and plays no other song meanwhile).
+ */
+async function dropPools({ userId, provider }) {
+  const uid = String(userId);
+  if (!ID_RE.test(uid)) throw new Error('dropPools: not a user id');
+  const { pending, live: setId } = await curOf(uid);
+  for (const key of [pending && pendingKey(uid, pending), setId && liveKey(uid, setId)]) {
+    if (key && ((await live.get(key))?.provider ?? provider) === provider) await live.del(poolKeyOf(key));
+  }
 }
 
 // ── Account deletion (S-08 account_deleted; SEC-379-2) ─────────────────────────────────────────────────
@@ -763,7 +1036,7 @@ async function dropPendingSet({ userId, provider }) {
   if (!pending) return { dropped: 0 };
   const p = await live.get(pendingKey(uid, pending));
   if (!p || p.userId !== uid || p.provider !== provider) return { dropped: 0 };
-  await live.del(pendingKey(uid, pending));
+  await dropSet(pendingKey(uid, pending));
   await clearCur(uid, 'pending', pending);
   return { dropped: 1 };
 }
@@ -779,25 +1052,43 @@ async function eraseUser({ userId, notify = null }) {
   hrLearnTap.forgetUser(uid); // BE-730 (S3-3): the in-process heart-rate window goes first, before the set ends
   const { ended } = await endUserSets({ userId: uid, reason: 'account_deleted', notify, learn: false });
   const { pending } = await curOf(uid);
-  if (pending) await live.del(pendingKey(uid, pending));
+  if (pending) await dropSet(pendingKey(uid, pending));
   // The idempotency records have no index: a SCAN of this user's prefix, on an account erasure only.
   for (const k of await live.keys(`idem:${uid}:`)) await live.del(k);
   await live.del(curKey(uid));
   return { ended };
 }
 
+/**
+ * BE-417: a live state without its heart-rate shifts: the user's own presses stay, and the songs not yet played are chosen
+ * again for them alone (without the pool, the built ones). `cleared` is what else goes. The songs heard stay, and nothing
+ * says why they were chosen.
+ */
+function withoutHr(cur, pool, cleared) {
+  const had = (cur.hrFolded ?? 0) !== 0 || cur.pendingShifts.some((p) => p.src === 'hr');
+  const own = {
+    ...cur, lineShift: round3(cur.lineShift - (cur.hrFolded ?? 0)), hrFolded: 0, pendingShifts: cur.pendingShifts.filter((p) => p.src !== 'hr'), ...cleared,
+  };
+  if (!had) return { cur: own, changed: false };
+  return retail(pool?.mode === 'level' ? clampShifts(own) : own, pool, cur.trackIndex + 1, 0, { restore: true });
+}
+
 // The live set's heart-rate shifts, pending and folded; the user's own presses stay. 1 when there was one, else 0.
 async function dropHrShifts(uid, setId, setLenMin) {
   let erased = 0;
-  await live.update(liveKey(uid, setId), (cur) => {
+  let changed = false;
+  await updateWithPool(uid, setId, liveTtl(setLenMin), (cur, pool) => {
     if (!cur || cur.userId !== uid) return undefined;
     const hrFolded = cur.hrFolded ?? 0;
     const pendingShifts = cur.pendingShifts.filter((p) => p.src !== 'hr');
     if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length) return undefined;
     erased = 1;
     // RA-305: the ids go with the shifts, so a change taken out because a grant read failed can be sent again
-    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts, hrOfferIds: [] };
-  }, liveTtl(setLenMin));
+    const t = withoutHr(cur, pool, { hrOfferIds: [] });
+    changed = t.changed;
+    return t.cur;
+  });
+  if (changed) sendTail(uid, setId);
   return erased;
 }
 
@@ -851,7 +1142,8 @@ async function eraseHrShifts({ userId, grantId = null }) {
     }
     mine = builtUnder(m ? m.plan : null);
   }
-  await live.update(liveKey(uid, setId), (cur) => {
+  let changed = false;
+  await updateWithPool(uid, setId, liveTtl(s.setLenMin), (cur, pool) => {
     if (!cur || cur.userId !== uid) return undefined;
     // SEC-379-T3-8: a set built under another grant keeps its shifts and hrLearn; only an hrBias goes (a live state
     // written before RA-38 may still hold one)
@@ -862,8 +1154,11 @@ async function eraseHrShifts({ userId, grantId = null }) {
     const ids = (cur.hrOfferIds || []).length > 0;
     if (hrFolded === 0 && pendingShifts.length === cur.pendingShifts.length && !learnt && !ids) return undefined;
     erased = 1;
-    return { ...cur, lineShift: round3(cur.lineShift - hrFolded), hrFolded: 0, pendingShifts, hrOfferIds: [], hrLearn: { sum: 0, n: 0 }, hrBias: 0 };
-  }, liveTtl(s.setLenMin));
+    const t = withoutHr(cur, pool, { hrOfferIds: [], hrLearn: { sum: 0, n: 0 }, hrBias: 0 });
+    changed = t.changed;
+    return t.cur;
+  });
+  if (changed) sendTail(uid, setId);
   return { erased };
 }
 
@@ -875,9 +1170,12 @@ function forgetHeldHeartRate(userId) {
 module.exports = {
   start, pendingOf, recordBuilt, readyOf, playing, playback, boundary, steer, end, serverEnd, stopForDeletion, getSetView,
   eraseUser, endUserSets, dropPendingSet, eraseHrShifts, applyHrShift, forgetHeldHeartRate, recordHrFollow, currentGrantId, currentGrant,
-  keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey }),
+  claimReserve, storeReserve, landReserve, dropPools,
+  keyOf: Object.freeze({ pending: pendingKey, live: liveKey, cur: curKey, pendingPool: (u, id) => poolKeyOf(pendingKey(u, id)), livePool: (u, id) => poolKeyOf(liveKey(u, id)) }),
   _drain: () => Promise.all([...inflight]),
 };
 
 // BE-583: the heart-rate learning tap listens on setBus wherever the engine runs (it is off unless HR_LEARNING_ENABLED).
 hrLearnTap.install();
+// BE-417: the reserve of softer and livelier songs is fetched after a set starts.
+require('./tailReserve').install();

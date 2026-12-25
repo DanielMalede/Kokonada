@@ -6,6 +6,7 @@ import { Dimensions, StyleSheet } from 'react-native';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { flat, press, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
+import { GOOGLE_WORDS } from '../../../../app/ui/GoogleButton';
 import { SignInScreen } from '../SignInScreen';
 import { AgeScreen } from '../AgeScreen';
 import { BlockedScreen } from '../BlockedScreen';
@@ -103,7 +104,7 @@ describe('sign-in (V.signin, L466, L472)', () => {
     const r = await h.mount(<SignInScreen />);
     const g = byTestId(r.root, 'primary')[0];
     expect(Number(flat(g).minHeight)).toBeGreaterThanOrEqual(48);
-    expect(g.props.accessibilityLabel).toBe(he('si.google'));
+    expect(g.props.accessibilityLabel).toBe(GOOGLE_WORDS);
     expect(r.root.findAll((n) => n.props.testID === 'google-g')).toHaveLength(0);
     expect(r.root.findAll((n) => n.props.testID === 'google-image').length).toBeGreaterThan(0);
   });

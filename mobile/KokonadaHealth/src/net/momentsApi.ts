@@ -2,7 +2,7 @@
 // words never leave the phone (DEC-215, R-23). Writes the outbox may repeat carry a client id or an
 // Idempotency-Key.
 import type {
-  ContextKey, DeleteMomentQuery, MomentDetail, MomentsPage, MomentTrackTitle, MomentTracksPage, PostMomentResponse, PutAnswersBody, PutAnswersResponse, Tap,
+  ContextKey, DeleteMomentQuery, MomentDetail, MomentsPage, MomentTrackTitle, MomentTracksPage, PostMomentResponse, PutAnswersBody, PutAnswersResponse, SentenceReportBody, Tap,
 } from './wire';
 import type { HttpPort, HttpResult } from '../app/ports/http';
 import { newId } from '../app/ids';
@@ -71,6 +71,12 @@ export class MomentsApi {
 
   putAnswers(momentId: string, body: PutAnswersBody): Promise<HttpResult<PutAnswersResponse>> {
     return this.http.request<PutAnswersResponse>('PUT', `/api/moments/${encodeURIComponent(momentId)}/answers`, body, { 'Idempotency-Key': newId() });
+  }
+
+  /** H-13 (BE-843): reports a sentence of the moment by its key; only the three closed fields are sent, never its text. */
+  report(momentId: string, b: SentenceReportBody): Promise<HttpResult<Record<string, never>>> {
+    const body = { sentenceKey: b.sentenceKey, reason: b.reason, lang: b.lang };
+    return this.http.request<Record<string, never>>('POST', `/api/moments/${encodeURIComponent(momentId)}/report`, body);
   }
 
   /** H-08: `forget` defaults to true ("גם לשכוח ממנו?" is ticked by default). 204 also when not found. */

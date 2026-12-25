@@ -129,7 +129,6 @@ beforeEach(() => {
     if (url.endsWith('/recommendations')) throw Object.assign(new Error('gone'), { response: { status: 404 } });
     return { data: { tracks: { items: [] } } };
   });
-  spotify._resetRecommendationsCache();
   spotify._resetArtistGenresCache();
 });
 afterEach(() => { handler._resetDebounceState(); });
@@ -186,9 +185,15 @@ describe('RA-110: five builds of one mood for a listener with no library, throug
       await build(2);
       expect(b1.ready.tracks).toHaveLength(50);
       spotify.markDiscoveryUnavailable(60_000); // discovery paused (a 429 recorded it)
+      const asked = { ...spotifyReads };
       const b3 = await build(3);
-      expect(b3.ready).toBeUndefined();
-      expect(b3.error).toMatchObject({ reason: 'EMPTY' }); // never a repeat of a served track
+      expect(b3.ready).toBeUndefined(); // never a repeat of a served track
+      // Honest: the shared pause stops the music for everyone, so it is PROVIDER_DOWN with the wait (BE-860, S-01), not EMPTY.
+      expect(b3.error).toMatchObject({ reqId: 3, reason: 'PROVIDER_DOWN', retryAfterSec: expect.any(Number) });
+      expect(b3.error.retryAfterSec).toBeGreaterThan(0);
+      expect(b3.error.retryAfterSec).toBeLessThanOrEqual(60);
+      expect(b3.error).not.toHaveProperty('tracks');
+      expect(spotifyReads).toEqual(asked); // and nothing was asked of Spotify inside the pause
     } finally { warn.mockRestore(); }
   });
 });

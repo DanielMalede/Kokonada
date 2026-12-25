@@ -5,7 +5,7 @@ import React, { useRef, useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useAppStore, useActions, useT } from '../../../app/AppContext';
-import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
+import { GlassButton, IconButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { TEXT_AREA_WASH } from '../../../design/pg/components/paint';
 import { DirectionGlyph } from '../../../design/pg/components/PGGlyph';
@@ -13,7 +13,7 @@ import { RadioMark, Row, RowGroup, ToggleRow } from '../../../design/pg/componen
 import { Segmented } from '../../../design/pg/components/Selection';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
-import { LARGE_TEXT, WEIGHT_MEDIUM } from '../../../design/pg/components/metrics';
+import { HIT_DP, LARGE_TEXT, WEIGHT_MEDIUM } from '../../../design/pg/components/metrics';
 import { moodPalette } from '../../../design/pg/color/mood';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { usePG } from '../../../design/pg/theme/PGProvider';
@@ -21,7 +21,7 @@ import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { MOOD_ANCHORS } from '../../../state/v3/pebbleFace';
 import { PICK_COLUMNS, PICK_DOT, PICK_RING, PICK_TILE_MIN } from './boardMetrics';
 import { TOGGLE_RADIUS } from '../../../state/v3/plate';
-import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
+import { MAX_STYLES, toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
 import type { ContextKey, NextPlan, PlanDir, SetLenMin, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { radius, rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
@@ -35,7 +35,9 @@ const STYLES: StyleKey[] = ['pop', 'rock', 'indie', 'elec', 'hiphop', 'rnb', 'ja
 const PICK_RECENCY = 0.85;
 /** From large text the list is two columns (:211 .fsL), so no word is cut in itself (A11Y-06, UI-1122). */
 const LARGE_COLUMNS = 2;
-const pickRows = (cols: number) => Array.from({ length: Math.ceil(MOOD_ANCHORS.length / cols) }, (_, i) => MOOD_ANCHORS.slice(i * cols, (i + 1) * cols));
+/** The list's sixteen moods: the board's centre ("balance") is a point between them, never a tile (PICKL :335 filters it out). */
+export const PICK_MOODS = MOOD_ANCHORS.filter(([x, y]) => x !== 0 || y !== 0);
+const pickRows = (cols: number) => Array.from({ length: Math.ceil(PICK_MOODS.length / cols) }, (_, i) => PICK_MOODS.slice(i * cols, (i + 1) * cols));
 
 /** One mood of the list (:660): a glass tile, its 16 dp dot in the mood's own colours over its name; chosen, ringed 2 dp. */
 function PickTile({ id, label, on, x, y, onPress }: { id: string; label: string; on: boolean; x: number; y: number; onPress: () => void }) {
@@ -89,7 +91,16 @@ export function ContextSheet() {
   const ctx = useApp((s) => s.contextKey);
   const granted = useApp((s) => !!s.grantId);
   return (
-    <Sheet onClose={() => a.closeSheet()} testID="context-sheet" title={tr('context.title')} closeLabel={tr('common.close')}
+    <Sheet onClose={() => a.closeSheet()} testID="context-sheet" closeLabel={tr('common.close')}
+      head={(
+        // SH.context :635: "הקשר" in the voice, "· לא חובה" after it at 16 in the third tone, the cross at the end (UI-1145).
+        <View style={styles.head}>
+          <PGText step="voice.s" accessibilityRole="header" style={styles.headTitle}>
+            {`${tr('context.title')} `}<PGText testID="context-optional" step="body" tone={3}>{tr('session.contextOptional')}</PGText>
+          </PGText>
+          <IconButton icon="close" accessibilityLabel={tr('common.close')} onPress={() => a.closeSheet()} testID="sheet-close" />
+        </View>
+      )}
       actions={<PrimaryButton label={tr('common.done')} onPress={() => a.closeSheet()} />}>
       <Txt v="label" tone={2}>{tr('context.sub')}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.chip.gap }}>
@@ -151,6 +162,9 @@ export function SetPlanSheet() {
   const inFlight = useRef(false);
   if (!draft) return null;
   const one = draft.oneShot.styles;
+  const excluded = draft.persistent.excludeStyles;
+  // GCHIPS :1232, :1290: with three chosen the rest are disabled, and the sheet says why (UI-1146).
+  const full = (one?.length ?? 0) >= MAX_STYLES;
 
   const save = async () => {
     if (inFlight.current) return;
@@ -198,10 +212,14 @@ export function SetPlanSheet() {
       <Txt v="label" tone={2}>{tr('plan.styles')}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.chip.gap }}>
         <GlassButton label={tr('plan.asSettings')} selected={one === null} onPress={() => setDraft({ ...draft, oneShot: { ...draft.oneShot, styles: null } })} />
-        {STYLES.filter((k) => !draft.persistent.excludeStyles.includes(k)).map((k) => (
-          <GlassButton key={k} label={tr(`style.${k}` as StrKey)} selected={!!one?.includes(k)} onPress={() => setDraft(toggleOneShotStyle(draft, k))} />
-        ))}
+        {STYLES.map((k) => {
+          const on = !!one?.includes(k);
+          // A style left out in the settings is drawn, dimmed and disabled (:1290), not hidden.
+          return <GlassButton key={k} multi label={tr(`style.${k}` as StrKey)} selected={on} disabled={excluded.includes(k) || (full && !on)} onPress={() => setDraft(toggleOneShotStyle(draft, k))} />;
+        })}
       </View>
+      {full ? <Txt v="caption" tone={3} live>{tr('genres.full')}</Txt> : null}
+      {excluded.length ? <Txt v="caption" tone={3}>{tr('plan.excludedNote')}</Txt> : null}
       <Txt v="caption" tone={2}>{tr('plan.oneShotNote')}</Txt>
       <RowGroup>
         <ToggleRow testID="plan-nolearn" title={tr('plan.noLearn')} sub={tr('plan.noLearnNote')} value={draft.oneShot.noLearn} onChange={() => setDraft(toggleNoLearn(draft))} />
@@ -211,6 +229,8 @@ export function SetPlanSheet() {
 }
 
 const styles = StyleSheet.create({
+  head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: HIT_DP },
+  headTitle: { flex: 1, textAlign: 'left' },
   centre: { textAlign: 'center' },
   pickGrid: { direction: 'ltr', gap: space.s8 },
   pickRow: { flexDirection: 'row', gap: space.s8 },

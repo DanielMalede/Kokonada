@@ -13,6 +13,12 @@ const SETS = [
   ['s:c1', 's:c2', 's:c3', 's:c4'],
 ];
 const OUTSIDE = ['s:x1', 's:x2', 's:x3'];
+/** A song of no set has another length, so its clock can be told from ours (MB-831). */
+const LONG = 180_000;
+const FOREIGN_LONG = 99_000;
+const OURS = SETS.flat();
+const foreign = (uri: string | null) => uri !== null && !OURS.includes(uri);
+const lengthOf = (uri: string | null) => (foreign(uri) ? FOREIGN_LONG : LONG);
 
 /** mulberry32: a small seeded generator, so a failing order replays exactly. */
 const rng = (seed: number) => () => {
@@ -43,12 +49,13 @@ function runOrder(seed: number, length: number): void {
   let lastEmit: PlayerState | null = null;
   let ref = 0;
   const plays = new Set<number>();
-  const settled = new Map<number, boolean | undefined>();
+  const settled = new Map<number, unknown>();
   let stopped = false; // a stop came and no play since
   let failedSet: string[] | null = null; // the set of the last play that answered false, until the next play
   let currentSet: string[] = [];
 
-  const apply = (e: MachineEvent) => {
+  const apply = (told: MachineEvent) => {
+    const e: MachineEvent = { at: clock, ...told }; // as spotifyPlayer.ts stamps them
     log.push(JSON.stringify(e));
     const wasDisposed = s.disposed;
     const [next, fx] = step(s, e, HEARD_MS);
@@ -111,6 +118,11 @@ function runOrder(seed: number, length: number): void {
           break;
         case 'emit':
           lastEmit = f.state;
+          if ((f.state.positionMs ?? 0) > (f.state.durationMs ?? Infinity)) fail(`a place past the song's end: ${JSON.stringify(f.state)}`);
+          // The clock on the screen is our song's: another song's only when that song is taken for ours (relinking).
+          if (f.state.index >= 0 && f.state.index < f.state.count && f.state.durationMs === FOREIGN_LONG && s.actual && !foreign(s.actual)) {
+            fail(`the clock of a song that is not the set's: ${JSON.stringify(f.state)}`);
+          }
           break;
         case 'settle':
           if (settled.has(f.ref)) fail(`ref ${f.ref} settled twice`);
@@ -171,12 +183,12 @@ function runOrder(seed: number, length: number): void {
     const i = Math.floor(r() * pending.length);
     const [p] = pending.splice(i, 1);
     if (p.k === 'event') apply(p.e);
-    else if (p.k === 'read') apply({ type: 'read', startId: p.startId, st: r() < 0.9 ? { trackUri: world.current, isPaused: world.paused } : null });
+    else if (p.k === 'read') apply({ type: 'read', startId: p.startId, st: r() < 0.9 ? { trackUri: world.current, isPaused: world.paused, positionMs: 0, durationMs: lengthOf(world.current) } : null });
     else { world.current = p.uri; world.paused = false; }
   };
   const report = () => {
     clock += Math.floor(r() * 40_000);
-    apply({ type: 'report', at: clock, st: { trackUri: world.current, isPaused: world.paused, positionMs: r() < 0.2 ? 180_000 : 0, durationMs: 180_000 } });
+    apply({ type: 'report', at: clock, st: { trackUri: world.current, isPaused: world.paused, positionMs: r() < 0.2 ? lengthOf(world.current) : 0, durationMs: lengthOf(world.current) } });
   };
 
   for (let n = 0; n < length; n++) {

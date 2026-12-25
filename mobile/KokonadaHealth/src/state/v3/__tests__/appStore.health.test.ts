@@ -65,6 +65,22 @@ it('what another account left on the phone is not this one\'s: not shown as conn
   expect([h.device.strapAsked, h.lane.log, h.s().device.strap.name, h.s().device.hcGrant]).toEqual([0, ['linked'], 'HRM-Pro', 'all']);
 });
 
+it('MB-817: Android\'s sheet closed with no answer: back in the app, the next press asks again', async () => {
+  const h = await setup();
+  let asked = 0;
+  h.device.healthConnect.request = () => { asked += 1; return new Promise(() => undefined); };
+  const first = h.s().hcLink();
+  void h.s().hcLink();
+  await tick();
+  expect(asked).toBe(1);
+  h.fg.leave();
+  h.fg.back();
+  await first; // the control that waited for it is free too
+  void h.s().hcLink();
+  await tick();
+  expect(asked).toBe(2);
+});
+
 it('the way back from the phone\'s settings reads the sources again: access removed, "nearby devices" off', async () => {
   const h = await setup();
   await h.s().hcLink();

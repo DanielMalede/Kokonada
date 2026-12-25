@@ -38,7 +38,9 @@ it.each([
 ])('a call that %s leaves the refusal standing: the session is dead, said once', async (_l, end) => {
   const h = await held();
   h.revoked.add('ref-0');
-  await h.session.whileRenewing(async () => { await h.session.refresh(); expect(h.events).toEqual([]); return end(); }).catch(() => undefined);
+  let during: unknown[] = [];
+  await h.session.whileRenewing(async () => { await h.session.refresh(); during = [h.session.hasSession(), ...h.events]; return end(); }).catch(() => undefined);
+  expect(during).toEqual([true]); // read out here: the catch above would swallow a failed expect
   expect([h.session.hasSession(), h.events]).toEqual([false, [{ type: 'ended', reason: 'dead', epoch: h.epoch }]]);
 });
 

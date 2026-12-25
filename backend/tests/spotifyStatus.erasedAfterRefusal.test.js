@@ -106,8 +106,8 @@ it('a confirmed revocation, then a status call: spotifyErasedAfterRefusal is tru
   const body = await status(id);
   expect(Object.keys(body).sort()).toEqual([
     'biometricProvider', 'dataProviders', 'musicProvider', 'playbackProvider',
-    'spotifyCanSave', 'spotifyConnected', 'spotifyErasedAfterRefusal', 'youtubeConnected',
-  ]);
+    'spotifyCanSave', 'spotifyConnected', 'spotifyEraseOwed', 'spotifyErasedAfterRefusal', 'spotifyRevoked', 'youtubeConnected',
+  ]); // BE-864 added spotifyRevoked and MB-809 spotifyEraseOwed (spotifyStatus.revoked.test.js); nothing else moved
   expect(body).toMatchObject({ spotifyConnected: false, musicProvider: null, spotifyErasedAfterRefusal: true });
   expect((await User.findById(id).lean()).spotifyRevocationErasedAt).toBeInstanceOf(Date);
 });

@@ -1,8 +1,11 @@
 // MB-777: what the password and the address change answered after the mailed code is on their sheets (they stay mounted under it).
 import React from 'react';
-import { accountMount, flushAll, typeInto } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
+import { accountMount, act, byTestId, flushAll, typeInto } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { press, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
+
+/** The code sheet's confirm button: its words are the act's now, and a sheet under it may use the same ones, so it is found by its own id. */
+const confirmCode = (root: any) => act(async () => { byTestId(root, 'stepup-ok')[0].props.onPress(); });
 
 const he = (k: StrKey) => t(k, 'he');
 const Blank = () => null;
@@ -21,7 +24,7 @@ it('the address: after the code the sheet asks for the code sent to the new addr
   await press(r.root, he('emchg.send'));
   await flushAll();
   await typeInto(r.root, he('su.code'), h.account.lastStepUpCode('email'));
-  await press(r.root, he('su.ok'));
+  await confirmCode(r.root);
   await flushAll();
   expect(h.s().sheet).toEqual({ kind: 'emchg' });
   expect(texts(r.root)).toContain(he('emchg.sent2'));
@@ -34,7 +37,7 @@ it('the password: a wrong current one is said after the code', async () => {
   await press(r.root, he('pwchg.go'));
   await flushAll();
   await typeInto(r.root, he('su.code'), h.account.lastStepUpCode('password'));
-  await press(r.root, he('su.ok'));
+  await confirmCode(r.root);
   await flushAll();
   expect(h.s().sheet).toEqual({ kind: 'pwchg' });
   expect(texts(r.root)).toContain(he('pwchg.err.wrong'));

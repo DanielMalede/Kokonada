@@ -3,25 +3,28 @@
 import React, { useEffect } from 'react';
 import { Animated, StyleSheet, View } from 'react-native';
 import { GlassPanel } from '../glass/GlassPanel';
-import { popStyle, run, useMountProgress } from '../motion/anim';
+import { FrostGateContext, usePopOnFrost } from '../glass/frostFirst';
+import { popStyle, run } from '../motion/anim';
 import { usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
-import { navLift } from './metrics';
 import { PGText } from './PGText';
 
 export function Toast({ text, place, testID = 'toast', leaving = false, onGone }: { text: string; /** Its time is up: it goes, and then calls `onGone`. */ leaving?: boolean; onGone?: () => void; place: { top: number } | { bottom: number }; testID?: string }) {
-  const { motion, insets } = usePG();
-  const p = useMountProgress(motion.toastPopMs);
+  const { motion } = usePG();
+  const { p, gate, forget } = usePopOnFrost(motion.toastPopMs);
   useEffect(() => {
-    if (leaving) run(p, 0, motion.leaveMs, undefined, 0, (finished) => { if (finished) onGone?.(); });
+    if (!leaving) return;
+    forget();
+    run(p, 0, motion.leaveMs, undefined, 0, (finished) => { if (finished) onGone?.(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- it leaves once
   }, [leaving]);
-  const at = 'bottom' in place ? { bottom: place.bottom + navLift(insets.bottom) } : place;
   return (
-    <Animated.View pointerEvents="none" style={[styles.place, at, popStyle(p, motion.popFrom)]}>
-      <GlassPanel usage="dialogs" dimmed={false} radius={PEBBLE.radius.toast} testID={`${testID}-panel`} style={styles.panel}>
-        <View testID={testID} accessibilityLiveRegion={leaving ? 'none' : 'polite'} importantForAccessibility={leaving ? 'no-hide-descendants' : 'auto'}><PGText step="label" style={styles.text}>{text}</PGText></View>
-      </GlassPanel>
+    <Animated.View pointerEvents="none" style={[styles.place, place, popStyle(p, motion.popFrom)]}>
+      <FrostGateContext.Provider value={gate}>
+        <GlassPanel usage="dialogs" dimmed={false} radius={PEBBLE.radius.toast} testID={`${testID}-panel`} style={styles.panel}>
+          <View testID={testID} accessibilityLiveRegion={leaving ? 'none' : 'polite'} importantForAccessibility={leaving ? 'no-hide-descendants' : 'auto'}><PGText step="label" style={styles.text}>{text}</PGText></View>
+        </GlassPanel>
+      </FrostGateContext.Provider>
     </Animated.View>
   );
 }

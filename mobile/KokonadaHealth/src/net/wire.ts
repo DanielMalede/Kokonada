@@ -114,7 +114,7 @@ export type OfferShownPayload = { v: WireVersion; setId: string; offerId: string
 export type OfferShownAck = { ok: true; counted: true; isLast: boolean; duplicate: boolean } | AckRefusal<'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'FEATURE_OFF'>;
 
 // S-11 offer_answer (client → server, acked): JS answers from the card; the other surfaces answer over H-21.
-export type OfferAnswerPayload = { v: WireVersion; setId: string; offerId: string; accept: boolean; surface: 'card'; idemKey: string };
+export type OfferAnswerPayload = { v: WireVersion; setId: string; offerId: string; accept: boolean; surface: 'card'; idemKey: string; msToTrackEnd?: number };
 /** Only on an accept whose change the set did not take (the line's limit, or the set ended); absent otherwise. */
 export type NotApplied = { applied?: false };
 export type OfferAnswerAck =
@@ -206,7 +206,7 @@ export type PutNextPlanBody = Omit<NextPlan, 'planVersion'>;
 export type NextPlanError = 'PLAN_VERSION_CONFLICT' | 'STYLE_OVERLAP' | 'TOO_MANY_STYLES';
 
 // H-03 GET /api/sets/:setId
-export type SetShift = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; atTrack: number; at: IsoTime };
+export type SetShift = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; atTrack: number; at: IsoTime; /** MB-763: a steer that changed no song is false; absent when not known. */ changed?: boolean };
 export type SetState = {
   setId: string;
   status: 'pending' | 'playing' | 'ended';
@@ -244,7 +244,7 @@ export type MomentSummary = {
 };
 export type MomentsPage = { items: MomentSummary[]; next: IsoTime | null };
 /** A D-03 row as the trail shows it. `src:'hr'` rows appear only while they exist. */
-export type MomentRowView = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; bodyState: BodyState | null; at: IsoTime; atTrack: number };
+export type MomentRowView = { src: 'user' | 'hr'; kind: MomentRowKind; d: -1 | 1 | null; bodyState: BodyState | null; at: IsoTime; atTrack: number; /** MB-763: as SetShift.changed. */ changed?: boolean };
 export type MomentDetail = Omit<MomentSummary, 'plan'> & {
   plan: PlanSnapshot | null;
   trail: MomentRowView[];
@@ -276,6 +276,11 @@ export type PutAnswersBody = { fit: Fit; reasons: Reason[]; howNow: Tap | null; 
 export type PutAnswersResponse = { momentId: string; answers: MomentAnswers & { mode: PutAnswersBody['mode'] } };
 export type PutAnswersError = 'NO_LEARN_SET';
 
+// H-13 POST /api/moments/:momentId/report (BE-843) → 201 {} first, 200 {} for a repeat. The sentence by its key, never its text.
+export type SentenceKey = 'rcpt.head.auto' | 'rcpt.head.autoNone' | 'rcpt.head.bleWarm' | 'rcpt.head.stay' | 'rcpt.head.down' | 'rcpt.head.up';
+export type ReportReason = 'offensive' | 'untrue' | 'other';
+export type SentenceReportBody = { sentenceKey: SentenceKey; reason: ReportReason; lang: 'he' | 'en' };
+
 // H-08 DELETE /api/moments/:momentId?forget=true|false → 204 (also when not found)
 export type DeleteMomentQuery = { forget?: boolean };
 
@@ -290,7 +295,7 @@ export type ResetLearnedBody = Record<string, never>;
 export type OfferShownHttpBody = { surface: 'notif' | 'lock' };
 export type OfferShownHttpResponse = { counted: true; isLast: boolean; duplicate: boolean };
 // H-21 POST /api/sets/:setId/offers/:offerId/answer (offer or access token)
-export type OfferAnswerHttpBody = { accept: boolean; surface: OfferSurface; idemKey: string };
+export type OfferAnswerHttpBody = { accept: boolean; surface: OfferSurface; idemKey: string; msToTrackEnd?: number };
 export type OfferAnswerHttpResponse = { accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean } & NotApplied;
 export type OfferHttpError = 'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'CONSENT_WITHDRAWN' | 'SET_NOT_FOUND' | 'SET_NOT_PLAYING' | 'FEATURE_OFF';
 // H-27 POST /api/sets/:setId/body-match (offer or access token): S-19 over HTTP

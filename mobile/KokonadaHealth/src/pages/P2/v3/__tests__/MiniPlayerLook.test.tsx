@@ -152,3 +152,54 @@ describe('after the set has ended (MST :928, STOP :925)', () => {
     expect(ended.bottom).not.toBe(idle.bottom);
   });
 });
+
+// UI-1137 (Spotify's rule: the title and cover come with a link back): a press on the mark itself opens the song in Spotify, the rest of the row
+// still opens the playing screen, and the play button is its own.
+describe('the mark is the link back', () => {
+  const URI = 'spotify:track:abc123';
+  async function withUri(installed?: boolean) {
+    const h = await harness({ installed });
+    await h.toPlaying();
+    await act(() => h.store.setState((s) => ({ tracks: s.tracks.map((t) => ({ ...t, uri: URI, title: 'Slow Water' })) } as never)));
+    const r = await h.mount(<PGProvider theme="night" direction="rtl" fontScale={1}><MiniPlayer /></PGProvider>);
+    await flush();
+    await act(() => h.s().go('session'));
+    return { h, r };
+  }
+  const link = (r: R) => byTestId(r.root, 'mini-spotify')[0];
+
+  it('opens the song in Spotify, and not the playing screen', async () => {
+    const { h, r } = await withUri();
+    expect(link(r).props.accessibilityRole).toBe('button');
+    await act(() => link(r).props.onPress());
+    expect(h.device.sp.opened).toEqual([URI]);
+    expect(h.s().screen).toBe('session');
+  });
+  it('has its own name, apart from the row\'s and the play button\'s', async () => {
+    const { r } = await withUri();
+    expect(link(r).props.accessibilityLabel).toBe('OPEN SPOTIFY, Slow Water');
+    const names = r.root.findAll((n) => typeof n.props.accessibilityLabel === 'string' && n.props.onPress).map((n) => n.props.accessibilityLabel);
+    expect(new Set(names).size).toBe(names.length);
+  });
+  it('is a target of its own height and does not take the row\'s width or the play button', async () => {
+    const { r } = await withUri();
+    const s = flat(link(r));
+    expect(s.minHeight).toBeGreaterThanOrEqual(48);
+    expect(s.flex).toBeUndefined();
+    expect(byTestId(r.root, 'mini-play')).toHaveLength(1);
+  });
+  it('Spotify missing: it says GET SPOTIFY FREE', async () => {
+    const { r } = await withUri(false);
+    expect(link(r).props.accessibilityLabel).toBe('GET SPOTIFY FREE, Slow Water');
+  });
+  it('a song with no Spotify address: the mark is only a picture, no dead button', async () => {
+    const h = await harness();
+    await h.toPlaying();
+    await act(() => h.store.setState((s) => ({ tracks: s.tracks.map((t) => ({ ...t, uri: 'not-a-spotify-item' })) } as never)));
+    const r = await h.mount(<PGProvider theme="night" direction="rtl" fontScale={1}><MiniPlayer /></PGProvider>);
+    await flush();
+    expect(byTestId(r.root, 'mini-spotify')).toHaveLength(0);
+    expect(host(r, 'spotify-logo')).toHaveLength(1);
+  });
+});
+

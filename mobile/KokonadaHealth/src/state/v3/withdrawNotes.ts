@@ -29,7 +29,7 @@ export function readConsentRecord(local: AppServices['local'], account: string |
 /** Null, or nothing to say, leaves no key behind. A consent that is given is the server's to say at each start, so it is not kept. */
 export function writeWithdrawInfo(local: AppServices['local'], account: string | null, info: (WithdrawInfo & { record?: ConsentRecord }) | null): void {
   if (!local || !account) return;
-  if (info && (info.withdrawTries > 0 || info.bgNote || info.record === 'none' || info.record === 'withdrawn')) local.setItem(withdrawInfoKey(account), JSON.stringify(info));
+  if (info && (info.withdrawTries > 0 || info.withdrawSince || info.bgNote || info.record === 'none' || info.record === 'withdrawn')) local.setItem(withdrawInfoKey(account), JSON.stringify(info));
   else local.removeItem(withdrawInfoKey(account));
 }
 

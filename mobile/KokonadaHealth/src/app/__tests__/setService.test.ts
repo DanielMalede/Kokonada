@@ -440,6 +440,54 @@ describe('offers with the screen off', () => {
   });
 });
 
+// UI-1127, prototype :929 on Playing: Android ended the service, the set plays on as it was built, and no offers came.
+describe('bgKilledPlaying', () => {
+  const NOW = 1_000_000;
+  const stoppedBy = async (reason: 'system' | 'not_allowed' | 'user' | 'strap_never_connected', lastReadingAgo: number | null = 2_000) => {
+    const env = setup();
+    await env.s().boot();
+    ready(env);
+    const unmount = mountSetService(env.store, { set: env.set, apiBase: API, appState: env.vis, now: () => NOW });
+    await playing(env);
+    env.store.setState((st) => ({ device: { ...st.device, strapSeenAt: lastReadingAgo === null ? null : NOW - lastReadingAgo } }));
+    await flush();
+    env.vis.set('background');
+    env.bg.s.running = false;
+    emit('serviceStopped', { reason });
+    await flush();
+    return { env, unmount };
+  };
+
+  it('Android stopped it while the strap was heard: said, and still said back in the app, where the reading starts again', async () => {
+    const { env, unmount } = await stoppedBy('system');
+    expect([env.s().bgKilledPlaying, env.s().set.phase]).toEqual([true, 'playing']);
+    env.vis.set('active');
+    await flush();
+    expect([env.bg.s.running, env.s().bgKilledPlaying]).toEqual([true, true]);
+    unmount();
+  });
+
+  it('a strap that went silent, a refused start, and our own stop are not Android stopping it', async () => {
+    for (const [reason, ago] of [['system', 30_000], ['system', null], ['strap_never_connected', null], ['not_allowed', 2_000], ['user', 2_000]] as const) {
+      const { env, unmount } = await stoppedBy(reason, ago);
+      expect([reason, ago, env.s().bgKilledPlaying]).toEqual([reason, ago, false]);
+      unmount();
+    }
+  });
+
+  it.each([
+    ['the set ended', async (e: Env) => { await e.s().endSet('user_stopped'); }],
+    ['offers were turned off', async (e: Env) => { await e.s().setPrefs({ bgOffers: false }); }],
+    ['the consent was taken back', async (e: Env) => { e.store.setState({ grantId: null }); }],
+  ])('it goes when %s', async (_n, over) => {
+    const { env, unmount } = await stoppedBy('system');
+    await over(env);
+    await flush();
+    expect(env.s().bgKilledPlaying).toBe(false);
+    unmount();
+  });
+});
+
 describe('RA-B15 (MB-729): the strap that came back brings the service back', () => {
   const lostStrap = async (reason: 'system' | 'strap_never_connected') => {
     const env = setup();

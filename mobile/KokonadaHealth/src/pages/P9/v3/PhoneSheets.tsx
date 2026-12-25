@@ -17,9 +17,10 @@ export function NotMeDialog() {
     <Dialog onClose={() => { if (!busy) a.closeSheet(); }} testID="notme">
       <Txt v="voiceS">{tr('notme.title')}</Txt>
       <Txt v="body" tone={2}>{tr(email ? 'notme.email' : 'notme.google')}</Txt>
+      {/* L944: a grid of two halves, cancel in glass and the action solid */}
       <View style={{ flexDirection: 'row', gap: space.s12 }}>
         <GlassButton label={tr('common.cancel')} onPress={() => a.closeSheet()} disabled={busy} style={{ flex: 1 }} />
-        <PrimaryButton label={tr(email ? 'notme.goEmail' : 'notme.goGoogle')} busy={busy} onPress={() => { setBusy(true); void a.notMe().then(() => setBusy(false)); }} />
+        <View style={{ flex: 1 }}><PrimaryButton label={tr(email ? 'notme.goEmail' : 'notme.goGoogle')} busy={busy} onPress={() => { setBusy(true); void a.notMe().then(() => setBusy(false)); }} /></View>
       </View>
     </Dialog>
   );

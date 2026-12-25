@@ -7,7 +7,7 @@ import type { AppState } from '../appStore';
 const tick = async (n = 8) => { for (let i = 0; i < n; i += 1) await new Promise((r) => setTimeout(r, 0)); };
 /** The app's own, not the person's: where it is, what it just said, the phone's settings and its line to the server. */
 const OURS: ReadonlyArray<keyof AppState> = [
-  'screen', 'endNote', 'toast', 'ready', 'online', 'serverDown', 'startDown', 'onbStep', 'firstRun', 'coachDone', 'coachAck',
+  'screen', 'endNote', 'toast', 'ready', 'online', 'serverDown', 'startDown', 'downKind', 'onbStep', 'firstRun', 'coachDone', 'coachAck',
   'update', 'lang', 'langChoice', 'appLock', 'locked', 'covered', 'doc',
 ];
 

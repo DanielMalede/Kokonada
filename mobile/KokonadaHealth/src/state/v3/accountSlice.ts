@@ -10,9 +10,11 @@
 // a new phone (spec r11, r12).
 import { createAgeGate } from '../../auth/ageGate';
 import { t, type StrKey } from '../../i18n/v3/t';
+import { addressIsSet } from '../../i18n/v3/supportAddress';
+import { dayText } from '../../i18n/v3/format';
 import { newId } from '../../app/ids';
 import { within } from '../../app/within';
-import type { AuthRevokedReason, Lang } from '../../net/wire';
+import type { AuthRevokedReason, Lang, ReportReason, SentenceKey } from '../../net/wire';
 import { clearSignupSecret, holdSignupSecret, peekSignupSecret } from './signupSecret';
 import type {
   AccountKind, AccountPort, AccountSession, DeviceResult, GoogleFailKind, PortFail, PortResult, Proof, PurposeOfCode, StepUpAction,
@@ -37,10 +39,17 @@ export type DeleteOutcome =
   | 'stepup' | 'cancelled';
 export type ExportOutcome = 'ready' | 'failed' | 'offline' | 'stepup' | 'reauth_needed' | 'cancelled' | 'wrong_password' | 'locked';
 export type PasswordOutcome = 'ok' | 'wrong' | 'short' | 'weak' | 'offline' | 'stepup' | 'locked' | 'failed';
-export type EmailChangeOutcome = 'sent' | 'wrong' | 'mail' | 'same' | 'offline' | 'stepup' | 'google' | 'locked' | 'failed';
-export type ConfirmEmailOutcome = 'ok' | 'wrong' | 'offline' | 'failed';
+export type EmailChangeOutcome = 'sent' | 'wrong' | 'mail' | 'same' | 'offline' | 'stepup' | 'google' | 'locked' | 'sends' | 'failed';
+/** A code that no try can use any more. */
+export type CodeEnd = 'locked' | 'expired' | 'stale';
+export type ConfirmEmailOutcome = 'ok' | 'wrong' | 'offline' | 'failed' | 'limit' | CodeEnd;
+/** Why a Google account was not linked, as its sheet says it (prototype L892). `server`: something on our side. */
+export type GoogleLinkErr = 'other' | 'taken' | 'unverified' | 'cancelled' | 'offline' | 'server';
+export type GoogleLinkOutcome = 'ok' | 'stepup' | 'busy' | 'failed' | Exclude<GoogleLinkErr, 'server'>;
+/** Linking or unlinking Google (H-69, H-70), as its sheet draws it. */
+export type GoogleLinkView = { busy: boolean; err: GoogleLinkErr | null };
 /** What the action that waited for the mailed code answered (MB-777): the sheet it goes back to says it. */
-export type Resumed = { action: StepUpAction; outcome: DeleteOutcome | ExportOutcome | PasswordOutcome | EmailChangeOutcome };
+export type Resumed = { action: StepUpAction; outcome: DeleteOutcome | ExportOutcome | PasswordOutcome | EmailChangeOutcome | GoogleLinkOutcome };
 export type StepUpView = {
   action: StepUpAction;
   sent: boolean;
@@ -56,6 +65,8 @@ export const EMPTY_ENTRY = { mode: 'login', step: 'form', lockEmail: null, relog
 const CODE_HOLDS_MS = 10 * 60_000;
 /** RA-A10: how long a sign-out waits for what is still owed to be sent; the rest stays owed. */
 const SIGN_OUT_FLUSH_MS = 5_000;
+/** MB-838: how long it waits for the server to take the end of the set that plays; after that the end stays owed too. */
+const SIGN_OUT_END_MS = 2_000;
 const IDLE_DELETION: DeletionView = { phase: 'idle', receipt: null, since: null, tries: 0, check: 'idle' };
 export type ExportView = { phase: 'idle' | 'busy' | 'ready' | 'failed'; handle: string | null; sizeLabel: string | null };
 /** prototype L677 (exp.saveNote): the copy waiting on the phone is deleted after 24 hours or at a sign-out. */
@@ -65,7 +76,8 @@ export const EXPORT_PROOF_MS = 5 * 60_000;
 export type WdHeld = { at: string; model: string; deleteAt: string };
 /** What the age check opens with after an account ended here (prototype S.endNote, L460). `at`: a ready date. */
 export type EndNote = { kind: 'out' } | { kind: 'deleted' } | { kind: 'deletedOn'; at: string };
-export type RemoteView = { kind: RemoteKind } | null;
+/** `owed`: a withdrawal still waits and the server takes nothing more from this phone, so only a sign-in here can send it. */
+export type RemoteView = { kind: RemoteKind; owed?: true } | null;
 export type DocId = 'privacy' | 'terms' | 'licenses' | 'a11y' | 'what';
 export type DocView = { id: DocId; back: Screen };
 export type AgeBand = 'blocked' | 'minor' | 'adult' | 'invalid';
@@ -84,12 +96,16 @@ export type AccountState = {
   stepUpToken: string | null;
   /** The last answer after a mailed code; null once a sheet is opened. */
   resumed: Resumed | null;
+  googleLink: GoogleLinkView;
   deletion: DeletionView;
   exportView: ExportView;
   /** Whether the phone has a screen lock to confirm with: null until asked. */
   deviceLock: 'ok' | 'none' | null;
   wdHeld: WdHeld | null;
   endNote: EndNote | null;
+  /** MB-834: the server took nothing from this phone's outbox for the withdrawal it was left with: only a sign-in here can send it. */
+  withdrawRefused: boolean;
+  withdrawalAnswered(id: string, result: 'done' | 'needs_sign_in'): void;
   /** UI-886: a newer version of the terms this account has not agreed to, and a policy change it was not told of. */
   termsDue: number | null;
   policyDue: number | null;
@@ -143,6 +159,9 @@ export type AccountActions = {
   cancelStepUp(): void;
   changePassword(current: string, next: string): Promise<PasswordOutcome>;
   requestEmailChange(current: string, newEmail: string): Promise<EmailChangeOutcome>;
+  /** An email account adds Google as a second way in, and takes it off (H-69, H-70). */
+  linkGoogle(): Promise<GoogleLinkOutcome>;
+  unlinkGoogle(): Promise<GoogleLinkOutcome>;
   confirmEmailChange(code: string): Promise<ConfirmEmailOutcome>;
   notMe(): Promise<'ok' | 'failed'>;
   endedRemotely(reason: AuthRevokedReason): void;
@@ -162,7 +181,8 @@ export type AccountActions = {
   relogin(): void;
   /** The phone's own confirmation (screen lock / fingerprint), with the reason's words. */
   confirmDevice(reason: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del'): Promise<'ok' | 'cancel' | 'error'>;
-  reportSentence(kind: 'offensive' | 'untrue' | 'other', sentence: string): Promise<'sent' | 'unavailable' | 'failed'>;
+  /** H-13 (BE-843): the sentence by its moment and its key; the text the person read stays on the phone. */
+  reportSentence(kind: ReportReason, ref: { momentId: string; sentenceKey: SentenceKey }): Promise<'sent' | 'queued' | 'unavailable' | 'gone' | 'failed'>;
   openPhoneSettings(): Promise<void>;
   termsDecline(): void;
   termsAccept(): void;
@@ -185,6 +205,8 @@ type Ctx = {
   wipeLocal: () => Promise<void>;
   /** A session started: picks up what this account still owes from the encrypted store and sends it (SEC-378-2). */
   onSignedIn: () => Promise<void>;
+  /** The set that plays here ends: the music stops at once, and the end is owed on the phone until the server took it. */
+  endPlaying: () => Promise<void>;
   /** The session ended on this phone: its services (the socket) are closed (SEC-378-1). */
   closeSession: () => void;
   /** The account is gone (deleted): what the encrypted store kept for it goes too. */
@@ -211,6 +233,13 @@ type Ctx = {
 
 /** Answers that say the deletion was not carried out; after any other failure it may have been (MB-716). */
 const NOT_DONE = new Set(['CANCELLED', 'WRONG_ACCOUNT', 'NOT_BUILT', 'WRONG_PASSWORD', 'RATE_LIMITED', 'STEPUP_REQUIRED']);
+/** H-69's refusals in the sheet's words. */
+const LINK_REFUSED: Record<string, Exclude<GoogleLinkErr, 'server'>> = {
+  GOOGLE_OTHER_EMAIL: 'other', GOOGLE_TAKEN: 'taken', GOOGLE_UNVERIFIED: 'unverified', CANCELLED: 'cancelled', NETWORK: 'offline', GOOGLE_OFFLINE: 'offline',
+};
+/** The person or Google stopped it before anything was sent: a code already typed is still good. */
+const LINK_NOT_SENT = new Set(['CANCELLED', 'GOOGLE_FAILED', 'GOOGLE_OFFLINE']);
+const CODE_ENDS: Record<string, CodeEnd | undefined> = { CODE_LOCKED: 'locked', CODE_EXPIRED: 'expired', CODE_STALE: 'stale' };
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
 /** A call that threw (MB-805): a failure like any other, so no phase stays busy and no used token is kept. */
 const threw = (): PortFail => ({ ok: false, code: 'THREW' });
@@ -242,13 +271,20 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   let returnTo: ReturnPoint | null = null;
   /** This store's own sign-out is running: the end of the session it causes is not news. */
   let leaving = false;
+  /** A new password signs this phone out too, and the server may say so before it answers (S-17, a refused refresh). The form
+   *  tells it; that end runs only when the answer was not a success. */
+  let resetting = false;
+  const endedMeanwhile: Array<() => void> = [];
+  const resetSays = (end: () => void): boolean => { if (resetting) endedMeanwhile.push(end); return resetting; };
   /** The phone's own confirmation; the prompt can put the app in the background, which is not leaving it. */
   const askPhone = (lock: NonNullable<AppServices['appLock']>, titleKey: StrKey) =>
     c.during(() => lock.authenticate({ title: t(titleKey, lang()), cancel: t('bio.cancel', lang()) }));
 
   const legal = legalKeeper(svc.local);
   const dueOf = (s: AccountSession | null) => (s ? legal.due(s.id, s.legal) : NOTHING_DUE);
-  const startSession = (s: AccountSession) => set({ session: s, endNote: null, ...dueOf(s) });
+  /** The outbox item of the withdrawal the last session left behind (its id names the grant). */
+  let owedItem: string | null = null;
+  const startSession = (s: AccountSession) => { owedItem = null; set({ session: s, endNote: null, withdrawRefused: false, ...dueOf(s) }); };
   /** The account whose data this store holds (the last one signed in here); a relogin keeps it until someone signs in. */
   let bound: string | null = svc.account?.session()?.id ?? null;
 
@@ -294,12 +330,26 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     set({ exportView: NO_EXPORT });
   };
   /** The end of a session also erases the waiting copy (clearShared) and what this store keeps of it. */
-  const closeSession = () => { exportEpoch += 1; dropExport(); c.closeSession(); };
+  const closeSession = () => { resume = null; /* it may hold a typed password */ exportEpoch += 1; dropExport(); c.closeSession(); };
   /** The phone's answer about the copy: one that is gone is asked for again. */
   const fileAnswer = (r: DeviceResult): DeviceResult => {
     if (r === 'gone') dropExport();
     if (r === 'no_space') toast('exp.noSpace', { size: get().exportView.sizeLabel ?? '' });
     return r;
+  };
+
+  /**
+   * MB-740, MB-827: a withdrawal still owed when this account's session ends, by whoever ended it, is sent by the phone's outbox
+   * with no session, dated by the press. It stays the store's own debt too, and the next sign-in settles it: the same
+   * withdrawal twice is one (H-25). Reads the store now, so it is called before the end clears it.
+   */
+  const oweToOutbox = async (who: string | null | undefined): Promise<void> => {
+    const grantId = get().withdrawPending;
+    if (!who || !grantId) return;
+    const clientAt = get().withdrawSince ?? now().toISOString();
+    const id = `wd-${grantId}`;
+    if (owedItem !== id) { owedItem = id; set({ withdrawRefused: false }); } // queued before and refused: the outbox keeps it, and says nothing again
+    await step(() => svc.outbox?.enqueue({ kind: 'consent_withdraw', id, accountId: who, grantId, clientAt, deviceId: svc.deviceId?.() ?? '' }));
   };
 
   /** Hands the waiting copy to the phone. Only ever called after the proof was checked. */
@@ -412,6 +462,35 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
   /** Google's window takes the app off the screen, which is not leaving it (the Kokonada lock). */
   const ask = <T,>(proof: Proof, run: () => Promise<T>): Promise<T> => (proof.google ? c.during(run) : run());
+  /** A linking the person stopped in Google's window keeps the code they typed for it (the server spends it only when it is asked). */
+  let linkCode: { accountId: string; token: string } | null = null;
+  /**
+   * What linking and unlinking Google ask first on a new phone (prototype L1212-1217): the phone's own unlock, then the mailed code.
+   * → the code's token, or none for a phone the account knows; or the answer to stop with.
+   */
+  const googleGate = async (action: 'google_link' | 'google_unlink', again: () => Promise<unknown>): Promise<{ stepUpToken?: string } | { stop: 'stepup' | 'cancelled' }> => {
+    const kind = action === 'google_link' ? 'glinkacct' : 'gunlink';
+    const kept = action === 'google_link' && linkCode?.accountId === get().session?.id ? linkCode?.token : undefined;
+    const token = get().stepUpToken ?? kept;
+    if (token) return { stepUpToken: token };
+    if (!newPhone()) return {};
+    const lock = svc.appLock;
+    if (lock && (await lock.canAuthenticate()) === 'ok' && (await askPhone(lock, `su.a.${action}` as StrKey)) !== 'ok') {
+      toast('su.nothing');
+      return { stop: 'cancelled' };
+    }
+    if (get().sheet?.kind !== kind) return { stop: 'cancelled' }; // closed while the phone was asking
+    get().requestStepUp(action, { kind }, again);
+    return { stop: 'stepup' };
+  };
+  const googleIdle = (err: GoogleLinkErr | null = null) => set((s) => ({ googleLink: { busy: false, err: s.sheet?.kind === 'glinkacct' ? err : null } }));
+  /** The account says it now, and the sheet or dialog that asked is done. */
+  const googleNow = (on: boolean, kind: 'glinkacct' | 'gunlink') => set((s) => ({
+    session: s.session && { ...s.session, googleLinked: on }, googleLink: { busy: false, err: null }, sheet: s.sheet?.kind === kind ? null : s.sheet,
+  }));
+  /** Whether this account can have a Google sign-in added at all. */
+  const canLink = (s: AccountSession | null): s is AccountSession => !!svc.emailAccounts && s?.kind === 'email';
+
   /** The account whose deletion this store has seen the server finish; the answer and S-17 can both say it. */
   let gone: string | null = null;
   /** When a deletion this start found under way was asked for. */
@@ -463,7 +542,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     void step(closeSession);
     await step(() => port()?.ended?.('account_deleted'));
     await step(c.wipeLocal);
-    const note: EndNote = resumed ? { kind: 'deletedOn', at: new Date(resumed).toLocaleDateString(lang() === 'he' ? 'he-IL' : 'en-GB') } : { kind: 'deleted' };
+    const note: EndNote = resumed ? { kind: 'deletedOn', at: dayText(resumed, lang()) } : { kind: 'deleted' };
     set({ screen: 'age', sheet: null, endNote: note }); // the age check says it (prototype L826: a note, no toast)
   };
 
@@ -477,11 +556,13 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     stepUp: null,
     stepUpToken: null,
     resumed: null,
+    googleLink: { busy: false, err: null },
     deletion: IDLE_DELETION,
     exportView: waitingExport(svc.account?.session()?.id),
     deviceLock: null,
     wdHeld: null,
     endNote: null,
+    withdrawRefused: false,
     ...dueOf(svc.account?.session() ?? null),
     clearEndNote() { set({ endNote: null }); },
     doc: { id: 'privacy', back: 'you' },
@@ -629,10 +710,19 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       if (!resetToken) return { ok: false, code: 'CODE_STALE' };
-      const r = await p.resetConfirm(resetToken, newPassword);
-      if (!r.ok) return fail(r);
+      resetting = true;
+      const r = await p.resetConfirm(resetToken, newPassword).catch(threw);
+      resetting = false;
+      const ends = endedMeanwhile.splice(0);
+      if (!r.ok) {
+        ends[0]?.();
+        // What a right code allows is short and good once: a new code is asked for.
+        if (r.code === 'UNAUTHENTICATED') { resetToken = null; return { ok: false, code: 'CODE_EXPIRED' }; }
+        return fail(r);
+      }
       // Every device is signed out, this one too (H-37): the person signs in again with the new password.
       resetToken = null;
+      if (get().session) closeSession();
       set({ session: null });
       toast('e.toast.pwSaved');
       return { ok: true };
@@ -647,17 +737,17 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       leaving = true;
       // MB-717 (prototype L931): the dialog said the moments that never went up are deleted and will not go up.
       void step(c.dropUnsent);
+      // MB-838: the server refuses the next set of this account while this one plays, so its end goes while there is a session.
+      const ended = step(c.endPlaying);
       // What this account still owes (an offline withdrawal, deletions) goes under its own session while it
       // has one; what cannot be sent now stays owed in the encrypted store for its next sign-in (SEC-378-2).
-      if (reachable()) await step(() => within(get().flushPending(), SIGN_OUT_FLUSH_MS, () => undefined));
-      // MB-740: a withdrawal still owed is sent by the phone's outbox with no session. It stays the store's own debt too, and
-      // the next sign-in settles it: the same withdrawal twice is one (H-25).
-      const grantId = get().withdrawPending;
-      if (who && grantId) {
-        await step(() => svc.outbox?.enqueue({
-          kind: 'consent_withdraw', id: `wd-${grantId}`, accountId: who, grantId, clientAt: get().withdrawSince ?? now().toISOString(), deviceId: svc.deviceId?.() ?? '',
-        }));
+      if (reachable()) {
+        await Promise.all([
+          step(() => within(get().flushPending(), SIGN_OUT_FLUSH_MS, () => undefined)),
+          within(ended, SIGN_OUT_END_MS, () => undefined),
+        ]);
       }
+      await oweToOutbox(who);
       await step(() => port()?.signOut()); // the session ended in memory whatever the keychain said
       void step(closeSession);
       bound = null;
@@ -695,6 +785,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         queuedAs = { accountId: sess.id, id };
         const tries = waiting?.tries ?? 0; // nothing was sent now, so this press is not one more
         markQueued(queuedAs, since, tries); // RA-A11: the next start waits for it too
+        void step(c.endPlaying); // MB-838: that screen has no way to stop a set that plays
         set({ deletion: { ...IDLE_DELETION, phase: 'queued', since, tries }, screen: 'delpend', sheet: null });
         return 'queued';
       }
@@ -711,6 +802,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (get().session?.id !== sess.id) { set({ deletion: IDLE_DELETION }); return 'failed'; } // the session ended meanwhile; that end has its own screen
       if (r.ok) {
         void step(() => c.keepReceipt(sess.id, { receipt: r.data.receipt, since: now().toISOString() })); // MB-805: accepted is accepted, kept or not
+        void step(c.endPlaying); // MB-838: the server ended it with the account; the music stops here, also while the receipt is waited for
         // 202 with a receipt: the server finishes on its own. Ask once; if it is not done the phone waits on delpend.
         const done = await p.deletionStatus(r.data.receipt).catch(() => null);
         if (gone === sess.id) return 'done';
@@ -901,7 +993,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
             : r.code === 'CODE_LOCKED' ? { key: 'su.err.locked' }
               : r.code === 'CODE_EXPIRED' || r.code === 'CODE_STALE' ? { key: 'su.err.expired' }
                 : r.code === 'SENDS_LIMITED' ? { key: 'su.err.sends' } : { key: 'su.err.blocked' };
-        set({ stepUp: { ...su, busy: false, err } });
+        set({ stepUp: { ...su, busy: false, sendErr: null, err } });
         return fail(r);
       }
       const back = (get().sheet?.kind === 'stepup' ? (get().sheet as Extract<Sheet, { kind: 'stepup' }>).back : null);
@@ -942,6 +1034,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (r.code === 'WRONG_PASSWORD') return 'wrong';
       if (r.code === 'WEAK_PASSWORD') return 'weak';
       if (r.code === 'RATE_LIMITED') return 'locked';
+      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'pwchg') { // the server knows better whether this phone is new
+        get().requestStepUp('password', { kind: 'pwchg' }, () => get().changePassword(current, next));
+        return 'stepup';
+      }
       if (r.code === 'NETWORK') return 'offline';
       return 'failed';
     },
@@ -964,8 +1060,61 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (r.code === 'SAME_EMAIL') return 'same';
       if (r.code === 'GOOGLE_ACCOUNT') return 'google';
       if (r.code === 'RATE_LIMITED') return 'locked';
+      if (r.code === 'SENDS_LIMITED') return 'sends';
+      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'emchg') {
+        get().requestStepUp('email', { kind: 'emchg' }, () => get().requestEmailChange(current, newEmail));
+        return 'stepup';
+      }
       if (r.code === 'NETWORK') return 'offline';
       return 'failed';
+    },
+
+    async linkGoogle() {
+      const p = port();
+      const who = get().session;
+      if (!p?.linkGoogle || !canLink(who)) return 'failed';
+      if (get().googleLink.busy) return 'busy';
+      if (!reachable()) { const err = get().online ? 'server' : 'offline'; googleIdle(err); return err === 'server' ? 'failed' : err; }
+      set({ googleLink: { busy: true, err: null } });
+      const gate = await googleGate('google_link', () => get().linkGoogle()).catch(() => ({ stop: 'cancelled' as const }));
+      if ('stop' in gate) { googleIdle(); return gate.stop; }
+      const r = await c.during(() => p.linkGoogle!(gate)).catch((): PortFail => ({ ok: false, code: 'SERVER' }));
+      set({ stepUpToken: null });
+      linkCode = !r.ok && gate.stepUpToken && LINK_NOT_SENT.has(r.code) ? { accountId: who.id, token: gate.stepUpToken } : null;
+      if (get().session?.id !== who.id) { googleIdle(); return 'failed'; }
+      if (r.ok) { googleNow(true, 'glinkacct'); toast('glink.done'); return 'ok'; }
+      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'glinkacct') {
+        googleIdle();
+        get().requestStepUp('google_link', { kind: 'glinkacct' }, () => get().linkGoogle());
+        return 'stepup';
+      }
+      const said = LINK_REFUSED[r.code];
+      googleIdle(said ?? 'server');
+      return said ?? 'failed';
+    },
+
+    async unlinkGoogle() {
+      const p = port();
+      const who = get().session;
+      if (!p?.unlinkGoogle || !canLink(who)) return 'failed';
+      if (get().googleLink.busy) return 'busy';
+      const shut = (key: StrKey) => { set((s) => ({ googleLink: { busy: false, err: null }, sheet: s.sheet?.kind === 'gunlink' ? null : s.sheet })); toast(key); };
+      if (!reachable()) { shut('gunlink.offline'); return 'offline'; }
+      set({ googleLink: { busy: true, err: null } });
+      const gate = await googleGate('google_unlink', () => get().unlinkGoogle()).catch(() => ({ stop: 'cancelled' as const }));
+      if ('stop' in gate) { googleIdle(); return gate.stop; }
+      const r = await p.unlinkGoogle(gate).catch((): PortFail => ({ ok: false, code: 'SERVER' }));
+      set({ stepUpToken: null });
+      if (get().session?.id !== who.id) { googleIdle(); return 'failed'; }
+      if (r.ok) { googleNow(false, 'gunlink'); toast('gunlink.done'); return 'ok'; }
+      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'gunlink') {
+        googleIdle();
+        get().requestStepUp('google_unlink', { kind: 'gunlink' }, () => get().unlinkGoogle());
+        return 'stepup';
+      }
+      // CONFLICT: the session is bound to no phone (http.md H-70); a new sign-in binds this one.
+      shut(r.code === 'NETWORK' ? 'gunlink.offline' : r.code === 'CONFLICT' ? 'expired.title' : 'e.err.server');
+      return r.code === 'NETWORK' ? 'offline' : 'failed';
     },
 
     async confirmEmailChange(code) {
@@ -974,7 +1123,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!reachable()) return 'offline';
       const r = await p.confirmEmailChange(code).catch(threw);
       if (r.ok) { startSession(r.data); set({ sheet: null }); toast('emchg.done'); return 'ok'; }
-      return r.code === 'CODE_WRONG' ? 'wrong' : r.code === 'NETWORK' ? 'offline' : 'failed';
+      return CODE_ENDS[r.code] ?? (r.code === 'CODE_WRONG' ? 'wrong' : r.code === 'NETWORK' ? 'offline' : r.code === 'RATE_LIMITED' ? 'limit' : 'failed');
     },
 
     async notMe() {
@@ -998,6 +1147,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     endedRemotely(reason) {
+      if (resetSays(() => get().endedRemotely(reason))) return;
       // The person's own deletion, finished: the server says so here before (or instead of) answering the request.
       if (reason === 'account_deleted' && ['busy', 'sent', 'queued'].includes(get().deletion.phase)) { void deletedOnServer(); return; }
       const kind: RemoteKind = reason === 'other_phone' ? 'other_phone' : reason === 'account_deleted' ? 'deleted' : 'signed_out';
@@ -1007,7 +1157,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       returnTo = null;
       const erased = reason === 'account_deleted' ? (get().session?.id ?? bound) : null;
       if (erased) { c.forgetAccount(erased); c.keepReceipt(erased, null); void svc.outbox?.forget?.(erased).catch(() => undefined); }
-      set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
+      else void oweToOutbox(get().session?.id ?? bound);
+      // These two ends stop the phone's erase token on the server (devices.js eraseTokenCurrent); a sign-in on another phone does not.
+      const owed = (reason === 'signed_out_everywhere' || reason === 'password_reset') && !!get().withdrawPending;
+      set({ remoteAccountKind: get().session?.kind ?? null, session: null, remote: { kind, ...(owed ? { owed: true as const } : {}) }, screen: 'remote', sheet: null, stepUp: null, stepUpToken: null });
       closeSession();
       bound = null;
       void port()?.ended?.(reason);
@@ -1031,17 +1184,25 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     sessionExpired() {
       const id = get().session?.id;
-      if (!id || leaving || get().sheet?.kind === 'expired') return;
+      if (!id || leaving || get().sheet?.kind === 'expired' || resetSays(() => get().sessionExpired())) return;
       if (get().deletion.phase === 'sent') return; // the session ends with the account; the receipt says how it went
       // MB-744: the refresh of a deleted account is refused too, so nobody is asked to sign in to an account they deleted.
       if (get().deletion.phase === 'queued' || queuedAs?.accountId === id) { refused = true; set((s) => ({ deletion: { ...s.deletion, check: 'unknown' } })); return; }
+      void oweToOutbox(id); // MB-833: the outbox needs no session; until it says the server took it, the words ask for a sign-in and promise nothing
       returnTo = { accountId: id, ...c.whereNow() };
       set({ sheet: { kind: 'expired' }, ...(get().withdrawPending ? { withdrawNeedsLogin: true } : {}) });
     },
+    withdrawalAnswered(id, result) {
+      if (id !== owedItem) return;
+      set({ withdrawRefused: result === 'needs_sign_in' });
+      // Under the "expired" dialog the vault still says a sign-in is needed to send it. The debt on the phone stays: the next sign-in settles it.
+      if (result === 'done' && get().withdrawPending && id === `wd-${get().withdrawPending}`) set({ withdrawPending: null, withdrawNeedsLogin: false, withdrawTries: 0, withdrawSince: null, consentRecord: 'unknown' });
+    },
     returnPoint() { return returnTo; },
     async sessionEnded() {
-      if (leaving || !get().session) return;
+      if (leaving || !get().session || resetSays(() => { void get().sessionEnded(); })) return;
       clearSignupSecret();
+      void oweToOutbox(get().session?.id);
       closeSession();
       bound = null;
       returnTo = null;
@@ -1052,7 +1213,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     refreshSession() {
       const now = port()?.session() ?? null;
       const held = get().session;
-      if (now && held && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil || (now.name ?? null) !== (held.name ?? null) || JSON.stringify(now.legal) !== JSON.stringify(held.legal) || JSON.stringify(now.previousPhone) !== JSON.stringify(held.previousPhone))) set({ session: now, ...dueOf(now) });
+      if (now && held && now.id === held.id && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil || (now.name ?? null) !== (held.name ?? null) || now.kind !== held.kind || now.googleLinked !== held.googleLinked || JSON.stringify(now.legal) !== JSON.stringify(held.legal) || JSON.stringify(now.previousPhone) !== JSON.stringify(held.previousPhone))) set({ session: now, ...dueOf(now) });
     },
 
     relogin() {
@@ -1095,12 +1256,20 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       return r;
     },
 
-    async reportSentence(kind, sentence) {
-      const p = port();
-      if (!p?.reportSentence) return 'unavailable';
-      if (!reachable()) return 'failed';
-      const r = await p.reportSentence(kind, sentence);
-      if (!r.ok) return 'failed';
+    async reportSentence(kind, ref) {
+      if (!svc.moments?.report) return 'unavailable';
+      const item = { momentId: ref.momentId, sentenceKey: ref.sentenceKey, reason: kind, lang: lang() };
+      // BE-848 (prototype :963): offline, unanswered, 401, 429 or 5xx, it is kept and sent when the line is back.
+      const queued = (notBefore?: number): 'queued' | 'failed' => {
+        if (!get().queueReport({ ...item, ...(notBefore !== undefined ? { notBefore } : {}) })) return 'failed';
+        set({ sheet: null });
+        toast('aireport.queued');
+        return 'queued';
+      };
+      if (!reachable()) return queued();
+      const r = await svc.moments.report(ref.momentId, { sentenceKey: item.sentenceKey, reason: item.reason, lang: item.lang });
+      if (!r.ok && (r.status === 400 || r.status === 404)) return 'gone'; // never takeable (the moment is gone): nothing is kept, and the sheet says so, not "offline"
+      if (!r.ok) return queued(r.status === 429 ? now().getTime() + (typeof r.retryAfterSec === 'number' && r.retryAfterSec > 0 ? r.retryAfterSec : 3600) * 1000 : undefined);
       set({ sheet: null });
       toast('aireport.sent');
       return 'sent';
@@ -1129,7 +1298,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const addr = t('support.address', lang());
       const subject = t(kind === 'abuse' ? 'support.subjectAbuse' : kind === 'rights' ? 'rights.subject' : 'support.subject', lang());
       // The owner's address is not set yet (a bracketed placeholder): it is never handed to a mail app.
-      const sent = !addr.startsWith('[') && svc.phone ? await svc.phone.openMail(addr, subject, svc.phone.supportDetails()) : false;
+      const sent = addressIsSet(addr) && svc.phone ? await svc.phone.openMail(addr, subject, svc.phone.supportDetails()) : false;
       if (!sent) set({ sheet: { kind: 'nomail' } });
       return sent;
     },
@@ -1137,7 +1306,8 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     async copySupport(what) {
       if (!svc.phone) return;
       const done = await svc.phone.copy(what === 'address' ? t('support.address', lang()) : svc.phone.supportDetails());
-      if (done === true) toast('nomail.copied');
+      if (done === true) toast(what === 'address' ? 'nomail.copiedAddr' : 'nomail.copiedInfo');
+      else if (done === false) toast('nomail.copyFailed'); // W-03: a failed copy says so; 'shown' means Android itself told the person
     },
   };
   return slice;

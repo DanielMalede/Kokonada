@@ -256,8 +256,17 @@ const PATHS = [
     run: async (socket, trigger) => generateAndEmitPlaylist(socket, trigger, makeState({ lastEmotionTaps: trigger === 'emotion' ? ['calm'] : [] })),
     expectReady: false,
   },
+  // BE-669 (RA-18): a model failure on a mood build no longer ends in the empty library: Spotify is searched with the mood's own parameters
+  // and the set is the ordinary path's (selection, ledger, receipts). The old pin below ("a fallback tier on a Spotify sink delivers an error")
+  // holds only where there is no mood to build from (taps that name no point) or Spotify gives nothing.
+  {
+    name: 'the model fails and a mood is tapped: the set comes from Spotify by the mood\'s own parameters',
+    setup: () => { geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM timeout')); },
+    run: async (socket, trigger) => generateAndEmitPlaylist(socket, trigger, makeState({ lastEmotionTaps: trigger === 'emotion' ? [{ x: 0.35, y: 0.25 }] : [] })),
+    expectReady: (trigger) => trigger === 'emotion',
+  },
   ...[0, 1, 2].map((tier) => ({
-    name: `the deterministic fallback, tier ${tier}`,
+    name: `the deterministic fallback, tier ${tier} (no mood to build from)`,
     tier,
     setup: () => {
       geminiEngine.adjustBiometricPlaylist.mockRejectedValue(new Error('LLM timeout'));
@@ -278,9 +287,10 @@ describe('playlist_ready carries neither the favorites basis nor the familiar ki
         await path.run(socket, trigger);
         const payloads = ready(socket);
         // The view leaves no library row, so a library-only path has nothing to serve.
-        if (path.expectReady) expect(payloads.length).toBeGreaterThan(0);
+        const wantReady = typeof path.expectReady === 'function' ? path.expectReady(trigger) : path.expectReady;
+        if (wantReady) expect(payloads.length).toBeGreaterThan(0);
         else expect(payloads).toEqual([]);
-        if (!path.expectReady) expect(errors(socket).length).toBeGreaterThan(0);
+        if (!wantReady) expect(errors(socket).length).toBeGreaterThan(0);
         expectNoFavoritesOrFamiliar(payloads);
         for (const p of payloads) for (const t of p.tracks) expect(t.uri).not.toMatch(/splib|ytlib/);
       });

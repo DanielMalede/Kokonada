@@ -6,6 +6,11 @@ import { harness, flush } from '../../../app/ui/__tests__/__fixtures__/harness';
 import { UpdateScreen } from '../../../pages/P13/v3/UpdateScreen';
 import { SessionScreen } from '../../../pages/P2/v3/SessionScreen';
 import { ArchiveScreen } from '../../../pages/P8/v3/ArchiveScreen';
+import { StyleSheet } from 'react-native';
+import { rgbaString } from '../../../design/pg/color/colour';
+import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
+import { PrimaryButton, PrimaryScope } from '../../../design/pg/components/Buttons';
+import { UpdateOverlay } from '../../../pages/P13/v3/UpdateOverlay';
 import { PebbleRoot } from '../PebbleRoot';
 
 const tabs = (root: any) => root.findAll((n: any) => n.props.testID === 'tabs');
@@ -57,6 +62,30 @@ describe('the update screen at the root', () => {
     const { h, r } = await mountWith({ update: { need: '2.0.0', have: '1.0.0' } });
     await act(() => h.store.setState({ update: null } as never));
     expect(r.root.findAllByType(SessionScreen)).toHaveLength(1);
+  });
+  // UI-1143 (the lab's UI-910): a board with a point has its own primary button. The update screen has one too and stands over it
+  // in the same surface scope, so the debug app threw and a release drew "update" as a plain glass button. The overlay has a
+  // scope of its own: the update button is the primary, whatever else the surface holds, and nothing throws.
+  it('over a board with a point the update button is the primary (ivory), and nothing throws', async () => {
+    const h = await harness();
+    h.s().go('session');
+    h.s().tapPlate({ x: 0.3, y: -0.4 });
+    const r = await h.mount(<PebbleRoot />);
+    await flush();
+    await act(() => h.store.setState({ update: { need: '2.0.0', have: '1.0.0' } } as never));
+    const ivory = rgbaString(PEBBLE.themes.night.primary.fill);
+    const fills = r.root.findAll((n: any) => n.props.testID === 'primary.visual').map((n: any) => StyleSheet.flatten(n.props.style)?.backgroundColor);
+    expect(fills).toEqual([ivory]);
+  });
+  it('the overlay\'s scope is its own: a primary elsewhere in the surface does not take its slot', async () => {
+    const h = await harness();
+    h.s().go('session');
+    await act(() => h.store.setState({ update: { need: '2.0.0', have: '1.0.0' } } as never));
+    const r = await h.mount(<PrimaryScope><PrimaryButton label="x" onPress={() => undefined} testID="other" /><UpdateOverlay /></PrimaryScope>);
+    await flush();
+    const ivory = rgbaString(PEBBLE.themes.night.primary.fill);
+    const fills = r.root.findAll((n: any) => n.props.testID === 'primary.visual' || n.props.testID === 'other.visual').map((n: any) => StyleSheet.flatten(n.props.style)?.backgroundColor);
+    expect(fills).toEqual([ivory, ivory]);
   });
   it('behind the lock nothing of it is drawn', async () => {
     const { r } = await mountWith({ update: { need: '2.0.0', have: '1.0.0' }, locked: true });

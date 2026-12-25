@@ -26,6 +26,13 @@ describe('the server-down screen at the start', () => {
     expect(down[0].props.busy).toBe(false);
     expect(tabs(r.root)).toHaveLength(0);
   });
+  // UI-1159: Android's own captive-portal flag (the store's downKind) draws the prototype's captive variant; the offline bar, which the
+  // phone's lack of a validated connection would draw too, is not drawn over it (the screen already says so).
+  it('a network with a sign-in page is the captive variant, with no offline bar over it', async () => {
+    const { r } = await mountWith({ startDown: 'down', downKind: 'captive', online: false });
+    expect(r.root.findByType(DownScreen).props.kind).toBe('captive');
+    expect(r.root.findAll((n: any) => n.props.testID === 'offline-bar')).toHaveLength(0);
+  });
   it('a retry under way is busy', async () => {
     const { r } = await mountWith({ startDown: 'retrying' });
     expect(r.root.findByType(DownScreen).props.busy).toBe(true);

@@ -18,6 +18,7 @@ const sessions = require('./sessions');
 const loginThrottle = require('./loginThrottle');
 const { bumpEpoch, moveEpoch } = require('./epoch');
 const { hashPassword } = require('./emailAccounts');
+const { dropOtherAddress } = require('./googleLink');
 const { unverifiedSquatter, claimSquatter } = require('./squatter');
 const mail = require('../mail');
 const P = require('./params');
@@ -137,6 +138,8 @@ async function confirmEmailChange({ user, did, jti, tell }, { code } = {}) {
   if (r.userId !== String(user._id) || oldEmail !== user.email) return err(400, 'CODE_EXPIRED');
   if (await emailTaken(newEmail) || !(await moveAddress(user._id, oldEmail, newEmail))) return err(409, 'CONFLICT');
 
+  await dropOtherAddress(user._id, newEmail); // SEC-BP-18: whoever keeps the old address would keep its Google way in
+
   const now = new Date();
   const undoToken = `keu_${crypto.randomBytes(32).toString('base64url')}`;
   const undoUntil = new Date(now.getTime() + P.EMAIL_UNDO_DAYS * DAY_MS);
@@ -192,6 +195,7 @@ async function undoEmailChange({ undoToken } = {}) {
     }
     if (!(await moveAddress(userId, current.email, target))) return giveBack(err(409, 'CONFLICT'));
   }
+  await dropOtherAddress(userId, target); // H-69: whoever held the undone address may have linked their own Google account
   // The other links of this account died with this one: spent, they would send the account somewhere else.
   await EmailChange.updateMany({ userId, _id: { $ne: row._id }, undoneAt: null }, { $set: { undoneAt: now } });
 

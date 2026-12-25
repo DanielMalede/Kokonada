@@ -542,4 +542,19 @@ describe('R4 — garminIngest.js\'s import closure holds no sockets/ module', ()
     const lazy = `${read(metricStore)}\nfunction later() { return require('../../sockets/biometricHandler'); }\n`;
     expect(socketModules({ [metricStore]: lazy })).toEqual(expect.arrayContaining(['sockets/biometricHandler.js']));
   });
+
+  // The chain r26 found: garminIngest -> privacy/consent.js -> offers/setPort.js -> set/setEngine.js -> set/notify.js
+  // -> sockets/index.js. Ingest needs only the consent reads and the Garmin version gate, never the withdrawal
+  // machinery, so it reads them from consentState.js and garminConsentGate.js, and consent.js stays out of reach.
+  it('the closure holds no withdrawal machinery: privacy/consent.js and the set engine are out of reach', () => {
+    const closure = relativeRequireClosure(INGEST);
+    expect(closure).toEqual(expect.arrayContaining(['services/privacy/consentState.js', 'services/privacy/garminConsentGate.js']));
+    expect(closure).not.toContain('services/privacy/consent.js');
+    expect(closure.filter((p) => p.startsWith('services/set/') || p.startsWith('services/offers/'))).toEqual([]);
+  });
+
+  it('mutated: the seam importing privacy/consent.js again reaches a socket module through the set engine', () => {
+    const back = `${read(INGEST)}\nconst consentAgain = require('../privacy/consent');\n`;
+    expect(socketModules({ [INGEST]: back })).toEqual(expect.arrayContaining(['sockets/index.js']));
+  });
 });

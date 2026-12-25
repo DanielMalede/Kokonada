@@ -24,6 +24,13 @@ export class FakeDevice implements DeviceServices {
   statusWait: number | null = null;
   /** The calls about the link that left the phone, in their order. */
   spCalls: Array<'status' | 'connect' | 'disconnect'> = [];
+  /** How long ago each disconnect said it was pressed (undefined: nothing said), when the account's link was made and what time it is,
+   *  both by the server's clock (BE-888). */
+  spDisconnectAgo: Array<number | undefined> = [];
+  spLinkedAt: number | null = null;
+  spServerNow: () => number = () => Date.now();
+  /** What happens elsewhere while a disconnect is on its way. */
+  onDisconnect: (() => void) | null = null;
   spConnects = 0;
   spCancelled = 0;
   /** A connect that never answers until `answerSpotify` is called. */
@@ -72,9 +79,12 @@ export class FakeDevice implements DeviceServices {
       return r;
     },
     cancel: () => { this.spCancelled += 1; },
-    disconnect: async () => {
+    disconnect: async (agoMs) => {
       this.spCalls.push('disconnect');
-      const r = this.online ? this.sp.disconnectResult : 'queued';
+      this.spDisconnectAgo.push(agoMs);
+      this.onDisconnect?.();
+      const kept = agoMs !== undefined && this.spLinkedAt !== null && this.spLinkedAt > this.spServerNow() - agoMs;
+      const r = !this.online ? 'queued' : kept && this.sp.disconnectResult === 'done' ? 'superseded' : this.sp.disconnectResult;
       // 'queued' is no answer: the server still holds the link.
       if (r === 'done') { this.sp.status = 'not_connected'; this.sp.recentlyDisconnected = true; }
       return r;

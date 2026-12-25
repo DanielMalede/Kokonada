@@ -58,6 +58,10 @@ function requireToken(...typs) {
       }
       if (!user || user.deletedAt) return deny(res, 401, 'UNAUTHENTICATED');
       if (EPOCH_BOUND.has(typ) && !epochHolds(claims, user)) return deny(res, 401, 'SESSION_REVOKED');
+      // BE-845: a plain sign-out (H-53) moves no epoch; an offer token dies with the phone it names (`did`).
+      if (typ === 'offer' && (await require('../services/auth/devices').phoneSignedOut(userId, claims.did))) {
+        return deny(res, 401, 'SESSION_REVOKED');
+      }
       // H-45: an erase token works only while it is its device's current one (a newer one replaces it).
       if (typ === 'erase' && !(await require('../services/auth/devices').eraseTokenCurrent(claims))) {
         return deny(res, 401, 'UNAUTHENTICATED');

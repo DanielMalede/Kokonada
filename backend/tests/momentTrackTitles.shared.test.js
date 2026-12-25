@@ -86,6 +86,33 @@ describe('the budget is shared: 120 tracks a minute a user across every server',
     expect(await redis.get(keys[0])).toBe('3');
   });
 
+  // BE-861: DECRBY on a key whose minute has just ended makes it anew, with no life. SET NX then never gives it one, so the
+  // count only grew and the user was refused for good.
+  test('a give-back that lands after its minute ended leaves a count with a life at the next look, never one for good', async () => {
+    const a = serverProcess();
+    const u = userOf('user-1');
+    await a.titles.fetchTitles(u, range(1, 100));
+    const [key] = [...redis.store.keys()];
+    const giveBack = redis.decrby;
+    redis.decrby = async (...args) => { now += 60_001; return giveBack(...args); }; // the minute ends just before the give-back
+    await expect(a.titles.fetchTitles(u, range(101, 150))).rejects.toMatchObject({ closed: 'RATE_LIMITED' });
+    redis.decrby = giveBack;
+    expect(await redis.pttl(key)).toBe(-1); // the state this case is about
+    expect((await a.titles.fetchTitles(u, range(101, 110))).complete).toBe(true);
+    expect(await redis.pttl(key)).toBe(60_000);
+  });
+
+  test('a full count without a life refuses for a minute at most', async () => {
+    const a = serverProcess();
+    const u = userOf('user-1');
+    await a.titles.fetchTitles(u, range(1, 1));
+    const [key] = [...redis.store.keys()];
+    await redis.set(key, 120); // no PX
+    await expect(a.titles.fetchTitles(u, range(2, 3))).rejects.toMatchObject({ closed: 'RATE_LIMITED', retryAfterSec: 60 });
+    now += 60_001;
+    expect((await a.titles.fetchTitles(u, range(2, 3))).complete).toBe(true);
+  });
+
   test('only the tracks that would be asked count: a repeated and a bad id cost nothing', async () => {
     const a = serverProcess();
     await a.titles.fetchTitles(userOf('user-1'), [idOf(1), idOf(1), 'not-an-id', idOf(2)]);

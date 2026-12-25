@@ -114,7 +114,7 @@ describe('8 and 9: the vault', () => {
   });
 
   it('the new-phone warning is a note of its own on glass', async () => {
-    const h = await accountMount();
+    const h = await accountMount({ emailAccounts: true }); // the note speaks of a code sent by email: drawn only where mail is sent (W-02)
     h.signIn({ ...GOOGLE, newPhoneUntil: new Date(h.account.clock + 3600_000).toISOString() });
     const r = await h.mount(<VaultScreen />);
     const note = hosts(r.root, 'vault-newphone');

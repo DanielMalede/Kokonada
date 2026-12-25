@@ -51,7 +51,7 @@ function readNonce(nonce, now = new Date()) {
 // What the phone signs (http.md H-31; Installation.kt builds the same text): the nonce, what it is for and for which
 // account, so a signature made for one sign-in is no use for another account or for an erase token. None of the parts can
 // hold a line break: the purposes are these, a nonce is base64url, and an address or a provider's id has none.
-const PURPOSES = Object.freeze(['sign_in', 'erase_token', 'sign_out_others']);
+const PURPOSES = Object.freeze(['sign_in', 'erase_token', 'sign_out_others', 'google_link']);
 const signedText = ({ purpose, account }, nonce) => `kokonada:installation:v2\n${purpose}\n${account}\n${nonce}`;
 
 function verifySignature(publicKeyB64, text, sigB64) {
@@ -136,7 +136,11 @@ async function switchPhone(user, verified, now) {
     { upsert: true },
   );
   await revokeOthers(user._id, did, now, 'replaced');
-  const ep = await require('./epoch').bumpEpoch(user._id, 'other_phone', { keepDid: did });
+  const ep = await require('./epoch').bumpEpoch(user._id, 'other_phone', {
+    keepDid: did,
+    // BE-871: the set the other phone plays ends, or it would refuse every set on this one. Lazy: the set engine.
+    beforeTold: () => require('../set/otherPhoneSet').endBeforeSignIn({ userId: user._id, did, unknown: true }),
+  });
   await User.updateOne({ _id: user._id }, { $set: { activeDeviceId: did } });
   return { did, ep };
 }
@@ -154,6 +158,13 @@ async function isKnown(userId, did, now = new Date()) {
 // with that token); isActive answers false from here on, so nothing is deleted with it, until a sign-in here (switchPhone).
 async function markSignedOut(userId, did, now = new Date()) {
   if (did) await Device.updateOne({ userId, installationId: did }, { $set: { signedOutAt: now } });
+}
+
+// BE-845: true when `did` names a phone of the account that was signed out (H-53) or revoked. One indexed read; the offer
+// doors (H-20, H-21, H-27) ask it for an `offer` token alone.
+async function phoneSignedOut(userId, did) {
+  if (!did) return false;
+  return Boolean(await Device.exists({ userId, installationId: did, $or: [{ signedOutAt: { $ne: null } }, { revokedAt: { $ne: null } }] }));
 }
 
 // True when `did` is the account's active, unrevoked, signed-in device (OPEN-06: the erase token deletes only from it).
@@ -214,16 +225,17 @@ async function mintEraseToken(userId, did, now = new Date()) {
 
 // A request that gives more than a short-lived access token holds (SEC-BP-4, BE-792): the registered key of the phone the
 // token names (`did`) must have signed a fresh nonce for this purpose and this account.
-async function sessionPhoneSigned(user, did, installation, purpose, now = new Date()) {
+// `account`: what was signed for, when it is not the account itself (H-69: the Google account being linked).
+async function sessionPhoneSigned(user, did, installation, purpose, { account = `user:${user._id}`, now = new Date() } = {}) {
   if (!did || installation?.installationId !== did) return false;
-  const verified = await verifyInstallation(user, installation, { purpose, account: `user:${user._id}` }, now);
+  const verified = await verifyInstallation(user, installation, { purpose, account }, now);
   return verified.ok && verified.known;
 }
 
 // H-45: the session's phone asks for a fresh erase token. → { minted }, or { refused: true } when the signature does not
 // hold; the current token then stays.
 async function renewEraseToken(user, did, installation, now = new Date()) {
-  if (!(await sessionPhoneSigned(user, did, installation, 'erase_token', now))) return { refused: true };
+  if (!(await sessionPhoneSigned(user, did, installation, 'erase_token', { now }))) return { refused: true };
   return { minted: await mintEraseToken(user._id, did, now) };
 }
 
@@ -243,6 +255,6 @@ async function revokeOthers(userId, keepDid = null, now = new Date(), why = 'sig
 }
 
 module.exports = {
-  issueNonce, verifyInstallation, activate, markSignedOut, previousPhone, isKnown, isActive, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
+  issueNonce, verifyInstallation, activate, markSignedOut, previousPhone, isKnown, isActive, phoneSignedOut, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
   revokeOthers,
 };

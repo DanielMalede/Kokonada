@@ -328,6 +328,19 @@ async function withFreshToken(user, fn, { requiredScope } = {}) {
 }
 
 // Fetch the user's Spotify profile (used to verify connection)
+// MB-809: in Spotify's development mode only the people added to the app's dashboard may use it. Everyone else signs in and the
+// code exchange works, and the FIRST API call answers 403 "User not registered in the Developer Dashboard" (older wording:
+// "Check settings on developer.spotify.com/dashboard, the user may not be registered."). Spotify sends no code for it, so it is
+// told by the status AND the wording together; the wording alone (another status) and a 403 that says anything else (a missing
+// scope, a refused endpoint) are not it.
+const NOT_REGISTERED_RE = /not\s+(?:be\s+)?registered|developer\s+dashboard/i;
+function isNotRegisteredError(err) {
+  if (err?.response?.status !== 403) return false;
+  const e = err.response.data?.error;
+  const message = typeof e === 'string' ? e : e?.message;
+  return typeof message === 'string' && NOT_REGISTERED_RE.test(message);
+}
+
 async function getProfile(accessToken) {
   const { data } = await axios.get(`${BASE_API}/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -337,7 +350,7 @@ async function getProfile(accessToken) {
 }
 
 // ── Listening-history endpoints (post-2024 profile foundation) ──────────────────
-// /audio-features and /recommendations are dead for new apps (Spotify, Nov 2024),
+// /audio-features and /recommendations are dead for new apps (Spotify, Nov 2024) and are not called (BE-831, BE-880),
 // so taste is now inferred from what the user actually listens to: top tracks/
 // artists, saved tracks, and recently-played — all still available to every app.
 
@@ -436,6 +449,11 @@ function discoveryPaused() {
   return Date.now() < _discoveryPausedUntil;
 }
 function artistGenresAvailable() { return artistTagsAvailable() && !discoveryPaused(); }
+// BE-860: how long the two shared pauses still hold, in ms (0: off). `search` is on after a 429 alone; `discovery` after a 429 or a stall.
+function sharedPauseMs() {
+  const left = (on, until) => (on ? Math.max(0, until - Date.now()) : 0);
+  return { search: left(searchPaused(), _searchPausedUntil), discovery: left(discoveryPaused(), _discoveryPausedUntil) };
+}
 // BE-747 (RA-210): a 429 on a track-title look (GET /tracks/{id}) is a pause of its OWN. It holds the title lookup for
 // the Retry-After it carried and leaves search and discovery running for everyone; the title lookup, for its part,
 // also waits out a pause that search or discovery set (one app, one Spotify budget).
@@ -511,10 +529,9 @@ function logRejectionOnce(err, endpoint) {
 }
 function _resetLoggedRejections() { _loggedRejections.clear(); } // test hook
 // RA-7: the one test seam for all process state in this file (the /artists gate, the search pause,
-// the /recommendations flag, the logged-rejection set). Never called from app code.
+// the logged-rejection set). Never called from app code.
 function _resetProcessState() {
   _resetArtistGenresCache();
-  _resetRecommendationsCache();
   _resetLoggedRejections();
 }
 
@@ -546,12 +563,6 @@ function abortOnRateLimit(err, partial) {
   throw Object.assign(new Error('Spotify rate limited — discovery paused'), { code: 'spotify_rate_limited', statusCode: 429, retryAfterMs: ms, partial });
 }
 const isRateLimitedAbort = (err) => err?.code === 'spotify_rate_limited';
-
-// CMP-590-1: GET /recommendations has been dead for apps without prior access since November 2024.
-// The first 404 or 403 is remembered for the life of the process, so a generation goes straight to
-// the genre search instead of spending a call to learn it again.
-let _recommendationsUnavailable = false;
-function _resetRecommendationsCache() { _recommendationsUnavailable = false; } // test hook
 
 // BE-590: GET /search takes at most 10 items a page since Spotify's February 2026 update (it was
 // 50); a larger limit answers 400 "Invalid limit". More results come from paging with `offset`.
@@ -621,7 +632,8 @@ async function paginatePlaylistTracks(accessToken) {
 }
 
 /**
- * Fetches Spotify track recommendations for a DiscoveryQuery's genre seeds.
+ * The tracks of a DiscoveryQuery's genre seeds, by genre search (BE-880: Spotify's GET /recommendations is dead for new apps since
+ * November 2024, so it is not asked; before this it cost one request per process to learn that).
  * BE-231: no numeric audio target is sent. The generation core's targets are shaped by health
  * data (a heart-rate band, stored vitals, a sleep note), and the owner's ruling of 2026-10-28 is
  * that Spotify receives no value derived from medical information; the targets filter the
@@ -635,42 +647,13 @@ async function getRecommendations(accessToken, { seed_genres, mood_keywords = []
   const validGenres = (seed_genres || []).slice(0, 5);
   if (!validGenres.length) return [];
   if (_aborted(signal)) return [];
-
-  if (!_recommendationsUnavailable) {
-    try {
-      // maxRetries 0: a 429 is not waited out here, it ends the discovery pass (CMP-590-2).
-      const { data } = await withRetry(() => probed(probe, () =>
-        axios.get(`${BASE_API}/recommendations`, {
-          headers: authHeader(accessToken),
-          params: {
-            seed_genres: validGenres.join(','),
-            limit,
-          },
-          timeout: 8_000,
-        })
-      ), 0);
-      return (data.tracks ?? []).filter((t) => !_skipped(skip, t));
-    } catch (err) {
-      abortOnRateLimit(err);
-      const status = err.response?.status;
-      // Spotify deprecated /recommendations (Nov 2024) — apps without prior access
-      // get 404/403. Degrade to genre search so discovery still yields real,
-      // playable tracks (no audio-target precision, but a working playlist). The
-      // mood_keywords (from the LLM) bias the query so results actually match mood.
-      if (status !== 404 && status !== 403) throw err;
-      _recommendationsUnavailable = true;
-      // Expected post-Nov-2024 behaviour (the fallback handles it) — info, not warn.
-      console.info(`[spotify] /recommendations unavailable (${status}) — falling back to search`);
-    }
-  }
   return searchTracksByGenres(accessToken, validGenres, limit, mood_keywords, { skip, signal, probe, ...(quotas ? { quotas, maxPages } : {}) });
 }
 
 /**
- * Discovery fallback when /recommendations is unavailable: searches each seed
+ * Genre discovery: searches each seed
  * genre (optionally biased by mood keywords) and returns de-duplicated, playable
- * tracks (id + uri + name + artists), the same shape /recommendations returns, so
- * the pipeline is unchanged.
+ * tracks (id + uri + name + artists), the shape the pipeline reads.
  */
 // `quotas` ("כמה גיוון", docs/contracts P-36) is the number of tracks each genre is asked for, in place of the equal share; `maxPages`
 // caps the search pages of the whole pass. Absent, the pass is exactly what it always was.
@@ -747,7 +730,7 @@ function _dedupe(collected, limit) {
  * URI (playback always happens on Spotify). Returns the top match shaped like the
  * rest of the pipeline (`{ id, uri, name, artist }`) or null when nothing matches.
  */
-async function searchTrackUri(accessToken, { title, artist } = {}) {
+async function searchTrackUri(accessToken, { title, artist } = {}, { probe = null } = {}) {
   const t = (title || '').trim();
   if (!t) return null;
   const a = (artist || '').trim();
@@ -761,11 +744,11 @@ async function searchTrackUri(accessToken, { title, artist } = {}) {
     // at entry: another call's 429 can land while this one's earlier form was in flight.
     if (searchPaused()) return null;
     try {
-      const { data } = await axios.get(`${BASE_API}/search`, {
+      const { data } = await probed(probe, () => axios.get(`${BASE_API}/search`, {
         headers: authHeader(accessToken),
         params:  { q, type: 'track', limit: 1 },
         timeout: 8_000,
-      });
+      }));
       const hit = data.tracks?.items?.[0];
       if (hit?.uri) {
         // BE-717: the cover comes from this same answer (album.images); no further request, null when absent.
@@ -865,12 +848,13 @@ async function searchVibePlaylists(accessToken, queries = [], { perQuery = VIBE_
 // RA-102: the caller's AbortSignal (the pass was cut). Checked before every request; never sent.
 function _aborted(signal) { return !!signal?.aborted; }
 
-// BE-750 (RA-206): the caller's request probe `{ start(), end() }`. Every discovery request is bracketed by it, so the
+// BE-750 (RA-206): the caller's request probe `{ start(), end(err) }`, `err` null for an answer (BE-860). Every discovery request is bracketed by it, so the
 // caller's "a Spotify request has been pending for N s" is about ONE request: healthy answers that add up past a call's
 // timeout are not a silent request. Never sent; null is no stamping.
 async function probed(probe, call) {
   if (probe?.start) probe.start();
-  try { return await call(); } finally { if (probe?.end) probe.end(); }
+  let failure = null;
+  try { return await call(); } catch (err) { failure = err; throw err; } finally { if (probe?.end) probe.end(failure); }
 }
 
 // RA-103: a playlist item can be an episode. `type` and `uri` are read only when present (older fixtures carry neither).
@@ -958,10 +942,43 @@ function mergeTracks(base, extra, limit, skip = null) {
 // "כמה גיוון" (docs/contracts P-36): a step other than middle changes WHICH playlist searches and reads are made and how the
 // answers are ordered and dropped, inside today's request budget (see services/discovery/varietyPlan.js). No step adds an endpoint
 // or a field: every request is one this function already makes, with the query's own lists. Null and middle never reach here.
-async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe = null }) {
+// BE-815: the two moods of a sloped set, the start's (the query's own words) and the end's. The end is asked for only when the start
+// brought songs, so its songs never open a set; its songs carry its side and level, in process only. Its words go through the allow-list.
+async function readSlope(accessToken, query, plan, slope, { limit, skip, signal, probe }) {
+  const starts = [];
+  const ends = [];
+  const read = async (into, playlist) => {
+    if (_aborted(signal)) return;
+    try { into.push(await getVibePlaylistTracks(accessToken, [playlist], { limit, skip, signal, probe })); } catch (err) { if (isRateLimitedAbort(err)) into.push(err.partial ?? []); throw err; }
+  };
+  const search = async (words) => (_aborted(signal) ? [] : searchVibePlaylists(accessToken, words, { signal, probe }));
+  let limited = false;
+  try {
+    let found = [];
+    for (const words of query.playlist_queries.slice(0, 1 + plan.retries)) if (!found.length) found = await search([words]);
+    for (const playlist of found.slice(0, plan.reads - 1)) await read(starts, playlist);
+    if (distinctCount(starts) > 0) {
+      const [playlist] = await search(toDiscoveryQuery({ playlist_queries: [slope.query] }).playlist_queries);
+      if (playlist) await read(ends, playlist);
+    }
+  } catch (err) {
+    limited = isRateLimitedAbort(err); // CMP-590-2: a 429 ends the pass, the genre top-up included
+    if (!limited) console.warn(`[spotify] vibe-playlist sourcing failed — falling back to genre search: ${err.message}`);
+  }
+  const start = shapePool(starts, plan, Infinity);
+  const known = new Set(start.map((t) => t.id));
+  const end = ends.flat().filter((t) => !known.has(t.id)).map((t) => ({ ...t, side: slope.side, level: slope.level }));
+  return { lists: end.length ? [start, end] : [start], limited };
+}
+
+async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe = null, slope = null }) {
   const sourcingOn = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
-  const lists = [];
-  if (sourcingOn && plan.reads > 0) {
+  let lists = [];
+  if (sourcingOn && slope) {
+    const got = await readSlope(accessToken, query, plan, slope, { limit, skip, signal, probe });
+    if (got.limited) return shapePool(got.lists, plan, limit);
+    lists = got.lists;
+  } else if (sourcingOn && plan.reads > 0) {
     try {
       // One search per query the plan keeps, each query's playlists kept apart: a spread plan reads the first playlist of
       // each query in turn (two hands), a plain one reads them in order.
@@ -989,7 +1006,7 @@ async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip
   try {
     topUp = await getRecommendations(accessToken, {
       seed_genres: query.seed_genres, mood_keywords: query.mood_keywords, limit, skip, signal, probe,
-      quotas: genreQuotas(Math.min(query.seed_genres.length, 5), limit), maxPages: 9,
+      ...(plan.seeds === null ? {} : { quotas: genreQuotas(Math.min(query.seed_genres.length, 5), limit), maxPages: 9 }), // middle's own top-up is today's
     });
   } catch (err) {
     if (isRateLimitedAbort(err)) topUp = err.partial; // RA-5: keep what the 429 interrupted
@@ -998,15 +1015,15 @@ async function fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip
   return shapePool([pool, topUp], { ...plan, spread: false }, limit);
 }
 
-async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, skip = null, signal = null, probe = null, variety = null } = {}) {
+async function fetchVibeDiscovery(accessToken, discoveryQuery, { limit = 10, skip = null, signal = null, probe = null, variety = null, slope = null } = {}) {
   const query       = toDiscoveryQuery(discoveryQuery);
-  const plan        = planFor(variety, query, { limit });
-  if (plan && !_aborted(signal)) return fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe });
+  const sloped      = slope && query.playlist_queries.length > 0 ? slope : null;
+  const plan        = planFor(variety, query, { slope: !!sloped });
+  if (plan && !_aborted(signal)) return fetchVibeDiscoveryPlanned(accessToken, query, plan, { limit, skip, signal, probe, slope: sloped });
   const queries     = query.playlist_queries;
   const sourcingOn  = process.env.VIBE_PLAYLIST_SOURCING !== 'false';
   const genreSearch = (n) => getRecommendations(accessToken, { seed_genres: query.seed_genres, mood_keywords: query.mood_keywords, limit: n, skip, signal, probe });
   if (_aborted(signal)) return [];
-
   if (!sourcingOn || queries.length === 0) {
     // CMP-590-2: a 429 ends the pass; discovery is already marked unavailable.
     return genreSearch(limit)
@@ -1157,12 +1174,12 @@ async function areTracksSaved(accessToken, ids) {
 }
 
 module.exports = {
-  getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, classifyRefreshError,
+  getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, isNotRegisteredError, classifyRefreshError,
   refreshStoredToken, _setTokenWriteBackoff,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
-  artistGenresAvailable, artistTagsAvailable, discoveryPaused, _resetArtistGenresCache, markDiscoveryUnavailable,
+  artistGenresAvailable, artistTagsAvailable, discoveryPaused, sharedPauseMs, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, getRecommendations,
-  searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache, _resetProcessState,
+  searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetProcessState,
   playTracks, getActiveDevice, searchPaused, titlesPauseRemainingMs, getTrackById,
   saveTracks, removeSavedTracks, areTracksSaved, LIBRARY_WRITE_SCOPE, LIBRARY_READ_SCOPE,
   LIBRARY_MAX_IDS_PER_WRITE: LIBRARY_URIS_PER_REQUEST,

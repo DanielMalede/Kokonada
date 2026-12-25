@@ -147,7 +147,6 @@ beforeEach(() => {
     return { status: 200, data: { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(LLM_PARAMS) } }] } };
   });
   installFakeSpotify(httpCalls);
-  spotify._resetRecommendationsCache();
 });
 
 describe('BE-661: an empty-library listener keeps getting a playlist across builds', () => {

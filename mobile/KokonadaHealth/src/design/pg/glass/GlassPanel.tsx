@@ -73,12 +73,14 @@ export type GlassPanelProps = {
   dimmed?: boolean;
   /** A button or a pill has the control border and no text at level 3. Default 'panel'. */
   kind?: GlassKind;
+  /** A blur of its own behind a tile over the ink, where it is not the glass's 18 (the legal plate's 14): a pass of its own. */
+  blurDp?: number;
   style?: StyleProp<ViewStyle>;
   testID?: string;
   children?: React.ReactNode;
 };
 
-export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel', style, testID, children }: GlassPanelProps) {
+export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel', blurDp, style, testID, children }: GlassPanelProps) {
   const env = usePG();
   // An overlay that says it is over the ink is a tile to the canvas.
   const drawnAs: GlassUsage = over === 'ink' && isOverlayUsage(usage) ? 'tiles' : usage;
@@ -107,18 +109,18 @@ export function GlassPanel({ usage, radius, over, dimmed = true, kind = 'panel',
       return;
     }
     if (!onInk) return;
-    const coming = enter ? { enter } : null;
+    const own = { ...(blurDp === undefined ? null : { blurDp }), ...(enter ? { enter } : null) };
     if (!list) {
-      placeOnSurface(node, sink, last, (box) => { setRefused(sink.set(id, { ...box, radius, usage: drawnAs, ...coming }) === false); });
+      placeOnSurface(node, sink, last, (box) => { setRefused(sink.set(id, { ...box, radius, usage: drawnAs, ...own }) === false); });
       return;
     }
     const content = list.content();
     const box = list.box();
     if (!content || !box) return; // the list tells its tiles when it knows its own place
     node.measureLayout(content, (x, y, width, height) => {
-      setRefused(sink.set(id, { x: box.x + x, y: box.y + y, width, height, radius, usage: drawnAs, link: list.link, clipTop: box.y, clipBottom: box.y + box.height, ...coming }) === false);
+      setRefused(sink.set(id, { x: box.x + x, y: box.y + y, width, height, radius, usage: drawnAs, link: list.link, clipTop: box.y, clipBottom: box.y + box.height, ...own }) === false);
     }, noop);
-  }, [sink, list, enter, onInk, frosted, id, radius, drawnAs]);
+  }, [sink, list, enter, onInk, frosted, id, radius, drawnAs, blurDp]);
 
   useEffect(() => () => sink?.remove(id), [sink, id]);
   useEffect(() => { if (!onInk) sink?.remove(id); else measure(); }, [onInk, sink, id, measure]);

@@ -6,6 +6,7 @@ import { neutralPalette } from '../../../../design/pg/color/mood';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { press, pressables, texts, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
+import { isolated, whenText } from '../../../../i18n/v3/format';
 import { Secure } from '../../../../native';
 import { VaultScreen } from '../VaultScreen';
 import { DocScreen } from '../DocScreen';
@@ -62,7 +63,7 @@ describe('P9 vault', () => {
   it('a withdrawal waiting for the server shows only its pending text and the retry: no "anytime" line, no give or withdraw button (prototype L602-604)', async () => {
     const h = await accountMount({ signedIn: true });
     h.signIn(GOOGLE);
-    await act(() => h.store.setState({ grantId: null, withdrawPending: '2026-12-01T10:00:00Z' }));
+    await act(() => h.store.setState({ grantId: null, withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00Z' }));
     const r = await h.mount(<VaultScreen />);
     expect(texts(r.root)).toContain(he('vault.c.pending'));
     expect(texts(r.root)).toContain(he('vault.c.retry'));
@@ -112,8 +113,8 @@ describe('P9 vault', () => {
     expect(isNeutralScreen(surfaceScreenOf('vault'))).toBe(true);
   });
 
-  it('a new phone shows the 24 h note; the rows open the rights, export, deletion and sign-out sheets', async () => {
-    const h = await accountMount();
+  it('a new phone shows the 24 h note (email is on: the code is mailed); the rows open the rights, export, deletion and sign-out sheets', async () => {
+    const h = await accountMount({ emailAccounts: true });
     h.signIn({ ...GOOGLE, newPhoneUntil: new Date(h.account.clock + 3600_000).toISOString() });
     const r = await h.mount(<VaultScreen />);
         expect(hostsById(r.root, 'vault-newphone')).toHaveLength(1);
@@ -140,7 +141,7 @@ describe('P9 vault', () => {
   it('a withdrawal that waits: the tries and since when, then the sign-in it needs, then the note that it finished (prototype L601-604)', async () => {
     const h = await accountMount({ signedIn: true });
     h.signIn(GOOGLE);
-    const when = (iso: string) => new Date(iso).toLocaleString('he-IL');
+    const when = (iso: string) => whenText(iso, 'he'); // a day and a time with no seconds, isolated (W-10)
     const r = await h.mount(<VaultScreen />);
     const since = '2026-12-20T10:00:00.000Z';
     await act(() => h.store.setState({ grantId: null, withdrawPending: 'gA' }));
@@ -179,7 +180,7 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check', () => {
     expect(texts(r.root)).toContain(he('vault.hc.noPerms'));
     await act(() => h.store.setState({ device: { ...h.s().device, hcGrant: 'all' } }));
     expect(texts(r.root)).toContain(he('vault.hc.granted'));
-    await act(() => h.store.setState({ grantId: null, withdrawPending: '2026-12-01T10:00:00Z' }));
+    await act(() => h.store.setState({ grantId: null, withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00Z' }));
     expect(texts(r.root)).toContain(he('vault.hc.pending'));
   });
 
@@ -211,7 +212,7 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check', () => {
     expect(texts(r.root)).toContain(he('vault.strap.lost'));
     await act(() => h.store.setState({ device: { ...h.s().device, strapSeenAt: Date.now(), strapBlocked: true } }));
     expect(texts(r.root)).toContain(he('vault.strap.noBt'));
-    await act(() => h.store.setState({ withdrawPending: '2026-12-01T10:00:00Z' }));
+    await act(() => h.store.setState({ withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00Z' }));
     expect(texts(r.root)).toContain(he('vault.strap.off'));
     await press(r.root, he('connect.strap'));
     expect(h.s().screen).toBe('you');
@@ -277,14 +278,14 @@ describe('P9 vault, round 3: Health Connect, the strap, the age check', () => {
     const ago = (days: number) => { const d = new Date(); d.setDate(d.getDate() - days); return d.toISOString(); };
     const show = (days: number, how: 'replaced' | 'signed_out' = 'replaced') => act(() => { h.signIn({ ...GOOGLE, previousPhone: { model: 'Pixel 6', platform: 'android', signedOutAt: ago(days), how } }); });
     await show(3);
-    for (const line of [he('vault.phone.prev', { model: 'Pixel 6' }), he('vault.phone.prevHow'), he('vault.phone.agoN', { n: 3 })]) expect(texts(r.root)).toContain(line);
+    for (const line of [he('vault.phone.prev', { model: isolated('Pixel 6') }), he('vault.phone.prevHow'), he('vault.phone.agoN', { n: 3 })]) expect(texts(r.root)).toContain(line);
     await show(0);
     expect(texts(r.root)).toContain(he('vault.phone.ago0'));
     await show(1);
     expect(texts(r.root)).toContain(he('vault.phone.ago1'));
     // Signed out in another way: the line that says this phone did it would be untrue.
     await show(2, 'signed_out');
-    expect(texts(r.root)).toContain(he('vault.phone.prev', { model: 'Pixel 6' }));
+    expect(texts(r.root)).toContain(he('vault.phone.prev', { model: isolated('Pixel 6') }));
     expect(texts(r.root)).not.toContain(he('vault.phone.prevHow'));
     // The server has dropped it by then; an app that stayed open does too.
     await show(31);
@@ -339,6 +340,7 @@ describe('P9 documents and about', () => {
   it('"what I agreed to": the lead heading and the eight sections come with every state, the connect button only before any consent', async () => {
     const h = await accountMount();
     h.s().openDoc('what');
+    await act(() => h.store.setState({ consentRecord: 'none' } as never));
     const r = await h.mount(<DocScreen />);
     const none = texts(r.root);
     expect(none).toContain(he('doc.what.none'));
@@ -351,9 +353,27 @@ describe('P9 documents and about', () => {
     await act(() => h.store.setState({ grantId: 'g0' }));
     expect(texts(r.root)).toContain(he('doc.what.active'));
     expect(texts(r.root)).not.toContain(he('doc.connect'));
-    await act(() => h.store.setState({ grantId: null, withdrawPending: '2026-12-01T10:00:00.000Z' }));
-    expect(texts(r.root)).toContain(he('doc.what.pending', { at: new Date('2026-12-01T10:00:00.000Z').toLocaleString('he-IL') }));
+    await act(() => h.store.setState({ grantId: null, withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00.000Z' }));
+    expect(texts(r.root)).toContain(he('doc.what.pending', { at: whenText('2026-12-01T10:00:00.000Z', 'he') }));
     expect(texts(r.root)).not.toContain(he('doc.connect'));
+    // One owed from a version that kept no date: a sentence with no hole in it.
+    await act(() => h.store.setState({ withdrawSince: null }));
+    expect(texts(r.root)).toContain(he('vault.c.pending'));
+    expect(texts(r.root)).not.toContain(he('doc.what.pending', { at: '' }));
+  });
+
+  it('"what I agreed to": a withdrawn consent is not "not given yet", and one the phone could not read says neither', async () => {
+    const h = await accountMount();
+    h.s().openDoc('what');
+    await act(() => h.store.setState({ grantId: null, consentRecord: 'withdrawn' } as never));
+    const r = await h.mount(<DocScreen />);
+    expect(texts(r.root)).toContain(he('doc.what.wordForWord'));
+    expect(texts(r.root)).not.toContain(he('doc.what.none'));
+    expect(texts(r.root)).not.toContain(he('doc.what.preview'));
+    await act(() => h.store.setState({ consentRecord: 'unknown' } as never));
+    expect(texts(r.root)).toContain(he('doc.what.preview'));
+    expect(texts(r.root)).not.toContain(he('doc.what.none'));
+    expect(texts(r.root)).not.toContain(he('doc.what.wordForWord'));
   });
 
   it('"what I agreed to": a newer wording says so and offers to read and agree; it does not offer to connect', async () => {
@@ -376,7 +396,7 @@ describe('P9 documents and about', () => {
     expect(texts(r.root)).toContain(he('doc.what.saved'));
     expect(texts(r.root)).not.toContain(he('doc.what.versions'));
     const at = '2026-11-01T08:30:00.000Z';
-    await act(() => h.store.setState({ consentRecord: { grantedAt: at, version: 3, locale: 'he', withdrawnAt: null, textHash: 'a1b2c3d4', earlier: [{ version: 2, grantedAt: '2026-06-01T08:30:00.000Z', replacedAt: at }] } } as never));
+    await act(() => h.store.setState({ consentRow: { grantedAt: at, version: 3, locale: 'he', withdrawnAt: null, textHash: 'a1b2c3d4', earlier: [{ version: 2, grantedAt: '2026-06-01T08:30:00.000Z', replacedAt: at }] } } as never));
     const all = texts(r.root);
     expect(all).toContain('גרסה 3');
     expect(all).toContain('גרסה 2');

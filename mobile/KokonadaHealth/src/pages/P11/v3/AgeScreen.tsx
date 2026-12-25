@@ -15,7 +15,7 @@ import { useBackToClose } from '../../../design/pg/surface/modalLayer';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { LARGE_TEXT } from '../../../design/pg/components/metrics';
 import type { StrKey } from '../../../i18n/v3/t';
-import { useEndNote } from '../../P12/v3/entryState';
+import { useEndNote, useWithdrawRefused } from '../../P12/v3/entryState';
 import { CheckLine, EntryFrame, GlassNote, GlassSelect, PROTO, SmallLink, useProtoY } from '../../P12/v3/entryKit';
 import { M } from '../../P12/v3/entryMetrics';
 import { entryDraft, useDraftEnds } from '../../P12/v3/entryDraft';
@@ -48,6 +48,7 @@ export function AgeScreen() {
   const y = useProtoY();
   const { note: endNote, clear: clearEndNote } = useEndNote();
   const endText = endNote ? (endNote.kind === 'deletedOn' ? tr('age.end.deletedOn', { at: endNote.at }) : tr(endNote.kind === 'out' ? 'age.end.out' : 'age.end.deleted')) : null;
+  const refused = useWithdrawRefused();
   useDraftEnds();
   // Kept above the screen while the policy is read (D-9), never stored.
   const [month, setMonth] = useState<number | null>(() => entryDraft.read().month);
@@ -102,8 +103,9 @@ export function AgeScreen() {
     <View style={{ flex: 1 }}>
       <EntryFrame testID="age" covered={picker !== null} footerBottom={60} footerInset={CTA_INSET + PROTO.padX}
         footer={<PrimaryButton label={tr('common.continue')} disabled={!month || !year || !consented || band === 'invalid'} onPress={go} />}>
-        <View testID="age-title-block" style={{ marginTop: y(endText ? M.ageTitleNoteY : M.ageTitleY), marginHorizontal: EDGE, alignItems: 'center' }}>
+        <View testID="age-title-block" style={{ marginTop: y(endText || refused ? M.ageTitleNoteY : M.ageTitleY), marginHorizontal: EDGE, alignItems: 'center' }}>
           {endText ? <View style={{ alignSelf: 'stretch', marginBottom: M.ageNoteGap }}><GlassNote testID="age-end-note" text={endText} /></View> : null}
+          {refused ? <View style={{ alignSelf: 'stretch', marginBottom: M.ageNoteGap }}><GlassNote testID="age-wd-note" text={tr('vault.c.pendingLogin')} /></View> : null}
           <Txt v="voiceM" style={{ textAlign: 'center' }}>{tr('age.title')}</Txt>
           <Txt v="label" tone={2} style={{ textAlign: 'center', marginTop: space.s8, lineHeight: M.ageSubLine }}>{tr('age.sub')}</Txt>
         </View>

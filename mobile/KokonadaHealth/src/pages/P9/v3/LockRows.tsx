@@ -29,7 +29,7 @@ export function AppLockAfter({ lock }: { lock: LockPrefs }) {
   const tr = useT();
   return (
     <Row stack testID="lock-after" title={tr('lockrow.when')}>
-      <Segmented testID="lock-after-seg" items={AFTER.map((x) => ({ id: x.id, label: tr(x.label) }))} value={lock.after} onChange={(id) => lock.setAfter(id as LockAfter)} />
+      <Segmented testID="lock-after-seg" accessibilityLabel={tr('lockrow.when')} items={AFTER.map((x) => ({ id: x.id, label: tr(x.label) }))} value={lock.after} onChange={(id) => lock.setAfter(id as LockAfter)} />
       <View style={{ marginTop: space.s4 }}>
         <PGText step="caption" tone={2} style={{ textAlign: 'left', lineHeight: 12 * 1.45 }}>{tr('lockrow.note')}</PGText>
       </View>

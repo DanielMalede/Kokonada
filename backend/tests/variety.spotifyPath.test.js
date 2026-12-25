@@ -147,7 +147,6 @@ beforeAll(async () => {
   for (const seed of SEEDS) {
     W = world(seed);
     log = [];
-    spotify._resetRecommendationsCache?.();
     install();
     for (const k of KEYS) {
       const r = await serve(k);
@@ -227,7 +226,7 @@ describe('the genre top-up (no playlist queries)', () => {
       pages[String(v)] = searches.length;
       genresAsked[String(v)] = new Set(searches.map((x) => ALL.find((g) => String(x.params.q).toLowerCase().includes(g)))).size;
       expect(r.found.length).toBeGreaterThanOrEqual(55); // an artist with two genres is in two lists: a track is served once
-      expect(r.requests.every((x) => ['/search', '/artists', '/recommendations'].includes(x.url))).toBe(true);
+      expect(r.requests.every((x) => ['/search', '/artists'].includes(x.url))).toBe(true);
     }
     expect(pages).toEqual({ very_close: 6, close: 6, middle: 6, varied: 6, very_varied: 6, null: 6 });
     expect(genresAsked).toEqual({ very_close: 1, close: 2, middle: 3, varied: 4, very_varied: 5, null: 3 });

@@ -4,7 +4,7 @@
 import type { AckSocket } from './setClient';
 import { sendAcked } from './setClient';
 import type { Features } from './wire';
-import type { HttpPort } from '../app/ports/http';
+import type { HttpPort, HttpResult } from '../app/ports/http';
 import { newId } from '../app/ids';
 import { ACK_TIMEOUT_MS } from '../app/params';
 
@@ -15,8 +15,9 @@ export class OfferClient {
     return sendAcked(this.socket, 'offer_shown', { v: 3, setId, offerId, surface: 'card' }, this.timeoutMs);
   }
 
-  answer(setId: string, offerId: string, accept: boolean) {
-    return sendAcked(this.socket, 'offer_answer', { v: 3, setId, offerId, accept, surface: 'card', idemKey: newId() }, this.timeoutMs);
+  /** `msToTrackEnd`: what is left of the song, so the server can say on which song the change lands (MB-795). */
+  answer(setId: string, offerId: string, accept: boolean, msToTrackEnd: number) {
+    return sendAcked(this.socket, 'offer_answer', { v: 3, setId, offerId, accept, surface: 'card', idemKey: newId(), msToTrackEnd }, this.timeoutMs);
   }
 
   /** H-22: fails closed — anything but a clear `true` means the offer path stays off and its copy hidden. `unread`: called with the answer that was not one. */

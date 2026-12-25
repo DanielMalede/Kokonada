@@ -53,6 +53,7 @@ function names(args: string): string[] {
 const CLOSED = new Set([
   'code', 'reason', 'e.event', 'e.code', 'ack.code', 'ready', 'connected', 'this.state', 'this.reconnectBudget',
   'missingSpotifyConfig.join',
+  'REFUSED_CODES.includes', // appStore `refused`: the code is printed only when it is on that closed list
 ]);
 const JS = /\bconsole\.(?:log|warn|error|info|debug|trace)\(/g;
 const offending = (list: Call[]) => list.filter((c) => !c.before.includes('__DEV__') && names(c.args).some((n) => !CLOSED.has(n))).map((c) => c.at);

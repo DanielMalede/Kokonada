@@ -20,21 +20,25 @@ async function granted(local = new FakeLocal()) {
 const online = (h: H, on: boolean) => { h.srv.online = on; h.s().setOnline(on); };
 
 describe('a withdrawal that waits', () => {
-  it('offline nothing was tried; every send that did not get through is counted from the first one; the end leaves its instant', async () => {
+  it('it is dated by the press, also offline and after a restart; every send that did not get through is counted; the end leaves its instant', async () => {
     const { h, local, srv } = await granted();
     online(h, false);
+    h.account.clock = Date.parse('2026-12-19T10:00:00.000Z');
     await h.s().withdrawConsent();
-    expect(notes(h)).toEqual(NOTHING);
+    expect(notes(h)).toEqual({ ...NOTHING, since: '2026-12-19T10:00:00.000Z' });
+    const closed = await accountHarness({ srv, local, signedIn: 'uA' }); await tick();
+    expect([closed.s().withdrawPending, notes(closed).since]).toEqual(['gA', '2026-12-19T10:00:00.000Z']);
+    closed.s().dispose();
     srv.withdrawFails = { status: 503, code: 'UNAVAILABLE' };
     h.account.clock = Date.parse('2026-12-20T10:00:00.000Z');
     online(h, true); await tick();
-    expect(notes(h)).toEqual({ ...NOTHING, tries: 1, since: '2026-12-20T10:00:00.000Z' });
+    expect(notes(h)).toEqual({ ...NOTHING, tries: 1, since: '2026-12-19T10:00:00.000Z' });
     h.account.clock = Date.parse('2026-12-21T10:00:00.000Z');
     await h.s().withdrawConsent(); // "try now"
-    expect(notes(h)).toEqual({ ...NOTHING, tries: 2, since: '2026-12-20T10:00:00.000Z' });
+    expect(notes(h)).toEqual({ ...NOTHING, tries: 2, since: '2026-12-19T10:00:00.000Z' });
     // The app is opened again: the same count, and one more try.
     const again = await accountHarness({ srv, local, signedIn: 'uA' }); await tick();
-    expect(notes(again)).toMatchObject({ tries: 3, since: '2026-12-20T10:00:00.000Z' });
+    expect(notes(again)).toMatchObject({ tries: 3, since: '2026-12-19T10:00:00.000Z' });
     srv.withdrawFails = null;
     again.account.clock = Date.parse('2026-12-22T10:00:00.000Z');
     await again.s().withdrawConsent();

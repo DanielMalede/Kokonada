@@ -115,6 +115,21 @@ describe('the v3 root draws the Pebble & Glass surface', () => {
     expect(canvas(r).mk).toBe(0);
   });
 
+  it('while the export sheet is open the pebble goes clear, and its colour comes back after it (UI-1149, prototype L393: S.sheet!==\'exp\')', async () => {
+    const h = await harness();
+    h.s().go('session');
+    h.s().tapPlate({ x: 0.6, y: 0.6 });
+    const r = await h.mount(<PebbleRoot />);
+    await flush();
+    expect(canvas(r).mk).toBe(1);
+    await act(() => h.store.setState({ sheet: { kind: 'exp' } }));
+    await flush();
+    expect(canvas(r).mk).toBe(0);
+    await act(() => h.store.setState({ sheet: { kind: 'support' } })); // any other sheet leaves the colour
+    await flush();
+    expect(canvas(r).mk).toBe(1);
+  });
+
   it('the body word colours the board before a tap', async () => {
     const h = await harness({ granted: true });
     h.s().go('session');

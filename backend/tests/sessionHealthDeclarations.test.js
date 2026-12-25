@@ -837,7 +837,7 @@ describe('round 3: the draft markers, the owner rulings of 2026-12-22 and the co
     const privacy = doc();
     expect(privacy).toContain("Kokonada never deletes it, on a disconnect, on a refusal on Spotify's side or on an account deletion (owner ruling 2026-12-22). **PENDING COPY FIX MB-467: the in-app copy will say that the playlist stays in the user's Spotify and that the user can delete it there; today it says \"we will try to remove it\" (`spotify.intro`, `spoff.body`, `del.spotify`); true only once MB-467 lands.**");
     const playlist = app('services/spotifySessionPlaylist.js');
-    expect(Object.keys(require('../app/services/spotifySessionPlaylist')).sort()).toEqual(['PLAYLIST_NAME', '_resetCreateUncertain', 'writeSessionPlaylist']);
+    expect(Object.keys(require('../app/services/spotifySessionPlaylist')).sort()).toEqual(['PLAYLIST_NAME', '_resetCreateUncertain', 'rewriteSessionPlaylist', 'writeSessionPlaylist']); // BE-417: the rewrite replaces the songs of the same playlist and deletes nothing
     // The one `.delete(` is the in-memory map of a create that is uncertain (`_createUncertainUntil`), not a Spotify call.
     expect(playlist.match(/\.delete\(/g)).toHaveLength(1);
     expect(playlist.replace('_createUncertainUntil.delete(key);', '')).not.toMatch(/followers|\.delete\(|method:\s*'DELETE'/);

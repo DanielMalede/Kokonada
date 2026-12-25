@@ -14,6 +14,14 @@ const P = Object.freeze({
   STEER_STEP: 0.08,
   // P-08 · max total shift from the planned line, either way (placeholder)
   STEER_MAX_CUM: 0.24,
+  // BE-417 · a press on songs without features: the most presses that act on one side; the reserve's songs a side and
+  // the time its whole fetch may take; the songs of the scored head on the path with features (all placeholders, OPEN)
+  STEER_LEVEL_MAX_PRESSES: 2,
+  TAIL_RESERVE_PER_SIDE: 25,
+  TAIL_RESERVE_BUDGET_MS: 20000,
+  TAIL_HEAD: 12,
+  // BE-815 · minutes a song takes when a sloped set's line is laid over its songs (P-43, proposed)
+  LINE_SONG_MIN: 3.5,
   // P-09 · an accepted offer moves the line like one press (placeholder)
   OFFER_STEP: 0.08,
   // P-12 · probability "התאים?" is asked once answers are stable; 1 before (fixed, owner 2026-12-16)

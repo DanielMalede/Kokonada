@@ -161,7 +161,7 @@ describe('app store — the tester path', () => {
     await env.s().next();
     await flush();
     expect(env.s().toast?.key).toBe('play.skipToast');
-    expect(env.srv.log.filter((l) => l.event === 'set_boundary').map((l) => l.payload)).toEqual([{ v: 3, setId: env.s().set.setId, toIndex: 1, cause: 'skip' }]);
+    expect(env.srv.log.filter((l) => l.event === 'set_boundary').map((l) => l.payload)).toEqual([{ v: 3, setId: env.s().set.setId, toIndex: 1, cause: 'skip', trackId: 't2' }]);
   });
 
   it('after the last planned track the set ends as completed, with the fit question when drawn', async () => {

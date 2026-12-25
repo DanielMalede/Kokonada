@@ -1,10 +1,9 @@
 // The account port: everything the v3 sign-in, account and privacy screens ask of "the session and the account".
 // The screens and the store speak only this narrow port; it is implemented by the Google adapter in
-// src/app/accountPort.ts over src/auth/ (the sensitive actions in src/app/accountCalls.ts).
+// src/app/accountPort.ts over src/auth/ (the sensitive actions in src/app/accountCalls.ts, the e-mail accounts in emailCalls.ts).
 //
-// The email-account routes (H-30..H-40) answer `NOT_BUILT` in the production adapter: the server needs the phone's
-// installation key for them, which no native module gives yet, and the whole email part stays behind
-// EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts, false). The export (H-49) answers it while the phone cannot keep a file.
+// The email-account routes (H-30..H-40) are offered only while EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts) is on; what they still
+// wait for is a mail provider (OPEN-17). The export (H-49) answers `NOT_BUILT` while the phone cannot keep a file.
 //
 // Every call answers `{ ok: true, data }` or `{ ok: false, code }` and never throws; the screens render from `code`
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
@@ -17,8 +16,8 @@ export type AccountKind = 'google' | 'email';
 
 /** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. `name`: what the
  *  server calls the person (GET /me); absent or null while it is not known. `legal`: the versions of the terms and the policy
- *  it names; absent while it names none. */
-export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions; /** The phone signed in before this one; absent when there is none to tell of. */ previousPhone?: PreviousPhone };
+ *  it names; absent while it names none. `googleLinked`: an email account's, whether Google opens it too (H-69). */
+export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions; /** The phone signed in before this one; absent when there is none to tell of. */ previousPhone?: PreviousPhone; googleLinked?: boolean };
 
 export type PortFail = { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type PortResult<T> = { ok: true; data: T } | PortFail;
@@ -58,11 +57,15 @@ export interface AccountPort {
   login(email: string, password: string): Promise<PortResult<AccountSession>>; // H-33
   resetRequest(email: string): Promise<PortResult<Record<string, never>>>; // H-35
   resetVerify(email: string, code: string): Promise<PortResult<{ resetToken: string }>>; // H-36
-  resetConfirm(resetToken: string, newPassword: string): Promise<PortResult<AccountSession>>; // H-37
+  resetConfirm(resetToken: string, newPassword: string): Promise<PortResult<unknown>>; // H-37: every device is signed out, this one too
   changePassword(current: string, next: string, proof: Proof): Promise<PortResult<AccountSession>>; // H-38
   requestEmailChange(current: string, newEmail: string, proof: Proof): Promise<PortResult<Record<string, never>>>; // H-39
   confirmEmailChange(code: string): Promise<PortResult<AccountSession>>; // H-40
   revokeOthers(reason: 'user' | 'not_me'): Promise<PortResult<AccountSession>>; // H-42
+
+  /** H-69: Google's window and the link of the account picked there. CANCELLED: nothing was picked. GOOGLE_FAILED: Google did not answer; nothing was sent. */
+  linkGoogle?(proof: Proof): Promise<PortResult<{ googleLinked: boolean }>>;
+  unlinkGoogle?(proof: Proof): Promise<PortResult<{ googleLinked: boolean }>>; // H-70
 
   // ── sensitive actions ──
   stepUpCode(action: StepUpAction, lang?: Lang): Promise<PortResult<Record<string, never>>>; // H-43
@@ -80,8 +83,6 @@ export interface AccountPort {
    * names this route yet (a gap the progress file lists); until it exists the adapter leaves the method out and the
    * store answers 'unavailable'.
    */
-  /** Reports the explanation sentence of a set ("למה המוזיקה הזו"). No contract item names a route yet; optional until one exists. */
-  reportSentence?(kind: 'offensive' | 'untrue' | 'other', sentence: string): Promise<PortResult<Record<string, never>>>;
   deleteHeldHealthData?(): Promise<PortResult<Record<string, never>>>;
 }
 
@@ -137,6 +138,8 @@ export interface OutboxPort {
   deletionConfirmed?(accountId: string, id: string): Promise<boolean>;
   /** The outbox just had a deletion confirmed while the app is open. */
   onDeletionSent?(cb: () => void): () => void;
+  /** The outbox had an answer for a consent withdrawal: the server holds that grant no more, or it takes nothing from this phone without a sign-in. */
+  onWithdrawal?(cb: (id: string, result: 'done' | 'needs_sign_in') => void): () => void;
   /** N-02 forgetAccount: the account is gone, so its erase token on this phone goes too (kept while a withdrawal waits). */
   forget?(accountId: string): Promise<unknown>;
   /** MB-428: a queue (or the token it is sent with) that could not be read was set aside: the accounts, `*` for all of them. */

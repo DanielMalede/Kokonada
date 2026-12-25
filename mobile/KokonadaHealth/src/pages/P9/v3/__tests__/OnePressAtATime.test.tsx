@@ -8,6 +8,8 @@ import { AiReportSheet, RightsSheet } from '../SupportSheets';
 import { AppLockScreen } from '../LockScreens';
 import { Row } from '../kit';
 import { t } from '../../../../i18n/v3/t';
+import { accountMount } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
+import { button, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 
 const never = () => new Promise<never>(() => undefined);
 const twice = async (fn: () => void) => { await act(async () => { fn(); }); await act(async () => { fn(); }); };
@@ -25,7 +27,7 @@ describe('one press, one request', () => {
   it('the AI sentence report sends once, and its button says busy', async () => {
     const h = await harness();
     const report = jest.spyOn(h.s(), 'reportSentence').mockImplementation(never as never);
-    const r = await h.mount(<AiReportSheet sentence="s" />);
+    const r = await h.mount(<AiReportSheet sentence="s" momentId="m1" sentenceKey="rcpt.head.auto" />);
     await act(async () => { r.root.findAllByType(GlassButton)[0].props.onPress(); });
     await twice(() => r.root.findAllByType(PrimaryButton)[0].props.onPress());
     expect(report).toHaveBeenCalledTimes(1);
@@ -38,5 +40,17 @@ describe('one press, one request', () => {
     await twice(() => r.root.findAllByType(PrimaryButton)[0].props.onPress());
     expect(confirm).toHaveBeenCalledTimes(1);
     expect(r.root.findAllByType(PrimaryButton)[0].props.busy).toBe(true);
+  });
+  // MB-828: the phone holds one question; a second one while its prompt is up is answered "error" (OneQuestion.kt).
+  it.each([['exp', 'exp.go', 'exp.fail'], ['del', 'del.go', 'del.failed']] as const)('%s: two presses ask the phone once, and nothing says "failed" under the prompt', async (kind, go, failed) => {
+    const h = await accountMount({ signedIn: 'uA' });
+    h.lock.can = 'ok';
+    let asked = 0;
+    h.lock.authenticate = async () => { asked += 1; return asked === 1 ? never() : 'error'; };
+    h.s().openSheet({ kind });
+    const r = await h.mount(<></>);
+    await twice(() => button(r.root, t(go, 'he')).props.onPress());
+    expect(asked).toBe(1);
+    expect(texts(r.root)).not.toContain(t(failed, 'he'));
   });
 });

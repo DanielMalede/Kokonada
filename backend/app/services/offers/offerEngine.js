@@ -78,7 +78,7 @@ function newSetState({ userId, setId, plan, consentGrantId, contextKey }) {
     planDir: isVocab('planDir', plan?.dir) ? plan.dir : 'auto',
     contextKey: isVocab('contextKey', ctx) ? ctx : null,
     status: 'playing',
-    playback: null,
+    playback: 'playing', // BE-872: as the set engine starts it; the phone sends set_playback only when that changes
     trackIndex: 0,
     pending: null,
     shownCount: 0,

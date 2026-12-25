@@ -201,7 +201,7 @@ describe('sign-out with moments that were not sent (16)', () => {
   it('a withdrawal still owed keeps the line about the requests', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
-    await act(() => h.store.setState({ withdrawPending: { at: 'x' } as never, pendingMoments: [{}] as never }));
+    await act(() => h.store.setState({ withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00.000Z', pendingMoments: [{}] as never }));
     h.s().openSheet({ kind: 'logout' });
     const r = await h.mount(<Blank />);
     expect(texts(r.root)).toContain(he('logout.unsentSub'));
@@ -484,7 +484,7 @@ describe('the code sheet (L1199-1210)', () => {
     const { r } = await open();
     const sheet = r.root.findAll((n: Node) => n.props.testID === 'stepup-sheet' && typeof n.type === 'string')[0];
     expect(sheet.findAllByType(PrimaryButton)).toHaveLength(0);
-    expect(sheet.findAllByType(GlassButton).map((b) => b.props.label)).toEqual([he('su.ok'), he('common.cancel')]);
+    expect(sheet.findAllByType(GlassButton).map((b) => b.props.label)).toEqual([he('su.a.export'), he('common.cancel')]);
     expect(linkLabels(sheet)).toEqual([he('su.resend'), he('su.noMail')]);
   });
 
@@ -657,7 +657,7 @@ describe('the export is never quiet (review D-5)', () => {
     h.store.setState({ session: EMAIL } as never);
     h.s().openSheet({ kind: 'expauth', then: 'export' } as never);
     const exp = jest.spyOn(h.s(), 'exportAll').mockResolvedValue('offline' as never);
-    const r = await h.mount(<ExpAuthDialog then="export" />);
+    const r = await h.mount(<ExpAuthDialog />);
     await typeIn(r.root, 'expauth-password', 'secret-pw');
     await act(async () => { primary(r.root).props.onPress(); });
     await flush();
@@ -716,8 +716,9 @@ describe('the deletion dialog, state by state (:658, UI-1132)', () => {
   });
 
   it('a deletion that failed is a dialog of its own: its title, its words, and another try', async () => {
-    const { h, d } = await open();
-    jest.spyOn(h.s(), 'deleteAccount').mockResolvedValue('failed' as never);
+    // The spy goes on before the dialog is drawn: the dialog takes the store's actions once, at mount, and a spy put on a later state object
+    // never reaches it (a real deletion ran, and the dialog went with the session).
+    const { d } = await open({ setup: (h) => { jest.spyOn(h.s(), 'deleteAccount').mockResolvedValue('failed' as never); } });
     await act(async () => { d().onConfirm(); });
     await flushAll();
     expect([d().failedTitle, d().failed]).toEqual([he('del.failed'), he('del.failedSub')]);

@@ -72,7 +72,7 @@ describe('fetchVibeDiscovery with a skip predicate', () => {
   it('the genre top-up honours the skip too (a served track cannot come back through it)', async () => {
     axios.get.mockImplementation(async (url, cfg) => {
       if (url.endsWith('/search') && cfg.params.type === 'playlist') return { data: { playlists: { items: [] } } };
-      if (url.endsWith('/recommendations')) return { data: { tracks: [tr('r1'), tr('r2')] } };
+      if (url.endsWith('/search') && cfg.params.type === 'track') return { data: { tracks: { items: [tr('r1'), tr('r2')] } } };
       return { data: { tracks: { items: [] } } };
     });
 
@@ -82,8 +82,8 @@ describe('fetchVibeDiscovery with a skip predicate', () => {
   });
 
   it('RA-108: the genre-only path (no playlist queries, or sourcing off) honours the skip: removing it there turns this red', async () => {
-    axios.get.mockImplementation(async (url) => {
-      if (url.endsWith('/recommendations')) return { data: { tracks: [tr('r1'), tr('r2'), tr('r3')] } };
+    axios.get.mockImplementation(async (url, cfg) => {
+      if (url.endsWith('/search') && cfg.params.type === 'track') return { data: { tracks: { items: [tr('r1'), tr('r2'), tr('r3')] } } };
       return { data: { tracks: { items: [] } } };
     });
 

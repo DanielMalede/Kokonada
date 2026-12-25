@@ -1,7 +1,7 @@
 const router = require('express').Router();
 const auth = require('../middleware/auth');
 const requireToken = require('../middleware/requireToken');
-const { consentLimiter } = require('../middleware/rateLimiter');
+const { consentLimiter, withdrawLimiter } = require('../middleware/rateLimiter');
 const { verifyTyped } = require('../services/auth/typedTokens');
 const { HEALTH_CONSENT_PURPOSE } = require('../services/privacy/consentState');
 const { grantConsent, getStatus, withdraw } = require('../controllers/consentController');
@@ -33,10 +33,10 @@ function eraseHealthOnly(req, res, next) {
   return next();
 }
 
-// Grant / withdraw are writes → rate-limited (consentLimiter). Status is a cheap read governed
+// Grant / withdraw are writes → rate-limited, each on its own count (consentLimiter, withdrawLimiter). Status is a cheap read governed
 // by the global apiLimiter.
 router.post('/',         auth, consentLimiter, grantConsent);
 router.get('/status',    auth, getStatus);
-router.post('/withdraw', sessionOrErase, eraseHealthOnly, consentLimiter, withdraw);
+router.post('/withdraw', sessionOrErase, eraseHealthOnly, withdrawLimiter, withdraw);
 
 module.exports = router;

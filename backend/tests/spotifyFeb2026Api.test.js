@@ -475,35 +475,15 @@ describe('CMP-590-1 · no call that always fails', () => {
     expect(itemReads).toEqual(['user1', 'noowner']);
   });
 
-  it('after /recommendations answers 404, it is not called again in this process', async () => {
+  // BE-880: the three tests that pinned "the dead endpoint is asked once, then remembered" are replaced by this one: it is never asked,
+  // not even the first time (it cost a request per process), and a 404, 403 or 500 from it could not matter.
+  it('/recommendations is never asked: the genre search is the only top-up, from the first call', async () => {
     const fake = makeFakeSpotify();
     await spotify.getRecommendations(SECRET_TOKEN, { seed_genres: ['pop'], limit: 5 });
     await spotify.getRecommendations(SECRET_TOKEN, { seed_genres: ['rock'], limit: 5 });
     await spotify.fetchVibeDiscovery(SECRET_TOKEN, { seed_genres: ['soul'] }, { limit: 5 });
-    expect(fake.requests.filter((r) => r.url === `${B}/recommendations`)).toHaveLength(1);
+    expect(fake.requests.filter((r) => r.url === `${B}/recommendations`)).toHaveLength(0);
     expect(fake.requests.filter((r) => r.url === `${B}/search`).length).toBeGreaterThanOrEqual(3);
-  });
-
-  it('after /recommendations answers 403, it is not called again either', async () => {
-    let calls = 0;
-    axios.get.mockImplementation(async (url, cfg = {}) => {
-      if (url === `${B}/recommendations`) { calls += 1; throw httpError(403, 'Forbidden'); }
-      return { data: { tracks: { items: [{ id: `x${cfg.params.q}` }] } } };
-    });
-    await spotify.getRecommendations(SECRET_TOKEN, { seed_genres: ['pop'], limit: 1 });
-    await spotify.getRecommendations(SECRET_TOKEN, { seed_genres: ['pop'], limit: 1 });
-    expect(calls).toBe(1);
-  });
-
-  it('a transient failure (500) does not mark /recommendations unavailable', async () => {
-    let calls = 0;
-    axios.get.mockImplementation(async (url) => {
-      if (url === `${B}/recommendations`) { calls += 1; throw httpError(500, 'boom'); }
-      return { data: { tracks: { items: [] } } };
-    });
-    await spotify.getRecommendations(SECRET_TOKEN, { seed_genres: ['pop'], limit: 1 }).catch(() => {});
-    await spotify.getRecommendations(SECRET_TOKEN, { seed_genres: ['pop'], limit: 1 }).catch(() => {});
-    expect(calls).toBe(2);
   });
 });
 

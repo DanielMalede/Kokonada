@@ -5,7 +5,9 @@ const featureRepo = require('../../repositories/audioFeatureRepo');
 const { buildPool } = require('./candidatePool');
 const { applyHardFilters } = require('./hardFilters');
 const { scoreTrack, activeVersion, resolveWeights } = require('./score');
-const { select, similarityByArtistList } = require('./mmr');
+const { select, similarityByArtistList, defaultSimilarity } = require('./mmr');
+const { withoutChosenGenres } = require('./chosenStyles');
+const { styleKeys } = require('../discovery/styleWords');
 // Namespace import, not a destructure: the S12 block below is a DIAGNOSTIC whose failure must
 // be provable to be non-fatal, and a test can only stub a throwing compare through the module
 // object. Destructuring here would make that path untestable and therefore unexercised.
@@ -62,6 +64,7 @@ async function selectPlaylist({
   crossPlatform = false,
   ignoreExclusions = null,
   variety = null, // "כמה גיוון": null is the default 0.7
+  reserve = 0, // BE-417: how many of the best songs not chosen to hand back beside them (0: none, and no `reserve` in the answer)
 } = {}) {
   const stageMs = {};
   const t0 = Date.now();
@@ -146,6 +149,11 @@ async function selectPlaylist({
   // (mixedFamiliar=0 → empty playlist), even at full relaxation (the provider gate never relaxes).
   const filterProvider = crossPlatform ? null : provider;
   const excludeGenres = aiParams.exclude_genres || [];
+  // BE-835: an excluded style is held through every level of the ladder and the last resort, like the serve window: relaxing it would
+  // serve exactly what the person said no to.
+  const excludeStyles = Array.isArray(aiParams.exclude_styles) ? aiParams.exclude_styles : [];
+  // BE-897: the styles the person chose count in the score and are not "the same genre" for the diversity pick. Never a filter.
+  const chosenStyles = styleKeys(aiParams.chosen_styles).filter((k) => !excludeStyles.includes(k));
   const LADDER = [
     { excludeGenres, moodExcluded },                // L0 full
     { excludeGenres: [], moodExcluded },            // L1 drop genre excludes
@@ -159,6 +167,7 @@ async function selectPlaylist({
       moodExcluded: LADDER[level].moodExcluded,
       provider: filterProvider,
       excludeGenres: LADDER[level].excludeGenres,
+      excludeStyles,
       energyCeiling: null, // energy/tempo owned by the un-relaxable biosonic band
       targetConfidence: targets.confidence ?? 0,
     });
@@ -180,6 +189,7 @@ async function selectPlaylist({
         moodExcluded: new Set(),
         provider: filterProvider,
         excludeGenres: [],
+        excludeStyles,
         energyCeiling: null,
         targetConfidence: targets.confidence ?? 0,
       });
@@ -205,6 +215,7 @@ async function selectPlaylist({
       targets,
       maxAffinity,
       allowGenres: aiParams.allow_genres || [],
+      chosenStyles,
       exposure,
       targetMoodKey: moodKey,
       now,
@@ -231,7 +242,7 @@ async function selectPlaylist({
         key: s.track.canonicalKey ?? recordingKeyOf(s.track) ?? `#${i}`,
         served: s.total,
         shadow: scoreTrack(s.track, {
-          targets, maxAffinity, allowGenres: aiParams.allow_genres || [],
+          targets, maxAffinity, allowGenres: aiParams.allow_genres || [], chosenStyles,
           exposure, targetMoodKey: moodKey, now, version: shadowVersion,
         }).total,
       }));
@@ -279,7 +290,11 @@ async function selectPlaylist({
   // Stage 5: MMR diversity selection.
   t = Date.now();
   // A set (a step) also reads the artist of a track in Spotify's own shape; a null step is today's selection exactly.
-  const picks = select(selectable, { k, lambda: lambdaOrDefault(variety), ...(variety != null ? { similarity: similarityByArtistList } : {}) });
+  const pickSimilarity = variety != null ? similarityByArtistList : defaultSimilarity;
+  const picks = select(selectable, {
+    k, lambda: lambdaOrDefault(variety),
+    ...(chosenStyles.length ? { similarity: withoutChosenGenres(pickSimilarity, chosenStyles) } : variety != null ? { similarity: similarityByArtistList } : {}),
+  });
   mark('mmr', t);
 
   // Stage 6: trajectory sequencing (W4-008). MMR chose WHICH tracks; this chooses the ORDER,
@@ -298,6 +313,7 @@ async function selectPlaylist({
   stageMs.total = Date.now() - t0;
   return {
     tracks: ordered.map(p => p.track),
+    ...(reserve > 0 ? { reserve: _unpicked(scored, picks, reserve) } : {}),
     // W4-013 (B7) · the serve-time half of the write lane. NULL unless the overlay is switched
     // on — the same posture as the novelty telemetry, so a deployment that has not opted in sees
     // the pre-W4-013 return shape exactly. See `_gradientsOf` for why it is captured HERE.
@@ -441,6 +457,12 @@ function _gradientsOf(picks, table) {
     if (g) out.push({ key, g });
   }
   return out;
+}
+
+// BE-417: the best-scored survivors that were not chosen; the same filters and band as the chosen ones.
+function _unpicked(scored, picks, n) {
+  const chosen = new Set(picks.map((p) => p.track));
+  return scored.filter((s) => !chosen.has(s.track)).sort((a, b) => b.total - a.total).slice(0, n).map((s) => s.track);
 }
 
 module.exports = { selectPlaylist, MIN_FILL };

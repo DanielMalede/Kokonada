@@ -269,6 +269,59 @@ describe('device — Health Connect (heart rate and resting heart rate only, DEC
     expect(env.s().toast?.key).toBe('hcd.done');
   });
 
+  describe('MB-817: one press at a time, from wherever it is pressed', () => {
+    const native = () => setup({}, { granted: true, device: (d) => { d.systemDialogs = 'native'; } });
+    /** Android's sheet: each request waits for the answer the test gives it. */
+    const sheets = (env: Awaited<ReturnType<typeof setup>>) => {
+      const answers: Array<(g: 'none' | 'all') => void> = [];
+      env.device.healthConnect.request = () => new Promise((r) => { answers.push(r); });
+      return answers;
+    };
+
+    it('two hcLink() before the first answer ask once, and one refusal counts once', async () => {
+      const env = await native();
+      const asked = sheets(env);
+      const first = env.s().hcLink();
+      const second = env.s().hcLink();
+      await flush();
+      void env.s().hcLink();
+      await flush();
+      expect(asked).toHaveLength(1);
+      asked[0]('none');
+      await Promise.all([first, second]);
+      expect(env.s().device).toMatchObject({ hcDenied: true, hcDenials: 1 });
+      void env.s().hcLink(); await flush();
+      expect(asked).toHaveLength(2); // the next press asks again
+      expect(env.device.hc.settingsOpened).toBe(0);
+    });
+
+    it('a throw lets go', async () => {
+      const env = await setup({}, { granted: true, device: (d) => { d.systemDialogs = 'native'; d.hc.availability = 'needsUpdate'; } });
+      let opened = 0;
+      env.device.healthConnect.openSettings = async () => { opened += 1; throw new Error('no handler'); };
+      await env.s().hcLink().catch(() => undefined);
+      await env.s().hcLink().catch(() => undefined);
+      expect(opened).toBe(2);
+    });
+
+    it('an answer that never comes lets go after a while, and one that comes late is not counted a second time', async () => {
+      const env = await native();
+      const asked = sheets(env);
+      jest.useFakeTimers();
+      try {
+        const first = env.s().hcLink();
+        await jest.advanceTimersByTimeAsync(30_001);
+        await first; // the control that waited for it is free too
+        void env.s().hcLink();
+        await jest.advanceTimersByTimeAsync(0);
+        expect(asked).toHaveLength(2);
+        asked[0]('none'); asked[1]('none');
+        await jest.advanceTimersByTimeAsync(0);
+        expect(env.s().device.hcDenials).toBe(1);
+      } finally { jest.useRealTimers(); }
+    });
+  });
+
   it('C3: a request that failed is not a refusal: no denial is counted, and a retry line is said', async () => {
     const env = await setup({}, { granted: true, device: (d) => { d.hc.requestFails = true; } });
     await env.s().hcLink(); await env.s().hcAnswer('allow');
@@ -402,7 +455,44 @@ describe('device — notifications (N-08: our sheet first, then the system promp
   });
 });
 
+describe('MB-840: the notification question is asked only while it was never answered (prototype :1056, :1061)', () => {
+  it('refused once: the reminder says where it is allowed, and Android is not asked again', async () => {
+    const env = await setup();
+    env.s().ntfAsk('none'); env.s().ntfGo();
+    await env.s().ntfAnswer('deny');
+    env.s().ntfAsk('remind');
+    expect([env.s().sheet, env.s().toast?.key, env.device.ntf.asked]).toEqual([null, 'notif.offInSettings', 1]);
+  });
+
+  it('refused once: offers with the screen off are turned on with no second question, and the refusal is said', async () => {
+    const env = await setup({}, { granted: true });
+    env.s().ntfAsk('none'); env.s().ntfGo();
+    await env.s().ntfAnswer('deny');
+    await env.s().bgToggle(); await env.s().bgYes();
+    expect([env.s().device.prefs.bgOffers, env.s().sheet, env.s().toast?.key]).toEqual([true, null, 'notif.denied']);
+  });
+
+  it('allowed later in the phone\'s settings: no longer refused', async () => {
+    const env = await setup();
+    env.s().ntfAsk('none'); env.s().ntfGo();
+    await env.s().ntfAnswer('deny');
+    env.device.ntf.enabled = true;
+    await env.s().loadDevice();
+    expect(env.s().device.notif).toMatchObject({ enabled: true, denied: false });
+  });
+});
+
 describe('device — offers with the screen off (DEC-210)', () => {
+  it('MB-840: a consent of an earlier wording comes first (prototype :1066); turning it off is never held', async () => {
+    const env = await setup({}, { granted: true });
+    env.store.setState({ grantId: null, consentOutdated: true });
+    await env.s().bgToggle();
+    expect([env.s().sheet, env.s().toast?.key, env.s().screen, env.s().doc.id]).toEqual([null, 'bgi.consentFirst', 'doc', 'what']);
+    await env.s().setPrefs({ bgOffers: true });
+    await env.s().bgToggle();
+    expect(env.s().device.prefs.bgOffers).toBe(false);
+  });
+
   it('turning it on explains first; "גם כשהמסך כבוי" turns it on and, without notifications, asks for them in context', async () => {
     const env = await setup({}, { granted: true });
     await env.s().bgToggle();

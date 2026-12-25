@@ -14,11 +14,11 @@ describe('the connect screen while a withdrawal is on its way', () => {
     const r = await h.mount(<ConnectScreen />);
     expect(byTestId(r.root, 'connect-hc').length + byTestId(r.root, 'connect-strap').length).toBeGreaterThan(0);
     expect(texts(r.root)).not.toContain(he('connect.afterWd'));
-    await act(() => h.store.setState({ withdrawPending: '2026-12-01T10:00:00.000Z' }));
+    await act(() => h.store.setState({ withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00.000Z' }));
     expect(texts(r.root)).toContain(he('connect.afterWd'));
     expect(texts(r.root)).toContain('אפשר לחבר שוב אחרי שביטול ההסכמה יושלם.');
     expect(byTestId(r.root, 'connect-hc')).toHaveLength(0);
     expect(byTestId(r.root, 'connect-strap')).toHaveLength(0);
-    expect(byTestId(r.root, 'connect-spotify').length + byTestId(r.root, 'connect-spotify-off').length).toBe(1);
+    expect(byTestId(r.root, 'connect-spotify').length + (texts(r.root).includes(t('connect.sp.on', 'he')) ? 1 : 0)).toBe(1);
   });
 });

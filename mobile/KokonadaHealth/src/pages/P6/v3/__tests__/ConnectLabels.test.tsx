@@ -6,7 +6,7 @@ import { t } from '../../../../i18n/v3/t';
 import { ConnectScreen } from '../ConnectScreen';
 
 async function open(connected: boolean) {
-  const h = await harness();
+  const h = await harness({ granted: true });
   h.device.sp.status = connected ? 'connected' : 'not_connected';
   h.s().go('connect');
   const r = await h.mount(<ConnectScreen />);
@@ -22,8 +22,8 @@ describe('connect buttons name what they act on', () => {
     expect(label(r, 'connect-hc')).toContain('Health Connect');
     expect(label(r, 'connect-strap')).toBe(`${t('connect.connect', 'he')}, ${t('connect.strap', 'he')}`);
   });
-  it('connected: the disconnect names Spotify', async () => {
+  it('connected: no disconnect on this screen (it is on "אישי", L582)', async () => {
     const r = await open(true);
-    expect(label(r, 'connect-spotify-off')).toBe(`${t('music.disconnect', 'he')}, Spotify`);
+    expect(byTestId(r.root, 'connect-spotify-off')).toHaveLength(0);
   });
 });

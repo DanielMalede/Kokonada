@@ -104,18 +104,20 @@ export type SecondaryButtonProps = ButtonBase & {
   second?: string;
   /** The label's text level; the prototype's session pills are at 2. */
   tone?: 1 | 2;
+  /** One of the answers to a question, not chosen yet (FITC :1400). */
+  radio?: boolean;
   /** The 48dp view's own style (a flex, an alignment). */
   style?: StyleProp<ViewStyle>;
 };
 
 /** The glass button. The 40dp pill is drawn inside the 48dp view (OPEN-6). */
-export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, caps = false, second, tone = 1, style, compact = false }: SecondaryButtonProps) {
+export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, caps = false, second, tone = 1, style, compact = false, radio = false }: SecondaryButtonProps) {
   const small = size === 'small';
   const cta = size === 'cta' || small;
   const wide = useContext(WidePill);
   const name = accessibilityLabel ?? (second ? `${label} ${second}` : label);
   return (
-    <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={name} accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
+    <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={name} accessibilityHint={accessibilityHint} accessibilityRole={radio ? 'radio' : 'button'} accessibilityState={radio ? { checked: false, disabled: !!disabled } : { disabled: !!disabled }} disabled={disabled}
       style={[cta ? styles.stretch : null, style]} glassRadius={PILL} visualTestID={`${testID}.visual`} visualStyle={[cta ? styles.cta : styles.secondary, small ? styles.small : null, wide && !cta ? styles.wide : null, disabled ? styles.off : null]}>
       {icon ? <PGGlyph name={icon} sizeDp={BUTTON_GLYPH_DP} tone={tone} /> : null}
       <PGText step={caps ? 'caption' : cta && !compact && !small ? 'body' : 'label'} caps={caps} tone={tone} weight={caps ? WEIGHT_STRONG : WEIGHT_MEDIUM} style={[styles.centred, caps ? styles.caps : null]}>{label}</PGText>

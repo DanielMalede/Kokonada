@@ -62,7 +62,7 @@ export function NotifScreen() {
         ) : null}
         {remindOn ? (
           <Row stack title={tr('notif.remTime')} testID="notif-remtime">
-            <Segmented testID="notif-times" items={TIMES.map(([k, label]) => ({ id: k, label: `${tr(label)} \u2066${REMINDER_CLOCK[k]}\u2069` }))} value={prefs.reminderTime}
+            <Segmented testID="notif-times" accessibilityLabel={tr('notif.remTime')} items={TIMES.map(([k, label]) => ({ id: k, label: `${tr(label)} \u2066${REMINDER_CLOCK[k]}\u2069` }))} value={prefs.reminderTime}
               onChange={(id) => { void a.setPrefs({ reminderTime: id as ReminderTime }); }} />
             <Para size={12} line={1.45}>{tr('notif.remNote')}</Para>
           </Row>

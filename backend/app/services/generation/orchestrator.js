@@ -3,6 +3,7 @@
 const { buildTargets } = require('./targetsBuilder');
 const { selectPlaylist, MIN_FILL } = require('../selection/pipeline');
 const ledger = require('../ledger/serveLedger');
+const { orderLine } = require('../set/lineOrder');
 const { canonicalKey, isServed } = require('../identity/trackIdentity');
 
 // THE serving path (Phase 7 sealed the flip — the legacy mixer and its rollback
@@ -61,16 +62,21 @@ async function generateV2({
   crossPlatform = false,
   refreshDiscovery = null,
   variety = null, // "כמה גיוון": the set's step; null (a request_playlist) is today's lambda
+  reserve = 0, // BE-417: a set asks for the best songs not chosen, for a later press
+  slope = null, // BE-815: { side, setLenMin } of a set that goes softer or livelier; read only when no song has features
 }) {
   // Use a precomputed band verbatim when the caller supplies one (band-aware
   // discovery threads the SAME object so discovery and the pipeline never drift);
   // otherwise compute it here (mood-fallback + legacy callers).
   const resolvedTargets = targets != null ? targets : await buildTargets({ userId, live, moodKey, now });
   const selectArgs = {
-    userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform, variety,
+    userId, musicProfile, moodKey, provider, aiParams, targets: resolvedTargets, discoveryTracks, k, now, crossPlatform, variety, ...(reserve > 0 ? { reserve } : {}),
   };
   const first = await selectPlaylist(selectArgs);
-  const { tracks, telemetry, gradients } = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now });
+  const { tracks: chosen, telemetry, gradients, reserve: held } = await _refreshIfStarved({ first, refreshDiscovery, args: selectArgs, k, now });
+
+  // planTrajectory lays the arc along measured energy; without features the songs know only their mood
+  const tracks = slope && telemetry?.featured === 0 ? orderLine(chosen, slope) : chosen;
 
   return {
     familiar:  tracks.filter(t => !t.isDiscovery),
@@ -82,6 +88,7 @@ async function generateV2({
     // the scorer's per-term values and the weight table in force both die with the request.
     gradients,
     targets: resolvedTargets,
+    ...(held ? { reserve: held } : {}),
   };
 }
 

@@ -9,8 +9,10 @@ import { ErasureDialog, PrimaryButton, QuietButton, Txt, Glyph } from '../../../
 import { Dialog, Field } from '../../../app/ui/forms';
 import type { DeleteOutcome } from '../../../state/v3/accountSlice';
 import type { StrKey } from '../../../i18n/v3/t';
+import { whenText } from '../../../i18n/v3/format';
 import { space } from '../../../app/theme/pebble';
 import { GlassCta } from './kit';
+import { useOnce } from './useOnce';
 
 export function LogoutSheet() {
   const tr = useT();
@@ -19,9 +21,10 @@ export function LogoutSheet() {
   const pendingForgets = useApp((s) => s.pendingForgets.length);
   const pendingMoments = useApp((s) => s.pendingMoments.length);
   const withdrawPending = useApp((s) => s.withdrawPending !== null);
+  const pendingReports = useApp((s) => s.pendingReports.length);
   const offline = useApp((s) => !s.online || s.serverDown);
   const [busy, setBusy] = useState(false);
-  const unsent = pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingMoments > 0;
+  const unsent = pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingMoments > 0 || pendingReports > 0;
   // L931-933: with something unsent the title is "some things have not been sent yet", and the line for moments says plainly that
   // signing out deletes them from the phone. The line about the requests still owed is there only when one is (L933).
   const lines = [tr('logout.body')];
@@ -29,18 +32,19 @@ export function LogoutSheet() {
   if (withdrawPending) lines.push(tr('logout.pendingWd'));
   if (pendingDeletes > 0) lines.push(tr('logout.pendingMoment'));
   if (pendingForgets > 0) lines.push(tr('logout.pendingForget'));
-  if (pendingDeletes > 0 || pendingForgets > 0 || withdrawPending) lines.push(tr('logout.unsentSub'));
+  if (pendingReports > 0) lines.push(tr('logout.pendingReport')); // L931: a sentence report waits too, named like the others
+  if (pendingDeletes > 0 || pendingForgets > 0 || withdrawPending || pendingReports > 0) lines.push(tr('logout.unsentSub'));
   return (
     <ErasureDialog
       title={tr(unsent ? 'logout.unsent' : 'logout.title')} lines={lines} cannotRestore={tr('logout.cannot')}
-      confirm={tr(unsent ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
+      confirm={tr(pendingMoments > 0 ? 'logout.goAnyway' : 'logout.go')} cancel={tr(unsent ? 'logout.stay' : 'common.cancel')}
       busy={busy} onBusy={() => a.showToast('saving.wait')}
       // UI-981: a sign-out that throws leaves the dialog closable again; on success the screen changes under it.
       onConfirm={() => { setBusy(true); a.signOut().catch(() => setBusy(false)); }}
       onCancel={() => a.closeSheet()}
     >
-      {/* L930: with no connection there is no file to make, so the offer is not there */}
-      {offline ? null : <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />}
+      {/* L930: with no connection there is no file to make, so the offer is not there; L938-939: the dialog of the unsent things is the list and the two buttons */}
+      {offline || unsent ? null : <GlassCta label={tr('logout.export')} icon={<Glyph name="download" sizeDp={18} testID="download-glyph" />} onPress={() => a.openSheet({ kind: 'exp' })} />}
     </ErasureDialog>
   );
 }
@@ -86,6 +90,7 @@ export function DelDialog() {
   if (googleNote) remarks.push({ text: tr('del.googleNote') });
   const failedDeletion = note === 'del.failed' || (!note && phase === 'failed');
 
+  const once = useOnce(); // MB-828: as the export's button
   const go = async () => {
     setNote(null);
     // UI-981: a request that throws is a failed deletion, said as one, never an unhandled rejection with nothing on screen.
@@ -101,7 +106,7 @@ export function DelDialog() {
       confirm={tr('del.go')} cancel={tr('common.cancel')} busy={busy} onBusy={() => a.showToast('saving.wait')} busyLabel={tr('delpend.busy')} busyText={tr('del.busySub')}
       failedTitle={failedDeletion ? tr('del.failed') : undefined}
       failed={failedDeletion ? tr('del.failedSub') : note && !pwNote ? tr(note) : undefined} retryLabel={failedDeletion ? undefined : null}
-      onConfirm={() => { void go(); }} onCancel={() => a.closeSheet()}
+      onConfirm={() => { void once.run(go); }} onCancel={() => a.closeSheet()}
     >
       {needsPassword ? (
         <View style={{ gap: space.s8 }}>
@@ -118,9 +123,10 @@ export function WdHeldDelDialog() {
   const tr = useT();
   const a = useActions();
   const held = useApp((s) => s.wdHeld);
+  const lang = useApp((s) => s.lang);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const del = held ? new Date(held.deleteAt).toLocaleString() : '';
+  const del = held ? whenText(held.deleteAt, lang) : '';
   return (
     <ErasureDialog
       title={tr('wdheldel.title')} lines={[tr('wdheldel.body', { del })]} cannotRestore={tr('wdheldel.cannot')}

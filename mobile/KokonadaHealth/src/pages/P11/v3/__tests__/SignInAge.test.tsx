@@ -4,6 +4,7 @@ import React from 'react';
 import { accountMount, act, byTestId, flushAll } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { button, press, texts } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
+import { GOOGLE_WORDS } from '../../../../app/ui/GoogleButton';
 import { SignInScreen } from '../SignInScreen';
 import { AgeScreen } from '../AgeScreen';
 import { BlockedScreen } from '../BlockedScreen';
@@ -14,8 +15,8 @@ describe('P11 sign-in', () => {
   it('Google is the one primary; the email buttons are not drawn while email accounts are off', async () => {
     const h = await accountMount();
     const r = await h.mount(<SignInScreen />);
-    // Google's own image is the button (assets/brand/google): its words are on the image, its name is the accessible label.
-    expect(byTestId(r.root, 'primary')[0].props.accessibilityLabel).toBe(he('si.google'));
+    // Google's own image is the button (assets/brand/google): its words are on the image, and its accessible name is those words (UI-1138).
+    expect(byTestId(r.root, 'primary')[0].props.accessibilityLabel).toBe(GOOGLE_WORDS);
     expect(r.root.findAll((n) => n.props.testID === 'google-image').length).toBeGreaterThan(0);
     expect(texts(r.root)).not.toContain(he('si.email.signup'));
     expect(texts(r.root)).not.toContain(he('si.email.login'));
@@ -36,7 +37,7 @@ describe('P11 sign-in', () => {
   it('Google without the terms box: a nag, and the account is never asked', async () => {
     const h = await accountMount();
     const r = await h.mount(<SignInScreen />);
-    await press(r.root, he('si.google'));
+    await press(r.root, GOOGLE_WORDS);
     expect(texts(r.root)).toContain(he('si.terms.nagLogin'));
     expect(h.account.calls).not.toContain('google');
     expect(h.s().session).toBeNull();
@@ -46,7 +47,7 @@ describe('P11 sign-in', () => {
     const h = await accountMount();
     const r = await h.mount(<SignInScreen />);
     await press(r.root, he('si.terms.check'));
-    await press(r.root, he('si.google'));
+    await press(r.root, GOOGLE_WORDS);
     await flushAll();
     expect(h.s().session?.email).toBe('g@example.com');
     expect(h.s().screen).not.toBe('signin');
@@ -57,11 +58,11 @@ describe('P11 sign-in', () => {
     h.account.googleNext = { type: 'cancelled' };
     const r = await h.mount(<SignInScreen />);
     await press(r.root, he('si.terms.check'));
-    await press(r.root, he('si.google'));
+    await press(r.root, GOOGLE_WORDS);
     await flushAll();
     expect(texts(r.root)).toContain(he('si.err.cancel'));
     expect(h.s().session).toBeNull();
-    expect(button(r.root, he('si.google')).props.disabled).toBeFalsy();
+    expect(button(r.root, GOOGLE_WORDS).props.disabled).toBeFalsy();
   });
 
   it('offline: the entry banner is shown and the failure reads as "no connection"', async () => {
@@ -69,7 +70,7 @@ describe('P11 sign-in', () => {
     h.account.online = false;
     const r = await h.mount(<SignInScreen />);
     await press(r.root, he('si.terms.check'));
-    await press(r.root, he('si.google'));
+    await press(r.root, GOOGLE_WORDS);
     await flushAll();
     expect(texts(r.root)).toContain(he('si.err.offline'));
   });

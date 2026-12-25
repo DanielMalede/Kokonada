@@ -49,6 +49,7 @@ function spotifyUnlinkFields(now = new Date()) {
     spotifyErasurePendingAt: now,
     spotifyRevocationSuspectedAt: null,
     spotifyRevocationErasedAt: null, // only a confirmed revocation sets it (spotifyRevocation.js)
+    spotifyLinkedAt: null, // BE-865: the link's time goes with the link
   };
 }
 
@@ -71,6 +72,8 @@ async function endPlayingSets(userId) {
     await setEngine.dropPendingSet({ userId, provider: 'spotify' });
   } catch (err) {
     console.error(`[spotifyErasure] set end failed (${typeof err?.name === 'string' && /^[A-Za-z]+$/.test(err.name) ? err.name : 'Error'})`);
+    // BE-417: a set that could not be ended still loses the Spotify songs held for a press, now.
+    await require('../set/setEngine').dropPools({ userId, provider: 'spotify' }).catch(() => console.error('[spotifyErasure] set pools not dropped'));
   }
 }
 

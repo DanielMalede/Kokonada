@@ -113,15 +113,15 @@ export function QuietButton({ label, onPress, disabled, testID, accessibilityLab
  * 16/500, the action of a sheet, a dialog or a screen), `small` (the same inside a card, 48 high, 14/500) or `chip` (.chip, 48 high, a choice). Without it: a button told whether it
  * is `selected` is a chip (rule R-03: the ring and the translucent fill), one that shares a row by `flex` is a cta, any other a pill.
  */
-export function GlassButton({ label, onPress, disabled, selected, testID, accessibilityLabel, style, size, icon, tone, multi, caps, second, compact }: {
+export function GlassButton({ label, onPress, disabled, selected, testID, accessibilityLabel, style, size, icon, tone, multi, radio, caps, second, compact }: {
   /** A cta with the pill's 14 px words (the sign-in screen's e-mail pair). */ compact?: boolean;
   label: string; onPress: () => void; disabled?: boolean; selected?: boolean; testID?: string; accessibilityLabel?: string; style?: ViewStyle;
-  size?: 'pill' | 'cta' | 'small' | 'chip'; icon?: GlyphName; tone?: 1 | 2; /** Capitals at 12/600: OPEN SPOTIFY. */ caps?: boolean; /** A quieter part after a cta's label. */ second?: string; /** A chip of a group where several can be chosen: a check on the chosen ones. */ multi?: boolean;
+  size?: 'pill' | 'cta' | 'small' | 'chip'; icon?: GlyphName; tone?: 1 | 2; /** Capitals at 12/600: OPEN SPOTIFY. */ caps?: boolean; /** A quieter part after a cta's label. */ second?: string; /** A chip of a group where several can be chosen: a check on the chosen ones. */ multi?: boolean; /** One of the answers to a question, not chosen yet. */ radio?: boolean;
 }) {
   const kind = size ?? (selected !== undefined ? 'chip' : style?.flex !== undefined ? 'cta' : 'pill');
   const id = testID ?? 'glass';
   if (kind === 'chip') return <Chip testID={id} label={label} onPress={onPress} disabled={disabled} selected={!!selected} multi={multi} accessibilityLabel={accessibilityLabel} style={style} />;
-  return <SecondaryButton testID={id} label={label} onPress={onPress} disabled={disabled} size={kind} icon={icon} tone={tone} caps={caps} second={second} compact={compact} accessibilityLabel={accessibilityLabel} style={style} />;
+  return <SecondaryButton testID={id} label={label} onPress={onPress} disabled={disabled} size={kind} icon={icon} tone={tone} caps={caps} second={second} compact={compact} radio={radio} accessibilityLabel={accessibilityLabel} style={style} />;
 }
 
 /** A regulated disclosure (components.disclosureNotice): its own line, never clipped nor hidden. */
@@ -138,13 +138,13 @@ const DELETE_WORD: Record<Lang, string> = { he: 'למחוק', en: 'Delete' };
  * buttons and the line "אי אפשר לשחזר" in bold. While busy the action says so in its place: "מוחקים…" for a deletion, its own words
  * with an ellipsis for any other (a sign-out deletes nothing it could say so of); after a failure it offers another try.
  */
-export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, onBusy, busyLabel, busyText, failed, failedTitle, retryLabel, note, remarks, confirmDisabled, children }: {
+export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, onConfirm, onCancel, busy, onBusy, busyLabel, busyText, failed, failedTitle, failedClose, retryLabel, note, remarks, confirmDisabled, children }: {
   title: string; lines: string[]; cannotRestore: string; confirm: string; cancel: string;
   onConfirm: () => void; onCancel: () => void; /** The action's words while it runs, where they are its own. */ busyLabel?: string;
   /** A sentence for a long wait: with it, the dialog itself becomes the wait (busyLabel its title), as deleting the account does (:658). */
   busyText?: string;
   failed?: string;
-  /** With `failed`: the failure is a dialog of its own under this title, with close and another try (the account, :658). */ failedTitle?: string;
+  /** With `failed`: the failure is a dialog of its own under this title, with close and another try (the account, :658). */ failedTitle?: string; /** What its way out is called; "סגירה" unless said (the moment: "ביטול", :653). */ failedClose?: string;
   /** Offline: a glass note under the list, and lines under it (`strong` 14 in the full ink, else 12). */ note?: string; remarks?: readonly { text: string; strong?: boolean }[];
   /** It cannot be done now: the action is dimmed and takes no press. */ confirmDisabled?: boolean;
   /** The action's words after a failure. Null keeps `confirm`: a wrong password, which the same try would not mend. */ retryLabel?: string | null;
@@ -161,7 +161,7 @@ export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, on
       cancelLabel={cancel} confirmLabel={confirm} busyLabel={running} waitText={busyText}
       retryLabel={retryLabel === null ? confirm : retryLabel ?? STRINGS['common.tryAgain'][lang]}
       status={busy ? 'busy' : failed ? 'failed' : 'idle'} failedText={failed}
-      failedTitle={failedTitle} closeLabel={STRINGS['common.close'][lang]} note={note} remarks={remarks} confirmDisabled={confirmDisabled}
+      failedTitle={failedTitle} closeLabel={failedClose ?? STRINGS['common.close'][lang]} note={note} remarks={remarks} confirmDisabled={confirmDisabled}
       onCancel={onCancel} onConfirm={onConfirm} onBusy={onBusy}
     >
       {children}
@@ -175,23 +175,23 @@ export function ErasureDialog({ title, lines, cannotRestore, confirm, cancel, on
  * buttons) stay on their bar outside the scroll, so they are reachable at any text size. A sheet is its own primary-button scope.
  * The store closes it by taking it out of the tree: its last picture then falls (LayerExitHost). `busy`: nothing closes it.
  */
-export function Sheet({ onClose, children, testID, actions, title, closeLabel, busy = false, tall, head: ownHead }: {
+export function Sheet({ onClose, children, testID, actions, title, closeLabel, busy = false, tall, maxFraction, head: ownHead }: {
   /** Absent: nothing here closes it, so neither the scrim nor a pull does, and Android's back goes on to the root (L985, L988). */
   onClose?: () => void; children: React.ReactNode; testID?: string; actions?: React.ReactNode;
   /** The head: the title in the voice and, with `closeLabel`, the cross at its end. It does not scroll. */
-  title?: string; closeLabel?: string; busy?: boolean; /** 86% high whatever is in it (the prototype's long lists). */ tall?: boolean;
+  title?: string; closeLabel?: string; busy?: boolean; /** 86% high whatever is in it (the prototype's long lists). */ tall?: boolean; /** How much of the screen it may take, where that is not 88%. */ maxFraction?: number;
   /** A head of the screen's own (a shield, a title, a lead): fixed like the title's, only the body scrolls. Wins over `title`. */
   head?: React.ReactNode;
 }) {
   const where = useRef<Standing>({ y: 0, scroll: 0 });
   const close = () => { if (!busy) onClose?.(); };
   const head = ownHead ?? (title ? <SheetHead title={title} onClose={closeLabel ? close : undefined} closeLabel={closeLabel} /> : null);
-  useLeaving(() => ({ ...where.current, frame: { children, head, actions, tall } }));
+  useLeaving(() => ({ ...where.current, frame: { children, head, actions, tall, maxFraction } }));
   useBackToClose(!!onClose, close, busy);
   return (
     <View style={StyleSheet.absoluteFill} testID={testID} accessibilityViewIsModal>
       <Scrim testID="scrim" onPress={close} />
-      <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
+      <RisingSheet testID={testID ? `${testID}-frame` : undefined} tall={tall} maxFraction={maxFraction} onPull={close} from={where} head={head} actions={actions} actionsTestID="sheet-actions">{children}</RisingSheet>
     </View>
   );
 }

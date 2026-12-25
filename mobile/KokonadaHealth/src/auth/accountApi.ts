@@ -11,7 +11,7 @@ import { authSession } from './session';
 import { SESSION_UID_PATTERN, type AuthSession } from './authSession';
 import type {
   Accepted, DeleteAccountBody, DeleteAccountResponse, DeletionStatus, EmailChangeConfirmBody, EmailChangeRequestBody,
-  EmailChangeUndoBody, EmailChangeUndoResponse, EraseTokenBody, EraseTokenResponse, LoginBody, NonceResponse, PasswordChangeBody,
+  EmailChangeUndoBody, EmailChangeUndoResponse, EraseTokenBody, EraseTokenResponse, GoogleLinkBody, GoogleLinkResponse, GoogleUnlinkBody, LoginBody, NonceResponse, PasswordChangeBody,
   PublicUser, ResendCodeBody, ResetConfirmBody, ResetRequestBody, ResetVerifyBody, ResetVerifyResponse,
   RevokeOthersBody, Session, SignupBody, StepUpCodeBody, StepUpVerifyBody, StepUpVerifyResponse, VerifyBody,
 } from './wire';
@@ -20,9 +20,14 @@ type Method = 'GET' | 'POST' | 'DELETE' | 'PUT';
 
 export interface AccountApiDeps {
   api: Pick<ApiClient, 'send'>;
-  session: Pick<AuthSession, 'setSession' | 'getSessionUid' | 'renewSession' | 'sessionEpoch' | 'whileRenewing'>;
+  session: Pick<AuthSession, 'setSession' | 'getSessionUid' | 'renewSession' | 'sessionEpoch' | 'whileRenewing' | 'clear'>;
   outbox: { setEraseToken: (accountId: string, token: string, expiresAt: string) => Promise<void> };
+  /** The phone's clock: a sign-in's time is kept with its session (MB-442). */
+  now?: () => number;
 }
+
+/** H-38, H-39: the 401 that is about the password typed, not about the session. */
+const PASSWORD_REFUSED = ['WRONG_PASSWORD'];
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
@@ -33,7 +38,7 @@ export function eraseTokenExpiry(token: string): string | null {
 }
 
 export function createAccountApi(deps: AccountApiDeps) {
-  const { api, session, outbox } = deps;
+  const { api, session, outbox, now } = deps;
 
   async function handErase(accountId: string | null, token: string, expiresAt: string | null): Promise<void> {
     if (!accountId || !expiresAt) return;
@@ -55,16 +60,26 @@ export function createAccountApi(deps: AccountApiDeps) {
     }
     if (epoch !== undefined) {
       if (session.getSessionUid() !== uid || !(await session.renewSession({ access: s.token, refresh: s.refreshToken }, { onlyIfEpoch: epoch }))) {
-        return { ok: false, error: 'the session changed' };
+        return { ok: false, code: 'SESSION_CHANGED', error: 'the session changed' };
       }
-    } else await session.setSession({ v: 2, access: s.token, refresh: s.refreshToken, uid });
-    if (isText(erase)) await handErase(uid, erase, eraseTokenExpiry(erase));
+      if (isText(erase)) await handErase(uid, erase, eraseTokenExpiry(erase));
+    } else {
+      const before = session.sessionEpoch();
+      const kept = session.setSession({ v: 2, access: s.token, refresh: s.refreshToken, uid, ...(now ? { signedInAt: now() } : {}) });
+      const mine = session.sessionEpoch();
+      // A session the keychain did not take would be gone at the next start: this sign-in fails now, where it can be retried.
+      try { await kept; } catch {
+        if (mine !== before) await session.clear({ onlyIfEpoch: mine }).catch(() => undefined);
+        return { ok: false, code: 'NOT_KEPT', error: 'the session was not kept' };
+      }
+      if (isText(erase)) void handErase(uid, erase, eraseTokenExpiry(erase)); // the sign-in does not wait for the outbox
+    }
     return { ok: true, data: s.user as PublicUser };
   }
 
   const pub = <T>(method: Method, path: string, body?: unknown) => api.send<T>(method, path, { body, auth: 'none' });
-  const own = <T>(method: Method, path: string, body?: unknown, stepUpToken?: string, more: Record<string, string> = {}) =>
-    api.send<T>(method, path, { body, headers: { ...more, ...(stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : {}) } });
+  const own = <T>(method: Method, path: string, body?: unknown, stepUpToken?: string, more: Record<string, string> = {}, refusals?: readonly string[]) =>
+    api.send<T>(method, path, { body, refusals, headers: { ...more, ...(stepUpToken ? { 'X-Step-Up-Token': stepUpToken } : {}) } });
 
   const renew = async (ask: () => Promise<ApiResult<Session>>) => {
     const epoch = session.sessionEpoch();
@@ -79,12 +94,19 @@ export function createAccountApi(deps: AccountApiDeps) {
     nonce: () => pub<NonceResponse>('POST', '/api/auth/nonce'),                                                 // H-34
     resetRequest: (b: ResetRequestBody) => pub<Accepted>('POST', '/api/auth/password/reset/request', b),       // H-35
     resetVerify: (b: ResetVerifyBody) => pub<ResetVerifyResponse>('POST', '/api/auth/password/reset/verify', b), // H-36
-    resetConfirm: async (resetToken: string, b: ResetConfirmBody) =>                                           // H-37
-      install(await api.send<Session>('POST', '/api/auth/password/reset/confirm', { body: b, auth: { bearer: resetToken } })),
+    // H-37: a new password signs every device out, this one too, and the person signs in with it (prototype L499). So the
+    // session the server answers with is not installed: it is ended there at once, and nothing of it is kept.
+    resetConfirm: async (resetToken: string, b: ResetConfirmBody): Promise<ApiResult<Accepted>> => {
+      const r = await api.send<Partial<Session> | null>('POST', '/api/auth/password/reset/confirm', { body: b, auth: { bearer: resetToken } });
+      if (!r.ok) return r;
+      const { token, refreshToken } = r.data ?? {};
+      if (isText(token)) void api.send('POST', '/api/auth/logout', { body: { refreshToken }, auth: { bearer: token } });
+      return { ok: true, data: {} };
+    },
     changePassword: async (b: PasswordChangeBody, stepUpToken?: string) =>                                     // H-38
-      renew(() => own<Session>('POST', '/api/auth/password/change', b, stepUpToken)),
+      renew(() => own<Session>('POST', '/api/auth/password/change', b, stepUpToken, {}, PASSWORD_REFUSED)),
     requestEmailChange: (b: EmailChangeRequestBody, stepUpToken?: string) =>                                   // H-39
-      own<Accepted>('POST', '/api/auth/email/change/request', b, stepUpToken),
+      own<Accepted>('POST', '/api/auth/email/change/request', b, stepUpToken, {}, PASSWORD_REFUSED),
     confirmEmailChange: async (b: EmailChangeConfirmBody) =>                                                   // H-40
       renew(() => own<Session>('POST', '/api/auth/email/change/confirm', b)),
     undoEmailChange: (b: EmailChangeUndoBody) => pub<EmailChangeUndoResponse>('POST', '/api/auth/email/change/undo', b), // H-41
@@ -100,6 +122,10 @@ export function createAccountApi(deps: AccountApiDeps) {
       }
       return r;
     },
+    googleLink: (b: GoogleLinkBody, stepUpToken?: string) =>                                                   // H-69
+      own<GoogleLinkResponse>('POST', '/api/auth/google/link', b, stepUpToken),
+    googleUnlink: async (b: GoogleUnlinkBody, stepUpToken?: string) =>                                         // H-70
+      renew(() => own<Session>('POST', '/api/auth/google/unlink', b, stepUpToken)),
     /** The erase token of a sign-in's answer (H-51), handed straight to the outbox with its own expiry. Never rejects. */
     holdEraseToken: (accountId: string, token: string) => handErase(accountId, token, eraseTokenExpiry(token)),
     deleteAccount: (b: DeleteAccountBody, opts: { idempotencyKey: string; stepUpToken?: string }) =>         // H-47
@@ -113,4 +139,4 @@ export function createAccountApi(deps: AccountApiDeps) {
 
 export type AccountApi = ReturnType<typeof createAccountApi>;
 
-export const accountApi: AccountApi = createAccountApi({ api: apiClient, session: authSession, outbox: Outbox });
+export const accountApi: AccountApi = createAccountApi({ api: apiClient, session: authSession, outbox: Outbox, now: () => Date.now() });

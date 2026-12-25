@@ -31,7 +31,7 @@ export const SQUARE_CORNER = 0;
 export const VISUAL_PAD_Y = PEBBLE.spacing.scale[3];
 
 /**
- * How far the tab bar, the toast and a sheet's end rise for the phone's navigation bar. The prototype's frame already ends with
+ * How far the tab bar and a sheet's end rise for the phone's navigation bar. The prototype's frame already ends with
  * the gesture area, so a gesture bar (24dp) lifts nothing; three buttons (48dp) lift by 40 (body.nav3 :190).
  */
 export function navLift(insetBottomDp: number): number {

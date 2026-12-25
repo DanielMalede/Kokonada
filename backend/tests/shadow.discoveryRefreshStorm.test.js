@@ -66,7 +66,7 @@ jest.setTimeout(120000);
 const SPOTIFY_API = 'https://api.spotify.com/v1';
 const DISCOVERY_PATH = /^\/(recommendations|search|artists|playlists\/[^/]+\/tracks)$/;
 
-// ── The fake Spotify: records every request; /recommendations can be held open ────────────────────
+// ── The fake Spotify: records every request; the track search can be held open (BE-880: it was /recommendations) ───
 
 const fake = { empty: false, hold: null };
 // A Spotify track id is 22 base-62 characters (BE-627 F-1, RA-15): the label is hashed to one.
@@ -79,11 +79,11 @@ function installFakeSpotify() {
     if (!u.startsWith(SPOTIFY_API)) throw new Error(`unexpected GET ${u}`);
     const p = config.params || {};
     const route = u.slice(SPOTIFY_API.length);
-    if (route === '/recommendations') {
-      if (fake.hold) await fake.hold.promise;
-      return { data: { tracks: fake.empty ? [] : [1, 2, 3].map((i) => track(`rec-${i}`)) } };
+    if (route === '/search') {
+      if (config.params?.type === 'track' && fake.hold) await fake.hold.promise;
+      const items = config.params?.type === 'track' && !fake.empty ? [1, 2, 3].map((i) => track(`rec-${i}`)) : [];
+      return { data: { tracks: { items }, playlists: { items: [] } } };
     }
-    if (route === '/search') return { data: { tracks: { items: [] }, playlists: { items: [] } } };
     if (route === '/artists') return { data: { artists: String(p.ids).split(',').map((id) => ({ id, genres: ['pop'] })) } };
     throw Object.assign(new Error('404'), { response: { status: 404, headers: {} } });
   });

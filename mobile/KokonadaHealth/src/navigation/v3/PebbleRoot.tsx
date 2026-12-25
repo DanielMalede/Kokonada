@@ -17,6 +17,7 @@ import { lineOf } from '../../state/v3/boardHeader';
 import { rgba } from '../../app/theme/pebble';
 import { TabBar as PGTabBar } from '../../design/pg/components/TabBar';
 import { Toast } from '../../design/pg/components/Toast';
+import { PrimaryScope } from '../../design/pg/components/Buttons';
 import type { GlyphName } from '../../design/pg/components/PGGlyph';
 import { LayerExitHost } from '../../design/pg/components/layers';
 import { usePG } from '../../design/pg/theme/PGProvider';
@@ -88,8 +89,8 @@ const TAB_FADE_DP = 180;
  *  on the board and while a set is made, over the tab bar everywhere else. */
 export function toastPlace(screen: Screen, sheetOpen: boolean, offline: boolean, navBottom = 0): { top: number } | { bottom: number } {
   if (sheetOpen) return { top: offline ? 104 : 64 };
-  // body.nav3 :192: placed from the bottom, it rises 48 on a three-button phone; the Toast rises 40 itself (navLift), so 8 more here.
-  if (screen === 'session' || screen === 'genesis') return { bottom: 236 + (navLift(navBottom) > 0 ? NAV3_AB_LIFT - navLift(navBottom) : 0) };
+  // body.nav3 :192: only these two are placed from the bottom in line, so only they rise 48 on a three-button phone; the 166 stays.
+  if (screen === 'session' || screen === 'genesis') return { bottom: 236 + (navLift(navBottom) > 0 ? NAV3_AB_LIFT : 0) };
   if (screen === 'playing') return { top: 104 };
   return { bottom: 166 };
 }
@@ -230,8 +231,8 @@ function useSurfaceMood(screen: Screen) {
 export function PebbleRoot() {
   const tr = useT();
   const a = useActions();
-  const { screen, sheet, ready, lang, startDown, locked, canContinue, liveField, line, spotifyOk, update, covered } = useApp(useShallow((s) => ({
-    screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang, startDown: s.startDown, locked: s.locked,
+  const { screen, sheet, ready, lang, startDown, downKind, locked, canContinue, liveField, line, spotifyOk, update, covered } = useApp(useShallow((s) => ({
+    screen: s.screen, sheet: s.sheet, ready: s.ready, lang: s.lang, startDown: s.startDown, downKind: s.downKind, locked: s.locked,
     canContinue: !!s.session || s.device.spotify === 'connected', liveField: s.device.prefs.liveField,
     line: lineOf(s), spotifyOk: s.device.spotify === 'connected', update: updateShown(s),
     covered: s.covered,
@@ -250,7 +251,7 @@ export function PebbleRoot() {
   const { width, height } = useWindowDimensions();
   const frame = useMemo(() => ({ width, height }), [width, height]);
   // No connection: one bar over every screen but the splash, with the screen's own words (prototype :693).
-  const offline = line === 'offline' ? offlineLineOf(down ? 'applock' : screen, spotifyOk) : null;
+  const offline = line === 'offline' && !(down && downKind === 'captive') ? offlineLineOf(down ? 'applock' : screen, spotifyOk) : null;
 
   return (
     <View testID="v3-root" style={{ flex: 1, direction: lang === 'he' ? 'rtl' : 'ltr' }}>
@@ -260,6 +261,7 @@ export function PebbleRoot() {
       screen={surface}
       mood={mood}
       liveField={liveField}
+      neutral={sheet?.kind === 'exp'}
       mirrored={lang === 'en'}
       overlays={(
         <>
@@ -270,7 +272,7 @@ export function PebbleRoot() {
           ) : null}
           {/* Over the offline bar, under the sheets and the toast (the prototype's toast is z 60, over all): it replaces the screen
               (see `Current` below), so the toast has to be drawn after it. */}
-          <UpdateOverlay frame={frame} />
+          <PrimaryScope><UpdateOverlay frame={frame} /></PrimaryScope>
           {!update && screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
           {!update && screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
           {!update && (screen === 'session' || screen === 'playing') && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
@@ -285,7 +287,7 @@ export function PebbleRoot() {
       )}
     >
       {down ? (
-        <DownScreen kind="server" canContinue={canContinue} busy={startDown === 'retrying'} onRetry={() => { void a.retryStart(); }} onContinue={() => a.continueWithoutServer()} />
+        <DownScreen kind={downKind} canContinue={canContinue} busy={startDown === 'retrying'} onRetry={() => { void a.retryStart(); }} onContinue={() => a.continueWithoutServer()} />
       ) : update ? null : <Current screen={screen} />}
       {!down && !update && TABBED.includes(screen) ? <TabBar /> : null}
     </ScreenSurface>

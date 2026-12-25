@@ -25,12 +25,12 @@ export function LangSheet() {
   return (
     <Sheet onClose={close} testID="lang-sheet">
       <SheetHead title={tr('you.langSheet.title')} closeLabel={tr('common.close')} onClose={close} />
-      <Group testID="lang-options">
+      <View accessibilityRole="radiogroup" accessibilityLabel={tr('you.langSheet.title')}><Group testID="lang-options">
         {options.map((o) => (
           <Row key={o.id} testID={`lang-${o.id}`} role="radio" state={{ checked: sys.value === o.id, selected: sys.value === o.id }} title={o.name} sub={o.sub}
             trailing={sys.value === o.id ? <Glyph name="check" sizeDp={16} testID="lang-check" /> : <View style={{ width: 16 }} />} onPress={() => sys.set(o.id)} />
         ))}
-      </Group>
+      </Group></View>
       <PGText step="caption" tone={3} testID="lang-note" style={{ textAlign: 'left', lineHeight: 12 * 1.5 }}>{tr(sys.blocked ? 'lang.noteSet' : 'lang.note')}</PGText>
     </Sheet>
   );

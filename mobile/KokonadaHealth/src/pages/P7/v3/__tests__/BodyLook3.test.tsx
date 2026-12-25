@@ -13,7 +13,7 @@ import { appActivity } from '../../../../design/pg/ink/useAppActive';
 import { SW } from '../../../../design/pg/__tests__/__fixtures__/swatches';
 import { fontStyleFor } from '../../../../design/pg/type/typeScale';
 import { BODY_BLOCK_GAP, BODY_INSET_DIFF, BODY_RISE } from '../metrics';
-import { pebbleNumberInk, syncSourceOf } from '../BodyScreen';
+import { LIVE_EVERY_MS, READ_EVERY_MS, pebbleNumberInk, syncSourceOf } from '../BodyScreen';
 import { pebbleInk } from '../../../../design/pg/components/pebbleInk';
 import { BODY_WORDS, bodyPalette } from '../../../../design/pg/color/mood';
 import type { ThemeName } from '../../../../app/theme/pebble';
@@ -162,6 +162,54 @@ describe('body: the number is not read while the app is away', () => {
       sub.mockRestore();
       jest.useRealTimers();
     }
+  });
+});
+
+describe('body: how often the number is drawn again (UI-1155, prototype L883 `hrT>1.6`)', () => {
+  const bpmOf = (r: { root: Node }) => host(r.root, 'pebble-bpm').map((n) => ([] as unknown[]).concat(n.props.children).join('')).join('');
+  const clock = () => jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
+
+  it('a live number turns every 1.6 seconds: not at 1.5, at 1.6', async () => {
+    clock();
+    try {
+      const h = await harness({ granted: true });
+      h.store.setState({ liveHr: { bpm: 72, at: Date.now() } });
+      const r = await open(h);
+      expect(bpmOf(r)).toBe('72');
+      h.store.setState({ liveHr: { bpm: 80, at: Date.now() } });
+      await act(async () => { jest.advanceTimersByTime(LIVE_EVERY_MS - 100); });
+      expect(bpmOf(r)).toBe('72');
+      await act(async () => { jest.advanceTimersByTime(100); });
+      expect(bpmOf(r)).toBe('80');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a reading that is not live (from Health Connect, minutes old) stays on the slow timer', async () => {
+    clock();
+    try {
+      const h = await harness({ granted: true });
+      h.store.setState({ liveHr: { bpm: 70, at: Date.now() - 3 * 60_000, source: 'health_connect' } });
+      const r = await open(h);
+      expect(bpmOf(r)).toBe('70');
+      h.store.setState({ liveHr: { bpm: 75, at: Date.now() - 3 * 60_000, source: 'health_connect' } });
+      await act(async () => { jest.advanceTimersByTime(LIVE_EVERY_MS * 2); });
+      expect(bpmOf(r)).toBe('70');
+      await act(async () => { jest.advanceTimersByTime(READ_EVERY_MS); });
+      expect(bpmOf(r)).toBe('75');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('the number is not a live region, nor is anything around it: a screen reader is not told each time it turns', async () => {
+    const h = await harness({ granted: true });
+    h.store.setState({ liveHr: { bpm: 72, at: Date.now() } });
+    const r = await open(h);
+    const number = r.root.findAll((n) => n.props.testID === 'pebble-bpm' && typeof n.type === 'string')[0];
+    expect(number).toBeTruthy();
+    for (let n: Node | null = number; n; n = n.parent) expect(n.props.accessibilityLiveRegion ?? 'none').toBe('none');
   });
 });
 

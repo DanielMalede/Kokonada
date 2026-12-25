@@ -6,6 +6,7 @@ import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, 
 import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { rgbaString } from '../color/colour';
 import { FrostHoldContext, type FrostHold, type KeptFrost } from '../glass/FrostLayer';
+import { FROST_CEILING_MS, FrostGateContext, useFrostFirst, usePopOnFrost } from '../glass/frostFirst';
 import { GlassPanel } from '../glass/GlassPanel';
 import { LayerHeadingContext, useLayerFocus } from '../surface/layerFocus';
 import { useKeyboardLift } from './keyboard';
@@ -79,6 +80,8 @@ type SheetFrameProps = {
   full?: boolean;
   /** A sheet of 86% whatever is in it; from 130% text it takes the whole screen (.fsL :212). */
   tall?: boolean;
+  /** How much of the screen it may take, where that is not the token's 88% (the shared moment's 94%, :664). */
+  maxFraction?: number;
   /** No `testID` of its own. */
   testID?: string;
   dragHandlers?: object;
@@ -92,14 +95,14 @@ type SheetFrameProps = {
 const takesScreen = (full: boolean, tall: boolean, fontScale: number): boolean => full || (tall && fontScale >= LARGE_TEXT);
 
 /** The sheet's glass, its handle, its scrolling body and its bar: no motion. */
-export function SheetFrame({ children, head, actions, actionsTestID, full: asked = false, tall = false, testID, dragHandlers, onScrollY, startAtY, system = false }: SheetFrameProps) {
+export function SheetFrame({ children, head, actions, actionsTestID, full: asked = false, tall = false, maxFraction = MAX_FRACTION, testID, dragHandlers, onScrollY, startAtY, system = false }: SheetFrameProps) {
   const env = usePG();
   const { t, insets } = env;
   const window = useWindowDimensions();
   const keyboard = useKeyboardLift();
   const full = takesScreen(asked, tall, env.fontScale);
   // At 200% a sheet may take the whole screen (.fs2 :212); over a keyboard, what the keyboard leaves of it.
-  const most = window.height * (full || env.fontScale >= HUGE_TEXT ? 1 : MAX_FRACTION);
+  const most = window.height * (full || env.fontScale >= HUGE_TEXT ? 1 : maxFraction);
   const room = Math.min(most, keyboard > 0 ? window.height - keyboard - insets.top : most);
   const corner = full ? SQUARE_CORNER : PEBBLE.radius.sheetTop;
   const id = (part: string) => (testID ? `${testID}.${part}` : undefined);
@@ -149,7 +152,10 @@ function holdIn(ref: { current: { frost?: KeptFrost | null } } | undefined): Fro
   return { leaving: false, get kept() { return ref.current.frost ?? null; }, set kept(v) { ref.current.frost = v; } };
 }
 
-/** Rises on mount by its own height (translateY(100%) :94), so a short sheet is as calm as a tall one; follows a finger on its handle; `closing` drops it from where it stands and then calls `onGone`. */
+/** When a layer that comes in for `ms` is surely up: its frost may hold it for the ceiling first. */
+const upMs = (ms: number): number => (ms === 0 ? 0 : ms + FROST_CEILING_MS);
+
+/** Rises on mount by its own height (translateY(100%) :94), so a short sheet is as calm as a tall one, once its glass is on it (frostFirst.ts); follows a finger on its handle; `closing` drops it from where it stands and then calls `onGone`. */
 export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }: Omit<SheetFrameProps, 'dragHandlers' | 'onScrollY' | 'startAtY'> & {
   /** The handle was pulled far enough or flicked: the owner decides whether to close. */
   onPull: () => void; closing?: boolean; onGone?: () => void;
@@ -178,12 +184,16 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
     return () => { y.removeListener(a); drag.removeListener(b); };
   }, [y, drag, from, whole]);
 
+  const frost = useFrostFirst(motion.sheet.riseMs > 0);
+  const rise = () => run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
   useEffect(() => {
     if (!closing) {
       drag.setValue(0);
-      if (height.current !== null || motion.sheet.riseMs === 0) run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
+      if (motion.sheet.riseMs === 0) rise();
+      else if (height.current !== null) frost.after(rise);
       return;
     }
+    frost.forget();
     // The finger may have left the sheet pulled down: fall from there, not from the top (y plus the drag, then the drag is spent).
     y.setValue(where.current.y + where.current.drag);
     drag.setValue(0);
@@ -195,9 +205,9 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
     height.current = e.nativeEvent.layout.height;
     if (whole) setStanding(height.current);
     if (from) from.current.height = height.current;
-    if (!first || closing || motion.sheet.riseMs === 0) return;
+    if (closing || motion.sheet.riseMs === 0 || !(first || frost.gate?.waiting())) return;
     y.setValue(height.current);
-    run(y, 0, motion.sheet.riseMs, motion.sheet.easing);
+    frost.after(rise);
   };
   const onGoneRef = useRef(onGone);
   onGoneRef.current = onGone;
@@ -205,7 +215,7 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
   onPullRef.current = onPull;
 
   const hold = useMemo(() => holdIn(from), [from]);
-  const heading = useLayerFocus(!closing, motion.sheet.riseMs);
+  const heading = useLayerFocus(!closing, upMs(motion.sheet.riseMs));
   const back = motion.sheet;
   const responder = useMemo(() => PanResponder.create({
     onStartShouldSetPanResponder: () => true,
@@ -221,11 +231,13 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
   return (
     <Animated.View style={[styles.dock, { bottom: keyboard, transform: [{ translateY: Animated.add(y, drag) }] }]} pointerEvents="box-none">
       <View testID="sheet-body" pointerEvents="box-none" onLayout={laidOut}>
-        <FrostHoldContext.Provider value={hold}>
-          <LayerHeadingContext.Provider value={heading}>
-            <SheetFrame {...frame} dragHandlers={responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
-          </LayerHeadingContext.Provider>
-        </FrostHoldContext.Provider>
+        <FrostGateContext.Provider value={frost.gate}>
+          <FrostHoldContext.Provider value={hold}>
+            <LayerHeadingContext.Provider value={heading}>
+              <SheetFrame {...frame} dragHandlers={responder.panHandlers} onScrollY={from ? (v) => { from.current.scroll = v; } : undefined} />
+            </LayerHeadingContext.Provider>
+          </FrostHoldContext.Provider>
+        </FrostGateContext.Provider>
       </View>
     </Animated.View>
   );
@@ -237,7 +249,7 @@ export function RisingSheet({ onPull, closing = false, onGone, from, ...frame }:
 // else has opened in its place. A picture holds a person's words, so it is never kept for later: the host forgets it the moment it
 // may not be drawn (another layer opens, the host goes off, another account or none is signed in).
 
-type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; /** The frosted picture it had, drawn at once: the fall never pictures the screen again. */ frost?: KeptFrost | null; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall'> };
+type Leaving = { id: number; /** Who was signed in when the layer opened. */ owner: string | null; /** A dialog goes as it came, backwards; without it, a sheet falls. */ dialog?: boolean; y: number; scroll: number; /** The sheet's own height: how far it falls. */ height?: number; /** The frosted picture it had, drawn at once: the fall never pictures the screen again. */ frost?: KeptFrost | null; frame: Pick<SheetFrameProps, 'children' | 'head' | 'actions' | 'system' | 'tall' | 'maxFraction'> };
 type Picture = Omit<Leaving, 'id' | 'owner'>;
 export type ExitRegistry = { open: number; /** Whose app it is now (LayerExitHost). */ owner: string | null; /** A picture to let fall, or null: forget the one there is. */ host: ((l: Omit<Leaving, 'id'> | null) => void) | null };
 const ExitContext = createContext<ExitRegistry | null>(null);
@@ -325,12 +337,12 @@ type DialogFrameProps = { children?: React.ReactNode; actions?: React.ReactNode;
 /** The card in the middle: it pops in once, its body scrolls, its buttons stay on their bar; closed, it goes the way it came. */
 export function DialogCard(props: DialogFrameProps) {
   const { motion } = usePG();
-  const p = useMountProgress(motion.dialog.popMs, motion.dialog.easing);
+  const { p, gate } = usePopOnFrost(motion.dialog.popMs, motion.dialog.easing);
   const last = useRef<{ frost?: KeptFrost | null }>({});
   const hold = useMemo(() => holdIn(last), []);
-  const heading = useLayerFocus(true, motion.dialog.popMs);
+  const heading = useLayerFocus(true, upMs(motion.dialog.popMs));
   useLeaving(() => ({ dialog: true, y: 0, scroll: 0, ...last.current, frame: { children: props.children, actions: props.actions } }));
-  return <FrostHoldContext.Provider value={hold}><LayerHeadingContext.Provider value={heading}><DialogFrame {...props} p={p} /></LayerHeadingContext.Provider></FrostHoldContext.Provider>;
+  return <FrostGateContext.Provider value={gate}><FrostHoldContext.Provider value={hold}><LayerHeadingContext.Provider value={heading}><DialogFrame {...props} p={p} /></LayerHeadingContext.Provider></FrostHoldContext.Provider></FrostGateContext.Provider>;
 }
 
 function GoingDialog({ leaving, onGone }: { leaving: Leaving; onGone: () => void }) {

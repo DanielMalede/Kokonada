@@ -3,7 +3,7 @@
 // bigger than its own size, hidden under .3 of it. Pure, so every phone and text size is tested without a device: no scroll at normal text on a
 // phone the prototype's size, the transport reachable at large text, no target under 48, the cover under the Spotify mark, the notice and the
 // progress line counted.
-import { playingLayout, coverNatural, linesOf, titleLinesOf, PLAYING_TARGETS, COVER_MIN, LOGO_ROOM, STACK_BOTTOM, UNDER_BANNER, type PlayingIn } from '../playingLayout';
+import { playingLayout, coverNatural, linesOf, titleLinesOf, PLAYING_TARGETS, COVER_MIN, LOGO_ROOM, STACK_BOTTOM, UNDER_BANNER, bannerExtraOf, type PlayingIn } from '../playingLayout';
 import { navLift } from '../../../../design/pg/components/metrics';
 
 const PHONES = [
@@ -163,5 +163,24 @@ describe('the rest of the arithmetic', () => {
     expect(l.heights.steer).toBeGreaterThanOrEqual(56);
     expect(l.viewport - l.start).toBeGreaterThanOrEqual(TRANSPORT);
     if (l.compact) expect(l.bottoms.why).toBe(STACK_BOTTOM);
+  });
+});
+
+describe('the killed-in-the-background bar is longer than the server bar: it pushes the list down, never over the steering', () => {
+  const SAID = 107;
+  it('no words, no extra; a short bar fits the 112; the long one at 200% asks for more room than at normal text', () => {
+    expect(bannerExtraOf({ chars: 0, width: 384, fontScale: 1, top: 46 })).toBe(0);
+    expect(bannerExtraOf({ chars: 20, width: 384, fontScale: 1, top: 46 })).toBe(0);
+    const normal = bannerExtraOf({ chars: SAID, width: 384, fontScale: 1, top: 46 });
+    const big = bannerExtraOf({ chars: SAID, width: 384, fontScale: 2, top: 46 });
+    expect(normal).toBeGreaterThanOrEqual(0);
+    expect(big).toBeGreaterThan(normal);
+  });
+  it('a taller bar moves the start down by its extra, and at 200% the transport is still reachable above the pinned stack', () => {
+    const extra = bannerExtraOf({ chars: SAID, width: 384, fontScale: 2, top: 46 });
+    const l = playingLayout(base({ bannerUp: true, bannerExtra: extra, fontScale: 2 }));
+    expect(l.start).toBe(UNDER_BANNER + extra);
+    expect(l.viewport).toBeGreaterThanOrEqual(TRANSPORT);
+    expect(l.footer).toBe(playingLayout(base({ bannerUp: true, fontScale: 2 })).footer);
   });
 });

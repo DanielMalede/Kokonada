@@ -172,7 +172,7 @@ describe('the moment sheet on the real store', () => {
     const phone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     h.srv.moments.push(seed({ tz: phone === 'Pacific/Auckland' ? 'Asia/Jerusalem' : 'Pacific/Auckland' }));
     const r = await open(h);
-    expect(texts(r.root)).toMatch(/שעון הבית \((Auckland|ירושלים)\)/);
+    expect(texts(r.root)).toMatch(/שעון הבית \([\u2066-\u2068](Auckland|ירושלים)\u2069\)/);
     const h2 = await harness({ granted: true });
     h2.srv.moments.push(seed({ tz: null }));
     const r2 = await open(h2);

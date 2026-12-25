@@ -21,6 +21,7 @@
 // when the person locked styles, only from those styles), and a style the person excluded is neither added nor kept.
 
 const { toDiscoveryQuery } = require('./discoveryQuery');
+const { styleKeys, textNamesStyle } = require('./styleWords');
 
 const MAX_ARTISTS = 50; // spotify.getArtistsGenres' batch
 const PAGE = 10; // Spotify's search page since February 2026
@@ -35,9 +36,18 @@ const split = (total, n) => Array.from({ length: n }, (_, i) => Math.floor(total
 
 /**
  * What a step spends of today's request budget, or null for today itself (null, `middle`, anything unknown).
- * @returns {null | { variety: string, searches: number, reads: number, spread: boolean, cap: number, seeds: number }}
+ * `slope` (BE-815, a set that goes softer or livelier): the start's mood and the end's need a search and a read each, at every step,
+ * middle included; the widest step reads one more playlist of the start. `retries`: what today's ceiling leaves for the start's
+ * second words, when its first find no playlist.
+ * @returns {null | { variety: string, searches: number, reads: number, retries?: number, spread: boolean, cap: number, seeds: number | null }}
  */
-function planFor(variety, query, { limit = DEFAULT_LIMIT } = {}) {
+function planFor(variety, query, { slope = false } = {}) {
+  if (slope && (query?.playlist_queries ?? []).length > 0) {
+    const ceiling = query.playlist_queries.length + 1;
+    const reads = variety === 'very_varied' && ceiling >= 5 ? 3 : 2;
+    const retries = Math.max(0, Math.min(1, ceiling - 2 - reads));
+    return { variety, searches: 2, reads, retries, spread: true, cap: CAP[variety] ?? Infinity, seeds: SEED_COUNT[variety] ?? null };
+  }
   if (!Object.hasOwn(SEED_COUNT, variety)) return null;
   const q = (query?.playlist_queries ?? []).length;
   const budget = q === 0 ? 0 : q + 1; // today: q searches and one read
@@ -70,11 +80,16 @@ function shapeQuery(query, { variety, params = {}, styles = [], excludeStyles = 
   const wordOf = (key) => (Object.hasOwn(styleWords, key) ? lower(styleWords[key]) : null);
   const excluded = new Set([...words(params.exclude_genres), ...(Array.isArray(excludeStyles) ? excludeStyles : []).map(wordOf).filter(Boolean)]);
   const locked = [...new Set((Array.isArray(styles) ? styles : []).map(wordOf).filter((w) => w && !excluded.has(w)))];
+  // BE-835: an excluded style is met by its word inside a seed too ("heavy metal" is metal), as it is in the songs that come back.
+  const excludedKeys = styleKeys(excludeStyles);
+  const namesExcluded = (g) => excludedKeys.length > 0 && textNamesStyle(g, excludedKeys);
 
-  let seeds = [...query.seed_genres].filter((g) => !excluded.has(lower(g)));
-  if (locked.length) seeds = [...seeds.filter((g) => locked.includes(lower(g))), ...seeds.filter((g) => !locked.includes(lower(g)))];
+  // The styles the person chose lead the seeds at every step, also when the mood's own seeds hold none of them; so the narrowest step
+  // keeps the first chosen style rather than the mood's first genre.
+  let seeds = [...query.seed_genres].filter((g) => !excluded.has(lower(g)) && !namesExcluded(g));
+  if (locked.length) seeds = [...locked, ...seeds.filter((g) => !locked.includes(lower(g)))];
   if (seeds.length < n) {
-    const pool = (locked.length ? locked : words(params.allow_genres)).filter((g) => !excluded.has(g));
+    const pool = (locked.length ? locked : words(params.allow_genres)).filter((g) => !excluded.has(g) && !namesExcluded(g));
     const have = new Set(seeds.map(lower));
     for (const g of pool) {
       if (seeds.length >= n) break;

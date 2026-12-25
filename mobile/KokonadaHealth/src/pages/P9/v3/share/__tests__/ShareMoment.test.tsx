@@ -1,8 +1,9 @@
 // Sharing a moment (SH.share, SH.photodeny) over the real store. The phone is a stateful fake: its drawing is the card itself
 // written down, so a test can read off the sent picture exactly what it holds and compare it with the one on the screen.
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { accountMount, act, byTestId, flushAll } from '../../../../../app/ui/__tests__/__fixtures__/accountMount';
-import { button, press, texts, type Node } from '../../../../../app/ui/__tests__/__fixtures__/rt';
+import { button, OWNER_PHONE, press, texts, type Node } from '../../../../../app/ui/__tests__/__fixtures__/rt';
 import { GlassButton, PrimaryButton, QuietButton } from '../../../../../app/ui/primitives';
 import type { ShareCard } from '../../../../../design/pg/share/shareCardModel';
 import { t, type StrKey } from '../../../../../i18n/v3/t';
@@ -52,6 +53,11 @@ async function open(taps?: Array<{ x: number; y: number }>, set?: (p: ReturnType
 }
 
 describe('sharing a moment', () => {
+  it('its sheet may take 94% of the screen (:664), where any other takes 88%', async () => {
+    const { root } = await open();
+    const panel = root.findAll((n) => n.props.testID === 'share-sheet-frame.panel' && typeof n.type === 'string')[0];
+    expect((StyleSheet.flatten(panel.props.style).maxHeight as number) / OWNER_PHONE.height).toBeCloseTo(0.94, 5);
+  });
   it('word and date are off on every opening', async () => {
     for (let i = 0; i < 2; i++) {
       const { root } = await open();

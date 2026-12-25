@@ -29,16 +29,16 @@ const {
   CURRENT_CONSENT_VERSION, HEALTH_CONSENT_PURPOSE, getConsentState, getConsentStatus,
 } = require('./consentState');
 
-// ENFORCED go-live gate for the Garmin server-to-server lane's special-category (GDPR Art.9)
-// types — spo2 / respiratory_rate / body_battery / daily_readiness. The app does NOT read or name them any more
-// (BE-566: the consent names heart rate and resting heart rate only), so the lane that would process them is
-// DORMANT. This constant is the consent version at which processing those types would become lawful; garminIngest.js
-// DROPS them until the user's granted version reaches it (guard test: tests/garminConsentVersionGate.test.js). It
-// sits ABOVE CURRENT_CONSENT_VERSION on purpose: the 2026-12-22 bump to version 2 (heart rate and resting heart rate)
-// must not open this lane, so the gate moved to 3. Flipping the lane live means a consent that names these types,
-// at a bumped CURRENT_CONSENT_VERSION (and the mobile CONSENT_SCREEN_VERSION in lockstep) equal to this value. The
-// tripwire test fails if the two drift into alignment without a conscious bump.
-const GARMIN_CONSENT_MIN_VERSION = 3;
+// ENFORCED go-live gate for the Garmin server-to-server lane's special-category (GDPR Art.9) types: the consent
+// version at which processing spo2 / respiratory_rate / body_battery / daily_readiness would become lawful, and its
+// predicate. Both live in garminConsentGate.js, a module that requires nothing, because garminIngest.js must read
+// them without loading this module: the withdrawal below loads the set engine and with it the socket layer, and the
+// Garmin music fence (R4 of tests/garminMusicFence.structural.test.js) keeps every socket module out of the ingest's
+// import closure. Re-exported here as the same objects, so callers that already hold the consent service keep
+// reading them from it. The lane is DORMANT and the gate sits ABOVE CURRENT_CONSENT_VERSION on purpose (the
+// reason, and the tripwire that fails if the two drift into alignment, are written at the constant).
+// Guard tests: tests/garminConsentVersionGate.test.js and tests/consentVersionLockstep.test.js.
+const { GARMIN_CONSENT_MIN_VERSION, garminSpecialCategoryAllowed } = require('./garminConsentGate');
 
 // Records a granted consent at the current version. `dataCategories` is the special-category
 // data the user agreed to; kept as sent so the record reflects exactly what was shown.
@@ -265,7 +265,7 @@ async function eraseOnWithdrawal(userId, purpose, { hadGrantOnFile, grantId, rec
       ['moment-offers', () => momentPort.eraseOffers({ userId, before: null })],
       ['bio-affect', () => eraseAffect(userId)],
       ['hr-pools', () => eraseHrPools(userId)],
-      ['hr-learning', () => eraseHrLearning({ userId })],
+      ['hr-learning', () => eraseHrLearning({ userId })], ['sentence-reports', () => require('./sentenceReportErasure').eraseHealthReports({ userId })], // BE-876
     ]) {
       try {
         await run();
@@ -333,6 +333,7 @@ async function eraseBefore(userId, before, grantId) {
     ['health-samples', () => HealthSample.deleteMany({ userId, createdAt: { $lt: before } })],
     // RA-35 / security S2: that era's heart-rate learning rows (owed on a deleteHr that cannot take the bound).
     ['hr-learning', () => eraseHrLearning({ userId, before })],
+    ['sentence-reports', () => require('./sentenceReportErasure').eraseHealthReports({ userId, before })], // BE-876
   ];
   for (const [token, run] of steps) {
     try {
@@ -442,13 +443,6 @@ async function revokeHealthConsentForDeletion(userId) {
     withdrawnAt: new Date(),
   });
   return 'revoked';
-}
-
-// TRUE once the user has re-consented at (or above) the version where the Garmin lane's
-// special-category processing is lawful. A pure predicate on a version number; a non-number
-// (undefined / null / "no grant" sentinel) reads below the min → fails closed.
-function garminSpecialCategoryAllowed(consentVersion) {
-  return Number(consentVersion) >= GARMIN_CONSENT_MIN_VERSION;
 }
 
 // The version stamped on the user's CURRENT (latest) consent row IFF it is a grant, else 0.

@@ -45,6 +45,9 @@ export class FakeForeground {
 /** The phone's own word on whether it has a connection (native.md: none yet): it tells its state on subscribe, then each change. */
 export class FakeConnectivity {
   online: boolean | null = null;
+  /** Android's own flag for a network with a sign-in page (null: the phone cannot tell). */
+  portal: boolean | null = false;
+  readonly captive = async () => this.portal;
   private subs = new Set<(online: boolean) => void>();
   readonly subscribe = (cb: (online: boolean) => void) => { this.subs.add(cb); if (this.online !== null) cb(this.online); return () => { this.subs.delete(cb); }; };
   set(online: boolean) { this.online = online; this.subs.forEach((cb) => cb(online)); }
@@ -107,6 +110,14 @@ export class FakeOutbox implements OutboxPort {
   }
   private toldSent = new Set<() => void>();
   onDeletionSent(cb: () => void) { this.toldSent.add(cb); return () => { this.toldSent.delete(cb); }; }
+  private toldWithdrawal = new Set<(id: string, result: 'done' | 'needs_sign_in') => void>();
+  onWithdrawal(cb: (id: string, result: 'done' | 'needs_sign_in') => void) { this.toldWithdrawal.add(cb); return () => { this.toldWithdrawal.delete(cb); }; }
+  /** The worker tried the waiting withdrawals: a taken one leaves the queue, a refused one stays in it (OutboxRunner.kt). */
+  withdrawals(result: 'done' | 'needs_sign_in') {
+    const sent = this.items.filter((i) => i.kind === 'consent_withdraw');
+    if (result === 'done') this.items = this.items.filter((i) => i.kind !== 'consent_withdraw');
+    sent.forEach((i) => this.toldWithdrawal.forEach((cb) => cb(i.id, result)));
+  }
   async deletionConfirmed(accountId: string) { return this.confirmed.has(accountId); }
   /** The worker sent the waiting deletions and the server confirmed them. */
   serverDeleted() {
@@ -150,7 +161,7 @@ export async function accountHarness(opts: FakeOptions & {
   const svc: AppServices = {
     set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
     moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'device-1'),
-    pulse: new PulseClient(srv.http), connectivity: net.subscribe,
+    pulse: new PulseClient(srv.http), connectivity: net.subscribe, captivePortal: net.captive,
     player, account, phone, appLock: lock, outbox, emailAccounts: !!opts.emailAccounts,
     now: () => new Date(account.clock),
     local: opts.local, device: opts.device, close: () => { closed.count += 1; },

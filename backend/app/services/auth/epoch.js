@@ -32,9 +32,11 @@ async function currentEpoch(userId) {
 // Signs the account out everywhere it holds a session (R-33): the epoch moves first (from that moment every
 // access, offer and stepup token issued before is refused), then every refresh family is revoked, then the
 // sockets are told (S-17; by the caller, after its answer, in moveEpoch). `keepDid` is the installation that asked, if any: its sockets close without
-// auth_revoked because the caller hands it a fresh session. → the new epoch, or null when there is no account.
-async function bumpEpoch(userId, reason, { keepDid = null, keepJti = null } = {}) {
+// auth_revoked because the caller hands it a fresh session. `beforeTold` runs once the sessions are refused and before the
+// sockets close; it must not throw. → the new epoch, or null when there is no account.
+async function bumpEpoch(userId, reason, { keepDid = null, keepJti = null, beforeTold = null } = {}) {
   const ep = await moveEpoch(userId);
+  if (ep !== null && beforeTold) await beforeTold();
   if (ep !== null) await require('./authChannel').publish({ userId, ep, reason, keepDid, keepJti });
   return ep;
 }

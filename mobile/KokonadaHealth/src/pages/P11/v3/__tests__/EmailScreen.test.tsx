@@ -4,6 +4,7 @@ import React from 'react';
 import { accountMount, act, flushAll, typeInto } from '../../../../app/ui/__tests__/__fixtures__/accountMount';
 import { press, texts, byTestId, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
+import { isolated } from '../../../../i18n/v3/format';
 import { peekSignupSecret, clearSignupSecret } from '../../../../state/v3/signupSecret';
 import { EmailScreen } from '../EmailScreen';
 
@@ -27,7 +28,7 @@ describe('P11 email', () => {
   it('signup: the code step appears, six digits verify on their own and the account is signed in', async () => {
     const h = await accountMount({ emailAccounts: true });
     const r = await toCodeStep(h);
-    expect(texts(r.root)).toContain(he('e.sent.signup', { email: MAIL }));
+    expect(texts(r.root)).toContain(he('e.sent.signup', { email: isolated(MAIL) }));
     await typeInto(r.root, he('e.code.label'), h.account.lastCode(MAIL));
     await flushAll();
     expect(h.s().session?.email).toBe(MAIL);
@@ -173,7 +174,7 @@ describe('P11 email', () => {
       expect(dump).not.toContain(PW);
       // the route is the screen name, with no parameters at all
       expect(typeof h.s().screen).toBe('string');
-      expect(Object.keys(h.s().emailEntry).sort()).toEqual(['lockEmail', 'mode', 'relog', 'step']);
+      expect(Object.keys(h.s().emailEntry).sort()).toEqual(['lockEmail', 'mode', 'relog', 'restored', 'step']);
     });
 
     it('back from the code step clears it', async () => {

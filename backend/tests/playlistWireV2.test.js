@@ -141,8 +141,8 @@ const REAL_RESOLVE_AFFECT  = jest.requireActual('../app/services/biosonic/affect
 const FIXTURE = path.join(__dirname, 'fixtures', 'playlistReady.v2.json');
 
 // ── the client grammars the payload must satisfy (mobile, read at their committed state) ──
-// P2 failureKeys.ts SERVER map and session.ts GenerationProgressCode.
-const CLIENT_REASONS = ['TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE'];
+// P2 failureKeys.ts SERVER map and session.ts GenerationProgressCode. PROVIDER_DOWN is BE-860's (providerDown.test.js), additive.
+const CLIENT_REASONS = ['TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE', 'PROVIDER_DOWN'];
 const CLIENT_PROGRESS = ['IN_FLIGHT', 'WARMING_UP', 'LIBRARY_BUILDING', 'ASSEMBLING'];
 // A whyKey both parsers keep: playbackQueue.ts CODE_KEY and playlistReady.ts token, intersected.
 const CODE_KEY = /^[A-Za-z][A-Za-z0-9.]{0,63}$/;
@@ -318,6 +318,7 @@ describe('C-P2-2: every playlist_error carries a closed reason, and keeps its v1
     musicProfileService.withoutYoutube.mockImplementation(REAL_WITHOUT_YOUTUBE);
     MusicProfile.findOne.mockReturnValue(profileQuery({ ...profile(), library: [] }));
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM said something about user-123'));
+    spotify.fetchVibeDiscovery.mockResolvedValue([]); // BE-669: the mood-only search finds nothing here, so EMPTY stays the answer
     const e = onlyError(await run());
     expect(e.reason).toBe('EMPTY');
     expect(JSON.stringify(e)).not.toMatch(/LLM said|user-123/);
@@ -818,6 +819,8 @@ describe('C-P4-1: the estimate (confidenceWord and whyKey) never rides a set (DE
 });
 
 describe('C-P4-1: the fallback paths send aims:null; the buffered Live serve sends coarse aims', () => {
+  // BE-669: a model failure goes on to Spotify first; these cases are the library ladder that runs when Spotify gives nothing.
+  beforeEach(() => { spotify.fetchVibeDiscovery.mockResolvedValue([]); });
   it('the deterministic fallback', async () => {
     geminiEngine.buildEmotionPlaylist.mockRejectedValue(new Error('LLM timeout'));
     // The Spotify sink delivers only spotify:track: URIs (RA-11), so the stored library must be Spotify rows.

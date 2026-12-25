@@ -6,8 +6,8 @@ process.env.JWT_SECRET = 'test-jwt-secret-for-tests-only';
 
 // BE-857 (W-4), through the real assembled app: the first Health Connect upload is 22 to 260 requests back to back, and the
 // general limit (100 in 15 minutes for one address, all of /api/) then refused every other call of the phone, the token
-// refresh included. The upload has its own budget per account; a request with no valid access token still meets the general
-// limit. Every case has an address of its own, since the limits live as long as this file does.
+// refresh included. The upload has its own budget per account; a request with no valid access token still meets the address's
+// limit. The general limit of a signed-in call is signedInLimit.chain.test.js (BE-859). Every case has an address of its own, since the limits live as long as this file does.
 
 const request = require('supertest');
 const jwt = require('jsonwebtoken');
@@ -37,6 +37,7 @@ const { isRevoked } = require('../app/utils/tokenDenylist');
 const BATCH = '/api/integrations/health/batch';
 const PER_ACCOUNT = 300; // docs/contracts/parameters.md P-37
 const GENERAL = 100;
+const SIGNED_IN = 300; // P-38
 const access = (userId) => signTyped('access', { userId, ep: 0, did: null }, 900);
 
 let server;
@@ -65,7 +66,7 @@ test('the upload of a month leaves the phone\'s other calls alone', async () => 
   expect((await call('post', '/api/auth/refresh', ip).send({})).status).not.toBe(429);
 }, 60_000);
 
-test('with no valid access token the general limit counts, in one budget with every other call of the address', async () => {
+test('with no valid access token the address\'s 100 counts, in one budget with every other unsigned call of the address', async () => {
   const ip = '203.0.113.2';
   const bad = [
     null, 'not-a-token',
@@ -75,13 +76,16 @@ test('with no valid access token the general limit counts, in one budget with ev
   ];
   expect(await statuses(GENERAL, (i) => batch(ip, bad[i % bad.length]))).toEqual({ 401: GENERAL });
   expect((await batch(ip, null)).status).toBe(429);
-  expect((await call('get', '/api/auth/me', ip, access('user-1'))).status).toBe(429);
+  expect((await call('get', '/api/auth/me', ip)).status).toBe(429);
+  expect((await call('get', '/api/auth/me', ip, access('user-1'))).status).toBe(200); // signed in: its own budget (BE-859)
 }, 60_000);
 
-test('only the upload itself is outside: another method on the path counts in the general limit', async () => {
+test('only the upload itself is outside: another method on the path counts with the account\'s other calls', async () => {
   const ip = '203.0.113.3';
-  await statuses(GENERAL, () => call('get', BATCH, ip, access('user-2')));
-  expect((await call('get', '/api/auth/me', ip, access('user-2'))).status).toBe(429);
+  const token = access('user-2');
+  await statuses(SIGNED_IN, () => call('get', BATCH, ip, token));
+  expect((await call('get', '/api/auth/me', ip, token)).status).toBe(429);
+  expect((await batch(ip, token)).status).toBe(403);
 }, 60_000);
 
 test('the ceiling is the account\'s, whatever the address: 429 with the wait, and only for the upload', async () => {

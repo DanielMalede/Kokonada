@@ -233,7 +233,8 @@ async function buildEmotionPlaylist({ musicProfile, taps, emotionTaps, contextKe
   const prompt = _buildEmotionPrompt({ taps: points, contextKey: ctx, styles, excludeStyles });
   const rawParams = await _callLlm(prompt);
   // A chosen context counts as custom intent so the strict mood MERGES rather than overrides, as the chip did.
-  const params = applyMoodFallback(rawParams, points, ctx || '', musicProfile);
+  // BE-835: the model's own genre picks are replaced by the mood's lists; the person's styles go into those lists here, not only into the prompt.
+  const params = applyMoodFallback(rawParams, points, ctx || '', musicProfile, { styles: cleanStyles(styles), excludeStyles: cleanStyles(excludeStyles) });
   const query = toDiscoveryQuery(params);
   return { params, query, tracks: await fetchTracks(params, query) };
 }

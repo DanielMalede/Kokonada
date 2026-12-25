@@ -5,8 +5,8 @@
 // the others 6, 6 high, 8 apart, the width eases over the state-change time); the primary 262 wide (64 each side), 50 high,
 // bottom 110; the notice at bottom 34. The frame scrolls, and its footer is a bounded scroll of its own, so at a large font
 // the notice is never clipped (designer must-fix 11).
-import React, { useContext } from 'react';
-import { LayoutAnimation, View } from 'react-native';
+import React, { useContext, useEffect, useRef } from 'react';
+import { Animated, Easing, View } from 'react-native';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { PrimaryButton, Txt, useUi } from '../../../app/ui/primitives';
 import { rgba, space } from '../../../app/theme/pebble';
@@ -19,6 +19,29 @@ import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 
 const LINES: StrKey[] = ['onb.0', 'onb.1', 'onb.2'];
 const DOT = M.dot;
+/** CSS `ease`: the transition of L457 names no curve. */
+const CSS_EASE = Easing.bezier(0.25, 0.1, 0.25, 1);
+
+/** One dot (L457 `transition: all .3s`): width and colour are one move of one value, so they arrive together. */
+function Dot({ index, on }: { index: number; on: boolean }) {
+  const { c } = useUi();
+  const { reducedMotion } = usePG();
+  const progress = useRef(new Animated.Value(on ? 1 : 0)).current;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return undefined; }
+    if (reducedMotion) { progress.setValue(on ? 1 : 0); return undefined; }
+    const run = Animated.timing(progress, { toValue: on ? 1 : 0, duration: M.dotMs, easing: CSS_EASE, useNativeDriver: false });
+    run.start();
+    return () => run.stop();
+  }, [on, reducedMotion, progress]);
+  return (
+    <Animated.View testID={`onb-dot-${index}`} style={{
+      width: progress.interpolate({ inputRange: [0, 1], outputRange: [DOT.other, DOT.current] }), height: DOT.height, borderRadius: DOT.height / 2,
+      backgroundColor: progress.interpolate({ inputRange: [0, 1], outputRange: [rgba(c.text3), rgba(c.text1)] }),
+    }} />
+  );
+}
 /** The prototype's insets: the primary 64 each side, the notice 40 each side, against the 22 of the screen padding. */
 const CTA_INSET = 64 - PROTO.padX;
 const NOTICE_INSET = 40 - PROTO.padX;
@@ -31,17 +54,12 @@ export function OnboardingScreen() {
   const tr = useT();
   const step = useApp((s) => s.onbStep);
   const a = useActions();
-  const { c } = useUi();
-  const { reducedMotion } = usePG();
   const y = useProtoY();
   const statusBar = useContext(SystemInsetsContext)?.top ?? 0;
   // The title's line box is 35.84 tall (32 at 1.12); the dots sit 594 from the top: 594 - (470 + 36) below it.
   const dotsGap = y(594, { shift: false }) - y(470 + 36, { shift: false });
 
-  const next = () => {
-    if (!reducedMotion) LayoutAnimation.configureNext({ duration: M.dotMs, update: { type: 'easeInEaseOut' } });
-    a.onbNext();
-  };
+  const next = () => { a.onbNext(); };
 
   return (
     <EntryFrame testID="onboarding" overlayFirst
@@ -63,9 +81,7 @@ export function OnboardingScreen() {
       </View>
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
         style={{ flexDirection: 'row', justifyContent: 'center', gap: DOT.between, marginTop: dotsGap }}>
-        {[0, 1, 2].map((i) => (
-          <View key={i} testID={`onb-dot-${i}`} style={{ width: i === step ? DOT.current : DOT.other, height: DOT.height, borderRadius: DOT.height / 2, backgroundColor: rgba(i === step ? c.text1 : c.text3) }} />
-        ))}
+        {[0, 1, 2].map((i) => <Dot key={i} index={i} on={i === step} />)}
       </View>
     </EntryFrame>
   );

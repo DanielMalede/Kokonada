@@ -87,6 +87,18 @@ it('two accounts on one phone: each is told of its own earlier phone, never the 
   expect((await me(dana)).previousPhone.model).toBe('Pixel 6');
 });
 
+it('a phone that is not the account\'s active one is told nothing: the one replaced, and the active one once signed out', async () => {
+  const [a, b, c] = [newPhone(), newPhone(), newPhone()];
+  await signIn('dana', a, 'Pixel 6');
+  await signIn('dana', b, 'Pixel 7');
+  const s = await signIn('dana', c, 'Pixel 8');
+  const { _id } = await User.findOne({});
+  expect((await devices.previousPhone(_id, c.installationId)).model).toBe('Pixel 7'); // there is a phone to tell of
+  expect(await devices.previousPhone(_id, b.installationId)).toBeNull();
+  expect((await request(app).post('/api/auth/logout').set(bearer(s.token)).send({})).status).toBe(200);
+  expect(await devices.previousPhone(_id, c.installationId)).toBeNull();
+});
+
 it('a session of no phone is told nothing', async () => {
   await signIn('dana', newPhone(), 'Pixel 6');
   await signIn('dana', newPhone(), 'Pixel 7');

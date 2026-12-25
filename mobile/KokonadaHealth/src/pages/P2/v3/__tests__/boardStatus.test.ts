@@ -4,6 +4,7 @@
 // ruling 3); a live number comes only from a live reading.
 import { boardGreeting, pillText } from '../boardStatus';
 import { t, type StrKey } from '../../../../i18n/v3/t';
+import { isolated } from '../../../../i18n/v3/format';
 import type { Pill } from '../../../../state/v3/boardHeader';
 
 const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
@@ -38,3 +39,28 @@ describe('a returning user is greeted by the time of day, before a tap', () => {
     expect(boardGreeting(he, part)).toEqual({ title, ask });
   });
 });
+
+// UI-1144 (audit4 row 1, :522 ho): a Google account is greeted by its name, isolated so a Latin name keeps its place in a Hebrew
+// line; an e-mail account, or no name, as before.
+describe('the greeting with the name', () => {
+  it('a name: "{greeting}, {name}."', () => {
+    expect(boardGreeting(he, 'morning', 'דניאל').title).toBe(`בוקר טוב, ${isolated('דניאל')}.`);
+    expect(boardGreeting(he, 'evening', 'Dana').title).toBe(`ערב טוב, ${isolated('Dana')}.`);
+  });
+  it('no name, or an empty one: as before', () => {
+    expect(boardGreeting(he, 'morning', null).title).toBe('בוקר טוב.');
+    expect(boardGreeting(he, 'morning', '  ').title).toBe('בוקר טוב.');
+  });
+});
+
+// UI-1147 (audit4 row 11, :521 bleLost): a strap that went silent says so, with the age of its last reading.
+describe('the lost strap', () => {
+  it('"הרצועה התנתקה · קריאה אחרונה לפני 2 דק׳"', () => {
+    expect(line({ kind: 'strapLost', age: 'min', ageN: 2 }).text).toBe('הרצועה התנתקה · קריאה אחרונה לפני 2 דק׳');
+    expect(line({ kind: 'strapLost', age: 'hours', ageN: 3 }).text).toBe('הרצועה התנתקה · קריאה אחרונה לפני 3 שעות');
+  });
+  it('reconnecting keeps its own words', () => {
+    expect(line({ kind: 'strapSearching' }).text).toBe('מתחברים שוב לרצועה…');
+  });
+});
+

@@ -23,6 +23,8 @@ export type BoardInput = {
   ctxHeight: number;
   /** The row's height without the context pill, measured while the pill rides in the top row (C-13): where the row then goes. */
   rowHeight?: number;
+  /** The row's height with the plan pill gone up too (UI-1139): only the Spotify strip is left in it. */
+  stripHeight?: number;
   /** The primary button's measured height (50 at 100% text). */
   ctaHeight: number;
   /** Where the head column (title, sentence, list actions) ends, once measured. */
@@ -50,6 +52,9 @@ export type BoardLayout = {
   /** The whole row is gone: only three buttons with a set on (:192 .ctxrow.hasmini). Otherwise the row keeps the plan pill and
    *  the Spotify strip even while the context pill rides in the top row (C-13). */
   ctxRowGone: boolean;
+  /** The row without the context pill, once measured, still has no room under the plate (200% text on a three-button phone,
+   *  C-14): the plan pill rides in the top row too, and the row keeps only the Spotify strip (UI-1139). */
+  planInTop: boolean;
   hidden: RimKey[];
   /** Where the coach goes (COACHPOS :1412): under the plate, arrow up; or under the head, arrow down, when it does not fit. */
   coach?: CoachPlace;
@@ -109,8 +114,15 @@ export function boardLayout(input: BoardInput): BoardLayout {
   const ctxRowGone = nav3 && mini;
   const ctxInTop = ctxRowGone || ctxTop + ctxHeight > limit;
   // The row without the pill: placed by its own height (C-13).
-  const rowH = ctxInTop && !ctxRowGone ? input.rowHeight ?? ctxHeight : ctxHeight;
-  if (ctxInTop && !ctxRowGone) ctxTop = under + rowH > limit ? Math.max(floor, limit - rowH) : under;
+  // Decided by the measured row without the pill, never by a guess, so the plan pill does not go up before that row was seen.
+  const planInTop = ctxInTop && !ctxRowGone && input.rowHeight !== undefined && floor + input.rowHeight > limit;
+  const rowH = ctxInTop && !ctxRowGone ? (planInTop ? input.stripHeight : undefined) ?? input.rowHeight ?? ctxHeight : ctxHeight;
+  if (ctxInTop && !ctxRowGone) {
+    ctxTop = under + rowH > limit ? Math.max(floor, limit - rowH) : under;
+    // Still no room from under the plate: the row rises over the plate's lower edge rather than run under the button, which is
+    // drawn later and would cover the strip's words and its button (C-14). Only at 200% text; the rim words there are hidden below.
+    if (ctxTop + rowH > limit) ctxTop = limit - rowH;
+  }
   let coach: CoachPlace | undefined;
   if (input.coach) {
     const plateBottom = pebble.cy + Math.min(L.plate.maxDiameterDp, Math.max(L.plate.minDiameterDp, 2 * pebble.r)) / 2;
@@ -133,5 +145,5 @@ export function boardLayout(input: BoardInput): BoardLayout {
   }
   if (headBottom !== undefined && headBottom - ACTION_PAD > rim.up.y - WORD_HALF && !hidden.includes('up')) hidden.push('up');
   void width;
-  return { topRow: Math.max(TOP_ROW, insetTop + UNDER_STATUS_BAR), rim, word: { x: pebble.cx, y: pebble.cy }, ctxTop, ctaBottom, miniBottom: miniBottomOf(navBottom), ctxInTop, ctxRowGone, hidden, coach };
+  return { topRow: Math.max(TOP_ROW, insetTop + UNDER_STATUS_BAR), rim, word: { x: pebble.cx, y: pebble.cy }, ctxTop, ctaBottom, miniBottom: miniBottomOf(navBottom), ctxInTop, ctxRowGone, planInTop, hidden, coach };
 }

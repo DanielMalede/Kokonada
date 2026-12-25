@@ -21,7 +21,7 @@ export type LiveHr = { bpm: number; at: number; source?: 'health_connect' };
 /** RA-62: the same limit as the health lane's (src/health/liveHrLimits.ts LIVE_HR_MAX_AGE_MS). */
 export const LIVE_FRESH_MS = 30_000;
 
-const ageOf = (ms: number): [ReadingAge, number] => (ms >= 24 * HOUR ? ['old', Math.floor(ms / (24 * HOUR))]
+export const ageOf = (ms: number): [ReadingAge, number] => (ms >= 24 * HOUR ? ['old', Math.floor(ms / (24 * HOUR))]
   : ms >= HOUR ? ['hours', Math.floor(ms / HOUR)] : ms >= MIN ? ['min', Math.floor(ms / MIN)] : ['live', 0]);
 
 export function bodyReading(s: Pick<AppState, 'grantId' | 'withdrawPending' | 'liveHr' | 'pulse'>, nowMs: number): BodyReading | null {

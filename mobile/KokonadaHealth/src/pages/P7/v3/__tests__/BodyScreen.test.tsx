@@ -187,7 +187,8 @@ describe('body — the live reading in the pebble (L550-L556)', () => {
     expect(texts(r.root)).toContain(he('bodyScr.conf.low'));
   });
 
-  it('the number is read again on a timer of 5 seconds, not on every sample', async () => {
+  // UI-1155 (prototype L883): a live number turns every 1.6 s, not every 5; the 5 s timer stays for a reading that is not live (BodyLook3). It is still not read on every sample.
+  it('the live number is read again on a timer, not on every sample', async () => {
     jest.useFakeTimers({ doNotFake: ['setTimeout', 'clearTimeout', 'setImmediate', 'nextTick', 'queueMicrotask'] });
     try {
       const h = await harness({ granted: true });

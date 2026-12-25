@@ -78,8 +78,14 @@ async function revokeAllForUser(userId) {
   await RefreshToken.updateMany({ userId }, { $set: { status: 'revoked', revokedReason: 'epoch' } });
 }
 
-// rotate(presented, now?, { currentEpoch? }) — currentEpoch(userId) → the account's epoch, or null for no account.
-async function rotate(presented, now = new Date(), { currentEpoch = null } = {}) {
+// BE-873 (H-53): every family of one phone of the account.
+async function revokeForDevice(userId, deviceId) {
+  if (deviceId) await RefreshToken.updateMany({ userId, deviceId }, { $set: { status: 'revoked' } });
+}
+
+// rotate(presented, now?, { currentEpoch?, signedOut? }) — currentEpoch(userId) → the account's epoch, or null for no
+// account; signedOut(userId, did) → true when that phone was signed out.
+async function rotate(presented, now = new Date(), { currentEpoch = null, signedOut = null } = {}) {
   if (
     typeof presented !== 'string' ||
     !presented.startsWith(REFRESH_PREFIX) ||
@@ -129,6 +135,11 @@ async function rotate(presented, now = new Date(), { currentEpoch = null } = {})
         await RefreshToken.updateMany({ familyId: claimed.familyId }, { $set: { status: 'revoked', revokedReason: 'epoch' } });
         return { ok: false, reason: 'revoked' };
       }
+    }
+    // BE-873: read after the store for the same reason: a sign-out marks the phone first and revokes its families after.
+    if (signedOut && (await signedOut(claimed.userId, bound.did))) {
+      await revokeFamily(claimed.familyId);
+      return { ok: false, reason: 'signed_out' };
     }
     return { ok: true, token, refreshToken: minted.plain, refreshExpiresAt: minted.expiresAt };
   } catch (err) {
@@ -180,4 +191,4 @@ async function revokePresented(presented) {
   return true;
 }
 
-module.exports = { issueSession, rotate, revokeFamily, revokeAllForUser, revokePresented };
+module.exports = { issueSession, rotate, revokeFamily, revokeAllForUser, revokeForDevice, revokePresented };

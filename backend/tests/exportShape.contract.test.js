@@ -127,6 +127,18 @@ describe('H-49 · the shape of the export', () => {
       musicProvider: 'spotify', wearableProvider: 'garmin', entitlements: { tier: 'free' }, createdAt: new Date(AT),
     });
     me.garminUserId = 'garmin-1'; // encrypted under the owner's id, so only once the document has it
+    // BE-890: when the person linked Spotify is theirs (BE-865), so the export carries it: a value here, null for the account with no link.
+    me.spotifyLinkedAt = new Date('2026-12-19T09:15:00.000Z');
+    // BE-891: the facts about the account the export had left out. Every one has a value here so the wiring is pinned (a real account is
+    // never both verified and signup-pending; the shape only needs each key to travel). A legacy account has none: null, below.
+    me.emailVerified = true;
+    me.emailVerifiedAt = new Date('2026-12-18T08:00:00.000Z');
+    me.signupPendingAt = new Date('2026-12-18T07:55:00.000Z');
+    me.activeDeviceId = 'installation-1';
+    // BE-895: the six paths the completeness pin had left undecided, five now exported (the watch token's hash never is).
+    me.spotifyScopes = 'user-read-private playlist-modify-private';
+    me.spotifyRevocationErasedAt = new Date('2026-12-21T06:00:00.000Z');
+    me.watchToken = { hash: 'not-for-the-export', createdAt: new Date('2026-12-17T10:00:00.000Z'), lastSeenAt: new Date('2026-12-22T11:30:00.000Z') };
     await me.save({ validateBeforeSave: false, timestamps: false });
     const facts = {};
     for (const { model, redact = [] } of COLLECTIONS) {

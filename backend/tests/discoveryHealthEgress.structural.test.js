@@ -30,8 +30,10 @@ const ALLOWED = {
   'services/spotify.js': {
     // "כמה גיוון" (docs/contracts P-36): fetchVibeDiscoveryPlanned makes one more of each of the same requests (a playlist
     // search, a playlist read, the genre top-up through getRecommendations); no function and no endpoint is new.
-    getRecommendations: 4, searchTracksByGenres: 2, searchVibePlaylists: 4,
-    getVibePlaylistTracks: 4, fetchVibeDiscovery: 2, toDiscoveryQuery: 2,
+    // BE-815: readSlope makes one more playlist search and one more read, for the mood a sloped set ends in; its words are the closed
+    // neighbour table's, chosen by the plan's own direction, and pass the same allow-list (set.slopeBuild.test.js: a bias changes nothing).
+    getRecommendations: 4, searchTracksByGenres: 2, searchVibePlaylists: 5,
+    getVibePlaylistTracks: 5, fetchVibeDiscovery: 2, toDiscoveryQuery: 3,
   },
   // The variety plan shapes the query it is handed (fewer or more of the query's own seed genres); it builds it with the same allow-list.
   'services/discovery/varietyPlan.js':    { toDiscoveryQuery: 2 },
@@ -41,6 +43,10 @@ const ALLOWED = {
   // BE-231 RA-1: the one send sits in fetchSpotifyDiscovery; the session-open refresh builds the
   // heart branch's old query (the first two top genres) itself, so the heart branch needs none.
   'sockets/biometricHandler.js':          { fetchVibeDiscovery: 1, bioDiscoveryQuery: 2 },
+  // BE-417: after a set starts, one playlist search and one read a side for softer and livelier songs. Its words come from the
+  // closed neighbour table and the set's own styles, through the same allow-list; set.tailReserve.test.js proves the requests
+  // are the same with and without a heart rate, a grant and an accepted offer.
+  'services/set/tailReserve.js':          { searchVibePlaylists: 1, getVibePlaylistTracks: 1, toDiscoveryQuery: 2 },
 };
 
 function stripComments(src) {
@@ -130,7 +136,8 @@ function handlerSpotifyClosure(src) {
 // RA-206 (BE-750): `probe` is the stall clock's two local stamping functions; it is the adapter's, never a request field.
 // "כמה גיוון": the other key is the plan's closed step name (very_close .. very_varied), set only for a set; it picks WHICH of the
 // query's own requests are made and how the answers are ordered, and is never a request field.
-const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}) })';
+// BE-815: `slope` is { side, level, query } from slopeOf (the plan's direction and styles, the set's mood); only `query` is sent.
+const SEND_CALL = 'spotify.fetchVibeDiscovery(accessToken, query, { limit: DISCOVERY_FETCH_LIMIT, skip, signal, probe, ...(variety ? { variety } : {}), ...(slope ? { slope } : {}) })';
 // RA-206 / RA-301: the probe object the send builds: its own keys and its text, which may name no person's data
 const probeBlock = (sendSrc) => /const probe = run \? \{[\s\S]*?\n  \} : null;/.exec(sendSrc ?? '')?.[0] ?? '';
 const probeKeys = (sendSrc) => [...probeBlock(sendSrc).matchAll(/^ {4}(\w+):/gm)].map((m) => m[1]);
@@ -161,10 +168,11 @@ describe('the Spotify discovery surface is exactly the allow-list', () => {
     expect(scan(references)).toEqual(ALLOWED);
   });
 
-  it('the /recommendations path appears only in spotify.js', () => {
-    expect(scan((src) => (stripComments(src).includes('/recommendations') ? ['/recommendations'] : []))).toEqual({
-      'services/spotify.js': ['/recommendations'],
-    });
+  // BE-880: GET /recommendations is dead for new apps; the call and its fallback flag are gone, so no code names the path (it was
+  // "only in spotify.js" before). getRecommendations is now the genre search alone and has no request of its own.
+  it('the /recommendations path appears in no code, and getRecommendations sends nothing itself', () => {
+    expect(scan((src) => (stripComments(src).includes('/recommendations') ? ['/recommendations'] : []))).toEqual({});
+    expect(axiosCalls(read('services/spotify.js'), 'async function getRecommendations(')).toBe('');
   });
 
   it('not vacuous: a second fetchVibeDiscovery call in the real handler changes its count', () => {
@@ -236,7 +244,6 @@ const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe|variety)\b/;
       ['async function getVibePlaylistTracks(', "params:  { limit: per },", "params:  { limit: per, skip },"],
       ['async function searchVibePlaylists(', "params:  { q, type: 'playlist',", "params:  { exclude: 1, q, type: 'playlist',"],
       ['async function searchTracksByGenres(', "params:  offset ? { q, type: 'track', limit: pageLimit, offset } :", "params:  offset ? { q, type: 'track', limit: pageLimit, offset, skip } :"],
-      ['async function getRecommendations(', "timeout: 8_000,\n        })\n      ), 0);", "timeout: 8_000, signal,\n        })\n      ), 0);"],
       // SEC-BP-14 (BE-784): a request added to the planned pass is scanned, and `variety` is a field that may never be sent
       ['async function fetchVibeDiscoveryPlanned(', 'async function fetchVibeDiscoveryPlanned(', "async function fetchVibeDiscoveryPlanned(token, query, plan) {\n  await axios.get(`${BASE_API}/search`, { params: { q: query.seed_genres.join(' '), variety: plan.step } });\n}\nasync function fetchVibeDiscoveryPlanned__real("],
       ['async function getVibePlaylistTracks(', "params:  { limit: per },", "params:  { limit: per, variety: 'close' },"],
@@ -244,7 +251,6 @@ const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe|variety)\b/;
       ['async function getVibePlaylistTracks(', "params:  { limit: per },", "params:  { limit: per, probe },"],
       ['async function searchVibePlaylists(', "params:  { q, type: 'playlist',", "params:  { probe, q, type: 'playlist',"],
       ['async function searchTracksByGenres(', "params:  offset ? { q, type: 'track', limit: pageLimit, offset } :", "params:  offset ? { q, type: 'track', limit: pageLimit, offset, probe } :"],
-      ['async function getRecommendations(', "timeout: 8_000,\n        })\n      ), 0);", "timeout: 8_000, probe,\n        })\n      ), 0);"],
       ['async function getArtistsGenres(', "/artists`, {\n          headers: authHeader(accessToken),\n          params:  { ids: batch.join(',') },\n          timeout: 10_000,", "/artists`, {\n          headers: authHeader(accessToken),\n          params:  { ids: batch.join(',') },\n          timeout: 10_000, signal,"],
     ];
     for (const [decl, from, to] of cases) {
@@ -270,7 +276,7 @@ const NEVER_SENT = /\b(?:skip|exclude\w*|signal|probe|variety)\b/;
     expect(port).not.toBeNull();
     expect(port).toMatch(/return async \(params, query, refresh\) =>/);
     expect(port).toMatch(/if \(!query\) return \[\];/);
-    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, sent, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal, variety)']);
+    expect(calls(port, 'fetchSpotifyDiscovery')).toEqual(['fetchSpotifyDiscovery(accessToken, musicProfile, sent, run, refresh?.excludeCanonicalKeys, refresh?.signal ?? run?.abort?.signal, variety, slope)']);
     // what it sends is the query shaped by the person's own step, built from the query's lists and the plan's own styles, nothing else
     expect(port).toMatch(/const sent = shapeQuery\(query, \{ variety, params, styles, excludeStyles, styleWords: STYLE_GENRES \}\);/);
     expect(port.indexOf('if (!query) return [];')).toBeLessThan(port.indexOf('fetchSpotifyDiscovery('));

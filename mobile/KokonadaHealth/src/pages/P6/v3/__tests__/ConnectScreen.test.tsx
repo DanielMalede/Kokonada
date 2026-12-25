@@ -7,6 +7,7 @@ import { act, press, texts, byTestId, flat } from '../../../../app/ui/__tests__/
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { PebbleRoot } from '../../../../navigation/v3/PebbleRoot';
 import { t } from '../../../../i18n/v3/t';
+import { isolated } from '../../../../i18n/v3/format';
 import { M } from '../../../P12/v3/entryMetrics';
 
 const he = (k: Parameters<typeof t>[0], v?: Record<string, string | number>) => t(k, 'he', v);
@@ -27,7 +28,8 @@ describe('connect — the rows', () => {
     expect(texts(r.root)).toContain(he('connect.sp.sub'));
     expect(byTestId(r.root, 'connect-spotify')).toHaveLength(1);
     expect(byTestId(r.root, 'connect-hc')).toHaveLength(1);
-    expect(byTestId(r.root, 'connect-strap')).toHaveLength(1);
+    // Prototype L507: before the consent the strap row is words alone ("נפתח אחרי ההסכמה"), with no button.
+    expect(byTestId(r.root, 'connect-strap')).toHaveLength(0);
     expect(texts(r.root)).toContain(he('connect.strap.afterConsent'));
     // Prototype L512: with Spotify not connected the screen's solid ivory control is Spotify's own pill, and "אחר כך" is an
     // underlined text link under it, not a second primary.
@@ -37,7 +39,7 @@ describe('connect — the rows', () => {
   });
 
   it('everything the screen presses is at least 48dp', async () => {
-    const h = await harness();
+    const h = await harness({ granted: true });
     h.device.sp.status = 'not_connected';
     const r = await open(h);
     for (const id of ['connect-spotify', 'connect-hc', 'connect-strap', 'connect-later']) {
@@ -55,11 +57,14 @@ describe('connect — the rows', () => {
     expect(all).toContain(he('connect.hc.on'));
   });
 
-  it('Spotify connected: "✓ מחובר" and a disconnect that asks first', async () => {
+  it('Spotify connected: "✓ מחובר" and nothing to press here; the disconnect that asks first is on "אישי" (prototype L507, L582)', async () => {
     const h = await harness();
     const r = await open(h);
     expect(texts(r.root)).toContain('✓ מחובר');
-    await act(() => byTestId(r.root, 'connect-spotify-off')[0].props.onPress());
+    expect(byTestId(r.root, 'connect-spotify-off')).toHaveLength(0);
+    await act(async () => { h.s().go('you'); });
+    await flush();
+    await act(() => byTestId(r.root, 'you-spotify-off')[0].props.onPress());
     expect(h.s().sheet).toEqual({ kind: 'spotoff' });
   });
 
@@ -116,8 +121,9 @@ describe('connect — the rows', () => {
     expect(h.s().sheet).toEqual({ kind: 'blepick' });
     await act(() => h.s().strapPicked());
     await flush();
-    expect(texts(r.root)).toContain(he('connect.strap.on', { name: 'HRM-Pro' }));
-    await act(() => byTestId(r.root, 'connect-strap-off')[0].props.onPress());
+    expect(texts(r.root)).toContain(he('connect.strap.on', { name: isolated('HRM-Pro') }));
+    expect(byTestId(r.root, 'connect-strap-off')).toHaveLength(0); // the strap is let go on "אישי" (L582)
+    await act(() => h.s().strapForget());
     await flush();
     expect(byTestId(r.root, 'connect-strap')).toHaveLength(1);
   });
@@ -143,10 +149,10 @@ describe('connect — the rows', () => {
     expect(byTestId(r.root, 'connect-strap')).toHaveLength(0);
   });
 
-  it('without a consent the strap and Health Connect lead to the consent and come back here', async () => {
+  it('without a consent Health Connect leads to the consent and comes back here', async () => {
     const h = await harness();
     const r = await open(h);
-    await act(() => byTestId(r.root, 'connect-strap')[0].props.onPress());
+    await act(() => byTestId(r.root, 'connect-hc')[0].props.onPress());
     expect(h.s().screen).toBe('consent');
     await act(() => h.s().back());
     expect(h.s().screen).toBe('connect');
@@ -394,9 +400,9 @@ describe('connect — the Spotify sheets', () => {
   it('disconnect is an erasure dialog: two equal buttons, "אי אפשר לשחזר", and it stops the music', async () => {
     const h = await harness();
     await h.toPlaying();
-    h.s().go('connect');
+    h.s().go('you');
     const r = await h.mount(<PebbleRoot />);
-    await act(() => byTestId(r.root, 'connect-spotify-off')[0].props.onPress());
+    await act(() => byTestId(r.root, 'you-spotify-off')[0].props.onPress());
     expect(texts(r.root)).toContain(he('spoff.title'));
     expect(texts(r.root)).toContain(he('spoff.cannot'));
     expect(byTestId(r.root, 'erasure-action')).toHaveLength(2);
@@ -409,8 +415,10 @@ describe('connect — the Spotify sheets', () => {
 
   it('"להשאיר מחובר" closes the dialog and changes nothing', async () => {
     const h = await harness();
-    const r = await open(h);
-    await act(() => byTestId(r.root, 'connect-spotify-off')[0].props.onPress());
+    h.s().go('you');
+    const r = await h.mount(<PebbleRoot />);
+    await flush();
+    await act(() => byTestId(r.root, 'you-spotify-off')[0].props.onPress());
     await press(r.root, he('spoff.keep'));
     expect(h.s().sheet).toBeNull();
     expect(h.s().device.spotify).toBe('connected');
@@ -455,8 +463,10 @@ describe('connect — Health Connect and strap sheets', () => {
   it('disconnecting Health Connect asks in two equal buttons and says what is kept', async () => {
     const h = await harness({ granted: true });
     h.device.hc.granted = 'all';
-    const r = await open(h);
-    await act(() => byTestId(r.root, 'connect-hc-off')[0].props.onPress());
+    h.s().go('you');
+    const r = await h.mount(<PebbleRoot />);
+    await flush();
+    await act(() => byTestId(r.root, 'you-hc-off')[0].props.onPress());
     expect(texts(r.root)).toContain(he('hcd.title'));
     expect(texts(r.root)).toContain(he('hcd.body'));
     await press(r.root, he('hcd.go'));

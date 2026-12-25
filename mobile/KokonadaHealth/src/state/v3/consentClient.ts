@@ -22,9 +22,9 @@ export class ConsentClient {
     return this.http.request<ConsentStatusV3Fields>('GET', `/api/consent/status?purpose=${HEALTH_CONSENT_PURPOSE}`);
   }
 
-  /** H-25: revokes that grant only; erasure 'pending' is never reported as done (spec r15). */
-  async withdraw(grantId: string): Promise<HttpResult<WithdrawConsentResponse>> {
-    const body = { purpose: HEALTH_CONSENT_PURPOSE, grantId, clientAt: this.now().toISOString(), deviceId: await this.deviceId() };
+  /** H-25: revokes that grant only; erasure 'pending' is never reported as done (spec r15). `clientAt`: when it was asked, for one sent later. */
+  async withdraw(grantId: string, clientAt: string = this.now().toISOString()): Promise<HttpResult<WithdrawConsentResponse>> {
+    const body = { purpose: HEALTH_CONSENT_PURPOSE, grantId, clientAt, deviceId: await this.deviceId() };
     return this.http.request<WithdrawConsentResponse>('POST', '/api/consent/withdraw', body, { 'Idempotency-Key': newId() });
   }
 }

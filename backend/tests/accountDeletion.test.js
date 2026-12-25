@@ -32,6 +32,8 @@ jest.mock('../app/models/MomentRow',       () => ({ deleteMany: jest.fn().mockRe
 jest.mock('../app/models/MomentTracks',    () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 3 }) }));
 jest.mock('../app/models/LearningRow',     () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 20 }) }));
 jest.mock('../app/models/NextPlan',        () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 1 }) }));
+// BE-843: the sentence reports (H-13).
+jest.mock('../app/models/SentenceReport',  () => ({ deleteMany: jest.fn().mockResolvedValue({ deletedCount: 2 }) }));
 // SEC-379-2: the playing set ends with account_deleted and the live set state goes, before any delete. Mocked like
 // the purges above; proven on a real Mongo and a stateful Redis fake in set.accountErasure.test.js.
 jest.mock('../app/services/set/setEngine', () => ({ eraseUser: jest.fn().mockResolvedValue({ ended: 1 }) }));
@@ -88,6 +90,7 @@ const MomentRow       = require('../app/models/MomentRow');
 const MomentTracks    = require('../app/models/MomentTracks');
 const LearningRow     = require('../app/models/LearningRow');
 const NextPlan        = require('../app/models/NextPlan');
+const SentenceReport  = require('../app/models/SentenceReport');
 const setEngine       = require('../app/services/set/setEngine');
 const { purgeUserKeys } = require('../app/utils/userRedisPurge');
 const { purgeUserJobs } = require('../app/queues/userJobPurge');
@@ -120,7 +123,7 @@ describe('deleteAccount (GDPR hard-delete)', () => {
     expect(Identity.deleteMany).toHaveBeenCalledWith({ userId });
     expect(RefreshToken.deleteMany).toHaveBeenCalledWith({ userId });
     expect(UnclassifiedTrack.deleteMany).toHaveBeenCalledWith({ userId });
-    for (const model of [Moment, MomentRow, MomentTracks, LearningRow, NextPlan]) {
+    for (const model of [Moment, MomentRow, MomentTracks, LearningRow, NextPlan, SentenceReport]) {
       expect(model.deleteMany).toHaveBeenCalledWith({ userId });
     }
     expect(require('../app/models/Device').deleteMany).toHaveBeenCalledWith({ userId });
@@ -204,7 +207,7 @@ describe('deleteAccount (GDPR hard-delete)', () => {
     expect(purgeUserJobs).toHaveBeenCalledWith(userId);
     const deletes = [BiometricLog, HealthSample, VitalSample, MedicalProfile, MorningState, RewardEvent, PersonalWeights, MusicProfile,
       PlaylistSession, ServeEvent, Identity, RefreshToken, UnclassifiedTrack, ConsentRecord, Moment, MomentRow, MomentTracks,
-      LearningRow, NextPlan]
+      LearningRow, NextPlan, SentenceReport]
       .map((model) => model.deleteMany.mock.invocationCallOrder[0]);
     expect(deletes.every(Number.isInteger)).toBe(true);
     expect(purgeUserJobs.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...deletes));

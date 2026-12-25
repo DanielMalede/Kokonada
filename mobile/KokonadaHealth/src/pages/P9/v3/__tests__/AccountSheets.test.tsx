@@ -6,6 +6,9 @@ import { accountMount, act, byTestId, flushAll, typeInto } from '../../../../app
 import { press, texts, button, type Node } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { t, type StrKey } from '../../../../i18n/v3/t';
 
+/** The code sheet's confirm button: its words are the act's now, and a sheet under it may use the same ones, so it is found by its own id. */
+const confirmCode = (root: any) => act(async () => { byTestId(root, 'stepup-ok')[0].props.onPress(); });
+
 const he = (k: StrKey, v?: Record<string, string | number>) => t(k, 'he', v);
 const GOOGLE = { id: 'u1', kind: 'google' as const, email: 'g@example.com', newPhoneUntil: null };
 const EMAIL = { id: 'u1', kind: 'email' as const, email: 'me@example.com', newPhoneUntil: null };
@@ -31,14 +34,15 @@ describe('sign-out and deletion', () => {
     expect(h.s().screen).toBe('age');
   });
 
-  it('with things not yet sent the dialog says so and the confirm button says "anyway"', async () => {
+  it('with a request still owed the dialog says so, and the button says "sign out": "anyway" is for moments that were not uploaded (L938)', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
-    await act(() => h.store.setState({ withdrawPending: { at: 'x' } as never }));
+    await act(() => h.store.setState({ withdrawPending: 'g0', withdrawSince: '2026-12-01T10:00:00.000Z' }));
     h.s().openSheet({ kind: 'logout' });
     const r = await h.mount(<Blank />);
     expect(texts(r.root)).toContain(he('logout.unsent'));
-    expect(texts(r.root)).toContain(he('logout.goAnyway'));
+    expect(texts(r.root)).toContain(he('logout.go'));
+    expect(texts(r.root)).not.toContain(he('logout.goAnyway'));
     await press(r.root, he('logout.stay'));
     expect(h.s().sheet).toBeNull();
     expect(h.account.signedOut).toBe(0);
@@ -52,7 +56,7 @@ describe('sign-out and deletion', () => {
     const r = await h.mount(<Blank />);
     expect(texts(r.root)).toContain(he('logout.unsent'));
     expect(texts(r.root)).toContain(he('logout.pendingForget'));
-    expect(texts(r.root)).toContain(he('logout.goAnyway'));
+    expect(texts(r.root)).toContain(he('logout.go'));
   });
 
   it('deletion: equal buttons and the cannot-restore line; with a screen lock the phone confirms and the account goes', async () => {
@@ -127,7 +131,7 @@ describe('sign-out and deletion', () => {
     expect(texts(r.root)).toContain(he('del.title'));
     await flushAll();
     await typeInto(r.root, he('su.code'), h.account.lastStepUpCode('delete'));
-    await press(r.root, he('su.ok'));
+    await confirmCode(r.root);
     await flushAll();
     expect(h.account.deletion).not.toBeNull();
   });
@@ -246,7 +250,7 @@ describe('step-up, password and email changes', () => {
     await flushAll();
     expect(h.s().sheet?.kind).toBe('stepup');
     await typeInto(r.root, he('su.code'), '000000');
-    await press(r.root, he('su.ok'));
+    await confirmCode(r.root);
     await flushAll();
     expect(h.s().stepUp?.err).not.toBeNull();
     expect(byTestId(r.root, 'primary').length).toBeGreaterThan(0);
@@ -383,14 +387,58 @@ describe('lost phone, rights, support and terms', () => {
     expect(all.indexOf(he('termschg.alt'))).toBeGreaterThan(all.indexOf(he('termschg.ok')));
   });
 
-  it('a sentence report needs a reason first and says plainly when the server cannot take it yet', async () => {
+  // BE-843 (H-13): the report names the sentence by its key and its moment; the text the person read never leaves the phone.
+  const setMoment = (h: Awaited<ReturnType<typeof accountMount>>, momentId: string) => {
+    h.srv.moments.unshift({ momentId, kind: 'set', createdAt: '2026-12-20T10:00:00Z', endedAt: null, taps: [], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 } as never);
+  };
+
+  it('a sentence report needs a reason first, then sends the moment and the key, never the sentence; the server keeps it once', async () => {
     const h = await accountMount();
-    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה' });
+    h.signIn(GOOGLE);
+    setMoment(h, 'm-set');
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.down' });
     const r = await h.mount(<Blank />);
     expect(button(r.root, he('aireport.send')).props.disabled).toBe(true);
     await press(r.root, he('aireport.untrue'));
     await press(r.root, he('aireport.send'));
     await flushAll();
-    expect(texts(r.root)).toContain(he('aireport.unavailable'));
+    expect(h.srv.reports).toEqual([{ momentId: 'm-set', sentenceKey: 'rcpt.head.down', reason: 'untrue', lang: 'he' }]);
+    expect(JSON.stringify(h.srv.reports)).not.toContain('משפט לדוגמה');
+    expect(h.s().sheet).toBeNull();
+    // A second report of the same sentence is the same one to the server.
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.down' });
+    await flushAll();
+    await press(r.root, he('aireport.offensive'));
+    await press(r.root, he('aireport.send'));
+    await flushAll();
+    expect(h.srv.reports).toHaveLength(1);
+    expect(h.s().sheet).toBeNull();
+  });
+
+  // BE-848: offline, the report is kept and the sheet closes with the prototype's sentence (:963); a 404 is not kept.
+  it('a sentence report offline is kept and the sheet closes saying it goes when the line is back; one the server cannot take says so', async () => {
+    const h = await accountMount();
+    h.signIn(GOOGLE);
+    setMoment(h, 'm-set');
+    h.s().setOnline(false);
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.auto' });
+    const r = await h.mount(<Blank />);
+    await press(r.root, he('aireport.other'));
+    await press(r.root, he('aireport.send'));
+    await flushAll();
+    expect([h.s().sheet, h.s().toast?.key]).toEqual([null, 'aireport.queued']);
+    expect(h.srv.reports).toEqual([]);
+    h.s().setOnline(true);
+    await h.s().flushPending();
+    expect(h.srv.reports).toEqual([{ momentId: 'm-set', sentenceKey: 'rcpt.head.auto', reason: 'other', lang: 'he' }]);
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'no-such', sentenceKey: 'rcpt.head.auto' });
+    await flushAll();
+    await press(r.root, he('aireport.other'));
+    await press(r.root, he('aireport.send'));
+    await flushAll();
+    // the server said 404: the moment is gone, which is not "offline" (W-14 follow-up, coordinator)
+    expect(texts(r.root)).toContain(he('aireport.gone'));
+    expect(texts(r.root)).not.toContain(he('e.err.offline'));
+    expect(h.s().pendingReports).toEqual([]);
   });
 });

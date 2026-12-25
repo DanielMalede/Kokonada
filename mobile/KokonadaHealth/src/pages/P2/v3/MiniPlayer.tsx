@@ -22,7 +22,8 @@ import type { StrKey } from '../../../i18n/v3/t';
 import type { ExtKind, PlayIssue } from '../../../state/v3/playNote';
 import { isStopped } from '../../P3/v3/playNotes';
 import { ART_PLACEHOLDER, artOf } from '../../P3/v3/PlayingParts';
-import { LOGO_MIN_H, SpotifyLogo } from '../../P3/v3/SpotifyMark';
+import { LOGO_MIN_H, SpotifyLogo, isLinkable } from '../../P3/v3/SpotifyMark';
+import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 import { MINI_ART, MINI_ART_RADIUS, MINI_GAP, MINI_GLYPH, MINI_LINE, MINI_PAD_END, MINI_PAD_START } from './boardMetrics';
 import { miniBottomOf } from './boardLayout';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
@@ -52,6 +53,7 @@ export function MiniPlayer({ onHeight }: { onHeight?: (height: number) => void }
   const navBottom = useContext(SystemInsetsContext)?.bottom ?? 0;
   const { fontScale } = usePG();
   const { theme } = useUi();
+  const openLabel = useSpotifyLabel('open');
   const { phase, track, playing: sounding, issue, ext } = useApp(useShallow((s) => ({
     phase: s.set.phase, track: s.player.index >= 0 ? s.tracks[s.player.index] ?? null : null, playing: s.player.playing && !isStopped(s.playIssue),
     issue: s.playIssue, ext: s.extKind,
@@ -77,7 +79,13 @@ export function MiniPlayer({ onHeight }: { onHeight?: (height: number) => void }
               {art ? <Image testID="mini-art-image" source={{ uri: art }} resizeMode="contain" accessibilityIgnoresInvertColors style={styles.artImage} /> : null}
             </View>
           )}
-          <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={LOGO_MIN_H} />
+          {/* Spotify's rule: the title and the cover come with a link back. The mark is it: a press on it opens the song in Spotify (as the
+              playing screen's link does); the rest of the row opens the playing screen and the play button is its own. The look is the same. */}
+          {track && isLinkable(track.uri) ? (
+            <Pressable testID="mini-spotify" accessibilityRole="button" accessibilityLabel={[openLabel, title].filter(Boolean).join(', ')} onPress={() => { void a.spotifyOpenApp(track.uri); }} style={styles.mark}>
+              <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={LOGO_MIN_H} />
+            </Pressable>
+          ) : <SpotifyLogo on={theme === 'night' ? 'dark' : 'light'} height={LOGO_MIN_H} />}
           <View style={styles.text}>
             {alone ? null : <PGText testID="mini-title" step="label" weight={500} numberOfLines={1} style={styles.title}>{title}</PGText>}
             {words ? <Txt testID="mini-state" v="caption" tone={2} line={MINI_LINE}>{words}</Txt>
@@ -97,6 +105,7 @@ const styles = StyleSheet.create({
   title: { textAlign: 'left', lineHeight: sizeSp('label', 1) * MINI_LINE },
   artist: { textAlign: 'left', lineHeight: sizeSp('caption', 1) * MINI_LINE },
   words: { flex: 1, minHeight: TOUCH, flexDirection: 'row', alignItems: 'center', gap: MINI_GAP },
+  mark: { minHeight: TOUCH, justifyContent: 'center' },
   text: { flex: 1, minWidth: 0, justifyContent: 'center' },
   art: { width: MINI_ART, height: MINI_ART, borderRadius: MINI_ART_RADIUS, overflow: 'hidden', backgroundColor: ART_PLACEHOLDER },
   artImage: { width: '100%', height: '100%' },

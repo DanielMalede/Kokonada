@@ -84,8 +84,8 @@ Replaces `emotion_update` + `request_playlist` for v3 clients.
 - `contextKey`: closed, or null. **No `textPrompt`, no heart rate, no body word** (DEC-208, DEC-215).
 
 Ack: `{ ok: true, setId }` · refusals: `PLAN_VERSION_CONFLICT` (the draft moved; re-read H-01), `NO_PROVIDER`,
-`SET_ALREADY_PLAYING`, and `NOT_FOUND` (`from.kind: 'repeat'` names a moment
-that is not the user's, or has no plan; not `SET_NOT_FOUND`, which is S-03's). The server does not know whether the Spotify
+`SET_ALREADY_PLAYING`, `NOT_FOUND` (`from.kind: 'repeat'` names a moment
+that is not the user's, or has no plan; not `SET_NOT_FOUND`, which is S-03's), and `PROVIDER_DOWN` (below). The server does not know whether the Spotify
 account is Premium: the set is built and Spotify's own app says no when it is played, so there is no refusal for it, nor an
 "offline" one (BE-858). A repeat of the same `reqId` answers
 `{ ok: true, setId, duplicate: true }` and starts no second build, except when the server process that took the first one
@@ -106,6 +106,14 @@ taps, `contextKey`, `styles` and `excludeStyles` (DEC-215), and reports progress
 v2 events, keyed by `reqId`: `playlist_building` (`code`), `playlist_error` (`reason`), `playlist_ready` (S-02).
 **It does not create a Moment and does not consume one-shot choices.** On a failure the draft is untouched, so
 "לנסות שוב" simply sends `set_start` again (developer F1).
+
+**`PROVIDER_DOWN` · the music is out for everyone (BE-860, additive: an older app reads it as any reason it does not know).** Both
+`playlist_error` `{ "reqId": 17, "reason": "PROVIDER_DOWN", "message": "…", "retryAfterSec": 120 }` and the refusal of `set_start`
+`{ "ok": false, "code": "PROVIDER_DOWN", "retryAfterSec": 120 }`. `retryAfterSec`: whole seconds until this server asks Spotify
+again, or null when nothing names it; no other reason carries it. `playlist_error` says it when a build ends with no song and either
+the app's shared Spotify pause is on (a 429 on search or discovery, or a stall) or every Spotify request of the build failed with a 5xx or
+no answer, the token refresh included; `set_start` only while the 429 pause is on. One person's 401 or 403, a 429 on the
+token refresh and an empty result are never it: they stay `TOKEN_REFRESH_FAILED` and `EMPTY`. The pause is each server process's own.
 
 ## S-02 · `playlist_ready` (server → client) — CHANGED, additive · track 3 · DEC-209
 
@@ -151,12 +159,13 @@ Server: creates the `Moment` (D-01, `status:'playing'`); compare-and-clears the 
 (D-06); mints the `offer` token (H-46) only when HR offers are on (P-30) and `plan.consentGrantId` is current,
 else `offerToken: null`; emits `setBus 'set_playing'`. Refusals: `SET_EXPIRED` (pending set older than P-29),
 `SET_NOT_FOUND` (no pending set under that id for this user, or the id is another user's moment) and
-`SET_ALREADY_PLAYING` (the user already has a playing set; end it first).
+`SET_ALREADY_PLAYING` (the user already has a playing set; end it first). Here and in S-01, a set that another phone left
+playing is no refusal: for the account's active phone the server ends it (S-08 `other_phone`) and takes the request (BE-871).
 
 ## S-04 · `set_playback` (client → server, no ack) — NEW · track 3 records, track 4 reads · DEC-210
 
 `{ "v": 3, "setId": "…", "state": "playing" | "paused" | "ext_paused", "at": "…" }` — feeds the gate's
-"music playing" condition. `ext_paused` = a call, headphones out or another app. After `PAUSE_END_MIN` (P-11)
+"music playing" condition. A set starts as `playing` (S-03): the phone sends this only when that changes (BE-872). `ext_paused` = a call, headphones out or another app. After `PAUSE_END_MIN` (P-11)
 in a paused state the phone sends `set_end` with `pause_timeout`. Android lets its timers sleep during a pause with the
 screen off, so the end can come later: on the app's return, a reconnect or the next press, before any music, with
 `at` = the pause's start + P-11 (MB-726). The phone writes that end when the
@@ -236,7 +245,10 @@ End-of-set answers go over HTTP (H-07) so they survive being offline.
 ## S-08 · `set_ended` (server → client) — NEW · track 3 · DEC-209
 
 `{ "v": 3, "setId": "…", "reason": "other_phone" | "session_revoked" | "account_deleted" }` — an end the phone did
-not ask for. The phone stops the music, the strap and the ongoing notification at once (spec r20).
+not ask for. The phone stops the music, the strap and the ongoing notification at once (spec r20). `other_phone`: the account
+moved to another phone, or another phone signed this one out (H-42), while a set played here (BE-871). It is sent once, before
+S-17, by the server that ends the set to the sockets it holds; a phone on another server gets S-17 alone. The moment, the songs
+heard and the learning are kept as at any end. A failed end never stops the sign-in: S-01 and S-03 of the new phone make it good.
 
 ## S-09 · `offer_candidate` (server → client) — NEW · track 4 · DEC-210
 
@@ -262,8 +274,10 @@ reported only over HTTP (H-20) by the native layer** — one writer per surface.
 ## S-11 · `offer_answer` (client → server, acked) — NEW · track 4 · DEC-210, DEC-213
 
 ```json
-{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "surface": "card", "idemKey": "uuid" }
+{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "surface": "card", "idemKey": "uuid", "msToTrackEnd": 41000 }
 ```
+`msToTrackEnd` (optional, additive): the milliseconds left of the song at the press, finite and non-negative. Below
+`LATE_CHANGE_CUTOFF_S` an accepted change lands on the song after the next one (`after_next`); absent, it is told as `next`.
 Ack: `{ ok: true, accept: boolean, appliesFrom: "next" | "after_next" | null, duplicate: boolean }` — `accept` is
 the **first** answer received from any surface; a second surface gets it back with `duplicate: true`.
 Refusals: `OFFER_EXPIRED` (the offer closed: boundary, steer, source lost), `OFFER_UNKNOWN` (no such offer in this set),
@@ -359,7 +373,7 @@ offer and stops screen-off offers. Steer rows stay.
 
 `{ "v": 3, "reason": "other_phone" | "signed_out_everywhere" | "password_reset" | "email_changed" | "account_deleted" }`,
 then the server disconnects the socket. Sent through the `kokonada:auth` channel to every instance; a 60-second
-sweep (P-28) is the fallback. The socket of the phone that asked (H-38, H-40, H-42) is closed without the event, and all of
+sweep (P-28) is the fallback. The socket of the phone that asked (H-38, H-40, H-42, H-70) is closed without the event, and all of
 them only after that request was answered (BE-856): the epoch and the refresh families moved before the answer. Replaces nothing: `auth_expired` (`sockets/index.js:96`) stays for an expired token.
 
 ## S-18 · `wire_error` (server → client) — NEW · track 6 (loader) · all

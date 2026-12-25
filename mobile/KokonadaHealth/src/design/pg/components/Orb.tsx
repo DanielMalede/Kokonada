@@ -7,7 +7,7 @@ import { moodPalette, type MoodPoint, type Palette, type Theme } from '../color/
 import { usePG } from '../theme/PGProvider';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
-import { AVATAR_DAY_RING, AVATAR_LETTER_SHADOW, DOT_GLOW, EMPTY_ORB, INK, WHITE } from './paint';
+import { AVATAR_DAY_RING, AVATAR_LETTER_HALO, AVATAR_LETTER_SHADOW, DOT_GLOW, EMPTY_ORB, INK, WHITE } from './paint';
 import { PILL } from './metrics';
 
 const hexOf = (rgb: number[]) => srgbToHex(rgb.map((v) => Math.min(255, Math.max(0, v)) / 255) as [number, number, number]);
@@ -25,9 +25,12 @@ export function Avatar({ initial, accessibilityLabel, onPress, sizeDp = AVATAR_D
   const { palette, theme } = usePG();
   const large = sizeDp > AVATAR_DP;
   const day = theme === 'day';
+  const lit = !large && !day;
   const orb = (
     <View testID={`${testID}.orb`} style={[styles.orb, { width: sizeDp, height: sizeDp }, fillOf(orbStops(palette, theme)), day ? styles.dayRing : null]}>
-      <PGText step={large ? 'voice.m' : 'label'} weight={large ? undefined : 600} color={large || day ? INK : WHITE} style={large || day ? styles.flat : styles.lit}>{initial}</PGText>
+      {/* React Native draws one shadow to a text, the prototype has two: the wide one is under a letter of its own. */}
+      {lit ? <PGText step="label" weight={600} color={WHITE} testID={`${testID}.halo`} importantForAccessibility="no" accessibilityElementsHidden style={styles.halo}>{initial}</PGText> : null}
+      <PGText step={large ? 'voice.m' : 'label'} weight={large ? undefined : 600} color={lit ? WHITE : INK} style={lit ? styles.lit : styles.flat}>{initial}</PGText>
     </View>
   );
   if (!onPress) return <View testID={testID} style={styles.self} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">{orb}</View>;
@@ -58,7 +61,9 @@ const styles = StyleSheet.create({
   self: { alignSelf: 'center' },
   orb: { borderRadius: PILL, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   dayRing: { boxShadow: AVATAR_DAY_RING },
-  lit: { textAlign: 'center', textShadowColor: AVATAR_LETTER_SHADOW, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 4 },
+  // A CSS blur is twice the radius Android takes, as in PGText.
+  lit: { textAlign: 'center', textShadowColor: AVATAR_LETTER_SHADOW, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 1 },
+  halo: { position: 'absolute', textAlign: 'center', textShadowColor: AVATAR_LETTER_HALO, textShadowOffset: { width: 0, height: 0 }, textShadowRadius: 4 },
   flat: { textAlign: 'center', textShadowRadius: 0 },
   // A tap is physical (right is pleasant): its dots never mirror with the language.
   mini: { direction: 'ltr', borderRadius: PILL },

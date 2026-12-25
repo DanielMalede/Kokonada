@@ -1,4 +1,4 @@
-// P9 about (V.about, prototype.html line 631): the version, licences, fonts, who is responsible for the data, complaints,
+// P9 about (V.about, prototype.html line 631): the version, licences (the fonts are named in their line and kept in the licences page, as the prototype L632 filters its "fonts" row out), who is responsible for the data, complaints,
 // the accessibility statement, support, the medical-device statement and the trademarks. A legal surface: neutral pebble. Drawn
 // as the prototype draws it: a back bar to "אישי", the pebble small at the top (the surface's, SCN.about at y 196, radius
 // 46), the name and version centred under it and one wide glass group of rows 58dp high, a chevron at the end of each that
@@ -28,7 +28,6 @@ export function AboutScreen() {
       </View>
       <Group testID="group-about">
         <Row minHeight={ROW_MIN} title={tr('about.licenses')} sub={tr('about.licenses.sub')} chevron onPress={() => a.openDoc('licenses')} />
-        <Row minHeight={ROW_MIN} title={tr('about.fonts')} sub={tr('about.fonts.sub')} />
         <Row minHeight={ROW_MIN} title={tr('about.controller')} sub={tr('about.controller.sub')} />
         <Row minHeight={ROW_MIN} title={tr('about.complaints')} sub={tr('about.complaints.sub')} chevron onPress={() => a.openSheet({ kind: 'rights' })} />
         <Row minHeight={ROW_MIN} title={tr('about.a11y')} sub={tr('about.a11y.sub')} chevron onPress={() => a.openDoc('a11y')} />

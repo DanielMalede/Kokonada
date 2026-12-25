@@ -395,6 +395,25 @@
     "google_link",
     "google_unlink"
    ]
+  },
+  "sentencereports": {
+   "sentenceKey": [
+    "rcpt.head.auto",
+    "rcpt.head.autoNone",
+    "rcpt.head.bleWarm",
+    "rcpt.head.stay",
+    "rcpt.head.down",
+    "rcpt.head.up"
+   ],
+   "reason": [
+    "offensive",
+    "untrue",
+    "other"
+   ],
+   "lang": [
+    "he",
+    "en"
+   ]
   }
  },
  "full": {
@@ -406,6 +425,7 @@
    "avatarUrl": "https://example.test/a.png",
    "ssoProvider": "google",
    "musicProvider": "spotify",
+   "spotifyLinkedAt": "2026-12-19T09:15:00.000Z",
    "wearableProvider": "garmin",
    "garminUserId": "garmin-1",
    "entitlements": {
@@ -414,7 +434,18 @@
     "currentPeriodEnd": null,
     "updatedAt": null
    },
-   "createdAt": "2026-12-20T18:30:00.000Z"
+   "createdAt": "2026-12-20T18:30:00.000Z",
+   "emailVerified": true,
+   "emailVerifiedAt": "2026-12-18T08:00:00.000Z",
+   "signupPendingAt": "2026-12-18T07:55:00.000Z",
+   "activeDeviceId": "installation-1",
+   "ssoId": "g-1",
+   "spotifyScopes": "user-read-private playlist-modify-private",
+   "spotifyRevocationErasedAt": "2026-12-21T06:00:00.000Z",
+   "watchToken": {
+    "createdAt": "2026-12-17T10:00:00.000Z",
+    "lastSeenAt": "2026-12-22T11:30:00.000Z"
+   }
   },
   "collections": {
    "biometriclogs": [
@@ -912,6 +943,7 @@
      "source": "ble_strap",
      "at": "2026-12-20T18:30:00.000Z",
      "atTrack": 0.5,
+     "changed": true,
      "expiresAt": "2026-12-20T18:30:00.000Z",
      "__v": 0,
      "id": "65a000000000000000000024"
@@ -1025,6 +1057,20 @@
      "__v": 0,
      "id": "65a00000000000000000002c"
     }
+   ],
+   "sentencereports": [
+    {
+     "_id": "65a00000000000000000002e",
+     "userId": "507f1f77bcf86cd799439011",
+     "momentId": "65a00000000000000000002d",
+     "sentenceKey": "rcpt.head.auto",
+     "reason": "offensive",
+     "lang": "he",
+     "createdAt": "2026-12-20T18:30:00.000Z",
+     "expiresAt": "2026-12-20T18:30:00.000Z",
+     "__v": 0,
+     "id": "65a00000000000000000002e"
+    }
    ]
   }
  },
@@ -1037,6 +1083,7 @@
    "avatarUrl": "",
    "ssoProvider": "google",
    "musicProvider": null,
+   "spotifyLinkedAt": null,
    "wearableProvider": null,
    "garminUserId": null,
    "entitlements": {
@@ -1045,7 +1092,18 @@
     "currentPeriodEnd": null,
     "updatedAt": null
    },
-   "createdAt": "2026-12-20T18:30:00.000Z"
+   "createdAt": "2026-12-20T18:30:00.000Z",
+   "emailVerified": null,
+   "emailVerifiedAt": null,
+   "signupPendingAt": null,
+   "activeDeviceId": null,
+   "ssoId": "g-2",
+   "spotifyScopes": "",
+   "spotifyRevocationErasedAt": null,
+   "watchToken": {
+    "createdAt": null,
+    "lastSeenAt": null
+   }
   },
   "collections": {
    "biometriclogs": [],
@@ -1069,7 +1127,8 @@
    "nextplans": [],
    "devices": [],
    "emailchanges": [],
-   "authcodes": []
+   "authcodes": [],
+   "sentencereports": []
   }
  }
 }

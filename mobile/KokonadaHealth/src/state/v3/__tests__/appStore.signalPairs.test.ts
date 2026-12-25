@@ -52,6 +52,31 @@ describe('headphones out while a song is on its way', () => {
   });
 });
 
+describe('MB-840, prototype :761: music that goes on after something stopped it says where', () => {
+  it.each([['closed', 'spclosed'], ['elsewhere', 'device']] as const)('%s', async (sound, issue) => {
+    const h = await playing();
+    h.player.hear(sound);
+    expect(h.note()[0]).toBe(issue);
+    await h.s().resume();
+    expect([h.player.playing, h.s().toast?.key]).toEqual([true, 'play.resumedHere']);
+  });
+
+  it('a pause from outside; not the person\'s own pause, and not a press Spotify did not take', async () => {
+    const h = await playing();
+    await h.player.pause(); await pass(EXT_NOTE_MS);
+    h.player.controlsFail = true;
+    await h.s().resume();
+    expect(h.s().toast?.key).toBe('play.noControl');
+    h.player.controlsFail = false;
+    await h.s().resume();
+    expect(h.s().toast?.key).toBe('play.resumedHere');
+    h.s().clearToast(h.s().toast!.id);
+    await h.s().pause();
+    await h.s().resume();
+    expect([h.player.playing, h.s().toast]).toEqual([true, null]);
+  });
+});
+
 it('Spotify closed over a call: the closed app is told while it is closed, and one "continue" ends both', async () => {
   const h = await playing();
   h.player.cause = 'call';
