@@ -140,6 +140,6 @@ describe('googleAccountPort', () => {
     ];
     for (const r of await Promise.all(calls)) expect(r).toEqual({ ok: false, code: 'NOT_BUILT' });
     expect(p.deleteHeldHealthData).toBeUndefined();
-    expect('reportSentence' in p).toBe(false); // BE-843: a sentence report goes through the moments client (H-13), not this port
+    expect(p.reportSentence).toBeUndefined();
   });
 });

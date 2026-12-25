@@ -10,7 +10,7 @@ import type { CurrentUserStore } from '../auth/currentUser';
 import { previousPhoneOf, type PreviousPhone } from '../state/v3/previousPhone';
 import { legalVersionsOf, type LegalVersions } from '../state/v3/legalVersions';
 
-export type SignedIn = { key: string; accountId: string; email: string; name?: string; legal?: LegalVersions; previousPhone?: PreviousPhone; /** An email account's only (http.md H-69). */ googleLinked?: boolean };
+export type SignedIn = { key: string; accountId: string; email: string; name?: string; legal?: LegalVersions; previousPhone?: PreviousPhone };
 type SessionSide = Pick<AuthSession, 'hasSession' | 'getSessionUid' | 'sessionEpoch' | 'subscribe'>;
 
 export function signedInOf(session: SessionSide, users: CurrentUserStore): SignedIn | null {
@@ -22,7 +22,7 @@ export function signedInOf(session: SessionSide, users: CurrentUserStore): Signe
   if (uid !== null && uid !== user.id) return null;
   const legal = legalVersionsOf(user);
   const previousPhone = previousPhoneOf(user);
-  return { key: `${session.sessionEpoch()}:${user.id}`, accountId: user.id, email: user.email, ...(user.displayName ? { name: user.displayName } : {}), ...(legal ? { legal } : {}), ...(previousPhone ? { previousPhone } : {}), ...(typeof user.googleLinked === 'boolean' ? { googleLinked: user.googleLinked } : {}) };
+  return { key: `${session.sessionEpoch()}:${user.id}`, accountId: user.id, email: user.email, ...(user.displayName ? { name: user.displayName } : {}), ...(legal ? { legal } : {}), ...(previousPhone ? { previousPhone } : {}) };
 }
 
 export interface SignedInSource {

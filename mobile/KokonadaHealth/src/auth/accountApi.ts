@@ -11,7 +11,7 @@ import { authSession } from './session';
 import { SESSION_UID_PATTERN, type AuthSession } from './authSession';
 import type {
   Accepted, DeleteAccountBody, DeleteAccountResponse, DeletionStatus, EmailChangeConfirmBody, EmailChangeRequestBody,
-  EmailChangeUndoBody, EmailChangeUndoResponse, EraseTokenBody, EraseTokenResponse, GoogleLinkBody, GoogleLinkResponse, LoginBody, NonceResponse, PasswordChangeBody,
+  EmailChangeUndoBody, EmailChangeUndoResponse, EraseTokenBody, EraseTokenResponse, LoginBody, NonceResponse, PasswordChangeBody,
   PublicUser, ResendCodeBody, ResetConfirmBody, ResetRequestBody, ResetVerifyBody, ResetVerifyResponse,
   RevokeOthersBody, Session, SignupBody, StepUpCodeBody, StepUpVerifyBody, StepUpVerifyResponse, VerifyBody,
 } from './wire';
@@ -100,10 +100,6 @@ export function createAccountApi(deps: AccountApiDeps) {
       }
       return r;
     },
-    googleLink: (b: GoogleLinkBody, stepUpToken?: string) =>                                                   // H-69
-      own<GoogleLinkResponse>('POST', '/api/auth/google/link', b, stepUpToken),
-    googleUnlink: (stepUpToken?: string) =>                                                                    // H-70
-      own<GoogleLinkResponse>('POST', '/api/auth/google/unlink', undefined, stepUpToken),
     /** The erase token of a sign-in's answer (H-51), handed straight to the outbox with its own expiry. Never rejects. */
     holdEraseToken: (accountId: string, token: string) => handErase(accountId, token, eraseTokenExpiry(token)),
     deleteAccount: (b: DeleteAccountBody, opts: { idempotencyKey: string; stepUpToken?: string }) =>         // H-47

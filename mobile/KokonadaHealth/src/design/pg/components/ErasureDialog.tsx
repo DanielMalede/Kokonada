@@ -144,7 +144,7 @@ export function EqualPair({ buttons, busy = false, testID }: { buttons: readonly
   const stackPairs = env.stackPairs || wrapped === words;
   return (
     <View testID={testID} style={[styles.actions, { flexDirection: stackPairs ? 'column' : 'row' }]}>
-      {buttons.map((b, i) => <DialogButton key={i} id={b.testID} label={b.label} onPress={b.onPress} busy={b.busy} small={b.small} disabled={busy} stack={stackPairs} onWrap={() => setWrapped(words)} />)}
+      {buttons.map((b, i) => <DialogButton key={i} id={b.testID} label={b.label} onPress={b.onPress} busy={b.busy} small={b.small} disabled={busy || !!b.disabled} stack={stackPairs} onWrap={() => setWrapped(words)} />)}
     </View>
   );
 }

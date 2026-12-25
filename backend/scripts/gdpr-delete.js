@@ -29,7 +29,7 @@ const ConsentRecord   = require('../app/models/ConsentRecord');
 // Track 3 (DEC-209, ADR-0019): the moments, their rows and tracks, the learning ledger and the next-set draft.
 const Moment         = require('../app/models/Moment');
 const MomentRow      = require('../app/models/MomentRow');
-const MomentTracks   = require('../app/models/MomentTracks'); const SentenceReport = require('../app/models/SentenceReport'); // BE-843
+const MomentTracks   = require('../app/models/MomentTracks');
 const LearningRow    = require('../app/models/LearningRow');
 const NextPlan       = require('../app/models/NextPlan');
 // Track 6 (SEC-382-3, RA-1): the account's phones, its email-change history and its one-time codes.
@@ -144,7 +144,6 @@ async function main() {
       const countMoment       = await Moment.countDocuments({ userId });
       const countMomentRow    = await MomentRow.countDocuments({ userId });
       const countMomentTracks = await MomentTracks.countDocuments({ userId });
-      const countSentenceReport = await SentenceReport.countDocuments({ userId });
       const countLearningRow  = await LearningRow.countDocuments({ userId });
       const countNextPlan     = await NextPlan.countDocuments({ userId });
       const latestConsent     = await ConsentRecord.latestFor(userId, HEALTH_CONSENT_PURPOSE);
@@ -169,7 +168,6 @@ async function main() {
       console.log(`  Moment: ${countMoment} document(s) would be deleted`);
       console.log(`  MomentRow: ${countMomentRow} document(s) would be deleted`);
       console.log(`  MomentTracks: ${countMomentTracks} document(s) would be deleted`);
-      console.log(`  SentenceReport: ${countSentenceReport} document(s) would be deleted`);
       console.log(`  LearningRow: ${countLearningRow} document(s) would be deleted`);
       console.log(`  NextPlan: ${countNextPlan} document(s) would be deleted`);
       console.log(`  ConsentRecord: ${latestConsent?.status === 'granted' ? 'a withdrawal of health-data consent would be recorded first; ' : ''}${consentCount} document(s) would be deleted`);
@@ -304,9 +302,6 @@ async function main() {
 
       const resultMomentTracks = await MomentTracks.deleteMany({ userId });
       console.log(`  MomentTracks: deleted ${resultMomentTracks.deletedCount} document(s)`);
-
-      const resultSentenceReport = await SentenceReport.deleteMany({ userId });
-      console.log(`  SentenceReport: deleted ${resultSentenceReport.deletedCount} document(s)`);
 
       const resultLearningRow = await LearningRow.deleteMany({ userId });
       console.log(`  LearningRow: deleted ${resultLearningRow.deletedCount} document(s)`);

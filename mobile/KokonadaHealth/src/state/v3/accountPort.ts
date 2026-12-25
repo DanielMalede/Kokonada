@@ -17,8 +17,8 @@ export type AccountKind = 'google' | 'email';
 
 /** `newPhoneUntil`: the instant the 24 h window after a new installation ends (spec r12), or null. `name`: what the
  *  server calls the person (GET /me); absent or null while it is not known. `legal`: the versions of the terms and the policy
- *  it names; absent while it names none. `googleLinked`: an email account's, whether Google opens it too (H-69). */
-export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions; /** The phone signed in before this one; absent when there is none to tell of. */ previousPhone?: PreviousPhone; googleLinked?: boolean };
+ *  it names; absent while it names none. */
+export type AccountSession = { id: string; kind: AccountKind; email: string; newPhoneUntil: string | null; name?: string | null; legal?: LegalVersions; /** The phone signed in before this one; absent when there is none to tell of. */ previousPhone?: PreviousPhone };
 
 export type PortFail = { ok: false; code: string; retryAfterSec?: number; triesLeft?: number };
 export type PortResult<T> = { ok: true; data: T } | PortFail;
@@ -64,10 +64,6 @@ export interface AccountPort {
   confirmEmailChange(code: string): Promise<PortResult<AccountSession>>; // H-40
   revokeOthers(reason: 'user' | 'not_me'): Promise<PortResult<AccountSession>>; // H-42
 
-  /** H-69: Google's window and the link of the account picked there. CANCELLED: nothing was picked. GOOGLE_FAILED: Google did not answer; nothing was sent. */
-  linkGoogle?(proof: Proof): Promise<PortResult<{ googleLinked: boolean }>>;
-  unlinkGoogle?(proof: Proof): Promise<PortResult<{ googleLinked: boolean }>>; // H-70
-
   // ── sensitive actions ──
   stepUpCode(action: StepUpAction, lang?: Lang): Promise<PortResult<Record<string, never>>>; // H-43
   stepUpVerify(action: StepUpAction, code: string): Promise<PortResult<{ stepUpToken: string }>>; // H-44
@@ -84,6 +80,8 @@ export interface AccountPort {
    * names this route yet (a gap the progress file lists); until it exists the adapter leaves the method out and the
    * store answers 'unavailable'.
    */
+  /** Reports the explanation sentence of a set ("למה המוזיקה הזו"). No contract item names a route yet; optional until one exists. */
+  reportSentence?(kind: 'offensive' | 'untrue' | 'other', sentence: string): Promise<PortResult<Record<string, never>>>;
   deleteHeldHealthData?(): Promise<PortResult<Record<string, never>>>;
 }
 

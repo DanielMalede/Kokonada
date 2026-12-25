@@ -3,7 +3,6 @@
 import React from 'react';
 import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness } from '../../../../app/ui/__tests__/__fixtures__/harness';
-import { t } from '../../../../i18n/v3/t';
 import { SessionScreen } from '../SessionScreen';
 import { wellOf, spotifyReady } from '../boardSpotify';
 
@@ -105,17 +104,5 @@ describe('the avatar on the board (L443)', () => {
     expect(texts(r.root)).toContain('ד');
     const av = byTestId(r.root, 'avatar')[0];
     expect(av.props.accessibilityLabel).toBe('האזור האישי');
-  });
-});
-
-describe('a disconnect still waiting for the server (spotifyOwed)', () => {
-  it('says "connect Spotify", which is true here, and its button opens the reconnect dialog; connecting from there settles the owed disconnect first (the store\'s spotifyGo)', async () => {
-    const h = await harness();
-    const r = await h.mount(<SessionScreen />);
-    await act(() => h.store.setState((s: any) => ({ spotifyOwed: 'op-1', device: { ...s.device, loaded: true, spotify: 'not_connected', spotifyRecent: true }, nextPlan: s.nextPlan ?? ({ persistent: { setLenMin: 30 } } as any) }) as never));
-    expect(texts(r.root.findAll((n: any) => n.props.testID === 'spotify-well')[0])).toContain(t('well.none', 'he'));
-    await press(r.root, t('well.none.btn', 'he'));
-    expect((h.s() as any).sheet).toEqual({ kind: 'spreconn' });
-    expect((h.s() as any).spotifyOwed).toBe('op-1');
   });
 });

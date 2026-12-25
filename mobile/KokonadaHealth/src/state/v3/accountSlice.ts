@@ -12,7 +12,7 @@ import { createAgeGate } from '../../auth/ageGate';
 import { t, type StrKey } from '../../i18n/v3/t';
 import { newId } from '../../app/ids';
 import { within } from '../../app/within';
-import type { AuthRevokedReason, Lang, ReportReason, SentenceKey } from '../../net/wire';
+import type { AuthRevokedReason, Lang } from '../../net/wire';
 import { clearSignupSecret, holdSignupSecret, peekSignupSecret } from './signupSecret';
 import type {
   AccountKind, AccountPort, AccountSession, DeviceResult, GoogleFailKind, PortFail, PortResult, Proof, PurposeOfCode, StepUpAction,
@@ -39,13 +39,8 @@ export type ExportOutcome = 'ready' | 'failed' | 'offline' | 'stepup' | 'reauth_
 export type PasswordOutcome = 'ok' | 'wrong' | 'short' | 'weak' | 'offline' | 'stepup' | 'locked' | 'failed';
 export type EmailChangeOutcome = 'sent' | 'wrong' | 'mail' | 'same' | 'offline' | 'stepup' | 'google' | 'locked' | 'failed';
 export type ConfirmEmailOutcome = 'ok' | 'wrong' | 'offline' | 'failed';
-/** Why a Google account was not linked, as its sheet says it (prototype L892). `server`: something on our side. */
-export type GoogleLinkErr = 'other' | 'taken' | 'unverified' | 'cancelled' | 'offline' | 'server';
-export type GoogleLinkOutcome = 'ok' | 'stepup' | 'busy' | 'failed' | Exclude<GoogleLinkErr, 'server'>;
-/** Linking or unlinking Google (H-69, H-70), as its sheet draws it. */
-export type GoogleLinkView = { busy: boolean; err: GoogleLinkErr | null };
 /** What the action that waited for the mailed code answered (MB-777): the sheet it goes back to says it. */
-export type Resumed = { action: StepUpAction; outcome: DeleteOutcome | ExportOutcome | PasswordOutcome | EmailChangeOutcome | GoogleLinkOutcome };
+export type Resumed = { action: StepUpAction; outcome: DeleteOutcome | ExportOutcome | PasswordOutcome | EmailChangeOutcome };
 export type StepUpView = {
   action: StepUpAction;
   sent: boolean;
@@ -89,7 +84,6 @@ export type AccountState = {
   stepUpToken: string | null;
   /** The last answer after a mailed code; null once a sheet is opened. */
   resumed: Resumed | null;
-  googleLink: GoogleLinkView;
   deletion: DeletionView;
   exportView: ExportView;
   /** Whether the phone has a screen lock to confirm with: null until asked. */
@@ -149,9 +143,6 @@ export type AccountActions = {
   cancelStepUp(): void;
   changePassword(current: string, next: string): Promise<PasswordOutcome>;
   requestEmailChange(current: string, newEmail: string): Promise<EmailChangeOutcome>;
-  /** An email account adds Google as a second way in, and takes it off (H-69, H-70). */
-  linkGoogle(): Promise<GoogleLinkOutcome>;
-  unlinkGoogle(): Promise<GoogleLinkOutcome>;
   confirmEmailChange(code: string): Promise<ConfirmEmailOutcome>;
   notMe(): Promise<'ok' | 'failed'>;
   endedRemotely(reason: AuthRevokedReason): void;
@@ -171,8 +162,7 @@ export type AccountActions = {
   relogin(): void;
   /** The phone's own confirmation (screen lock / fingerprint), with the reason's words. */
   confirmDevice(reason: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del'): Promise<'ok' | 'cancel' | 'error'>;
-  /** H-13 (BE-843): the sentence by its moment and its key; the text the person read stays on the phone. */
-  reportSentence(kind: ReportReason, ref: { momentId: string; sentenceKey: SentenceKey }): Promise<'sent' | 'unavailable' | 'failed'>;
+  reportSentence(kind: 'offensive' | 'untrue' | 'other', sentence: string): Promise<'sent' | 'unavailable' | 'failed'>;
   openPhoneSettings(): Promise<void>;
   termsDecline(): void;
   termsAccept(): void;
@@ -221,12 +211,6 @@ type Ctx = {
 
 /** Answers that say the deletion was not carried out; after any other failure it may have been (MB-716). */
 const NOT_DONE = new Set(['CANCELLED', 'WRONG_ACCOUNT', 'NOT_BUILT', 'WRONG_PASSWORD', 'RATE_LIMITED', 'STEPUP_REQUIRED']);
-/** H-69's refusals in the sheet's words. */
-const LINK_REFUSED: Record<string, Exclude<GoogleLinkErr, 'server'>> = {
-  GOOGLE_OTHER_EMAIL: 'other', GOOGLE_TAKEN: 'taken', GOOGLE_UNVERIFIED: 'unverified', CANCELLED: 'cancelled', NETWORK: 'offline', GOOGLE_OFFLINE: 'offline',
-};
-/** The person or Google stopped it before anything was sent: a code already typed is still good. */
-const LINK_NOT_SENT = new Set(['CANCELLED', 'GOOGLE_FAILED', 'GOOGLE_OFFLINE']);
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
 /** A call that threw (MB-805): a failure like any other, so no phase stays busy and no used token is kept. */
 const threw = (): PortFail => ({ ok: false, code: 'THREW' });
@@ -428,35 +412,6 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
   /** Google's window takes the app off the screen, which is not leaving it (the Kokonada lock). */
   const ask = <T,>(proof: Proof, run: () => Promise<T>): Promise<T> => (proof.google ? c.during(run) : run());
-  /** A linking the person stopped in Google's window keeps the code they typed for it (the server spends it only when it is asked). */
-  let linkCode: { accountId: string; token: string } | null = null;
-  /**
-   * What linking and unlinking Google ask first on a new phone (prototype L1212-1217): the phone's own unlock, then the mailed code.
-   * → the code's token, or none for a phone the account knows; or the answer to stop with.
-   */
-  const googleGate = async (action: 'google_link' | 'google_unlink', again: () => Promise<unknown>): Promise<{ stepUpToken?: string } | { stop: 'stepup' | 'cancelled' }> => {
-    const kind = action === 'google_link' ? 'glinkacct' : 'gunlink';
-    const kept = action === 'google_link' && linkCode?.accountId === get().session?.id ? linkCode?.token : undefined;
-    const token = get().stepUpToken ?? kept;
-    if (token) return { stepUpToken: token };
-    if (!newPhone()) return {};
-    const lock = svc.appLock;
-    if (lock && (await lock.canAuthenticate()) === 'ok' && (await askPhone(lock, `su.a.${action}` as StrKey)) !== 'ok') {
-      toast('su.nothing');
-      return { stop: 'cancelled' };
-    }
-    if (get().sheet?.kind !== kind) return { stop: 'cancelled' }; // closed while the phone was asking
-    get().requestStepUp(action, { kind }, again);
-    return { stop: 'stepup' };
-  };
-  const googleIdle = (err: GoogleLinkErr | null = null) => set((s) => ({ googleLink: { busy: false, err: s.sheet?.kind === 'glinkacct' ? err : null } }));
-  /** The account says it now, and the sheet or dialog that asked is done. */
-  const googleNow = (on: boolean, kind: 'glinkacct' | 'gunlink') => set((s) => ({
-    session: s.session && { ...s.session, googleLinked: on }, googleLink: { busy: false, err: null }, sheet: s.sheet?.kind === kind ? null : s.sheet,
-  }));
-  /** Whether this account can have a Google sign-in added at all. */
-  const canLink = (s: AccountSession | null): s is AccountSession => !!svc.emailAccounts && s?.kind === 'email';
-
   /** The account whose deletion this store has seen the server finish; the answer and S-17 can both say it. */
   let gone: string | null = null;
   /** When a deletion this start found under way was asked for. */
@@ -522,7 +477,6 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     stepUp: null,
     stepUpToken: null,
     resumed: null,
-    googleLink: { busy: false, err: null },
     deletion: IDLE_DELETION,
     exportView: waitingExport(svc.account?.session()?.id),
     deviceLock: null,
@@ -983,7 +937,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         return 'stepup';
       }
       const r = await p.changePassword(current, next, { stepUpToken: get().stepUpToken ?? undefined }).catch(threw);
-      if (r.ok || r.code !== 'THREW') set({ stepUpToken: null });
+      set({ stepUpToken: null });
       if (r.ok) { startSession(r.data); set({ sheet: null }); toast('pwchg.done'); return 'ok'; }
       if (r.code === 'WRONG_PASSWORD') return 'wrong';
       if (r.code === 'WEAK_PASSWORD') return 'weak';
@@ -1012,53 +966,6 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (r.code === 'RATE_LIMITED') return 'locked';
       if (r.code === 'NETWORK') return 'offline';
       return 'failed';
-    },
-
-    async linkGoogle() {
-      const p = port();
-      const who = get().session;
-      if (!p?.linkGoogle || !canLink(who)) return 'failed';
-      if (get().googleLink.busy) return 'busy';
-      if (!reachable()) { const err = get().online ? 'server' : 'offline'; googleIdle(err); return err === 'server' ? 'failed' : err; }
-      set({ googleLink: { busy: true, err: null } });
-      const gate = await googleGate('google_link', () => get().linkGoogle()).catch(() => ({ stop: 'cancelled' as const }));
-      if ('stop' in gate) { googleIdle(); return gate.stop; }
-      const r = await c.during(() => p.linkGoogle!(gate)).catch((): PortFail => ({ ok: false, code: 'SERVER' }));
-      set({ stepUpToken: null });
-      linkCode = !r.ok && gate.stepUpToken && LINK_NOT_SENT.has(r.code) ? { accountId: who.id, token: gate.stepUpToken } : null;
-      if (get().session?.id !== who.id) { googleIdle(); return 'failed'; }
-      if (r.ok) { googleNow(true, 'glinkacct'); toast('glink.done'); return 'ok'; }
-      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'glinkacct') {
-        googleIdle();
-        get().requestStepUp('google_link', { kind: 'glinkacct' }, () => get().linkGoogle());
-        return 'stepup';
-      }
-      const said = LINK_REFUSED[r.code];
-      googleIdle(said ?? 'server');
-      return said ?? 'failed';
-    },
-
-    async unlinkGoogle() {
-      const p = port();
-      const who = get().session;
-      if (!p?.unlinkGoogle || !canLink(who)) return 'failed';
-      if (get().googleLink.busy) return 'busy';
-      const shut = (key: StrKey) => { set((s) => ({ googleLink: { busy: false, err: null }, sheet: s.sheet?.kind === 'gunlink' ? null : s.sheet })); toast(key); };
-      if (!reachable()) { shut('gunlink.offline'); return 'offline'; }
-      set({ googleLink: { busy: true, err: null } });
-      const gate = await googleGate('google_unlink', () => get().unlinkGoogle()).catch(() => ({ stop: 'cancelled' as const }));
-      if ('stop' in gate) { googleIdle(); return gate.stop; }
-      const r = await p.unlinkGoogle(gate).catch((): PortFail => ({ ok: false, code: 'SERVER' }));
-      set({ stepUpToken: null });
-      if (get().session?.id !== who.id) { googleIdle(); return 'failed'; }
-      if (r.ok) { googleNow(false, 'gunlink'); toast('gunlink.done'); return 'ok'; }
-      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'gunlink') {
-        googleIdle();
-        get().requestStepUp('google_unlink', { kind: 'gunlink' }, () => get().unlinkGoogle());
-        return 'stepup';
-      }
-      shut(r.code === 'NETWORK' ? 'gunlink.offline' : 'e.err.server');
-      return r.code === 'NETWORK' ? 'offline' : 'failed';
     },
 
     async confirmEmailChange(code) {
@@ -1145,7 +1052,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     refreshSession() {
       const now = port()?.session() ?? null;
       const held = get().session;
-      if (now && held && now.id === held.id && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil || (now.name ?? null) !== (held.name ?? null) || now.kind !== held.kind || now.googleLinked !== held.googleLinked || JSON.stringify(now.legal) !== JSON.stringify(held.legal) || JSON.stringify(now.previousPhone) !== JSON.stringify(held.previousPhone))) set({ session: now, ...dueOf(now) });
+      if (now && held && (now.email !== held.email || now.newPhoneUntil !== held.newPhoneUntil || (now.name ?? null) !== (held.name ?? null) || JSON.stringify(now.legal) !== JSON.stringify(held.legal) || JSON.stringify(now.previousPhone) !== JSON.stringify(held.previousPhone))) set({ session: now, ...dueOf(now) });
     },
 
     relogin() {
@@ -1188,10 +1095,11 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       return r;
     },
 
-    async reportSentence(kind, ref) {
-      if (!svc.moments?.report) return 'unavailable';
+    async reportSentence(kind, sentence) {
+      const p = port();
+      if (!p?.reportSentence) return 'unavailable';
       if (!reachable()) return 'failed';
-      const r = await svc.moments.report(ref.momentId, { sentenceKey: ref.sentenceKey, reason: kind, lang: lang() });
+      const r = await p.reportSentence(kind, sentence);
       if (!r.ok) return 'failed';
       set({ sheet: null });
       toast('aireport.sent');

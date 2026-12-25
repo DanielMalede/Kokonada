@@ -12,7 +12,7 @@ import { BackBar, GlassButton, GlassPanel, Note, Row, RowGroup, ScreenFrame, Sec
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { trailKey } from '../../../state/v3/trailCopy';
 import { rgba, space, radius } from '../../../app/theme/pebble';
-import type { MomentDetail, PlanSnapshot, SentenceKey } from '../../../net/wire';
+import type { MomentDetail, PlanSnapshot } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { PGText } from '../../../design/pg/components/PGText';
 import { EnterView } from '../../../design/pg/motion/Enter';
@@ -273,8 +273,8 @@ export function ReceiptScreen() {
   // The strap is still settling in the set this receipt belongs to (L1244 says it in the head, L545 again in section 1).
   const warm = !!detail && bleWarm && phase === 'playing' && liveMoment === detail.momentId;
   const ready = receipt.state === 'ready' && detail;
-  const head: SentenceKey | null = detail
-    ? warm ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as SentenceKey))
+  const head: StrKey | null = detail
+    ? warm ? 'rcpt.head.bleWarm' : ((detail.plan?.dir ?? 'auto') === 'auto' ? (detail.taps.length ? 'rcpt.head.auto' : 'rcpt.head.autoNone') : (`rcpt.head.${detail.plan?.dir}` as StrKey))
     : null;
   return (
     <ScreenFrame testID="receipt">
@@ -292,7 +292,7 @@ export function ReceiptScreen() {
           {!online ? <EnterView joins style={{ flex: 0 }}><Note>{tr('rcpt.stale')}</Note></EnterView> : null}
           <GlassPanel usage="tiles" radius={TILE} testID="rcpt-head" style={{ paddingVertical: pm.n13, paddingHorizontal: pm.n15 }}>
             <Txt v="voiceS" role="text" style={{ lineHeight: pm.n30 }}>{tr(head)}</Txt>
-            <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head), momentId: detail.momentId, sentenceKey: head })}
+            <Pressable testID="rcpt-report" accessibilityRole="button" accessibilityLabel={tr('aireport.title')} onPress={() => a.openSheet({ kind: 'aireport', sentence: tr(head) })}
               style={{ minHeight: 48, justifyContent: 'center', alignSelf: 'flex-start' }}>
               <Txt v="label" tone={2} style={{ textDecorationLine: 'underline' }}>{tr('aireport.title')}</Txt>
             </Pressable>

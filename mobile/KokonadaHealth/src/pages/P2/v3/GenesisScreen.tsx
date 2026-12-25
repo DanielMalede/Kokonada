@@ -96,10 +96,10 @@ export function GenesisScreen() {
   // The ways out of a failure start one request at a time (UI-990): two taps on "try again" in one frame built two sets on
   // the server (the first one's answer is thrown away), and "end the other" sent two ends.
   const once = useOnce();
-  const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking, slow, waits, why, providerDown } = useApp(useShallow((s) => ({
+  const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking, slow, waits, why } = useApp(useShallow((s) => ({
     slow: s.genSlow, waits: s.genReady, why: genFailOf(s)?.why ?? null,
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
-    lastSetMomentId: s.lastSetMomentId, orphanSet: s.orphanSet, waking: s.spotifyWaking, providerDown: s.device.providerDown,
+    lastSetMomentId: s.lastSetMomentId, orphanSet: s.orphanSet, waking: s.spotifyWaking,
   })));
 
   useInkGenesis(phase !== 'failed');
@@ -114,8 +114,7 @@ export function GenesisScreen() {
         <Txt v="voiceS" live style={styles.centre}>{tr(title)}</Txt>
         <Txt v="label" tone={2} style={styles.sub}>{tr(sub)}</Txt>
         {/* The line dropped (L980): no "try again"; the set is built when it is back, and waits. */}
-        {/* Music out for everyone: "try again" waits out the server's wait (the store clears providerDown when it passes). */}
-        {why === 'off' ? null : <PrimaryButton label={tr('common.tryAgain')} disabled={failure === 'provider_down' && providerDown} onPress={() => { void once.run(() => a.retryBuild()); }} />}
+        {why === 'off' ? null : <PrimaryButton label={tr('common.tryAgain')} onPress={() => { void once.run(() => a.retryBuild()); }} />}
         {/* A1: a live line while Spotify wakes (the store ignores a second press meanwhile); no spinner. */}
         {failure === 'no_provider' && waking ? <Txt v="label" tone={2} live style={styles.centre}>{tr('gen.wake.pending')}</Txt> : null}
         <Pairs>

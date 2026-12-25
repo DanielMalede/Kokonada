@@ -146,17 +146,4 @@ exports.momentTracksLimiter = rateLimit({
   },
 });
 
-// H-13 (BE-843): a sentence report is a person's own act; ten an hour per account is more than any honest use.
-exports.sentenceReportLimiter = rateLimit({
-  windowMs: 60 * 60 * 1000,
-  max: 10,
-  standardHeaders: true,
-  legacyHeaders: false,
-  keyGenerator: (req) => (req.user?._id ? String(req.user._id) : ipKeyGenerator(req.ip)),
-  handler: (req, res) => {
-    const resetAt = req.rateLimit?.resetTime instanceof Date ? req.rateLimit.resetTime.getTime() : Date.now() + 60 * 60 * 1000;
-    res.status(429).json({ code: 'RATE_LIMITED', retryAfterSec: Math.min(3600, Math.max(1, Math.ceil((resetAt - Date.now()) / 1000))) });
-  },
-});
-
 exports._isWatchIngest = isWatchIngest;

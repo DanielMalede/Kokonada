@@ -3,7 +3,7 @@
 // the one AuthSession token plane, which the socket and the REST client read. Step-up, deletion, "sign out every other
 // phone" and the export are accountCalls.ts over accountApi (H-42 to H-49). Every email-account route answers NOT_BUILT:
 // the screens that call them stay behind EMAIL_ACCOUNTS_ENABLED (flags.ts, false). The methods the server has no route
-// for (held health data) are left out, so the store answers 'unavailable'; a sentence report goes through the moments client (H-13).
+// for (held health data, sentence reports) are left out, so the store answers 'unavailable'.
 //
 // The sign-in carries this phone's installation (H-34: src/auth/installationProof.ts), and the erase token it brings goes
 // straight to the native outbox. A phone that cannot sign still signs in; it holds no erase token, so a deletion made with
@@ -17,7 +17,7 @@ import { authSession } from '../auth/session';
 import { handleRevoked } from '../auth/authSession';
 import { apiClient } from '../net/apiClient';
 import { currentUserStore } from '../auth/currentUser';
-import { exchangeGoogle, googleConfirm, googlePick, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
+import { exchangeGoogle, googleConfirm, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
 import { accountApi } from '../auth/accountApi';
 import { googleAccount, installationProof } from '../auth/installationProof';
 import { createAccountCalls } from './accountCalls';
@@ -46,13 +46,9 @@ const LOGOUT_WAIT_MS = 3_000;
 /** The name the server holds, or null when it holds none. */
 export const nameOf = (u: { displayName?: unknown }): string | null => (typeof u.displayName === 'string' && u.displayName.trim() ? u.displayName.trim() : null);
 
-/** Which kind of account it is, as the server says it: `googleLinked` comes with an email account only (http.md H-31, H-69). */
-export const kindOf = (googleLinked: unknown): Pick<AccountSession, 'kind' | 'googleLinked'> =>
-  (typeof googleLinked === 'boolean' ? { kind: 'email', googleLinked } : { kind: 'google' });
-
 const sessionOf = (u: KokonadaUser, at: number): AccountSession => {
   const previousPhone = previousPhoneOf(u);
-  return { id: u.id, ...kindOf(u.googleLinked), email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u), ...(previousPhone ? { previousPhone } : {}) };
+  return { id: u.id, kind: 'google', email: u.email, newPhoneUntil: newPhoneUntilOf(at), name: nameOf(u), ...(previousPhone ? { previousPhone } : {}) };
 };
 
 /**
@@ -68,12 +64,7 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
   return {
     session,
     ...createAccountCalls({
-      api: accountApi, phone: thisPhone, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, pickGoogle: googlePick, ...exportKeeper(lang),
-      googleLinked(id, on) {
-        if (current?.id === id) current = { ...current, googleLinked: on };
-        const user = currentUserStore.getState().user;
-        if (user?.id === id) currentUserStore.getState().setUser({ ...user, googleLinked: on });
-      },
+      api: accountApi, phone: thisPhone, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(lang),
       async email() {
         const held = session()?.email;
         if (held) return held;

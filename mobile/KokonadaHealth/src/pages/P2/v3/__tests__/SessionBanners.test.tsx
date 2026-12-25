@@ -19,15 +19,6 @@ describe('the board\'s banners', () => {
     await act(async () => { again.props.onPress(); });
     expect(ask).toHaveBeenCalledTimes(1);
   });
-  it('UI-1130: music out for everyone (the store\'s providerDown) shows its words, over Health Connect gone, with no button', async () => {
-    const h = await harness({ granted: true });
-    await act(() => h.store.setState((s: any) => ({ grantId: s.grantId ?? 'g1', device: { ...s.device, hcLost: true, providerDown: true } }) as never));
-    const r = await h.mount(<SessionScreen />);
-    expect(texts(host(r.root, 'board-banner')[0])).toContain(t('banner.musicOut', 'he'));
-    expect(host(r.root, 'board-hc-again')).toHaveLength(0);
-    await act(() => h.store.setState((s: any) => ({ device: { ...s.device, providerDown: false } }) as never));
-    expect(texts(host(r.root, 'board-banner')[0])).toContain(t('banner.hcGone', 'he'));
-  });
   it('no room on the phone wins over it', async () => {
     const h = await harness({ granted: true });
     await act(() => h.store.setState((s: any) => ({ grantId: s.grantId ?? 'g1', saveBlocked: true, device: { ...s.device, hcLost: true } }) as never));

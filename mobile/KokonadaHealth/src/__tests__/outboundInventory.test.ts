@@ -341,8 +341,6 @@ export const PINNED_CALLS: Record<string, string[]> = {
     'own(\'POST\', \'/api/auth/step-up/code\', b)',
     'own(\'POST\', \'/api/auth/step-up/verify\', b)',
     'own(\'POST\', \'/api/auth/erase-token\', b)',
-    'own(\'POST\', \'/api/auth/google/link\', b, stepUpToken)',
-    'own(\'POST\', \'/api/auth/google/unlink\', undefined, stepUpToken)',
     'own(\'DELETE\', \'/api/auth/account\', b, opts.stepUpToken, { \'Idempotency-Key\': opts.idempotencyKey })',
     'own(\'GET\', \'/api/auth/account/export\', undefined, stepUpToken)',
     'send(\'GET\', \'/api/auth/account/deletion-status\', { auth: { bearer: receipt } })',

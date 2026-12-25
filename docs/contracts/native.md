@@ -290,7 +290,7 @@ nothing is sent by the app: the person picks the receiving app in the system's s
 
 Kotlin: `com.kokonadahealth.installation.InstallationModule`, `Installation`, `KeystoreVault`. JS: `src/native/installation.ts`.
 ```ts
-sign(purpose: 'sign_in' | 'erase_token' | 'sign_out_others' | 'google_link', account: string, nonce: string): Promise<{ installationId; publicKey; model; nonce; sig } | null>;   // null: this phone cannot sign
+sign(purpose: 'sign_in' | 'erase_token' | 'sign_out_others', account: string, nonce: string): Promise<{ installationId; publicKey; model; nonce; sig } | null>;   // null: this phone cannot sign
 installationId(): Promise<string | null>;                                                // null until the first signature
 ```
 - An EC P-256 key made in AndroidKeyStore, not exportable; in StrongBox when the phone has one, else a normal key. It asks for

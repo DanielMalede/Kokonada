@@ -7,21 +7,14 @@ process.env.NODE_ENV = 'test';
 // H-20, H-21, H-22 and the H-27 addendum (body match), through the real mounts.d/offers.js routers, the real
 // requireToken on real Mongo users, and a real engine on in-process ports. An `offer` token opens only its own
 // set (claim sid); the notification and lock surfaces report "shown" over HTTP only; the card never does.
-// BE-855: the set is a real one (the real set engine, a real grant row) and the offer token is the one its set_playing
-// ack hands out, under an account at epoch 1 (it has bound a phone), never a token made by hand at epoch 0.
 
-jest.mock('../app/config/redis', () => ({ getRedis: () => null, connectRedis: async () => {}, createConnection: () => { throw new Error('no redis'); } }));
-jest.mock('../app/config/sentry', () => ({ captureException: jest.fn(), initSentry: jest.fn() }));
+jest.mock('../app/config/redis', () => ({ getRedis: () => null, createConnection: () => { throw new Error('no redis'); } }));
 
 const express = require('express');
 const request = require('supertest');
 const mongoose = require('mongoose');
 const { MongoMemoryServer } = require('mongodb-memory-server');
 const User = require('../app/models/User');
-const ConsentRecord = require('../app/models/ConsentRecord');
-const setEngine = require('../app/services/set/setEngine');
-const live = require('../app/services/set/liveStore');
-const { HEALTH_CONSENT_PURPOSE, CURRENT_CONSENT_VERSION } = require('../app/services/privacy/consent');
 const { signTyped } = require('../app/services/auth/typedTokens');
 const { HR_TRIGGER } = require('../app/services/offers/params');
 const { createMemoryStore } = require('../app/services/offers/offerStore');
@@ -42,8 +35,7 @@ let other;
 let clock;
 let engine;
 let got;
-let SET; // the real set's id
-let setToken; // the offer token from its real set_playing ack
+const SET = 'set-a';
 
 beforeAll(async () => {
   mem = await MongoMemoryServer.create();
@@ -53,9 +45,8 @@ afterAll(async () => { runtime.shutdownOfferRuntime(); await mongoose.disconnect
 
 beforeEach(async () => {
   await User.deleteMany({});
-  live._resetMemory();
-  user = await User.create({ ssoProvider: 'google', ssoId: `a-${Date.now()}`, email: 'a@example.test', authEpoch: 1 });
-  other = await User.create({ ssoProvider: 'google', ssoId: `b-${Date.now()}`, email: 'b@example.test', authEpoch: 1 });
+  user = await User.create({ ssoProvider: 'google', ssoId: `a-${Date.now()}`, email: 'a@example.test' });
+  other = await User.create({ ssoProvider: 'google', ssoId: `b-${Date.now()}`, email: 'b@example.test' });
   clock = Date.parse('2026-12-17T10:00:00.000Z');
   got = [];
   process.env.HR_OFFERS_ENABLED = 'true';
@@ -73,21 +64,13 @@ beforeEach(async () => {
   });
   runtime.useOfferEngine(engine);
   const uid = String(user._id);
-  await ConsentRecord.create({ userId: uid, purpose: HEALTH_CONSENT_PURPOSE, consentVersion: CURRENT_CONSENT_VERSION, status: 'granted', grantedAt: new Date(), dataCategories: ['heart_rate'] });
-  await new Promise((r) => setTimeout(r, 5));
-  const s = await setEngine.start({ userId: uid, payload: { v: 3, reqId: 1, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: 'walking', lang: 'he' }, deps: { resolveProvider: async () => 'spotify' } });
-  const ack = await setEngine.playing({ userId: uid, payload: { v: 3, setId: s.setId }, session: { ep: 1, did: 'phone-a' } });
-  expect(typeof ack.offerToken).toBe('string');
-  SET = ack.momentId;
-  setToken = ack.offerToken;
   await engine.onSetPlaying({ userId: uid, setId: SET, plan: { consentGrantId: 'g1', setLenMin: 40, dir: 'auto' } });
   await engine.onPlayback({ userId: uid, setId: SET, state: 'playing' });
 });
 afterEach(() => { delete process.env.HR_OFFERS_ENABLED; });
 
-// The real token for the real set; a token for another set (the scope test) is minted with the account's epoch.
-const offerToken = (u, sid) => (u === user && sid === SET ? setToken : signTyped('offer', { userId: String(u._id), ep: u.authEpoch, did: 'phone-a', sid }, 3600));
-const accessToken = (u) => signTyped('access', { userId: String(u._id), ep: u.authEpoch }, 3600);
+const offerToken = (u, sid) => signTyped('offer', { userId: String(u._id), sid }, 3600);
+const accessToken = (u) => signTyped('access', { userId: String(u._id) }, 3600);
 const bearer = (t) => ({ Authorization: `Bearer ${t}` });
 
 async function candidate() {
@@ -139,17 +122,6 @@ describe('H-20 shown', () => {
     await engine.onBoundary({ userId: String(user._id), setId: SET, toIndex: 1 });
     const e = await request(app).post(`/api/sets/${SET}/offers/${c.offerId}/shown`).set(bearer(accessToken(user))).send({ surface: 'lock' });
     expect([e.status, e.body]).toEqual([410, { code: 'OFFER_EXPIRED' }]);
-  });
-});
-
-describe('BE-855: the offer token and the account epoch', () => {
-  test('a token without the epoch (the shape minted before BE-855) is refused SESSION_REVOKED; the real one is not', async () => {
-    const c = await candidate();
-    const url = `/api/sets/${SET}/offers/${c.offerId}/shown`;
-    const old = signTyped('offer', { userId: String(user._id), sid: SET }, 3600);
-    const r = await request(app).post(url).set(bearer(old)).send({ surface: 'lock' });
-    expect([r.status, r.body]).toEqual([401, { code: 'SESSION_REVOKED' }]);
-    expect((await request(app).post(url).set(bearer(setToken)).send({ surface: 'lock' })).status).toBe(200);
   });
 });
 

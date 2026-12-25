@@ -916,13 +916,13 @@ async function generateAndEmitPlaylist(socket, trigger, state, opts = {}) {
       // BE-854 (wire audit W-1): a set_start for ANOTHER set than the running one is never joined, whatever its points: the running
       // run would answer the new reqId with the old set (deleted when the newer one began) and the phone would be told SET_NOT_FOUND.
       // It waits, with its own opts, so its ready carries its own setId and plan. A repeat of the SAME set joins as before.
-      const otherSet = false;
+      const otherSet = !!opts.set && opts.set.setId !== state.runningSetId;
       if (state.runningIntent != null && (otherSet || !retriesRunningReq)) {
         if (otherSet || _intentOf(trigger, state) !== state.runningIntent) {
           // A waiting set is not displaced by a request that carries no set (an emotion_update): that one is built from the same state.
-          if (opts.set || !state.waitingRun?.opts?.set || state.waitingRun.dropped) state.waitingRun = { trigger, ...(opts.set && _intentOf(trigger, state) === state.runningIntent ? { opts: { set: opts.set } } : {}) };
+          if (opts.set || !state.waitingRun?.opts?.set || state.waitingRun.dropped) state.waitingRun = { trigger, ...(opts.set ? { opts: { set: opts.set } } : {}) };
           // Nobody waits for the running set's build any more: its Spotify pass stops (the run's own ready is dropped, RA-2).
-
+          if (opts.set) state.abortRunning?.();
         } else {
           if (state.waitingRun && !state.waitingRun.dropped && !state.waitingRun.opts?.set) state.waitingRun = null;
           state.runningReqId = state.lastReqId; // D-6: the run now answers the adopted reqId

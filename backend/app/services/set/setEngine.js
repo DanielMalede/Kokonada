@@ -289,17 +289,17 @@ function pendingGone(setId) {
   return Date.now() - born > P.PENDING_SET_TTL_S * 1000 ? 'SET_EXPIRED' : 'SET_NOT_FOUND';
 }
 
-function mintOfferToken(userId, setId, plan, grantId, session = {}) {
+function mintOfferToken(userId, setId, plan, grantId) {
   if (!features.hrOffersEnabled() || !plan.consentGrantId || grantId !== plan.consentGrantId) return { offerToken: null, offerTokenExp: null };
   // eslint-disable-next-line global-require
   const { signTyped } = require('../auth/typedTokens');
   const ttl = (plan.setLenMin + 30) * 60; // P-22
-  // signTyped mints the jti; BE-855: the session's ep and did ride along (http.md § Tokens), or requireToken refuses it.
-  const offerToken = signTyped('offer', { userId: String(userId), did: session.did ?? null, sid: setId }, ttl);
+  // signTyped mints the jti itself and refuses one in the claims.
+  const offerToken = signTyped('offer', { userId: String(userId), sid: setId }, ttl);
   return { offerToken, offerTokenExp: new Date(Date.now() + ttl * 1000).toISOString() };
 }
 
-async function playing({ userId, payload, session }) {
+async function playing({ userId, payload }) {
   const bad = validV(payload);
   if (bad) return fail(bad);
   const { setId } = payload;
@@ -343,7 +343,7 @@ async function playing({ userId, payload, session }) {
     }
     await live.del(pendingKey(uid, setId));
     const grantId = plan.consentGrantId ? await currentGrantId(uid) : null;
-    const token = mintOfferToken(uid, setId, plan, grantId, session);
+    const token = mintOfferToken(uid, setId, plan, grantId);
     // BE-727 (S2-1): the in-process event carries the set's own grant and context beside the phone's plan shape;
     // the offer engine needs both, and publicPlan (what the phone sees) never holds either.
     setBus.emit(setBus.EVENTS.SET_PLAYING, {
@@ -360,11 +360,11 @@ async function playing({ userId, payload, session }) {
       delete rec.offerTokenExp;
       return rec;
     },
-    replay: async (rec) => ({ ...rec, ...(await reMintOfferToken(uid, setId, session)) }),
+    replay: async (rec) => ({ ...rec, ...(await reMintOfferToken(uid, setId)) }),
   });
 }
 
-async function reMintOfferToken(uid, setId, session) {
+async function reMintOfferToken(uid, setId) {
   const none = { offerToken: null, offerTokenExp: null };
   const s = await live.get(liveKey(uid, setId));
   if (!s || s.userId !== uid || s.status !== 'playing') return none;
@@ -372,7 +372,7 @@ async function reMintOfferToken(uid, setId, session) {
   const plan = m && m.plan ? (m.plan.toObject ? m.plan.toObject() : m.plan) : null;
   if (!plan || !plan.consentGrantId) return none;
   const grantId = await currentGrantId(uid);
-  return mintOfferToken(uid, setId, { ...plan, consentGrantId: String(plan.consentGrantId) }, grantId, session);
+  return mintOfferToken(uid, setId, { ...plan, consentGrantId: String(plan.consentGrantId) }, grantId);
 }
 
 // ── S-04, S-05, S-06 ──────────────────────────────────────────────────────────────────────────────────

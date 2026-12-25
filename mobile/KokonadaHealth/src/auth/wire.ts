@@ -7,7 +7,7 @@ import type { IsoTime, Lang } from '../net/wire';
 export type PublicUser = KokonadaUser;
 
 /** What a signature is made for; the server accepts it for nothing else (http.md H-31). */
-export type InstallationPurpose = 'sign_in' | 'erase_token' | 'sign_out_others' | 'google_link';
+export type InstallationPurpose = 'sign_in' | 'erase_token' | 'sign_out_others';
 /** `publicKey` on first use only; `sig` signs the server nonce from H-34 with its purpose and account. */
 export type Installation = { installationId: string; publicKey?: string; model: string; nonce: string; sig: string };
 /** `eraseToken` is null when the session was asked with no installation (the server binds it to a phone). */
@@ -21,9 +21,7 @@ export type AuthErrorCode =
   | 'SENDS_LIMITED'                                                          // H-32
   | 'INVALID_CREDENTIALS' | 'UNVERIFIED'                                     // H-33
   | 'WRONG_PASSWORD'                                                         // H-38
-  | 'GOOGLE_ACCOUNT'                                                         // H-39, H-69, H-70
-  | 'GOOGLE_UNVERIFIED' | 'GOOGLE_OTHER_EMAIL' | 'GOOGLE_TAKEN'               // H-69
-  | 'NO_PASSWORD'                                                            // H-70
+  | 'GOOGLE_ACCOUNT'                                                         // H-39
   | 'UNDO_EXPIRED'                                                           // H-41
   | 'EMAIL_HAS_PASSWORD_ACCOUNT';                                            // H-51
 /** CODE_WRONG carries the tries left. */
@@ -76,8 +74,4 @@ export type DeletionStatus = { state: 'pending' | 'done' };
 // H-50 POST /api/auth/refresh: unchanged shape; a revoked device's family answers 401 SESSION_REVOKED.
 // H-51 POST /api/auth/google (CHANGED): the body gains `installation`.
 export type GoogleSignInV3Fields = { installation: Installation };
-// H-69 POST /api/auth/google/link: signed for `google_link` and `google:<sub>`
-export type GoogleLinkBody = { idToken: string; installation: Installation };
-// H-70 POST /api/auth/google/unlink: no body
-export type GoogleLinkResponse = { googleLinked: boolean };
 // H-52 POST /api/auth/apple: removed. H-53 POST /api/auth/logout: the same call; the phone's erase token then only withdraws.

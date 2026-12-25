@@ -5,7 +5,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
   PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, MomentTrackTitle, MomentTracksFailure, NextPlan, PutAnswersBody, Reason,
-  SentenceKey, SetEndReasonPhone, SetEndReasonServer, StyleKey, Tap, ConsentStatusV3Fields,
+  SetEndReasonPhone, SetEndReasonServer, StyleKey, Tap, ConsentStatusV3Fields,
 } from '../../net/wire';
 import type { SetClient, PlanApi, SetSourceWire } from '../../net/setClient';
 import type { OfferClient } from '../../net/offerClient';
@@ -151,9 +151,9 @@ export type Sheet =
   // lane B
   | { kind: 'logout' } | { kind: 'del' } | { kind: 'wdheldel' } | { kind: 'share'; momentId: string }
   | { kind: 'exp' } | { kind: 'expauth'; then: 'export' | 'delete' } | { kind: 'expired' } | { kind: 'stepup'; back: Sheet | null }
-  | { kind: 'pwchg' } | { kind: 'emchg' } | { kind: 'glinkacct' } | { kind: 'gunlink' } | { kind: 'nomail' } | { kind: 'notme' } | { kind: 'notme2' } | { kind: 'lost' }
+  | { kind: 'pwchg' } | { kind: 'emchg' } | { kind: 'nomail' } | { kind: 'notme' } | { kind: 'notme2' } | { kind: 'lost' }
   | { kind: 'remotewd' } | { kind: 'rights' } | { kind: 'support' } | { kind: 'bio'; for: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del' }
-  | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport'; sentence: string; momentId: string; sentenceKey: SentenceKey };
+  | { kind: 'termschg' } | { kind: 'polchg' } | { kind: 'aireport'; sentence: string };
 export type Toast = { key: StrKey; vars?: Record<string, string | number>; id: number };
 export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: ContextKey | null; clientAt?: string; /** The zone the phone was in then (MB-666). */ tz?: string | null; /** It left for the server at least once. */ sent?: true;
   /** Saved while there was no connection. */ offline?: true; /** MB-797: the server refused it for good; it stays here and is not sent again. */ refused?: true };
@@ -1240,7 +1240,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const settled = !g || await settleWithdrawal(g);
       if (over()) return;
       // MB-807: next, and not held by a withdrawal the server refused.
-      if (settled && get().spotifyOwed && ((await settleSpotify()) === 'queued' || over())) return;
+      if (get().spotifyOwed && ((await settleSpotify()) === 'queued' || over())) return;
       if (!settled) return;
       for (const d of get().pendingDeletes) {
         if (d.note !== undefined) {
@@ -1273,8 +1273,8 @@ export function createAppStore(svc: AppServices): AppStore {
         if (r.ok) { setS((st) => ({ pendingForgets: st.pendingForgets.filter((k) => k !== key) })); keepPending(); }
       }
       for (const item of get().pendingMoments) {
-
-        if (takenBack.has(item.clientId)) continue;
+        if (get().withdrawPending) return; // MB-784: withdrawn meanwhile, so the rest goes up after the withdrawal
+        if (item.refused || takenBack.has(item.clientId)) continue;
         if (!item.sent) markItem(item.clientId, { sent: true });
         const r = await sendNote(item);
         if (over() || unanswered(r)) return;
@@ -1400,7 +1400,7 @@ export function createAppStore(svc: AppServices): AppStore {
         ceilingTimer = null;
         const st = get().set;
         if (st.phase === 'building' && st.reqId !== null) buildFailed(st.reqId, 'timeout');
-      }, BUILD_CEILING_MS * 2);
+      }, BUILD_CEILING_MS);
       taken = false;
       stepTimer = stopTimer(stepTimer);
       stepTimer = setTimeout(() => { stepTimer = null; stepTwo(); }, GEN_STEP_2_MS);
@@ -1408,7 +1408,7 @@ export function createAppStore(svc: AppServices): AppStore {
     /** `playlist_building` for the build in progress: the server is alive (MB-790), or has nothing to build from yet (MB-793). */
     const stillBuilding = (reqId: number, code: string | null) => {
       const st = get().set;
-      if (st.phase !== 'building' || !st.source) return;
+      if (st.phase !== 'building' || st.reqId !== reqId || !st.source) return;
       armWatchdog();
       taken = true;
       stepTwo();
@@ -1416,7 +1416,7 @@ export function createAppStore(svc: AppServices): AppStore {
       else if (repeatTimer) armAgain(st.source, GEN_REPEAT_MS); // a build that still runs is not asked for a second time
     };
     /** MB-794: the set this press started was gone on the server; built again once for a press, not for ever. */
-    let rebuilt = 0;
+    let rebuilt = false;
 
     /** `mid`: the build in progress goes on (its line blinked, or its last request came to nothing). A request nothing answered
      *  is sent as it was (MB-770): the same reqId and body; every other build is a new request. */
@@ -1454,8 +1454,8 @@ export function createAppStore(svc: AppServices): AppStore {
       const { ack } = await svc.set.start(asked);
       if (mine !== askedN && get().set.reqId === reqId) return;
       if (ack.ok) {
-        if (get()
-.set.reqId !== reqId) return;
+        providerUp();
+        if (get().set.reqId !== reqId) return;
         buildLine = { reqId, line, setId: ack.setId };
         taken = true;
         stepTwo();
@@ -1542,9 +1542,9 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!(cur.setId === setId && cur.phase === 'ended')) await endLeftSet(setId, before);
         return;
       }
-      if (!ack.ok && ack.code === 'SET_EXPIRED' && rebuilt < 2) {
+      if (!ack.ok && ack.code === 'SET_EXPIRED' && !rebuilt) {
         // MB-794: it waited for the press longer than the server keeps a set. Its music stops and it is built again.
-        rebuilt += 1;
+        rebuilt = true;
         earlyOffer = null;
         rememberSet(before);
         await within(safe(svc.player.stop(), undefined), STOP_WAIT_MS, () => undefined);
@@ -1802,9 +1802,9 @@ export function createAppStore(svc: AppServices): AppStore {
         if (e.reason === 'SET_ALREADY_PLAYING') void findOrphan(); // RA-21
       },
       ready: (e) => {
-
+        providerUp();
         // W-1: the set of another request, answered under this one's reqId. The server let it go, so it cannot be played.
-        if (buildLine?.reqId === e.reqId && !buildLine.setId) {
+        if (buildLine?.reqId === e.reqId && buildLine.setId !== e.setId) {
           const { phase, reqId, source } = get().set;
           if (phase === 'building' && reqId === e.reqId && source) { asked = null; armAgain(source, GEN_ASK_AGAIN_MS); }
           return;
@@ -1874,7 +1874,7 @@ export function createAppStore(svc: AppServices): AppStore {
       authRevoked: (e) => get().endedRemotely(e.reason),
       // RA-5: the socket is the app's line to the server; while it is down nothing can be built or sent.
       // RA-A3: a build in progress gives it GEN_OFF_GRACE_MS, then says the connection was lost.
-      disconnected: () => { line += 1; if (!closed) { setS({ serverDown: true }); armOff(); lineMoved(); } },
+      disconnected: () => { line += 1; setS({ serverDown: true }); armOff(); lineMoved(); },
       connected: () => {
         line += 1;
         const mine = line;
@@ -2126,8 +2126,7 @@ export function createAppStore(svc: AppServices): AppStore {
       openSheet(sheet) {
         if (sheet?.kind === 'exp') get().expireExport();
         // MB-777: a dialog that is opened starts with nothing said; an earlier deletion that failed was said where it was asked.
-        // L791: the Google sheet opens with no old refusal on it.
-        setS((s) => ({ sheet, resumed: null, ...(sheet?.kind === 'glinkacct' ? { googleLink: { ...s.googleLink, err: null } } : {}), ...(sheet?.kind === 'del' && s.deletion.phase === 'failed' ? { deletion: { ...s.deletion, phase: 'idle' as const } } : {}) }));
+        setS((s) => ({ sheet, resumed: null, ...(sheet?.kind === 'del' && s.deletion.phase === 'failed' ? { deletion: { ...s.deletion, phase: 'idle' as const } } : {}) }));
       },
       closeSheet() {
         const s = get();
@@ -2199,7 +2198,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const st = get().set;
         if (!get().genReady || st.phase !== 'ready' || !st.setId) return;
         setS({ genReady: false });
-        rebuilt = 0;
+        rebuilt = false;
         startMusic(st.setId);
       },
 
@@ -2230,7 +2229,7 @@ export function createAppStore(svc: AppServices): AppStore {
       async saveMoment() {
         const s = get();
         if (!s.taps.length) return;
-        const direct = reachable(); // MB-784: a withdrawal still owed goes up before any moment
+        const direct = reachable() && !s.withdrawPending; // MB-784: a withdrawal still owed goes up before any moment
         const item: PendingMoment = {
           clientId: newId(), taps: s.taps, contextKey: s.contextKey, clientAt: now().toISOString(), tz: zone(),
           ...(direct ? { sent: true as const } : {}), ...(reachable() ? {} : { offline: true as const }),
@@ -2789,7 +2788,7 @@ export function createAppStore(svc: AppServices): AppStore {
         ]);
         if (sp) missed.delete('spotify'); else { missed.add('spotify'); armRedo(); } // no answer is not "not connected"
         // A link made or taken away here since, or a disconnect still owed, is newer than the server's word (MB-807).
-        const word = asked === spotifyMoves ? sp : null;
+        const word = asked === spotifyMoves && !get().spotifyOwed ? sp : null;
         setS((st) => ({
           device: {
             ...st.device, loaded: true, spotify: word ? word.status : st.device.spotify, spotifyRecent: word ? word.recentlyDisconnected : st.device.spotifyRecent, spotifyInstalled: installed,
@@ -2818,7 +2817,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const mine = spotifyWait;
         setDevice({ spotifyFlow: 'waiting' });
         // MB-807: the owed disconnect goes before the new link, never after it: it would take the new one away.
-        if (get().spotifyOwed && !reachable()) {
+        if (get().spotifyOwed) {
           const gone = await settleSpotify();
           if (mine !== spotifyWait) return;
           if (gone !== 'done') { setDevice({ spotifyFlow: 'idle' }); toast('spoff.failed'); return; }

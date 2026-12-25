@@ -502,7 +502,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       // MB-785: our song was paused, not over, and something else is on in Spotify: the person chose it. Nothing of ours starts
       // over it and nothing stops it; "continue" starts our song. A pause from outside at a song's very end can be that end.
       const standing = !s.playing && s.actual !== null && (s.held || past === null || past < -NEAR_MS || past > SLEPT_MS);
-      if (Object.values(s.ops).some((o) => o.kind === 'pause')) {
+      if (standing || Object.values(s.ops).some((o) => o.kind === 'pause')) {
         s.away = true; s.theirs = !r.isPaused;
         if (s.playing) { s.playing = false; emit(null); }
         break;

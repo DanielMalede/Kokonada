@@ -18,7 +18,7 @@ import { grantProvenance } from '../health/grantProvenance';
 import { Outbox } from '../native';
 import { apiGet } from '../net/apiClient';
 import { bootSecureStore, openV3Store, v3Health } from '../prodBootstrap';
-import { kindOf, nameOf, newPhoneUntilOf } from './accountPort';
+import { nameOf, newPhoneUntilOf } from './accountPort';
 import { productionServices, signedOutServices } from './productionServices';
 import { accountServices } from './accountServices';
 import { appLang } from './appLang';
@@ -57,7 +57,7 @@ async function lookAhead(accountId: string): Promise<void> {
 export function pebbleServices(): MountServices {
   const known = () => {
     const now = signedIn.current();
-    return now ? { id: now.accountId, ...kindOf(now.googleLinked), email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }), ...(now.legal ? { legal: now.legal } : {}), ...(now.previousPhone ? { previousPhone: now.previousPhone } : {}) } : null;
+    return now ? { id: now.accountId, kind: 'google' as const, email: now.email, newPhoneUntil: newPhoneUntilOf(authSession.getSignedInAt()), name: nameOf({ displayName: now.name }), ...(now.legal ? { legal: now.legal } : {}), ...(now.previousPhone ? { previousPhone: now.previousPhone } : {}) } : null;
   };
   const account = accountServices(known, lookAhead, () => appLang(phone));
   const who = signedIn.current();

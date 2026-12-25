@@ -56,10 +56,10 @@ export function SessionScreen() {
   const a = useActions();
   const { theme } = useUi();
   const { palette } = usePG();
-  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, coach, well, staleAt, contextKey, spotifyOk, saveBlocked, lastAnchor, bgKilled, hcGone, musicOut } = useApp(useShallow((s) => ({
+  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, coach, well, staleAt, contextKey, spotifyOk, saveBlocked, lastAnchor, bgKilled, hcGone } = useApp(useShallow((s) => ({
     taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, online: s.online, serverDown: s.serverDown,
     nextPlan: s.nextPlan, phase: s.set.phase, firstRun: s.firstRun,
-    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), contextKey: s.contextKey, spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, bgKilled: s.bgKilled, hcGone: !!s.grantId && s.device.hcLost, musicOut: s.device.providerDown, lastAnchor: lastAnchorOf(s),
+    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), contextKey: s.contextKey, spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, bgKilled: s.bgKilled, hcGone: !!s.grantId && s.device.hcLost, lastAnchor: lastAnchorOf(s),
   })));
   useInkBeads(taps);
   // The body reading's age, as the pill tells it (a string, so the selector returns a primitive).
@@ -104,7 +104,7 @@ export function SessionScreen() {
   // and the head gives its room to the banner (.isoff .shead).
   // Online, a moment the phone had no room for comes first, with its retry (BNR :929).
   // BNR :929 in its order: no room, Health Connect gone, the server down; then Android's stop (UI-1108).
-  const bannerOf = boardBanner({ online, saveBlocked, musicOut, hcGone, serverDown, bgKilled });
+  const bannerOf = boardBanner({ online, saveBlocked, hcGone, serverDown, bgKilled });
   const banner: StrKey | null = bannerOf?.key ?? null;
   const barUp = banner !== null || rootBar;
   const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (barUp ? BANNER_ROOM : 0), pebble: frame.place, mini, miniHeight, ctxHeight, rowHeight, ctaHeight, headBottom, navBottom: insets?.bottom ?? 0,

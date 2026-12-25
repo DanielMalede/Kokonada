@@ -41,14 +41,13 @@ export function bodyGreetAsk(tr: Tr, body: BodyState, part: DayPart): string {
 export type BoardBanner = { key: StrKey; action: 'retrySave' | 'hcAgain' | 'battery' | null };
 
 /**
- * The board's banner (BNR :929, BNRB :930), online only, in the prototype's order: no room on the phone, Health Connect gone after
- * music out for everyone (device.providerDown, set by the server's PROVIDER_DOWN, UI-1130), the server down; then the app's own
- * note that Android stopped it. Health Connect's "לאשר שוב" only when its banner is the one shown (BNRB :930).
+ * The board's banner (BNR :929, BNRB :930), online only, in the prototype's order: no room on the phone, Health Connect gone,
+ * the server down; then the app's own note that Android stopped it. "Music out for everyone" (S.musicOut) has no server signal
+ * yet: no closed code says the provider is down for all, so it is not drawn (UI-1108, asked of the server lane).
  */
-export function boardBanner(s: { online: boolean; saveBlocked: boolean; musicOut: boolean; hcGone: boolean; serverDown: boolean; bgKilled: 'system' | 'crash' | null }): BoardBanner | null {
+export function boardBanner(s: { online: boolean; saveBlocked: boolean; hcGone: boolean; serverDown: boolean; bgKilled: 'system' | 'crash' | null }): BoardBanner | null {
   if (!s.online) return null;
   if (s.saveBlocked) return { key: 'save.noSpace', action: 'retrySave' };
-  if (s.musicOut) return { key: 'banner.musicOut', action: null };
   if (s.hcGone) return { key: 'banner.hcGone', action: 'hcAgain' };
   if (s.serverDown) return { key: 'banner.serverDownSession', action: null };
   if (s.bgKilled) return { key: `banner.cut.${s.bgKilled}` as StrKey, action: s.bgKilled === 'system' ? 'battery' : null };

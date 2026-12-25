@@ -214,18 +214,6 @@ const MOMENT_TRACKS: Collection = {
     'tracks.id': f('מספר השיר בשירות המוזיקה. את שמו אנחנו לא שומרים', 'The track\'s number at the music service. We do not keep its name'), createdAt: d('נרשם', 'Recorded', { s: 'kokonada' }), expiresAt: d('נמחק בתאריך', 'Deleted on', { s: 'kokonada' }),
   },
 };
-/** H-13 (BE-843): the sentences you reported, named by their key; the value reads as the sentence the app showed. */
-const SENTENCE_KEYS = ['rcpt.head.auto', 'rcpt.head.autoNone', 'rcpt.head.bleWarm', 'rcpt.head.stay', 'rcpt.head.down', 'rcpt.head.up'] as const;
-const SENTENCE_REPORTS: Collection = {
-  name: 'sentencereports', title: ['דיווחים על משפטים', 'Sentence reports'], source: 'you',
-  fields: {
-    momentId: f('הרגע', 'The moment', { s: 'kokonada' }),
-    sentenceKey: f('המשפט שדיווחת עליו', 'The sentence you reported', { v: Object.fromEntries(SENTENCE_KEYS.map((k) => [k, [STRINGS[k].he, STRINGS[k].en] as Pair])) }),
-    reason: f('הסיבה', 'The reason', { v: 'aireport.' }),
-    lang: f('שפת האפליקציה', 'App language', { s: 'phone', v: { he: ['עברית', 'Hebrew'], en: ['אנגלית', 'English'] } }),
-    createdAt: d('דווח', 'Reported', { s: 'kokonada' }), expiresAt: d('נמחק בתאריך', 'Deleted on', { s: 'kokonada' }),
-  },
-};
 const SESSIONS: Collection = {
   name: 'playlistsessions', title: ['סטים מגרסאות קודמות של האפליקציה', 'Sets from earlier versions of the app'], source: 'kokonada',
   fields: {
@@ -359,7 +347,7 @@ export const EXPORT_SECTIONS: readonly Section[] = [
   { title: 'exp.i.account', sub: 'exp.i.account.sub', collections: [USER, IDENTITIES, EMAIL_CHANGES] },
   { title: 'exp.i.consents', sub: 'exp.i.consents.sub', collections: [CONSENTS] },
   { title: 'exp.i.moments', sub: 'exp.i.moments.sub', collections: [MOMENTS] },
-  { title: 'exp.i.feedback', sub: 'exp.i.feedback.sub', collections: [MOMENT_ROWS, SENTENCE_REPORTS] },
+  { title: 'exp.i.feedback', sub: 'exp.i.feedback.sub', collections: [MOMENT_ROWS] },
   { title: 'exp.i.learned', sub: 'exp.i.learned.sub', collections: [LEARNING, REWARDS, WEIGHTS] },
   { title: 'exp.i.music', sub: 'exp.i.music.sub', collections: [NEXT_PLAN] },
   { title: 'exp.i.tracks', sub: 'exp.i.tracks.sub', collections: [MOMENT_TRACKS, SESSIONS, SERVES, PROFILE, UNCLASSIFIED] },

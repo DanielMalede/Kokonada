@@ -92,8 +92,7 @@ function registerSet(socket, deps = {}) {
     return { ok: true, setId: res.setId, ...(res.duplicate ? { duplicate: true } : {}) };
   }));
 
-  // BE-855: the offer token in the ack carries this session's epoch and installation (H-46).
-  socket.on('set_playing', acked('set_playing', (payload) => engine.playing({ userId: userId(), payload, session: { ep: socket?.data?.ep, did: socket?.data?.did } })));
+  socket.on('set_playing', acked('set_playing', (payload) => engine.playing({ userId: userId(), payload })));
   socket.on('set_boundary', acked('set_boundary', (payload) => engine.boundary({ userId: userId(), payload })));
   socket.on('steer_set', acked('steer_set', (payload) => engine.steer({ userId: userId(), payload })));
   socket.on('set_end', acked('set_end', (payload) => engine.end({ userId: userId(), payload })));

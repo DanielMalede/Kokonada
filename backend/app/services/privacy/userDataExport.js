@@ -25,7 +25,7 @@ const UnclassifiedTrack = require('../../models/UnclassifiedTrack');
 const ConsentRecord     = require('../../models/ConsentRecord');
 const Moment            = require('../../models/Moment');
 const MomentRow         = require('../../models/MomentRow');
-const MomentTracks      = require('../../models/MomentTracks'); const SentenceReport = require('../../models/SentenceReport'); // BE-843
+const MomentTracks      = require('../../models/MomentTracks');
 const LearningRow       = require('../../models/LearningRow');
 const NextPlan          = require('../../models/NextPlan');
 // Track 6 (RA-1): the account's phones, its email-change history and its one-time codes.
@@ -65,7 +65,6 @@ const COLLECTIONS = [
   { model: Device,      redact: ['eraseJti'] },        // the account's phones (a token id is never exported)
   { model: EmailChange, redact: ['undoTokenHash'] },   // address-change history (H-39, H-41)
   { model: AuthCode,    redact: ['codeHash'], byEmailHash: true }, // one-time codes, also those of the address with no userId yet (never another account's, SEC-382-11)
-  { model: SentenceReport },                           // BE-843: the sentences the person reported (H-13), by key and reason only
 ];
 
 // Curated, non-secret slice of the User doc. Deliberately excludes OAuth token blobs

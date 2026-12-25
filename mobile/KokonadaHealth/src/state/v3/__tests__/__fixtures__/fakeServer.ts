@@ -60,9 +60,6 @@ export class FakeServer {
   withdrawFails: { status: number; code: string } | null = null;
   /** H-08 fails with a 500. */
   failDelete = false;
-  /** H-13 (BE-843): the sentence reports kept, one per (moment, sentence), as the server keeps them; a refusal to answer with instead. */
-  reports: Array<{ momentId: string; sentenceKey: string; reason: string; lang: string | null }> = [];
-  reportFails: { status: number; code: string } | null = null;
   /** H-04 answered with this instead. */
   noteFails: { status: number; code: string } | null = null;
   /** H-12 (BE-722): what the fake Spotify names by track id; an id it has not is answered with `title: null`. */
@@ -397,19 +394,6 @@ export class FakeServer {
       const end = offset + page.length;
       return ok({ tracks, total: all.length, offset, next: end < all.length ? end : null, complete: this.titlesPartial === null || named >= page.length, retryAfterSec: null, tracksExpired: false });
     }
-    const rp = path.match(/^\/api\/moments\/([^/?]+)\/report$/);
-    if (method === 'POST' && rp) { // H-13 (sentenceReportController.js): closed fields only, the caller's own set moment, one per sentence
-      if (this.reportFails) return fail(this.reportFails.status, this.reportFails.code);
-      const keys = ['rcpt.head.auto', 'rcpt.head.autoNone', 'rcpt.head.bleWarm', 'rcpt.head.stay', 'rcpt.head.down', 'rcpt.head.up'];
-      const b = body ?? {};
-      if (Object.keys(b).some((k) => !['sentenceKey', 'reason', 'lang'].includes(k)) || !keys.includes(b.sentenceKey)
-        || !['offensive', 'untrue', 'other'].includes(b.reason) || (b.lang !== undefined && !['he', 'en'].includes(b.lang))) return fail(400, 'BAD_REQUEST');
-      const id = decodeURIComponent(rp[1]);
-      if (!this.moments.some((x) => x.momentId === id && x.kind === 'set')) return fail(404, 'NOT_FOUND');
-      if (this.reports.some((x) => x.momentId === id && x.sentenceKey === b.sentenceKey)) return ok({});
-      this.reports.push({ momentId: id, sentenceKey: b.sentenceKey, reason: b.reason, lang: b.lang ?? null });
-      return ok({}, 201);
-    }
     const byClient = path.match(/^\/api\/moments\/by-client\/([^/?]+)\?forget=(true|false)$/);
     if (method === 'DELETE' && byClient) { // H-61: 204 whether or not there is such a note
       if (this.failDelete) return fail(500, 'INTERNAL');
@@ -431,7 +415,6 @@ export class FakeServer {
       if (method === 'DELETE') {
         if (this.failDelete) return fail(500, 'INTERNAL');
         this.moments = this.moments.filter((x) => x.momentId !== mm[1]);
-        this.reports = this.reports.filter((x) => x.momentId !== mm[1]); // its reports go with it (momentRepo.deleteMoment)
         return ok(null, 204);
       }
     }

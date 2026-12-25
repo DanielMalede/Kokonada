@@ -51,7 +51,7 @@ function readNonce(nonce, now = new Date()) {
 // What the phone signs (http.md H-31; Installation.kt builds the same text): the nonce, what it is for and for which
 // account, so a signature made for one sign-in is no use for another account or for an erase token. None of the parts can
 // hold a line break: the purposes are these, a nonce is base64url, and an address or a provider's id has none.
-const PURPOSES = Object.freeze(['sign_in', 'erase_token', 'sign_out_others', 'google_link']);
+const PURPOSES = Object.freeze(['sign_in', 'erase_token', 'sign_out_others']);
 const signedText = ({ purpose, account }, nonce) => `kokonada:installation:v2\n${purpose}\n${account}\n${nonce}`;
 
 function verifySignature(publicKeyB64, text, sigB64) {
@@ -169,7 +169,7 @@ async function isActive(userId, did) {
 // No id, address or place. `how` is 'replaced' only when it is known that this phone's sign-in signed it out. Every
 // installation is an Android one (Device.js), so the platform is no stored field.
 async function previousPhone(userId, did, now = new Date()) {
-  if (!did) return null;
+  if (!(await isActive(userId, did))) return null;
   const [mine, last] = await Promise.all([
     Device.findOne({ userId, installationId: did }).select('activeSince').lean(),
     Device.findOne({ userId, installationId: { $ne: did }, revokedAt: { $ne: null }, purgeAt: { $gt: now } })
@@ -214,17 +214,16 @@ async function mintEraseToken(userId, did, now = new Date()) {
 
 // A request that gives more than a short-lived access token holds (SEC-BP-4, BE-792): the registered key of the phone the
 // token names (`did`) must have signed a fresh nonce for this purpose and this account.
-// `account`: what was signed for, when it is not the account itself (H-69: the Google account being linked).
-async function sessionPhoneSigned(user, did, installation, purpose, { account = `user:${user._id}`, now = new Date() } = {}) {
+async function sessionPhoneSigned(user, did, installation, purpose, now = new Date()) {
   if (!did || installation?.installationId !== did) return false;
-  const verified = await verifyInstallation(user, installation, { purpose, account }, now);
+  const verified = await verifyInstallation(user, installation, { purpose, account: `user:${user._id}` }, now);
   return verified.ok && verified.known;
 }
 
 // H-45: the session's phone asks for a fresh erase token. → { minted }, or { refused: true } when the signature does not
 // hold; the current token then stays.
 async function renewEraseToken(user, did, installation, now = new Date()) {
-  if (!(await sessionPhoneSigned(user, did, installation, 'erase_token', { now }))) return { refused: true };
+  if (!(await sessionPhoneSigned(user, did, installation, 'erase_token', now))) return { refused: true };
   return { minted: await mintEraseToken(user._id, did, now) };
 }
 

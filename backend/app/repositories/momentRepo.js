@@ -7,7 +7,7 @@
 const mongoose = require('mongoose');
 const Moment = require('../models/Moment');
 const MomentRow = require('../models/MomentRow');
-const MomentTracks = require('../models/MomentTracks'); const SentenceReport = require('../models/SentenceReport'); // BE-843
+const MomentTracks = require('../models/MomentTracks');
 const { admitHealthProcessing } = require('../services/privacy/healthConsentGate');
 const { assertNotErasing, recheckAfterWrite } = require('../services/set/erasing');
 const { keyedPseudonym } = require('../utils/encryption');
@@ -192,13 +192,12 @@ async function setAnswers(userId, momentId, { fit, reasons, howNow, mode }) {
   return m;
 }
 
-/** H-08: the moment, its rows, its tracks and its sentence reports. A moment that is not there is already deleted. */
+/** H-08: the moment, its rows and its tracks. A moment that is not there is already deleted. */
 async function deleteMoment(userId, momentId) {
   if (!isId(momentId)) return { deleted: 0 };
   const r = await Moment.deleteOne({ _id: momentId, userId });
   await MomentRow.deleteMany({ userId, momentId });
   await MomentTracks.deleteMany({ userId, momentId });
-  await SentenceReport.deleteMany({ userId, momentId });
   return { deleted: r.deletedCount };
 }
 

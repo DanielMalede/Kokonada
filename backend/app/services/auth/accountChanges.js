@@ -18,7 +18,6 @@ const sessions = require('./sessions');
 const loginThrottle = require('./loginThrottle');
 const { bumpEpoch, moveEpoch } = require('./epoch');
 const { hashPassword } = require('./emailAccounts');
-const { dropOtherAddress } = require('./googleLink');
 const { unverifiedSquatter, claimSquatter } = require('./squatter');
 const mail = require('../mail');
 const P = require('./params');
@@ -193,7 +192,6 @@ async function undoEmailChange({ undoToken } = {}) {
     }
     if (!(await moveAddress(userId, current.email, target))) return giveBack(err(409, 'CONFLICT'));
   }
-  await dropOtherAddress(userId, target); // H-69: whoever held the undone address may have linked their own Google account
   // The other links of this account died with this one: spent, they would send the account somewhere else.
   await EmailChange.updateMany({ userId, _id: { $ne: row._id }, undoneAt: null }, { $set: { undoneAt: now } });
 

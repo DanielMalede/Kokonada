@@ -180,39 +180,6 @@ export class FakeAccount implements AccountPort {
     this.pendingEmail = null;
     return OK(this.current);
   }
-  /** H-69: the account picked in Google's window; null: the window was closed, 'failed': Google did not answer. */
-  googlePicked: { sub: string; email: string; verified: boolean } | null | 'failed' = { sub: 'g-1', email: 'me@example.com', verified: true };
-  /** Whose each Google id is on the server (another account's id for one that is taken). */
-  googleOwners = new Map<string, string>();
-  windows = 0;
-  async linkGoogle(proof: Proof): Promise<PortResult<{ googleLinked: boolean }>> {
-    this.windows += 1; // Google's window comes first; it needs no server of ours
-    const g = this.googlePicked;
-    if (g === 'failed') return FAIL('GOOGLE_FAILED');
-    if (!g) return FAIL('CANCELLED');
-    const off = this.net<{ googleLinked: boolean }>('linkGoogle'); if (off) return off;
-    if (this.needsStepUp(proof)) return FAIL('STEPUP_REQUIRED');
-    if (proof.stepUpToken && !(proof.stepUpToken.startsWith('stepup:google_link:') && this.stepUpTokens.delete(proof.stepUpToken))) return FAIL('STEPUP_REQUIRED');
-    const me = this.current;
-    if (me?.kind !== 'email') return FAIL('GOOGLE_ACCOUNT');
-    if (!g.verified) return FAIL('GOOGLE_UNVERIFIED');
-    if (g.email.toLowerCase() !== me.email.toLowerCase()) return FAIL('GOOGLE_OTHER_EMAIL');
-    const owner = this.googleOwners.get(g.sub);
-    if (owner !== undefined && owner !== me.id) return FAIL('GOOGLE_TAKEN');
-    this.googleOwners.set(g.sub, me.id);
-    this.current = { ...me, googleLinked: true };
-    return OK({ googleLinked: true });
-  }
-  async unlinkGoogle(proof: Proof): Promise<PortResult<{ googleLinked: boolean }>> {
-    const off = this.net<{ googleLinked: boolean }>('unlinkGoogle'); if (off) return off;
-    if (this.needsStepUp(proof)) return FAIL('STEPUP_REQUIRED');
-    if (proof.stepUpToken && !(proof.stepUpToken.startsWith('stepup:google_unlink:') && this.stepUpTokens.delete(proof.stepUpToken))) return FAIL('STEPUP_REQUIRED');
-    const me = this.current;
-    if (me?.kind !== 'email') return FAIL('GOOGLE_ACCOUNT');
-    for (const [sub, id] of this.googleOwners) if (id === me.id) this.googleOwners.delete(sub);
-    this.current = { ...me, googleLinked: false };
-    return OK({ googleLinked: false });
-  }
   revoked: Array<'user' | 'not_me'> = [];
   /** The refusal the server answers H-42 with: 'CONFLICT' for a session bound to no phone. */
   revokeRefusal: string | null = null;

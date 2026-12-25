@@ -383,57 +383,14 @@ describe('lost phone, rights, support and terms', () => {
     expect(all.indexOf(he('termschg.alt'))).toBeGreaterThan(all.indexOf(he('termschg.ok')));
   });
 
-  // BE-843 (H-13): the report names the sentence by its key and its moment; the text the person read never leaves the phone.
-  const setMoment = (h: Awaited<ReturnType<typeof accountMount>>, momentId: string) => {
-    h.srv.moments.unshift({ momentId, kind: 'set', createdAt: '2026-12-20T10:00:00Z', endedAt: null, taps: [], contextKey: null, plan: null, answers: { fit: null, reasons: [], howNow: null }, trail: [], tracks: null, tracksExpired: false, learnRows: 0 } as never);
-  };
-
-  it('a sentence report needs a reason first, then sends the moment and the key, never the sentence; the server keeps it once', async () => {
+  it('a sentence report needs a reason first and says plainly when the server cannot take it yet', async () => {
     const h = await accountMount();
-    h.signIn(GOOGLE);
-    setMoment(h, 'm-set');
-    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.down' });
+    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה' });
     const r = await h.mount(<Blank />);
     expect(button(r.root, he('aireport.send')).props.disabled).toBe(true);
     await press(r.root, he('aireport.untrue'));
     await press(r.root, he('aireport.send'));
     await flushAll();
-    expect(h.srv.reports).toEqual([{ momentId: 'm-set', sentenceKey: 'rcpt.head.down', reason: 'untrue', lang: 'he' }]);
-    expect(JSON.stringify(h.srv.reports)).not.toContain('משפט לדוגמה');
-    expect(h.s().sheet).toBeNull();
-    // A second report of the same sentence is the same one to the server.
-    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.down' });
-    await flushAll();
-    await press(r.root, he('aireport.offensive'));
-    await press(r.root, he('aireport.send'));
-    await flushAll();
-    expect(h.srv.reports).toHaveLength(1);
-    expect(h.s().sheet).toBeNull();
-  });
-
-  it('a sentence report offline, or one the server refuses, says so, keeps the sheet and sends nothing', async () => {
-    const h = await accountMount();
-    h.signIn(GOOGLE);
-    setMoment(h, 'm-set');
-    h.s().setOnline(false);
-    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'm-set', sentenceKey: 'rcpt.head.auto' });
-    const r = await h.mount(<Blank />);
-    await press(r.root, he('aireport.other'));
-    await press(r.root, he('aireport.send'));
-    await flushAll();
-    expect(texts(r.root)).toContain(he('e.err.offline'));
-    expect(h.srv.reports).toEqual([]);
-    expect(h.s().sheet).toMatchObject({ kind: 'aireport' });
-    h.s().setOnline(true);
-    h.srv.reportFails = { status: 429, code: 'RATE_LIMITED' };
-    await press(r.root, he('aireport.send'));
-    await flushAll();
-    expect(texts(r.root)).toContain(he('e.err.offline'));
-    expect(h.srv.reports).toEqual([]);
-    h.srv.reportFails = null;
-    await press(r.root, he('aireport.send'));
-    await flushAll();
-    expect(h.srv.reports).toHaveLength(1);
-    expect(h.s().sheet).toBeNull();
+    expect(texts(r.root)).toContain(he('aireport.unavailable'));
   });
 });

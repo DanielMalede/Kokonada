@@ -164,7 +164,6 @@ describe('exportUserData', () => {
       'playlistsessions', 'refreshtokens', 'serveevents', 'unclassifiedtracks',
       'moments', 'momentrows', 'momenttracks', 'learningrows', 'nextplans',
       'devices', 'emailchanges', 'authcodes',
-      'sentencereports', // BE-843 (H-13)
     ].sort());
   });
 

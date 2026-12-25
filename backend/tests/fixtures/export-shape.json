@@ -395,25 +395,6 @@
     "google_link",
     "google_unlink"
    ]
-  },
-  "sentencereports": {
-   "sentenceKey": [
-    "rcpt.head.auto",
-    "rcpt.head.autoNone",
-    "rcpt.head.bleWarm",
-    "rcpt.head.stay",
-    "rcpt.head.down",
-    "rcpt.head.up"
-   ],
-   "reason": [
-    "offensive",
-    "untrue",
-    "other"
-   ],
-   "lang": [
-    "he",
-    "en"
-   ]
   }
  },
  "full": {
@@ -1044,20 +1025,6 @@
      "__v": 0,
      "id": "65a00000000000000000002c"
     }
-   ],
-   "sentencereports": [
-    {
-     "_id": "65a00000000000000000002e",
-     "userId": "507f1f77bcf86cd799439011",
-     "momentId": "65a00000000000000000002d",
-     "sentenceKey": "rcpt.head.auto",
-     "reason": "offensive",
-     "lang": "he",
-     "createdAt": "2026-12-20T18:30:00.000Z",
-     "expiresAt": "2026-12-20T18:30:00.000Z",
-     "__v": 0,
-     "id": "65a00000000000000000002e"
-    }
    ]
   }
  },
@@ -1102,8 +1069,7 @@
    "nextplans": [],
    "devices": [],
    "emailchanges": [],
-   "authcodes": [],
-   "sentencereports": []
+   "authcodes": []
   }
  }
 }

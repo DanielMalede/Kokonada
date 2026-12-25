@@ -89,7 +89,7 @@ class Installation(
 
     /** The longest is `password:` and an address of 254 characters. */
     private const val MAX_ACCOUNT = 320
-    private val PURPOSES = setOf("sign_in", "erase_token", "sign_out_others", "google_link")
+    private val PURPOSES = setOf("sign_in", "erase_token", "sign_out_others")
     private val UUID_TEXT = Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
     private val LOCK = Any()
 

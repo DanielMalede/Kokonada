@@ -6,7 +6,6 @@ import type { Sheet } from '../../state/v3/appStore';
 import { DelDialog, ExpiredDialog, LogoutSheet, WdHeldDelDialog } from '../../pages/P9/v3/DeleteSheets';
 import { ExpAuthDialog, ExpSheet, ShareSheet } from '../../pages/P9/v3/ExportSheets';
 import { BioSheet, EmChgSheet, PwChgSheet, StepUpSheet } from '../../pages/P9/v3/StepUpSheets';
-import { GLinkSheet, GUnlinkDialog } from '../../pages/P9/v3/GoogleLinkSheets';
 import { LostDialog, NotMe2Dialog, NotMeDialog, RemoteWdDialog } from '../../pages/P9/v3/PhoneSheets';
 import { GenresSheet } from '../../pages/P9/v3/GenresSheet';
 import { LangSheet } from '../../pages/P9/v3/LangSheet';
@@ -24,8 +23,6 @@ function one(sheet: Sheet | null): React.ReactElement | null {
     case 'share': return <ShareSheet momentId={sheet.momentId} />;
     case 'pwchg': return <PwChgSheet />;
     case 'emchg': return <EmChgSheet />;
-    case 'glinkacct': return <GLinkSheet />;
-    case 'gunlink': return <GUnlinkDialog />;
     case 'bio': return <BioSheet reason={sheet.for} />;
     case 'notme': return <NotMeDialog />;
     case 'notme2': return <NotMe2Dialog />;
@@ -38,7 +35,7 @@ function one(sheet: Sheet | null): React.ReactElement | null {
     case 'polchg': return <PolChgSheet />;
     case 'genres': return <GenresSheet />;
     case 'lang': return <LangSheet />;
-    case 'aireport': return <AiReportSheet sentence={sheet.sentence} momentId={sheet.momentId} sentenceKey={sheet.sentenceKey} />;
+    case 'aireport': return <AiReportSheet sentence={sheet.sentence} />;
     default: return null;
   }
 }

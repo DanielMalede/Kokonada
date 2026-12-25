@@ -84,7 +84,7 @@ async function takeBatch(userId) {
       /* an outage: the process's own count answers */
     }
   }
-  return { ok: true };
+  return localTake(id, { check: true });
 }
 
 module.exports = { takeBatch };

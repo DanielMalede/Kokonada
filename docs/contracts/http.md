@@ -198,17 +198,6 @@ Refusals, all closed codes with no text of Spotify's: 409 `SPOTIFY_NOT_CONNECTED
 `retryAfterSec` (a 429, or the shared pause is on: no request is made) · 502 `SPOTIFY_UNAVAILABLE` (every ask failed with a 5xx or
 the network) · 429 `RATE_LIMITED` with `Retry-After` and `retryAfterSec` (20 looks a minute a user, and 120 tracks a minute a user: only tracks that would be asked count, a refused look consumes nothing). A 429 from Spotify on a title look pauses the title lookup alone (search and discovery keep running); a pause that search or discovery set holds the title lookup too. A refusal with some tracks already answered is the partial 200 above.
 
-### H-13 · `POST /api/moments/:momentId/report` — NEW · access · BE-843
-"לדווח על המשפט הזה" (prototype :963): the person reports the sentence a set's receipt opens with. Body
-`{ "sentenceKey": "rcpt.head.auto" | "rcpt.head.autoNone" | "rcpt.head.bleWarm" | "rcpt.head.stay" | "rcpt.head.down" | "rcpt.head.up",
-"reason": "offensive" | "untrue" | "other", "lang"?: "he" | "en" }`, and no other field: the sentence is named by its key and its
-moment, never by its text, and no words of the person travel (a body with any other field is 400 `BAD_REQUEST`).
-201 → `{}` the first time; 200 → `{}` for a repeat of the same (moment, sentence), whose first reason stands (one report per
-account, moment and sentence; no `Idempotency-Key` is needed). The caller's own set moment only: another user's moment, a note,
-an unknown id and a malformed id are all 404 `NOT_FOUND`. 429 `RATE_LIMITED` with `retryAfterSec` past 10 reports an hour an
-account. Kept as `SentenceReport` (`userId, momentId, sentenceKey, reason, lang, createdAt, expiresAt`): 90 days from the
-report (a TTL on `expiresAt`), deleted with its moment (H-08) and with the account (H-47), in the export (H-49). Nothing is logged.
-
 ## Track 4 · offers and privacy
 
 ### H-20 · `POST /api/sets/:setId/offers/:offerId/shown` — NEW · offer (sid = setId) or access · DEC-210
@@ -311,16 +300,14 @@ legacy and verified, and a first Google sign-in on its address answers 409 `EMAI
 SHA-256 of these four lines, joined by `\n`, in UTF-8 (SEC-BP-11; a signature over the nonce alone is refused):
 ```
 kokonada:installation:v2
-<purpose>      sign_in (H-31, H-33, H-37, H-51), erase_token (H-45), sign_out_others (H-42) or google_link (H-69)
-<account>      google:<sub of the id token> (H-51, H-69), password:<the address, trimmed, lower case> or user:<account id> (H-42, H-45)
+<purpose>      sign_in (H-31, H-33, H-37, H-51), erase_token (H-45) or sign_out_others (H-42)
+<account>      google:<sub of the id token>, password:<the address, trimmed, lower case> or user:<account id> (H-42, H-45)
 <nonce>        the text H-34 answered
 ```
 An installation that does not verify is 400 `BAD_REQUEST` at every sign-in. It is optional while apps older than v3 are in use
 (SEC-BP-5): the server cannot tell such an app from a v3 one that leaves it out. A session without it is bound to no phone: `eraseToken`
 is null, a step-up is asked as on a new phone, the account's active phone stays, and where there is one the account is told by
 the mail `sign_in_without_phone` (delivered once a mail provider exists, OPEN-17). `Session = { "token": access, "refreshToken", "eraseToken", "user": PublicUser }`.
-`PublicUser` and `GET /api/auth/me` carry `googleLinked: true | false` for an email account, whether Google opens it too (H-69); a Google
-account has no such field, so its presence says which kind the account is.
 
 `PublicUser.previousPhone` (in a `Session` and on `GET /api/auth/me`; BE-850): `{ "model": "Pixel 6", "platform": "android",
 "signedOutAt": "…", "how": "replaced" | "signed_out" }` or `null`. The one phone that held the account before this one, told only to a
@@ -340,7 +327,7 @@ and bumps `authEpoch` (every other phone and the website sign out; S-17 `other_p
 ### H-34 · `POST /api/auth/nonce` — NEW · none
 200 → `{ "nonce": "…", "expiresAt": "…" }` (text, at most 256 characters; single use, 2 min) for the installation signature (H-31).
 The use is marked in one step, after the signature held; where Redis is there and cannot take the mark, nobody passes
-and every route that takes an `Installation` (H-31, H-33, H-37, H-42, H-45, H-51, H-69) answers 503 `UNAVAILABLE` with `retryAfterSec`
+and every route that takes an `Installation` (H-31, H-33, H-37, H-42, H-45, H-51) answers 503 `UNAVAILABLE` with `retryAfterSec`
 (RA-317): the phone may try again with a fresh nonce. 400 `BAD_REQUEST` is for a signature that does not hold and for a nonce that was used.
 
 ### H-35 · `POST /api/auth/password/reset/request` — NEW · none
@@ -368,8 +355,7 @@ the **old** address with a single-use undo link valid 7 days (spec r20).
 
 ### H-41 · `POST /api/auth/email/change/undo` — NEW · undo (public page)
 Body `{ "undoToken" }`. 200 → `{ "restored": true }`. Restores the old email, bumps `authEpoch`, revokes every
-session, and sends a reset code to the restored address (OPEN-20). 410 `UNDO_EXPIRED`. A Google sign-in linked with another address
-than the restored one is taken off too (H-69): whoever held the undone address may have added their own.
+session, and sends a reset code to the restored address (OPEN-20). 410 `UNDO_EXPIRED`.
 
 ### H-42 · `POST /api/auth/sessions/revoke-others` — NEW · access + this phone's signature
 Body `{ "reason": "user" | "not_me", "installation": Installation }`, of the phone the access token names, signed for
@@ -397,9 +383,6 @@ storage with the outbox (ADR-0022); it survives a remote sign-out.
 
 ### H-46 · offer token — NEW · minted inside S-03, no route
 `typ:'offer'`, `sid` = the set, `did` = this device. Minted only when `HR_OFFERS_ENABLED` and the grant is current.
-`ep` = the epoch of the session that sent S-03 (the socket's access token), so a remote sign-out (the epoch moves)
-refuses it with 401 `SESSION_REVOKED`; a new grant (409 `CONSENT_WITHDRAWN`) and the end of the set (409
-`SET_NOT_PLAYING`) close what it opens (BE-855).
 
 ### H-47 · `DELETE /api/auth/account` — CHANGED · access + stepup `delete`, or erase (outbox)
 `routes/auth.js:22` today accepts any Bearer. Body `{ "clientAt" }` + `Idempotency-Key`. 202 →
@@ -421,31 +404,6 @@ Checks `email_verified` (`authController.js:16-23` does not); replaces an unveri
 409 `EMAIL_HAS_PASSWORD_ACCOUNT` instead of creating a second account (`authController.js:52-68`); stores no
 `pushTokens` (`:71-78`); body gains `installation`. The legacy 7-day token for callers without `client:'mobile'`
 (`:99-104`) leaves (R-14).
-A Google account linked to an email account (H-69) opens that account, by its Google id, whatever its address is now; no account is
-made. While `EMAIL_ACCOUNTS_ENABLED` is off it answers 409 `EMAIL_HAS_PASSWORD_ACCOUNT`, as an email account has no way in then. An address
-that merely matches never links (audit F15). A sign-in never moves a Google id away from a living account.
-
-### H-69 · `POST /api/auth/google/link` — NEW (additive) · access (+ stepup `google_link` on a new phone) · BE-851, BE-852
-An email account adds a Google sign-in to itself. Behind `EMAIL_ACCOUNTS_ENABLED` (404 `NOT_FOUND` while off). Body `{ "idToken", "installation":
-Installation }`: the id token of the Google account just picked, checked as at H-51, and the signature of the phone the access token names,
-for `google_link` and `google:<sub>` over a fresh nonce (H-34), spent once; so neither an access token alone nor a captured sign-in links anything.
-200 → `{ "googleLinked": true }`; the same for a Google account that is linked here already. From then on both ways open the account (H-33, H-51).
-Refusals, in this order; nothing changes on any of them:
-- 409 `GOOGLE_ACCOUNT`: the account is itself a Google account. 409 `CONFLICT`: the session is bound to no phone.
-- 400 `BAD_REQUEST`: a token Google did not sign, or a signature that does not hold. 503 `UNAVAILABLE` with `retryAfterSec`: Google's keys, or
-  the nonce's mark, cannot be reached now.
-- 409 `GOOGLE_UNVERIFIED`: Google has not verified its address. 409 `GOOGLE_OTHER_EMAIL`: it is not this account's address.
-- 409 `GOOGLE_TAKEN`: it opens another Kokonada account. The answer does not say whose, and no one is told.
-- 409 `CONFLICT`: another Google account is linked here; it is unlinked first.
-Kept: the Google id and the address, in one `Identity` row, never the name or the picture. The row is in the export (H-49) and goes with the
-account (H-47). The owner is told by the mail `google_linked` (when, from which phone). Sessions stay as they are. A later change of the
-account's address (H-40) leaves the link.
-
-### H-70 · `POST /api/auth/google/unlink` — NEW (additive) · access (+ stepup `google_unlink` on a new phone) · BE-853
-Takes the Google sign-in off an email account and deletes the Google id. Behind `EMAIL_ACCOUNTS_ENABLED`. No body. 200 → `{ "googleLinked": false }`,
-also when none was linked. 409 `NO_PASSWORD`: no password would be left to enter with. 409 `GOOGLE_ACCOUNT`: the account is itself a Google
-account. The mail `google_unlinked` goes out when a link was removed. Sessions stay; the Google account may be linked again, here or elsewhere, and
-a sign-in with it answers as any other address with a password account (H-51).
 
 ### H-52 · `POST /api/auth/apple` — TO REMOVE (Android only) · OPEN-18
 The route is still mounted (`routes/auth.js`); the v3 phone does not call it (BE-858).
@@ -468,8 +426,7 @@ a missing, ended or revoked token (a moved epoch adds `code: "SESSION_REVOKED"`)
 
 ### H-62 · `GET /api/auth/me` — EXISTING · access
 200 → `{ "id": "…", "displayName": "…", "avatarUrl": "…", "email": "…", "wearableProvider": null, "entitlements": { "tier": "free" | "premium", "premium": false, "expiresAt": null } }`.
-A field the account does not hold is null or absent. No `terms` and no `policy` version is sent (BE-741). An email account also has
-`googleLinked` (H-31, H-69), and a session of a phone `previousPhone` (H-31).
+A field the account does not hold is null or absent. No `terms` and no `policy` version is sent (BE-741).
 
 ### H-63 · `GET /api/integrations/status` — EXISTING · access
 200 → `{ "musicProvider", "playbackProvider", "dataProviders": [], "spotifyConnected": false, "youtubeConnected": false, "biometricProvider": null, "spotifyCanSave": false, "spotifyErasedAfterRefusal": false }`.

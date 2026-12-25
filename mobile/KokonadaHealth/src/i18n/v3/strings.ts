@@ -571,9 +571,6 @@ export const STRINGS = {
   'you.data': { he: 'הנתונים שלך', en: 'Your data' },
   'you.pw': { he: 'החלפת סיסמה', en: 'Change password' },
   'you.em': { he: 'החלפת מייל', en: 'Change email' },
-  'you.google': { he: 'כניסה עם Google', en: 'Sign in with Google', enStatus: 'drafted' },
-  'you.google.on': { he: 'מחובר · אפשר להיכנס גם עם Google', en: 'Connected · you can also sign in with Google', enStatus: 'drafted' },
-  'you.google.off': { he: 'לא מחובר · אפשר להוסיף', en: 'Not connected · you can add it', enStatus: 'drafted' },
   'you.mailRow': { he: 'מייל', en: 'Email' },
   'you.mailFromGoogle': { he: 'המייל מגיע מ-Google, ואי אפשר לשנות אותו כאן.', en: "Your email comes from Google and can't be changed here." },
   'you.consentSub.given': { he: 'הנוסח שאישרת, מילה במילה', en: 'The text you approved, word for word' },
@@ -631,8 +628,6 @@ export const STRINGS = {
   'banner.cut.crash': { he: 'Kokonada נסגרה בגלל תקלה, אז הסט לא ממשיך אחרי השיר שהתנגן.', en: "Kokonada closed because of a fault, so the set doesn't go on past the song that was playing.", enStatus: 'drafted' },
   'banner.cut.battery': { he: 'לסוללה', en: 'Battery', enStatus: 'drafted' },
   // BNR :929: Health Connect's access was taken away in the phone's settings (UI-1108).
-  // BNR :929: the music provider is down for everyone (the server's PROVIDER_DOWN, UI-1130).
-  'banner.musicOut': { he: 'המוזיקה לא זמינה כרגע לכולם. רגעים נשמרים.', en: 'Music is unavailable for everyone right now. Moments are saved.', enStatus: 'drafted' },
   'banner.hcGone': { he: 'Health Connect · אין גישה. שום דבר חדש לא נקרא.', en: 'Health Connect · no access. Nothing new is read.', enStatus: 'drafted' },
   'banner.serverDownSession': { he: 'השרת לא עונה. רגעים נשמרים בטלפון ויעלו כשהוא יחזור.', en: "The server isn't answering. Moments are saved on the phone and upload when it's back.", enStatus: 'drafted' },
   'saving.wait': { he: 'עוד רגע, שומרים…', en: 'One moment, saving…', enStatus: 'drafted' },

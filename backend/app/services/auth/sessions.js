@@ -3,7 +3,6 @@
 // The Session every sign-in route answers (docs/contracts/http.md H-31: { token, refreshToken, eraseToken, user }).
 
 const tokenService = require('./tokenService');
-const Identity = require('../../models/Identity');
 const devices = require('./devices');
 const { userEpoch } = require('./epoch');
 
@@ -18,12 +17,9 @@ function publicUser(user) {
 }
 
 // The person as their own phone reads them (a sign-in's answer, H-31, and GET /me): with the phone before this one (BE-850). A
-// read of it that fails is no reason to fail either: the line is left out. `googleLinked` is on an email account only (H-69):
-// whether Google also opens it.
+// read of it that fails is no reason to fail either: the line is left out.
 async function userFor(user, did) {
-  const linked = user.ssoProvider === 'password'
-    ? { googleLinked: Boolean(await Identity.exists({ provider: 'google', userId: user._id })) } : {};
-  return { ...publicUser(user), ...linked, previousPhone: did ? await devices.previousPhone(user._id, did).catch(() => null) : null };
+  return { ...publicUser(user), previousPhone: did ? await devices.previousPhone(user._id, did).catch(() => null) : null };
 }
 
 // A new refresh family for this phone at the account's epoch `ep` (default: the user document's). `did` is the

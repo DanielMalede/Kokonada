@@ -276,11 +276,6 @@ export type PutAnswersBody = { fit: Fit; reasons: Reason[]; howNow: Tap | null; 
 export type PutAnswersResponse = { momentId: string; answers: MomentAnswers & { mode: PutAnswersBody['mode'] } };
 export type PutAnswersError = 'NO_LEARN_SET';
 
-// H-13 POST /api/moments/:momentId/report (BE-843) → 201 {} first, 200 {} for a repeat. The sentence by its key, never its text.
-export type SentenceKey = 'rcpt.head.auto' | 'rcpt.head.autoNone' | 'rcpt.head.bleWarm' | 'rcpt.head.stay' | 'rcpt.head.down' | 'rcpt.head.up';
-export type ReportReason = 'offensive' | 'untrue' | 'other';
-export type SentenceReportBody = { sentenceKey: SentenceKey; reason: ReportReason; lang: 'he' | 'en' };
-
 // H-08 DELETE /api/moments/:momentId?forget=true|false → 204 (also when not found)
 export type DeleteMomentQuery = { forget?: boolean };
 

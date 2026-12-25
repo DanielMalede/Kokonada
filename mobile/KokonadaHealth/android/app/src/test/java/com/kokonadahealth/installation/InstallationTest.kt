@@ -78,7 +78,7 @@ class InstallationTest {
   }
 
   @Test fun eachPurposeTheServerKnowsIsSignedAsItself() {
-    for (p in listOf("sign_in", "erase_token", "sign_out_others", "google_link")) {
+    for (p in listOf("sign_in", "erase_token", "sign_out_others")) {
       assertTrue(p, verifies(Installation(Vault()).sign(p, account, nonce), "kokonada:installation:v2\n$p\n$account\n$nonce"))
     }
   }
