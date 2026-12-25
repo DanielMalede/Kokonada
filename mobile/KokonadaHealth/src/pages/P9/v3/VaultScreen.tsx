@@ -14,7 +14,6 @@ import { useApp, useActions, useT } from '../../../app/AppContext';
 import { PGText } from '../../../design/pg/components/PGText';
 import { useSecureScreen } from '../../../native/secureScreen';
 import type { StrKey } from '../../../i18n/v3/t';
-import { isolated, whenText } from '../../../i18n/v3/format';
 import { space } from '../../../app/theme/pebble';
 import { Card, CardTitle, GlassCta, Group, LinkButton, Note, OutlineCta, PageScroll, PairRow, Para, Row, StatusChip, Tile, TileRow } from './kit';
 import { KEPT_VALUE_WIDTH } from './metrics';
@@ -55,8 +54,7 @@ function VaultBody() {
   const consent = useApp(bodyConsent);
   const state: 'active' | 'device' | 'done' | 'none' | 'unknown' = { granted: 'active', owed: 'device', withdrawn: 'done', none: 'none', unknown: 'unknown' }[consent] as 'active' | 'device' | 'done' | 'none' | 'unknown';
   const newPhone = a.isNewPhone();
-  const emailOn = useApp((s) => s.emailAccounts); // W-02: the new-phone note and the mail line speak of a code sent by email: only where mail is sent
-  const when = (iso: string) => whenText(iso, lang);
+  const when = (iso: string) => new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB');
   const until = session?.newPhoneUntil ? when(session.newPhoneUntil) : '';
   const prev = session?.previousPhone;
   const prevDays = prev ? phoneAgo(prev, new Date()) : null;
@@ -78,7 +76,7 @@ function VaultBody() {
       {wdHeld ? (
         <Card testID="vault-wdheld">
           <CardTitle>{tr('vault.wdh.title')}</CardTitle>
-          <Para>{tr('vault.wdh.body', { at: when(wdHeld.at), model: isolated(wdHeld.model), del: held })}</Para>
+          <Para>{tr('vault.wdh.body', { at: when(wdHeld.at), model: wdHeld.model, del: held })}</Para>
           <GlassCta label={tr('vault.wdh.keep')} onPress={() => a.keepHeldData()} />
           <GlassCta label={tr('vault.wdh.now')} onPress={() => a.openSheet({ kind: 'wdheldel' })} />
         </Card>
@@ -121,12 +119,12 @@ function VaultBody() {
           <Para size={12} line={1.45}>{tr('vault.phone.sub')}</Para>
           <PairRow label={tr('vault.phone.this')} sub={tr(session.kind === 'email' ? 'vault.kind.email' : 'vault.kind.google')} value={tr('vault.phone.now')} />
           {prev && prevDays !== null ? (
-            <PairRow past testID="vault-prev-phone" label={tr('vault.phone.prev', { model: isolated(prev.model) })} sub={prev.how === 'replaced' ? tr('vault.phone.prevHow') : undefined}
+            <PairRow past testID="vault-prev-phone" label={tr('vault.phone.prev', { model: prev.model })} sub={prev.how === 'replaced' ? tr('vault.phone.prevHow') : undefined}
               value={prevDays === 0 ? tr('vault.phone.ago0') : prevDays === 1 ? tr('vault.phone.ago1') : tr('vault.phone.agoN', { n: prevDays })} />
           ) : null}
-          {emailOn ? <Para size={12} line={1.45}>{tr('vault.phone.mail')}</Para> : null}
+          <Para size={12} line={1.45}>{tr('vault.phone.mail')}</Para>
           <PairRow label={session.email} />
-          {emailOn && newPhone ? <Note testID="vault-newphone">{tr(session.kind === 'email' ? 'vault.newPhone.email' : 'vault.newPhone.google', { until })}</Note> : null}
+          {newPhone ? <Note testID="vault-newphone">{tr(session.kind === 'email' ? 'vault.newPhone.email' : 'vault.newPhone.google', { until })}</Note> : null}
           <LinkButton label={tr('vault.notMe')} onPress={() => a.openSheet({ kind: 'notme' })} />
         </Card>
       ) : null}

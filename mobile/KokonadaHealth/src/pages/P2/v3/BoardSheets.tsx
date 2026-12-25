@@ -35,9 +35,7 @@ const STYLES: StyleKey[] = ['pop', 'rock', 'indie', 'elec', 'hiphop', 'rnb', 'ja
 const PICK_RECENCY = 0.85;
 /** From large text the list is two columns (:211 .fsL), so no word is cut in itself (A11Y-06, UI-1122). */
 const LARGE_COLUMNS = 2;
-/** The list's sixteen moods: the board's centre ("balance") is a point between them, never a tile (PICKL :335 filters it out). */
-export const PICK_MOODS = MOOD_ANCHORS.filter(([x, y]) => x !== 0 || y !== 0);
-const pickRows = (cols: number) => Array.from({ length: Math.ceil(PICK_MOODS.length / cols) }, (_, i) => PICK_MOODS.slice(i * cols, (i + 1) * cols));
+const pickRows = (cols: number) => Array.from({ length: Math.ceil(MOOD_ANCHORS.length / cols) }, (_, i) => MOOD_ANCHORS.slice(i * cols, (i + 1) * cols));
 
 /** One mood of the list (:660): a glass tile, its 16 dp dot in the mood's own colours over its name; chosen, ringed 2 dp. */
 function PickTile({ id, label, on, x, y, onPress }: { id: string; label: string; on: boolean; x: number; y: number; onPress: () => void }) {

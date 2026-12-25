@@ -34,25 +34,24 @@ export type SignupBody = { email: string; password: string; lang: Lang };
 export type Accepted = Record<string, never>;
 // H-31 POST /api/auth/verify → Session. SEC-382-2: the signup's password travels with the code; a wrong one
 // answers exactly as a wrong code (CODE_WRONG with triesLeft).
-export type VerifyBody = { email: string; code: string; password: string; purpose: 'signup'; installation?: Installation };
+export type VerifyBody = { email: string; code: string; password: string; purpose: 'signup'; installation: Installation };
 // H-32 POST /api/auth/code/resend → 202
-/** `lang` here, in H-35 and in H-39: the mail's language (the server reads he without it). */
-export type ResendCodeBody = { email: string; purpose: 'signup' | 'reset'; lang?: Lang };
+export type ResendCodeBody = { email: string; purpose: 'signup' | 'reset' };
 // H-33 POST /api/auth/login → Session
-export type LoginBody = { email: string; password: string; installation?: Installation };
+export type LoginBody = { email: string; password: string; installation: Installation };
 // H-34 POST /api/auth/nonce
 export type NonceResponse = { nonce: string; expiresAt: IsoTime };
 // H-35 POST /api/auth/password/reset/request → 202
-export type ResetRequestBody = { email: string; lang?: Lang };
+export type ResetRequestBody = { email: string };
 // H-36 POST /api/auth/password/reset/verify
 export type ResetVerifyBody = { email: string; code: string };
 export type ResetVerifyResponse = { resetToken: string };
 // H-37 POST /api/auth/password/reset/confirm (reset token) → Session
-export type ResetConfirmBody = { newPassword: string; installation?: Installation };
+export type ResetConfirmBody = { newPassword: string; installation: Installation };
 // H-38 POST /api/auth/password/change → Session
 export type PasswordChangeBody = { currentPassword: string; newPassword: string };
 // H-39 POST /api/auth/email/change/request → 202
-export type EmailChangeRequestBody = { currentPassword: string; newEmail: string; lang?: Lang };
+export type EmailChangeRequestBody = { currentPassword: string; newEmail: string };
 // H-40 POST /api/auth/email/change/confirm → Session
 export type EmailChangeConfirmBody = { code: string };
 // H-41 POST /api/auth/email/change/undo

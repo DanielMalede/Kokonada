@@ -180,14 +180,13 @@ export function Transport({ playing }: { playing: boolean }) {
   );
 }
 
-/** `later`: the press lands one song after the next (S-06). "לכוון מהשיר הבא": the shared steering pill (56dp, two halves); the one asked for shows its ring and "מהשיר הבא" under it. */
-export function SteerPill({ waiting, later = false }: { waiting: -1 | 1 | null; later?: boolean }) {
+/** "לכוון מהשיר הבא": the shared steering pill (56dp, two halves); the one asked for shows its ring and "מהשיר הבא" under it. */
+export function SteerPill({ waiting }: { waiting: -1 | 1 | null }) {
   const tr = useT();
-  const from = tr(later ? 'steer.fromLater' : 'steer.fromNext');
   const a = useActions();
   const items = [
-    { id: 'softer', label: tr('steer.softer'), sub: waiting === -1 ? from : undefined },
-    { id: 'livelier', label: tr('steer.livelier'), sub: waiting === 1 ? from : undefined },
+    { id: 'softer', label: tr('steer.softer'), sub: waiting === -1 ? tr('steer.fromNext') : undefined },
+    { id: 'livelier', label: tr('steer.livelier'), sub: waiting === 1 ? tr('steer.fromNext') : undefined },
   ];
   return (
     <Segmented kind="steer" testID="steer" accessibilityLabel={tr('steer.group')} items={items} value={waiting === -1 ? 'softer' : waiting === 1 ? 'livelier' : null}

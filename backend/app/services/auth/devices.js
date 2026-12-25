@@ -156,13 +156,6 @@ async function markSignedOut(userId, did, now = new Date()) {
   if (did) await Device.updateOne({ userId, installationId: did }, { $set: { signedOutAt: now } });
 }
 
-// BE-845: true when `did` names a phone of the account that was signed out (H-53) or revoked. One indexed read; the offer
-// doors (H-20, H-21, H-27) ask it for an `offer` token alone.
-async function phoneSignedOut(userId, did) {
-  if (!did) return false;
-  return Boolean(await Device.exists({ userId, installationId: did, $or: [{ signedOutAt: { $ne: null } }, { revokedAt: { $ne: null } }] }));
-}
-
 // True when `did` is the account's active, unrevoked, signed-in device (OPEN-06: the erase token deletes only from it).
 async function isActive(userId, did) {
   if (!did) return false;
@@ -176,7 +169,7 @@ async function isActive(userId, did) {
 // No id, address or place. `how` is 'replaced' only when it is known that this phone's sign-in signed it out. Every
 // installation is an Android one (Device.js), so the platform is no stored field.
 async function previousPhone(userId, did, now = new Date()) {
-  if (!(await isActive(userId, did))) return null;
+  if (!did) return null;
   const [mine, last] = await Promise.all([
     Device.findOne({ userId, installationId: did }).select('activeSince').lean(),
     Device.findOne({ userId, installationId: { $ne: did }, revokedAt: { $ne: null }, purgeAt: { $gt: now } })
@@ -251,6 +244,6 @@ async function revokeOthers(userId, keepDid = null, now = new Date(), why = 'sig
 }
 
 module.exports = {
-  issueNonce, verifyInstallation, activate, markSignedOut, previousPhone, isKnown, isActive, phoneSignedOut, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
+  issueNonce, verifyInstallation, activate, markSignedOut, previousPhone, isKnown, isActive, eraseTokenCurrent, mintEraseToken, renewEraseToken, sessionPhoneSigned,
   revokeOthers,
 };

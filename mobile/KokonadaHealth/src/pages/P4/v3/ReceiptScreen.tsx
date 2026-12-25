@@ -181,8 +181,7 @@ function Going({ d }: { d: MomentDetail }) {
   const soft = d.trail.some((r) => r.kind === 'start_offer_accepted');
   const total = d.tracks?.length || 5;
   const shifts: Shift[] = d.trail
-    // A press that changed no song bends nothing (H-06 `changed`).
-    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.d !== null && r.changed !== false)
+    .filter((r) => (r.kind === 'steer' || r.kind === 'offer_accepted') && r.d !== null)
     .map((r) => ({ d: r.d as -1 | 1, t: Math.max(0.05, Math.min(0.95, r.atTrack / total)) }));
   return (
     <>
@@ -211,8 +210,8 @@ function Changed({ d }: { d: MomentDetail }) {
   const tr = useT();
   const n = d.taps.length;
   const start = tr('rcpt.trail.start', { x: n ? tr(NPT[n] ?? 'rcpt.npt.3') : tr('rcpt.trail.context') });
-  const rows = d.trail.flatMap((r) => { const key = trailKey(r); return key ? [{ at: r.at, text: tr(key) }] : []; });
-  const all = [{ at: d.createdAt, text: start }, ...rows];
+  const rows = d.trail.map((r) => ({ at: r.at, key: trailKey(r) })).filter((r): r is { at: string; key: StrKey } => r.key !== null);
+  const all = [{ at: d.createdAt, text: start }, ...rows.map((r) => ({ at: r.at, text: tr(r.key) }))];
   return (
     <>
       <SectionHead>{tr('rcpt.s4')}</SectionHead>

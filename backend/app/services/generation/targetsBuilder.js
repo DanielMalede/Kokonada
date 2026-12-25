@@ -54,8 +54,8 @@ function archetypeOf(line, cadenceLocked) {
 // the archetype that makes it follow them (RA-21).
 // Anything else leaves the targets exactly as before. A selection input only: it never reaches the LLM.
 
-// Nothing here waits: the song pick after a press calls it inside a compare-and-set (BE-417).
-function buildTargetsSync({ live = {}, moodKey = null, now = Date.now(), energyLine = null } = {}) {
+// eslint-disable-next-line no-unused-vars
+async function buildTargets({ userId, live = {}, moodKey = null, taps = null, now = Date.now(), energyLine = null } = {}) {
   // The server's own offset: a listener's declared offset lived in the baselines blob, which is health data.
   const { hourOfDay } = resolveHourContext(now, null);
   const activity = typeof live?.activity === 'string' ? live.activity : null;
@@ -85,11 +85,6 @@ function buildTargetsSync({ live = {}, moodKey = null, now = Date.now(), energyL
   return targets;
 }
 
-// eslint-disable-next-line no-unused-vars
-async function buildTargets({ userId, live = {}, moodKey = null, taps = null, now = Date.now(), energyLine = null } = {}) {
-  return buildTargetsSync({ live, moodKey, now, energyLine });
-}
-
 /**
  * The estimate's confidence as a word (low | medium | high), or null for a value that is not a finite number in
  * [0, 1]. Kept for the receipt's callers; a set's targets no longer carry an estimate.
@@ -101,4 +96,4 @@ function confidenceWordOf(confidence) {
   return 'high';
 }
 
-module.exports = { buildTargets, buildTargetsSync, resolveHourContext, confidenceWordOf };
+module.exports = { buildTargets, resolveHourContext, confidenceWordOf };

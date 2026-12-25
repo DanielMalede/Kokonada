@@ -41,10 +41,6 @@ const ALLOWED = {
   // BE-231 RA-1: the one send sits in fetchSpotifyDiscovery; the session-open refresh builds the
   // heart branch's old query (the first two top genres) itself, so the heart branch needs none.
   'sockets/biometricHandler.js':          { fetchVibeDiscovery: 1, bioDiscoveryQuery: 2 },
-  // BE-417: after a set starts, one playlist search and one read a side for softer and livelier songs. Its words come from the
-  // closed neighbour table and the set's own styles, through the same allow-list; set.tailReserve.test.js proves the requests
-  // are the same with and without a heart rate, a grant and an accepted offer.
-  'services/set/tailReserve.js':          { searchVibePlaylists: 1, getVibePlaylistTracks: 1, toDiscoveryQuery: 2 },
 };
 
 function stripComments(src) {

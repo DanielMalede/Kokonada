@@ -64,8 +64,7 @@ function _originOf(t) {
  *
  * @param {Array} tracks               pipeline tracks ({ uri, name|title, artist, provider })
  * @param {string} accessToken         Spotify access token (the playback account)
- * @param {{ searchFn?:Function, cache?:Map, concurrency?:number, deadlineMs?:number, probe?:object }} [opts]
- *        `probe` is told how each search request ended (spotify.js `probed`)
+ * @param {{ searchFn?:Function, cache?:Map, concurrency?:number, deadlineMs?:number }} [opts]
  * @returns {Promise<{ tracks: Array, translated: number, missed: number }>}
  */
 async function translateToSpotify(tracks, accessToken, opts = {}) {
@@ -107,7 +106,7 @@ async function translateToSpotify(tracks, accessToken, opts = {}) {
       if (!p) {
         // A 429 on any earlier search holds all new ones (NEW-1); in-flight ones still settle.
         if (spotify.searchPaused()) { missed++; continue; }
-        p = Promise.resolve(searchFn(accessToken, { title, artist }, ...(opts.probe ? [{ probe: opts.probe }] : []))).catch(() => null); cache.set(key, p);
+        p = Promise.resolve(searchFn(accessToken, { title, artist })).catch(() => null); cache.set(key, p);
       }
       const hit = await p;
 

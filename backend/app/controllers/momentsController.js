@@ -100,7 +100,7 @@ async function getOne(req, res, next) {
     return res.json({
       ...summary(m, sources),
       plan: plan ? publicPlan(plan) : null,
-      trail: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, bodyState: r.bodyState ?? null, atTrack: r.atTrack, at: r.at, ...(r.changed === undefined ? {} : { changed: r.changed }) })),
+      trail: rows.map((r) => ({ src: r.src, kind: r.kind, d: r.d, bodyState: r.bodyState ?? null, atTrack: r.atTrack, at: r.at })),
       // IDs only (owner ruling 2026-12-22, round 2): the app fetches each title and artist from Spotify by ID.
       tracks: t ? t.tracks.map((x) => ({ id: x.id })) : null,
       tracksExpired: m.kind === 'set' && !t,

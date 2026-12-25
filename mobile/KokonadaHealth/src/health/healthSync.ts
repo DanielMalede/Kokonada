@@ -103,7 +103,7 @@ export const HEALTH_SYNC_KEY_PREFIX = 'koko.healthSync';
 export const healthSyncLastAtKey = (uid: string): string => `${HEALTH_SYNC_KEY_PREFIX}.${uid}.lastSyncAt`;
 export const healthSyncCountsKey = (uid: string): string => `${HEALTH_SYNC_KEY_PREFIX}.${uid}.lastCounts`;
 /** MB-789: the time up to which the server took an upload that is not finished, and the grant it was sent under. */
-export const healthSyncMarkKey = (uid: string): string => `${HEALTH_SYNC_KEY_PREFIX}.${uid}.mark`;
+export const healthSyncMarkKey = (uid: string): string => `${HEALTH_SYNC_KEY_PREFIX}.mark`;
 // The device-wide keys before MB-230: they belonged to whichever account synced last.
 const LEGACY_KEYS = ['koko-health-last-sync-at', 'koko-health-last-counts'];
 const DEFAULT_MIN_INTERVAL_MS = 12 * 60 * 60 * 1000;
@@ -192,7 +192,7 @@ async function readMark(kv: KV, uid: string, grant: string | null): Promise<Mark
   let mark: Mark | null = null;
   try {
     const m = JSON.parse((await kv.getString(healthSyncMarkKey(uid))) ?? 'null') as Mark | null;
-    if (m && m.g === grant && Number.isFinite(m.at) && m.at > 0) mark = m;
+    if (m && Number.isFinite(m.at) && m.at > 0) mark = m;
   } catch { /* unreadable: from the beginning */ }
   if (!mark) { try { kv.delete?.(healthSyncMarkKey(uid)); } catch { /* it is of no use to anybody */ } }
   return mark;
@@ -301,7 +301,7 @@ async function syncOnce(deps: HealthSyncDeps): Promise<HealthSyncResult> {
           return await send(batch);
         } catch (e) {
           if (!(e instanceof UploadRefusedError) || e.status !== 429 || tries >= RETRIES) throw e;
-          await wait(Math.max(e.retryAfterSec ?? WAIT_DEFAULT_SEC, WAIT_STEP_SEC * 2 ** tries) * 1000, stillAllowed);
+          await wait(Math.max(e.retryAfterSec ?? WAIT_DEFAULT_SEC, WAIT_STEP_SEC * 2 ** tries) * 1000, () => true);
         }
       }
     };

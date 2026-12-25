@@ -37,7 +37,7 @@ function build(makeServices: () => MountServices | null, key: string | null, fro
   // MB-776: the birth date was chosen in the signed-out store; whether it gave 16-17 goes on with the person who signed in,
   // and never to another account. In memory only: a restart forgets it.
   const old = from?.getState();
-  const minor = !!old?.minor && (!old.session || old.session.id === services?.account?.session()?.id);
+  const minor = !!old?.minor && (!old.session || old.session.id !== services?.account?.session()?.id);
   const handed = same || minor ? { ...(same ? { returnTo: back } : {}), ...(minor ? { minor } : {}) } : null;
   return { id: builds, key, services, store: services ? createAppStore(handed ? { ...services, ...handed } : services) : null };
 }

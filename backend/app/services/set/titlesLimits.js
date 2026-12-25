@@ -6,8 +6,7 @@
 //
 //   budget  120 tracks a minute a user (a fixed window that starts at the user's first look): INCRBY on a key that has its
 //           life from the same MULTI (SET NX PX, INCRBY, PTTL), so a process that dies between the commands leaves no
-//           key without a life. A look over the line gives its tracks back (DECRBY) and consumes nothing; a count that a late
-//           give-back left with no life gets one at the next look (BE-861).
+//           key without a life. A look over the line gives its tracks back (DECRBY) and consumes nothing.
 //           Fails to: this process's own count. Two servers with Redis down allow 120 each, never unlimited. Fail
 //           closed instead would turn a Redis outage into "no titles for anyone", for a limit that protects a quota.
 //   pause   a Spotify 429 on a title look holds the title lookup for its Retry-After on every server (one app, one Spotify
@@ -57,13 +56,10 @@ async function takeBudget(userId, n) {
       const res = await redis.multi().set(key, 0, 'PX', BUDGET_WINDOW_MS, 'NX').incrby(key, n).pttl(key).exec();
       if (!Array.isArray(res) || res.some((r) => r && r[0])) throw new Error('multi failed');
       const total = Number(res[1][1]);
-      let ttlMs = Number(res[2][1]);
-      // BE-861: a give-back that comes just after its minute ended leaves a count with no life (DECRBY makes the key anew), and
-      // SET NX never gives it one: it gets one here, or the user would stay refused for good.
-      if (ttlMs < 0) { await redis.pexpire(key, BUDGET_WINDOW_MS); ttlMs = BUDGET_WINDOW_MS; }
+      const ttlMs = Number(res[2][1]);
       if (total > BUDGET_TRACKS) {
         await redis.decrby(key, n).catch(() => {}); // give the refused look back; if that fails the count stays high: stricter, never looser
-        return { ok: false, retryAfterSec: Math.max(1, Math.ceil(ttlMs / 1000)) };
+        return { ok: false, retryAfterSec: Math.max(1, Math.ceil((ttlMs > 0 ? ttlMs : BUDGET_WINDOW_MS) / 1000)) };
       }
       localTake(String(userId), n, { check: false }); // the mirror
       return { ok: true };

@@ -70,7 +70,7 @@ export const latestHealthConnectHr = (): Promise<{ bpm: number; at: number } | n
 
 /** The grant the server last named to this account (H-24): the history upload's mark belongs to it (MB-789). */
 let lastGrant: { uid: string; id: string } | null = null;
-export const currentGrantId = (of: string): string | null => (lastGrant?.uid === of ? lastGrant.id : null);
+export const currentGrantId = (uid: string): string | null => (lastGrant?.uid === uid ? lastGrant.id : null);
 
 export const healthLane: HealthLane = createHealthLane({
   hasWearableOptIn,

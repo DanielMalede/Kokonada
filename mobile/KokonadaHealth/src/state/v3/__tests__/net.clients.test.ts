@@ -97,10 +97,10 @@ describe('OfferClient (S-10, S-11, H-22)', () => {
     const offerId = srv.issueOffer(setId, 'softer')!;
     expect(await oc.shown(setId, offerId)).toMatchObject({ ok: true, duplicate: false });
     expect(await oc.shown(setId, offerId)).toMatchObject({ ok: true, duplicate: true });
-    expect(await oc.answer(setId, offerId, true, 60_000)).toMatchObject({ ok: true, accept: true, duplicate: false });
-    expect(await oc.answer(setId, offerId, false, 60_000)).toMatchObject({ ok: true, accept: true, duplicate: true });
+    expect(await oc.answer(setId, offerId, true)).toMatchObject({ ok: true, accept: true, duplicate: false });
+    expect(await oc.answer(setId, offerId, false)).toMatchObject({ ok: true, accept: true, duplicate: true });
     const answers = srv.log.filter((l) => l.event === 'offer_answer').map((l) => l.payload);
-    expect(answers[0]).toEqual({ v: 3, setId, offerId, accept: true, surface: 'card', idemKey: expect.any(String), msToTrackEnd: 60_000 });
+    expect(answers[0]).toEqual({ v: 3, setId, offerId, accept: true, surface: 'card', idemKey: expect.any(String) });
     expect(await oc.features()).toEqual({ hrOffers: true });
   });
 

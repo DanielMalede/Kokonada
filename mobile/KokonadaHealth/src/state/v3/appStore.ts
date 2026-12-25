@@ -4,10 +4,10 @@
 // Prototype: the S object and A.* actions (docs/build-plan/prototype.html); digest/state.md, actions.md.
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type {
-  SetTail, PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, MomentTrackTitle, MomentTracksFailure, NextPlan, PutAnswersBody, Reason,
-  ReportReason, SentenceKey, SetEndReasonPhone, SetEndReasonServer, StyleKey, Tap, ConsentStatusV3Fields,
+  PulseStateV3, BodyState, ContextKey, Features, Fit, Lang, LearnedFacet, MomentDetail, MomentSummary, MomentTrackTitle, MomentTracksFailure, NextPlan, PutAnswersBody, Reason,
+  SentenceKey, SetEndReasonPhone, SetEndReasonServer, StyleKey, Tap, ConsentStatusV3Fields,
 } from '../../net/wire';
-import { tailOf, type SetClient, type PlanApi, type SetSourceWire } from '../../net/setClient';
+import type { SetClient, PlanApi, SetSourceWire } from '../../net/setClient';
 import type { OfferClient } from '../../net/offerClient';
 import type { MomentsApi } from '../../net/momentsApi';
 import type { LearnedApi } from '../../net/learnedApi';
@@ -22,12 +22,12 @@ import {
 } from '../../app/params';
 import type { StrKey } from '../../i18n/v3/strings';
 import type { ConsentClient } from './consentClient';
-import { defaultPrefs, SPOTIFY_HOME, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyDisconnectResult, type SpotifyStatus } from './deviceServices';
+import { defaultPrefs, SPOTIFY_HOME, type Decision, type DeviceServices, type HcAvailability, type HcGrant, type Prefs, type SpotifyStatus } from './deviceServices';
 import { addTap, clearTaps, toggleTap, undoTap } from './plate';
 import { meanOf } from './pebbleFace';
 import { applyConsumed, endAgainChoice, toggleLike, toggleNo, withDir } from './planDraft';
 import { lastSetOf } from './boardHeader';
-import { initialSetState, isStartOffer, landsLater, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
+import { initialSetState, isStartOffer, setReducer, type BuildFailure, type SetEvent, type SetState } from './setMachine';
 import { deletionKey, endKey, exportKey, owedKey, pendingKey, setKey, termsKey } from './accountKeys';
 import { notifyHealthReadGateChanged } from '../../health/healthReadGate';
 import { createJoined } from './joined';
@@ -160,10 +160,6 @@ export type PendingMoment = { clientId: string; taps: Tap[]; contextKey: Context
 /** `note` (MB-737): a waiting moment deleted after it left for the server. `momentId` is then its client id, and `note` its clientAt,
  *  until the server says which moment it became. */
 export type PendingDelete = { momentId: string; forget: boolean; note?: string };
-/** BE-848: a sentence report (H-13) that waits for the line; `notBefore`: the server's 429 asked to wait until then (ms). */
-export type PendingReport = { momentId: string; sentenceKey: SentenceKey; reason: ReportReason; lang: Lang; notBefore?: number };
-/** BE-848: the server takes 10 reports an hour an account (H-13); no more wait here. */
-export const REPORTS_HELD_MAX = 10;
 export type MomentsView = { state: 'idle' | 'loading' | 'list' | 'empty' | 'error'; items: MomentSummary[] };
 export type EditResult = 'ok' | 'conflict' | 'error';
 export type WithdrawResult = 'done' | 'pending' | 'erasure_pending';
@@ -264,7 +260,7 @@ type CoreState = {
   nextPlan: NextPlan | null;
   set: SetState;
   /** `art`: the server's cover URL for the track (BE-717, playlist_ready `tracks[i].art`), null when it sent none. */
-  tracks: Array<{ id?: string | null; uri: string; title: string | null; artist: string | null; art: string | null }>;
+  tracks: Array<{ uri: string; title: string | null; artist: string | null; art: string | null }>;
   player: PlayerState;
   lastSetMomentId: string | null;
   toast: Toast | null;
@@ -285,8 +281,6 @@ type CoreState = {
   consentRecord: ConsentRecord;
   /** MB-605: rows the person asked to forget whose request got no answer (the line dropped): sent again, like the deletions. */
   pendingForgets: string[];
-  /** BE-848: sentence reports made offline or left unanswered, sent after everything else that is owed. */
-  pendingReports: PendingReport[];
   /** RA-3: a set this account left playing (an app kill mid-set) that the server still has playing; it can be ended. */
   orphanSet: string | null;
   /** A1: OPEN SPOTIFY was pressed and Spotify is waking; another press does nothing until it answered. */
@@ -370,8 +364,6 @@ type CoreState = {
   playLastSet(): Promise<void>;
   saveMoment(): Promise<void>;
   flushPending(): Promise<void>;
-  /** BE-848: keeps a sentence report for the line's return; false when REPORTS_HELD_MAX already wait. */
-  queueReport(r: PendingReport): boolean;
   editPlan(fn: (p: NextPlan) => NextPlan): Promise<EditResult>;
   steer(dir: -1 | 1): Promise<void>;
   pause(): Promise<void>;
@@ -503,12 +495,6 @@ const PARENT: Partial<Record<Screen, Screen>> = {
 export const GATE_SCREENS: readonly Screen[] = ['splash', 'onb', 'age', 'blocked', 'applock', 'remote', 'termsno', 'delpend'];
 const NO_PLAYER: PlayerState = { index: -1, playing: false, msToTrackEnd: 0, count: 0 };
 const NO_CLOCK: PlayClock = { positionMs: null, durationMs: null, at: 0 };
-/** What is left of the song now. The player reports at changes only, so its own `msToTrackEnd` is as old as the last one (MB-761). */
-const leftOfSong = (s: Pick<AppState, 'player' | 'playClock'>, nowMs: number): number => {
-  const { positionMs, durationMs, at } = s.playClock;
-  if (positionMs === null || durationMs === null) return s.player.msToTrackEnd;
-  return Math.max(0, durationMs - positionMs - (s.player.playing ? Math.max(0, nowMs - at) : 0));
-};
 const initialDevice = (): DeviceView => ({
   loaded: false, spotify: 'unknown', spotifyRecent: false, spotifyFlow: 'idle', spotifyInstalled: null, spotifyPremium: null, spotifyElsewhere: false, providerDown: false, hcAvailability: 'unknown', hcGrant: 'unknown',
   hcDenied: false, hcDenials: 0, hcLost: false, strap: { name: null, state: 'idle' }, strapBlocked: false, strapSeenAt: null, notif: { enabled: false, channelBlocked: false, denied: false },
@@ -526,8 +512,6 @@ const SERVER_END_REASONS: readonly string[] = ['other_phone', 'session_revoked',
 /** S-18 as the contract has it: what else a server might put there does not reach the log (MB-781). */
 const REFUSED_CODES: readonly string[] = ['BAD_PAYLOAD', 'UNSUPPORTED_VERSION', 'SET_NOT_FOUND', 'SET_NOT_PLAYING', 'RATE_LIMITED', 'SERVER_ERROR'];
 /** MB-797: H-04's refusals of the moment itself; every other answer may be another one the next time. */
-/** BE-848: one report per (moment, sentence), as the server keeps it (H-13). */
-const sameReport = (a: { momentId: string; sentenceKey: string }, b: { momentId: string; sentenceKey: string }): boolean => a.momentId === b.momentId && a.sentenceKey === b.sentenceKey;
 const refusedForGood = (r: { ok: boolean; status?: number }): boolean => !r.ok && (r.status === 400 || r.status === 409);
 /** H-61 leaves no tombstone: a save still under way when its deletion was answered has landed or died by then. */
 const LATE_SAVE_MS = 60_000;
@@ -1105,12 +1089,11 @@ export function createAppStore(svc: AppServices): AppStore {
     const keepPending = (): boolean => {
       const id = accountId();
       if (!svc.local || !id) return true;
-      const { pendingMoments, pendingDeletes, pendingForgets, offlineSaved, spotifyOwed, pendingReports } = get();
-      if (!pendingMoments.length && !pendingDeletes.length && !pendingForgets.length && !offlineSaved.length && !lateDeletes.length && !spotifyOwed && !pendingReports.length) { svc.local.removeItem(pendingKey(id)); return true; }
+      const { pendingMoments, pendingDeletes, pendingForgets, offlineSaved, spotifyOwed } = get();
+      if (!pendingMoments.length && !pendingDeletes.length && !pendingForgets.length && !offlineSaved.length && !lateDeletes.length && !spotifyOwed) { svc.local.removeItem(pendingKey(id)); return true; }
       return svc.local.setItem(pendingKey(id), JSON.stringify({
         moments: pendingMoments, deletes: pendingDeletes, forgets: pendingForgets,
         ...(lateDeletes.length ? { lateDeletes } : {}), ...(offlineSaved.length ? { offlineSaved } : {}), ...(spotifyOwed ? { spotifyOwed } : {}),
-        ...(pendingReports.length ? { reports: pendingReports } : {}),
       }));
     };
     /** RA-5: this account's offline queue from the encrypted store, merged with what the store holds. */
@@ -1120,7 +1103,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const raw = svc.local && id ? svc.local.getItem(pendingKey(id)) : null;
       if (!raw) return;
       try {
-        const q = JSON.parse(raw) as { moments?: PendingMoment[]; deletes?: PendingDelete[]; forgets?: string[]; lateDeletes?: typeof lateDeletes; offlineSaved?: string[]; spotifyOwed?: string; reports?: PendingReport[] };
+        const q = JSON.parse(raw) as { moments?: PendingMoment[]; deletes?: PendingDelete[]; forgets?: string[]; lateDeletes?: typeof lateDeletes; offlineSaved?: string[]; spotifyOwed?: string };
         if (typeof q.spotifyOwed === 'string') {
           setS({ spotifyOwed: q.spotifyOwed });
           setDevice({ spotify: 'not_connected', spotifyRecent: true }); // whatever the server still says
@@ -1131,7 +1114,6 @@ export function createAppStore(svc: AppServices): AppStore {
           pendingForgets: st.pendingForgets.concat((q.forgets ?? []).filter((k) => !st.pendingForgets.includes(k))),
           pendingMoments: st.pendingMoments.concat((q.moments ?? []).filter((m) => !st.pendingMoments.some((x) => x.clientId === m.clientId))),
           pendingDeletes: st.pendingDeletes.concat((q.deletes ?? []).filter((d) => !st.pendingDeletes.some((x) => x.momentId === d.momentId))),
-          pendingReports: st.pendingReports.concat((q.reports ?? []).filter((r) => !st.pendingReports.some((x) => sameReport(x, r)))).slice(0, REPORTS_HELD_MAX),
         }));
       } catch { /* unreadable: kept as it is, never sent half */ }
     };
@@ -1144,9 +1126,8 @@ export function createAppStore(svc: AppServices): AppStore {
       if (!svc.local || !id) return;
       try {
         const q = JSON.parse(svc.local.getItem(pendingKey(id)) ?? 'null') as Record<string, unknown[] | undefined> | null;
-        if (q?.offlineSaved || q?.reports) {
+        if (q?.offlineSaved) {
           delete q.offlineSaved;
-          delete q.reports; // BE-848: a sentence report goes with the sign-out
           if (Object.values(q).some((v) => v?.length)) svc.local.setItem(pendingKey(id), JSON.stringify(q)); else svc.local.removeItem(pendingKey(id));
         }
       } catch { /* unreadable: nothing of it is shown either */ }
@@ -1195,13 +1176,11 @@ export function createAppStore(svc: AppServices): AppStore {
         await safe(svc.player.stop(), undefined);
         return;
       }
-      if (r.ok && r.data.status === 'playing') await takeTail(st.setId, tailOf(r.data.tail)); // S-20 missed while the line was down
       const cur = get().set;
-      if (cur.setId !== st.setId) return;
       if (!back || !r.ok || r.data.status !== 'playing' || cur.phase !== 'playing' || endingAt) return;
       const there = r.data.trackIndex;
       // MB-661: a boundary already on its way (the player told it first) is not sent twice.
-      if (there !== null && there !== cur.trackIndex && crossing !== cur.trackIndex) void svc.set.boundary(st.setId, cur.trackIndex, cur.trackIndex < there ? 'previous' : 'natural', get().tracks[cur.trackIndex]?.id);
+      if (there !== null && there !== cur.trackIndex && crossing !== cur.trackIndex) void svc.set.boundary(st.setId, cur.trackIndex, cur.trackIndex < there ? 'previous' : 'natural');
       svc.set.playback(st.setId, !paused ? 'playing' : extPaused ? 'ext_paused' : 'paused', now().toISOString());
     };
 
@@ -1228,29 +1207,16 @@ export function createAppStore(svc: AppServices): AppStore {
     };
     /** MB-807: moved by every link made or taken away here, so a status asked for before it is known to be older. */
     let spotifyMoves = 0;
-    let settlingSpotify: Promise<SpotifyDisconnectResult> | null = null;
-    /** MB-811: the last owed disconnect ended with a newer link kept, so nobody is told Spotify was disconnected. */
-    let spotifyKept = false;
-    /** Sends the owed disconnect with the time of its press, one at a time; 'done' once the server holds no such link, 'superseded'
-     *  when a link another phone made after the press stands: the phone then shows what the server says of it. */
-    const settleSpotify = (): Promise<SpotifyDisconnectResult> => {
+    let settlingSpotify: Promise<SpotifyDisconnectOutcome> | null = null;
+    /** Sends the owed disconnect, one at a time; 'done' once the server holds no such link. */
+    const settleSpotify = (): Promise<SpotifyDisconnectOutcome> => {
       if (settlingSpotify) return settlingSpotify;
       const d = svc.device;
-      const owed = get().spotifyOwed;
-      if (!owed || !d) return Promise.resolve('done');
+      if (!get().spotifyOwed || !d) return Promise.resolve('done');
       const who = accountId();
       settlingSpotify = (async () => {
-        const r = await safe<SpotifyDisconnectResult>(d.spotify.disconnect(Date.parse(owed)), 'failed');
+        const r = await safe(d.spotify.disconnect(), 'failed' as const);
         if (disposed || accountId() !== who) return 'failed'; // still owed on the phone, for its own account
-        if (r === 'superseded') {
-          // Unreadable, it is "connected": the server has just said that a link stands.
-          const sp = await safe(d.spotify.status(), { status: 'connected' as const, recentlyDisconnected: false });
-          if (disposed || accountId() !== who) return 'failed';
-          spotifyKept = true;
-          spotifyMoves += 1;
-          setS((st) => ({ spotifyOwed: null, device: { ...st.device, spotify: sp.status, spotifyRecent: sp.recentlyDisconnected } }));
-          keepPending();
-        }
         if (r === 'done') { spotifyMoves += 1; setS({ spotifyOwed: null }); keepPending(); }
         return r;
       })().finally(() => { settlingSpotify = null; });
@@ -1274,7 +1240,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const settled = !g || await settleWithdrawal(g);
       if (over()) return;
       // MB-807: next, and not held by a withdrawal the server refused.
-      if (get().spotifyOwed && ((await settleSpotify()) === 'queued' || over())) return;
+      if (settled && get().spotifyOwed && ((await settleSpotify()) === 'queued' || over())) return;
       if (!settled) return;
       for (const d of get().pendingDeletes) {
         if (d.note !== undefined) {
@@ -1307,8 +1273,8 @@ export function createAppStore(svc: AppServices): AppStore {
         if (r.ok) { setS((st) => ({ pendingForgets: st.pendingForgets.filter((k) => k !== key) })); keepPending(); }
       }
       for (const item of get().pendingMoments) {
-        if (get().withdrawPending) return; // MB-784: withdrawn meanwhile, so the rest goes up after the withdrawal
-        if (item.refused || takenBack.has(item.clientId)) continue;
+
+        if (takenBack.has(item.clientId)) continue;
         if (!item.sent) markItem(item.clientId, { sent: true });
         const r = await sendNote(item);
         if (over() || unanswered(r)) return;
@@ -1318,23 +1284,6 @@ export function createAppStore(svc: AppServices): AppStore {
           wentUp(item, r.data.momentId);
         } else if (refusedForGood(r)) markItem(item.clientId, { refused: true });
       }
-      // BE-848: last, the sentence reports (H-13). The server keeps one per sentence, so a repeat is safe.
-      for (const p of get().pendingReports) {
-        if (p.notBefore !== undefined && p.notBefore > now().getTime()) break; // the server asked to wait (429): the others wait too
-        const r = await svc.moments.report(p.momentId, { sentenceKey: p.sentenceKey, reason: p.reason, lang: p.lang });
-        if (over() || unanswered(r)) return;
-        if (r.ok || r.status === 400 || r.status === 404) { dropReport(p); continue; } // taken, or never takeable
-        if (r.status === 429) {
-          const wait = (typeof r.retryAfterSec === 'number' && r.retryAfterSec > 0 ? r.retryAfterSec : 3600) * 1000;
-          setS((st) => ({ pendingReports: st.pendingReports.map((x) => (sameReport(x, p) ? { ...x, notBefore: now().getTime() + wait } : x)) }));
-          keepPending();
-        }
-        return; // 401, 429, 5xx: kept, and the rest waits with it
-      }
-    };
-    const dropReport = (p: PendingReport) => {
-      setS((st) => ({ pendingReports: st.pendingReports.filter((x) => !sameReport(x, p)) }));
-      keepPending();
     };
     /** Sends an owed withdrawal; true once the server holds no such grant any more. */
     const settleWithdrawal = async (g: string): Promise<boolean> => {
@@ -1356,7 +1305,7 @@ export function createAppStore(svc: AppServices): AppStore {
     let disposed = false;
     /** This session's services were closed (a sign-out, an end, an expiry). */
     let closed = false;
-    const owesServer = () => { const s = get(); return !!s.withdrawPending || lateDeletes.length > 0 || s.pendingMoments.some((m) => !m.refused) || s.pendingDeletes.length > 0 || s.pendingForgets.length > 0 || s.spotifyOwed !== null || s.pendingReports.length > 0; };
+    const owesServer = () => { const s = get(); return !!s.withdrawPending || lateDeletes.length > 0 || s.pendingMoments.some((m) => !m.refused) || s.pendingDeletes.length > 0 || s.pendingForgets.length > 0 || s.spotifyOwed !== null; };
     const armFlush = () => {
       if (flushTimer || disposed) return;
       if (!owesServer() || !reachable() || (svc.account && !get().session)) { flushTries = 0; return; }
@@ -1394,7 +1343,6 @@ export function createAppStore(svc: AppServices): AppStore {
       const wd = get().withdrawPending;
       const dels = get().pendingDeletes.length > 0;
       const spotify = get().spotifyOwed !== null;
-      spotifyKept = false;
       await get().flushPending();
       if (lineMoves !== mine) return;
       unsaid = null;
@@ -1411,7 +1359,7 @@ export function createAppStore(svc: AppServices): AppStore {
       if (left) toast('back.delWait');
       else if (wd) toast(dels ? 'back.wdDelDone' : 'back.wdDone');
       else if (dels) toast('back.delDone');
-      else if (spotify && !s.spotifyOwed && !spotifyKept) toast('back.spotifyDone');
+      else if (spotify && !s.spotifyOwed) toast('back.spotifyDone');
       else if (!owesServer() && !s.pendingMoments.length && !ends.of(who).length) toast('back.synced');
     };
 
@@ -1425,16 +1373,7 @@ export function createAppStore(svc: AppServices): AppStore {
     /** MB-791: the app knows the link is gone, so the way on is connecting Spotify, here and on the board. */
     const linkLost = (reqId: number, code: string | null) => {
       const spotify = code ? LINK_LOST[code] : undefined;
-      if (!spotify || get().set.reqId !== reqId) return;
-      if (get().device.spotify !== 'revoked') setDevice({ spotify });
-      // MB-811: the same code comes when Spotify took the access back, and only the status tells (H-63). Any other word of it is not
-      // taken: the server says "connected" for an expired token too.
-      const moves = spotifyMoves;
-      const who = accountId();
-      void svc.device?.spotify.status().then((sp) => {
-        if (disposed || accountId() !== who || moves !== spotifyMoves || get().spotifyOwed) return;
-        if (sp.status === 'revoked') setDevice({ spotify: 'revoked', spotifyRecent: sp.recentlyDisconnected });
-      }, () => undefined);
+      if (spotify && get().set.reqId === reqId) setDevice({ spotify });
     };
 
     /** A refused build. */
@@ -1461,7 +1400,7 @@ export function createAppStore(svc: AppServices): AppStore {
         ceilingTimer = null;
         const st = get().set;
         if (st.phase === 'building' && st.reqId !== null) buildFailed(st.reqId, 'timeout');
-      }, BUILD_CEILING_MS);
+      }, BUILD_CEILING_MS * 2);
       taken = false;
       stepTimer = stopTimer(stepTimer);
       stepTimer = setTimeout(() => { stepTimer = null; stepTwo(); }, GEN_STEP_2_MS);
@@ -1469,7 +1408,7 @@ export function createAppStore(svc: AppServices): AppStore {
     /** `playlist_building` for the build in progress: the server is alive (MB-790), or has nothing to build from yet (MB-793). */
     const stillBuilding = (reqId: number, code: string | null) => {
       const st = get().set;
-      if (st.phase !== 'building' || st.reqId !== reqId || !st.source) return;
+      if (st.phase !== 'building' || !st.source) return;
       armWatchdog();
       taken = true;
       stepTwo();
@@ -1477,7 +1416,7 @@ export function createAppStore(svc: AppServices): AppStore {
       else if (repeatTimer) armAgain(st.source, GEN_REPEAT_MS); // a build that still runs is not asked for a second time
     };
     /** MB-794: the set this press started was gone on the server; built again once for a press, not for ever. */
-    let rebuilt = false;
+    let rebuilt = 0;
 
     /** `mid`: the build in progress goes on (its line blinked, or its last request came to nothing). A request nothing answered
      *  is sent as it was (MB-770): the same reqId and body; every other build is a new request. */
@@ -1515,8 +1454,8 @@ export function createAppStore(svc: AppServices): AppStore {
       const { ack } = await svc.set.start(asked);
       if (mine !== askedN && get().set.reqId === reqId) return;
       if (ack.ok) {
-        providerUp();
-        if (get().set.reqId !== reqId) return;
+        if (get()
+.set.reqId !== reqId) return;
         buildLine = { reqId, line, setId: ack.setId };
         taken = true;
         stepTwo();
@@ -1603,9 +1542,9 @@ export function createAppStore(svc: AppServices): AppStore {
         if (!(cur.setId === setId && cur.phase === 'ended')) await endLeftSet(setId, before);
         return;
       }
-      if (!ack.ok && ack.code === 'SET_EXPIRED' && !rebuilt) {
+      if (!ack.ok && ack.code === 'SET_EXPIRED' && rebuilt < 2) {
         // MB-794: it waited for the press longer than the server keeps a set. Its music stops and it is built again.
-        rebuilt = true;
+        rebuilt += 1;
         earlyOffer = null;
         rememberSet(before);
         await within(safe(svc.player.stop(), undefined), STOP_WAIT_MS, () => undefined);
@@ -1756,30 +1695,6 @@ export function createAppStore(svc: AppServices): AppStore {
     /** RA-B19: the person's pause that Spotify did not answer in time; its report, when it comes, is still theirs. */
     let latePause: { setId: string; until: number } | null = null;
 
-    /** The set whose songs can be replaced, and the last change of them taken (S-20 `rev`). */
-    let tailOn: { setId: string; rev: number } | null = null;
-    /** S-20: the songs after the current one are now these. The player says from which place it took them, and the screen shows the same. */
-    const takeTail = async (setId: string, t: SetTail | null): Promise<void> => {
-      const on = tailOn;
-      if (!t || !on || on.setId !== setId || get().set.setId !== setId || t.rev <= on.rev || endingAt) return;
-      const before = on.rev;
-      on.rev = t.rev;
-      const first = await safe(svc.player.replaceTail?.(t.fromIndex, t.tracks.map((x) => x.uri)) ?? Promise.resolve(null), null);
-      if (first === null) { if (on.rev === t.rev) on.rev = before; return; } // nothing plays: H-03 tells it again
-      if (get().set.setId !== setId) return;
-      setS((s) => ({ tracks: s.tracks.slice(0, first).concat(t.tracks.slice(first - t.fromIndex)) }));
-    };
-
-    /**
-     * A steer press or an offer's answer the server did not take (MB-796, MB-795): it says so, while that set still plays. With no
-     * answer, or an error in the middle, nobody knows what the server did, so nothing is said of the set.
-     */
-    const toastRefused = (setId: string, code: string, refused: StrKey): void => {
-      const st = get().set;
-      if (st.setId !== setId || st.phase !== 'playing') return;
-      toast(!['CLIENT_TIMEOUT', 'DISCONNECTED', 'SERVER_ERROR'].includes(code) ? refused : get().online ? 'steer.server' : 'steer.offline');
-    };
-
     /** The place a boundary was sent for and not answered yet. */
     let crossing: number | null = null;
     /** The playlist of the ready set (S-02 `contextUri`). */
@@ -1841,7 +1756,7 @@ export function createAppStore(svc: AppServices): AppStore {
       const mine = p.index;
       crossing = mine;
       const over = () => { if (crossing === mine) crossing = null; };
-      void svc.set.boundary(st.setId, p.index, cause, get().tracks[p.index]?.id).then(over, over);
+      void svc.set.boundary(st.setId, p.index, cause).then(over, over);
       // MB-624: the next song did not start. The set is silent from here: told as a pause, and P-11's timer runs.
       if (!p.playing && before.playing) {
         extPaused = true;
@@ -1887,9 +1802,9 @@ export function createAppStore(svc: AppServices): AppStore {
         if (e.reason === 'SET_ALREADY_PLAYING') void findOrphan(); // RA-21
       },
       ready: (e) => {
-        providerUp();
+
         // W-1: the set of another request, answered under this one's reqId. The server let it go, so it cannot be played.
-        if (buildLine?.reqId === e.reqId && buildLine.setId !== e.setId) {
+        if (buildLine?.reqId === e.reqId && !buildLine.setId) {
           const { phase, reqId, source } = get().set;
           if (phase === 'building' && reqId === e.reqId && source) { asked = null; armAgain(source, GEN_ASK_AGAIN_MS); }
           return;
@@ -1898,8 +1813,7 @@ export function createAppStore(svc: AppServices): AppStore {
         dispatch({ type: 'ready', reqId: e.reqId, setId: e.setId, plan: e.plan });
         const st = get().set;
         if (st.phase !== 'ready' || st.setId !== e.setId) return;
-        setS({ tracks: e.tracks.map((t) => ({ id: t.id, uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
-        if (tailOn?.setId !== e.setId) tailOn = { setId: e.setId, rev: 0 };
+        setS({ tracks: e.tracks.map((t) => ({ uri: t.uri, title: t.title, artist: t.artist, art: t.art ?? null })) });
         playlistOf = e.contextUri ? { setId: e.setId, uri: e.contextUri } : null;
         // L977: a set that became ready behind another app (or after a lost connection) waits for the press.
         if (away || waits) { setS({ genReady: true }); return; }
@@ -1921,7 +1835,6 @@ export function createAppStore(svc: AppServices): AppStore {
         if (s.set.phase === 'ready') { earlyOffer = { setId: e.setId, offer: { offerId: e.offerId, kind: e.kind, dir: e.dir, isLast: e.isLast } }; return; }
         dispatch({ type: 'offer_candidate', offer: { offerId: e.offerId, kind: e.kind, dir: e.dir, isLast: e.isLast } });
       },
-      tail: (e) => { void takeTail(e.setId, e.tail); },
       offerWithdrawn: (e) => dispatch({ type: 'offer_withdrawn', offerId: e.offerId, reason: e.reason }),
       offerAnswered: (e) => {
         const was = get().set;
@@ -2108,7 +2021,6 @@ export function createAppStore(svc: AppServices): AppStore {
       spotifyOwed: null,
       consentRecord: 'unknown',
       pendingForgets: [],
-      pendingReports: [],
       withdrawPending: null,
       ...NO_WITHDRAW_NOTES,
       orphanSet: null,
@@ -2165,8 +2077,7 @@ export function createAppStore(svc: AppServices): AppStore {
         void tellCut();
         await findOrphan();
         if (connects > connectsBefore) void redoStart(); else armRedo();
-        // lateDeletes too: a phone closed within the minute after a deletion owes only its second one (MB-780).
-        if (wd || get().pendingMoments.length || get().pendingDeletes.length || lateDeletes.length || get().pendingForgets.length || get().spotifyOwed || get().pendingReports.length) void get().flushPending();
+        if (wd || get().pendingMoments.length || get().pendingDeletes.length || get().pendingForgets.length || get().spotifyOwed) void get().flushPending();
       },
 
       go(to) {
@@ -2288,7 +2199,7 @@ export function createAppStore(svc: AppServices): AppStore {
         const st = get().set;
         if (!get().genReady || st.phase !== 'ready' || !st.setId) return;
         setS({ genReady: false });
-        rebuilt = false;
+        rebuilt = 0;
         startMusic(st.setId);
       },
 
@@ -2319,7 +2230,7 @@ export function createAppStore(svc: AppServices): AppStore {
       async saveMoment() {
         const s = get();
         if (!s.taps.length) return;
-        const direct = reachable() && !s.withdrawPending; // MB-784: a withdrawal still owed goes up before any moment
+        const direct = reachable(); // MB-784: a withdrawal still owed goes up before any moment
         const item: PendingMoment = {
           clientId: newId(), taps: s.taps, contextKey: s.contextKey, clientAt: now().toISOString(), tz: zone(),
           ...(direct ? { sent: true as const } : {}), ...(reachable() ? {} : { offline: true as const }),
@@ -2379,17 +2290,6 @@ export function createAppStore(svc: AppServices): AppStore {
         armFlush();
       },
 
-      queueReport(r) {
-        const st = get();
-        if (!st.pendingReports.some((x) => sameReport(x, r)) && st.pendingReports.length >= REPORTS_HELD_MAX) return false;
-        const item: PendingReport = { momentId: r.momentId, sentenceKey: r.sentenceKey, reason: r.reason, lang: r.lang, ...(r.notBefore !== undefined ? { notBefore: r.notBefore } : {}) };
-        // A repeat of a waiting sentence keeps the first: the server keeps the first reason too (H-13).
-        if (!st.pendingReports.some((x) => sameReport(x, r))) setS({ pendingReports: st.pendingReports.concat(item) });
-        keepPending();
-        armFlush();
-        return true;
-      },
-
       async editPlan(fn) { return queueEdit(fn); },
 
       async steer(dir) {
@@ -2397,24 +2297,20 @@ export function createAppStore(svc: AppServices): AppStore {
         if (s.set.phase !== 'playing' || !s.set.setId) return;
         if (!s.online) { toast('steer.offline'); return; }
         if (s.serverDown) { toast('steer.server'); return; }
-        if (s.set.steer.waiting === dir) { toast(landsLater(s.set) ? 'steer.already.later' : 'steer.already'); return; }
+        if (s.set.steer.waiting === dir) { toast('steer.already'); return; }
         if (steering === dir) return;
         steering = dir;
         const press = { setId: s.set.setId, dir, track: s.set.trackIndex };
         const again = lostSteer && lostSteer.setId === press.setId && lostSteer.dir === dir && lostSteer.track === press.track ? lostSteer.reqId : null;
         const reqId = again ?? newId();
-        const ack = await svc.set.steer(press.setId, dir, leftOfSong(s, now().getTime()), reqId).finally(() => { if (steering === dir) steering = null; });
+        const ack = await svc.set.steer(press.setId, dir, s.player.msToTrackEnd, reqId).finally(() => { if (steering === dir) steering = null; });
         lostSteer = !ack.ok && ['CLIENT_TIMEOUT', 'DISCONNECTED', 'SERVER_ERROR'].includes(ack.code) ? { ...press, reqId } : null;
         if (!ack.ok) {
-          toastRefused(press.setId, ack.code, 'offer.toast.notApplied');
+          if (ack.code === 'CLIENT_TIMEOUT' || ack.code === 'DISCONNECTED') toast('steer.server');
           return;
         }
-        const fromIndex = ack.fromIndex ?? press.track + (ack.appliesFrom === 'after_next' ? 2 : 1);
-        dispatch({ type: 'steer_applied', dir, appliesFrom: ack.appliesFrom, fromIndex, changed: ack.changed });
-        if (get().set.setId !== press.setId || get().set.phase !== 'playing') return;
-        if (ack.changed === false) toast('steer.toast.kept');
-        else if (landsLater(get().set)) toast(dir < 0 ? 'steer.toast.later.softer' : 'steer.toast.later.livelier');
-        else toast(dir < 0 ? 'steer.toast.softer' : 'steer.toast.livelier');
+        dispatch({ type: 'steer_applied', dir, appliesFrom: ack.appliesFrom });
+        toast(dir < 0 ? 'steer.toast.softer' : 'steer.toast.livelier');
       },
 
       async pause() {
@@ -2613,13 +2509,8 @@ export function createAppStore(svc: AppServices): AppStore {
         const s = get();
         const o = s.set.offer;
         if (!o || !s.set.setId) return;
-        const setId = s.set.setId;
-        const ack = await svc.offers.answer(setId, o.offerId, accept, leftOfSong(s, now().getTime()));
-        if (!ack.ok) {
-          dispatch({ type: 'offer_cleared', offerId: o.offerId });
-          toastRefused(setId, ack.code, 'lock.continues');
-          return;
-        }
+        const ack = await svc.offers.answer(s.set.setId, o.offerId, accept);
+        if (!ack.ok) { dispatch({ type: 'offer_cleared', offerId: o.offerId }); return; }
         dispatch({ type: 'offer_answered', offerId: o.offerId, accept: ack.accept, applied: ack.applied });
         const start = o.dir === 'slower_rise';
         if (ack.accept && ack.applied === false) toast(start ? 'offer.toast.startNo' : 'offer.toast.notApplied'); // BE-805
@@ -2854,7 +2745,6 @@ export function createAppStore(svc: AppServices): AppStore {
           const st = seen();
           erased.add(momentId);
           kept()?.remove(momentId); // the words kept with it go with it (L1251)
-          if (get().pendingReports.some((x) => x.momentId === momentId)) { setS((s0) => ({ pendingReports: s0.pendingReports.filter((x) => x.momentId !== momentId) })); keepPending(); } // BE-848
           unmark(momentId);
           setS({
             momentWords: null, fitEdit: st.fitEdit?.momentId === momentId ? null : st.fitEdit,
@@ -2899,7 +2789,7 @@ export function createAppStore(svc: AppServices): AppStore {
         ]);
         if (sp) missed.delete('spotify'); else { missed.add('spotify'); armRedo(); } // no answer is not "not connected"
         // A link made or taken away here since, or a disconnect still owed, is newer than the server's word (MB-807).
-        const word = asked === spotifyMoves && !get().spotifyOwed ? sp : null;
+        const word = asked === spotifyMoves ? sp : null;
         setS((st) => ({
           device: {
             ...st.device, loaded: true, spotify: word ? word.status : st.device.spotify, spotifyRecent: word ? word.recentlyDisconnected : st.device.spotifyRecent, spotifyInstalled: installed,
@@ -2928,16 +2818,10 @@ export function createAppStore(svc: AppServices): AppStore {
         const mine = spotifyWait;
         setDevice({ spotifyFlow: 'waiting' });
         // MB-807: the owed disconnect goes before the new link, never after it: it would take the new one away.
-        if (get().spotifyOwed) {
+        if (get().spotifyOwed && !reachable()) {
           const gone = await settleSpotify();
           if (mine !== spotifyWait) return;
-          if (gone === 'superseded' && get().device.spotify === 'connected') { // MB-811: another phone's link is the connection
-            setDevice({ spotifyFlow: 'idle' });
-            setS({ sheet: null });
-            toast('spotify.ok');
-            return;
-          }
-          if (gone !== 'done' && gone !== 'superseded') { setDevice({ spotifyFlow: 'idle' }); toast('spoff.failed'); return; }
+          if (gone !== 'done') { setDevice({ spotifyFlow: 'idle' }); toast('spoff.failed'); return; }
         }
         const r = await timer.during(() => safe(d.spotify.connect(), 'error' as const));
         if (mine !== spotifyWait) return; // the person left the wait; a late answer is dropped
@@ -2975,14 +2859,12 @@ export function createAppStore(svc: AppServices): AppStore {
         const d = svc.device;
         if (!d) return 'failed';
         const who = accountId();
-        const pressed = now().toISOString(); // before the wait for an answer: a link made elsewhere meanwhile is newer (MB-811)
-        // Sent at once it carries no time: the server's own clock is better than this phone's.
-        const r = reachable() ? await safe<SpotifyDisconnectResult>(d.spotify.disconnect(), 'failed') : 'queued';
+        const r = reachable() ? await safe(d.spotify.disconnect(), 'failed' as const) : 'queued';
         if (disposed || accountId() !== who) return 'failed';
-        if (r !== 'done' && r !== 'queued') { toast('spoff.failed'); return 'failed'; }
+        if (r === 'failed') { toast('spoff.failed'); return r; }
         spotifyMoves += 1;
         if (r === 'queued') { // on the phone first, for this account, until the server took it (MB-807)
-          setS({ spotifyOwed: pressed });
+          setS({ spotifyOwed: now().toISOString() });
           keepPending();
         }
         // The music stops now and a set playing from it ends (prototype A.spotoff).
@@ -3235,7 +3117,7 @@ export function createAppStore(svc: AppServices): AppStore {
           setS({
             bgKilled: null, momentWords: null, momentView: 'idle', fitEdit: null, saveBlocked: false, liveHr: null, hcImport: 'idle',
             taps: [], lastMood: null, boardTaps: null, afterMode: false, contextKey: null, nextPlan: null, grantId: null, consentOutdated: false, bodyState: null, tracks: [],
-            lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentsNext: null, momentsMore: 'idle', momentDetail: null, momentTitles: NO_MOMENT_TITLES, pendingMoments: [], pendingDeletes: [], pendingForgets: [], pendingReports: [], offlineSaved: [], consentRecord: 'unknown', spotifyOwed: null,
+            lastSetMomentId: null, moments: { state: 'idle', items: [] }, momentsNext: null, momentsMore: 'idle', momentDetail: null, momentTitles: NO_MOMENT_TITLES, pendingMoments: [], pendingDeletes: [], pendingForgets: [], offlineSaved: [], consentRecord: 'unknown', spotifyOwed: null,
             withdrawPending: null, ...NO_WITHDRAW_NOTES, orphanSet: null, learned: { state: 'idle', facets: [], resetAt: null },
             // SP-6: the body reading, the open receipt, the strap's name, the export and the emailed proof are this person's too.
             pulse: { state: 'idle', data: null }, receipt: { momentId: null, back: 'playing', state: 'idle' }, device: initialDevice(),

@@ -12,12 +12,11 @@ import { PulseClient } from '../../../../state/v3/pulseClient';
 import { FakeDevice } from '../../../../state/v3/__tests__/__fixtures__/fakeDevice';
 import { AppProvider } from '../../../AppContext';
 import type { ThemeName } from '../../../theme/pebble';
-import type { PlayerPort } from '../../../ports/player';
 import { render, act, type R } from './rt';
 
 export const flush = async (n = 3) => { for (let i = 0; i < n; i++) await act(() => new Promise((r) => setTimeout(r, 0))); };
 
-export async function harness(opts: FakeOptions & { granted?: boolean; boot?: boolean; installed?: boolean | null; /** Another player in place of the fake one. */ player?: PlayerPort; now?: () => Date } = {}) {
+export async function harness(opts: FakeOptions & { granted?: boolean; boot?: boolean; installed?: boolean | null } = {}) {
   const srv = new FakeServer(opts);
   if (opts.granted) srv.consent.grantId = 'g0';
   const player = new FakePlayer();
@@ -27,7 +26,7 @@ export async function harness(opts: FakeOptions & { granted?: boolean; boot?: bo
   const store: AppStore = createAppStore({
     set: new SetClient(srv.socket), plan: new PlanApi(srv.http), offers: new OfferClient(srv.socket, srv.http),
     moments: new MomentsApi(srv.http), learned: new LearnedApi(srv.http), consent: new ConsentClient(srv.http, () => 'device-1'),
-    player: opts.player ?? player, device, pulse: new PulseClient(srv.http), ...(opts.now ? { now: opts.now } : {}),
+    player, device, pulse: new PulseClient(srv.http),
     // The existing grant flow (src/health/consentApi.ts) posts H-23; the fake answers with a grantId.
     grantConsent: async () => {
       const r = await srv.http.request<{ grantId: string }>('POST', '/api/consent', {});

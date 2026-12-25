@@ -151,22 +151,3 @@ test('the end of the set kills what the token opens: SET_NOT_PLAYING', async () 
   const r = await request(app).post(answerUrl(p.setId, p.offerId)).set(bearer(p.token)).send({ accept: true, surface: 'lock', idemKey: 'k1' });
   expect([r.status, r.body]).toEqual([409, { code: 'SET_NOT_PLAYING' }]);
 });
-
-// BE-845: a plain sign-out of the phone (H-53, Device.signedOutAt) moves no epoch; the token names that phone (`did`), so the
-// doors refuse it from then on. Another phone signed out does not touch it.
-test('a sign-out of the phone the token names kills it: 401 SESSION_REVOKED; another phone\'s does not', async () => {
-  const Device = require('../app/models/Device');
-  const devices = require('../app/services/auth/devices');
-  const p = await playingWithOffer();
-  const at = new Date();
-  await Device.create({ userId: p.userId, installationId: 'phone-1', publicKey: 'k1', firstSeenAt: at, activeSince: at });
-  await Device.create({ userId: p.userId, installationId: 'phone-2', publicKey: 'k2', firstSeenAt: at, activeSince: at });
-  await devices.markSignedOut(p.userId, 'phone-2');
-  const shown = await request(app).post(`/api/sets/${p.setId}/offers/${p.offerId}/shown`).set(bearer(p.token)).send({ surface: 'lock' });
-  expect(shown.status).toBe(200);
-  await devices.markSignedOut(p.userId, 'phone-1');
-  const r = await request(app).post(answerUrl(p.setId, p.offerId)).set(bearer(p.token)).send({ accept: true, surface: 'lock', idemKey: 'k1' });
-  expect([r.status, r.body]).toEqual([401, { code: 'SESSION_REVOKED' }]);
-  const m = await request(app).post(`/api/sets/${p.setId}/body-match`).set(bearer(p.token)).send({ surface: 'lock', idemKey: 'm1' });
-  expect([m.status, m.body]).toEqual([401, { code: 'SESSION_REVOKED' }]);
-});

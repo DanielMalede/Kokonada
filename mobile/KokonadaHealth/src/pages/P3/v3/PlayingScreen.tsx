@@ -11,7 +11,6 @@ import { GlassButton, GlassPanel, Note, Notice, PrimaryButton, QuietButton, Scre
 import { BannerContext } from '../../../app/ui/surfaceScreen';
 import { aiNoticeKeys } from '../../../state/v3/pebbleFace';
 import { endAgainChoice } from '../../../state/v3/planDraft';
-import { landsLater } from '../../../state/v3/setMachine';
 import type { PlanDir, Reason } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 import { layout, space, tabBarClearance } from '../../../app/theme/pebble';
@@ -166,8 +165,8 @@ export function rowKey(p: { steerNow: -1 | 0 | 1; dir: PlanDir | null; taps: num
 export function PlayingScreen() {
   const tr = useT();
   const a = useActions();
-  const { phase, steer, later, tracks, index, playing, online, serverDown, momentId, offerOpen, plan, taps, ended, endTrackIndex, asking, bodyState, bleWarm } = useApp(useShallow((s) => ({
-    momentId: s.set.momentId, phase: s.set.phase, steer: s.set.steer, later: landsLater(s.set), tracks: s.tracks, index: s.player.index, playing: s.player.playing,
+  const { phase, steer, tracks, index, playing, online, serverDown, momentId, offerOpen, plan, taps, ended, endTrackIndex, asking, bodyState, bleWarm } = useApp(useShallow((s) => ({
+    momentId: s.set.momentId, phase: s.set.phase, steer: s.set.steer, tracks: s.tracks, index: s.player.index, playing: s.player.playing,
     online: s.online, serverDown: s.serverDown, offerOpen: !!s.set.offer, plan: s.set.plan, taps: s.taps.length, ended: s.set.phase === 'ended',
     endTrackIndex: s.set.trackIndex, bodyState: s.bodyState, bleWarm: s.bleWarm,
     // The prototype hides the why row at the end while the "what didn't fit" card is open (L541).
@@ -200,7 +199,7 @@ export function PlayingScreen() {
   const endSet = phase === 'playing' ? <QuietButton testID="end-set" label={tr('play.endSet')} onPress={() => { void a.endSet('user_stopped'); }} /> : null;
   const steerSlot = !online ? <Status text={tr('steer.offline')} />
     : serverDown ? <Status text={tr('steer.server')} />
-      : offerOpen ? null : <SteerPill waiting={steer.waiting} later={later} />;
+      : offerOpen ? null : <SteerPill waiting={steer.waiting} />;
   const gapUp = lay.large ? space.s8 : space.s4;
   const gapWhy = lay.large ? space.s8 : space.s2;
 

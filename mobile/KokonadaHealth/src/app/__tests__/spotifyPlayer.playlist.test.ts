@@ -3,7 +3,7 @@
 // with Autoplay off), and drops its link. The app can be deaf (frozen): nothing is told to it then. A test passes when the
 // set and Spotify agree about the song, and when Spotify was not asked for songs it went on to by itself.
 import { RELINK_AGAIN_MS, RELINK_MS, spotifyPlayer, START_HEARD_MS, type RemoteLike, type RemoteState } from '../spotifyPlayer';
-import { CONTEXT_HEARD_MS } from '../spotifyPlayerMachine';
+import { CONTEXT_HEARD_MS, REPLACED_HEARD_MS } from '../spotifyPlayerMachine';
 
 const LONG = 180_000;
 const track = (n: string) => `spotify:track:${n}`;
@@ -483,23 +483,6 @@ describe('the person\'s own song, started in Spotify while our song is paused (M
   });
 });
 
-describe('new songs that come while the person\'s own song plays (MB-760, MB-785)', () => {
-  it.each([null, LIST])('start nothing; "continue" starts our song, and the new ones follow it (playlist: %s)', async (context) => {
-    const { w, p } = await start({ context });
-    await pass(30_000);
-    await p.pause();
-    w.choose(track('mine'));
-    expect(await p.replaceTail!(1, [track('n1'), track('n2')])).toBe(1);
-    await pass(1_000);
-    expect([w.uri, w.paused, w.asked.length]).toEqual([track('mine'), false, 1]);
-    await p.resume();
-    expect([w.uri, w.paused]).toEqual([SET[0], false]);
-    await pass(LONG);
-    await pass(CONTEXT_HEARD_MS);
-    expect(w.uri).toBe(track('n1'));
-  });
-});
-
 describe('the music stopped in the last second of a song (RA-B23, MB-759)', () => {
   const stopped = async (cause: 'call' | 'ear' | 'app' | null) => {
     const w = new World();
@@ -535,7 +518,7 @@ describe('the songs after the current one are replaced while the set plays', () 
     const { w, p } = await start({ context });
     w.written = [...SET.slice(0, 2), ...NEW];
     if (w.copy) w.copy = w.written.slice(); // Spotify took the new list
-    expect(await p.replaceTail!(2, NEW)).toBe(2);
+    expect(await p.replaceTail!(2, NEW)).toBe(true);
     const heard: Array<string | null> = [];
     for (let i = 0; i < 4; i++) { await pass(LONG); heard.push(w.uri); }
     expect(heard).toEqual([SET[1], ...NEW]);
@@ -547,12 +530,12 @@ describe('the songs after the current one are replaced while the set plays', () 
     await pass(LONG);
     expect(w.uri).toBe(NEW[0]);
     expect(last(seen)).toEqual([1, true, 'natural']);
-    expect(w.asked).toEqual([`${LIST}#0`, NEW[0]]);
+    expect(w.asked).toEqual([`${LIST}#0`, `${LIST}#1`]);
   });
   it('a tail that comes after the set moved on leaves the songs already reached', async () => {
     const { w, p } = await start({ context: null });
     await p.next(); await p.next();
-    expect(await p.replaceTail!(1, NEW)).toBe(3);
+    expect(await p.replaceTail!(1, NEW)).toBe(true);
     expect(w.uri).toBe(SET[2]);
     await pass(LONG);
     expect(w.uri).toBe(NEW[2]);
@@ -563,30 +546,26 @@ describe('the songs after the current one are replaced while the set plays', () 
     await p.replaceTail!(1, [SET[3], SET[2], SET[1]]);
     await pass(LONG);
     expect(w.uri).toBe(SET[3]);
-    await pass(2 * LONG);
-    expect(w.uri).toBe(SET[1]);
-    expect(moves()).toEqual([[1, true, 'natural'], [2, true, 'natural'], [3, true, 'natural']]);
-    expect(w.asked).toEqual([`${LIST}#0`, SET[3], `${LIST}#2`]); // back in the playlist, which goes on by itself
+    await pass(LONG);
+    expect(w.uri).toBe(SET[2]);
+    expect(moves()).toEqual([[1, true, 'natural'], [2, true, 'natural']]);
+    expect(w.asked).toEqual([`${LIST}#0`, `${LIST}#1`]);
   });
-  it('the new songs are not in the playlist (a heart-rate change): each is played from the phone\'s own list, to the end', async () => {
-    const { w, p, moves } = await start();
-    await p.replaceTail!(1, NEW);
-    const heard: Array<string | null> = [];
-    for (let i = 0; i < 3; i++) { await pass(LONG); heard.push(w.uri); }
-    expect(heard).toEqual(NEW);
-    expect(w.asked).toEqual([`${LIST}#0`, NEW[0], `${LIST}#2`, NEW[1], NEW[2]]);
-    expect(moves().map(([i]) => i)).toEqual([1, 2, 3]);
-  });
-  it('"next" after a replacement plays the new song at once, with nothing of the old order before it', async () => {
+  it('Spotify answers the correction with its old copy again: the new song is started by itself', async () => {
     const { w, p } = await start();
+    w.stale = SET;
     await p.replaceTail!(1, NEW);
-    await p.next();
-    expect(w.asked).toEqual([`${LIST}#0`, NEW[0]]);
+    await pass(LONG);
+    await pass(REPLACED_HEARD_MS);
+    expect(w.uri).toBe(NEW[0]);
+    await pass(LONG);
+    expect(w.uri).toBe(NEW[1]);
+    expect(w.asked).toEqual([`${LIST}#0`, `${LIST}#1`, NEW[0], NEW[1]]);
   });
   it('a song being started is not replaced', async () => {
     const { w, p } = await start({ context: null });
     const next = p.next();
-    expect(await p.replaceTail!(1, NEW)).toBe(2);
+    expect(await p.replaceTail!(1, NEW)).toBe(true);
     await next;
     expect(w.uri).toBe(SET[1]);
     await pass(LONG);
@@ -594,10 +573,10 @@ describe('the songs after the current one are replaced while the set plays', () 
   });
   it('a place past the set, and a tail for no set, change nothing', async () => {
     const { w, p } = await start({ context: null });
-    expect(await p.replaceTail!(9, NEW)).toBeNull();
+    expect(await p.replaceTail!(9, NEW)).toBe(false);
     await pass(LONG);
     expect(w.uri).toBe(SET[1]);
     await p.stop();
-    expect(await p.replaceTail!(0, NEW)).toBeNull();
+    expect(await p.replaceTail!(0, NEW)).toBe(false);
   });
 });

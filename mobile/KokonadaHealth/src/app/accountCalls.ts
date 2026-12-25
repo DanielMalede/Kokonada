@@ -1,6 +1,7 @@
-// The account port's server calls that both kinds of account share (http.md H-42 to H-49): step-up, deletion and its receipt, signing
+// The account port's server calls for a Google account (http.md H-42 to H-49): step-up, deletion and its receipt, signing
 // out every other phone, the export, and for an email account's Google sign-in (H-69, H-70). Each answers what the server said; a deletion is never "done" from here, only its
-// receipt is handed back (the store asks for its state). The e-mail account's own routes (H-30 to H-40) are in emailCalls.ts.
+// receipt is handed back (the store asks for its state). The e-mail account's own routes are not here: they wait for
+// EMAIL_ACCOUNTS_ENABLED and for the installation key the server binds a phone with.
 import type { AccountApi } from '../auth/accountApi';
 import { googleAccount, installationProof, type InstallationFor, type InstallationProofDeps } from '../auth/installationProof';
 import type { GoogleLinkResponse, Installation } from '../auth/wire';
@@ -33,13 +34,10 @@ type Calls = Pick<AccountPort, 'stepUpCode' | 'stepUpVerify' | 'deleteAccount' |
 
 const fail = (code: string): PortFail => ({ ok: false, code });
 
-/** A code of the contract; an old-style answer (`{ error: 'a sentence' }`: the general limit, a 5xx) has none, and its status speaks. */
-const CODE = /^[A-Z][A-Z0-9_]*$/;
 /** The server's codes as the store reads them; a call with no status never reached the server. */
 export function portFail(r: Extract<ApiResult<unknown>, { ok: false }>): PortFail {
-  const said = r.code !== undefined && CODE.test(r.code) ? r.code : undefined;
-  const code = said === 'STEP_UP_REQUIRED' ? 'STEPUP_REQUIRED'
-    : said ?? (r.malformed ? 'SERVER' : r.status === undefined ? 'NETWORK' : r.status === 429 ? 'RATE_LIMITED' : 'SERVER');
+  const code = r.code === 'STEP_UP_REQUIRED' ? 'STEPUP_REQUIRED'
+    : r.code ?? (r.malformed ? 'SERVER' : r.status === undefined ? 'NETWORK' : r.status === 429 ? 'RATE_LIMITED' : 'SERVER');
   return {
     ok: false, code, ...(r.triesLeft !== undefined ? { triesLeft: r.triesLeft } : {}),
     ...(r.retryAfterSec !== undefined ? { retryAfterSec: r.retryAfterSec } : {}),

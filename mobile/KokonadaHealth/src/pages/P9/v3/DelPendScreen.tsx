@@ -13,7 +13,6 @@ import { PGText } from '../../../design/pg/components/PGText';
 import { space } from '../../../app/theme/pebble';
 import { Card, GlassCta, LinkButton, PageScroll, Para } from './kit';
 import { useOnce } from './useOnce';
-import { dayText } from '../../../i18n/v3/format';
 
 /** The page is one centred column (prototype L627: `.ab.c`); only the warning tile reads from the start (`text-align:start`). */
 const CENTRED = { textAlign: 'center' } as const;
@@ -22,7 +21,7 @@ export function DelPendScreen() {
   const tr = useT();
   const a = useActions();
   const { del, unsent, lang } = useApp(useShallow((s) => ({ del: s.deletion, unsent: s.pendingMoments.length, lang: s.lang })));
-  const since = del.since ? dayText(del.since, lang) : '';
+  const since = del.since ? new Date(del.since).toLocaleDateString(lang === 'he' ? 'he-IL' : 'en-GB') : '';
   const queued = del.phase === 'queued';
   const lostLine = unsent === 0 ? '' : unsent === 1 ? tr('delpend.moments1') : tr('delpend.momentsN', { n: unsent });
   const unknown = del.check === 'unknown';
@@ -52,7 +51,7 @@ export function DelPendScreen() {
       <Para size={16} line={1.55} style={CENTRED}>{tr(queued ? 'delpend.waiting' : 'delpend.step1')}</Para>
       {unknown ? <Para size={16} line={1.55} live testID="delpend-unknown" style={CENTRED}>{tr('delpend.unknown')}</Para> : null}
       {del.check === 'checking' ? <Para size={16} line={1.55} live style={CENTRED}>{tr('delpend.checking')}</Para> : null}
-      {queued && del.tries > 0 ? <Para size={16} line={1.55} style={CENTRED}>{tr(since ? 'delpend.tries' : 'delpend.triesNoSince', { n: del.tries, since })}</Para> : null}
+      {queued && del.tries > 0 ? <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.tries', { n: del.tries, since })}</Para> : null}
       <Para size={16} line={1.55} style={CENTRED}>{tr('delpend.locked')}</Para>
       {/* One tile (prototype L629): the moments that never went up come first, then the warning about uninstalling; shown while the request is only queued. */}
       {queued ? (

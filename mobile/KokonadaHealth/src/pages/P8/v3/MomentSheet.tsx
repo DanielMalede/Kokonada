@@ -17,7 +17,6 @@ import { trailKey } from '../../../state/v3/trailCopy';
 import type { AppState, FitEdit, MomentViewState } from '../../../state/v3/appStore';
 import type { Fit, MomentDetail, MomentSummary, Reason, Tap } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { isolated } from '../../../i18n/v3/format';
 import { PGText } from '../../../design/pg/components/PGText';
 import { PrimaryButton } from '../../../design/pg/components/Buttons';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
@@ -164,7 +163,7 @@ export function MomentSheetView(p: MomentViewProps) {
   const title = facts.moodKey ? tr(`mood.${facts.moodKey}` as StrKey) : tr('archive.newMoment');
   const sub = offlineSaved ? tr('archive.sub.onPhone') : [tr(subKeyOf(detail?.hrUsed ?? sm.hrUsed)), facts.contextKey ? tr(`ctx.${facts.contextKey}` as StrKey) : ''].filter(Boolean).join(' · ');
   const zone = clockZoneOf(detail?.tz ?? sm.tz, phoneZone());
-  const when = `${day}, ${timeOf(sm.createdAt, zone)}${zone ? ` · ${tr('archive.homeClockIn', { city: isolated(homeCity(zone, lang)) })}` : ''}`;
+  const when = `${day}, ${timeOf(sm.createdAt, zone)}${zone ? ` · ${tr('archive.homeClockIn', { city: homeCity(zone, lang) })}` : ''}`;
   const reasons = facts.reasons.map((r: Reason) => tr(`why.${r}` as StrKey)).join(', ');
   const fitLine = facts.fit ? tr('moment.fitQ', { a: tr(`fit.${facts.fit}` as StrKey), r: reasons ? ` · ${reasons}` : '' }) : '';
   const trail = detail?.trail ?? [];

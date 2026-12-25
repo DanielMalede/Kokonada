@@ -10,7 +10,7 @@ import { GlassButton, Note, PrimaryButton, QuietButton, Sheet, Txt, SheetHead } 
 import { Field } from '../../../app/ui/forms';
 
 import type { StrKey } from '../../../i18n/v3/t';
-import type { ConfirmEmailOutcome, EmailChangeOutcome, PasswordOutcome } from '../../../state/v3/accountSlice';
+import type { EmailChangeOutcome, PasswordOutcome } from '../../../state/v3/accountSlice';
 import { space } from '../../../app/theme/pebble';
 import { Card } from './kit';
 import { useOnce } from './useOnce';
@@ -74,7 +74,6 @@ export function PwChgSheet() {
   const tr = useT();
   const a = useActions();
   const resumed = useApp((s) => s.resumed);
-  const mine = useApp((s) => s.session?.email); // the reset is this account's (prototype pwforgot)
   const [cur, setCur] = useState('');
   const [next, setNext] = useState('');
   const [busy, setBusy] = useState(false);
@@ -99,19 +98,13 @@ export function PwChgSheet() {
       <Field label={tr('pwchg.current')} value={cur} onChangeText={setCur} secure showLabel={tr('pwchg.showCur')} hideLabel={tr('pwchg.hideCur')} testID="pw-current" error={err && at === 'cur' ? tr(err) : null} />
       <Field label={tr('pwchg.new')} value={next} onChangeText={setNext} secure showLabel={tr('pwchg.showNew')} hideLabel={tr('pwchg.hideNew')} testID="pw-new" hint={tr('pwchg.hint')} error={err && at === 'new' ? tr(err) : null} />
       <PrimaryButton label={tr(busy ? 'pwchg.busy' : 'pwchg.go')} busy={busy} disabled={!cur || !next} onPress={() => { void go(); }} />
-      <QuietButton underline label={tr('pwchg.forgot')} onPress={() => a.openEmail({ mode: 'reset', lockEmail: mine || null })} />
+      <QuietButton underline label={tr('pwchg.forgot')} onPress={() => a.openEmail({ mode: 'reset' })} />
     </Sheet>
   );
 }
 
 const emSaid = (r: EmailChangeOutcome): StrKey | null =>
-  r === 'wrong' ? 'emchg.err.pw' : r === 'mail' ? 'emchg.err.mail' : r === 'same' ? 'emchg.err.same' : r === 'offline' ? 'emchg.err.offline' : r === 'locked' ? 'del.pwLocked' : r === 'sends' ? 'e.err.sends' : r === 'failed' ? 'e.err.server' : null;
-
-const CODE_SAID: Record<Exclude<ConfirmEmailOutcome, 'ok'>, StrKey> = {
-  wrong: 'emchg.err.code', locked: 'e.code.locked', expired: 'e.code.expired', stale: 'e.code.stale',
-  offline: 'emchg.err.offline', limit: 'e.err.limit', failed: 'e.err.server',
-};
-const CODE_FIELD: StrKey[] = ['emchg.err.code', 'e.code.locked', 'e.code.expired', 'e.code.stale'];
+  r === 'wrong' ? 'emchg.err.pw' : r === 'mail' ? 'emchg.err.mail' : r === 'same' ? 'emchg.err.same' : r === 'offline' ? 'emchg.err.offline' : r === 'locked' ? 'del.pwLocked' : r === 'failed' ? 'e.err.server' : null;
 
 export function EmChgSheet() {
   const tr = useT();
@@ -125,28 +118,27 @@ export function EmChgSheet() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<StrKey | null>(null);
   const once = useOnce();
-  const sent = () => { setCur(''); setStep('code'); }; // the password did its part
   const send = () => once.run(async () => {
     setBusy(true); setErr(null);
     const r = await a.requestEmailChange(cur, mail.trim()).catch(() => 'failed' as const);
     setBusy(false);
-    if (r === 'sent') sent();
+    if (r === 'sent') setStep('code');
     else setErr(emSaid(r));
   });
   // MB-777: the answer that came after the mailed code; "sent" goes on to the code of the new address.
   useEffect(() => {
     if (resumed?.action !== 'email') return;
-    if (resumed.outcome === 'sent') sent();
+    if (resumed.outcome === 'sent') setStep('code');
     else setErr(emSaid(resumed.outcome as EmailChangeOutcome));
   }, [resumed]);
   const confirm = () => once.run(async () => {
     setBusy(true); setErr(null);
     const r = await a.confirmEmailChange(code).catch(() => 'failed' as const);
     setBusy(false);
-    if (r !== 'ok') setErr(CODE_SAID[r]);
+    if (r !== 'ok') setErr(r === 'offline' ? 'emchg.err.offline' : 'emchg.err.code');
   });
   // L1340-1350: the refused field takes the thick edge and the sentence under it; the rest is a note at the top.
-  const at = err === 'emchg.err.pw' || err === 'del.pwLocked' ? 'cur' : err === 'emchg.err.mail' || err === 'emchg.err.same' ? 'mail' : err && CODE_FIELD.includes(err) ? 'code' : err ? 'note' : null;
+  const at = err === 'emchg.err.pw' || err === 'del.pwLocked' ? 'cur' : err === 'emchg.err.mail' || err === 'emchg.err.same' ? 'mail' : err === 'emchg.err.code' ? 'code' : err ? 'note' : null;
   return (
     <Sheet onClose={() => a.closeSheet()} testID="emchg-sheet">
       <SheetHead title={tr('emchg.title')} closeLabel={tr('common.close')} onClose={() => a.closeSheet()} />

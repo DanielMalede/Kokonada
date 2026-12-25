@@ -16,7 +16,6 @@ import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { rgbaString } from '../../../design/pg/color/colour';
 import type { StrKey } from '../../../i18n/v3/t';
-import { isolated } from '../../../i18n/v3/format';
 import { QuietButton, WidePill } from '../../../design/pg/components/Buttons';
 import { HUGE_TEXT, LARGE_TEXT } from '../../../design/pg/components/metrics';
 import { useOnce } from '../../../app/ui/useOnce';
@@ -120,7 +119,7 @@ function StrapRow() {
   const title = tr('connect.strap');
   if (name) {
     return (
-      <Row icon="strap" title={title} sub={tr('connect.strap.on', { name: isolated(name) })}>
+      <Row icon="strap" title={title} sub={tr('connect.strap.on', { name })}>
         <Done />
         <GlassButton testID="connect-strap-off" label={tr('connect.strap.forget')} accessibilityLabel={`${tr('connect.strap.forget')}, ${title}`} onPress={() => { void a.strapForget(); }} />
       </Row>

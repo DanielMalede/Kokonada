@@ -17,17 +17,11 @@ gets a new route and the old one stays one release ([`README.md` § Versioning](
   `{ "error": "Internal server error" }` (`middleware/errorHandler.js`); the app reads the status. The general limit below, the
   sign-in and refresh limits and the consent routes (H-23, H-24, H-25, except where a row names a `code`) answer
   `{ "error": "…" }`. A typed 4xx of an old route may carry a `code` beside its `error`.
-- **The general limit** (BE-859, P-38), over all of `/api/`, in 15 minutes:
-  - a call with a valid access token (signed here, not ended): 300 for its account, from any address and on every server, and 1,000
-    for its address over all its signed-in calls. Over either: 429 `{ "error": "…", "code": "RATE_LIMITED", "retryAfterSec": 412 }`
-    with `Retry-After`. Refused calls are not counted.
-  - every other call: 100 for its address. Over it: 429 `{ "error": "…" }` with `Retry-After` and no `code`. A forged, ended
-    or other token is here, and so is everything under `/api/auth/` but `GET /api/auth/me`, whatever token it carries: sign-in,
-    refresh, codes, password and e-mail change, export, deletion.
-  - outside it: the watch's ingest and the health upload (H-68), each with a budget of its own.
+- **The general limit:** 100 requests in 15 minutes for one address, over all of `/api/`, whoever is signed in there. Over it:
+  429 `{ "error": "…" }` with `Retry-After` and no `code`. Outside it: the watch's ingest and the health upload (H-68).
   Counted from the phone's code (BE-857): a start is 7 requests, a visit to the archive 1 and each page 1, an opened moment 2, a plan
   change 1, a visit to the body screen 2. A light quarter of an hour is about 15 and a busy one about 75, so one phone
-  seldom reached 100, and two busy phones behind one address did: until BE-859 the 100 was for everyone at the address.
+  seldom reaches 100, and two busy phones behind one address do.
 - **Idempotency:** every write the outbox can send carries `Idempotency-Key: <uuid>`; a repeat returns the first
   response (D-07 `idem:*`).
 - **Common codes:** 400 `BAD_REQUEST` · 401 `UNAUTHENTICATED` · 401 `SESSION_REVOKED` (epoch moved) · 403
@@ -98,14 +92,13 @@ Header `If-Match: <planVersion>`. Body = the GET shape without `planVersion`. 20
 200 →
 ```json
 { "setId": "…", "status": "pending" | "playing" | "ended", "plan": { "…": "PlanSnapshot as S-02" },
-  "trackIndex": 3, "shifts": [ { "src": "user", "kind": "steer", "d": -1, "atTrack": 2, "at": "…", "changed": true } ],
+  "trackIndex": 3, "shifts": [ { "src": "user", "kind": "steer", "d": -1, "atTrack": 2, "at": "…" } ],
   "offers": { "shownCount": 1, "pendingOfferId": null },
   "tail": { "rev": 2, "fromIndex": 4, "tracks": [ "…as S-20" ] } }
 ```
 `tail` (additive, BE-417): the songs after the server's `trackIndex` when they are no longer the built ones, applied by the
 phone with the rules of S-20. `null` when nothing changed (`rev` 0) and for a set that is not `playing`; absent from an older
-server. `changed` (additive, MB-763; a `steer` in `shifts` here and in H-06's `trail`): whether the press changed the songs that
-follow; absent on other kinds and from an older server or row, and then nothing is said about the songs. `shifts` lists `src:'hr'` rows only while the grant is current. `trackIndex` is `null` when the set is `ended` (the live
+server. `shifts` lists `src:'hr'` rows only while the grant is current. `trackIndex` is `null` when the set is `ended` (the live
 state is gone) and `0` for a `pending` set; only a `playing` set carries the real index. Used on reconnect and phone
 switch (socket rule 1).
 
@@ -224,8 +217,7 @@ Body `{ "surface": "notif" | "lock" }`. 200 → `{ "counted": true, "isLast": fa
 404 `FEATURE_OFF` (`HR_OFFERS_ENABLED` off) · 400 `BAD_REQUEST`. The native layer's only reporter for its two surfaces (S-10 rule).
 
 ### H-21 · `POST /api/sets/:setId/offers/:offerId/answer` — NEW · offer (sid = setId) or access · DEC-210
-Body `{ "accept": true, "surface": "notif" | "lock" | "card", "idemKey": "uuid", "msToTrackEnd": 41000 }` (`msToTrackEnd` optional, as in
-S-11; without it the change is taken to land on the next track. The notification's answer does not send it yet, MB-806).
+Body `{ "accept": true, "surface": "notif" | "lock" | "card", "idemKey": "uuid" }`.
 200 → `{ "accept": true, "appliesFrom": "next" | "after_next" | null, "duplicate": false }` · 410 `OFFER_EXPIRED`
 (answered after its boundary: the notification shows "the set continues as built") · 409 `CONSENT_WITHDRAWN` ·
 404 `OFFER_UNKNOWN` · 404 `SET_NOT_FOUND` · 409 `SET_NOT_PLAYING` · 404 `FEATURE_OFF` (flag off) · 400 `BAD_REQUEST`.
@@ -336,7 +328,7 @@ session of the account's active phone and only while the server keeps its row (3
 phone's sign-in signed it out; `signed_out`: any other way. Never an installation id, an address or a place.
 
 ### H-32 · `POST /api/auth/code/resend` — NEW · none
-Body `{ "email", "purpose": "signup" | "reset", "lang"? }` (`lang`: the mail's language, `he` without it). 202 always. 30 s cooldown and 5 per hour per (email, purpose)
+Body `{ "email", "purpose": "signup" | "reset" }`. 202 always. 30 s cooldown and 5 per hour per (email, purpose)
 enforced on the server; `SENDS_LIMITED` keeps the last code valid (security F5).
 
 ### H-33 · `POST /api/auth/login` — CHANGED · none
@@ -352,7 +344,7 @@ and every route that takes an `Installation` (H-31, H-33, H-37, H-42, H-45, H-51
 (RA-317): the phone may try again with a fresh nonce. 400 `BAD_REQUEST` is for a signature that does not hold and for a nonce that was used.
 
 ### H-35 · `POST /api/auth/password/reset/request` — NEW · none
-Body `{ "email", "lang"? }` (as H-32). 202 always; same screens, limits and timer for an unknown email.
+Body `{ "email" }`. 202 always; same screens, limits and timer for an unknown email.
 
 ### H-36 · `POST /api/auth/password/reset/verify` — NEW · none
 Body `{ "email", "code" }`. 200 → `{ "resetToken": … }` (`typ:'reset'`, P-24). Code errors as H-31.
@@ -367,7 +359,7 @@ Body `{ "currentPassword", "newPassword" }`. 200 → `Session` for this phone; e
 sign out. A wrong current password counts against the account's login counter (security F11): 401 `WRONG_PASSWORD`.
 
 ### H-39 · `POST /api/auth/email/change/request` — NEW · access (+ stepup `email` on a new phone)
-Body `{ "currentPassword", "newEmail", "lang"? }` (as H-32). 202; a code goes to the new address. 409 `GOOGLE_ACCOUNT` (the email
+Body `{ "currentPassword", "newEmail" }`. 202; a code goes to the new address. 409 `GOOGLE_ACCOUNT` (the email
 comes from Google and cannot be changed).
 
 ### H-40 · `POST /api/auth/email/change/confirm` — NEW · access
@@ -407,8 +399,7 @@ storage with the outbox (ADR-0022); it survives a remote sign-out.
 `typ:'offer'`, `sid` = the set, `did` = this device. Minted only when `HR_OFFERS_ENABLED` and the grant is current.
 `ep` = the epoch of the session that sent S-03 (the socket's access token), so a remote sign-out (the epoch moves)
 refuses it with 401 `SESSION_REVOKED`; a new grant (409 `CONSENT_WITHDRAWN`) and the end of the set (409
-`SET_NOT_PLAYING`) close what it opens (BE-855). A plain sign-out of the phone it names (H-53, `Device.signedOutAt`) or a
-revoked phone refuses it too, 401 `SESSION_REVOKED` (BE-845); a token with no `did` is held by its epoch alone.
+`SET_NOT_PLAYING`) close what it opens (BE-855).
 
 ### H-47 · `DELETE /api/auth/account` — CHANGED · access + stepup `delete`, or erase (outbox)
 `routes/auth.js:22` today accepts any Bearer. Body `{ "clientAt" }` + `Idempotency-Key`. 202 →
@@ -481,20 +472,8 @@ A field the account does not hold is null or absent. No `terms` and no `policy` 
 `googleLinked` (H-31, H-69), and a session of a phone `previousPhone` (H-31).
 
 ### H-63 · `GET /api/integrations/status` — EXISTING · access
-200 → `{ "musicProvider", "playbackProvider", "dataProviders": [], "spotifyConnected": false, "youtubeConnected": false, "biometricProvider": null, "spotifyCanSave": false, "spotifyErasedAfterRefusal": false, "spotifyRevoked": false, "spotifyEraseOwed": false }`.
-Connected = a stored token; whether Spotify still takes it is not asked, except by one refusal:
-**`spotifyRevoked` (BE-864, additive):** `true` when Spotify refused the grant itself (a 400 `invalid_grant` on a refresh): from the first
-such refusal, while the token is still stored and the erasure is days away (`spotifyConnected` is still `true`), through the confirmed
-erasure (the token is gone, `spotifyConnected` `false`, `spotifyErasedAfterRefusal` `true`), until a new link, a refresh that
-works, or the person's own disconnect ends it. Every other failure (an expired access token, a wrong client id, Spotify down) leaves it
-`false`: the phone says "expired" for those and "revoked" only here. The phone maps `spotifyRevoked: true` to its `revoked` status
-(the prototype's `spRevoked`: "access was revoked; what came from Spotify is deleted within 5 days; the Kokonada Session playlist can be
-deleted in Spotify", with "reconnect") whatever `spotifyConnected` says, and `false` leaves `connected` / `not_connected` as before.
-**`spotifyEraseOwed` (MB-809, additive; the prototype's `spMarked`):** `true` while a new link would first delete what came from Spotify
-(BE-053 / BE-064: the callback settles these two markers before it stores a token): an erasure still owed after a disconnect (its purge failed,
-the daily job finishes it) or a revocation mark that is not erased yet. `false` once the purge has run: after a clean disconnect, after the
-confirmed erasure (that case is `spotifyRevoked`), after a new link. The phone shows its "deleted before the new connection" sheet when it is
-`true` or when the person disconnected less than 5 days ago on this phone; without the field it uses its own memory alone.
+200 → `{ "musicProvider", "playbackProvider", "dataProviders": [], "spotifyConnected": false, "youtubeConnected": false, "biometricProvider": null, "spotifyCanSave": false, "spotifyErasedAfterRefusal": false }`.
+The phone's v3 screens read `spotifyConnected` alone. Connected = a stored token; whether Spotify still takes it is not asked.
 
 ### H-64 · `POST /api/integrations/connect-token` — EXISTING · access
 No body. 200 → `{ "connectToken": "…" }`: a `connect` token (§ Tokens), 120 s, for one use in H-65.
@@ -505,32 +484,12 @@ only). 302 to Spotify's consent page with a signed `state`. A spent, ended or ot
 
 ### H-66 · `kokonada://integrations?…` — EXISTING · the way back from Spotify
 Not a request: the redirect of the public callback `GET /api/integrations/spotify/callback`, into the app.
-`?music=spotify` = linked. `?error=spotify_<reason>` = not linked: `spotify_state`, `spotify_failed`, `spotify_not_listed`, or Spotify's own word
-(`spotify_access_denied`).
-**`spotify_not_listed` (MB-809, additive):** the person signed in at Spotify and the login worked, but the app is in Spotify's development mode and
-the person is not on its dashboard list: Spotify's first API call after the exchange answers 403 "User not registered in the Developer Dashboard"
-(told by the 403 and that wording together, never by the wording alone; any other 403 or status is `spotify_failed`). No token is stored for
-that person and nothing is settled or erased for a link that did not happen; the log holds one fixed line with no Spotify text and no personal
-data. The phone returns `not_listed` from its connect and opens the "not on the tester list" sheet; no status call is needed. A `state` that cannot be read has no way back: 400 `{ "error": "oauth_state_unreadable" }`.
+`?music=spotify` = linked. `?error=spotify_<reason>` = not linked: `spotify_state`, `spotify_failed`, or Spotify's own word
+(`spotify_access_denied`). A `state` that cannot be read has no way back: 400 `{ "error": "oauth_state_unreadable" }`.
 
-### H-67 · `DELETE /api/integrations/spotify/disconnect[?clientAt=<ISO instant>]` — CHANGED (additive) · access · BE-865
+### H-67 · `DELETE /api/integrations/spotify/disconnect` — EXISTING · access
 200 → `{ "message": "Spotify disconnected" }` once the token is gone and what came from Spotify is deleted. A 5xx: the link is
 gone, the deletion is owed and the daily job finishes it.
-**`clientAt` (BE-865, optional):** the phone's time of the press, an ISO instant (`2026-12-24T10:30:00.000Z`), in the query (a DELETE body is
-not always forwarded; a body `clientAt` is read too). A disconnect pressed offline and sent late must not remove a link another phone made
-after the press: when the account's current link was made (the server's own time, `spotifyLinkedAt`, written when the OAuth callback stores the
-token) **after** `clientAt`, nothing is unlinked or purged and the answer is 200 `{ "message": "Spotify link kept: it was made after the
-disconnect was pressed", "superseded": true }`; the owed request is complete and the phone asks the status again. A `clientAt` in the future
-is clamped to now. Without `clientAt`, with one the server cannot read, or for a link made before the field existed (no time on it), it is the
-disconnect it always was. A press at the very instant of the link disconnects. Skew between the two clocks is not corrected: a phone that is
-behind can have a press made just after another phone's link read as older, so the link is kept (the safe side): the person sees it still connected and presses again.
-**`agoMs` (BE-888, optional, preferred):** the age of the press on the phone's own stopwatch, a whole number of milliseconds from 0 to 30 days
-(`2592000000`), in the query or the body. It needs no shared clock, so a phone whose clock runs behind cannot make a press read older than a link
-(linked, then disconnected offline a minute later on a clock 5 minutes slow: with `clientAt` the link is kept, with `agoMs` it is gone). The
-press time is the server's now minus `agoMs`; **when both `agoMs` and `clientAt` come, `agoMs` wins**, and `clientAt` stays accepted for
-older phones. A bad `agoMs` (negative, a fraction, text, an exponent, empty, over 30 days, a list, or a body value that is not a whole number)
-is 400 `{ "error": "invalid_ago_ms" }` and nothing is read, unlinked or purged, even with a good `clientAt` beside it. (An unreadable `clientAt`
-is ignored, as above: the disconnect proceeds.) The write's own condition and the `superseded` answer are the same for both.
 
 ### H-68 · `POST /api/integrations/health/batch` — CHANGED (its limit) · access, and a current health grant · BE-857
 Body `{ "platform": "health_connect", "samples": [ { "type": "heart_rate" | "resting_heart_rate", "value": 61, "startDate": "…", "endDate": "…" } ] }`,
@@ -540,5 +499,5 @@ A repeat of a sample is stored once. Types outside the grant are dropped unstore
 **Its own budget (P-37), in place of the general limit:** 300 requests in 15 minutes and 1,500 in 24 hours for one account, from any
 address and on every server. Over either: 429 `{ "error": "…", "code": "RATE_LIMITED", "retryAfterSec": 412 }` with `Retry-After`;
 the wait can be hours when the day is spent. Refused requests are not counted. A request with no valid access token counts in the
-address's 100. The phone is to wait as told and go on from the first sample that was not taken; until that is built it stops at
+general limit. The phone is to wait as told and go on from the first sample that was not taken; until that is built it stops at
 the first refusal and starts over at a later sync (MB-012).

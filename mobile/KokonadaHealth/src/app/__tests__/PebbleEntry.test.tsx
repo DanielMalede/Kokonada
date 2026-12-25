@@ -29,7 +29,6 @@ jest.mock('../../net/apiClient', () => {
   const fetchImpl = async (url: string, init: { method: string; headers: Record<string, string>; body?: string }) => {
     const route = `${init.method} ${url.replace('http://test', '')}`;
     if (route === 'GET /api/integrations/status') { mockState.srv.log.push({ event: route }); return { status: 200, ok: true, json: async () => ({ spotifyConnected: mockState.spotify }) }; }
-    if (route === 'POST /api/auth/login') return { status: 200, ok: true, json: async () => ({ token: 'a1', refreshToken: 'r1', eraseToken: null, user: { id: mockUid, displayName: '', email: 'c@example.com', googleLinked: false } }) };
     if (route === 'POST /api/auth/nonce') { mockState.srv.log.push({ event: route }); return { status: 200, ok: true, json: async () => ({ nonce: 'n-1', expiresAt: 'x' }) }; }
     const body = init.body === undefined ? undefined : JSON.parse(init.body);
     const r = await mockState.srv.http.request(init.method, url.replace('http://test', ''), body, init.headers);
@@ -178,12 +177,5 @@ describe('PebbleEntry', () => {
     const again = pebbleServices();
     expect(again.arrived).toBeUndefined();
     again.close!();
-  });
-
-  it('a sign-in with an e-mail says its own words in the new store, not Google\'s (MB-810)', async () => {
-    expect(await pebbleServices().account!.login('c@example.com', 'a long sentence to recall')).toMatchObject({ ok: true });
-    const s = pebbleServices();
-    expect([s.arrived, s.account!.session()?.kind]).toEqual([{ screen: 'session', toast: 'e.toast.signedIn' }, 'email']);
-    s.close!();
   });
 });

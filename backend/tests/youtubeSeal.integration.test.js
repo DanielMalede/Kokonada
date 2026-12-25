@@ -40,10 +40,8 @@ jest.mock('../app/config/sentry', () => ({
 }));
 jest.mock('../app/config/redis', () => {
   const keys = new Map();
-  const limits = require('./helpers/redisCounterFake').createCounterRedis(); // the request limit of a signed-in call (BE-859)
   const fake = {
     __keys: keys,
-    multi: () => limits.multi(),
     get: async (k) => (keys.has(k) ? keys.get(k) : null),
     set: async (k, v) => { keys.set(k, v); return 'OK'; },
     del: async (...ks) => ks.flat().reduce((n, k) => n + (keys.delete(k) ? 1 : 0), 0),

@@ -8,7 +8,6 @@ import { EqualPair, GlassButton, PrimaryButton, QuietButton, Sheet, Txt, SheetHe
 import { Dialog } from '../../../app/ui/forms';
 import { Card, Group, Row } from './kit';
 import type { StrKey } from '../../../i18n/v3/t';
-import { addressIsSet } from '../../../i18n/v3/supportAddress';
 import type { SentenceKey } from '../../../net/wire';
 import { space } from '../../../app/theme/pebble';
 import { useOnce } from './useOnce';
@@ -63,7 +62,7 @@ export function NoMailDialog() {
   const a = useActions();
   return (
     <Dialog onClose={() => a.closeSheet()} testID="nomail">
-      <Txt v="voiceS">{tr(addressIsSet(tr('support.address')) ? 'nomail.title' : 'nomail.unset')}</Txt>
+      <Txt v="voiceS">{tr('nomail.title')}</Txt>
       <Txt v="body" tone={2}>{tr('nomail.body')}</Txt>
       {/* L1119: the address is a glass tile, centred; the two copies stand side by side; "close" is the link under them */}
       <Card testID="nomail-address"><Txt v="body" style={styles.centred}>{tr('support.address')}</Txt></Card>
@@ -130,7 +129,7 @@ export function AiReportSheet({ sentence, momentId, sentenceKey }: { sentence: s
     if (!kind) return;
     const r = await once.run(() => a.reportSentence(kind, { momentId, sentenceKey }).catch(() => 'failed' as const));
     if (r === undefined) return;
-    setNote(r === 'unavailable' ? 'aireport.unavailable' : r === 'gone' ? 'aireport.gone' : r === 'failed' ? 'e.err.offline' : null);
+    setNote(r === 'unavailable' ? 'aireport.unavailable' : r === 'failed' ? 'e.err.offline' : null);
   };
   return (
     <Sheet onClose={() => a.closeSheet()} testID="aireport-sheet">

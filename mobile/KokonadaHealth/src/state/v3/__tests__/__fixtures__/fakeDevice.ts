@@ -24,11 +24,6 @@ export class FakeDevice implements DeviceServices {
   statusWait: number | null = null;
   /** The calls about the link that left the phone, in their order. */
   spCalls: Array<'status' | 'connect' | 'disconnect'> = [];
-  /** The time each disconnect carried (undefined: none), and when the account's link was made, as the server knows it (BE-865). */
-  spDisconnectAt: Array<number | undefined> = [];
-  spLinkedAt: number | null = null;
-  /** What happens elsewhere while a disconnect is on its way. */
-  onDisconnect: (() => void) | null = null;
   spConnects = 0;
   spCancelled = 0;
   /** A connect that never answers until `answerSpotify` is called. */
@@ -77,12 +72,9 @@ export class FakeDevice implements DeviceServices {
       return r;
     },
     cancel: () => { this.spCancelled += 1; },
-    disconnect: async (at) => {
+    disconnect: async () => {
       this.spCalls.push('disconnect');
-      this.spDisconnectAt.push(at);
-      this.onDisconnect?.();
-      const kept = at !== undefined && this.spLinkedAt !== null && this.spLinkedAt > at;
-      const r = !this.online ? 'queued' : kept && this.sp.disconnectResult === 'done' ? 'superseded' : this.sp.disconnectResult;
+      const r = this.online ? this.sp.disconnectResult : 'queued';
       // 'queued' is no answer: the server still holds the link.
       if (r === 'done') { this.sp.status = 'not_connected'; this.sp.recentlyDisconnected = true; }
       return r;

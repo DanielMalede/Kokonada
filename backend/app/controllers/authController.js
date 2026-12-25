@@ -296,7 +296,7 @@ const bad = (res, status, code, extra = {}) => res.status(status).json({ code, .
 // with a token that is refused by now, and a copy of that token may hold one like it.
 const tellSockets = (res) => (message) => {
   const tell = () => { authChannel.publish(message).catch(() => {}); };
-  if (res.destroyed) tell(); else res.once('close', tell);
+  tell();
 };
 
 // H-42 POST /api/auth/sessions/revoke-others (access + this phone's signature, BE-792). Every other phone and the website

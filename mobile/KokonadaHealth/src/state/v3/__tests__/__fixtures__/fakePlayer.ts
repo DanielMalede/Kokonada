@@ -100,14 +100,6 @@ export class FakePlayer implements PlayerPort {
   askOnDemand() { this.demands.forEach((cb) => cb(this.onDemand)); }
   async previous() { if (this.index > 0) { this.index -= 1; this.emit('previous'); } }
   async stop() { this.seq += 1; this.playing = false; this.uris = []; this.index = -1; this.emit(null); }
-  /** Like the adapter: the song that plays, and those before it, are never replaced. */
-  async replaceTail(fromIndex: number, uris: string[]): Promise<number | null> {
-    if (this.index < 0 || this.index >= this.uris.length || fromIndex > this.uris.length) return null;
-    const first = Math.max(fromIndex, this.index + 1);
-    this.uris = this.uris.slice(0, first).concat(uris.slice(first - fromIndex));
-    this.emit(null);
-    return first;
-  }
   /** Spotify went on to this place while the app slept: nothing was told until the app looks. */
   asleepAt: number | null = null;
   looks = 0;

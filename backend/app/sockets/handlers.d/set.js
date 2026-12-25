@@ -12,7 +12,6 @@
 const engine = require('../../services/set/setEngine');
 const P = require('../../services/set/params');
 const { socketGate } = require('../../services/set/rateLimit');
-const { setStartDown } = require('../../services/generation/providerDown');
 const biometric = require('../biometricHandler');
 const { captureException } = require('../../config/sentry');
 
@@ -24,11 +23,6 @@ async function defaultResolveProvider(userId) {
   const user = await User.findById(userId);
   if (!user) return null;
   return resolvePlaybackProvider(user) || resolveMusicProvider(user) || null;
-}
-
-// BE-860: while Spotify's 429 holds every search of the app, no set can be built for anyone.
-function defaultProviderDown(provider) {
-  return setStartDown(provider, require('../../services/spotify').sharedPauseMs?.());
 }
 
 const SERVER_ERROR = Object.freeze({ ok: false, code: 'SERVER_ERROR' });
@@ -64,7 +58,6 @@ const ackedBy = (gate) => (event, run) => async (payload, ack) => {
 function registerSet(socket, deps = {}) {
   const userId = () => socket?.data?.user?._id;
   const resolveProvider = deps.resolveProvider || defaultResolveProvider;
-  const providerDown = deps.providerDown || defaultProviderDown;
   const limiter = socketGate({ socketRate: P.SOCKET_RATE, userRate: P.USER_RATE, ...(deps.now ? { now: deps.now } : {}) });
   const gate = () => limiter.take(userId());
   const acked = ackedBy(gate);
@@ -75,7 +68,7 @@ function registerSet(socket, deps = {}) {
     let res;
     let pending;
     try {
-      res = await engine.start({ userId: userId(), payload, deps: { resolveProvider, providerDown } });
+      res = await engine.start({ userId: userId(), payload, deps: { resolveProvider } });
       if (res?.ok && res.duplicate) pending = await engine.pendingOf(userId(), res.setId);
     } catch (err) {
       // SEC-BP-15: no build began here, so this process does not claim it and the phone's repeat builds the set.

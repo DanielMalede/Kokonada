@@ -165,19 +165,11 @@ describe('receipt', () => {
 
   it('section 4: the trail in words, and an empty trail says nothing changed', async () => {
     const h = await harness({ granted: true });
-    const r = await open(h, moment({ trail: [{ src: 'user', kind: 'steer', d: -1, bodyState: null, at: '2026-12-17T10:05:00.000Z', atTrack: 2, changed: true }] }));
+    const r = await open(h, moment({ trail: [{ src: 'user', kind: 'steer', d: -1, bodyState: null, at: '2026-12-17T10:05:00.000Z', atTrack: 2 }] }));
     expect(texts(r.root)).toContain(he('trail.steer.softer'));
-    expect(texts(r.root)).toContain(he('rcpt.dashNote'));
     const h2 = await harness({ granted: true });
     const r2 = await open(h2, moment());
     expect(texts(r2.root)).toContain(he('rcpt.noTrail'));
-  });
-
-  it('a press that changed no song: its row says so, and the line of the set has no bend for it', async () => {
-    const h = await harness({ granted: true });
-    const r = await open(h, moment({ trail: [{ src: 'user', kind: 'steer', d: 1, bodyState: null, at: '2026-12-17T10:05:00.000Z', atTrack: 2, changed: false }] }));
-    expect(texts(r.root)).toContain(he('trail.steer.livelier.kept'));
-    expect(texts(r.root)).not.toContain(he('rcpt.dashNote'));
   });
 
   it('what played: the tracks by their titles from Spotify, unless they have expired', async () => {

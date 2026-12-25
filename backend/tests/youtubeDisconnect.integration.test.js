@@ -31,14 +31,6 @@ jest.mock('../app/config/sentry', () => ({
 jest.mock('../app/config/redis', () => {
   const keys = new Map();
   const calls = [];
-  const limits = require('./helpers/redisCounterFake').createCounterRedis();
-  // MULTI, with every queued command recorded like the rest: the request limit of a signed-in call counts in one (BE-859).
-  const multi = () => {
-    const real = limits.multi();
-    const chain = { exec: () => real.exec() };
-    for (const cmd of Object.keys(real)) if (cmd !== 'exec') chain[cmd] = (...args) => { calls.push([cmd, ...args]); real[cmd](...args); return chain; };
-    return chain;
-  };
   const glob = (p) => new RegExp(`^${p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')}$`);
   const impl = {
     get: async (k) => (keys.has(k) ? keys.get(k) : null),
@@ -51,7 +43,6 @@ jest.mock('../app/config/redis', () => {
       if (prop === '__keys') return keys;
       if (prop === '__calls') return calls;
       if (prop === 'then') return undefined;
-      if (prop === 'multi') return multi;
       return async (...args) => { calls.push([String(prop), ...args]); return impl[prop] ? impl[prop](...args) : null; };
     },
   });
@@ -159,7 +150,7 @@ async function disconnect(user) {
 
 const writesIn = (list) => list.filter((op) => !READS.has(op.split('.').pop()));
 // The auth middleware's own jti denylist read is the only Redis traffic a request may cause.
-const redisCallsBesidesAuth = () => redis.__calls.filter(([cmd, key]) => !(cmd === 'get' && String(key).startsWith('revoked:jti:')) && !String(key).startsWith('api-budget:'));
+const redisCallsBesidesAuth = () => redis.__calls.filter(([cmd, key]) => !(cmd === 'get' && String(key).startsWith('revoked:jti:')));
 
 function expectNothingChanged({ before, after }) {
   expect(writesIn(ops)).toEqual([]);

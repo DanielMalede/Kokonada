@@ -1,4 +1,4 @@
-// The account part of the production services: the account port, the phone's side doors, the two native
+// The account part of the production services: the Google-only account port, the phone's side doors, the two native
 // facades and the email flag. Built without a session (sign-in happens before there is a token), so it is separate
 // from productionServices, which returns null until one exists; the mount site merges the two.
 // The facades are the src/native seams: until track 5 wires the native modules their isSupported() is false, the
@@ -15,7 +15,7 @@ import { EMAIL_ACCOUNTS_ENABLED } from './flags';
 import { googleAccountPort } from './accountPort';
 import { exportDoors } from './exportFiles';
 import { keepEraseToken } from './eraseToken';
-import type { Lang, StrKey } from '../i18n/v3/t';
+import type { Lang } from '../i18n/v3/t';
 import type { AccountSession, DevicePort } from '../state/v3/accountPort';
 import type { AppServices } from '../state/v3/appStore';
 
@@ -46,7 +46,7 @@ export function phoneDevicePort(): DevicePort {
 }
 
 /** `known`: the account the app already holds a session for (the mount passes it; see googleAccountPort). `lang`: what the app speaks now. */
-export function accountServices(known?: () => AccountSession | null, beforeShown?: (accountId: string, toast?: StrKey) => Promise<void>, lang?: () => Lang): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
+export function accountServices(known?: () => AccountSession | null, beforeShown?: (accountId: string) => Promise<void>, lang?: () => Lang): Pick<AppServices, 'account' | 'phone' | 'appLock' | 'outbox' | 'emailAccounts'> {
   return {
     account: googleAccountPort(known, beforeShown, lang),
     phone: phoneDevicePort(),

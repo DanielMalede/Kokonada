@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Kokonada</string>
+    <string name="app_name">KokonadaHealth</string>
     <!-- HX DT-7: the privacy policy Health Connect opens (PermissionsRationaleActivity). The same
          address as src/legal/legalLinks.ts PRIVACY_POLICY_URL and the one filed in Play Console;
          legalLinks.test.ts pins them equal. Defined here only: never in a values-* folder. -->

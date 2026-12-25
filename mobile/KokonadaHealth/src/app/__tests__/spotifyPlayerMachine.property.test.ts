@@ -43,7 +43,7 @@ function runOrder(seed: number, length: number): void {
   let lastEmit: PlayerState | null = null;
   let ref = 0;
   const plays = new Set<number>();
-  const settled = new Map<number, unknown>();
+  const settled = new Map<number, boolean | undefined>();
   let stopped = false; // a stop came and no play since
   let failedSet: string[] | null = null; // the set of the last play that answered false, until the next play
   let currentSet: string[] = [];

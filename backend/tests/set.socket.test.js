@@ -58,7 +58,7 @@ test('set_start acks the setId and starts the generation for that pending set; t
 
     const playing = await c.call('set_playing', { v: 3, setId: ack.setId, startedAt: new Date().toISOString() });
     expect(playing).toMatchObject({ ok: true, momentId: ack.setId, offerToken: null });
-    expect(await c.call('steer_set', { v: 3, setId: ack.setId, dir: 'softer', reqId: 'r1', msToTrackEnd: 30000 })).toEqual({ ok: true, appliesFrom: 'next', shift: -1, rev: 0, fromIndex: 1, changed: false });
+    expect(await c.call('steer_set', { v: 3, setId: ack.setId, dir: 'softer', reqId: 'r1', msToTrackEnd: 30000 })).toEqual({ ok: true, appliesFrom: 'next', shift: -1 });
     expect(await c.call('set_boundary', { v: 3, setId: ack.setId, toIndex: 1, cause: 'natural' })).toEqual({ ok: true, appliedShifts: 1 });
     c.handlers.get('set_playback')({ v: 3, setId: ack.setId, state: 'paused', at: new Date().toISOString() });
     await new Promise((r) => setTimeout(r, 20));
@@ -84,30 +84,6 @@ test('refusals: version, provider, bad payloads; nothing is built', async () => 
     await new Promise((r) => setTimeout(r, 20));
     expect(c.emitted).toContainEqual(['wire_error', { v: 3, event: 'set_playback', code: 'BAD_PAYLOAD' }]);
   } finally {
-    gen.mockRestore();
-  }
-});
-
-// BE-860: Spotify's 429 pause holds every search of the app, so no set can be built for anyone.
-test('set_start while the shared Spotify pause is on: PROVIDER_DOWN with the wait, and nothing is built; the same reqId starts after it', async () => {
-  const spotify = require('../app/services/spotify');
-  const { userId } = await makeUser();
-  const gen = jest.spyOn(biometric, 'startSetGeneration').mockImplementation(async () => {});
-  const start = (reqId) => ({ v: 3, reqId, from: { kind: 'next', planVersion: 0 }, taps: [{ x: 0.1, y: 0.1 }], contextKey: null, lang: 'he' });
-  const pause = jest.spyOn(spotify, 'sharedPauseMs').mockReturnValue({ search: 0, discovery: 0 });
-  try {
-    const c = connect(userId);
-    const first = await c.call('set_start', start(51));
-    expect(first).toEqual({ ok: true, setId: expect.any(String) });
-    pause.mockReturnValue({ search: 89_400, discovery: 89_400 });
-    expect(await c.call('set_start', start(52))).toEqual({ ok: false, code: 'PROVIDER_DOWN', retryAfterSec: 90 });
-    expect(await c.call('set_start', start(51))).toEqual({ ...first, duplicate: true }); // the set that was taken before it is still answered
-    expect(gen).toHaveBeenCalledTimes(1);
-    expect(await connect(userId, { provider: 'youtube' }).call('set_start', start(53))).toMatchObject({ ok: true }); // not Spotify's
-    pause.mockReturnValue({ search: 0, discovery: 300_000 }); // a stall stops discovery alone: the build may still try
-    expect(await c.call('set_start', start(52))).toMatchObject({ ok: true });
-  } finally {
-    pause.mockRestore();
     gen.mockRestore();
   }
 });

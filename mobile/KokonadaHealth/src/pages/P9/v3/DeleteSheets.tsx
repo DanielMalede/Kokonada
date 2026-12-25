@@ -9,7 +9,6 @@ import { ErasureDialog, PrimaryButton, QuietButton, Txt, Glyph } from '../../../
 import { Dialog, Field } from '../../../app/ui/forms';
 import type { DeleteOutcome } from '../../../state/v3/accountSlice';
 import type { StrKey } from '../../../i18n/v3/t';
-import { whenText } from '../../../i18n/v3/format';
 import { space } from '../../../app/theme/pebble';
 import { GlassCta } from './kit';
 
@@ -119,10 +118,9 @@ export function WdHeldDelDialog() {
   const tr = useT();
   const a = useActions();
   const held = useApp((s) => s.wdHeld);
-  const lang = useApp((s) => s.lang);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  const del = held ? whenText(held.deleteAt, lang) : '';
+  const del = held ? new Date(held.deleteAt).toLocaleString() : '';
   return (
     <ErasureDialog
       title={tr('wdheldel.title')} lines={[tr('wdheldel.body', { del })]} cannotRestore={tr('wdheldel.cannot')}

@@ -82,8 +82,7 @@ it('an ordinary accept from another surface still says nothing and draws its cha
 
 it('MB-762: accepted in a song\'s last seconds, the toast names the song after the next one, and the start\'s offer names none', async () => {
   const env = await playingSet();
-  env.player.clock = { positionMs: 195_000, durationMs: 200_000 };
-  await env.player.resume();
+  env.srv.offerLands = 'after_next';
   env.srv.issueOffer(env.setId, 'slower_rise', 'start');
   await env.s().offerShown();
   await env.s().answerOffer(true);
@@ -92,49 +91,6 @@ it('MB-762: accepted in a song\'s last seconds, the toast names the song after t
   await env.s().offerShown();
   await env.s().answerOffer(true);
   expect(env.s().toast?.key).toBe('offer.toast.later');
-  expect(env.srv.log.filter((l) => l.event === 'offer_answer').pop()!.payload.msToTrackEnd).toBeLessThanOrEqual(5_000); // MB-795
-});
-
-describe('a press the server does not take says so (MB-795, MB-796)', () => {
-  const offered = async () => {
-    const env = await playingSet();
-    env.srv.issueOffer(env.setId, 'softer');
-    await env.s().offerShown();
-    return env;
-  };
-  it.each(['OFFER_EXPIRED', 'CONSENT_WITHDRAWN', 'RATE_LIMITED'])('an offer\'s answer refused with %s: the card goes, and the set continues as it was built', async (code) => {
-    const env = await offered();
-    env.srv.pressRefuse = code;
-    await env.s().answerOffer(true);
-    expect([env.s().set.offer, env.s().set.shifts, env.s().toast?.key]).toEqual([null, [], 'lock.continues']);
-  });
-  it('an answer nobody answered claims nothing of the set', async () => {
-    const env = await offered();
-    env.srv.online = false;
-    await env.s().answerOffer(true);
-    expect([env.s().set.offer, env.s().toast?.key]).toEqual([null, 'steer.server']);
-  });
-  it.each([['RATE_LIMITED', 'offer.toast.notApplied'], ['SET_NOT_PLAYING', 'offer.toast.notApplied'], ['SERVER_ERROR', 'steer.server']] as const)('a steer press refused with %s: %s, and nothing is drawn', async (code, words) => {
-    const env = await playingSet();
-    env.srv.pressRefuse = code;
-    await env.s().steer(1);
-    expect([env.s().toast?.key, env.s().set.shifts, env.s().set.steer]).toEqual([words, [], { waiting: null, now: 0 }]);
-    env.srv.pressRefuse = null;
-    await env.s().steer(1);
-    expect(env.s().toast?.key).toBe('steer.toast.livelier');
-  });
-  it('a set that is over by the time of the refusal says nothing', async () => {
-    const env = await playingSet();
-    let release!: () => void;
-    env.srv.holdAck.set('steer_set', new Promise<void>((r) => { release = r; }));
-    env.srv.pressRefuse = 'SET_NOT_PLAYING';
-    const press = env.s().steer(1);
-    await env.s().endSet('user_stopped');
-    const before = env.s().toast?.id;
-    release();
-    await press;
-    expect(env.s().toast?.id).toBe(before);
-  });
 });
 
 it('the sentence is the prototype\'s own (A.offerno), without the promise about later offers', () => {

@@ -170,8 +170,7 @@ const MOMENT_ROWS: Collection = {
     }),
     d: f('לאן האנרגיה זזה', 'Which way the energy moved', { v: { '-1': ['רך יותר', 'Softer'], '1': ['חי יותר', 'Livelier'] } }), bodyState: f('מילת מצב הגוף, הערכה אוטומטית', 'Body-state word, an automatic estimate', { v: 'body.', s: 'body' }),
     source: f('מאיפה הגיע הדופק', 'Where the heart rate came from', { s: 'phone', v: { ble_strap: EXPORT_SOURCES.ble_strap, health_connect: EXPORT_SOURCES.health_connect } }),
-    at: d('מתי', 'When'), atTrack: f('באיזה שיר (הראשון הוא 0)', 'At which track (the first is 0)'),
-    changed: f('האם השירים הבאים השתנו', 'Whether the songs that follow changed', { v: YES_NO }), expiresAt: d('נמחק בתאריך', 'Deleted on'),
+    at: d('מתי', 'When'), atTrack: f('באיזה שיר (הראשון הוא 0)', 'At which track (the first is 0)'), expiresAt: d('נמחק בתאריך', 'Deleted on'),
   },
 };
 const LEARNING: Collection = {

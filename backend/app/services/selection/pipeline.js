@@ -62,7 +62,6 @@ async function selectPlaylist({
   crossPlatform = false,
   ignoreExclusions = null,
   variety = null, // "כמה גיוון": null is the default 0.7
-  reserve = 0, // BE-417: how many of the best songs not chosen to hand back beside them (0: none, and no `reserve` in the answer)
 } = {}) {
   const stageMs = {};
   const t0 = Date.now();
@@ -299,7 +298,6 @@ async function selectPlaylist({
   stageMs.total = Date.now() - t0;
   return {
     tracks: ordered.map(p => p.track),
-    ...(reserve > 0 ? { reserve: _unpicked(scored, picks, reserve) } : {}),
     // W4-013 (B7) · the serve-time half of the write lane. NULL unless the overlay is switched
     // on — the same posture as the novelty telemetry, so a deployment that has not opted in sees
     // the pre-W4-013 return shape exactly. See `_gradientsOf` for why it is captured HERE.
@@ -443,12 +441,6 @@ function _gradientsOf(picks, table) {
     if (g) out.push({ key, g });
   }
   return out;
-}
-
-// BE-417: the best-scored survivors that were not chosen; the same filters and band as the chosen ones.
-function _unpicked(scored, picks, n) {
-  const chosen = new Set(picks.map((p) => p.track));
-  return scored.filter((s) => !chosen.has(s.track)).sort((a, b) => b.total - a.total).slice(0, n).map((s) => s.track);
 }
 
 module.exports = { selectPlaylist, MIN_FILL };

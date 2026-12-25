@@ -62,9 +62,8 @@ describe('headings: the page titles', () => {
 
   it('archive: the title is a heading; the sentences of the week are not', async () => {
     const h = await harness({ granted: true });
-    // The oldest moment must be 6 days back: with less the page is in its first week and draws the "few" view, which has no sentence beside the map (archiveModel.isFirstWeek).
     const day = (back: number) => new Date(Date.now() - back * 86_400_000).toISOString();
-    h.srv.moments.push(seed('a', day(0), [{ x: 0.5, y: 0.4 }]), seed('b', day(1), [{ x: 0.4, y: 0.3 }]), seed('c', day(2), [{ x: 0.2, y: 0.2 }]), seed('d', day(6), [{ x: 0.3, y: 0.3 }]));
+    h.srv.moments.push(seed('a', day(0), [{ x: 0.5, y: 0.4 }]), seed('b', day(1), [{ x: 0.4, y: 0.3 }]), seed('c', day(2), [{ x: 0.2, y: 0.2 }]), seed('d', day(5), [{ x: 0.3, y: 0.3 }]));
     const r = await h.mount(<ArchiveScreen />);
     await flush();
     expect(heading(r.root, he('archive.tab'))).toContain('header');

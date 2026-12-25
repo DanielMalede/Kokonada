@@ -411,8 +411,7 @@ describe('lost phone, rights, support and terms', () => {
     expect(h.s().sheet).toBeNull();
   });
 
-  // BE-848: offline, the report is kept and the sheet closes with the prototype's sentence (:963); a 404 is not kept.
-  it('a sentence report offline is kept and the sheet closes saying it goes when the line is back; one the server cannot take says so', async () => {
+  it('a sentence report offline, or one the server refuses, says so, keeps the sheet and sends nothing', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
     setMoment(h, 'm-set');
@@ -422,19 +421,19 @@ describe('lost phone, rights, support and terms', () => {
     await press(r.root, he('aireport.other'));
     await press(r.root, he('aireport.send'));
     await flushAll();
-    expect([h.s().sheet, h.s().toast?.key]).toEqual([null, 'aireport.queued']);
+    expect(texts(r.root)).toContain(he('e.err.offline'));
     expect(h.srv.reports).toEqual([]);
+    expect(h.s().sheet).toMatchObject({ kind: 'aireport' });
     h.s().setOnline(true);
-    await h.s().flushPending();
-    expect(h.srv.reports).toEqual([{ momentId: 'm-set', sentenceKey: 'rcpt.head.auto', reason: 'other', lang: 'he' }]);
-    h.s().openSheet({ kind: 'aireport', sentence: 'משפט לדוגמה', momentId: 'no-such', sentenceKey: 'rcpt.head.auto' });
-    await flushAll();
-    await press(r.root, he('aireport.other'));
+    h.srv.reportFails = { status: 429, code: 'RATE_LIMITED' };
     await press(r.root, he('aireport.send'));
     await flushAll();
-    // the server said 404: the moment is gone, which is not "offline" (W-14 follow-up, coordinator)
-    expect(texts(r.root)).toContain(he('aireport.gone'));
-    expect(texts(r.root)).not.toContain(he('e.err.offline'));
-    expect(h.s().pendingReports).toEqual([]);
+    expect(texts(r.root)).toContain(he('e.err.offline'));
+    expect(h.srv.reports).toEqual([]);
+    h.srv.reportFails = null;
+    await press(r.root, he('aireport.send'));
+    await flushAll();
+    expect(h.srv.reports).toHaveLength(1);
+    expect(h.s().sheet).toBeNull();
   });
 });

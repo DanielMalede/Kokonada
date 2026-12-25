@@ -94,22 +94,19 @@ describe('public calls (no session token)', () => {
     expect(h.erase).toEqual([]);
   });
 
-  // MB-810: the prototype signs every device out, this one too (L499), so the session of the answer is ended and never installed.
-  it('reset: request, verify for a reset token, confirm under that token; the session it answers is ended on the server, not installed', async () => {
+  it('reset: request, verify for a reset token, confirm under that token installs the new session', async () => {
     const h = harness({
       'POST /api/auth/password/reset/request': { status: 202, body: {} },
       'POST /api/auth/password/reset/verify': { status: 200, body: { resetToken: 'rst' } },
       'POST /api/auth/password/reset/confirm': { status: 200, body: SESSION },
-      'POST /api/auth/logout': { status: 200, body: {} },
     });
     await h.account.resetRequest({ email: 'a@x.io' });
     const v = await h.account.resetVerify({ email: 'a@x.io', code: '123456' });
     expect(v).toEqual({ ok: true, data: { resetToken: 'rst' } });
     const c = await h.account.resetConfirm('rst', { newPassword: 'a new long pw', installation: INST });
-    expect(c).toEqual({ ok: true, data: {} });
-    expect(h.seen.map((s) => s.headers.Authorization)).toEqual([undefined, undefined, 'Bearer rst', 'Bearer acc-1']);
-    expect(h.seen[3].body).toEqual({ refreshToken: 'krt_1' });
-    expect([h.session.hasSession(), h.store.value, h.erase]).toEqual([false, null, []]);
+    expect(c.ok).toBe(true);
+    expect(h.seen.map((s) => s.headers.Authorization)).toEqual([undefined, undefined, 'Bearer rst']);
+    expect(h.session.getAccessToken()).toBe('acc-1');
   });
 
   it('undo of an email change is public and carries only the undo token', async () => {

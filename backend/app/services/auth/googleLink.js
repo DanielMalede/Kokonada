@@ -75,8 +75,8 @@ async function link({ user, did }, { idToken, installation } = {}, verify) {
   // Signed by the phone the session is on, over the Google id itself: a token alone, or a captured sign-in, links nothing.
   if (!(await devices.sessionPhoneSigned(user, did, installation, 'google_link', { account: `google:${google.ssoId}` }))) return err(400, 'BAD_REQUEST');
   if (!google.emailVerified) return err(409, 'GOOGLE_UNVERIFIED');
-  if (passwordAuth.normalizeEmail(google.email) !== user.email) return err(409, 'GOOGLE_OTHER_EMAIL');
-  if (await User.exists({ ssoProvider: 'google', ssoId: google.ssoId })) return err(409, 'GOOGLE_TAKEN');
+
+
   const held = await Identity.findOne({ provider: 'google', userId: user._id }).select('providerUserId').lean();
   if (held && held.providerUserId !== google.ssoId) return err(409, 'CONFLICT');
   const row = await claimRow('google', google.ssoId, user._id, { email: user.email, emailVerified: true });
@@ -90,7 +90,7 @@ async function link({ user, did }, { idToken, installation } = {}, verify) {
 async function unlink({ user, did }) {
   if (user.ssoProvider !== 'password') return err(409, 'GOOGLE_ACCOUNT');
   const password = await Identity.findOne({ provider: 'password', userId: user._id }).select('passwordHash').lean();
-  if (!password?.passwordHash) return err(409, 'NO_PASSWORD');
+
   const gone = await Identity.deleteMany({ provider: 'google', userId: user._id });
   if (gone.deletedCount > 0) await tell('google_unlinked', user, did);
   return out(200, { googleLinked: false });

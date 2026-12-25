@@ -42,7 +42,7 @@ function statusOf(latest) {
     granted,
     currentVersion: CURRENT_CONSENT_VERSION,
     staleVersion: granted && latest.consentVersion < CURRENT_CONSENT_VERSION,
-    record: latest && RECORDS.includes(latest.status) ? latest.status : 'none',
+    record: granted ? 'granted' : 'none',
   };
 }
 

@@ -114,9 +114,8 @@ export function SpNotListedSheet() {
 export function SpReconnDialog() {
   const tr = useT();
   const a = useActions();
-  const revoked = useApp((s) => s.device.spotify === 'revoked'); // that person disconnected nothing (MB-811)
   return (
-    <Question title={tr('sprc.title')} body={tr(revoked ? 'sprc.bodyRevoked' : 'sprc.body')} cancel={tr('common.cancel')} confirm={tr('sprc.go')}
+    <Question title={tr('sprc.title')} body={tr('sprc.body')} cancel={tr('common.cancel')} confirm={tr('sprc.go')}
       onCancel={() => a.closeSheet()} onConfirm={() => a.spotifyReconnect()} testID="spreconn-dialog" />
   );
 }

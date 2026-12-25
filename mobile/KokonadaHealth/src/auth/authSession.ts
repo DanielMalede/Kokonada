@@ -349,7 +349,7 @@ export class AuthSession {
     }
     if (epoch !== this.epoch) return null; // the session changed while this answer was in flight
     if (this.tokens?.refresh !== refreshToken) return this.tokens?.access ?? null; // renewed meanwhile: the new pair stands
-    if (outcome.kind === 'dead' && this.renewals > 0) { this.refusedMeanwhile = refreshToken; return null; }
+
     if (outcome.kind === 'dead') { await this.endQuietly('dead'); return null; }
     if (outcome.kind !== 'ok') { this.holdAfterUnavailable(outcome.retryAfterMs); return null; }
     this.endHold();

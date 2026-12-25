@@ -716,9 +716,8 @@ describe('the deletion dialog, state by state (:658, UI-1132)', () => {
   });
 
   it('a deletion that failed is a dialog of its own: its title, its words, and another try', async () => {
-    // The spy goes on before the dialog is drawn: the dialog takes the store's actions once, at mount, and a spy put on a later state object
-    // never reaches it (a real deletion ran, and the dialog went with the session).
-    const { d } = await open({ setup: (h) => { jest.spyOn(h.s(), 'deleteAccount').mockResolvedValue('failed' as never); } });
+    const { h, d } = await open();
+    jest.spyOn(h.s(), 'deleteAccount').mockResolvedValue('failed' as never);
     await act(async () => { d().onConfirm(); });
     await flushAll();
     expect([d().failedTitle, d().failed]).toEqual([he('del.failed'), he('del.failedSub')]);

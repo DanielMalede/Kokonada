@@ -1,9 +1,10 @@
 // The account port: everything the v3 sign-in, account and privacy screens ask of "the session and the account".
 // The screens and the store speak only this narrow port; it is implemented by the Google adapter in
-// src/app/accountPort.ts over src/auth/ (the sensitive actions in src/app/accountCalls.ts, the e-mail accounts in emailCalls.ts).
+// src/app/accountPort.ts over src/auth/ (the sensitive actions in src/app/accountCalls.ts).
 //
-// The email-account routes (H-30..H-40) are offered only while EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts) is on; what they still
-// wait for is a mail provider (OPEN-17). The export (H-49) answers `NOT_BUILT` while the phone cannot keep a file.
+// The email-account routes (H-30..H-40) answer `NOT_BUILT` in the production adapter: the server needs the phone's
+// installation key for them, which no native module gives yet, and the whole email part stays behind
+// EMAIL_ACCOUNTS_ENABLED (src/app/flags.ts, false). The export (H-49) answers it while the phone cannot keep a file.
 //
 // Every call answers `{ ok: true, data }` or `{ ok: false, code }` and never throws; the screens render from `code`
 // only (http.md § Conventions). `NETWORK` is a call that could not reach the server.
@@ -57,7 +58,7 @@ export interface AccountPort {
   login(email: string, password: string): Promise<PortResult<AccountSession>>; // H-33
   resetRequest(email: string): Promise<PortResult<Record<string, never>>>; // H-35
   resetVerify(email: string, code: string): Promise<PortResult<{ resetToken: string }>>; // H-36
-  resetConfirm(resetToken: string, newPassword: string): Promise<PortResult<unknown>>; // H-37: every device is signed out, this one too
+  resetConfirm(resetToken: string, newPassword: string): Promise<PortResult<AccountSession>>; // H-37
   changePassword(current: string, next: string, proof: Proof): Promise<PortResult<AccountSession>>; // H-38
   requestEmailChange(current: string, newEmail: string, proof: Proof): Promise<PortResult<Record<string, never>>>; // H-39
   confirmEmailChange(code: string): Promise<PortResult<AccountSession>>; // H-40

@@ -22,8 +22,6 @@ export type SendOptions = {
   body?: unknown;
   headers?: Record<string, string>;
   auth?: 'session' | 'none' | { bearer: string };
-  /** Codes a session call's 401 may carry as the route's own answer (a wrong current password): no refresh, and it is not sent again. */
-  refusals?: readonly string[];
 };
 
 type Method = 'GET' | 'POST' | 'DELETE' | 'PUT';
@@ -105,14 +103,14 @@ export class ApiClient {
 
   // Track 6: a call with headers, a chosen bearer, and the typed code of any error.
   send<T>(method: Method, path: string, opts: SendOptions = {}): Promise<ApiResult<T>> {
-    return this.request<T>(method, path, opts.body, { headers: opts.headers, auth: opts.auth ?? 'session', codes: true, refusals: opts.refusals });
+    return this.request<T>(method, path, opts.body, { headers: opts.headers, auth: opts.auth ?? 'session', codes: true });
   }
 
   private async request<T>(
     method: Method,
     path: string,
     body?: unknown,
-    opts: { headers?: Record<string, string>; auth: SendOptions['auth']; codes: boolean; refusals?: readonly string[] } = { auth: 'session', codes: false },
+    opts: { headers?: Record<string, string>; auth: SendOptions['auth']; codes: boolean } = { auth: 'session', codes: false },
   ): Promise<ApiResult<T>> {
     const auth = opts.auth ?? 'session';
     const viaSession = auth === 'session';
@@ -146,7 +144,7 @@ export class ApiClient {
       };
       // C-P7-2 (RA-73): a 403's body is read too, so its typed code reaches the caller.
       // Track 6: a send()'s error body is read too, except a session 401 that a refresh may retry.
-      const wantsCode = opts.codes && !res.ok && (!(viaSession && !retried && res.status === 401) || !!opts.refusals?.length);
+      const wantsCode = opts.codes && !res.ok && !(viaSession && !retried && res.status === 401);
       if ((res.ok && res.status !== 204) || res.status === 403 || (retried && res.status === 401) || wantsCode) await readOnce(); // inside the deadline
       // MB-789: how long a 429 asked to wait (its header alone; a fake or a proxy may send none).
       const wait = res.status === 429 && typeof res.headers?.get === 'function' ? res.headers.get('Retry-After') : null;
@@ -161,9 +159,7 @@ export class ApiClient {
     let res = await attempt(firstToken);
     if (res === 'network') return { ok: false, error: 'network error' };
 
-    // The route judged what was sent, not the session: sent again it would count one wrong password twice.
-    const refused = res.status === 401 && viaSession && opts.refusals?.length ? typedCode((await res.read()).data) : null;
-    if (res.status === 401 && viaSession && !(refused !== null && opts.refusals?.includes(refused))) {
+    if (res.status === 401 && viaSession) {
       // RA-2: a sign-out or another account's sign-in landed while it was in flight. Its 401 is about the
       // session it was sent under, so it is never refreshed or re-sent on the new one.
       if (session && sentEpoch !== session.sessionEpoch()) return { ok: false, status: 401, error: 'unauthorized' };

@@ -25,7 +25,6 @@ import { GEN_DOT_GAP, GEN_READY_Y, GEN_SLOW_GAP } from './boardMetrics';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { genFailOf } from '../../../state/v3/genesis';
 import { useOnce } from '../../../app/ui/useOnce';
-import { useSpotifyLabel } from '../../P3/v3/spotifyLabel';
 
 function failureCopy(f: BuildFailure | null, hasLast: boolean): [StrKey, StrKey] {
   // prototype L979: the three reasons with their own words.
@@ -97,9 +96,6 @@ export function GenesisScreen() {
   // The ways out of a failure start one request at a time (UI-990): two taps on "try again" in one frame built two sets on
   // the server (the first one's answer is thrown away), and "end the other" sent two ends.
   const once = useOnce();
-  // UI-1137: Spotify known to be missing: the button says "GET SPOTIFY FREE" and goes to the listing, there is nothing to wake.
-  const spotifyMissing = useApp((s) => s.device.spotifyInstalled === false);
-  const openLabel = useSpotifyLabel('open');
   const { phase, failure, buildCode, firstRun, lastSetMomentId, orphanSet, waking, slow, waits, why, providerDown } = useApp(useShallow((s) => ({
     slow: s.genSlow, waits: s.genReady, why: genFailOf(s)?.why ?? null,
     phase: s.set.phase, failure: s.set.failure, buildCode: s.set.buildCode, firstRun: s.firstRun,
@@ -124,7 +120,7 @@ export function GenesisScreen() {
         {failure === 'no_provider' && waking ? <Txt v="label" tone={2} live style={styles.centre}>{tr('gen.wake.pending')}</Txt> : null}
         <Pairs>
           {failure === 'already_playing' && orphanSet ? <GlassButton size="cta" label={tr('play.endOther')} onPress={() => { void once.run(() => a.endOrphan()); }} /> : null}
-          {failure === 'no_provider' ? <GlassButton size="cta" label={openLabel} onPress={() => { void (spotifyMissing ? a.spotifyOpenApp() : a.spotifyWake()); }} /> : null}
+          {failure === 'no_provider' ? <GlassButton size="cta" label={tr('play.openSpotify')} onPress={() => { void a.spotifyWake(); }} /> : null}
           {lastSetMomentId && why === 'other' ? <GlassButton size="cta" label={tr('gen.playLast')} onPress={() => { void once.run(() => a.playLastSet()); }} /> : null}
           <GlassButton size="cta" label={tr('gen.saveNoMusic')} onPress={() => { void a.saveWithoutMusic(); }} />
           <GlassButton size="cta" label={tr('gen.backToBoard')} onPress={() => a.backToBoard()} />

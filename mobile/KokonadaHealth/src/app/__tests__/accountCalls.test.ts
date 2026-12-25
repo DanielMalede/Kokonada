@@ -20,7 +20,7 @@ class Server {
   gone = false;
   keys: string[] = [];
   exports = 0;
-  /** The answer of the next action is lost on the way back (the nonce it is signed with is not one). */
+  /** The answer of the next deletion is lost on the way back. */
   loseAnswer = false;
   revoked: string[] = [];
   signed: unknown[] = [];
@@ -31,7 +31,7 @@ class Server {
     if (!this.online) throw new Error('offline');
     const { status, body } = this.answer(`${init.method} ${url.replace('https://k.test', '')}`, init.headers, init.body ? JSON.parse(init.body) : {});
     if (url.endsWith('/sessions/revoke-others') && status === 200) await this.socketClosed?.();
-    if (this.loseAnswer && !url.endsWith('/auth/nonce')) { this.loseAnswer = false; throw new Error('reset'); }
+    if (this.loseAnswer) { this.loseAnswer = false; throw new Error('reset'); }
     return { status, ok: status < 300, headers: { get: () => null }, json: async () => body } as any;
   };
 

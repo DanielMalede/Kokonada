@@ -18,6 +18,8 @@ export type Report = { trackUri: string | null; isPaused: boolean; positionMs?: 
 
 /** A song asked for by its place in the playlist is heard within this long, or the set goes on song by song. */
 export const CONTEXT_HEARD_MS = 5_000;
+/** The same, once songs of the set were replaced: Spotify may answer with its old copy, and that song should not go on. */
+export const REPLACED_HEARD_MS = 3_000;
 /** A pause this close to a song's end is its end. */
 const END_MS = 1_000;
 /** Spotify's own clock and this phone's may differ by this much at a song's end. */
@@ -97,13 +99,8 @@ export type MachineState = {
   theirs: boolean;
   /** The current song stands because it was paused by the person here, or by a call or the headphones: it did not end. */
   held: boolean;
-  /**
-   * Songs were replaced since Spotify last started this playlist by a place in it: its copy may have the old order, and the
-   * server does not write every new order into it (S-20 never says which). The next start is by the song's own URI.
-   */
+  /** Songs were replaced since Spotify last started this playlist by a place in it: its copy may have the old order. */
   replaced: boolean;
-  /** The current song was started by its own URI, so Spotify will not go on from it to the next one by itself. */
-  alone: boolean;
 };
 
 export type MachineEvent =
@@ -141,13 +138,12 @@ export type Effect =
   /** Did a call or the headphones stop the music just now? */
   | { kind: 'why'; id: number }
   | { kind: 'emit'; state: PlayerState; cause: BoundaryCauseOrNull }
-  | { kind: 'settle'; ref: number; value?: boolean | number | null; error?: unknown };
+  | { kind: 'settle'; ref: number; value?: boolean; error?: unknown };
 
 export const initialState = (): MachineState => ({
   disposed: false, uris: [], index: -1, playing: false, msToTrackEnd: 0, actual: null, noTrack: false, start: null, lastStartId: 0,
   playRef: null, lastOutside: null, abandoned: null, gone: false, away: false, elsewhere: false, ops: {},
-  context: null, clock: null, seen: null, left: null, saw: null, dropped: [], replaced: false, alone: true,
-  ending: null, lastEnding: 0, theirs: false, held: false,
+  context: null, clock: null, seen: null, left: null, saw: null, dropped: [], replaced: false, ending: null, lastEnding: 0, theirs: false, held: false,
 });
 
 /** The queue is live: a position of the set is the current one. */
@@ -189,7 +185,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       },
       cause,
     });
-  const settle = (ref: number, value?: boolean | number | null, error?: unknown) => fx.push({ kind: 'settle', ref, value, error });
+  const settle = (ref: number, value?: boolean, error?: unknown) => fx.push({ kind: 'settle', ref, value, error });
 
   /** The pending start ends without an outcome of its own (a newer start, a stop, a dispose). */
   const supersede = () => {
@@ -216,7 +212,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     s.theirs = false;
     s.lastStartId += 1;
     s.start = {
-      id: s.lastStartId, i, uri: s.uris[i], from: s.actual, cause, phase: 'linking', byIndex: s.context !== null && (!s.replaced || s.alone), before: s.seen,
+      id: s.lastStartId, i, uri: s.uris[i], from: s.actual, cause, phase: 'linking', byIndex: s.context !== null, before: s.seen,
       waiters: ref !== undefined ? [ref] : [],
     };
     fx.push({ kind: 'link', startId: s.lastStartId });
@@ -225,7 +221,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
   const heard = (st: Report | null, start: Start) =>
     !!st && !!st.trackUri && !st.isPaused
     && (st.trackUri === start.uri
-      || (!start.byIndex && ((s.uris.includes(st.trackUri) && st.trackUri !== start.from && st.trackUri !== start.before) || st.trackUri === s.saw)));
+      || (!start.byIndex && ((s.uris.includes(st.trackUri) && st.trackUri !== start.from) || st.trackUri === s.saw)));
 
   const succeed = (uri: string, at: number) => {
     const st = s.start!;
@@ -233,7 +229,6 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     s.start = null;
     s.left = st.from && st.from !== uri ? { uri: st.from, at } : null;
     s.clock = null; s.saw = null;
-    s.alone = !st.byIndex;
     if (st.byIndex) s.replaced = false;
     s.index = st.i; s.playing = true; s.actual = uri; s.noTrack = false; s.lastOutside = null; s.abandoned = null;
     emit(st.cause);
@@ -278,7 +273,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
   if (s.disposed) {
     // Nothing acts after dispose (RA-44): a call answers at once and does nothing.
     if ('ref' in e && typeof e.ref === 'number' && ['play', 'tail', 'next', 'previous', 'pause', 'resume', 'stop'].includes(e.type)) {
-      settle(e.ref, e.type === 'play' ? false : e.type === 'tail' ? null : undefined);
+      settle(e.ref, e.type === 'play' || e.type === 'tail' ? false : undefined);
     }
     return [s, fx];
   }
@@ -296,14 +291,14 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
     case 'tail': {
       const here = s.start ? s.start.i : s.index;
       const on = (live(s) || !!s.start) && here >= 0;
-      if (!on || !Number.isInteger(e.from) || e.from < 0 || e.from > s.uris.length) { settle(e.ref, null); break; }
+      if (!on || !Number.isInteger(e.from) || e.from < 0 || e.from > s.uris.length) { settle(e.ref, false); break; }
       // The set may have moved on since this tail was made: what it says of songs already reached is left out.
       const first = Math.max(e.from, here + 1);
       const next = s.uris.slice(0, first).concat(e.uris.slice(first - e.from));
       s.dropped = s.dropped.concat(s.uris.slice(first)).filter((u) => !next.includes(u));
-      s.uris = next; s.replaced = true;
+      s.uris = next; s.replaced = s.context !== null;
       if (live(s)) emit(null);
-      settle(e.ref, first);
+      settle(e.ref, true);
       break;
     }
     case 'next':
@@ -366,7 +361,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       st.phase = 'sent';
       st.before = s.seen;
       if (st.byIndex) {
-        fx.push({ kind: 'playAt', context: s.context!, index: st.i, startId: st.id }, { kind: 'timer', startId: st.id, ms: Math.min(heardMs, CONTEXT_HEARD_MS) });
+        fx.push({ kind: 'playAt', context: s.context!, index: st.i, startId: st.id }, { kind: 'timer', startId: st.id, ms: Math.min(heardMs, s.replaced ? REPLACED_HEARD_MS : CONTEXT_HEARD_MS) });
       } else fx.push({ kind: 'playUri', uri: st.uri, startId: st.id }, { kind: 'timer', startId: st.id, ms: heardMs });
       break;
     }
@@ -437,8 +432,6 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       // The track's own clock is carried only as Spotify reports it: a value that is not a finite number is left out.
       s.positionMs = Number.isFinite(r.positionMs) ? r.positionMs : undefined;
       s.durationMs = Number.isFinite(r.durationMs) ? r.durationMs : undefined;
-      /** Spotify is in the playlist, and goes on in it by itself. */
-      const inList = s.context !== null && !s.alone;
       const st = s.start;
       if (st && st.phase !== 'linking') {
         // A start is pending: its track (or a relinked URI of this set, MB-499) unpaused is the start heard; anything
@@ -465,7 +458,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       }
       if (s.away) {
         // Back with our own song: it goes on from where it was. Anything else is not this set's, and no boundary.
-        if (r.trackUri !== (s.actual ?? s.uris[s.index]) && !(inList && r.trackUri && s.uris.includes(r.trackUri))) { s.theirs = !!r.trackUri && !r.isPaused; break; }
+        if (r.trackUri !== (s.actual ?? s.uris[s.index]) && !(s.context && r.trackUri && s.uris.includes(r.trackUri))) { s.theirs = !!r.trackUri && !r.isPaused; break; }
         s.away = false; s.theirs = false;
       }
       s.noTrack = !r.trackUri;
@@ -492,7 +485,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
         emit(null);
         break;
       }
-      if (inList && s.uris.includes(r.trackUri)) {
+      if (s.context && s.uris.includes(r.trackUri)) {
         if (s.left?.uri === r.trackUri && at - s.left.at < LEFT_MS) break; // a late report of the song just left
         // Spotify moved through the playlist by itself, by one song or (while this app slept) by several.
         const ahead = s.uris.indexOf(r.trackUri, s.index + 1);
@@ -509,13 +502,13 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       // MB-785: our song was paused, not over, and something else is on in Spotify: the person chose it. Nothing of ours starts
       // over it and nothing stops it; "continue" starts our song. A pause from outside at a song's very end can be that end.
       const standing = !s.playing && s.actual !== null && (s.held || past === null || past < -NEAR_MS || past > SLEPT_MS);
-      if (standing || Object.values(s.ops).some((o) => o.kind === 'pause')) {
+      if (Object.values(s.ops).some((o) => o.kind === 'pause')) {
         s.away = true; s.theirs = !r.isPaused;
         if (s.playing) { s.playing = false; emit(null); }
         break;
       }
       if (r.trackUri === s.lastOutside) break; // the outside track that already made a boundary
-      if (r.isPaused && (inList || past === null || past > SLEPT_MS)) {
+      if (r.isPaused && (s.context || past === null || past > SLEPT_MS)) {
         // Something else, and paused: nothing of ours plays, and nothing is started over it; "continue" starts our song. Song by
         // song, a report from right after our song is still Spotify moving on (RA-B20: later, it is the person's pause).
         s.away = true;
@@ -525,7 +518,7 @@ export function step(prev: MachineState, e: MachineEvent, heardMs: number): [Mac
       if (!s.dropped.includes(r.trackUri)) {
         const more = s.index < s.uris.length - 1;
         // Right after our song, an unknown URI is the next one under another URI (relinking). Twice in a row it is not.
-        if (inList && more && s.uris.includes(s.actual ?? '') && (past === null || (past >= -NEAR_MS && past <= SLEPT_MS))) {
+        if (s.context && more && s.uris.includes(s.actual ?? '') && (past === null || (past >= -NEAR_MS && past <= SLEPT_MS))) {
           move(s.index + 1, r, 'natural');
           keepClock(s, r, at);
           break;

@@ -84,8 +84,8 @@ Replaces `emotion_update` + `request_playlist` for v3 clients.
 - `contextKey`: closed, or null. **No `textPrompt`, no heart rate, no body word** (DEC-208, DEC-215).
 
 Ack: `{ ok: true, setId }` · refusals: `PLAN_VERSION_CONFLICT` (the draft moved; re-read H-01), `NO_PROVIDER`,
-`SET_ALREADY_PLAYING`, `NOT_FOUND` (`from.kind: 'repeat'` names a moment
-that is not the user's, or has no plan; not `SET_NOT_FOUND`, which is S-03's), and `PROVIDER_DOWN` (below). The server does not know whether the Spotify
+`SET_ALREADY_PLAYING`, and `NOT_FOUND` (`from.kind: 'repeat'` names a moment
+that is not the user's, or has no plan; not `SET_NOT_FOUND`, which is S-03's). The server does not know whether the Spotify
 account is Premium: the set is built and Spotify's own app says no when it is played, so there is no refusal for it, nor an
 "offline" one (BE-858). A repeat of the same `reqId` answers
 `{ ok: true, setId, duplicate: true }` and starts no second build, except when the server process that took the first one
@@ -106,14 +106,6 @@ taps, `contextKey`, `styles` and `excludeStyles` (DEC-215), and reports progress
 v2 events, keyed by `reqId`: `playlist_building` (`code`), `playlist_error` (`reason`), `playlist_ready` (S-02).
 **It does not create a Moment and does not consume one-shot choices.** On a failure the draft is untouched, so
 "לנסות שוב" simply sends `set_start` again (developer F1).
-
-**`PROVIDER_DOWN` · the music is out for everyone (BE-860, additive: an older app reads it as any reason it does not know).** Both
-`playlist_error` `{ "reqId": 17, "reason": "PROVIDER_DOWN", "message": "…", "retryAfterSec": 120 }` and the refusal of `set_start`
-`{ "ok": false, "code": "PROVIDER_DOWN", "retryAfterSec": 120 }`. `retryAfterSec`: whole seconds until this server asks Spotify
-again, or null when nothing names it; no other reason carries it. `playlist_error` says it when a build ends with no song and either
-the app's shared Spotify pause is on (a 429 on search or discovery, or a stall) or every Spotify request of the build failed with a 5xx or
-no answer, the token refresh included; `set_start` only while the 429 pause is on. One person's 401 or 403, a 429 on the
-token refresh and an empty result are never it: they stay `TOKEN_REFRESH_FAILED` and `EMPTY`. The pause is each server process's own.
 
 ## S-02 · `playlist_ready` (server → client) — CHANGED, additive · track 3 · DEC-209
 
@@ -270,10 +262,8 @@ reported only over HTTP (H-20) by the native layer** — one writer per surface.
 ## S-11 · `offer_answer` (client → server, acked) — NEW · track 4 · DEC-210, DEC-213
 
 ```json
-{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "surface": "card", "idemKey": "uuid", "msToTrackEnd": 41000 }
+{ "v": 3, "setId": "…", "offerId": "…", "accept": true, "surface": "card", "idemKey": "uuid" }
 ```
-`msToTrackEnd` (optional, additive): the milliseconds left of the song at the press, finite and non-negative. Below
-`LATE_CHANGE_CUTOFF_S` an accepted change lands on the song after the next one (`after_next`); absent, it is told as `next`.
 Ack: `{ ok: true, accept: boolean, appliesFrom: "next" | "after_next" | null, duplicate: boolean }` — `accept` is
 the **first** answer received from any surface; a second surface gets it back with `duplicate: true`.
 Refusals: `OFFER_EXPIRED` (the offer closed: boundary, steer, source lost), `OFFER_UNKNOWN` (no such offer in this set),

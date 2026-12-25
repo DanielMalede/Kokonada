@@ -46,8 +46,6 @@ export function ExpSheet() {
   const tr = useT();
   const a = useActions();
   const env = usePG();
-  // W-02: the mail sentences are true only where mail is sent, which is where email accounts are on (no mail transport otherwise).
-  const emailOn = useApp((s) => s.emailAccounts);
   const { view, online, serverDown, unsent } = useApp(useShallow((s) => ({ view: s.exportView, online: s.online, serverDown: s.serverDown, unsent: s.pendingMoments.length })));
   const consent = useApp(bodyConsent);
   const owed = consent === 'owed';
@@ -115,7 +113,7 @@ export function ExpSheet() {
           <Group testID="exp-contents">
             {items.map(([h, b]) => <Row key={h} title={tr(h)} sub={b ? tr(b) : undefined} />)}
           </Group>
-          {emailOn ? <Txt v="caption" tone={2}>{tr('exp.mail')}</Txt> : null}
+          <Txt v="caption" tone={2}>{tr('exp.mail')}</Txt>
           {note === 'exp.gone' && view.phase === 'idle' ? <Txt v="label" live testID="exp-gone">{tr('exp.gone')}</Txt> : null}
           {view.phase !== 'busy' && (offline || note === 'exp.offline') ? <Note testID="exp-offline">{tr('exp.offline')}</Note> : null}
           {view.phase === 'busy'

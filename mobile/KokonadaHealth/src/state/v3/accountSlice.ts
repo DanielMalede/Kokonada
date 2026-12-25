@@ -10,8 +10,6 @@
 // a new phone (spec r11, r12).
 import { createAgeGate } from '../../auth/ageGate';
 import { t, type StrKey } from '../../i18n/v3/t';
-import { addressIsSet } from '../../i18n/v3/supportAddress';
-import { dayText } from '../../i18n/v3/format';
 import { newId } from '../../app/ids';
 import { within } from '../../app/within';
 import type { AuthRevokedReason, Lang, ReportReason, SentenceKey } from '../../net/wire';
@@ -39,10 +37,8 @@ export type DeleteOutcome =
   | 'stepup' | 'cancelled';
 export type ExportOutcome = 'ready' | 'failed' | 'offline' | 'stepup' | 'reauth_needed' | 'cancelled' | 'wrong_password' | 'locked';
 export type PasswordOutcome = 'ok' | 'wrong' | 'short' | 'weak' | 'offline' | 'stepup' | 'locked' | 'failed';
-export type EmailChangeOutcome = 'sent' | 'wrong' | 'mail' | 'same' | 'offline' | 'stepup' | 'google' | 'locked' | 'sends' | 'failed';
-/** A code that no try can use any more. */
-export type CodeEnd = 'locked' | 'expired' | 'stale';
-export type ConfirmEmailOutcome = 'ok' | 'wrong' | 'offline' | 'failed' | 'limit' | CodeEnd;
+export type EmailChangeOutcome = 'sent' | 'wrong' | 'mail' | 'same' | 'offline' | 'stepup' | 'google' | 'locked' | 'failed';
+export type ConfirmEmailOutcome = 'ok' | 'wrong' | 'offline' | 'failed';
 /** Why a Google account was not linked, as its sheet says it (prototype L892). `server`: something on our side. */
 export type GoogleLinkErr = 'other' | 'taken' | 'unverified' | 'cancelled' | 'offline' | 'server';
 export type GoogleLinkOutcome = 'ok' | 'stepup' | 'busy' | 'failed' | Exclude<GoogleLinkErr, 'server'>;
@@ -176,7 +172,7 @@ export type AccountActions = {
   /** The phone's own confirmation (screen lock / fingerprint), with the reason's words. */
   confirmDevice(reason: 'exp' | 'unlock' | 'lockon' | 'lockoff' | 'del'): Promise<'ok' | 'cancel' | 'error'>;
   /** H-13 (BE-843): the sentence by its moment and its key; the text the person read stays on the phone. */
-  reportSentence(kind: ReportReason, ref: { momentId: string; sentenceKey: SentenceKey }): Promise<'sent' | 'queued' | 'unavailable' | 'gone' | 'failed'>;
+  reportSentence(kind: ReportReason, ref: { momentId: string; sentenceKey: SentenceKey }): Promise<'sent' | 'unavailable' | 'failed'>;
   openPhoneSettings(): Promise<void>;
   termsDecline(): void;
   termsAccept(): void;
@@ -231,7 +227,6 @@ const LINK_REFUSED: Record<string, Exclude<GoogleLinkErr, 'server'>> = {
 };
 /** The person or Google stopped it before anything was sent: a code already typed is still good. */
 const LINK_NOT_SENT = new Set(['CANCELLED', 'GOOGLE_FAILED', 'GOOGLE_OFFLINE']);
-const CODE_ENDS: Record<string, CodeEnd | undefined> = { CODE_LOCKED: 'locked', CODE_EXPIRED: 'expired', CODE_STALE: 'stale' };
 const NOT_BUILT: PortFail = { ok: false, code: 'NOT_BUILT' };
 /** A call that threw (MB-805): a failure like any other, so no phase stays busy and no used token is kept. */
 const threw = (): PortFail => ({ ok: false, code: 'THREW' });
@@ -263,11 +258,6 @@ export function createAccountSlice(c: Ctx): AccountSlice {
   let returnTo: ReturnPoint | null = null;
   /** This store's own sign-out is running: the end of the session it causes is not news. */
   let leaving = false;
-  /** A new password signs this phone out too, and the server may say so before it answers (S-17, a refused refresh). The form
-   *  tells it; that end runs only when the answer was not a success. */
-  let resetting = false;
-  const endedMeanwhile: Array<() => void> = [];
-  const resetSays = (end: () => void): boolean => { if (resetting) endedMeanwhile.push(end); return resetting; };
   /** The phone's own confirmation; the prompt can put the app in the background, which is not leaving it. */
   const askPhone = (lock: NonNullable<AppServices['appLock']>, titleKey: StrKey) =>
     c.during(() => lock.authenticate({ title: t(titleKey, lang()), cancel: t('bio.cancel', lang()) }));
@@ -320,7 +310,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     set({ exportView: NO_EXPORT });
   };
   /** The end of a session also erases the waiting copy (clearShared) and what this store keeps of it. */
-  const closeSession = () => { resume = null; /* it may hold a typed password */ exportEpoch += 1; dropExport(); c.closeSession(); };
+  const closeSession = () => { exportEpoch += 1; dropExport(); c.closeSession(); };
   /** The phone's answer about the copy: one that is gone is asked for again. */
   const fileAnswer = (r: DeviceResult): DeviceResult => {
     if (r === 'gone') dropExport();
@@ -518,7 +508,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     void step(closeSession);
     await step(() => port()?.ended?.('account_deleted'));
     await step(c.wipeLocal);
-    const note: EndNote = resumed ? { kind: 'deletedOn', at: dayText(resumed, lang()) } : { kind: 'deleted' };
+    const note: EndNote = resumed ? { kind: 'deletedOn', at: new Date(resumed).toLocaleDateString(lang() === 'he' ? 'he-IL' : 'en-GB') } : { kind: 'deleted' };
     set({ screen: 'age', sheet: null, endNote: note }); // the age check says it (prototype L826: a note, no toast)
   };
 
@@ -685,19 +675,10 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!p) return fail(NOT_BUILT);
       if (!reachable()) return OFFLINE;
       if (!resetToken) return { ok: false, code: 'CODE_STALE' };
-      resetting = true;
-      const r = await p.resetConfirm(resetToken, newPassword).catch(threw);
-      resetting = false;
-      const ends = endedMeanwhile.splice(0);
-      if (!r.ok) {
-        ends[0]?.();
-        // What a right code allows is short and good once: a new code is asked for.
-        if (r.code === 'UNAUTHENTICATED') { resetToken = null; return { ok: false, code: 'CODE_EXPIRED' }; }
-        return fail(r);
-      }
+      const r = await p.resetConfirm(resetToken, newPassword);
+      if (!r.ok) return fail(r);
       // Every device is signed out, this one too (H-37): the person signs in again with the new password.
       resetToken = null;
-      if (get().session) closeSession();
       set({ session: null });
       toast('e.toast.pwSaved');
       return { ok: true };
@@ -1002,15 +983,11 @@ export function createAccountSlice(c: Ctx): AccountSlice {
         return 'stepup';
       }
       const r = await p.changePassword(current, next, { stepUpToken: get().stepUpToken ?? undefined }).catch(threw);
-      set({ stepUpToken: null });
+      if (r.ok || r.code !== 'THREW') set({ stepUpToken: null });
       if (r.ok) { startSession(r.data); set({ sheet: null }); toast('pwchg.done'); return 'ok'; }
       if (r.code === 'WRONG_PASSWORD') return 'wrong';
       if (r.code === 'WEAK_PASSWORD') return 'weak';
       if (r.code === 'RATE_LIMITED') return 'locked';
-      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'pwchg') { // the server knows better whether this phone is new
-        get().requestStepUp('password', { kind: 'pwchg' }, () => get().changePassword(current, next));
-        return 'stepup';
-      }
       if (r.code === 'NETWORK') return 'offline';
       return 'failed';
     },
@@ -1033,11 +1010,6 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (r.code === 'SAME_EMAIL') return 'same';
       if (r.code === 'GOOGLE_ACCOUNT') return 'google';
       if (r.code === 'RATE_LIMITED') return 'locked';
-      if (r.code === 'SENDS_LIMITED') return 'sends';
-      if (r.code === 'STEPUP_REQUIRED' && get().sheet?.kind === 'emchg') {
-        get().requestStepUp('email', { kind: 'emchg' }, () => get().requestEmailChange(current, newEmail));
-        return 'stepup';
-      }
       if (r.code === 'NETWORK') return 'offline';
       return 'failed';
     },
@@ -1095,7 +1067,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!reachable()) return 'offline';
       const r = await p.confirmEmailChange(code).catch(threw);
       if (r.ok) { startSession(r.data); set({ sheet: null }); toast('emchg.done'); return 'ok'; }
-      return CODE_ENDS[r.code] ?? (r.code === 'CODE_WRONG' ? 'wrong' : r.code === 'NETWORK' ? 'offline' : r.code === 'RATE_LIMITED' ? 'limit' : 'failed');
+      return r.code === 'CODE_WRONG' ? 'wrong' : r.code === 'NETWORK' ? 'offline' : 'failed';
     },
 
     async notMe() {
@@ -1119,7 +1091,6 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
 
     endedRemotely(reason) {
-      if (resetSays(() => get().endedRemotely(reason))) return;
       // The person's own deletion, finished: the server says so here before (or instead of) answering the request.
       if (reason === 'account_deleted' && ['busy', 'sent', 'queued'].includes(get().deletion.phase)) { void deletedOnServer(); return; }
       const kind: RemoteKind = reason === 'other_phone' ? 'other_phone' : reason === 'account_deleted' ? 'deleted' : 'signed_out';
@@ -1153,7 +1124,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     sessionExpired() {
       const id = get().session?.id;
-      if (!id || leaving || get().sheet?.kind === 'expired' || resetSays(() => get().sessionExpired())) return;
+      if (!id || leaving || get().sheet?.kind === 'expired') return;
       if (get().deletion.phase === 'sent') return; // the session ends with the account; the receipt says how it went
       // MB-744: the refresh of a deleted account is refused too, so nobody is asked to sign in to an account they deleted.
       if (get().deletion.phase === 'queued' || queuedAs?.accountId === id) { refused = true; set((s) => ({ deletion: { ...s.deletion, check: 'unknown' } })); return; }
@@ -1162,7 +1133,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
     },
     returnPoint() { return returnTo; },
     async sessionEnded() {
-      if (leaving || !get().session || resetSays(() => { void get().sessionEnded(); })) return;
+      if (leaving || !get().session) return;
       clearSignupSecret();
       closeSession();
       bound = null;
@@ -1219,18 +1190,9 @@ export function createAccountSlice(c: Ctx): AccountSlice {
 
     async reportSentence(kind, ref) {
       if (!svc.moments?.report) return 'unavailable';
-      const item = { momentId: ref.momentId, sentenceKey: ref.sentenceKey, reason: kind, lang: lang() };
-      // BE-848 (prototype :963): offline, unanswered, 401, 429 or 5xx, it is kept and sent when the line is back.
-      const queued = (notBefore?: number): 'queued' | 'failed' => {
-        if (!get().queueReport({ ...item, ...(notBefore !== undefined ? { notBefore } : {}) })) return 'failed';
-        set({ sheet: null });
-        toast('aireport.queued');
-        return 'queued';
-      };
-      if (!reachable()) return queued();
-      const r = await svc.moments.report(ref.momentId, { sentenceKey: item.sentenceKey, reason: item.reason, lang: item.lang });
-      if (!r.ok && (r.status === 400 || r.status === 404)) return 'gone'; // never takeable (the moment is gone): nothing is kept, and the sheet says so, not "offline"
-      if (!r.ok) return queued(r.status === 429 ? now().getTime() + (typeof r.retryAfterSec === 'number' && r.retryAfterSec > 0 ? r.retryAfterSec : 3600) * 1000 : undefined);
+      if (!reachable()) return 'failed';
+      const r = await svc.moments.report(ref.momentId, { sentenceKey: ref.sentenceKey, reason: kind, lang: lang() });
+      if (!r.ok) return 'failed';
       set({ sheet: null });
       toast('aireport.sent');
       return 'sent';
@@ -1259,7 +1221,7 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       const addr = t('support.address', lang());
       const subject = t(kind === 'abuse' ? 'support.subjectAbuse' : kind === 'rights' ? 'rights.subject' : 'support.subject', lang());
       // The owner's address is not set yet (a bracketed placeholder): it is never handed to a mail app.
-      const sent = addressIsSet(addr) && svc.phone ? await svc.phone.openMail(addr, subject, svc.phone.supportDetails()) : false;
+      const sent = !addr.startsWith('[') && svc.phone ? await svc.phone.openMail(addr, subject, svc.phone.supportDetails()) : false;
       if (!sent) set({ sheet: { kind: 'nomail' } });
       return sent;
     },
@@ -1268,7 +1230,6 @@ export function createAccountSlice(c: Ctx): AccountSlice {
       if (!svc.phone) return;
       const done = await svc.phone.copy(what === 'address' ? t('support.address', lang()) : svc.phone.supportDetails());
       if (done === true) toast('nomail.copied');
-      else if (done === false) toast('nomail.copyFailed'); // W-03: a failed copy says so; 'shown' means Android itself told the person
     },
   };
   return slice;

@@ -328,19 +328,6 @@ async function withFreshToken(user, fn, { requiredScope } = {}) {
 }
 
 // Fetch the user's Spotify profile (used to verify connection)
-// MB-809: in Spotify's development mode only the people added to the app's dashboard may use it. Everyone else signs in and the
-// code exchange works, and the FIRST API call answers 403 "User not registered in the Developer Dashboard" (older wording:
-// "Check settings on developer.spotify.com/dashboard, the user may not be registered."). Spotify sends no code for it, so it is
-// told by the status AND the wording together; the wording alone (another status) and a 403 that says anything else (a missing
-// scope, a refused endpoint) are not it.
-const NOT_REGISTERED_RE = /not\s+(?:be\s+)?registered|developer\s+dashboard/i;
-function isNotRegisteredError(err) {
-  if (err?.response?.status !== 403) return false;
-  const e = err.response.data?.error;
-  const message = typeof e === 'string' ? e : e?.message;
-  return typeof message === 'string' && NOT_REGISTERED_RE.test(message);
-}
-
 async function getProfile(accessToken) {
   const { data } = await axios.get(`${BASE_API}/me`, {
     headers: { Authorization: `Bearer ${accessToken}` },
@@ -449,11 +436,6 @@ function discoveryPaused() {
   return Date.now() < _discoveryPausedUntil;
 }
 function artistGenresAvailable() { return artistTagsAvailable() && !discoveryPaused(); }
-// BE-860: how long the two shared pauses still hold, in ms (0: off). `search` is on after a 429 alone; `discovery` after a 429 or a stall.
-function sharedPauseMs() {
-  const left = (on, until) => (on ? Math.max(0, until - Date.now()) : 0);
-  return { search: left(searchPaused(), _searchPausedUntil), discovery: left(discoveryPaused(), _discoveryPausedUntil) };
-}
 // BE-747 (RA-210): a 429 on a track-title look (GET /tracks/{id}) is a pause of its OWN. It holds the title lookup for
 // the Retry-After it carried and leaves search and discovery running for everyone; the title lookup, for its part,
 // also waits out a pause that search or discovery set (one app, one Spotify budget).
@@ -765,7 +747,7 @@ function _dedupe(collected, limit) {
  * URI (playback always happens on Spotify). Returns the top match shaped like the
  * rest of the pipeline (`{ id, uri, name, artist }`) or null when nothing matches.
  */
-async function searchTrackUri(accessToken, { title, artist } = {}, { probe = null } = {}) {
+async function searchTrackUri(accessToken, { title, artist } = {}) {
   const t = (title || '').trim();
   if (!t) return null;
   const a = (artist || '').trim();
@@ -779,11 +761,11 @@ async function searchTrackUri(accessToken, { title, artist } = {}, { probe = nul
     // at entry: another call's 429 can land while this one's earlier form was in flight.
     if (searchPaused()) return null;
     try {
-      const { data } = await probed(probe, () => axios.get(`${BASE_API}/search`, {
+      const { data } = await axios.get(`${BASE_API}/search`, {
         headers: authHeader(accessToken),
         params:  { q, type: 'track', limit: 1 },
         timeout: 8_000,
-      }));
+      });
       const hit = data.tracks?.items?.[0];
       if (hit?.uri) {
         // BE-717: the cover comes from this same answer (album.images); no further request, null when absent.
@@ -883,13 +865,12 @@ async function searchVibePlaylists(accessToken, queries = [], { perQuery = VIBE_
 // RA-102: the caller's AbortSignal (the pass was cut). Checked before every request; never sent.
 function _aborted(signal) { return !!signal?.aborted; }
 
-// BE-750 (RA-206): the caller's request probe `{ start(), end(err) }`, `err` null for an answer (BE-860). Every discovery request is bracketed by it, so the
+// BE-750 (RA-206): the caller's request probe `{ start(), end() }`. Every discovery request is bracketed by it, so the
 // caller's "a Spotify request has been pending for N s" is about ONE request: healthy answers that add up past a call's
 // timeout are not a silent request. Never sent; null is no stamping.
 async function probed(probe, call) {
   if (probe?.start) probe.start();
-  let failure = null;
-  try { return await call(); } catch (err) { failure = err; throw err; } finally { if (probe?.end) probe.end(failure); }
+  try { return await call(); } finally { if (probe?.end) probe.end(); }
 }
 
 // RA-103: a playlist item can be an episode. `type` and `uri` are read only when present (older fixtures carry neither).
@@ -1176,10 +1157,10 @@ async function areTracksSaved(accessToken, ids) {
 }
 
 module.exports = {
-  getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, isNotRegisteredError, classifyRefreshError,
+  getAuthUrl, exchangeCode, getValidToken, withFreshToken, getProfile, classifyRefreshError,
   refreshStoredToken, _setTokenWriteBackoff,
   getTopTracks, getTopArtists, getRecentlyPlayed, getArtistsGenres,
-  artistGenresAvailable, artistTagsAvailable, discoveryPaused, sharedPauseMs, _resetArtistGenresCache, markDiscoveryUnavailable,
+  artistGenresAvailable, artistTagsAvailable, discoveryPaused, _resetArtistGenresCache, markDiscoveryUnavailable,
   paginateLikedSongs, paginatePlaylistTracks, getRecommendations,
   searchVibePlaylists, getVibePlaylistTracks, fetchVibeDiscovery, searchTrackUri, _resetLoggedRejections, _resetRecommendationsCache, _resetProcessState,
   playTracks, getActiveDevice, searchPaused, titlesPauseRemainingMs, getTrackById,

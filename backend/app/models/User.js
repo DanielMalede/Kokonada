@@ -42,11 +42,6 @@ const userSchema = new mongoose.Schema({
   // `spotifyErasedAfterRefusal`, so the Profile row can say Spotify refused access and the Spotify data
   // was erased.
   spotifyRevocationErasedAt: { type: Date, default: null },
-  // BE-865: the server's time of the current Spotify link, written when the OAuth callback stores the token and cleared by every
-  // unlink (spotifyUnlinkFields). H-67's optional `clientAt` (the phone's time of the press) is compared with it, so a disconnect
-  // pressed offline before a link another phone made later cannot remove that newer link. Null: no link, or one made before this
-  // field existed (nothing to compare, so the disconnect goes through as it always did).
-  spotifyLinkedAt: { type: Date, default: null },
   // BE-016 (F1): set when a withdrawal's session-health erasure starts, cleared (compare-and-set) once
   // every step has run. A non-null value is an erasure still owed; the daily sessionTrim job finishes
   // it, including the user-scoped Redis purge, whose failure leaves no other trace.

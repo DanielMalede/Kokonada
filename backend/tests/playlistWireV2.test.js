@@ -141,8 +141,8 @@ const REAL_RESOLVE_AFFECT  = jest.requireActual('../app/services/biosonic/affect
 const FIXTURE = path.join(__dirname, 'fixtures', 'playlistReady.v2.json');
 
 // ── the client grammars the payload must satisfy (mobile, read at their committed state) ──
-// P2 failureKeys.ts SERVER map and session.ts GenerationProgressCode. PROVIDER_DOWN is BE-860's (providerDown.test.js), additive.
-const CLIENT_REASONS = ['TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE', 'PROVIDER_DOWN'];
+// P2 failureKeys.ts SERVER map and session.ts GenerationProgressCode.
+const CLIENT_REASONS = ['TIMEOUT', 'USER_NOT_FOUND', 'NO_PROVIDER', 'TOKEN_REFRESH_FAILED', 'EMPTY', 'NO_PLAYABLE_PROVIDER', 'GENERIC', 'NO_HEART_RATE'];
 const CLIENT_PROGRESS = ['IN_FLIGHT', 'WARMING_UP', 'LIBRARY_BUILDING', 'ASSEMBLING'];
 // A whyKey both parsers keep: playbackQueue.ts CODE_KEY and playlistReady.ts token, intersected.
 const CODE_KEY = /^[A-Za-z][A-Za-z0-9.]{0,63}$/;

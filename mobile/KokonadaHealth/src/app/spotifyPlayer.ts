@@ -146,8 +146,8 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
   };
 
   const tell = (was: MachineState, is: MachineState) => {
-    if (!opts.trace || (was.index === is.index && was.playing === is.playing && was.context === is.context && was.alone === is.alone)) return;
-    opts.trace(`player mode=${is.context && !is.alone ? 'playlist' : 'single'} index=${is.index} count=${is.uris.length} playing=${is.playing}`);
+    if (!opts.trace || (was.index === is.index && was.playing === is.playing && was.context === is.context)) return;
+    opts.trace(`player mode=${is.context ? 'playlist' : 'single'} index=${is.index} count=${is.uris.length} playing=${is.playing}`);
   };
 
   /** The phone's own signals are read only while a set is on (docs/contracts/native.md N-12). */
@@ -290,7 +290,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
     if (state.start || state.lastStartId !== at) return null;
     if (!st) return (await remote.phone?.sounding().catch(() => null)) === false ? false : null;
     if (st.isPaused || !st.trackUri) return false;
-    const ours = st.trackUri === (state.actual ?? state.uris[state.index]) || (state.context !== null && !state.alone && state.uris.includes(st.trackUri));
+    const ours = st.trackUri === (state.actual ?? state.uris[state.index]) || (state.context !== null && state.uris.includes(st.trackUri));
     if (ours) dispatch({ type: 'report', st, at: Date.now() }); else theirs = true;
     return ours;
   };
@@ -313,7 +313,7 @@ export function spotifyPlayer(remote: RemoteLike, opts: SpotifyPlayerOptions = {
       type: 'play', uris: list, ref,
       context: context && remote.playAt && opts.asPlaylist?.() && sameOrder(list, context) ? context : null,
     })).then((ok) => ok === true); },
-    replaceTail: (from, uris) => call<number | null>((ref) => ({ type: 'tail', from, uris, ref })),
+    replaceTail: (from, uris) => call<boolean>((ref) => ({ type: 'tail', from, uris, ref })).then((ok) => ok === true),
     look: async () => { await look(); },
     playsNow,
     pause: () => call<void>((ref) => ({ type: 'pause', ref })),

@@ -8,7 +8,6 @@ import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { space } from '../../../app/theme/pebble';
 import type { StrKey } from '../../../i18n/v3/t';
-import { isolated } from '../../../i18n/v3/format';
 import { Pill, Row, Tile } from './kit';
 import { Glyph } from '../../../app/ui/primitives';
 
@@ -54,7 +53,7 @@ export function StrapConnRow() {
   const rowId = 'you-strap-row';
   const lead = <Tile solid><Glyph name="strap" sizeDp={18} testID="pulse-glyph" /></Tile>;
   if (name) {
-    return <Row testID={rowId} title={title} sub={tr('connect.strap.on', { name: isolated(name) })} lead={lead}
+    return <Row testID={rowId} title={title} sub={tr('connect.strap.on', { name })} lead={lead}
       trailing={<Pill testID="you-strap-off" label={tr('music.disconnect')} onPress={() => { void a.strapForget(); }} />} />;
   }
   if (state === 'unsupported') return <Row testID={rowId} title={title} sub={tr('connect.strap.unsupported')} lead={lead} />;

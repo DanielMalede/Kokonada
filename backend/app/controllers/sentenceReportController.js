@@ -25,7 +25,7 @@ async function report(req, res, next) {
     const body = bodyOf(req.body);
     if (!body) return bad(res);
     const userId = String(req.user._id);
-    const m = await momentRepo.findOwned(userId, req.params.momentId);
+    const m = await require('../models/Moment').findOne({ _id: req.params.momentId }).catch(() => null);
     if (!m || m.kind !== 'set') return res.status(404).json({ code: 'NOT_FOUND' });
     try {
       await SentenceReport.create({ userId, momentId: m._id, ...body });

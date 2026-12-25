@@ -65,7 +65,7 @@ export function FrostLayer({ source, panel: measured, dimmed, corners }: FrostLa
       // A phone that cannot picture the screen keeps the solid fill, which is a finished look of its own.
       .catch(() => { if (live) setFrost(null); });
     return () => { live = false; };
-  }, [source, t, dimmed, going]);
+  }, [source, t, dimmed, going, measured]);
 
   const scrim = useMemo(() => (frost && panel ? frostScrim(t, extremeUnder(frost, panel, theme)) : null), [frost, panel, t, theme]);
   if (!frost || !panel || !scrim) return null;
