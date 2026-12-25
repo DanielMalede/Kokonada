@@ -82,18 +82,14 @@ describe('the genesis (prototype:405)', () => {
 });
 
 describe('how often a frame is drawn', () => {
-  const drawn = (hz: number, hot: boolean, saver = false) => {
+  const drawn = (hz: number, hot: boolean) => {
     let pending = 0;
     let n = 0;
-    for (let i = 0; i < hz; i++) { pending += 1000 / hz - 0.004; if (dueFrame(pending, hot, saver)) { n += 1; pending = 0; } }
+    for (let i = 0; i < hz; i++) { pending += 1000 / hz - 0.004; if (dueFrame(pending, hot)) { n += 1; pending = 0; } }
     return n;
   };
   it('30 a second at rest on 60, 90 and 120 Hz, with the display\'s clock a hair fast', () => {
     for (const hz of [60, 90, 120]) expect(drawn(hz, false)).toBe(30);
-  });
-  it('in battery saver 15 a second at rest, and no fewer than ever while something travels (UI-1068)', () => {
-    for (const hz of [60, 90, 120]) expect(drawn(hz, false, true)).toBe(15);
-    expect(drawn(60, true, true)).toBe(60);
   });
   it('60 a second and more while something travels', () => {
     expect(drawn(60, true)).toBe(60);

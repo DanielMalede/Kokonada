@@ -93,7 +93,7 @@ const ConsentRecord = require('../app/models/ConsentRecord');
 const PlaylistSession = require('../app/models/PlaylistSession');
 const { signToken } = require('../app/utils/jwt');
 const { recordConsent, HEALTH_CONSENT_PURPOSE } = require('../app/services/privacy/consent');
-const { registerBiometricHandler, _resetDebounceState, _settleLiveWrites } = require('../app/sockets/biometricHandler');
+const { registerBiometricHandler, _resetDebounceState } = require('../app/sockets/biometricHandler');
 const consentRouter = require('../app/routes/consent');
 
 jest.setTimeout(120000);
@@ -108,9 +108,6 @@ beforeAll(async () => {
   await mongoose.connect(mem.getUri(), { dbName: 'kokonada_withdrawal_live_state_it' });
 });
 afterAll(async () => {
-  // BE-842: a reading pushed above starts a fire-and-forget live write (biometricHandler); let it finish before the database goes,
-  // or it logs "Cannot log after tests are done" ten seconds later in whatever file runs then (the same cure as sim.replay, BE-813).
-  await _settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });

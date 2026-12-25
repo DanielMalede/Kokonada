@@ -40,21 +40,17 @@ describe('the store\'s half of the table', () => {
     h.s().back();
     expect([h.s().sheet, h.s().screen, h.s().appLock.on]).toEqual([null, 'you', false]);
   });
-  it(':986 a deletion under way, over a sheet: a word, and nothing changes', async () => {
+  it(':986 a deletion or an export under way, over a sheet: a word, and nothing changes', async () => {
     const h = await signedIn();
     h.s().openSheet({ kind: 'del' });
     h.store.setState({ deletion: { ...h.s().deletion, phase: 'busy' } });
     h.s().back();
     expect([h.s().sheet, h.s().toast?.key]).toEqual([{ kind: 'del' }, 'saving.wait']);
-  });
-  // UI-1104: the export sheet says "you can close" (L679) and the store finishes the file with the sheet closed (it says so in a toast,
-  // exp.readyLater), so Android's back closes it like the cross does; the prototype's :986 "wait" answer for it would contradict that line.
-  it('an export under way: back closes the sheet and the export goes on', async () => {
     const e = await signedIn();
     e.s().openSheet({ kind: 'exp' });
     e.store.setState({ exportView: { phase: 'busy', handle: null, sizeLabel: null } });
     e.s().back();
-    expect([e.s().sheet, e.s().toast?.key, e.s().exportView.phase]).toEqual([null, undefined, 'busy']);
+    expect([e.s().sheet, e.s().toast?.key]).toEqual([{ kind: 'exp' }, 'saving.wait']);
   });
   it(':987 a consent being saved: a word, and the screen stays; once it was answered back works again', async () => {
     const h = await signedIn();
@@ -155,13 +151,11 @@ describe('the press itself, through every listener on the screen', () => {
     expect([h.s().screen, h.s().grantId]).toEqual(['consent', 'g0']);
   });
   it('the birth year steps back to the month, the month closes', async () => {
-    // Drawn once, on the age check, with four years to choose from: the whole list is some ninety chips, drawn for nothing here.
-    const h = await signedIn();
-    h.store.setState({ screen: 'age', session: null, ageBounds: () => ({ min: 1988, max: 1991 }) });
-    const { root } = await render(<AppProvider store={h.store}><PebbleRoot /></AppProvider>);
-    const field = root.findAll((n) => n.props.testID === 'age-year' && typeof n.props.onPress === 'function')[0];
+    let root: Node | undefined;
+    const h = await at((x) => x.store.setState({ screen: 'age', session: null }), {}, (r) => { root = r; });
+    const field = root!.findAll((n) => n.props.testID === 'age-year' && typeof n.props.onPress === 'function')[0];
     await act(() => field.props.onPress());
-    const shown = (id: string) => root.findAll((n) => n.props.testID === id).length > 0;
+    const shown = (id: string) => root!.findAll((n) => n.props.testID === id).length > 0;
     expect(shown('age-y-1990')).toBe(true);
     expect(await press()).toBe(true);
     expect([shown('age-y-1990'), shown('age-m-1')]).toEqual([false, true]);
@@ -187,9 +181,9 @@ describe('the press itself, through every listener on the screen', () => {
     await act(() => tick());
     expect([h.s().sheet, h.s().toast?.key]).toEqual([null, 'bgi.toastNo']);
   });
-  it('an export under way: the press closes the sheet, which the sheet itself says it may do', async () => {
+  it('an export under way keeps its sheet and says why', async () => {
     const h = await at((x) => { x.s().go('you'); x.s().openSheet({ kind: 'exp' }); x.store.setState({ exportView: { phase: 'busy', handle: null, sizeLabel: null } }); });
     expect(await press()).toBe(true);
-    expect([h.s().sheet, h.s().toast?.key, h.s().exportView.phase]).toEqual([null, undefined, 'busy']);
+    expect([h.s().sheet, h.s().toast?.key]).toEqual([{ kind: 'exp' }, 'saving.wait']);
   });
 });

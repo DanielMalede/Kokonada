@@ -171,14 +171,14 @@ export class SpotifyPlayerController {
     try {
       token = await this.deps.getToken();
     } catch (err) {
-      if (__DEV__) console.warn('[koko] AppRemote.connect readiness-check threw');
+      console.warn('[koko] AppRemote.connect readiness-check threw:', (err as any)?.message ?? String(err));
       this.markDisconnected(err);
       return false;
     }
     const ready = token != null;
-    if (__DEV__) console.log('[koko] AppRemote.connect ready=', ready);
+    console.log('[koko] AppRemote.connect ready=', ready);
     if (!token) {
-      if (__DEV__) console.warn('[koko] AppRemote.connect: Spotify not ready/installed — cannot play');
+      console.warn('[koko] AppRemote.connect: Spotify not ready/installed — cannot play');
       this.setReason('notInstalled'); // (RA-72) the install probe's answer, never a native error code
       this.markDisconnected();
       return false;
@@ -190,19 +190,19 @@ export class SpotifyPlayerController {
       else await this.deps.remote.connect(token, { interactive });
       if (generation !== this.generation) {
         // dispose() ran while this native connect was in flight: close the link it opened.
-        if (__DEV__) console.warn('[koko] AppRemote.connect landed after dispose — closing it');
+        console.warn('[koko] AppRemote.connect landed after dispose — closing it');
         try { await this.deps.remote.disconnect(); } catch { /* best-effort */ }
         this.markDisconnected();
         return false;
       }
-      if (__DEV__) console.log('[koko] AppRemote.connect SUCCEEDED');
+      console.log('[koko] AppRemote.connect SUCCEEDED');
       this.reconnectBudget = this.deps.maxReconnects ?? DEFAULT_MAX_RECONNECTS; // reset on success
       this.attachListeners(); // after a dispose(): hear the native severance + PlayerState again (M3)
       this.setReason(null);
       this.setState('connected');
       return true;
     } catch (err) {
-      if (__DEV__) console.warn('[koko] AppRemote.connect FAILED:', (err as any)?.code ?? 'no code');
+      console.warn('[koko] AppRemote.connect FAILED:', (err as any)?.message ?? String(err));
       const code = String((err as any)?.code ?? '');
       // (RA-53) a login was needed and not allowed, or was cancelled: only the sign-in action can fix it
       this.setReason(code === NEEDS_SIGN_IN || code === 'AUTH_CANCELLED' ? 'needsSignIn' : null);
@@ -227,17 +227,17 @@ export class SpotifyPlayerController {
   private async run(action: (r: SpotifyRemoteLike) => Promise<void>): Promise<CommandResult> {
     const generation = this.generation;
     const connected = await this.ensureConnected();
-    if (__DEV__) console.log('[koko] AppRemote.run ensureConnected=', connected, 'state=', this.state, 'budget=', this.reconnectBudget);
+    console.log('[koko] AppRemote.run ensureConnected=', connected, 'state=', this.state, 'budget=', this.reconnectBudget);
     // No live connection, or a dispose() began while it was being made — the command never ran.
     // This is a SEVERANCE, not a track failure.
     if (!connected || generation !== this.generation) return { ok: false, reason: 'disconnected' };
     try {
       await action(this.deps.remote);
-      if (__DEV__) console.log('[koko] AppRemote command OK');
+      console.log('[koko] AppRemote command OK');
       return { ok: true };
     } catch (err) {
       // Command threw — Spotify refused it (dead track / transient command error). Degrade.
-      if (__DEV__) console.warn('[koko] AppRemote command THREW:', (err as any)?.code ?? 'no code');
+      console.warn('[koko] AppRemote command THREW:', (err as any)?.message ?? String(err));
       this.markDisconnected(err);
       return { ok: false, reason: 'command_failed' };
     }

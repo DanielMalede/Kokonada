@@ -1,13 +1,12 @@
 // The board's sheets (P2): the list alternative to the plate (always available, layout.plate), the context
 // (closed keys, a second tap clears; DEC-215) and the next set's plan (DEC-209): edits are a local draft until
 // "לשמור לסט הבא", which PUTs the whole document with If-Match; the playing set never changes.
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, TextInput, View } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
-import { useApp, useAppStore, useActions, useT } from '../../../app/AppContext';
+import { useApp, useActions, useT } from '../../../app/AppContext';
 import { GlassButton, PrimaryButton, QuietButton, Sheet, Txt, useUi } from '../../../app/ui/primitives';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
-import { TEXT_AREA_WASH } from '../../../design/pg/components/paint';
 import { DirectionGlyph } from '../../../design/pg/components/PGGlyph';
 import { RadioMark, Row, RowGroup, ToggleRow } from '../../../design/pg/components/Rows';
 import { Segmented } from '../../../design/pg/components/Selection';
@@ -24,7 +23,7 @@ import { TOGGLE_RADIUS } from '../../../state/v3/plate';
 import { toggleNoLearn, toggleOneShotStyle, withDir, withSetLen } from '../../../state/v3/planDraft';
 import type { ContextKey, NextPlan, PlanDir, SetLenMin, StyleKey } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
-import { radius, rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
+import { rgba, space, spacing, stroke, type as typeScale } from '../../../app/theme/pebble';
 
 const CONTEXTS: ContextKey[] = ['resting', 'walking', 'running', 'workout', 'commuting'];
 const LENS: SetLenMin[] = [20, 40, 60];
@@ -94,11 +93,10 @@ export function ContextSheet() {
         ))}
       </View>
       {granted ? <OwnWords /> : (
-        // A .tile (:58, :637): radius 20, 13 by 15 inside; its link underlined (.link :114) (UI-1004).
-        <GlassPanel usage="tiles" radius={radius.tile} testID="words-closed" style={{ paddingVertical: TILE_PAD_Y, paddingHorizontal: TILE_PAD_X, gap: space.s2 }}>
+        <GlassPanel usage="tiles" radius={WORDS_RADIUS} testID="words-closed" style={{ padding: space.s12, gap: space.s2 }}>
           <Txt v="label" medium>{tr('words.label')}</Txt>
           <Txt v="label" tone={2}>{tr('words.closed')}</Txt>
-          <QuietButton underline testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
+          <QuietButton testID="words-consent" label={tr('words.openConsent')} onPress={() => a.openConsent('session')} />
         </GlassPanel>
       )}
     </Sheet>
@@ -108,11 +106,8 @@ export function ContextSheet() {
 /** One's own words (:637): kept by the store on this phone only, encrypted, and never sent (DEC-215). */
 const WORDS_MAX = 500;
 const WORDS_RADIUS = 16;
-/** .tile padding (:58). */
-const TILE_PAD_Y = 13;
-const TILE_PAD_X = 15;
 /** The text area (prototype textarea, :88): flat, white at 6%, a hairline, padding 12/14, 84 high. */
-const WORDS_BOX = { height: 84, padY: 12, padX: 14 } as const;
+const WORDS_BOX = { height: 84, padY: 12, padX: 14, wash: 'rgba(255,255,255,0.06)' } as const;
 function OwnWords() {
   const tr = useT();
   const a = useActions();
@@ -121,7 +116,7 @@ function OwnWords() {
   return (
     <View style={{ gap: space.s4 }}>
       <Txt v="label" tone={2}>{tr('words.label')}</Txt>
-      <View testID="context-words-box" style={{ height: WORDS_BOX.height, borderRadius: WORDS_RADIUS, borderWidth: stroke.hairline, borderColor: rgba(c.hairline), backgroundColor: TEXT_AREA_WASH }}>
+      <View testID="context-words-box" style={{ height: WORDS_BOX.height, borderRadius: WORDS_RADIUS, borderWidth: stroke.hairline, borderColor: rgba(c.hairline), backgroundColor: WORDS_BOX.wash }}>
         <TextInput testID="context-words" accessibilityLabel={tr('words.label')} value={words} onChangeText={(v) => a.setOwnWords(v)}
           maxLength={WORDS_MAX} multiline placeholder={tr('words.placeholder')} importantForAutofill="no" textAlignVertical="top"
           placeholderTextColor={rgba(c.text3)} style={{ flex: 1, paddingVertical: WORDS_BOX.padY, paddingHorizontal: WORDS_BOX.padX, fontSize: typeScale.body, color: rgba(c.text1), writingDirection: rtl ? 'rtl' : 'ltr', textAlign: rtl ? 'right' : 'left' }} />
@@ -137,30 +132,18 @@ function OwnWords() {
 export function SetPlanSheet() {
   const tr = useT();
   const a = useActions();
-  const store = useAppStore();
   const { nextPlan } = useApp(useShallow((s) => ({ nextPlan: s.nextPlan })));
   const [draft, setDraft] = useState<NextPlan | null>(nextPlan);
   const [saving, setSaving] = useState(false);
   // Designer must-fix 4: a save the server did not take is said so, on the sheet itself.
   const [failed, setFailed] = useState<'error' | 'conflict' | null>(null);
-  // One save per frame (UI-992): two taps before "busy" drew wrote the plan twice; a save that threw left it busy, unsaid.
-  const inFlight = useRef(false);
   if (!draft) return null;
   const one = draft.oneShot.styles;
 
   const save = async () => {
-    if (inFlight.current) return;
-    inFlight.current = true;
     setSaving(true);
-    const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion })).catch(() => 'error' as const);
-    inFlight.current = false;
+    const r = await a.editPlan((p) => ({ ...draft, planVersion: p.planVersion }));
     setSaving(false);
-    // The answer may come after this sheet was closed, and another opened: it closes only its own, and a failure nobody can see on
-    // the sheet is said by a toast instead (C-9).
-    if (store.getState().sheet?.kind !== 'setplan') {
-      if (r !== 'ok') a.showToast(r === 'conflict' ? 'plan.conflict' : 'plan.notSaved');
-      return;
-    }
     setFailed(r === 'ok' ? null : r);
     if (r === 'ok') a.closeSheet();
   };

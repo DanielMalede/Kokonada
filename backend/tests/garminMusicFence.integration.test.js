@@ -127,9 +127,6 @@ beforeAll(async () => {
   await mongoose.connect(mem.getUri(), { dbName: 'kokonada_garmin_music_fence' });
 });
 afterAll(async () => {
-  // BE-842: a reading pushed above starts a fire-and-forget live write (biometricHandler); let it finish before the database goes,
-  // or it logs "Cannot log after tests are done" ten seconds later in whatever file runs then (the same cure as sim.replay, BE-813).
-  await biometricHandler._settleLiveWrites();
   await mongoose.disconnect();
   await mem.stop();
 });

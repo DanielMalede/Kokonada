@@ -16,7 +16,6 @@ import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import type { StrKey } from '../../../i18n/v3/t';
 import type { EmailMode, EmailResult } from '../../../state/v3/accountSlice';
 import { QuietButton } from '../../../design/pg/components/Buttons';
-import { codeDigits, CODE_LENGTH } from './codeDigits';
 import { BackBar, BusyCta, EntryField, EntryFrame, GlassNote, LINK_CENTER, LINK_START, ScreenColumn } from '../../P12/v3/entryKit';
 
 type Step = 'form' | 'code' | 'newpw';
@@ -84,14 +83,10 @@ export function EmailScreen() {
   const toMode = (m: EmailMode) => { a.emailForget(); setMode(m); setStep('form'); setErr(null); setBad(NO_BAD); setCode(''); setUnverified(false); };
   const lockedCode = err?.key === 'e.code.locked' || err?.key === 'e.code.expired' || err?.key === 'e.code.stale';
   const finish = (r: EmailResult, where: 'form' | 'code') => { if (!r.ok) setErr(errOf(r, where)); };
-  // One request at a time (UI-993): the state alone let two taps inside one frame both through (two sign-ups, two codes
-  // checked, which spends the tries); a request that threw was told to nobody.
-  const inFlight = useRef(false);
   const withBusy = async (fn: () => Promise<void>) => {
-    if (inFlight.current) return;
-    inFlight.current = true;
+    if (busy) return;
     setBusy(true); setErr(null); setBad(NO_BAD);
-    try { await fn(); } catch { if (alive.current) setErr({ key: 'e.err.server' }); } finally { inFlight.current = false; if (alive.current) setBusy(false); }
+    try { await fn(); } finally { if (alive.current) setBusy(false); }
   };
 
   const submitForm = () => withBusy(async () => {
@@ -118,9 +113,9 @@ export function EmailScreen() {
   });
 
   const onCode = (v: string) => {
-    const digits = codeDigits(v);
+    const digits = v.replace(/\D/g, '').slice(0, 6);
     setCode(digits);
-    if (digits.length === CODE_LENGTH && !lockedCode) void submitCode(digits);
+    if (digits.length === 6 && !lockedCode) void submitCode(digits);
   };
 
   const resend = () => withBusy(async () => {

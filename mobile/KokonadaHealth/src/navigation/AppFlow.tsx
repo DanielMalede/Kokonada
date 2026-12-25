@@ -49,7 +49,7 @@ export function AppFlow({
     let deadline: ReturnType<typeof setTimeout> | undefined;
     let dwell: ReturnType<typeof setTimeout> | undefined;
     const timedOut = new Promise<void>((resolve) => { deadline = setTimeout(resolve, splashDeadlineMs); });
-    const settled = start().catch((e: any) => { if (__DEV__) console.log('[koko] startApp failed:', e?.name ?? 'no name'); });
+    const settled = start().catch((e: any) => { console.log('[koko] startApp failed:', e?.message ?? e); });
     void Promise.race([settled, timedOut]).then(() => {
       clearTimeout(deadline);
       // Reveal the JS splash beneath. If the native module is absent on a bad build,

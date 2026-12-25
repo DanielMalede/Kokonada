@@ -29,7 +29,7 @@ export interface HistoryResult {
 
 function historyWindow() {
   const end = new Date();
-  const start = new Date(end.getTime() - HISTORY_DAYS * 24 * 60 * 60 * 1000);
+  const start = new Date(end.getTime() - HISTORY_DAYS * 6 * 24 * 60 * 60 * 1000);
   return { startTime: start.toISOString(), endTime: end.toISOString() };
 }
 

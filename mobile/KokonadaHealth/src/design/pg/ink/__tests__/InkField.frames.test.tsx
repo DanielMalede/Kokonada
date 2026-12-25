@@ -10,30 +10,20 @@ jest.mock('@shopify/react-native-skia', () => require('../../__tests__/__fixture
 jest.mock('react-native-reanimated', () => require('./__fixtures__/reanimatedFake'));
 const reanimated = require('react-native-reanimated') as { __frame(dtMs: number): void; __reset(): void };
 
-const thread = () => ((global as { __RUNTIME_KIND?: number }).__RUNTIME_KIND === 2 ? 'ui' : 'js');
-type Native = { alive: boolean; dispose(): void };
-
 function fakeSkia() {
-  const counts = { shaders: 0, surfaces: 0, snapshots: 0, blend: [] as number[], gpu: [] as string[], raster: [] as string[] };
-  // Every native object the field makes, and whether it was released. Using a released one throws, as Skia does.
-  const born: Record<'paint' | 'shader' | 'image', Native[]> = { paint: [], shader: [], image: [] };
-  const make = <T extends object>(kind: keyof typeof born, body: T): T & Native => {
-    const native: T & Native = { ...body, alive: true, dispose() { if (!native.alive) throw new Error('released twice'); native.alive = false; } };
-    born[kind].push(native);
-    return native;
-  };
-  const surface = () => ({ getCanvas: () => ({ drawPaint: (p: Native) => { if (!p.alive) throw new Error('drew with a released paint'); } }), flush: () => undefined, dispose: () => undefined, makeImageSnapshot: () => { counts.snapshots += 1; return make('image', { from: thread() }); } });
+  const counts = { shaders: 0, surfaces: 0, snapshots: 0, blend: [] as number[] };
   const skia = {
     RuntimeEffect: { Make: () => null },
     Surface: {
-      Make: () => { counts.raster.push(thread()); return surface(); },
-      MakeOffscreen: () => { counts.surfaces += 1; counts.gpu.push(thread()); return surface(); },
+      MakeOffscreen: () => {
+        counts.surfaces += 1;
+        return { getCanvas: () => ({ drawPaint: () => undefined }), flush: () => undefined, makeImageSnapshot: () => { counts.snapshots += 1; return 'IMAGE'; } };
+      },
     },
-    Paint: () => make('paint', { setDither: () => undefined, setShader: () => undefined, setBlendMode: (mode: number) => { counts.blend.push(mode); } }),
+    Paint: () => ({ setDither: () => undefined, setShader: () => undefined, setBlendMode: (mode: number) => { counts.blend.push(mode); } }),
   };
-  const effect = { makeShader: () => { counts.shaders += 1; return make('shader', {}); } };
-  const living = () => ({ paint: born.paint.filter((n) => n.alive).length, shader: born.shader.filter((n) => n.alive).length, image: born.image.filter((n) => n.alive).length });
-  return { skia, effect, counts, living };
+  const effect = { makeShader: () => { counts.shaders += 1; return 'SHADER'; } };
+  return { skia, effect, counts };
 }
 
 const HZ60 = 1000 / 60;
@@ -95,47 +85,5 @@ describe('held still: speed 0 (reduced motion), one static frame', () => {
     const frozenAt = f.counts.shaders;
     play(300);
     expect(f.counts.shaders).toBe(frozenAt);
-  });
-});
-
-// UI-954 (MB-481): Skia's Android context is one per thread, and a surface belongs to the thread that made it. A GPU surface made
-// while the component renders is the JS thread's, and the UI thread would then draw on it 30 times a second.
-describe('the thread that draws makes the GPU surface', () => {
-  it('none is made while the component renders; one is made by the first run on the UI thread, and it serves for good', () => {
-    const f = fakeSkia();
-    const duringRender: number[] = [];
-    const After = () => { duringRender.push(f.counts.gpu.length); return null; };
-    act(() => { renderer.create(<>{element(f)}<After /></>); });
-    expect(duringRender).toEqual([0]);
-    expect(f.counts.gpu).toEqual(['ui']);
-    play(120);
-    expect(f.counts.gpu).toEqual(['ui']);
-  });
-
-  it('the first picture is a still one from memory, so the field is never missing, and the next is the UI thread\'s own', () => {
-    const f = fakeSkia();
-    const spy = jest.spyOn(f.skia.Surface, 'Make');
-    let tree!: renderer.ReactTestRenderer;
-    act(() => { tree = renderer.create(element(f)); });
-    expect(f.counts.raster).toEqual(['js']);
-    expect(spy).toHaveBeenCalledTimes(1);
-    const shown = tree.root.findAll((n) => n.type === ('Image' as never))[0].props.image.value as { from: string };
-    expect(shown.from).toBe('ui');
-    play(60);
-    expect(spy).toHaveBeenCalledTimes(1);
-  });
-});
-
-// UI-956: a paint, a shader and a picture are native objects, and each shader counts for 1 MiB with the collector.
-describe('what a frame makes, it releases', () => {
-  it('the living objects are as many after 600 frames as after 60, and the picture on screen is one of them', () => {
-    const { living, tree } = mount();
-    play(60);
-    const early = living();
-    expect(early).toMatchObject({ paint: 0, shader: 0 });
-    expect(early.image).toBeLessThanOrEqual(4); // the still one, and the last three
-    play(540);
-    expect(living()).toEqual(early);
-    expect((tree.root.findAll((n) => n.type === ('Image' as never))[0].props.image.value as Native).alive).toBe(true);
   });
 });

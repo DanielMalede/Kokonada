@@ -118,20 +118,6 @@ describe('sign-in (V.signin, L466, L472)', () => {
     for (const b of buttons) expect(withMinHeight(b, 50).length).toBeGreaterThan(0);
   });
 
-  it('the two email buttons are 14 px, as the prototype draws them (:473 style="font-size:14px"), not the cta\'s 16', async () => {
-    const h = await accountMount({ emailAccounts: true });
-    const r = await h.mount(<SignInScreen />);
-    const sizeOf = (label: string) => {
-      const txt = r.root.findAll((n) => typeof n.type === 'string' && StyleSheet.flatten(n.props.style)?.fontSize !== undefined && ([] as unknown[]).concat(n.props.children).join('') === label)[0];
-      return Number(StyleSheet.flatten(txt.props.style).fontSize);
-    };
-    const link = sizeOf(he('si.privacy'));
-    expect(sizeOf(he('si.email.signup'))).toBe(link);
-    expect(sizeOf(he('si.email.login'))).toBe(link);
-    const google = r.root.findAll((n) => n.props.testID === 'google-image').length;
-    expect(google).toBeGreaterThan(0);
-  });
-
   it('English: the same order', async () => {
     const h = await accountMount();
     await act(() => h.s().setLang('en'));

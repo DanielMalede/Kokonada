@@ -215,9 +215,7 @@ describe('notifications', () => {
     expect(h.device.stored.reminder).toBe(true);
     // The three times are one glass segmented control (prototype `.seg3`), one radio each.
     expect(['morning', 'midday', 'evening'].map((k) => byTestId(r.root, `notif-times.${k}`).length)).toEqual([1, 1, 1]);
-    // Each choice names its clock time (prototype L1033): the button's own words are the name and the hour.
-    expect(byTestId(r.root, 'notif-times.morning')[0].props.accessibilityLabel).toContain(he('notif.morning'));
-    await act(() => byTestId(r.root, 'notif-times.morning')[0].props.onPress());
+    await press(r.root, he('notif.morning'));
     await flush();
     expect(h.device.stored.reminderTime).toBe('morning');
     expect(texts(r.root)).toContain(he('notif.remNote'));

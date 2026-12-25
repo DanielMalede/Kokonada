@@ -10,7 +10,7 @@ import { PEBBLE } from '../tokens/pebble.generated';
 import { PGText } from './PGText';
 import { Pressable48 } from './Pressable48';
 import { THUMB_SHADOW } from './paint';
-import { PILL, RING_DP, WEIGHT_MEDIUM } from './metrics';
+import { PILL, RING_DP } from './metrics';
 
 const T = PEBBLE.components.toggle;
 const [ANNOUNCE_ON, ANNOUNCE_OFF] = T.stateAnnounced;
@@ -77,8 +77,8 @@ export function Toggle({ value, onChange, label, description, testID = 'toggle' 
       visualStyle={[styles.row, { direction }]}
     >
       <View style={styles.text}>
-        <PGText step="body" weight={WEIGHT_MEDIUM}>{label}</PGText>
-        {description ? <PGText step="label" tone={2} style={styles.description}>{description}</PGText> : null}
+        <PGText step="body">{label}</PGText>
+        {description ? <PGText step="label" tone={2}>{description}</PGText> : null}
       </View>
       <SwitchTrack value={value} testID={testID} />
     </Pressable48>
@@ -90,8 +90,6 @@ const styles = StyleSheet.create({
   rowHit: { alignSelf: 'stretch', minHeight: T.rowPressableMinDp },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: T.rowPressableMinDp, gap: PEBBLE.spacing.row.gapDp },
   text: { flex: 1 },
-  /** .row small (:122): 13 on 1.4. */
-  description: { fontSize: PEBBLE.typography.extra.rowCaption, lineHeight: PEBBLE.typography.extra.rowCaption * 1.4 },
   track: { width: T.widthDp, height: T.heightDp, borderRadius: PILL, borderWidth: RING_DP, justifyContent: 'center' },
   // Over the ring too: a switch that is on has no edge (:69).
   trackOn: { position: 'absolute', left: -RING_DP, right: -RING_DP, top: -RING_DP, bottom: -RING_DP, borderRadius: PILL },

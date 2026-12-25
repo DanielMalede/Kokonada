@@ -111,17 +111,19 @@ function shapePool(lists, plan, limit = DEFAULT_LIMIT) {
     if (a !== null) per.set(a, n + 1);
     (n < plan.cap ? kept : over).push(t);
   }
-  // The pool keeps its tracks whatever number of artists they name. The artist genres are read 50 ids to a request, and that limit sits
-  // where the ids are read (tagSpotifyDiscovery, lead artists first); trimming the pool here kept 17 of 60 three-artist tracks (RA-313).
-  return [...kept, ...over].slice(0, limit);
+  // The artist genres are read in batches of 50 ids (getArtistsGenres): a list of more distinct artists would cost a second request.
+  const out = [];
+  const artists = new Set();
+  for (const t of [...kept, ...over]) {
+    const a = artistKeyOf(t);
+    if (a !== null && !artists.has(a)) {
+      if (artists.size >= MAX_ARTISTS) continue;
+      artists.add(a);
+    }
+    out.push(t);
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
-// How many distinct tracks the reads hold, before any artist cap: what decides whether the playlist is full. A pool the cap
-// trimmed below the limit is still a full playlist, and asking the genre search to fill it only spends requests (RA-303).
-function distinctCount(lists) {
-  const seen = new Set();
-  for (const l of lists ?? []) if (Array.isArray(l)) for (const t of l) if (t?.id) seen.add(t.id);
-  return seen.size;
-}
-
-module.exports = { planFor, genreQuotas, shapeQuery, shapePool, distinctCount, SEED_COUNT, CAP };
+module.exports = { planFor, genreQuotas, shapeQuery, shapePool, SEED_COUNT, CAP };

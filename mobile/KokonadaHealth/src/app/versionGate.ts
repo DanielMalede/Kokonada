@@ -99,7 +99,7 @@ export function createVersionGate(deps: GateDeps): VersionGate {
   last = remembered();
 
   const ask = async (): Promise<UpdateNeed | null | undefined> => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined; forget();
     try {
       const answer = await Promise.race([
         deps.fetchHealth(),

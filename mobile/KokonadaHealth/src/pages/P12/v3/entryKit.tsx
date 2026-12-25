@@ -20,9 +20,7 @@ import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { WidePill } from '../../../design/pg/components/Buttons';
-import { LARGE_TEXT, navLift } from '../../../design/pg/components/metrics';
-import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
-import { useKeyboardLift } from '../../../design/pg/components/keyboard';
+import { LARGE_TEXT } from '../../../design/pg/components/metrics';
 
 /** The prototype's frame (390 by 844) and its screen padding (.scr: 58px 22px 0). */
 export const PROTO = { width: PEBBLE.layout.baseScreen.widthDp, height: PEBBLE.layout.baseScreen.heightDp, padX: PEBBLE.layout.screenPadding.x } as const;
@@ -90,22 +88,16 @@ export function EntryFrame({ testID, covered = false, footer, footerBottom = 34,
 }) {
   const glassScroll = useGlassScroll();
   const { height } = useWindowDimensions();
-  // Three navigation buttons: what is pinned to the bottom rises by the bar (:192 body.nav3). With the keyboard up the frame ends
-  // above it (:196 body.kbd .scr bottom) and the bar is under the keyboard.
-  const insets = useContext(SystemInsetsContext);
-  const keyboard = useKeyboardLift();
-  const lift = keyboard > 0 ? 0 : navLift(insets?.bottom ?? 0);
-  const scrollBottom = footer ? space.s24 : space.s24 + lift;
   return (
-      <View testID={testID} style={{ flex: 1, paddingBottom: keyboard }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
+      <View testID={testID} style={{ flex: 1 }} importantForAccessibility={covered ? 'no-hide-descendants' : 'auto'} accessibilityElementsHidden={covered}>
         <EnterView testID="enter">
-          <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: scrollBottom }}>
+          <ScrollView {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, paddingHorizontal: padX, paddingBottom: space.s24 }}>
             {children}
           </ScrollView>
           {footer ? (
             // Pinned, but never taller than 60% of the window: past that (200% text) the footer itself scrolls, so a notice is never cut off.
             <ScrollView testID="screen-footer" {...glassScroll} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, maxHeight: Math.round(height * FOOTER_MAX) }}
-              contentContainerStyle={{ paddingHorizontal: footerInset, paddingBottom: footerBottom + lift }}>
+              contentContainerStyle={{ paddingHorizontal: footerInset, paddingBottom: footerBottom }}>
               {footer}
             </ScrollView>
           ) : null}

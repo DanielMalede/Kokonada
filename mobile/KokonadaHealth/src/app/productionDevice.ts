@@ -72,9 +72,7 @@ export function bindDeviceDeps({ rest, backendUrl, secure }: { rest: DeviceDeps[
         return all.length ? { name: all[0].name } : null;
       },
       forget: async () => {
-        let all = true;
-        for (const a of await Strap.associations()) all = (await Strap.disassociate(a.associationId)) && all;
-        return all;
+        for (const a of await Strap.associations()) await Strap.disassociate(a.associationId);
       },
       nearby: checkBlePermissions,
     },

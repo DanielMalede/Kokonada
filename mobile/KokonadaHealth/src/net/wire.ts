@@ -1,4 +1,4 @@
-// Wire v3 payload types (seam SM-7): the socket events S-01…S-20 (docs/contracts/socket.md) and the HTTP routes
+// Wire v3 payload types (seam SM-7): the socket events S-01…S-18 (docs/contracts/socket.md) and the HTTP routes
 // H-01…H-26 (docs/contracts/http.md). TypeScript types only — this module emits nothing at runtime.
 // The vocabulary unions mirror backend/app/contracts/wire.js; backend/tests/seams.wireParity.test.js reads this
 // file and holds every union equal to its runtime list, so keep each one a single-line union.
@@ -84,23 +84,15 @@ export type SetPlayingAck =
 export type SetPlaybackPayload = { v: WireVersion; setId: string; state: Playback; at: IsoTime };
 
 // S-05 set_boundary (client → server, acked)
-export type SetBoundaryPayload = { v: WireVersion; setId: string; toIndex: number; cause: BoundaryCause; /** The provider id of the song really playing at `toIndex` (BE-417). */ trackId?: string };
+export type SetBoundaryPayload = { v: WireVersion; setId: string; toIndex: number; cause: BoundaryCause };
 export type SetBoundaryAck = { ok: true; appliedShifts: number } | AckRefusal;
 
 // S-06 steer_set (client → server, acked)
 export type SteerSetPayload = { v: WireVersion; setId: string; dir: SteerDir; reqId: string; msToTrackEnd: number };
-/** BE-417, absent from an older server. `fromIndex`: the position the press lands on; `changed: false`: the songs are, for now, the same. */
-export type SteerTailFields = { rev?: number; fromIndex?: number; changed?: boolean };
-export type SteerSetAck = ({ ok: true; appliesFrom: AppliesFrom; shift: -1 | 1 } & SteerTailFields & Dup) | AckRefusal<'STEER_LIMIT'>;
-
-// S-20 set_tail (server → client): the songs from `fromIndex` to the end of the set; a missed `rev` does no harm.
-export type TailTrack = { id: string | null; uri: string; title: string | null; artist: string | null; art: string | null };
-export type SetTail = { rev: number; fromIndex: number; tracks: TailTrack[] };
-export type SetTailEvent = { v: WireVersion; setId: string } & SetTail;
+export type SteerSetAck = ({ ok: true; appliesFrom: AppliesFrom; shift: -1 | 1 } & Dup) | AckRefusal<'STEER_LIMIT'>;
 
 // S-07 set_end (client → server, acked)
-/** `at`: when the set ended, on an end that is sent late (MB-707). */
-export type SetEndPayload = { v: WireVersion; setId: string; reason: SetEndReasonPhone; at?: IsoTime };
+export type SetEndPayload = { v: WireVersion; setId: string; reason: SetEndReasonPhone };
 export type SetEndAck = ({ ok: true; momentId: string; fitAsk: boolean } & Dup) | AckRefusal;
 
 // S-08 set_ended (server → client)
@@ -115,10 +107,8 @@ export type OfferShownAck = { ok: true; counted: true; isLast: boolean; duplicat
 
 // S-11 offer_answer (client → server, acked): JS answers from the card; the other surfaces answer over H-21.
 export type OfferAnswerPayload = { v: WireVersion; setId: string; offerId: string; accept: boolean; surface: 'card'; idemKey: string };
-/** Only on an accept whose change the set did not take (the line's limit, or the set ended); absent otherwise. */
-export type NotApplied = { applied?: false };
 export type OfferAnswerAck =
-  | ({ ok: true; accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean } & NotApplied)
+  | { ok: true; accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean }
   | AckRefusal<'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'CONSENT_WITHDRAWN' | 'FEATURE_OFF'>;
 
 // S-12 offer_withdrawn (server → client)
@@ -126,7 +116,7 @@ export type OfferWithdrawnReason = 'boundary' | 'source_lost' | 'steer' | 'conse
 export type OfferWithdrawnEvent = { v: WireVersion; setId: string; offerId: string; reason: OfferWithdrawnReason };
 
 // S-13 offer_answered (server → client)
-export type OfferAnsweredEvent = { v: WireVersion; setId: string; offerId: string; accept: boolean; appliesFrom: AppliesFrom | null } & NotApplied;
+export type OfferAnsweredEvent = { v: WireVersion; setId: string; offerId: string; accept: boolean; appliesFrom: AppliesFrom | null };
 
 // S-14 biometric_push (client → server) — unversioned, as today.
 export type BiometricPushPayload = { source: HrSource; raw: { bpm: number; sampleAt: IsoTime; settled: boolean } };
@@ -155,7 +145,6 @@ export type BodyMatchedEvent = { v: WireVersion; setId: string; dir: SteerDir; a
 
 /** Server-initiated v3 events, by name. */
 export type ServerToClientV3 = {
-  set_tail: SetTailEvent;
   set_ended: SetEndedEvent;
   offer_candidate: OfferCandidateEvent;
   offer_withdrawn: OfferWithdrawnEvent;
@@ -215,8 +204,6 @@ export type SetState = {
   trackIndex: number | null;
   shifts: SetShift[];
   offers: { shownCount: number; pendingOfferId: string | null };
-  /** BE-417: the changed songs of a playing set (S-20); null when none changed, absent from an older server. */
-  tail?: SetTail | null;
 };
 
 // H-04 POST /api/moments — no journal words, ever.
@@ -292,7 +279,7 @@ export type OfferShownHttpBody = { surface: 'notif' | 'lock' };
 export type OfferShownHttpResponse = { counted: true; isLast: boolean; duplicate: boolean };
 // H-21 POST /api/sets/:setId/offers/:offerId/answer (offer or access token)
 export type OfferAnswerHttpBody = { accept: boolean; surface: OfferSurface; idemKey: string };
-export type OfferAnswerHttpResponse = { accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean } & NotApplied;
+export type OfferAnswerHttpResponse = { accept: boolean; appliesFrom: AppliesFrom | null; duplicate: boolean };
 export type OfferHttpError = 'OFFER_EXPIRED' | 'OFFER_UNKNOWN' | 'CONSENT_WITHDRAWN' | 'SET_NOT_FOUND' | 'SET_NOT_PLAYING' | 'FEATURE_OFF';
 // H-27 POST /api/sets/:setId/body-match (offer or access token): S-19 over HTTP
 export type BodyMatchHttpBody = Omit<BodyMatchPayload, 'v' | 'setId'>;

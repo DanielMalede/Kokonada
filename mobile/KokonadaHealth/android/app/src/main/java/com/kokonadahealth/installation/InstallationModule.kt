@@ -19,10 +19,10 @@ class InstallationModule(private val ctx: ReactApplicationContext) : ReactContex
 
   override fun getName() = NAME
 
-  /** { installationId, publicKey, model, sig } over the server's nonce for one purpose and account, or null. */
+  /** { installationId, publicKey, model, sig } over the server's nonce, or null. */
   @ReactMethod
-  fun sign(purpose: String, account: String, nonce: String, promise: Promise) = work(promise) {
-    val s = installation.sign(purpose, account, nonce)
+  fun sign(nonce: String, promise: Promise) = work(promise) {
+    val s = installation.sign(nonce)
     Arguments.createMap().apply {
       putString("installationId", s.installationId)
       putString("publicKey", s.publicKey)

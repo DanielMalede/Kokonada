@@ -82,7 +82,7 @@ test('under the set\'s own grant, each track\'s follow folds into hrLearn {sum, 
   await track(userId, setId, 3, { slope: 2 }); // rising under "down": -1
   const after = await stateOf(userId, setId);
   expect(after.hrLearn).toEqual({ sum: 0.5, n: 3 });
-  const { hrLearn: _a, trackIndex: _t, boundaryAt: _c, ...restAfter } = after; // boundaryAt: when the last boundary was stored
+  const { hrLearn: _a, trackIndex: _t, ...restAfter } = after;
   const { hrLearn: _b, trackIndex: _u, ...restBefore } = before;
   expect(restAfter).toEqual(restBefore);
   expect(after.lineShift).toBe(0);

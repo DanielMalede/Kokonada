@@ -34,32 +34,7 @@ export const PLAIN = {
   rim: 1,
 } as const;
 
-/**
- * The prototype's offline bar (.offl, prototype:86, :693) and the entry screens' wording: 46 from the top, 16 in from each
- * side, a 16 radius, 9 and 14 of padding, 8 between the cloud and the line, 12 type, the cloud 18. While it shows, the block under
- * it moves down 52 (.isoff .ab, prototype:44), in the 844 frame, scaled with the window's height like the block's own top.
- */
-export const OFFLINE = { top: 46, inset: 16, radius: 16, padX: 14, padY: 9, gap: 8, text: 12, line: 17.4, icon: 18, stroke: 1.5, fillAlpha: 0.1, rimAlpha: 0.2, shift: 52 } as const;
-
-/** The offline bar's top in a window `height` dp high. */
-export function offlineTop(height: number): number {
-  return Math.round((OFFLINE.top * height) / PLAIN.baseHeight);
-}
-
 /** The block's top in a window `height` dp high: 400 of 844, scaled. */
-export function blockTop(height: number, offline = false): number {
-  return Math.round(((PLAIN.top + (offline ? OFFLINE.shift : 0)) * height) / PLAIN.baseHeight);
-}
-
-/**
- * Where the block stands: its window height for the top, and its bottom margin. Inside the surface (a surface frame is
- * given) the block is laid out in the surface's own frame, which on an edge-to-edge Android runs under the navigation bar, so
- * the margin is the prototype's 48 plus the bar's inset (SystemInsets.bottom). With no surface (the crash screen, which is
- * drawn when the app itself failed, or any missing provider) it is the window and the prototype's 48 alone: the screen still
- * draws, with nothing else loaded. A frame, an inset or a window that is not a finite positive number is ignored.
- */
-export function plainBox(win: { height: number }, surface: { height: number } | null, bottomInset: number | null): { height: number; bottom: number } {
-  const good = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
-  if (surface && good(surface.height)) return { height: surface.height, bottom: PLAIN.bottom + (good(bottomInset) ? bottomInset : 0) };
-  return { height: win.height, bottom: PLAIN.bottom };
+export function blockTop(height: number): number {
+  return Math.round((PLAIN.top * height) / PLAIN.baseHeight);
 }

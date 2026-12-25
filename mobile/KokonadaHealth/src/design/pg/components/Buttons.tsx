@@ -92,11 +92,8 @@ export const WidePill = createContext(false);
 
 export type SecondaryButtonProps = ButtonBase & {
   disabled?: boolean;
-  /** pill: 40dp, 14/500, as wide as its label asks (.pill). cta: 50dp, 16/500, the width it is given (.cta.gs), for a sheet's or a screen's action.
-   *  small: the cta inside a card, 48dp and 14/500 (:577, :604, :608, :1028). */
-  size?: 'pill' | 'cta' | 'small';
-  /** A cta whose words are the pill's 14 (the e-mail pair of the sign-in screen, :473 font-size:14px). */
-  compact?: boolean;
+  /** pill: 40dp, 14/500, as wide as its label asks (.pill). cta: 50dp, 16/500, the width it is given (.cta.gs), for a sheet's or a screen's action. */
+  size?: 'pill' | 'cta';
   icon?: GlyphName;
   /** The label in capitals at 12/600 (OPEN SPOTIFY :537). */
   caps?: boolean;
@@ -109,16 +106,15 @@ export type SecondaryButtonProps = ButtonBase & {
 };
 
 /** The glass button. The 40dp pill is drawn inside the 48dp view (OPEN-6). */
-export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, caps = false, second, tone = 1, style, compact = false }: SecondaryButtonProps) {
-  const small = size === 'small';
-  const cta = size === 'cta' || small;
+export function SecondaryButton({ label, onPress, testID = 'secondaryButton', disabled, accessibilityHint, accessibilityLabel, size = 'pill', icon, caps = false, second, tone = 1, style }: SecondaryButtonProps) {
+  const cta = size === 'cta';
   const wide = useContext(WidePill);
   const name = accessibilityLabel ?? (second ? `${label} ${second}` : label);
   return (
     <Pressable48 testID={testID} onPress={onPress} accessibilityLabel={name} accessibilityHint={accessibilityHint} accessibilityState={{ disabled: !!disabled }} disabled={disabled}
-      style={[cta ? styles.stretch : null, style]} glassRadius={PILL} visualTestID={`${testID}.visual`} visualStyle={[cta ? styles.cta : styles.secondary, small ? styles.small : null, wide && !cta ? styles.wide : null, disabled ? styles.off : null]}>
+      style={[cta ? styles.stretch : null, style]} glassRadius={PILL} visualTestID={`${testID}.visual`} visualStyle={[cta ? styles.cta : styles.secondary, wide && !cta ? styles.wide : null, disabled ? styles.off : null]}>
       {icon ? <PGGlyph name={icon} sizeDp={BUTTON_GLYPH_DP} tone={tone} /> : null}
-      <PGText step={caps ? 'caption' : cta && !compact && !small ? 'body' : 'label'} caps={caps} tone={tone} weight={caps ? WEIGHT_STRONG : WEIGHT_MEDIUM} style={[styles.centred, caps ? styles.caps : null]}>{label}</PGText>
+      <PGText step={caps ? 'caption' : cta ? 'body' : 'label'} caps={caps} tone={tone} weight={caps ? WEIGHT_STRONG : WEIGHT_MEDIUM} style={[styles.centred, caps ? styles.caps : null]}>{label}</PGText>
       {second ? <PGText step="label" tone={2} weight={WEIGHT_MEDIUM} style={styles.centred}>{second}</PGText> : null}
     </Pressable48>
   );
@@ -154,7 +150,6 @@ const styles = StyleSheet.create({
   primary: { minHeight: Math.max(CTA_MIN_HEIGHT_DP, PEBBLE.components.primaryButton.heightMinDp), paddingVertical: VISUAL_PAD_Y, borderRadius: PILL, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
   secondary: { minHeight: PEBBLE.components.secondaryButton.visualHeightDp, paddingVertical: VISUAL_PAD_Y, flexDirection: 'row', gap: PILL_GAP_DP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
   cta: { minHeight: CTA_DP, paddingVertical: VISUAL_PAD_Y, flexDirection: 'row', gap: CTA_GAP_DP, alignItems: 'center', justifyContent: 'center', paddingHorizontal: PEBBLE.spacing.chip.padXDp },
-  small: { minHeight: HIT_DP },
   wide: { minHeight: HIT_DP },
   quiet: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: QUIET_PAD_X_DP },
   off: { opacity: OFF_OPACITY },

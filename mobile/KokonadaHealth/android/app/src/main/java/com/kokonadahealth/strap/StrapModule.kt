@@ -55,13 +55,6 @@ class StrapModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
 
   init { ctx.addActivityEventListener(results) }
 
-  /** RA-B11: the listener and an open picker's promise must not outlive the module. */
-  override fun invalidate() {
-    ctx.removeActivityEventListener(results)
-    settle(null)
-    super.invalidate()
-  }
-
   override fun getName() = NAME
 
   private fun cdm(): CompanionDeviceManager? =
@@ -108,13 +101,9 @@ class StrapModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
     promise.resolve(out)
   }
 
-  /**
-   * RA-B11: true when the strap is no longer associated, false when it still is (or the picker is not there at all): the
-   * app must not say a strap was forgotten while the phone still holds the association and may still connect to it.
-   */
   @ReactMethod
   fun disassociate(associationId: Double, promise: Promise) {
-    val cdm = cdm() ?: return promise.resolve(false)
+    val cdm = cdm() ?: return promise.resolve(null)
     val id = associationId.toInt()
     try {
       if (Build.VERSION.SDK_INT >= 33) cdm.disassociate(id)
@@ -125,8 +114,8 @@ class StrapModule(private val ctx: ReactApplicationContext) : ReactContextBaseJa
         r.forget(id)
         save(r)
       }
-    } catch (_: RuntimeException) { /* the list below says whether it is gone */ }
-    promise.resolve(list(ctx).none { it.getInt("associationId") == id })
+    } catch (_: RuntimeException) { /* already gone */ }
+    promise.resolve(null)
   }
 
   private fun settle(row: WritableMap?) {

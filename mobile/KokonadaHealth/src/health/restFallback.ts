@@ -1,4 +1,3 @@
-import { AppState } from 'react-native';
 import { initialize, readRecords } from 'react-native-health-connect';
 import { isPlausibleHr } from './hrMeasurement';
 import { isGarminOrigin } from './mapToBackend';
@@ -30,15 +29,14 @@ export interface FallbackOptions {
 /**
  * Read the single most-recent HeartRate sample Health Connect holds within the last couple of fallback
  * windows, of any origin but Garmin Connect (DEC-211, R-09): its BPM and its time (epoch ms, Health Connect's wall clock), or null if none. With the gate
- * closed it reads nothing and returns null. MB-724: nor does it with the app in the background. The app asks for no
- * background read, and a set's timers now run with the screen off (SetJsTask.kt), so the wait is explicit here.
+ * closed it reads nothing and returns null.
  */
 export async function readLatestHealthConnectSample(
   now: Date = new Date(),
   allowed: () => boolean = hcAllowed,
   windowMs: number = FALLBACK_INTERVAL_MS * 2,
 ): Promise<{ bpm: number; at: number } | null> {
-  if (!allowed() || AppState?.currentState === 'background') return null;
+  if (!allowed()) return null;
   await initialize();
   const { records } = await readRecords('HeartRate', {
     timeRangeFilter: {

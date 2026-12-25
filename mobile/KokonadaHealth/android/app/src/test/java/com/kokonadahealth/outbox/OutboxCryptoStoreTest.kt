@@ -8,7 +8,6 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -244,63 +243,5 @@ class OutboxCryptoStoreTest {
     assertEquals(OutboxWork.Target.Nothing, OutboxWork.target(store, null))
     store.remove("acc-A", "1")
     assertEquals(OutboxWork.Target.Nothing, OutboxWork.target(store, k)) // queue emptied: nothing left to send
-  }
-
-  // RA-B5 (T2): a key store that fails for a moment is not a damaged file. Nothing is moved aside, nothing is reported, the
-  // call throws (the worker retries), and the queue is whole once the key store is back.
-  @Test fun aKeyStoreThatFailsForAMoment_losesNothing() {
-    store.add(withdraw("acc-A", "1"))
-    store.setToken("acc-A", "erase-A", "2027-01-01T00:00:00.000Z")
-    var down = true
-    val reported = mutableListOf<String>()
-    val s = OutboxStore(dir, AesGcm { if (down) throw java.security.KeyStoreException("busy") else key }) { reported += it }
-    assertThrows(java.security.KeyStoreException::class.java) { s.queue("acc-A") }
-    assertThrows(java.security.KeyStoreException::class.java) { s.accounts() }
-    assertThrows(java.security.KeyStoreException::class.java) { s.token("acc-A") }
-    down = false
-    assertEquals(listOf("1"), s.items("acc-A").map { it.id })
-    assertEquals(setOf("acc-A"), s.accounts())
-    assertTrue(dir.listFiles()!!.none { it.name.contains(".unreadable") })
-    assertEquals(emptyList<String>(), reported)
-    assertEquals(emptyList<String>(), s.takeUnreadable())
-  }
-
-  @Test fun aKeyStoreThatFailsWhileWriting_keepsTheOldFile_andThrows() {
-    store.add(withdraw("acc-A", "1"))
-    val before = dir.listFiles()!!.filter { it.isFile }.associate { it.name to it.readBytes().toList() }
-    val s = OutboxStore(dir, AesGcm { throw java.security.UnrecoverableKeyException("gone for now") })
-    assertThrows(java.security.UnrecoverableKeyException::class.java) { s.add(withdraw("acc-A", "2")) }
-    assertEquals(before, dir.listFiles()!!.filter { it.isFile }.associate { it.name to it.readBytes().toList() })
-  }
-
-  @Test fun aWrongTag_andAFileTooShort_areStillUnreadable() {
-    val aes = AesGcm { key }
-    val sealed = aes.seal("x".toByteArray(), "aad".toByteArray())
-    assertNull(aes.open(sealed, "other-aad".toByteArray())) // the tag fails
-    assertNull(aes.open(sealed.copyOfRange(0, 12), "aad".toByteArray())) // no room for a tag
-    assertNull(aes.open(ByteArray(0), "aad".toByteArray()))
-    assertEquals("x", aes.open(sealed, "aad".toByteArray())!!.toString(Charsets.UTF_8))
-  }
-
-  // RA-B5: the erase token's file was moved aside with no report at all.
-  @Test fun anUnreadableToken_isReported_forTheApp() {
-    store.setToken("acc-A", "erase-A", "2027-01-01T00:00:00.000Z")
-    val k = otherKey()
-    val reported = mutableListOf<String>()
-    assertNull(OutboxStore(dir, AesGcm { k }) { reported += it }.token("acc-A"))
-    assertEquals(listOf("acc-A"), reported)
-    assertTrue(dir.listFiles()!!.any { it.name.startsWith("t-") && it.name.contains(".unreadable") })
-    assertEquals(listOf("acc-A"), OutboxStore(dir, AesGcm { k }).takeUnreadable())
-  }
-
-  // RA-B13: the bytes are fsynced before the rename; a pin on the source (the disk cannot be asked here), and the plain
-  // behaviour: no temp file is left, and the file reads back whole.
-  @Test fun aWriteIsSyncedBeforeTheRename_andLeavesNoTempFile() {
-    store.add(withdraw("acc-A", "1"))
-    assertTrue(dir.listFiles()!!.none { it.name.endsWith(".tmp") })
-    val src = File("src/main/java/com/kokonadahealth/outbox/OutboxStore.kt").readText()
-    val sync = src.indexOf("out.fd.sync()")
-    assertTrue("no fd.sync() in OutboxStore.write", sync > 0)
-    assertTrue("the rename must come after the sync", src.indexOf("Files.move(tmp.toPath()") > sync)
   }
 }

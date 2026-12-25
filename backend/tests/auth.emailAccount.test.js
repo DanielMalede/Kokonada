@@ -73,14 +73,14 @@ function newPhone() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   return { installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'), privateKey };
 }
-async function installation(phone, email = EMAIL, model = 'Pixel 8') {
+async function installation(phone, model = 'Pixel 8') {
   const { nonce } = await devices.issueNonce();
-  return { installationId: phone.installationId, publicKey: phone.publicKey, model, nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\npassword:${email}\n${nonce}`), phone.privateKey).toString('base64') };
+  return { installationId: phone.installationId, publicKey: phone.publicKey, model, nonce, sig: crypto.sign('sha256', Buffer.from(nonce), phone.privateKey).toString('base64') };
 }
 
 async function verifiedAccount(email = EMAIL, password = PW) {
   expect((await request(app).post('/api/auth/signup').send({ email, password, lang: 'he' })).status).toBe(202);
-  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup'), password, purpose: 'signup', installation: await installation(newPhone(), email) });
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup'), password, purpose: 'signup', installation: await installation(newPhone()) });
   expect(res.status).toBe(200);
   return res.body;
 }

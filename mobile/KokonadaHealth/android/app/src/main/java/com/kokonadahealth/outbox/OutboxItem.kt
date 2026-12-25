@@ -12,10 +12,7 @@ enum class OutboxState(val wire: String) {
   companion object { fun of(w: String?) = entries.firstOrNull { it.wire == w } ?: QUEUED }
 }
 
-/**
- * N-02 `OutboxItem`. `id` is the Idempotency-Key. [tried]: a request of it may have reached the server, so it can no longer
- * be taken back (MB-716).
- */
+/** N-02 `OutboxItem`. `id` is the Idempotency-Key. */
 data class OutboxItem(
   val kind: OutboxKind,
   val id: String,
@@ -26,7 +23,6 @@ data class OutboxItem(
   val momentId: String? = null,
   val forget: Boolean? = null,
   val state: OutboxState = OutboxState.QUEUED,
-  val tried: Boolean = false,
 ) {
   fun toJson(): JSONObject = JSONObject().apply {
     put("kind", kind.wire); put("id", id); put("accountId", accountId); put("clientAt", clientAt); put("deviceId", deviceId)
@@ -34,7 +30,6 @@ data class OutboxItem(
     momentId?.let { put("momentId", it) }
     forget?.let { put("forget", it) }
     put("state", state.wire)
-    if (tried) put("tried", true)
   }
 
   /** The contract shape JS reads from list(). */
@@ -65,7 +60,7 @@ data class OutboxItem(
       return when (kind) {
         OutboxKind.CONSENT_WITHDRAW -> consentWithdraw(id, acc, s("grantId") ?: return null, at, dev)
         OutboxKind.MOMENT_DELETE -> momentDelete(id, acc, s("momentId") ?: return null, m["forget"] as? Boolean ?: return null, at, dev)
-        OutboxKind.ACCOUNT_DELETE -> accountDelete(id, acc, at, dev).copy(tried = m["tried"] == true)
+        OutboxKind.ACCOUNT_DELETE -> accountDelete(id, acc, at, dev)
       }
     }
 
@@ -77,7 +72,6 @@ data class OutboxItem(
         momentId = if (o.has("momentId")) o.getString("momentId") else null,
         forget = if (o.has("forget")) o.getBoolean("forget") else null,
         state = OutboxState.of(o.optString("state")),
-        tried = o.optBoolean("tried"),
       )
     }
   }

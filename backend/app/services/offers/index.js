@@ -16,11 +16,9 @@ const { createOfferEngine } = require('./offerEngine');
 const { attachToSetBus } = require('./wiring');
 const { restingBpmFor, restingBaselineFor } = require('./restingHr');
 const momentPort = require('./momentPort');
-const setPort = require('./setPort');
 const { SOURCE_SWEEP_S } = require('./params');
 
 let engine = null;
-let store = null;
 let wired = null;
 let sweep = null;
 let subscriber = null;
@@ -54,38 +52,10 @@ function buildPorts() {
   return { store: createRedisStore(redis), bus: createRedisBus({ pub: redis, sub: subscriber }) };
 }
 
-const reportCarry = (err) => captureException(err instanceof Error ? err : new Error('offer carry-over failed'), { scope: 'offers.carryOver' });
-
-// RA-308: the sets that were playing on the in-process store go on on Redis (another instance's state of one wins), so
-// they keep their offers. Only while the grant a set was built under is the user's current one, read again after the
-// write: a withdrawal or an account erasure that ran meanwhile found nothing on Redis to scrub, so what was written goes.
-async function carryPlayingSets(from, to) {
-  for (const { st, ttlSec } of from.playing()) {
-    const { userId, setId } = st;
-    const granted = async () => !!st.planGrantId && (await currentGrantId(userId)) === st.planGrantId;
-    try {
-      if (!(await granted())) continue;
-      const wrote = await to.update(userId, setId, (cur) => (cur ? { state: undefined, result: false } : { state: st, result: true }), { ttlSec });
-      if (!wrote) continue;
-      await to.setUserSet(userId, setId, ttlSec);
-      if (await granted().catch(() => false)) continue;
-      await to.update(userId, setId, () => ({ state: null, result: null }), { ttlSec });
-      await to.clearUserSet(userId, setId);
-    } catch (err) { reportCarry(err); }
-  }
-}
-
 function getOfferEngine() {
-  let before = null;
-  if (engine && mode === 'memory' && process.env.REDIS_URL && getRedis()) {
-    before = { store, drained: offerRuntimeIdle() };
-    shutdownOfferRuntime();
-  }
+  if (engine && mode === 'memory' && process.env.REDIS_URL && getRedis()) shutdownOfferRuntime();
   if (engine) return engine;
-  const ports = buildPorts();
-  const { bus } = ports;
-  const to = ports.store;
-  store = to;
+  const { store, bus } = buildPorts();
   mode = subscriber ? 'redis' : 'memory';
   engine = createOfferEngine({
     store,
@@ -96,18 +66,9 @@ function getOfferEngine() {
     restingBaseline: (userId) => restingBaselineFor(userId),
     flags: { hrOffersEnabled },
     deliverLocal,
-    emitLineShift: (p) => setPort.applyHrShift(p), // RA-305: answers whether the set holds the change
+    emitLineShift: (p) => setBus.emit(setBus.EVENTS.LINE_SHIFT, p),
   });
-  const ready = before ? before.drained.then(() => carryPlayingSets(before.store, to)).catch(reportCarry) : undefined;
-  wired = attachToSetBus(engine, setBus, { ready });
-  // RA-316: the phone's own calls (an answer, a body match, a "shown", over HTTP or the socket) wait for the carry too,
-  // as the setBus events do, so the first one after Redis came back does not read Redis before the playing set is there.
-  if (ready) {
-    for (const name of ['answer', 'matchBodyNow', 'shown']) {
-      const call = engine[name];
-      engine[name] = async (...args) => { await ready; return call(...args); };
-    }
-  }
+  wired = attachToSetBus(engine, setBus);
   sweep = setInterval(() => {
     engine.sweepSourceLoss().catch((err) => captureException(err, { scope: 'offers.sweep' }));
   }, SOURCE_SWEEP_S * 1000);
@@ -136,11 +97,9 @@ function shutdownOfferRuntime() {
   if (sweep) clearInterval(sweep);
   if (wired) wired.detach();
   if (subscriber) subscriber.disconnect();
-  engine = null; store = null; wired = null; sweep = null; subscriber = null; mode = null;
+  engine = null; wired = null; sweep = null; subscriber = null; mode = null;
 }
 
-// RA-306: a withdrawal reaches the engine through getOfferEngine, so one still in memory after Redis came back is built
-// again on Redis first, and the withdrawal is published and scrubbed there. It never builds one where there is none.
-require('./consentChannel').bindEngine(() => (engine ? getOfferEngine() : null));
+require('./consentChannel').bindEngine(peekOfferEngine);
 
 module.exports = { getOfferEngine, peekOfferEngine, offerRuntimeIdle, useOfferEngine, shutdownOfferRuntime, currentGrantId, hrOffersEnabled, deliverLocal };

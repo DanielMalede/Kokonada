@@ -48,9 +48,6 @@ export const STRINGS = {
   'session.title.how': { he: 'מה ההרגשה?', en: 'How do you feel?' },
   'session.title.now': { he: 'ככה זה עכשיו.', en: 'This is how it is now.' },
   'session.title.body': { he: 'הגוף שלך עכשיו.', en: 'Your body, now.' },
-  // :522 ho: the body's title with the reading's age, and a returning person's sentence with the body word (UI-1005).
-  'session.title.bodyAge': { he: 'הגוף שלך, {when}.', en: 'Your body, {when}.', enStatus: 'drafted' },
-  'session.hint.bodyGreet': { he: 'לפי הדופק הגוף {body}. ו{ask}', en: 'By your pulse your body is {body}. {ask}', enStatus: 'drafted' },
   'session.title.after': { he: 'ואיך עכשיו?', en: 'How is it now?' },
   'session.hint.empty': { he: 'נגיעה בחלוק מסמנת נקודה, עד שלוש.', en: 'Touch the pebble to mark a point, up to three.' },
   'session.hint.body': { he: 'ומה ההרגשה? נגיעה בחלוק תוסיף אותה.', en: 'And how do you feel? Touch the pebble to add it.' },
@@ -71,10 +68,6 @@ export const STRINGS = {
   'well.expired.btn': { he: 'לחבר מחדש', en: 'Reconnect', enStatus: 'drafted' },
   'well.none': { he: 'כדי לנגן צריך לחבר את Spotify.', en: 'To play, Spotify has to be connected.', enStatus: 'drafted' },
   'well.none.btn': { he: 'חיבור', en: 'Connect', enStatus: 'drafted' },
-  'well.nopremium': { he: 'כדי לנגן שיר מלא צריך Spotify Premium.', en: 'Playing a whole song takes Spotify Premium.', enStatus: 'drafted' },
-  'well.nopremium.btn': { he: 'מה האפשרויות', en: 'What are the options', enStatus: 'drafted' },
-  'well.otherdevice': { he: 'Spotify מנגנת עכשיו במכשיר אחר.', en: 'Spotify is playing on another device now.', enStatus: 'drafted' },
-  'well.otherdevice.btn': { he: 'להעביר לכאן', en: 'Move it here', enStatus: 'drafted' },
   'well.missing': { he: 'Spotify לא מותקנת במכשיר הזה.', en: 'Spotify is not installed on this device.', enStatus: 'drafted' },
   'well.missing.btn': { he: 'GET SPOTIFY FREE', en: 'GET SPOTIFY FREE', enStatus: 'drafted' },
   'session.title.stale': { he: 'הסט מ־{t} הסתיים.', en: 'The set from {t} has ended.', enStatus: 'drafted' },
@@ -103,7 +96,6 @@ export const STRINGS = {
   'age.now': { he: 'עכשיו', en: 'now' },
   'age.min': { he: 'לפני {n} דק׳', en: '{n} min ago', enStatus: 'drafted' },
   'age.hours': { he: 'לפני {n} שעות', en: '{n} hours ago', enStatus: 'drafted' },
-  'age.someMin': { he: 'לפני כמה דקות', en: 'a few minutes ago', enStatus: 'drafted' },
   'greet.morning': { he: 'בוקר טוב', en: 'Good morning' },
   'greet.noon': { he: 'צהריים טובים', en: 'Good afternoon' },
   'greet.evening': { he: 'ערב טוב', en: 'Good evening' },
@@ -251,7 +243,6 @@ export const STRINGS = {
   // ── playing (P3, V.playing) ───────────────────────────────────────────────────────────────────────────────
   'play.toBoard': { he: 'ללוח', en: 'Board' },
   'play.left': { he: 'נשארו {m} דק׳', en: '{m} min left' },
-  'play.place': { he: '{at} מתוך {of}', en: '{at} of {of}', enStatus: 'drafted' },
   'play.prev': { he: 'השיר הקודם', en: 'Previous track' },
   'play.pause': { he: 'השהיה', en: 'Pause' },
   'play.play': { he: 'ניגון', en: 'Play' },
@@ -274,24 +265,8 @@ export const STRINGS = {
   // The notes under the title when the music is not simply playing (prototype V.playing, L538). A state the music app or the phone reports; no health data.
   'play.fail': { he: 'הנגינה נעצרה במכשיר הזה.', en: 'Playback stopped on this phone.', enStatus: 'drafted' },
   'play.fail.go': { he: 'להמשיך כאן', en: 'Continue here', enStatus: 'drafted' },
-  'play.device': { he: 'Spotify מנגנת עכשיו במכשיר אחר.', en: 'Spotify is playing on another device now.', enStatus: 'drafted' },
-  'play.device.go': { he: 'לנגן כאן', en: 'Play here', enStatus: 'drafted' },
-  'play.spclosed': { he: 'Spotify נסגרה בטלפון, אז הנגינה נעצרה.', en: 'Spotify was closed on this phone, so playback stopped.', enStatus: 'drafted' },
-  'play.spclosed.go': { he: 'לפתוח שוב', en: 'Open again', enStatus: 'drafted' },
   'play.source': { he: 'הרצועה התנתקה. המוזיקה ממשיכה לפי מה שסימנת.', en: 'The strap disconnected. The music goes on by what you marked.', enStatus: 'drafted' },
   'play.source.go': { he: 'לחבר שוב', en: 'Reconnect', enStatus: 'drafted' },
-  // The mini player's line (prototype MST :928). It has none for an outside pause: these open the playing screen's note.
-  'mini.end': { he: 'הסט הסתיים', en: 'The set has ended', enStatus: 'drafted' }, // MST :928
-  'mini.device': { he: 'מנגנת במכשיר אחר · לנגן כאן', en: 'Playing on another device · Play here', enStatus: 'drafted' },
-  'mini.spclosed': { he: 'Spotify נסגרה · לפתוח שוב', en: 'Spotify closed · Open again', enStatus: 'drafted' },
-  'mini.fail': { he: 'הנגינה נעצרה', en: 'Playback stopped', enStatus: 'drafted' },
-  'mini.ext.call': { he: 'המוזיקה נעצרה: שיחה', en: 'The music stopped: a call', enStatus: 'drafted' },
-  'mini.ext.ear': { he: 'המוזיקה נעצרה: האוזניות נותקו', en: 'The music stopped: headphones unplugged', enStatus: 'drafted' },
-  'mini.ext.app': { he: 'המוזיקה נעצרה: אפליקציה אחרת', en: 'The music stopped: another app', enStatus: 'drafted' },
-  'mini.ext.out': { he: 'המוזיקה נעצרה מחוץ ל-Kokonada', en: 'The music was stopped outside Kokonada', enStatus: 'drafted' },
-  'play.ext.call': { he: 'המוזיקה נעצרה: שיחה. הכוונון מחכה, והדופק לא נשמר בזמן ההשהיה.', en: 'The music stopped: a call. Steering waits, and your heart rate is not kept during the pause.', enStatus: 'drafted' },
-  'play.ext.ear': { he: 'המוזיקה נעצרה: האוזניות נותקו. הכוונון מחכה, והדופק לא נשמר בזמן ההשהיה.', en: 'The music stopped: the headphones were unplugged. Steering waits, and your heart rate is not kept during the pause.', enStatus: 'drafted' },
-  'play.ext.app': { he: 'המוזיקה נעצרה: אפליקציה אחרת התחילה לנגן. הכוונון מחכה, והדופק לא נשמר בזמן ההשהיה.', en: 'The music stopped: another app started playing. Steering waits, and your heart rate is not kept during the pause.', enStatus: 'drafted' },
   'play.ext.out': { he: 'המוזיקה נעצרה מחוץ ל-Kokonada. הכוונון מחכה, והדופק לא נשמר בזמן ההשהיה.', en: 'The music was stopped outside Kokonada. Steering waits, and your heart rate is not kept during the pause.', enStatus: 'drafted' },
   'play.ext.long': { he: 'הסט נגמר אחרי השהיה ארוכה, וההתראה הקבועה ירדה. הנקודות שמורות.', en: 'The set ended after a long pause, and the ongoing notification went away. Your points are saved.', enStatus: 'drafted' },
   'play.ext.go': { he: 'להמשיך', en: 'Continue', enStatus: 'drafted' },
@@ -307,7 +282,6 @@ export const STRINGS = {
   'steer.toast.livelier': { he: 'מהשיר הבא: חי יותר. השיר הזה ממשיך.', en: 'From the next track: livelier. This track keeps playing.' },
   'steer.now.softer': { he: 'מהשיר הזה: רך יותר, כמו שביקשת.', en: 'From this song: softer, as asked.' },
   'steer.now.livelier': { he: 'מהשיר הזה: חי יותר, כמו שביקשת.', en: 'From this song: livelier, as asked.' },
-  'row.bleWarm': { he: 'הרצועה מתייצבת · עוד אין הצעות', en: 'The strap is settling · no offers yet', enStatus: 'drafted' },
   'row.auto.taps': { he: 'הסט נשאר קרוב לנקודה שסימנת.', en: 'The set stays close to the point you marked.' },
   'row.auto.none': { he: 'הסט לפי ההקשר.', en: 'The set follows the context.' },
   'row.stay': { he: 'הסט נשאר באותה אנרגיה.', en: 'Same energy all through.' },
@@ -327,8 +301,6 @@ export const STRINGS = {
   'offer.toast.startOk': { he: 'הסט יעלה לאט יותר.', en: 'The set will lift more slowly.' },
   'offer.toast.ok': { he: 'מהשיר הבא, לפי מה שאישרת. השיר הזה ממשיך.', en: 'From the next track, as you confirmed. This track carries on.' },
   'offer.toast.startNo': { he: 'הסט יעלה כמו שבחרת.', en: 'The set will lift as you chose.' },
-  // BE-805: accepted, and the set did not take the change. The prototype's own sentence (A.offerno), without what follows it there.
-  'offer.toast.notApplied': { he: 'הסט נשאר כמו שהוא.', en: 'The set stays as it is.' },
   'offer.toast.noLast': { he: 'הסט נשאר כמו שהוא. בסט הזה לא יהיו עוד הצעות.', en: 'The set stays as it is. There will be no more offers in this set.' },
   'offer.toast.no': { he: 'הסט נשאר כמו שהוא. בסט הזה לא נציע שוב את אותו שינוי.', en: "The set stays as it is. We won't offer the same change again in this set." },
 
@@ -343,8 +315,6 @@ export const STRINGS = {
   'trail.start_offer_accepted': { he: 'בהתחלה הוצע לפי הדופק שהשירים יעלו לאט יותר, ואישרת.', en: 'At the start, going by heart rate, it was offered that the tracks rise more slowly, and you confirmed.' },
   'trail.start_offer_declined': { he: 'בהתחלה הוצע לפי הדופק שהשירים יעלו לאט יותר, ובחרת להשאיר כמו שבחרת.', en: 'At the start, going by heart rate, it was offered that the tracks rise more slowly, and you kept what you chose.' },
   // A lost heart-rate source (prototype L1255). The wire says the source went (`source_lost`), not which one: the words do not name the strap.
-  'trail.strap_settled': { he: 'הרצועה התייצבה. מכאן יכולות להופיע הצעות לפי הדופק.', en: 'The strap settled. From here, offers by heart rate can appear.', enStatus: 'drafted' },
-  'rcpt.source': { he: 'מקור: {src}.', en: 'Source: {src}.', enStatus: 'drafted' },
   'trail.source_lost': { he: 'מקור הדופק התנתק. הסט המשיך כמו שנבנה.', en: 'The heart-rate source disconnected. The set went on as built.', enStatus: 'drafted' },
   'trail.offer_cap': { he: 'זו הייתה ההצעה השנייה. בסט הזה אין עוד הצעות, ו"רך יותר" ו"חי יותר" זמינים תמיד.', en: 'That was the second offer. There are no more offers in this set, and "Softer" and "Livelier" are always there.' },
 
@@ -389,15 +359,9 @@ export const STRINGS = {
   'archive.view': { he: 'תצוגה', en: 'View', enStatus: 'drafted' },
   'archive.today': { he: 'היום', en: 'Today', enStatus: 'drafted' },
   'archive.yesterday': { he: 'אתמול', en: 'Yesterday', enStatus: 'drafted' },
-  'archive.sub.tapsHr': { he: 'נגיעות ודופק', en: 'Points and heart rate', enStatus: 'drafted' },
-  'archive.homeClock': { he: 'שעון הבית', en: 'Home time', enStatus: 'drafted' },
-  'archive.homeClockIn': { he: 'שעון הבית ({city})', en: 'home time ({city})', enStatus: 'drafted' },
   'archive.sub.taps': { he: 'נגיעות', en: 'Points', enStatus: 'drafted' },
   'archive.waitingSync': { he: 'ממתינים לסנכרון', en: 'Waiting to sync', enStatus: 'drafted' },
   'archive.owedDelete': { he: 'מחיקת רגע עוד לא הגיעה לשרת. ננסה שוב לבד.', en: "A moment's deletion hasn't reached the server yet. We'll try again on our own.", enStatus: 'drafted' },
-  'archive.more': { he: 'רגעים ישנים יותר', en: 'Older moments', enStatus: 'drafted' },
-  'archive.more.error': { he: 'לא הצלחנו לטעון עוד רגעים. מה שכבר נטען נשאר כאן.', en: 'We could not load more moments. What already loaded stays here.', enStatus: 'drafted' },
-  'archive.week.partial': { he: 'השבוע מחושב ממה שנטען עד עכשיו. אפשר לטעון עוד.', en: 'The week is counted from what has loaded so far. You can load more.', enStatus: 'drafted' },
   'archive.owedRetry': { he: 'לנסות עכשיו', en: 'Try now', enStatus: 'drafted' },
   'archive.week.label': { he: '7 הימים האחרונים לפי הסימונים שלך', en: 'The last 7 days, by your marks', enStatus: 'drafted' },
   'archive.week.note': { he: 'כל חלוק הוא הממוצע של הנקודות שסימנת באותו יום. עיגול ריק: יום בלי נקודות.', en: 'Each pebble is the average of the points you marked that day. An empty circle: a day with no points.', enStatus: 'drafted' },
@@ -606,10 +570,6 @@ export const STRINGS = {
   // ── offline / server banners (render layer) ───────────────────────────────────────────────────────────────
   'banner.entryOffline': { he: 'אין חיבור. כדי להמשיך צריך אינטרנט.', en: 'No connection. You need the internet to continue.', enStatus: 'drafted' },
   'banner.serverDownPlaying': { he: 'השרת לא עונה. הסט ממשיך לנגן כמו שנבנה.', en: "The server isn't answering. The set keeps playing as it was built.", enStatus: 'drafted' },
-  // MB-600, not the prototype's words: L929 says the set kept playing as built, which is false once the app itself was ended.
-  'banner.cut.system': { he: 'Android עצר את Kokonada ברקע, אז הסט לא ממשיך אחרי השיר שהתנגן.', en: "Android stopped Kokonada in the background, so the set doesn't go on past the song that was playing.", enStatus: 'drafted' },
-  'banner.cut.crash': { he: 'Kokonada נסגרה בגלל תקלה, אז הסט לא ממשיך אחרי השיר שהתנגן.', en: "Kokonada closed because of a fault, so the set doesn't go on past the song that was playing.", enStatus: 'drafted' },
-  'banner.cut.battery': { he: 'לסוללה', en: 'Battery', enStatus: 'drafted' },
   'banner.serverDownSession': { he: 'השרת לא עונה. רגעים נשמרים בטלפון ויעלו כשהוא יחזור.', en: "The server isn't answering. Moments are saved on the phone and upload when it's back.", enStatus: 'drafted' },
   'saving.wait': { he: 'עוד רגע, שומרים…', en: 'One moment, saving…', enStatus: 'drafted' },
 
@@ -661,7 +621,7 @@ export const STRINGS = {
   'connect.why': { he: 'למה אנחנו מבקשים את זה?', en: 'Why do we ask for this?' },
   'connect.why.body': { he: 'הגוף משלים את מה שסימנת. כשהדופק משתנה, Kokonada יכולה להציע מוזיקה רכה או חיה יותר, לכל היותר 2 הצעות בסט, והיא משתנה רק כשמאשרים. מ-Garmin Connect רק מציגים את הדופק במנוחה. רצועת דופק של Garmin עם Bluetooth (כמו HRM-Pro), וגם שעון שמשדר דופק ב-Bluetooth, מתחברים כמו כל רצועה. בלי רצועה או Health Connect, Kokonada עובדת רק לפי הנקודות שלך.', en: 'Your body completes what you marked. When your heart rate shifts, Kokonada can offer softer or livelier music, at most 2 offers per set, and it changes only when you confirm. From Garmin Connect only resting heart rate is shown. A Garmin heart-rate strap with Bluetooth (like the HRM-Pro), and a watch that broadcasts heart rate over Bluetooth, connect like any strap. Without a strap or Health Connect, Kokonada works only from your points.', enStatus: 'drafted' },
   'connect.later': { he: 'אחר כך', en: 'Later' },
-  'connect.afterWd': { he: 'אפשר לחבר שוב אחרי שביטול ההסכמה יושלם.', en: 'You can connect again once the withdrawal is complete.', enStatus: 'drafted' }, // prototype WDC, L1372
+  'connect.afterWd': { he: 'אפשר לחבר מחדש אחרי שביטול ההסכמה יושלם.', en: 'You can reconnect after the withdrawal completes.' },
   'connect.hc.ok': { he: 'Health Connect מחובר', en: 'Health Connect connected' },
   'spotify.ok': { he: 'Spotify מחוברת', en: 'Spotify connected' },
 
@@ -769,9 +729,6 @@ export const STRINGS = {
   'bodyScr.head.brisk': { he: 'לפי הדופק, הגוף זריז.', en: 'By your heart rate, your body is brisk.', enStatus: 'drafted' },
   'bodyScr.head.steady': { he: 'לפי הדופק, הגוף יציב.', en: 'By your heart rate, your body is steady.', enStatus: 'drafted' },
   'bodyScr.head.old': { he: 'אין מספיק נתונים עדכניים.', en: 'Not enough recent data.', enStatus: 'drafted' },
-  'bodyScr.base.near': { he: 'הדופק קרוב לבסיס שלך.', en: 'Your heart rate is close to your baseline.', enStatus: 'drafted' },
-  'bodyScr.base.above': { he: 'הדופק גבוה מהבסיס שלך.', en: 'Your heart rate is above your baseline.', enStatus: 'drafted' },
-  'bodyScr.base.slightlyAbove': { he: 'הדופק מעט מעל הבסיס שלך.', en: 'Your heart rate is a little above your baseline.', enStatus: 'drafted' },
   'bodyScr.base.old': { he: 'לכן החלוק ניטרלי עד הקריאה הבאה.', en: 'So the pebble stays neutral until the next reading.', enStatus: 'drafted' },
   'bodyScr.base.none': { he: 'ההערכה משווה את הדופק לדופק במנוחה שלך. אם עוד אין כזה, היא משווה לערך כללי.', en: 'The estimate compares your heart rate with your resting heart rate. If there is none yet, it compares with a general value.', enStatus: 'drafted' },
   'bodyScr.base.hcStale': { he: 'הנתונים מלפני {n} שעות. ל-Kokonada אין כרגע גישה ל-Health Connect.', en: 'The data is from {n} hours ago. Kokonada has no access to Health Connect right now.', enStatus: 'drafted' },
@@ -798,7 +755,6 @@ export const STRINGS = {
   'rcpt.activity': { he: 'פעילות: {ctx}.', en: 'Activity: {ctx}.', enStatus: 'drafted' },
   'rcpt.noActivity': { he: 'בלי פעילות.', en: 'No activity.', enStatus: 'drafted' },
   'rcpt.noBody': { he: 'בלי נתוני גוף.', en: 'No body data.' },
-  'rcpt.head.bleWarm': { he: 'הרצועה מתייצבת. עד אז אין הצעות לפי הדופק.', en: 'The strap is settling. Until then there are no offers by your heart rate.', enStatus: 'drafted' },
   'rcpt.head.auto': { he: 'הסט מתחיל במקום שסימנת ונשאר קרוב אליו.', en: 'The set starts where you marked and stays close to it.' },
   'rcpt.head.autoNone': { he: 'הסט לפי ההקשר ולפי ברירת המחדל.', en: 'The set follows the context and the defaults.' },
   'rcpt.head.stay': { he: 'הסט נשאר באותה אנרגיה.', en: 'Same energy all through.' },
@@ -969,8 +925,6 @@ export const STRINGS = {
   'su.resent': { he: 'נשלח קוד חדש. הקוד הקודם בוטל.', en: 'A new code was sent. The previous code was cancelled.' }, // AC-suresend
   'wd.kept': { he: 'הנתונים נשמרו. ההסכמה עדיין בטלה.', en: 'The data was kept. Consent is still withdrawn.' }, // AC-wdkeep
   'notif.reminderOff': { he: 'התזכורת כבויה.', en: 'Reminder off.' }, // AC-remoff
-  'archive.loading': { he: 'הרגעים נטענים', en: 'The moments are loading', enStatus: 'drafted' }, // A11Y-13: the spoken name of the archive's loading bars
-  'bodyScr.syncing.with': { he: 'מסנכרן עם {source}…', en: 'Syncing with {source}…', enStatus: 'drafted' }, // L551
   // ── lane system (P13): crash, update required, server down (strings.system.ts) ──
   ...SYSTEM_STRINGS,
   // ── lane B: sign-in, account and privacy (strings.account.ts) ──

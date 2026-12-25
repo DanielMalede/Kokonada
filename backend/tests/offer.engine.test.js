@@ -35,9 +35,8 @@ function makeWorld({ flag = true } = {}) {
     mirrorOwners: new Map(),
     // RA-4: writes whatever it is handed. A fake that refused a row for a withdrawn grant hid the engine's own race
     // (shadow.offerRowAfterWithdrawal.test.js); the engine alone must keep the ledger clean.
-    async appendRow(row) { // one row per key in a moment, as momentRepo keeps it (RA-304)
-      const there = row.key && this.rows.some((r) => r.key === row.key && r.momentId === row.momentId);
-      if (!there) this.rows.push({ ...row, at: new Date(clock) });
+    async appendRow(row) {
+      this.rows.push({ ...row, at: new Date(clock) });
     },
     async eraseHrRows({ userId, before }) {
       const keep = this.rows.filter((r) => !(r.userId === userId && r.src === 'hr' && (!before || r.at < before)));
@@ -450,7 +449,7 @@ describe('match my body now (BE-414)', () => {
     await feed(w, a, 110, 3); // resting 60 → active → livelier
     const r = await a.engine.matchBodyNow({ userId: U, setId: SET, surface: 'lock', idemKey: 'm1' });
     expect(r).toEqual({ ok: true, applied: true, dir: 'livelier', bodyState: 'active', appliesFrom: 'next', duplicate: false });
-    expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'body_match', offerId: 'match:m1', appliesFrom: 'next' }]);
+    expect(w.lineShifts).toEqual([{ userId: U, setId: SET, d: 1, src: 'hr', kind: 'body_match', appliesFrom: 'next' }]);
     expect((await w.store.get(U, SET)).shownCount).toBe(0);
     expect(events(s, 'body_matched')).toEqual([{ v: 3, setId: SET, dir: 'livelier', appliesFrom: 'next' }]);
     // The same tap again is a duplicate, not a second shift.

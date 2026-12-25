@@ -6,12 +6,12 @@
 
 import { apiClient, type ApiClient, type ApiResult } from '../net/apiClient';
 import * as Outbox from '../native/outbox';
-import { jwtClaims } from './base64Url';
+import { base64UrlText } from './base64Url';
 import { authSession } from './session';
 import { SESSION_UID_PATTERN, type AuthSession } from './authSession';
 import type {
   Accepted, DeleteAccountBody, DeleteAccountResponse, DeletionStatus, EmailChangeConfirmBody, EmailChangeRequestBody,
-  EmailChangeUndoBody, EmailChangeUndoResponse, EraseTokenBody, EraseTokenResponse, LoginBody, NonceResponse, PasswordChangeBody,
+  EmailChangeUndoBody, EmailChangeUndoResponse, EraseTokenResponse, LoginBody, NonceResponse, PasswordChangeBody,
   PublicUser, ResendCodeBody, ResetConfirmBody, ResetRequestBody, ResetVerifyBody, ResetVerifyResponse,
   RevokeOthersBody, Session, SignupBody, StepUpCodeBody, StepUpVerifyBody, StepUpVerifyResponse, VerifyBody,
 } from './wire';
@@ -28,8 +28,16 @@ const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 
 
 // The erase token's expiry, read from its `exp` claim (the server signs it; this only reads when to drop it).
 export function eraseTokenExpiry(token: string): string | null {
-  const exp = jwtClaims(token)?.exp;
-  return typeof exp === 'number' && Number.isFinite(exp) && exp > 0 ? new Date(exp * 1000).toISOString() : null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const text = base64UrlText(parts[1]);
+  if (text === null) return null;
+  try {
+    const exp = (JSON.parse(text) as { exp?: unknown }).exp;
+    return typeof exp === 'number' && Number.isFinite(exp) && exp > 0 ? new Date(exp * 1000).toISOString() : null;
+  } catch {
+    return null;
+  }
 }
 
 export function createAccountApi(deps: AccountApiDeps) {
@@ -89,9 +97,9 @@ export function createAccountApi(deps: AccountApiDeps) {
       renew(() => own<Session>('POST', '/api/auth/sessions/revoke-others', b, stepUpToken)),
     stepUpCode: (b: StepUpCodeBody) => own<Accepted>('POST', '/api/auth/step-up/code', b),                     // H-43
     stepUpVerify: (b: StepUpVerifyBody) => own<StepUpVerifyResponse>('POST', '/api/auth/step-up/verify', b),   // H-44
-    refreshEraseToken: async (b: EraseTokenBody): Promise<ApiResult<EraseTokenResponse>> => {                                   // H-45
+    refreshEraseToken: async (): Promise<ApiResult<EraseTokenResponse>> => {                                   // H-45
       const uid = session.getSessionUid(); // the account it is asked for, whoever is signed in when the answer comes
-      const r = await own<EraseTokenResponse>('POST', '/api/auth/erase-token', b);
+      const r = await own<EraseTokenResponse>('POST', '/api/auth/erase-token');
       if (r.ok && isText(r.data?.eraseToken) && isText(r.data?.expiresAt)) {
         await handErase(uid, r.data.eraseToken, r.data.expiresAt);
       }

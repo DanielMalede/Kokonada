@@ -11,8 +11,6 @@ type ByTheme = Readonly<Record<Theme, string>>;
 /** .row:active (:119); by day the prototype's white shows nothing on white glass, so the day uses its ink. */
 export const PRESS_WASH: ByTheme = { night: 'rgba(255,255,255,0.05)', day: 'rgba(14,27,37,0.05)' };
 /** .skel (:102). */
-/** A text area (prototype textarea, :88): white at 6% in both themes; the box is flat. */
-export const TEXT_AREA_WASH = 'rgba(255,255,255,0.06)';
 export const SKELETON_LIGHT: ByTheme = { night: 'rgba(255,255,255,0.06)', day: 'rgba(10,30,45,0.07)' };
 /** .coach border (:167-168). */
 export const COACH_BORDER: ByTheme = { night: 'rgba(255,255,255,0.22)', day: 'rgba(14,27,37,0.14)' };

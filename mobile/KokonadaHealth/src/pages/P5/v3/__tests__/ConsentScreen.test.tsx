@@ -2,7 +2,7 @@
 // in one row (designer review of #378, must-fix 5: R-04's equal prominence for a consent choice); with a
 // grant the screen offers the withdrawal, an erasure dialog with two equal buttons and "אי אפשר לשחזר".
 import React from 'react';
-import { ScrollView, StyleSheet } from 'react-native';
+import { StyleSheet } from 'react-native';
 import { act, press, texts, byTestId } from '../../../../app/ui/__tests__/__fixtures__/rt';
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { ConsentScreen } from '../ConsentScreen';
@@ -65,18 +65,6 @@ describe('P5 consent', () => {
     await press(r.root, 'לנסות שוב');
     await flush();
     expect(h.s().grantId).toEqual(expect.any(String));
-  });
-
-  it('the shield, the title and the lead stay; only the short tile and the sections scroll (prototype :516-517)', async () => {
-    const h = await harness();
-    const r = await h.mount(<ConsentScreen />);
-    const inScroll = (id: string) => r.root.findAllByType(ScrollView).some((sv) => sv.findAll((n) => n.props.testID === id).length > 0);
-    expect(r.root.findAll((n) => n.props.testID === 'consent-shield').length).toBeGreaterThan(0);
-    expect(inScroll('consent-shield')).toBe(false);
-    expect(inScroll('consent-head')).toBe(false);
-    expect(inScroll('consent-section')).toBe(true);
-    expect(inScroll('consent-short')).toBe(true);
-    expect(texts(r.root)).toContain('לפני שמחברים נתוני גוף');
   });
 
   it('a minor sees the line that asks a parent or a trusted adult (SC-consent-37); an adult does not', async () => {

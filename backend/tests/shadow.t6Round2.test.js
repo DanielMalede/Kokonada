@@ -75,17 +75,17 @@ const lastCode = (purpose, to) => box.sent.filter((m) => m.kind === 'code' && m.
 const undoFor = (to) => box.sent.filter((m) => m.kind === 'email_changed' && m.to === to).pop()?.vars.undoToken;
 const deferred = () => { let resolve; const promise = new Promise((r) => { resolve = r; }); return { promise, resolve }; };
 
-async function installation(email) {
+async function installation() {
   const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const { nonce } = await devices.issueNonce();
   return {
     installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\npassword:${email}\n${nonce}`), privateKey).toString('base64'),
+    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), privateKey).toString('base64'),
   };
 }
 async function account(email) {
   await request(app).post('/api/auth/signup').send({ email, password: PW, lang: 'en' });
-  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation(email) });
+  const res = await request(app).post('/api/auth/verify').send({ email, code: lastCode('signup', email), password: PW, purpose: 'signup', installation: await installation() });
   expect(res.status).toBe(200);
   return res.body;
 }

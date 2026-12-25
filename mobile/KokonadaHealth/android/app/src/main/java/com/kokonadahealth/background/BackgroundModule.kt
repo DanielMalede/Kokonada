@@ -248,9 +248,6 @@ class BackgroundModule(private val ctx: ReactApplicationContext) : ReactContextB
   override fun invalidate() {
     ctx.removeLifecycleEventListener(this)
     ctx.removeActivityEventListener(intents)
-    // MB-720: the strap's feed lives in this JS instance; without it the service has nothing to keep alive.
-    SetState.start.cancel()
-    if (SetState.running) SetService.command(ctx, SetService.ACTION_STOP, SetLifetime.STRAP_LOST)
     NativeEvents.detach(ctx)
     super.invalidate()
   }

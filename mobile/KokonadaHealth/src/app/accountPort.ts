@@ -19,11 +19,11 @@ import { apiClient } from '../net/apiClient';
 import { currentUserStore } from '../auth/currentUser';
 import { exchangeGoogle, googleConfirm, googleStep, signOut as googleSignOut, type KokonadaUser } from '../auth/auth';
 import { accountApi } from '../auth/accountApi';
-import { googleAccount, installationProof } from '../auth/installationProof';
+import { installationProof } from '../auth/installationProof';
+import * as Installation from '../native/installation';
 import { createAccountCalls } from './accountCalls';
 import { exportKeeper } from './exportFiles';
 import { newId } from './ids';
-import { thisPhone } from './thisPhone';
 import type { Lang } from '../i18n/v3/t';
 import type { AccountPort, AccountSession, GoogleFailKind, GoogleOutcome, PortFail } from '../state/v3/accountPort';
 
@@ -60,7 +60,7 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
   return {
     session,
     ...createAccountCalls({
-      api: accountApi, phone: thisPhone, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(lang),
+      api: accountApi, session, newId, now: () => new Date(), confirmGoogle: googleConfirm, ...exportKeeper(lang),
       async email() {
         const held = session()?.email;
         if (held) return held;
@@ -74,8 +74,7 @@ export function googleAccountPort(known: () => AccountSession | null = () => nul
       const step = await googleStep();
       if (step.type === 'cancelled' || step.type === 'inProgress') return { type: 'cancelled' };
       if (step.type === 'failed') return { type: 'failed', kind: asKind(step.kind) };
-      const account = googleAccount(step.idToken);
-      const proof = account ? await installationProof(thisPhone, { purpose: 'sign_in', account }) : null;
+      const proof = await installationProof({ supported: Installation.isSupported, nonce: accountApi.nonce, sign: Installation.sign });
       const out = await exchangeGoogle(step.idToken, proof ? { installation: proof } : {});
       if (out.type === 'failed') return { type: 'failed', kind: asKind(out.kind) };
       const at = Date.now();

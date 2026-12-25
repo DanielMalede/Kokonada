@@ -18,8 +18,6 @@ const deviceSchema = new mongoose.Schema({
   revokedAt:      { type: Date, default: null },
   // SEC-382-10: 'signed_out' (its erase token stops) or 'replaced' (a new sign-in; it may still withdraw, OPEN-06).
   revokedWhy:     { type: String, enum: ['signed_out', 'replaced', null], default: null },
-  // BE-824: a plain sign-out on this phone (H-53). Until the next sign-in here, its erase token only withdraws (OPEN-06).
-  signedOutAt:    { type: Date, default: null },
   eraseJti:       { type: String, default: null },
   purgeAt:        { type: Date, default: null },
 }, { timestamps: false });

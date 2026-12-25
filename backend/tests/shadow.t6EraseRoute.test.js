@@ -71,7 +71,7 @@ async function installation() {
   const { nonce } = await devices.issueNonce();
   return {
     installationId: crypto.randomUUID(), publicKey: publicKey.export({ type: 'spki', format: 'der' }).toString('base64'),
-    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(`kokonada:installation:v2\nsign_in\npassword:${EMAIL}\n${nonce}`), privateKey).toString('base64'),
+    model: 'Pixel 8', nonce, sig: crypto.sign('sha256', Buffer.from(nonce), privateKey).toString('base64'),
   };
 }
 

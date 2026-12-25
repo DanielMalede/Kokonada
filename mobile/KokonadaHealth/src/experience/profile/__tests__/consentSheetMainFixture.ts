@@ -13,7 +13,7 @@ import * as path from 'path';
 // exact: it demands main's old list word for word, and swaps in exactly the new one. Every other node, prop,
 // style and word of main's sheet stays pinned, and the comparison is never dropped. If main's old list is not in
 // the fixture, or the new list is changed, this helper throws.
-export const FIXTURE_PATH = path.resolve(__dirname, '../../../../../__tests__/fixtures/consentSheetMain.json');
+export const FIXTURE_PATH = path.resolve(__dirname, '../../../../__tests__/fixtures/consentSheetMain.json');
 
 const OLD_LIST = [
   '• Heart rate', '• Heart-rate variability (HRV)', '• Sleep sessions', '• Resting heart rate',

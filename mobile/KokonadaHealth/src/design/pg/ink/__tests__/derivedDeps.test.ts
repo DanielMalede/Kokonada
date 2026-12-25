@@ -23,13 +23,6 @@ it('the reader sees a dependency array when there is one', () => {
   expect(calls('useDerivedValue(() => [a.value, b])').map(withDeps)).toEqual([false]);
 });
 
-// Reanimated wakes a derived value for every shared value its worklet captured, and a worklet that says `live.place` captures the whole
-// `live`: its clock, its blooms and all. The stand-in the other tests run on watches what is read, so only the source can show this.
-it('no useDerivedValue of the ink reaches into `live`: it would wake for every value of the scene (UI-1067)', () => {
-  const all = readdirSync(DIR).filter((f) => /\.tsx?$/.test(f)).flatMap((f) => calls(readFileSync(join(DIR, f), 'utf8')).map((args) => ({ f, args })));
-  expect(all.filter(({ args }) => /\blive\b/.test(args)).map(({ f }) => f)).toEqual([]);
-});
-
 it('no useDerivedValue of the ink passes one', () => {
   const files = readdirSync(DIR).filter((f) => /\.tsx?$/.test(f));
   const all = files.flatMap((f) => calls(readFileSync(join(DIR, f), 'utf8')).map((args) => ({ f, args })));

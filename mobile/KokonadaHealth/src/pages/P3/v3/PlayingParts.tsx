@@ -3,23 +3,19 @@
 // cover and the full logo, the title and artist beside OPEN SPOTIFY, the progress bar and its clock, the transport, the
 // steering pill, the "why this music" row and "up next". Cards are on glass, icons are drawn, and the cover is Spotify's own
 // picture: never recoloured, cropped, animated or covered (the logo sits outside the picture's square).
-import React, { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Image, Pressable, View, useWindowDimensions } from 'react-native';
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import React, { useEffect, useState } from 'react';
+import { Image, Pressable, View, useWindowDimensions } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
 import { ExpandGlyph, GlassButton, GlassPanel, Glyph, IconButton, Segmented, Txt, useUi } from '../../../app/ui/primitives';
-import { rgba, space, radius } from '../../../app/theme/pebble';
+import { moodColors, rgba, space, radius } from '../../../app/theme/pebble';
+import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { Pressable48 } from '../../../design/pg/components/Pressable48';
 import { PGText } from '../../../design/pg/components/PGText';
-import { useAppActive } from '../../../design/pg/ink/useAppActive';
-import { LINEAR } from '../../../design/pg/motion/motion';
-import { usePG } from '../../../design/pg/theme/PGProvider';
 import { PEBBLE } from '../../../design/pg/tokens/pebble.generated';
 import { rgbaString } from '../../../design/pg/color/colour';
 import { AvatarButton } from './PageAvatar';
 import { isLinkable, SpotifyLogo } from './SpotifyMark';
-import { useSpotifyLabel } from './spotifyLabel';
 import { formatClock, progressOf } from './trackProgress';
 import { pm } from '../../pageMetrics';
 import { accentFill } from '../../accentFill';
@@ -64,16 +60,16 @@ export function TopBar({ showLeft }: { showLeft: boolean }) {
 export const COVER_LARGE_MIN_WIDTH = 600;
 export const coverRadius = (width: number): number => (width >= COVER_LARGE_MIN_WIDTH ? 8 : 4);
 
-export function ArtCard({ track, ended, cardFit }: { track: Track | undefined; ended: boolean; /** The card's size on a phone's edges (playingLayout): three buttons, large text. Without it the card is whole. */ cardFit?: CoverFit }) {
+export function ArtCard({ track, ended, fit }: { track: Track | undefined; ended: boolean; /** The card's size on a phone's edges (playingLayout): three buttons, large text. Without it the card is whole. */ fit?: CoverFit }) {
   const art = artOf(track);
   const { width } = useWindowDimensions();
   const tr = useT();
-  if (cardFit?.hidden) return null;
-  const scaled = cardFit && cardFit.scale !== 1;
+  if (fit?.hidden) return null;
+  const scaled = fit && fit.scale !== 1;
   return (
     <View testID="art-card" style={{
       alignSelf: scaled ? 'center' : 'stretch', marginHorizontal: pm.n18, borderRadius: pm.n26, backgroundColor: SPOTIFY_PLATE,
-      ...(scaled ? { width: cardFit.cardWidth, paddingTop: cardFit.padTop, paddingHorizontal: cardFit.padH, paddingBottom: cardFit.padBottom } : {
+      ...(scaled ? { width: fit.cardWidth, paddingTop: fit.padTop, paddingHorizontal: fit.padH, paddingBottom: fit.padBottom } : {
         paddingTop: ended ? pm.n44 : space.s40, paddingHorizontal: ended ? pm.n95 : space.s40, paddingBottom: ended ? pm.n26 : space.s20,
       }),
       shadowColor: CARD_SHADOW, shadowOpacity: 0.35, shadowOffset: { width: 0, height: 18 }, shadowRadius: 25, elevation: 12,
@@ -86,24 +82,9 @@ export function ArtCard({ track, ended, cardFit }: { track: Track | undefined; e
   );
 }
 
-/** A song that comes by itself is said once, politely, for TalkBack: title and artist, never the clock or the bar (A11Y-12). The song the screen opens on is not
- *  announced (the screen is read from its top), and the same song twice is one announcement. */
-export function useAnnounceSong(track: Track | undefined) {
-  const seen = useRef<string | null>(track?.uri ?? null);
-  const uri = track?.uri ?? null;
-  const said = track ? [track.title, track.artist].filter((x): x is string => !!x).join(', ') : '';
-  useEffect(() => {
-    if (uri === seen.current) return;
-    seen.current = uri;
-    if (uri && said) AccessibilityInfo.announceForAccessibility(said);
-  }, [uri, said]);
-}
-
 export function TitleRow({ track, onOpenFull, loading = false }: { track: Track | undefined; onOpenFull: () => void; /** The song is loading: the artist line says so (prototype, L536). */ loading?: boolean }) {
   const a = useActions();
   const tr = useT();
-  const openLabel = useSpotifyLabel('open');
-  useAnnounceSong(track);
   if (!track) return null;
   return (
     <View testID="title-row" style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: pm.n10 }}>
@@ -113,50 +94,30 @@ export function TitleRow({ track, onOpenFull, loading = false }: { track: Track 
         </Pressable>
         <Txt v="body" tone={2}>{track.artist ?? ''}{loading ? ` · ${tr('play.buffer')}` : ''}</Txt>
       </View>
-      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" caps label={openLabel} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
+      {isLinkable(track.uri) ? <GlassButton testID="spotify-open" size="pill" caps label={tr('play.openSpotify')} onPress={() => { void a.spotifyOpenApp(track.uri); }} /> : null}
     </View>
   );
 }
 
-/** The clock is read once a second; between two readings the bar glides on the UI thread. */
-const CLOCK_MS = 1000;
-
-/** The progress bar (5dp, the hairline's track, the colours the screen wears now, L700) and the clock under it, both read left to right. It
- *  runs on Spotify's own position and length (`playClock`); with neither there is no clock, and the bar stands empty. The bar follows the song
- *  every frame (L882): each second it is set to the song's place and sent, at an even pace, to where the song will be a second later. With
- *  reduced motion it steps once a second; paused, or with the app away, it stands. */
+/** The progress bar (5dp, the hairline's track, the mood's accent) and the clock under it, both read left to right. It runs on Spotify's
+ *  own position and length (`playClock`); with neither there is no clock, and the bar stands empty. */
 export function ProgressBar({ dim = false }: { dim?: boolean }) {
-  const { c } = useUi();
-  const tr = useT();
-  const { palette, reducedMotion } = usePG();
-  const active = useAppActive();
-  const { playing, clock } = useApp(useShallow((s) => ({ playing: s.player.playing, clock: s.playClock })));
+  const { c, theme } = useUi();
+  const { playing, clock, taps } = useApp(useShallow((s) => ({ playing: s.player.playing, clock: s.playClock, taps: s.taps })));
   const [now, setNow] = useState(() => Date.now());
-  const p = progressOf(clock, playing, now);
-  const fraction = useSharedValue(p?.fraction ?? 0);
   useEffect(() => {
-    const placeAt = (ms: number) => progressOf(clock, playing, ms)?.fraction ?? 0;
-    const read = () => {
-      const at = Date.now();
-      setNow(at);
-      fraction.value = placeAt(at);
-      if (!playing || !active || reducedMotion) return;
-      const [x1, y1, x2, y2] = LINEAR;
-      fraction.value = withTiming(placeAt(at + CLOCK_MS), { duration: CLOCK_MS, easing: Easing.bezier(x1, y1, x2, y2) });
-    };
-    read();
-    if (!playing || !active) return undefined;
-    const id = setInterval(read, CLOCK_MS);
+    setNow(Date.now());
+    if (!playing) return undefined;
+    const id = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the shared value is one object for the bar's life
-  }, [playing, clock, active, reducedMotion]);
-  // A tenth of a percent is about one pixel of the bar: Reanimated passes over an equal style, so the screen is laid out again only when a pixel changes.
-  const filled = useAnimatedStyle(() => ({ width: `${(fraction.value * 100).toFixed(1)}%` as `${number}%` }));
+  }, [playing, clock]);
+  const p = progressOf(clock, playing, now);
+  const tri = moodColors[theme][taps.length ? moodAnchorOf(taps) : 'balance'];
   return (
     <View testID="progress-wrap" style={dim ? { opacity: 0.5 } : undefined}>
-      <View testID="progress" accessible accessibilityRole="progressbar" accessibilityValue={p ? { min: 0, max: Math.floor(p.durationMs / 1000), now: Math.floor(p.elapsedMs / 1000), text: tr('play.place', { at: formatClock(p.elapsedMs), of: formatClock(p.durationMs) }) } : undefined}
+      <View testID="progress" accessibilityRole="progressbar" accessibilityValue={p ? { min: 0, max: Math.floor(p.durationMs / 1000), now: Math.floor(p.elapsedMs / 1000) } : undefined}
         style={{ direction: 'ltr', height: 5, borderRadius: radius.pill, backgroundColor: rgba(c.hairline), overflow: 'hidden', marginTop: space.s4 }}>
-        <Animated.View testID="progress-fill" style={[{ height: 5, borderRadius: radius.pill, ...accentFill(palette) }, filled]} />
+        <View testID="progress-fill" style={{ width: `${((p?.fraction ?? 0) * 100).toFixed(1)}%` as `${number}%`, height: 5, borderRadius: radius.pill, ...accentFill(tri) }} />
       </View>
       <View style={{ direction: 'ltr', flexDirection: 'row', justifyContent: 'space-between', marginTop: pm.n6, minHeight: 18 }}>
         {p ? <Txt v="caption" tone={2} testID="clock-elapsed">{formatClock(p.elapsedMs)}</Txt> : null}
@@ -200,7 +161,7 @@ export function WhyRow({ sentence, label, onPress }: { sentence: string; label: 
   const { c } = useUi();
   return (
     <GlassPanel usage="tiles" radius={pm.n18}>
-      <Pressable48 testID="why-row" accessibilityLabel={sentence ? `${label}. ${sentence}` : label} onPress={onPress} style={{ alignSelf: 'stretch' }}
+      <Pressable48 testID="why-row" accessibilityLabel={label} onPress={onPress} style={{ alignSelf: 'stretch' }}
         visualStyle={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s8, paddingHorizontal: space.s16, paddingVertical: space.s8, minHeight: 48 }}>
         <PGText step="label" tone={2} testID="why-sentence" style={{ flex: 1, textAlign: 'left' }}>{sentence}</PGText>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s4 }}>

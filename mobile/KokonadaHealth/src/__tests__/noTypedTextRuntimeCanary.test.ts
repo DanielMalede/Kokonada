@@ -41,7 +41,7 @@ const V3_SOCKET: Record<string, string[]> = {
   set_playing: ['setId', 'startedAt', 'v'],
   set_boundary: ['cause', 'setId', 'toIndex', 'v'],
   steer_set: ['dir', 'msToTrackEnd', 'reqId', 'setId', 'v'],
-  set_end: ['at', 'reason', 'setId', 'v'],
+  set_end: ['reason', 'setId', 'v'],
   set_playback: ['at', 'setId', 'state', 'v'],
   offer_shown: ['offerId', 'setId', 'surface', 'v'],
   offer_answer: ['accept', 'idemKey', 'offerId', 'setId', 'surface', 'v'],

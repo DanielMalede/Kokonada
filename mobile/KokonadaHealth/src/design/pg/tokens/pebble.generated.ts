@@ -2036,8 +2036,8 @@ export const PEBBLE = {
       "appliesTo": [
         "delete account",
         "withdraw consent",
-        "delete moment",
         "reset learning",
+        "delete moment",
         "disconnect Google",
         "sign out with pending items",
         "Spotify reconnect"

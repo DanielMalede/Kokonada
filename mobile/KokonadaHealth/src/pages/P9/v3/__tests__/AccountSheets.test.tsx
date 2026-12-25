@@ -181,16 +181,14 @@ describe('export and sharing', () => {
     expect(h.phone.exportShared).toHaveLength(1);
   });
 
-  // LOOK-3 (L679): offline, a note and "close" take the place of the start button, as the prototype draws it.
-  it('offline: the line says why and there is no start button, only "close"', async () => {
+  it('offline: the export button is off and the line says why', async () => {
     const h = await accountMount();
     h.signIn(GOOGLE);
     h.s().setOnline(false);
     h.s().openSheet({ kind: 'exp' });
     const r = await h.mount(<Blank />);
     expect(texts(r.root)).toContain(he('exp.offline'));
-    expect(() => button(r.root, he('exp.go'))).toThrow();
-    expect(byTestId(r.root, 'exp-close')).toHaveLength(1);
+    expect(button(r.root, he('exp.go')).props.disabled).toBe(true);
   });
 
   it('an email account without a screen lock is asked for the password before the export', async () => {

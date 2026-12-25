@@ -13,7 +13,6 @@ const shadowCompare = require('./shadowCompare');
 const { filterBand } = require('./biosonicBand');
 const { planTrajectory, DISABLE_ENV_VAR: TRAJECTORY_DISABLED } = require('../../agents/runtime/delivery/trajectoryPlanner');
 const { recordingKeyOf, featuresOf } = require('../features/featureProvider');
-const { legacyAliases, expandServed } = require('../identity/trackIdentity');
 const vectorIndex = require('../vector/vectorIndex');
 const embeddingSpace = require('../vector/embeddingSpace');
 const rewardRepo = require('../../repositories/rewardRepo');
@@ -90,9 +89,6 @@ async function selectPlaylist({
     degraded = true; // total ledger outage: generation must not die with it
     console.error('[selection] ledger outage, exclusions degraded:', e.message);
   }
-  // BE-703: rows written before a raw Spotify track was keyed by its artist hold the old key; read both forms.
-  const aliases = legacyAliases(pool);
-  if (aliases.size) { hardExcluded = expandServed(hardExcluded, aliases); moodExcluded = expandServed(moodExcluded, aliases); }
   if (ignoreExclusions?.size) {
     for (const key of ignoreExclusions) { hardExcluded.delete(key); moodExcluded.delete(key); }
   }
@@ -105,7 +101,7 @@ async function selectPlaylist({
   try {
     [featureMap, exposure, embeddings] = await Promise.all([
       featureRepo.getMany(recordingKeys),
-      ledger.getExposure(userId, [...canonicalKeys, ...aliases.values()], now),
+      ledger.getExposure(userId, canonicalKeys, now),
       // Embeddings are an MMR enhancement — a vector-index failure never blocks.
       // Read from the SAME space discovery queries (W4-014): if MMR compared v1 vectors while
       // discovery retrieved from the v2 index, one generation would be judging similarity in two
@@ -116,7 +112,6 @@ async function selectPlaylist({
   } catch (e) {
     console.error('[selection] feature/exposure load degraded:', e.message);
   }
-  if (aliases.size) exposure = expandServed(exposure, aliases);
   for (const track of pool) {
     const rk = recordingKeyOf(track);
     track.features = featuresOf(featureMap.get(rk));

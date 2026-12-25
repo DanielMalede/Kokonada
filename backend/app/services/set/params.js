@@ -69,11 +69,6 @@ const P = Object.freeze({
   // (socket.md: RATE_LIMITED; placeholder, not in parameters.md yet)
   SOCKET_RATE: Object.freeze({ burst: 20, perSec: 5 }),
   USER_RATE: Object.freeze({ burst: 40, perSec: 10 }),
-  // BE-781 (SEC-BP-6) · biometric_push's bucket, per socket and per user, kept apart from the set doors' (one user's heart-rate
-  // stream must not spend that user's set_start budget). A strap sends about one reading a second and Health Connect far
-  // fewer; 5 a second sustained with a burst of 30 per socket (10 and 60 per user, two sockets) is several times that.
-  BIOMETRIC_PUSH_SOCKET_RATE: Object.freeze({ burst: 30, perSec: 5 }),
-  BIOMETRIC_PUSH_USER_RATE: Object.freeze({ burst: 60, perSec: 10 }),
   // P-14, P-16 · T5, owner (b) at deploy. P-15 (the 16–17 window) is dropped: one 90-day window for everyone
   // (owner ruling 2026-12-22, BE-568).
   LEARN_RETENTION_DAYS: 90,

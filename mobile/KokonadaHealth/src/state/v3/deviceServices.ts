@@ -9,10 +9,6 @@
 // Health Connect reads heart rate and resting heart rate only, 30 days back (DEC-212). Garmin Connect is display
 // only (DEC-211): nothing here reads it.
 
-/** The door at the end of a list of Spotify's items (UI-1036): Spotify itself. open() takes it as an address: Spotify installed (or not known) gets a
- *  link to open, Spotify missing gets its Play listing. */
-export const SPOTIFY_HOME = 'https://open.spotify.com';
-
 export type SystemDialogs = 'native' | 'illustrated';
 export type Decision = 'allow' | 'deny';
 
@@ -59,7 +55,7 @@ export interface DeviceServices {
     /** The person left the wait: a late answer is dropped. */
     cancel(): void;
     disconnect(): Promise<SpotifyDisconnectResult>;
-    /** Opens Spotify: a track, album or playlist when `uri` is one, Spotify itself for SPOTIFY_HOME, else the app's store page (only when it is missing). */
+    /** Opens Spotify: a track when `uri` is given, else the app (or its store page). */
     open(uri?: string): Promise<void>;
     /** B1: whether the Spotify app is on the phone; null when that cannot be told. */
     installed(): Promise<boolean | null>;
@@ -78,8 +74,7 @@ export interface DeviceServices {
     needsLocation(): Promise<boolean>;
     requestLocation(): Promise<boolean>;
     associate(decision?: 'pick' | 'cancel'): Promise<StrapResult>;
-    /** False when Android kept the pairing: the strap is still this phone's. */
-    forget(): Promise<boolean>;
+    forget(): Promise<void>;
     /** Paired, but Android's "nearby devices" permission is off, so no reading can come. Absent: not known. */
     blocked?(): Promise<boolean>;
   };

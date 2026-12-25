@@ -9,26 +9,6 @@ const {
 } = require('../agents/runtime/physiology/dailyAnalysis');
 const { existingAccountIds } = require('../services/privacy/accountExistence');
 const { generationVitalQuery } = require('../services/wearable/garminMusicFence');
-const { healthWriteFence } = require('../services/privacy/healthWriteFence');
-const { getRedis } = require('../config/redis');
-const { USER_KEY_NAMESPACES } = require('../utils/userRedisPurge');
-
-// SEC-BP-1: the one key this job writes, from the registry erasure uses (one definition of its name).
-const BASELINE_KEY = USER_KEY_NAMESPACES.find((ns) => ns.name === 'bio-baseline');
-
-// A run whose grant did not hold to its end takes back the baseline it cached. Never throws; one closed-token line.
-async function undoBaseline(userId, reason) {
-  let outcome;
-  try {
-    const redis = getRedis();
-    outcome = redis && (await redis.del(BASELINE_KEY.pattern(String(userId)))) > 0 ? 'undone' : 'nothing';
-  } catch (e) {
-    outcome = `failed error=${errorType(e)}`;
-  }
-  const line = `[dailyAnalysis] compensating-undo reason=${reason} outcome=${outcome}`;
-  if (outcome.startsWith('failed')) console.error(line);
-  else console.warn(line);
-}
 
 // An error's class name, or 'Error': never its message (a driver message can quote values).
 const errorType = (e) => (typeof e?.name === 'string' && /^[A-Za-z][A-Za-z0-9]*$/.test(e.name) ? e.name : 'Error');
@@ -153,25 +133,15 @@ async function processJob(job) {
   let flagged = 0;
   let failed = 0;
   for (const userId of userIds) {
-    // SEC-BP-1: the stateVector.worker fence. Nothing is read or decrypted for a user without a current grant (none,
-    // withdrawn, or a version-1 grant after the bump to version 2), and a run whose grant changed by the time it
-    // wrote takes its write back and is not counted as processed.
-    const start = await healthWriteFence(userId);
-    if (!start.admitted) continue;
-    let result = null;
     try {
-      result = await _processUser(userId, now);
+      const result = await _processUser(userId, now);
+      processed += 1;
+      if (result.flagged) flagged += 1;
     } catch (e) {
       failed += 1;
       // Type only — a validation message on these fields would quote the vital it rejected.
       console.error(`[dailyAnalysis] user consolidation failed: ${e?.name || 'Error'}`);
     }
-    const after = await healthWriteFence(userId);
-    const reason = !after.admitted ? after.reason : after.fence !== start.fence ? 'consent_changed' : null;
-    if (reason) { await undoBaseline(userId, reason); continue; }
-    if (!result) continue;
-    processed += 1;
-    if (result.flagged) flagged += 1;
   }
 
   // Bookkeeping-only summary (§0.2.2, R10) — counts, never a vital or a state label.

@@ -9,8 +9,7 @@
 //   set_boundary { userId, setId, toIndex, msToEndKnown }  (toIndex is the set's own position after it, RA-213)
 //   set_ended    { userId, setId, reason }
 //   line_shift   { userId, setId, d, src: 'user'|'hr', kind, offerId?, appliesFrom? }  (appliesFrom on src:'hr': when
-//                the phone and the row were told the change lands, 'next' | 'after_next', RA-203; the offer engine hands
-//                its own src:'hr' shifts to setEngine.applyHrShift through offers/setPort.js, RA-305)
+//                the phone and the row were told the change lands, 'next' | 'after_next', RA-203)
 // A listener that throws (or rejects) is caught and reported with the event name only; it never breaks the
 // emitter or the listeners after it. No payload is ever logged or reported (T1).
 

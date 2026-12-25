@@ -30,21 +30,20 @@ describe('playing: the cover and the up-next bar', () => {
 });
 
 describe('the cover card on the phone\'s edges', () => {
-  const cover = (over: object) => ({ hidden: false, scale: 0.82, cardWidth: 254, side: 188, padTop: 36, padH: 33, padBottom: 16, height: 240, ...over });
+  const fit = (over: object) => ({ hidden: false, scale: 0.82, cardWidth: 254, side: 188, padTop: 36, padH: 33, padBottom: 16, height: 240, ...over });
 
   it('hidden under .3 of its size: not drawn at all', async () => {
     const { ArtCard } = require('../PlayingParts');
     const h = await harness();
-    const r = await h.mount(<ArtCard track={undefined} ended={false} cardFit={cover({ hidden: true, scale: 0, height: 0 })} />);
+    const r = await h.mount(<ArtCard track={undefined} ended={false} fit={fit({ hidden: true, scale: 0, height: 0 })} />);
     expect(host(r.root, 'art-card')).toHaveLength(0);
   });
 
   it('scaled: the card is as wide as the fit says, and the cover starts under the Spotify mark', async () => {
     const { ArtCard } = require('../PlayingParts');
     const h = await harness();
-    const c = cover({});
-    const r = await h.mount(<ArtCard track={undefined} ended={false} cardFit={c} />);
+    const r = await h.mount(<ArtCard track={undefined} ended={false} fit={fit({})} />);
     const s = StyleSheet.flatten(host(r.root, 'art-card')[0].props.style);
-    expect(s).toMatchObject({ width: c.cardWidth, paddingTop: c.padTop, paddingHorizontal: c.padH, paddingBottom: c.padBottom, alignSelf: 'center' });
+    expect(s).toMatchObject({ width: 254, paddingTop: 36, paddingHorizontal: 33, paddingBottom: 16, alignSelf: 'center' });
   });
 });

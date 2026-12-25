@@ -10,20 +10,17 @@ import { recoverV3Auth } from '../net/v3SocketAuth';
 import { SpotifyRemote } from '../../modules/spotify-remote/src';
 import { spotifyRemoteAdapter } from '../experience/player/spotifyRemoteAdapter';
 import type { RemoteLike } from './spotifyPlayer';
-import { playOrder } from './playOrder';
 import { BACKEND_URL } from '../health/config';
-import { BUILD_WATCHDOG_MS } from './params';
 import { createDeviceServices } from './deviceServices';
 import { bindDeviceDeps, type SecureSource } from './productionDevice';
 import { composeServices } from './services';
 import type { AckSocket } from '../net/setClient';
 import type { AppServices, LocalStore } from '../state/v3/appStore';
-import { Secure, Signals } from '../native';
+import { Secure } from '../native';
 import { subscribe as onConnectivity } from '../native/connectivity';
 import { warmStore } from '../state/store';
 import { monotonicNow } from '../state/warm/warmStore';
-import { freshLiveHr, strapWarming } from '../health/liveHrLimits';
-import { subscribeStrapSamples } from '../health/hrSampleTap';
+import { freshLiveHr } from '../health/liveHrLimits';
 import { versionPort } from './versionPort';
 import { installationId } from '../native/installation';
 import { startProductionHrSend } from './hrSendProduction';
@@ -35,34 +32,13 @@ export type ProductionOptions = {
   secure?: SecureSource;
 };
 
-/** The signed-in app's store and its "keep the set's order" setting, for the one Spotify below. */
-let orderStore: SecureSource = () => null;
-let orderWanted = async (): Promise<boolean> => true;
-/** MB-755: Spotify's shuffle and repeat during a set and after it. One for the app, as Spotify is: a store rebuilt mid-way goes on with it. */
-const order = playOrder({
-  connected: async () => SpotifyRemote.isConnected(),
-  connect: () => spotifyRemoteAdapter.connect('', { interactive: false }),
-  read: async () => SpotifyRemote.getPlayOrder(),
-  setShuffle: async (on) => SpotifyRemote.setShuffle(on),
-  setRepeat: async (mode) => SpotifyRemote.setRepeat(mode),
-  store: () => orderStore(),
-  wanted: () => orderWanted(),
-});
-
 /**
  * MB-478: App Remote as the v3 player drives it. The link is opened through the v1 adapter's connect (its import
  * configured the module with the app's identity): non-interactive, a missing Spotify sign-in is NEEDS_SIGN_IN and
  * no screen opens; interactive (a pressed button), Spotify's one-time sign-in runs.
  */
 const v3Remote: RemoteLike = {
-  playUri: (uri) => { void order.off(); return SpotifyRemote.playUri(uri); }, // a repeat left on would play one song for ever
-  playAt: async (contextUri, index) => {
-    await order.off(); // before, so the place asked for is the playlist's own; and after, on what then plays
-    await SpotifyRemote.skipToIndex(contextUri, index);
-    void order.off();
-  },
-  setOver: () => { void order.back(); },
-  onDropped: (cb) => SpotifyRemote.onRemoteDisconnected?.(cb) ?? (() => undefined),
+  playUri: (uri) => SpotifyRemote.playUri(uri),
   pause: () => SpotifyRemote.pause(),
   resume: () => SpotifyRemote.resume(),
   onPlayerStateChanged: (cb) => SpotifyRemote.onPlayerStateChanged(cb),
@@ -70,15 +46,6 @@ const v3Remote: RemoteLike = {
   isConnected: () => SpotifyRemote.isConnected(),
   isInstalled: () => SpotifyRemote.isSpotifyInstalled(),
   getPlayerState: () => SpotifyRemote.getPlayerState(), // RA-27: the one read when no report of a start came
-  onClosed: (cb) => SpotifyRemote.onSpotifyClosed?.(cb) ?? (() => undefined), // a module without the event tells nothing
-  canPlayOnDemand: async () => SpotifyRemote.canPlayOnDemand(),
-  switchToLocalDevice: async () => SpotifyRemote.switchToLocalDevice(),
-  phone: {
-    watch: (on) => Signals.watch(on),
-    sounding: () => Signals.sounding(),
-    onSound: (cb) => Signals.onSound(cb),
-    pauseCause: (agoMs) => Signals.pauseCause(agoMs),
-  },
 };
 
 /** The app in front or away (the Kokonada lock's trigger). */
@@ -128,34 +95,19 @@ function phoneSide(secure: SecureSource): Pick<AppServices, 'local' | 'foregroun
   };
 }
 
-/** RA-A1: a socket that is down for its own token renewal is not said to be down unless it stays so this long. */
-const RENEW_DOWN_MS = 5_000;
-
-/** RA-A1: what the socket's token renewal has to know of the packets, and the packets of the renewal. */
-type Line = {
-  /** Who is told that the socket dropped. */
-  downs: Array<(why?: unknown) => void>;
-  beforeSend(): void;
-  waitsFor<T>(event: string, answer: Promise<T>): Promise<T>;
-};
-
 /**
  * SEC-378-1: the socket these services hand out stops at close(): it is disconnected once, and anything the old
  * store still tries afterwards (a set_start, a steer, an offer answer) is refused here, so nothing of the person who
  * signed out is sent on it and nothing reaches the next person's account through it.
  */
-function closable(socket: AckSocket & { disconnect(): void }, line: Line): { socket: AckSocket; close(): void } {
+function closable(socket: AckSocket & { disconnect(): void }): { socket: AckSocket; close(): void } {
   let closed = false;
   return {
     socket: {
-      on: (e, cb) => { if (e === 'disconnect') line.downs.push(cb); else socket.on(e, cb); },
-      off: (e, cb) => { if (e === 'disconnect') line.downs = line.downs.filter((d) => d !== cb); else socket.off(e, cb); },
-      emit: (e, p) => { if (!closed) { line.beforeSend(); socket.emit(e, p); } },
-      emitWithAck: (e, p, t) => {
-        if (closed) return Promise.reject(new Error('closed'));
-        line.beforeSend();
-        return line.waitsFor(e, socket.emitWithAck(e, p, t));
-      },
+      on: (e, cb) => socket.on(e, cb),
+      off: (e, cb) => socket.off(e, cb),
+      emit: (e, p) => { if (!closed) socket.emit(e, p); },
+      emitWithAck: (e, p, t) => (closed ? Promise.reject(new Error('closed')) : socket.emitWithAck(e, p, t)),
     },
     close() {
       if (closed) return;
@@ -181,32 +133,16 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
   const epoch = authSession.sessionEpoch();
   const mine = () => authSession.sessionEpoch() === epoch && authSession.getSessionUid() === uid;
   let closeSocket = () => {};
-  /** RA-A1: the token of the last handshake: the one whose end the server counts for this connection. */
-  let carried: string | null = null;
   const raw = createV3Socket(() => {
-    if (mine()) { carried = authSession.getAccessToken(); return carried; }
+    if (mine()) return authSession.getAccessToken();
     void Promise.resolve().then(closeSocket);
     return null;
   });
   // MB-625: whether the socket is connected now, as socket.io reports it: the heart-rate sender drops a sample rather
   // than let socket.io buffer it for a reconnect.
   let connected = false;
-  let lateDown: ReturnType<typeof setTimeout> | null = null;
-  const stopLateDown = () => { if (lateDown) clearTimeout(lateDown); lateDown = null; };
-  raw.on('connect', () => { connected = true; stopLateDown(); });
-  raw.on('disconnect', (why) => {
-    connected = false;
-    stopLateDown();
-    const tell = () => { lateDown = null; line.downs.forEach((cb) => cb(why)); };
-    if (recovery.renewing()) lateDown = setTimeout(tell, RENEW_DOWN_MS); else tell();
-  });
-  // RA-A1: the acks that are out, and the build whose result comes to this connection only.
-  let acksOut = 0;
-  let buildSince: number | null = null;
-  const buildOver = () => { buildSince = null; };
-  raw.on('playlist_ready', buildOver);
-  raw.on('playlist_error', buildOver);
-  raw.on('playlist_building', () => { if (buildSince !== null) buildSince = Date.now(); }); // MB-790: it still works
+  raw.on('connect', () => { connected = true; });
+  raw.on('disconnect', () => { connected = false; });
   raw.on('connect_error', () => { connected = false; });
   // RA-30: a refused token (auth_expired, a refused handshake) is refreshed and the socket connects again, only
   // while the session is still this account's; close() ends it.
@@ -219,57 +155,32 @@ export function productionServices(grantFlow?: GrantFlow, opts: ProductionOption
       const sub = AppState.addEventListener('change', (st) => { if (st === 'active') cb(); });
       return () => sub?.remove(); // the test preset's AppState mock returns no subscription
     },
-    token: () => carried,
-    quiet: () => acksOut === 0 && (buildSince === null || Date.now() - buildSince > BUILD_WATCHDOG_MS),
   });
-  const line: Line = {
-    downs: [],
-    beforeSend: () => recovery.beforeSend(),
-    waitsFor: (event, answer) => {
-      acksOut += 1;
-      if (event === 'set_start') buildSince = Date.now();
-      const back = () => { acksOut -= 1; };
-      void Promise.resolve(answer).then(back, back);
-      return answer;
-    },
-  };
   raw.connect();
-  const closed = closable(raw, line);
+  const closed = closable(raw);
   const socket = closed.socket;
   let stopHr = () => {};
-  let stopOrder = () => {};
-  const close = () => { stopHr(); stopOrder(); recovery.stop(); closed.close(); stopLateDown(); };
+  const close = () => { stopHr(); recovery.stop(); closed.close(); };
   closeSocket = close;
   const secure: SecureSource = opts.secure ?? (() => null);
-  // SEC-378-17: a Health Connect disconnect turns this account's read switch off.
-  const device = createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid, me: getCurrentUserId });
   const services = composeServices({
     socket,
     rest: apiClient,
     remote: v3Remote,
-    trace: __DEV__ ? (line) => console.log(`[koko-set] ${line}`) : undefined,
     deviceId: async () => (await installationId()) ?? '', // MB-413; the server stores none for ''
-    device,
+    // SEC-378-17: a Health Connect disconnect turns this account's read switch off.
+    device: createDeviceServices({ ...bindDeviceDeps({ rest: apiClient, backendUrl: BACKEND_URL, secure }), account: () => uid, me: getCurrentUserId }),
     grant: grantFlow && (async () => {
       const r = await grantFlow();
       const id = r.ok ? (r.data as { grantId?: unknown } | undefined)?.grantId : null;
       return typeof id === 'string' && id ? id : null;
     }),
   });
-  // RA-A1: a token that is over is renewed here, before the sender looks: the sample of that moment is dropped, not held.
-  const hrLine = () => { recovery.beforeSend(); return connected; };
   // MB-625: the heart-rate sender of this account's socket; close() stops it first (an account switch closes these).
-  const hr = startProductionHrSend({ socket: { emit: (e, p) => socket.emit(e, p), connected: hrLine }, player: services.player, mine, foreground });
+  const hr = startProductionHrSend({ socket: { emit: (e, p) => socket.emit(e, p), connected: () => connected }, player: services.player, mine, foreground });
   stopHr = () => hr.stop();
-  orderStore = secure;
-  orderWanted = async () => (await device.prefs.load()).keepOrder;
-  void order.owed(); // an app Android stopped during a set gives back what it turned off
-  stopOrder = foreground((active) => { if (active) void order.owed(); });
   return {
     ...services, ...phoneSide(secure), close, liveHr, bodyScreen: hr.bodyScreen,
-    // MB-599: whether the strap still settles, by the sender's own rule; the reading itself does not go this way.
-    strapWarming: (cb) => subscribeStrapSamples((r) => cb(strapWarming(r))),
-    lastExit: Signals.lastExit, // MB-600
   };
 }
 

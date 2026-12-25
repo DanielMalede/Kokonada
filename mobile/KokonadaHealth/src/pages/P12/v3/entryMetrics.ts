@@ -52,7 +52,7 @@ export const M = {
   noteChoicePadY: 12,
   noteChoiceGap: 10,
   // Its six dashes (.code input background): 28 long on a 40 step, 2 high, 6 under the digits.
-  dashLen: 28,
+  dashLen: 24,
   dashStep: 40,
   dashH: 2,
   codePadBottom: 6,

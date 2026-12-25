@@ -42,8 +42,7 @@ jest.mock('react-native-keychain', () => ({
 import { FakeApi } from '../testing/api';
 
 const A = { id: 'a'.repeat(24), displayName: 'A', email: 'a@example.invalid' };
-/** Both apps' own: the older one's marker, and the key the v3 store writes (SP-9, accountKeys.ts owedKey). */
-const MARKERS = [`koko.consent.${A.id}.owedWithdraw`, `pebble.wd.${A.id}.v1`];
+const MARKER = `koko.consent.${A.id}.owedWithdraw`;
 const device = new Map<string, string>();
 const kv = {
   getString: (k: string) => device.get(k) ?? null,
@@ -80,7 +79,7 @@ beforeEach(() => { device.clear(); });
 // A lane left running keeps the fallback's interval alive, which would hold the process open.
 afterEach(async () => { if (lane) await lane.stop(); lane = null; });
 
-describe.each(MARKERS)('shadow · B3X-3 · an owed withdrawal blocks every health read (%s)', (MARKER) => {
+describe('shadow · B3X-3 · an owed withdrawal blocks every health read', () => {
   it('RA-129: in the next process the marker stands and no health read may start', async () => {
     device.set(MARKER, '{"requestId":"req-1","at":1}');
     const w = await launch();

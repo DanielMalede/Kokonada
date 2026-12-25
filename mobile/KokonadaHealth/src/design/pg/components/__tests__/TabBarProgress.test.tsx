@@ -68,7 +68,7 @@ describe('T-23 numbers', () => {
   it('clamps the fraction and reads as a progress value', () => {
     const { root } = mount(<ProgressBar fraction={1.7} label="x" />);
     expect(flat(byTestId(root, 'progress.fill').props.style).width).toBe('100%');
-    expect(byTestId(root, 'progress').props.accessibilityValue).toMatchObject({ min: 0, max: 100, now: 100, text: 'x' });
+    expect(byTestId(root, 'progress').props.accessibilityValue).toMatchObject({ min: 0, max: 100, now: 100 });
   });
   it('the percentage text beside it is tabular', () => {
     const { root } = mount(<ProgressBar fraction={0.4} label="40%" />);

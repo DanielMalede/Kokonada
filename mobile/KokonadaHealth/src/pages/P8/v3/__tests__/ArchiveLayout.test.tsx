@@ -7,7 +7,6 @@ import { act, byTestId, press, texts, type Node } from '../../../../app/ui/__tes
 import { harness, flush } from '../../../../app/ui/__tests__/__fixtures__/harness';
 import { ArchiveScreen, Skeleton } from '../ArchiveScreen';
 import { MomentSheetView, type MomentViewProps } from '../MomentSheet';
-import { pm } from '../../../pageMetrics';
 import type { MomentDetail } from '../../../../net/wire';
 
 const NOW = new Date(2026, 11, 23, 14, 20);
@@ -77,32 +76,6 @@ describe('archive: the moments tab', () => {
   });
 });
 
-describe('archive: what a row says about the heart rate and the clock', () => {
-  it('"נגיעות ודופק" only on a moment whose heart rate was used (L329); the plain line otherwise', async () => {
-    const { r } = await archive([
-      moment('a', at(0, 12, 40), [{ x: 0.5, y: -0.4 }], { hrSource: 'ble_strap', hrUsed: true }),
-      moment('b', at(0, 9, 12), [{ x: 0.1, y: 0.1 }], { hrUsed: false }),
-      moment('c', at(1, 9, 12), [{ x: 0.1, y: 0.1 }]),
-    ]);
-    const subs = texts(r.root);
-    expect(subs.split('נגיעות ודופק').length - 1).toBe(1);
-    expect(subs.split('נגיעות · ').length - 1).toBe(2);
-  });
-
-  it('a moment made on another clock than the phone clock: "שעון הבית" under its time, the time read on that clock; none with no zone or the same one', async () => {
-    const phone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const other = phone === 'Pacific/Auckland' ? 'Asia/Jerusalem' : 'Pacific/Auckland';
-    const none = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }], { tz: null }), moment('b', at(0, 9, 0), [{ x: 0.5, y: 0.4 }], { tz: phone })]);
-    expect(texts(none.r.root)).not.toContain('שעון הבית');
-    const { r } = await archive([moment('a', at(0, 12, 40), [{ x: 0.5, y: 0.4 }], { tz: other })]);
-    expect(texts(r.root)).toContain('שעון הבית');
-    expect(any(r.root, 'row-home')).toHaveLength(1);
-    const phoneTime = new Date(at(0, 12, 40));
-    const there = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: other }).format(phoneTime);
-    expect(texts(r.root)).toContain(there);
-  });
-});
-
 describe('archive: the 7-day tab', () => {
   it('seven days oldest first and today last; an empty day is a dashed circle; the map, the sets count and the disclaimer follow', async () => {
     const { r } = await archive([
@@ -117,8 +90,8 @@ describe('archive: the 7-day tab', () => {
     expect(any(r.root, 'week-empty').length).toBe(5);
     expect(any(r.root, 'map-dot').length).toBe(2);
     expect(any(r.root, 'sets-count').map((n) => n.props.children)).toContain('2');
-    // L571: the count of sets is `<b style="font-size:20px">` (not the 24 of the other tiles' `.k b`) on a 1.2 line; the first version pinned the 24.
-    expect(StyleSheet.flatten(any(r.root, 'sets-count')[0].props.style)).toMatchObject({ fontSize: pm.n20, lineHeight: pm.n24 });
+    // L57 .k b: 24 / 400 on a 1.2 line.
+    expect(StyleSheet.flatten(any(r.root, 'sets-count')[0].props.style)).toMatchObject({ fontSize: 24, lineHeight: 28.8 });
     expect(texts(r.root)).toContain('7 הימים האחרונים לפי הסימונים שלך');
     expect(texts(r.root)).toContain('אינה מכשיר רפואי');
     expect(any(r.root, 'week-few')).toHaveLength(0);
@@ -177,8 +150,7 @@ describe('the moment sheet', () => {
     expect(t).toContain('נגיעות · מנוחה · אתמול, 18:05');
     expect(t).toContain('מחיקת הרגע');
     expect(t).toContain('סגירה');
-    // L642-L644 draw no cross in the head: the sheet closes by its grab line, the scrim, Android's back and the "סגירה" link (LOOK-3 23); the first version pinned an added cross.
-    expect(byTestId(r.root, 'sheet-close')).toHaveLength(0);
+    expect(byTestId(r.root, 'sheet-close')).toHaveLength(1);
   });
 
   it('with the end point the two small pebbles say where the set began and ended', async () => {

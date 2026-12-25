@@ -52,8 +52,7 @@ import { useModalLayer } from '../../design/pg/surface/modalLayer';
 import { surfaceMoodOf, surfaceScreenOf } from './surface';
 import { SurfaceScreenContext } from '../../app/ui/Pebble';
 
-// :437 tabOf and :549: the receipt sits on the bar too, with "עכשיו" chosen.
-const TABBED: Screen[] = ['session', 'playing', 'archive', 'body', 'receipt'];
+const TABBED: Screen[] = ['session', 'playing', 'archive', 'body'];
 const UNDER_STATUS_BAR = 8;
 /** The offline bar's place (prototype .offl): 46 from the top, 16 from each side, over the screen and under the sheets. */
 const OFFLINE_TOP = 46;
@@ -98,26 +97,21 @@ export function toastPlace(screen: Screen, sheetOpen: boolean, offline: boolean,
 function ToastView() {
   const tr = useT();
   const a = useActions();
-  const { toast: said, owner, screen, sheetOpen, online } = useApp(useShallow((s) => ({ toast: s.toast, owner: s.session?.id ?? null, screen: s.screen, sheetOpen: s.sheet !== null, online: s.online })));
-  // What was on the screen when the account changed (a sign-out, a remote end, another sign-in) was said to the person before:
-  // neither that toast nor its way out is drawn for whoever is here now. What the change itself says comes after it, and is.
-  const [whose, setWhose] = useState<{ owner: string | null; past: typeof said }>({ owner, past: null });
-  const toast = said === whose.past ? null : said;
+  const { toast, screen, sheetOpen, online } = useApp(useShallow((s) => ({ toast: s.toast, screen: s.screen, sheetOpen: s.sheet !== null, online: s.online })));
   const text = toast ? tr(toast.key, toast.vars) : '';
   const navBottom = useContext(SystemInsetsContext)?.bottom ?? 0;
   const place = toastPlace(screen, sheetOpen, !online, navBottom);
   // The last toast stays for the .24 s it takes to go, in its own words and place; a new one takes its place at once.
-  const [shown, setShown] = useState<{ of: typeof said; id: string | number; text: string; place: typeof place } | null>(null);
-  if (whose.owner !== owner) { setWhose({ owner, past: shown?.of ?? null }); setShown(null); }
-  else if (toast && (shown?.id !== toast.id || shown.text !== text)) setShown({ of: toast, id: toast.id, text, place });
+  const [shown, setShown] = useState<{ id: string | number; text: string; place: typeof place } | null>(null);
+  if (toast && (shown?.id !== toast.id || shown.text !== text)) setShown({ id: toast.id, text, place });
   useEffect(() => {
-    if (toast) { const id = setTimeout(() => a.clearToast(toast.id), toastMs(text)); return () => clearTimeout(id); }
-    if (said) a.clearToast(said.id); // the person before's: the store lets it go too
-    return undefined;
-  }, [toast, said, text, a]);
+    if (!toast) return undefined;
+    const id = setTimeout(() => a.clearToast(toast.id), toastMs(text));
+    return () => clearTimeout(id);
+  }, [toast, text, a]);
   return (
     <>
-      <LayerExitHost enabled={!GATE_SCREENS.includes(screen)} owner={owner} />
+      <LayerExitHost enabled={!GATE_SCREENS.includes(screen)} />
       {shown ? <Toast key={shown.id} text={shown.text} place={toast ? place : shown.place} leaving={!toast} onGone={() => setShown((s) => (s?.id === shown.id ? null : s))} /> : null}
     </>
   );
@@ -208,10 +202,10 @@ function DeviceSheets() {
 
 /** The surface's mood from the store: primitives only (zustand re-renders on every new object a selector returns). */
 function useSurfaceMood(screen: Screen) {
-  const { taps, bodyState, afterMode, pulseWord, lastMood } = useApp(useShallow((s) => ({
-    taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, pulseWord: s.grantId ? s.pulse.data?.body.bodyState ?? null : null, lastMood: s.lastMood,
+  const { taps, bodyState, afterMode, pulseWord } = useApp(useShallow((s) => ({
+    taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, pulseWord: s.grantId ? s.pulse.data?.body.bodyState ?? null : null,
   })));
-  return useMemo(() => surfaceMoodOf({ screen, taps, bodyState, afterMode, pulseWord, lastMood }), [screen, taps, bodyState, afterMode, pulseWord, lastMood]);
+  return useMemo(() => surfaceMoodOf({ screen, taps, bodyState, afterMode, pulseWord }), [screen, taps, bodyState, afterMode, pulseWord]);
 }
 
 export function PebbleRoot() {
@@ -229,9 +223,7 @@ export function PebbleRoot() {
   useEffect(() => { if (!ready) void a.boot(); }, [a, ready]);
   useAndroidBack(a);
   const mood = useSurfaceMood(screen);
-  // The update screen (version lane) takes the place of every screen but the lock, as the down screen does: nothing is drawn
-  // behind its words (no board, no board sheet) and TalkBack has nothing behind to read. It stays in the overlays, not the
-  // children, so the toast and the sheets of the account layer (support) stand above it.
+  // The update screen (version lane) stands over every screen but the lock, without the tab bar or the avatar.
   const surface = surfaceScreenOf(update ? 'update' : down ? 'down' : screen);
   const insets = useContext(SystemInsetsContext);
   const { width, height } = useWindowDimensions();
@@ -255,14 +247,13 @@ export function PebbleRoot() {
               <StatusBarNote testID="offline">{tr(offline)}</StatusBarNote>
             </View>
           ) : null}
-          {/* Over the offline bar, under the sheets and the toast (the prototype's toast is z 60, over all): it replaces the screen
-              (see `Current` below), so the toast has to be drawn after it. */}
+          {/* Over every screen and the offline bar, under the sheets and the toast (the prototype's toast is z 60, over all). */}
           <UpdateOverlay frame={frame} />
-          {!update && screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
-          {!update && screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
-          {!update && (screen === 'session' || screen === 'playing') && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
-          {!update && screen === 'archive' && sheet?.kind === 'moment' ? <MomentSheet momentId={sheet.momentId} /> : null}
-          {!update && screen === 'archive' && sheet?.kind === 'pmoment' ? <PendingDialog clientId={sheet.clientId} /> : null}
+          {screen === 'session' && sheet?.kind === 'pick' ? <PickSheet /> : null}
+          {screen === 'session' && sheet?.kind === 'context' ? <ContextSheet /> : null}
+          {screen === 'session' && sheet?.kind === 'setplan' ? <SetPlanSheet /> : null}
+          {screen === 'archive' && sheet?.kind === 'moment' ? <MomentSheet momentId={sheet.momentId} /> : null}
+          {screen === 'archive' && sheet?.kind === 'pmoment' ? <PendingDialog clientId={sheet.clientId} /> : null}
           <DeviceSheets />
           <AccountSheets />
           <ToastView />
@@ -273,7 +264,7 @@ export function PebbleRoot() {
     >
       {down ? (
         <DownScreen kind="server" canContinue={canContinue} busy={startDown === 'retrying'} onRetry={() => { void a.retryStart(); }} onContinue={() => a.continueWithoutServer()} />
-      ) : update ? null : <Current screen={screen} />}
+      ) : <Current screen={screen} />}
       {!down && !update && TABBED.includes(screen) ? <TabBar /> : null}
     </ScreenSurface>
     </BannerContext.Provider>

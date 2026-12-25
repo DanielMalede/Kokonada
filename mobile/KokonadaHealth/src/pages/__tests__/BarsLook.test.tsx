@@ -12,9 +12,6 @@ import { moodColors } from '../../app/theme/pebble';
 const host = (root: any, id: string) => root.findAll((n: any) => n.props.testID === id && typeof n.type === 'string');
 const grad = (n: any) => (StyleSheet.flatten(n.props.style) as any)?.experimental_backgroundImage;
 
-/** L546: 5 dp of ink, 5 of nothing. */
-const STRIPE_DP = 5;
-
 describe('accentFill', () => {
   it('is the p-to-a gradient at 270deg and keeps the accent as its plain colour', () => {
     const c = moodColors.night.balance;
@@ -67,6 +64,6 @@ describe('the bars of the receipt (what we asked)', () => {
     expect(StyleSheet.flatten(stripes.props.style)).toMatchObject({ opacity: 0.7, overflow: 'hidden' });
     const bars = host(r.root, 'val-energy.stripe');
     expect(bars.length).toBeGreaterThan(10);
-    expect(StyleSheet.flatten(bars[0].props.style)).toMatchObject({ width: STRIPE_DP, marginEnd: STRIPE_DP });
+    expect(StyleSheet.flatten(bars[0].props.style)).toMatchObject({ width: 5, marginEnd: 5 });
   });
 });

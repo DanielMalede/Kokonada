@@ -17,7 +17,7 @@ import { RadioMark } from '../../../design/pg/components/Rows';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { withVariety } from '../../../state/v3/planDraft';
 import { space, spacing } from '../../../app/theme/pebble';
-import { ROW_TITLE, Row } from './kit';
+import { Row } from './kit';
 import type { Variety } from '../../../net/wire';
 import type { StrKey } from '../../../i18n/v3/t';
 
@@ -49,7 +49,7 @@ export function VarietyRow({ testID = 'music-variety-row' }: { testID?: string }
 
   const choose = (step: number) => {
     const v = VARIETY_STEPS[step];
-    if (off || !v) return;
+    if (!v) return;
     setFailed(false);
     setWanted(v);
     queued.current = v;
@@ -74,9 +74,8 @@ export function VarietyRow({ testID = 'music-variety-row' }: { testID?: string }
   return (
     <View testID={testID} style={{ minHeight: spacing.row.minHeight, paddingHorizontal: spacing.row.padX, paddingVertical: spacing.row.padY, gap: space.s8 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.s8 }}>
-        {/* The title is the group's row title, 16/500 like its neighbours; the chosen word is 14 (prototype L593). */}
-        <PGText step="label" weight={ROW_TITLE.weight} accessibilityRole="header" style={[START, { fontSize: ROW_TITLE.size, lineHeight: ROW_TITLE.size * 1.45 }]}>{tr('music.variety')}</PGText>
-        <PGText step="label" tone={2} testID={`${ID}-word`} accessibilityLiveRegion="polite">{word}</PGText>
+        <PGText step="label" accessibilityRole="header" style={START}>{tr('music.variety')}</PGText>
+        <PGText step="caption" tone={2} testID={`${ID}-word`} accessibilityLiveRegion="polite">{word}</PGText>
       </View>
       {fontScale >= LIST_FROM_SCALE ? (
         <View>

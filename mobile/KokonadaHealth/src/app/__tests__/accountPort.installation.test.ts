@@ -10,12 +10,9 @@ const UID = 'u'.repeat(24).replace(/u/g, 'c');
 const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const ERASE = `${b64({ alg: 'HS256' })}.${b64({ typ: 'erase', exp: 1_800_000_000 })}.sig`;
 
-// The id token Google hands over: a JWT whose subject names the account.
-const mockIdToken = { value: '' };
-const ID_TOKEN = `${b64({ alg: 'RS256' })}.${b64({ sub: '117', email: 'd@example.com' })}.sig`;
 const mockNet = { nonce: true, asked: [] as string[], sends: [] as any[], erase: null as string | null, exportAnswer: { exportedAt: 'x' } as unknown };
 jest.mock('../../auth/auth', () => ({
-  googleStep: async () => ({ type: 'idToken', stage: 'google', idToken: mockIdToken.value }),
+  googleStep: async () => ({ type: 'idToken', stage: 'google', idToken: 'tok' }),
   exchangeGoogle: async (_t: string, sends: unknown) => {
     mockNet.sends.push(sends);
     const uid = 'c'.repeat(24);
@@ -39,7 +36,7 @@ jest.mock('../../net/apiClient', () => ({ apiClient: { send: async (method: stri
 const modules = NativeModules as Record<string, unknown>;
 const key = { fails: false, signed: [] as string[] };
 const kokonadaInstallation = {
-  sign: async (purpose: string, account: string, nonce: string) => { if (key.fails) return null; key.signed.push(`${purpose} ${account} ${nonce}`); return { installationId: 'i-1', publicKey: 'k', model: 'Pixel 8', sig: `sig(${nonce})` }; },
+  sign: async (nonce: string) => { if (key.fails) return null; key.signed.push(nonce); return { installationId: 'i-1', publicKey: 'k', model: 'Pixel 8', sig: `sig(${nonce})` }; },
   installationId: async () => (key.fails ? null : 'i-1'),
 };
 
@@ -48,7 +45,6 @@ beforeEach(() => {
   (Platform as any).OS = 'android';
   Object.assign(mockNet, { nonce: true, asked: [], sends: [], erase: ERASE });
   Object.assign(key, { fails: false, signed: [] });
-  mockIdToken.value = ID_TOKEN;
   box = fakeOutbox();
   modules.KokonadaOutbox = box.mod;
   modules.KokonadaInstallation = kokonadaInstallation;
@@ -66,7 +62,6 @@ describe('a Google sign-in on a phone with an installation key', () => {
     expect(out.type).toBe('signedIn');
     expect(mockNet.asked).toEqual(['POST /api/auth/nonce']);
     expect(mockNet.sends).toEqual([{ installation: { installationId: 'i-1', publicKey: 'k', model: 'Pixel 8', nonce: 'n-1', sig: 'sig(n-1)' } }]);
-    expect(key.signed).toEqual(['sign_in google:117 n-1']);
     await new Promise((r) => setImmediate(r));
     expect(box.s.tokens.get(UID)).toBe(ERASE);
     expect(box.s.expiries.get(UID)).toBe(new Date(1_800_000_000_000).toISOString());
@@ -84,12 +79,6 @@ describe('a Google sign-in on a phone with an installation key', () => {
     expect(mockNet.sends).toEqual([{}]);
     await new Promise((r) => setImmediate(r));
     expect(box.s.tokens.size).toBe(0);
-  });
-
-  it('an id token that names no account is signed for none: the person signs in without an installation', async () => {
-    mockIdToken.value = 'not-a-jwt';
-    expect((await googleAccountPort().signInGoogle('he')).type).toBe('signedIn');
-    expect([mockNet.asked, mockNet.sends, key.signed]).toEqual([[], [{}], []]);
   });
 
   it('a build without the module asks for no nonce', async () => {

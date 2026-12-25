@@ -5,7 +5,7 @@
 // mood word appears only after the user's own tap (DEC-207). "התאם לגוף" (BE-414) is not here: it has no contract yet.
 // Every position is boardLayout's, in the surface's own frame (useSurfaceFrame), so the plate, the words and the canvas's pebble
 // share one geometry.
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import { useShallow } from 'zustand/react/shallow';
 import { useApp, useActions, useT } from '../../../app/AppContext';
@@ -14,6 +14,7 @@ import { Plate } from '../../../app/ui/Pebble';
 import { aiNoticeKeys, pebbleFace, sectorOf } from '../../../state/v3/pebbleFace';
 import type { StrKey } from '../../../i18n/v3/t';
 import { layout } from '../../../app/theme/pebble';
+import { hexToRgb255 } from '../../../design/pg/color/colour';
 import { EnterView } from '../../../design/pg/motion/Enter';
 import { inkTapBloom, useInkBeads } from '../../../design/pg/ink/inkSignals';
 import { placementFor } from '../../../design/pg/surface/screens';
@@ -21,22 +22,16 @@ import { useSurfaceFrame } from '../../../design/pg/surface/ScreenSurface';
 import { usePG } from '../../../design/pg/theme/PGProvider';
 import { SystemInsetsContext } from '../../../design/v2/insets/systemInsets';
 import { boardLayout, type RimKey } from './boardLayout';
-import { boardGreeting, bodyGreetAsk, bodyTitle, staleSetAt } from './boardStatus';
-import { BoardPill } from './BoardPill';
+import { boardGreeting, pillText, staleSetAt } from './boardStatus';
 import { WORD_SUB_OPACITY, WORD_TRACKING } from './boardWords';
 import { WELL, spotifyReady, wellOf } from './boardSpotify';
-import { coachStep, greetingKey, lastSetOf, pillOf } from '../../../state/v3/boardHeader';
-import { TwoTonePill } from './TwoTonePill';
-import type { ReadingAge } from '../../../state/v3/bodyReading';
-import { Pressable48 } from '../../../design/pg/components/Pressable48';
-import { PGText } from '../../../design/pg/components/PGText';
-import { WEIGHT_STRONG } from '../../../design/pg/components/metrics';
+import { coachStep, greetingKey, lastSetOf, pillOf, type Pill } from '../../../state/v3/boardHeader';
 import { moodAnchorOf } from '../../../state/v3/pebbleFace';
 import { CoachMark } from '../../../design/pg/components/Moments';
-import { MiniPlayer, miniStands } from './MiniPlayer';
+import { MiniPlayer } from './MiniPlayer';
 import { AvatarButton } from '../../P3/v3/PageAvatar';
-import { CTA_NOTE_TOP, CTX_ROW_GAP } from './boardMetrics';
-import { pebbleInk, rgbOf } from '../../../design/pg/components/pebbleInk';
+import { CTA_NOTE_TOP, CTX_ROW_GAP, PILL_DOT_GAP, PILL_PAD_X } from './boardMetrics';
+import { INK, WHITE } from '../../../design/pg/components/paint';
 import { GlassPanel } from '../../../design/pg/glass/GlassPanel';
 import { radius, space } from '../../../app/theme/pebble';
 import { BannerContext } from '../../../app/ui/surfaceScreen';
@@ -51,71 +46,60 @@ const BANNER_SIDE = 16;
 const BANNER_ROOM = 56; // the top row's drop under the banner, measured on the prototype's offline board
 const UNDER_STATUS_BAR = 8;
 
+/** The words inside the pebble take its colour's ink once it wears colour (prototype :700): dark on a light pebble, white on a
+ *  deep one; on the clear lens the screen's own text colour. */
+function pebbleInk(palette: { p: string; a: string }, day: boolean, coloured: boolean): string | undefined {
+  if (!coloured) return undefined;
+  const mix = (hex: string, k: number, toWhite: number) => rgbOf(hex).map((v) => (toWhite ? v * (1 - toWhite) + 255 * toWhite : v * k));
+  const pm = day ? mix(palette.a, 1, 0.55) : mix(palette.p, 0.82, 0);
+  const lum = (0.2126 * pm[0] + 0.7152 * pm[1] + 0.0722 * pm[2]) / 255;
+  return lum > 0.55 ? INK : WHITE;
+}
+
 export function SessionScreen() {
   const tr = useT();
   const a = useActions();
   const { theme } = useUi();
   const { palette } = usePG();
-  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, coach, well, staleAt, contextKey, spotifyOk, saveBlocked, lastAnchor, bgKilled } = useApp(useShallow((s) => ({
+  const { taps, bodyState, afterMode, online, serverDown, nextPlan, phase, firstRun, pillKey, strapName, coach, well, staleAt, contextKey, spotifyOk, saveBlocked, lastAnchor } = useApp(useShallow((s) => ({
     taps: s.taps, bodyState: s.bodyState, afterMode: s.afterMode, online: s.online, serverDown: s.serverDown,
     nextPlan: s.nextPlan, phase: s.set.phase, firstRun: s.firstRun,
-    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), contextKey: s.contextKey, spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, bgKilled: s.bgKilled, lastAnchor: lastAnchorOf(s),
+    pillKey: JSON.stringify(pillOf(s, Date.now())), strapName: s.device.strap.name,
+    coach: coachStep(s), well: wellOf(s.device), staleAt: staleSetAt(s), contextKey: s.contextKey, spotifyOk: spotifyReady(s.device), saveBlocked: s.saveBlocked, lastAnchor: lastAnchorOf(s),
   })));
   useInkBeads(taps);
-  // The body reading's age, as the pill tells it (a string, so the selector returns a primitive).
-  const ageKey = useApp((s) => { const p = pillOf(s, Date.now()); return p.kind === 'live' ? 'live:0' : p.kind === 'reading' ? `${p.reading.age}:${p.reading.ageN}` : ''; });
-  const readingAge = ageKey ? { age: ageKey.split(':')[0] as ReadingAge, n: Number(ageKey.split(':')[1]) } : null;
   const win = useWindowDimensions();
   const frame = useSurfaceFrame() ?? { width: win.width, height: win.height, place: placementFor('session', win.width, win.height) };
   const insets = useContext(SystemInsetsContext);
   // The root's offline bar is up (prototype :693): the board draws none of its own and gives it the same room.
   const rootBar = useContext(BannerContext);
   const [ctxHeight, setCtxHeight] = useState<number>(layout.touchTargetMin);
-  // The row's height without the context pill, while the pill rides in the top row (C-13).
-  const [rowHeight, setRowHeight] = useState<number | undefined>(undefined);
   const [ctaHeight, setCtaHeight] = useState<number>(layout.ctaMinHeight);
-  const [miniHeight, setMiniHeight] = useState<number>(layout.touchTargetMin);
   const [headBottom, setHeadBottom] = useState<number | undefined>(undefined);
-  const [coachHeight, setCoachHeight] = useState<number>(COACH_EST);
 
   const face = pebbleFace({ taps, bodyState, afterMode });
   const last = taps[taps.length - 1];
   // A returning user is greeted by the time of day before a tap (prototype :522 rt); with a body reading the body's own title.
   const stale = !afterMode && !taps.length ? staleAt : null;
-  // :522: a returning person keeps the greeting with a body reading too, the body in the sentence under it; otherwise the body's
-  // title says how old its reading is (UI-1005).
-  const part = greetingKey(new Date());
-  const greet = !firstRun && !afterMode && !taps.length && !stale ? boardGreeting(tr, part) : null;
-  const bodyAsk = greet && face.kind === 'body' ? bodyGreetAsk(tr, face.bodyState, part) : null;
-  const title = stale ? tr('session.title.stale', { t: stale }) : greet ? greet.title : afterMode ? tr('session.title.after') : taps.length ? tr('session.title.now') : face.kind === 'body' ? bodyTitle(tr, readingAge?.age ?? null, readingAge?.n ?? 0) : tr('session.title.how');
-  const sentence: string | null = afterMode && !taps.length ? tr('session.hint.after') : last ? tr(`sect.${sectorOf(last)}` as StrKey) : stale ? tr('session.hint.stale') : greet ? bodyAsk ?? greet.ask : face.kind === 'body' ? tr('session.hint.body') : tr('session.hint.empty');
+  const greet = !firstRun && !afterMode && !taps.length && !stale && face.kind !== 'body' ? boardGreeting(tr, greetingKey(new Date())) : null;
+  const title = stale ? tr('session.title.stale', { t: stale }) : greet ? greet.title : tr(afterMode ? 'session.title.after' : taps.length ? 'session.title.now' : face.kind === 'body' ? 'session.title.body' : 'session.title.how');
+  const sentence: string | null = afterMode && !taps.length ? tr('session.hint.after') : last ? tr(`sect.${sectorOf(last)}` as StrKey) : stale ? tr('session.hint.stale') : greet ? greet.ask : face.kind === 'body' ? tr('session.hint.body') : tr('session.hint.empty');
+  // The pill as one string (zustand compares a selector's output by value; the reading inside is a fresh object each call).
+  const status = pillText(JSON.parse(pillKey) as Pill, tr, strapName);
   const reachable = online && !serverDown;
   const canBuild = spotifyOk && reachable && !!nextPlan && phase !== 'building' && phase !== 'playing';
-  const mini = miniStands(phase);
+  const mini = phase === 'playing';
   const ctxPill = (
-    // Two tones (:530): "הקשר" and "· לא חובה" in the second, a chosen context in the first at 500 (UI-1002).
-    <TwoTonePill testID="session-context" quiet={contextKey ? tr('session.context') : `${tr('session.context')} ${tr('session.contextOptional')}`}
-      strong={contextKey ? `· ${tr(`ctx.${contextKey}` as StrKey)}` : undefined} accessibilityLabel={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} />
+    <GlassButton size="pill" testID="session-context" label={`${tr('session.context')} ${contextKey ? `· ${tr(`ctx.${contextKey}` as StrKey)}` : tr('session.contextOptional')}`} accessibilityLabel={tr('session.context')} onPress={() => a.openSheet({ kind: 'context' })} />
   );
   // Offline or with the server down the board says so in a banner at the top (prototype .offl :693); the rest moves down under it
   // and the head gives its room to the banner (.isoff .shead).
   // Online, a moment the phone had no room for comes first, with its retry (BNR :929).
-  const banner: StrKey | null = !online ? null : saveBlocked ? 'save.noSpace' : serverDown ? 'banner.serverDownSession' : bgKilled ? `banner.cut.${bgKilled}` : null;
+  const banner: StrKey | null = !online ? null : saveBlocked ? 'save.noSpace' : serverDown ? 'banner.serverDownSession' : null;
   const barUp = banner !== null || rootBar;
-  const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (barUp ? BANNER_ROOM : 0), pebble: frame.place, mini, miniHeight, ctxHeight, rowHeight, ctaHeight, headBottom, navBottom: insets?.bottom ?? 0,
-    // The coach is a first-run card: the button under it is the one points bring ("continue the last set" is never on a first run).
-    coach: coach ? { height: coachHeight, cta: taps.length > 0 || afterMode } : undefined });
+  const l = boardLayout({ width: frame.width, height: frame.height, insetTop: (insets?.top ?? 0) + (barUp ? BANNER_ROOM : 0), pebble: frame.place, mini, ctxHeight, ctaHeight, headBottom, navBottom: insets?.bottom ?? 0 });
   // Three buttons with a set on, or no room under the plate: the row is gone and its pill rides in the top row (prototype :192, :524).
   const ctxUp = l.ctxInTop;
-  // What the row holds changed (the strip, the plan, the text size, the frame): it is measured again with its pill, so a row that
-  // had no room gets its pill back when it fits (C-13). The pill's place is decided by the row with the pill, never without it,
-  // so the two never chase each other.
-  const wellKey = well ? `${well.text}|${well.button}` : '';
-  const hasPlan = !!nextPlan;
-  const fontScale = win.fontScale;
-  const { width: frameW, height: frameH } = frame;
-  useEffect(() => { setCtxHeight(layout.touchTargetMin); setRowHeight(undefined); }, [wellKey, hasPlan, fontScale, frameW, frameH]);
-  const measureRow = (e: LayoutChangeEvent) => { const h = Math.round(e.nativeEvent.layout.height); if (ctxUp) setRowHeight(h); else setCtxHeight(h); };
   const bannerTop = Math.max(BANNER_TOP, (insets?.top ?? 0) + UNDER_STATUS_BAR);
 
   // A returning user before a tap may continue the last set (:532), by its archive name.
@@ -140,13 +124,17 @@ export function SessionScreen() {
     <EnterView testID="session" style={StyleSheet.absoluteFill}>
       {banner ? (
         <View testID="board-banner" style={{ position: 'absolute', top: bannerTop, start: BANNER_SIDE, end: BANNER_SIDE }}>
-          <StatusBarNote action={banner === 'save.noSpace' ? <QuietButton testID="board-retry-save" label={tr('common.tryAgain')} onPress={() => { void a.retrySave(); }} />
-            : banner === 'banner.cut.system' ? <QuietButton testID="board-battery" label={tr('banner.cut.battery')} onPress={() => { void a.openPhoneSettings(); }} /> : undefined}>{tr(banner)}</StatusBarNote>
+          <StatusBarNote action={banner === 'save.noSpace' ? <QuietButton testID="board-retry-save" label={tr('common.tryAgain')} onPress={() => { void a.retrySave(); }} /> : undefined}>{tr(banner)}</StatusBarNote>
         </View>
       ) : null}
       {/* The top row, under the status bar (MB-482): the reading's pill at the start, the avatar at the end. */}
       <View testID="board-top" style={{ position: 'absolute', top: l.topRow, start: SIDE, end: SIDE, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-        <BoardPill />
+        <GlassPanel usage="secondaryCta" radius={radius.pill} testID="status-pill" style={styles.pill}>
+          <View accessible accessibilityLabel={status.text} style={styles.pillRow}>
+            {status.dot ? <Txt v="caption" medium style={{ color: palette.a }}>●</Txt> : null}
+            <Txt v="caption" medium>{status.text}</Txt>
+          </View>
+        </GlassPanel>
         {ctxUp && !afterMode ? ctxPill : null}
         <AvatarButton />
       </View>
@@ -194,26 +182,17 @@ export function SessionScreen() {
           <Txt v="body" tone={2} style={styles.centre}>{tr('session.plateTouch')}</Txt>
         )}
       </View>
-      {!afterMode && !l.ctxRowGone ? (
-        <View testID="ctx-row" onLayout={measureRow} style={{ position: 'absolute', top: l.ctxTop, start: SIDE, end: SIDE, flexDirection: 'row', flexWrap: 'wrap', gap: CTX_ROW_GAP, alignItems: 'center' }}>
-          {ctxUp ? null : ctxPill}
+      {!afterMode && !ctxUp ? (
+        <View testID="ctx-row" onLayout={measure(setCtxHeight)} style={{ position: 'absolute', top: l.ctxTop, start: SIDE, end: SIDE, flexDirection: 'row', flexWrap: 'wrap', gap: CTX_ROW_GAP, alignItems: 'center' }}>
+          {ctxPill}
           {nextPlan ? (
-            // PLANP :1259: the minutes in the second tone, "· <direction>" in the first at 500 (UI-1002).
-            <TwoTonePill testID="session-plan" quiet={tr('session.planPill', { m: nextPlan.persistent.setLenMin })} strong={nextPlan.persistent.dir ? `· ${tr(`dir.${nextPlan.persistent.dir}` as StrKey)}` : undefined} accessibilityLabel={tr('session.planPillLabel')}
+            <GlassButton size="pill" testID="session-plan" label={tr('session.planPill', { m: nextPlan.persistent.setLenMin })} accessibilityLabel={tr('session.planPillLabel')}
               onPress={() => a.openSheet({ kind: 'setplan' })} />
           ) : null}
           {well ? (
             <GlassPanel usage="tiles" radius={WELL.radius} testID="spotify-well" style={styles.well}>
               <Txt v="caption" tone={2} style={styles.wellText}>{tr(well.text)}</Txt>
-              {/* The strip's action (:531): 12 px, the first tone, 600, on one line, 40 high (UI-1003). */}
-              <Pressable48 testID="spotify-well-btn" accessibilityLabel={tr(well.button)} scaleOnPress={false} visualStyle={styles.wellBtn} onPress={() => {
-                if (well.action === 'getApp') void a.spotifyOpenApp();
-                else if (well.action === 'options') a.openSheet({ kind: 'nopremium' });
-                else if (well.action === 'playHere') void a.playHere();
-                else a.spotifyOpen();
-              }}>
-                <PGText step="caption" tone={1} weight={WEIGHT_STRONG} numberOfLines={1}>{tr(well.button)}</PGText>
-              </Pressable48>
+              <QuietButton testID="spotify-well-btn" label={tr(well.button)} onPress={() => { if (well.action === 'getApp') void a.spotifyOpenApp(); else a.spotifyOpen(); }} />
             </GlassPanel>
           ) : null}
         </View>
@@ -231,24 +210,27 @@ export function SessionScreen() {
             </View>
           ) : null}
           {/* "ואיך עכשיו?" ends with "ביטול" under the button, points or not (:532 aftercancel): back to the set. */}
-          {afterMode ? <View style={styles.cancel}><QuietButton underline testID="session-after-cancel" label={tr('common.cancel')} onPress={() => a.cancelAfterMode()} /></View> : null}
+          {afterMode ? <View style={styles.cancel}><QuietButton testID="session-after-cancel" label={tr('common.cancel')} onPress={() => a.cancelAfterMode()} /></View> : null}
           {!afterMode && spotifyOk && !online ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.offlineNote')}</Txt> : null}
           {!afterMode && spotifyOk && online && serverDown ? <Txt v="caption" tone={2} style={[styles.centre, styles.note]}>{tr('session.serverNote')}</Txt> : null}
         </View>
       ) : null}
-      {!afterMode ? <MiniPlayer onHeight={setMiniHeight} /> : null}
-      {coach && l.coach ? (
-        // Under the plate, arrow up, the context row pushed under it; over the board under the head only when it does not fit (COACHPOS :1412).
-        <View testID="coach-place" onLayout={measure(setCoachHeight)} style={{ position: 'absolute', top: l.coach.top, start: COACH_SIDE, end: COACH_SIDE }}>
+      {!afterMode ? <MiniPlayer /> : null}
+      {coach ? (
         <CoachMark key={coach} testID="coach" title={coachTitle} body={coach === 1 ? tr('coach.1.body') : undefined} step={coach} steps={3}
-          stepsLabel={tr('coach.steps', { n: coach })} arrow={coach < 3 ? l.coach.arrow : 'none'}
+          stepsLabel={tr('coach.steps', { n: coach })} arrow={coach < 3 ? 'down' : 'none'}
           actions={coach === 1 ? [{ label: tr('coach.skip'), onPress: () => a.coachSkip() }]
             : coach === 2 ? [{ label: tr('coach.skip'), onPress: () => a.coachSkip() }, { label: tr('coach.next'), onPress: () => a.coachNext(), strong: true }]
-            : [{ label: tr('coach.done'), onPress: () => a.coachSkip(), strong: true }]} />
-        </View>
+            : [{ label: tr('coach.done'), onPress: () => a.coachSkip(), strong: true }]}
+          style={{ position: 'absolute', top: COACH_TOP, start: COACH_SIDE, end: COACH_SIDE }} />
       ) : null}
     </EnterView>
   );
+}
+
+/** A palette colour as 0..255 channels; a value that is not #RRGGBB reads as the ivory of the primary, never a throw. */
+function rgbOf(hex: string): [number, number, number] {
+  try { return hexToRgb255(hex); } catch { return [225, 238, 242]; }
 }
 
 /** The primary's halo in the mood (prototype :713): 36 dp of the accent at .3. The button's own inset light is the button's. */
@@ -262,10 +244,9 @@ export function plateSizeFor(pebbleR: number): number {
   return Math.min(layout.plateMax, Math.max(layout.plateMin, 2 * pebbleR));
 }
 
-/** The coach's sides (:434): 26 from each edge; its top is boardLayout's (COACHPOS :1412). Its height until measured: the first
- *  step's two lines and its bar at 100% text. */
+/** The coach's place (:434): 128 from the top, 26 from each side. */
+const COACH_TOP = 128;
 const COACH_SIDE = 26;
-const COACH_EST = 96;
 
 /** The mood of the set "להמשיך את …" names (as the archive names it), '' for a set with no point, null with no set. */
 function lastAnchorOf(s: Parameters<typeof lastSetOf>[0]): string | null {
@@ -281,7 +262,8 @@ const styles = StyleSheet.create({
   wordSub: { letterSpacing: WORD_TRACKING, opacity: WORD_SUB_OPACITY },
   cancel: { alignItems: 'center', marginTop: space.s4 },
   note: { marginTop: CTA_NOTE_TOP },
-  well: { flexGrow: 1, flexBasis: WELL.basis, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: WELL.between, minHeight: WELL.minHeight, paddingVertical: WELL.padY, paddingHorizontal: WELL.padX },
+  pill: { minHeight: 34, justifyContent: 'center', paddingHorizontal: PILL_PAD_X },
+  well: { flexGrow: 1, flexBasis: WELL.basis, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: WELL.gap, minHeight: WELL.minHeight, paddingVertical: WELL.padY, paddingHorizontal: WELL.padX },
   wellText: { flex: 1, lineHeight: WELL.textSize * WELL.textLine },
-  wellBtn: { minHeight: WELL.buttonHeight, justifyContent: 'center', paddingHorizontal: space.s8 },
+  pillRow: { flexDirection: 'row', alignItems: 'center', gap: PILL_DOT_GAP },
 });

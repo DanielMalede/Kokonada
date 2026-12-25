@@ -1,6 +1,6 @@
 // A screen: the ink canvas behind, the pebble where the contract places it for this screen, and the screen's one primary
 // button slot. A legal or entry screen resolves its colours from the neutral palette whatever mood is passed (T-08).
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import { rgbaString } from '../color/colour';
 import type { BodyWord, MoodPoint } from '../color/mood';
@@ -18,7 +18,6 @@ import { PaletteScope, usePG } from '../theme/PGProvider';
 import { PEBBLE } from '../tokens/pebble.generated';
 import { firstPlacement, isEntryScreen, isLegalScreen, isNeutralScreen, placementFor, type ScreenId } from './screens';
 import { useMoodPalette } from './useMoodPalette';
-import { SurfaceFrameContext, type SurfaceFrame } from './surfaceFrame';
 
 /** What the user's own taps and body say about the colour of this screen. */
 export type SurfaceMood = {
@@ -57,8 +56,11 @@ export type ScreenSurfaceProps = {
 
 const DEFAULT_RECENCY = 0.85;
 
-// The frame's context lives in surfaceFrame.ts (a light module); these names stay importable from here.
-export { SurfaceFrameContext, useSurfaceFrame, type SurfaceFrame } from './surfaceFrame';
+/** The surface's own frame and where it puts this screen's pebble: a screen that lays itself out round the pebble (the board)
+ *  reads this, never the window, whose height on an edge-to-edge Android leaves out the navigation bar. */
+export type SurfaceFrame = { width: number; height: number; place: Placement };
+export const SurfaceFrameContext = createContext<SurfaceFrame | null>(null);
+export const useSurfaceFrame = (): SurfaceFrame | null => useContext(SurfaceFrameContext);
 
 export function ScreenSurface({ screen, mood, neutral = false, liveField = true, mirrored = false, children, overlays, ticker, frame = realFrame, testID = 'screenSurface' }: ScreenSurfaceProps) {
   const env = usePG();
@@ -172,7 +174,6 @@ export function ScreenSurface({ screen, mood, neutral = false, liveField = true,
                   <View ref={behind} testID={`${testID}.behind`} collapsable={false} style={StyleSheet.absoluteFill} pointerEvents="box-none">
                     <InkCanvas
                       scene={{ place: target, mood: moodTarget }}
-                      fieldOn={liveField}
                       saver={env.lowPower}
                       width={size.width}
                       height={size.height}
